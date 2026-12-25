@@ -1,5 +1,6 @@
 import type { Logger } from './logger.js';
-import type { Block, ObjectContent, Program } from './types/index.js';
+import type { Block, InlineUseDeclaration, ObjectContent, Program, Value } from './types/index.js';
+import { authoredFields, isNodeOfType } from './utils/content-nodes.js';
 
 /**
  * Consume pending inline uses after a composition attempt fails.
@@ -50,7 +51,7 @@ export function hasPendingComposition(blocks: readonly Block[]): boolean {
  * block names. The block can be merged with inherited or imported skills later.
  *
  * @param blocks - The local blocks as they are written
- * @param logger - Gets a warning for an inline `@use` in a block without skills
+ * @param logger - Gets a warning for an inline `@use` which has no effect on a skill or at all
  * @returns Skill names, or undefined when no block has an inline `@use`
  *
  * @internal Shared by the resolvers.
@@ -63,17 +64,116 @@ export function inlineUseSkillNames(
   let hasInlineUse = false;
   for (const { name, content } of blocks) {
     if (name !== 'skills' || content.type !== 'ObjectContent') continue;
-    const [use] = content.inlineUses ?? [];
-    if (!use) continue;
+    const uses = content.inlineUses ?? [];
+    if (uses.length === 0) continue;
     hasInlineUse = true;
-    const own = Object.keys(content.properties);
-    own.forEach((skill) => names.add(skill));
-    if (own.length === 0) {
+    const skills = Object.entries(content.properties);
+    if (skills.length === 0) {
       logger?.warn(
-        `Inline @use "${use.path.raw}" has no effect (${use.loc.file}:${use.loc.line}): its @skills block names no skill. ` +
+        `${usesText(uses)} no effect: the @skills block names no skill. ` +
           `Name the skill which gets the phases in the same block.`
       );
     }
+    for (const [skill, value] of skills) {
+      if (authoredFields(value)) {
+        names.add(skill);
+      } else {
+        logger?.warn(
+          `${usesText(uses)} no effect on skill "${skill}", which is only a text. ` +
+            `Write the text in its content field.`
+        );
+      }
+    }
   }
   return hasInlineUse ? names : undefined;
+}
+
+function usesText(uses: readonly InlineUseDeclaration[]): string {
+  const paths = uses.map(({ path }) => `"${path.raw}"`).join(', ');
+  const { file, line } = uses[0]!.loc;
+  return `Inline @use ${paths} (${file}:${line}) ${uses.length === 1 ? 'has' : 'have'}`;
+}
+
+/**
+ * The inline uses which a composition added to skills, with the content of each skill after it.
+ *
+ * @internal Shared by the resolvers.
+ */
+export interface AddedPhases {
+  readonly inlineUses: readonly [InlineUseDeclaration, ...InlineUseDeclaration[]];
+  readonly contents: ReadonlyMap<string, string>;
+}
+
+/** The text of the content of each skill in the `@skills` blocks. */
+function skillTexts(blocks: readonly Block[]): Map<string, string> {
+  const texts = new Map<string, string>();
+  for (const { name, content } of blocks) {
+    if (name !== 'skills' || content.type !== 'ObjectContent') continue;
+    for (const [skill, value] of Object.entries(content.properties)) {
+      const text = contentText(authoredFields(value)?.['content']);
+      if (text !== undefined) texts.set(skill, text);
+    }
+  }
+  return texts;
+}
+
+function contentText(content: Value | undefined): string | undefined {
+  if (isNodeOfType(content, 'TextContent')) return content.value;
+  return typeof content === 'string' ? content : undefined;
+}
+
+/**
+ * What a composition added.
+ *
+ * @param pending - The blocks before the composition
+ * @param composed - The blocks after it
+ *
+ * @internal Shared by the resolvers.
+ */
+export function addedPhases(
+  pending: readonly Block[],
+  composed: readonly Block[]
+): AddedPhases | undefined {
+  const [first, ...rest] = pending.flatMap(({ name, content }) =>
+    name === 'skills' && content.type === 'ObjectContent' ? (content.inlineUses ?? []) : []
+  );
+  if (!first) return undefined;
+  const before = skillTexts(pending);
+  const changed = [...skillTexts(composed)].filter(([skill, text]) => before.get(skill) !== text);
+  return { inlineUses: [first, ...rest], contents: new Map(changed) };
+}
+
+/**
+ * The skills whose phases a merge replaced with the content of another layer.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function skillsWithoutPhases(
+  { contents }: AddedPhases,
+  before: readonly Block[],
+  after: readonly Block[]
+): ReadonlySet<string> {
+  const old = skillTexts(before);
+  const merged = skillTexts(after);
+  const lost = [...contents].filter(
+    ([skill, text]) => old.get(skill)?.includes(text) && !merged.get(skill)?.includes(text)
+  );
+  return new Set(lost.map(([skill]) => skill));
+}
+
+/**
+ * The program with the inline uses in its first `@skills` block, to compose them again.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function withInlineUses(ast: Program, { inlineUses }: AddedPhases): Program {
+  const target = ast.blocks.find(
+    ({ name, content }) => name === 'skills' && content.type === 'ObjectContent'
+  );
+  const blocks = ast.blocks.map((block) =>
+    block === target
+      ? { ...block, content: { ...(block.content as ObjectContent), inlineUses: [...inlineUses] } }
+      : block
+  );
+  return { ...ast, blocks };
 }

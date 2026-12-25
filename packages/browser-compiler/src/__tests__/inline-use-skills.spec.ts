@@ -8,7 +8,7 @@ describe('the skills which get the phases of an inline @use in the browser', () 
   const NAMED = '@skills {\n  base: {}\n  @use ./phase\n}\n';
   const ONLY = '@skills {\n  @use ./phase\n}\n';
   const EXTEND = '@extend skills {\n  @use ./phase\n}\n';
-  const cases: [string, string, string[]][] = [
+  const cases: [string, string, string[], number?][] = [
     ['1.2.0', `@inherit ./base\n${OWN}`, ['own']],
     ['1.2.0', `${OWN}@inherit ./base\n`, ['own']],
     ['1.2.0', `@use ./base\n${OWN}`, ['own']],
@@ -19,6 +19,14 @@ describe('the skills which get the phases of an inline @use in the browser', () 
     ['1.7.0', `@use ./base\n${OWN}`, ['own']],
     ['1.7.0', `${OWN}@use ./base\n`, ['own']],
     ['1.7.0', `@use ./base\n${NAMED}`, ['base']],
+    ['1.7.0', `${NAMED}@inherit ./base\n`, ['base']],
+    ['1.7.0', `${NAMED}@inherit ./composed\n`, ['base']],
+    [
+      '1.7.0',
+      '@skills { base: {} }\n@extend skills {\n  @use ./phase\n}\n@inherit ./base\n',
+      ['base'],
+    ],
+    ['1.7.0', `@skills { own: "o" base: {} @use ./phase }\n@inherit ./base\n`, ['base'], 1],
     ['1.7.0', `@inherit ./base\n${ONLY}`, []],
     ['1.2.0', `@use ./base\n${EXTEND}`, ['base']],
     ['1.2.0', `@inherit ./base\n${OWN}${EXTEND}`, ['base', 'own']],
@@ -34,24 +42,30 @@ describe('the skills which get the phases of an inline @use in the browser', () 
       'base.prs': `${meta}@skills { base: { description: "b" content: "b" } }\n`,
       'lib/extended.prs': `${meta}@inherit ../base\n@extend skills {\n  @use ./inner\n}\n`,
       'lib/inner.prs': `${meta}@skills { inner: { description: "i" content: "PHASE" } }\n`,
+      'composed.prs': `${meta}@skills {\n  base: { description: "b" content: "b" }\n  @use ./other\n}\n`,
+      'other.prs': `${meta}@skills { other: { description: "o" content: "OTHER" } }\n`,
       'project.prs': meta + project,
     };
   };
 
-  it.each(cases)('should be the ones of its block: %s %s', async (syntax, project, expected) => {
-    const warn = vi.fn();
-    const fs = new VirtualFileSystem(files(syntax, project));
-    const resolver = new BrowserResolver({ fs, logger: { ...noopLogger, warn } });
+  it.each(cases)(
+    'should be the ones of its block: %s %s',
+    async (syntax, project, expected, warnings = expected.length === 0 ? 1 : 0) => {
+      const warn = vi.fn();
+      const fs = new VirtualFileSystem(files(syntax, project));
+      const resolver = new BrowserResolver({ fs, logger: { ...noopLogger, warn } });
 
-    const { ast, errors } = await resolver.resolve('project.prs');
+      const { ast, errors } = await resolver.resolve('project.prs');
 
-    expect(errors).toEqual([]);
-    const content = ast?.blocks.find(({ name }) => name === 'skills')?.content;
-    const skills = content?.type === 'ObjectContent' ? content.properties : {};
-    const composed = Object.keys(skills).filter((name) =>
-      JSON.stringify(skills[name]).includes('PHASE')
-    );
-    expect(composed).toEqual(expected);
-    expect(warn).toHaveBeenCalledTimes(expected.length === 0 ? 1 : 0);
-  });
+      expect(errors).toEqual([]);
+      const content = ast?.blocks.find(({ name }) => name === 'skills')?.content;
+      const skills = content?.type === 'ObjectContent' ? content.properties : {};
+      const composed = Object.keys(skills).filter((name) =>
+        JSON.stringify(skills[name]).includes('PHASE')
+      );
+      expect(composed).toEqual(expected);
+      expect(JSON.stringify(skills['base']).split('PHASE').length).toBeLessThanOrEqual(2);
+      expect(warn).toHaveBeenCalledTimes(warnings);
+    }
+  );
 });

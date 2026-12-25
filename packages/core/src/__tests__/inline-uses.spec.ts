@@ -1,11 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  addedPhases,
   consumeInlineUses,
   hasPendingComposition,
   inlineUseSkillNames,
+  skillsWithoutPhases,
+  withInlineUses,
   type Block,
   type InlineUseDeclaration,
   type Program,
+  type Value,
 } from '../index.js';
 
 const LOC = { file: 'inline.prs', line: 1, column: 1, offset: 0 };
@@ -83,17 +87,69 @@ describe('consumeInlineUses', () => {
   });
 });
 
-const skills = (names: string[], inlineUses?: InlineUseDeclaration[]): Block => ({
-  type: 'Block',
-  name: 'skills',
-  content: {
-    type: 'ObjectContent',
-    properties: Object.fromEntries(names.map((name) => [name, {}])),
-    ...(inlineUses ? { inlineUses } : {}),
+function skillsBlock(
+  properties: Record<string, Value>,
+  inlineUses?: InlineUseDeclaration[]
+): Block {
+  return {
+    type: 'Block',
+    name: 'skills',
+    content: {
+      type: 'ObjectContent',
+      properties,
+      ...(inlineUses ? { inlineUses } : {}),
+      loc: LOC,
+    },
     loc: LOC,
-  },
-  loc: LOC,
+  };
+}
+
+describe('phases which a later merge replaces', () => {
+  const OTHER: Block = { ...skillsBlock({ a: { content: 'x' } }, [INLINE_USE]), name: 'context' };
+  const composed = [
+    OTHER,
+    skillsBlock({
+      a: { content: { type: 'TextContent', value: 'A P', loc: LOC } },
+      b: { content: 'B P' },
+      c: { content: 'C' },
+      d: 'text',
+    }),
+  ];
+  const pending = skillsBlock({ a: {}, b: { content: 'B' }, c: { content: 'C' }, d: 'text' }, [
+    INLINE_USE,
+  ]);
+  const added = addedPhases([OTHER, pending], composed)!;
+
+  it('should remember the skills which got phases', () => {
+    expect(added.inlineUses).toEqual([INLINE_USE]);
+    expect([...added.contents]).toEqual([
+      ['a', 'A P'],
+      ['b', 'B P'],
+    ]);
+  });
+
+  it('should be nothing without an inline @use', () => {
+    expect(addedPhases([OTHER, skillsBlock({ a: {} })], composed)).toBeUndefined();
+  });
+
+  it.each<[string, Block[], Record<string, Value>, string[]]>([
+    ['replaced', composed, { a: { content: 'BASE' }, b: { content: 'x B P y' } }, ['a']],
+    ['removed', composed, { a: {} }, ['a', 'b']],
+    ['gone before', [skillsBlock({ a: { content: 'NEW' } })], { a: { content: 'BASE' } }, []],
+  ])('should find the skills whose phases are %s', (_name, before, after, expected) => {
+    expect(skillsWithoutPhases(added, before, [skillsBlock(after)])).toEqual(new Set(expected));
+  });
+
+  it('should put the inline uses into the @skills block only', () => {
+    const result = withInlineUses(program([OTHER, skillsBlock({ a: {} })]), added);
+
+    expect(result.blocks[0]).toBe(OTHER);
+    expect(result.blocks[1]?.content).toMatchObject({ inlineUses: [INLINE_USE] });
+  });
 });
+
+const skills = (names: string[], inlineUses?: InlineUseDeclaration[]): Block =>
+  skillsBlock(Object.fromEntries(names.map((name) => [name, {}])), inlineUses);
 
 describe('hasPendingComposition', () => {
   it.each([
@@ -128,7 +184,21 @@ describe('inlineUseSkillNames', () => {
 
     expect(names).toEqual(new Set());
     expect(warn).toHaveBeenCalledExactlyOnceWith(
-      expect.stringContaining('Inline @use "./phase" has no effect (inline.prs:1)')
+      'Inline @use "./phase" (inline.prs:1) has no effect: the @skills block names no skill. ' +
+        'Name the skill which gets the phases in the same block.'
+    );
+  });
+
+  it('should warn about a skill which is only a text', () => {
+    const warn = vi.fn();
+    const block = skillsBlock({ a: 'text', b: {} }, [INLINE_USE, INLINE_USE]);
+
+    const names = inlineUseSkillNames([block], { warn });
+
+    expect(names).toEqual(new Set(['b']));
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      'Inline @use "./phase", "./phase" (inline.prs:1) have no effect on skill "a", which is ' +
+        'only a text. Write the text in its content field.'
     );
   });
 });

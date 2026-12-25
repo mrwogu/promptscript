@@ -21,17 +21,21 @@ import {
   ErrorCode,
   bindParams,
   applyOverride,
+  interpolateAST,
   blockBodyToContent,
   consumeInlineUses,
   hasPendingComposition,
+  addedPhases,
   inlineUseSkillNames,
+  skillsWithoutPhases,
+  withInlineUses,
+  type AddedPhases,
   deepClone,
   AgentConflictError,
   ensureAgentProvenance,
   getInlineUses,
   getSyntaxFeatureUsages,
   INHERITANCE_MERGE_POLICY,
-  interpolateAST,
   findSealedMergeErrors,
   inheritedSkills,
   keepMergedReferenceSources,
@@ -86,6 +90,11 @@ import {
 import { collectSkillResources, toSkillResourceValues } from './skill-resources.js';
 import { detectContentType } from './content-detector.js';
 import { fileLoc, makeBlock, makeObjectContent, makeTextContent } from './ast-factory.js';
+import {
+  recordOverriddenContent,
+  withoutContentChanges,
+  withoutContentKeys,
+} from './extended-content.js';
 import { createSkillDeclarer, type SkillDeclarer } from './found-skills.js';
 import { normalizeBlockAliases } from './normalize.js';
 import {
@@ -152,7 +161,7 @@ interface NativeDiscovery {
 function stampSkillBaseSource(ast: Program, source: string): Program {
   let changed = false;
   const blocks = ast.blocks.map((block) => {
-    if (block.name !== 'skills' || block.content.type !== 'ObjectContent') return block;
+    if (!isCompositionBlock(block)) return block;
 
     changed = true;
     const properties: Record<string, Value> = {};
@@ -161,7 +170,7 @@ function stampSkillBaseSource(ast: Program, source: string): Program {
         properties[name] = skill;
         continue;
       }
-      const own: Record<string, Value> = { ...skill, __baseSource: source };
+      const own = withoutContentChanges({ ...skill, __baseSource: source });
       delete own['__referenceSources'];
       properties[name] = own;
     }
@@ -948,6 +957,8 @@ export class Resolver {
     }
 
     collectDependencyPaths(ast, dependencies);
+    // Nothing merges the entry file further, so its skills do not need the content keys
+    if (isEntry) ast = withoutContentKeys(ast);
     this.logger.debug(`Resolved ${sources.length} source file(s)`);
     return {
       ast,
@@ -1089,6 +1100,35 @@ export class Resolver {
     const skillsText = (program: Program): string =>
       JSON.stringify(program.blocks.find((block) => block.name === 'skills')?.content) ?? '';
 
+    const added: AddedPhases[] = [];
+    const compose = async (skillNames?: ReadonlySet<string>): Promise<void> => {
+      const { blocks: pending } = result;
+      result = await this.resolveComposition(
+        result,
+        absPath,
+        sources,
+        dependencies,
+        errors,
+        context,
+        provenanceEvents,
+        { ...compositionContext, skillNames }
+      );
+      const phases = addedPhases(pending, result.blocks);
+      if (phases) added.push(phases);
+    };
+    // The content of the parent takes the place of the one of a block above the @inherit
+    const composeAgain = async (before: readonly Block[]): Promise<void> => {
+      const { blocks: merged } = result;
+      for (const phases of [...added]) {
+        const skillNames = skillsWithoutPhases(phases, before, merged);
+        if (skillNames.size === 0) continue;
+        const { blocks } = result;
+        result = withInlineUses(result, phases);
+        await compose(skillNames);
+        errors.push(...findSealedMergeErrors(blocks, result.blocks, phases.inlineUses[0]));
+      }
+    };
+
     for (const operation of operations) {
       const before = skillsText(result);
       const { blocks: blocksBefore } = result;
@@ -1110,6 +1150,7 @@ export class Resolver {
             { parentWins: true }
           );
           if (skillsText(result) !== before) declareFound.merged();
+          await composeAgain(blocksBefore);
           break;
         case 'UseOperation':
           result = await this.resolveImports(
@@ -1145,16 +1186,7 @@ export class Resolver {
           };
           localBlockNames.add(block.name);
           if (block.name === 'skills') declareFound.merged();
-          result = await this.resolveComposition(
-            result,
-            absPath,
-            sources,
-            dependencies,
-            errors,
-            context,
-            provenanceEvents,
-            { ...compositionContext, skillNames: inlineUseSkillNames([block], this.logger) }
-          );
+          await compose(inlineUseSkillNames([block], this.logger));
           errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, [block]));
           break;
         }
@@ -1223,16 +1255,7 @@ export class Resolver {
                 }
               )
             );
-            result = await this.resolveComposition(
-              result,
-              absPath,
-              sources,
-              dependencies,
-              errors,
-              context,
-              provenanceEvents,
-              compositionContext
-            );
+            await compose();
             errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, extension));
           } catch (error) {
             errors.push(
@@ -1266,6 +1289,13 @@ export class Resolver {
               ...replaced,
               blocks: recordOverrideReferenceSources(result.blocks, replaced.blocks, absPath),
             };
+            const [overridden, ...below] = effectiveCompositionPath(
+              result.blocks,
+              override.targetPath
+            ).split('.');
+            if (overridden === 'skills') {
+              result = { ...result, blocks: recordOverriddenContent(result.blocks, below) };
+            }
             if (override.replacement.type === 'BlockReplacement') {
               provenanceEvents.push(
                 ...collectProvenanceEvents(
@@ -1286,16 +1316,7 @@ export class Resolver {
                 )
               );
             }
-            result = await this.resolveComposition(
-              result,
-              absPath,
-              sources,
-              dependencies,
-              errors,
-              context,
-              provenanceEvents,
-              compositionContext
-            );
+            await compose();
             errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, override));
           } catch (error) {
             errors.push(
@@ -1591,7 +1612,7 @@ export class Resolver {
 
             if (params.size > 0) {
               const ctx: TemplateContext = { params, sourceFile: redactRef(parentPath) };
-              resolvedParent = interpolateAST(parent.ast, ctx);
+              resolvedParent = interpolateAST(resolvedParent, ctx);
               this.logger.debug(`Interpolated ${params.size} parameter(s)`);
             }
           } catch (err) {
@@ -1704,7 +1725,7 @@ export class Resolver {
 
               if (params.size > 0) {
                 const ctx: TemplateContext = { params, sourceFile: redactRef(importPath) };
-                resolvedImport = interpolateAST(imported.ast, ctx);
+                resolvedImport = interpolateAST(resolvedImport, ctx);
                 this.logger.debug(`Interpolated ${params.size} parameter(s)`);
               }
             } catch (err) {

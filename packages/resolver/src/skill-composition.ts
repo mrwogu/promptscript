@@ -9,6 +9,7 @@ import type {
   SourceLocation,
   ResolvedPhase,
   SyntaxFeatureUsage,
+  TextContent,
   TextPart,
 } from '@promptscript/core';
 import {
@@ -25,6 +26,7 @@ import {
   skillPhaseFields,
   skillReferenceFiles,
 } from '@promptscript/core';
+import { recordPhases } from './extended-content.js';
 
 // ── Configuration constants ────────────────────────────────────────
 
@@ -199,11 +201,12 @@ async function resolveSkillsBlockComposition(
 
   for (const [skillName, skillValue] of Object.entries(content.properties)) {
     if (isSkillObject(skillValue) && (options.skillNames?.has(skillName) ?? true)) {
-      updatedProperties[skillName] = composeSkill(
-        skillValue as Record<string, Value>,
-        phases,
-        options.currentFile,
-        { name: skillName, block: skillsBlock }
+      const skill = skillValue as Record<string, Value>;
+      const place = { name: skillName, block: skillsBlock };
+      updatedProperties[skillName] = recordPhases(
+        skill,
+        composeSkill(skill, phases, options.currentFile, place),
+        composeSkill({}, phases, options.currentFile, place)['content'] as TextContent
       );
     } else {
       updatedProperties[skillName] = skillValue;

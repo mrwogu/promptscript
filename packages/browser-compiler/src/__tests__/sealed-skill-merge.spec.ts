@@ -48,6 +48,7 @@ describe('sealed when a skill is merged by name in the browser', () => {
       [CONTENT],
     ],
     ['1.7.0', BASE, `${COMPOSED}@inherit ./base\n`, []],
+    ['1.7.0', BASE, `${SAME}@inherit ./base\n`, [CONTENT]],
     ['1.2.0', OWN, '@inherit ./base\n', []],
     ['1.7.0', OWN, '@inherit ./base\n', []],
   ])('should check an inline @use: %s, base %s, %s', async (syntax, base, body, expected) => {

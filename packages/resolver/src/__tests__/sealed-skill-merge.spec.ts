@@ -179,6 +179,13 @@ describe('sealed when a skill is merged by name', () => {
       expect(messages).toEqual([CONTENT, TOOLS]);
     });
 
+    it('should report phases when the sealed skill comes after the block', async () => {
+      const { messages } = await resolveProject(files('1.7.0', `${same}@inherit ./base\n`));
+
+      expect(messages).toEqual(expect.arrayContaining([CONTENT, TOOLS]));
+      expect(messages).toHaveLength(2);
+    });
+
     it.each([
       ['1.2.0', `@inherit ./base\n${other}`],
       ['1.2.0', `@use ./base\n${other}`],

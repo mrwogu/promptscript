@@ -5,6 +5,17 @@
 ```ts
 
 // @internal
+export interface AddedPhases {
+    // (undocumented)
+    readonly contents: ReadonlyMap<string, string>;
+    // (undocumented)
+    readonly inlineUses: readonly [InlineUseDeclaration, ...InlineUseDeclaration[]];
+}
+
+// @internal
+export function addedPhases(pending: readonly Block[], composed: readonly Block[]): AddedPhases | undefined;
+
+// @internal
 export function addFieldsToText(text: TextContent, fields: Record<string, unknown>, source: SourceLocation | undefined): MixedContent;
 
 // @public
@@ -54,6 +65,9 @@ export interface AgentProvenance {
     namespace?: string;
     source: string;
 }
+
+// @internal
+export function appendSkillContent(target: Block, merged: BlockContent, path: readonly string[], ext: ExtendBlock): BlockContent;
 
 // @internal
 export function appendSkillList(base: Value | undefined, ext: Value, logger?: Pick<Logger, 'warn'>): string[] | undefined;
@@ -3060,6 +3074,9 @@ export function joinedLocation(own: SourceLocation, first: TextContent, second: 
 export function joinReferenceFiles(...all: readonly ReadonlyMap<string, string[]>[]): Map<string, string[]>;
 
 // @internal
+export function joinSkillText(first: TextContent, second: TextContent): TextContent;
+
+// @internal
 export function keepMergedReferenceSources(inherited: readonly Block[], local: readonly Block[], merged: readonly Block[]): Block[];
 
 // @internal
@@ -3438,7 +3455,7 @@ export interface NamespaceDefinition {
 }
 
 // @internal
-export function nodeContent(value: Value): Value | undefined;
+export function nodeContent(value: Value, readText?: (text: string) => string): Value | undefined;
 
 // @internal
 export function nodeText(value: Value): string | undefined;
@@ -3493,7 +3510,11 @@ export interface ObjectContent extends BaseNode {
 // @public
 export interface ObjectFieldNode extends CanonicalNode {
     // (undocumented)
+    readonly defaultValue?: ValueNode;
+    // (undocumented)
     readonly name: string;
+    // (undocumented)
+    readonly optional?: boolean;
     // (undocumented)
     readonly type: 'ObjectFieldNode';
     // (undocumented)
@@ -4728,6 +4749,9 @@ export interface SkillsSource {
     readonly loc: SourceLocation;
 }
 
+// @internal
+export function skillsWithoutPhases(input: AddedPhases, before: readonly Block[], after: readonly Block[]): ReadonlySet<string>;
+
 // @public
 export interface SourceAttribution {
     author?: string;
@@ -5399,6 +5423,9 @@ export function warnAboutReplacedShortcuts(before: Block, after: Block, loc: Sou
 
 // @internal
 export function widthOf(text: string, start?: number): number;
+
+// @internal
+export function withInlineUses(ast: Program, input: AddedPhases): Program;
 
 // @internal
 export function withLocalPlaces(body: BlockBody, other: BlockBody, file: string): BlockBody;

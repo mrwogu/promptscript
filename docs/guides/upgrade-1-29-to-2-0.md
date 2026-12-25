@@ -112,8 +112,12 @@ The phases of an inline `@use` in `@skills` also went into the inherited and imp
 `@inherit` or `@use` was above the block, and in syntax before `1.5.0` always. Now they go only into the
 skills that the same block names.
 
-To keep the phases in an inherited skill, name it in the block, for example `review: {}`. When the block
-names no skill, the compiler warns that the inline `@use` has no effect.
+To keep the phases in an inherited skill, name it in the block, for example `review: {}`. To name a skill
+from a top-level `@use`, the file needs syntax `1.5.0` or later and the `@use` above the block. When the
+block names no skill, the compiler warns that the inline `@use` has no effect.
+
+The phases of a skill with a `SKILL.md` were lost, because the body of the file replaced them. Now they
+follow the body.
 
 In syntax before `1.5.0` an inline `@use` in `@extend skills` had no effect. Now its phases are in the
 output, as in later versions, so look at the diff of the generated files.

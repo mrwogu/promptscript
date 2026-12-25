@@ -159,10 +159,10 @@ Params passed to a composed phase are bound against the `params` declared in the
 
 ## Which Skills Get the Phases
 
-The phases go into each skill that the same `@skills` block names. An inherited or imported skill does
-not change, whether the `@inherit` or `@use` is above or below the block.
+The phases go into each skill that the same `@skills` block names. An inherited or imported skill that
+the block does not name does not change.
 
-To add phases to an inherited or imported skill, name it in the block:
+To add phases to an inherited skill, name it in the block:
 
 ```promptscript
 @inherit @company/base
@@ -179,7 +179,17 @@ To add phases to an inherited or imported skill, name it in the block:
 </a>
 <!-- playground-link-end -->
 
-An inline `@use` in a block that names no skill has no effect, and the compiler prints a warning.
+The `@inherit` can be above or below the block. In both cases the phases follow the content of the
+inherited skill.
+
+A skill from a top-level `@use ./base` can be named only in syntax `1.5.0` or later, in a block below
+the `@use`. In other cases the two skills with one name are an error.
+
+When the text of the skill comes from a `SKILL.md`, the phases follow its body.
+
+An inline `@use` in a block that names no skill has no effect, and the compiler prints a warning. A
+skill that is only a text, such as `review: "Review the code"`, gets no phases and a warning too. Write
+the text in its `content`.
 
 An inline `@use` in `@extend skills` adds the phases to every skill of the extended block, also to the
 ones that the `@extend` does not name.
