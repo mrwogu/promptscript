@@ -133,6 +133,15 @@ describe('joinValues with a block in the middle', () => {
     expect(joinValues(['- a\n- b', value])).toBe(`- a\n- b\n\n${value}`);
   });
 
+  it.each([
+    [['p', '```\rcode', '# h'], 'p,\n```\rcode\n# h'],
+    [['```\na\r```', '# h'], '```\na\r```\n\\# h'],
+    [['```\na', 'x\r```', '# h'], '```\na\nx\r```\n\\# h'],
+    [['a\n```\r', '# h'], 'a\n```\r\n# h'],
+  ])('reads a fence next to a carriage return in %j', (values, expected) => {
+    expect(joinValues(values)).toBe(expected);
+  });
+
   it('starts a value below a list whose lines end with a carriage return', () => {
     expect(joinValues(['- a\r- b', '# c'])).toBe('- a\r- b\n\n\\# c');
   });

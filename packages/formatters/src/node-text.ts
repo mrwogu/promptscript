@@ -8,7 +8,7 @@ const FENCE_RUN = /^(?:`{3,}|~{3,})$/;
 
 /** Whether the last line of a text, below another one, is only a fence. */
 function endsWithFence(text: string): boolean {
-  const at = text.lastIndexOf('\n');
+  const at = Math.max(text.lastIndexOf('\n'), text.trimEnd().lastIndexOf('\r'));
   return at >= 0 && FENCE_RUN.test(text.slice(at + 1).trim());
 }
 
