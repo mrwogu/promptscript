@@ -96,4 +96,19 @@ describe('compile with MCP servers in a settings file', () => {
     });
     expect(existsSync(join(directory, '.gemini', 'mcp_config.json'))).toBe(false);
   });
+
+  it('should remove the old MCP file of a target which writes none now', async () => {
+    await write(
+      'promptscript.yaml',
+      JSON.stringify({ id: 'mcp-settings', syntax: '1.4.0', targets: ['openhands', 'cline'] })
+    );
+    const old = '[mcp_servers.s]\ncommand = "run"\n';
+    await write('.openhands/mcp_config.toml', old);
+    await write('.cline/cline_mcp_settings.json', '{ "mine": true }\n');
+
+    await compile();
+
+    expect(existsSync(join(directory, '.openhands', 'mcp_config.toml'))).toBe(false);
+    expect(await read('.cline/cline_mcp_settings.json')).toBe('{ "mine": true }\n');
+  });
 });

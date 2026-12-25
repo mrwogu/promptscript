@@ -16,6 +16,7 @@ import {
   extractMcpServers,
   serializeMcpFile,
   serializeMcpServersToJsonString,
+  serializeMcpServersToToml,
   MCP_ENV_REFERENCES,
   type McpServerDefinition,
 } from './mcp-helpers.js';
@@ -381,6 +382,7 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
       path: this.getOutputPath(options),
       content: sections.join('\n'),
       additionalFiles: additionalFiles.length > 0 ? additionalFiles : undefined,
+      ...this.dropMcpFile(ast),
     };
   }
 
@@ -435,6 +437,7 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
       path: this.getOutputPath(options),
       content: sections.join('\n'),
       additionalFiles: additionalFiles.length > 0 ? additionalFiles : undefined,
+      ...this.dropMcpFile(ast),
     };
   }
 
@@ -466,6 +469,13 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
     return { path: this.config.mcpConfigPath, ...file, ...this.retiredMcpFiles(servers) };
   }
 
+  /** The old MCP file of a target which no longer writes one. */
+  private dropMcpFile(ast: Program): Pick<FormatterOutput, 'retiredOutputFiles'> {
+    const block = findMcpServersBlock(ast);
+    if (this.config.mcpConfigPath || !block) return {};
+    return this.retiredMcpFiles(extractMcpServers(block));
+  }
+
   /** An MCP file which holds nothing but the servers. */
   private serializeOwnMcpFile(servers: McpServerDefinition[]): { content: string } | undefined {
     if (servers.length === 0) return undefined;
@@ -480,7 +490,10 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
     const path = this.config.retiredMcpConfigPath;
     if (!path || servers.length === 0) return {};
     const envReference = MCP_ENV_REFERENCES[this.name];
-    const content = serializeMcpServersToJsonString(servers, { envReference });
+    const content =
+      this.config.mcpConfigFormat === 'toml'
+        ? serializeMcpServersToToml(servers)
+        : serializeMcpServersToJsonString(servers, { envReference });
     return { retiredOutputFiles: [{ path, content }] };
   }
 

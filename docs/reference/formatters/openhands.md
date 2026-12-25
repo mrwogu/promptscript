@@ -1,6 +1,6 @@
 ---
 title: OpenHands Formatter
-description: 'Generate OpenHands config from PromptScript: .openhands/rules/project.md, skills, and MCP servers. Output files, versions, and supported features.'
+description: 'Generate OpenHands config from PromptScript: .openhands/rules/project.md and skills. Output files, versions, and supported features.'
 sidebar:
   label: OpenHands
 ---
@@ -40,26 +40,25 @@ targets:
 
 ## Output Files
 
-| File              | Path                                | Purpose                                           |
-| ----------------- | ----------------------------------- | ------------------------------------------------- |
-| Main instructions | `.openhands/rules/project.md`       | Primary rule file                                 |
-| Skills            | `.openhands/skills/<name>/SKILL.md` | Reusable skill definitions in `full` mode         |
-| MCP servers       | `.openhands/mcp_config.toml`        | MCP server config in `multifile` and `full` modes |
+| File              | Path                                | Purpose                                   |
+| ----------------- | ----------------------------------- | ----------------------------------------- |
+| Main instructions | `.openhands/rules/project.md`       | Primary rule file                         |
+| Skills            | `.openhands/skills/<name>/SKILL.md` | Reusable skill definitions in `full` mode |
 
 ## Output Versions
 
-| Version          | Output                                                                                       |
-| ---------------- | -------------------------------------------------------------------------------------------- |
-| `simple`         | Single .openhands/rules/project.md file                                                      |
-| `multifile`      | .openhands/rules/project.md + .openhands/mcp_config.toml (skills via full mode)              |
-| `full` (default) | .openhands/rules/project.md + .openhands/skills/<name>/SKILL.md + .openhands/mcp_config.toml |
+| Version          | Output                                                          |
+| ---------------- | --------------------------------------------------------------- |
+| `simple`         | Single .openhands/rules/project.md file                         |
+| `multifile`      | Single .openhands/rules/project.md file (skills via full mode)  |
+| `full` (default) | .openhands/rules/project.md + .openhands/skills/<name>/SKILL.md |
 
 ## MCP and Hooks
 
-| Block         | Support                             |
-| ------------- | ----------------------------------- |
-| `@mcpServers` | `.openhands/mcp_config.toml` (toml) |
-| `@hooks`      | Not supported                       |
+| Block         | Support       |
+| ------------- | ------------- |
+| `@mcpServers` | Not supported |
+| `@hooks`      | Not supported |
 
 Native hook reference: <https://promptscript.dev/docs/guides/hooks/>
 

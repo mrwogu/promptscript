@@ -616,26 +616,26 @@ syntax `1.6.0`. See [Application Prompts](../guides/application-prompts.md).
 
 The `@mcpServers`, `@hooks`, and `@plugins` blocks (syntax 1.4.0+) are emitted to target-native config files. Not all targets support all features.
 
-| Target        | MCP Config File                  | Hooks Config                      | Plugins Config          |
-| ------------- | -------------------------------- | --------------------------------- | ----------------------- |
-| `claude`      | `.mcp.json`                      | `.claude/settings.json`           | -                       |
-| `cursor`      | `.cursor/mcp.json`               | `.cursor/hooks.json`              | `.cursor/plugins.json`  |
-| `factory`     | `.factory/mcp.json`              | `.factory/hooks.json`             | `.factory/plugins.json` |
-| `codex`       | `.codex/config.toml`             | `.codex/hooks.json`               | `.codex/plugins.json`   |
-| `grok`        | `.mcp.json` (via Claude)         | `.grok/hooks/promptscript.json`   | `.grok/plugins.json`    |
-| `github`      | `.vscode/mcp.json`               | `.github/hooks/promptscript.json` | -                       |
-| `antigravity` | `.agents/mcp_config.json`        | -                                 | -                       |
-| `gemini`      | `.gemini/settings.json`          | `.gemini/settings.json`           | -                       |
-| `windsurf`    | `.devin/mcp_config.json`         | `.windsurf/hooks.json`            | -                       |
-| `cline`       | `.cline/cline_mcp_settings.json` | -                                 | -                       |
-| `roo`         | `.roo/mcp.json`                  | -                                 | -                       |
-| `continue`    | `.continue/mcpServers/mcp.json`  | -                                 | -                       |
-| `goose`       | `.goose/mcp_config.json`         | -                                 | -                       |
-| `kilo`        | `.kilo/kilo.json`                | -                                 | -                       |
-| `openhands`   | `.openhands/mcp_config.toml`     | -                                 | -                       |
-| `qwen-code`   | `.qwen/settings.json`            | -                                 | -                       |
-| `zed`         | `.zed/settings.json`             | -                                 | -                       |
-| `crush`       | `crush.json`                     | -                                 | -                       |
+| Target        | MCP Config File                 | Hooks Config                      | Plugins Config          |
+| ------------- | ------------------------------- | --------------------------------- | ----------------------- |
+| `claude`      | `.mcp.json`                     | `.claude/settings.json`           | -                       |
+| `cursor`      | `.cursor/mcp.json`              | `.cursor/hooks.json`              | `.cursor/plugins.json`  |
+| `factory`     | `.factory/mcp.json`             | `.factory/hooks.json`             | `.factory/plugins.json` |
+| `codex`       | `.codex/config.toml`            | `.codex/hooks.json`               | `.codex/plugins.json`   |
+| `grok`        | `.mcp.json` (via Claude)        | `.grok/hooks/promptscript.json`   | `.grok/plugins.json`    |
+| `github`      | `.vscode/mcp.json`              | `.github/hooks/promptscript.json` | -                       |
+| `antigravity` | `.agents/mcp_config.json`       | -                                 | -                       |
+| `gemini`      | `.gemini/settings.json`         | `.gemini/settings.json`           | -                       |
+| `windsurf`    | `.devin/mcp_config.json`        | `.windsurf/hooks.json`            | -                       |
+| `cline`       | -                               | -                                 | -                       |
+| `roo`         | `.roo/mcp.json`                 | -                                 | -                       |
+| `continue`    | `.continue/mcpServers/mcp.json` | -                                 | -                       |
+| `goose`       | -                               | -                                 | -                       |
+| `kilo`        | `.kilo/kilo.json`               | -                                 | -                       |
+| `openhands`   | -                               | -                                 | -                       |
+| `qwen-code`   | `.qwen/settings.json`           | -                                 | -                       |
+| `zed`         | `.zed/settings.json`            | -                                 | -                       |
+| `crush`       | `crush.json`                    | -                                 | -                       |
 
 A server is off with `disabled: true`, `enabled: false`, an empty
 `enabledTools`, `"*"` in `disabledTools`, or a `disabledTools` list which covers
@@ -652,7 +652,6 @@ this.
 | `gemini`                 | left out            | `includeTools`  | `excludeTools`   |
 | `roo`                    | `disabled: true`    | not written     | `disabledTools`  |
 | `windsurf`               | `disabled: true`    | not written     | `disabledTools`  |
-| `cline`                  | `disabled: true`    | not written     | not written      |
 | `zed`, `kilo`            | `enabled: false`    | not written     | not written      |
 | `codex`                  | `enabled = false`   | `enabled_tools` | `disabled_tools` |
 | Other targets            | left out            | not written     | not written      |
@@ -673,8 +672,9 @@ and without `output.manifest`:
 - The command stops before it writes anything when the file is not valid JSON,
   or when a change would remove a comment.
 
-Cline, Goose and OpenHands document no project MCP file. Their files are still
-written, with `PS4002`.
+Cline, Goose and OpenHands document no project MCP file, so no file is written
+for them. `prs compile` reports `PS4002` with the place in the tool where the
+servers go.
 
 Hook files are emitted in `multifile` and `full` target modes. `simple` keeps
 its single-file contract and reports a compatibility warning when `@hooks` is

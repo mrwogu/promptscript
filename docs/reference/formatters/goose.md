@@ -1,6 +1,6 @@
 ---
 title: Goose Formatter
-description: 'Generate Goose config from PromptScript: .goosehints, skills, and MCP servers. Output files, versions, and supported features.'
+description: 'Generate Goose config from PromptScript: .goosehints and skills. Output files, versions, and supported features.'
 sidebar:
   label: Goose
 ---
@@ -39,26 +39,25 @@ targets:
 
 ## Output Files
 
-| File              | Path                            | Purpose                                           |
-| ----------------- | ------------------------------- | ------------------------------------------------- |
-| Main instructions | `.goosehints`                   | Primary rule file                                 |
-| Skills            | `.goose/skills/<name>/SKILL.md` | Reusable skill definitions in `full` mode         |
-| MCP servers       | `.goose/mcp_config.json`        | MCP server config in `multifile` and `full` modes |
+| File              | Path                            | Purpose                                   |
+| ----------------- | ------------------------------- | ----------------------------------------- |
+| Main instructions | `.goosehints`                   | Primary rule file                         |
+| Skills            | `.goose/skills/<name>/SKILL.md` | Reusable skill definitions in `full` mode |
 
 ## Output Versions
 
 | Version          | Output                                    |
 | ---------------- | ----------------------------------------- |
 | `simple`         | Single .goosehints file                   |
-| `multifile`      | .goosehints + .goose/mcp_config.json      |
+| `multifile`      | Single .goosehints file                   |
 | `full` (default) | Multifile + .goose/skills/<name>/SKILL.md |
 
 ## MCP and Hooks
 
-| Block         | Support                         |
-| ------------- | ------------------------------- |
-| `@mcpServers` | `.goose/mcp_config.json` (json) |
-| `@hooks`      | Not supported                   |
+| Block         | Support       |
+| ------------- | ------------- |
+| `@mcpServers` | Not supported |
+| `@hooks`      | Not supported |
 
 Native hook reference: <https://promptscript.dev/docs/guides/hooks/>
 

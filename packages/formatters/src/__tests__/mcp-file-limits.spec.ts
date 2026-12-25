@@ -111,14 +111,14 @@ describe('the suggestion for a claude MCP file', () => {
 });
 
 describe('a target without a documented project MCP file', () => {
-  it.each(['cline', 'goose', 'openhands'])('should say that %s does not read it', (target) => {
+  it.each(['cline', 'goose', 'openhands'])('should say that %s writes no MCP file', (target) => {
     expect(messages(program({ s: {}, t: {} }), target)).toEqual([
-      expect.stringContaining(`Target "${target}" documents no project MCP file`),
+      `Target "${target}" has no native MCP output and will omit @mcpServers.`,
     ]);
   });
 });
 
-describe.each(['claude', 'cursor', 'github', 'grok', 'cline', 'goose', 'openhands'])(
+describe.each(['claude', 'cursor', 'github', 'grok'])(
   'the MCP file warnings of %s',
   (target) => {
     it.each([undefined, 'simple', 'multifile', 'full'])(
@@ -129,7 +129,7 @@ describe.each(['claude', 'cursor', 'github', 'grok', 'cline', 'goose', 'openhand
         const written = (output.additionalFiles ?? []).some((file) => /mcp/.test(file.path));
 
         const warnings = getResourceCapabilityWarnings(ast, target, version).filter((warning) =>
-          /does not apply|is not expected to read/.test(warning.message)
+          /does not apply/.test(warning.message)
         );
 
         expect(warnings.length > 0).toBe(written);

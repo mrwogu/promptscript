@@ -23,6 +23,13 @@ import {
 } from './mcp-helpers.js';
 import type { FormatterOutput, FormatterWarning } from './types.js';
 
+/** Targets which document no project MCP file, with where their servers are set. */
+const USER_MCP_SETTINGS: Partial<Record<KnownTarget, string>> = {
+  cline: 'the user-level "cline_mcp_settings.json"',
+  goose: '"~/.config/goose/config.yaml"',
+  openhands: 'the MCP settings of OpenHands',
+};
+
 /**
  * Blocks that a target emits as separate resource files. A target that has no
  * such resource, or a version outside the resource's version list, drops the
@@ -74,7 +81,10 @@ export function getResourceCapabilityWarnings(
         code: 'PS4002',
         ruleName: 'target-compatibility',
         message: `Target "${target}" has no native ${label} output and will omit @${blockName}.`,
-        suggestion: `Compile a target with ${label} output or configure it in the tool directly.`,
+        suggestion:
+          kind === 'mcp' && USER_MCP_SETTINGS[target]
+            ? `Add the servers to ${USER_MCP_SETTINGS[target]}.`
+            : `Compile a target with ${label} output or configure it in the tool directly.`,
         location: block.loc,
       });
     } else if (!resource.versions.includes(resolvedVersion)) {
@@ -92,11 +102,7 @@ export function getResourceCapabilityWarnings(
     ...warnings,
     ...getToolListWarnings(ast, target),
     ...(writesMcpFile(target, version)
-      ? [
-          ...getFileLimitWarnings(ast, target),
-          ...getUnreadFileWarnings(ast, target),
-          ...getZedTransportWarnings(ast, target),
-        ]
+      ? [...getFileLimitWarnings(ast, target), ...getZedTransportWarnings(ast, target)]
       : []),
     ...getEnvReferenceWarnings(ast, target),
   ];
@@ -141,13 +147,6 @@ function getToolListWarnings(ast: Program, target: KnownTarget): FormatterWarnin
     return [...malformed, warn(table, 'Set this in the MCP settings of the target.')];
   });
 }
-
-/** Targets which document no project MCP file, with where their servers are set. */
-const UNREAD_MCP_FILES: Partial<Record<KnownTarget, string>> = {
-  cline: 'the user-level "cline_mcp_settings.json"',
-  goose: '"~/.config/goose/config.yaml"',
-  openhands: 'the MCP settings of OpenHands',
-};
 
 function quoteAll(names: readonly string[]): string {
   return names.map((name) => `"${name}"`).join(', ');
@@ -204,23 +203,6 @@ function describeDenyRules(server: McpServerDefinition): string {
       ? ` Also deny each other tool which "enabledTools" does not name, as "${prefix}<tool>".`
       : '';
   return `Add ${rules.join(', ')} to ${place}.${others}`;
-}
-
-function getUnreadFileWarnings(ast: Program, target: KnownTarget): FormatterWarning[] {
-  const block = findMcpServersBlock(ast);
-  const place = UNREAD_MCP_FILES[target];
-  const path = TARGET_CAPABILITIES[target].mcpConfigPath;
-  if (!block || !place || !path || extractMcpServers(block).length === 0) return [];
-
-  return [
-    {
-      code: 'PS4002',
-      ruleName: 'target-compatibility',
-      message: `Target "${target}" documents no project MCP file, so it is not expected to read "${path}".`,
-      suggestion: `Add the servers to ${place}.`,
-      location: block.loc,
-    },
-  ];
 }
 
 /** Servers which no entry of the settings file of Zed can run. */

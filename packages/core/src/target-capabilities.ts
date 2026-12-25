@@ -514,12 +514,9 @@ const MCP_CONFIGS: Readonly<
   factory: { path: '.factory/mcp.json', format: 'json' },
   gemini: { path: '.gemini/settings.json', format: 'json' },
   windsurf: { path: '.devin/mcp_config.json', format: 'json' },
-  cline: { path: '.cline/cline_mcp_settings.json', format: 'json' },
   roo: { path: '.roo/mcp.json', format: 'json' },
   codex: { path: '.codex/config.toml', format: 'toml' },
-  goose: { path: '.goose/mcp_config.json', format: 'json' },
   kilo: { path: '.kilo/kilo.json', format: 'json' },
-  openhands: { path: '.openhands/mcp_config.toml', format: 'toml' },
   'qwen-code': { path: '.qwen/settings.json', format: 'json' },
   crush: { path: 'crush.json', format: 'json' },
   continue: { path: '.continue/mcpServers/mcp.json', format: 'json' },
@@ -747,12 +744,12 @@ const VERSION_CAPABILITIES: Readonly<Record<KnownTarget, TargetVersionData>> = {
       simple: { name: 'simple', description: 'Single .clinerules file', outputPath: '.clinerules' },
       multifile: {
         name: 'multifile',
-        description: '.clinerules + .cline/cline_mcp_settings.json',
+        description: 'Single .clinerules file',
         outputPath: '.clinerules',
       },
       full: {
         name: 'full',
-        description: '.clinerules + .cline/cline_mcp_settings.json',
+        description: 'Single .clinerules file',
         outputPath: '.clinerules',
       },
     },
@@ -830,7 +827,7 @@ const VERSION_CAPABILITIES: Readonly<Record<KnownTarget, TargetVersionData>> = {
       simple: { name: 'simple', description: 'Single .goosehints file', outputPath: '.goosehints' },
       multifile: {
         name: 'multifile',
-        description: '.goosehints + .goose/mcp_config.json',
+        description: 'Single .goosehints file',
         outputPath: '.goosehints',
       },
       full: {
@@ -849,8 +846,7 @@ const VERSION_CAPABILITIES: Readonly<Record<KnownTarget, TargetVersionData>> = {
       },
       multifile: {
         name: 'multifile',
-        description:
-          '.kilocode/rules/project.md + .kilo/kilo.json (skills via full mode)',
+        description: '.kilocode/rules/project.md + .kilo/kilo.json (skills via full mode)',
         outputPath: '.kilocode/rules/project.md',
       },
       full: {
@@ -1073,14 +1069,12 @@ const VERSION_CAPABILITIES: Readonly<Record<KnownTarget, TargetVersionData>> = {
       },
       multifile: {
         name: 'multifile',
-        description:
-          '.openhands/rules/project.md + .openhands/mcp_config.toml (skills via full mode)',
+        description: 'Single .openhands/rules/project.md file (skills via full mode)',
         outputPath: '.openhands/rules/project.md',
       },
       full: {
         name: 'full',
-        description:
-          '.openhands/rules/project.md + .openhands/skills/<name>/SKILL.md + .openhands/mcp_config.toml',
+        description: '.openhands/rules/project.md + .openhands/skills/<name>/SKILL.md',
         outputPath: '.openhands/rules/project.md',
       },
     },

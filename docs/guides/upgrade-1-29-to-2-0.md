@@ -176,6 +176,13 @@ The next compile removes the old file while it holds what `prs` wrote. With
 `output.manifest: true` it also removes an old file which `prs` wrote from other
 servers. Delete a file which you changed yourself.
 
+`cline`, `goose` and `openhands` document no project MCP file, so `prs` no
+longer writes `.cline/cline_mcp_settings.json`, `.goose/mcp_config.json` or
+`.openhands/mcp_config.toml`. Add your servers in the settings of the tool. The
+next compile removes the old file while it holds what `prs` wrote. With
+`output.manifest: true` it also removes an old file which `prs` wrote from other
+servers. Delete a file which you changed yourself.
+
 ## A Seal Holds for a Local Skill
 
 `sealed` now also applies when a local skill has the name of an inherited or imported skill.

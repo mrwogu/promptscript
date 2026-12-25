@@ -365,7 +365,6 @@ const ALL_FILE_KEYS: McpFileKeys = {
 /** A target which is not here has no such key, or none that we know of. */
 export const MCP_FILE_KEYS: Readonly<Partial<Record<string, McpFileKeys>>> = {
   antigravity: ALL_FILE_KEYS,
-  cline: { off: true },
   crush: { off: true, enabledTools: 'enabled_tools', disabledTools: 'disabled_tools' },
   factory: ALL_FILE_KEYS,
   gemini: { enabledTools: 'includeTools', disabledTools: 'excludeTools' },

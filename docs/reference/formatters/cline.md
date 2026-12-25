@@ -1,6 +1,6 @@
 ---
 title: Cline Formatter
-description: 'Generate Cline config from PromptScript: .clinerules and MCP servers. Output files, versions, and supported features.'
+description: 'Generate Cline config from PromptScript: .clinerules. Output files, versions, and supported features.'
 sidebar:
   label: Cline
 ---
@@ -39,25 +39,24 @@ targets:
 
 ## Output Files
 
-| File              | Path                             | Purpose                                           |
-| ----------------- | -------------------------------- | ------------------------------------------------- |
-| Main instructions | `.clinerules`                    | Primary rule file                                 |
-| MCP servers       | `.cline/cline_mcp_settings.json` | MCP server config in `multifile` and `full` modes |
+| File              | Path          | Purpose           |
+| ----------------- | ------------- | ----------------- |
+| Main instructions | `.clinerules` | Primary rule file |
 
 ## Output Versions
 
-| Version          | Output                                       |
-| ---------------- | -------------------------------------------- |
-| `simple`         | Single .clinerules file                      |
-| `multifile`      | .clinerules + .cline/cline_mcp_settings.json |
-| `full` (default) | .clinerules + .cline/cline_mcp_settings.json |
+| Version          | Output                  |
+| ---------------- | ----------------------- |
+| `simple`         | Single .clinerules file |
+| `multifile`      | Single .clinerules file |
+| `full` (default) | Single .clinerules file |
 
 ## MCP and Hooks
 
-| Block         | Support                                 |
-| ------------- | --------------------------------------- |
-| `@mcpServers` | `.cline/cline_mcp_settings.json` (json) |
-| `@hooks`      | Not supported                           |
+| Block         | Support       |
+| ------------- | ------------- |
+| `@mcpServers` | Not supported |
+| `@hooks`      | Not supported |
 
 Native hook reference: <https://docs.cline.bot/customization/hooks>
 

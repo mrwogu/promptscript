@@ -221,26 +221,26 @@ Hand-crafted output logic for agents with unique file formats, skills, agents, a
 
 PromptScript emits `@mcpServers`, `@hooks`, and `@plugins` blocks (syntax 1.4.0+) to target-native config files. The table below shows which formatters support each feature.
 
-| Formatter      | MCP Servers                      | Hooks                             | Plugins                 |
-| -------------- | -------------------------------- | --------------------------------- | ----------------------- |
-| Claude Code    | `.mcp.json`                      | `.claude/settings.json`           | -                       |
-| Cursor         | `.cursor/mcp.json`               | `.cursor/hooks.json`              | `.cursor/plugins.json`  |
-| Factory Droid  | `.factory/mcp.json`              | `.factory/hooks.json`             | `.factory/plugins.json` |
-| Codex          | `.codex/config.toml`             | `.codex/hooks.json`               | `.codex/plugins.json`   |
-| Grok Build     | `.mcp.json` (via Claude)         | `.grok/hooks/promptscript.json`   | `.grok/plugins.json`    |
-| GitHub Copilot | `.vscode/mcp.json`               | `.github/hooks/promptscript.json` | -                       |
-| Antigravity    | `.agents/mcp_config.json`        | -                                 | -                       |
-| Gemini CLI     | `.gemini/settings.json`          | `.gemini/settings.json`           | -                       |
-| Windsurf       | `.devin/mcp_config.json`         | `.windsurf/hooks.json`            | -                       |
-| Cline          | `.cline/cline_mcp_settings.json` | -                                 | -                       |
-| Roo Code       | `.roo/mcp.json`                  | -                                 | -                       |
-| Continue       | `.continue/mcpServers/mcp.json`  | -                                 | -                       |
-| Goose          | `.goose/mcp_config.json`         | -                                 | -                       |
-| Kilo Code      | `.kilo/kilo.json`                | -                                 | -                       |
-| OpenHands      | `.openhands/mcp_config.toml`     | -                                 | -                       |
-| Qwen Code      | `.qwen/settings.json`            | -                                 | -                       |
-| Zed            | `.zed/settings.json`             | -                                 | -                       |
-| Crush          | `crush.json`                     | -                                 | -                       |
+| Formatter      | MCP Servers                     | Hooks                             | Plugins                 |
+| -------------- | ------------------------------- | --------------------------------- | ----------------------- |
+| Claude Code    | `.mcp.json`                     | `.claude/settings.json`           | -                       |
+| Cursor         | `.cursor/mcp.json`              | `.cursor/hooks.json`              | `.cursor/plugins.json`  |
+| Factory Droid  | `.factory/mcp.json`             | `.factory/hooks.json`             | `.factory/plugins.json` |
+| Codex          | `.codex/config.toml`            | `.codex/hooks.json`               | `.codex/plugins.json`   |
+| Grok Build     | `.mcp.json` (via Claude)        | `.grok/hooks/promptscript.json`   | `.grok/plugins.json`    |
+| GitHub Copilot | `.vscode/mcp.json`              | `.github/hooks/promptscript.json` | -                       |
+| Antigravity    | `.agents/mcp_config.json`       | -                                 | -                       |
+| Gemini CLI     | `.gemini/settings.json`         | `.gemini/settings.json`           | -                       |
+| Windsurf       | `.devin/mcp_config.json`        | `.windsurf/hooks.json`            | -                       |
+| Cline          | -                               | -                                 | -                       |
+| Roo Code       | `.roo/mcp.json`                 | -                                 | -                       |
+| Continue       | `.continue/mcpServers/mcp.json` | -                                 | -                       |
+| Goose          | -                               | -                                 | -                       |
+| Kilo Code      | `.kilo/kilo.json`               | -                                 | -                       |
+| OpenHands      | -                               | -                                 | -                       |
+| Qwen Code      | `.qwen/settings.json`           | -                                 | -                       |
+| Zed            | `.zed/settings.json`            | -                                 | -                       |
+| Crush          | `crush.json`                    | -                                 | -                       |
 
 Hook files require `multifile` or `full` mode. In `simple` mode, formatters
 preserve single-file output and report a compatibility warning. Cursor emits

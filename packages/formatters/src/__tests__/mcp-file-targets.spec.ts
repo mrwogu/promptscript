@@ -43,7 +43,7 @@ function compile(
 const TARGETS = FormatterRegistry.list().filter((target) => compile(target, {}).file !== undefined);
 
 /** How each target says that a server is off. A target which is not here leaves it out. */
-const WRITES_OFF = ['antigravity', 'cline', 'crush', 'factory', 'kilo', 'roo', 'windsurf', 'zed'];
+const WRITES_OFF = ['antigravity', 'crush', 'factory', 'kilo', 'roo', 'windsurf', 'zed'];
 
 /** The key of the servers in the file, where it is not `mcpServers`. */
 const SERVER_KEYS: Record<string, string> = { crush: 'mcp', github: 'servers' };
@@ -79,6 +79,20 @@ it.each([
 
   const file = output.additionalFiles?.find((candidate) => candidate.path === path);
   expect(file?.retiredOutputFiles?.map((retired) => retired.path)).toEqual([before]);
+});
+
+it.each([
+  ['cline', '.cline/cline_mcp_settings.json'],
+  ['goose', '.goose/mcp_config.json'],
+  ['openhands', '.openhands/mcp_config.toml'],
+])('should write no MCP file for %s and name the old one', (target, before) => {
+  const output = FormatterRegistry.get(target)!.format(program({}), { version: 'full' });
+
+  expect(output.additionalFiles?.some((file) => file.path === before)).not.toBe(true);
+  expect(output.retiredOutputFiles?.map((retired) => retired.path)).toEqual([before]);
+  expect(getResourceCapabilityWarnings(program({}), target, 'full')).toEqual([
+    expect.objectContaining({ suggestion: expect.stringContaining('Add the servers to') }),
+  ]);
 });
 
 describe.each(TARGETS)('the MCP file of %s', (target) => {
