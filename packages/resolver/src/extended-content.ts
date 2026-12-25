@@ -10,7 +10,9 @@ import {
   skillReferenceFiles,
   skillSeals,
   TEXT_PARTS,
+  textField,
   textList,
+  textPartSpans,
 } from '@promptscript/core';
 import type {
   Block,
@@ -41,6 +43,13 @@ const APPENDED_CONTENT = '__appendedContent';
  * joined text has one location, so it does not tell where the texts of a parent end.
  */
 const INHERITED_CONTENT = '__inheritedContent';
+
+/**
+ * What the body of a `SKILL.md` is compared with when a later layer reads the file again: the
+ * contents which the skill can have `before` the file, without the appended texts, and the
+ * appended texts which the body already has.
+ */
+const REPLACED_TEXT = '__replacedText';
 
 /**
  * The paths in `references` which `@extend` blocks and phases added, so they stay when the
@@ -104,10 +113,96 @@ function ownAppendedText(skill: Record<string, Value>, file: string): string {
   return appended.value.slice(typeof inherited === 'string' ? inherited.length : 0);
 }
 
-/** The body of `SKILL.md` with the appended texts of the skill after it. */
-export function withAppendedContent(body: TextContent, skill: Record<string, Value>): TextContent {
-  const appended = appendedContent(skill);
-  return appended ? joinSkillText(body, appended) : body;
+/** Whether two texts are the same without the line ends and the white space around them. */
+export function isSameText(left: Value | undefined, right: Value | undefined): boolean {
+  const [a, b] = [left, right].map((value) => textField(value)?.replaceAll('\r\n', '\n').trim());
+  return a !== undefined && a === b;
+}
+
+interface ReplacedText {
+  readonly file: string;
+  readonly before: readonly string[];
+  readonly appended: string;
+}
+
+/** The content of the skill without the appended texts. */
+function textBefore(skill: Record<string, Value>): string {
+  const text = textField(skill['content']) ?? '';
+  const appended = appendedContent(skill)?.value ?? '';
+  return (text.endsWith(appended) ? text.slice(0, text.length - appended.length) : text).trimEnd();
+}
+
+/** Whether the skill has appended texts and no other content, so a `SKILL.md` can still give it. */
+export function hasOnlyAppendedContent(skill: Record<string, Value>): boolean {
+  return appendedContent(skill) !== undefined && textBefore(skill) === '';
+}
+
+/** What a layer below recorded when it read this `SKILL.md` for the skill. */
+function replacedText(skill: Record<string, Value>, file: string): ReplacedText | undefined {
+  const content = skill['content'];
+  if (!isTextContent(content) || content.loc.file !== file) return undefined;
+  const record = skill[REPLACED_TEXT] as unknown as ReplacedText | null | undefined;
+  return record?.file === file ? record : { file, before: [], appended: '' };
+}
+
+/**
+ * The start of the appended texts which the body of a `SKILL.md` already has. A body has them only
+ * when it is the whole text of the skill, with or without what `source` appends.
+ *
+ * @param bodies - The body with and without the values of its params
+ */
+function appendedInBody(
+  bodies: readonly string[],
+  { before, appended: known }: ReplacedText,
+  skill: Record<string, Value>,
+  source: string
+): string {
+  const appended = appendedContent(skill)?.value ?? '';
+  const own = ownAppendedText(skill, source);
+  const inherited = appended.slice(0, appended.length - own.length);
+  const isWhole = (texts: string): boolean =>
+    before.some((text) => bodies.some((body) => isSameText(`${text}\n\n${texts}`, body)));
+  const found = [appended, inherited].find((texts) => texts.trim() !== '' && isWhole(texts));
+  return found ?? (appended.startsWith(known) ? known : '');
+}
+
+/** The text without its first `length` characters and without the parts which are in them. */
+function textAfter(text: TextContent, length: number): TextContent {
+  if (length === 0) return text;
+  const parts = [...textPartSpans(text.loc[TEXT_PARTS] ?? [], text.value)]
+    .filter(({ start }) => start >= length)
+    .map(({ part }) => part);
+  const value = text.value.slice(length).trimStart();
+  return { ...text, value, loc: { ...text.loc, [TEXT_PARTS]: parts } };
+}
+
+/**
+ * The content of a skill with a `SKILL.md`: its body with the appended texts after it. The ones
+ * which the body already has are not added again.
+ *
+ * @param body - The body with the values of its params
+ * @param written - The body as the file has it
+ * @param imported - The bodies of the `SKILL.md` which this one replaces
+ * @param source - The file which is resolved
+ */
+export function withFileBody(
+  { body, written }: { readonly body: TextContent; readonly written: string },
+  skill: Record<string, Value>,
+  imported: readonly string[],
+  source: string
+): Record<string, Value> {
+  const { file } = body.loc;
+  const own = hasOnlyAppendedContent(skill) && imported.length > 0 ? [] : [textBefore(skill)];
+  const first = { file, before: [...new Set([...own, ...imported])], appended: '' };
+  const replaced = replacedText(skill, file) ?? first;
+  const appended = appendedInBody([body.value, written], replaced, skill, source);
+  const all = appendedContent(skill);
+  const rest = all && textAfter(all, appended.length);
+  const isRecorded = appended !== '' || replaced.before.some((text) => text !== '');
+  return {
+    content: rest?.value ? joinSkillText(body, rest) : body,
+    [REPLACED_TEXT]: isRecorded ? { file, before: [...replaced.before], appended } : null,
+  };
 }
 
 /** Record the paths which an `@extend` or a composition added to the `references` of the skill. */

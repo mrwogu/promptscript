@@ -135,7 +135,8 @@ for the skill. Now they are added. When an imported parent seals `content`, this
 another name.
 
 The phases of a skill with a `SKILL.md` were lost, because the body of the file replaced them. Now they
-follow the body.
+follow the body. They are not added again when the body is the whole text of the imported skill with
+its phases.
 
 `prs compile` stops when it would write the phases into the `SKILL.md` they were added to. This can happen
 for a skill in `.agents/skills`, which is a source, when a target such as Codex writes its skills there

@@ -121,7 +121,7 @@ describe('phases of a parent and a SKILL.md of the project', () => {
 
       expect(inherited).toMatch(/phase$|appended$/);
       expect(await resolve(syntax, parent, project, 'other')).toContain(ERROR);
-      expect(await resolve(syntax, parent, project, inherited)).toContain(inherited);
+      expect(await resolve(syntax, parent, project, inherited)).toBe(inherited);
     }
   );
 
@@ -132,7 +132,8 @@ describe('phases of a parent and a SKILL.md of the project', () => {
 
       const found = await resolve(syntax, parent, place(block(SEALED, 'q')), inherited);
 
-      expect(found).toContain(inherited);
+      expect(found.split('\n\n## Phase').length).toBe(inherited.split('\n\n## Phase').length + 1);
+      expect(found.startsWith(inherited)).toBe(true);
       expect(found).toMatch(/project phase$/);
     }
   );
@@ -156,7 +157,7 @@ describe('phases of a parent and a SKILL.md of the project', () => {
 
     expect(await resolve('1.7.0', 'a phase', below(own), 'other')).toMatch(/^other\n\n/);
     const found = await resolve('1.7.0', 'a phase', below(own), inherited);
-    expect(found).toContain(`${inherited}\n\nmine\n\n`);
+    expect(found.startsWith(`${inherited}\n\nmine\n\n`)).toBe(true);
     expect(found).toMatch(/project phase$/);
   });
 });

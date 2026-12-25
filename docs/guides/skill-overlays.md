@@ -312,7 +312,9 @@ later layer can still pass their values.
 The phases of an [inline `@use`](skill-composition.md) follow the same rule. They stop with this error
 when the block names an inherited or imported skill that seals `content` or `allowedTools`. A skill which
 seals its own values in the same file still gets the phases, also after the body of its `SKILL.md`. A block
-above an `@inherit` can also add phases to a skill which only your own files seal.
+above an `@inherit` can also add phases to a skill whose `content` only your own files seal, in syntax
+`1.5.0` or later. In `1.4.0` this is an error, and so is a phase which adds a tool to a sealed
+`allowedTools` in any syntax.
 
 ### Rules
 

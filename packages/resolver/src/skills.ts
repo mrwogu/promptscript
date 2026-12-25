@@ -60,7 +60,9 @@ import {
   appendedContent,
   hasReplacedContent,
   withAddedReferences,
-  withAppendedContent,
+  hasOnlyAppendedContent,
+  isSameText,
+  withFileBody,
   hasListsOf,
   recordListsFile,
   withoutOwnPhases,
@@ -2888,11 +2890,6 @@ const NEUTRAL_VALUES: readonly [string, (value: Value) => boolean][] = [
   ['disableModelInvocation', (value) => value === false],
 ];
 
-function isSameText(left: Value | undefined, right: Value | undefined): boolean {
-  const [a, b] = [left, right].map((value) => textField(value)?.replaceAll('\r\n', '\n').trim());
-  return a !== undefined && a === b;
-}
-
 /** The tools of a text like `Read, Bash(git log)`. A space inside brackets does not end a name. */
 function splitTools(text: string): string[] {
   const names = [''];
@@ -3288,7 +3285,9 @@ function withFileValues(
   rawContent: string,
   skillMdPath: string,
   fill: SkillFill,
-  composed: boolean
+  { sourceFile }: NativeSkillPass,
+  composed: boolean,
+  imported: readonly string[]
 ): Record<string, Value> {
   const updatedSkill: Record<string, Value> = { ...skill };
   const readsBody = !hasReplacedContent(skill);
@@ -3299,7 +3298,8 @@ function withFileValues(
   // @extend is an overlay on it, so it stays, and what one appended goes after it.
   if (parsed.content && readsBody) {
     const body = filledBody(parsed, rawContent, skillMdPath, fill);
-    updatedSkill['content'] = withAppendedContent(body, skill);
+    const texts = { body, written: parsed.content };
+    Object.assign(updatedSkill, withFileBody(texts, skill, imported, sourceFile));
   }
 
   // Use native description only as fallback when not set in .prs
@@ -3465,6 +3465,35 @@ async function addSkillResources(
   }));
 }
 
+/**
+ * The body of the SKILL.md which the skill has without the one at `path`, as it is written and with
+ * the values of its params. Only the text of a skill with phases is compared with it.
+ */
+async function importedBodies(
+  skillName: string,
+  skill: Record<string, Value>,
+  path: string,
+  pass: NativeSkillPass
+): Promise<string[]> {
+  if (appendedContent(skill) === undefined) return [];
+  // A library does not read the file of the registry when the project has one
+  const fallback = hasOnlyAppendedContent(skill)
+    ? resolve(pass.registryPath, '@skills', skillName, 'SKILL.md')
+    : null;
+  const source = nativeSkillFile(skill) ?? fallback;
+  if (source === null || source === path || !(await fileExists(source))) return [];
+  const rawContent = await readSkillFile(source, pass.logger);
+  if (rawContent === undefined) return [];
+  try {
+    const parsed = parseSkillMd(rawContent, source);
+    const fill = fillOfSkill(skillName, skill, parsed, pass);
+    return [parsed.content, filledText(parsed.content, parsed, fill)];
+  } catch {
+    // The file is replaced, so its errors are none of this skill
+    return [];
+  }
+}
+
 /** The skill filled from its SKILL.md. Undefined when the file is not the source of the skill. */
 async function fillFromSkillFile(
   skillName: string,
@@ -3491,7 +3520,8 @@ async function fillFromSkillFile(
 
   const composed = skillName === pass.picked;
   const fill = fillOfSkill(skillName, skill, parsed, pass);
-  const updated = withFileValues(skill, parsed, rawContent, path, fill, composed);
+  const imported = await importedBodies(skillName, skill, path, pass);
+  const updated = withFileValues(skill, parsed, rawContent, path, fill, pass, composed, imported);
   const rawFrontmatter = await frontmatterOfSkill(skillName, skill, parsed, path, pass);
   if (rawFrontmatter) updated['__rawFrontmatter'] = rawFrontmatter.text;
   if (parsed.license !== undefined && !skill['license']) updated['license'] = parsed.license;
