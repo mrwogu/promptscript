@@ -1099,6 +1099,8 @@ policies:
 
 Policy kinds: `layer-boundary` (controls layer distance), `property-protection`
 (prevents overriding specific properties), `registry-allowlist` (restricts extension sources).
+A policy knows a registry file by where the resolver got it, by `@name` or repository address, not by
+the folders of its disk path.
 Severity: `error` (fails validation) or `warning` (reported only).
 Skip with `--skip-policies` during development (never in CI).
 

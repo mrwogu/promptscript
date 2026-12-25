@@ -61,16 +61,16 @@ function aliasPlace(entry: string | RegistryAliasEntry): AliasPlace {
 }
 
 /**
- * The place of a name which the declaring config defines. An alias which the project
- * redefines counts for what a policy protects.
+ * The places of a name which the declaring config defines, none when it does not. An alias
+ * which the project redefines is a second place for what a policy protects, with its own
+ * root.
  */
-function ownAlias(scope: MatchScope, name: string, match: AddressMatch): AliasPlace | undefined {
-  if (!Object.hasOwn(scope.registries, name)) return undefined;
+function ownPlaces(scope: MatchScope, name: string, match: AddressMatch): AliasPlace[] {
+  if (!Object.hasOwn(scope.registries, name)) return [];
   const declared = aliasPlace(scope.registries[name]!);
   const redefined = scope.projectRegistries ?? {};
-  if (match === 'every' || !Object.hasOwn(redefined, name)) return declared;
-  const { addresses } = aliasPlace(redefined[name]!);
-  return { ...declared, addresses: new Set([...declared.addresses, ...addresses]) };
+  if (match === 'every' || !Object.hasOwn(redefined, name)) return [declared];
+  return [declared, aliasPlace(redefined[name]!)];
 }
 
 function covers(
@@ -126,8 +126,12 @@ export function isFromRegistry(
   if (!entry.startsWith('@')) {
     return addresses !== undefined && covers(addressesOf(entry, scope), addresses, match);
   }
-  const alias = ownAlias(scope, entry, match);
-  if (alias) return addresses !== undefined && covers(alias.addresses, addresses, match);
+  const places = ownPlaces(scope, entry, match);
+  if (places.length > 0) {
+    return (
+      addresses !== undefined && places.some((place) => covers(place.addresses, addresses, match))
+    );
+  }
   return registryFolder(origin, scope, match) === entry;
 }
 
@@ -154,11 +158,12 @@ export function patternNames(
   );
   names.push(...(match === 'every' ? [addressed] : addressed.map((name) => [name])));
   for (const name of Object.keys(scope.registries)) {
-    const alias = ownAlias(scope, name, match)!;
-    if (!covers(alias.addresses, repository.addresses, match)) continue;
-    const inRoot = alias.root !== '' && repository.path.startsWith(`${alias.root}/`);
-    const path = inRoot ? repository.path.slice(alias.root.length + 1) : repository.path;
-    names.push([`${name}/${path}`]);
+    for (const alias of ownPlaces(scope, name, match)) {
+      if (!covers(alias.addresses, repository.addresses, match)) continue;
+      const inRoot = alias.root !== '' && repository.path.startsWith(`${alias.root}/`);
+      const path = inRoot ? repository.path.slice(alias.root.length + 1) : repository.path;
+      names.push([`${name}/${path}`]);
+    }
   }
   return names;
 }

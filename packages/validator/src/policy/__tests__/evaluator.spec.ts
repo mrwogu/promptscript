@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { Block, ObjectContent, Program } from '@promptscript/core';
+import type { Block, ObjectContent, PolicyDefinition, Program } from '@promptscript/core';
 import { OriginRecord, POLICY_SCOPE } from '@promptscript/core';
 import { evaluatePolicies } from '../evaluator.js';
 
@@ -369,6 +369,11 @@ describe('evaluatePolicies – property-protection', () => {
     ['@co*/*', '@core/lint.prs', 1],
     ['*', '@core/lint.prs', 1],
     ['@*', 'project/lint.prs', 0],
+    ['{@core/*,@platform/*}', '@platform/lint.prs', 1],
+    ['{@core,@platform}/*', '@core/sec/lint.prs', 1],
+    ['{@core/*,@platform/*}', '@team/lint.prs', 0],
+    ['@core/', '@core/sec/lint.prs', 1],
+    ['@core/lint/', '@core/lint.prs', 1],
     ['*', '/project/lint.prs', 1],
   ])('matches %s against a skill defined in %s', (pattern, file, expected) => {
     const skill = { __baseSource: file, __layerTrace: [change('/project/local.prs')] };

@@ -18,6 +18,7 @@ import { LockfileDependency } from '@promptscript/core';
 import { Logger } from '@promptscript/core';
 import { normalizeBlockAliases } from '@promptscript/core';
 import type { ObjectContent } from '@promptscript/core';
+import { OriginRecord } from '@promptscript/core';
 import type { ParamArgument } from '@promptscript/core';
 import type { ParamDefinition } from '@promptscript/core';
 import type { PathReference } from '@promptscript/core';
@@ -616,6 +617,7 @@ export interface ResolvedAST {
     canonicalAst: CanonicalProgram | null;
     dependencies?: string[];
     errors: ResolveError[];
+    origins?: OriginRecord;
     provenance: ProvenanceTrace;
     sources: string[];
 }
@@ -667,6 +669,10 @@ export interface ResolverOptions extends LoaderOptions {
     logger?: Logger;
     readOnly?: boolean;
     referenceRoots?: Record<string, string[]>;
+    registryRepository?: {
+        directory: string;
+        urls: readonly string[];
+    };
     skills?: NativeSkillOptions;
     skillTargets?: Record<string, string>;
     vendorDir?: string;

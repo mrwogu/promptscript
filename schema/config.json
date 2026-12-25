@@ -1575,7 +1575,7 @@
           "items": {
             "type": "string"
           },
-          "description": "Ordered list of layers from base to leaf"
+          "description": "Registry names or addresses, ordered from base to leaf"
         },
         "maxDistance": {
           "type": "number",
@@ -1628,7 +1628,7 @@
         },
         "targetPattern": {
           "type": "string",
-          "description": "Glob pattern for target skills (e.g., '@core/*'). If omitted, applies to all."
+          "description": "Glob for the files whose skills are protected, by registry name, address or project path (e.g., '@core/*'). Braces are allowed, \"!\" is not. If omitted, applies to all."
         }
       },
       "required": [
@@ -1665,7 +1665,7 @@
           "items": {
             "type": "string"
           },
-          "description": "List of allowed registry prefixes"
+          "description": "Allowed registry names (e.g., '@core') or repository addresses"
         }
       },
       "required": [

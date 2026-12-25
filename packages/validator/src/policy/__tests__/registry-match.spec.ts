@@ -66,6 +66,21 @@ describe('isFromRegistry', () => {
     expect(isFromRegistry(fetched('a.prs', company), '@company', redefined)).toBe(true);
   });
 
+  it.each([
+    ['its address', 'evil.test/o/r', 'rules'],
+    ['the declared address', company, 'rules'],
+    ['no', company, ''],
+  ])('names a file of a redefined alias by the root for %s', (_case, address, root) => {
+    const redefined = {
+      ...scope,
+      projectRegistries: { '@company': { url: `https://${address}`, root } },
+    };
+    const origin = fetched(root ? `${root}/sec/a.prs` : 'sec/a.prs', address);
+
+    expect(patternNames(origin, redefined, 'some')).toContainEqual(['@company/sec/a.prs']);
+    expect(isFromRegistry(origin, '@company', redefined, 'some')).toBe(true);
+  });
+
   it('never accepts a local file', () => {
     expect(isFromRegistry({ kind: 'local', path: '@company/a.prs' }, '@company', scope)).toBe(
       false

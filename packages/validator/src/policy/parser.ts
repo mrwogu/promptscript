@@ -191,7 +191,14 @@ function validatePropertyProtection(
   }
   const policy: PropertyProtectionPolicy = { ...base, kind: 'property-protection', properties };
   const targetPattern = own(raw, 'targetPattern');
-  if (typeof targetPattern === 'string') policy.targetPattern = targetPattern;
+  if (typeof targetPattern === 'string') {
+    // A negation would protect every skill but the named ones, in silence
+    if (/(?:^|[{,])!/.test(targetPattern)) {
+      bad('"targetPattern" cannot negate with "!". List the folders to protect, such as {a,b}/*');
+      return null;
+    }
+    policy.targetPattern = targetPattern;
+  }
   return policy;
 }
 

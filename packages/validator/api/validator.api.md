@@ -13,6 +13,7 @@ import type { GovernanceConfig } from '@promptscript/core';
 import { Lockfile } from '@promptscript/core';
 import type { Logger } from '@promptscript/core';
 import type { ModelsConfig } from '@promptscript/core';
+import { OriginRecord } from '@promptscript/core';
 import { PolicyDefinition } from '@promptscript/core';
 import { PolicySubject } from '@promptscript/core';
 import { PolicyViolation } from '@promptscript/core';
@@ -137,7 +138,7 @@ export const duplicateSkills: ValidationRule;
 export const emptyBlock: ValidationRule;
 
 // @public
-export function evaluatePolicies(policies: PolicyDefinition[], ast: Program): PolicyViolation[];
+export function evaluatePolicies(policies: PolicyDefinition[], ast: Program, record?: OriginRecord): PolicyViolation[];
 
 // @public
 export function evaluatePromptPolicies(policies: readonly PolicyDefinition[], subjects: readonly PolicySubject[], context?: PolicyContext, scope?: PromptPolicyScope): PolicyViolation[];
@@ -278,6 +279,7 @@ export interface RuleContext {
     ast: Program;
     canonicalAst?: CanonicalProgram;
     config: ValidatorConfig;
+    origins?: OriginRecord;
     report: (msg: Omit<ValidationMessage, 'ruleId' | 'ruleName' | 'severity'> & {
         severity?: Severity;
     }) => void;
@@ -358,7 +360,7 @@ export class Validator {
     getRules(): ValidationRule[];
     removeRule(ruleNameOrId: string): boolean;
     updateConfig(partial: Partial<ValidatorConfig>): void;
-    validate(input: ProgramInput): ValidationResult;
+    validate(input: ProgramInput, origins?: OriginRecord): ValidationResult;
 }
 
 // @public (undocumented)

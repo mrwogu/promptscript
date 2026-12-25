@@ -55,6 +55,9 @@ export interface AgentProvenance {
     source: string;
 }
 
+// @public
+export function anyTransport(address: string): string;
+
 // @internal
 export function appendSkillContent(target: Block, merged: BlockContent, path: readonly string[], ext: ExtendBlock): BlockContent;
 
@@ -672,6 +675,14 @@ export type CustomTarget = string & {
 // @public
 export function customTarget(name: string): CustomTarget;
 
+// @public
+export type DeclaredRegistry = {
+    directory: string;
+} | {
+    urls: readonly string[];
+    path: string;
+};
+
 // @internal
 export function dedentLines(lines: readonly string[]): string[];
 
@@ -709,6 +720,12 @@ export interface DefaultFeatureProfile {
 
 // @public
 export type DefaultOutputPathMap = Readonly<Record<KnownTarget, string>> & Readonly<Record<string, string>>;
+
+// @public
+export const DEFINITION_BASES_KEY = "__definitionBases";
+
+// @internal
+export function definitionBases(skill: Record<string, unknown>): string[];
 
 // @public
 export function describeYamlError(error: unknown, place?: string): string;
@@ -1355,6 +1372,25 @@ export class FileNotFoundError extends ResolveError {
     constructor(path: string, location?: SourceLocation);
     readonly path: string;
 }
+
+// @public
+export type FileOrigin =
+/** A file of the project, or any file outside a registry. `path` is relative to the project */
+    {
+    kind: 'local';
+    path: string;
+}
+/** A file of the configured registry. `path` starts at the registry root */
+| {
+    kind: 'registry';
+    path: string;
+    repository?: RepositoryPlace;
+}
+/** A file fetched from a Git repository, or its vendored copy */
+| {
+    kind: 'repository';
+    repository: RepositoryPlace;
+};
 
 // @internal
 export function findAgentConflicts(target: Program, source: Program, sourceImportPath: string, importLocation?: SourceLocation): AgentConflict[];
@@ -3576,6 +3612,27 @@ export interface OpenRouterModelEntry {
 export type OpenRouterPricing = Pick<ModelPricing, 'inputUsdPerMillion' | 'outputUsdPerMillion'>;
 
 // @public
+export class OriginRecord {
+    constructor(options?: OriginRecordOptions);
+    addRepository(directory: string, urls: readonly string[]): void;
+    of(file: string): FileOrigin | undefined;
+    reads(declared: DeclaredRegistry): boolean;
+    get registries(): RegistriesConfig;
+}
+
+// @public
+export interface OriginRecordOptions {
+    fetchedDirectories?: readonly string[];
+    projectRoot?: string;
+    registries?: RegistriesConfig;
+    registryDirectory?: string;
+    registryRepository?: {
+        directory: string;
+        urls: readonly string[];
+    };
+}
+
+// @public
 export const OUTPUT_RESOURCE_KINDS: readonly OutputResourceKind[];
 
 // @public
@@ -3804,10 +3861,22 @@ export function plainFields(input: ObjectContent): Record<string, Value>;
 export function plainValue(value: Value): Value;
 
 // @public
+export const POLICY_SCOPE: unique symbol;
+
+// @public
+export function policyAddress(entry: string): string;
+
+// @public
 export type PolicyDefinition = LayerBoundaryPolicy | PropertyProtectionPolicy | RegistryAllowlistPolicy | RequiredMetadataPolicy | RiskFloorPolicy | ModelAllowlistPolicy | RequiredApprovalsPolicy | RequiredEvalsPolicy | ContentRulesPolicy | MaxExperimentWeightPolicy;
 
 // @public
 export type PolicyKind = 'layer-boundary' | 'property-protection' | 'registry-allowlist' | 'required-metadata' | 'risk-floor' | 'model-allowlist' | 'required-approvals' | 'required-evals' | 'content-rules' | 'max-experiment-weight';
+
+// @public
+export interface PolicyScope {
+    registries: RegistriesConfig;
+    registry?: DeclaredRegistry;
+}
 
 // @public
 export type PolicySeverity = 'error' | 'warning';
@@ -4391,6 +4460,9 @@ export function recordCreatedReferenceSources(before: Block, after: Block, file:
 export function recordOverrideReferenceSources(before: readonly Block[], after: readonly Block[], file: string): Block[];
 
 // @internal
+export function recordRedefinedSkills(before: Block[], after: Block[], source: string, incoming?: Block[]): Block[];
+
+// @internal
 export function refuseUrl(url: string | URL, options: UrlRuleOptions): string | undefined;
 
 // @public
@@ -4484,6 +4556,15 @@ export function replacePathTokens(text: string, values: PathTokenValues): {
 
 // @internal
 export function repositionNode<T extends object>(before: unknown, after: T, source: SourceLocation | undefined): T;
+
+// @public
+export function repositoryAddress(url: string): string;
+
+// @public
+export interface RepositoryPlace {
+    addresses: string[];
+    path: string;
+}
 
 // @public
 export interface RequiredApproval {
@@ -4600,6 +4681,12 @@ export interface ScalarValueNode extends CanonicalNode {
     readonly type: 'ScalarValueNode';
     // (undocumented)
     readonly value: PrimitiveValue;
+}
+
+// @public
+export interface ScopedPolicy {
+    // (undocumented)
+    [POLICY_SCOPE]?: PolicyScope;
 }
 
 // @internal
@@ -4724,6 +4811,7 @@ export interface SkillDefinition {
 export interface SkillLayerEntry {
     // (undocumented)
     action: string;
+    bases?: string[];
     // (undocumented)
     property: string;
     // (undocumented)
@@ -4816,6 +4904,11 @@ export interface SourceRange {
     // (undocumented)
     start: SourceLocation;
 }
+
+// @internal
+export function sourceUrls(entry: {
+    gitUrl?: string;
+} | undefined, ...urls: (string | undefined)[]): string[];
 
 // @internal
 export function splitImportVersion(reference: string): VersionedImport;

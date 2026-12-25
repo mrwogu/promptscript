@@ -60,9 +60,8 @@ export const DEFINITION_BASES_KEY = '__definitionBases';
  */
 export function definitionBases(skill: Record<string, unknown>): string[] {
   const recorded = skill[DEFINITION_BASES_KEY];
-  if (Array.isArray(recorded)) return recorded.filter((file) => typeof file === 'string');
-  const base = skill['__baseSource'];
-  return typeof base === 'string' ? [base] : [];
+  const bases: unknown[] = Array.isArray(recorded) ? recorded : [];
+  return [...new Set([...bases, skill['__baseSource']])].filter((file) => typeof file === 'string');
 }
 
 /**
@@ -199,42 +198,67 @@ function traceOf(skill: Record<string, Value>): Value[] {
   return Array.isArray(trace) ? trace : [];
 }
 
+function phaseSources(skill: Record<string, Value>): string[] {
+  const phases = skill['__composedFrom'];
+  return Array.isArray(phases) ? phases.map((phase) => (phase as { source: string }).source) : [];
+}
+
+/**
+ * The files a change of a property comes from: the statement, or for a skill which it only
+ * passes on, the files which define that skill and the ones which changed the property.
+ */
+function changeSources(
+  incoming: Record<string, Value> | undefined,
+  property: string,
+  source: string
+): string[] {
+  if (!incoming) return [source];
+  const changes = traceOf(incoming) as unknown as SkillLayerEntry[];
+  const files = [
+    ...definitionBases(incoming),
+    ...phaseSources(incoming),
+    ...changes.filter((entry) => entry.property === property).map((entry) => entry.source),
+  ];
+  return files.length > 0 ? [...new Set(files)] : [source];
+}
+
 /** A skill which a later statement of another file writes again. */
 function redefinedSkill(
   old: Record<string, Value>,
   now: Record<string, Value>,
-  source: string
+  source: string,
+  incoming: Record<string, Value> | undefined
 ): Record<string, Value> {
   const previous = definitionBases(old);
   const changed = [...new Set([...Object.keys(old), ...Object.keys(now)])].filter(
     (key) => !isInternalSkillKey(key) && written(old, key) !== written(now, key)
   );
-  const phases = Array.isArray(old['__composedFrom']) ? old['__composedFrom'] : [];
-  const lost = now['__composedFrom'] === undefined ? phases : [];
-  const bases = [
-    ...new Set([
-      ...previous,
-      ...definitionBases(now),
-      ...lost.map((phase) => (phase as { source: string }).source),
-    ]),
-  ];
+  const lost = now['__composedFrom'] === undefined ? phaseSources(old) : [];
+  // A change made to the skill before stays one of the phases which the statement loses
+  const before = traceOf(old).map((entry) => {
+    const { bases } = entry as unknown as SkillLayerEntry;
+    return bases && lost.length > 0
+      ? ({ ...(entry as object), bases: [...new Set([...bases, ...lost])] } as unknown as Value)
+      : entry;
+  });
   const known = new Set(traceOf(old).map((entry) => JSON.stringify(entry)));
   const trace = [
-    ...traceOf(old),
+    ...before,
     ...traceOf(now).filter((entry) => !known.has(JSON.stringify(entry))),
-    ...changed.map((property) => ({
-      property,
-      source,
-      ...(now[property] === undefined
-        ? { strategy: 'replace', action: 'negated' }
-        : { strategy: 'replace', action: 'replaced' }),
-      bases: previous,
-    })),
+    ...changed.flatMap((property) =>
+      changeSources(incoming, property, source).map((file) => ({
+        property,
+        source: file,
+        strategy: 'replace',
+        action: now[property] === undefined ? 'negated' : 'replaced',
+        bases: [...new Set([...previous, ...lost])],
+      }))
+    ),
   ];
   return {
     ...now,
     ...(trace.length > 0 && { __layerTrace: trace as unknown as Value }),
-    [DEFINITION_BASES_KEY]: bases,
+    [DEFINITION_BASES_KEY]: [...new Set([...previous, ...definitionBases(now), ...lost])],
   };
 }
 
@@ -246,19 +270,29 @@ function redefinedSkill(
  * @param before - Blocks before the statement
  * @param after - Blocks after it
  * @param source - File of the statement
+ * @param incoming - Blocks which the statement brings from other files
  *
  * @internal Used by the resolvers.
  */
-export function recordRedefinedSkills(before: Block[], after: Block[], source: string): Block[] {
+export function recordRedefinedSkills(
+  before: Block[],
+  after: Block[],
+  source: string,
+  incoming: Block[] = []
+): Block[] {
   const previous = before.find(isSkillsBlock)?.content.properties;
   if (!previous) return after;
+  const brought = incoming.find(isSkillsBlock)?.content.properties ?? {};
+  const own = (skills: Record<string, Value>, name: string): Value | undefined =>
+    Object.hasOwn(skills, name) ? skills[name] : undefined;
   return after.map((block) => {
     if (!isSkillsBlock(block)) return block;
     const properties = Object.fromEntries(
       Object.entries(block.content.properties).map(([name, now]): [string, Value] => {
-        const old = Object.hasOwn(previous, name) ? previous[name] : undefined;
+        const old = own(previous, name);
         if (old === now || !isSkill(old) || !isSkill(now)) return [name, now];
-        return [name, redefinedSkill(old, now, source)];
+        const passed = own(brought, name);
+        return [name, redefinedSkill(old, now, source, isSkill(passed) ? passed : undefined)];
       })
     );
     return { ...block, content: { ...block.content, properties } };

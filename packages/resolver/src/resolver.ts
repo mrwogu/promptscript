@@ -1638,7 +1638,8 @@ export class Resolver {
                   localFile: ast.loc.file,
                 })
               ),
-              resolvedParent.loc.file
+              resolvedParent.loc.file,
+              resolvedParent.blocks
             )
           : recordRedefinedSkills(resolvedParent.blocks, inherited.blocks, ast.loc.file);
         if (parentWins) {

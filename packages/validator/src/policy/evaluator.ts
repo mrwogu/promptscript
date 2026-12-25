@@ -5,7 +5,6 @@ import type {
   PropertyProtectionPolicy,
   RegistryAllowlistPolicy,
   Program,
-  Value,
 } from '@promptscript/core';
 import {
   definitionBases,
@@ -13,7 +12,7 @@ import {
   type FileOrigin,
   type OriginRecord,
 } from '@promptscript/core';
-import { minimatch } from 'minimatch';
+import { braceExpand, minimatch } from 'minimatch';
 import { blockEntries } from '../rules/skill-fields.js';
 import {
   isFromRegistry,
@@ -100,11 +99,18 @@ function matchesPattern(
 ): boolean {
   const origin = origins.of(file);
   const groups = origin ? patternNames(origin, origins.scope, match) : [[file]];
-  const named = withoutExtension(pattern);
-  const glob = named.includes('/') ? named.replace(/\/\*$/, '/**') : `${named}/**`;
-  return groups.some((names) =>
-    names.every((name) => minimatch(withoutExtension(name), glob, { dot: true }))
+  const globs = braceExpand(pattern).map(globOf);
+  return globs.some((glob) =>
+    groups.some((names) =>
+      names.every((name) => minimatch(withoutExtension(name), glob, { dot: true }))
+    )
   );
+}
+
+/** A pattern without braces, as the glob which the names of a file match. */
+function globOf(pattern: string): string {
+  const named = withoutExtension(pattern.replace(/\/+$/, ''));
+  return named.includes('/') ? named.replace(/\/\*$/, '/**') : `${named}/**`;
 }
 
 /** Whether a file of a registry, as a resolver read it, is one the pattern accepts. */

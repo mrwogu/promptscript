@@ -394,3 +394,24 @@ describe('parsePolicies', () => {
     });
   });
 });
+
+describe('parsePolicies: a negated targetPattern', () => {
+  const policy = (targetPattern: string): unknown => ({
+    name: 'p',
+    kind: 'property-protection',
+    severity: 'error',
+    properties: ['content'],
+    targetPattern,
+  });
+
+  it.each(['!@core/*', '{@core/*,!@team/*}'])('refuses %s', (targetPattern) => {
+    const result = parsePolicies([policy(targetPattern)]);
+
+    expect(result.policies).toEqual([]);
+    expect(result.errors).toEqual([expect.stringContaining('cannot negate')]);
+  });
+
+  it('keeps a pattern with a "!" inside a name', () => {
+    expect(parsePolicies([policy('@core/hey!')]).errors).toEqual([]);
+  });
+});

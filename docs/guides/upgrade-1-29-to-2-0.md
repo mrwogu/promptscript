@@ -10,15 +10,16 @@ description: Breaking changes in PromptScript 2.0 which can stop a project which
 A version range such as `^1.29.0` and the Docker tag `1` stay on 1.x. They do not get 2.0 or later
 fixes until you update them.
 
-| Change                                                                                        | You are affected when                                                                          |
-| --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| [Registry tokens go only over https](#registry-tokens-go-only-over-https)                     | a registry URL starts with `http://` and the registry needs a token                            |
-| [Some lockfiles need `prs lock` once](#some-lockfiles-need-prs-lock-once)                     | your project has its own `@skills` block and imports a registry skill with `references`        |
-| [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory) | you keep skills, commands or agents in `.agents` or in your `universalDir`                     |
-| [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)         | an `@extend` writes fields into a value which can only be text, such as `content` of a skill   |
-| [A seal holds for a local skill](#a-seal-holds-for-a-local-skill)                             | your `@skills` block has a skill with the name of an inherited or imported skill with `sealed` |
-| [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)             | an import has a version behind a `/`, or your files use syntax `1.6.0` or later                |
-| [`targetPattern` protects skills](#targetpattern-protects-skills)                             | a `property-protection` policy has a `targetPattern`                                           |
+| Change                                                                                                    | You are affected when                                                                          |
+| --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| [Registry tokens go only over https](#registry-tokens-go-only-over-https)                                 | a registry URL starts with `http://` and the registry needs a token                            |
+| [Some lockfiles need `prs lock` once](#some-lockfiles-need-prs-lock-once)                                 | your project has its own `@skills` block and imports a registry skill with `references`        |
+| [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory)             | you keep skills, commands or agents in `.agents` or in your `universalDir`                     |
+| [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)                     | an `@extend` writes fields into a value which can only be text, such as `content` of a skill   |
+| [A seal holds for a local skill](#a-seal-holds-for-a-local-skill)                                         | your `@skills` block has a skill with the name of an inherited or imported skill with `sealed` |
+| [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)                         | an import has a version behind a `/`, or your files use syntax `1.6.0` or later                |
+| [`targetPattern` protects skills](#targetpattern-protects-skills)                                         | a `property-protection` policy has a `targetPattern`                                           |
+| [Policies know a registry file by its registry name](#policies-know-a-registry-file-by-its-registry-name) | you have a `layer-boundary`, `property-protection` or `registry-allowlist` policy              |
 
 ## Check Your Project
 
@@ -151,3 +152,20 @@ With `@extend skills.review { content: "..." }` in `@team/overlay.prs`, on a ski
 Move the change into a file which matches the pattern, remove it, or narrow the pattern, for example
 to `@core/security/*`. The whole path after `@name` now counts: see
 [Property Protection](policy-engine.md#property-protection).
+
+## Policies Know a Registry File by Its Registry Name
+
+`layer-boundary`, `property-protection` and `registry-allowlist` read the registry of a file from
+where the resolver got it, not from the `@name` folders of its disk path. A file fetched from a Git
+repository, or vendored, now has a registry too. Run `prs validate` and check these cases:
+
+- A policy of a config which you `extends` names an alias which only your project, user or system
+  config defines. Define the alias in the config which declares the policy, or write the address,
+  such as `github.com/company/standards`.
+- A project folder named like a registry, such as `./@core`, is no longer that registry.
+- An `@override`, or a `@skills` block over an inherited skill, now counts as a change of each
+  property it changes. Remove the change, or take the property or the skill out of the policy.
+- A change by a file which is neither in the project nor in a registry is reported.
+- A `targetPattern` which starts with `!` is now an error. List what to protect, such as `{a,b}/*`.
+
+See [How Policies Know a Registry File](policy-engine.md#how-policies-know-a-registry-file).
