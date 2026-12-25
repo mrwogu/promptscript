@@ -258,6 +258,17 @@ interface ParsedBlockContent {
 
 const LOC_FIELD = 'under "loc"';
 
+/** The arrays and objects among the named nodes, undefined when there is none. */
+function containerNodes(
+  nodes: ReadonlyArray<[string, ValueNode | undefined]>
+): Record<string, ValueNode> | undefined {
+  const containers = nodes.filter(
+    (entry): entry is [string, ValueNode] =>
+      entry[1]?.type === 'ArrayValueNode' || entry[1]?.type === 'ObjectValueNode'
+  );
+  return containers.length > 0 ? Object.fromEntries(containers) : undefined;
+}
+
 function fieldNames(entries: readonly BlockEntry[]): string[] {
   return entries.flatMap((entry) => (entry.type === 'FieldEntry' ? [entry.name] : []));
 }
@@ -307,6 +318,30 @@ function firstToken(node: CstNode): IToken {
   return first!;
 }
 
+/** True for the type of a parameter as an ordinary value holds it. */
+function isParamTypeValue(value: unknown): boolean {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'type' in value &&
+    value.type === 'TypeExpression' &&
+    'kind' in value &&
+    value.kind !== 'range'
+  );
+}
+
+/** Why the entries of `params` are not a parameter list. Nothing is wrong with an empty one. */
+function unreadParamsMessage(entries: ReadonlyArray<[string, unknown]>): string | undefined {
+  if (entries.length === 0) return undefined;
+  const wrong = entries.find(([, entry]) => !isParamTypeValue(entry));
+  if (wrong) {
+    return `Parameter "${wrong[0]}" needs one of the types string, number, boolean or enum("a", "b").`;
+  }
+  const special = entries.find(([name]) => !/^[A-Za-z_][\w-]*$/.test(name));
+  if (special) return `Parameter name "${special[0]}" is not an identifier.`;
+  return 'Parameters could not be read. Write each one once, as a name without quotes which is not a reserved word, followed by its type.';
+}
+
 /**
  * CST Visitor that transforms Concrete Syntax Tree to AST.
  */
@@ -317,6 +352,7 @@ class PromptScriptVisitor extends BaseVisitor {
   private diagnostics: VisitorDiagnostic[] = [];
   private fieldCache = new Map<string, ParsedField>();
   private directBlockFields = new Set<string>();
+  private readonly defaultNodes = new WeakMap<ParamDefinition, ValueNode>();
   private useAliases = new Set<string>();
   private syntaxFeatures: SyntaxFeatureUsage[] = [];
   /** The text block read last, whose value and location are both asked for. */
@@ -488,17 +524,24 @@ class PromptScriptVisitor extends BaseVisitor {
   metaBlock(ctx: MetaBlockCstCtx): MetaBlock {
     const fields: Record<string, Value> = {};
     const fieldLocs: Record<string, SourceLocation> = {};
+    const fieldNodes: [string, ValueNode][] = [];
     let params: ParamDefinition[] | undefined;
 
     if (ctx.field) {
       for (const fieldNode of ctx.field) {
-        const { name, value, loc, isParamsDef, paramsDefs } = this.visit(fieldNode);
+        const reported = this.diagnostics.length;
+        const field = this.visit(fieldNode) as ParsedField;
+        const { name, value, loc, isParamsDef, paramsDefs } = field;
         // The first position decides the order, like the key order of `fields`.
         if (!Object.hasOwn(fieldLocs, name)) fieldLocs[name] = loc;
+        this.rejectMetaMarks(fieldNode, loc, name, reported);
         if (isParamsDef && paramsDefs) {
           params = paramsDefs;
         } else {
+          this.rejectUnreadParams({ name, value, loc }, reported);
+          this.rejectNestedMetaMarks(field.valueNode, reported);
           fields[name] = value;
+          fieldNodes.push([name, field.valueNode]);
         }
       }
     }
@@ -512,9 +555,64 @@ class PromptScriptVisitor extends BaseVisitor {
 
     if (params) {
       meta.params = params;
+      meta.defaultNodes = containerNodes(
+        params.map((param) => [param.name, this.defaultNodes.get(param)])
+      );
     }
+    meta.fieldNodes = containerNodes(fieldNodes);
 
     return meta;
+  }
+
+  /** The syntax tree of @meta has no place for a mark or a default, so they would get lost. */
+  private rejectMetaMarks(
+    field: CstNode,
+    loc: SourceLocation,
+    name: string,
+    reported: number
+  ): void {
+    const { Question, Bang, value } = field.children as unknown as FieldCstCtx;
+    if (this.diagnostics.length > reported || !(Question || Bang || value.length > 1)) return;
+    this.reportMetaMark(name, loc);
+  }
+
+  /** The same for the fields of an object in a @meta field. */
+  private rejectNestedMetaMarks(node: ValueNode, reported: number): void {
+    if (this.diagnostics.length > reported) return;
+    if (node.type === 'ArrayValueNode') {
+      for (const element of node.elements) this.rejectNestedMetaMarks(element.value, reported);
+    }
+    if (node.type !== 'ObjectValueNode') return;
+    for (const field of node.fields) {
+      if (this.diagnostics.length > reported) return;
+      if (field.optional || field.defaultValue) this.reportMetaMark(field.name, field.loc);
+      else this.rejectNestedMetaMarks(field.value, reported);
+    }
+  }
+
+  private reportMetaMark(name: string, loc: SourceLocation): void {
+    const hint =
+      name === 'params'
+        ? 'Write them on a parameter, such as { name?: string } or { name: string = "x" }.'
+        : 'Write only its value.';
+    this.diagnostics.push({
+      message: `The "${name}" field of @meta takes no "?", no "!" and no default. ${hint}`,
+      loc,
+    });
+  }
+
+  /**
+   * An object in `params` which was not read as a parameter list declares nothing.
+   * Say which entry stopped it, unless the field already has an error.
+   */
+  private rejectUnreadParams(
+    { name, value, loc }: Pick<ParsedField, 'name' | 'value' | 'loc'>,
+    reported: number
+  ): void {
+    if (name !== 'params' || this.diagnostics.length > reported) return;
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return;
+    const message = unreadParamsMessage(Object.entries(value));
+    if (message) this.diagnostics.push({ message, loc });
   }
 
   /**
@@ -1214,7 +1312,7 @@ class PromptScriptVisitor extends BaseVisitor {
       this.loc(ctx.Identifier[0]!)
     );
 
-    return {
+    const definition: ParamDefinition = {
       type: 'ParamDefinition',
       name,
       paramType,
@@ -1222,6 +1320,13 @@ class PromptScriptVisitor extends BaseVisitor {
       defaultValue,
       loc: this.loc(ctx.Identifier[0]!),
     };
+    if (defaultValue !== undefined) {
+      this.defaultNodes.set(
+        definition,
+        this.createValueNodeFromCst(ctx.value![0]!, defaultValue, definition.loc)
+      );
+    }
+    return definition;
   }
 
   /**
@@ -1297,6 +1402,8 @@ class PromptScriptVisitor extends BaseVisitor {
           name: field.name,
           value: field.valueNode,
           loc: field.loc,
+          ...(field.optional && { optional: true }),
+          ...(field.defaultValueNode && { defaultValue: field.defaultValueNode }),
         };
       });
       return {

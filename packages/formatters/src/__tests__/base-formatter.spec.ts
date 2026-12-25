@@ -148,6 +148,14 @@ class TestFormatter extends BaseFormatter {
     return this.yamlString(value);
   }
 
+  public testYamlPlain(value: string): string {
+    return this.yamlPlain(value);
+  }
+
+  public testYamlPreferredQuoted(value: string): string {
+    return this.yamlPreferredQuoted(value);
+  }
+
   public testGetNativeAgentName(ast: Program, name: string): string {
     return this.getNativeAgentName(ast, name);
   }
@@ -1289,12 +1297,51 @@ describe('BaseFormatter', () => {
     });
   });
 
+  describe('yamlPlain and yamlPreferredQuoted', () => {
+    it.each([
+      ['Bash(git:*)', 'Bash(git:*)'],
+      ['key: value', '"key: value"'],
+      ['*', '"*"'],
+      ['yes', '"yes"'],
+      ['<<', '"<<"'],
+      ['a\tb', String.raw`"a\tb"`],
+    ])('should write %j unquoted only when it reads back', (value, expected) => {
+      expect(formatter.testYamlPlain(value)).toBe(expected);
+    });
+
+    it.each([
+      ['plain', "'plain'"],
+      ["it's", `"it's"`],
+      [`It's "x"`, String.raw`"It's \"x\""`],
+    ])('should quote %j', (value, expected) => {
+      expect(formatter.testYamlPreferredQuoted(value)).toBe(expected);
+    });
+
+    it('should not keep a quoted scalar which is not closed', () => {
+      expect(formatter.testYamlPreferredQuoted("a.'")).toBe(`"a.'"`);
+      expect(formatter.testYamlPlain("'a.''")).toBe(`"'a.''"`);
+    });
+
+    it.each(['=', '<<'])('should quote %j in yamlString for PyYAML', (value) => {
+      expect(formatter.testYamlString(value)).toBe(`'${value}'`);
+    });
+  });
+
   describe('yamlString', () => {
     it.each([
       ['true', "'true'"],
       ['OFF', "'OFF'"],
       ['.inf', "'.inf'"],
       ['.NaN', "'.NaN'"],
+      ['y', "'y'"],
+      ['N', "'N'"],
+      ['.', "'.'"],
+      ['._', "'._'"],
+      ['._1', "'._1'"],
+      ['._5', "'._5'"],
+      ['.e1', "'.e1'"],
+      ['e1', "'e1'"],
+      ['0x_', "'0x_'"],
       ['42', "'42'"],
       ['2026-08-06', "'2026-08-06'"],
       ['# heading', "'# heading'"],

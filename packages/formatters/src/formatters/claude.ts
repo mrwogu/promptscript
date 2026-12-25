@@ -26,6 +26,7 @@ import {
   serializeMcpServersToJsonString,
 } from '../mcp-helpers.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
+import { joinValues, labelled } from '../node-text.js';
 
 /**
  * SKILL.md frontmatter keys that only PromptScript reads. `params` is
@@ -588,18 +589,18 @@ export class ClaudeFormatter extends BaseFormatter {
     const ts = props['typescript'];
     if (ts && typeof ts === 'object' && !Array.isArray(ts)) {
       const tsObj = ts as Record<string, Value>;
-      if (tsObj['strictMode']) items.push('- Strict TypeScript, no `any` types');
-      if (tsObj['exports']) items.push('- Named exports only');
+      if (tsObj['strictMode']) items.push('Strict TypeScript, no `any` types');
+      if (tsObj['exports']) items.push('Named exports only');
     }
 
     // Naming standards
     const naming = props['naming'];
     if (naming && typeof naming === 'object' && !Array.isArray(naming)) {
       const n = naming as Record<string, Value>;
-      if (n['files']) items.push(`- Files: ${this.valueToString(n['files'])}`);
+      if (n['files']) items.push(labelled('Files', this.valueToString(n['files'])));
     }
 
-    if (items.length > 0) return items.join('\n');
+    if (items.length > 0) return bulletList(items);
     return this.getStandardsRuleContent(standards.content, ['typescript', 'naming']);
   }
 
@@ -733,20 +734,18 @@ export class ClaudeFormatter extends BaseFormatter {
       );
       lines.push(this.applyRawFrontmatterModel(frontmatter, config.model, options));
     } else {
-      lines.push(
-        `name: '${config.name}'`,
-        `description: ${this.yamlPreferredQuoted(config.description)}`
-      );
+      const name = this.yamlSingleQuoted(config.name);
+      lines.push(`name: ${name}`, `description: ${this.yamlPreferredQuoted(config.description)}`);
       if (config.context) {
         lines.push(`context: ${config.context}`);
       }
       if (config.agent) {
-        lines.push(`agent: ${config.agent}`);
+        lines.push(`agent: ${this.yamlPlain(config.agent)}`);
       }
       if (config.allowedTools && config.allowedTools.length > 0) {
         lines.push('allowed-tools:');
         for (const tool of config.allowedTools) {
-          lines.push(`  - ${tool}`);
+          lines.push(`  - ${this.yamlPlain(tool)}`);
         }
       }
       if (config.userInvocable) {
@@ -756,7 +755,7 @@ export class ClaudeFormatter extends BaseFormatter {
         lines.push('disable-model-invocation: true');
       }
       if (config.argumentHint) {
-        lines.push(`argument-hint: '${config.argumentHint}'`);
+        lines.push(`argument-hint: ${this.yamlPreferredQuoted(config.argumentHint)}`);
       }
       if (config.model) {
         lines.push(`model: ${this.yamlString(config.model)}`);
@@ -864,9 +863,9 @@ export class ClaudeFormatter extends BaseFormatter {
 
     lines.push('---');
     // Single quotes by default. Double quotes (escaped) when the text has an
-    // apostrophe, a double quote, a backslash or a line break.
-    const description = /['"\\\r\n]/.test(config.description)
-      ? JSON.stringify(config.description)
+    // apostrophe, a double quote, a backslash or a control character other than a tab.
+    const description = /['"\\]|(?!\t)\p{Cc}/u.test(config.description)
+      ? this.yamlDoubleQuoted(config.description)
       : `'${config.description}'`;
     lines.push(`description: ${description}`);
     if (config.argumentHint) {
@@ -1036,7 +1035,7 @@ export class ClaudeFormatter extends BaseFormatter {
     // YAML frontmatter
     lines.push(
       '---',
-      `name: ${config.name}`,
+      `name: ${this.yamlPlain(config.name)}`,
       `description: ${this.yamlString(config.description)}`
     );
 
@@ -1055,7 +1054,7 @@ export class ClaudeFormatter extends BaseFormatter {
       lines.push('skills:');
       for (const skill of config.skills) {
         const plain = /^[A-Za-z_](?:[\w ./:@-]*[\w./@-])?$/.test(skill) && !skill.includes(': ');
-        lines.push(`  - ${plain ? skill : this.yamlDoubleQuoted(skill)}`);
+        lines.push(`  - ${plain ? this.yamlPlain(skill) : this.yamlDoubleQuoted(skill)}`);
       }
     }
 
@@ -1228,8 +1227,10 @@ export class ClaudeFormatter extends BaseFormatter {
       const items = this.extractTechStackFromContext(context);
       if (items.length > 0) {
         return (
-          renderer.renderSection(this.sectionTitle(ast, renderer, 'tech-stack'), items.join(', ')) +
-          '\n'
+          renderer.renderSection(
+            this.sectionTitle(ast, renderer, 'tech-stack'),
+            joinValues(items)
+          ) + '\n'
         );
       }
     }
@@ -1239,8 +1240,10 @@ export class ClaudeFormatter extends BaseFormatter {
       const items = this.extractTechStackFromStandards(standards);
       if (items.length > 0) {
         return (
-          renderer.renderSection(this.sectionTitle(ast, renderer, 'tech-stack'), items.join(', ')) +
-          '\n'
+          renderer.renderSection(
+            this.sectionTitle(ast, renderer, 'tech-stack'),
+            joinValues(items)
+          ) + '\n'
         );
       }
     }
@@ -1357,8 +1360,9 @@ export class ClaudeFormatter extends BaseFormatter {
     const c = config as Record<string, Value>;
     const items: string[] = [];
 
-    if (c['eslint']) items.push(`ESLint: ${this.standardsExtractor.stringify(c['eslint'])}`);
-    if (c['viteRoot']) items.push(`Vite root: ${this.standardsExtractor.stringify(c['viteRoot'])}`);
+    if (c['eslint']) items.push(labelled('ESLint', this.standardsExtractor.stringify(c['eslint'])));
+    if (c['viteRoot'])
+      items.push(labelled('Vite root', this.standardsExtractor.stringify(c['viteRoot'])));
 
     this.appendGenericStandardItems(items, c, new Set(['eslint', 'viteRoot']));
 

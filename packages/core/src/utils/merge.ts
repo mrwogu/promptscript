@@ -2,7 +2,7 @@ import { ErrorCode, PSError } from '../errors/base.js';
 import { ResolveError } from '../errors/resolve.js';
 import type { MixedContent, SourceLocation, TextContent, Value } from '../types/index.js';
 import { authoredFields, isNodeOfType, isParserNode, isReplacedByFields } from './content-nodes.js';
-import { carryMark, retainedLists, retainMap } from './retained-lists.js';
+import { isFilledMap, joinItems, objectFields } from './items-list.js';
 import { isSourceLocation, joinedLocation } from './source-location.js';
 
 /**
@@ -11,6 +11,55 @@ import { isSourceLocation, joinedLocation } from './source-location.js';
  * `constructor` and `prototype` are the other names prototype pollution goes through.
  */
 const RESERVED_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
+
+/** A text, or a text with fields. */
+function holdsText(value: unknown): boolean {
+  return isTextContent(value) || isNodeOfType(value, 'MixedContent');
+}
+
+/**
+ * The element of a list `items` which the next map or text of an `@extend` goes into. This is
+ * the map at the end of a list, when it is the only map there, or the text at the end of a list
+ * without a map. Only the value counts, as in `joinItems`.
+ *
+ * @returns -1 when the list has no such element
+ * @internal Shared by the merges, not part of the API.
+ */
+export function itemsPartIndex(list: unknown): number {
+  if (!Array.isArray(list)) return -1;
+  const last: unknown = list.at(-1);
+  const maps = list.filter(objectFields).length;
+  const isPart = maps === 0 ? holdsText(last) : maps === 1 && isFilledMap(last);
+  return isPart ? list.length - 1 : -1;
+}
+
+/**
+ * The index of the element which this write goes into: a map goes into a map or a text, and a
+ * text only into a text, since over a map it would replace the map.
+ *
+ * @internal Shared by the merges, not part of the API.
+ */
+export function itemsPartFor(list: unknown, written: unknown): number {
+  const index = itemsPartIndex(list);
+  if (index < 0 || !(objectFields(written) || holdsText(written))) return -1;
+  return isTextContent(written) && !holdsText((list as unknown[])[index]) ? -1 : index;
+}
+
+/** `joinItems`, also in front of the text at the end of a list without a map. */
+function joinList(base: readonly unknown[], added: readonly unknown[]): unknown[] {
+  const isText = holdsText(base[itemsPartIndex(base)]);
+  return isText && !added.some((item) => objectFields(item) || holdsText(item))
+    ? [...base.slice(0, -1), ...added, base.at(-1)]
+    : joinItems(base, added);
+}
+
+/** A list `items` with what an `@extend` writes to it. */
+function mergeItems(base: unknown[], written: unknown, opts: MergeOptions, path: string): unknown {
+  if (Array.isArray(written)) return deduplicateArray(joinList(base, written));
+  const part = itemsPartFor(base, written);
+  if (part < 0) return mergeValue(base, written, opts, path);
+  return base.map((item, index) => (index === part ? mergeValue(item, written, opts, path) : item));
+}
 
 /** The one key which cannot be a name of the author, see `mergeNamedFields`. */
 const PROTOTYPE_KEY: ReadonlySet<string> = new Set(['__proto__']);
@@ -128,7 +177,12 @@ function mergeObjects(
 
     const parentVal = Object.hasOwn(parent, key) ? parent[key] : undefined;
     const keyPath = path === '' ? key : `${path}.${key}`;
-    result[key] = mergeValue(parentVal, childVal, opts, keyPath);
+    // Only an `@extend` has the place of its statement
+    const isItems = key === 'items' && opts.childLoc && opts.arrayStrategy === 'unique';
+    result[key] =
+      isItems && Array.isArray(parentVal)
+        ? mergeItems(parentVal, childVal, opts, keyPath)
+        : mergeValue(parentVal, childVal, opts, keyPath);
   }
 
   return repositionNode(parent, result, opts.childLoc);
@@ -275,7 +329,6 @@ export function repositionNode<T extends object>(
  */
 export function keepsText(existing: unknown, written: unknown): boolean {
   if (typeof existing !== 'string' && !isTextContent(existing)) return false;
-  if (isNodeOfType(written, 'ObjectContent') && written.listItems?.length) return false;
   const fields = isNodeOfType(written, 'MixedContent') ? undefined : authoredFields(written);
   return fields !== undefined && Object.keys(fields).length === 0;
 }
@@ -349,9 +402,6 @@ function mergeArrays(
     case 'concat':
       return [...parent, ...child];
     case 'unique':
-      if (retainedLists.has(parent)) {
-        return retainMap([...parent.slice(0, -1), ...child], parent.at(-1));
-      }
       return deduplicateArray([...parent, ...child]);
   }
 }
@@ -450,7 +500,7 @@ export function deepClone<T>(value: T): T {
   }
 
   if (Array.isArray(value)) {
-    return carryMark(value, value.map(deepClone) as T);
+    return value.map(deepClone) as T;
   }
 
   const result: Record<string, unknown> = {};

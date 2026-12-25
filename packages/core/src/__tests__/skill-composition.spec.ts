@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { ResolveError } from '../errors/index.js';
-import { composeSkill, phaseContextBlocks, type ResolvedPhase } from '../skill-composition.js';
+import {
+  composeSkill,
+  phaseContextBlocks,
+  rejectUnfilledTemplates,
+  type ResolvedPhase,
+} from '../skill-composition.js';
 import type { Block, Program, SourceLocation, Value } from '../types/index.js';
 
 const loc: SourceLocation = { file: 'ph.prs', line: 1, column: 1 };
@@ -40,6 +45,23 @@ describe('phaseContextBlocks', () => {
   });
 });
 
+describe('rejectUnfilledTemplates', () => {
+  const template = { type: 'TemplateExpression', name: 'l', loc } as const;
+
+  it('should name a template at any depth and its place', () => {
+    const reject = (): void => rejectUnfilledTemplates([null, 'x', { a: { b: [template] } }]);
+
+    expect(reject).toThrow('Nothing fills {{l}} in a composed skill.');
+    expect(reject).toThrow(expect.objectContaining({ location: loc }));
+  });
+
+  it('should take a map of the author which looks like a template', () => {
+    expect(() =>
+      rejectUnfilledTemplates({ a: { type: 'TemplateExpression', name: 'l' } })
+    ).not.toThrow();
+  });
+});
+
 describe('composeSkill', () => {
   it('should append the phases and join the lists without repeats', () => {
     const skill: Record<string, Value> = { content: 'C', allowedTools: ['Read'], requires: [] };
@@ -61,6 +83,26 @@ describe('composeSkill', () => {
       requires: [],
     });
     expect(skill).toEqual({ content: 'C', allowedTools: ['Read'], requires: [] });
+  });
+
+  it('should record the files of the reference paths, its own ones first', () => {
+    const skill: Record<string, Value> = { references: ['a.md'], __baseSource: '/p/own.prs' };
+    const referenceFiles = new Map([
+      ['a.md', ['/r/ph.prs']],
+      ['b.md', ['/r/ph.prs']],
+    ]);
+
+    const composed = composeSkill(
+      skill,
+      [phase({ references: ['a.md', 'b.md'], referenceFiles }), phase()],
+      'project.prs',
+      skills
+    );
+
+    expect(composed['__referenceSources']).toEqual({
+      'a.md': ['/p/own.prs', 'ph.prs', '/r/ph.prs'],
+      'b.md': ['/r/ph.prs'],
+    });
   });
 
   it('should record each phase with only the fields it has', () => {

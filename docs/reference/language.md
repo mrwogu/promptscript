@@ -161,6 +161,10 @@ The `params` field defines parameters for parameterized inheritance:
 | `boolean` | `enabled: boolean`     | `true` or `false`     |
 | `enum`    | `mode: enum("a", "b")` | One of listed options |
 
+Any other type in `params`, such as `range` or an object, is an error. A plain
+value such as `x: "s"` is an error too. Write each name once, without quotes, and
+do not use a reserved word such as `string` as a name.
+
 **Parameter Modifiers:**
 
 | Pattern                    | Meaning                     |
@@ -168,6 +172,26 @@ The `params` field defines parameters for parameterized inheritance:
 | `name: string`             | Required, must be provided  |
 | `name?: string`            | Optional, can be omitted    |
 | `name: string = "default"` | Optional with default value |
+
+A field of `@meta`, also one in a nested object, takes no `?`, no `!` and no default.
+That is an error. For `params`, write them on a parameter.
+
+Only the `params` field of `@meta` declares parameters. In any other place
+`{ name: string }` is an ordinary object whose values are type names, at any depth.
+
+A type name is not an argument. In the `params` of a skill in `@skills`,
+`language: string` and `language: string = "go"` pass no value, so the default in
+`SKILL.md` applies. Write `language: "go"` to pass a value.
+
+A required skill parameter which gets no value is an error which names the skill
+and the parameter. Give the value in `@skills` or with `@extend`, or add a
+`default` in `SKILL.md`. `required: false` is not read. This also applies to an
+imported or composed `SKILL.md`, including one from a third party, and to a skill
+with its own `content`. To keep that content, remove or rename the `SKILL.md`. When
+the skill seals `content`, such a `SKILL.md` is an error.
+A composed file gets its values from itself and from the arguments of its
+`@use`. A `{{name}}` in the `params` of a skill takes the value of the
+parameter `name` of a parameterized file.
 
 ## Syntax Versions
 
@@ -608,6 +632,11 @@ Things the AI should never do:
 <!-- playground-link-end -->
 
 Restrictions are concatenated during inheritance.
+
+In a text block, each line is one list item. Nested items, the indented lines of an item, indented code
+below a blank line and code fences stay in the item above them. Indented code at the start of the text
+has no item above it, so each of its lines is an item. So is each line of a code fence which is never
+closed. A `---` line is left out and ends the item above.
 
 A named field in this block is printed as one more list item, after the list and with its name as a
 label. For example `network: "no uploads"` gives `- Network: no uploads`. `true` prints only the name.
@@ -1208,6 +1237,12 @@ under mapping:
   newest release, listed in [Floating Aliases](models.md#floating-aliases), and `inherit` is
   omitted
 
+Each inlined server keeps `url` and `headers` (`http` and `sse`), `command` and
+`args` (`stdio`), `env`, and `enabledTools`, written as `tools`. Variable
+references such as `${TOKEN}` stay as written. A server with `disabled: true` is
+left out. `disabledTools`, `timeoutMs` and the `headers` of a `stdio` server are
+reported with `PS4003` and omitted.
+
 <!-- output:github for="agents-example" file="agents/code-reviewer.md" -->
 
 ```markdown
@@ -1349,8 +1384,20 @@ Verification` there when the section holds a fenced code block. A section ends a
 heading which is outside code blocks, indented code and list items. A section without a code block
 stays with the rest of the text.
 
+A named field is written as `Label: text`. When its text has more than one line and starts with a list,
+a code fence, indented code, a heading, a table, a quote, a thematic break or an HTML block such as
+`<div>`, it starts below the label. There is a blank line between them when Markdown needs one. A text
+of one line and other tags, such as `<rules>`, stay behind the label.
+
+The values of a list are joined with commas in fields such as `languages` and in nested fields. When a
+value ends with a list, a heading, a table, a quote or another such block, the next value starts below
+it, behind a blank line and without a comma. A value of one line, such as `> 5`, keeps the comma.
+Below such a block it stays text: its mark is escaped, as in `\> 5`.
+In a code fence without a closing fence, each next value is a line of the code, without a comma or an escape.
+
 In every block, a line that is indented by four columns or more after a blank line is indented code
-and stays as written, also a `#` comment in it. A list or a closed code fence is not taken for
+and stays as written, also a `#` comment in it. In `@restrictions` it moves into the
+list item above. A list or a closed code fence is not taken for
 indented code. A fence indented by four columns or more without a closing fence opens no block. Its
 closing fence can be indented less, when it belongs to the block. A marker without a pair is a guess.
 Cursor prints most text as written.
@@ -1812,7 +1859,8 @@ themselves.
 | PS046 | warning  | Slots in the system message                                                                                                                                             |
 
 PS045 and PS018 also apply, see [Versions and Diagnostics](language/versions-and-diagnostics.md).
-PS045 skips fenced code blocks, inline code spans and escaped `\{{`.
+PS045 skips fenced code blocks, inline code spans and escaped `\{{`. PS043 and PS045 also skip the
+`= value` default of a field, which no target prints and no prompt composes.
 
 ## @extend Block
 
@@ -1942,6 +1990,27 @@ fields already keeps its text and gets the new fields.
 A placeholder such as `{{name}}` or a type name such as `string` cannot hold fields. Written fields
 take its place.
 
+An `@extend` which writes a map to a list `items` merges into the map at the end of that list, when
+it is the only map there and has at least one field. In a list without a map, a `"""` text at the end
+takes the next map or text, also in the values of a skill. This also holds for a list which you wrote
+yourself, such as `items: ["a", { b: "1" }]`. Dash entries and a list without maps go in front of that
+map or text. A list which holds a text of its own goes after a text, so that the texts keep their
+order. Any other list is replaced by a map as usual, for example `items: ["a", {}]`. `items!` replaces
+the whole value. In `@skills`, which has no `!`, use `@override skills.review.metadata.items { ... }`.
+
+Dash entries join the list also when the same statement writes more than them:
+
+- `@extend x.items { - "e" b: "B" }`: the fields go into that map or text. A `"""` text next to the
+  entries does the same.
+- `@extend x { - "e" items: { b: "B" } }`: the map goes into that map or text. A text in `items` goes
+  into that text. Over a list with a map it is an entry of its own, in front of the map.
+
+This also holds for a path: `@extend x.items { c: "C" }` writes into that map or text, and
+`@extend x.items.b { d: "D" }` writes below it. The `items` field of a skill itself, such as
+`skills.review.items`, does not have this rule.
+Dash entries next to an `items` field in an `@extend` of a skill are entries of `items`.
+The result is then a list, so a map or text which a later statement writes to `items` replaces it.
+
 ### Replacing Regular Block Fields
 
 Syntax `1.3.0` adds explicit replacement for regular block fields. Add `!` after a field name
@@ -1998,6 +2067,9 @@ When `@extend` targets a skill definition inside `@skills`, properties follow de
 | **Append**        | `references`, `examples`, `requires`                                                                                          |
 | **Shallow merge** | `params`, `inputs`, `outputs`                                                                                                 |
 
+The text at the content path, `@extend skills.<name>.content`, appends to the content the skill has.
+For a skill with a `SKILL.md`, that is its body, or the text an earlier layer replaced it with. See [Skills Found on Disk](../guides/skill-overlays.md#skills-found-on-disk).
+
 ### Reference Negation
 
 Prefix an entry with `!` in an `@extend` block to remove it from the base before appending:
@@ -2016,7 +2088,7 @@ on append-strategy properties (`references`, `requires`).
 
 ### Sealed Properties
 
-Prevent `@extend` from overriding specific replace-strategy properties:
+Prevent higher layers from overriding specific replace-strategy properties:
 
 ```promptscript
 @skills {
@@ -2036,6 +2108,11 @@ Prevent `@extend` from overriding specific replace-strategy properties:
 `sealed: true` seals all replace-strategy properties. One name can be written without a list, and a
 name can also be a `"""` text block. Attempting to override a sealed
 property is a compilation error. Append-strategy properties are not affected.
+
+The seal also holds for a local `@skills` block which has a skill with the name of an inherited or
+imported skill. The local skill can repeat a sealed value and seal more properties, but it cannot
+change a sealed property or remove a name from `sealed`. A `SKILL.md` of the project cannot change a
+sealed property which the skill has in a `.prs` file.
 
 ### Internal Keys
 

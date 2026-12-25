@@ -43,10 +43,33 @@ Import a base skill and extend it:
 An `@extend` in the entry file can also target a skill which no file declares, one that is only found in
 `.promptscript/skills/` or in the [universal directory](../reference/config.md#universaldir). Write
 it as `@extend skills.<name>` or `@extend skills { <name>: { ... } }`, with or without a `@skills`
-block. It applies as it does to a declared skill: the body of `SKILL.md` still gives the `content`.
-A file which the entry file reaches with `@use` or `@inherit` does not see these skills. When there is no
-`skills` block at that point, from the file itself or from `@use` or `@inherit`, a name which is
-nowhere is ignored with a "not found" warning.
+block. It applies as it does to a declared skill.
+A file which the entry file reaches with `@use` or `@inherit` does not see these skills. When there
+is no `skills` block at that point, from the file itself or from `@use` or `@inherit`, a name which
+is nowhere is ignored with a "not found" warning.
+
+The `content` an `@extend` writes in a block replaces the body of `SKILL.md`, and so does the one an
+`@override` writes. A text at the content path, `@extend skills.<name>.content`, appends to the text
+the skill has, which is the body of `SKILL.md` or what an `@extend` or `@override` wrote before it.
+Each of them works the same in the same file and through `@inherit` or `@use`. A `content` in the
+declaration of a skill does not take the place of the body of `SKILL.md`. The files and the
+frontmatter beside `SKILL.md` stay.
+
+Keep these limits in mind:
+
+- `@override skills.<name>.content` needs a `content` which is there already: a declared one, one
+  an earlier `@extend` wrote, or the body of the `SKILL.md` which an inherited file read.
+  `@override skills.<name> { ... }` and an `@override` of the whole block can write `content` for a
+  skill which had none.
+- When a file declares the skill again with its own `content`, what the layers below it appended
+  or replaced is gone.
+- `@extend skills.<name>.content { a: "b" }` replaces the body with an object. The skill then has no
+  text, and `validate` reports PS049.
+- Skill params such as `{{who}}` are not filled in appended text. From syntax `1.6.0`, `validate`
+  reports them as PS045, except in code spans, fenced blocks and escaped `\{{`.
+- `prs compile` stops with an error, also with `--force`, when it would write an appended text into
+  the `SKILL.md` it was read from. A project with such an append, which was ignored before, must
+  move the whole skill folder, with its resources, to `.promptscript/skills/<name>/`.
 
 ## Resolution Order
 
@@ -90,6 +113,10 @@ When `@extend` targets a skill, each property follows a specific merge strategy:
 | **Replace**       | `content`, `description`, `trigger`, `userInvocable`, `allowedTools`, `disableModelInvocation`, `context`, `agent`, `license` | Extension value wins outright    |
 | **Append**        | `references`, `examples`, `requires`                                                                                          | Extension entries added to base  |
 | **Shallow merge** | `params`, `inputs`, `outputs`                                                                                                 | Extension keys added/overwritten |
+
+The text at the content path, `@extend skills.<name>.content`, appends to the content the skill has.
+For a skill with a `SKILL.md`, that is its body, or the text an earlier layer replaced it with. See [Skills Found on Disk](#skills-found-on-disk).
+`prs inspect` shows such a layer as `appended`.
 
 ### Replace Example
 
@@ -247,11 +274,45 @@ If an `@extend` block attempts to override a sealed property, compilation fails:
 ResolveError: Cannot override sealed property 'content' on skill (sealed by base definition)
 ```
 
+The same is true for a local `@skills` block which has a skill with the name of an inherited or
+imported skill. It cannot change a sealed property and cannot remove a name from `sealed`:
+
+```
+ResolveError: Cannot change sealed property 'content' on skill "compliance-check"
+```
+
+The local skill can repeat a sealed value, change any other property and seal more properties. An
+`@inherit` below a `@use` is checked in the same way, because the inherited file wins there.
+
+A `SKILL.md` of your project, in `.promptscript/skills/<name>/` or in the universal directory, also
+cannot change a sealed property of a skill from a `.prs` file:
+
+```
+ResolveError: Cannot change sealed property 'content' on skill "compliance-check". Write the sealed value in this SKILL.md, or remove the file.
+```
+
+A skill without `content` still takes it from the `SKILL.md`, with each property which the skill does not
+have. The output has the frontmatter of the `SKILL.md`, so a sealed `allowedTools`, `context` or `agent`
+must be there too. A library can also have a `SKILL.md` beside its own `.prs` file. That file is from the
+same author, so it is read as before.
+
+Write `sealed` in the file which has the sealed value. When another file between the base and your project
+adds only `sealed`, it seals what the skill has at that place, and a `SKILL.md` of your project is already
+in it.
+
+A `SKILL.md` in `@skills/<name>/` of the registry is only a fallback. It is ignored when it would change a
+sealed property. When the sealed content comes from a `SKILL.md` with `params`, a later layer can still
+pass their values.
+
+The phases of an [inline `@use`](skill-composition.md) go into every skill of the merged block, so they
+also stop with this error when an inherited or imported skill seals `content` or `allowedTools`. Put
+your composed skill in its own file and import that file with `@use`.
+
 ### Rules
 
 - Only **replace-strategy** properties can be sealed — append-strategy properties (`references`, `requires`) remain extendable even when `sealed: true`
 - One name can be written without a list, such as `sealed: "content"`, and a name can also be a `"""` text block
-- Only the **base skill author** can set `sealed` — overlays cannot add or modify it
+- Only the **base skill author** can set `sealed` — `@extend` and `@override` cannot add or modify it
 - `sealed` is a hard error, not a warning — the overlay must remove the conflicting override
 - Validator PS029 warns when `sealed` contains non-replace-strategy property names
 

@@ -65,6 +65,15 @@ describe('@extend with a path into a property of a skill', () => {
     expect(internalKeys(skill[property], property)).toEqual([]);
   });
 
+  it.each([
+    ['skills.s.content { """More""" }', 'append', 'appended'],
+    ['skills.s { content: "New" }', 'replace', 'replaced'],
+  ])('records %s on the content', async (extend, strategy, action) => {
+    const skill = blockEntry(await resolve(`@extend ${extend}`), 'skills', 's');
+
+    expect(skill['__layerTrace']).toEqual([layer('content', strategy, action)]);
+  });
+
   it('adds the field to the contract and keeps the ones of the base', async () => {
     const extend = '@extend skills.s.inputs { added: { description: "New" } }';
 
