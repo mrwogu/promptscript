@@ -45,7 +45,7 @@ import type {
 } from './types/index.js';
 import { TEXT_PARTS } from './types/source.js';
 import type { SyntaxFeatureUsage } from './syntax-versions.js';
-import { deepClone } from './utils/index.js';
+import { deepClone, itemsPartIndex } from './utils/index.js';
 import { isSourceLocation } from './utils/source-location.js';
 import { selectPresentationEntries } from './presentation.js';
 import { hasPhaseParts } from './skill-phase.js';
@@ -656,6 +656,11 @@ export function moveSkillFileValues(body: BlockBody, skills: ReadonlySet<string>
   };
 }
 
+/** An empty map writes nothing, so what it is written over keeps its place. */
+function isEmptyMapNode(node: ValueNode): boolean {
+  return node.type === 'ObjectValueNode' && node.fields.length === 0;
+}
+
 /** The node which gives a merged object its place. */
 function selectObjectNode(
   base: ObjectValueNode,
@@ -663,8 +668,7 @@ function selectObjectNode(
   precedence: 'base' | 'incoming',
   merged: readonly ObjectFieldNode[]
 ): ObjectValueNode {
-  // An empty object writes nothing, so what the base has keeps its place
-  const isUnchanged = incoming.fields.length === 0 && merged.length > 0;
+  const isUnchanged = isEmptyMapNode(incoming) && merged.length > 0;
   return precedence === 'incoming' && !isUnchanged ? incoming : base;
 }
 
@@ -683,6 +687,17 @@ function alignWithMixedContent(
   return mixedContentNode(incoming, value.text);
 }
 
+/** A write into a joined list, as the list which it gives. */
+function alignJoinedList(
+  base: ValueNode | undefined,
+  incoming: ValueNode | undefined,
+  value: Value,
+  precedence: 'base' | 'incoming'
+): ValueNode | undefined {
+  if (base?.type !== 'ArrayValueNode' || !incoming || itemsPartIndex(value) < 0) return incoming;
+  return joinedListNode(base, incoming, value as Value[], precedence);
+}
+
 /** @internal Used by the resolver for block composition. */
 export function mergeValueNodeLocations(
   base: ValueNode | undefined,
@@ -697,7 +712,7 @@ export function mergeValueNodeLocations(
   ) => ValueNode | undefined = alignWithMixedContent
 ): ValueNode {
   const selectedFallback = fallback;
-  const incoming = align(base, written, value);
+  const incoming = alignJoinedList(base, align(base, written, value), value, precedence);
 
   if (
     base?.type === 'ArrayValueNode' &&
@@ -1430,6 +1445,11 @@ function entryElements(body: BlockBody): ArrayElementNode[] {
  */
 function separateEntries(body: BlockBody, content: BlockContent): ObjectFieldNode | undefined {
   if (content.type !== 'ObjectContent' || !content.listItems) return undefined;
+  return entriesField(body);
+}
+
+/** The dash entries of a statement as a field, each with its place. */
+function entriesField(body: BlockBody): ObjectFieldNode {
   const elements = entryElements(body);
   const loc = elements[0]?.loc ?? body.loc;
   return {
@@ -1522,29 +1542,198 @@ function fieldValue(node: ValueNode | undefined, name: string): ValueNode | unde
 }
 
 /**
- * Two `items` maps next to dash entries give one map at the end of the list. The reconciled
- * base has lost the places in its map, so the map takes them from the base as it was.
+ * The nodes of a joined list after a write: the entries, then what the maps or texts of the
+ * base and of the statement give, each value with its place.
+ */
+function joinedListNode(
+  base: ArrayValueNode,
+  written: ValueNode,
+  value: readonly Value[],
+  precedence: 'base' | 'incoming'
+): ValueNode {
+  const partIndex = itemsPartIndex(value);
+  const merged = value[partIndex]!;
+  const isPart = (element: ArrayElementNode): boolean => canHold(merged, element.value);
+  const basePart = [...base.elements].reverse().find(isPart);
+  if (!basePart) return written;
+  const writtenElements =
+    written.type === 'ArrayValueNode'
+      ? [...written.elements]
+      : [{ type: 'ArrayElementNode' as const, value: written, loc: written.loc }];
+  const index = writtenElements.map(isPart).lastIndexOf(true);
+  const part = index < 0 ? basePart : writtenElements.splice(index, 1)[0]!;
+  const joined =
+    index < 0 ? basePart.value : mergePartNode(basePart.value, part.value, merged, precedence);
+  const kept = base.elements.filter((element) => element !== basePart);
+  // A reconciled base has lost places, so the statement goes first when it wins
+  const sources =
+    precedence === 'incoming' ? [...writtenElements, ...kept] : [...kept, ...writtenElements];
+  const partLoc = isEmptyMapNode(part.value) ? basePart.loc : part.loc;
+  const elements = value.map((item, position): ArrayElementNode => {
+    if (position === partIndex) return { ...part, value: joined, loc: partLoc };
+    const source = [...sources, basePart].find((element) => isSameValue(element.value, item));
+    return (
+      source ?? { type: 'ArrayElementNode', value: createValueNode(item, base.loc), loc: base.loc }
+    );
+  });
+  return { type: 'ArrayValueNode', elements, loc: written.loc };
+}
+
+/**
+ * Whether the node can be a part of the merged one. A list can hold a map and a text, so a
+ * text is a part of a text, and a map is a part of a map which has all its fields.
+ */
+function canHold(merged: Value, node: ValueNode): boolean {
+  if (node.type === 'TextValueNode') {
+    return isTextContent(merged) || isNodeOfType(merged, 'MixedContent');
+  }
+  if (node.type !== 'ObjectValueNode' || isTextContent(merged)) return false;
+  if (isMixedContentNode(node)) return isNodeOfType(merged, 'MixedContent');
+  const fields = isNodeOfType(merged, 'MixedContent') ? merged.properties : (merged as object);
+  return node.fields.every((field) => Object.hasOwn(fields, field.name));
+}
+
+/** The part of a joined list after a write, each value with its place. */
+function mergePartNode(
+  base: ValueNode,
+  written: ValueNode,
+  merged: Value,
+  precedence: 'base' | 'incoming'
+): ValueNode {
+  // A text which gets fields, or a map which gets a text: each keeps its place
+  const isText = base.type === 'TextValueNode';
+  const isMap = base.type === 'ObjectValueNode' && !isMixedContentNode(base);
+  if ((isText || isMap) && isNodeOfType(merged, 'MixedContent')) {
+    const content = merged.text as unknown as Value;
+    const text = isText ? reconcileValueNode(base, content) : createValueNode(content, written.loc);
+    // Only a text with fields has them apart, a map can have a field with the name `properties`
+    const isApart = written.type === 'ObjectValueNode' && isMixedContentNode(written);
+    const apart = isApart ? fieldValue(written, 'properties') : undefined;
+    const fields = apart ?? written;
+    const properties = isText
+      ? reconcileValueNode(fields, merged.properties)
+      : mergeValueNodeLocations(base, fields, merged.properties, precedence, fields);
+    const shell = createValueNode(merged, written.loc) as ObjectValueNode;
+    const withText = replaceFields(shell, 'text', () => text);
+    return replaceFields(withText, 'properties', () => properties);
+  }
+  return mergeValueNodeLocations(base, written, merged, precedence, written);
+}
+
+function isSameValue(node: ValueNode, value: Value): boolean {
+  const text = (item: Value): string =>
+    JSON.stringify(item, (key, field) => (key === 'loc' ? undefined : field));
+  return text(valueNodeToValue(node)) === text(value);
+}
+
+/** The node which holds the fields of an author: `properties` for a text with fields. */
+function authoredFieldsNode<T extends ValueNode | undefined>(node: T): ValueNode | T {
+  const isMixed = node?.type === 'ObjectValueNode' && isMixedContentNode(node);
+  return (isMixed && fieldValue(node, 'properties')) || node;
+}
+
+/** The dash entries of a statement, of which the last one takes the map or text of the base. */
+function withMapInLastElement(
+  list: ValueNode,
+  map: ValueNode,
+  merged: readonly Value[]
+): ValueNode {
+  const last = list.type === 'ArrayValueNode' ? list.elements.at(-1) : undefined;
+  // A statement can replace the value with an empty list
+  if (list.type !== 'ArrayValueNode' || !last || merged.length === 0) return list;
+  const value = mergePartNode(map, last.value, merged.at(-1) as Value, 'incoming');
+  const loc = isEmptyMapNode(last.value) ? map.loc : last.loc;
+  return { ...list, elements: [...list.elements.slice(0, -1), { ...last, value, loc }] };
+}
+
+/**
+ * The reconciled base has lost places where the merge changed the shape of `items`, so they
+ * come from the base as it was: a map or a text which the dash entries join, and a joined
+ * list which gets a new map or entry.
  */
 function withBaseMap(
   incoming: ValueNode,
   original: ValueNode | undefined,
+  value: Value,
+  listItems?: ObjectFieldNode
+): ValueNode {
+  // A path which ends at the list writes it with no field around it
+  if (original?.type === 'ArrayValueNode' && itemsPartIndex(value) >= 0) {
+    const written =
+      listItems?.value.type === 'ArrayValueNode'
+        ? {
+            type: 'ArrayValueNode' as const,
+            elements: [
+              ...listItems.value.elements,
+              { type: 'ArrayElementNode' as const, value: incoming, loc: incoming.loc },
+            ],
+            loc: incoming.loc,
+          }
+        : incoming;
+    return joinedListNode(original, written, value as Value[], 'incoming');
+  }
+  // A text next to the entries puts the fields of the value under `properties`
+  if (isNodeOfType(value, 'MixedContent') && incoming.type === 'ObjectValueNode') {
+    const fields = authoredFieldsNode(incoming);
+    const properties = value.properties as unknown as Value;
+    const placed = withBaseMap(fields, authoredFieldsNode(original), properties);
+    return fields === incoming ? placed : replaceFields(incoming, 'properties', () => placed);
+  }
+  const nested = withBaseMapsBelow(incoming, original, value);
+  const map = fieldValue(original, 'items');
+  const list = fieldValue(nested, 'items');
+  const merged = isRecord(value) ? value['items'] : undefined;
+  if (nested.type !== 'ObjectValueNode' || !map || !list || !Array.isArray(merged)) {
+    return nested;
+  }
+  if (map.type === 'ArrayValueNode') {
+    if (itemsPartIndex(merged) < 0) return nested;
+    const joined = joinedListNode(map, list, merged, 'incoming');
+    return replaceFields(nested, 'items', () => joined);
+  }
+  const joined = withMapInLastElement(list, map, merged);
+  return replaceFields(nested, 'items', () => joined);
+}
+
+/** The same for the fields of a map, such as `metadata: { items: [...] }` in a skill. */
+function withBaseMapsBelow(
+  incoming: ValueNode,
+  original: ValueNode | undefined,
   value: Value
 ): ValueNode {
-  const map = fieldValue(original, 'items');
-  const list = fieldValue(incoming, 'items');
-  const merged = isRecord(value) ? value['items'] : undefined;
-  const isJoined =
-    incoming.type === 'ObjectValueNode' &&
-    map?.type === 'ObjectValueNode' &&
-    list?.type === 'ArrayValueNode' &&
-    Array.isArray(merged);
-  if (!isJoined) return incoming;
-  const last = list.elements.at(-1);
-  if (!last) return incoming;
-  const lastValue = merged.at(-1) as Value;
-  const joinedMap = mergeValueNodeLocations(map, last.value, lastValue, 'incoming', last.value);
-  const elements = [...list.elements.slice(0, -1), { ...last, value: joinedMap }];
-  return replaceFields(incoming, 'items', () => ({ ...list, elements }));
+  if (incoming.type !== 'ObjectValueNode' || !isRecord(value)) return incoming;
+  const fields = incoming.fields.map((field) => {
+    const before = fieldValue(original, field.name);
+    const merged = value[field.name] as Value;
+    if (before?.type !== 'ObjectValueNode' || !isRecord(merged)) return field;
+    return { ...field, value: withBaseMap(field.value, before, merged) };
+  });
+  return { ...incoming, fields };
+}
+
+/** Whether the path goes on below a list, which the value still is. */
+function isBelowList(original: ValueNode | undefined, value: Value): original is ArrayValueNode {
+  return original?.type === 'ArrayValueNode' && Array.isArray(value);
+}
+
+/** A path below a list `items` writes into one element, the others stay as they were. */
+function mergeBelowList(
+  base: ArrayValueNode,
+  incoming: ValueNode,
+  path: readonly string[],
+  value: Value[],
+  original: ArrayValueNode,
+  listItems?: ObjectFieldNode
+): ValueNode {
+  const index = itemsPartIndex(value);
+  // The reconciled element has the shape of the merged one, such as a text with fields
+  const shaped = base.elements[index]!.value;
+  const before = original.elements[index]!.value;
+  const next = mergeValueNodeAtPath(shaped, incoming, path, value[index]!, before, listItems);
+  const elements = original.elements.map((element, at) =>
+    at === index ? { ...element, value: next } : element
+  );
+  return { ...original, elements };
 }
 
 function mergeValueNodeAtPath(
@@ -1558,10 +1747,18 @@ function mergeValueNodeAtPath(
   const steps = treeSteps(path, value);
   const current = steps[0];
   if (!current) {
-    return mergeNamedNode(base, withBaseMap(incoming, original, value), value, listItems);
+    return mergeNamedNode(
+      base,
+      withBaseMap(incoming, original, value, listItems),
+      value,
+      listItems
+    );
   }
-  const isObject = typeof value === 'object' && value !== null && !Array.isArray(value);
-  if (base.type !== 'ObjectValueNode' || !isObject) {
+  if (isBelowList(original, value)) {
+    const list = base as ArrayValueNode;
+    return mergeBelowList(list, incoming, path, value as Value[], original, listItems);
+  }
+  if (base.type !== 'ObjectValueNode' || !isRecord(value)) {
     return mergeValueNodeLocations(base, incoming, value, 'incoming', incoming);
   }
 
@@ -1619,12 +1816,22 @@ function mergeValueNodeAtPath(
   };
 }
 
-/** The value at the path, through the fields of an author only. */
-function authoredValueAtPath(base: BlockContent, path: readonly string[]): unknown {
+/**
+ * The value at the path, through the fields of an author only.
+ *
+ * @param joinsItems - A path below a list `items` goes into one element, as in `stepIntoItems`
+ */
+function authoredValueAtPath(
+  base: BlockContent,
+  path: readonly string[],
+  joinsItems = true
+): unknown {
   let target: unknown =
     base.type === 'ObjectContent' || base.type === 'MixedContent' ? base.properties : undefined;
-  for (const key of path) {
-    const fields = authoredFields(target);
+  for (const [index, key] of path.entries()) {
+    const isBelowItems = joinsItems && path[index - 1] === 'items' && Array.isArray(target);
+    const holder = isBelowItems ? (target as unknown[])[itemsPartIndex(target)] : target;
+    const fields = authoredFields(holder);
     target = fields && Object.hasOwn(fields, key) ? fields[key] : undefined;
   }
   return target;
@@ -1636,6 +1843,7 @@ function authoredValueAtPath(base: BlockContent, path: readonly string[]): unkno
  * empty body is an empty list when the target is a list.
  *
  * @param isListProperty - The path names a list, whatever the target holds now
+ * @param joinsItems - False below the `items` of a skill itself
  * @internal Shared by the resolvers.
  */
 export function listContentAtPath(
@@ -1643,18 +1851,47 @@ export function listContentAtPath(
   base: BlockContent,
   path: readonly string[],
   loc: SourceLocation,
-  isListProperty = false
+  isListProperty = false,
+  joinsItems = true
 ): ArrayContent | undefined {
   if (!body) return undefined;
   const entries = body.entries.filter((entry) => entry.type !== 'PresentationEntry');
   const items = entries.filter((entry): entry is ListEntry => entry.type === 'ListEntry');
   if (items.length !== entries.length) return undefined;
 
-  const target = authoredValueAtPath(base, path);
+  const target = authoredValueAtPath(base, path, joinsItems);
   const isObject = isRecord(target) && !isTextContent(target as Value);
   const isList = items.length === 0 ? Array.isArray(target) : isListProperty || !isObject;
   if (!isList) return undefined;
   return { type: 'ArrayContent', elements: items.map((item) => valueNodeToValue(item.value)), loc };
+}
+
+/**
+ * The content of an `@extend` with a path to a list `items` which ends with a map or a text. The
+ * parser reads dash entries next to fields as the field `items`, so they are set apart here: they
+ * are entries of the list, and the fields are for its element.
+ *
+ * @param joinsItems - False below the `items` of a skill itself
+ * @internal Shared by the resolvers.
+ */
+export function contentBesideEntries(
+  body: BlockBody | undefined,
+  content: BlockContent,
+  base: BlockContent,
+  path: readonly string[],
+  joinsItems = true
+): BlockContent {
+  if (!joinsItems) return content;
+  if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return content;
+  const entries = body?.entries ?? [];
+  const isFolded =
+    !content.listItems &&
+    entries.some((entry) => entry.type === 'ListEntry') &&
+    !entries.some((entry) => entry.type === 'FieldEntry' && entry.name === 'items');
+  if (!isFolded || path.at(-1) !== 'items') return content;
+  if (itemsPartIndex(authoredValueAtPath(base, path)) < 0) return content;
+  const { items, ...properties } = content.properties;
+  return { ...content, properties, listItems: items as Value[] };
 }
 
 /**
@@ -1711,6 +1948,46 @@ function withRootEntries(
   });
 }
 
+/**
+ * The node of an `@extend` with a path, and the field with its dash entries when the merge keeps
+ * them apart from the node.
+ */
+function extensionNodes(
+  incoming: BlockBody,
+  incomingContent: BlockContent,
+  baseContent: BlockContent,
+  mergedContent: ObjectContent | MixedContent,
+  path: readonly string[],
+  joinsItems: boolean
+): { incomingNode: ValueNode; listItems: ObjectFieldNode | undefined } {
+  const written = blockBodyToValueNode(incoming, incomingContent);
+  // In a text with fields the entries stay apart from `items`, so nothing is joined
+  const hasText = isNodeOfType(valueAtPath(baseContent, path), 'MixedContent');
+  // Below a list `items` the entries are entries of the list, and the fields are for its element
+  const beside = contentBesideEntries(incoming, incomingContent, baseContent, path);
+  const isBesideList =
+    joinsItems &&
+    'listItems' in beside &&
+    beside.listItems !== undefined &&
+    path.at(-1) === 'items' &&
+    itemsPartIndex(authoredValueAtPath(baseContent, path)) >= 0;
+  if (isBesideList) {
+    // The parser can give the entries as the field `items`, which the statement does not have
+    const isFolded = beside !== incomingContent && written.type === 'ObjectValueNode';
+    const incomingNode: ValueNode = isFolded
+      ? { ...written, fields: written.fields.filter((field) => field.name !== 'items') }
+      : written;
+    return { incomingNode, listItems: entriesField(incoming) };
+  }
+  if (hasText) {
+    return { incomingNode: written, listItems: separateEntries(incoming, incomingContent) };
+  }
+  // A property of a skill can replace the entries, then its node is the written one
+  const isJoined = Array.isArray(valueAtPath(mergedContent, [...path, 'items']));
+  const incomingNode = isJoined ? joinListEntries(written, incoming, incomingContent) : written;
+  return { incomingNode, listItems: undefined };
+}
+
 /** @internal Used by the resolver for block composition. */
 export function reconcileBlockBodyAtPath(
   baseBody: BlockBody | undefined,
@@ -1718,7 +1995,8 @@ export function reconcileBlockBodyAtPath(
   baseContent: BlockContent,
   incomingContent: BlockContent,
   mergedContent: BlockContent,
-  path: readonly string[]
+  path: readonly string[],
+  joinsItems = true
 ): BlockBody {
   const incoming = incomingBody ?? blockContentToBody(incomingContent);
   const base = withRootEntries(
@@ -1746,14 +2024,14 @@ export function reconcileBlockBodyAtPath(
   if (!rootName) return reconciled;
   const rootValue = mergedContent.properties[rootName];
   if (rootValue === undefined) return reconciled;
-  const written = blockBodyToValueNode(incoming, incomingContent);
-  // In a text with fields the entries stay apart from `items`, so nothing is joined
-  const hasText = isNodeOfType(valueAtPath(baseContent, path), 'MixedContent');
-  // A property of a skill can replace the entries, then its node is the written one
-  const isJoined = Array.isArray(valueAtPath(mergedContent, [...path, 'items']));
-  const incomingNode =
-    isJoined && !hasText ? joinListEntries(written, incoming, incomingContent) : written;
-  const listItems = hasText ? separateEntries(incoming, incomingContent) : undefined;
+  const { incomingNode, listItems } = extensionNodes(
+    incoming,
+    incomingContent,
+    baseContent,
+    mergedContent,
+    path,
+    joinsItems
+  );
   let lastRootIndex = -1;
   for (const [index, entry] of reconciled.entries.entries()) {
     if (entry.type === 'FieldEntry' && entry.name === rootName) {
