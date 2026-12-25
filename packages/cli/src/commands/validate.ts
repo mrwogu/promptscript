@@ -565,6 +565,55 @@ function describeInvalidSyntax(version: unknown): string {
     : 'a syntax version which is not a string';
 }
 
+/** The lowest syntax version which has all blocks and features of a program. */
+function minimumSyntaxVersion(ast: Program): string {
+  const minimums = [
+    ...ast.blocks.map((block) => getMinimumVersionForBlock(block.name)),
+    ...ast.extends.map((ext) => getMinimumVersionForBlock(ext.targetPath.split('.')[0]!)),
+    ...getSyntaxFeatureUsages(ast).map((usage) => getMinimumVersionForFeature(usage.feature)),
+  ];
+  return minimums.reduce<string>(
+    (highest, minimum) => (minimum && compareVersions(minimum, highest) > 0 ? minimum : highest),
+    '1.0.0'
+  );
+}
+
+/** Raise the syntax version of one file, and print what was done. */
+async function fixFile(
+  filePath: string,
+  resolverFor: (path: string) => Resolver[],
+  logger: Logger
+): Promise<'fixed' | 'skipped' | 'unchanged'> {
+  const content = readFileSync(filePath, 'utf-8');
+  const { ast: parsed } = parse(content);
+  const declaredVersion = parsed?.meta?.fields?.['syntax'];
+  if (!parsed?.meta || declaredVersion === undefined) return 'unchanged';
+
+  if (!isSyntaxVersion(declaredVersion)) {
+    console.log(`Skipping: ${filePath} has ${describeInvalidSyntax(declaredVersion)}`);
+    return 'skipped';
+  }
+
+  const path = resolve(filePath);
+  const minRequired = minimumSyntaxVersion(
+    await resolveForFix(path, resolverFor(path), parsed, logger)
+  );
+  const fixed = fixSyntaxVersion(content, declaredVersion, minRequired, parsed.meta.loc.offset);
+  if (!fixed) return 'unchanged';
+
+  if (startsReadingLongFences(content, fixed)) {
+    ConsoleOutput.warning(
+      `Skipped: ${filePath} syntax "${declaredVersion}" \u2192 "${minRequired}" would change ` +
+        'how its quote fences are read. If you meant a long fence, declare syntax "1.7.0" by ' +
+        'hand. Otherwise run `prs fmt` on the file, then fix it again.'
+    );
+    return 'skipped';
+  }
+  writeFileSync(filePath, fixed, 'utf-8');
+  console.log(`Fixed: ${filePath} syntax "${declaredVersion}" \u2192 "${minRequired}"`);
+  return 'fixed';
+}
+
 /**
  * Auto-fix syntax version issues in .prs files.
  */
@@ -573,8 +622,6 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
     requestedFiles && requestedFiles.length > 0
       ? requestedFiles.map((file) => resolve(file))
       : discoverPrsFiles('.promptscript');
-  let fixedCount = 0;
-  let skippedCount = 0;
   const configPath = findConfigFile();
   const config = configPath ? await loadEffectiveConfig(configPath) : undefined;
   const lockfile = loadValidationLockfile(config);
@@ -600,67 +647,16 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
   // profiles. Added to any other file, its blocks would raise the version that file needs.
   const resolverFor = fileResolvers(resolverOptions, entryFiles(config));
 
+  const counts = { fixed: 0, skipped: 0, unchanged: 0 };
   for (const filePath of files) {
-    const content = readFileSync(filePath, 'utf-8');
-    const parseResult = parse(content);
-    const declaredVersion = parseResult.ast?.meta?.fields?.['syntax'];
-    if (!parseResult.ast?.meta || declaredVersion === undefined) continue;
-
-    if (!isSyntaxVersion(declaredVersion)) {
-      console.log(`Skipping: ${filePath} has ${describeInvalidSyntax(declaredVersion)}`);
-      skippedCount++;
-      continue;
-    }
-
-    const path = resolve(filePath);
-    const ast = await resolveForFix(path, resolverFor(path), parseResult.ast, collected.logger);
-
-    let minRequired = '1.0.0';
-    for (const block of ast.blocks) {
-      const blockMin = getMinimumVersionForBlock(block.name);
-      if (blockMin && compareVersions(blockMin, minRequired) > 0) {
-        minRequired = blockMin;
-      }
-    }
-    for (const ext of ast.extends) {
-      const blockName = ext.targetPath.split('.')[0]!;
-      const blockMin = getMinimumVersionForBlock(blockName);
-      if (blockMin && compareVersions(blockMin, minRequired) > 0) {
-        minRequired = blockMin;
-      }
-    }
-    for (const usage of getSyntaxFeatureUsages(ast)) {
-      const featureMin = getMinimumVersionForFeature(usage.feature);
-      if (featureMin && compareVersions(featureMin, minRequired) > 0) {
-        minRequired = featureMin;
-      }
-    }
-
-    const fixed = fixSyntaxVersion(
-      content,
-      declaredVersion,
-      minRequired,
-      parseResult.ast.meta.loc.offset
-    );
-    if (fixed && startsReadingLongFences(content, fixed)) {
-      ConsoleOutput.warning(
-        `Skipped: ${filePath} syntax "${declaredVersion}" \u2192 "${minRequired}" would change ` +
-          'how its quote fences are read. If you meant a long fence, declare syntax "1.7.0" by ' +
-          'hand. Otherwise run `prs fmt` on the file, then fix it again.'
-      );
-      skippedCount++;
-    } else if (fixed) {
-      writeFileSync(filePath, fixed, 'utf-8');
-      console.log(`Fixed: ${filePath} syntax "${declaredVersion}" \u2192 "${minRequired}"`);
-      fixedCount++;
-    }
+    counts[await fixFile(filePath, resolverFor, collected.logger)]++;
   }
 
-  if (fixedCount === 0 && skippedCount === 0) {
+  if (counts.fixed === 0 && counts.skipped === 0) {
     console.log('No syntax version fixes needed.');
   } else {
-    if (skippedCount > 0) console.log(`\n${skippedCount} file(s) skipped.`);
-    if (fixedCount > 0) console.log(`\n${fixedCount} file(s) fixed.`);
+    if (counts.skipped > 0) console.log(`\n${counts.skipped} file(s) skipped.`);
+    if (counts.fixed > 0) console.log(`\n${counts.fixed} file(s) fixed.`);
   }
   printResolverWarnings(collected.list());
 }
