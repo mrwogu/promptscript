@@ -49,6 +49,71 @@ function valueOverride(targetPath: string, value: Value): OverrideBlock {
 }
 
 describe('block override', () => {
+  describe('optional marks and defaults', () => {
+    const type = {
+      type: 'TypeExpression',
+      kind: 'number',
+      loc: LOC,
+    } as const;
+    const typed = {
+      name: 'count',
+      value: createValueNode(type, LOC),
+      optional: true,
+      defaultValue: createValueNode([5], LOC),
+      loc: LOC,
+    };
+
+    it('keeps them when an object replaces a block', () => {
+      const override: OverrideBlock = {
+        type: 'OverrideBlock',
+        targetPath: 'params',
+        replacement: {
+          type: 'ValueReplacement',
+          value: {
+            type: 'ObjectValueNode',
+            fields: [{ type: 'ObjectFieldNode', ...typed }],
+            loc: LOC,
+          },
+          loc: LOC,
+        },
+        loc: LOC,
+      };
+
+      const result = applyOverride(program([block('params', { old: 1 })]), override);
+
+      expect(result.blocks[0]?.canonicalBody?.entries).toEqual([{ type: 'FieldEntry', ...typed }]);
+    });
+
+    it('keeps them when a block body replaces a nested object', () => {
+      const override: OverrideBlock = {
+        type: 'OverrideBlock',
+        targetPath: 'standards.testing',
+        replacement: {
+          type: 'BlockReplacement',
+          body: createBlockBody([{ type: 'FieldEntry', ...typed }], LOC),
+          loc: LOC,
+        },
+        loc: LOC,
+      };
+
+      const result = applyOverride(program([block('standards', { testing: {} })]), override);
+
+      expect(result.blocks[0]?.canonicalBody?.entries).toMatchObject([
+        { name: 'testing', value: { fields: [{ type: 'ObjectFieldNode', ...typed }] } },
+      ]);
+    });
+
+    it('leaves out a mark and a default which are not written', () => {
+      const result = applyOverride(
+        program([block('params', { old: 1 })]),
+        valueOverride('params', { count: 2 })
+      );
+
+      const entry = result.blocks[0]?.canonicalBody?.entries[0];
+      expect(new Set(Object.keys(entry ?? {}))).toEqual(new Set(['loc', 'name', 'type', 'value']));
+    });
+  });
+
   it('replaces existing nested values without mutating input', () => {
     const replacementLoc = { ...LOC, line: 7, offset: 120 };
     const ast = program([

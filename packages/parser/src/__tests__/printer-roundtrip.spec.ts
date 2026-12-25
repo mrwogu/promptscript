@@ -469,14 +469,11 @@ describe('printProgram @meta comments', () => {
     expect(roundTrip(source)).toBe(source);
   });
 
-  it('moves comments inside nested field values after the field, without losing any', () => {
-    // Known limit: meta values carry no positions.
+  it('keeps comments inside nested field values in place', () => {
     const source =
       '@meta {\n  tags: [\n    # first item\n    "a", # one\n    "b"\n  ]\n  owner: {\n    # nested\n    team: "x"\n  } # after owner\n  id: "a"\n}\n';
 
-    expect(roundTrip(source)).toBe(
-      '@meta {\n  tags: ["a", "b"]\n  # first item\n  # one\n  owner: {\n    team: "x"\n  }\n  # nested\n  # after owner\n  id: "a"\n}\n'
-    );
+    expect(roundTrip(source)).toBe(source);
   });
 
   it('keeps fields in key order, params last, when a field has no position', () => {

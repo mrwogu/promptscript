@@ -77,3 +77,28 @@ export async function compileBlock(block: string, body: string, name: string): P
   expect(result.errors).toEqual([]);
   return [...result.outputs.values()].map((output) => output.content);
 }
+
+/** Compile the blocks and a prompt of them for one target, to the text of all its outputs. */
+export async function compilePrompt(
+  blocks: string,
+  compose: string,
+  name: string,
+  version = 'full'
+): Promise<string> {
+  const source = [
+    '@meta { id: "blocks" syntax: "1.6.0" }',
+    '@identity { """You are a developer.""" }',
+    blocks,
+    `@prompts { r: { description: "R" compose: [${compose}] user: "Hi" } }`,
+  ].join('\n');
+  const root = createTempProject({ 'project.prs': source });
+  const compiler = createProjectCompiler(root, [{ name, config: { version } }]);
+  const result = await compiler.compile(join(root, 'project.prs'));
+  expect(result.errors).toEqual([]);
+  const contents = [...result.outputs.values()].map(({ content }) => content);
+  if (name !== 'bundle') return contents.join('\n');
+  return contents
+    .map((content) => JSON.parse(content) as { messages?: { content: string }[] })
+    .flatMap(({ messages = [] }) => messages.map((message) => message.content))
+    .join('\n');
+}

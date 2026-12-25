@@ -693,8 +693,9 @@ The printer keeps comments and declaration order.
 - A blank line between entries is kept. Several in a row become one. Blank lines at
   the start or end of a block, object, array or file are dropped.
 - Arrays that do not fit in 100 characters print one element per line.
-- Comments and blank lines inside `@meta` stay in place. A comment inside an array, object
-  or enum value of a `@meta` field moves after that field, and blank lines there are dropped.
+- Comments and blank lines inside `@meta` stay in place, also inside an array or object
+  value and inside a parameter default. A comment inside the value of an enum type there
+  moves after the field.
 - Blank lines inside `@use` and `@inherit` parameter lists are dropped.
 - Comments inside `@use` and `@inherit` parameter lists move to their own line.
 
@@ -1994,7 +1995,7 @@ prs lock --dry-run
 `promptscript.lock` to version control.
 
 Earlier versions could miss the hash of a registry skill reference in a project that has its own
-`@skills` block. Such a lockfile now fails `prs compile` and `prs validate --strict` with
+`@skills` block, also when it has a skill with the name of a registry skill. Such a lockfile now fails `prs compile` and `prs validate --strict` with
 `has no integrity hash in lockfile`. Run `prs lock` once and commit the result.
 
 **URLs in the lockfile:** `promptscript.lock` and the vendor manifest store repository URLs

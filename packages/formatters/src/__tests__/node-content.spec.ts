@@ -56,6 +56,62 @@ describe('joinValues', () => {
   });
 });
 
+describe('joinValues with a block in the middle', () => {
+  it.each([
+    [['a', '> b\n> c', 'd', 'e'], 'a,\n> b\n> c\n\nd, e'],
+    [['- a\n- b', 'c'], '- a\n- b\n\nc'],
+    [['Text.\n\n## Rules', 'c'], 'Text.\n\n## Rules\n\nc'],
+    [['- a\n- b', '- c\n- d', 'e'], '- a\n- b\n\n- c\n- d\n\ne'],
+    [['> a\n> b', '> c', 'd'], '> a\n> b\n\n\\> c, d'],
+    [['```\na\n```', '- b', 'c'], '```\na\n```\n\\- b, c'],
+    [['- a\n- b', '<x>\ny\n</x>', 'c'], '- a\n- b\n\n<x>\ny\n</x>\n\nc'],
+    [['- a\n- b\nEnd.', 'c'], '- a\n- b\nEnd., c'],
+  ])('starts the value behind it in %j on its own', (values, expected) => {
+    expect(joinValues(values)).toBe(expected);
+  });
+
+  it.each([
+    ['> 5', '\\> 5'],
+    ['# channel', '\\# channel'],
+    ['- a', '\\- a'],
+    ['+ 1', '\\+ 1'],
+    ['-', '\\-'],
+    ['2024. Year', '2024\\. Year'],
+    ['1) one', '1\\) one'],
+    ['---', '\\---'],
+    ['```js', '\\`\\`\\`js'],
+    ['~~~', '\\~\\~\\~'],
+    ['<!-- n', '\\<!-- n'],
+    ['  # x', '\\# x'],
+    ['# x\n', '\\# x'],
+    ['[x]: y', '\\[x]: y'],
+    ['[x](y)', '[x](y)'],
+    ['<!-- n -->', '<!-- n -->'],
+    ['```a```', '```a```'],
+    ['<rules>', '<rules>'],
+    ['#5', '#5'],
+    ['-5', '-5'],
+    ['1.5 GB', '1.5 GB'],
+    ['**a**', '**a**'],
+  ])('keeps the line %j text below a block', (value, expected) => {
+    expect(joinValues(['- a\n- b', value])).toBe(`- a\n- b\n\n${expected}`);
+    expect(joinValues(['```\na\n```', value])).toBe(`\`\`\`\na\n\`\`\`\n${expected}`);
+  });
+
+  it.each([
+    [[], ''],
+    [['> 5', 'b'], '> 5, b'],
+    [['a', '> 5', '- b', '# c', 'd'], 'a, > 5, - b, # c, d'],
+    [['a\nb', 'c'], 'a\nb, c'],
+  ])('keeps %j on the line', (values, expected) => {
+    expect(joinValues(values)).toBe(expected);
+  });
+
+  it('uses its mark only between texts', () => {
+    expect(joinValues(['a', 'b\n\n> c', 'd', 'e'], ';')).toBe('a; b\n\n> c\n\nd; e');
+  });
+});
+
 describe('labelled', () => {
   it.each([
     ['a list', '- a\n- b', 'L:\n- a\n- b'],
