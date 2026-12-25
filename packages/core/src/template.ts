@@ -1,3 +1,6 @@
+import { isTextContent } from './utils/merge.js';
+import { isNodeOfType } from './utils/content-nodes.js';
+import { valueText } from './utils/plain-value.js';
 import type {
   Program,
   ParamDefinition,
@@ -12,6 +15,7 @@ import type {
   OverrideReplacement,
   TextContent,
   TemplateExpression,
+  TypeExpression,
   SourceLocation,
   ValueNode,
 } from './types/index.js';
@@ -42,15 +46,11 @@ export interface TemplateContext {
 }
 
 /**
- * Type guard to check if a value is a TemplateExpression.
+ * Type guard to check if a value is a TemplateExpression. A map of the author with
+ * `type: "TemplateExpression"` is none.
  */
 export function isTemplateExpression(value: unknown): value is TemplateExpression {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'type' in value &&
-    (value as { type: string }).type === 'TemplateExpression'
-  );
+  return isNodeOfType(value, 'TemplateExpression');
 }
 
 /**
@@ -78,11 +78,8 @@ function getValueType(value: Value): string {
   if (typeof value === 'number') return 'number';
   if (typeof value === 'boolean') return 'boolean';
   if (Array.isArray(value)) return 'array';
-  if (typeof value === 'object' && 'type' in value) {
-    const typed = value as { type: string };
-    if (typed.type === 'TextContent') return 'string';
-    if (typed.type === 'TemplateExpression') return 'template';
-  }
+  if (isTextContent(value)) return 'string';
+  if (isTemplateExpression(value)) return 'template';
   return 'object';
 }
 
@@ -197,21 +194,15 @@ export function bindParams(
   return result;
 }
 
-/**
- * The text of a node inside a value. A text block stands for its text and a
- * template for its `{{name}}`. A type name has no text.
- */
-function textOfNode(_key: string, value: unknown): unknown {
-  if (typeof value !== 'object' || value === null || !('type' in value) || !('loc' in value)) {
-    return value;
+/** The first type name in a value. */
+function findTypeName(value: unknown): TypeExpression | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  if (isNodeOfType(value, 'TypeExpression')) return value;
+  for (const nested of Object.values(value)) {
+    const found = findTypeName(nested);
+    if (found) return found;
   }
-  const node = value as { type: unknown; loc: SourceLocation; name?: unknown; value?: unknown };
-  if (node.type === 'TextContent') return node.value;
-  if (node.type === 'TemplateExpression') return `{{${String(node.name)}}}`;
-  if (node.type === 'TypeExpression') {
-    throw new ResolveError('A type name cannot be inserted into a text. Give a value.', node.loc);
-  }
-  return value;
+  return undefined;
 }
 
 /**
@@ -222,9 +213,14 @@ function textOfNode(_key: string, value: unknown): unknown {
  * @internal Used by the resolver.
  */
 export function valueToText(value: Value): string {
-  const plain = textOfNode('', value);
-  if (typeof plain === 'string') return plain;
-  return JSON.stringify(plain, textOfNode);
+  const typeName = findTypeName(value);
+  if (typeName) {
+    throw new ResolveError(
+      'A type name cannot be inserted into a text. Give a value.',
+      typeName.loc
+    );
+  }
+  return isTextContent(value) ? value.value : valueText(value);
 }
 
 /**
@@ -290,9 +286,13 @@ function interpolateTextNode(text: TextContent, ctx: TemplateContext): TextConte
  * Fill the parts of the placed values below a node, as their values are filled.
  */
 function interpolateNodeParts(node: ValueNode, ctx: TemplateContext): ValueNode {
-  const fill = <T extends { value: ValueNode }>(item: T): T => ({
+  const fill = <T extends { value: ValueNode; defaultValue?: ValueNode }>(item: T): T => ({
     ...item,
     value: interpolateNodeParts(item.value, ctx),
+    // The projected value omits field defaults, so fill each as a separate tree.
+    ...(item.defaultValue
+      ? { defaultValue: interpolateCanonicalValue(item.defaultValue, ctx) }
+      : {}),
   });
   if (node.type === 'ObjectValueNode') return { ...node, fields: node.fields.map(fill) };
   if (node.type === 'ArrayValueNode') return { ...node, elements: node.elements.map(fill) };
@@ -339,27 +339,18 @@ function interpolateValue(value: Value, ctx: TemplateContext): Value {
     return value.map((v) => interpolateValue(v, ctx));
   }
 
-  if (typeof value === 'object' && 'type' in value) {
-    const typed = value as { type: string };
-
-    if (typed.type === 'TemplateExpression') {
-      const expr = value as TemplateExpression;
-      const resolved = ctx.params.get(expr.name);
-      if (resolved === undefined) {
-        throw new UndefinedVariableError(expr.name, ctx.sourceFile, { location: expr.loc });
-      }
-      return resolved;
+  if (isTemplateExpression(value)) {
+    const resolved = ctx.params.get(value.name);
+    if (resolved === undefined) {
+      throw new UndefinedVariableError(value.name, ctx.sourceFile, { location: value.loc });
     }
-
-    if (typed.type === 'TextContent') {
-      return interpolateTextNode(value as TextContent, ctx);
-    }
-
-    if (typed.type === 'TypeExpression') {
-      // TypeExpressions don't need interpolation
-      return value;
-    }
+    return resolved;
   }
+
+  if (isTextContent(value)) return interpolateTextNode(value, ctx);
+
+  // TypeExpressions don't need interpolation
+  if (isNodeOfType(value, 'TypeExpression')) return value;
 
   // Plain object - interpolate all values
   if (typeof value === 'object') {
@@ -488,10 +479,7 @@ function interpolateOverrideReplacement(
 
   return {
     ...replacement,
-    value: reconcileValueNode(
-      replacement.value,
-      interpolateValue(valueNodeToValue(replacement.value), ctx)
-    ),
+    value: interpolateCanonicalValue(replacement.value, ctx),
   };
 }
 

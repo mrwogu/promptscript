@@ -1,5 +1,6 @@
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import type { Lockfile, SourceLocation, ValidationExclude } from '@promptscript/core';
+import { TEXT_PARTS, textPartSpans } from '@promptscript/core';
+import type { Lockfile, SourceLocation, TextPart, ValidationExclude } from '@promptscript/core';
 import type { ImportRoot, ValidatorConfig } from './types.js';
 
 /**
@@ -171,6 +172,126 @@ export function isRuleExcludedForLocation(
         (typeof exclude.commit === 'string' && exclude.commit === match.root.commit)) &&
       exclude.rules.some((excluded) => excluded === rule.name || excluded === rule.id)
   );
+}
+
+/**
+ * For the match of a rule from `start` to `end` of a text, the position to report it at, or
+ * `undefined` when every part which holds the match is covered by an exclude.
+ *
+ * @internal
+ */
+export type MatchFilter = (start: number, end: number) => number | undefined;
+
+/**
+ * The filter of a text which no exclude covers: every match is reported where it starts.
+ *
+ * @internal
+ */
+export const EVERY_MATCH: MatchFilter = (start) => start;
+
+/**
+ * Which matches of a text a rule reports, or `undefined` when excludes cover all of it.
+ *
+ * @internal
+ */
+export function reportableMatches(
+  rule: { name: string; id: string },
+  text: string,
+  loc: SourceLocation,
+  config: ValidatorConfig
+): MatchFilter | undefined {
+  return uncoveredMatches(text, loc, (at) => isRuleExcludedForLocation(rule, at, config));
+}
+
+/**
+ * Which matches of a text are outside the files which `isCovered` names, or `undefined` when
+ * all of the text is in them.
+ *
+ * Each part of a joined text is checked against its own file. A location in a file which has
+ * no part holds text of another file, so such a part is covered only when both files are.
+ * Text which no part holds belongs to the file of the location.
+ *
+ * @internal
+ */
+export function uncoveredMatches(
+  text: string,
+  loc: SourceLocation,
+  isCovered: (at: SourceLocation) => boolean
+): MatchFilter | undefined {
+  const excluded = isCovered(loc);
+  const parts = loc[TEXT_PARTS];
+  if (!parts) return excluded ? undefined : EVERY_MATCH;
+
+  const held = !parts.some((part) => part.loc.file === loc.file);
+  const covered = new Set<TextPart>(
+    parts.filter((part) => isCovered(part.loc) && (!held || excluded))
+  );
+  if (covered.size === 0) return EVERY_MATCH;
+  if (excluded && parts.every((part) => covered.has(part))) return undefined;
+
+  return filterRanges(text, reportableRanges(text, parts, covered, excluded), excluded);
+}
+
+interface TextRange {
+  start: number;
+  end: number;
+}
+
+/** The ranges of a joined text which are not covered, in order. */
+function reportableRanges(
+  text: string,
+  parts: readonly TextPart[],
+  covered: ReadonlySet<TextPart>,
+  excluded: boolean
+): TextRange[] {
+  const ranges: TextRange[] = [];
+  const add = (start: number, end: number): void => {
+    if (text.slice(start, end).trim() !== '') ranges.push({ start, end });
+  };
+  let from = 0;
+  for (const { part, start, end } of textPartSpans(parts, text)) {
+    if (!excluded) add(from, start);
+    if (!covered.has(part)) add(start, end);
+    from = end;
+  }
+  if (!excluded) add(from, text.length);
+  return ranges;
+}
+
+/** Where the first character other than white space is, from `start` and before `end`. */
+function firstNonSpace(text: string, start: number, end: number): number | undefined {
+  const last = Math.min(end, text.length);
+  for (let index = start; index < last; index++) {
+    if (/\S/.test(text.charAt(index))) return index;
+  }
+  return undefined;
+}
+
+/** The index of the first range which ends after `position`. */
+function firstRangeAfter(ranges: readonly TextRange[], position: number): number {
+  let low = 0;
+  let high = ranges.length;
+  while (low < high) {
+    const middle = low + Math.floor((high - low) / 2);
+    if (ranges[middle]!.end <= position) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+/** A filter which reports a match at its first character in a reportable range. */
+function filterRanges(text: string, ranges: readonly TextRange[], excluded: boolean): MatchFilter {
+  return (start, end) => {
+    const to = Math.max(end, start + 1);
+    for (let index = firstRangeAfter(ranges, start); index < ranges.length; index++) {
+      const range = ranges[index]!;
+      if (range.start >= to) break;
+      const found = firstNonSpace(text, Math.max(start, range.start), Math.min(to, range.end));
+      if (found !== undefined) return found;
+    }
+    // A match of white space only belongs to the location of the whole text
+    return !excluded && firstNonSpace(text, start, to) === undefined ? start : undefined;
+  };
 }
 
 /**

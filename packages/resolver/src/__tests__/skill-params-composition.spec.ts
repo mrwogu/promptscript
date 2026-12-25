@@ -208,17 +208,19 @@ describe('templates which go into the body of a composed skill', () => {
   });
 });
 
-describe('values of a phase file which the composed text does not print', () => {
-  const meta = '@meta { id: "h" syntax: "1.6.0" params: { l?: string m?: string } }\n';
-
-  it('should leave a field of a mixed context block', async () => {
+describe('a field next to the text of a context block', () => {
+  it('should report a field of a mixed context block', async () => {
     const result = await outcome({
-      'ph.prs': `${meta}@skills { ph: { description: "x" } }\n@knowledge { """TXT""" a: {{l}} }\n`,
+      'ph.prs': `@meta { id: "h" syntax: "1.6.0" params: { l?: string } }\n@skills { ph: { description: "x" } }\n@knowledge { """TXT""" a: {{l}} }\n`,
       'p.prs': ops('./ph'),
     });
 
-    expect(result).toContain('TXT');
+    expect(result).toContain('Nothing fills {{l}} in a composed skill');
   });
+});
+
+describe('values of a phase file which the composed text does not print', () => {
+  const meta = '@meta { id: "h" syntax: "1.6.0" params: { l?: string m?: string } }\n';
 
   it('should leave a parameter which is only in the description', async () => {
     const result = await outcome({
@@ -234,15 +236,16 @@ describe('values of a phase file which the composed text does not print', () => 
 
 describe('a type name in a context block of a phase', () => {
   it.each([
-    '@knowledge { a: string }',
-    '@standards { s: [number] }',
-    '@knowledge { a: { b: string } }',
-  ])('should be an error and print no syntax tree: %s', async (block) => {
+    ['@knowledge { a: string }', '- a: string'],
+    ['@standards { s: [number] }', '- s: ["number"]'],
+    ['@knowledge { a: { b: string } }', '- a: {"b":"string"}'],
+  ])('should print as it is written and print no syntax tree: %s', async (block, printed) => {
     const result = await outcome({
       'ph.prs': `${META}@skills { ph: { description: "x" } }\n${block}\n`,
       'p.prs': ops('./ph'),
     });
 
-    expect(result).toContain('A type name cannot be inserted into a text');
+    expect(result).toContain(JSON.stringify(printed).slice(1, -1));
+    expect(result).not.toContain('TypeExpression');
   });
 });

@@ -293,6 +293,30 @@ describe('the values of a SKILL.md after a block-form @extend skills', () => {
     expect(references!.value.loc.file).toBe('lib.prs');
   });
 
+  it('should leave a text which is composed of phases', () => {
+    const composed: ValueNode = {
+      type: 'ScalarValueNode',
+      value: 'C',
+      loc: {
+        ...declared,
+        [TEXT_PARTS]: [
+          { text: '## Phase 1: a', loc: declared, reshaped: true },
+          { text: 'C', loc: written },
+        ],
+      },
+    };
+    const value: ValueNode = {
+      type: 'ObjectValueNode',
+      loc: statement,
+      fields: [field('content', composed)],
+    };
+    const entry = { type: 'FieldEntry' as const, name: 'a', value, loc: statement };
+
+    const moved = moveSkillFileValues(createBlockBody([entry], statement), new Set(['a']));
+
+    expect(moved.entries[0]).toEqual(entry);
+  });
+
   it('should leave a skill which is not extended', () => {
     expect(fieldsOf(1)[0]!.value.loc.file).toBe('lib.prs');
   });

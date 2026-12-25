@@ -316,23 +316,12 @@ describe('CodexFormatter', () => {
     it('should emit frontmatter when agentsFrontmatter is experimental', () => {
       const program: Program = {
         type: 'Program',
-        blocks: [
-          {
-            type: 'Block',
-            name: 'meta',
-            content: {
-              type: 'ObjectContent',
-              properties: {
-                id: 'test',
-                syntax: '1.4.0',
-                description: 'Test project',
-                tags: ['typescript', 'testing'],
-              },
-              loc: createLoc(),
-            },
-            loc: createLoc(),
-          },
-        ],
+        meta: {
+          type: 'MetaBlock',
+          fields: { description: 'Test project', tags: ['typescript', 'testing'] },
+          loc: createLoc(),
+        },
+        blocks: [],
         uses: [],
         extends: [],
         loc: createLoc(),
@@ -349,18 +338,12 @@ describe('CodexFormatter', () => {
     it('should not emit frontmatter when agentsFrontmatter is not set', () => {
       const program: Program = {
         type: 'Program',
-        blocks: [
-          {
-            type: 'Block',
-            name: 'meta',
-            content: {
-              type: 'ObjectContent',
-              properties: { id: 'test', syntax: '1.4.0', description: 'Test' },
-              loc: createLoc(),
-            },
-            loc: createLoc(),
-          },
-        ],
+        meta: {
+          type: 'MetaBlock',
+          fields: { description: 'Test' },
+          loc: createLoc(),
+        },
+        blocks: [],
         uses: [],
         extends: [],
         loc: createLoc(),

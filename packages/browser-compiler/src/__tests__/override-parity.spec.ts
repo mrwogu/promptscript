@@ -41,6 +41,25 @@ describe('explicit override browser parity regressions', () => {
     expect(result.outputs.get('CLAUDE.md')?.content).not.toContain('Use Biome');
   });
 
+  it('replaces a list with dash entries', async () => {
+    const source = `@meta { id: "dash" syntax: "1.5.0" }
+@identity { """Dev.""" }
+@standards { testing: ["Use Jest"] }
+@guards { ts: { applyTo: ["**/*.ts"] description: "TS" content: "Strict." } }
+@override standards.testing { - "Use Vitest" }
+@override guards.ts.applyTo { - "**/*.tsx" }
+`;
+
+    const result = await compile({ 'project.prs': source }, 'project.prs', {
+      formatters: [{ name: 'claude', config: { version: 'full' } }],
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(result.outputs.get('CLAUDE.md')?.content).toContain('\n- Use Vitest');
+    expect(result.outputs.get('CLAUDE.md')?.content).not.toContain('Use Jest');
+    expect(result.outputs.get('.claude/rules/ts.md')?.content).toContain('  - "**/*.tsx"');
+  });
+
   it('lets later inherit operations replace earlier block values', async () => {
     const resolver = new BrowserResolver({
       fs: new VirtualFileSystem({

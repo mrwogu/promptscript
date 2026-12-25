@@ -267,6 +267,60 @@ describe('applyExtends', () => {
       expect(content.inlineUses?.map((use) => use.path.raw)).toEqual(['./base', './extension']);
     });
 
+    it.each(['code', 'added'])(
+      'keeps the dash entries beside a field called items at standards.%s',
+      (path) => {
+        const ast = parseOrThrow(
+          `@standards {
+  code: { style: "clean" }
+}
+@extend standards.${path} {
+  items: ["field"]
+  - "entry"
+}`
+        );
+
+        const content = applyExtends(ast).blocks[0]!.content as ObjectContent;
+
+        expect(content.properties[path]).toMatchObject({ items: ['entry', 'field'] });
+      }
+    );
+
+    it('keeps the fields of an inherited map called items beside a dash entry', () => {
+      const ast = parseOrThrow(
+        `@standards {
+  code: { items: { base: "keep" } }
+}
+@extend standards.code {
+  - "entry"
+  items: { added: "new" }
+}`
+      );
+
+      const content = applyExtends(ast).blocks[0]!.content as ObjectContent;
+
+      expect(content.properties['code']).toEqual({
+        items: ['entry', { base: 'keep', added: 'new' }],
+      });
+    });
+
+    // The parser stores dash entries without such a field as `items`, a built AST may not
+    it('takes the dash entries of a built node as its items', () => {
+      const ast = createProgram({
+        blocks: [createBlock('standards', createObjectContent({}))],
+        extends: [
+          createExtendBlock('standards.added', {
+            ...createObjectContent({ style: 'clean' }),
+            listItems: ['entry'],
+          }),
+        ],
+      });
+
+      const content = applyExtends(ast).blocks[0]!.content as ObjectContent;
+
+      expect(content.properties['added']).toEqual({ style: 'clean', items: ['entry'] });
+    });
+
     it('should extend ObjectContent block', () => {
       const ast = createProgram({
         blocks: [createBlock('standards', createObjectContent({ style: 'clean' }))],
@@ -860,7 +914,7 @@ describe('applyExtends', () => {
       const result = applyExtends(ast);
       const content = result.blocks[0]?.content as ObjectContent;
 
-      expect(content.properties['value']).toBe('new');
+      expect(content.properties['value']).toEqual(createTextContent('new'));
     });
   });
 
@@ -1084,7 +1138,7 @@ describe('applyExtends', () => {
       const a = content.properties['a'] as Record<string, Value>;
 
       // b was an array; navigating into it should build the new path
-      expect(a['b']).toEqual({ c: 'new' });
+      expect(a['b']).toEqual({ c: createTextContent('new') });
     });
   });
 

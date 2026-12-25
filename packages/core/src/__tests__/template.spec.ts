@@ -8,8 +8,10 @@ import type {
   Program,
   TextContent,
   ObjectContent,
+  ObjectFieldNode,
   TemplateExpression,
   Value,
+  ValueNode,
 } from '../types/index.js';
 import {
   MissingParamError,
@@ -26,7 +28,7 @@ import {
   isTemplateExpression,
   type TemplateContext,
 } from '../template.js';
-import { createBlockBody, createValueNode } from '../canonical-ast.js';
+import { createBlockBody, createValueNode, valueNodeToValue } from '../canonical-ast.js';
 
 // Helper to create a location
 const loc = { file: 'test.prs', line: 1, column: 1 };
@@ -654,6 +656,119 @@ describe('template', () => {
       if (replacement?.type === 'ValueReplacement') {
         expect(replacement.value).toMatchObject({ value: 'Run eslint in strict mode' });
       }
+    });
+
+    describe('defaults of nested fields', () => {
+      const field = (
+        name: string,
+        value: ValueNode,
+        defaultValue?: ValueNode
+      ): ObjectFieldNode => ({
+        type: 'ObjectFieldNode',
+        name,
+        value,
+        loc,
+        ...(defaultValue ? { defaultValue } : {}),
+      });
+      const object = (...fields: ObjectFieldNode[]): ValueNode => ({
+        type: 'ObjectValueNode',
+        fields,
+        loc,
+      });
+      const text = (value: string): ValueNode => createValueNode(value, loc);
+      const bare = createValueNode({ type: 'TemplateExpression', name: 'name', loc }, loc);
+      const ctx: TemplateContext = {
+        params: new Map([['name', 'World']]),
+        sourceFile: 'test.prs',
+      };
+      const programWith = (value: ValueNode, defaultValue?: ValueNode): Program => {
+        const body = createBlockBody(
+          [{ type: 'FieldEntry', name: 'a', value, loc, ...(defaultValue && { defaultValue }) }],
+          loc
+        );
+        return {
+          type: 'Program',
+          uses: [],
+          blocks: [
+            {
+              type: 'Block',
+              name: 'standards',
+              content: { type: 'ObjectContent', properties: { a: valueNodeToValue(value) }, loc },
+              canonicalBody: body,
+              loc,
+            },
+          ],
+          extends: [],
+          loc,
+        };
+      };
+
+      it('should fill a string and a bare variable, and keep the value', () => {
+        const ast = programWith(
+          object(field('y', text('b'), text('Hi {{name}}')), field('z', text('{{name}}'), bare))
+        );
+
+        const [entry] = interpolateAST(ast, ctx).blocks[0]!.canonicalBody!.entries;
+
+        expect(entry).toMatchObject({
+          value: {
+            fields: [
+              { name: 'y', value: { value: 'b' }, defaultValue: { value: 'Hi World' } },
+              { name: 'z', value: { value: 'World' }, defaultValue: { value: 'World' } },
+            ],
+          },
+        });
+      });
+
+      it('should fill a default in a list and in another default', () => {
+        const inner = object(field('w', text('c'), text('{{name}}')));
+        const list: ValueNode = {
+          type: 'ArrayValueNode',
+          elements: [
+            { type: 'ArrayElementNode', value: object(field('y', text('b'), inner)), loc },
+          ],
+          loc,
+        };
+        const filled = { fields: [{ name: 'w', defaultValue: { value: 'World' } }] };
+
+        const [entry] = interpolateAST(programWith(list, inner), ctx).blocks[0]!.canonicalBody!
+          .entries;
+
+        expect(entry).toMatchObject({
+          value: { elements: [{ value: { fields: [{ name: 'y', defaultValue: filled }] } }] },
+          defaultValue: filled,
+        });
+      });
+
+      it('should fill a default in the value of an override', () => {
+        const ast: Program = {
+          ...programWith(text('b')),
+          overrides: [
+            {
+              type: 'OverrideBlock',
+              targetPath: 'standards.a',
+              replacement: {
+                type: 'ValueReplacement',
+                value: object(field('y', text('b'), text('{{name}}'))),
+                loc,
+              },
+              loc,
+            },
+          ],
+        };
+
+        const result = interpolateAST(ast, ctx);
+
+        expect(result.overrides?.[0]?.replacement).toMatchObject({
+          value: { fields: [{ name: 'y', defaultValue: { value: 'World' } }] },
+        });
+      });
+
+      it('should report an unknown variable', () => {
+        const ast = programWith(object(field('y', text('b'), text('{{other}}'))));
+
+        expect(() => interpolateAST(ast, ctx)).toThrow(UndefinedVariableError);
+      });
     });
   });
 

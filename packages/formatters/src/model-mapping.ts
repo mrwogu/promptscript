@@ -14,6 +14,7 @@ import {
   type TargetModel,
   type Value,
 } from '@promptscript/core';
+import { textField } from './text-field.js';
 import type { FormatterOutput, FormatterWarning } from './types.js';
 
 /**
@@ -274,12 +275,13 @@ function modelReferenceWarning(
   target: string,
   catalog: ReturnType<typeof getModelCatalog>
 ): FormatterWarning | undefined {
-  if (typeof value !== 'string') return undefined;
+  const model = textField(value);
+  if (model === undefined) return undefined;
   // JSON quoting keeps a multi-line value on one line of the warning.
   const described = describeOmission(
-    `${owner}: ${field} ${JSON.stringify(value.trim())}`,
+    `${owner}: ${field} ${JSON.stringify(model.trim())}`,
     target,
-    mapModelToTarget(value, target, catalog)
+    mapModelToTarget(model, target, catalog)
   );
   return (
     described && {

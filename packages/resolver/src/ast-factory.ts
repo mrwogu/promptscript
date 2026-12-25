@@ -1,4 +1,12 @@
-import type { Block, ObjectContent, TextContent, Value, SourceLocation } from '@promptscript/core';
+import { TEXT_PARTS } from '@promptscript/core';
+import type {
+  Block,
+  ObjectContent,
+  SourceLocation,
+  TextContent,
+  TextEdit,
+  Value,
+} from '@promptscript/core';
 
 /**
  * Virtual source location used in synthesized AST nodes.
@@ -33,13 +41,85 @@ export function bodyLoc(source: string, body: string, file: string): SourceLocat
   const end = source.trimEnd();
   const lineBreaks = (text: string): number => text.split('\n').length - 1;
   const line = lineBreaks(end) - lineBreaks(body) + 1;
-  // The line parser for invalid YAML normalizes CRLF, so the body is not always verbatim.
-  if (!end.endsWith(body)) return { file, line, column: 1 };
+  // The line parser for invalid YAML normalizes CRLF, and a body that is indented as a whole
+  // loses that indentation, so the body is not always verbatim.
+  if (!end.endsWith(body)) return dedentedBodyLoc(end, body, { file, line, column: 1 });
   const offset = end.length - body.length;
   const lineStart = source.lastIndexOf('\n', offset - 1) + 1;
   // Editors do not count a byte order mark as a column.
   const column = source.slice(lineStart, offset).replaceAll('\uFEFF', '').length + 1;
   return { file, line, column };
+}
+
+/** A line without its white space, which is all that an indentation can change. */
+function withoutSpace(line: string): string {
+  // A line of white space alone is empty in the body
+  return line.trimEnd() && line.replaceAll(/[ \t]/g, '');
+}
+
+/**
+ * The edits between a written line and the line of a body, which starts at `at`: the
+ * indentation, and the tabs behind list markers, which can be spaces in the body.
+ */
+function lineEdits(raw: string, own: string, at: number): TextEdit[] {
+  const written = raw.trim() && raw.replace(/^[ \t]+/, '');
+  const text = own.trim() && own.replace(/^[ \t]+/, '');
+  const length = own.length - text.length;
+  const sourceLength = raw.length - written.length;
+  const edits: TextEdit[] = [];
+  if (raw.slice(0, sourceLength) !== own.slice(0, length)) {
+    edits.push({ at, length, sourceLength });
+  }
+  if (written === text) return edits;
+
+  // Only the white space differs, so both lines have the same words between it
+  const words = text.split(/([ \t]+)/);
+  let place = at + length;
+  for (const [index, source] of written.split(/([ \t]+)/).entries()) {
+    const part = words[index] ?? '';
+    if (part !== source)
+      edits.push({ at: place, length: part.length, sourceLength: source.length });
+    place += part.length;
+  }
+  return edits;
+}
+
+/**
+ * `start`, with the written text of a body whose lines lost their indentation, so that a finding
+ * gets the column of the file. It is `start` alone when the lines of the body are not those of
+ * `source`.
+ */
+function dedentedBodyLoc(source: string, body: string, start: SourceLocation): SourceLocation {
+  const written = source
+    .replace(/^\uFEFF/, '')
+    .split('\n')
+    .slice(start.line - 1);
+  // The body has no white space at its start and end, a no-break space neither. Editors do not
+  // count a zero width one as a column.
+  written[0] = (written[0] ?? '').replace(/^\s+/, (lead) =>
+    ' '.repeat(lead.replaceAll('\uFEFF', '').length)
+  );
+  const lines = body.split('\n');
+  const edits: TextEdit[] = [];
+  let at = 0;
+  let indented = false;
+  for (const [index, line] of lines.entries()) {
+    const own = line.replace(/\r$/, '');
+    const raw = written[index]?.replace(/\r$/, '') ?? '';
+    if (withoutSpace(raw) !== withoutSpace(own)) return start;
+    const moved = lineEdits(raw, own, at);
+    edits.push(...moved);
+    indented ||= moved.length > 0;
+    // A body which was read with other line ends lacks the carriage return
+    const lost = (written[index]?.length ?? 0) - raw.length - (line.length - own.length);
+    if (lost > 0) edits.push({ at: at + line.length, length: 0, sourceLength: lost });
+    at += line.length + 1;
+  }
+  const first = edits[0];
+  if (!first || !indented) return start;
+  const loc = { ...start, column: first.at === 0 ? first.sourceLength + 1 : 1 };
+  const part = { text: body, loc, from: { part: { text: written.join('\n'), loc: start }, edits } };
+  return { ...loc, [TEXT_PARTS]: [part] };
 }
 
 /**

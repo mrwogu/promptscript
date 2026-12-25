@@ -1,3 +1,6 @@
+import { skillListItems } from './skill-extend.js';
+import { withoutInternalSkillKeys } from './skill-internal-keys.js';
+import type { Logger } from './logger.js';
 import type {
   Block,
   BlockBody,
@@ -17,13 +20,17 @@ import {
   blockContentToBody,
   createBlockBody,
   createValueNode,
+  isMixedContentNode,
+  listContentOverList,
   reconcileBlockBody,
   valueNodeToValue,
 } from './canonical-ast.js';
 import { ResolveError } from './errors/index.js';
-import { isFixedNodeField, repositionNode } from './utils/merge.js';
 import { deepClone } from './utils/index.js';
 import { resolveAgentTargetPath } from './agent-names.js';
+import { isFixedNodeField } from './utils/merge.js';
+import { textField } from './utils/text-field.js';
+import { stepIntoValue } from './value-fields.js';
 
 /** @internal Used by the resolver for @override. */
 export const SKILL_REPLACE_PROPERTY_NAMES = [
@@ -76,14 +83,25 @@ function getProperties(content: BlockContent): Record<string, Value> | undefined
   return undefined;
 }
 
-function resolveSealedKeys(value: Value | undefined): Set<string> {
+/**
+ * The names which `sealed` of a skill lists. One name does not need a list.
+ *
+ * @internal
+ */
+export function sealedNames(value: Value | undefined): string[] {
+  const name = textField(value);
+  return name === undefined ? (skillListItems(value) ?? []) : [name];
+}
+
+/**
+ * The properties which `sealed` of a skill protects. Only a property with a replace strategy can
+ * be sealed, any other name has no effect.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function sealedProperties(value: Value | undefined): Set<string> {
   if (value === true) return new Set(SKILL_REPLACE_PROPERTIES);
-  if (!Array.isArray(value)) return new Set();
-  return new Set(
-    value.filter(
-      (entry): entry is string => typeof entry === 'string' && SKILL_REPLACE_PROPERTIES.has(entry)
-    )
-  );
+  return new Set(sealedNames(value).filter((name) => SKILL_REPLACE_PROPERTIES.has(name)));
 }
 
 function replacementToBlockContent(
@@ -213,6 +231,15 @@ function replaceValueNodeAtPath(
   if (node.type !== 'ObjectValueNode') return deepClone(node);
 
   const segment = path[0]!;
+  // The fields of a value with a text are below `properties`. Its text has the new text already.
+  if (isMixedContentNode(node)) {
+    const fields = node.fields.map((field) =>
+      field.name === 'properties'
+        ? { ...deepClone(field), value: replaceValueNodeAtPath(field.value, path, replacement) }
+        : deepClone(field)
+    );
+    return { ...deepClone(node), fields };
+  }
   let targetIndex = -1;
   for (const [index, field] of node.fields.entries()) {
     if (field.name === segment) targetIndex = index;
@@ -233,13 +260,48 @@ function replaceValueNodeAtPath(
   };
 }
 
+/** The dash entries of a block without a field `items` are this field. This puts the new ones there. */
+function withRootEntries(
+  body: BlockBody,
+  path: readonly string[],
+  replacement: OverrideReplacement
+): BlockBody {
+  if (path.length !== 1 || path[0] !== 'items') return body;
+  if (replacement.type !== 'ValueReplacement' || replacement.value.type !== 'ArrayValueNode') {
+    return body;
+  }
+  const { elements } = replacement.value;
+  const first = body.entries.findIndex((entry) => entry.type === 'ListEntry');
+  const hasOwnField = body.entries.some(
+    (entry) => entry.type === 'FieldEntry' && entry.name === 'items'
+  );
+  if (first < 0 || hasOwnField || elements.length === 0) return body;
+
+  return createBlockBody(
+    [
+      ...body.entries.slice(0, first),
+      ...elements.map(({ value, loc }) => ({ type: 'ListEntry' as const, value, loc })),
+      ...body.entries.slice(first).filter((entry) => entry.type !== 'ListEntry'),
+    ],
+    body.loc,
+    {
+      projection: body.legacyProjection,
+      ...(body.legacyText ? { text: body.legacyText } : {}),
+    }
+  );
+}
+
 function replaceCanonicalBodyAtPath(
   block: Block,
   content: BlockContent,
   path: readonly string[],
   replacement: OverrideReplacement
 ): BlockBody {
-  const base = block.canonicalBody ?? blockContentToBody(block.content);
+  const base = withRootEntries(
+    block.canonicalBody ?? blockContentToBody(block.content),
+    path,
+    replacement
+  );
   const reconciled = reconcileBlockBody(base, content);
   const root = path[0];
   if (!root) return reconciled;
@@ -314,6 +376,23 @@ function createValueNodeFromBlockReplacement(replacement: BlockReplacement): Val
   return fallback;
 }
 
+/** Dash entries which replace a nested list are the new list, as if written in brackets. */
+function listReplacementOverList(
+  base: BlockContent,
+  path: readonly string[],
+  replacement: OverrideReplacement
+): OverrideReplacement {
+  if (path.length === 0 || replacement.type === 'ValueReplacement') return replacement;
+
+  const { body, loc } = replacement;
+  if (!listContentOverList(body, base, path, loc)) return replacement;
+
+  const elements = body.entries
+    .filter((entry) => entry.type === 'ListEntry')
+    .map((entry) => ({ type: 'ArrayElementNode' as const, value: entry.value, loc: entry.loc }));
+  return { type: 'ValueReplacement', value: { type: 'ArrayValueNode', elements, loc }, loc };
+}
+
 function missingPathError(
   targetPath: string,
   segment: string,
@@ -336,35 +415,25 @@ function replaceNestedValue(
   if (path.length === 0) return deepClone(replacement);
 
   const segment = path[0]!;
-  const record = getRecord(current);
-  if (!record) {
+  if (!isRecord(current)) {
     throw new ResolveError(
       `Cannot traverse @override target "${targetPath}" through non-object segment "${segment}".`,
       location
     );
   }
-  if (isFixedNodeField(record, segment)) {
+  const step = stepIntoValue(current, segment, location);
+  if (step.existing === undefined && isFixedNodeField(current, segment)) {
     throw new ResolveError(
       `@override target "${targetPath}" cannot be changed at segment "${segment}". ` +
         'The type and the location of this value are fixed.',
       location
     );
   }
-  if (!Object.hasOwn(record, segment)) {
-    throw missingPathError(targetPath, segment, location);
-  }
+  if (step.existing === undefined) throw missingPathError(targetPath, segment, location);
 
-  const next = {
-    ...deepClone(record),
-    [segment]: replaceNestedValue(
-      record[segment]!,
-      path.slice(1),
-      replacement,
-      targetPath,
-      location
-    ),
-  };
-  return repositionNode(record, next, location);
+  return step.write(
+    replaceNestedValue(step.existing, path.slice(1), replacement, targetPath, location)
+  );
 }
 
 function assertSealedSkillReplacement(
@@ -388,7 +457,7 @@ function assertSealedSkillReplacement(
     for (const [skillName, skillValue] of Object.entries(skills)) {
       const skill = getRecord(skillValue);
       if (!skill) continue;
-      const sealed = resolveSealedKeys(skill['sealed']);
+      const sealed = sealedProperties(skill['sealed']);
       const candidateSkill = getRecord(candidate[skillName]);
       if (!candidateSkill) {
         if (sealed.size === 0) continue;
@@ -415,7 +484,7 @@ function assertSealedSkillReplacement(
   const skillName = path[0]!;
   const existingSkill = getRecord(skills[skillName]);
   if (!existingSkill) return;
-  const sealed = resolveSealedKeys(existingSkill['sealed']);
+  const sealed = sealedProperties(existingSkill['sealed']);
 
   if (path.length === 1) {
     const candidateSkill = getRecord(replacementToValue(replacement, location, targetPath));
@@ -510,7 +579,7 @@ function replaceNestedContent(
     properties: {
       ...deepClone(properties),
       [segment]: replaceNestedValue(
-        properties[segment]!,
+        deepClone(properties[segment]!),
         path.slice(1),
         replacement,
         targetPath,
@@ -523,6 +592,8 @@ function replaceNestedContent(
 /** @internal Used by the resolver for @override. */
 export interface ApplyOverrideOptions {
   readonly importMarkerPrefix?: string;
+  /** Gets a warning for each key of a skill which an author cannot write */
+  readonly logger?: Pick<Logger, 'warn'>;
 }
 
 /**
@@ -532,9 +603,10 @@ export interface ApplyOverrideOptions {
  */
 export function applyOverride(
   ast: Program,
-  override: OverrideBlock,
+  statement: OverrideBlock,
   options: ApplyOverrideOptions = {}
 ): Program {
+  let override = statement;
   const markerPrefix = options.importMarkerPrefix ?? DEFAULT_IMPORT_MARKER_PREFIX;
   const parts = override.targetPath.split('.');
   const root = parts[0]!;
@@ -579,6 +651,9 @@ export function applyOverride(
 
   const target = ast.blocks[index]!;
   if (target.name === 'skills') {
+    const cleaned = withoutInternalSkillKeys(statement, path, options.logger);
+    if (!cleaned) return ast;
+    override = cleaned;
     assertSealedSkillReplacement(
       target.content,
       path,
@@ -588,13 +663,14 @@ export function applyOverride(
     );
   }
 
+  const replacement = listReplacementOverList(target.content, path, override.replacement);
   const content =
     path.length === 0
-      ? replacementToBlockContent(override.replacement, override.loc, override.targetPath)
+      ? replacementToBlockContent(replacement, override.loc, override.targetPath)
       : replaceNestedContent(
           target.content,
           path,
-          replacementToValue(override.replacement, override.loc, override.targetPath),
+          replacementToValue(replacement, override.loc, override.targetPath),
           override.targetPath,
           override.loc
         );
@@ -603,8 +679,8 @@ export function applyOverride(
     content,
     canonicalBody:
       path.length === 0
-        ? valueReplacementToBlockBody(override.replacement, content)
-        : replaceCanonicalBodyAtPath(target, content, path, override.replacement),
+        ? valueReplacementToBlockBody(replacement, content)
+        : replaceCanonicalBodyAtPath(target, content, path, replacement),
   };
 
   return {

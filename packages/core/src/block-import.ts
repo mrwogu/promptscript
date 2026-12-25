@@ -2,7 +2,7 @@ import type { Block, ObjectContent, Program, UseDeclaration, Value } from './typ
 import { ResolveError } from './errors/index.js';
 import { IMPORT_MERGE_POLICY, mergeBlockCollections } from './block-merge.js';
 import { getSyntaxFeatureUsages } from './syntax-versions.js';
-import { deepClone } from './utils/index.js';
+import { deepClone, isTextContent } from './utils/index.js';
 import {
   findAgentConflicts,
   getAgentProperties,
@@ -39,8 +39,7 @@ function serializeEntry(value: Value | undefined): string {
 /** Like `serializeEntry`, but a text block compares by its text, not by where it was written. */
 function serializeEntryContent(value: Value | undefined): string {
   return JSON.stringify(value, function (this: unknown, key: string, entry: unknown): unknown {
-    const owner = this as { type?: unknown };
-    return key === 'loc' && owner.type === 'TextContent' ? undefined : entry;
+    return key === 'loc' && isTextContent(this) ? undefined : entry;
   });
 }
 
@@ -224,6 +223,7 @@ export function resolveUseImport(
   const blocks = mergeBlockCollections(qualified.program.blocks, target.blocks, {
     content: IMPORT_MERGE_POLICY,
     outputOrder: 'incoming',
+    localFile: declaration.loc.file,
   });
   const targetAgents = target.agentProvenance ?? [];
   const importedAgents = qualified.program.agentProvenance ?? [];
