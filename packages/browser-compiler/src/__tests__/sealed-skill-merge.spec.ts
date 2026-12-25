@@ -163,9 +163,9 @@ describe('sealed when a skill is merged by name in the browser', () => {
     const results = [await resolver.resolve('@co/mid.prs'), await resolver.resolve('@co/mid.prs')];
     const { errors } = await resolver.resolve('project.prs');
 
-    for (const { ast, canonicalAst, provenance } of results) {
-      expect(ast?.blocks).toHaveLength(1);
-      expect(JSON.stringify([ast, canonicalAst, provenance])).not.toContain('__sealedBy');
+    for (const result of results) {
+      expect(result.canonicalAst?.blocks).toHaveLength(1);
+      expect(JSON.stringify(result)).not.toContain('__sealedBy');
     }
     expect(errors.map(({ message }) => message)).toEqual([CONTENT]);
   });

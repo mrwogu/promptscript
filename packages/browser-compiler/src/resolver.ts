@@ -365,7 +365,7 @@ interface InheritOptions {
 }
 
 /** The result for the caller of the resolver. The cache keeps the seals for an importing file. */
-function resultWithoutSeals(result: ResolvedAST): ResolvedAST {
+function resultWithoutSeals<T extends { readonly ast: Program | null }>(result: T): T {
   const ast = result.ast && withoutSeals(result.ast);
   return ast === result.ast ? result : { ...result, ast };
 }
