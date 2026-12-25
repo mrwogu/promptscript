@@ -306,6 +306,26 @@ export function limitKeys(limits: McpServerLimits): (keyof McpServerLimits)[] {
   return keys;
 }
 
+/** Whether the limits of a server leave an agent no tool of it. */
+export function isServerOff({ disabled, enabledTools, disabledTools }: McpServerLimits): boolean {
+  return disabled === true || enabledTools?.length === 0 || (disabledTools?.includes('*') ?? false);
+}
+
+/**
+ * The servers of an MCP file which has no key to limit a server: a server
+ * which is off is left out, and the limits of the others are not written.
+ */
+export function withoutFileLimits(servers: readonly McpServerDefinition[]): McpServerDefinition[] {
+  return servers
+    .filter((server) => !isServerOff(server))
+    .map((server) => ({
+      ...server,
+      disabled: undefined,
+      enabledTools: undefined,
+      disabledTools: undefined,
+    }));
+}
+
 /** A limit as the user wrote it, to name it in a message. */
 export function writtenLimit(limits: McpServerLimits, key: keyof McpServerLimits): string {
   return key === 'disabled' && limits.disabledAs ? 'enabled: false' : key;

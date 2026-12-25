@@ -1,0 +1,90 @@
+import { describe, expect, it } from 'vitest';
+import type { Program, Value } from '@promptscript/core';
+import { ClaudeFormatter } from '../formatters/claude.js';
+import { CursorFormatter } from '../formatters/cursor.js';
+import { GitHubFormatter } from '../formatters/github.js';
+import { GrokFormatter } from '../formatters/grok.js';
+import { getResourceCapabilityWarnings } from '../resource-capability-warnings.js';
+
+const LOC = { file: 'project.prs', line: 1, column: 1 };
+const URL = 'https://example.com/mcp';
+
+function program(servers: Record<string, Record<string, Value>>): Program {
+  const properties = Object.fromEntries(
+    Object.entries(servers).map(([name, config]) => [name, { url: URL, ...config }])
+  );
+  return {
+    type: 'Program',
+    uses: [],
+    blocks: [
+      {
+        type: 'Block',
+        name: 'mcpServers',
+        content: { type: 'ObjectContent', properties, loc: LOC },
+        loc: LOC,
+      },
+    ],
+    extends: [],
+    loc: LOC,
+  };
+}
+
+const messages = (ast: Program, target: string): string[] =>
+  getResourceCapabilityWarnings(ast, target, 'full').map((warning) => warning.message);
+
+describe.each([
+  ['claude', new ClaudeFormatter(), '.mcp.json', 'mcpServers'],
+  ['cursor', new CursorFormatter(), '.cursor/mcp.json', 'mcpServers'],
+  ['github', new GitHubFormatter(), '.vscode/mcp.json', 'servers'],
+  ['grok', new GrokFormatter(), '.mcp.json', 'mcpServers'],
+])('the MCP file of %s', (target, formatter, path, wrapper) => {
+  const write = (ast: Program): Record<string, unknown> => {
+    const output = formatter.format(ast, { version: 'full' });
+    const file = output.additionalFiles?.find((candidate) => candidate.path === path);
+    return (JSON.parse(file?.content ?? '{}') as Record<string, Record<string, unknown>>)[wrapper]!;
+  };
+
+  it.each<Record<string, Value>>([
+    { disabled: true },
+    { enabled: false },
+    { enabledTools: [] },
+    { disabledTools: ['*'] },
+  ])('should leave out a server which is off with %j, without a warning', (limits) => {
+    const ast = program({ off: limits, on: {} });
+
+    expect(Object.keys(write(ast))).toEqual(['on']);
+    expect(messages(ast, target)).toEqual([]);
+  });
+
+  it('should write no tool list and warn once for the server', () => {
+    const ast = program({ s: { enabledTools: ['read'], disabledTools: ['delete'] } });
+
+    expect(write(ast)['s']).toEqual({ type: 'http', url: URL });
+    expect(messages(ast, target)).toEqual([
+      `MCP server "s": target "${target}" does not apply "enabledTools" and "disabledTools" from its MCP file, so the tools are not limited there.`,
+    ]);
+  });
+});
+
+describe('the suggestion for a claude MCP file', () => {
+  const suggestion = (limits: Record<string, Value>): string | undefined =>
+    getResourceCapabilityWarnings(program({ 'my.api': limits }), 'claude', 'full')[0]?.suggestion;
+
+  it('should name the deny rules of the disabled tools', () => {
+    expect(suggestion({ disabledTools: ['delete'] })).toBe(
+      'Add "mcp__my_api__delete" to "settings.permissions.deny" of the claude target.'
+    );
+  });
+
+  it('should say how to deny tools which the enabled list does not have', () => {
+    expect(suggestion({ enabledTools: ['read'] })).toContain('as "mcp__my_api__<tool>".');
+  });
+});
+
+describe('a target without a documented project MCP file', () => {
+  it.each(['cline', 'goose', 'openhands'])('should say that %s does not read it', (target) => {
+    expect(messages(program({ s: {}, t: {} }), target)).toEqual([
+      expect.stringContaining(`Target "${target}" documents no project MCP file`),
+    ]);
+  });
+});

@@ -19,6 +19,7 @@ import {
   findMcpServersBlock,
   extractMcpServers,
   serializeMcpServersToJsonString,
+  withoutFileLimits,
   MCP_ENV_REFERENCES,
 } from '../mcp-helpers.js';
 import { findPluginsBlock, extractPlugins, serializePluginsToJson } from '../plugin-helpers.js';
@@ -504,7 +505,7 @@ export class CursorFormatter extends BaseFormatter {
       if (servers.length > 0) {
         additionalFiles.push({
           path: '.cursor/mcp.json',
-          content: serializeMcpServersToJsonString(servers, {
+          content: serializeMcpServersToJsonString(withoutFileLimits(servers), {
             envReference: MCP_ENV_REFERENCES[this.name],
           }),
         });

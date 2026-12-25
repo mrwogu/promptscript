@@ -637,6 +637,17 @@ The `@mcpServers`, `@hooks`, and `@plugins` blocks (syntax 1.4.0+) are emitted t
 | `zed`         | `.zed/settings.json`             | -                                 | -                       |
 | `crush`       | `.crush/mcp.json`                | -                                 | -                       |
 
+A server which is off (`disabled: true`, `enabled: false`, an empty
+`enabledTools` or `"*"` in `disabledTools`) is left out of `.mcp.json`,
+`.cursor/mcp.json` and `.vscode/mcp.json`. A server of the same name in your
+user settings is not stopped by this. These three files have no key which limits
+tools, so `enabledTools` and `disabledTools` are not written and give `PS4002`.
+For Claude Code, add each tool to turn off to `settings.permissions.deny` as
+`mcp__server__tool`.
+
+Cline, Goose and OpenHands document no project MCP file. Their files are still
+written, with `PS4002`.
+
 Hook files are emitted in `multifile` and `full` target modes. `simple` keeps
 its single-file contract and reports a compatibility warning when `@hooks` is
 present.

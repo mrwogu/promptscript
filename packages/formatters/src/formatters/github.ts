@@ -11,6 +11,7 @@ import {
   findMcpServersBlock,
   extractMcpServers,
   serializeMcpServersToJsonString,
+  withoutFileLimits,
   serializeMcpServersToYamlInline,
   parseAgentMcpEntries,
   isInlineServerMap,
@@ -485,7 +486,7 @@ export class GitHubFormatter extends BaseFormatter {
       if (servers.length > 0) {
         additionalFiles.push({
           path: '.vscode/mcp.json',
-          content: serializeMcpServersToJsonString(servers, {
+          content: serializeMcpServersToJsonString(withoutFileLimits(servers), {
             wrapperKey: 'servers',
             envReference: MCP_ENV_REFERENCES[this.name],
           }),

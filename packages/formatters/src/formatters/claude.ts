@@ -30,6 +30,7 @@ import {
   definedMcpServers,
   extractMcpServers,
   serializeMcpServersToJsonString,
+  withoutFileLimits,
   serializeMcpServersToYamlInline,
   parseAgentMcpEntries,
   type AgentMcpEntry,
@@ -437,7 +438,7 @@ export class ClaudeFormatter extends BaseFormatter {
       if (servers.length > 0) {
         additionalFiles.push({
           path: '.mcp.json',
-          content: serializeMcpServersToJsonString(servers, {
+          content: serializeMcpServersToJsonString(withoutFileLimits(servers), {
             envReference: MCP_ENV_REFERENCES[this.name],
           }),
         });

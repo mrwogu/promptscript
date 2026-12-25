@@ -11,7 +11,14 @@ import {
   type TargetResourceCapability,
   type Value,
 } from '@promptscript/core';
-import { extractMcpServers, findMcpServersBlock, MCP_ENV_REFERENCES } from './mcp-helpers.js';
+import {
+  extractMcpServers,
+  findMcpServersBlock,
+  isServerOff,
+  limitKeys,
+  MCP_ENV_REFERENCES,
+  type McpServerDefinition,
+} from './mcp-helpers.js';
 import type { FormatterOutput, FormatterWarning } from './types.js';
 
 /**
@@ -82,6 +89,8 @@ export function getResourceCapabilityWarnings(
   return [
     ...warnings,
     ...getToolListWarnings(ast, target),
+    ...getFileLimitWarnings(ast, target),
+    ...getUnreadFileWarnings(ast, target),
     ...getEnvReferenceWarnings(ast, target),
   ];
 }
@@ -113,6 +122,71 @@ function getToolListWarnings(ast: Program, target: KnownTarget): FormatterWarnin
     const table = `: the "tools" table is not applied by target "${target}".`;
     return [...malformed, warn(table, 'Set this in the MCP settings of the target.')];
   });
+}
+
+/** Targets whose project MCP file has no key which limits a server. */
+const UNLIMITED_MCP_FILES: ReadonlySet<KnownTarget> = new Set([
+  'claude',
+  'cursor',
+  'github',
+  'grok',
+]);
+
+/** Targets which document no project MCP file, with where their servers are set. */
+const UNREAD_MCP_FILES: Partial<Record<KnownTarget, string>> = {
+  cline: 'the user-level "cline_mcp_settings.json"',
+  goose: '"~/.config/goose/config.yaml"',
+  openhands: 'the MCP settings of OpenHands',
+};
+
+/** Tool lists which `withoutFileLimits` takes from an MCP file. */
+function getFileLimitWarnings(ast: Program, target: KnownTarget): FormatterWarning[] {
+  const block = findMcpServersBlock(ast);
+  if (!block || !UNLIMITED_MCP_FILES.has(target)) return [];
+
+  return extractMcpServers(block).flatMap((server) => {
+    if (isServerOff(server)) return [];
+    const fields = limitKeys(server).map((key) => `"${key}"`);
+    if (fields.length === 0) return [];
+    return [
+      {
+        code: 'PS4002',
+        ruleName: 'target-compatibility',
+        message: `MCP server "${server.name}": target "${target}" does not apply ${fields.join(' and ')} from its MCP file, so the tools are not limited there.`,
+        suggestion:
+          target === 'claude'
+            ? describeDenyRules(server)
+            : 'Turn the tools off in the MCP settings of the target.',
+        location: block.loc,
+      },
+    ];
+  });
+}
+
+/** The `permissions.deny` rules which keep the limits of a server in Claude Code. */
+function describeDenyRules({ name, disabledTools = [] }: McpServerDefinition): string {
+  const prefix = `mcp__${name.replaceAll(/[^\w-]/g, '_')}__`;
+  const rules = disabledTools.map((tool) => `"${prefix}${tool}"`);
+  return rules.length > 0
+    ? `Add ${rules.join(', ')} to "settings.permissions.deny" of the claude target.`
+    : `Add each tool to turn off to "settings.permissions.deny" of the claude target, as "${prefix}<tool>".`;
+}
+
+function getUnreadFileWarnings(ast: Program, target: KnownTarget): FormatterWarning[] {
+  const block = findMcpServersBlock(ast);
+  const place = UNREAD_MCP_FILES[target];
+  const path = TARGET_CAPABILITIES[target].mcpConfigPath;
+  if (!block || !place || !path || extractMcpServers(block).length === 0) return [];
+
+  return [
+    {
+      code: 'PS4002',
+      ruleName: 'target-compatibility',
+      message: `Target "${target}" documents no project MCP file, so it is not expected to read "${path}".`,
+      suggestion: `Add the servers to ${place}.`,
+      location: block.loc,
+    },
+  ];
 }
 
 /** `fromEnv` values which the MCP file of a target cannot express. */
