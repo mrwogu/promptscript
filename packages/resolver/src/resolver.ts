@@ -91,6 +91,7 @@ import {
   recordOverriddenContent,
   withoutContentChanges,
   withoutContentKeys,
+  withoutToolsOfParent,
 } from './extended-content.js';
 import { createSkillDeclarer, type SkillDeclarer } from './found-skills.js';
 import { normalizeBlockAliases } from './normalize.js';
@@ -956,7 +957,12 @@ export class Resolver {
       this.loader.getRegistryPath(),
       absPath,
       localDiscoveryPath,
-      { ...skillDiscoveryOptions, ...deferral(isEntry, compositionContext, errors) }
+      {
+        ...skillDiscoveryOptions,
+        ...deferral(isEntry, compositionContext, errors),
+        // An inherited project has its own SKILL.md files, which the entry does not read
+        deferSealErrors: errors.length > 0 || (!isEntry && inheritedLocalPath === undefined),
+      }
     );
 
     // Auto-discover command files from local and universal directories
@@ -1649,15 +1655,22 @@ export class Resolver {
           ? keepMergedReferenceSources(
               resolvedParent.blocks,
               ast.blocks,
-              mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
-                content: INHERITANCE_MERGE_POLICY,
-                outputOrder: 'base',
-                localFile: ast.loc.file,
-              })
+              withoutToolsOfParent(
+                mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
+                  content: INHERITANCE_MERGE_POLICY,
+                  outputOrder: 'base',
+                  localFile: ast.loc.file,
+                }),
+                resolvedParent.blocks
+              )
             )
           : inherited.blocks;
         if (parentWins) {
-          errors.push(...findSealedMergeErrors(resolvedParent.blocks, blocks, ast.blocks));
+          errors.push(
+            ...findSealedMergeErrors(resolvedParent.blocks, blocks, ast.blocks),
+            // The parent wins here, so it can change a skill which an earlier @use imported
+            ...findSealedMergeErrors(ast.blocks, blocks, ast.inherit)
+          );
         } else {
           onParent?.(resolvedParent.blocks);
         }

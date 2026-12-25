@@ -1,6 +1,7 @@
 import { basename } from 'node:path';
 import {
   appendSkillContent,
+  isTextContent,
   joinReferenceFiles,
   joinSkillText,
   normalizePath,
@@ -38,6 +39,15 @@ const APPENDED_CONTENT = '__appendedContent';
  */
 const ADDED_REFERENCES = '__addedReferences';
 
+/** The tools which phases added to the ones of a skill, by the file with the inline `@use`. */
+const ADDED_TOOLS = '__addedTools';
+
+/**
+ * The key on a skill with the `SKILL.md` which its `references` and `scripts` were read from. The
+ * content tells this too, but an `@extend` can replace it.
+ */
+const LISTS_FILE = '__listsFile';
+
 function isRecord(value: unknown): value is Record<string, Value> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -45,6 +55,16 @@ function isRecord(value: unknown): value is Record<string, Value> {
 /** Whether an `@extend` or an `@override` replaced the content of the skill. */
 export function hasReplacedContent(skill: Record<string, Value>): boolean {
   return skill[REPLACED_CONTENT] === true;
+}
+
+/** Whether the lists of a skill, whose content was replaced later, are from this `SKILL.md`. */
+export function hasListsOf(skill: Record<string, Value>, file: string): boolean {
+  return hasReplacedContent(skill) && skill[LISTS_FILE] === file;
+}
+
+/** Record the `SKILL.md` which the lists of the skill are read from. */
+export function recordListsFile(file: string): Record<string, Value> {
+  return { [LISTS_FILE]: file };
 }
 
 /** The texts which `@extend` blocks appended to the content of the skill. */
@@ -204,6 +224,74 @@ function placedInSkillFile(
   return { ...composed, content: { ...content, loc } };
 }
 
+/** Record the tools which the phases of `file` added to the ones of the skill. */
+function recordAddedTools(
+  skill: Record<string, Value>,
+  composed: Record<string, Value>,
+  file: string
+): Record<string, Value> {
+  const own = textList(skill['allowedTools']);
+  const added = textList(composed['allowedTools']).filter((tool) => !own.includes(tool));
+  if (added.length === 0) return composed;
+  const files = isRecord(skill[ADDED_TOOLS]) ? skill[ADDED_TOOLS] : {};
+  const tools = [...new Set([...textList(files[file]), ...added])];
+  return { ...composed, [ADDED_TOOLS]: { ...files, [file]: tools } };
+}
+
+/**
+ * Forget the added tools which a parent also gives, as they are not only of the phases then.
+ *
+ * @param blocks - The blocks after the merge with the parent
+ */
+export function withoutToolsOfParent(blocks: readonly Block[], parent: readonly Block[]): Block[] {
+  const given = new Map(
+    parent
+      .filter(({ name, content }) => name === 'skills' && 'properties' in content)
+      .flatMap(({ content }) => Object.entries((content as ObjectContent).properties))
+      .map(([name, skill]) => [name, isRecord(skill) ? textList(skill['allowedTools']) : []])
+  );
+  return blocks.map((block) => {
+    if (block.name !== 'skills') return block;
+    const content = changeSkills(block.content, [...given.keys()], (skill, name) => {
+      const files = skill[ADDED_TOOLS];
+      if (!isRecord(files)) return skill;
+      const left = Object.entries(files).map(([file, tools]) => [
+        file,
+        textList(tools).filter((tool) => !given.get(name)!.includes(tool)),
+      ]);
+      return { ...skill, [ADDED_TOOLS]: Object.fromEntries(left) };
+    });
+    return { ...block, content };
+  });
+}
+
+/**
+ * The skill without the text and the tools of the phases which `file` composed into it, to compare
+ * it with its `SKILL.md`. The phases of another file are a part of the skill which that file gives.
+ */
+export function withoutOwnPhases(
+  skill: Record<string, Value>,
+  file: string
+): Record<string, Value> {
+  const result = { ...skill };
+  const content = skill['content'];
+  const text = isTextContent(content) ? content.value : undefined;
+  const appended = appendedContent(skill);
+  if (appended?.loc.file === file && text?.endsWith(appended.value)) {
+    const own = text.slice(0, -appended.value.length).trimEnd();
+    if (own === '') delete result['content'];
+    else result['content'] = own;
+  }
+  const files = skill[ADDED_TOOLS];
+  const added = new Set(isRecord(files) ? textList(files[file]) : []);
+  if (added.size > 0) {
+    const tools = textList(skill['allowedTools']).filter((tool) => !added.has(tool));
+    if (tools.length === 0) delete result['allowedTools'];
+    else result['allowedTools'] = tools;
+  }
+  return result;
+}
+
 /**
  * Record what a composition added to a skill, so the phases go after the body of `SKILL.md` and
  * their paths after its `references`.
@@ -216,7 +304,8 @@ export function recordPhases(
   composed: Record<string, Value>,
   phases: { readonly content: TextContent; readonly references: readonly string[] }
 ): Record<string, Value> {
-  const result = recordAddedReferences(composed, phases.references);
+  const withTools = recordAddedTools(skill, composed, phases.content.loc.file);
+  const result = recordAddedReferences(withTools, phases.references);
   if (hasReplacedContent(skill)) return result;
   const content = skill['content'] as TextContent | undefined;
   const value = content?.value ?? '';
@@ -252,7 +341,7 @@ export function recordOverriddenContent(blocks: Block[], path: readonly string[]
 }
 
 const isContentKey = (key: string): boolean =>
-  [REPLACED_CONTENT, APPENDED_CONTENT, ADDED_REFERENCES].includes(key);
+  [REPLACED_CONTENT, APPENDED_CONTENT, ADDED_REFERENCES, ADDED_TOOLS, LISTS_FILE].includes(key);
 
 /** The node of a skill, without the content keys among its fields. */
 function withoutContentFields(node: ValueNode): ValueNode {
