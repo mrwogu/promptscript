@@ -1973,6 +1973,7 @@ This also holds for a path: `@extend x.items { c: "C" }` writes into that map or
 `@extend x.items.b { d: "D" }` writes below it. The `items` field of a skill itself, such as
 `skills.review.items`, does not have this rule.
 Dash entries next to an `items` field in an `@extend` of a skill are entries of `items`.
+The result is then a list, so a map or text which a later statement writes to `items` replaces it.
 
 ### Replacing Regular Block Fields
 
