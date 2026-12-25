@@ -1,0 +1,278 @@
+{
+  "files": {
+    "phase.prs": "@meta { id: \"t\" syntax: \"SYNTAX\" }\n@skills { phase: { description: \"p\" content: \"PHASE\" } }\n",
+    "base.prs": "@meta { id: \"t\" syntax: \"SYNTAX\" }\n@skills { base: { description: \"b\" content: \"b\" } }\n",
+    "lib/extended.prs": "@meta { id: \"t\" syntax: \"SYNTAX\" }\n@inherit ../base\n@extend skills {\n  @use ./inner\n}\n",
+    "lib/old.prs": "@meta { id: \"o\" syntax: \"1.2.0\" }\n@skills { old: { description: \"o\" content: \"o\" } }\n@extend skills {\n  @use ../other\n}\n",
+    "lib/inner.prs": "@meta { id: \"t\" syntax: \"SYNTAX\" }\n@skills { inner: { description: \"i\" content: \"PHASE\" } }\n",
+    "composed.prs": "@meta { id: \"t\" syntax: \"SYNTAX\" }\n@skills {\n  base: { description: \"b\" content: \"b\" }\n  @use ./other\n}\n",
+    "other.prs": "@meta { id: \"t\" syntax: \"SYNTAX\" }\n@skills { other: { description: \"o\" content: \"OTHER\" } }\n",
+    "noted.prs": "@meta { id: \"t\" syntax: \"SYNTAX\" }\n@skills {\n  \"\"\"Notes\"\"\"\n  noted: { description: \"n\" content: \"PHASE\" }\n}\n",
+    "shadow.prs": "@meta { id: \"t\" syntax: \"SYNTAX\" }\n@skills {\n  \"\"\"Notes\"\"\"\n  a: { description: \"s\" content: \"s\" }\n}\n"
+  },
+  "cases": [
+    {
+      "syntax": "1.2.0",
+      "project": "@inherit ./base\n@skills {\n  own: { description: \"o\" content: \"o\" }\n  @use ./phase\n}\n",
+      "phases": {
+        "base": [],
+        "own": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.2.0",
+      "project": "@skills {\n  own: { description: \"o\" content: \"o\" }\n  @use ./phase\n}\n@inherit ./base\n",
+      "phases": {
+        "base": [],
+        "own": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.2.0",
+      "project": "@use ./base\n@skills {\n  own: { description: \"o\" content: \"o\" }\n  @use ./phase\n}\n",
+      "phases": {
+        "base": [],
+        "own": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.2.0",
+      "project": "@inherit ./base\n@skills {\n  base: {}\n  @use ./phase\n}\n",
+      "phases": {
+        "base": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.2.0",
+      "project": "@use ./base\n@skills {\n  @use ./phase\n}\n",
+      "phases": {
+        "base": []
+      },
+      "warnings": 1
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@inherit ./base\n@skills {\n  own: { description: \"o\" content: \"o\" }\n  @use ./phase\n}\n",
+      "phases": {
+        "base": [],
+        "own": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@skills {\n  own: { description: \"o\" content: \"o\" }\n  @use ./phase\n}\n@inherit ./base\n",
+      "phases": {
+        "own": ["PHASE"],
+        "base": []
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@use ./base\n@skills {\n  own: { description: \"o\" content: \"o\" }\n  @use ./phase\n}\n",
+      "phases": {
+        "base": [],
+        "own": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@skills {\n  own: { description: \"o\" content: \"o\" }\n  @use ./phase\n}\n@use ./base\n",
+      "phases": {
+        "base": [],
+        "own": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@use ./base\n@skills {\n  base: {}\n  @use ./phase\n}\n",
+      "phases": {
+        "base": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@skills {\n  base: {}\n  @use ./phase\n}\n@inherit ./base\n",
+      "phases": {
+        "base": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@skills {\n  base: {}\n  @use ./phase\n}\n@inherit ./composed\n",
+      "phases": {
+        "base": ["OTHER", "PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@skills { base: {} }\n@extend skills {\n  @use ./phase\n}\n@inherit ./base\n",
+      "phases": {
+        "base": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@skills { own: \"o\" base: {} @use ./phase }\n@inherit ./base\n",
+      "phases": {
+        "own": [],
+        "base": ["PHASE"]
+      },
+      "warnings": 1
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@inherit ./base\n@skills {\n  @use ./phase\n}\n",
+      "phases": {
+        "base": []
+      },
+      "warnings": 1
+    },
+    {
+      "syntax": "1.2.0",
+      "project": "@use ./base\n@extend skills {\n  @use ./phase\n}\n",
+      "phases": {
+        "base": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.2.0",
+      "project": "@inherit ./base\n@skills {\n  own: { description: \"o\" content: \"o\" }\n  @use ./phase\n}\n@extend skills {\n  @use ./phase\n}\n",
+      "phases": {
+        "base": ["PHASE"],
+        "own": ["PHASE", "PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.2.0",
+      "project": "@inherit ./lib/extended\n",
+      "phases": {
+        "base": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.2.0",
+      "project": "@inherit ./lib/extended\n@skills {\n  own: { description: \"o\" content: \"o\" }\n  @use ./phase\n}\n",
+      "phases": {
+        "base": ["PHASE"],
+        "own": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@use ./base\n@extend skills {\n  @use ./phase\n}\n",
+      "phases": {
+        "base": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@inherit ./lib/extended\n",
+      "phases": {
+        "base": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.2.0",
+      "project": "@inherit ./lib/old\n@skills {\n  own: { description: \"o\" content: \"o\" }\n  @use ./phase\n}\n",
+      "phases": {
+        "old": ["OTHER"],
+        "own": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.2.0",
+      "project": "@use ./lib/old\n@skills {\n  own: { description: \"o\" content: \"o\" }\n  @use ./phase\n}\n",
+      "phases": {
+        "old": ["OTHER"],
+        "own": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@inherit ./lib/old\n@skills {\n  own: { description: \"o\" content: \"o\" }\n  @use ./phase\n}\n",
+      "phases": {
+        "old": ["OTHER"],
+        "own": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@skills {\n  own: { description: \"o\" content: \"o\" }\n  @use ./phase\n}\n@use ./lib/old\n",
+      "phases": {
+        "old": ["OTHER"],
+        "own": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@skills {\n  own: { description: \"o\" content: \"o\" }\n  @use ./noted\n}\n",
+      "phases": {
+        "own": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.2.0",
+      "project": "@skills {\n  \"\"\"Intro\"\"\"\n  own: { description: \"o\" content: \"o\" }\n  @use ./phase\n}\n",
+      "phases": {
+        "own": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@skills {\n  \"\"\"Intro\"\"\"\n  own: { description: \"o\" content: \"o\" }\n  @use ./phase\n}\n",
+      "phases": {
+        "own": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@skills {\n  \"\"\"Intro\"\"\"\n  own: { description: \"o\" content: \"o\" }\n  @use ./phase\n}\n@inherit ./base\n",
+      "phases": {
+        "own": ["PHASE"],
+        "base": []
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.2.0",
+      "project": "@skills {\n  \"\"\"Intro\"\"\"\n  own: { description: \"o\" content: \"o\" }\n}\n@extend skills {\n  @use ./phase\n}\n",
+      "phases": {
+        "own": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@skills {\n  \"\"\"Intro\"\"\"\n  own: { description: \"o\" content: \"o\" }\n}\n@extend skills {\n  @use ./phase\n}\n",
+      "phases": {
+        "own": ["PHASE"]
+      },
+      "warnings": 0
+    }
+  ]
+}

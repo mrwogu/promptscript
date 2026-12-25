@@ -21,6 +21,7 @@ import {
   getSkillPhaseSourceLabel,
   getSyntaxFeatureUsages,
   composeSkill,
+  composeSkills,
   phaseContextBlocks,
   ResolveError,
   skillContentParts,
@@ -183,28 +184,10 @@ async function resolveSkillsBlockComposition(
     };
   }
 
-  // Apply phases to each skill property in the block
-  const updatedProperties: Record<string, Value> = {};
-
-  for (const [skillName, skillValue] of Object.entries(content.properties)) {
-    if (isSkillObject(skillValue) && (options.skillNames?.has(skillName) ?? true)) {
-      updatedProperties[skillName] = composeSkill(
-        skillValue as Record<string, Value>,
-        phases,
-        options.currentFile,
-        { name: skillName, block: skillsBlock }
-      );
-    } else {
-      updatedProperties[skillName] = skillValue;
-    }
-  }
-
   return {
-    content: {
-      ...content,
-      properties: updatedProperties,
-      inlineUses: undefined,
-    },
+    content: composeSkills(skillsBlock, content, options.skillNames, (skill, place) =>
+      composeSkill(skill, phases, options.currentFile, place)
+    ),
     syntaxFeatures: phases.flatMap((phase) => phase.syntaxFeatures),
   };
 }
