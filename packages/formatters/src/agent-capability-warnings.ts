@@ -11,7 +11,7 @@ import {
   type TargetResourceCapability,
   type Value,
 } from '@promptscript/core';
-import type { McpServerDefinition } from './mcp-helpers.js';
+import { parseAgentMcpEntries, type McpServerDefinition } from './mcp-helpers.js';
 import type { FormatterOutput, FormatterWarning } from './types.js';
 
 /**
@@ -174,15 +174,32 @@ export function getAgentCapabilityWarnings(
     return describeBlockOmission(agentsResource, target, version, agentsBlock.location, options);
   }
 
-  return agentsBlock.entries.flatMap((entry) =>
-    collectEntryFieldWarnings(entry, target, agentsBlock.location)
-  );
+  return agentsBlock.entries.flatMap((entry) => [
+    ...collectEntryFieldWarnings(entry, target, agentsBlock.location),
+    ...collectInlineMcpWarnings(entry, target, agentsBlock.location),
+  ]);
 }
 
 /** The MCP servers a target writes into the file of one agent. */
 export interface AgentMcpServers {
   readonly agentName: string;
   readonly servers: readonly McpServerDefinition[];
+  /** Fields of inline entries, or whole servers without a `field`, which are left out. */
+  readonly omitted?: readonly { readonly server: string; readonly field?: string }[];
+}
+
+function agentCompatibilityWarning(
+  message: string,
+  suggestion: string,
+  location: SourceLocation | undefined
+): FormatterWarning {
+  return {
+    code: AGENT_COMPATIBILITY_CODE,
+    ruleName: 'agent-compatibility',
+    message,
+    suggestion,
+    location,
+  };
 }
 
 /**
@@ -193,25 +210,57 @@ export function getAgentMcpCapabilityWarnings(
   ast: Program,
   agents: readonly AgentMcpServers[],
   target: string,
-  fields: readonly ('disabled' | 'disabledTools' | 'timeoutMs')[]
+  fields: readonly ('disabled' | 'enabledTools' | 'disabledTools' | 'timeoutMs')[]
 ): FormatterWarning[] {
   const location = ast.blocks.find((block) => block.name === 'agents')?.loc;
-  return agents.flatMap(({ agentName, servers }) =>
-    servers.flatMap((server) =>
+  const suggestion = 'Set this in the MCP settings of the target, or remove the field.';
+  const omittedField = (agent: string, server: string, field: string): string =>
+    `Agent "${agent}": MCP server "${server}" field "${field}" is not supported by target "${target}" and will be omitted.`;
+
+  return agents.flatMap(({ agentName, servers, omitted = [] }) => [
+    ...servers.flatMap((server) =>
       fields
         .filter((field) => server[field] !== undefined && server[field] !== false)
-        .map((field) => ({
-          code: AGENT_COMPATIBILITY_CODE,
-          ruleName: 'agent-compatibility',
-          message:
+        .map((field) =>
+          agentCompatibilityWarning(
             field === 'disabled'
               ? `Agent "${agentName}": MCP server "${server.name}" is disabled and will be omitted, because target "${target}" cannot mark it as disabled.`
-              : `Agent "${agentName}": MCP server "${server.name}" field "${field}" is not supported by target "${target}" and will be omitted.`,
-          suggestion: 'Set this in the MCP settings of the target, or remove the field.',
-          location,
-        }))
-    )
-  );
+              : omittedField(agentName, server.name, field),
+            suggestion,
+            location
+          )
+        )
+    ),
+    ...omitted.map(({ server, field }) =>
+      field === undefined
+        ? agentCompatibilityWarning(
+            `Agent "${agentName}": MCP server "${server}" has no command or url and @mcpServers does not define it, so it will be omitted.`,
+            'Add a command or url, or define the server in @mcpServers.',
+            location
+          )
+        : agentCompatibilityWarning(omittedField(agentName, server, field), suggestion, location)
+    ),
+  ]);
+}
+
+/** Targets whose agent files list only the names of MCP servers. */
+const NAMES_ONLY_MCP_TARGETS: ReadonlySet<string> = new Set(['cursor', 'factory']);
+
+function collectInlineMcpWarnings(
+  entry: AgentBlockEntry,
+  target: string,
+  location: SourceLocation
+): FormatterWarning[] {
+  if (!NAMES_ONLY_MCP_TARGETS.has(target)) return [];
+  return parseAgentMcpEntries(entry.fields['mcpServers'])
+    .filter(({ server }) => server !== undefined)
+    .map(({ name }) =>
+      agentCompatibilityWarning(
+        `Agent "${entry.name}": MCP server "${name}" has an inline config, which target "${target}" cannot write. Only its name is written.`,
+        'Define the server in @mcpServers and name it in the agent.',
+        location
+      )
+    );
 }
 
 /**

@@ -12,6 +12,8 @@ import {
   extractMcpServers,
   serializeMcpServersToJsonString,
   serializeMcpServersToYamlInline,
+  parseAgentMcpEntries,
+  isInlineServerMap,
 } from '../mcp-helpers.js';
 import {
   extractHooks,
@@ -23,6 +25,7 @@ import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.
 import {
   appendAgentCapabilityWarnings,
   getAgentMcpCapabilityWarnings,
+  type AgentMcpServers,
 } from '../agent-capability-warnings.js';
 import { appendModelCompatibilityWarnings, toTargetModel } from '../model-mapping.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
@@ -130,6 +133,8 @@ interface GitHubAgentConfig {
   handoffs?: GitHubHandoff[];
   /** MCP server definitions (inline in frontmatter) */
   mcpServers?: McpServerDefinition[];
+  /** MCP entries and fields which the file leaves out */
+  omittedMcp: NonNullable<AgentMcpServers['omitted']>;
 }
 
 /**
@@ -381,7 +386,11 @@ export class GitHubFormatter extends BaseFormatter {
     }
     const mcpWarnings = getAgentMcpCapabilityWarnings(
       ast,
-      customAgents.map(({ name, mcpServers = [] }) => ({ agentName: name, servers: mcpServers })),
+      customAgents.map(({ name, mcpServers = [], omittedMcp }) => ({
+        agentName: name,
+        servers: mcpServers,
+        omitted: omittedMcp,
+      })),
       this.name,
       ['disabled', 'disabledTools', 'timeoutMs']
     );
@@ -868,8 +877,21 @@ export class GitHubFormatter extends BaseFormatter {
       ...handoff,
       agent: this.getNativeAgentName(ast, handoff.agent),
     }));
-    const mcpServerNames = nameList(obj['mcpServers']);
-    const mcpServers = availableMcpServers.filter((server) => mcpServerNames.includes(server.name));
+    const entries = parseAgentMcpEntries(obj['mcpServers']);
+    const named = entries.filter((entry) => !entry.server).map((entry) => entry.name);
+    const mcpServers = [
+      ...availableMcpServers.filter((server) => named.includes(server.name)),
+      ...entries.flatMap((entry) => entry.server ?? []),
+    ];
+    const unresolved = isInlineServerMap(obj['mcpServers'])
+      ? named.filter((name) => !mcpServers.some((server) => server.name === name))
+      : [];
+    const omittedMcp = [
+      ...unresolved.map((server) => ({ server })),
+      ...entries.flatMap(({ name, otherKeys }) =>
+        otherKeys.map((field) => ({ server: name, field }))
+      ),
+    ];
     return {
       name: nativeName,
       description,
@@ -878,6 +900,7 @@ export class GitHubFormatter extends BaseFormatter {
       specModel: this.copilotModel(obj['specModel'], options),
       handoffs: handoffs.length > 0 ? handoffs : undefined,
       mcpServers: mcpServers.length > 0 ? mcpServers : undefined,
+      omittedMcp,
       content: obj['content'] ? this.valueToString(obj['content']) : '',
     };
   }

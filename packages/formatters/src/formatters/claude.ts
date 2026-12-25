@@ -13,7 +13,10 @@ import {
 import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.js';
 import { textField, textList } from '../text-field.js';
 import { pickTargetSettings } from '../settings-helpers.js';
-import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
+import {
+  appendAgentCapabilityWarnings,
+  getAgentMcpCapabilityWarnings,
+} from '../agent-capability-warnings.js';
 import { appendAgentSpawnToolWarnings, appendEmptyToolListWarnings } from '../agent-targeting.js';
 import {
   appendModelCompatibilityWarnings,
@@ -24,6 +27,9 @@ import {
   findMcpServersBlock,
   extractMcpServers,
   serializeMcpServersToJsonString,
+  serializeMcpServersToYamlInline,
+  parseAgentMcpEntries,
+  type AgentMcpEntry,
 } from '../mcp-helpers.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
 
@@ -153,8 +159,8 @@ interface ClaudeAgentConfig {
   maxTurns?: number;
   /** Memory scope: user, project, or local */
   memory?: 'user' | 'project' | 'local';
-  /** MCP server names this agent has access to */
-  mcpServers?: string[];
+  /** MCP servers this agent has access to, by name or with an inline config */
+  mcpServers?: AgentMcpEntry[];
   /** Whether the agent runs as a background process */
   background?: boolean;
   /** Isolation mode for the agent */
@@ -343,6 +349,18 @@ export class ClaudeFormatter extends BaseFormatter {
     for (const agent of agents) {
       additionalFiles.push(this.generateAgentFile(agent, options));
     }
+    const mcpWarnings = getAgentMcpCapabilityWarnings(
+      ast,
+      agents.map(({ name, mcpServers = [] }) => ({
+        agentName: name,
+        servers: mcpServers.flatMap((entry) => entry.server ?? []),
+        omitted: mcpServers.flatMap((entry) =>
+          entry.otherKeys.map((field) => ({ server: entry.name, field }))
+        ),
+      })),
+      this.name,
+      ['disabled', 'enabledTools', 'disabledTools', 'timeoutMs']
+    );
 
     // Generate workflow files
     const workflows = this.extractWorkflows(ast);
@@ -421,7 +439,9 @@ export class ClaudeFormatter extends BaseFormatter {
       path: this.getOutputPath(options),
       content: sections.join('\n'),
       additionalFiles: additionalFiles.length > 0 ? additionalFiles : undefined,
-      ...(configured.warnings.length > 0 ? { warnings: configured.warnings } : {}),
+      ...(configured.warnings.length + mcpWarnings.length > 0
+        ? { warnings: [...configured.warnings, ...mcpWarnings] }
+        : {}),
     };
   }
 
@@ -944,7 +964,7 @@ export class ClaudeFormatter extends BaseFormatter {
           ? obj['maxTurns']
           : undefined,
       memory: this.parseMemory(obj['memory']),
-      mcpServers: this.parseStringArray(obj['mcpServers']),
+      mcpServers: parseAgentMcpEntries(obj['mcpServers']),
       background: obj['background'] === true ? true : undefined,
       isolation: textField(obj['isolation']) === 'worktree' ? 'worktree' : undefined,
       content: obj['content'] ? this.valueToString(obj['content']) : '',
@@ -1023,6 +1043,24 @@ export class ClaudeFormatter extends BaseFormatter {
     lines.push(`${key}: [${quoted}]`);
   }
 
+  /** Names stay a flow list; an inline config needs a block list. */
+  private pushMcpServers(lines: string[], entries: AgentMcpEntry[]): void {
+    if (entries.every((entry) => !entry.server)) {
+      const names = entries.map((entry) => entry.name);
+      this.pushQuotedList(lines, 'mcpServers', names);
+      return;
+    }
+
+    const items = entries
+      .filter((entry) => !entry.server?.disabled)
+      .map(({ name, server }) => {
+        if (!server) return `  - ${this.yamlSingleQuoted(name)}`;
+        const config = { ...server, enabledTools: undefined };
+        return `  - ${serializeMcpServersToYamlInline([config], '    ', 'stdio').slice(4)}`;
+      });
+    if (items.length > 0) lines.push('mcpServers:', ...items);
+  }
+
   /**
    * Generate a .claude/agents/<name>.md file.
    *
@@ -1065,7 +1103,7 @@ export class ClaudeFormatter extends BaseFormatter {
       lines.push(`memory: ${config.memory}`);
     }
 
-    this.pushQuotedList(lines, 'mcpServers', config.mcpServers);
+    this.pushMcpServers(lines, config.mcpServers ?? []);
 
     if (config.background === true) {
       lines.push('background: true');

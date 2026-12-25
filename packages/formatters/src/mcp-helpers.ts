@@ -1,6 +1,7 @@
-import type { Program, Value, Block } from '@promptscript/core';
+import { plainValue, type Block, type Program, type Value } from '@promptscript/core';
 import { escapeTomlString, tomlKey } from './toml.js';
 import { yamlDoubleQuotedScalar, yamlScalarKeptIfExact } from './yaml-scalar.js';
+import { nameList, textField } from './text-field.js';
 
 /**
  * MCP server transport type.
@@ -121,6 +122,73 @@ export function extractMcpServers(mcpServersBlock: {
   }
 
   return servers;
+}
+
+/** One server of the `mcpServers` field of an agent. */
+export interface AgentMcpEntry {
+  name: string;
+  /** The config the entry has itself. Without it the entry names a server. */
+  server?: McpServerDefinition;
+  /** Keys of the entry which `server` does not hold. */
+  otherKeys: string[];
+}
+
+/** Keys of an inline server config, under PromptScript and native names. */
+const INLINE_SERVER_KEYS = new Set([
+  'transport',
+  'type',
+  'command',
+  'args',
+  'url',
+  'headers',
+  'env',
+  'disabled',
+  'enabledTools',
+  'tools',
+  'disabledTools',
+  'timeoutMs',
+]);
+
+/** An `mcpServers` object holds the server configs themselves, not only names. */
+export function isInlineServerMap(
+  mcpServers: Value | undefined
+): mcpServers is Record<string, Value> {
+  const isList = textField(mcpServers) !== undefined || Array.isArray(mcpServers);
+  return !isList && mcpServers !== null && typeof mcpServers === 'object';
+}
+
+/** Read the `mcpServers` field of an agent: a list of names or an object. */
+export function parseAgentMcpEntries(mcpServers: Value | undefined): AgentMcpEntry[] {
+  if (!isInlineServerMap(mcpServers)) {
+    return nameList(mcpServers).map((name) => ({ name, otherKeys: [] }));
+  }
+  const entries = plainValue(mcpServers) as Record<string, unknown>;
+  return Object.entries(entries).flatMap(([name, config]): AgentMcpEntry[] => {
+    if (config === true) return [{ name, otherKeys: [] }];
+    if (typeof config !== 'object' || config === null || Array.isArray(config)) return [];
+    const server = parseInlineServer(name, config as Record<string, Value>);
+    const otherKeys = Object.keys(config).filter((key) => !server || !INLINE_SERVER_KEYS.has(key));
+    return [{ name, server, otherKeys }];
+  });
+}
+
+/** The server of an entry with a `command` or a `url`. */
+function parseInlineServer(
+  name: string,
+  config: Record<string, Value>
+): McpServerDefinition | undefined {
+  const { command, args, url, type, tools } = config;
+  if (command === undefined && url === undefined) return undefined;
+
+  const transport = config['transport'] ?? (type === 'local' ? 'stdio' : type);
+  const enabledTools = config['enabledTools'] ?? tools;
+  const properties: Record<string, Value> = { ...config };
+  if (transport !== undefined) properties['transport'] = transport;
+  if (command !== undefined) properties['command'] = [command, args ?? []].flat() as Value;
+  if (enabledTools !== undefined) properties['enabledTools'] = enabledTools;
+  return extractMcpServers({
+    content: { type: 'ObjectContent', properties: { [name]: properties } },
+  })[0];
 }
 
 /**
@@ -281,10 +349,15 @@ function serializeYamlScalar(value: string): string {
     : yamlDoubleQuotedScalar(value);
 }
 
-function pushYamlCommand(lines: string[], indent: string, command: string[] | undefined): void {
+function pushYamlCommand(
+  lines: string[],
+  indent: string,
+  type: string,
+  command: string[] | undefined
+): void {
   const [executable, ...args] = command ?? [];
   if (executable === undefined) return;
-  lines.push(`${indent}type: local`, `${indent}command: ${serializeYamlScalar(executable)}`);
+  lines.push(`${indent}type: ${type}`, `${indent}command: ${serializeYamlScalar(executable)}`);
   if (args.length === 0) return;
   lines.push(`${indent}args:`, ...args.map((arg) => `${indent}  - ${serializeYamlScalar(arg)}`));
 }
@@ -309,7 +382,8 @@ function pushYamlMap(
  */
 export function serializeMcpServersToYamlInline(
   servers: McpServerDefinition[],
-  indent = '  '
+  indent = '  ',
+  stdioType = 'local'
 ): string {
   const lines: string[] = [];
 
@@ -317,7 +391,7 @@ export function serializeMcpServersToYamlInline(
     lines.push(`${indent}${serializeYamlScalar(server.name)}:`);
 
     if (server.transport === 'stdio') {
-      pushYamlCommand(lines, `${indent}  `, server.command);
+      pushYamlCommand(lines, `${indent}  `, stdioType, server.command);
     } else {
       lines.push(`${indent}  type: ${server.transport}`);
       if (server.url) lines.push(`${indent}  url: ${serializeYamlScalar(server.url)}`);
