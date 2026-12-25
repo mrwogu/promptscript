@@ -77,7 +77,10 @@ export function walkText(ast: Program, callback: TextCallback, options?: WalkTex
     let content = block.name === 'skills' ? withoutSkillMetadata(block.content) : block.content;
     if (block.name === 'guards') content = withoutGuardCopies(content);
     if (skipResources) content = withoutSkillResources([block.name], content);
-    walkBlockContent(content, block.loc, callback, exclude, block.canonicalBody);
+    const body = skipResources
+      ? withoutDefaultResources([block.name], block.canonicalBody)
+      : block.canonicalBody;
+    walkBlockContent(content, block.loc, callback, exclude, body);
     walkPresentationTitles(block.canonicalBody, callback);
   }
 
@@ -86,7 +89,10 @@ export function walkText(ast: Program, callback: TextCallback, options?: WalkTex
     const content = skipResources
       ? withoutSkillResources(ext.targetPath.split('.'), ext.content)
       : ext.content;
-    walkBlockContent(content, ext.loc, callback, exclude, ext.canonicalBody);
+    const body = skipResources
+      ? withoutDefaultResources(ext.targetPath.split('.'), ext.canonicalBody)
+      : ext.canonicalBody;
+    walkBlockContent(content, ext.loc, callback, exclude, body);
     walkPresentationTitles(ext.canonicalBody, callback);
   }
 
@@ -204,6 +210,20 @@ function withoutResourcesField([name, value]: [string, Value]): [string, Value] 
   return [name, rest];
 }
 
+/** Drop `resources` from the `= value` default of each skill, which only the canonical body holds. */
+function withoutDefaultResources(
+  path: string[],
+  body: BlockBody | undefined
+): BlockBody | undefined {
+  if (!body || path.length !== 1 || path[0] !== 'skills') return body;
+  const entries = body.entries.map((entry) => {
+    if (entry.type !== 'FieldEntry' || entry.defaultValue?.type !== 'ObjectValueNode') return entry;
+    const fields = entry.defaultValue.fields.filter((field) => field.name !== 'resources');
+    return { ...entry, defaultValue: { ...entry.defaultValue, fields } };
+  });
+  return { ...body, entries };
+}
+
 function walkOverrideReplacement(
   override: OverrideBlock,
   callback: TextCallback,
@@ -218,7 +238,9 @@ function walkOverrideReplacement(
       replacement.loc ?? override.loc,
       callback,
       exclude,
-      replacement.body
+      skipResources
+        ? withoutDefaultResources(override.targetPath.split('.'), replacement.body)
+        : replacement.body
     );
     walkPresentationTitles(replacement.body, callback);
     return;
@@ -487,6 +509,13 @@ function walkObjectFields(
     if (exclude?.has(key)) continue;
     walkField(item, loc, callback, exclude, fields.get(key));
   }
+  // The keys of a text are not in `value`, and their defaults are still to walk
+  for (const key of ['type', 'value']) {
+    const field = fields.get(key);
+    if (field && !Object.hasOwn(value, key) && !exclude?.has(key)) {
+      walkDefault(field.defaultValue, callback, exclude);
+    }
+  }
 }
 
 /** Walk the value of a field, and its default, which only the canonical node holds. */
@@ -498,7 +527,14 @@ function walkField(
   field?: Pick<FieldEntry, 'value' | 'defaultValue' | 'loc'>
 ): void {
   walkValue(value, field?.loc ?? loc, callback, exclude, field?.value);
-  const fallback = field?.defaultValue;
+  walkDefault(field?.defaultValue, callback, exclude);
+}
+
+function walkDefault(
+  fallback: ValueNode | undefined,
+  callback: TextCallback,
+  exclude?: Set<string>
+): void {
   if (!fallback) return;
   const inDefault: TextCallback = (text, at) => callback(text, at, true);
   walkValue(valueNodeToValue(fallback), fallback.loc, inDefault, exclude, fallback);
