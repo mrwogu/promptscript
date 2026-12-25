@@ -37,6 +37,7 @@ import {
   applyOverride,
   blockBodyToContent,
   consumeInlineUses,
+  inlineUseSkillNames,
   getInlineUses,
   isTextContent,
   textList,
@@ -544,7 +545,14 @@ export class BrowserResolver {
     // Legacy phase order resolves inline composition after top-level imports.
     if (!sequentialOperations) {
       const sealed = inheritedSkills(parentBlocks, localBlocks, ast.blocks);
-      ast = await this.resolveComposition(ast, absPath, sources, errors, provenanceEvents);
+      ast = await this.resolveComposition(
+        ast,
+        absPath,
+        sources,
+        errors,
+        provenanceEvents,
+        inlineUseSkillNames(localBlocks, this.logger)
+      );
       errors.push(...findSealedMergeErrors(sealed, ast.blocks, localBlocks));
     }
 
@@ -719,7 +727,8 @@ export class BrowserResolver {
             absPath,
             sources,
             errors,
-            provenanceEvents
+            provenanceEvents,
+            inlineUseSkillNames([block], this.logger)
           );
           errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, [block]));
           break;
@@ -1099,7 +1108,8 @@ export class BrowserResolver {
     absPath: string,
     sources: string[],
     errors: ResolveError[],
-    provenanceEvents: ProvenanceEvent[] = []
+    provenanceEvents: ProvenanceEvent[] = [],
+    skillNames?: ReadonlySet<string>
   ): Promise<Program> {
     try {
       const inlineUses = ast.blocks
@@ -1110,6 +1120,7 @@ export class BrowserResolver {
       ast = await resolveSkillComposition(ast, {
         currentFile: absPath,
         projectRoot: this.projectRoot ?? this.entryDir,
+        skillNames,
         resolvePath: (ref: string, fromFile: string): string => {
           // Build a PathReference-like object matching the parser's shape
           const isRelative = ref.startsWith('./') || ref.startsWith('../');

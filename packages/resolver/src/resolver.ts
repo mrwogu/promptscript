@@ -23,6 +23,7 @@ import {
   applyOverride,
   blockBodyToContent,
   consumeInlineUses,
+  inlineUseSkillNames,
   deepClone,
   AgentConflictError,
   ensureAgentProvenance,
@@ -88,6 +89,7 @@ import { createSkillDeclarer, type SkillDeclarer } from './found-skills.js';
 import { normalizeBlockAliases } from './normalize.js';
 import {
   resolveSkillComposition,
+  type CompositionOptions,
   type CompositionResolutionContext,
   type ResolvedCompositionFile,
 } from './skill-composition.js';
@@ -823,6 +825,7 @@ export class Resolver {
 
     // Legacy phase order resolves inline composition after top-level imports.
     if (!sequentialOperations) {
+      const skillNames = inlineUseSkillNames(localBlocks, this.logger);
       const sealed = inheritedSkills(parentBlocks, localBlocks, ast.blocks);
       ast = await this.resolveComposition(
         ast,
@@ -832,7 +835,7 @@ export class Resolver {
         errors,
         context,
         provenanceEvents,
-        compositionContext
+        { ...compositionContext, skillNames }
       );
       errors.push(...findSealedMergeErrors(sealed, ast.blocks, localBlocks));
     }
@@ -1137,7 +1140,7 @@ export class Resolver {
             errors,
             context,
             provenanceEvents,
-            compositionContext
+            { ...compositionContext, skillNames: inlineUseSkillNames([block], this.logger) }
           );
           errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, [block]));
           break;
@@ -1770,7 +1773,7 @@ export class Resolver {
     errors: ResolveError[],
     context: ResolutionContext,
     provenanceEvents: ProvenanceEvent[] = [],
-    compositionContext?: CompositionResolutionContext
+    composition: Pick<CompositionOptions, 'resolutionStack' | 'depth' | 'skillNames'> = {}
   ): Promise<Program> {
     try {
       const inlineUses = ast.blocks
@@ -1781,12 +1784,7 @@ export class Resolver {
       ast = await resolveSkillComposition(ast, {
         currentFile: absPath,
         projectRoot: this.loader.getProjectRoot(),
-        ...(compositionContext
-          ? {
-              resolutionStack: compositionContext.resolutionStack,
-              depth: compositionContext.depth,
-            }
-          : {}),
+        ...composition,
         resolvePath: (ref: string, fromFile: string): string => {
           // Build a PathReference from the raw string, matching how the parser does it
           const isRelative = ref.startsWith('./') || ref.startsWith('../');

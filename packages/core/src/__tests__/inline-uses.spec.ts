@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   consumeInlineUses,
+  inlineUseSkillNames,
   type Block,
   type InlineUseDeclaration,
   type Program,
@@ -78,5 +79,45 @@ describe('consumeInlineUses', () => {
     expect((ast.blocks[0]?.content as { inlineUses?: InlineUseDeclaration[] }).inlineUses).toEqual([
       INLINE_USE,
     ]);
+  });
+});
+
+describe('inlineUseSkillNames', () => {
+  const skills = (names: string[], inlineUses?: InlineUseDeclaration[]): Block => ({
+    type: 'Block',
+    name: 'skills',
+    content: {
+      type: 'ObjectContent',
+      properties: Object.fromEntries(names.map((name) => [name, {}])),
+      ...(inlineUses ? { inlineUses } : {}),
+      loc: LOC,
+    },
+    loc: LOC,
+  });
+
+  it('should give the skills of the blocks with an inline @use only', () => {
+    const warn = vi.fn();
+
+    const names = inlineUseSkillNames([skills(['a']), skills(['b', 'c'], [INLINE_USE])], { warn });
+
+    expect(names).toEqual(new Set(['b', 'c']));
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('should give nothing when no @skills block has an inline @use', () => {
+    const other: Block = { ...skills(['a'], [INLINE_USE]), name: 'context' };
+
+    expect(inlineUseSkillNames([other, skills(['a']), skills(['b'], [])])).toBeUndefined();
+  });
+
+  it('should warn about an inline @use in a block which names no skill', () => {
+    const warn = vi.fn();
+
+    const names = inlineUseSkillNames([skills([], [INLINE_USE])], { warn });
+
+    expect(names).toEqual(new Set());
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('Inline @use "./phase" has no effect (inline.prs:1)')
+    );
   });
 });

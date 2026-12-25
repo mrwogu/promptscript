@@ -1,0 +1,66 @@
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { noopLogger } from '@promptscript/core';
+import { Resolver } from '../resolver.js';
+
+describe('the skills which get the phases of an inline @use', () => {
+  const OWN = '@skills {\n  own: { description: "o" content: "o" }\n  @use ./phase\n}\n';
+  const NAMED = '@skills {\n  base: {}\n  @use ./phase\n}\n';
+  const ONLY = '@skills {\n  @use ./phase\n}\n';
+  const cases: [string, string, string[]][] = [
+    ['1.2.0', `@inherit ./base\n${OWN}`, ['own']],
+    ['1.2.0', `${OWN}@inherit ./base\n`, ['own']],
+    ['1.2.0', `@use ./base\n${OWN}`, ['own']],
+    ['1.2.0', `@inherit ./base\n${NAMED}`, ['base']],
+    ['1.2.0', `@use ./base\n${ONLY}`, []],
+    ['1.7.0', `@inherit ./base\n${OWN}`, ['own']],
+    ['1.7.0', `${OWN}@inherit ./base\n`, ['own']],
+    ['1.7.0', `@use ./base\n${OWN}`, ['own']],
+    ['1.7.0', `${OWN}@use ./base\n`, ['own']],
+    ['1.7.0', `@use ./base\n${NAMED}`, ['base']],
+    ['1.7.0', `@inherit ./base\n${ONLY}`, []],
+    ['1.7.0', '@use ./base\n@extend skills {\n  @use ./phase\n}\n', ['base']],
+  ];
+  const files = (syntax: string, project: string): Record<string, string> => {
+    const meta = `@meta { id: "t" syntax: "${syntax}" }\n`;
+    return {
+      'phase.prs': `${meta}@skills { phase: { description: "p" content: "PHASE" } }\n`,
+      'base.prs': `${meta}@skills { base: { description: "b" content: "b" } }\n`,
+      'project.prs': meta + project,
+    };
+  };
+  let root: string;
+
+  beforeEach(async () => {
+    root = await realpath(await mkdtemp(join(tmpdir(), 'prs-inline-use-')));
+  });
+
+  afterEach(() => rm(root, { recursive: true, force: true }));
+
+  it.each(cases)('should be the ones of its block: %s %s', async (syntax, project, expected) => {
+    for (const [name, text] of Object.entries(files(syntax, project))) {
+      await writeFile(join(root, name), text);
+    }
+    const warn = vi.fn();
+    const logger = { ...noopLogger, warn };
+    const resolver = new Resolver({
+      registryPath: root,
+      projectRoot: root,
+      localPath: root,
+      logger,
+    });
+
+    const { ast, errors } = await resolver.resolve(join(root, 'project.prs'));
+
+    expect(errors).toEqual([]);
+    const content = ast?.blocks.find(({ name }) => name === 'skills')?.content;
+    const skills = content?.type === 'ObjectContent' ? content.properties : {};
+    const composed = Object.keys(skills).filter((name) =>
+      JSON.stringify(skills[name]).includes('PHASE')
+    );
+    expect(composed).toEqual(expected);
+    expect(warn).toHaveBeenCalledTimes(expected.length === 0 ? 1 : 0);
+  });
+});

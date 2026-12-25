@@ -2928,6 +2928,9 @@ export interface InlineUseEntry extends CanonicalNode {
 }
 
 // @internal
+export function inlineUseSkillNames(blocks: readonly Block[], logger?: Pick<Logger, 'warn'>): ReadonlySet<string> | undefined;
+
+// @internal
 export function interpolateAST(ast: Program, ctx: TemplateContext): Program;
 
 // @internal

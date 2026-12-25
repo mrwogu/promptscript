@@ -31,11 +31,14 @@ describe('sealed when a skill is merged by name in the browser', () => {
 
   const PHASE = '@skills { phase: { description: "p" content: "p" } }\n';
   const COMPOSED = '@skills {\n  t: { description: "t" content: "t" }\n  @use ./phase\n}\n';
+  const SAME = '@skills {\n  s: { description: "d" }\n  @use ./phase\n}\n';
   const OWN = '@skills {\n  s: { description: "d" content: "c" sealed: true }\n  @use ./phase\n}\n';
   it.each<[string, string, string, string[]]>([
-    ['1.2.0', BASE, `@inherit ./base\n${COMPOSED}`, [CONTENT]],
-    ['1.2.0', BASE, `@use ./base\n${COMPOSED}`, [CONTENT]],
-    ['1.7.0', BASE, `@inherit ./base\n${COMPOSED}`, [CONTENT]],
+    ['1.2.0', BASE, `@inherit ./base\n${SAME}`, [CONTENT]],
+    ['1.7.0', BASE, `@inherit ./base\n${SAME}`, [CONTENT]],
+    ['1.2.0', BASE, `@inherit ./base\n${COMPOSED}`, []],
+    ['1.2.0', BASE, `@use ./base\n${COMPOSED}`, []],
+    ['1.7.0', BASE, `@inherit ./base\n${COMPOSED}`, []],
     ['1.7.0', BASE, '@use ./base\n@extend skills {\n  @use ./phase\n}\n', [CONTENT]],
     [
       '1.7.0',

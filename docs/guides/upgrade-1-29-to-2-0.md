@@ -106,6 +106,17 @@ another skill, an `@extend` or an `@override` changes such a property.
 
 See [Sealed Properties](skill-overlays.md#sealed-properties).
 
+## Phases Go Only into the Skills of Their Block
+
+The phases of an inline `@use` in `@skills` also went into the inherited and imported skills, when the
+`@inherit` or `@use` was above the block, and in syntax before `1.5.0` always. Now they go only into the
+skills that the same block names.
+
+To keep the phases in an inherited skill, name it in the block, for example `review: {}`. When the block
+names no skill, the compiler warns that the inline `@use` has no effect.
+
+See [Which Skills Get the Phases](skill-composition.md#which-skills-get-the-phases).
+
 ## Import Paths Are Checked More Strictly
 
 An `@` which starts a path segment is now part of the path, so `@company/@org/base` works. Because of
