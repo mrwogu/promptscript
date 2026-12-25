@@ -1977,6 +1977,18 @@ describe('resolveSkillScripts', () => {
     );
   });
 
+  it.each(['.git/hooks/run.sh', 'GIT~1/run.sh', 'a/.git./run.sh'])(
+    'should reject the script %s of a .git folder',
+    async (path) => {
+      await mkdir(join(testDir, path, '..'), { recursive: true });
+      await writeFile(join(testDir, path), 'x');
+
+      await expect(resolveSkillScripts([path], testDir)).rejects.toThrow(
+        `Unsafe path in scripts: ${path} - the .git folder is not allowed`
+      );
+    }
+  );
+
   it('should reject duplicate script basenames', async () => {
     const firstDir = join(testDir, 'first');
     const secondDir = join(testDir, 'second');

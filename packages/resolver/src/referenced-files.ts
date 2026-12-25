@@ -8,7 +8,8 @@ import {
   skillReferenceFiles,
 } from '@promptscript/core';
 import type { Block, Logger, Program, SourceLocation, Value } from '@promptscript/core';
-import { limitSkillResources } from './skill-resource-limits.js';
+import { referencePlaces } from './reference-places.js';
+import { MAX_RESOURCE_COUNT, MAX_TOTAL_RESOURCE_SIZE } from './skill-resource-limits.js';
 import { toSkillResourceValues } from './skill-resources.js';
 import { normalizeSafeRelativePath, resolveSkillReferences, type SkillResource } from './skills.js';
 
@@ -25,14 +26,23 @@ interface CopiedFile {
   readonly origin?: string;
 }
 
+/** A file next to one of the files which list a path. */
+interface ReferencePlace {
+  readonly file: string;
+  readonly source: string;
+}
+
 function isRecord(value: unknown): value is Record<string, Value> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Paths which differ only in case are one file on some systems. */
+/** Paths which differ only in case or in the form of their letters are one file on some systems. */
 function outputKey(path: string): string {
-  return (normalizeSafeRelativePath(path) ?? path).toLowerCase();
+  return (normalizeSafeRelativePath(path) ?? path).normalize('NFC').toLowerCase();
 }
+
+/** The limit of the files of a skill, after which nothing more is read. */
+class SkillLimitError extends ResolveError {}
 
 /** The files which the skill already has, such as the ones of its `SKILL.md`, by output path. */
 function copiedFiles(resources: readonly Value[]): Map<string, CopiedFile> {
@@ -54,14 +64,17 @@ class ReferenceCollector {
   readonly added: SkillResource[] = [];
   readonly files: string[] = [];
   private readonly copied: Map<string, CopiedFile>;
+  private size = 0;
 
   constructor(
     private readonly skillName: string,
     resources: readonly Value[],
+    private readonly block: Block,
     private readonly projectRoot: string,
     private readonly logger: Logger
   ) {
     this.copied = copiedFiles(resources);
+    for (const { content } of this.copied.values()) this.size += Buffer.byteLength(content);
   }
 
   /**
@@ -80,33 +93,72 @@ class ReferenceCollector {
     const found = places.filter(({ file }) => existsSync(file));
     if (found.length === 0 && this.copied.has(outputKey(path))) return;
     for (const place of found.length > 0 ? found : places.slice(0, 1)) {
-      if (this.copied.get(outputKey(path))?.origin !== place.file) await this.add(path, place);
+      if (this.copied.get(outputKey(path))?.origin !== place.file)
+        await this.add(path, place, this.locate(reference, place.source));
     }
   }
 
-  private async add(path: string, place: { source: string; file: string }): Promise<void> {
-    const loc: SourceLocation = { file: place.source, line: 1, column: 1, offset: 0 };
-    if (outputKey(path) === 'skill.md') {
+  /** Where the file lists the path. Its first line when the place is not known. */
+  private locate(reference: string, source: string): SourceLocation {
+    return (
+      referencePlaces(this.block, this.skillName, reference).find(
+        ({ file }) => file === source
+      ) ?? {
+        file: source,
+        line: 1,
+        column: 1,
+      }
+    );
+  }
+
+  private async add(path: string, place: ReferencePlace, loc: SourceLocation): Promise<void> {
+    const key = outputKey(path);
+    if (key === 'skill.md') {
       throw new ResolveError(
         `Reference "${path}" of skill "${this.skillName}" has the path of the generated SKILL.md. Rename the file.`,
         loc
       );
     }
+    const other = this.copied.get(key);
+    if (!other) this.assertFits(path, key, place, loc);
+
     const loaded = await resolveSkillReferences([path], dirname(place.source), this.logger, loc);
-    const other = this.copied.get(outputKey(path));
     for (const resource of loaded) {
       if (other && other.content !== resource.content) {
-        const files = [other.origin ?? path, place.file].map((file) => this.label(file));
         throw new ResolveError(
           `Skill "${this.skillName}" has two different files for the output path "${path}": ` +
-            `${files.join(' and ')}. Rename one of them, or put it into another folder.`,
+            `${this.names(other, path, place)}. Rename one of them, or put it into another folder.`,
           loc
         );
       }
       if (other) continue;
-      this.copied.set(outputKey(path), resource);
+      this.size += Buffer.byteLength(resource.content);
+      if (this.size > MAX_TOTAL_RESOURCE_SIZE) {
+        const limit = MAX_TOTAL_RESOURCE_SIZE / 1_048_576;
+        throw new SkillLimitError(`Total skill resource size exceeds ${limit}MB limit`, loc);
+      }
+      this.copied.set(key, resource);
       this.added.push(resource);
     }
+  }
+
+  /** Refuse one file too many, and a path which needs a file as a folder. */
+  private assertFits(path: string, key: string, place: ReferencePlace, loc: SourceLocation): void {
+    if (this.copied.size >= MAX_RESOURCE_COUNT) {
+      throw new SkillLimitError(`Too many skill resource files (max ${MAX_RESOURCE_COUNT})`, loc);
+    }
+    for (const [taken, other] of this.copied) {
+      if (!key.startsWith(`${taken}/`) && !taken.startsWith(`${key}/`)) continue;
+      throw new ResolveError(
+        `Skill "${this.skillName}" needs a file and a folder at the same output path: ` +
+          `${this.names(other, taken, place)}. Rename one of them.`,
+        loc
+      );
+    }
+  }
+
+  private names(other: CopiedFile, path: string, place: ReferencePlace): string {
+    return `${this.label(other.origin ?? path)} and ${this.label(place.file)}`;
   }
 
   private label(file: string): string {
@@ -139,21 +191,19 @@ export async function withReferencedFiles(
   ): Promise<Record<string, Value>> => {
     const { resources } = skill;
     const own = Array.isArray(resources) ? resources : [];
-    const collector = new ReferenceCollector(name, own, projectRoot, logger);
+    const collector = new ReferenceCollector(name, own, block, projectRoot, logger);
     for (const [reference, sources] of skillReferenceFiles(skill, block.loc.file)) {
       try {
         await collector.collect(reference, sources);
       } catch (error) {
         errors.push(error instanceof ResolveError ? error : new ResolveError(String(error)));
+        if (error instanceof SkillLimitError) break;
       }
     }
     files.push(...collector.files);
     if (collector.added.length === 0) return skill;
 
-    const all = [...own, ...toSkillResourceValues(collector.added)];
-    const sized = all.filter(isRecord) as unknown as SkillResource[];
-    errors.push(...limitSkillResources(sized, block.loc).errors);
-    return { ...skill, resources: all };
+    return { ...skill, resources: [...own, ...toSkillResourceValues(collector.added)] };
   };
 
   const blocks: Block[] = [];

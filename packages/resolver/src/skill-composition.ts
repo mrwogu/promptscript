@@ -31,6 +31,7 @@ import {
 } from '@promptscript/core';
 import { recordPhases } from './extended-content.js';
 import { composedSkillName } from './skills.js';
+import { listedItems, withItemPlaces } from './reference-places.js';
 
 // ── Configuration constants ────────────────────────────────────────
 
@@ -145,9 +146,13 @@ export async function resolveSkillComposition(
     updatedBlocks[idx] = {
       ...skillsBlock,
       content: resolvedComposition.content,
-      canonicalBody: reconcileBlockBody(
-        skillsBlock.canonicalBody ?? blockContentToBody(skillsBlock.content),
-        resolvedComposition.content
+      canonicalBody: withItemPlaces(
+        reconcileBlockBody(
+          skillsBlock.canonicalBody ?? blockContentToBody(skillsBlock.content),
+          resolvedComposition.content
+        ),
+        skillsBlock,
+        resolvedComposition.places
       ),
     };
     syntaxFeatures.push(...resolvedComposition.syntaxFeatures);
@@ -158,6 +163,11 @@ export async function resolveSkillComposition(
     blocks: updatedBlocks,
     syntaxFeatures,
   };
+}
+
+/** A phase with the place of each path in its `references`. */
+interface PlacedPhase extends ResolvedPhase {
+  readonly referencePlaces: ReadonlyMap<string, SourceLocation>;
 }
 
 // ── Internal helpers ───────────────────────────────────────────────
@@ -172,9 +182,13 @@ async function resolveSkillsBlockComposition(
   options: CompositionOptions,
   depth: number,
   resolutionStack: Set<string>
-): Promise<{ content: ObjectContent; syntaxFeatures: SyntaxFeatureUsage[] }> {
+): Promise<{
+  content: ObjectContent;
+  syntaxFeatures: SyntaxFeatureUsage[];
+  places: ReadonlyMap<string, SourceLocation>;
+}> {
   // Collect resolved phases
-  const phases: ResolvedPhase[] = [];
+  const phases: PlacedPhase[] = [];
 
   for (let i = 0; i < inlineUses.length; i++) {
     const inlineUse = inlineUses[i]!;
@@ -193,6 +207,7 @@ async function resolveSkillsBlockComposition(
         inlineUses: undefined,
       },
       syntaxFeatures: [],
+      places: new Map(),
     };
   }
 
@@ -205,6 +220,8 @@ async function resolveSkillsBlockComposition(
       });
     }),
     syntaxFeatures: phases.flatMap((phase) => phase.syntaxFeatures),
+    // The first phase with a path gives its place
+    places: new Map([...phases].reverse().flatMap((phase) => [...phase.referencePlaces])),
   };
 }
 
@@ -258,7 +275,7 @@ async function resolveInlineUse(
   options: CompositionOptions,
   depth: number,
   resolutionStack: Set<string>
-): Promise<ResolvedPhase | null> {
+): Promise<PlacedPhase | null> {
   // Depth check
   if (depth >= MAX_COMPOSITION_DEPTH) {
     throw new ResolveError(
@@ -339,6 +356,7 @@ async function resolveInlineUse(
     allowedTools: skillDef.allowedTools,
     references: skillDef.references,
     ...(skillDef.referenceFiles ? { referenceFiles: skillDef.referenceFiles } : {}),
+    referencePlaces: skillDef.referencePlaces ?? new Map(),
     requires: skillDef.requires,
     inputs: skillDef.inputs,
     outputs: skillDef.outputs,
@@ -373,6 +391,7 @@ interface ExtractedSkillDef {
   allowedTools: string[];
   references: string[];
   referenceFiles?: ReadonlyMap<string, string[]>;
+  referencePlaces?: ReadonlyMap<string, SourceLocation>;
   requires: string[];
   inputs?: Record<string, Value>;
   outputs?: Record<string, Value>;
@@ -437,6 +456,7 @@ function extractSkillDefinition(ast: Program, absPath: string): ExtractedSkillDe
     definitionLoc,
     ...skillPhaseFields(obj),
     referenceFiles: skillReferenceFiles(obj, skillsBlock.loc.file),
+    referencePlaces: listedItems(skillsBlock, matchName),
     skillParts: skillContentParts(obj, matchName, skillsBlock),
   };
 }

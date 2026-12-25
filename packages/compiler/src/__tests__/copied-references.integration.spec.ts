@@ -1,5 +1,5 @@
 import { symlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { TARGET_CAPABILITIES } from '@promptscript/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createProjectCompiler, createTempProject, removeTempProjects } from './temp-project.js';
@@ -45,6 +45,9 @@ describe('the files in references of a skill in the output', () => {
           .map(({ path, content }) => [path.slice(start.length), content])
       ),
       errors: errors.map(({ message }) => message),
+      places: errors.map(({ location }) =>
+        location ? `${relative(root, location.file ?? '')}:${location.line}` : 'no place'
+      ),
     };
   }
 
@@ -246,6 +249,9 @@ describe('the files in references of a skill in the output', () => {
   it.each([
     ['a missing file', './gone.md', 'Reference file not found: gone.md'],
     ['a file of the .git folder', '.git/config', 'Unsafe path in references: .git/config'],
+    ['its short name', 'GIT~1/config', 'Unsafe path in references: GIT~1/config'],
+    ['its name with a dot', '.git./config', 'Unsafe path in references: .git./config'],
+    ['its name with a space', 'a/.Git /x', 'Unsafe path in references: a/.Git /x'],
     ['the generated file', './SKILL.md', 'has the path of the generated SKILL.md'],
     ['a parent folder', '../x.md', 'Unsafe reference in skill "s": "../x.md"'],
   ])('should be an error for %s', async (_name, path, message) => {
@@ -281,6 +287,144 @@ describe('the files in references of a skill in the output', () => {
     expect(copied).toEqual({});
   });
 
+  describe('the place of an error', () => {
+    // The meta line is the first line, so the path of a skill is on line 7
+    const long = (name: string, path: string): string =>
+      `@skills {\n  ${name}: {\n    description: "d"\n    content: "c"\n    references: [\n      "${path}"\n    ]\n  }\n}\n`;
+    const LAST = `@use ./lib/s\n@extend skills.s {\n  description: "e"\n  references: ["gone.md"]\n}\n`;
+    const phaseOf = (path: string): string => `${skill('s')}@extend skills {\n  @use ${path}\n}\n`;
+    const md = (name: string): string => skillMd(name, 'n.md');
+    const CASES: [string, Files, string][] = [
+      ['the entry', { 'project.prs': long('s', 'gone.md') }, 'project.prs:7'],
+      [
+        'an import',
+        { 'lib/s.prs': long('s', 'gone.md'), 'project.prs': '@use ./lib/s\n' },
+        'lib/s.prs:7',
+      ],
+      ['an @extend', { 'lib/s.prs': skill('s'), 'project.prs': LAST }, 'project.prs:5'],
+      [
+        'an @extend of a SKILL.md',
+        { 'lib/s/SKILL.md': md('s'), 'lib/s/n.md': 'n', 'project.prs': LAST },
+        'project.prs:5',
+      ],
+      [
+        'an @override',
+        {
+          'lib/s.prs': skill('s', 'n.md'),
+          'lib/n.md': 'n',
+          'project.prs': '@use ./lib/s\n@override skills.s.references {\n  ["gone.md"]\n}\n',
+        },
+        'project.prs:4',
+      ],
+      [
+        'a phase',
+        { 'lib/ph.prs': long('ph', 'gone.md'), 'project.prs': phaseOf('./lib/ph') },
+        'lib/ph.prs:7',
+      ],
+      [
+        'a phase in a SKILL.md',
+        {
+          'lib/s/SKILL.md': md('s'),
+          'lib/s/n.md': 'n',
+          'lib/ph.prs': long('ph', 'gone.md'),
+          'project.prs': '@use ./lib/s\n@extend skills {\n  @use ./lib/ph\n}\n',
+        },
+        'lib/ph.prs:7',
+      ],
+      [
+        'a phase of a phase',
+        {
+          'lib/deep.prs': long('deep', 'gone.md'),
+          'lib/ph.prs': '@skills {\n  ph: { description: "d" content: "c" }\n  @use ./deep\n}\n',
+          'project.prs': phaseOf('./lib/ph'),
+        },
+        'lib/deep.prs:7',
+      ],
+      [
+        'the second of two phases',
+        {
+          'a/ph.prs': long('ph', 'n.md'),
+          'a/n.md': 'a',
+          'b/ph.prs': long('ph', 'n.md'),
+          'b/n.md': 'b',
+          'project.prs': `${skill('s')}@extend skills {\n  @use ./a/ph\n  @use ./b/ph as b\n}\n`,
+        },
+        'b/ph.prs:3',
+      ],
+      [
+        'an @extend with a file which the base has',
+        {
+          'lib/s.prs': long('s', 'gone.md'),
+          'lib/gone.md': 'base',
+          'gone.md': 'own',
+          'project.prs': LAST,
+        },
+        'project.prs:5',
+      ],
+      ['the .git folder', { 'project.prs': long('s', '.git/config') }, 'project.prs:7'],
+      ['the generated file', { 'project.prs': long('s', 'SKILL.md') }, 'project.prs:7'],
+    ];
+
+    it.each(
+      CASES.flatMap(([name, files, place]) =>
+        ['1.2.0', '1.7.0'].map((v) => [name, v, files, place])
+      )
+    )(
+      'should be the line which lists the path: %s at syntax %s',
+      async (_name, syntax, files, place) => {
+        const { errors, places } = await compileFiles(files as Files, syntax as string);
+
+        expect(errors).toEqual([
+          expect.stringMatching(/not found: gone|different files|the \.git folder|generated SKILL/),
+        ]);
+        expect(places).toEqual([place]);
+      }
+    );
+  });
+
+  it.each([
+    ['n', 'n/m.md'],
+    ['n/m.md', 'n'],
+  ])('should be an error when %s and %s need a file and a folder', async (first, second) => {
+    const { errors } = await compileFiles({
+      'lib/s.prs': skill('s', first),
+      [`lib/${first}`]: 'base',
+      [second]: 'own',
+      'project.prs': `@use ./lib/s\n@extend skills.s { references: ["${second}"] }\n`,
+    });
+
+    expect(errors).toEqual([
+      expect.stringContaining(
+        `a file and a folder at the same output path: lib/${first} and ${second}`
+      ),
+    ]);
+  });
+
+  it('should be an error for one name in two forms of its letters', async () => {
+    const [composed, decomposed] = ['\u00e9.md', 'e\u0301.md'];
+
+    const { errors } = await compileFiles({
+      'lib/s.prs': skill('s', composed),
+      [`lib/${composed}`]: 'base',
+      [decomposed]: 'own',
+      'project.prs': `@use ./lib/s\n@extend skills.s { references: ["${decomposed}"] }\n`,
+    });
+
+    expect(errors).toEqual([expect.stringContaining('has two different files')]);
+  });
+
+  it('should stop at the limit for the size of all files', async () => {
+    const names = Array.from({ length: 13 }, (_, index) => `n${index}.md`);
+    const list = names.map((name) => `"${name}"`).join(', ');
+
+    const { errors } = await compileFiles({
+      ...Object.fromEntries(names.map((name) => [name, 'x'.repeat(1_000_000)])),
+      'project.prs': `@skills { s: { description: "d" content: "c" references: [${list}] } }\n`,
+    });
+
+    expect(errors).toEqual(['Total skill resource size exceeds 10MB limit']);
+  });
+
   it('should keep the limit for the number of files', async () => {
     const names = Array.from({ length: 101 }, (_, index) => `n${index}.md`);
     const list = names.map((name) => `"${name}"`).join(', ');
@@ -290,9 +434,7 @@ describe('the files in references of a skill in the output', () => {
       'project.prs': `@skills { s: { description: "d" content: "c" references: [${list}] } }\n`,
     });
 
-    expect(errors).toEqual([
-      expect.stringContaining('Too many skill resource files (101, max 100)'),
-    ]);
+    expect(errors).toEqual([expect.stringContaining('Too many skill resource files (max 100)')]);
   });
 
   it('should warn about a directive in a copied file', async () => {

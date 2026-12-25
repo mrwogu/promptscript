@@ -3,6 +3,7 @@ import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { compileCommand } from '../compile.js';
+import { lockCommand } from '../lock.js';
 import {
   clearOutput,
   compile,
@@ -68,6 +69,30 @@ describe('the referenced files of a skill in a .prs file', () => {
       expect(existsSync(join(folder, 'a.md'))).toBe(false);
       expect(existsSync(join(folder, 'b.md'))).toBe(true);
     }
+  });
+
+  it('should name the line of the list in a registry skill', async () => {
+    served = await createRepository('prs-copied-refs-git-');
+    const body =
+      '    description: "d"\n    content: "c"\n    references: [\n      "SKILL.md"\n    ]\n';
+    await publish(
+      served,
+      { 'skills/s.prs': `${META}@skills {\n  s: {\n${body}  }\n}\n`, 'skills/SKILL.md': 'own' },
+      'v1.0.0'
+    );
+    await writeFile(
+      'home/.gitconfig',
+      `[url "file://${served}/"]\n  insteadOf = https://git.test/\n`
+    );
+    await configure('none', "registries:\n  '@r': https://git.test/org/repo\n");
+    await writeEntry('@use @r/skills/s@v1.0.0');
+
+    clearOutput();
+    await lockCommand({}).catch(() => undefined);
+
+    expect(printed()).toContain('has the path of the generated SKILL.md');
+    expect(printed()).toMatch(/skills\/s\.prs:7\b/);
+    expect(existsSync('promptscript.lock')).toBe(false);
   });
 
   it('should come from the registry only with the hash of the lockfile', async () => {

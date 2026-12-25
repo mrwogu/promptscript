@@ -1213,8 +1213,18 @@ export function normalizeSafeRelativePath(value: string): string | undefined {
   return normalized.length > 0 ? normalized.join('/') : undefined;
 }
 
-function isInGitFolder(path: string): boolean {
-  return path.split('/').some((segment) => segment.toLowerCase() === '.git');
+/** The folder of Git data, also in the forms in which some systems open it. */
+const GIT_FOLDER = /^(?:\.git|git~\d+)(?:[ .]*|[ .]*:.*)$/i;
+
+function assertOutsideGitFolder(
+  path: string | undefined,
+  kind: 'references' | 'scripts',
+  location: SourceLocation
+): void {
+  if (!path?.split('/').some((segment) => GIT_FOLDER.test(segment))) return;
+  throw new ResolveError(`Unsafe path in ${kind}: ${path} - the .git folder is not allowed`, {
+    ...location,
+  });
 }
 
 function isSafeRelativePath(relPath: string): boolean {
@@ -1871,6 +1881,14 @@ function getResourceFallbackLocation(
   );
 }
 
+function assertReferenceSize(size: number, path: string, location: SourceLocation): void {
+  if (size <= MAX_RESOURCE_SIZE) return;
+  throw new ResolveError(
+    `Reference file exceeds ${MAX_RESOURCE_SIZE / 1_048_576}MB limit: ${path}`,
+    location
+  );
+}
+
 /**
  * Load reference files listed in a SKILL.md `references` frontmatter array.
  *
@@ -1898,11 +1916,7 @@ export async function resolveSkillReferences(
   for (const [index, ref] of references.entries()) {
     const resourceLocation = itemLocations[index] ?? fallbackLocation;
     const normalizedRef = normalizeSafeRelativePath(ref);
-    if (normalizedRef && isInGitFolder(normalizedRef)) {
-      throw new ResolveError(`Unsafe path in references: ${ref} - the .git folder is not allowed`, {
-        ...resourceLocation,
-      });
-    }
+    assertOutsideGitFolder(normalizedRef, 'references', resourceLocation);
     if (!normalizedRef) {
       throw new ResolveError(`Unsafe path in references: ${ref} - path traversal not allowed`, {
         ...resourceLocation,
@@ -1939,6 +1953,8 @@ export async function resolveSkillReferences(
         ...resourceLocation,
       });
     }
+    // Before the read, so a huge file is never in memory
+    assertReferenceSize(referenceStat.size, normalizedRef, resourceLocation);
 
     let content: string;
     try {
@@ -1951,12 +1967,7 @@ export async function resolveSkillReferences(
 
     const size = Buffer.byteLength(content, 'utf-8');
 
-    if (size > MAX_RESOURCE_SIZE) {
-      throw new ResolveError(
-        `Reference file exceeds ${MAX_RESOURCE_SIZE / 1_048_576}MB limit: ${normalizedRef}`,
-        resourceLocation
-      );
-    }
+    assertReferenceSize(size, normalizedRef, resourceLocation);
 
     totalSize += size;
     if (totalSize > MAX_TOTAL_RESOURCE_SIZE) {
@@ -2032,6 +2043,7 @@ export async function resolveSkillScripts(
   for (const [index, scriptPath] of scripts.entries()) {
     const resourceLocation = itemLocations[index] ?? fallbackLocation;
     const normalizedScriptPath = normalizeSafeRelativePath(scriptPath);
+    assertOutsideGitFolder(normalizedScriptPath, 'scripts', resourceLocation);
     if (!normalizedScriptPath) {
       throw new ResolveError(`Unsafe path in scripts: ${scriptPath} - path traversal not allowed`, {
         ...resourceLocation,
@@ -2784,7 +2796,7 @@ async function readImportedContracts(
 }
 
 /** The canonical value of a skill in the skills block. */
-function skillNode(block: Block | undefined, name: string): ValueNode | undefined {
+export function skillNode(block: Block | undefined, name: string): ValueNode | undefined {
   return entryValue(block?.canonicalBody?.entries ?? [], name);
 }
 
@@ -2796,7 +2808,8 @@ function entryValue(entries: readonly BlockEntry[], name: string): ValueNode | u
   return entry?.type === 'FieldEntry' ? (entry.value as ValueNode) : undefined;
 }
 
-function fieldValue(node: ValueNode | undefined, name: string): ValueNode | undefined {
+/** The value of a field of an object, the last one when it is written again. */
+export function fieldValue(node: ValueNode | undefined, name: string): ValueNode | undefined {
   if (node?.type !== 'ObjectValueNode') return undefined;
   return [...node.fields].reverse().find((field) => field.name === name)?.value;
 }
@@ -2816,7 +2829,7 @@ function isWrittenOutside(node: ValueNode | undefined, file: string): boolean {
 }
 
 /** Where the text of a value is written, which can differ from the place of the value. */
-function writtenLoc(node: ValueNode): SourceLocation {
+export function writtenLoc(node: ValueNode): SourceLocation {
   return node.loc[TEXT_PARTS]?.[0]?.loc ?? node.loc;
 }
 

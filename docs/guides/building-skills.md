@@ -135,6 +135,9 @@ Compilation stops with an error when:
 - the path is a symbolic link, or leads out of the folder of the file which lists it
 - a file is larger than 1 MB, or the files of the skill are more than 100 or larger than 10 MB together
 - two different files have the same path in the output. Rename one of them, or put it into another folder
+- one file needs the path of another one as a folder, such as `notes` and `notes/a.md`
+
+The error names the line which lists the path.
 
 The validator checks that referenced files use allowed extensions (PS025) and don't contain sensitive content (PS026).
 

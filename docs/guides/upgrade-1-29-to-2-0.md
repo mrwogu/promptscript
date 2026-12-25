@@ -136,12 +136,14 @@ The files in `references` of a skill in a `.prs` file were checked, but not copi
 for the files of a phase. Now they are copied to the skill folder of the output, like the files of a
 `SKILL.md`. So `prs compile` writes new files. Commit them with the other output.
 
-Two mistakes which had no message before stop the compilation now:
+Mistakes which had no message before stop the compilation now:
 
 - `Reference file not found: notes.md`: the file is not next to the `.prs` file which lists it. Correct
   the path, or remove it.
 - `Skill "review" has two different files for the output path "notes.md"`: for example two phases have
   their own `./notes.md`. Rename one of them, or put it into another folder.
+- `Skill "review" needs a file and a folder at the same output path`: for example `notes` and
+  `notes/a.md`. Rename one of them.
 
 See [Declaring References](building-skills.md#declaring-references).
 
