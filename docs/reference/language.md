@@ -1253,8 +1253,11 @@ Claude Code adds `mcpServers` to what a subagent inherits, so leaving a server
 out removes nothing. A disabled server is denied with `mcp__<server>` in
 `disallowedTools`, and each disabled tool with `mcp__<server>__<tool>`.
 `enabledTools` adds its tools to the `tools` list of the agent. An agent without
-a `tools` list is denied the whole server, with `PS4003`. Your own
-`disallowedTools` stay.
+a `tools` list is denied the whole server, with `PS4003`. The same holds for a
+`tools` list with a pattern which also matches other names, such as `*` or
+`mcp__*`, and for a pattern such as `get_*` in a limit. `"*"` in `disabledTools`
+denies the server. Codex disables a server with a pattern in `disabledTools`,
+and GitHub leaves it out. Your own `disallowedTools` stay.
 
 The value of an inline header such as `Authorization` is written into the agent
 file as it is.

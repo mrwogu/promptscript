@@ -241,6 +241,11 @@ function parseEntry(name: string, config: Record<string, Value>): AgentMcpEntry 
   return { name, server, limits: {}, otherKeys, unknownTransport };
 }
 
+/** Whether a list of tool names has a pattern, such as `get_*`. */
+export function hasToolPattern(tools: readonly string[] | undefined): boolean {
+  return tools?.some((tool) => tool.includes('*')) ?? false;
+}
+
 /** The limits which are set. */
 export function limitKeys(limits: McpServerLimits): (keyof McpServerLimits)[] {
   const keys: (keyof McpServerLimits)[] = [];

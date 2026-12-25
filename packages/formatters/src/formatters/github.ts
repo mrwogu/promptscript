@@ -15,6 +15,7 @@ import {
   parseAgentMcpEntries,
   isInlineServerMap,
   narrowServer,
+  hasToolPattern,
   MCP_ENV_REFERENCES,
 } from '../mcp-helpers.js';
 import {
@@ -222,7 +223,8 @@ function agentMcpServers(
   const written = candidates.flatMap(({ server, limited }) => {
     if (!limited?.length || server.disabled) return [server];
     const { enabledTools, disabledTools = [] } = server;
-    if (enabledTools && !enabledTools.includes('*')) {
+    // A pattern cannot be taken from a list of names
+    if (enabledTools && !enabledTools.includes('*') && !hasToolPattern(disabledTools)) {
       const allowed = enabledTools.filter((tool) => !disabledTools.includes(tool));
       return [{ ...server, enabledTools: allowed, disabledTools: undefined }];
     }

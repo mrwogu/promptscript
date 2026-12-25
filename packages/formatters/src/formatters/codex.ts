@@ -26,6 +26,7 @@ import {
   parseAgentMcpEntries,
   isInlineServerMap,
   toCodexHeaders,
+  hasToolPattern,
   limitKeys,
   narrowServer,
 } from '../mcp-helpers.js';
@@ -126,7 +127,9 @@ function codexMcpServerConfig(config: object): Record<string, unknown> {
     if (!list) result[CODEX_MCP_KEYS[key] ?? key] = value;
   }
   Object.assign(result, codexTools(tools));
-  if (disabled === true) result['enabled'] = false;
+  // Codex is not known to match patterns, so a pattern disables the server
+  const patterns = hasToolPattern(textNames(rest['disabledTools'] ?? rest['disabled_tools']));
+  if (disabled === true || patterns) result['enabled'] = false;
   if (typeof timeoutMs === 'number' && timeoutMs > 0) {
     result['startup_timeout_sec'] = timeoutMs / 1000;
     result['tool_timeout_sec'] = timeoutMs / 1000;
@@ -150,6 +153,10 @@ function codexCommand(command: unknown, args: unknown): Record<string, unknown> 
     ...(executable === undefined ? {} : { command: executable }),
     ...(hasArgs ? { args: rest } : {}),
   };
+}
+
+function textNames(list: unknown): string[] {
+  return Array.isArray(list) ? list.filter((name) => typeof name === 'string') : [];
 }
 
 function textValues(record: unknown): Record<string, string> {
