@@ -11,7 +11,7 @@ import {
   type TargetResourceCapability,
   type Value,
 } from '@promptscript/core';
-import type { McpServerDefinition } from './mcp-helpers.js';
+import { toCodexHeaders, type McpServerDefinition } from './mcp-helpers.js';
 import type { FormatterOutput, FormatterWarning } from './types.js';
 
 /**
@@ -187,30 +187,60 @@ export interface AgentMcpServers {
 
 /**
  * Report MCP server fields that the server table of an agent file cannot hold.
- * `disabled` counts only when true: the target then leaves the server out.
+ * `disabled` counts only when true: the target then leaves the server out and
+ * reports nothing else about it. `headers` counts for a stdio server, and for
+ * Codex also for a reference which it sends as text.
  */
 export function getAgentMcpCapabilityWarnings(
   ast: Program,
   agents: readonly AgentMcpServers[],
   target: string,
-  fields: readonly ('disabled' | 'disabledTools' | 'timeoutMs')[]
+  fields: readonly ('disabled' | 'disabledTools' | 'timeoutMs' | 'headers')[]
 ): FormatterWarning[] {
   const location = ast.blocks.find((block) => block.name === 'agents')?.loc;
+  const warning = (message: string, suggestion: string): FormatterWarning => ({
+    code: AGENT_COMPATIBILITY_CODE,
+    ruleName: 'agent-compatibility',
+    message,
+    suggestion,
+    location,
+  });
+
+  const describeServer = (agentName: string, server: McpServerDefinition): FormatterWarning[] => {
+    const prefix = `Agent "${agentName}": MCP server "${server.name}"`;
+    const suggestion = 'Set this in the MCP settings of the target, or remove the field.';
+    if (server.disabled && fields.includes('disabled')) {
+      return [
+        warning(
+          `${prefix} is disabled and will be omitted, because target "${target}" cannot mark it as disabled.`,
+          suggestion
+        ),
+      ];
+    }
+    const omitted = fields
+      .filter((field) => field !== 'disabled' && server[field] !== undefined)
+      .filter((field) => field !== 'headers' || server.transport === 'stdio')
+      .map((field) =>
+        warning(
+          `${prefix} field "${field}" is not supported by target "${target}" and will be omitted.`,
+          suggestion
+        )
+      );
+    const sent = target === 'codex' && server.transport !== 'stdio' ? server.headers : undefined;
+    const textHeaders = sent ? toCodexHeaders(sent).textHeaders : [];
+    return [
+      ...omitted,
+      ...textHeaders.map((header) =>
+        warning(
+          `${prefix} header "${header}" has a variable reference which target "codex" does not expand. Codex sends it as text.`,
+          'Use "${NAME}" as the whole value, or "Bearer ${NAME}" in Authorization.'
+        )
+      ),
+    ];
+  };
+
   return agents.flatMap(({ agentName, servers }) =>
-    servers.flatMap((server) =>
-      fields
-        .filter((field) => server[field] !== undefined && server[field] !== false)
-        .map((field) => ({
-          code: AGENT_COMPATIBILITY_CODE,
-          ruleName: 'agent-compatibility',
-          message:
-            field === 'disabled'
-              ? `Agent "${agentName}": MCP server "${server.name}" is disabled and will be omitted, because target "${target}" cannot mark it as disabled.`
-              : `Agent "${agentName}": MCP server "${server.name}" field "${field}" is not supported by target "${target}" and will be omitted.`,
-          suggestion: 'Set this in the MCP settings of the target, or remove the field.',
-          location,
-        }))
-    )
+    servers.flatMap((server) => describeServer(agentName, server))
   );
 }
 

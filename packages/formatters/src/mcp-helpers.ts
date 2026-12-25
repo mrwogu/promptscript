@@ -123,6 +123,46 @@ export function extractMcpServers(mcpServersBlock: {
   return servers;
 }
 
+const ENV_REFERENCE = /^\$\{([A-Za-z_]\w*)\}$/;
+const BEARER_REFERENCE = /^Bearer \$\{([A-Za-z_]\w*)\}$/;
+const ANY_REFERENCE = /\$[A-Za-z_{]/;
+
+/**
+ * Header keys of a Codex server. Codex sends `http_headers` as written, so a
+ * whole value or a bearer token which is one variable moves to the key which
+ * names it. `textHeaders` are the headers whose reference stays as text.
+ */
+export function toCodexHeaders(headers: Record<string, string>): {
+  config: Record<string, unknown>;
+  textHeaders: string[];
+} {
+  const fixed: Record<string, string> = {};
+  const fromEnv: Record<string, string> = {};
+  const textHeaders: string[] = [];
+  let bearerVariable: string | undefined;
+
+  for (const [name, value] of Object.entries(headers)) {
+    const bearer = name.toLowerCase() === 'authorization' ? BEARER_REFERENCE.exec(value) : null;
+    const variable = ENV_REFERENCE.exec(value)?.[1];
+    if (bearer) {
+      bearerVariable = bearer[1];
+      continue;
+    }
+    if (variable === undefined) {
+      fixed[name] = value;
+      if (ANY_REFERENCE.test(value)) textHeaders.push(name);
+    } else {
+      fromEnv[name] = variable;
+    }
+  }
+
+  const config: Record<string, unknown> = {};
+  if (Object.keys(fixed).length > 0) config['http_headers'] = fixed;
+  if (Object.keys(fromEnv).length > 0) config['env_http_headers'] = fromEnv;
+  if (bearerVariable !== undefined) config['bearer_token_env_var'] = bearerVariable;
+  return { config, textHeaders };
+}
+
 /**
  * Get MCP server names as a string array (for agent-level mcpServers field).
  * Used by formatters that reference servers by name (e.g. Claude, Factory).

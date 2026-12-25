@@ -66,10 +66,23 @@ targets:
 | Hook events   | `pre-terminal-command`, `pre-tool-use`, `post-tool-use`, `session-start`, `setup`, `user-prompt-submit`, `subagent-start`, `stop` |
 
 An agent that names `@mcpServers` entries gets them as `[mcp_servers.<name>]`
-tables in its `.codex/agents/<name>.toml`. `headers` are written as
-`http_headers`, `enabledTools` and `disabledTools` as `enabled_tools` and
-`disabled_tools`, and `disabled: true` as `enabled = false`. Header values are
-written as authored. `timeoutMs` is reported with `PS4003` and omitted.
+tables in its `.codex/agents/<name>.toml`. `enabledTools` and `disabledTools`
+are written as `enabled_tools` and `disabled_tools`, `disabled: true` as
+`enabled = false`, and `timeoutMs` as both `startup_timeout_sec` and
+`tool_timeout_sec`, in seconds.
+
+The `headers` of an `http` or `sse` server are written like this:
+
+| Header value                      | Codex key                       |
+| --------------------------------- | ------------------------------- |
+| `Authorization: "Bearer ${NAME}"` | `bearer_token_env_var = "NAME"` |
+| `"${NAME}"` as the whole value    | `env_http_headers`              |
+| Any other value                   | `http_headers`                  |
+
+Codex does not expand variables in `http_headers`. A value there with another
+reference, such as `$NAME` or `${NAME:-default}`, is sent as text and reported
+with `PS4003`. PromptScript reads no environment variable. The `headers` of a
+`stdio` server are omitted with `PS4003`.
 
 Native hook reference: <https://developers.openai.com/codex/hooks>
 

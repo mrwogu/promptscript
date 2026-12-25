@@ -383,7 +383,7 @@ export class GitHubFormatter extends BaseFormatter {
       ast,
       customAgents.map(({ name, mcpServers = [] }) => ({ agentName: name, servers: mcpServers })),
       this.name,
-      ['disabled', 'disabledTools', 'timeoutMs']
+      ['disabled', 'disabledTools', 'timeoutMs', 'headers']
     );
 
     // Generate AGENTS.md

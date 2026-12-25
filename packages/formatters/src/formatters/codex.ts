@@ -23,6 +23,7 @@ import {
   extractMcpServers,
   serializeMcpServersToJsonString,
   type McpServerDefinition,
+  toCodexHeaders,
 } from '../mcp-helpers.js';
 import { findPluginsBlock, extractPlugins, serializePluginsToJson } from '../plugin-helpers.js';
 import { escapeTomlString, tomlKey, tomlMultilineString } from '../toml.js';
@@ -101,11 +102,18 @@ function mcpServerTomlConfig(server: McpServerDefinition): Record<string, unknow
   const config: Record<string, unknown> = {};
   if (server.command) config['command'] = server.command;
   if (server.url) config['url'] = server.url;
-  if (server.headers) config['http_headers'] = server.headers;
+  // Codex refuses header keys on a stdio server
+  if (server.transport !== 'stdio' && server.headers) {
+    Object.assign(config, toCodexHeaders(server.headers).config);
+  }
   if (server.env) config['env'] = server.env;
   if (server.enabledTools) config['enabled_tools'] = server.enabledTools;
   if (server.disabledTools) config['disabled_tools'] = server.disabledTools;
   if (server.disabled) config['enabled'] = false;
+  if (server.timeoutMs) {
+    config['startup_timeout_sec'] = server.timeoutMs / 1000;
+    config['tool_timeout_sec'] = server.timeoutMs / 1000;
+  }
   return config;
 }
 
@@ -508,7 +516,7 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
 
     const warnings = [
       ...hookWarnings,
-      ...getAgentMcpCapabilityWarnings(targetedAst, agentMcpServers, this.name, ['timeoutMs']),
+      ...getAgentMcpCapabilityWarnings(targetedAst, agentMcpServers, this.name, ['headers']),
     ];
 
     if (extraFiles.length > 0) {

@@ -1211,7 +1211,8 @@ under mapping:
 Each inlined server keeps `url` and `headers` (`http` and `sse`), `command` and
 `args` (`stdio`), `env`, and `enabledTools`, written as `tools`. Variable
 references such as `${TOKEN}` stay as written. A server with `disabled: true` is
-left out. `disabledTools` and `timeoutMs` are reported with `PS4003` and omitted.
+left out. `disabledTools`, `timeoutMs` and the `headers` of a `stdio` server are
+reported with `PS4003` and omitted.
 
 <!-- output:github for="agents-example" file="agents/code-reviewer.md" -->
 
