@@ -56,6 +56,34 @@ describe('joinValues', () => {
   });
 });
 
+describe('joinValues with a block in the middle', () => {
+  it.each([
+    [['a', '> b\n> c', 'd', 'e'], 'a,\n> b\n> c\n\nd, e'],
+    [['- a\n- b', 'c'], '- a\n- b\n\nc'],
+    [['Text.\n\n## Rules', 'c'], 'Text.\n\n## Rules\n\nc'],
+    [['- a\n- b', '- c\n- d', 'e'], '- a\n- b\n\n- c\n- d\n\ne'],
+    [['> a\n> b', '> c', 'd'], '> a\n> b\n\n> c\n\nd'],
+    [['```\na\n```', '- b', 'c'], '```\na\n```\n- b\n\nc'],
+    [['- a\n- b', '<x>\ny\n</x>', 'c'], '- a\n- b\n\n<x>\ny\n</x>\n\nc'],
+    [['- a\n- b\nEnd.', 'c'], '- a\n- b\nEnd., c'],
+  ])('starts the value behind it in %j on its own', (values, expected) => {
+    expect(joinValues(values)).toBe(expected);
+  });
+
+  it.each([
+    [[], ''],
+    [['> 5', 'b'], '> 5, b'],
+    [['a', '> 5', '- b', '# c', 'd'], 'a, > 5, - b, # c, d'],
+    [['a\nb', 'c'], 'a\nb, c'],
+  ])('keeps %j on the line', (values, expected) => {
+    expect(joinValues(values)).toBe(expected);
+  });
+
+  it('uses its mark only between texts', () => {
+    expect(joinValues(['a', 'b\n\n> c', 'd', 'e'], ';')).toBe('a; b\n\n> c\n\nd; e');
+  });
+});
+
 describe('labelled', () => {
   it.each([
     ['a list', '- a\n- b', 'L:\n- a\n- b'],
