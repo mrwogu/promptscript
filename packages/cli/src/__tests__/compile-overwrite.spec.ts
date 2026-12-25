@@ -949,6 +949,48 @@ command = "echo old # promptscript-generated:owned"
         expect(mockPrompts.select).not.toHaveBeenCalled();
       });
 
+      it('should give no JSON advice for a hook file', async () => {
+        const path = '.claude/settings.json';
+        mockCompile.mockResolvedValue({
+          success: true,
+          outputs: new Map([[path, createMockOutput(path, '{}')]]),
+          stats: { totalTime: 100, resolveTime: 50, validateTime: 25, formatTime: 25 },
+          warnings: [],
+          errors: [],
+        });
+        mockExistsSync.mockReturnValue(true);
+        mockReadFile.mockResolvedValue('// mine\n{ "permissions": {} }');
+
+        await compileCommand({}, mockServices);
+
+        expect(process.exitCode).toBe(1);
+        expect(consoleErrorSpy).not.toHaveBeenCalledWith(
+          expect.stringContaining('JSON files cannot carry a marker')
+        );
+      });
+
+      it('should ask about a JSON file without saying who did not write it', async () => {
+        mockIsTTY.mockReturnValue(true);
+        mockCompile.mockResolvedValue({
+          success: true,
+          outputs: new Map([['.mcp.json', createMockOutput('.mcp.json', 'new')]]),
+          stats: { totalTime: 100, resolveTime: 50, validateTime: 25, formatTime: 25 },
+          warnings: [],
+          errors: [],
+        });
+        mockExistsSync.mockReturnValue(true);
+        mockReadFile.mockResolvedValue('{}');
+        mockPrompts.select.mockResolvedValue('no');
+
+        await compileCommand({}, mockServices);
+
+        expect(mockPrompts.select).toHaveBeenCalledWith(
+          expect.objectContaining({
+            message: expect.stringContaining('PromptScript cannot tell if it generated this file'),
+          })
+        );
+      });
+
       it('should name the cause for a JSON file which changes during the run', async () => {
         const outputs = new Map([['.mcp.json', createMockOutput('.mcp.json', 'new')]]);
         mockCompile.mockResolvedValue({
