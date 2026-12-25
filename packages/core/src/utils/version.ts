@@ -23,8 +23,10 @@ const LABELS = /^[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*$/;
 
 /** No number has a leading zero, and the pre-release and the build metadata are labels. */
 function hasValidParts([, major, minor, patch, ...labels]: (string | undefined)[]): boolean {
+  // The labels of a pre-release can be numbers too, as in `1.0.0-01`
+  const numbers = [major, minor, patch, ...(labels[0]?.split('.') ?? [])];
   return (
-    ![major, minor, patch].some((part) => part && /^0\d/.test(part)) &&
+    !numbers.some((part) => part && /^0\d+$/.test(part)) &&
     labels.every((part) => part === undefined || LABELS.test(part))
   );
 }

@@ -74,6 +74,23 @@ describe('parseVersion', () => {
   });
 });
 
+describe('a pre-release with numbers', () => {
+  it.each(['1.0.0-01', '1.0.0-00', '1.0.0-alpha.01', '1.0.0-01.alpha', '1.0.0-01+build'])(
+    'should reject %s, which has a number with a leading zero',
+    (version) => {
+      expect(() => parseVersion(version)).toThrow('Invalid semantic version');
+      expect(isValidVersion(version)).toBe(false);
+    }
+  );
+
+  it.each(['1.0.0-0', '1.0.0-10', '1.0.0-rc.0', '1.0.0-01a', '1.0.0-0-1', '1.0.0+01'])(
+    'should accept %s',
+    (version) => {
+      expect(isValidVersion(version)).toBe(true);
+    }
+  );
+});
+
 describe('compareVersions', () => {
   it('should return 0 for equal versions', () => {
     expect(compareVersions('1.0.0', '1.0.0')).toBe(0);
