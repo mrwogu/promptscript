@@ -28,6 +28,7 @@ import {
 } from '../mcp-helpers.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
 import { joinValues, labelled } from '../node-text.js';
+import { skillFrontmatter } from '../raw-frontmatter.js';
 
 /**
  * SKILL.md frontmatter keys that only PromptScript reads. `params` is
@@ -673,8 +674,7 @@ export class ClaudeFormatter extends BaseFormatter {
                   executable: typeof r['executable'] === 'boolean' ? r['executable'] : undefined,
                 }))
               : undefined,
-          rawFrontmatter:
-            typeof obj['__rawFrontmatter'] === 'string' ? obj['__rawFrontmatter'] : undefined,
+          rawFrontmatter: skillFrontmatter(obj),
           examples: this.extractSkillExamples(obj),
           outputDir: typeof obj['__outputDir'] === 'string' ? obj['__outputDir'] : undefined,
         });

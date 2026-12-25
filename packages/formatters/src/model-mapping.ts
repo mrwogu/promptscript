@@ -16,6 +16,7 @@ import {
 } from '@promptscript/core';
 import { textField } from './text-field.js';
 import type { FormatterOutput, FormatterWarning } from './types.js';
+import { skillFrontmatter } from './raw-frontmatter.js';
 
 /**
  * Stable diagnostic code for model references a target cannot write.
@@ -327,8 +328,7 @@ function frontmatterModelWarning(
   catalog: ReturnType<typeof getModelCatalog>
 ): FormatterWarning | undefined {
   if (entry['model'] !== undefined) return undefined;
-  const frontmatter =
-    typeof entry['__rawFrontmatter'] === 'string' ? entry['__rawFrontmatter'] : undefined;
+  const frontmatter = skillFrontmatter(entry);
   const rawModel = frontmatter !== undefined ? extractRawFrontmatterModel(frontmatter) : undefined;
   return rawModel === undefined
     ? undefined

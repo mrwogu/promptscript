@@ -61,4 +61,20 @@ describe('the invocation settings of a .prs file for a skill with a SKILL.md', (
     expect(unquoted).toEqual(TARGETS.map(() => hidden));
     expect(replaced).toEqual(TARGETS.map(() => shown));
   });
+
+  it.each([
+    ['one mapping', '{ name: y, description: d }'],
+    ['an end marker', 'name: y\ndescription: d\n...'],
+  ])('should win over a file whose frontmatter has %s', async (_name, frontmatter) => {
+    const file = `---\n${frontmatter}\n---\n\nBody.\n`;
+
+    const added = await settings(
+      { '.promptscript/skills/y/SKILL.md': file },
+      `@skills { y: ${HIDDEN} }`
+    );
+
+    expect(added).toEqual(
+      TARGETS.map(() => ['disable-model-invocation: true', 'user-invocable: false'])
+    );
+  });
 });

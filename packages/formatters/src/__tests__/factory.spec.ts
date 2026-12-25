@@ -1757,6 +1757,16 @@ Body.
       expect(content).toContain(`---\nname: migrate\ndescription: d\n${field}: ${written}\n---\n`);
     });
 
+    it('should write the documented types from a frontmatter in one mapping', () => {
+      const content = factorySkill(
+        '{ name: migrate, description: d, version: 1.10, enabled: "false", model: opus }'
+      );
+
+      expect(content).toContain(
+        '---\nname: migrate\ndescription: d\nversion: "1.10"\nenabled: false\n---\n'
+      );
+    });
+
     it.each([
       ['enabled: yes', ''],
       ['enabled: false # off', 'enabled: false\n'],

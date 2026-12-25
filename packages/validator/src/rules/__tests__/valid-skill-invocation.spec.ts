@@ -119,6 +119,35 @@ describe('PS050: valid-skill-invocation', () => {
       expect(validate({ enabled: 'no', __rawFrontmatter: 'name: deploy' })).toEqual([]);
     });
 
+    it.each([
+      ['{ name: deploy, metadata: { enabled: "no" }, description: "a, enabled: no" }', []],
+      ['{ name: deploy, enabled: "no" }', ['has "no" for "enabled" in its SKILL.md']],
+      ['{ name: deploy, enabled }', ['has no value for "enabled" in its SKILL.md']],
+    ])('should read enabled in %s', (frontmatter, expected) => {
+      expect(validate({ __rawFrontmatter: frontmatter }).map(({ message }) => message)).toEqual(
+        expected.map((text) => expect.stringContaining(text) as unknown)
+      );
+    });
+
+    it.each([
+      `{ name: deploy, metadata: { user-invocable: "no" } }`,
+      `{ name: deploy, description: "Ask, disable-model-invocation: maybe, user-invocable: no" }`,
+      `{ name: deploy, description: 'Use {user-invocable: no}', user-invocable: false }`,
+      `{ name: deploy, user-invocable: {{flag}} }`,
+      `{ name: deploy, user-invocable, disable-model-invocation: ~ }`,
+    ])('should read only the fields of the frontmatter: %s', (frontmatter) => {
+      expect(validate({ __rawFrontmatter: frontmatter })).toEqual([]);
+    });
+
+    it.each([
+      `{ name: deploy, metadata: { user-invocable: true }, user-invocable: [a, b] }`,
+      `# Skill\n{ name: deploy, user-invocable: [a, b] } # end`,
+    ])('should report the whole value of a field: %s', (frontmatter) => {
+      expect(validate({ __rawFrontmatter: frontmatter }).map(({ message }) => message)).toEqual([
+        expect.stringContaining('has [a, b] for "user-invocable"'),
+      ]);
+    });
+
     it('should report the value of a .prs file once', () => {
       const skill = { userInvocable: 'no', __rawFrontmatter: 'user-invocable: "no"' };
 

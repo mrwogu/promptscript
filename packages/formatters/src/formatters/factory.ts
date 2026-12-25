@@ -29,6 +29,7 @@ import { pickTargetSettings } from '../settings-helpers.js';
 import { resolveSourceSectionTitle } from '../section-title-resolver.js';
 import { toTargetModel } from '../model-mapping.js';
 import { applyAgentTargeting, appendEmptyToolListWarnings } from '../agent-targeting.js';
+import { skillFrontmatter } from '../raw-frontmatter.js';
 
 const FACTORY_MANAGED_FILES: Record<FactoryHooksFile, string[]> = {
   'hooks.json': ['.factory/hooks.json'],
@@ -432,8 +433,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
                   executable: typeof r['executable'] === 'boolean' ? r['executable'] : undefined,
                 }))
               : undefined,
-          rawFrontmatter:
-            typeof obj['__rawFrontmatter'] === 'string' ? obj['__rawFrontmatter'] : undefined,
+          rawFrontmatter: skillFrontmatter(obj),
           examples: this.extractSkillExamples(obj),
           outputDir: typeof obj['__outputDir'] === 'string' ? obj['__outputDir'] : undefined,
         });
