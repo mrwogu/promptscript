@@ -7,6 +7,7 @@ import { join } from 'node:path';
 const mockCacheManager = {
   getCachePath: vi.fn().mockReturnValue('/home/user/.promptscript/.cache/git/test-key'),
   isValid: vi.fn().mockResolvedValue(false),
+  get: vi.fn().mockResolvedValue({}),
   remove: vi.fn().mockResolvedValue(undefined),
   touch: vi.fn().mockResolvedValue(undefined),
 };
@@ -15,6 +16,7 @@ const mockGitRegistry = {
   exists: vi.fn().mockResolvedValue(true),
   fetch: vi.fn().mockResolvedValue('version: "1"'),
   checkoutCommit: vi.fn().mockResolvedValue(undefined),
+  cloneAtCommit: vi.fn().mockResolvedValue('/home/user/.promptscript/.cache/git/test-key'),
 };
 const {
   mockIsRealPathInside,
@@ -45,6 +47,7 @@ vi.mock('@promptscript/resolver', async (importOriginal) => ({
   GitCacheManager: class {
     getCachePath = mockCacheManager.getCachePath;
     isValid = mockCacheManager.isValid;
+    get = mockCacheManager.get;
     remove = mockCacheManager.remove;
     touch = mockCacheManager.touch;
   },
@@ -88,6 +91,7 @@ describe('utils/registry-resolver', () => {
     vi.clearAllMocks();
     mockCacheManager.getCachePath.mockReturnValue('/home/user/.promptscript/.cache/git/test-key');
     mockCacheManager.isValid.mockResolvedValue(false);
+    mockCacheManager.get.mockResolvedValue({});
     mockGitRegistry.exists.mockResolvedValue(true);
     mockGitRegistry.fetch.mockResolvedValue('version: "1"');
     mockGitRegistry.checkoutCommit.mockResolvedValue(undefined);
@@ -708,11 +712,10 @@ describe('utils/registry-resolver', () => {
       expect(mockGitRegistry.fetch).not.toHaveBeenCalled();
     });
 
-    it('repairs a cached Git registry that fails locked checkout verification', async () => {
-      mockCacheManager.isValid.mockResolvedValue(true);
-      mockVerifyGitRepository
-        .mockRejectedValueOnce(new Error('Invalid cached checkout'))
-        .mockResolvedValueOnce(undefined);
+    it.each(['mismatched', 'missing'])('clones a %s cache at the locked commit', async (cache) => {
+      mockCacheManager.isValid.mockResolvedValue(cache === 'mismatched');
+      if (cache === 'missing') mockCacheManager.get.mockResolvedValue(null);
+      mockVerifyGitRepository.mockRejectedValue(new Error('Invalid cached checkout'));
       const commit = 'a'.repeat(40);
       const config: PromptScriptConfig = {
         id: 'test',
@@ -736,11 +739,35 @@ describe('utils/registry-resolver', () => {
         },
       });
 
-      expect(mockCacheManager.remove).toHaveBeenCalledWith(
-        'https://github.com/org/registry',
-        'main'
-      );
-      expect(mockGitRegistry.fetch).toHaveBeenCalledWith('registry-manifest.yaml');
+      expect(mockGitRegistry.cloneAtCommit).toHaveBeenCalledWith(commit);
+      expect(mockCacheManager.remove).not.toHaveBeenCalled();
+      expect(mockGitRegistry.fetch).not.toHaveBeenCalled();
+      expect(mockGitRegistry.checkoutCommit).not.toHaveBeenCalled();
+    });
+
+    it('updates an old cached Git registry to the locked commit', async () => {
+      const commit = 'a'.repeat(40);
+      const config: PromptScriptConfig = {
+        id: 'test',
+        syntax: '1.0.0',
+        targets: ['github'],
+        registry: { git: { url: 'https://github.com/org/registry.git' } },
+      };
+
+      await resolveRegistryPath(config, {
+        lockfile: {
+          version: 1,
+          dependencies: {
+            'https://github.com/org/registry.git': {
+              version: 'main',
+              commit,
+              integrity: 'sha256-test',
+            },
+          },
+        },
+      });
+
+      expect(mockGitRegistry.cloneAtCommit).not.toHaveBeenCalled();
       expect(mockGitRegistry.checkoutCommit).toHaveBeenCalledWith(
         '/home/user/.promptscript/.cache/git/test-key',
         commit
@@ -750,16 +777,7 @@ describe('utils/registry-resolver', () => {
         'main',
         commit
       );
-      expect(mockVerifyGitRepository).toHaveBeenNthCalledWith(
-        1,
-        '/home/user/.promptscript/.cache/git/test-key',
-        '.git',
-        commit,
-        new Set(['.prs-cache-meta.json']),
-        { allowPartial: true }
-      );
-      expect(mockVerifyGitRepository).toHaveBeenNthCalledWith(
-        2,
+      expect(mockVerifyGitRepository).toHaveBeenCalledWith(
         '/home/user/.promptscript/.cache/git/test-key',
         '.git',
         commit,

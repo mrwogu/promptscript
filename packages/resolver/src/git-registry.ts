@@ -20,8 +20,9 @@ import { FileNotFoundError, isGitTimeoutError } from '@promptscript/core';
 import type { Registry } from './registry.js';
 import { buildGitEnvironment } from './git-environment.js';
 import { getGitCommand } from './git-executable.js';
-import { NULL_DEVICE } from './vendor-manifest.js';
-import { GitCacheManager } from './git-cache-manager.js';
+import { NULL_DEVICE, verifyGitRepositoryCheckout } from './vendor-manifest.js';
+import { replaceFolder } from './checkout-swap.js';
+import { GitCacheManager, METADATA_FILE } from './git-cache-manager.js';
 import type { RegistryCache } from './registry-cache.js';
 import {
   isHiddenUrl,
@@ -498,8 +499,19 @@ export class GitRegistry implements Registry {
   async refresh(ref?: string): Promise<void> {
     const targetRef = ref ?? this.defaultRef;
     assertGitRef(targetRef, this.url);
-    await this.cacheManager.remove(this.url, targetRef);
-    await this.ensureCloned(targetRef);
+    await this.cloneIntoCache(targetRef);
+  }
+
+  /**
+   * Clone the default ref into the cache again, at a locked commit. The cached copy stays
+   * until the new one is complete and matches the commit.
+   *
+   * @param commit - Commit hash to check out
+   * @returns Path to the cached repository
+   */
+  async cloneAtCommit(commit: string): Promise<string> {
+    assertGitRef(this.defaultRef, this.url);
+    return this.cloneIntoCache(this.defaultRef, commit);
   }
 
   /**
@@ -986,19 +998,43 @@ export class GitRegistry implements Registry {
             throw err;
           }
           // If fetch fails, try a fresh clone
-          await this.cacheManager.remove(this.url, ref);
         }
       }
     }
 
-    // Clone fresh
+    return this.cloneIntoCache(ref);
+  }
+
+  /** Clone next to the cached copy, which stays until the new one is complete. */
+  private async cloneIntoCache(ref: string, commit?: string): Promise<string> {
     const cachePath = this.cacheManager.getCachePath(this.url, ref);
-    await this.clone(cachePath, ref);
-
-    // Update cache metadata
-    const commitHash = await this.getCurrentCommit(cachePath);
-    await this.cacheManager.set(this.url, ref, commitHash);
-
+    const startedAt = Date.now();
+    const verify = (folder: string, expected: string): Promise<void> =>
+      verifyGitRepositoryCheckout(folder, '.git', expected, new Set([METADATA_FILE]), {
+        allowPartial: true,
+      });
+    await replaceFolder(
+      cachePath,
+      async (folder) => {
+        await this.clone(folder, ref);
+        if (commit) await this.checkoutCommit(folder, commit);
+        const commitHash = commit ?? (await this.getCurrentCommit(folder));
+        await this.cacheManager.set(this.url, ref, commitHash, folder);
+        if (commit) await verify(folder, commit);
+      },
+      async () => {
+        const entry = await this.cacheManager.get(this.url, ref);
+        if (!entry) return false;
+        // Without a commit, an older copy is what this clone replaces
+        if (!commit) return entry.metadata.lastUpdated >= startedAt;
+        try {
+          await verify(cachePath, commit);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+    );
     return cachePath;
   }
 

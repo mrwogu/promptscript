@@ -69,6 +69,37 @@ async function resolveRegistrySubPath(
 }
 
 /**
+ * Clone or update the cached registry. A clone error is passed on.
+ *
+ * @param commit - The locked commit to clone again; without it the cached copy is updated
+ */
+async function loadRegistry(
+  registry: ReturnType<typeof createGitRegistry>,
+  url: string,
+  commit: string | undefined
+): Promise<void> {
+  try {
+    if (commit) {
+      await registry.cloneAtCommit(commit);
+    } else {
+      // Any file does: a valid registry has this one, and unlike exists(), fetch()
+      // passes a clone error on.
+      await registry.fetch('registry-manifest.yaml');
+    }
+  } catch (error) {
+    // A registry without a manifest can still be valid
+    const message = error instanceof Error ? error.message : String(error);
+    if (!message.includes('not found') && !message.includes('FileNotFoundError')) {
+      throw new Error(
+        `Failed to clone registry from ${redactRepoUrl(url)}: ${redactUrl(message.replaceAll(url, () => redactRepoUrl(url)))}. ` +
+          `Please check your network connection and registry configuration.`,
+        { cause: error }
+      );
+    }
+  }
+}
+
+/**
  * Resolve the registry configuration to a local path.
  *
  * For git registries, this ensures the repository is cloned to the cache
@@ -144,6 +175,9 @@ export async function resolveRegistryPath(
 
     const cachePath = cacheManager.getCachePath(normalizedUrl, ref);
 
+    // A copy which does not match the lockfile, or none, is cloned at the locked commit
+    let needsClone = (await cacheManager.get(normalizedUrl, ref)) === null;
+
     // Check if cache exists and is valid
     const isValid = await cacheManager.isValid(normalizedUrl, ref);
 
@@ -179,7 +213,7 @@ export async function resolveRegistryPath(
               'Diff mode is read-only and cannot repair registry caches. Run `prs vendor sync` or `prs compile` first.'
           );
         }
-        await cacheManager.remove(normalizedUrl, ref);
+        needsClone = true;
       }
     }
 
@@ -206,25 +240,12 @@ export async function resolveRegistryPath(
       },
     });
 
-    // Trigger a fetch to ensure the repo is cloned
-    // We fetch registry-manifest.yaml which should always exist in a valid registry.
-    // This propagates clone errors (unlike exists() which swallows them).
-    try {
-      await registry.fetch('registry-manifest.yaml');
-    } catch (error) {
-      // If manifest doesn't exist, registry might still be valid (no manifest)
-      // but if it's a clone error, we should propagate it
-      const message = error instanceof Error ? error.message : String(error);
-      if (!message.includes('not found') && !message.includes('FileNotFoundError')) {
-        throw new Error(
-          `Failed to clone registry from ${redactRepoUrl(gitConfig.url)}: ${redactUrl(message.replaceAll(gitConfig.url, () => redactRepoUrl(gitConfig.url)))}. ` +
-            `Please check your network connection and registry configuration.`,
-          { cause: error }
-        );
-      }
-      // Manifest not found is OK - just means registry doesn't have one
-    }
-    if (lockedRepository) {
+    await loadRegistry(
+      registry,
+      gitConfig.url,
+      needsClone ? lockedRepository?.[1].commit : undefined
+    );
+    if (lockedRepository && !needsClone) {
       await registry.checkoutCommit(cachePath, lockedRepository[1].commit);
       await cacheManager.touch(normalizedUrl, ref, lockedRepository[1].commit);
       await verifyGitRepositoryCheckout(

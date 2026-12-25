@@ -99,7 +99,8 @@ import {
   type ResolvedCompositionFile,
 } from './skill-composition.js';
 import { GitRegistry } from './git-registry.js';
-import { RegistryCache } from './registry-cache.js';
+import { RegistryCache, writeRegistryMeta } from './registry-cache.js';
+import { replaceFolder } from './checkout-swap.js';
 import { hashContent, isRealPathInside } from './reference-hasher.js';
 import { discoverNativeContent } from './auto-discovery.js';
 import { hasGitSegment, isRepositoryTarget, LinkRefusedError } from './repository-files.js';
@@ -657,17 +658,35 @@ export class Resolver {
    */
   private async cloneRegistryIntoCache(
     repoUrl: string,
-    cachePath: string,
-    tag: string | undefined,
-    sparseCone: string | undefined,
-    lockEntry: Lockfile['dependencies'][string] | undefined
-  ): Promise<GitRegistry> {
+    version: string,
+    source: {
+      tag: string | undefined;
+      sparseCone: string | undefined;
+      lockEntry: Lockfile['dependencies'][string] | undefined;
+      commit: string | null;
+    }
+  ): Promise<void> {
+    const { tag, sparseCone, lockEntry, commit } = source;
+    const cachePath = this.registryCache.getCachePath(repoUrl, version);
     const gitRegistry = this.getGitRegistry(repoUrl);
     const fallbackRepoUrl =
       lockEntry?.gitUrl ??
       (this.options.registries ? findFallbackUrl(repoUrl, this.options.registries) : undefined);
-    await gitRegistry.cloneAtTag(repoUrl, tag, cachePath, fallbackRepoUrl, sparseCone);
-    return gitRegistry;
+    await replaceFolder(
+      cachePath,
+      async (folder) => {
+        await gitRegistry.cloneAtTag(repoUrl, tag, folder, fallbackRepoUrl, sparseCone);
+        if (commit) {
+          this.logger.verbose(`Checking out locked commit: ${commit}`);
+          await gitRegistry.checkoutCommit(folder, commit);
+        }
+        await writeRegistryMeta(folder, commit ?? lockEntry?.commit ?? 'unknown');
+        if (commit) await this.verifyCacheCommit(folder, commit);
+      },
+      async () =>
+        (await this.registryCache.has(repoUrl, version)) &&
+        (!commit || (await this.isCacheAtCommit(cachePath, commit)))
+    );
   }
 
   /**
@@ -687,6 +706,15 @@ export class Resolver {
     );
   }
 
+  private async isCacheAtCommit(cachePath: string, commit: string): Promise<boolean> {
+    try {
+      await this.verifyCacheCommit(cachePath, commit);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * The cache folder that holds the file in a checkout of the locked commit.
    * Every URL of a repository has its own folder, and some can be stale.
@@ -699,12 +727,8 @@ export class Resolver {
     if (!commit) return undefined;
     for (const cachePath of cachePaths) {
       if (!existsSync(join(cachePath, relativePath))) continue;
-      try {
-        await this.verifyCacheCommit(cachePath, commit);
-        return cachePath;
-      } catch {
-        // A checkout of another commit, or a changed one
-      }
+      // Else a checkout of another commit, or a changed one
+      if (await this.isCacheAtCommit(cachePath, commit)) return cachePath;
     }
     return undefined;
   }
@@ -2208,35 +2232,22 @@ export class Resolver {
         cachePath = this.registryCache.getCachePath(repoUrl, effectiveVersion);
 
         // If lockfile pins a specific commit, verify the cached repo matches
-        if (lockedCommit) {
-          let cacheMatchesLock = false;
-          try {
-            await this.verifyCacheCommit(cachePath, lockedCommit);
-            cacheMatchesLock = true;
-          } catch {
-            cacheMatchesLock = false;
-          }
-          if (!cacheMatchesLock) {
-            if (this.options.readOnly) {
-              throw new Error(
-                `Cached registry ${redactRepoUrl(repoUrl)}@${effectiveVersion} does not match locked commit ${lockedCommit}. ` +
-                  'Read-only resolution cannot repair the registry cache.'
-              );
-            }
-            this.logger.verbose(
-              `Registry cache does not match locked commit for ${redactRepoUrl(repoUrl)}. Re-cloning.`
+        if (lockedCommit && !(await this.isCacheAtCommit(cachePath, lockedCommit))) {
+          if (this.options.readOnly) {
+            throw new Error(
+              `Cached registry ${redactRepoUrl(repoUrl)}@${effectiveVersion} does not match locked commit ${lockedCommit}. ` +
+                'Read-only resolution cannot repair the registry cache.'
             );
-            const gitRegistry = await this.cloneRegistryIntoCache(
-              repoUrl,
-              cachePath,
-              tag,
-              sparseCone,
-              lockEntry
-            );
-            await gitRegistry.checkoutCommit(cachePath, lockedCommit);
-            await this.registryCache.set(repoUrl, effectiveVersion, lockedCommit);
-            await this.verifyCacheCommit(cachePath, lockedCommit);
           }
+          this.logger.verbose(
+            `Registry cache does not match locked commit for ${redactRepoUrl(repoUrl)}. Re-cloning.`
+          );
+          await this.cloneRegistryIntoCache(repoUrl, effectiveVersion, {
+            tag,
+            sparseCone,
+            lockEntry,
+            commit: lockedCommit,
+          });
         }
       } else {
         if (this.options.readOnly) {
@@ -2251,26 +2262,12 @@ export class Resolver {
         cachePath = this.registryCache.getCachePath(repoUrl, effectiveVersion);
 
         // Clone using GitRegistry (partial sparse clone when a cone is known)
-        const gitRegistry = await this.cloneRegistryIntoCache(
-          repoUrl,
-          cachePath,
+        await this.cloneRegistryIntoCache(repoUrl, effectiveVersion, {
           tag,
           sparseCone,
-          lockEntry
-        );
-
-        // If lockfile pins a specific commit, checkout that exact commit
-        if (lockedCommit) {
-          this.logger.verbose(`Checking out locked commit: ${lockedCommit}`);
-          await gitRegistry.checkoutCommit(cachePath, lockedCommit);
-        }
-
-        // Record in RegistryCache
-        const commitHash = lockedCommit ?? lockEntry?.commit ?? 'unknown';
-        await this.registryCache.set(repoUrl, effectiveVersion, commitHash);
-        if (lockedCommit) {
-          await this.verifyCacheCommit(cachePath, lockedCommit);
-        }
+          lockEntry,
+          commit: lockedCommit,
+        });
       }
       dependencies.add(cachePath);
 

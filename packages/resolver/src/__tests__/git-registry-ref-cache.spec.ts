@@ -6,10 +6,11 @@ import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { GitRegistry } from '../git-registry.js';
 
-function git(cwd: string, ...args: string[]): void {
-  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.invalid', ...args], {
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.invalid', ...args], {
     cwd,
-    stdio: 'ignore',
+    encoding: 'utf-8',
+    stdio: 'pipe',
     env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
   });
 }
@@ -41,5 +42,63 @@ describe('GitRegistry cache of a file:// repository', () => {
 
     expect(await contentAt('v1.0.0')).toBe('v1.0.0');
     expect(await contentAt('v1.1.0')).toBe('v1.1.0');
+  });
+
+  describe('when it is cloned again', () => {
+    const commitOf = (tag: string): string => git(join(root, 'repo'), 'rev-parse', tag).trim();
+    const createRegistry = (name: string, ttl?: number): GitRegistry =>
+      new GitRegistry({
+        url: pathToFileURL(join(root, 'repo')).href,
+        ref: 'v1.1.0',
+        cacheDir: join(root, name),
+        cache: { enabled: true, ttl },
+      });
+    const read = (folder: string): Promise<string> =>
+      fs.readFile(join(folder, 'file.prs'), 'utf-8');
+
+    it('puts the locked commit in the cache', async () => {
+      const registry = createRegistry('locked');
+      await registry.fetch('file.prs');
+
+      const folder = await registry.cloneAtCommit(commitOf('v1.0.0'));
+
+      expect(await read(folder)).toBe('v1.0.0');
+      expect(await fs.readdir(join(root, 'locked'))).toHaveLength(1);
+    });
+
+    it.each(['cloneAtCommit', 'refresh', 'fetch'] as const)(
+      'keeps the cached copy when %s cannot reach the repository',
+      async (method) => {
+        const registry = createRegistry(`offline-${method}`, method === 'fetch' ? -1 : undefined);
+        const folder = await registry.cloneAtCommit(commitOf('v1.1.0'));
+        await fs.rename(join(root, 'repo'), join(root, 'away'));
+        try {
+          const failed = {
+            cloneAtCommit: () => registry.cloneAtCommit('a'.repeat(40)),
+            refresh: () => registry.refresh(),
+            fetch: () => registry.fetch('file.prs'),
+          }[method]();
+
+          await expect(failed).rejects.toThrow('file:///');
+        } finally {
+          await fs.rename(join(root, 'away'), join(root, 'repo'));
+        }
+        expect(await read(folder)).toBe('v1.1.0');
+        expect(await fs.readdir(join(root, `offline-${method}`))).toHaveLength(1);
+      }
+    );
+
+    it('serves parallel runs', async () => {
+      const runs = Array.from({ length: 4 }, () => createRegistry('parallel'));
+
+      const contents = await Promise.all(runs.map((registry) => registry.fetch('file.prs')));
+      const folders = await Promise.all(
+        runs.map((registry) => registry.cloneAtCommit(commitOf('v1.0.0')))
+      );
+
+      expect(contents).toEqual(Array(4).fill('v1.1.0'));
+      expect(await read(folders[0]!)).toBe('v1.0.0');
+      expect(await fs.readdir(join(root, 'parallel'))).toHaveLength(1);
+    });
   });
 });

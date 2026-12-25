@@ -77,7 +77,7 @@ const DEFAULT_TTL = 3600000;
 /**
  * Metadata file name within cache directories.
  */
-const METADATA_FILE = '.prs-cache-meta.json';
+export const METADATA_FILE = '.prs-cache-meta.json';
 
 /**
  * Manager for Git repository cache.
@@ -156,10 +156,11 @@ export class GitCacheManager {
    * @param url - Git repository URL
    * @param ref - Git ref (branch/tag/commit)
    * @param commitHash - Current commit hash
-   * @returns Path to the cache directory
+   * @param folder - The folder which holds the checkout; the cache directory by default
+   * @returns The folder
    */
-  async set(url: string, ref: string, commitHash: string): Promise<string> {
-    const cachePath = this.getCachePath(url, ref);
+  async set(url: string, ref: string, commitHash: string, folder?: string): Promise<string> {
+    const cachePath = folder ?? this.getCachePath(url, ref);
 
     // Ensure cache directory exists
     await fs.mkdir(cachePath, { recursive: true });

@@ -803,6 +803,10 @@ The `dependencies` map pins each remote repository to an exact commit. The commi
 of a repository, such as the `scripts` of a skill. When the cached copy of a pinned repository has a
 changed or missing file, `prs compile` clones it again.
 
+A new clone is made next to the cached copy and takes its place when it is complete. When the
+repository cannot be reached, the command fails and the cached copy stays. Commands which run at
+the same time can use the same cache.
+
 The `references` map lists only the files of `references`. A skill that is read from the `@skills`
 folder of the default Git registry has no entries there.
 
