@@ -107,6 +107,34 @@ describe('joinValues with a block in the middle', () => {
     expect(joinValues(values)).toBe(expected);
   });
 
+  it.each([
+    [['a\n```', '- b'], 'a\n```\n- b'],
+    [['a\n~~~\n```', '# b'], 'a\n~~~\n```\n# b'],
+    [['a\n```', '- b', '# c'], 'a\n```\n- b, # c'],
+    [['```\na', '- b\n- c', '# d'], '```\na,\n- b\n- c\n# d'],
+    [['a\n```', '```', '# b'], 'a\n```\n```\n\\# b'],
+    [['a\n```', '```\n\n- b\n- c', '# d'], 'a\n```\n```\n\n- b\n- c\n\n\\# d'],
+  ])('writes no escape into an open fence in %j', (values, expected) => {
+    expect(joinValues(values)).toBe(expected);
+  });
+
+  it.each([
+    ['- a\n\n  ```', '\n'],
+    ['1. a\n   ~~~\n   ```', '\n'],
+    ['a\n\n    ```', '\n\n'],
+    ['- a\n\n      ```', '\n\n'],
+  ])('escapes a mark below %j, where no fence is open', (text, separator) => {
+    expect(joinValues([text, '# b'])).toBe(`${text}${separator}\\# b`);
+  });
+
+  it.each(['# x\ry', '- x\r- y', '# x\r\ny'])('keeps the lines of %j', (value) => {
+    expect(joinValues(['- a\n- b', value])).toBe(`- a\n- b\n\n${value}`);
+  });
+
+  it('escapes a line which ends with a carriage return', () => {
+    expect(joinValues(['- a\n- b', '# x\r'])).toBe('- a\n- b\n\n\\# x');
+  });
+
   it('uses its mark only between texts', () => {
     expect(joinValues(['a', 'b\n\n> c', 'd', 'e'], ';')).toBe('a; b\n\n> c\n\nd; e');
   });

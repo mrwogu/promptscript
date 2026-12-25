@@ -1,5 +1,6 @@
 import { nodeContent as readNode, trimText, type Value } from '@promptscript/core';
 import { endsInBlock, ownLine, plainLine, startsWithLevel } from './block-start.js';
+import { createFenceTracker } from './code-fences.js';
 
 export { entriesFirst, nodeText } from '@promptscript/core';
 
@@ -9,6 +10,13 @@ const FENCE_RUN = /^(?:`{3,}|~{3,})$/;
 function endsWithFence(text: string): boolean {
   const at = text.lastIndexOf('\n');
   return at >= 0 && FENCE_RUN.test(text.slice(at + 1).trim());
+}
+
+/** Whether text on the next line is code. A fence in a list item ends there, as the text is not indented. */
+function isCodeBelow(text: string): boolean {
+  const lines = [...text.split('\n'), 'text'];
+  const track = createFenceTracker(lines);
+  return lines.map(track).at(-1) === 'code';
 }
 
 /** The text of a block as a value. Only a list, a fence or code keeps the indentation of its first line. */
@@ -25,7 +33,8 @@ export function nodeContent(value: Value): Value | undefined {
 /**
  * Join values with `, `, or another mark. A fence is only one on a line of its own, so no
  * value goes behind its closer and no opener goes behind other text. The other blocks are
- * the same, and a value below one of them needs a blank line to be outside of it.
+ * the same, and a value below one of them needs a blank line to be outside of it. In a fence
+ * without a closer the value is code, where an escape would be shown.
  */
 export function joinValues(values: readonly string[], mark = ','): string {
   const [first = '', ...rest] = values;
@@ -33,11 +42,13 @@ export function joinValues(values: readonly string[], mark = ','): string {
   let isInBlock = first.includes('\n') && endsInBlock(first);
   for (const value of rest) {
     const isBelow = isInBlock || endsWithFence(joined);
-    const below = plainLine(value);
-    if (isInBlock) joined += `\n\n${below}`;
+    const isCode = isBelow && isCodeBelow(joined);
+    const below = isCode ? value : plainLine(value);
+    if (isInBlock && !isCode) joined += `\n\n${below}`;
     else joined += isBelow ? `\n${below}` : `${mark}${behind(value)}`;
-    // Behind other text, a value of one line starts no block
-    const written = isBelow ? `\n${below}` : value;
+    // Behind other text, a value of one line starts no block. One in a fence can close it
+    const outside = isBelow ? `\n${below}` : value;
+    const written = isCode ? joined : outside;
     isInBlock = written.includes('\n') && endsInBlock(written);
   }
   return joined;

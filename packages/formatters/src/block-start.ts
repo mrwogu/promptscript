@@ -114,7 +114,8 @@ const LINK_DEFINITION = /^\[(?:\\.|[^\]\\])+\]:/;
  */
 export function plainLine(text: string): string {
   const line = text.trim();
-  if (line.includes('\n')) return text;
+  // Markdown ends a line at a lone carriage return too
+  if (/[\r\n]/.test(line)) return text;
   if (ITEM_NUMBER.test(line)) return line.replace(ITEM_NUMBER, '$1\\');
   // The rest of a fence could open inline code or struck text, which ends in a later value
   if (OPEN_FENCE.test(line))
