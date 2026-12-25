@@ -120,7 +120,17 @@ const IMAGE_SIGNATURES: ReadonlyMap<string, RegExp> = new Map([
 ]);
 
 /**
- * How many Base64 characters hold the first bytes of an image.
+ * The media types which fonts in a text are written with.
+ */
+const FONT_MEDIA_TYPE = /^(?:font|application)\//i;
+
+/**
+ * The first bytes of a font: WOFF, WOFF2, TrueType or OpenType.
+ */
+const FONT_SIGNATURE = /^(?:774f4646|774f4632|00010000|4f54544f)/;
+
+/**
+ * How many Base64 characters hold the first bytes of an image or a font.
  */
 const SIGNATURE_LENGTH = 16;
 
@@ -386,21 +396,37 @@ function readableText(decoded: string): string {
 }
 
 /**
- * Decode Base64 content and check it for security patterns.
+ * The texts which Base64 content can hold, without zero bytes.
  *
  * Four characters hold three bytes, so the content is read from each of the first
- * four characters. Bytes which are no text do not stop the check, and zero bytes
- * are left out, so a text in UTF-16 is read too. Base64 in the decoded text is
+ * four characters. Without zero bytes a text in UTF-16 is read too.
+ */
+function* base64Texts(encoded: string): Generator<string> {
+  for (let offset = 0; offset < 4; offset++) {
+    const bytes = Buffer.from(encoded.slice(offset), 'base64');
+    yield bytes.toString('utf-8').replaceAll('\0', '');
+  }
+}
+
+/**
+ * A text with its lines joined. A Base64 run in it can stand on several lines.
+ */
+function withoutLineBreaks(text: string): string {
+  return text.replaceAll(/[\r\n]/g, '');
+}
+
+/**
+ * Decode Base64 content and check it for security patterns.
+ *
+ * Characters which are no text do not stop the check. Base64 in the decoded text is
  * decoded once more.
  */
 function findEncodedIssues(encoded: string, isInner = false): EncodedIssues | undefined {
-  for (let offset = 0; offset < 4; offset++) {
-    const bytes = Buffer.from(encoded.slice(offset), 'base64');
-    const decoded = bytes.toString('utf-8').replaceAll('\0', '');
+  for (const decoded of base64Texts(encoded)) {
     const issues = checkDecodedContent(decoded);
     if (issues.length > 0) return { decoded: readableText(decoded), issues };
     if (isInner) continue;
-    for (const { run } of base64Runs(decoded, INNER_BASE64_START_PATTERN)) {
+    for (const { run } of base64Runs(withoutLineBreaks(decoded), INNER_BASE64_START_PATTERN)) {
       const inner = findEncodedIssues(run, true);
       if (inner) return inner;
     }
@@ -533,10 +559,10 @@ function bioParagraphs(text: string, from: number, to: number): Paragraph[] {
 /**
  * The paragraphs of each part of a text.
  */
-function bioParagraphsOfParts(text: string, loc: SourceLocation): Paragraph[] {
+function bioParagraphsOfParts(text: string, loc?: SourceLocation): Paragraph[] {
   const paragraphs: Paragraph[] = [];
   let from = 0;
-  for (const { start } of textPartSpans(loc[TEXT_PARTS] ?? [], text)) {
+  for (const { start } of textPartSpans(loc?.[TEXT_PARTS] ?? [], text)) {
     for (const paragraph of bioParagraphs(text, from, start)) paragraphs.push(paragraph);
     from = start;
   }
@@ -549,7 +575,7 @@ function bioParagraphsOfParts(text: string, loc: SourceLocation): Paragraph[] {
  *
  * The paragraphs are read once. The check is fast for places in ascending order.
  */
-function bioContextCheck(text: string, loc: SourceLocation): (index: number) => boolean {
+function bioContextCheck(text: string, loc?: SourceLocation): (index: number) => boolean {
   let paragraphs: Paragraph[] | undefined;
   let current = 0;
   return (index) => {
@@ -570,7 +596,7 @@ function bioContextCheck(text: string, loc: SourceLocation): (index: number) => 
  */
 function legitimateBase64Check(
   text: string,
-  loc: SourceLocation
+  loc?: SourceLocation
 ): (match: string, index: number) => boolean {
   const hasBioContext = bioContextCheck(text, loc);
   return (match, index) =>
@@ -584,6 +610,46 @@ function legitimateBase64Check(
  */
 function wholeGroups(run: string): string {
   return run.slice(0, run.length - (run.length % 4));
+}
+
+/**
+ * The check if a long Base64 run of `text` gets the long-Base64 warning.
+ */
+function longBase64Check(text: string, loc?: SourceLocation): (found: Base64Run) => boolean {
+  const isLikelyLegitimateBase64 = legitimateBase64Check(text, loc);
+  return ({ run, index }) =>
+    !isLikelyLegitimateBase64(wholeGroups(run), index) &&
+    !isLikelyIdentifier(text, index, run.length);
+}
+
+/**
+ * Check if a text which is decoded twice still has a long Base64 run, which is not
+ * decoded once more.
+ */
+function hasLongBase64(decoded: string): boolean {
+  const text = withoutLineBreaks(decoded);
+  const media = mediaStarts(text);
+  const isLongBase64 = longBase64Check(text);
+  for (const found of base64Runs(text, BASE64_START_PATTERN)) {
+    if (!media.has(found.index) && isLongBase64(found)) return true;
+  }
+  return false;
+}
+
+/**
+ * Check if Base64 content is read to its end: the Base64 runs in its text are decoded
+ * once more, and no long run is left in what they hold. Images and fonts hold no text.
+ */
+function isReadToEnd(content: string): boolean {
+  for (const decoded of base64Texts(content)) {
+    const text = withoutLineBreaks(decoded);
+    const media = mediaStarts(text);
+    for (const { run, index } of base64Runs(text, INNER_BASE64_START_PATTERN)) {
+      if (media.has(index)) continue;
+      for (const inner of base64Texts(run)) if (hasLongBase64(inner)) return false;
+    }
+  }
+  return true;
 }
 
 /**
@@ -622,15 +688,42 @@ function isTextIn(charset: string | undefined, content: string): boolean {
   const decoded = new TextDecoder(charset).decode(Buffer.from(content, 'base64'));
   const trimmed = decoded.trim();
   const isBase64 = trimmed.length >= MIN_ENCODED_LENGTH && !/[^A-Za-z0-9+/=]/.test(trimmed);
-  return !isBase64 && decoded.search(NO_TEXT_PATTERN) < 0;
+  return !isBase64 && decoded.search(NO_TEXT_PATTERN) < 0 && isReadToEnd(content);
+}
+
+/**
+ * The first bytes of Base64 content, in hex.
+ */
+function signatureOf(content: string): string {
+  return Buffer.from(content.slice(0, SIGNATURE_LENGTH), 'base64').toString('hex');
 }
 
 /**
  * Check if Base64 content starts with the bytes of its image type.
  */
 function hasImageSignature(mediaType: string, content: string): boolean {
-  const head = Buffer.from(content.slice(0, SIGNATURE_LENGTH), 'base64').toString('hex');
-  return IMAGE_SIGNATURES.get(mediaType.toLowerCase())?.test(head) ?? false;
+  return IMAGE_SIGNATURES.get(mediaType.toLowerCase())?.test(signatureOf(content)) ?? false;
+}
+
+/**
+ * Check if Base64 content starts with the bytes of a font.
+ */
+function hasFontSignature(mediaType: string, content: string): boolean {
+  return FONT_MEDIA_TYPE.test(mediaType) && FONT_SIGNATURE.test(signatureOf(content));
+}
+
+/**
+ * The places where the images and fonts in the data URIs of a decoded text start.
+ */
+function mediaStarts(text: string): Set<number> {
+  const starts = new Set<number>();
+  for (const match of text.matchAll(DATA_URI_PATTERN)) {
+    const start = match.index + match[0].length;
+    const mediaType = match.groups!['mediaType']!;
+    const head = text.slice(start, start + SIGNATURE_LENGTH);
+    if (hasImageSignature(mediaType, head) || hasFontSignature(mediaType, head)) starts.add(start);
+  }
+  return starts;
 }
 
 /**
@@ -942,13 +1035,12 @@ export const obfuscatedContent: ValidationRule = {
         const positionOf = ({ run, index }: Base64Run): number | undefined =>
           local(index, index + run.length);
 
-        const isLikelyLegitimateBase64 = legitimateBase64Check(text, loc);
+        const isLongBase64 = longBase64Check(text, loc);
         const longBase64 = [...base64Runs(text, BASE64_START_PATTERN)].find(
           (found) =>
             positionOf(found) !== undefined &&
             !dataUris.get(found.index)?.isExpected &&
-            !isLikelyLegitimateBase64(wholeGroups(found.run), found.index) &&
-            !isLikelyIdentifier(text, found.index, found.run.length)
+            isLongBase64(found)
         );
 
         if (longBase64 && encodedMatches.length === 0) {
