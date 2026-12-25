@@ -3,6 +3,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import type {
+  FieldEntry,
   ParamDefinition,
   ParamArgument,
   Program,
@@ -384,6 +385,49 @@ describe('template', () => {
         defaultValue: { type: 'ScalarValueNode', value: 'World' },
       });
       expect(entries[2]).toMatchObject({ text: 'Bye World' });
+    });
+
+    it('keeps the place of the argument which fills a bare parameter', () => {
+      const place = { file: 'project.prs', line: 7, column: 3 };
+      const ctx: TemplateContext = {
+        params: new Map([
+          ['name', 'World'],
+          ['other', 'Default'],
+        ]),
+        sourceFile: 'test.prs',
+        args: [{ type: 'ParamArgument', name: 'name', value: 'World', loc: place }],
+      };
+      const field = (name: string): FieldEntry => ({
+        type: 'FieldEntry',
+        name,
+        value: createValueNode({ type: 'TemplateExpression', name, loc }, loc),
+        loc,
+      });
+      const ast: Program = {
+        type: 'Program',
+        uses: [],
+        blocks: [
+          {
+            type: 'Block',
+            name: 'context',
+            content: { type: 'ObjectContent', properties: {}, loc },
+            canonicalBody: createBlockBody([field('name'), field('other')], loc),
+            loc,
+          },
+        ],
+        extends: [],
+        loc,
+      };
+
+      const entries = interpolateAST(ast, ctx).blocks[0]!.canonicalBody!.entries;
+
+      const [filled, byDefault] = entries as FieldEntry[];
+      expect(filled!.value).toMatchObject({ type: 'ScalarValueNode', value: 'World' });
+      expect(filled!.value.loc[TEXT_PARTS]).toEqual([
+        { text: 'World', loc: place, reshaped: true },
+      ]);
+      expect(byDefault!.value).toMatchObject({ type: 'ScalarValueNode', value: 'Default', loc });
+      expect(byDefault!.value.loc[TEXT_PARTS]).toBeUndefined();
     });
 
     it('interpolates canonical list entries, inline uses, and extension bodies', () => {
