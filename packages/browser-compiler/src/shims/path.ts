@@ -5,7 +5,7 @@
  * `process`. The virtual file system starts at `/`, so that is the working directory.
  */
 
-import type { PlatformPath } from 'node:path';
+import type { posix as nodePosix } from 'node:path';
 import pathBrowserify from 'path-browserify';
 
 export function resolve(...segments: string[]): string {
@@ -15,6 +15,8 @@ export function resolve(...segments: string[]): string {
 export function relative(from: string, to: string): string {
   return pathBrowserify.relative(resolve(from), resolve(to));
 }
+
+type PlatformPath = typeof nodePosix;
 
 // One export each, so the emitted declarations name the type of each member
 export const basename: PlatformPath['basename'] = pathBrowserify.basename;
