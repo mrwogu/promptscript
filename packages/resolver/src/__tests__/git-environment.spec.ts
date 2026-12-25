@@ -512,11 +512,14 @@ describe('absolutePathEnvironment', () => {
     });
   });
 
-  it.each(['.', '', ':'])('leaves out a PATH without an absolute entry: "%s"', (path) => {
-    setPlatform('linux');
+  it.each(['.', '', ':', undefined])(
+    'leaves out a PATH without an absolute entry: "%s"',
+    (path) => {
+      setPlatform('linux');
 
-    expect(absolutePathEnvironment({ PATH: path, HOME: '/h' })).toEqual({ HOME: '/h' });
-  });
+      expect(absolutePathEnvironment({ PATH: path, HOME: '/h' })).toEqual({ HOME: '/h' });
+    }
+  );
 
   it('keeps the name of the variable on Windows', () => {
     setPlatform('win32');
