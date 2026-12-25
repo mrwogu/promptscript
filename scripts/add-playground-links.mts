@@ -146,6 +146,12 @@ function encodeState(files: Map<string, string>): string {
 // separator in front of it for the same whitespace, which is what backtracks.
 const IMPORT_LINE_REGEX = /^([ \t]*)@(?:inherit|use)[ \t]+(\S.*)$/;
 
+/** An `@inherit` line. */
+const INHERIT_LINE_REGEX = /^[ \t]*@inherit[ \t]/;
+
+/** An entry with no fields, such as `review: {}`, which names a skill of the parent. */
+const EMPTY_ENTRY_REGEX = /^[ \t]+([\w-]+): \{\}$/gm;
+
 /**
  * Take the import target off the rest of an import line.
  *
@@ -304,6 +310,10 @@ function stubParamsBlock(args: ImportTarget['args']): string {
   return `  params: {\n${entries.join('\n')}\n  }\n`;
 }
 
+function stubSkill(name: string): string {
+  return `  ${name}: { description: "Placeholder skill" content: "Placeholder ${name} content" }`;
+}
+
 /**
  * Minimal stand-in for an import the playground cannot fetch.
  *
@@ -312,9 +322,10 @@ function stubParamsBlock(args: ImportTarget['args']): string {
  * a parameterized example still demonstrates its real arguments.
  *
  * The blocks are generic but not empty, because an example that overrides or
- * extends a path needs that path to exist in the parent.
+ * extends a path needs that path to exist in the parent. For the same reason a
+ * parent has each of `skills`.
  */
-function stubContent(fileName: string, target: ImportTarget): string {
+function stubContent(fileName: string, target: ImportTarget, skills: readonly string[]): string {
   if (fileName.endsWith('.md')) {
     return `<!-- ${STUB_NOTICE.replace(/^# /, '')} -->\n\n# ${target.path}\n\nPlaceholder content.\n`;
   }
@@ -339,6 +350,7 @@ function stubContent(fileName: string, target: ImportTarget): string {
     '  - "Placeholder restriction"',
     '}',
     '',
+    ...(skills.length > 0 ? ['@skills {', ...skills.map(stubSkill), '}'] : []),
   ]
     .filter((line) => line !== '')
     .join('\n');
@@ -355,6 +367,7 @@ function stubContent(fileName: string, target: ImportTarget): string {
  */
 function supplyUnresolvedImports(code: string): { code: string; stubs: Map<string, string> } {
   const stubs = new Map<string, string>();
+  const named = [...code.matchAll(EMPTY_ENTRY_REGEX)].map((match) => match[1]!);
   const lines = code.split('\n').map((line) => {
     const match = IMPORT_LINE_REGEX.exec(line);
     if (match === null) {
@@ -372,7 +385,7 @@ function supplyUnresolvedImports(code: string): { code: string; stubs: Map<strin
     if (fileName.startsWith('..') || fileName === PLAYGROUND_ENTRY) {
       return `${match[1]}# ${line.trim()}  # (${kind} - disabled for playground)`;
     }
-    stubs.set(fileName, stubContent(fileName, target));
+    stubs.set(fileName, stubContent(fileName, target, INHERIT_LINE_REGEX.test(line) ? named : []));
     return line;
   });
   return { code: lines.join('\n'), stubs };
