@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { withoutInjectedHeader } from './output-plan.js';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
@@ -119,6 +120,8 @@ export interface BuildCompilationDiffOptions {
   staleFiles?: readonly string[];
   /** A resource-only run, which compile gives no managed cleanup */
   partial?: boolean;
+  /** The configured header, which older versions also wrote into JSON hook files */
+  header?: string;
 }
 
 interface MarkerMetadata {
@@ -266,7 +269,8 @@ function outputIdentity(
  */
 export function getPlannedContent(
   output: FormatterOutput,
-  existingContent: string | undefined
+  existingContent: string | undefined,
+  header?: string
 ): { content: string; safelyWritable: boolean } {
   if (existingContent === undefined) {
     return { content: output.content, safelyWritable: true };
@@ -282,8 +286,11 @@ export function getPlannedContent(
         : mergePromptScriptCodexConfig(prunedCodexConfig.content, output.content);
   const mergedHookContent = existingHookOutputOwned
     ? undefined
-    : (mergePromptScriptHookOutput(output.path, existingContent, output.content) ??
-      migratedCodexContent);
+    : (mergePromptScriptHookOutput(
+        output.path,
+        withoutInjectedHeader(output.path, existingContent, header),
+        output.content
+      ) ?? migratedCodexContent);
 
   return {
     content: mergedHookContent ?? output.content,
@@ -518,7 +525,7 @@ export async function buildCompilationDiff(
         });
       }
 
-      const planned = getPlannedContent(output, existingContent);
+      const planned = getPlannedContent(output, existingContent, options.header);
       const modeChanged = isExecutableBitDrift(output.mode, outputPath);
       const contentMatches =
         existingContent !== undefined &&
