@@ -16,7 +16,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   };
 });
 
-import { resolveSkillReferences, resolveSkillScripts } from '../skills.js';
+import { discoverSkillResources, resolveSkillReferences, resolveSkillScripts } from '../skills.js';
 
 describe('skill resource filesystem boundaries', () => {
   const temporaryDirectories: string[] = [];
@@ -95,6 +95,36 @@ describe('skill resource filesystem boundaries', () => {
       const loaded = await load(['docs/git/x.md', '.gitignore'], directory);
 
       expect(loaded.map(({ content }) => content)).toEqual(['x', 'y']);
+    });
+  });
+
+  describe('the Git folders beside a SKILL.md', () => {
+    const names = async (directory: string): Promise<string[]> =>
+      (await discoverSkillResources(directory)).map(({ relativePath }) => relativePath);
+
+    it.each(['.git', '.GIT', '.promptscript-git', '.PromptScript-Git', 'GIT~1'])(
+      'leaves out the folder %s',
+      async (folder) => {
+        const directory = await mkdtemp(join(tmpdir(), 'skill-git-'));
+        temporaryDirectories.push(directory);
+        await mkdir(join(directory, 'sub', folder, 'deep'), { recursive: true });
+        await writeFile(join(directory, 'sub', folder, 'config'), 'x');
+        await writeFile(join(directory, 'sub', folder, 'deep/x.md'), 'x');
+        await writeFile(join(directory, 'sub/a.md'), 'a');
+        await symlink(join(directory, 'sub', folder), join(directory, 'docs'));
+        await symlink(join(directory, 'sub', folder, 'config'), join(directory, 'b.md'));
+
+        expect(await names(directory)).toEqual([join('sub', 'a.md')]);
+      }
+    );
+
+    it('leaves out the file of a linked worktree', async () => {
+      const directory = await mkdtemp(join(tmpdir(), 'skill-git-'));
+      temporaryDirectories.push(directory);
+      await writeFile(join(directory, '.git'), 'gitdir: x');
+      await writeFile(join(directory, 'a.md'), 'a');
+
+      expect(await names(directory)).toEqual(['a.md']);
     });
   });
 });
