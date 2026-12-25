@@ -3,7 +3,7 @@ import {
   getAgentFieldStatus,
   isKnownTarget,
   listAgentFieldSupportTargets,
-  malformedAllowLists,
+  malformedToolLists,
   plainValue,
   TARGET_CAPABILITIES,
   type CanonicalAgentField,
@@ -240,6 +240,9 @@ function describeLimitLoss(
   return agentCompatibilityWarning(`${message}${inherited}`, MCP_SETTINGS_SUGGESTION, location);
 }
 
+const IGNORED_DISABLED_SERVER =
+  'The server is written as disabled, which current Codex does not apply from an agent file. The agent gets the MCP servers of the session.';
+
 /** A pattern other than `*`, which disables the server without losing anything. */
 function isHiddenPattern(tools: readonly string[] | undefined): boolean {
   return hasToolPattern(tools) && !tools?.includes('*');
@@ -251,7 +254,9 @@ function describeServerLoss(
   server: McpServerDefinition,
   target: string,
   fields: readonly AgentMcpField[],
-  location: SourceLocation | undefined
+  location: SourceLocation | undefined,
+  /** What a pattern which disables the server means for this file. */
+  disabledResult: string
 ): FormatterWarning[] {
   const prefix = `Agent "${agentName}": MCP server "${server.name}"`;
   if (server.disabled && fields.includes('disabled')) {
@@ -275,7 +280,7 @@ function describeServerLoss(
   if (target === 'codex' && isHiddenPattern(server.disabledTools)) {
     warnings.push(
       warn(
-        'has a pattern in "disabledTools", which target "codex" is not known to support. The server is disabled.',
+        `has a pattern in "disabledTools", which target "codex" is not known to support. ${disabledResult}`,
         'Name each tool in full.'
       )
     );
@@ -386,7 +391,9 @@ export function getAgentMcpCapabilityWarnings(
     ...(access.denied ?? []).map((server) =>
       describeDeniedServer(agentName, server, target, location)
     ),
-    ...servers.flatMap((server) => describeServerLoss(agentName, server, target, fields, location)),
+    ...servers.flatMap((server) =>
+      describeServerLoss(agentName, server, target, fields, location, IGNORED_DISABLED_SERVER)
+    ),
     ...omitted.map(({ server, field, limit }) => {
       const prefix = `Agent "${agentName}": MCP server "${server}"`;
       if (limit !== undefined) return describeLimitLoss(prefix, target, limit, location);
@@ -540,7 +547,7 @@ function describeUnreadableEntries(
     );
 }
 
-/** Allow lists of agent entries which are no list, so they allow no tool. */
+/** Tool lists of agent entries which cannot be read, so the entry allows no tool. */
 function describeMalformedLists(
   agentName: string,
   mcpServers: Value | undefined,
@@ -550,9 +557,9 @@ function describeMalformedLists(
   const entries = plainValue(mcpServers) as Record<string, unknown>;
   return Object.entries(entries).flatMap(([name, config]) => {
     if (isUnreadableMcpEntry(config) || typeof config === 'boolean') return [];
-    return malformedAllowLists(config as Record<string, Value>).map((field) =>
+    return malformedToolLists(config as Record<string, Value>).map((field) =>
       agentCompatibilityWarning(
-        `Agent "${agentName}": MCP server "${name}": "${field}" is not a list of tool names. It is read as an empty list, which allows no tool.`,
+        `Agent "${agentName}": MCP server "${name}": "${field}" is not a list of tool names. It is read as a limit which allows no tool.`,
         'Write a list of tool names.',
         location
       )

@@ -11,7 +11,7 @@ import { appendResourceCapabilityWarnings } from '../resource-capability-warning
 const LOC = { file: 'project.prs', line: 1, column: 1 };
 const URL = 'https://example.com/mcp';
 
-const ALLOW_NAMES = ['enabledTools', 'enabled_tools', 'tools'];
+const NAMES = ['enabledTools', 'enabled_tools', 'tools', 'disabledTools', 'disabled_tools'];
 
 const FORMS: [string, Value][] = [
   ['a string', 'read'],
@@ -81,10 +81,12 @@ function grantsTools(target: string, agent: string): boolean {
 }
 
 describe.each(FORMATTERS.map((f) => [f.name, f] as const))(
-  'a malformed allow list for %s',
+  'a malformed tool list for %s',
   (target, formatter) => {
-    const cases = ALLOW_NAMES.flatMap((name) =>
-      FORMS.map(([form, value]) => ({ name, form, value }))
+    const cases = NAMES.flatMap((name) => FORMS.map(([form, value]) => ({ name, form, value })));
+    cases.push(
+      { name: 'disabledTools', form: 'a list with a number', value: [1] },
+      { name: 'disabled_tools', form: 'a list with a list', value: [['read']] }
     );
 
     it.each(cases)('should leave a top-level server out for $form in $name', ({ name, value }) => {
@@ -123,4 +125,23 @@ describe('the per-tool table of codex', () => {
 
     expect(output.content(MCP_FILE)).toContain('"s"');
   });
+});
+
+it('should report a pattern which codex does not apply from an agent file', () => {
+  const output = files(new CodexFormatter(), program(SERVER, { url: URL, disabledTools: ['a_*'] }));
+
+  expect(output.warnings).toContain(
+    'Agent "worker": MCP server "s" has a pattern in "disabledTools", which target "codex" is not known to support. The server is written as disabled, which current Codex does not apply from an agent file. The agent gets the MCP servers of the session.'
+  );
+});
+
+it('should report tools which github does not get from the top-level server', () => {
+  const server = { ...SERVER, enabledTools: ['read'] };
+
+  const output = files(new GitHubFormatter(), program(server, { enabledTools: ['write'] }));
+
+  expect(output.content(AGENT_FILE)).toContain('tools: []');
+  expect(output.warnings).toContain(
+    'Agent "worker": MCP server "s" does not get "write", because the "tools" list of the agent or @mcpServers does not allow it.'
+  );
 });

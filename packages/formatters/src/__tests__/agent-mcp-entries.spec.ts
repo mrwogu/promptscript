@@ -522,7 +522,7 @@ describe('patterns in the MCP limits of an agent', () => {
 
     expect(agent).toContain('enabled = false');
     expect(warnings).toHaveLength(count);
-    expect(warnings.some((message) => message.includes('The server is disabled.'))).toBe(
+    expect(warnings.some((message) => message.includes('The server is written as disabled'))).toBe(
       count === 2
     );
   });

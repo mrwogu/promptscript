@@ -1,7 +1,7 @@
 import {
   isKnownTarget,
   isPromptTarget,
-  malformedAllowLists,
+  malformedToolLists,
   resolveTargetVersion,
   TARGET_CAPABILITIES,
   type KnownTarget,
@@ -94,7 +94,7 @@ function getMalformedListWarnings(ast: Program, target: KnownTarget): FormatterW
   const servers = 'properties' in block.content ? block.content.properties : {};
   return Object.entries(servers).flatMap(([name, value]) => {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return [];
-    return malformedAllowLists(value as Record<string, Value>).map((field) => ({
+    return malformedToolLists(value as Record<string, Value>).map((field) => ({
       code: 'PS4002',
       ruleName: 'target-compatibility',
       message: `MCP server "${name}" is left out, because "${field}" is not a list of tool names.`,

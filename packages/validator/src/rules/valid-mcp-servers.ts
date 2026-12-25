@@ -92,7 +92,8 @@ function disjointListProblems(server: Record<string, Value>): ServerProblem[] {
     const list = server[name] as Value[];
     return list.length > 0 && list.every(isWrittenAsString);
   });
-  const shared = mergeToolLists(server)['enabledTools'];
+  const allowLists = Object.fromEntries(names.map((name) => [name, server[name] as Value]));
+  const shared = mergeToolLists(allowLists)['enabledTools'];
   if (names.length < 2 || !isComparable || !Array.isArray(shared) || shared.length > 0) return [];
   const lists = names.map((name) => `"${name}"`).join(' and ');
   return [

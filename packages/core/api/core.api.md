@@ -3202,7 +3202,7 @@ export interface Logger {
 }
 
 // @public
-export function malformedAllowLists(config: Readonly<Record<string, Value>>): string[];
+export function malformedToolLists(config: Readonly<Record<string, Value>>): string[];
 
 // @public
 export type ManifestTarget = 'github' | 'claude' | 'cursor' | 'antigravity' | 'factory' | 'opencode' | 'gemini';

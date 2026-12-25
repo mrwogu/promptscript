@@ -1,6 +1,6 @@
 import {
   MCP_TRANSPORTS,
-  malformedAllowLists,
+  malformedToolLists,
   mergeToolLists,
   normalizeMcpServerConfig,
   plainValue,
@@ -83,7 +83,7 @@ export function extractMcpServers(mcpServersBlock: {
   for (const [name, value] of Object.entries(mcpServersBlock.content.properties)) {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) continue;
     // No file can say "no tool" for every target, so the server is left out
-    if (malformedAllowLists(value as Record<string, Value>).length > 0) continue;
+    if (malformedToolLists(value as Record<string, Value>).length > 0) continue;
     const obj = mergeToolLists(value as Record<string, Value>);
 
     const transport = obj['transport'];

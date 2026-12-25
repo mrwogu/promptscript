@@ -51,9 +51,16 @@ describe('mergeToolLists', () => {
     expect(merged).toEqual({ enabledTools: ['b'], disabledTools: ['x', 'y'] });
   });
 
-  it('should keep a list of every tool and a value which is no list', () => {
-    const merged = mergeToolLists({ tools: ['*'], disabled_tools: 'x' });
+  it('should keep a list of every tool', () => {
+    const merged = mergeToolLists({ tools: ['*'], disabled_tools: ['x'] });
 
-    expect(merged).toEqual({ enabledTools: ['*'], disabled_tools: 'x' });
+    expect(merged).toEqual({ enabledTools: ['*'], disabledTools: ['x'] });
   });
+
+  it.each([{ disabled_tools: 'x' }, { disabledTools: [1] }, { enabled_tools: 'x' }])(
+    'should allow no tool for %j',
+    (list) => {
+      expect(mergeToolLists({ tools: ['*'], ...list })).toEqual({ enabledTools: [] });
+    }
+  );
 });

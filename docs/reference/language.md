@@ -1256,7 +1256,8 @@ a Codex agent is also reported with `PS4003`.
 `enabledTools`, `enabled_tools` and `tools` can all be written, also in
 `@mcpServers`. Only a tool which every list has stays, and
 PS035 warns when they have none in common. A value which is no list, such as
-`tools: "read"`, is a PS035 error and allows no tool. `disabledTools` and
+`tools: "read"` or `disabledTools: "read"`, is a PS035 error and allows no
+tool. `disabledTools` and
 `disabled_tools` add up.
 
 Claude Code adds `mcpServers` to what a subagent inherits, so leaving a server

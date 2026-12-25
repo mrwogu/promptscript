@@ -1,3 +1,4 @@
+import { isTemplateExpression } from './template.js';
 import type { Value } from './types/index.js';
 
 /** Transports of an MCP server. */
@@ -10,6 +11,7 @@ const TRANSPORT_ALIASES: ReadonlyMap<string, string> = new Map([
 ]);
 
 const ALLOW_LIST_NAMES = ['enabledTools', 'enabled_tools', 'tools'];
+const DENY_LIST_NAMES = ['disabledTools', 'disabled_tools'];
 
 function isObject(value: unknown): value is object {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -25,15 +27,21 @@ export function isToolSettingsTable(value: unknown): boolean {
 }
 
 /**
- * The names of the allow lists of a server config which are no list. Each of
- * them is read as a list without a tool, never as no limit.
+ * The names of the tool lists of a server config which cannot be read. A config
+ * with one allows no tool, because a limit of it is not known.
  */
-export function malformedAllowLists(config: Readonly<Record<string, Value>>): string[] {
-  return ALLOW_LIST_NAMES.filter((name) => {
+export function malformedToolLists(config: Readonly<Record<string, Value>>): string[] {
+  return [...ALLOW_LIST_NAMES, ...DENY_LIST_NAMES].filter((name) => {
     const value = config[name];
     // `null` is a list which is not written
-    if (value === undefined || value === null || Array.isArray(value)) return false;
-    return name !== 'tools' || !isToolSettingsTable(value);
+    if (value === undefined || value === null) return false;
+    if (name === 'tools' && isToolSettingsTable(value)) return false;
+    if (!Array.isArray(value)) return true;
+    // A denied name which cannot be read would be allowed
+    return (
+      DENY_LIST_NAMES.includes(name) &&
+      value.some((tool) => typeof tool !== 'string' && !isTemplateExpression(tool))
+    );
   });
 }
 
@@ -52,7 +60,9 @@ export function mergeToolLists(config: Readonly<Record<string, Value>>): Record<
       return [list];
     });
 
-  for (const name of malformedAllowLists(merged)) merged[name] = [];
+  const malformed = malformedToolLists(merged);
+  for (const name of malformed) delete merged[name];
+  if (malformed.length > 0) merged['enabledTools'] = [];
   const allow = take(ALLOW_LIST_NAMES);
   const [first, ...others] = allow.filter((list) => !list.includes('*'));
   const shared =
@@ -60,7 +70,7 @@ export function mergeToolLists(config: Readonly<Record<string, Value>>): Record<
   const enabled = shared ?? allow[0];
   if (enabled) merged['enabledTools'] = enabled;
 
-  const deny = take(['disabledTools', 'disabled_tools']);
+  const deny = take(DENY_LIST_NAMES);
   if (deny.length > 0) merged['disabledTools'] = [...new Set(deny.flat())];
   return merged;
 }

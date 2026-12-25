@@ -139,6 +139,7 @@ interface GitHubAgentConfig {
   mcpServers?: McpServerDefinition[];
   /** MCP entries and fields which the file leaves out */
   omittedMcp: NonNullable<AgentMcpServers['omitted']>;
+  droppedMcp: NonNullable<AgentMcpServers['dropped']>;
 }
 
 /**
@@ -197,7 +198,11 @@ function toCopilotTool(tool: string): string {
 function agentMcpServers(
   mcpServers: Value | undefined,
   available: readonly McpServerDefinition[]
-): { mcpServers: McpServerDefinition[]; omittedMcp: NonNullable<AgentMcpServers['omitted']> } {
+): {
+  mcpServers: McpServerDefinition[];
+  omittedMcp: NonNullable<AgentMcpServers['omitted']>;
+  droppedMcp: NonNullable<AgentMcpServers['dropped']>;
+} {
   const entries = parseAgentMcpEntries(mcpServers).filter((entry) => !entry.unknownTransport);
   const named = new Map(
     entries.filter((entry) => !entry.server).map((entry) => [entry.name, entry.limits])
@@ -232,7 +237,11 @@ function agentMcpServers(
     omittedMcp.push({ server: server.name, limit: 'disabledTools' });
     return [];
   });
-  return { mcpServers: written, omittedMcp };
+  const droppedMcp = written.flatMap(({ name, enabledTools }) => {
+    const tools = named.get(name)?.enabledTools?.filter((tool) => !enabledTools?.includes(tool));
+    return tools?.length ? [{ server: name, tools }] : [];
+  });
+  return { mcpServers: written, omittedMcp, droppedMcp };
 }
 
 /**
@@ -436,10 +445,11 @@ export class GitHubFormatter extends BaseFormatter {
     }
     const mcpWarnings = getAgentMcpCapabilityWarnings(
       ast,
-      customAgents.map(({ name, mcpServers = [], omittedMcp }) => ({
+      customAgents.map(({ name, mcpServers = [], omittedMcp, droppedMcp }) => ({
         agentName: name,
         servers: mcpServers,
         omitted: omittedMcp,
+        dropped: droppedMcp,
       })),
       this.name,
       ['disabled', 'disabledTools', 'timeoutMs', 'headers']
@@ -930,7 +940,10 @@ export class GitHubFormatter extends BaseFormatter {
       ...handoff,
       agent: this.getNativeAgentName(ast, handoff.agent),
     }));
-    const { mcpServers, omittedMcp } = agentMcpServers(obj['mcpServers'], availableMcpServers);
+    const { mcpServers, omittedMcp, droppedMcp } = agentMcpServers(
+      obj['mcpServers'],
+      availableMcpServers
+    );
     return {
       name: nativeName,
       description,
@@ -940,6 +953,7 @@ export class GitHubFormatter extends BaseFormatter {
       handoffs: handoffs.length > 0 ? handoffs : undefined,
       mcpServers: mcpServers.length > 0 ? mcpServers : undefined,
       omittedMcp,
+      droppedMcp,
       content: obj['content'] ? this.valueToString(obj['content']) : '',
     };
   }
