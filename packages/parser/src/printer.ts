@@ -420,7 +420,9 @@ function printUse(
 function printParamDefinition(
   def: DeepReadonly<ParamDefinition>,
   indent: string,
-  ctx: PrintContext
+  ctx: PrintContext,
+  node?: ValueNode,
+  comments: readonly Comment[] = []
 ): string {
   const type =
     def.paramType.kind === 'enum'
@@ -429,10 +431,14 @@ function printParamDefinition(
   const hasDefault = def.defaultValue !== undefined;
   const optional = def.optional && !hasDefault ? '?' : '';
   const head = `${def.name}${optional}: ${type}`;
-  const fallback = hasDefault
-    ? ` = ${printValue(def.defaultValue!, indent, ctx, PRINT_WIDTH - indent.length - head.length - 3)}`
-    : '';
-  return head + fallback;
+  if (!hasDefault) return head;
+  const room = PRINT_WIDTH - indent.length - head.length - 3;
+  // A parameter sits one level below the fields of a block.
+  const fallback =
+    node && comments.length > 0
+      ? printValueNode(node, indent, ctx, room, comments, BLOCK_DEPTH + 1)
+      : printValue(def.defaultValue, indent, ctx, room);
+  return `${head} = ${fallback}`;
 }
 
 /** A printed declaration or entry with the source position used to place comments around it. */
@@ -525,16 +531,24 @@ function printMeta(
   comments: readonly Comment[],
   ctx: PrintContext
 ): string[] {
-  const { fieldLocs, params } = meta;
+  const { fieldLocs, fieldNodes, defaultNodes, params } = meta;
   // Own properties only: a field may be called `constructor`.
   const has = (name: string): boolean => !!fieldLocs && Object.hasOwn(fieldLocs, name);
   const locOf = (name: string): SourceLocation => (has(name) ? fieldLocs![name]! : meta.loc);
   const items = Object.entries(meta.fields).map<Placed>(([key, value]) => {
     const head = `${INDENT}${printKey(key)}: `;
+    const node = writtenNode(fieldNodes, key, value, ctx);
     return {
       loc: locOf(key),
-      holds: () => false,
-      print: () => [head + printValue(value, INDENT, ctx, PRINT_WIDTH - head.length)],
+      holds: () => node !== undefined,
+      print: (inside) => {
+        const room = PRINT_WIDTH - head.length;
+        const printed =
+          node && inside.length > 0
+            ? printValueNode(node, INDENT, ctx, room, inside)
+            : printValue(value, INDENT, ctx, room);
+        return [head + printed];
+      },
     };
   });
   if (params) {
@@ -543,11 +557,14 @@ function printMeta(
       holds: () => true,
       print: (inside) => {
         const inner = INDENT + INDENT;
-        const defs = params.map<Placed>((def) => ({
-          loc: def.loc,
-          holds: () => false,
-          print: () => [inner + printParamDefinition(def, inner, ctx)],
-        }));
+        const defs = params.map<Placed>((def) => {
+          const node = writtenNode(defaultNodes, def.name, def.defaultValue, ctx);
+          return {
+            loc: def.loc,
+            holds: (comment) => !!node && offsetOf(comment.loc) > offsetOf(node.loc),
+            print: (own) => [inner + printParamDefinition(def, inner, ctx, node, own)],
+          };
+        });
         const groups = withComments(defs, inside, inner, BLOCK_DEPTH + 1);
         return [`${INDENT}params: ${closeList('{', groups, '}', INDENT)}`];
       },
@@ -559,6 +576,23 @@ function printMeta(
   const names = [...Object.keys(meta.fields), ...(params ? ['params'] : [])];
   if (names.every(has)) items.sort((a, b) => offsetOf(a.loc) - offsetOf(b.loc));
   return printBracedBody('@meta', items, comments);
+}
+
+/**
+ * The node of a `@meta` value as written, to place the comments inside it. None when it no
+ * longer prints like the value, which was then changed after parsing.
+ */
+function writtenNode(
+  nodes: DeepReadonly<Record<string, ValueNode>> | undefined,
+  name: string,
+  value: Value | DeepReadonly<Value> | undefined,
+  ctx: PrintContext
+): ValueNode | undefined {
+  // Own properties only, like the positions of the fields.
+  if (!nodes || !Object.hasOwn(nodes, name) || value === undefined) return undefined;
+  const node = nodes[name] as ValueNode;
+  const same = printValueNode(node, '', ctx, Infinity) === printValue(value, '', ctx, Infinity);
+  return same ? node : undefined;
 }
 
 /**
@@ -792,10 +826,10 @@ function printOperation(
  * 100 characters is printed one element per line. Printing the reparsed output gives
  * the same text.
  *
- * Known limits: a comment inside an array, object or enum value of a `@meta` field
- * moves after that field, and comments in the parameter list of `@use` or `@inherit`
- * are printed before the next declaration. Blank lines inside those values and
- * parameter lists are dropped.
+ * Known limits: a comment inside the value of an enum type of a `@meta` field moves
+ * after that field, and comments in the parameter list of `@use` or `@inherit`
+ * are printed before the next declaration. Blank lines inside those parameter lists
+ * are dropped.
  *
  * @param program - Canonical program from `parseCanonical`
  * @param comments - Comments from the same parse result

@@ -184,6 +184,13 @@ export interface MetaBlock extends BaseNode {
    * printer. Not updated by inheritance merges, so read it only on a freshly parsed program.
    */
   fieldLocs?: Record<string, SourceLocation>;
+  /**
+   * Arrays and objects of the fields as written, with their positions, by field key. Set and
+   * used like `fieldLocs`.
+   */
+  fieldNodes?: Record<string, ValueNode>;
+  /** The same for the parameter defaults in `params`, by parameter name */
+  defaultNodes?: Record<string, ValueNode>;
 }
 
 /**
