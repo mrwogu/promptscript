@@ -1997,6 +1997,25 @@ prs lock --dry-run
 `prs lock` fails without writing when a remote dependency cannot be resolved. Commit
 `promptscript.lock` to version control.
 
+`prs lock` reads the entry of the project and the entry of every build profile in `builds`. A build
+entry which does not exist gets a warning.
+
+A repository has one version in the lockfile, and every import from it is read at that version:
+
+- A version which your project writes, in a `@use` or as `registry.git.ref`, wins over the version
+  which a registry file asks for. `prs lock` then warns and names the file and its version.
+- When your project writes no version, the versions of all registry files have to fit together.
+  Ranges are combined. An import without a version fits any version. When no version fits,
+  `prs lock` fails and names each file. Write the version to use in a `@use` of your project.
+  Only the files of the versions which get locked count.
+- When an imported path does not exist at the chosen version, `prs lock` fails, says who asked for
+  that version and leaves the lockfile as it was.
+- A way to write the URL which nothing imports, such as an unused alias, takes no version from
+  the other ways.
+
+When the vendor directory no longer matches the new lockfile, `prs lock` and `prs update` say so.
+Run `prs vendor sync`, else `prs compile` fails.
+
 Earlier versions could miss the hash of a registry skill reference in a project that has its own
 `@skills` block, also when it has a skill with the name of a registry skill. Such a lockfile now fails `prs compile` and `prs validate --strict` with
 `has no integrity hash in lockfile`. Run `prs lock` once and commit the result.
@@ -2035,6 +2054,8 @@ prs update [package] [options]
 | Argument    | Description                                                                  |
 | ----------- | ---------------------------------------------------------------------------- |
 | `[package]` | Specific package to update, e.g. `github.com/acme/base`. Omit to update all. |
+
+A name which matches one way to write a repository updates every way to write it.
 
 **Options:**
 

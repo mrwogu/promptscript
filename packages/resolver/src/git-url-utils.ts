@@ -330,7 +330,7 @@ export function assertSafeRepoUrl(repoUrl: string): void {
   assertWholeUserPart(repoUrl);
   const address = stripUrlCredentials(repoUrl);
   // A query names no folder. In a local path, `?` is a character like any other.
-  const path = LOCAL_PATH.test(address) ? address : address.replace(/\?.*$/s, '');
+  const path = LOCAL_PATH.test(address) ? address : address.split('?', 1)[0]!;
   if (!hasControlCharacter(address) && !hasUnsafePathParts(path)) return;
   const shown = shownRefusedUrl(repoUrl);
   // A `//host` value or one with user info is a URL which lacks its scheme, not a path.

@@ -307,7 +307,8 @@ describe('the bounds of a registry folder', () => {
       }
 
       expect(messages[0]).toContain('Invalid Git repository URL');
-      expect(messages.join('\n')).not.toMatch(/bob|s3|cret|t0ken/);
+      // The random name of the folder can hold such letters
+      expect(messages.join('\n').replaceAll(root, '')).not.toMatch(/bob|s3|cret|t0ken/);
     });
 
     it.each(['//host/org/repo', '/srv/bob@host/repo'])(
@@ -416,7 +417,17 @@ describe('the bounds of a registry folder', () => {
     };
     git('init', '-q');
     git('add', '-A');
-    git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 't');
+    git(
+      '-c',
+      'user.name=t',
+      '-c',
+      'user.email=t@example.com',
+      '-c',
+      'commit.gpgSign=false',
+      'commit',
+      '-qm',
+      't'
+    );
     git('sparse-checkout', 'set', '--cone', 'skills');
     await cache.set(acme, 'latest', 'unknown');
 

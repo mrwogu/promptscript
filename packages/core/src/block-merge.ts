@@ -24,6 +24,7 @@ import {
   withLocalPlaces,
 } from './canonical-ast.js';
 import { selectPresentationEntries } from './presentation.js';
+import { textField } from './utils/text-field.js';
 
 /** @internal Used by the resolver for block merging. */
 export interface BlockMergePolicy {
@@ -601,6 +602,29 @@ function mergeCanonicalBodies(
 }
 
 /**
+ * One name in `sealed` as a list when the other layer seals another name, so the merge keeps both.
+ */
+function withSealedList(block: Block, other: Block): Block {
+  const { content } = block;
+  if (block.name !== 'skills' || !hasStructuredContent(content)) return block;
+  if (!hasStructuredContent(other.content)) return block;
+  const otherSkills = other.content.properties;
+
+  const skills = Object.entries(content.properties).map(([name, skill]): [string, Value] => {
+    const otherSkill = Object.hasOwn(otherSkills, name) ? otherSkills[name] : undefined;
+    if (!isPlainObject(skill) || !isPlainObject(otherSkill)) return [name, skill];
+    const sealed = skill['sealed'] as Value | undefined;
+    const otherSealed = otherSkill['sealed'] as Value | undefined;
+    const sealedName = textField(sealed);
+    const isJoined =
+      sealedName !== undefined &&
+      (Array.isArray(otherSealed) || (textField(otherSealed) ?? sealedName) !== sealedName);
+    return [name, isJoined ? ({ ...skill, sealed: [sealed as Value] } as Value) : skill];
+  });
+  return { ...block, content: { ...content, properties: Object.fromEntries(skills) } };
+}
+
+/**
  * Compose one matching block across source layers while preserving same-layer duplicates.
  *
  * @internal Used by the resolver for block merging.
@@ -629,8 +653,10 @@ export function mergeBlockCollections(
     }
 
     const secondaryBlock = secondary[secondaryIndex]!;
-    const baseBlock = policy.outputOrder === 'base' ? primaryBlock : secondaryBlock;
-    const incomingBlock = policy.outputOrder === 'base' ? secondaryBlock : primaryBlock;
+    const primaryLayer = withSealedList(primaryBlock, secondaryBlock);
+    const secondaryLayer = withSealedList(secondaryBlock, primaryBlock);
+    const baseBlock = policy.outputOrder === 'base' ? primaryLayer : secondaryLayer;
+    const incomingBlock = policy.outputOrder === 'base' ? secondaryLayer : primaryLayer;
     const mergedContent = mergeBlockContent(
       withLocalText(baseBlock.content, incomingBlock.content, policy.localFile),
       withLocalText(incomingBlock.content, baseBlock.content, policy.localFile),

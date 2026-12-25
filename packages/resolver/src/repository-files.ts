@@ -75,9 +75,21 @@ function checkoutOf(folder: string, projectRoot: string | undefined): string | u
 }
 
 /**
- * The folder which a file of the registry may not leave, when the file is one and
- * has such a bound. A registry folder is bounded by itself, except a plain folder
- * inside the project: the project is the bound of its files.
+ * Whether a registry folder lies inside the project and is no Git checkout. Its files
+ * follow the rules of project files: their relative imports may reach the whole project.
+ */
+function isPlainProjectFolder(registry: string, projectRoot: string): boolean {
+  return (
+    !isWithin(registry, projectRoot) &&
+    isWithin(projectRoot, registry) &&
+    checkoutOf(registry, projectRoot) === undefined
+  );
+}
+
+/**
+ * The folder which an import of a registry file may not leave, when the file is one and
+ * has such a bound. A registry folder is bounded by itself. A plain folder inside the
+ * project has no bound here, since the loader keeps every relative import in the project.
  */
 export function registryBoundOf(
   file: string,
@@ -85,16 +97,15 @@ export function registryBoundOf(
   projectRoot: string
 ): string | undefined {
   if (!isWithin(registry, file)) return undefined;
-  const projectInRegistry = isWithin(registry, projectRoot);
-  if (projectInRegistry && isWithin(projectRoot, file)) return undefined;
-  const plain = !projectInRegistry && isWithin(projectRoot, registry);
-  return plain && checkoutOf(registry, projectRoot) === undefined ? undefined : resolve(registry);
+  if (isWithin(registry, projectRoot) && isWithin(projectRoot, file)) return undefined;
+  return isPlainProjectFolder(registry, projectRoot) ? undefined : resolve(registry);
 }
 
 /**
  * Whether a path of a registry folder may be read. A path which does not exist
  * may, so the reader reports it as missing. A link without a target may not.
- * Links which leave a folder that is no Git checkout stay allowed.
+ * A link may lead to a file of the checkout. In a folder that is no checkout it may lead
+ * to a file of the folder, and to one of the project when the folder lies inside it.
  */
 export function isRegistryRead(path: string, registry: string, projectRoot?: string): boolean {
   if (hasGitSegment(relative(registry, path))) return false;
@@ -103,7 +114,12 @@ export function isRegistryRead(path: string, registry: string, projectRoot?: str
     const target = realpathSync(path);
     const checkout = checkoutOf(registry, projectRoot);
     if (checkout === undefined) {
-      return !hasGitSegment(relative(realpathSync(registry), target));
+      const roots = [realpathSync(registry)];
+      if (projectRoot !== undefined && isPlainProjectFolder(registry, projectRoot)) {
+        roots.push(realpathSync(projectRoot));
+      }
+      const root = roots.find((candidate) => isWithin(candidate, target));
+      return root !== undefined && !hasGitSegment(relative(root, target));
     }
     const root = realpathSync(checkout);
     return target === root || isRepositoryTarget(target, root);
