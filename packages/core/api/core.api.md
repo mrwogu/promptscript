@@ -1562,6 +1562,9 @@ export interface GuardRequiresOptions {
 export function hashPromptBundle(bundle: object): string;
 
 // @internal
+export function hasPendingComposition(blocks: readonly Block[]): boolean;
+
+// @internal
 export function hasPhaseParts(parts: readonly TextPart[]): boolean;
 
 // @public

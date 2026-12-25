@@ -115,6 +115,9 @@ skills that the same block names.
 To keep the phases in an inherited skill, name it in the block, for example `review: {}`. When the block
 names no skill, the compiler warns that the inline `@use` has no effect.
 
+In syntax before `1.5.0` an inline `@use` in `@extend skills` had no effect. Now its phases are in the
+output, as in later versions, so look at the diff of the generated files.
+
 See [Which Skills Get the Phases](skill-composition.md#which-skills-get-the-phases).
 
 ## Import Paths Are Checked More Strictly

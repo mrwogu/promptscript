@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   consumeInlineUses,
+  hasPendingComposition,
   inlineUseSkillNames,
   type Block,
   type InlineUseDeclaration,
@@ -82,19 +83,29 @@ describe('consumeInlineUses', () => {
   });
 });
 
-describe('inlineUseSkillNames', () => {
-  const skills = (names: string[], inlineUses?: InlineUseDeclaration[]): Block => ({
-    type: 'Block',
-    name: 'skills',
-    content: {
-      type: 'ObjectContent',
-      properties: Object.fromEntries(names.map((name) => [name, {}])),
-      ...(inlineUses ? { inlineUses } : {}),
-      loc: LOC,
-    },
+const skills = (names: string[], inlineUses?: InlineUseDeclaration[]): Block => ({
+  type: 'Block',
+  name: 'skills',
+  content: {
+    type: 'ObjectContent',
+    properties: Object.fromEntries(names.map((name) => [name, {}])),
+    ...(inlineUses ? { inlineUses } : {}),
     loc: LOC,
-  });
+  },
+  loc: LOC,
+});
 
+describe('hasPendingComposition', () => {
+  it.each([
+    ['no inline @use', [skills(['a']), skills(['a'], [])], false],
+    ['an inline @use of another block', [{ ...skills([], [INLINE_USE]), name: 'context' }], false],
+    ['an inline @use in @skills', [skills(['a']), skills(['a'], [INLINE_USE])], true],
+  ])('should look at @skills blocks: %s', (_name, blocks, expected) => {
+    expect(hasPendingComposition(blocks)).toBe(expected);
+  });
+});
+
+describe('inlineUseSkillNames', () => {
   it('should give the skills of the blocks with an inline @use only', () => {
     const warn = vi.fn();
 

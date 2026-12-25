@@ -23,6 +23,7 @@ import {
   applyOverride,
   blockBodyToContent,
   consumeInlineUses,
+  hasPendingComposition,
   inlineUseSkillNames,
   deepClone,
   AgentConflictError,
@@ -845,9 +846,9 @@ export class Resolver {
       this.logger.debug(`Applying ${ast.extends.length} extension(s)`);
     }
     if (!sequentialOperations) {
-      const syntaxFeatures = getSyntaxFeatureUsages(ast);
-      let extended = ast;
+      let extended: Program = { ...ast, syntaxFeatures: getSyntaxFeatureUsages(ast) };
       for (const written of ast.extends) {
+        const { blocks: blocksBefore } = extended;
         const declared = declareFound.declare(
           extended.blocks,
           written,
@@ -884,12 +885,24 @@ export class Resolver {
             }
           )
         );
+        if (hasPendingComposition(extended.blocks)) {
+          extended = await this.resolveComposition(
+            extended,
+            absPath,
+            sources,
+            dependencies,
+            errors,
+            context,
+            provenanceEvents,
+            compositionContext
+          );
+          errors.push(...findSealedMergeErrors(blocksBefore, extended.blocks, extension));
+        }
       }
       ast = {
         ...extended,
         blocks: extended.blocks.filter((block) => !block.name.startsWith(IMPORT_MARKER_PREFIX)),
         extends: [],
-        syntaxFeatures,
       };
     }
 

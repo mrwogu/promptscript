@@ -167,6 +167,7 @@ describe('sealed when a skill is merged by name', () => {
       ['1.2.0', `${same}@inherit ./base\n`],
       ['1.7.0', `@inherit ./base\n${same}`],
       ['1.7.0', `@use ./base\n${same}`],
+      ['1.2.0', '@inherit ./base\n@extend skills {\n  @use ./phase\n}\n'],
       ['1.7.0', '@inherit ./base\n@extend skills {\n  @use ./phase\n}\n'],
       [
         '1.7.0',

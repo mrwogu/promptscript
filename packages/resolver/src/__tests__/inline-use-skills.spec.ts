@@ -1,4 +1,4 @@
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +9,7 @@ describe('the skills which get the phases of an inline @use', () => {
   const OWN = '@skills {\n  own: { description: "o" content: "o" }\n  @use ./phase\n}\n';
   const NAMED = '@skills {\n  base: {}\n  @use ./phase\n}\n';
   const ONLY = '@skills {\n  @use ./phase\n}\n';
+  const EXTEND = '@extend skills {\n  @use ./phase\n}\n';
   const cases: [string, string, string[]][] = [
     ['1.2.0', `@inherit ./base\n${OWN}`, ['own']],
     ['1.2.0', `${OWN}@inherit ./base\n`, ['own']],
@@ -21,13 +22,20 @@ describe('the skills which get the phases of an inline @use', () => {
     ['1.7.0', `${OWN}@use ./base\n`, ['own']],
     ['1.7.0', `@use ./base\n${NAMED}`, ['base']],
     ['1.7.0', `@inherit ./base\n${ONLY}`, []],
-    ['1.7.0', '@use ./base\n@extend skills {\n  @use ./phase\n}\n', ['base']],
+    ['1.2.0', `@use ./base\n${EXTEND}`, ['base']],
+    ['1.2.0', `@inherit ./base\n${OWN}${EXTEND}`, ['base', 'own']],
+    ['1.2.0', '@inherit ./lib/extended\n', ['base']],
+    ['1.2.0', `@inherit ./lib/extended\n${OWN}`, ['base', 'own']],
+    ['1.7.0', `@use ./base\n${EXTEND}`, ['base']],
+    ['1.7.0', '@inherit ./lib/extended\n', ['base']],
   ];
   const files = (syntax: string, project: string): Record<string, string> => {
     const meta = `@meta { id: "t" syntax: "${syntax}" }\n`;
     return {
       'phase.prs': `${meta}@skills { phase: { description: "p" content: "PHASE" } }\n`,
       'base.prs': `${meta}@skills { base: { description: "b" content: "b" } }\n`,
+      'lib/extended.prs': `${meta}@inherit ../base\n@extend skills {\n  @use ./inner\n}\n`,
+      'lib/inner.prs': `${meta}@skills { inner: { description: "i" content: "PHASE" } }\n`,
       'project.prs': meta + project,
     };
   };
@@ -40,6 +48,7 @@ describe('the skills which get the phases of an inline @use', () => {
   afterEach(() => rm(root, { recursive: true, force: true }));
 
   it.each(cases)('should be the ones of its block: %s %s', async (syntax, project, expected) => {
+    await mkdir(join(root, 'lib'));
     for (const [name, text] of Object.entries(files(syntax, project))) {
       await writeFile(join(root, name), text);
     }

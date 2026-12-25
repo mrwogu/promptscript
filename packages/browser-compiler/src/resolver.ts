@@ -37,6 +37,7 @@ import {
   applyOverride,
   blockBodyToContent,
   consumeInlineUses,
+  hasPendingComposition,
   inlineUseSkillNames,
   getInlineUses,
   isTextContent,
@@ -562,7 +563,7 @@ export class BrowserResolver {
     }
     if (!sequentialOperations) {
       try {
-        ast = this.applyExtends(ast, (extension, extensionBlocks) => {
+        ast = await this.applyExtends(ast, async (extension, extensionBlocks, extended) => {
           provenanceEvents.push(
             ...collectProvenanceEvents(
               extension.canonicalBody,
@@ -573,6 +574,16 @@ export class BrowserResolver {
               extension.replacements?.length ? 'replace' : 'merge'
             )
           );
+          if (!hasPendingComposition(extended.blocks)) return extended;
+          const composed = await this.resolveComposition(
+            extended,
+            absPath,
+            sources,
+            errors,
+            provenanceEvents
+          );
+          errors.push(...findSealedMergeErrors(extensionBlocks, composed.blocks, extension));
+          return composed;
         });
       } catch (err) {
         if (err instanceof ResolveError) {
@@ -1240,25 +1251,26 @@ export class BrowserResolver {
   /**
    * Apply all @extend blocks to resolve extensions.
    */
-  private applyExtends(
+  private async applyExtends(
     ast: Program,
-    onExtensionApplied?: (extension: ExtendBlock, previousBlocks: readonly Block[]) => void
-  ): Program {
-    let blocks = [...ast.blocks];
+    onExtensionApplied?: (
+      extension: ExtendBlock,
+      previousBlocks: readonly Block[],
+      extended: Program
+    ) => Promise<Program>
+  ): Promise<Program> {
+    let result: Program = { ...ast, syntaxFeatures: getSyntaxFeatureUsages(ast) };
 
     for (const ext of ast.extends) {
-      const previousBlocks = blocks;
-      blocks = this.applyExtend(blocks, ext);
-      onExtensionApplied?.(ext, previousBlocks);
+      const { blocks } = result;
+      const extended = { ...result, blocks: this.applyExtend(blocks, ext) };
+      result = (await onExtensionApplied?.(ext, blocks, extended)) ?? extended;
     }
 
-    blocks = blocks.filter((b) => !b.name.startsWith(IMPORT_MARKER_PREFIX));
-
     return {
-      ...ast,
-      blocks,
+      ...result,
+      blocks: result.blocks.filter((b) => !b.name.startsWith(IMPORT_MARKER_PREFIX)),
       extends: [],
-      syntaxFeatures: getSyntaxFeatureUsages(ast),
     };
   }
 

@@ -7,6 +7,7 @@ describe('the skills which get the phases of an inline @use in the browser', () 
   const OWN = '@skills {\n  own: { description: "o" content: "o" }\n  @use ./phase\n}\n';
   const NAMED = '@skills {\n  base: {}\n  @use ./phase\n}\n';
   const ONLY = '@skills {\n  @use ./phase\n}\n';
+  const EXTEND = '@extend skills {\n  @use ./phase\n}\n';
   const cases: [string, string, string[]][] = [
     ['1.2.0', `@inherit ./base\n${OWN}`, ['own']],
     ['1.2.0', `${OWN}@inherit ./base\n`, ['own']],
@@ -19,13 +20,20 @@ describe('the skills which get the phases of an inline @use in the browser', () 
     ['1.7.0', `${OWN}@use ./base\n`, ['own']],
     ['1.7.0', `@use ./base\n${NAMED}`, ['base']],
     ['1.7.0', `@inherit ./base\n${ONLY}`, []],
-    ['1.7.0', '@use ./base\n@extend skills {\n  @use ./phase\n}\n', ['base']],
+    ['1.2.0', `@use ./base\n${EXTEND}`, ['base']],
+    ['1.2.0', `@inherit ./base\n${OWN}${EXTEND}`, ['base', 'own']],
+    ['1.2.0', '@inherit ./lib/extended\n', ['base']],
+    ['1.2.0', `@inherit ./lib/extended\n${OWN}`, ['base', 'own']],
+    ['1.7.0', `@use ./base\n${EXTEND}`, ['base']],
+    ['1.7.0', '@inherit ./lib/extended\n', ['base']],
   ];
   const files = (syntax: string, project: string): Record<string, string> => {
     const meta = `@meta { id: "t" syntax: "${syntax}" }\n`;
     return {
       'phase.prs': `${meta}@skills { phase: { description: "p" content: "PHASE" } }\n`,
       'base.prs': `${meta}@skills { base: { description: "b" content: "b" } }\n`,
+      'lib/extended.prs': `${meta}@inherit ../base\n@extend skills {\n  @use ./inner\n}\n`,
+      'lib/inner.prs': `${meta}@skills { inner: { description: "i" content: "PHASE" } }\n`,
       'project.prs': meta + project,
     };
   };

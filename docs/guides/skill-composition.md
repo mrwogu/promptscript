@@ -181,6 +181,9 @@ To add phases to an inherited or imported skill, name it in the block:
 
 An inline `@use` in a block that names no skill has no effect, and the compiler prints a warning.
 
+An inline `@use` in `@extend skills` adds the phases to every skill of the extended block, also to the
+ones that the `@extend` does not name.
+
 ## How Composition Works
 
 ### Phase Ordering
