@@ -1674,3 +1674,14 @@ describe('Codex config.toml and mcp.json', () => {
     );
   });
 });
+
+describe('a merged line with a very long comment', () => {
+  it('is merged in linear time and keeps the comment', { timeout: 5000 }, () => {
+    const comment = ` #${' '.repeat(200_000)}x`;
+    const existing = `max_threads = 2${comment} # set by PromptScript\nmodel = "x"\n`;
+
+    const merged = mergePromptScriptCodexConfig(existing, 'max_threads = 8\n', true);
+
+    expect(merged).toBe(`max_threads = 8${comment} # set by PromptScript\n\nmodel = "x"\n`);
+  });
+});

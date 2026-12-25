@@ -1691,7 +1691,7 @@ export function mergePromptScriptCodexConfig(
       return true;
     }
     const unmarked = isMergedLine(line) ? line.trimEnd().slice(0, -MERGED_MARK.length) : line;
-    const comment = /=\s*(?:\d+|"[^"\\]*")(\s*#.*?)\s*$/.exec(unmarked)?.[1];
+    const comment = trailingComment(unmarked);
     if (comment) comments.set(key, comment);
     dropped.add(key);
     return false;
@@ -1715,9 +1715,22 @@ export function mergePromptScriptCodexConfig(
   return isDeepStrictEqual(result, expected) ? content.replaceAll('\n', eol) : undefined;
 }
 
+/**
+ * The comment behind a number or a plain string of a `key = value` line, with the
+ * space before it. No regular expression, as one backtracks on a long line.
+ */
+function trailingComment(line: string): string | undefined {
+  const value = line.slice(line.indexOf('=') + 1).trimStart();
+  const quoted = value.startsWith('"');
+  const end = quoted ? value.indexOf('"', 1) + 1 : (/^\d+/.exec(value)?.[0].length ?? 0);
+  if (end === 0 || (quoted && value.slice(0, end).includes('\\'))) return undefined;
+  const rest = value.slice(end).trimEnd();
+  return rest.trimStart().startsWith('#') ? rest : undefined;
+}
+
 /** The key of a `key = value` line, or an empty string. */
 function settingKey(line: string): string {
-  return /^\s*(["']?)([A-Za-z0-9_]+)\1\s*=/.exec(line)?.[2] ?? '';
+  return /^\s*(["']?)(\w+)\1\s*=/.exec(line)?.[2] ?? '';
 }
 
 export function removePromptScriptOwnedHooks(
