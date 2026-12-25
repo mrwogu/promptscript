@@ -1960,7 +1960,8 @@ are entries of the list too, and the fields or the text go into that map or text
 and `items!` replaces the whole value.
 
 This also holds for a path: `@extend x.items { c: "C" }` writes into that map or text, and
-`@extend x.items.b { d: "D" }` writes below it. The `items` field of a skill itself has the same rule.
+`@extend x.items.b { d: "D" }` writes below it. The `items` field of a skill itself, such as
+`skills.review.items`, does not have this rule.
 Dash entries next to an `items` field in an `@extend` of a skill are entries of `items`.
 
 ### Replacing Regular Block Fields

@@ -15,7 +15,6 @@ import {
   mergeSkillField,
   mergeIntoItems,
   stepIntoItems,
-  mergeSkillItems,
   mergeWithEntries,
   plainFields,
   mergeExtendFields,
@@ -267,19 +266,22 @@ function mergeExtensionAtPath(
   // Never overwrite resolver-generated metadata
   if (property && isResolverSkillKey(property)) return block;
 
+  // A skill's own `items` keeps the rules of the skill
+  const joinsItems = !(skillContext && path[1] === 'items');
   const list = property
     ? listContentAtPath(
         ext.canonicalBody,
         block.content,
         path,
         ext.content.loc,
-        path.length === 2 && SKILL_APPEND_PROPERTIES.has(property)
+        path.length === 2 && SKILL_APPEND_PROPERTIES.has(property),
+        joinsItems
       )
     : listContentOverList(ext.canonicalBody, block.content, path, ext.content.loc);
   const newContent =
     skillContext && path.length === 1
       ? withoutResolverKeys(ext.content)
-      : contentBesideEntries(ext.canonicalBody, ext.content, block.content, path);
+      : contentBesideEntries(ext.canonicalBody, ext.content, block.content, path, joinsItems);
   // A list for a property of a skill has the rules of the property
   const isSkillList = skillContext && list !== undefined && path.length === 2;
   const extContent: BlockContent = isSkillList
@@ -294,7 +296,8 @@ function mergeExtensionAtPath(
     extContent,
     replacementKeys,
     skillContext,
-    logger
+    logger,
+    joinsItems
   );
   const merged = keepStringAtPath(block.name, path, block.content, written);
   const content =
@@ -310,7 +313,8 @@ function mergeExtensionAtPath(
       block.content,
       list ?? ext.content,
       content,
-      path
+      path,
+      joinsItems
     ),
   };
 }
@@ -377,7 +381,8 @@ function mergeAtPath(
   extContent: BlockContent,
   replacementKeys: ReadonlySet<string>,
   skillContext: boolean,
-  logger?: Logger
+  logger?: Logger,
+  joinsItems = true
 ): BlockContent {
   if (path.length === 0) {
     return mergeContent(content, extContent, replacementKeys);
@@ -392,9 +397,9 @@ function mergeAtPath(
   const write = (target: Value | undefined, content = extContent): Value =>
     mergeValue(target, content, replacementKeys, skillContext, logger);
   const next = (value: Value): Value =>
-    mergeAtPathValue(value, rest, extContent, replacementKeys, skillContext, logger);
+    mergeAtPathValue(value, rest, extContent, replacementKeys, skillContext, logger, joinsItems);
   const below = (key: string, value: Value): Value =>
-    stepIntoItems(key, value, next) ?? next(value);
+    stepIntoItems(joinsItems ? key : '', value, next) ?? next(value);
 
   if (content.type === 'ObjectContent' || content.type === 'MixedContent') {
     const existing = content.properties[currentKey];
@@ -411,7 +416,9 @@ function mergeAtPath(
         ...content,
         properties: {
           ...content.properties,
-          [currentKey]: mergeIntoItems(currentKey, existing, extContent, write) ?? write(existing),
+          [currentKey]:
+            mergeIntoItems(joinsItems ? currentKey : '', existing, extContent, write) ??
+            write(existing),
         },
       };
     }
@@ -450,7 +457,8 @@ function mergeAtPathValue(
   extContent: BlockContent,
   replacementKeys: ReadonlySet<string>,
   skillContext: boolean,
-  logger?: Logger
+  logger?: Logger,
+  joinsItems = true
 ): Value {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     // Can't navigate into a primitive or array — build path from here
@@ -471,8 +479,10 @@ function mergeAtPathValue(
   if (rest.length > 0) {
     if (existing === undefined) return step.write(buildPathValue(rest, extContent));
     const next = (value: Value): Value =>
-      mergeAtPathValue(value, rest, extContent, replacementKeys, skillContext, logger);
-    return step.write(stepIntoItems(currentKey, existing, next) ?? next(existing));
+      mergeAtPathValue(value, rest, extContent, replacementKeys, skillContext, logger, joinsItems);
+    return step.write(
+      stepIntoItems(joinsItems ? currentKey : '', existing, next) ?? next(existing)
+    );
   }
   // The value of a skill property has no trace of its own, the skill has it
   const merge = (target: Value | undefined, content: BlockContent): Value =>
@@ -486,7 +496,8 @@ function mergeAtPathValue(
     }
     return merge(target, content);
   };
-  return step.write(mergeIntoItems(currentKey, existing, extContent, write) ?? write(existing));
+  const name = joinsItems ? currentKey : '';
+  return step.write(mergeIntoItems(name, existing, extContent, write) ?? write(existing));
 }
 
 /**
@@ -772,29 +783,26 @@ function mergeSkillValue(
   const sealedKeys = sealedProperties(base['sealed']);
   const source = ext.loc.file;
 
-  // Dash entries next to an `items` field are kept apart from it, and both are its value
-  const merged = mergeWithEntries<Value>(base, ext, (fields) => {
-    for (const [key, extVal] of Object.entries(fields)) {
-      // Never overwrite resolver-generated metadata
-      if (isResolverSkillKey(key)) continue;
-      // Block overrides of sealed replace-strategy properties
-      if (sealedKeys.has(key)) {
-        throw new ResolveError(
-          `Cannot override sealed property '${key}' on skill (sealed by base definition)`,
-          ext.loc
-        );
-      }
-      const baseVal = base[key];
-      base[key] = mergeSkillProperty(key, baseVal, extVal, ext.loc, logger);
-      if (key === 'references' && source) {
-        const before = skillListItems(baseVal) ?? [];
-        recordReferenceSources(base, before, skillListItems(extVal) ?? [], source);
-      }
-      trace.push({ property: key, source, ...skillStrategy(key) });
+  for (const [key, extVal] of Object.entries(ext.properties)) {
+    // Never overwrite resolver-generated metadata
+    if (isResolverSkillKey(key)) continue;
+    // Block overrides of sealed replace-strategy properties
+    if (sealedKeys.has(key)) {
+      throw new ResolveError(
+        `Cannot override sealed property '${key}' on skill (sealed by base definition)`,
+        ext.loc
+      );
     }
-    return base;
-  });
-  return withLayerTrace(merged as Record<string, Value>, trace);
+    const baseVal = base[key];
+    base[key] = mergeSkillProperty(key, baseVal, extVal, ext.loc, logger);
+    if (key === 'references' && source) {
+      const before = skillListItems(baseVal) ?? [];
+      recordReferenceSources(base, before, skillListItems(extVal) ?? [], source);
+    }
+    trace.push({ property: key, source, ...skillStrategy(key) });
+  }
+  // Dash entries next to an `items` field are kept apart from it, and both are its value
+  return withLayerTrace(plainFields({ ...ext, properties: base }), trace);
 }
 
 /**
@@ -835,10 +843,6 @@ function mergeSkillProperty(
   logger?: Logger
 ): Value {
   if (base !== undefined && keepsText(base, ext)) return base;
-  const joined = mergeSkillItems(key, base, ext, loc, (part) =>
-    mergeSkillProperty(key, part, ext, loc, logger)
-  );
-  if (joined !== undefined) return joined;
   let merged: Value | undefined;
   if (SKILL_APPEND_PROPERTIES.has(key)) {
     merged =

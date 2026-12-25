@@ -121,29 +121,6 @@ export function stepIntoItems(
 }
 
 /**
- * What an `@extend` of a skill writes into a list `items` of the skill which ends with a map or
- * a text. It has the rules of a list outside of a skill: a list joins it, and a map or a text goes
- * into that element.
- *
- * @param write - Merges the value into the element
- * @returns undefined when the property rules of the skill apply
- * @internal Shared by the resolvers.
- */
-export function mergeSkillItems(
-  name: string,
-  list: Value | undefined,
-  ext: Value,
-  loc: SourceLocation,
-  write: (element: Value) => Value
-): Value | undefined {
-  if (itemsPartIndex(list) < 0) return undefined;
-  if (Array.isArray(ext)) {
-    return mergeIntoItems(name, list, { type: 'ArrayContent', elements: ext, loc }, write);
-  }
-  return itemsPartFor(list, ext) < 0 ? undefined : stepIntoItems(name, list!, write);
-}
-
-/**
  * Merge an object into a field of a skill. An object gets the fields, and a value with a text and
  * fields gets them next to its own. Nothing else has fields, and an object without fields writes
  * nothing there.

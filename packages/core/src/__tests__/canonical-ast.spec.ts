@@ -3128,6 +3128,7 @@ describe('the places in a joined `items` list', () => {
       at(2)
     );
     expect(contentBesideEntries(beside, folded, base, ['a', 'items'])).toBe(folded);
+    expect(contentBesideEntries(body, content, base, ['a', 'items'], false)).toBe(content);
   });
 
   it('reads the list below a list `items` in the element which a write goes into', () => {
@@ -3140,6 +3141,7 @@ describe('the places in a joined `items` list', () => {
     const path = ['a', 'items', 'b'];
 
     expect(listContentAtPath(empty, base, path, at(2))).toMatchObject({ type: 'ArrayContent' });
+    expect(listContentAtPath(empty, base, path, at(2), false, false)).toBeUndefined();
   });
 
   it('keeps the place of a field `properties` which a text gets', () => {

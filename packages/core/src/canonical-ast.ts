@@ -1767,13 +1767,18 @@ function mergeValueNodeAtPath(
 
 /**
  * The value at the path, through the fields of an author only.
- * A path below a list `items` goes into one element, as in `stepIntoItems`.
+ *
+ * @param joinsItems - A path below a list `items` goes into one element, as in `stepIntoItems`
  */
-function authoredValueAtPath(base: BlockContent, path: readonly string[]): unknown {
+function authoredValueAtPath(
+  base: BlockContent,
+  path: readonly string[],
+  joinsItems = true
+): unknown {
   let target: unknown =
     base.type === 'ObjectContent' || base.type === 'MixedContent' ? base.properties : undefined;
   for (const [index, key] of path.entries()) {
-    const isBelowItems = path[index - 1] === 'items' && Array.isArray(target);
+    const isBelowItems = joinsItems && path[index - 1] === 'items' && Array.isArray(target);
     const holder = isBelowItems ? (target as unknown[])[itemsPartIndex(target)] : target;
     const fields = authoredFields(holder);
     target = fields && Object.hasOwn(fields, key) ? fields[key] : undefined;
@@ -1787,6 +1792,7 @@ function authoredValueAtPath(base: BlockContent, path: readonly string[]): unkno
  * empty body is an empty list when the target is a list.
  *
  * @param isListProperty - The path names a list, whatever the target holds now
+ * @param joinsItems - False below the `items` of a skill itself
  * @internal Shared by the resolvers.
  */
 export function listContentAtPath(
@@ -1794,14 +1800,15 @@ export function listContentAtPath(
   base: BlockContent,
   path: readonly string[],
   loc: SourceLocation,
-  isListProperty = false
+  isListProperty = false,
+  joinsItems = true
 ): ArrayContent | undefined {
   if (!body) return undefined;
   const entries = body.entries.filter((entry) => entry.type !== 'PresentationEntry');
   const items = entries.filter((entry): entry is ListEntry => entry.type === 'ListEntry');
   if (items.length !== entries.length) return undefined;
 
-  const target = authoredValueAtPath(base, path);
+  const target = authoredValueAtPath(base, path, joinsItems);
   const isObject = isRecord(target) && !isTextContent(target as Value);
   const isList = items.length === 0 ? Array.isArray(target) : isListProperty || !isObject;
   if (!isList) return undefined;
@@ -1813,14 +1820,17 @@ export function listContentAtPath(
  * parser reads dash entries next to fields as the field `items`, so they are set apart here: they
  * are entries of the list, and the fields are for its element.
  *
+ * @param joinsItems - False below the `items` of a skill itself
  * @internal Shared by the resolvers.
  */
 export function contentBesideEntries(
   body: BlockBody | undefined,
   content: BlockContent,
   base: BlockContent,
-  path: readonly string[]
+  path: readonly string[],
+  joinsItems = true
 ): BlockContent {
+  if (!joinsItems) return content;
   if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return content;
   const entries = body?.entries ?? [];
   const isFolded =
@@ -1896,7 +1906,8 @@ function extensionNodes(
   incomingContent: BlockContent,
   baseContent: BlockContent,
   mergedContent: ObjectContent | MixedContent,
-  path: readonly string[]
+  path: readonly string[],
+  joinsItems: boolean
 ): { incomingNode: ValueNode; listItems: ObjectFieldNode | undefined } {
   const written = blockBodyToValueNode(incoming, incomingContent);
   // In a text with fields the entries stay apart from `items`, so nothing is joined
@@ -1904,6 +1915,7 @@ function extensionNodes(
   // Below a list `items` the entries are entries of the list, and the fields are for its element
   const beside = contentBesideEntries(incoming, incomingContent, baseContent, path);
   const isBesideList =
+    joinsItems &&
     'listItems' in beside &&
     beside.listItems !== undefined &&
     path.at(-1) === 'items' &&
@@ -1932,7 +1944,8 @@ export function reconcileBlockBodyAtPath(
   baseContent: BlockContent,
   incomingContent: BlockContent,
   mergedContent: BlockContent,
-  path: readonly string[]
+  path: readonly string[],
+  joinsItems = true
 ): BlockBody {
   const incoming = incomingBody ?? blockContentToBody(incomingContent);
   const base = withRootEntries(
@@ -1965,7 +1978,8 @@ export function reconcileBlockBodyAtPath(
     incomingContent,
     baseContent,
     mergedContent,
-    path
+    path,
+    joinsItems
   );
   let lastRootIndex = -1;
   for (const [index, entry] of reconciled.entries.entries()) {

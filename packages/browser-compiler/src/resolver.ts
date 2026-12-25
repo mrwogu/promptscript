@@ -18,7 +18,6 @@ import {
   mergeSkillField,
   mergeIntoItems,
   stepIntoItems,
-  mergeSkillItems,
   mergeWithEntries,
   plainFields,
   mergeExtendFields,
@@ -1377,6 +1376,8 @@ export class BrowserResolver {
     // Never overwrite resolver-generated metadata
     if (skillContext && isResolverSkillKey(path[1] ?? '')) return block;
 
+    // A skill's own `items` keeps the rules of the skill
+    const joinsItems = !(skillContext && path[1] === 'items');
     const list =
       skillContext && path.length > 1
         ? listContentAtPath(
@@ -1384,13 +1385,14 @@ export class BrowserResolver {
             block.content,
             path,
             ext.content.loc,
-            path.length === 2 && SKILL_APPEND_PROPERTIES.has(path[1]!)
+            path.length === 2 && SKILL_APPEND_PROPERTIES.has(path[1]!),
+            joinsItems
           )
         : listContentOverList(ext.canonicalBody, block.content, path, ext.content.loc);
     const isSkill = skillContext && path.length === 1;
     const newContent = isSkill
       ? withoutResolverKeys(ext.content)
-      : contentBesideEntries(ext.canonicalBody, ext.content, block.content, path);
+      : contentBesideEntries(ext.canonicalBody, ext.content, block.content, path, joinsItems);
     // A list for a property of a skill has the rules of the property
     const isSkillList = skillContext && list !== undefined && path.length === 2;
     const extContent: BlockContent = isSkillList
@@ -1404,7 +1406,8 @@ export class BrowserResolver {
       isSkillList ? path.slice(0, 1) : path,
       extContent,
       replacementKeys,
-      skillContext
+      skillContext,
+      joinsItems
     );
     const content = keepStringAtPath(block.name, path, block.content, merged);
     return {
@@ -1416,7 +1419,8 @@ export class BrowserResolver {
         block.content,
         list ?? ext.content,
         content,
-        path
+        path,
+        joinsItems
       ),
     };
   }
@@ -1467,7 +1471,8 @@ export class BrowserResolver {
     path: string[],
     extContent: BlockContent,
     replacementKeys: ReadonlySet<string>,
-    skillContext: boolean
+    skillContext: boolean,
+    joinsItems = true
   ): BlockContent {
     if (path.length === 0) {
       return this.mergeExtendContent(content, extContent, replacementKeys);
@@ -1482,9 +1487,9 @@ export class BrowserResolver {
     const write = (target: Value | undefined, content = extContent): Value =>
       this.mergeExtendValue(target, content, replacementKeys, skillContext);
     const next = (value: Value): Value =>
-      this.mergeAtPathValue(value, rest, extContent, replacementKeys, skillContext);
+      this.mergeAtPathValue(value, rest, extContent, replacementKeys, skillContext, joinsItems);
     const below = (key: string, value: Value): Value =>
-      stepIntoItems(key, value, next) ?? next(value);
+      stepIntoItems(joinsItems ? key : '', value, next) ?? next(value);
 
     if (content.type === 'ObjectContent' || content.type === 'MixedContent') {
       const existing = content.properties[currentKey];
@@ -1495,7 +1500,8 @@ export class BrowserResolver {
           properties: {
             ...content.properties,
             [currentKey]:
-              mergeIntoItems(currentKey, existing, extContent, write) ?? write(existing),
+              mergeIntoItems(joinsItems ? currentKey : '', existing, extContent, write) ??
+              write(existing),
           },
         };
       }
@@ -1530,7 +1536,8 @@ export class BrowserResolver {
     path: string[],
     extContent: BlockContent,
     replacementKeys: ReadonlySet<string>,
-    skillContext: boolean
+    skillContext: boolean,
+    joinsItems = true
   ): Value {
     // Caller (mergeAtPath / self-recursion) guarantees path is non-empty
     // and split('.') never yields empty segments for validated input.
@@ -1548,8 +1555,10 @@ export class BrowserResolver {
     if (rest.length > 0) {
       if (existing === undefined) return step.write(this.buildPathValue(rest, extContent));
       const next = (value: Value): Value =>
-        this.mergeAtPathValue(value, rest, extContent, replacementKeys, skillContext);
-      return step.write(stepIntoItems(currentKey, existing, next) ?? next(existing));
+        this.mergeAtPathValue(value, rest, extContent, replacementKeys, skillContext, joinsItems);
+      return step.write(
+        stepIntoItems(joinsItems ? currentKey : '', existing, next) ?? next(existing)
+      );
     }
     const merge = (target: Value | undefined, content: BlockContent): Value =>
       this.mergeExtendValue(target, content, replacementKeys);
@@ -1562,7 +1571,8 @@ export class BrowserResolver {
       }
       return merge(target, content);
     };
-    return step.write(mergeIntoItems(currentKey, existing, extContent, write) ?? write(existing));
+    const name = joinsItems ? currentKey : '';
+    return step.write(mergeIntoItems(name, existing, extContent, write) ?? write(existing));
   }
 
   /** Merge an object into a value below a skill. Its keys are names of the author. */
@@ -1736,21 +1746,19 @@ export class BrowserResolver {
   private mergeSkillValue(existing: Record<string, Value>, ext: ObjectContent): Value {
     const base: Record<string, Value> = { ...existing };
     const sealedKeys = sealedProperties(base['sealed']);
-    // Dash entries next to an `items` field are kept apart from it, and both are its value
-    return mergeWithEntries<Value>(base, ext, (fields) => {
-      for (const [key, extVal] of Object.entries(fields)) {
-        if (isResolverSkillKey(key)) continue;
-        // Block overrides of sealed replace-strategy properties
-        if (sealedKeys.has(key)) {
-          throw new ResolveError(
-            `Cannot override sealed property '${key}' on skill (sealed by base definition)`,
-            ext.loc
-          );
-        }
-        base[key] = this.mergeSkillProperty(key, base[key], extVal, ext.loc);
+    for (const [key, extVal] of Object.entries(ext.properties)) {
+      if (isResolverSkillKey(key)) continue;
+      // Block overrides of sealed replace-strategy properties
+      if (sealedKeys.has(key)) {
+        throw new ResolveError(
+          `Cannot override sealed property '${key}' on skill (sealed by base definition)`,
+          ext.loc
+        );
       }
-      return base;
-    });
+      base[key] = this.mergeSkillProperty(key, base[key], extVal, ext.loc);
+    }
+    // Dash entries next to an `items` field are kept apart from it, and both are its value
+    return plainFields({ ...ext, properties: base });
   }
 
   /** Merge one value with the strategy of its name. */
@@ -1761,10 +1769,6 @@ export class BrowserResolver {
     loc: SourceLocation
   ): Value {
     if (base !== undefined && keepsText(base, ext)) return base;
-    const joined = mergeSkillItems(key, base, ext, loc, (part) =>
-      this.mergeSkillProperty(key, part, ext, loc)
-    );
-    if (joined !== undefined) return joined;
     if (SKILL_APPEND_PROPERTIES.has(key)) return this.mergeAppended(key, base, ext, loc);
     if (SKILL_MERGE_PROPERTIES.has(key)) return this.mergeFields(base, ext);
     if (SKILL_REPLACE_PROPERTIES.has(key)) return deepClone(ext);
