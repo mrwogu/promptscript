@@ -123,8 +123,9 @@ follow the body.
 for a skill in `.agents/skills`, which is a source, when a target such as Codex writes its skills there
 too. Move the whole skill folder to `.promptscript/skills/<name>`.
 
-In syntax before `1.5.0` an inline `@use` in `@extend skills` had no effect. Now its phases are in the
-output, as in later versions, so look at the diff of the generated files.
+An inline `@use` in `@extend skills` is now composed in syntax before `1.5.0` too, in the file which
+writes it. Before, its phases were missing or went into the skills of the inheriting file, or that file
+failed with `File not found`. Look at the diff of the generated files.
 
 See [Which Skills Get the Phases](skill-composition.md#which-skills-get-the-phases).
 
