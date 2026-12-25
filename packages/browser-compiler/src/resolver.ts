@@ -912,7 +912,11 @@ export class BrowserResolver {
             );
 
             if (params.size > 0) {
-              const ctx: TemplateContext = { params, sourceFile: parentPath };
+              const ctx: TemplateContext = {
+                params,
+                sourceFile: parentPath,
+                args: ast.inherit.params,
+              };
               resolvedParent = interpolateAST(parent.ast, ctx);
               this.logger.debug(`Interpolated ${params.size} parameter(s)`);
             }
@@ -1006,7 +1010,11 @@ export class BrowserResolver {
               );
 
               if (params.size > 0) {
-                const ctx: TemplateContext = { params, sourceFile: importPath };
+                const ctx: TemplateContext = {
+                  params,
+                  sourceFile: importPath,
+                  args: remaining,
+                };
                 resolvedImport = interpolateAST(imported.ast, ctx);
                 this.logger.debug(`Interpolated ${params.size} parameter(s)`);
               }

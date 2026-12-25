@@ -527,7 +527,12 @@ export function offsetLocation(
 function partOffset(part: TextPart, index: number): SourceLocation {
   // A part whose lines are not those of the file can only name its start
   if (part.reshaped) return part.loc;
-  if (part.from) return partOffset(part.from.part, sourceIndex(part.from.edits, index));
+  if (part.from) {
+    const placed = part.from.edits.find(
+      (edit) => index >= edit.at && index < edit.at + edit.length
+    )?.loc;
+    return placed ?? partOffset(part.from.part, sourceIndex(part.from.edits, index));
+  }
   return offsetLocation(part.loc, part.text, index);
 }
 

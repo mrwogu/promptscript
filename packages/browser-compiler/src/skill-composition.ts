@@ -264,7 +264,11 @@ async function resolveInlineUse(
     try {
       const boundParams = bindParams(inlineUse.params, subAst.meta?.params, absPath, inlineUse.loc);
       if (boundParams.size > 0) {
-        const ctx: TemplateContext = { params: boundParams, sourceFile: absPath };
+        const ctx: TemplateContext = {
+          params: boundParams,
+          sourceFile: absPath,
+          args: inlineUse.params,
+        };
         subAst = interpolateAST(subAst, ctx);
       }
     } catch (err) {

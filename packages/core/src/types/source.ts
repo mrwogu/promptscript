@@ -40,6 +40,8 @@ export interface TextEdit {
   readonly at: number;
   readonly length: number;
   readonly sourceLength: number;
+  /** Where the new text is written, when that is not where the replaced range is. */
+  readonly loc?: SourceLocation;
 }
 
 /**
