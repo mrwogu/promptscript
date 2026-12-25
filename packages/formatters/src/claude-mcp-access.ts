@@ -23,6 +23,8 @@ export interface ClaudeMcpAccess {
 export interface DroppedMcpTools {
   server: string;
   tools: string[];
+  /** The entry denies them itself. Else a `tools` list does not have them. */
+  deniedByEntry?: boolean;
 }
 
 export interface SharedMcpName {

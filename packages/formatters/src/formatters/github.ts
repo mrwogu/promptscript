@@ -238,8 +238,12 @@ function agentMcpServers(
     return [];
   });
   const droppedMcp = written.flatMap(({ name, enabledTools }) => {
-    const tools = named.get(name)?.enabledTools?.filter((tool) => !enabledTools?.includes(tool));
-    return tools?.length ? [{ server: name, tools }] : [];
+    const { enabledTools: own = [], disabledTools: denied = [] } = named.get(name) ?? {};
+    const lost = own.filter((tool) => !enabledTools?.includes(tool));
+    return [
+      { server: name, tools: lost.filter((tool) => !denied.includes(tool)) },
+      { server: name, tools: lost.filter((tool) => denied.includes(tool)), deniedByEntry: true },
+    ].filter(({ tools }) => tools.length > 0);
   });
   return { mcpServers: written, omittedMcp, droppedMcp };
 }

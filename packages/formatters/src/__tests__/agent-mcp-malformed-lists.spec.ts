@@ -210,3 +210,22 @@ describe.each(FORMATTERS.map((f) => [f.name, f] as const))(
     });
   }
 );
+
+it('should name the list of the entry which denies an enabled tool for github', () => {
+  const entry = { enabledTools: ['read', 'write'], disabledTools: ['write'] };
+
+  const output = files(new GitHubFormatter(), program(SERVER, entry));
+
+  expect(output.warnings.filter((message) => message.includes('does not get'))).toEqual([
+    'Agent "worker": MCP server "s" does not get "write", because "disabledTools" of the entry names it.',
+  ]);
+});
+
+it.each(FORMATTERS.map((f) => [f.name, f] as const))(
+  'should not report "enabled: true" for %s',
+  (_, formatter) => {
+    const output = files(formatter, program(SERVER, { enabled: true }));
+
+    expect(output.warnings.filter((message) => message.includes('"enabled"'))).toEqual([]);
+  }
+);

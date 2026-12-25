@@ -194,13 +194,13 @@ const INLINE_SERVER_KEYS: ReadonlySet<string> = new Set([
   'timeoutMs',
 ]);
 
-/** `enabled: false` is read as `disabled`, so it is no other key. */
+/** `enabled` is read as `disabled` when false, and true is the default. */
 function isKnownKey(
   keys: ReadonlySet<string>,
   config: Record<string, Value>,
   key: string
 ): boolean {
-  return keys.has(key) || (key === 'enabled' && config[key] === false);
+  return keys.has(key) || (key === 'enabled' && typeof config[key] === 'boolean');
 }
 
 /** An `mcpServers` object holds the server configs themselves, not only names. */
@@ -226,6 +226,11 @@ export function parseAgentMcpEntries(mcpServers: Value | undefined): AgentMcpEnt
   });
 }
 
+/** A value of the wrong type as text, an object as JSON and not as `[object Object]`. */
+function describeValue(value: unknown): string {
+  return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
 function parseEntry(name: string, config: Record<string, Value>): AgentMcpEntry {
   const properties = normalizeMcpServerConfig(config);
   const { transport, enabledTools, disabledTools } = properties;
@@ -234,7 +239,7 @@ function parseEntry(name: string, config: Record<string, Value>): AgentMcpEntry 
   const unknownTransport =
     transport === undefined || MCP_TRANSPORTS.includes(transport as string)
       ? undefined
-      : String(transport);
+      : describeValue(transport);
 
   if (config['command'] === undefined && config['url'] === undefined) {
     const limits: McpServerLimits = {};

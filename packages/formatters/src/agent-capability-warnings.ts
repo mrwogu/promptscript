@@ -294,9 +294,7 @@ function describeServerLoss(
           `header "${header}" repeats "Authorization" in another case and will be omitted.`,
           'Keep one Authorization header.'
         )
-      )
-    );
-    warnings.push(
+      ),
       ...textHeaders.map((header) =>
         warn(
           `header "${header}" has a variable reference which target "codex" does not expand. Codex sends it as text.`,
@@ -375,13 +373,18 @@ export function getAgentMcpCapabilityWarnings(
   const location = ast.blocks.find((block) => block.name === 'agents')?.loc;
 
   return agents.flatMap(({ agentName, servers, omitted = [], ...access }) => [
-    ...(access.dropped ?? []).map(({ server, tools }) =>
-      agentCompatibilityWarning(
-        `Agent "${agentName}": MCP server "${server}" does not get "${tools.join('", "')}", because the "tools" list of the agent or @mcpServers does not allow it.`,
-        'Add the tool to the "tools" list, or remove it from the entry.',
+    ...(access.dropped ?? []).map(({ server, tools, deniedByEntry }) => {
+      const reason = deniedByEntry
+        ? '"disabledTools" of the entry names it'
+        : 'the "tools" list of the agent or @mcpServers does not allow it';
+      return agentCompatibilityWarning(
+        `Agent "${agentName}": MCP server "${server}" does not get "${tools.join('", "')}", because ${reason}.`,
+        deniedByEntry
+          ? 'Remove the tool from one of the two lists of the entry.'
+          : 'Add the tool to the "tools" list, or remove it from the entry.',
         location
-      )
-    ),
+      );
+    }),
     ...(access.shared ?? []).map(({ server, other }) =>
       agentCompatibilityWarning(
         `Agent "${agentName}": denying MCP server "${server}" also denies "${other}", because target "${target}" writes both names alike in tool names.`,
