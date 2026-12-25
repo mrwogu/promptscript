@@ -547,7 +547,7 @@ function overwriteRefusal(files: readonly string[], unrecorded: ReadonlySet<stri
 async function writeOutputs(
   outputs: Map<string, FormatterOutput>,
   options: CompileOptions,
-  _config: PromptScriptConfig,
+  config: PromptScriptConfig,
   services: CliServices,
   ownership: WriteOwnership = {}
 ): Promise<WriteResult> {
@@ -591,7 +591,8 @@ async function writeOutputs(
     outputs,
     outputRoot,
     ownership.manifest,
-    ownership.keepsManifest
+    ownership.keepsManifest,
+    config.output?.header
   );
   const escaping = plannedOutputs
     .flatMap((output) => [

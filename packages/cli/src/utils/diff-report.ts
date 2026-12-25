@@ -111,6 +111,8 @@ export interface BuildCompilationDiffOptions {
   markers?: MarkerMode;
   /** Called for a changed file that differs only in its marker or in marker-like text */
   onMarkerDrift?: (path: string) => void;
+  /** Configured `output.header`, which the planned content holds */
+  header?: string;
   /** Compile writes the generated files manifest for this project */
   keepsManifest?: boolean;
   /** Which sources supplied the skills */
@@ -454,7 +456,10 @@ export function getOutdatedChanges(report: CompilationDiffReport): CompilationDi
  * entries of a replaced source for proof of ownership.
  */
 export async function createDiffOwnershipCheck(
-  options: Pick<BuildCompilationDiffOptions, 'outputs' | 'skillSources' | 'keepsManifest'>,
+  options: Pick<
+    BuildCompilationDiffOptions,
+    'outputs' | 'skillSources' | 'keepsManifest' | 'header'
+  >,
   outputRoot: string,
   manifest: GeneratedManifest | undefined
 ): Promise<(path: string, content: string) => boolean> {
@@ -463,7 +468,8 @@ export async function createDiffOwnershipCheck(
     options.outputs,
     outputRoot,
     manifest && (await withoutReplacedSources(manifest, sources, outputRoot)),
-    options.keepsManifest
+    options.keepsManifest,
+    options.header
   );
 }
 

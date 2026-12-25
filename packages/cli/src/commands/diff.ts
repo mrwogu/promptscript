@@ -435,6 +435,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         staleFiles,
         partial,
         keepsManifest: config.output?.manifest === true || config.output?.markers === 'none',
+        header: config.output?.header,
         projectRoot,
         outputRoot,
         entryPath,
@@ -479,6 +480,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         outputs,
         skillSources: { read: skills.read, inline: skills.inline(), from: skills.from },
         keepsManifest: config.output?.manifest === true || config.output?.markers === 'none',
+        header: config.output?.header,
       },
       outputRoot,
       await readGeneratedManifest(outputRoot)

@@ -138,7 +138,7 @@ See [Registry](registry.md) for the forms of a path.
 marker. So `prs compile` refused its own file as soon as the source changed. They carry a marker now.
 
 A file of an earlier release is taken over while it holds exactly what compile writes now without
-the marker. Run `prs compile` right after you upgrade, before you edit your `.prs` files, and commit
+the marker and your `output.header`. Run `prs compile` right after you upgrade, before you edit your `.prs` files, and commit
 the result. Where the file differs, `prs compile` stops and names it. Check the file, then run
 `prs compile --force`.
 

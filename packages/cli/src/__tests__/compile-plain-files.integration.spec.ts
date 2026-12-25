@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { compile, enterDirectory, read, useCompileHooks, write } from './skill-compile-harness.js';
+import { diffCommand } from '../commands/diff.js';
 
 const FILES: Array<[string, string]> = [
   ['cline', '.clinerules'],
@@ -75,6 +76,32 @@ describe.each(FILES)('the file of %j', (target, file) => {
 
     expect(await read(file)).toMatch(MARKER);
   });
+
+  it.each(['', '  markers: static\n'])(
+    'of an earlier release is taken over with a configured header and %j',
+    async (markers) => {
+      // Earlier releases added no header to a file without a marker.
+      await createProject(target, markers ? `output:\n${markers}` : '');
+      await project(target, 'one');
+      await compile();
+      const earlier = unmark(await read(file));
+      await write(file, earlier);
+      await write(
+        'promptscript.yaml',
+        `${await read('promptscript.yaml')}${markers ? '' : 'output:\n'}` +
+          '  header: |\n    Do not touch.\n\n    Ask the team.\n'
+      );
+      vi.mocked(console.log).mockClear();
+      await diffCommand({ format: 'json' });
+      const report = vi.mocked(console.log).mock.calls.flat().join('\n');
+
+      expect(await compile()).toBeUndefined();
+      expect(await compile({ check: true })).toBeUndefined();
+
+      expect(report).not.toContain('user-owned');
+      expect(await read(file)).toMatch(MARKER);
+    }
+  );
 
   it('of an earlier release is refused when the source changed before the upgrade', async () => {
     await createProject(target);
