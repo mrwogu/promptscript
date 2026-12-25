@@ -55,11 +55,13 @@ function toolMessages(name: string, tools: Value | undefined): string[] {
   return isValid ? [] : [`the names in ${name} must be strings`];
 }
 
+const TOOL_LIST_NAMES = ['enabledTools', 'enabled_tools', 'disabledTools', 'disabled_tools'];
+
 /** What is wrong with the headers and the tool names of a server. No output has such a value. */
 function nonStringMessages(server: Record<string, Value>): string[] {
   return [
     ...headerMessages(server['headers']),
-    ...['enabledTools', 'disabledTools'].flatMap((name) => toolMessages(name, server[name])),
+    ...TOOL_LIST_NAMES.flatMap((name) => toolMessages(name, server[name])),
   ];
 }
 

@@ -1,5 +1,6 @@
 import {
   MCP_TRANSPORTS,
+  mergeToolLists,
   normalizeMcpServerConfig,
   plainValue,
   type Block,
@@ -80,7 +81,7 @@ export function extractMcpServers(mcpServersBlock: {
 
   for (const [name, value] of Object.entries(mcpServersBlock.content.properties)) {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) continue;
-    const obj = value as Record<string, Value>;
+    const obj = mergeToolLists(value as Record<string, Value>);
 
     const transport = obj['transport'];
     const command = obj['command'];
@@ -172,7 +173,9 @@ const LIMIT_KEYS: ReadonlySet<string> = new Set([
   'disabled',
   'enabledTools',
   'tools',
+  'enabled_tools',
   'disabledTools',
+  'disabled_tools',
 ]);
 
 /** Keys of an inline server config, under PromptScript and native names. */

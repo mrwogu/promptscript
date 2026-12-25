@@ -368,6 +368,7 @@ describe('PS035: MCP servers of an agent', () => {
     ],
     [{ command: ['run'], timeoutMs: -1 }, 'timeoutMs must be a number above 0'],
     [{ tools: 'read' }, 'enabledTools must be a list of strings'],
+    [{ disabled_tools: 'x' }, 'disabled_tools must be a list of strings'],
     [{ disabled: 'yes' }, 'disabled must be true or false'],
     [{ command: ['run'], args: 'x' }, 'args must be a list of strings'],
     [

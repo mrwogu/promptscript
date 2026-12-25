@@ -112,7 +112,10 @@ PS035 now also checks the MCP server configs of agents, including
 The output changes too. Claude agents can now get `disallowedTools` and a
 shorter `tools` list from their MCP limits, so an agent can lose tools it had.
 
-An inline server is now written into the agent file, together with the value of
+`enabled_tools` and `disabled_tools` now count like `enabledTools` and
+`disabledTools`, so an output can have fewer tools than before.
+
+A GitHub agent no longer gets a server whose `disabledTools` cannot be taken\nfrom a list of names, for example without `enabledTools`. A warning says so.\n\nAn inline server is now written into the agent file, together with the value of
 an inline header such as `Authorization`. Check that no secret is in it.
 
 ## A Seal Holds for a Local Skill

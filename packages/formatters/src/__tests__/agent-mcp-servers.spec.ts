@@ -93,7 +93,6 @@ describe('MCP servers of an agent', () => {
       const output = format(['api', 'off']);
 
       expect(mcpWarnings(output)).toEqual([
-        'Agent "worker": MCP server "api" field "disabledTools" is not supported by target "github" and will be omitted.',
         'Agent "worker": MCP server "api" field "timeoutMs" is not supported by target "github" and will be omitted.',
         'Agent "worker": MCP server "off" is disabled and will be omitted, because target "github" cannot mark it as disabled. The agent can still get the server from other MCP settings.',
       ]);

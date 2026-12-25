@@ -220,11 +220,12 @@ function agentMcpServers(
     ),
   ];
 
-  const written = candidates.flatMap(({ server, limited }) => {
-    if (!limited?.length || server.disabled) return [server];
+  const written = candidates.flatMap(({ server }) => {
     const { enabledTools, disabledTools = [] } = server;
-    // A pattern cannot be taken from a list of names
-    if (enabledTools && !enabledTools.includes('*') && !hasToolPattern(disabledTools)) {
+    if (disabledTools.length === 0 || server.disabled) return [server];
+    // A pattern on either side cannot be taken from a list of names
+    const patterns = hasToolPattern(disabledTools) || hasToolPattern(enabledTools);
+    if (enabledTools && !patterns) {
       const allowed = enabledTools.filter((tool) => !disabledTools.includes(tool));
       return [{ ...server, enabledTools: allowed, disabledTools: undefined }];
     }
