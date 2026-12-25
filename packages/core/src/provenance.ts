@@ -377,10 +377,10 @@ function valueNodeToValue(node: ValueNode): unknown {
 
 /** The fields of an object. A path does not name `properties`, where a text has its fields. */
 function authoredFields(node: ObjectValueNode): readonly ObjectFieldNode[] {
-  const properties = isMixedContentNode(node)
-    ? node.fields.find((field) => field.name === 'properties')?.value
-    : undefined;
-  return properties?.type === 'ObjectValueNode' ? properties.fields : node.fields;
+  if (!isMixedContentNode(node)) return node.fields;
+  return node.fields.flatMap(({ name, value }) =>
+    name === 'properties' && value.type === 'ObjectValueNode' ? value.fields : []
+  );
 }
 
 /**
