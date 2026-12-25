@@ -49,8 +49,9 @@ export function collectBlockTexts(
 ): Array<{ text: string; loc: SourceLocation }> {
   const texts: Array<{ text: string; loc: SourceLocation }> = [];
   const blocks = ctx.ast.blocks.filter((block) => block.name === blockName);
-  walkText({ ...ctx.ast, blocks, extends: [], overrides: [] }, (text, loc) =>
-    texts.push({ text, loc })
-  );
+  walkText({ ...ctx.ast, blocks, extends: [], overrides: [] }, (text, loc, inDefault) => {
+    // A default is not composed into the prompt.
+    if (!inDefault) texts.push({ text, loc });
+  });
   return texts;
 }

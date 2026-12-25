@@ -63,7 +63,7 @@ const LOC = { file: '/project/test.prs', line: 1, column: 1 };
 
 function makeResolvedAst(skillsProperties: Record<string, unknown>) {
   return {
-    ast: {
+    canonicalAst: {
       type: 'Program',
       loc: LOC,
       uses: [],
@@ -143,7 +143,7 @@ describe('commands/explain', () => {
   it('should show text provenance and related diagnostics', async () => {
     const overlayLoc = { file: '/project/overlay.prs', line: 2, column: 1, offset: 20 };
     mockResolve.mockResolvedValue({
-      ast: {
+      canonicalAst: {
         type: 'Program',
         loc: LOC,
         uses: [],
@@ -373,7 +373,7 @@ describe('commands/explain', () => {
       history: [],
     });
     mockResolve.mockResolvedValue({
-      ast,
+      canonicalAst: ast,
       sources: ['/project/test.prs'],
       provenance: {
         version: 1,
@@ -506,7 +506,7 @@ describe('commands/explain', () => {
 
   it('should report resolution failures and configuration errors', async () => {
     mockResolve.mockResolvedValue({
-      ast: null,
+      canonicalAst: null,
       sources: [],
       errors: [{ message: 'Parse error' }],
       provenance: { version: 1, entry: '/project/test.prs', entries: [] },
@@ -590,7 +590,7 @@ describe('commands/explain', () => {
     });
 
     it('should print its place when nothing is resolved', async () => {
-      mockResolve.mockResolvedValue({ ast: null, sources: [], errors: [error] });
+      mockResolve.mockResolvedValue({ canonicalAst: null, sources: [], errors: [error] });
 
       const { explainCommand } = await import('../commands/explain.js');
       await explainCommand('skills', { cwd: '/project' });
@@ -658,4 +658,28 @@ describe('commands/explain', () => {
     const parsed = JSON.parse((console.log as ReturnType<typeof vi.fn>).mock.calls[0]![0]);
     expect(parsed.entries[0].value).toBe('[object Object]');
   });
+
+  it.each(['json', 'text'] as const)(
+    'does not print the data of the resolver on a skill in %s format',
+    async (format) => {
+      mockResolve.mockResolvedValue(
+        makeResolvedAst({
+          demo: {
+            description: 'd',
+            __baseSource: '/project/test.prs',
+            __layerTrace: [{ property: 'description' }],
+            __rawFrontmatter: 'name: demo',
+            metadata: { __mine: 'kept' },
+          },
+        })
+      );
+
+      const { explainCommand } = await import('../commands/explain.js');
+      await explainCommand('skills', { format });
+
+      const output = vi.mocked(console.log).mock.calls.flat().join('\n');
+      expect(output).toContain('__mine');
+      expect(output).not.toMatch(/__(baseSource|layerTrace|rawFrontmatter)/);
+    }
+  );
 });

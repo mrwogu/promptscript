@@ -185,6 +185,52 @@ describe('text rule locations through the parser and resolver', () => {
     });
   });
 
+  describe('the default values of fields', () => {
+    const DEFAULTS = [
+      '@meta { id: "locations" syntax: "1.6.0" }',
+      '@context {',
+      '  nested: { a: "ok" = "{{nested}}" }',
+      '  direct: "ok" = "{{direct}}"',
+      '  list: "ok" = [{ a: "{{deeper}}" }]',
+      '}',
+      '@params {',
+      '  style?: string = "{{param}}"',
+      '}',
+      '',
+    ].join('\n');
+
+    it('should not report a placeholder which no target prints', async () => {
+      expect(await hits({ 'project.prs': DEFAULTS }, 'PS045')).toEqual([]);
+    });
+
+    it('should not report a slot in the default of a composed block', async () => {
+      const files = project(
+        '@standards {',
+        '  nested: { a: "ok" = "{{input.nested}}" }',
+        '  direct: "ok" = "{{input.direct}}"',
+        '  value: "{{input.value}}"',
+        '}',
+        '@prompts {',
+        '  review: {',
+        '    description: "Review"',
+        '    compose: ["standards"]',
+        '    user: "Review"',
+        '  }',
+        '}'
+      );
+
+      expect(await hits(files, 'PS043')).toEqual([['project.prs', 5, 10]]);
+    });
+
+    it('should still report other text rules in a default', async () => {
+      const files = {
+        'project.prs': DEFAULTS.replace('{{direct}}', PHRASE),
+      };
+
+      expect(await hits(files, 'PS005')).toEqual([['project.prs', 4, 18]]);
+    });
+  });
+
   describe('objects shaped like text content', () => {
     it('should report the keys an extend adds to a text value', async () => {
       const files = project(
