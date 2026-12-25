@@ -116,11 +116,13 @@ export function plainLine(text: string): string {
   const line = text.trim();
   if (line.includes('\n')) return text;
   if (ITEM_NUMBER.test(line)) return line.replace(ITEM_NUMBER, '$1\\');
+  // The rest of a fence could open inline code or struck text, which ends in a later value
+  if (OPEN_FENCE.test(line))
+    return line.replace(/^(?:`+|~+)/, (run) => run.replaceAll(/./g, '\\$&'));
   const isMark =
     isListLine(line) ||
     EMPTY_ITEM.test(line) ||
     line.startsWith('>') ||
-    OPEN_FENCE.test(line) ||
     HEADING.test(line) ||
     THEMATIC_BREAK.test(line) ||
     LINK_DEFINITION.test(line) ||
