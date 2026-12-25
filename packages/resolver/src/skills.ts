@@ -49,6 +49,7 @@ import type {
   TextPart,
 } from '@promptscript/core';
 import { bodyLoc, makeObjectContent } from './ast-factory.js';
+import { appendedContent, hasReplacedContent, withAppendedContent } from './extended-content.js';
 import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
 import {
   limitSkillResources,
@@ -2092,8 +2093,11 @@ export interface NativeSkillOptions {
    * from another SKILL.md. It is read only when no other source has the skill.
    */
   isCopyOfSource?: (skillMdPath: string, content: string) => boolean;
-  /** Called with each SKILL.md that is read as the source of a skill. */
-  onSkillSource?: (skillMdPath: string, skillName: string) => void;
+  /**
+   * Called with each SKILL.md that is read as the source of a skill. `takesAppendedText` tells
+   * that an `@extend` appended a text which goes after the body of the file.
+   */
+  onSkillSource?: (skillMdPath: string, skillName: string, takesAppendedText?: boolean) => void;
   /** Called with each skill whose content is written in a `.prs` file. */
   onInlineSkill?: (skillName: string) => void;
 }
@@ -2912,7 +2916,8 @@ export async function resolveNativeSkills(
           // and shared files apply. The registry does not outrank it.
           const other = nativeSkillFile(skillObj) ?? registryCandidate;
           // The copy is the last source left, unless the file writes the skill itself.
-          if (copy && skillObj['content'] === undefined && !(await fileExists(other))) return copy;
+          const writesContent = skillObj['content'] !== undefined;
+          if (copy && !writesContent && !(await fileExists(other))) return copy;
           return other;
         })();
 
@@ -2937,7 +2942,7 @@ export async function resolveNativeSkills(
           continue;
         }
 
-        options?.onSkillSource?.(skillMdPath, skillName);
+        options?.onSkillSource?.(skillMdPath, skillName, appendedContent(skillObj) !== undefined);
         const parsed = parseSkillMd(rawContent, skillMdPath);
         const frontmatterLocations = getSkillFrontmatterLocations(parsed);
 
@@ -2960,25 +2965,30 @@ export async function resolveNativeSkills(
           return interpolateSkillContent(text, parsed.params, skillArgs, how);
         };
 
+        const readsBody = !hasReplacedContent(skillObj);
         // The composition checks these after it binds the arguments of its `@use`.
-        recordTemplateParams(updatedSkill, composed, parsed, skillArgs);
+        recordTemplateParams(updatedSkill, composed && readsBody, parsed, skillArgs);
 
-        // Use native content (with interpolation if params defined)
-        if (parsed.content) {
+        // Use native content (with interpolation if params defined). The content of an
+        // @extend is an overlay on it, so it stays, and what one appended goes after it.
+        if (parsed.content && readsBody) {
           const loc = bodyLoc(rawContent, parsed.content, skillMdPath);
-          const body = { text: parsed.content, loc };
-          const filled = waits ? undefined : filledSkillPart(body, parsed.params, skillArgs, how);
-          updatedSkill['content'] = {
+          const written = { text: parsed.content, loc };
+          const filled = waits
+            ? undefined
+            : filledSkillPart(written, parsed.params, skillArgs, how);
+          const body = {
             type: 'TextContent',
             value: fill(parsed.content),
             loc: filled ? { ...loc, [TEXT_PARTS]: [filled] } : loc,
           } as TextContent;
+          updatedSkill['content'] = withAppendedContent(body, skillObj);
         }
 
         // Use native description only as fallback when not set in .prs
         // Also interpolate description if it has template vars
-        const written = skillObj['description'];
-        if (parsed.description && !(textField(written) ?? written) && !waits) {
+        const description = skillObj['description'];
+        if (parsed.description && !(textField(description) ?? description) && !waits) {
           updatedSkill['description'] = fill(parsed.description);
         }
 

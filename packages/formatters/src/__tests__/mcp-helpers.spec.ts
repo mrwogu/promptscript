@@ -368,4 +368,13 @@ describe('YAML scalars of MCP servers', () => {
     expect(yaml).toContain('"1": "2024-01-01"');
     expect(yaml).toContain('PLAIN: plain');
   });
+
+  it.each([
+    { command: undefined, lines: [] },
+    { command: ['run'], lines: ['    type: local', '    command: run'] },
+  ])('should write no args for the command $command', ({ command, lines }) => {
+    const yaml = serializeMcpServersToYamlInline([{ name: 'docs', transport: 'stdio', command }]);
+
+    expect(yaml).toBe(['  docs:', ...lines].join('\n'));
+  });
 });

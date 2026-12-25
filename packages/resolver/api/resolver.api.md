@@ -466,7 +466,7 @@ export interface NativeSkillOptions {
     isGeneratedCopy?: (skillMdPath: string, content: string) => boolean;
     logger?: Logger;
     onInlineSkill?: (skillName: string) => void;
-    onSkillSource?: (skillMdPath: string, skillName: string) => void;
+    onSkillSource?: (skillMdPath: string, skillName: string, takesAppendedText?: boolean) => void;
     projectRoot?: string;
     universalDir?: string;
 }

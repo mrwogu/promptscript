@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Logger } from '@promptscript/core';
-import { afterEach, beforeEach, expect } from 'vitest';
+import { afterEach, beforeEach } from 'vitest';
 import { Resolver } from '../resolver.js';
 import type { ResolvedAST } from '../resolver.js';
 
@@ -12,7 +12,7 @@ type ResolvedProject = ResolvedAST & { canonicalAst: NonNullable<ResolvedAST['ca
 export interface DiskProject {
   /** Write a file of the project and return its absolute path. */
   add(file: string, content: string): Promise<string>;
-  /** Write `.promptscript/project.prs` with the given body and resolve it without errors. */
+  /** Write `.promptscript/project.prs` with the given body and resolve it. Errors reject. */
   resolve(source: string, syntax: string, logger?: Logger): Promise<ResolvedProject>;
 }
 
@@ -49,7 +49,9 @@ export function useDiskProject(): DiskProject {
         ...(logger ? { logger } : {}),
       });
       const result = await resolver.resolve(entry);
-      expect(result.errors.map((error) => error.message)).toEqual([]);
+      if (result.errors.length > 0) {
+        throw new Error(result.errors.map((error) => error.message).join('\n'));
+      }
       return { ...result, canonicalAst: result.canonicalAst! };
     },
   };

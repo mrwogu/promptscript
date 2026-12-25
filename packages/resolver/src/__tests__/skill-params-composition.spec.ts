@@ -249,3 +249,46 @@ describe('a type name in a context block of a phase', () => {
     expect(result).not.toContain('TypeExpression');
   });
 });
+
+describe('a phase file which extends the content of a skill with parameters', () => {
+  const files = (extension: string): Record<string, string> => ({
+    [LIB]: skill(),
+    'ph.prs':
+      '@meta { id: "h" syntax: "1.6.0" params: { l?: string } }\n' +
+      '@use ./.promptscript/lib/review\n' +
+      `@extend skills.review { description: "x" language: {{l}} }\n${extension}\n`,
+    'p.prs': ops('./ph'),
+  });
+
+  it('should not ask for a value when the content is replaced', async () => {
+    const result = await outcome(files('@extend skills.review { content: "OWN" }'));
+
+    expect(result).toContain('### Instructions\\nOWN');
+    expect(result).not.toContain('BODY');
+  });
+
+  it('should ask for the value when a text is appended', async () => {
+    const result = await outcome(files('@extend skills.review.content { """MORE""" }'));
+
+    expect(result).toContain('Nothing fills {{l}}');
+  });
+
+  it('should put the appended text after the filled body', async () => {
+    const result = await outcome({
+      ...files('@extend skills.review.content { """MORE""" }'),
+      'p.prs': ops('./ph(l: "py")'),
+    });
+
+    expect(result).toContain('BODY py end.\\n\\nMORE');
+  });
+
+  it('should put a text appended in an import after the body which the entry fills', async () => {
+    const result = await outcome({
+      [LIB]: skill(),
+      'base.prs': `${META}@use ./.promptscript/lib/review\n@extend skills.review.content { """MORE""" }\n`,
+      'p.prs': `${META}@inherit ./base\n@extend skills.review { language: "go" }\n`,
+    });
+
+    expect(result).toContain('BODY go end.\\n\\nMORE');
+  });
+});
