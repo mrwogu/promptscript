@@ -106,6 +106,29 @@ another skill, an `@extend` or an `@override` changes such a property.
 
 See [Sealed Properties](skill-overlays.md#sealed-properties).
 
+## Phases Go Only into the Skills of Their Block
+
+The phases of an inline `@use` in `@skills` also went into the inherited and imported skills, when the
+`@inherit` or `@use` was above the block, and in syntax before `1.5.0` always. Now they go only into the
+skills that the same block names.
+
+To keep the phases in an inherited skill, name it in the block, for example `review: {}`. To name a skill
+from a top-level `@use`, the file needs syntax `1.5.0` or later and the `@use` above the block. When the
+block names no skill, the compiler warns that the inline `@use` has no effect.
+
+The phases of a skill with a `SKILL.md` were lost, because the body of the file replaced them. Now they
+follow the body.
+
+`prs compile` stops when it would write the phases into the `SKILL.md` they were added to. This can happen
+for a skill in `.agents/skills`, which is a source, when a target such as Codex writes its skills there
+too. Move the whole skill folder to `.promptscript/skills/<name>`.
+
+An inline `@use` in `@extend skills` is now composed in syntax before `1.5.0` too, in the file which
+writes it. Before, its phases were missing or went into the skills of the inheriting file, or that file
+failed with `File not found`. Look at the diff of the generated files.
+
+See [Which Skills Get the Phases](skill-composition.md#which-skills-get-the-phases).
+
 ## Import Paths Are Checked More Strictly
 
 An `@` which starts a path segment is now part of the path, so `@company/@org/base` works. Because of

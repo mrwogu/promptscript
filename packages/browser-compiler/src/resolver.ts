@@ -40,6 +40,9 @@ import {
   appendSkillContent,
   blockBodyToContent,
   consumeInlineUses,
+  hasPendingComposition,
+  createPhaseComposer,
+  inlineUseSkillNames,
   getInlineUses,
   isTextContent,
   textList,
@@ -567,7 +570,14 @@ export class BrowserResolver {
     // Legacy phase order resolves inline composition after top-level imports.
     if (!sequentialOperations) {
       const sealed = inheritedSkills(parentBlocks, localBlocks, ast.blocks);
-      ast = await this.resolveComposition(ast, absPath, sources, errors, provenanceEvents);
+      ast = await this.resolveComposition(
+        ast,
+        absPath,
+        sources,
+        errors,
+        provenanceEvents,
+        inlineUseSkillNames(localBlocks, this.logger)
+      );
       errors.push(...findSealedMergeErrors(sealed, ast.blocks, localBlocks));
     }
 
@@ -577,8 +587,18 @@ export class BrowserResolver {
     }
     if (!sequentialOperations) {
       try {
-        ast = this.applyExtends(ast, (extension, previousBlocks, blocks) => {
-          provenanceEvents.push(...extensionEvents(extension, previousBlocks, blocks));
+        ast = await this.applyExtends(ast, async (extension, extensionBlocks, extended) => {
+          provenanceEvents.push(...extensionEvents(extension, extensionBlocks, extended.blocks));
+          if (!hasPendingComposition(extended.blocks)) return extended;
+          const composed = await this.resolveComposition(
+            extended,
+            absPath,
+            sources,
+            errors,
+            provenanceEvents
+          );
+          errors.push(...findSealedMergeErrors(extensionBlocks, composed.blocks, extension));
+          return composed;
         });
       } catch (err) {
         if (err instanceof ResolveError) {
@@ -684,6 +704,12 @@ export class BrowserResolver {
       syntaxFeatures: getSyntaxFeatureUsages(ast),
     };
 
+    const composer = createPhaseComposer(
+      (program, skillNames) =>
+        this.resolveComposition(program, absPath, sources, errors, provenanceEvents, skillNames),
+      errors
+    );
+
     for (const operation of operations) {
       const { blocks: blocksBefore } = result;
       switch (operation.type) {
@@ -701,6 +727,7 @@ export class BrowserResolver {
             { parentWins: true },
             inheritedProvenance
           );
+          result = await composer.composeAgain(result, blocksBefore);
           break;
         case 'UseOperation':
           result = await this.resolveImports(
@@ -728,13 +755,7 @@ export class BrowserResolver {
                 }),
           };
           localBlockNames.add(block.name);
-          result = await this.resolveComposition(
-            result,
-            absPath,
-            sources,
-            errors,
-            provenanceEvents
-          );
+          result = await composer.compose(result, inlineUseSkillNames([block], this.logger));
           errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, [block]));
           break;
         }
@@ -762,13 +783,7 @@ export class BrowserResolver {
               blocks: this.applyExtend(result.blocks, extension),
             };
             provenanceEvents.push(...extensionEvents(extension, result.blocks, result.blocks));
-            result = await this.resolveComposition(
-              result,
-              absPath,
-              sources,
-              errors,
-              provenanceEvents
-            );
+            result = await composer.compose(result);
             errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, extension));
           } catch (error) {
             errors.push(
@@ -818,13 +833,7 @@ export class BrowserResolver {
                 )
               );
             }
-            result = await this.resolveComposition(
-              result,
-              absPath,
-              sources,
-              errors,
-              provenanceEvents
-            );
+            result = await composer.compose(result);
             errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, override));
           } catch (error) {
             errors.push(
@@ -1112,7 +1121,8 @@ export class BrowserResolver {
     absPath: string,
     sources: string[],
     errors: ResolveError[],
-    provenanceEvents: ProvenanceEvent[] = []
+    provenanceEvents: ProvenanceEvent[] = [],
+    skillNames?: ReadonlySet<string>
   ): Promise<Program> {
     try {
       const inlineUses = ast.blocks
@@ -1123,6 +1133,7 @@ export class BrowserResolver {
       ast = await resolveSkillComposition(ast, {
         currentFile: absPath,
         projectRoot: this.projectRoot ?? this.entryDir,
+        skillNames,
         resolvePath: (ref: string, fromFile: string): string => {
           // Build a PathReference-like object matching the parser's shape
           const isRelative = ref.startsWith('./') || ref.startsWith('../');
@@ -1242,29 +1253,26 @@ export class BrowserResolver {
   /**
    * Apply all @extend blocks to resolve extensions.
    */
-  private applyExtends(
+  private async applyExtends(
     ast: Program,
     onExtensionApplied?: (
       extension: ExtendBlock,
       previousBlocks: readonly Block[],
-      blocks: readonly Block[]
-    ) => void
-  ): Program {
-    let blocks = [...ast.blocks];
+      extended: Program
+    ) => Promise<Program>
+  ): Promise<Program> {
+    let result: Program = { ...ast, syntaxFeatures: getSyntaxFeatureUsages(ast) };
 
     for (const ext of ast.extends) {
-      const previousBlocks = blocks;
-      blocks = this.applyExtend(blocks, ext);
-      onExtensionApplied?.(ext, previousBlocks, blocks);
+      const { blocks } = result;
+      const extended = { ...result, blocks: this.applyExtend(blocks, ext) };
+      result = (await onExtensionApplied?.(ext, blocks, extended)) ?? extended;
     }
 
-    blocks = blocks.filter((b) => !b.name.startsWith(IMPORT_MARKER_PREFIX));
-
     return {
-      ...ast,
-      blocks,
+      ...result,
+      blocks: result.blocks.filter((b) => !b.name.startsWith(IMPORT_MARKER_PREFIX)),
       extends: [],
-      syntaxFeatures: getSyntaxFeatureUsages(ast),
     };
   }
 
