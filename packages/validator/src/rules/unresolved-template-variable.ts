@@ -4,9 +4,11 @@ import {
   isPathTokenName,
   SYNTAX_FEATURES,
   TEMPLATE_VARIABLE_PATTERN,
+  TEXT_PARTS,
   type Block,
   type BlockContent,
   type Program,
+  type SourceLocation,
   type Value,
   isParserNode,
 } from '@promptscript/core';
@@ -59,21 +61,94 @@ function withoutPromptText(ast: Program): Program {
   return { ...ast, blocks: ast.blocks.map(strip) };
 }
 
+/** Skill keys which SKILL.md frontmatter can give, parsed next to the raw text of it. */
+const FRONTMATTER_COPIES: ReadonlySet<string> = new Set([
+  'description',
+  'params',
+  'inputs',
+  'outputs',
+  'references',
+  'scripts',
+  'compatibility',
+  'metadata',
+  'allowedTools',
+  'license',
+]);
+
 /** A private copy, so a stray exec or test on the shared export cannot move our lastIndex. */
 function templatePattern(): RegExp {
   return new RegExp(TEMPLATE_VARIABLE_PATTERN.source, TEMPLATE_VARIABLE_PATTERN.flags);
 }
 
+/** The `{{name}}` which a text leaves to be printed. */
+function placeholders(text: string): RegExpExecArray[] {
+  const masked = maskFencedCode(text);
+  // Target path tokens like {{prs.dotDir}} are replaced by every formatter.
+  return [...masked.matchAll(templatePattern())].filter(
+    (match) => masked[match.index - 1] !== '\\' && !isPathTokenName(match[1]!)
+  );
+}
+
+/** The file which a text was written in, when its place is known. */
+function writtenIn(loc: SourceLocation): string | undefined {
+  return loc[TEXT_PARTS]?.[0]?.loc.file;
+}
+
+/** The values of one skill which SKILL.md frontmatter can give, and the raw text of it. */
+function frontmatterValuesOnly(skill: Record<string, Value>): Record<string, Value> {
+  return Object.fromEntries(
+    Object.entries(skill).filter(
+      ([key]) => key === '__rawFrontmatter' || FRONTMATTER_COPIES.has(key)
+    )
+  );
+}
+
+/** The places of the parsed values of one skill which its raw frontmatter holds too. */
+function copiesOfSkill(ast: Program, raw: string): SourceLocation[] {
+  let file: string | undefined;
+  const parsed: SourceLocation[] = [];
+  walkText(ast, (text, loc) => {
+    if (text === raw) file = writtenIn(loc);
+    else parsed.push(loc);
+  });
+  // A value written in another file, such as a .prs one, is no copy. Neither is one
+  // without a place of its own, which shares its location with other texts.
+  return parsed.filter((loc) => file !== undefined && writtenIn(loc) === file);
+}
+
+/**
+ * The parsed values of each skill which its raw frontmatter holds too, each with the
+ * placeholders which the frontmatter is reported for. The frontmatter is what gets printed,
+ * so those are not reported a second time.
+ */
+function frontmatterCopies(ast: Program): Map<SourceLocation, ReadonlySet<string>> {
+  const copies = new Map<SourceLocation, ReadonlySet<string>>();
+  for (const block of ast.blocks.filter((b) => b.name === 'skills')) {
+    const content = block.content;
+    if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') continue;
+    for (const [name, skill] of Object.entries(content.properties)) {
+      if (!isPlainObject(skill)) continue;
+      const raw = skill['__rawFrontmatter'];
+      if (typeof raw !== 'string') continue;
+
+      const reported = new Set(placeholders(raw).map((match) => match[0]));
+      const properties = { [name]: frontmatterValuesOnly(skill) };
+      const alone = { ...block, content: { ...content, properties, listItems: [] } };
+      const program = { ...ast, blocks: [alone], extends: [], overrides: [] };
+      for (const loc of copiesOfSkill(program, raw)) copies.set(loc, reported);
+    }
+  }
+  return copies;
+}
+
 function scan(ctx: RuleContext, program: Program, skipDotted: boolean): void {
+  const copies = frontmatterCopies(program);
   walkText(program, (text, loc, inDefault) => {
     // A default is not printed, so a variable in it is not printed either.
     if (inDefault) return;
-    const masked = maskFencedCode(text);
-    for (const match of masked.matchAll(templatePattern())) {
-      if (masked[match.index - 1] === '\\') continue;
+    for (const match of placeholders(text)) {
+      if (copies.get(loc)?.has(match[0])) continue;
       const name = match[1]!;
-      // Target path tokens like {{prs.dotDir}} are replaced by every formatter.
-      if (isPathTokenName(name)) continue;
       const dotted = name.includes('.');
       if (dotted && skipDotted) continue;
       ctx.report({
