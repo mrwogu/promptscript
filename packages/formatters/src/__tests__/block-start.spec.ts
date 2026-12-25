@@ -102,12 +102,33 @@ describe('ownLine', () => {
 });
 
 describe('a line in brackets whose label is used', () => {
-  it('starts below the label of the field', () => {
-    expect(ownLine('[Version]: 1.2.3\nSee [version].')).toBe('\n\n');
+  it.each([
+    '[Version]: 1.2.3\nSee [version].',
+    '[Version]: 1.2.3\nSee [version][].',
+    '[Version]: 1.2.3\nSee [the text][version].',
+    '[Version]: 1.2.3\nSee ![version].',
+    '[The version]: 1.2.3\nSee [ the\nversion ].',
+  ])('starts below the label of the field for %j', (text) => {
+    expect(ownLine(text)).toBe('\n\n');
+  });
+
+  it('is read in a text with very many lines', { timeout: 60_000 }, () => {
+    const lines = Array.from({ length: 40_000 }, (_, index) => `[v${index}]: 1.${index}`);
+    const uses = lines.map((_, index) => `See [v${index}].`);
+
+    expect(ownLine([...lines, ...uses].join('\n'))).toBe('\n\n');
   });
 
   it.each([
     '[Version]: 1.2.3\nRun `[version]`.',
+    '[Version]: 1.2.3\nRun ``[version] ` a``.',
+    '[Version]: 1.2.3\nA lone `.\n\nRun `[version]`.',
+    '[Version]: 1.2.3\nSee [version](https://a.example).',
+    '[Version]: 1.2.3\nSee [a](b[version]).',
+    '[Version]: 1.2.3\nSee ![version](a.png).',
+    '[Version]: 1.2.3\nSee [version][docs].',
+    '[Version]: 1.2.3\nSee [version][`docs`].',
+    String.raw`[Version]: 1.2.3${'\n'}See \[version].`,
     '[Version]: 1.2.3\n```\n[version]\n```',
     '[Version]: 1.2.3\n    [version]',
     '[Version]: 1.2.3\n<pre>\n[version]\n</pre>',

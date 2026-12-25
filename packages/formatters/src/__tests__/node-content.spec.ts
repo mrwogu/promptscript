@@ -107,6 +107,20 @@ describe('joinValues with a block in the middle', () => {
     expect(joinValues(values)).toBe(expected);
   });
 
+  it.each([
+    [['[a]: /a\n[b]: /b', '[V]: 1.2\nmore'], '[a]: /a\n[b]: /b\n\n\\[V]: 1.2\nmore'],
+    [['- a\n- b', '[V]: 1.2\nmore'], '- a\n- b\n\n\\[V]: 1.2\nmore'],
+    [['- a\n- b', '[V]: 1.2\nSee [v].'], '- a\n- b\n\n[V]: 1.2\nSee [v].'],
+    [['[V]: 1.2', '[a]: /a\nSee [a].'], '\\[V]: 1.2,\n\n[a]: /a\nSee [a].'],
+    [['[V]: 1.2', 'a', '- b\n- c'], '[V]: 1.2, a,\n- b\n- c'],
+    [['[V]: 1.2', 'a'], '[V]: 1.2, a'],
+    [['[a]: /a\n[V]: 1.2', '- b\n- c'], '\\[a]: /a\n[V]: 1.2,\n- b\n- c'],
+    [['Text.\n\n[V]: 1.2', '- a'], 'Text.\n\n[V]: 1.2, - a'],
+    [['Text.\n\n[a]: /a', 'b'], 'Text.\n\n[a]: /a\n\nb'],
+  ])('shows a line in brackets in %j', (values, expected) => {
+    expect(joinValues(values)).toBe(expected);
+  });
+
   it('uses its mark only between texts', () => {
     expect(joinValues(['a', 'b\n\n> c', 'd', 'e'], ';')).toBe('a; b\n\n> c\n\nd; e');
   });

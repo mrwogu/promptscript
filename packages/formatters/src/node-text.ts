@@ -1,5 +1,5 @@
 import { nodeContent as readNode, trimText, type Value } from '@promptscript/core';
-import { endsInBlock, ownLine, plainLine, startsWithLevel } from './block-start.js';
+import { endsInBlock, isHiddenText, ownLine, plainLine, startsWithLevel } from './block-start.js';
 
 export { entriesFirst, nodeText } from '@promptscript/core';
 
@@ -43,7 +43,9 @@ export function joinValues(values: readonly string[], mark = ','): string {
     const written = isBelow ? `\n${below}` : value;
     isInBlock = written.includes('\n') && endsInBlock(written);
   }
-  return joined;
+  // With the next value on a line below, a first value such as `[Version]: 1.2.3` would not show
+  const isApart = joined.startsWith(`${mark}\n`, first.length);
+  return isApart && isHiddenText(first) ? `\\${joined}` : joined;
 }
 
 /** A text behind another one, on the same line when it can be there. */
