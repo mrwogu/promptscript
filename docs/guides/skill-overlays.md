@@ -69,7 +69,8 @@ Keep these limits in mind:
   reports them as PS045, except in code spans, fenced blocks and escaped `\{{`.
 - `prs compile` stops with an error, also with `--force`, when it would write an appended text or the phases
   of an inline `@use` into the `SKILL.md` it was read from. A project with such a text, which was ignored before, must
-  move the whole skill folder, with its resources, to `.promptscript/skills/<name>/`.
+  move the whole skill folder, with its resources, to `.promptscript/skills/<name>/`. When a target's
+  `skillBaseDir` is that folder, change the `skillBaseDir` too.
 
 ## Resolution Order
 
@@ -305,7 +306,8 @@ sealed property. When the sealed content comes from a `SKILL.md` with `params`, 
 pass their values.
 
 The phases of an [inline `@use`](skill-composition.md) follow the same rule. They stop with this error
-when the block names an inherited or imported skill that seals `content` or `allowedTools`. A skill which
+when the block names an inherited or imported skill that seals `content`, or seals `allowedTools` and a
+phase changes its value. A skill which
 seals its own values in the same file still gets the phases, also after the body of its `SKILL.md`.
 
 ### Rules

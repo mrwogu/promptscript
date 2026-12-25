@@ -129,6 +129,8 @@ When this sub-skill is composed, its `@knowledge` and `@restrictions` appear und
 
 All existing `@use` features work inside skill blocks:
 
+<!-- playground-link-skip -->
+
 ```promptscript
 @skills {
   ops: {
@@ -149,12 +151,6 @@ All existing `@use` features work inside skill blocks:
 }
 ```
 
-<!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH344AGtoKGVAq0M0ODDq4OCpOEZqCDQsCDYUkAAFV3E3Ri6jZjQYNVHWODzgwtY4vgAlGChsCAA3O0xcOP43ODsKAHo0HAwjuBOcGAwoXABaVoxFt+C+AHUTHHsMNSEHFo+0OxzOFyuJyw7Q0MAAFEdtu0sI5em0TBBGPcIgBKIo1L4-MRQCCXXhwqRAkgQVgGc6XOysUgwPE1A5HXinemQlhSR6QQhiZQYNxYZgC-EfXirdRKaGOP57NmggRwC7UaTghnXEhsEzMdqsdQ+fIgfJ0dDYPCIEDc+A3O4PHDPLGsKi0EAMFjsThYHi8ADKbjQ5Ag0lk8lsvCIpHIdmoHmUtw1FF4ADlmFg-tQs+KFLdeOJmIw3FoRNM6GJPLxWJmxLwNfc-oxSrCKMVAQE4hBQuFbRD7bd7k8XosQHE4AkRMk++ksrlxzVqYQaWFoW4YCbinARJ5-uIqnFeTAwsgIn11owYDhmFApNRZLvxPuIgBdOIcHc09Sn8+X6+3vej6vM+1DeCA74FMUGo7u0IzdDMvCNLwjx9heGBXjed6TA28DQpi0x5Ka5qWrg+B2tc+FtjQ9BMGwHBcDafBBiGJLhnI+Z2DG0TxomvDJjAqYZlmmA5oYYCcYWxalr6GxsJWIE1nWoiNlAzatuogkdv4SHdr2EQUVCMKaXM8SJDOaSZDkpnLquCgJpuNSiaQ9S6TUwSIpMJiOAA-GEsHfrwAC8fbcXGpkLAsJRPvuh41Mev79P+WFATuIEvhBH54d+iXoZhgE4Wle5gW+W6+DB+HwWwcXBKhf4YQB2EPhVcGEYuxEWraVrkQO1zHvyECEO6tHegxfpMYGwahuxkYFmFsANnxAlCXWom5hJUZFiWZZyawCnVrWWYqY66lttpIhucEPa9IZ-USouHlTkkvRztZD28LZrBrg5ZXRelYE1TozBSLlyUFQ+RWgeBkHBJ+XRGqDDUpYVMUlZlUHlXhrUIYDdVJUj4O4QFVVjiaZqdbs1ogCU6qaoZuqsPqhrqMNnp0T6jEgMxU1sTIHFRvNvGIct6arf862SVtMmJBWVYyId9aqadmntr4naXSEvQ0-8dO9ScDNM9+pmTuZL1WQucSfd9G6-ZDsUawlvBnvj+VNcBxXQ1lX4I079Wu6lqOexj-AtQROMa3jeWNUBock0RZqvgwvrUI4+CC6zDBInACH4KkZpAA" target="_blank" rel="noopener noreferrer">
-  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
-</a>
-<!-- playground-link-end -->
-
 Params passed to a composed phase are bound against the `params` declared in the phase's `@meta`. Declared defaults apply when an argument is omitted, and `{{name}}` is replaced in the phase's skill content, `@restrictions`, `@knowledge` and `@standards`. An unknown argument, a value of the wrong type, or a required param with no default and no argument is a compile error.
 
 ## Which Skills Get the Phases
@@ -164,6 +160,8 @@ the block does not name does not change.
 
 To add phases to an inherited skill, name it in the block:
 
+<!-- playground-link-skip -->
+
 ```promptscript
 @inherit @company/base
 
@@ -172,12 +170,6 @@ To add phases to an inherited skill, name it in the block:
   @use ./phases/security-check
 }
 ```
-
-<!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH34IVhwYahMBXUxWRwB6ACMMOBgi3zgAa2goZUCrXmoYADcIGHMw4EKB-jdW3gp6tBwW+HrWxjdKrEcAWkZyxk6ffJB8unRsPEQQfhqMOqbVqloQBhZ2TiweXgBlNzQ5DGMjkCnKvCIpHIdmoHmU5SGFF4ADlmFh7BhqOjmGAwXZxMxNloRFgIGw6GJPLxWGixIMYBgoBijhoYBRikIRLx+sEIKFwrd7o9mq08sE4AkRMkBeksrkQHESBBCKUwlhYW0CsU4CJPJjxH04iwpGFkBEAApQDCMGA4ZhQKTUWS68T6iIAXTiHB1pXUpotVptdodFWdD1d1G8IE9Wt8Qx1lUYpLYhoGuwFluttvtjvpCYgSbJrDyp3Ol1w+GWqzg6xgm22ewOdc6L3oTDYHC4Nz4-0BUGBsnktghUWhgzhvARbJRtMwWMMuOHBKJX2wRYp4eptNEQ0ZzM6rPZvk5ATifJSICrrRrGy2Jkbh2OCoGEsS0rSmRyYt4SpVrDVGonNqLr6qmwTGjA-ogJmQY5qGOrhm60ZevApKsH6vBmtBgbZiGToIXqkYekBcaoYmyasGBvDpgGWbBrm8bqgWFElmc7oMF81COPgkLRGyNBtsMFRwEW+CpGcQA" target="_blank" rel="noopener noreferrer">
-  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
-</a>
-<!-- playground-link-end -->
 
 The `@inherit` can be above or below the block. In both cases the phases follow the content of the
 inherited skill.
