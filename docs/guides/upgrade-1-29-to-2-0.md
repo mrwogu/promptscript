@@ -16,7 +16,7 @@ fixes until you update them.
 | [Some lockfiles need `prs lock` once](#some-lockfiles-need-prs-lock-once)                     | your project has its own `@skills` block and imports a registry skill with `references`                        |
 | [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory) | you keep skills, commands or agents in `.agents` or in your `universalDir`                                     |
 | [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)         | an `@extend` writes fields into a value which can only be text, such as `content` of a skill                   |
-| [A seal holds for a local skill](#a-seal-holds-for-a-local-skill)                             | your `@skills` block has a skill with the name of an inherited or imported skill with `sealed`                 |
+| [A seal holds for a local skill](#a-seal-holds-for-a-local-skill)                             | your project has a skill or a `SKILL.md` with the name of an inherited or imported skill with `sealed`         |
 | [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)             | an import has a version behind a `/`, or your files use syntax `1.6.0` or later                                |
 | [Statements in registry files take effect](#statements-in-registry-files-take-effect)         | you import a `.prs` file from a Git repository and it has its own `@use`, `@inherit`, `@extend` or `@override` |
 
@@ -105,6 +105,11 @@ With `sealed: true` a local skill also cannot add a property that can be sealed 
 skill does not have, such as `trigger`. A name in `sealed` which is a parameter needs a value before
 another skill, an `@extend` or an `@override` changes such a property.
 
+The same error stops an `@inherit` below a `@use` which changes a sealed property, and a `SKILL.md` of
+your project which changes it or leaves it out. This is also for a skill with `content` and `sealed` in
+your own `.prs` file. Before, the `SKILL.md` won there. Write the sealed value in the `SKILL.md`, remove
+that file, or remove the property from `sealed`.
+
 See [Sealed Properties](skill-overlays.md#sealed-properties).
 
 ## Import Paths Are Checked More Strictly
@@ -138,6 +143,10 @@ When these files import other repositories and your project has a lockfile, `prs
 
 The registry cache has a new folder, so repositories are fetched once more. Without access to the
 network, run `prs vendor sync` before you update.
+
+A link in a registry folder which leads out of the folder is refused, also when the folder is no Git
+checkout. When the folder lies inside your project, its links can lead to any file of the project. Copy
+the linked file into the folder, or link the whole registry folder instead.
 
 A registry address which starts with the name of a Git remote helper, such as
 `http::https://host/owner/repo`, is refused. Write `https://host/owner/repo` instead.

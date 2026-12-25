@@ -187,21 +187,27 @@ describe('a registry checkout: reads only files of the registry', () => {
     expect(output).not.toContain(KEPT);
   });
 
-  it('should follow the links of a registry folder which is no checkout', async () => {
+  it('should keep the links of a registry folder which is no checkout in it', async () => {
     const plain = join(root, 'plain');
-    write(root, { 'shared/a.prs': `${META}\n@context { shared: "1" }` });
-    mkdirSync(join(plain, '@company'), { recursive: true });
-    symlinkSync(join(root, 'shared/a.prs'), join(plain, '@company/a.prs'));
+    write(plain, { 'shared/a.prs': `${META}\n@context { shared: "1" }` });
+    mkdirSync(join(plain, '@company/x'), { recursive: true });
+    symlinkSync('../shared/a.prs', join(plain, '@company/a.prs'));
+    symlinkSync(join(root, 'elsewhere.md'), join(plain, '@company/c.md'));
+    symlinkSync(join(root, 'elsewhere.md'), join(plain, '@company/x/SKILL.md'));
     symlinkSync(join(checkout, '.git/notes.md'), join(plain, '@company/b.md'));
     const options = { registryPath: plain, registries: undefined };
 
     const allowed = await resolve('@use @company/a', options);
     const refused = await resolve('@use @company/b.md', options);
+    const outside = await resolve('@use @company/c.md', options);
+    const folder = await resolve('@use @company', options);
 
     expect(allowed.errors).toBe('');
     expect(allowed.output).toContain('"1"');
     expect(refused.errors).toContain('not a file of the registry');
-    expect(refused.output).not.toContain(KEPT);
+    expect(outside.errors).toContain('not a file of the registry');
+    expect(folder.errors).not.toBe('');
+    expect(refused.output + outside.output + folder.output).not.toContain(KEPT);
   });
 
   it.each(['.promptscript-git', '.GIT', 'sub/.promptscript-git'])(
@@ -272,10 +278,11 @@ describe('a registry checkout: reads only files of the registry', () => {
     it('should read its files, also through links, in a project under Git', async () => {
       write(project, {
         '.git/notes.md': skill('notes') + KEPT,
-        'registry/@company/a.prs': `${META}\n@context { a: "1" }`,
+        'registry/@company/a.prs': `${META}\n@use ../../shared/a\n`,
+        'shared/a.prs': `${META}\n@context { a: "1" }`,
+        'shared/b.prs': `${META}\n@context { b: "2" }`,
       });
-      write(root, { 'shared/b.prs': `${META}\n@context { b: "2" }` });
-      symlinkSync(join(root, 'shared/b.prs'), join(project, 'registry/@company/b.prs'));
+      symlinkSync('../../shared/b.prs', join(project, 'registry/@company/b.prs'));
       symlinkSync(join(project, '.git/notes.md'), join(project, 'registry/@company/c.md'));
 
       const own = await resolve('@use @company/a', local());
@@ -287,6 +294,26 @@ describe('a registry checkout: reads only files of the registry', () => {
       expect(linked.output).toContain('"2"');
       expect(refused.errors).toContain('not a file of the registry');
       expect(refused.output).not.toContain(KEPT);
+    });
+
+    it('should not follow its links out of the project', async () => {
+      mkdirSync(join(project, 'registry/@company'), { recursive: true });
+      symlinkSync(join(root, 'elsewhere.md'), join(project, 'registry/@company/a.md'));
+
+      const { errors, output } = await resolve('@use @company/a.md', local());
+
+      expect(errors).toContain('not a file of the registry');
+      expect(output).not.toContain(KEPT);
+    });
+
+    it('should read a folder which is a link out of the project', async () => {
+      write(root, { 'real/@company/a.prs': `${META}\n@context { a: "1" }` });
+      symlinkSync(join(root, 'real'), join(project, 'registry'));
+
+      const { errors, output } = await resolve('@use @company/a', local());
+
+      expect(errors).toBe('');
+      expect(output).toContain('"1"');
     });
 
     it('should keep the rules of a checkout which is inside the project', async () => {

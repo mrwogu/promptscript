@@ -4019,6 +4019,9 @@ describe('skillsAddCommand frontmatter validation', () => {
       skipValidation: true,
     });
 
+    expect(mockReadFile.mock.calls.filter(([path]) => String(path).endsWith('SKILL.md'))).toEqual(
+      []
+    );
     expect(mockValidateSkillFrontmatter).not.toHaveBeenCalled();
     expect(mockWriteFile).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(1);

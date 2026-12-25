@@ -22,12 +22,15 @@ import {
   reconcileBlockBody,
   replacedText,
   ResolveError,
+  SKILL_REPLACE_PROPERTY_NAMES,
+  sealedProperties,
   stripFrontmatterMarkerLines,
   stripLeadingHtmlMarker,
   valueToText,
   valueNodeToValue,
   isTextContent,
   findNodeOfType,
+  findSealedFileErrors,
   isNodeOfType,
   textField,
 } from '@promptscript/core';
@@ -2152,6 +2155,8 @@ export interface NativeSkillOptions {
   deferParams?: boolean;
   /** The arguments of a `@use` or `@inherit` can still fill a `{{template}}`. */
   deferTemplates?: boolean;
+  /** The entry file reads the same SKILL.md files again, so it reports one which changes a seal. */
+  deferSealErrors?: boolean;
   /** The file is composed with an inline `@use`, which takes one of its skills. */
   composed?: boolean;
   /**
@@ -2793,6 +2798,11 @@ function isWrittenOutside(node: ValueNode | undefined, file: string): boolean {
   return isText && written.file !== file;
 }
 
+/** Whether a value, when there is one, is written in the given file and not merged from others. */
+function isWrittenOnlyIn(node: ValueNode | undefined, file: string): boolean {
+  return node === undefined || (node.loc.file === file && !isWrittenOutside(node, file));
+}
+
 /** Where the text of a value is written, which can differ from the place of the value. */
 function writtenLoc(node: ValueNode): SourceLocation {
   return node.loc[TEXT_PARTS]?.[0]?.loc ?? node.loc;
@@ -2804,6 +2814,122 @@ function nativeSkillFile(skill: Record<string, Value>): string | null {
   if (typeof content !== 'object' || content === null || Array.isArray(content)) return null;
   const loc = (content as { loc?: { file?: unknown } }).loc;
   return typeof loc?.file === 'string' && basename(loc.file) === 'SKILL.md' ? loc.file : null;
+}
+
+type SkillValues = Record<string, Value>;
+
+/** Whether a SKILL.md has another body than the sealed content of a skill. */
+function isOtherBody(skill: SkillValues, body: string, file: string): boolean {
+  if (skill['content'] === undefined || nativeSkillFile(skill) === file) return false;
+  if (!sealedProperties(skill['sealed']).has('content')) return false;
+  return !isSameText(skill['content'], body);
+}
+
+/** The properties of a skill which can be sealed, those only its raw frontmatter has included. */
+function replaceValues(skill: SkillValues, rawFrontmatter?: unknown): SkillValues {
+  const frontmatter = frontmatterValues(rawFrontmatter);
+  const values = SKILL_REPLACE_PROPERTY_NAMES.map((name) => [
+    name,
+    skill[name] ?? (name === 'content' ? undefined : frontmatter[frontmatterKey(name)]),
+  ]);
+  return Object.fromEntries(values.filter(([, value]) => value !== undefined)) as SkillValues;
+}
+
+function frontmatterKey(property: string): string {
+  return property.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+}
+
+/** The values of a skill which are not from the given SKILL.md. */
+function valuesOutside(
+  skill: SkillValues,
+  file: string,
+  nodeOf: (key: string) => ValueNode | undefined
+): SkillValues {
+  const values = Object.entries(replaceValues(skill)).filter(
+    ([key]) => key !== 'content' && nodeOf(key)?.loc.file !== file
+  );
+  return Object.fromEntries(values);
+}
+
+const NEUTRAL_VALUES: readonly [string, (value: Value) => boolean][] = [
+  ['trigger', () => true],
+  ['license', () => true],
+  ['userInvocable', (value) => value === true],
+  ['disableModelInvocation', (value) => value === false],
+];
+
+function isSameText(left: Value | undefined, right: Value | undefined): boolean {
+  const [a, b] = [left, right].map((value) => textField(value)?.replaceAll('\r\n', '\n').trim());
+  return a !== undefined && a === b;
+}
+
+/** The tools of a text like `Read, Bash(git log)`. A space inside brackets does not end a name. */
+function splitTools(text: string): string[] {
+  const names = [''];
+  let depth = 0;
+  for (const char of text) {
+    if (char === '(') depth += 1;
+    if (char === ')') depth -= 1;
+    if (depth <= 0 && /[\s,]/.test(char)) names.push('');
+    else names[names.length - 1] += char;
+  }
+  return names.filter(Boolean);
+}
+
+/** The names of tools, which SKILL.md can have in one text and a merge of layers can repeat. */
+function toolNames(value: Value | undefined): string {
+  const names = Array.isArray(value)
+    ? value.map((name) => String(textField(name)).replace(/,$/, ''))
+    : splitTools(textField(value) ?? '');
+  return JSON.stringify([...new Set(names)].sort((a, b) => a.localeCompare(b)));
+}
+
+/**
+ * The values which the formatters print after a SKILL.md is read. They copy its frontmatter, so a
+ * property of a .prs file has no effect there, apart from the description.
+ */
+function printedValues(before: SkillValues, updated: SkillValues, body: string): SkillValues {
+  const raw = updated['__rawFrontmatter'];
+  const values = raw === undefined ? { ...before } : replaceValues({}, raw);
+  for (const name of ['content', 'description']) {
+    if (updated[name] !== undefined) values[name] = updated[name];
+  }
+  // The same text is no change with its params filled, or with the line ends of Windows
+  const { content, allowedTools } = before;
+  if ([body, values['content']].some((text) => isSameText(content, text))) {
+    values['content'] = content!;
+  }
+  if (allowedTools !== undefined && toolNames(allowedTools) === toolNames(values['allowedTools'])) {
+    values['allowedTools'] = allowedTools;
+  }
+  // No output has these, or the output is the same without them
+  for (const [name, isNeutral] of NEUTRAL_VALUES) {
+    if (values[name] === undefined && before[name] !== undefined && isNeutral(before[name])) {
+      values[name] = before[name];
+    }
+  }
+  return values;
+}
+
+/**
+ * The errors for a SKILL.md which changes a sealed property of a skill. A skill without content
+ * takes it from the file, with each property which it does not have.
+ */
+function sealedChanges(
+  name: string,
+  before: SkillValues,
+  sealed: Value,
+  updated: SkillValues,
+  body: string,
+  file: string
+): ResolveError[] {
+  const printed = printedValues(before, updated, body);
+  const added =
+    before['content'] === undefined
+      ? Object.keys(printed).filter((property) => before[property] === undefined)
+      : [];
+  const taken = Object.fromEntries(added.map((property) => [property, printed[property]!]));
+  return findSealedFileErrors(name, { ...before, ...taken, sealed }, { ...printed, sealed }, file);
 }
 
 /** A file in a skills directory reads its skills from beside it, and discovers none. */
@@ -2992,6 +3118,9 @@ export async function resolveNativeSkills(
 
     const skillObj = skillValue as Record<string, Value>;
 
+    const registryCandidate = resolve(registryPath, '@skills', skillName, 'SKILL.md');
+
+    let isFallback = false;
     // Try to find native SKILL.md
     const skillMdPath: string | null = isSkillsDir
       ? resolve(sourceDir, skillName, 'SKILL.md')
@@ -3005,8 +3134,6 @@ export async function resolveNativeSkills(
           const copy = copyPaths.get(skillName);
           const universalCandidate =
             universalSkillsDir && !copy ? resolve(universalSkillsDir, skillName, 'SKILL.md') : null;
-          const registryCandidate = resolve(registryPath, '@skills', skillName, 'SKILL.md');
-
           if (localCandidate && (await fileExists(localCandidate))) return localCandidate;
           // A generated file is no source, so it must not hide the registry.
           if (
@@ -3018,6 +3145,7 @@ export async function resolveNativeSkills(
           // A skill already read from a SKILL.md (for example by an inherited
           // project) is read again from that file, so this project's arguments
           // and shared files apply. The registry does not outrank it.
+          isFallback = true;
           const other = nativeSkillFile(skillObj) ?? registryCandidate;
           // The copy is the last source left, unless the file writes the skill itself.
           const writesContent = skillObj['content'] !== undefined;
@@ -3025,6 +3153,8 @@ export async function resolveNativeSkills(
           return other;
         })();
 
+    const isRegistry = skillMdPath === registryCandidate;
+    const isProjectFile = !isSkillsDir && !isRegistry && !isFallback;
     const found = skillMdPath ? await fileExists(skillMdPath) : false;
     if (!found && isWrittenInPrs(skillObj)) options?.onInlineSkill?.(skillName);
 
@@ -3055,6 +3185,13 @@ export async function resolveNativeSkills(
         options?.onSkillSource?.(skillMdPath, skillName, appendedContent(skillObj) !== undefined);
         const parsed = parseSkillMd(rawContent, skillMdPath);
         const frontmatterLocations = getSkillFrontmatterLocations(parsed);
+
+        // The registry is a fallback, so a param of its file must not stop a skill which seals its own
+        if (isRegistry && isOtherBody(skillObj, parsed.content, skillMdPath)) {
+          logger.verbose(`Ignoring SKILL.md for sealed skill '${skillName}': ${skillMdPath}`);
+          if (isWrittenInPrs(skillObj)) options?.onInlineSkill?.(skillName);
+          continue;
+        }
 
         // Update skill with native content
         const updatedSkill: Record<string, Value> = { ...skillObj };
@@ -3129,6 +3266,47 @@ export async function resolveNativeSkills(
         // Set license from SKILL.md frontmatter if present
         if (parsed.license !== undefined && !skillObj['license']) {
           updatedSkill['license'] = parsed.license;
+        }
+
+        const sealed = skillObj['sealed'];
+        const source = nativeSkillFile(skillObj);
+        let sealError: ResolveError | undefined;
+        if (sealed !== undefined) {
+          const isSameFile = source === skillMdPath;
+          // A file can seal what the SKILL.md beside it gives, and a file of an import is read as it is
+          const isTrusted = isSameFile
+            ? !isProjectFile
+            : isSkillsDir &&
+              ['sealed', 'content'].every((key) =>
+                isWrittenOnlyIn(valueNode(skillName, key), sourceFile)
+              );
+          const isCopy =
+            !isSameFile &&
+            source !== null &&
+            isSameText(await readSkillFile(source, logger), rawContent);
+          const before = isSameFile
+            ? valuesOutside(skillObj, skillMdPath, (key) => valueNode(skillName, key))
+            : replaceValues(skillObj, skillObj['__rawFrontmatter']);
+          if (!isTrusted && !isCopy) {
+            [sealError] = sealedChanges(
+              skillName,
+              before,
+              sealed,
+              updatedSkill,
+              parsed.content,
+              skillMdPath
+            );
+          }
+        }
+        if (sealError) {
+          // An import can still leave the skill out, so only the entry file reports it. The registry
+          // is a fallback, and the project may not be able to change it.
+          const isLater = options?.deferSealErrors === true && !isSkillsDir && !composed;
+          if (!isRegistry && !isLater) throw sealError;
+          logger.verbose(`Ignoring SKILL.md for sealed skill '${skillName}': ${skillMdPath}`);
+          frontmatterUpdates.delete(skillName);
+          if (isWrittenInPrs(skillObj)) options?.onInlineSkill?.(skillName);
+          continue;
         }
 
         if (frontmatterLocations) {

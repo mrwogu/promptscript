@@ -29,6 +29,22 @@ describe('sealed when a skill is merged by name in the browser', () => {
     });
   });
 
+  it.each<[string, string, string[]]>([
+    ['sealed: "content"', '@inherit ./other\n', [CONTENT]],
+    ['sealed: "content"', '@skills { s: { sealed: "description" } }\n', []],
+  ])('should check a base with %s and %s', async (sealed, change, expected) => {
+    const meta = '@meta { id: "t" syntax: "1.7.0" }\n';
+    const fs = new VirtualFileSystem({
+      'base.prs': meta + BASE.replace('sealed: ["content"]', sealed),
+      'other.prs': meta + '@skills { s: { description: "d" content: "n" } }\n',
+      'project.prs': `${meta}@use ./base\n${change}`,
+    });
+
+    const { errors } = await new BrowserResolver({ fs }).resolve('project.prs');
+
+    expect(errors.map(({ message }) => message)).toEqual(expected);
+  });
+
   const PHASE = '@skills { phase: { description: "p" content: "p" } }\n';
   const COMPOSED = '@skills {\n  t: { description: "t" content: "t" }\n  @use ./phase\n}\n';
   const OWN = '@skills {\n  s: { description: "d" content: "c" sealed: true }\n  @use ./phase\n}\n';
