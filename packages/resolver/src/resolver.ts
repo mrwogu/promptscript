@@ -2141,12 +2141,14 @@ export class Resolver {
     let resolvingFile: string | undefined;
 
     try {
-      const importer = [...context.resolving].at(-1) ?? '';
-      const origin = context.registryFiles.get(importer);
-      const from =
-        origin &&
-        `${relative(origin.root, importer).split(sep).join('/')} in ${redactRepoUrl(origin.repoUrl)}`;
-      await this.options.onRegistryImport?.(repoUrl, version, from);
+      if (this.options.onRegistryImport) {
+        const importer = [...context.resolving].at(-1) ?? '';
+        const origin = context.registryFiles.get(importer);
+        const from =
+          origin &&
+          `${relative(origin.root, importer).split(sep).join('/')} in ${redactRepoUrl(origin.repoUrl)}`;
+        await this.options.onRegistryImport(repoUrl, version, from);
+      }
 
       // Check lockfile for pinned commit
       const lockEntry = findLockedDependency(this.options.lockfile?.dependencies ?? {}, repoUrl, {
