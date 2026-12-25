@@ -346,6 +346,10 @@ prs hooks uninstall cursor
 Installed integrations run compilation after supported AI tool edit events and protect generated
 files from direct tool writes. Use `prs compile --watch` for changes from a general-purpose editor.
 
+Your other entries in a hooks or settings file are kept. A byte order mark is ignored. `install`
+and `uninstall` stop without a change when the file is not a JSON object, or when `hooks` is not
+an object or one of the events which they manage is not a list.
+
 ---
 
 ### prs compile

@@ -1,0 +1,107 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { hooksCommand } from '../hooks.js';
+
+const PRS_HOOK = { hooks: [{ type: 'command', command: 'prs hook pre-edit' }] };
+
+describe('prs hooks with a settings file of the user', () => {
+  const originalCwd = process.cwd();
+  let directory: string;
+
+  const file = (path: string): string => join(directory, path);
+  const write = async (path: string, content: string): Promise<void> => {
+    await mkdir(dirname(file(path)), { recursive: true });
+    await writeFile(file(path), content);
+  };
+  const printed = (): string => vi.mocked(console.error).mock.calls.join('\n');
+
+  beforeEach(async () => {
+    directory = await realpath(await mkdtemp(join(tmpdir(), 'prs-hooks-file-')));
+    process.chdir(directory);
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+
+  afterEach(async () => {
+    process.chdir(originalCwd);
+    process.exitCode = undefined;
+    vi.restoreAllMocks();
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it.each([
+    ['claude', '.claude/settings.json', { hooks: 'mine' }, '"hooks" is not an object'],
+    ['gemini', '.gemini/settings.json', { hooks: ['mine'] }, '"hooks" is not an object'],
+    ['cursor', '.cursor/hooks.json', { hooks: null }, '"hooks" is not an object'],
+    [
+      'claude',
+      '.claude/settings.json',
+      { hooks: { PreToolUse: { mine: true } } },
+      '"hooks.PreToolUse" is not a list',
+    ],
+    [
+      'windsurf',
+      '.windsurf/hooks.json',
+      { hooks: { post_write_code: 'mine' } },
+      '"hooks.post_write_code" is not a list',
+    ],
+    [
+      'factory',
+      '.factory/hooks.json',
+      { PostToolUse: 'mine' },
+      '"hooks.PostToolUse" is not a list',
+    ],
+  ])('should not replace a value on install: %s %s', async (tool, path, settings, problem) => {
+    const before = JSON.stringify(settings);
+    await write(path, before);
+
+    await hooksCommand('install', tool);
+
+    expect(process.exitCode).toBe(1);
+    expect(printed()).toContain(problem);
+    expect(await readFile(file(path), 'utf8')).toBe(before);
+  });
+
+  it.each([
+    ['a list', { hooks: [PRS_HOOK] }],
+    ['an event which is not a list', { hooks: { PreToolUse: [PRS_HOOK], PostToolUse: 'mine' } }],
+  ])('should not replace a value on uninstall: %s', async (_, settings) => {
+    const before = JSON.stringify(settings);
+    await write('.claude/settings.json', before);
+
+    await hooksCommand('uninstall', 'claude');
+
+    expect(process.exitCode).toBe(1);
+    expect(await readFile(file('.claude/settings.json'), 'utf8')).toBe(before);
+  });
+
+  it('should install into and uninstall from a file with a byte order mark', async () => {
+    await write('.claude/settings.json', '\uFEFF{"model":"mine"}');
+
+    await hooksCommand('install', 'claude');
+    const installed = await readFile(file('.claude/settings.json'), 'utf8');
+    await write('.claude/settings.json', `\uFEFF${installed}`);
+    await hooksCommand('uninstall', 'claude');
+
+    expect(process.exitCode).toBeUndefined();
+    expect(installed).toContain('prs hook pre-edit');
+    const after = JSON.parse(await readFile(file('.claude/settings.json'), 'utf8')) as object;
+    expect(after).toMatchObject({ model: 'mine', hooks: { PreToolUse: [], PostToolUse: [] } });
+  });
+
+  it.each(['install', 'uninstall'])(
+    'should leave a file with a comment as it is on %s',
+    async (action) => {
+      const before = '{ // mine\n "model": "x" }';
+      await write('.claude/settings.json', before);
+
+      await hooksCommand(action, 'claude');
+
+      expect(process.exitCode).toBe(1);
+      expect(printed()).toContain('it is not valid JSON');
+      expect(await readFile(file('.claude/settings.json'), 'utf8')).toBe(before);
+    }
+  );
+});
