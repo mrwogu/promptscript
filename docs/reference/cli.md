@@ -1991,6 +1991,10 @@ prs lock
 prs lock --dry-run
 ```
 
+`prs lock` follows inline `@use` imports in `@skills`, `@extend skills`, `@extend skills.<name>`,
+and `@override skills`. If an import points to a local file, the scanner follows that file's
+imports and pins its remote dependencies.
+
 `prs lock` fails without writing when a remote dependency cannot be resolved. Commit
 `promptscript.lock` to version control.
 

@@ -10,6 +10,7 @@ import {
   redactUrl,
 } from '@promptscript/resolver';
 import {
+  blockBodyToContent,
   ParseError,
   ResolveError,
   type PathReference,
@@ -182,10 +183,20 @@ export async function collectRemoteImports(
     }
     if (!ast) return;
 
-    const inlineUses = ast.blocks.flatMap((block) =>
-      block.name === 'skills' &&
-      (block.content.type === 'ObjectContent' || block.content.type === 'MixedContent')
-        ? (block.content.inlineUses ?? [])
+    const skillContents = [
+      ...ast.blocks.filter((block) => block.name === 'skills').map((block) => block.content),
+      ...ast.extends
+        .filter(({ targetPath }) => targetPath === 'skills' || targetPath.startsWith('skills.'))
+        .map((extension) => extension.content),
+      ...(ast.overrides ?? []).flatMap(({ targetPath, replacement }) =>
+        targetPath === 'skills' && replacement.type === 'BlockReplacement'
+          ? [blockBodyToContent(replacement.body)]
+          : []
+      ),
+    ];
+    const inlineUses = skillContents.flatMap((content) =>
+      content.type === 'ObjectContent' || content.type === 'MixedContent'
+        ? (content.inlineUses ?? [])
         : []
     );
     const paths = [
