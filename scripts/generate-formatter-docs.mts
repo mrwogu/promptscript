@@ -577,6 +577,30 @@ function generatePromptTargetPage(f: FormatterInfo): string {
   ].join('\n');
 }
 
+/** Text a target page adds below its MCP and hooks table. */
+const INTEGRATION_NOTES: Record<string, string> = {
+  codex: [
+    'An agent that names `@mcpServers` entries gets them as `[mcp_servers.<name>]`',
+    'tables in its `.codex/agents/<name>.toml`. `enabledTools` and `disabledTools`',
+    'are written as `enabled_tools` and `disabled_tools`, `disabled: true` as',
+    '`enabled = false`, and `timeoutMs` as both `startup_timeout_sec` and',
+    '`tool_timeout_sec`, in seconds.',
+    '',
+    'The `headers` of an `http` or `sse` server are written like this:',
+    '',
+    '| Header value | Codex key |',
+    '|--------------|-----------|',
+    '| `Authorization: "Bearer ${NAME}"` | `bearer_token_env_var = "NAME"` |',
+    '| `"${NAME}"` as the whole value | `env_http_headers` |',
+    '| Any other value | `http_headers` |',
+    '',
+    'Codex does not expand variables in `http_headers`. A value there with another',
+    'reference, such as `$NAME` or `${NAME:-default}`, is sent as text and reported',
+    'with `PS4003`. PromptScript reads no environment variable. The `headers` of a',
+    '`stdio` server are omitted with `PS4003`.',
+  ].join('\n'),
+};
+
 /** Full page for a target without a hand-written page. */
 function generateTargetPage(f: FormatterInfo): string {
   if (f.tier === 'prompt') return generatePromptTargetPage(f);
@@ -627,7 +651,7 @@ function generateTargetPage(f: FormatterInfo): string {
     '',
     '## MCP and Hooks',
     '',
-    generateIntegrations(f) + hookDocs,
+    [generateIntegrations(f), INTEGRATION_NOTES[f.name]].filter(Boolean).join('\n\n') + hookDocs,
     '',
     '## Supported Features',
     '',

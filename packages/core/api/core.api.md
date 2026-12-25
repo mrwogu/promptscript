@@ -56,6 +56,9 @@ export interface AgentProvenance {
 }
 
 // @internal
+export function appendSkillContent(target: Block, merged: BlockContent, path: readonly string[], ext: ExtendBlock): BlockContent;
+
+// @internal
 export function appendSkillList(base: Value | undefined, ext: Value, logger?: Pick<Logger, 'warn'>): string[] | undefined;
 
 // @internal
@@ -592,6 +595,9 @@ export function composeSkill(skill: Record<string, Value>, phases: readonly Reso
 
 // @internal
 export function consumeInlineUses(ast: Program): Program;
+
+// @internal
+export function contentBesideEntries(body: BlockBody | undefined, content: BlockContent, base: BlockContent, path: readonly string[], joinsItems?: boolean): BlockContent;
 
 // @public
 export type ContentRuleCheck = 'blocked-patterns' | 'suspicious-urls' | 'authority-injection' | 'obfuscated-content' | 'unicode-security' | 'PS005' | 'PS010' | 'PS011' | 'PS012' | 'PS014';
@@ -2966,6 +2972,9 @@ export function isGitTimeoutError(error: Error): boolean;
 // @public
 export function isInModelSet(resolution: ModelResolution, set: ModelSet): boolean;
 
+// @internal
+export function isInternalSkillKey(name: string | undefined): name is string;
+
 // @public
 export function isKnownSyntaxVersion(version: string): boolean;
 
@@ -3039,10 +3048,19 @@ export function isValidLockfile(data: unknown): data is Lockfile;
 export function isValidVersion(version: string): boolean;
 
 // @internal
+export function itemsPartFor(list: unknown, written: unknown): number;
+
+// @internal
+export function itemsPartIndex(list: unknown): number;
+
+// @internal
 export function joinedLocation(own: SourceLocation, first: TextContent, second: TextContent): SourceLocation;
 
 // @internal
 export function joinReferenceFiles(...all: readonly ReadonlyMap<string, string[]>[]): Map<string, string[]>;
+
+// @internal
+export function joinSkillText(first: TextContent, second: TextContent): TextContent;
 
 // @internal
 export function keepMergedReferenceSources(inherited: readonly Block[], local: readonly Block[], merged: readonly Block[]): Block[];
@@ -3098,7 +3116,7 @@ export const LIST_MARKERS: RegExp;
 export function listAgentFieldSupportTargets(field: CanonicalAgentField): AgentFieldTargetSupport;
 
 // @internal
-export function listContentAtPath(body: BlockBody | undefined, base: BlockContent, path: readonly string[], loc: SourceLocation, isListProperty?: boolean): ArrayContent | undefined;
+export function listContentAtPath(body: BlockBody | undefined, base: BlockContent, path: readonly string[], loc: SourceLocation, isListProperty?: boolean, joinsItems?: boolean): ArrayContent | undefined;
 
 // @internal
 export function listContentOverList(body: BlockBody | undefined, base: BlockContent, path: readonly string[], loc: SourceLocation): ArrayContent | undefined;
@@ -3216,6 +3234,9 @@ export function mergeBlockContent(base: BlockContent, incoming: BlockContent, po
 
 // @internal
 export function mergeExtendFields(target: Record<string, Value>, ext: Record<string, Value>, replacementKeys: ReadonlySet<string>, source: SourceLocation): Record<string, Value>;
+
+// @internal
+export function mergeIntoItems(name: string, list: Value | undefined, ext: BlockContent, write: (element: Value, content: BlockContent) => Value): Value | undefined;
 
 // @internal
 export function mergeMixedIntoSkillValue(existing: Value | undefined, ext: MixedContent, mergeText: (ext: MixedContent) => Value): Value;
@@ -3423,7 +3444,7 @@ export interface NamespaceDefinition {
 }
 
 // @internal
-export function nodeContent(value: Value): Value | undefined;
+export function nodeContent(value: Value, readText?: (text: string) => string): Value | undefined;
 
 // @internal
 export function nodeText(value: Value): string | undefined;
@@ -3478,7 +3499,11 @@ export interface ObjectContent extends BaseNode {
 // @public
 export interface ObjectFieldNode extends CanonicalNode {
     // (undocumented)
+    readonly defaultValue?: ValueNode;
+    // (undocumented)
     readonly name: string;
+    // (undocumented)
+    readonly optional?: boolean;
     // (undocumented)
     readonly type: 'ObjectFieldNode';
     // (undocumented)
@@ -4324,7 +4349,7 @@ export function readMetaGovernance(fields: Record<string, Value>): GovernanceMet
 export function reconcileBlockBody(body: BlockBody, content: BlockContent): BlockBody;
 
 // @internal
-export function reconcileBlockBodyAtPath(baseBody: BlockBody | undefined, incomingBody: BlockBody | undefined, baseContent: BlockContent, incomingContent: BlockContent, mergedContent: BlockContent, path: readonly string[]): BlockBody;
+export function reconcileBlockBodyAtPath(baseBody: BlockBody | undefined, incomingBody: BlockBody | undefined, baseContent: BlockContent, incomingContent: BlockContent, mergedContent: BlockContent, path: readonly string[], joinsItems?: boolean): BlockBody;
 
 // @internal
 export function reconcileValueNode(node: ValueNode, value: Value): ValueNode;
@@ -4740,6 +4765,9 @@ export function splitTextFields<T>(written: Record<string, T>): {
 
 // @internal
 export function splitToolList(value: string): string[];
+
+// @internal
+export function stepIntoItems(name: string, list: Value, write: (element: Value) => Value): Value | undefined;
 
 // @internal
 export function stepIntoValue(target: Value, key: string, source: SourceLocation, onText?: FieldsOnText): ValueStep;
@@ -5382,6 +5410,11 @@ export function withLocalPlaces(body: BlockBody, other: BlockBody, file: string)
 
 // @internal
 export function withoutInternalSkillKeys<T extends ExtendBlock | OverrideBlock>(statement: T, path: readonly string[], logger?: Pick<Logger, 'warn'>): T | undefined;
+
+// @internal
+export function withoutResolverData<T extends {
+    readonly blocks: readonly Pick<CanonicalBlock, 'name' | 'content'>[];
+}>(ast: T): T;
 
 // @internal
 export function withoutResolverKeys<T extends BlockContent>(content: T): T;

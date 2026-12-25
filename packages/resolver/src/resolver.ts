@@ -20,6 +20,7 @@ import {
   ErrorCode,
   bindParams,
   applyOverride,
+  interpolateAST,
   blockBodyToContent,
   consumeInlineUses,
   deepClone,
@@ -28,7 +29,6 @@ import {
   getInlineUses,
   getSyntaxFeatureUsages,
   INHERITANCE_MERGE_POLICY,
-  interpolateAST,
   keepMergedReferenceSources,
   mergeBlockCollections,
   recordOverrideReferenceSources,
@@ -81,6 +81,11 @@ import {
 import { collectSkillResources, toSkillResourceValues } from './skill-resources.js';
 import { detectContentType } from './content-detector.js';
 import { fileLoc, makeBlock, makeObjectContent, makeTextContent } from './ast-factory.js';
+import {
+  recordOverriddenContent,
+  withoutContentChanges,
+  withoutContentKeys,
+} from './extended-content.js';
 import { createSkillDeclarer, type SkillDeclarer } from './found-skills.js';
 import { normalizeBlockAliases } from './normalize.js';
 import {
@@ -146,7 +151,7 @@ interface NativeDiscovery {
 function stampSkillBaseSource(ast: Program, source: string): Program {
   let changed = false;
   const blocks = ast.blocks.map((block) => {
-    if (block.name !== 'skills' || block.content.type !== 'ObjectContent') return block;
+    if (!isCompositionBlock(block)) return block;
 
     changed = true;
     const properties: Record<string, Value> = {};
@@ -155,7 +160,7 @@ function stampSkillBaseSource(ast: Program, source: string): Program {
         properties[name] = skill;
         continue;
       }
-      const own: Record<string, Value> = { ...skill, __baseSource: source };
+      const own = withoutContentChanges({ ...skill, __baseSource: source });
       delete own['__referenceSources'];
       properties[name] = own;
     }
@@ -918,6 +923,8 @@ export class Resolver {
     }
 
     collectDependencyPaths(ast, dependencies);
+    // Nothing merges the entry file further, so its skills do not need the content keys
+    if (isEntry) ast = withoutContentKeys(ast);
     this.logger.debug(`Resolved ${sources.length} source file(s)`);
     return {
       ast,
@@ -1233,6 +1240,13 @@ export class Resolver {
               ...replaced,
               blocks: recordOverrideReferenceSources(result.blocks, replaced.blocks, absPath),
             };
+            const [overridden, ...below] = effectiveCompositionPath(
+              result.blocks,
+              override.targetPath
+            ).split('.');
+            if (overridden === 'skills') {
+              result = { ...result, blocks: recordOverriddenContent(result.blocks, below) };
+            }
             if (override.replacement.type === 'BlockReplacement') {
               provenanceEvents.push(
                 ...collectProvenanceEvents(

@@ -1208,6 +1208,12 @@ under mapping:
   newest release, listed in [Floating Aliases](models.md#floating-aliases), and `inherit` is
   omitted
 
+Each inlined server keeps `url` and `headers` (`http` and `sse`), `command` and
+`args` (`stdio`), `env`, and `enabledTools`, written as `tools`. Variable
+references such as `${TOKEN}` stay as written. A server with `disabled: true` is
+left out. `disabledTools`, `timeoutMs` and the `headers` of a `stdio` server are
+reported with `PS4003` and omitted.
+
 <!-- output:github for="agents-example" file="agents/code-reviewer.md" -->
 
 ```markdown
@@ -1348,6 +1354,11 @@ Targets with their own command sections print `## Development Commands` and `## 
 Verification` there when the section holds a fenced code block. A section ends at the next `## `
 heading which is outside code blocks, indented code and list items. A section without a code block
 stays with the rest of the text.
+
+A named field is written as `Label: text`. When its text has more than one line and starts with a list,
+a code fence, indented code, a heading, a table, a quote, a thematic break or an HTML block such as
+`<div>`, it starts below the label. There is a blank line between them when Markdown needs one. A text
+of one line and other tags, such as `<rules>`, stay behind the label.
 
 In every block, a line that is indented by four columns or more after a blank line is indented code
 and stays as written, also a `#` comment in it. A list or a closed code fence is not taken for
@@ -1812,7 +1823,8 @@ themselves.
 | PS046 | warning  | Slots in the system message                                                                                                                                             |
 
 PS045 and PS018 also apply, see [Versions and Diagnostics](language/versions-and-diagnostics.md).
-PS045 skips fenced code blocks, inline code spans and escaped `\{{`.
+PS045 skips fenced code blocks, inline code spans and escaped `\{{`. PS043 and PS045 also skip the
+`= value` default of a field, which no target prints and no prompt composes.
 
 ## @extend Block
 
@@ -1942,6 +1954,25 @@ fields already keeps its text and gets the new fields.
 A placeholder such as `{{name}}` or a type name such as `string` cannot hold fields. Written fields
 take its place.
 
+An `@extend` which writes a map to a list `items` merges into the map at the end of that list, when
+it is the only map there and has at least one field. In a list without a map, a `"""` text at the end
+takes the next map or text, also in the values of a skill. This also holds for a list which you wrote
+yourself, such as `items: ["a", { b: "1" }]`. Dash entries and a list without maps go in front of that
+map or text. A list which holds a text of its own goes after a text, so that the texts keep their
+order. Any other list is replaced by a map as usual, for example `items: ["a", {}]`. `items!` replaces
+the whole value. In `@skills`, which has no `!`, use `@override skills.review.metadata.items { ... }`.
+
+Dash entries join the list also when the same statement writes more than them:
+
+- `@extend x.items { - "e" b: "B" }`: the fields go into that map or text. A `"""` text next to the
+  entries does the same.
+- `@extend x { - "e" items: { b: "B" } }`: the map goes into that map or text. A text in `items` goes
+  into that text. Over a list with a map it is an entry of its own, in front of the map.
+
+This also holds for a path: `@extend x.items { c: "C" }` writes into that map or text, and
+`@extend x.items.b { d: "D" }` writes below it. The `items` field of a skill itself, such as
+`skills.review.items`, does not have this rule.
+
 ### Replacing Regular Block Fields
 
 Syntax `1.3.0` adds explicit replacement for regular block fields. Add `!` after a field name
@@ -1997,6 +2028,9 @@ When `@extend` targets a skill definition inside `@skills`, properties follow de
 | **Replace**       | `content`, `description`, `trigger`, `userInvocable`, `allowedTools`, `disableModelInvocation`, `context`, `agent`, `license` |
 | **Append**        | `references`, `examples`, `requires`                                                                                          |
 | **Shallow merge** | `params`, `inputs`, `outputs`                                                                                                 |
+
+The text at the content path, `@extend skills.<name>.content`, appends to the content the skill has.
+For a skill with a `SKILL.md`, that is its body, or the text an earlier layer replaced it with. See [Skills Found on Disk](../guides/skill-overlays.md#skills-found-on-disk).
 
 ### Reference Negation
 

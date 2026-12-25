@@ -147,4 +147,46 @@ describe('the indentation of a list in a text block', () => {
       expect(textIn(output, target)).toMatch(expected);
     }
   );
+
+  const blocks = ['context', 'knowledge', 'standards: code', 'restrictions'];
+
+  it.each(targets.flatMap((target) => blocks.map((block) => [target, block] as const)))(
+    'should be kept below the label of a field in %s for @%s',
+    async (target, block) => {
+      const [name, field] = block.split(': ');
+      const notes = 'notes: """\n    - Build\n      - Test\n    - Ship\n  End.\n"""';
+      const source = [
+        '@meta { id: "indent" syntax: "1.6.0" }',
+        '@identity { """You are a developer.""" }',
+        `@${name} {\n${field ? `${field}: { ${notes} }` : notes}\n}`,
+        `@prompts { r: { description: "R" compose: [${name}] user: "Hi" } }`,
+      ].join('\n');
+
+      const output = await compile({ 'project.prs': source }, target);
+
+      expect(textIn(output, target)).toMatch(
+        /notes:\n( +)- Build\n\1 {2}- Test\n\1- Ship\n +End\.$/im
+      );
+    }
+  );
+
+  it.each(
+    targets.flatMap((target) => [
+      [target, 'heading', '## Rules\nText.', /notes:\n( +)## Rules\n\1Text\.$/im],
+      [target, 'table', '| a | b |\n| - | - |', /notes:\n\n( +)\| a \| b \|\n\1\| -+ \| -+ \|$/im],
+      [target, 'thematic break', '---\nText.', /notes:\n\n( +)---\n\1Text\.$/im],
+      [target, 'quote', '> a\n> b', /notes:\n( +)> a\n\1> b$/im],
+    ])
+  )('should start below the label of a field in %s for a %s', async (target, _name, text, want) => {
+    const source = [
+      '@meta { id: "indent" syntax: "1.6.0" }',
+      '@identity { """You are a developer.""" }',
+      `@context {\n  notes: """\n${text}\n"""\n}`,
+      '@prompts { r: { description: "R" compose: [context] user: "Hi" } }',
+    ].join('\n');
+
+    const output = await compile({ 'project.prs': source }, target);
+
+    expect(textIn(output, target)).toMatch(want);
+  });
 });

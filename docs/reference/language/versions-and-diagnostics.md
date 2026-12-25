@@ -68,7 +68,8 @@ see [`@prompts`](../language.md#prompts). The parser rejects a `__proto__` field
 name in every block, and PS042 rejects the other prototype names. PS045 only runs from `1.6.0`, because
 from that version a `{{name}}` that nothing bound is reported instead of being
 printed silently. Fenced code blocks, inline code spans and escaped `\{{` are
-skipped, so documentation of template syntax stays quiet. No target emits prompt definitions.
+skipped, so documentation of template syntax stays quiet. The `= value` default of a field is skipped
+too, because no target prints it. No target emits prompt definitions.
 
 Policies in `promptscript.yaml` act on the entries through PS030, located at the entry: a
 missing governance field, a risk below a `risk-floor`, a model outside a `model-allowlist`,

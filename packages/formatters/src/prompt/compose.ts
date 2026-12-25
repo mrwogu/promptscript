@@ -11,7 +11,8 @@ import {
   isTextContent,
   isNodeOfType,
 } from '@promptscript/core';
-import { nodeContent, nodeText, opensWithFence } from '../node-text.js';
+import { ownLine, startsBelowMarker } from '../block-start.js';
+import { nodeContent, nodeText } from '../node-text.js';
 import { stripListMarker } from '../list-item.js';
 
 /*
@@ -106,16 +107,15 @@ function isPlainObject(value: Value): value is Record<string, Value> {
 }
 
 function indented(pad: string, text: string, label: string): string[] {
-  // A fence behind a label is no fence, so it starts below it
-  if (label && opensWithFence(text.trimStart())) {
-    return [`${pad}- ${label.trimEnd()}`, ...text.split('\n').map((line) => `${pad}  ${line}`)];
-  }
   const [first = '', ...rest] = text.split('\n');
-  // Behind a label there is no indentation to keep
-  return [
-    `${pad}- ${label}${label ? first.trimStart() : first}`,
-    ...rest.map((line) => `${pad}  ${line}`),
-  ];
+  const start = ownLine(text);
+  const marker = `${pad}- ${label}`;
+  if (label ? start === undefined : !startsBelowMarker(text)) {
+    return [marker + first.trimStart(), ...rest.map((line) => `${pad}  ${line}`)];
+  }
+  // An item can start with one blank line, a label needs another one in front of code
+  const blank = label && start === '\n\n' ? [''] : [];
+  return [marker.trimEnd(), ...blank, ...text.split('\n').map((line) => `${pad}  ${line}`)];
 }
 
 function itemLines(source: Value, depth: number): string[] {
@@ -137,7 +137,10 @@ function propertyLines(key: string, source: Value, depth: number): string[] {
   const text = scalarText(value);
   if (text !== undefined) return indented(pad, text, `${key}: `);
   if (Array.isArray(value)) {
-    return [`${pad}- ${key}:`, ...value.flatMap((item) => itemLines(item, depth + 1))];
+    const items = value.flatMap((item) => itemLines(item, depth + 1));
+    // A marker alone right below the label would make it a heading
+    const blank = items[0]?.trim() === '-' ? [''] : [];
+    return [`${pad}- ${key}:`, ...blank, ...items];
   }
   if (isPlainObject(value)) {
     const children = Object.entries(value).flatMap(([name, nested]) =>
