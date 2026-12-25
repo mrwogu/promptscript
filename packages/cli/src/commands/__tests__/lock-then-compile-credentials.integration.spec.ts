@@ -39,7 +39,7 @@ async function publishTo(name: string, files: Record<string, string>): Promise<v
     await writeFile(join(work, path), content);
   }
   gitIn(work)('add', '.');
-  gitIn(work)('commit', '--quiet', '-m', 'c');
+  gitIn(work)('-c', 'commit.gpgSign=false', 'commit', '--quiet', '-m', 'c');
   gitIn(work)('push', '--quiet', join(served, `org/${name}.git`), 'main');
 }
 

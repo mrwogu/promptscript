@@ -243,6 +243,9 @@ export async function lockCommand(options: LockOptions): Promise<void> {
     let asked: string[] = [];
     const everAsked = new Map<string, Set<string>>();
     for (let walk = 1; ; walk++) {
+      // The pins of the walk before, and what is wrong with the requests of its versions
+      const provisional = dependencies;
+      const conflicts = new Map<string, NoFittingVersionError>();
       dependencies = {};
       overrides = [];
       const signatures = new Map<string, string>();
@@ -252,9 +255,20 @@ export async function lockCommand(options: LockOptions): Promise<void> {
       ): VersionRequest[] => spellingRequests(repoUrl, requestedDependencies, found);
       const pin = async (repoUrl: string, requests: VersionRequest[]): Promise<void> => {
         signatures.set(repoUrl, versionSignature(requests));
-        const chosen = await chooseVersion(repoUrl, requests, (versions) =>
-          resolvePin(repoUrl, versions)
-        );
+        let chosen;
+        try {
+          chosen = await chooseVersion(repoUrl, requests, (versions) =>
+            resolvePin(repoUrl, versions)
+          );
+        } catch (error) {
+          // A file of a version which is not selected any more may have asked, so the walk
+          // goes on with the pin before and reads which files still ask
+          const before = provisional[repoUrl];
+          if (!(error instanceof NoFittingVersionError) || !before) throw error;
+          conflicts.set(repoUrl, error);
+          dependencies[repoUrl] = before;
+          return;
+        }
         dependencies[repoUrl] = chosen.pin;
         for (const { version, from } of chosen.overridden) {
           overrides.push(
@@ -317,6 +331,8 @@ export async function lockCommand(options: LockOptions): Promise<void> {
         (repoUrl) => signatures.get(repoUrl) === versionSignature(requestsOf(repoUrl, next))
       );
       if (settled) {
+        const [conflict] = conflicts.values();
+        if (conflict) throw conflict;
         if (failure) {
           explainVersions(failure, dependencies, (repoUrl) => requestsOf(repoUrl, next));
           throw failure;
@@ -331,7 +347,7 @@ export async function lockCommand(options: LockOptions): Promise<void> {
           'The versions which the imports ask for do not settle, because the files of one ' +
             `version ask for another one. ${unsettled.join('; ')}. ` +
             'Write the version to use in an @use of your project.',
-          { cause: failure }
+          { cause: failure ?? [...conflicts.values()][0] }
         );
       }
       fileRequests = next;

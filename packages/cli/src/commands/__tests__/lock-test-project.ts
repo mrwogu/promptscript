@@ -33,7 +33,17 @@ export const gitIn =
 export function commitWork(served: string, message: string, tag?: string): string {
   const git = gitIn(join(served, 'work'));
   git('add', '.');
-  git('-c', 'user.name=t', '-c', 'user.email=t@t.invalid', 'commit', '-m', message);
+  git(
+    '-c',
+    'user.name=t',
+    '-c',
+    'user.email=t@t.invalid',
+    '-c',
+    'commit.gpgSign=false',
+    'commit',
+    '-m',
+    message
+  );
   if (tag) git('tag', tag);
   return git('rev-parse', 'HEAD');
 }
