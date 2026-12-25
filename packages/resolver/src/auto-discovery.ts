@@ -12,6 +12,7 @@ import {
   rememberSkillSource,
 } from './skills.js';
 import type { MarkdownFrontmatter } from './skills.js';
+import { isGitFolder } from './git-folders.js';
 import { agentPropsFromFrontmatter } from './markdown-frontmatter.js';
 import { collectSkillResources, toSkillResourceValues } from './skill-resources.js';
 import { fileLoc, makeBlock, makeObjectContent, makeTextContent } from './ast-factory.js';
@@ -106,7 +107,7 @@ async function discoverSkills(dir: string, logger?: Logger): Promise<Record<stri
   const properties: Record<string, Value> = {};
 
   for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
+    if (!entry.isDirectory() || isGitFolder(entry.name)) continue;
 
     let skillMdPath = resolve(dir, entry.name, 'SKILL.md');
     if (!(await fileExists(skillMdPath))) {

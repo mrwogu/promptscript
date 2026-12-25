@@ -53,6 +53,7 @@ import type {
   TextPart,
 } from '@promptscript/core';
 import { bodyLoc, makeObjectContent } from './ast-factory.js';
+import { isGitFolder, isInGitFolder } from './git-folders.js';
 import { appendedContent, hasReplacedContent, withAppendedContent } from './extended-content.js';
 import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
 import {
@@ -1785,7 +1786,7 @@ export async function discoverSkillResources(
 
     // Skip files inside skipped directories
     const pathSegments = relPath.split(sep);
-    if (pathSegments.some((s) => SKIP_DIRS.has(s))) continue;
+    if (pathSegments.some((s) => SKIP_DIRS.has(s)) || isInGitFolder(relPath)) continue;
 
     // Apply .skillignore rules
     if (ignoreRules && isIgnoredByRules(relPathNormalized, ignoreRules)) {
@@ -2274,7 +2275,7 @@ async function skillSubdirectories(dir: string): Promise<string[]> {
     return entries
       .filter((entry) => entry.isDirectory() && !SKIP_DIRS.has(entry.name))
       .map((entry) => entry.name)
-      .filter(isSafeSkillName);
+      .filter((name) => isSafeSkillName(name) && !isGitFolder(name));
   } catch {
     return [];
   }

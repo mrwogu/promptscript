@@ -256,7 +256,7 @@ And list available data files:
 - Binary files (containing null bytes) and symlinks are excluded
 - Path traversal attempts (`../`) are rejected
 - Auto-skipped files: `.env`, lock files (`pnpm-lock.yaml`, `yarn.lock`, `package-lock.json`), config files (`package.json`, `tsconfig.json`, `Dockerfile`), ESLint/Prettier configs, and more (45+ patterns)
-- Auto-skipped directories: `node_modules`, `.git`, `dist`, `build`, `coverage`, `test`, `__tests__`, and more (16+ patterns)
+- Auto-skipped directories: `node_modules`, `.git`, the Git data of a vendored repository, `dist`, `build`, `coverage`, `test`, `__tests__`, and more (16+ patterns)
 
 ### .skillignore
 

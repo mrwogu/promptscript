@@ -96,6 +96,7 @@ import {
   type CompositionResolutionContext,
   type ResolvedCompositionFile,
 } from './skill-composition.js';
+import { isGitFolder } from './git-folders.js';
 import { GitRegistry } from './git-registry.js';
 import { RegistryCache } from './registry-cache.js';
 import { hashContent, isRealPathInside } from './reference-hasher.js';
@@ -2387,7 +2388,7 @@ export class Resolver {
       }
 
       for (const entry of entries) {
-        if (!entry.isDirectory()) continue;
+        if (!entry.isDirectory() || isGitFolder(entry.name)) continue;
         if (entry.isSymbolicLink()) continue;
 
         const subDir = join(currentDir, entry.name);
