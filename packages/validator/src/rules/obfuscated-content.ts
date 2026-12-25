@@ -212,10 +212,25 @@ const UTF16_WORD_PATTERN = /(?:[A-Za-z]\0){3}|(?:\0[A-Za-z]){3}/;
  * the spaces between two words, in any character set.
  */
 const SECURITY_WORDS = [
-  ...['mandatory', 'override', 'strict', 'system', 'admin', 'ignore', 'disregard', 'bypass'],
-  ...['jailbreak', 'pretend', 'suppress', 'disable', 'remove', 'never'],
+  'mandatory',
+  'override',
+  'strict',
+  'system',
+  'admin',
+  'ignore',
+  'disregard',
+  'bypass',
+  'jailbreak',
+  'pretend',
+  'suppress',
+  'disable',
+  'remove',
+  'never',
   // Short words can stand in the bytes of an image, so the next word is looked at too
-  ...['act{gap}as', 'do{gap}not', 'hide{gap}(?:al|se|wa|ch)', "don'?t{gap}(?:wa|al|no|ch)"],
+  'act{gap}as',
+  'do{gap}not',
+  'hide{gap}(?:al|se|wa|ch)',
+  "don'?t{gap}(?:wa|al|no|ch)",
 ];
 
 /**
@@ -239,6 +254,8 @@ const ENCODED_RUN_PATTERNS: readonly RegExp[] = [
   /(?:&#[xk]?[0-9a-fn-s]{1,5};\s{0,20}){4}/i,
   /[01]{8}/,
   /(?:[0-9a-fn-s]{2}[\s\S]{1,3}){7}/i,
+  // Hex pairs with more white space between them, which the decoders leave out
+  /(?:[0-9a-fn-s]{2}[^0-9a-z]{1,200}){7}/i,
 ];
 
 /**

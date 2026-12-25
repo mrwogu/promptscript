@@ -75,6 +75,16 @@ describe('hex text in the obfuscated-content rule', () => {
     expect(kinds(value)).toContain('raw hex (continuous)');
   });
 
+  it.each([
+    ['spaces', '  -  '],
+    ['lines', '\n\n\n-\n\n\n'],
+    ['other spaces', '\u2003\u2003-\u2003\u2003'],
+  ])('reads hex pairs with dashes between %s in Base64', (_name, separator) => {
+    const value = Buffer.from(pairs(hex(TEXT)).join(separator)).toString('base64');
+
+    expect(kinds(value)).toContain('Base64');
+  });
+
   it('checks hex on several lines in Base64', () => {
     const lines = hex(TEXT).replaceAll(/(.{16})/g, '$1\n');
 
