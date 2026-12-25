@@ -322,6 +322,7 @@ A `.prs` file that is imported from a Git repository resolves its own `@use`, `@
 - A namespace that is not an alias, like `@core/base`, is read from the registry root of the same repository and version: `<root>/@core/base.prs`. A version suffix is ignored, as for the configured registry. A missing file is an error.
 - The registry root is the `root` of a project alias of that repository which contains the importing file. Without such an alias it is the repository root.
 - `prs lock` pins the repositories that registry files import. In a project with a lockfile, an import that is not pinned is an error.
+- One repository has one version. A version which your project writes wins over the one of a registry file, see [prs lock](../reference/cli.md#prs-lock).
 
 ## Version Pinning
 

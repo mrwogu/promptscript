@@ -59,6 +59,8 @@ import {
   isContentNode,
   resolveGuardRequires,
 } from '@promptscript/core';
+import { isInsideCachePath } from './reference-hasher.js';
+import { missingReferenceFolders } from './reference-checkout.js';
 import {
   FileLoader,
   type LoaderOptions,
@@ -406,6 +408,28 @@ function redactRef(ref: string): string {
 }
 
 /**
+ * The name which composition keeps for an inline import of another repository. It ends up in
+ * the AST and in messages, so it holds no user part of the URL. Two URLs which differ only
+ * there get a number.
+ */
+function shownImportPath(
+  { repoUrl, version }: { repoUrl: string; version: string },
+  fileName: string,
+  marker: string,
+  imports: Map<string, string>
+): string {
+  const repository = repositoryKey(redactRepoUrl(repoUrl));
+  const name = `${repository}${version ? `@${version}` : ''}`;
+  for (let copy = 1; ; copy++) {
+    const path = `${REGISTRY_MARKER_PREFIX}${name}${copy > 1 ? `~${copy}` : ''}/${fileName}`;
+    if ((imports.get(path) ?? marker) === marker) {
+      imports.set(path, marker);
+      return path;
+    }
+  }
+}
+
+/**
  * Options for the resolver.
  */
 export interface ResolverOptions extends LoaderOptions {
@@ -413,7 +437,7 @@ export interface ResolverOptions extends LoaderOptions {
    * Called before each import from a Git repository is looked up in the lockfile,
    * also for the imports of registry files. `prs lock` adds the pin here.
    */
-  onRegistryImport?: (repoUrl: string, version: string) => Promise<void>;
+  onRegistryImport?: (repoUrl: string, version: string, from?: string) => Promise<void>;
   /** Whether to cache resolved ASTs. Defaults to true. */
   cache?: boolean;
   /** Refuse remote registry clones and cache metadata writes. */
@@ -627,6 +651,8 @@ function deferral(
  * ```
  */
 export class Resolver {
+  /** The repositories of the registry checkouts of this resolver, by folder. */
+  private readonly checkouts = new Map<string, string>();
   private readonly loader: FileLoader;
   private readonly cache: Map<string, ResolvedAST>;
   private readonly cacheEnabled: boolean;
@@ -744,7 +770,32 @@ export class Resolver {
     entryPath: string,
     compositionContext?: CompositionResolutionContext
   ): Promise<ResolvedAST> {
-    return this.resolveWithContext(entryPath, createResolutionContext(), compositionContext);
+    const resolved = await this.resolveWithContext(
+      entryPath,
+      createResolutionContext(),
+      compositionContext
+    );
+    if (resolved.ast) await this.checkOutReferences(resolved.ast);
+    return resolved;
+  }
+
+  /** The checkout of the default Git registry which holds a file. */
+  private defaultRegistryOrigin(path: string): { repoUrl: string; root: string } | undefined {
+    for (const [repoUrl, roots] of Object.entries(this.options.referenceRoots ?? {})) {
+      const root = roots.find((candidate) => path && isInsideCachePath(path, candidate));
+      if (root) return { repoUrl, root };
+    }
+    return undefined;
+  }
+
+  /** Fetch the folders of skill references which the sparse checkouts left out. */
+  private async checkOutReferences(ast: Program): Promise<void> {
+    for (const [root, folders] of missingReferenceFolders(ast, this.checkouts.keys())) {
+      const gitRegistry = this.getGitRegistry(this.checkouts.get(root)!);
+      if (await gitRegistry.isSparseCheckout(root)) {
+        await gitRegistry.addSparsePaths(root, [...folders]);
+      }
+    }
   }
 
   private async resolveWithContext(
@@ -1179,10 +1230,12 @@ export class Resolver {
     const target = this.resolveRef(ref, fromFile, context);
     const origin = context.registryFiles.get(fromFile);
     const marker = parseRegistryMarker(target);
-    if (!origin || marker?.repoUrl !== origin.repoUrl || marker.version !== origin.version) {
-      return target;
-    }
+    if (!marker) return target;
     const fileName = /\.(?:prs|md)$/.test(marker.path) ? marker.path : `${marker.path}.prs`;
+    // Another repository has no path on disk before it is fetched
+    if (!origin || marker.repoUrl !== origin.repoUrl || marker.version !== origin.version) {
+      return shownImportPath(marker, fileName, target, context.inlineRegistryImports);
+    }
     const path = join(origin.root, fileName);
     context.inlineRegistryImports.set(path, target);
     return path;
@@ -1245,10 +1298,8 @@ export class Resolver {
       try {
         if (dependencyPath.startsWith(REGISTRY_MARKER_PREFIX)) {
           const preflightErrors: ResolveError[] = [];
-          const dependency = await this.resolveRegistryImport(
-            dependencyPath,
-            preflightErrors,
-            context
+          const dependency = await this.resolveImportedBy(absPath, context, () =>
+            this.resolveRegistryImport(dependencyPath, preflightErrors, context)
           );
           dependencyAst = dependency.ast;
           context.preflightRegistryImports.set(dependencyPath, {
@@ -1285,6 +1336,21 @@ export class Resolver {
 
     context.operationModeCache.set(absPath, false);
     return false;
+  }
+
+  /** Resolve with the file which holds the statement as the last one being resolved. */
+  private async resolveImportedBy<T>(
+    importer: string,
+    context: ResolutionContext,
+    resolveImport: () => Promise<T>
+  ): Promise<T> {
+    const added = !context.resolving.has(importer);
+    context.resolving.add(importer);
+    try {
+      return await resolveImport();
+    } finally {
+      if (added) context.resolving.delete(importer);
+    }
   }
 
   private async resolveSequentialOperations(
@@ -2170,7 +2236,14 @@ export class Resolver {
     let resolvingFile: string | undefined;
 
     try {
-      await this.options.onRegistryImport?.(repoUrl, version);
+      if (this.options.onRegistryImport) {
+        const importer = [...context.resolving].at(-1) ?? '';
+        const origin = context.registryFiles.get(importer) ?? this.defaultRegistryOrigin(importer);
+        const from =
+          origin &&
+          `${relative(origin.root, importer).split(sep).join('/')} in ${redactRepoUrl(origin.repoUrl)}`;
+        await this.options.onRegistryImport(repoUrl, version, from);
+      }
 
       // Check lockfile for pinned commit
       const lockEntry = findLockedDependency(this.options.lockfile?.dependencies ?? {}, repoUrl, {
@@ -2302,6 +2375,7 @@ export class Resolver {
         }
       }
       dependencies.add(cachePath);
+      if (!vendoredPath && !this.options.readOnly) this.checkouts.set(cachePath, repoUrl);
 
       // Resolve the file path within the cached repo. An empty sub-path means
       // the import targets the repository root (e.g. `@use github.com/foo/bar`)

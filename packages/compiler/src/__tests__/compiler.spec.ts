@@ -27,6 +27,8 @@ vi.mock('@promptscript/resolver', async (importOriginal) => ({
   repositoryKey: (await importOriginal<typeof import('@promptscript/resolver')>()).repositoryKey,
   findLockedDependency: (await importOriginal<typeof import('@promptscript/resolver')>())
     .findLockedDependency,
+  findLockedReference: (await importOriginal<typeof import('@promptscript/resolver')>())
+    .findLockedReference,
   sameRepositoryUrls: (url: string) => [url],
   Resolver: class MockResolver {
     constructor(options: unknown) {
