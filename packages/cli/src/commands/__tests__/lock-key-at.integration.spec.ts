@@ -74,7 +74,8 @@ describe.skipIf(process.platform === 'win32')('the lockfile key of git@host:path
 
     const keys = Object.keys((await readLockfile()).dependencies);
 
-    expect(keys.sort((a, b) => a.localeCompare(b))).toEqual([first, second]);
+    keys.sort((a, b) => a.localeCompare(b));
+    expect(keys).toEqual([first, second]);
     await compile();
   });
 
