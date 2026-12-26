@@ -74,10 +74,18 @@ const DEFAULT_CACHE_DIR = join(homedir(), '.promptscript', '.cache', 'git');
  */
 const DEFAULT_TTL = 3600000;
 
-/**
- * Metadata file name within cache directories.
- */
-export const METADATA_FILE = '.prs-cache-meta.json';
+/** The file which the cache writes into the checkout of a repository. */
+export const GIT_CACHE_META_FILE = '.prs-cache-meta.json';
+/** The end of its name until it is complete. */
+const UNFINISHED_SUFFIX = '.temporary';
+
+/** Whether the cache writes a file with this name. A stopped run can leave an unfinished one. */
+export function isGitCacheFile(name: string): boolean {
+  return (
+    name === GIT_CACHE_META_FILE ||
+    (name.startsWith(`${GIT_CACHE_META_FILE}.`) && name.endsWith(UNFINISHED_SUFFIX))
+  );
+}
 
 /**
  * Manager for Git repository cache.
@@ -314,7 +322,7 @@ export class GitCacheManager {
    * Read metadata from a cache directory.
    */
   private async readMetadata(cachePath: string): Promise<CacheMetadata | null> {
-    const metadataPath = join(cachePath, METADATA_FILE);
+    const metadataPath = join(cachePath, GIT_CACHE_META_FILE);
 
     if (!existsSync(metadataPath)) {
       return null;
@@ -335,10 +343,10 @@ export class GitCacheManager {
    * Write metadata to a cache directory.
    */
   private async writeMetadata(cachePath: string, metadata: CacheMetadata): Promise<void> {
-    const metadataPath = join(cachePath, METADATA_FILE);
+    const metadataPath = join(cachePath, GIT_CACHE_META_FILE);
     const temporaryPath = join(
       cachePath,
-      `${METADATA_FILE}.${process.pid}.${Date.now()}.temporary`
+      `${GIT_CACHE_META_FILE}.${process.pid}.${Date.now()}${UNFINISHED_SUFFIX}`
     );
     try {
       try {
