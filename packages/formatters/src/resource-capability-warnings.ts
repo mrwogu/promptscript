@@ -11,7 +11,12 @@ import {
   type TargetResourceCapability,
   type Value,
 } from '@promptscript/core';
-import { extractMcpServers, findMcpServersBlock, MCP_ENV_REFERENCES } from './mcp-helpers.js';
+import {
+  CLAUDE_MIN_TIMEOUT_MS,
+  extractMcpServers,
+  findMcpServersBlock,
+  MCP_ENV_REFERENCES,
+} from './mcp-helpers.js';
 import type { FormatterOutput, FormatterWarning } from './types.js';
 
 /**
@@ -83,6 +88,7 @@ export function getResourceCapabilityWarnings(
     ...warnings,
     ...getToolListWarnings(ast, target),
     ...getEnvReferenceWarnings(ast, target),
+    ...getTimeoutWarnings(ast, target, resolvedVersion),
   ];
 }
 
@@ -113,6 +119,31 @@ function getToolListWarnings(ast: Program, target: KnownTarget): FormatterWarnin
     const table = `: the "tools" table is not applied by target "${target}".`;
     return [...malformed, warn(table, 'Set this in the MCP settings of the target.')];
   });
+}
+
+/**
+ * Timeouts which are too short for `.mcp.json`. Grok writes the same file as Claude,
+ * so the message names the file and the compiler reports it once for both.
+ */
+function getTimeoutWarnings(
+  ast: Program,
+  target: KnownTarget,
+  version: string
+): FormatterWarning[] {
+  const block = findMcpServersBlock(ast);
+  if (!block || (target !== 'claude' && target !== 'grok')) return [];
+  const mcp = TARGET_CAPABILITIES[target].resources.find(({ kind }) => kind === 'mcp');
+  if (!mcp?.versions.includes(version)) return [];
+
+  return extractMcpServers(block)
+    .filter(({ timeoutMs = CLAUDE_MIN_TIMEOUT_MS }) => timeoutMs < CLAUDE_MIN_TIMEOUT_MS)
+    .map((server) => ({
+      code: 'PS4002',
+      ruleName: 'target-compatibility',
+      message: `MCP server "${server.name}": "timeoutMs" is below ${CLAUDE_MIN_TIMEOUT_MS}, the shortest "timeout" of ".mcp.json". It will be omitted.`,
+      suggestion: `Use ${CLAUDE_MIN_TIMEOUT_MS} or more.`,
+      location: block.loc,
+    }));
 }
 
 /** `fromEnv` values which the MCP file of a target cannot express. */
