@@ -26,6 +26,9 @@ describe('skills add --copy of a folder with links', () => {
     await symlink('.git', 'my-skill/docs', 'dir');
     await symlink('.git/config', 'my-skill/config.txt', 'file');
     await symlink('lib', 'my-skill/shared', 'dir');
+    await mkdir('my-skill/sub/meta', { recursive: true });
+    await writeFile('my-skill/sub/meta/config', 'x');
+    await symlink('meta', 'my-skill/sub/.git', 'dir');
   });
 
   afterEach(async () => {
@@ -39,7 +42,7 @@ describe('skills add --copy of a folder with links', () => {
 
     expect(existsSync(`${COPY}/lib/a.md`)).toBe(true);
     expect(existsSync(`${COPY}/shared/a.md`)).toBe(true);
-    for (const path of ['.git', 'docs', 'config.txt']) {
+    for (const path of ['.git', 'docs', 'config.txt', 'sub/.git']) {
       expect(existsSync(`${COPY}/${path}`)).toBe(false);
     }
   });

@@ -28,7 +28,7 @@ import {
   MAX_RESOURCE_SIZE,
   MAX_TOTAL_RESOURCE_SIZE,
 } from './skill-resource-limits.js';
-import { isRepositoryTarget } from './repository-files.js';
+import { hasGitSegment, isRepositoryTarget } from './repository-files.js';
 
 /**
  * A resource file discovered alongside a skill's SKILL.md.
@@ -1484,7 +1484,7 @@ export async function discoverSkillResources(
 
     // Skip files inside skipped directories
     const pathSegments = relPath.split(sep);
-    if (pathSegments.some((s) => SKIP_DIRS.has(s))) continue;
+    if (pathSegments.some((s) => SKIP_DIRS.has(s)) || hasGitSegment(relPath)) continue;
 
     // Apply .skillignore rules
     if (ignoreRules && isIgnoredByRules(relPathNormalized, ignoreRules)) {
@@ -1515,7 +1515,7 @@ export async function discoverSkillResources(
       if (
         !isInside(realSkillDir, realFullPath) ||
         realFullPath === realSkillDir ||
-        relative(realSkillDir, realFullPath).split(sep).includes('.git')
+        hasGitSegment(relative(realSkillDir, realFullPath))
       ) {
         logger.verbose(`Skipping resource outside skill directory: ${relPath}`);
         continue;

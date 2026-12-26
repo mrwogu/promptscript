@@ -1161,7 +1161,10 @@ async function copySkillDir(source: string, target: string): Promise<void> {
     dereference: true,
     filter: async (path) => {
       const [root, real] = await Promise.all([realpath(source), realpath(path)]);
-      return !relative(root, real).split(sep).some(isGitDataName);
+      // Both, since a folder of Git data can itself be a link to another name
+      return ![relative(root, real), relative(source, path)].some((below) =>
+        below.split(sep).some(isGitDataName)
+      );
     },
   });
 }
