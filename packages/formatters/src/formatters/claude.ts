@@ -661,7 +661,8 @@ export class ClaudeFormatter extends BaseFormatter {
             obj['allowedTools'] && Array.isArray(obj['allowedTools'])
               ? obj['allowedTools'].map((t) => this.valueToString(t))
               : undefined,
-          userInvocable: obj['userInvocable'] === true,
+          userInvocable:
+            typeof obj['userInvocable'] === 'boolean' ? obj['userInvocable'] : undefined,
           disableModelInvocation: obj['disableModelInvocation'] === true,
           argumentHint: obj['argumentHint'] ? this.valueToString(obj['argumentHint']) : undefined,
           model: this.claudeModel(obj['model'], options),
@@ -748,8 +749,8 @@ export class ClaudeFormatter extends BaseFormatter {
           lines.push(`  - ${this.yamlPlain(tool)}`);
         }
       }
-      if (config.userInvocable) {
-        lines.push('user-invocable: true');
+      if (config.userInvocable !== undefined) {
+        lines.push(`user-invocable: ${config.userInvocable}`);
       }
       if (config.disableModelInvocation) {
         lines.push('disable-model-invocation: true');

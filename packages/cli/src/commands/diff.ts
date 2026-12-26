@@ -49,6 +49,7 @@ import { createProjectCompiler } from '../utils/project-compiler.js';
 import chalk from 'chalk';
 import { printError, printErrors } from '../utils/located-errors.js';
 import { printableWarning } from '../utils/resolver-warnings.js';
+import { diffLines } from '../utils/line-diff.js';
 
 /**
  * Configure chalk color level based on options.
@@ -122,8 +123,9 @@ async function compareOutput(
   pager: Pager,
   {
     isOwnedContent,
+    header,
     ...comparison
-  }: OutputComparison & { isOwnedContent: (content: string) => boolean }
+  }: OutputComparison & { isOwnedContent: (content: string) => boolean; header?: string }
 ): Promise<boolean> {
   const outputPath = resolve(outputRoot, output.path);
   const newContent = output.content;
@@ -138,7 +140,7 @@ async function compareOutput(
   }
 
   const existingContent = await readFile(outputPath, 'utf-8');
-  const plannedContent = getPlannedContent(output, existingContent).content;
+  const plannedContent = getPlannedContent(output, existingContent, header).content;
 
   const isOwned = (): boolean => isOwnedContent(existingContent);
   if (isSameOutput(output, existingContent, plannedContent, { ...comparison, isOwned })) {
@@ -439,6 +441,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         outputRoot,
         entryPath,
         outputs: outputs,
+        header: config.output?.header,
         warnings: [
           ...result.warnings,
           ...finalized.warnings.map((message) => ({
@@ -488,6 +491,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         markers: config.output?.markers,
         resource: skillResources.has(output.path),
         isOwnedContent: (content) => isOwned(output.path, content),
+        header: config.output?.header,
       });
       if (hasChanges) {
         hasDiff = true;
@@ -546,7 +550,8 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
 
 /**
  * Print a simple diff between two sets of lines.
- * This is a basic implementation - could be enhanced with a proper diff algorithm.
+ * Lines are matched by content (see diffLines), so inserting or removing a
+ * line does not report every line below it as changed.
  */
 function printSimpleDiff(
   existingLines: string[],
@@ -554,36 +559,18 @@ function printSimpleDiff(
   showFull: boolean,
   pager: Pager
 ): void {
-  const maxLines = Math.max(existingLines.length, newLines.length);
-  let changesShown = 0;
   const maxChangesToShow = showFull ? Infinity : 20;
+  const entries = diffLines(existingLines, newLines);
 
-  for (let i = 0; i < maxLines && changesShown < maxChangesToShow; i++) {
-    const existingLine = existingLines[i];
-    const newLine = newLines[i];
-
-    if (existingLine === newLine) {
-      // Lines are the same - skip unless we're in context
-      continue;
-    }
-
-    if (existingLine !== undefined && newLine === undefined) {
-      // Line was removed
-      pager.write(chalk.red(`  - ${existingLine}`));
-      changesShown++;
-    } else if (existingLine === undefined && newLine !== undefined) {
-      // Line was added
-      pager.write(chalk.green(`  + ${newLine}`));
-      changesShown++;
-    } else if (existingLine !== newLine) {
-      // Line was modified
-      pager.write(chalk.red(`  - ${existingLine}`));
-      pager.write(chalk.green(`  + ${newLine}`));
-      changesShown += 2;
+  for (const entry of entries.slice(0, maxChangesToShow)) {
+    if (entry.kind === 'removed') {
+      pager.write(chalk.red(`  - ${entry.line}`));
+    } else {
+      pager.write(chalk.green(`  + ${entry.line}`));
     }
   }
 
-  if (!showFull && changesShown >= maxChangesToShow) {
+  if (!showFull && entries.length > maxChangesToShow) {
     pager.write(chalk.gray(`  ... (more changes not shown)`));
   }
 }

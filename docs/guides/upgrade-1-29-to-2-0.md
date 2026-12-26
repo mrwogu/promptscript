@@ -10,15 +10,17 @@ description: Breaking changes in PromptScript 2.0 which can stop a project which
 A version range such as `^1.29.0` and the Docker tag `1` stay on 1.x. They do not get 2.0 or later
 fixes until you update them.
 
-| Change                                                                                        | You are affected when                                                                                          |
-| --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| [Registry tokens go only over https](#registry-tokens-go-only-over-https)                     | a registry URL starts with `http://` and the registry needs a token                                            |
-| [Some lockfiles need `prs lock` once](#some-lockfiles-need-prs-lock-once)                     | your project has its own `@skills` block and imports a registry skill with `references`                        |
-| [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory) | you keep skills, commands or agents in `.agents` or in your `universalDir`                                     |
-| [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)         | an `@extend` writes fields into a value which can only be text, such as `content` of a skill                   |
-| [A seal holds for a local skill](#a-seal-holds-for-a-local-skill)                             | your project has a skill or a `SKILL.md` with the name of an inherited or imported skill with `sealed`         |
-| [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)             | an import has a version behind a `/`, or your files use syntax `1.6.0` or later                                |
-| [Statements in registry files take effect](#statements-in-registry-files-take-effect)         | you import a `.prs` file from a Git repository and it has its own `@use`, `@inherit`, `@extend` or `@override` |
+| Change                                                                                          | You are affected when                                                                                          |
+| ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| [Registry tokens go only over https](#registry-tokens-go-only-over-https)                       | a registry URL starts with `http://` and the registry needs a token                                            |
+| [Some lockfiles need `prs lock` once](#some-lockfiles-need-prs-lock-once)                       | your project has its own `@skills` block and imports a registry skill with `references`                        |
+| [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory)   | you keep skills, commands or agents in `.agents` or in your `universalDir`                                     |
+| [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)           | an `@extend` writes fields into a value which can only be text, such as `content` of a skill                   |
+| [A seal holds for a local skill](#a-seal-holds-for-a-local-skill)                               | your project has a skill or a `SKILL.md` with the name of an inherited or imported skill with `sealed`         |
+| [Phases go only into the skills of their block](#phases-go-only-into-the-skills-of-their-block) | an inline `@use` in `@skills` or `@extend skills` adds phases, or such a skill has a `SKILL.md`                |
+| [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)               | an import has a version behind a `/`, or your files use syntax `1.6.0` or later                                |
+| [Statements in registry files take effect](#statements-in-registry-files-take-effect)           | you import a `.prs` file from a Git repository and it has its own `@use`, `@inherit`, `@extend` or `@override` |
+| [Grok writes the Claude files by default](#grok-writes-the-claude-files-by-default)             | you have the `grok` target without a `version`                                                                 |
 
 ## Check Your Project
 
@@ -105,10 +107,17 @@ With `sealed: true` a local skill also cannot add a property that can be sealed 
 skill does not have, such as `trigger`. A name in `sealed` which is a parameter needs a value before
 another skill, an `@extend` or an `@override` changes such a property.
 
-The same error stops an `@inherit` below a `@use` which changes a sealed property, and a `SKILL.md` of
-your project which changes it or leaves it out. This is also for a skill with `content` and `sealed` in
-your own `.prs` file. Before, the `SKILL.md` won there. Write the sealed value in the `SKILL.md`, remove
-that file, or remove the property from `sealed`.
+The same error stops an `@inherit` below a `@use` which changes a sealed property of the imported skill,
+and a `SKILL.md` of your project which changes it or leaves it out. Before, the `SKILL.md` won there. The
+error names the file which seals the property. Write the sealed value in the `SKILL.md`, remove that file
+or give your skill another name.
+
+A skill which only your own files seal works as before. Your `SKILL.md` still wins over `content` and
+`sealed` in your own `.prs` file. Files in `node_modules`, and in a folder of your project with its own
+`.git`, such as a submodule, are not your own.
+
+A library which seals `allowedTools` in one file and adds a tool with a phase in another one is an error,
+also when your `SKILL.md` lists that tool. Fix it in the library.
 
 See [Sealed Properties](skill-overlays.md#sealed-properties).
 
@@ -122,8 +131,14 @@ To keep the phases in an inherited skill, name it in the block, for example `rev
 from a top-level `@use`, the file needs syntax `1.5.0` or later and the `@use` above the block. When the
 block names no skill, the compiler warns that the inline `@use` has no effect.
 
+In syntax `1.5.0` and later, a block above an `@inherit` lost its phases when the parent has content or phases
+for the skill. Now they are added. When an imported parent seals `content`, this is the error
+`Cannot change sealed property 'content'`. Remove the inline `@use` from the block, or give your skill
+another name.
+
 The phases of a skill with a `SKILL.md` were lost, because the body of the file replaced them. Now they
-follow the body.
+follow the body. They are not added again when the body is the whole text of the imported skill with
+its phases.
 
 `prs compile` stops when it would write the phases into the `SKILL.md` they were added to. This can happen
 for a skill in `.agents/skills`, which is a source, when a target such as Codex writes its skills there
@@ -176,3 +191,30 @@ A registry address which starts with the name of a Git remote helper, such as
 `http::https://host/owner/repo`, is refused. Write `https://host/owner/repo` instead.
 
 See [Imports inside a Registry File](registry.md#imports-inside-a-registry-file).
+
+## Grok Writes the Claude Files by Default
+
+A `grok` target without a `version` wrote the `simple` output. Now the default is `full`, as the
+Grok documentation says. So `prs compile` also writes `CLAUDE.md` and your skills in
+`.claude/skills`, and rules, commands and agents in `.claude` when you have them. These files are
+written too when your project has the block:
+
+| Block         | File                            |
+| ------------- | ------------------------------- |
+| `@local`      | `CLAUDE.local.md`               |
+| `@mcpServers` | `.mcp.json`                     |
+| `@hooks`      | `.grok/hooks/promptscript.json` |
+| `@plugins`    | `.grok/plugins.json`            |
+
+When you already have your own `CLAUDE.md`, `prs compile` asks before it overwrites it. In a
+non-interactive run, such as CI, it stops with `Cannot overwrite files not generated by PromptScript`.
+
+To keep the old output, set the version:
+
+```yaml
+targets:
+  - grok:
+      version: simple
+```
+
+See [Output Versions](../reference/formatters/grok.md#output-versions).

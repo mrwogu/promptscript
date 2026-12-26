@@ -31,15 +31,25 @@ describe('sealed when a skill is merged by name in the browser', () => {
     });
   });
 
+  const INHERIT = '@inherit ./other\n';
+  const SKILL = '@skills { s: { sealed: "description" } }\n';
   it.each<[string, string, string[]]>([
-    ['sealed: "content"', '@inherit ./other\n', [CONTENT]],
-    ['sealed: "content"', '@skills { s: { sealed: "description" } }\n', []],
-  ])('should check a base with %s and %s', async (sealed, change, expected) => {
+    ['@co/base', INHERIT, [CONTENT]],
+    [
+      '@co/base',
+      `@override skills.s { { description: "d" content: "c" sealed: "content" } }\n${INHERIT}`,
+      [CONTENT],
+    ],
+    ['./base', INHERIT, []],
+    ['./base', SKILL, []],
+  ])('should check %s with one sealed name and %s', async (path, change, expected) => {
     const meta = '@meta { id: "t" syntax: "1.7.0" }\n';
+    const base = meta + BASE.replace('sealed: ["content"]', 'sealed: "content"');
     const fs = new VirtualFileSystem({
-      'base.prs': meta + BASE.replace('sealed: ["content"]', sealed),
+      'base.prs': base,
+      '@co/base.prs': base,
       'other.prs': meta + '@skills { s: { description: "d" content: "n" } }\n',
-      'project.prs': `${meta}@use ./base\n${change}`,
+      'project.prs': `${meta}@use ${path}\n${change}`,
     });
 
     const { errors } = await new BrowserResolver({ fs }).resolve('project.prs');
@@ -66,7 +76,7 @@ describe('sealed when a skill is merged by name in the browser', () => {
       [CONTENT],
     ],
     ['1.7.0', BASE, `${COMPOSED}@inherit ./base\n`, []],
-    ['1.7.0', BASE, `${SAME}@inherit ./base\n`, [CONTENT]],
+    ['1.7.0', BASE, `${SAME}@inherit ./base\n`, []],
     ['1.2.0', OWN, '@inherit ./base\n', []],
     ['1.7.0', OWN, '@inherit ./base\n', []],
   ])('should check an inline @use: %s, base %s, %s', async (syntax, base, body, expected) => {
@@ -118,5 +128,67 @@ describe('sealed when a skill is merged by name in the browser', () => {
     expect(errors.map(({ message }) => message)).toEqual([
       expect.stringContaining("the name '{{q}}' in 'sealed' has no value yet"),
     ]);
+  });
+
+  const PHASES = '@skills {\n  s: { description: "d" }\n  @use ./phase\n}\n';
+  it.each<[string, string, string, string[]]>([
+    ['./base', PHASES.replace('"d"', '"d" content: "n" sealed: ["content"]'), '', []],
+    ['./base', PHASES, 'sealed: ["content"]', []],
+    ['@co/base', PHASES, 'sealed: ["content"]', [CONTENT]],
+    ['./node_modules/base/base', PHASES, 'sealed: ["content"]', [CONTENT]],
+  ])('should check phases above %s: %j, %s', async (parent, block, sealed, expected) => {
+    const meta = '@meta { id: "t" syntax: "1.7.0" }\n';
+    const fs = new VirtualFileSystem({
+      'phase.prs': `${meta}@skills { p: { description: "p" content: "PHASE" } }\n`,
+      [`${parent.replace('./', '')}.prs`]: `${meta}@skills { s: { content: "c" ${sealed} } }\n`,
+      'project.prs': `${meta}${block}@inherit ${parent}\n`,
+    });
+
+    const { errors } = await new BrowserResolver({ fs }).resolve('project.prs');
+
+    expect(errors.map(({ message }) => message)).toEqual(expected);
+  });
+
+  it.each(['1.4.0', '1.7.0'])(
+    'should refuse a tool of a phase above the @inherit which an own parent seals: %s',
+    async (syntax) => {
+      const meta = `@meta { id: "t" syntax: "${syntax}" }\n`;
+      const fs = new VirtualFileSystem({
+        'phase.prs': `${meta}@skills { p: { description: "p" content: "PHASE" allowedTools: ["B"] } }\n`,
+        'base.prs': `${meta}@skills { s: { content: "c" allowedTools: ["A"] sealed: ["allowedTools"] } }\n`,
+        'project.prs': `${meta}@skills {\n  s: { description: "d" }\n  @use ./phase\n}\n@inherit ./base\n`,
+      });
+
+      const { errors } = await new BrowserResolver({ fs }).resolve('project.prs');
+
+      expect(errors.map(({ message }) => message)).toEqual([`${TOOLS} on skill "s"`]);
+    }
+  );
+
+  it('should keep who seals a skill only for an importing file', async () => {
+    const meta = '@meta { id: "t" syntax: "1.7.0" }\n';
+    const fs = new VirtualFileSystem({
+      '@co/base.prs': meta + BASE,
+      '@co/mid.prs': `${meta}@inherit ./base\n@skills { s: { description: "m" } }\n`,
+      'other.prs': meta + NEW,
+      'project.prs': `${meta}@use @co/mid\n@inherit ./other\n`,
+    });
+    const messages: string[] = [];
+    const log = (message: string): void => void messages.push(message);
+    const logger = { debug: log, verbose: log, info: log, warn: log, error: log };
+    // With a project root the cache stays for the next entry
+    const resolver = new BrowserResolver({ fs, projectRoot: '', logger });
+
+    // Both results of the same resolver, the second one from the cache
+    const results = [await resolver.resolve('@co/mid.prs'), await resolver.resolve('@co/mid.prs')];
+    messages.length = 0;
+    const { errors } = await resolver.resolve('project.prs');
+
+    expect(messages).toContain('Cache hit: @co/mid.prs');
+    for (const result of results) {
+      expect(result.canonicalAst?.blocks).toHaveLength(1);
+      expect(JSON.stringify(result)).not.toContain('__sealedBy');
+    }
+    expect(errors.map(({ message }) => message)).toEqual([CONTENT]);
   });
 });

@@ -74,6 +74,33 @@ export const DEFAULT_DIAGRAM_EXAMPLE =
   '```mermaid\nflowchart LR\n  A[Input] --> B[Process] --> C[Output]\n```';
 
 /**
+ * Return true when the name has no path traversal sequences or path separators.
+ *
+ * @internal
+ */
+export function isSafeFileName(name: string): boolean {
+  return (
+    !name.includes('..') &&
+    !name.includes('/') &&
+    !name.includes('\\') &&
+    !name.includes('\u007f') &&
+    isPortablePathSegment(name)
+  );
+}
+
+/**
+ * Return true when the `includeSkills` filter of the target allows the skill.
+ *
+ * @internal
+ */
+export function isSkillIncluded(name: string, options?: FormatOptions): boolean {
+  const includeSkills = options?.targetConfig?.includeSkills;
+  if (includeSkills === false) return false;
+  if (Array.isArray(includeSkills)) return includeSkills.includes(name);
+  return true;
+}
+
+/**
  * Abstract base formatter with common helper methods.
  * Extend this class to create new formatter implementations.
  */
@@ -1388,10 +1415,7 @@ export abstract class BaseFormatter implements Formatter {
    * Return true when the target configuration allows emitting the given skill.
    */
   protected shouldIncludeSkill(name: string, options?: FormatOptions): boolean {
-    const includeSkills = options?.targetConfig?.includeSkills;
-    if (includeSkills === false) return false;
-    if (Array.isArray(includeSkills)) return includeSkills.includes(name);
-    return true;
+    return isSkillIncluded(name, options);
   }
 
   /**
@@ -1621,13 +1645,7 @@ export abstract class BaseFormatter implements Formatter {
    * Rejects path traversal sequences and path separators.
    */
   protected isSafeName(name: string): boolean {
-    return (
-      !name.includes('..') &&
-      !name.includes('/') &&
-      !name.includes('\\') &&
-      !name.includes('\u007f') &&
-      isPortablePathSegment(name)
-    );
+    return isSafeFileName(name);
   }
 
   /**

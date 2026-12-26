@@ -6,6 +6,7 @@ import type { ConventionRenderer } from '../convention-renderer.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
 import { textField } from '../text-field.js';
 import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.js';
+import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
 import {
   findMcpServersBlock,
   extractMcpServers,
@@ -241,20 +242,18 @@ export class AntigravityFormatter extends BaseFormatter {
     ];
 
     // If there are additional files, return multi-file output
-    if (allAdditional.length > 0) {
-      return appendTargetHookCapabilityWarnings(
-        {
-          path: mainOutput.path,
-          content: mainOutput.content,
-          additionalFiles: allAdditional,
-        },
-        ast,
-        this.name,
-        version
-      );
-    }
+    const output: FormatterOutput =
+      allAdditional.length > 0
+        ? {
+            path: mainOutput.path,
+            content: mainOutput.content,
+            additionalFiles: allAdditional,
+          }
+        : mainOutput;
 
-    return appendTargetHookCapabilityWarnings(mainOutput, ast, this.name, version);
+    const withHookWarnings = appendTargetHookCapabilityWarnings(output, ast, this.name, version);
+    // Antigravity has no native agents resource, so @agents is reported in every version
+    return appendAgentCapabilityWarnings(withHookWarnings, ast, this.name, version);
   }
 
   /**

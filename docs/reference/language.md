@@ -188,7 +188,7 @@ and the parameter. Give the value in `@skills` or with `@extend`, or add a
 `default` in `SKILL.md`. `required: false` is not read. This also applies to an
 imported or composed `SKILL.md`, including one from a third party, and to a skill
 with its own `content`. To keep that content, remove or rename the `SKILL.md`. When
-the skill seals `content`, such a `SKILL.md` is an error.
+an imported file seals `content` of the skill, such a `SKILL.md` is an error.
 A composed file gets its values from itself and from the arguments of its
 `@use`. A `{{name}}` in the `params` of a skill takes the value of the
 parameter `name` of a parameterized file.
@@ -1073,16 +1073,16 @@ Define reusable skills that AI assistants can invoke:
 </a>
 <!-- playground-link-end -->
 
-| Property                 | Type     | Formatter       | Description                            |
-| ------------------------ | -------- | --------------- | -------------------------------------- |
-| `description`            | string   | All             | Human-readable description             |
-| `content`                | string   | All             | Detailed skill instructions            |
-| `disableModelInvocation` | boolean  | GitHub, Factory | Prevent model from auto-invoking skill |
-| `userInvocable`          | boolean  | Claude, Factory | Allow user to manually invoke skill    |
-| `context`                | string   | Claude          | Context mode: `"fork"` or `"inherit"`  |
-| `agent`                  | string   | Claude          | Agent type: `"general-purpose"`, etc.  |
-| `model`                  | string   | Claude, Grok    | Model to use while the skill is active |
-| `allowedTools`           | string[] | Claude, Factory | Tools the skill can use                |
+| Property                 | Type     | Formatter                     | Description                                                        |
+| ------------------------ | -------- | ----------------------------- | ------------------------------------------------------------------ |
+| `description`            | string   | All                           | Human-readable description                                         |
+| `content`                | string   | All                           | Detailed skill instructions                                        |
+| `disableModelInvocation` | boolean  | GitHub, Claude, Grok, Factory | Prevent model from auto-invoking skill                             |
+| `userInvocable`          | boolean  | GitHub, Claude, Grok, Factory | `false` hides the skill from the user, in Grok also from the model |
+| `context`                | string   | Claude                        | Context mode: `"fork"` or `"inherit"`                              |
+| `agent`                  | string   | Claude                        | Agent type: `"general-purpose"`, etc.                              |
+| `model`                  | string   | Claude, Grok                  | Model to use while the skill is active                             |
+| `allowedTools`           | string[] | Claude, Factory               | Tools the skill can use                                            |
 
 Skills are output differently based on the formatter:
 
@@ -2118,7 +2118,7 @@ property is a compilation error. Append-strategy properties are not affected.
 The seal also holds for a local `@skills` block which has a skill with the name of an inherited or
 imported skill. The local skill can repeat a sealed value and seal more properties, but it cannot
 change a sealed property or remove a name from `sealed`. A `SKILL.md` of the project cannot change a
-sealed property which the skill has in a `.prs` file.
+property which an imported file seals. It can change what the project seals itself.
 
 ### Internal Keys
 
