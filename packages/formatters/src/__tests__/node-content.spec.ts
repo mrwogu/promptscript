@@ -121,6 +121,14 @@ describe('joinValues with a block in the middle', () => {
   });
 
   it.each([
+    [['```\nx', '~~~', '```', '# h'], '```\nx\n~~~\n```\n\\# h'],
+    // A later marker makes the indented line a fence, so the `~~~` below it is code
+    [['a\n      ```\n~~~', '    ```', '# h', 'b'], 'a\n      ```\n~~~\n    ```\n\\# h, b'],
+  ])('ends an open fence with a later value in %j', (values, expected) => {
+    expect(joinValues(values)).toBe(expected);
+  });
+
+  it.each([
     ['- a\n\n  ```', '\n'],
     ['1. a\n   ~~~\n   ```', '\n'],
     ['a\n\n    ```', '\n\n'],
