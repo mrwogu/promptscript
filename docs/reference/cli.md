@@ -876,6 +876,9 @@ prs diff [options]
 | `--color`               | Force colored output                      |
 | `--no-color`            | Disable colored output                    |
 
+The diff also lists a file which `prs compile` would remove or rewrite although no
+target writes it any more.
+
 **Examples:**
 
 ```bash
@@ -910,6 +913,8 @@ for errors and 0 for valid reports, including reports with changes.
 `ownership` and the `user-owned` kind follow the overwrite rule of `prs compile`: a file is managed
 by PromptScript when it has a marker, or the generated files manifest lists it unchanged. In a
 project that does not keep a manifest, a resource next to a generated `SKILL.md` is managed too.
+With `output.overwrite: true` compile replaces the files of the user, so they are `changed` and not
+`user-owned`. `ownership` stays `user`.
 
 With `--check` the command also exits 1 when a generated file is out of date: a file is missing,
 differs (content or executable bit), should be removed, or is in the way and is not managed by

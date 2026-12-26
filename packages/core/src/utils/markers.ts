@@ -186,6 +186,41 @@ export function collectSkillResourcePaths(paths: Iterable<string>): Map<string, 
   return resources;
 }
 
+const EDIT_GUARD = '# PromptScript does not overwrite this file once edited. content: ';
+const GUARDED_FILE =
+  /^\uFEFF?# promptscript-generated: [^\n]*\n(# PromptScript does not overwrite this file once edited\. content: [0-9a-f]{8})\n/;
+
+/** FNV-1a, which tells an edit from the generated text. Line endings do not count. */
+function contentHash(text: string): string {
+  let hash = 0x811c9dc5;
+  for (const char of text.replaceAll('\r\n', '\n')) {
+    hash = Math.imul(hash ^ char.codePointAt(0)!, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+/**
+ * Second header line of a generated file which users also edit.
+ *
+ * @param body - Content below the header
+ * @internal Used by the compiler for generated file markers.
+ */
+export function editGuard(body: string): string {
+  return `${EDIT_GUARD}${contentHash(body)}`;
+}
+
+/**
+ * Whether a file with a marker and an edit guard holds what was generated.
+ *
+ * @param content - File content
+ * @internal Used by the CLI to compare generated files.
+ */
+export function isUneditedGeneratedFile(content: string): boolean {
+  const text = content.replaceAll('\r\n', '\n');
+  const header = GUARDED_FILE.exec(text);
+  return header !== null && header[1] === editGuard(text.slice(header[0].length));
+}
+
 const PLAIN_RULES = /(?:^|\/)\.(?:clinerules|goosehints|roorules|cursorrules)$/;
 
 const MARKED_TOML = /(?:^|\/)\.openhands\/mcp_config\.toml$/;

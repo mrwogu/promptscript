@@ -746,6 +746,9 @@ export function displacedProfile(candidate: ModelDriftCandidate, profiles: reado
 // @internal
 export function dropInternalSkillKeys(ast: Program, logger?: Pick<Logger, 'warn'>): Program;
 
+// @internal
+export function editGuard(body: string): string;
+
 // @public
 export function effectiveGovernance(entry: GovernanceMeta, defaults: GovernanceMeta): GovernanceMeta;
 
@@ -3083,6 +3086,9 @@ export function isPromptId(value: string): boolean;
 // @public
 export function isPromptTarget(name: string): boolean;
 
+// @public
+export function isReferenceValue(value: string): boolean;
+
 // @internal
 export function isRelativePath(path: string): boolean;
 
@@ -3109,6 +3115,9 @@ export function isTextContent(val: unknown): val is TextContent;
 
 // @public
 export function isToolSettingsTable(value: unknown): boolean;
+
+// @internal
+export function isUneditedGeneratedFile(content: string): boolean;
 
 // @public
 export function isValidLockfile(data: unknown): data is Lockfile;
@@ -3645,6 +3654,7 @@ export interface OutputArtifact {
     mode?: number;
     omit?: boolean;
     path: string;
+    retiredOutputFiles?: RetiredOutputFile[];
 }
 
 // @public
@@ -4630,6 +4640,12 @@ export function resolveTargetVersion(capability: TargetCapability, version: stri
 
 // @internal
 export function resolveUseImport(target: Program, declaration: UseDeclaration, imported: Program): Program;
+
+// @public
+export interface RetiredOutputFile {
+    content: string;
+    path: string;
+}
 
 // @public
 export const RISK_LEVELS: readonly RiskLevel[];
