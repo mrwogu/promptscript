@@ -178,7 +178,7 @@ function textAfter(text: TextContent, length: number): TextContent {
   const parts = [...textPartSpans(text.loc[TEXT_PARTS] ?? [], text.value)]
     .filter(({ start }) => start >= length)
     .map(({ part }) => part);
-  const value = text.value.slice(length).trimStart();
+  const value = text.value.slice(length).replace(/^(?:[ \t]*\r?\n)+/, '');
   return { ...text, value, loc: { ...text.loc, [TEXT_PARTS]: parts } };
 }
 

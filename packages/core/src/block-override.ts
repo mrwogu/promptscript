@@ -633,7 +633,7 @@ export function findSealedFileErrors(
         ? ` The sealed text has params, so keep ${variables} and the \`params\` there.`
         : '';
     return new ResolveError(
-      `${message}. It is sealed in ${sealedIn}. Write the sealed value in this SKILL.md, or remove the file.${keep}`,
+      `${message}.${sealedIn && ` It is sealed in ${sealedIn}.`} Write the sealed value in this SKILL.md, or remove the file.${keep}`,
       location
     );
   });

@@ -1,6 +1,8 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { portableRealpathSync, skillSeals, type SkillSeal, type Value } from '@promptscript/core';
+import { CACHE_METADATA_FILE } from './registry-cache.js';
+import { VENDOR_GIT_DIR } from './vendor-manifest.js';
 
 function isInside(root: string, path: string): boolean {
   const relation = relative(root, path);
@@ -67,18 +69,42 @@ function packageOf(root: string, path: string): string | undefined {
   return join(root, ...folders.slice(0, index + depth));
 }
 
-/** The nearest folder below the root which has the file and is a Git repository, or a submodule. */
-function repositoryOf(root: string, path: string): string | undefined {
+/** The folders below the root which have the file and one of the entries, the outermost first. */
+function foldersWith(root: string, path: string, ...entries: string[]): string[] {
   const folders = foldersBelow(root, path);
   return folders
     .map((_, index) => join(root, ...folders.slice(0, index + 1)))
-    .reverse()
-    .find((folder) => existsSync(join(folder, '.git')));
+    .filter((folder) => entries.some((entry) => existsSync(join(folder, entry))));
+}
+
+/** The nearest folder below the root which has the file and is a Git repository, or a submodule. */
+function repositoryOf(root: string, path: string): string | undefined {
+  return foldersWith(root, path, '.git').at(-1);
+}
+
+/**
+ * The vendored repository of the file. Groups can be nested, so only its Git data tells where it
+ * starts. A folder which has none inside it cannot split it.
+ */
+function vendoredRepository(vendorDir: string, path: string): string {
+  const [root] = foldersWith(vendorDir, path, VENDOR_GIT_DIR);
+  return root ?? firstFolders(vendorDir, path, REPOSITORY_DEPTH);
+}
+
+/**
+ * The cached repository of the file, with all its versions. A checkout is in the folder of its
+ * version, and the folders above it are not of one depth.
+ */
+function cachedRepository(cacheDir: string, path: string): string {
+  const [checkout] = foldersWith(cacheDir, path, '.git', CACHE_METADATA_FILE);
+  return checkout === undefined
+    ? firstFolders(cacheDir, path, CACHED_REPOSITORY_DEPTH)
+    : dirname(checkout);
 }
 
 /** Host, owner and repository. */
 const REPOSITORY_DEPTH = 3;
-/** The folder `registries` is above them in the cache. */
+/** The folder `repositories` is above them in the cache. */
 const CACHED_REPOSITORY_DEPTH = REPOSITORY_DEPTH + 1;
 
 export interface OwnerRoots {
@@ -99,8 +125,8 @@ function ownerOf(path: string, roots: OwnerRoots): string | undefined {
 
   const reference = referenceRoots.find(holds);
   if (reference !== undefined) return reference;
-  if (vendorDir && holds(vendorDir)) return firstFolders(vendorDir, path, REPOSITORY_DEPTH);
-  if (holds(cacheDir)) return firstFolders(cacheDir, path, CACHED_REPOSITORY_DEPTH);
+  if (vendorDir && holds(vendorDir)) return vendoredRepository(vendorDir, path);
+  if (holds(cacheDir)) return cachedRepository(cacheDir, path);
   if (holds(registryPath) || isInScopeFolder(registryPath, localPath, path)) return registryPath;
   const nested = packageOf(projectRoot, path) ?? repositoryOf(projectRoot, path);
   if (nested !== undefined) return nested;

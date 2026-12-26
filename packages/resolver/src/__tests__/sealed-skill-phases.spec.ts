@@ -183,6 +183,22 @@ describe('phases in a sealed skill with a SKILL.md', () => {
     }
   );
 
+  it.each(['1.4.0', '1.7.0'])(
+    'should refuse a tool of a phase above the @inherit which an own parent seals: %s',
+    async (syntax) => {
+      const found = await resolve(
+        {
+          'own.prs':
+            '@skills { s: { description: "d" content: "c" allowedTools: ["A"] sealed: ["allowedTools"] } }\n',
+          'project.prs': `${block('description: "d"')}@inherit ./own\n`,
+        },
+        syntax
+      );
+
+      expect(found).toContain(`Cannot change sealed property 'allowedTools' on skill "s"`);
+    }
+  );
+
   it.each([
     ['content', skillMd('n', 'Read')],
     ['allowedTools', skillMd('c')],

@@ -295,8 +295,9 @@ ResolveError: Cannot change sealed property 'content' on skill "compliance-check
 
 This is also so when the imported file seals the content of another file or of its own `SKILL.md`. A
 sealed text is compared after its `params` are filled, and only a param which the sealed skill has can
-fill it. Any other argument or default which changes the text is an error too, and so is a skill of your
-project whose folder has the same name in another case, such as `Compliance-Check`. A `SKILL.md` which
+fill it. Any other argument or default which changes the text is an error too. A folder of your project
+with the same name in another case, such as `Compliance-Check`, is checked the same way, so it is an
+error when it changes a sealed value. A `SKILL.md` which
 uses such a param in its body and does not declare it is an error as well, because nothing fills it there.
 
 Your project can change what it seals itself. A skill with `content` and `sealed` in your own `.prs`
@@ -317,8 +318,10 @@ when the block names an inherited or imported skill that seals `content`, or sea
 phase changes its value. A skill which
 seals its own values in the same file still gets the phases, also after the body of its `SKILL.md`. A block
 above an `@inherit` can also add phases to a skill whose `content` only your own files seal, in syntax
-`1.5.0` or later. In `1.4.0` this is an error, and so is a phase which adds a tool to a sealed
-`allowedTools` in any syntax.
+`1.5.0` or later. In `1.4.0` this is an error. A phase which adds a tool to the sealed `allowedTools`
+of an inherited or imported skill is an error in any syntax, also when your own file seals it, and your
+`SKILL.md` cannot allow it. A skill which seals its own values in the same file gets the phase with its
+tool.
 
 ### Rules
 

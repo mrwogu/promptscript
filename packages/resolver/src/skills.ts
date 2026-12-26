@@ -2814,6 +2814,11 @@ function isWrittenOutside(node: ValueNode | undefined, file: string): boolean {
   return isText && written.file !== file;
 }
 
+/** Whether a value, when there is one, is written in the given file and not merged from others. */
+function isWrittenOnlyIn(node: ValueNode | undefined, file: string): boolean {
+  return node === undefined || (node.loc.file === file && !isWrittenOutside(node, file));
+}
+
 /** Where the text of a value is written, which can differ from the place of the value. */
 function writtenLoc(node: ValueNode): SourceLocation {
   return node.loc[TEXT_PARTS]?.[0]?.loc ?? node.loc;
@@ -3381,13 +3386,25 @@ interface ReadSkillFile {
   readonly fill: SkillFill;
 }
 
-/** The seals which hold for a SKILL.md. The project can change what it seals itself. */
+/**
+ * The seals which hold for a SKILL.md. The project can change what it seals itself. Without owners
+ * nobody can be told apart, so only the file in a skills folder which seals and writes the content
+ * can change it.
+ */
 function sealsAgainst(
+  skillName: string,
   { path, isRegistry }: SkillFilePlace,
   skill: Record<string, Value>,
-  owners: SkillOwners | undefined
+  { options, isSkillsDir, valueNode, sourceFile }: NativeSkillPass
 ): SkillSeal[] {
-  if (!owners) return [];
+  const { owners } = options;
+  if (!owners) {
+    const sealed = skill['sealed'];
+    const isItsOwn =
+      isSkillsDir &&
+      ['sealed', 'content'].every((key) => isWrittenOnlyIn(valueNode(skillName, key), sourceFile));
+    return sealed === undefined || isItsOwn ? [] : [{ file: '', sealed }];
+  }
   // The registry is only a fallback, so it does not change its own seals either
   return isRegistry ? owners.foreignSeals(skill) : owners.sealsOfOthers(skill, path);
 }
@@ -3401,7 +3418,7 @@ async function sealErrorOf(
   pass: NativeSkillPass
 ): Promise<ResolveError | undefined> {
   const { owners } = pass.options;
-  const seals = sealsAgainst(place, skill, owners);
+  const seals = sealsAgainst(skillName, place, skill, pass);
   if (seals.length === 0) return undefined;
 
   const source = nativeSkillFile(skill);
@@ -3578,7 +3595,7 @@ async function fillFromSkillFile(
     logger.verbose(`Ignoring SKILL.md for sealed skill '${skillName}': ${path}`);
   };
   // The registry is a fallback, so a param of its file must not stop a skill with a sealed content
-  const seals = place.isRegistry ? sealsAgainst(place, skill, options.owners) : [];
+  const seals = place.isRegistry ? sealsAgainst(skillName, place, skill, pass) : [];
   if (isOtherBody(skillToCompare(skill, pass), seals, parsed.content, path)) return ignoreForSeal();
 
   const composed = skillName === pass.picked;

@@ -1,6 +1,8 @@
 import { isTextContent } from './utils/merge.js';
 import { findNodeOfType, isNodeOfType } from './utils/content-nodes.js';
 import { valueText } from './utils/plain-value.js';
+import { isPlainObject } from './utils/index.js';
+import { SEALED_BY_KEY, skillSeals } from './skill-seals.js';
 import type {
   Program,
   ParamDefinition,
@@ -291,7 +293,7 @@ function interpolateTextNode(text: TextContent, ctx: TemplateContext): TextConte
 /**
  * Fill the parts of the placed values below a node, as their values are filled.
  */
-function interpolateNodeParts(node: ValueNode, ctx: TemplateContext): ValueNode {
+function interpolateNodeParts(node: ValueNode, ctx: TemplateContext, isSkill = false): ValueNode {
   const fill = <T extends { value: ValueNode; defaultValue?: ValueNode }>(item: T): T => ({
     ...item,
     value: interpolateNodeParts(item.value, ctx),
@@ -302,7 +304,7 @@ function interpolateNodeParts(node: ValueNode, ctx: TemplateContext): ValueNode 
   });
   if (node.type === 'ObjectValueNode') {
     const fields = node.fields.map((field) =>
-      field.name === REPLACED_TEXT_KEY ? field : fill(field)
+      isSkill && RESOLVER_KEYS.has(field.name) ? field : fill(field)
     );
     return { ...node, fields };
   }
@@ -333,10 +335,15 @@ function placeFilledScalar(node: ValueNode, ctx: TemplateContext): ValueNode {
 }
 
 /** Fill the placeholders of a canonical value. */
-function interpolateCanonicalValue(node: ValueNode, ctx: TemplateContext): ValueNode {
+function interpolateCanonicalValue(
+  node: ValueNode,
+  ctx: TemplateContext,
+  isSkill = false
+): ValueNode {
   // The value is filled first, so a missing variable is reported as before
-  const value = interpolateValue(valueNodeToValue(node), ctx);
-  return reconcileValueNode(interpolateNodeParts(node, ctx), value);
+  const fill = isSkill ? interpolateSkill : interpolateValue;
+  const value = fill(valueNodeToValue(node), ctx);
+  return reconcileValueNode(interpolateNodeParts(node, ctx, isSkill), value);
 }
 
 /**
@@ -380,8 +387,31 @@ function interpolateFields(
   const result: Record<string, Value> = {};
   for (const [key, val] of Object.entries(value)) {
     if (key === '__referenceSources') result[key] = interpolatePaths(val, ctx);
-    else if (key === REPLACED_TEXT_KEY) result[key] = interpolateReplaced(val, ctx);
     else result[key] = interpolateValue(val, ctx);
+  }
+  return result;
+}
+
+/** The keys of a skill whose values only the resolvers write, and which have paths of the disk. */
+const RESOLVER_KEYS: ReadonlySet<string> = new Set([REPLACED_TEXT_KEY, SEALED_BY_KEY]);
+
+/**
+ * Interpolate one skill of a `@skills` block. The same keys elsewhere belong to the author.
+ */
+function interpolateSkill(value: Value, ctx: TemplateContext): Value {
+  if (!isPlainObject(value) || isTextContent(value)) return interpolateValue(value, ctx);
+  const skill = value as Record<string, Value>;
+  const authored = Object.entries(skill).filter(([key]) => !RESOLVER_KEYS.has(key));
+  const result = interpolateFields(Object.fromEntries(authored), ctx);
+  if (Object.hasOwn(skill, REPLACED_TEXT_KEY)) {
+    result[REPLACED_TEXT_KEY] = interpolateReplaced(skill[REPLACED_TEXT_KEY]!, ctx);
+  }
+  if (Object.hasOwn(skill, SEALED_BY_KEY)) {
+    // The files are paths, so only what they seal is filled
+    result[SEALED_BY_KEY] = skillSeals(skill).map(({ file, sealed }) => ({
+      file,
+      sealed: interpolateValue(sealed, ctx),
+    })) as unknown as Value;
   }
   return result;
 }
@@ -399,7 +429,9 @@ function interpolateReplaced(record: Value, ctx: TemplateContext): Record<string
   for (const [key, value] of Object.entries(result)) {
     if (key === 'file' || key === 'replacedFile') continue;
     if (typeof value === 'string') result[key] = fill(value);
-    else result[key] = (value as string[]).map((text) => fill(text));
+    else if (Array.isArray(value)) {
+      result[key] = value.map((text) => (typeof text === 'string' ? fill(text) : text));
+    }
   }
   return result;
 }
@@ -424,6 +456,15 @@ function interpolatePaths(sources: Value, ctx: TemplateContext): Value {
  * @internal Used by the resolver.
  */
 export function interpolateContent(content: BlockContent, ctx: TemplateContext): BlockContent {
+  return fillContent(content, ctx, interpolateValue);
+}
+
+/** Interpolate block content, and each of its properties with `fill`. */
+function fillContent(
+  content: BlockContent,
+  ctx: TemplateContext,
+  fill: typeof interpolateValue
+): BlockContent {
   switch (content.type) {
     case 'TextContent':
       return interpolateTextNode(content, ctx);
@@ -431,7 +472,7 @@ export function interpolateContent(content: BlockContent, ctx: TemplateContext):
     case 'ObjectContent':
       return {
         ...content,
-        properties: interpolateProperties(content.properties, ctx),
+        properties: interpolateProperties(content.properties, ctx, fill),
         listItems: content.listItems?.map((item) => interpolateValue(item, ctx)),
       };
 
@@ -445,7 +486,7 @@ export function interpolateContent(content: BlockContent, ctx: TemplateContext):
       return {
         ...content,
         text: content.text ? interpolateTextNode(content.text, ctx) : undefined,
-        properties: interpolateProperties(content.properties, ctx),
+        properties: interpolateProperties(content.properties, ctx, fill),
         listItems: content.listItems?.map((item) => interpolateValue(item, ctx)),
       };
   }
@@ -456,11 +497,12 @@ export function interpolateContent(content: BlockContent, ctx: TemplateContext):
  */
 function interpolateProperties(
   properties: Record<string, Value>,
-  ctx: TemplateContext
+  ctx: TemplateContext,
+  fill = interpolateValue
 ): Record<string, Value> {
   const result: Record<string, Value> = {};
   for (const [key, value] of Object.entries(properties)) {
-    result[key] = interpolateValue(value, ctx);
+    result[key] = fill(value, ctx);
   }
   return result;
 }
@@ -469,12 +511,14 @@ function interpolateProperties(
  * Interpolate a block.
  */
 function interpolateBlock(block: Block, ctx: TemplateContext): Block {
-  const content = interpolateContent(block.content, ctx);
+  const isSkills = block.name === 'skills';
+  const fill = isSkills ? interpolateSkill : interpolateValue;
+  const content = fillContent(block.content, ctx, fill);
   return {
     ...block,
     content,
     canonicalBody: block.canonicalBody
-      ? interpolateBlockBody(block.canonicalBody, content, ctx)
+      ? interpolateBlockBody(block.canonicalBody, content, ctx, isSkills)
       : undefined,
   };
 }
@@ -482,7 +526,8 @@ function interpolateBlock(block: Block, ctx: TemplateContext): Block {
 function interpolateBlockBody(
   body: BlockBody,
   content: BlockContent,
-  ctx: TemplateContext
+  ctx: TemplateContext,
+  isSkills = false
 ): BlockBody {
   const entries: BlockEntry[] = body.entries.map((entry) => {
     if (entry.type === 'TextEntry') {
@@ -491,9 +536,9 @@ function interpolateBlockBody(
     if (entry.type === 'FieldEntry') {
       return {
         ...entry,
-        value: interpolateCanonicalValue(entry.value, ctx),
+        value: interpolateCanonicalValue(entry.value, ctx, isSkills),
         ...(entry.defaultValue
-          ? { defaultValue: interpolateCanonicalValue(entry.defaultValue, ctx) }
+          ? { defaultValue: interpolateCanonicalValue(entry.defaultValue, ctx, isSkills) }
           : {}),
       };
     }

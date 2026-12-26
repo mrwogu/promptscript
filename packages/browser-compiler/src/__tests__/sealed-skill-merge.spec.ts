@@ -149,6 +149,22 @@ describe('sealed when a skill is merged by name in the browser', () => {
     expect(errors.map(({ message }) => message)).toEqual(expected);
   });
 
+  it.each(['1.4.0', '1.7.0'])(
+    'should refuse a tool of a phase above the @inherit which an own parent seals: %s',
+    async (syntax) => {
+      const meta = `@meta { id: "t" syntax: "${syntax}" }\n`;
+      const fs = new VirtualFileSystem({
+        'phase.prs': `${meta}@skills { p: { description: "p" content: "PHASE" allowedTools: ["B"] } }\n`,
+        'base.prs': `${meta}@skills { s: { content: "c" allowedTools: ["A"] sealed: ["allowedTools"] } }\n`,
+        'project.prs': `${meta}@skills {\n  s: { description: "d" }\n  @use ./phase\n}\n@inherit ./base\n`,
+      });
+
+      const { errors } = await new BrowserResolver({ fs }).resolve('project.prs');
+
+      expect(errors.map(({ message }) => message)).toEqual([`${TOOLS} on skill "s"`]);
+    }
+  );
+
   it('should keep who seals a skill only for an importing file', async () => {
     const meta = '@meta { id: "t" syntax: "1.7.0" }\n';
     const fs = new VirtualFileSystem({
@@ -157,12 +173,18 @@ describe('sealed when a skill is merged by name in the browser', () => {
       'other.prs': meta + NEW,
       'project.prs': `${meta}@use @co/mid\n@inherit ./other\n`,
     });
-    const resolver = new BrowserResolver({ fs });
+    const messages: string[] = [];
+    const log = (message: string): void => void messages.push(message);
+    const logger = { debug: log, verbose: log, info: log, warn: log, error: log };
+    // With a project root the cache stays for the next entry
+    const resolver = new BrowserResolver({ fs, projectRoot: '', logger });
 
     // Both results of the same resolver, the second one from the cache
     const results = [await resolver.resolve('@co/mid.prs'), await resolver.resolve('@co/mid.prs')];
+    messages.length = 0;
     const { errors } = await resolver.resolve('project.prs');
 
+    expect(messages).toContain('Cache hit: @co/mid.prs');
     for (const result of results) {
       expect(result.canonicalAst?.blocks).toHaveLength(1);
       expect(JSON.stringify(result)).not.toContain('__sealedBy');

@@ -44,6 +44,9 @@ function cacheName(repoUrl: string): string {
   return accountKey ? `_${accountKey}/${name}` : name;
 }
 
+/** The file which the cache writes into the folder of each checkout. */
+export const CACHE_METADATA_FILE = '.prs-registry-meta.json';
+
 /**
  * Hierarchical cache for registry imports.
  * Layout: <baseDir>/repositories/<host>/<owner>/<repo>/<version>/
@@ -68,7 +71,7 @@ export class RegistryCache {
   async has(repoUrl: string, version: string): Promise<boolean> {
     try {
       const cachePath = this.getCachePath(repoUrl, version);
-      await stat(join(cachePath, '.prs-registry-meta.json'));
+      await stat(join(cachePath, CACHE_METADATA_FILE));
       // Without its own Git data, the folder is no checkout of the repository.
       return (await lstat(join(cachePath, '.git'))).isDirectory();
     } catch {
@@ -79,7 +82,7 @@ export class RegistryCache {
   async set(repoUrl: string, version: string, commit: string): Promise<string> {
     const cachePath = this.getCachePath(repoUrl, version);
     await mkdir(cachePath, { recursive: true });
-    const metaPath = join(cachePath, '.prs-registry-meta.json');
+    const metaPath = join(cachePath, CACHE_METADATA_FILE);
 
     // Reject symlinks: a cloned repo could contain .prs-registry-meta.json as a
     // symlink to an arbitrary host path, causing this write to overwrite that target.
@@ -106,7 +109,7 @@ export class RegistryCache {
       return false;
     }
     try {
-      const metaPath = join(this.getCachePath(repoUrl, version), '.prs-registry-meta.json');
+      const metaPath = join(this.getCachePath(repoUrl, version), CACHE_METADATA_FILE);
       const raw = await readFile(metaPath, 'utf-8');
       const parsed: unknown = JSON.parse(raw);
       const meta = parsed as CacheMeta;
@@ -118,7 +121,7 @@ export class RegistryCache {
 
   async getMeta(repoUrl: string, version: string): Promise<CacheMeta | null> {
     try {
-      const metaPath = join(this.getCachePath(repoUrl, version), '.prs-registry-meta.json');
+      const metaPath = join(this.getCachePath(repoUrl, version), CACHE_METADATA_FILE);
       const raw = await readFile(metaPath, 'utf-8');
       const parsed: unknown = JSON.parse(raw);
       return parsed as CacheMeta;
