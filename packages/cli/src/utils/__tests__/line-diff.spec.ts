@@ -77,6 +77,27 @@ describe('diffLines', () => {
     ]);
   });
 
+  it('keeps repeated unchanged lines out of the diff beyond the cap', () => {
+    const existing = Array.from({ length: 2001 }, () => ['', 'x']).flat();
+    const added = Array.from({ length: 2001 }, () => ['', 'y']).flat();
+    const result = diffLines(existing, added);
+    expect(result).toHaveLength(4002);
+    expect(result.some((e) => e.line === '')).toBe(false);
+    expect(result.filter((e) => e.kind === 'removed')).toHaveLength(2001);
+    expect(result.filter((e) => e.kind === 'added')).toHaveLength(2001);
+  });
+
+  it('appends a child region larger than the argument-spread limit', () => {
+    const inserted = Array.from({ length: 200_000 }, (_, i) => `inserted ${i}`);
+    const result = diffLines(['anchor', 'old'], [...inserted, 'anchor', 'new']);
+    expect(result).toHaveLength(200_002);
+    expect(result[0]).toEqual({ kind: 'added', line: 'inserted 0' });
+    expect(result.slice(-2)).toEqual([
+      { kind: 'removed', line: 'old' },
+      { kind: 'added', line: 'new' },
+    ]);
+  });
+
   it('keeps repeated lines matched by position in the sequence', () => {
     expect(diffLines(['x', 'a', 'x'], ['x', 'x', 'a', 'x'])).toEqual([
       { kind: 'added', line: 'x' },

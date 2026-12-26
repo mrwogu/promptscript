@@ -8,8 +8,11 @@ export interface LineDiffEntry {
  * long file have a small distance and stay exact; a wholesale rewrite of a
  * long file would need a quadratic trace, so past this bound we subdivide
  * the region at lines that are unique to both sides (patience anchors) and
- * retry each part, which keeps unchanged lines out of the result. Only a
- * region with no such anchor is reported as removed then added.
+ * retry each part, which keeps unchanged lines out of the result. When no
+ * line is unique to both sides, the least frequent line common to both
+ * sides is matched occurrence by occurrence instead, so repeated unchanged
+ * lines (blank lines, closing braces) still stay out. Only a region with no
+ * line in common at all is reported as removed then added.
  */
 const MAX_EDIT_DISTANCE = 2000;
 
@@ -188,7 +191,7 @@ function longestOrderedAnchors(candidates: Anchor[]): Anchor[] {
     tails[low] = index;
   });
   const anchors: Anchor[] = [];
-  let index = tails[tails.length - 1] ?? -1;
+  let index = tails.at(-1) ?? -1;
   while (index >= 0) {
     const candidate = candidates[index];
     if (candidate) {
@@ -199,13 +202,65 @@ function longestOrderedAnchors(candidates: Anchor[]): Anchor[] {
   return anchors.reverse();
 }
 
-function diffRegion(existingLines: string[], newLines: string[]): LineDiffEntry[] {
+/**
+ * Anchors from the least frequent line common to both sides, matching its
+ * occurrences in order. Used when no line is unique to both sides: the
+ * matched occurrences are unchanged, and each region between them is
+ * strictly smaller than the whole, so subdivision always terminates.
+ */
+function repeatedAnchors(existing: string[], added: string[]): Anchor[] {
+  const occurrences = new Map<string, { existing: number[]; added: number[] }>();
+  existing.forEach((line, index) => {
+    const entry = occurrences.get(line) ?? { existing: [], added: [] };
+    entry.existing.push(index);
+    occurrences.set(line, entry);
+  });
+  added.forEach((line, index) => {
+    occurrences.get(line)?.added.push(index);
+  });
+  let best: { existing: number[]; added: number[] } | null = null;
+  for (const entry of occurrences.values()) {
+    if (entry.added.length === 0) {
+      continue;
+    }
+    if (
+      best === null ||
+      Math.max(entry.existing.length, entry.added.length) <
+        Math.max(best.existing.length, best.added.length)
+    ) {
+      best = entry;
+    }
+  }
+  if (best === null) {
+    return [];
+  }
+  const matched = Math.min(best.existing.length, best.added.length);
+  return Array.from({ length: matched }, (_, i): Anchor => ({
+    existingIndex: best.existing[i] ?? 0,
+    addedIndex: best.added[i] ?? 0,
+  }));
+}
+
+function appendAll(entries: LineDiffEntry[], child: LineDiffEntry[]): void {
+  for (const entry of child) {
+    entries.push(entry);
+  }
+}
+
+/** Bounds anchor subdivision so pathological inputs cannot recurse forever. */
+const MAX_SUBDIVISION_DEPTH = 64;
+
+function diffRegion(existingLines: string[], newLines: string[], depth = 0): LineDiffEntry[] {
   const { existing, added } = trimCommon(existingLines, newLines);
   const result = myersTrace(existing, added);
   if (result !== null) {
     return backtrack(existing, added, result.trace, result.distance);
   }
-  const anchors = uniqueAnchors(existing, added);
+  let anchors: Anchor[] = [];
+  if (depth < MAX_SUBDIVISION_DEPTH) {
+    const unique = uniqueAnchors(existing, added);
+    anchors = unique.length > 0 ? unique : repeatedAnchors(existing, added);
+  }
   if (anchors.length === 0) {
     return [
       ...existing.map((line): LineDiffEntry => ({ kind: 'removed', line })),
@@ -216,16 +271,18 @@ function diffRegion(existingLines: string[], newLines: string[]): LineDiffEntry[
   let existingStart = 0;
   let addedStart = 0;
   for (const anchor of anchors) {
-    entries.push(
-      ...diffRegion(
+    appendAll(
+      entries,
+      diffRegion(
         existing.slice(existingStart, anchor.existingIndex),
-        added.slice(addedStart, anchor.addedIndex)
+        added.slice(addedStart, anchor.addedIndex),
+        depth + 1
       )
     );
     existingStart = anchor.existingIndex + 1;
     addedStart = anchor.addedIndex + 1;
   }
-  entries.push(...diffRegion(existing.slice(existingStart), added.slice(addedStart)));
+  appendAll(entries, diffRegion(existing.slice(existingStart), added.slice(addedStart), depth + 1));
   return entries;
 }
 
