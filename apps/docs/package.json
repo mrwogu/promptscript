@@ -22,6 +22,6 @@
     "starlight-links-validator": "^0.27.2"
   },
   "devDependencies": {
-    "jsdom": "^30.1.3"
+    "jsdom": "^31.2.0"
   }
 }
