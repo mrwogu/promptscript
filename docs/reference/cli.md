@@ -876,6 +876,9 @@ prs diff [options]
 | `--color`               | Force colored output                      |
 | `--no-color`            | Disable colored output                    |
 
+The diff also lists a file which `prs compile` would remove or rewrite although no
+target writes it any more.
+
 **Examples:**
 
 ```bash
@@ -910,6 +913,8 @@ for errors and 0 for valid reports, including reports with changes.
 `ownership` and the `user-owned` kind follow the overwrite rule of `prs compile`: a file is managed
 by PromptScript when it has a marker, or the generated files manifest lists it unchanged. In a
 project that does not keep a manifest, a resource next to a generated `SKILL.md` is managed too.
+With `output.overwrite: true` compile replaces the files of the user, so they are `changed` and not
+`user-owned`. `ownership` stays `user`.
 
 With `--check` the command also exits 1 when a generated file is out of date: a file is missing,
 differs (content or executable bit), should be removed, or is in the way and is not managed by
@@ -1076,6 +1081,8 @@ The playground reads a file again before it saves, renames or deletes it. When t
 | `/api/files`   | GET                 | List `.prs` and config files                                         |
 | `/api/files/*` | GET/PUT/POST/DELETE | Read, update, create, delete `.prs` and config files                 |
 | `/ws`          | WebSocket           | Real-time file change events                                         |
+
+`GET`, `PUT` and `POST` of a file answer with an `ETag` header for its content. A `PUT` or `DELETE` with that value in `If-Match` is done only while the file still has this content, else the server answers `412` and leaves the file as it is. A file which is gone answers `412` too. Without `If-Match` every write and delete is done. A `404` means that there is no such file. When the file is there but the server cannot read or delete it, the answer is `500`. The check guards against changes which were made before the request. A program which writes the file at the very moment of the request can still be overwritten.
 
 :::note[Privacy]
 All compilation happens locally in your browser - no data is sent to any external server. The `prs serve` command only serves files to the playground running in your browser.
