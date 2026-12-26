@@ -7,7 +7,7 @@ import { useShare, useUrlState } from '../useUrlState';
 import { NoticeBar } from '../../components/NoticeBar';
 import { EXAMPLES } from '../../components/ExampleGallery';
 import { DEFAULT_CONFIG, usePlaygroundStore } from '../../store';
-import { decodeState } from '../../utils/share';
+import { decodeState, getEncodedState } from '../../utils/share';
 
 const FILES = [{ path: 'project.prs', content: '@meta { id: "shared" }' }];
 
@@ -25,6 +25,7 @@ describe('useUrlState', () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    localStorage.clear();
     usePlaygroundStore.setState(initial, true);
   });
 
@@ -196,7 +197,7 @@ describe('useUrlState', () => {
 
     await expect(result.current()).resolves.toBe(true);
 
-    const shared = new URL(writeText.mock.lastCall![0] as string).searchParams.get('s')!;
+    const shared = getEncodedState(new URL(writeText.mock.lastCall![0] as string))!;
     expect(decodeState(shared)?.files).toEqual(FILES);
   });
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { KnownTarget } from '@promptscript/core';
-import { usePlaygroundStore, type FileState } from '../store';
+import { DEFAULT_CONFIG, DEFAULT_FORMATTER, usePlaygroundStore, type FileState } from '../store';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import refundOrg from '../examples/support-refund-reply/org.prs?raw';
 import refundProject from '../examples/support-refund-reply/project.prs?raw';
@@ -1976,8 +1976,12 @@ const COMPLEXITY_LABELS = {
 
 /** Put the files and settings of an example into the editor. */
 export function applyExample(example: Example): void {
-  const { setFiles, setEnvVars, setTargetEnabled } = usePlaygroundStore.getState();
+  const { setFiles, setConfig, setActiveFormatter, setEnvVars, setTargetEnabled } =
+    usePlaygroundStore.getState();
   setFiles(example.files);
+  // Nothing of the project before it stays
+  setConfig(DEFAULT_CONFIG);
+  setActiveFormatter(DEFAULT_FORMATTER);
   // Set env vars if the example has them, otherwise clear them
   setEnvVars(example.envVars ?? {});
   for (const target of example.targets ?? []) setTargetEnabled(target, true);
