@@ -331,6 +331,30 @@ describe('skill contract warnings', () => {
     expect(warnings).toEqual([]);
   });
 
+  it.each([
+    ['a number for a string field', 'string', '5', '5'],
+    ['a string for a number field', 'number', '"7"', 7],
+    ['a string for a boolean field', 'boolean', '"true"', true],
+    ['an empty default', 'string', '', null],
+    ['a default kept as a .prs file set it', 'number', '"3"', '3'],
+  ])('accepts %s in the SKILL.md frontmatter', (_label, type, written, resolved) => {
+    // Arrange
+    const ast = createProgram({
+      reporter: {
+        description: 'Reports',
+        content: 'body',
+        inputs: { log: { description: '', type, default: resolved } },
+        __rawFrontmatter: `name: reporter\ninputs:\n  log:\n    type: ${type}\n    default: ${written}`,
+      },
+    });
+
+    // Act
+    const warnings = getSkillContractWarnings(ast, 'claude', undefined);
+
+    // Assert
+    expect(warnings).toEqual([]);
+  });
+
   it('warns for a skill whose name starts with two underscores', () => {
     // Arrange
     const ast = createProgram({ __review: INLINE_SKILL });

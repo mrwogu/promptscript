@@ -54,10 +54,7 @@ function withoutMcpResource(): void {
 }
 
 describe('built-in formatter capability metadata', () => {
-  // Antigravity defaults to simple while its catalog entry says frontmatter (#833).
-  const catalogDefaultTargets = CODING_TARGETS.filter((name) => name !== 'antigravity');
-
-  it.each(catalogDefaultTargets)('%s uses the catalog default version when none is set', (name) => {
+  it.each(CODING_TARGETS)('%s uses the catalog default version when none is set', (name) => {
     // Arrange
     const formatterClass = BUILTIN_FORMATTERS[name] as FormatterClass;
     const ast = createSkillsProgram({ probe: { description: 'Probe skill', content: 'Body.' } });

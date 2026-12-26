@@ -72,14 +72,30 @@ function plainValue(value: Value | undefined): unknown {
   return isRecord(value) && value['type'] === 'TextContent' ? value['value'] : value;
 }
 
+/**
+ * The resolver converts a SKILL.md default to the declared type. A default set
+ * in a `.prs` file is written as it is, so both forms have to match.
+ */
+function typedDefault(value: unknown, type: unknown): unknown {
+  if (type === 'string' && (typeof value === 'number' || typeof value === 'boolean')) {
+    return String(value);
+  }
+  if (type === 'number' && typeof value === 'string' && value.trim() !== '') return Number(value);
+  if (type === 'boolean' && (value === 'true' || value === 'false')) return value === 'true';
+  return value;
+}
+
 function isWrittenField(declared: Value | undefined, written: Value | undefined): boolean {
   if (!isRecord(written)) return false;
   if (!isRecord(declared)) return true;
   return FIELD_ATTRIBUTES.every((attribute) => {
     const value = plainValue(declared[attribute]);
     if (value === undefined) return true;
-    const copied = written[attribute] ?? FIELD_DEFAULTS[attribute];
-    return JSON.stringify(value) === JSON.stringify(copied);
+    const copied =
+      attribute === 'default'
+        ? [written['default'], typedDefault(written['default'], written['type'] ?? 'string')]
+        : [written[attribute] ?? FIELD_DEFAULTS[attribute]];
+    return copied.some((candidate) => JSON.stringify(value) === JSON.stringify(candidate));
   });
 }
 
@@ -109,6 +125,13 @@ function missingFromFrontmatter(
   });
 }
 
+function droppedContract(skill: Record<string, Value>, filtering: boolean): readonly string[] {
+  const declared = CONTRACT_KEYS.filter((key) => hasFields(skill[key]));
+  const rawFrontmatter = skill['__rawFrontmatter'];
+  if (filtering || typeof rawFrontmatter !== 'string') return declared;
+  return missingFromFrontmatter(rawFrontmatter, skill, declared);
+}
+
 function suggestionFor(target: string, filtering: boolean, fromSkillFile: boolean): string {
   if (filtering) {
     return `${target} accepts only a fixed set of SKILL.md frontmatter keys. Describe the expected input and output in the skill body, or compile a target that keeps the contract.`;
@@ -124,9 +147,8 @@ function suggestionFor(target: string, filtering: boolean, fromSkillFile: boolea
  * write them to its skill file.
  *
  * A target writes the contract only for a skill that comes from a SKILL.md
- * file, because the frontmatter of that file is copied as it is. A contract
- * that only a `.prs` file sets, or a field it adds or changes there, is not part
- * of that frontmatter. A skill
+ * file, because the frontmatter of that file is copied as it is. The resolver
+ * writes a contract set in a `.prs` file into that frontmatter. A skill
  * defined in a `.prs` file has no frontmatter, so its skill file holds only
  * the fields the target generates. Targets that filter the frontmatter
  * (Factory) drop the contract in all cases.
@@ -160,13 +182,7 @@ export function getSkillContractWarnings(
     if (COMPILER_METADATA_KEYS.has(name) || !isRecord(skill)) continue;
     if (!writesSkillName(target, name) || !isSkillIncluded(name, options)) continue;
 
-    const declared = CONTRACT_KEYS.filter((key) => hasFields(skill[key]));
-    const rawFrontmatter = skill['__rawFrontmatter'];
-    const fromSkillFile = typeof rawFrontmatter === 'string';
-    const dropped: readonly string[] =
-      fromSkillFile && !filtering
-        ? missingFromFrontmatter(rawFrontmatter, skill, declared)
-        : declared;
+    const dropped = droppedContract(skill, filtering);
     if (dropped.length === 0) continue;
     const lost = dropped.some((part) => part.includes('.'))
       ? 'that part of the contract'
@@ -176,7 +192,7 @@ export function getSkillContractWarnings(
       code: SKILL_CONTRACT_CODE,
       ruleName: 'target-compatibility',
       message: `Target "${target}" does not write ${dropped.join(' and ')} of skill "${name}" to its skill file and will omit ${lost}.`,
-      suggestion: suggestionFor(target, filtering, fromSkillFile),
+      suggestion: suggestionFor(target, filtering, typeof skill['__rawFrontmatter'] === 'string'),
       location: skills.location,
     });
   }
