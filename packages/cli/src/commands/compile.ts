@@ -40,6 +40,7 @@ import {
   isHookOutputPath,
   isPromptScriptOwnedHookOutput,
   mergePromptScriptCodexConfig,
+  findKeptAllowRules,
   mergePromptScriptHookOutput,
   removeHookOutputIfUnchanged,
   removePromptScriptOwnedCodexHooks,
@@ -88,6 +89,7 @@ import {
   resolveProjectRoot,
 } from '../utils/project-config.js';
 import { PS5008_OUTPUT_IN_RELEASE_DIRECTORY, ReleaseError } from './release/errors.js';
+import { stripControlCharacters } from './release/git.js';
 import { RELEASE_DIRECTORY } from './release/layout.js';
 import { printableWarning } from '../utils/resolver-warnings.js';
 
@@ -577,6 +579,30 @@ async function refuseUnmergeableSettings(
   for (const output of outputs) {
     const existing = await readFileOrUndefined(resolve(outputRoot, output.path));
     if (existing !== undefined) mergePromptScriptHookOutput(output.path, existing, output.content);
+  }
+}
+
+/**
+ * Name the `allow` rules of a settings file which the config does not have. A rule
+ * which was taken out of the config is still given, and compile cannot tell it
+ * from a rule of the user.
+ */
+async function noteKeptAllowRules(
+  outputs: Iterable<FormatterOutput>,
+  outputRoot: string,
+  configName: string
+): Promise<void> {
+  for (const output of outputs) {
+    if (!output.path.endsWith('.claude/settings.json')) continue;
+    const existing = await readFileOrUndefined(resolve(outputRoot, output.path));
+    const rules = existing === undefined ? [] : findKeptAllowRules(existing, output.content);
+    if (rules.length === 0) continue;
+    const names = rules.slice(0, 3).map(stripControlCharacters).join(', ');
+    const more = rules.length > 3 ? ` and ${rules.length - 3} more` : '';
+    const kept = rules.length === 1 ? '1 allow rule' : `${rules.length} allow rules`;
+    ConsoleOutput.info(
+      `Kept ${kept} of ${output.path} which ${rules.length === 1 ? 'is' : 'are'} not in ${configName}: ${names}${more}`
+    );
   }
 }
 
@@ -1387,6 +1413,11 @@ async function compileCommandWithResult(
           }
         : {}),
     });
+    await noteKeptAllowRules(
+      effectiveOutputs.values(),
+      effectiveOptions.output ?? process.cwd(),
+      basename(configFile)
+    );
     // Everything --check finds out of date: files to write, files to remove.
     const drift: string[] = [...writeResult.written];
     if (legacyMigration) {

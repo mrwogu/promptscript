@@ -17,11 +17,18 @@ describe('the permissions of target settings', () => {
     expect(pick(permissions)).toEqual({ permissions: { deny: ['Read'], defaultMode: 'plan' } });
   });
 
+  it('should read an empty value as no rules', () => {
+    expect(pick({ allow: null, deny: ['Read'] })).toEqual({
+      permissions: { allow: [], deny: ['Read'] },
+    });
+    expect(pick(null)).toEqual({});
+  });
+
   it.each<[unknown, string]>([
     ['none', '"settings.permissions" in the config must be an object.'],
-    [null, '"settings.permissions" in the config must be an object.'],
     [['Read'], '"settings.permissions" in the config must be an object.'],
     [{ deny: 'Read' }, '"settings.permissions.deny" in the config must be a list of strings.'],
+    [{ allow: [null] }, '"settings.permissions.allow" in the config must be a list of strings.'],
     [{ ask: [1] }, '"settings.permissions.ask" in the config must be a list of strings.'],
   ])('should reject %j', (permissions, message) => {
     expect(() => pick(permissions)).toThrow(message);

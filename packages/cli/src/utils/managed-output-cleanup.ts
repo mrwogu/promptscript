@@ -1423,7 +1423,7 @@ function mergePermissions(
   existing: unknown,
   generated: unknown
 ): Record<string, unknown> {
-  const own = getJsonObject(existing);
+  const own = getJsonObject(existing ?? {});
   if (!own) throw unmergeable(path, '"permissions" is not an object');
   const added = getJsonObject(generated) ?? {};
 
@@ -1431,13 +1431,24 @@ function mergePermissions(
   for (const list of PERMISSION_LISTS) {
     const rules = added[list];
     const kept = own[list];
-    if (!Array.isArray(rules) || kept === undefined) continue;
+    if (!Array.isArray(rules) || kept === undefined || kept === null) continue;
     if (!Array.isArray(kept) || !kept.every((rule) => typeof rule === 'string')) {
       throw unmergeable(path, `"permissions.${list}" is not a list of strings`);
     }
     merged[list] = [...new Set([...kept, ...rules])];
   }
   return merged;
+}
+
+/** The `allow` rules of a settings file which the generated permissions do not have. */
+export function findKeptAllowRules(existingContent: string, generatedContent: string): string[] {
+  const permissions = getJsonObject(parseJsonObject(generatedContent)?.['permissions']);
+  const existing = getJsonObject(parseJsonObject(existingContent)?.['permissions']);
+  if (!permissions || !Array.isArray(existing?.['allow'])) return [];
+  const generated = new Set(Array.isArray(permissions['allow']) ? permissions['allow'] : []);
+  return existing['allow'].filter(
+    (rule): rule is string => typeof rule === 'string' && !generated.has(rule)
+  );
 }
 
 function unmergeable(path: string, problem: string): PSError {

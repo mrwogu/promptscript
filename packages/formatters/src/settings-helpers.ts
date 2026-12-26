@@ -50,12 +50,18 @@ const PERMISSION_LISTS: ReadonlySet<string> = new Set([
   'additionalDirectories',
 ]);
 
-/** The configured permissions, without the keys which have no value. */
+/** The configured permissions. An empty key such as `allow:` is a list without rules. */
 function readPermissions(value: unknown): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (value === null) return {};
+  if (typeof value !== 'object' || Array.isArray(value)) {
     throw invalidSetting('settings.permissions', 'an object');
   }
-  const entries = Object.entries(value).filter(([, rules]) => rules !== undefined);
+  const entries = Object.entries(value)
+    .filter(([, rules]) => rules !== undefined)
+    .map(([name, rules]): [string, unknown] => [
+      name,
+      rules === null && PERMISSION_LISTS.has(name) ? [] : rules,
+    ]);
   for (const [name, rules] of entries) {
     const isList = Array.isArray(rules) && rules.every((rule) => typeof rule === 'string');
     if (PERMISSION_LISTS.has(name) && !isList) {

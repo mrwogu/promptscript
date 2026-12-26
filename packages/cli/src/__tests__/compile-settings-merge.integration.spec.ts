@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { compileCommand } from '../commands/compile.js';
+import { LogLevel, setContext } from '../output/console.js';
 
 let directory: string;
 
@@ -94,6 +95,75 @@ describe('compile with a settings file of the user', () => {
     await compileCommand({ cwd: directory });
 
     expect(await readSettings()).toEqual({ permissions: { deny: ['Bash(rm *)', 'WebFetch'] } });
+  });
+
+  it.each<[string, unknown, unknown, unknown]>([
+    ['list in the config', { allow: ['Read'] }, { allow: null }, { allow: ['Read'] }],
+    ['list in the file', { allow: null }, { allow: ['Read'] }, { allow: ['Read'] }],
+    ['value for the permissions of the file', null, { deny: ['Read'] }, { deny: ['Read'] }],
+  ])('should take an empty %s as no rules', async (_, existing, permissions, expected) => {
+    await writeProject(permissions);
+    await writeSettings({ permissions: existing });
+
+    await compileCommand({ cwd: directory });
+
+    expect(process.exitCode).toBeUndefined();
+    expect(await readSettings()).toEqual({ permissions: expected });
+  });
+
+  describe('note about allow rules which are only in the file', () => {
+    const notes = (): string[] =>
+      vi
+        .mocked(console.log)
+        .mock.calls.map((call) => String(call[0]))
+        .filter((line) => line.includes(' of .claude/settings.json which '));
+
+    afterEach(() => setContext({ logLevel: LogLevel.Normal }));
+
+    it.each<[string, unknown]>([
+      ['a shorter list', { allow: ['Read'] }],
+      ['an empty list', { allow: null }],
+      ['only deny rules', { deny: ['WebFetch'] }],
+    ])('should name them on each compile for %s', async (_, permissions) => {
+      await writeProject({ allow: ['Read', 'Bash(rm *)'] });
+      await compileCommand({ cwd: directory });
+      expect(notes()).toEqual([]);
+      await writeProject(permissions);
+
+      await compileCommand({ cwd: directory });
+      await compileCommand({ cwd: directory, check: true });
+
+      const expected = JSON.stringify(permissions).includes('"Read"')
+        ? 'Kept 1 allow rule of .claude/settings.json which is not in promptscript.yaml: Bash(rm *)'
+        : 'Kept 2 allow rules of .claude/settings.json which are not in promptscript.yaml: Read, Bash(rm *)';
+      expect(notes()).toHaveLength(2);
+      for (const note of notes()) expect(note).toContain(`ℹ ${expected}`);
+      expect(process.exitCode).toBeUndefined();
+    });
+
+    it('should name three rules at most, on one line, also in strict mode', async () => {
+      await writeSettings({ permissions: { allow: ['A', 'B\n\u001b[31m', 'C', 'D', 'E'] } });
+      await writeProject({ allow: ['Read'] });
+
+      await compileCommand({ cwd: directory, strict: true });
+
+      expect(notes()).toHaveLength(1);
+      expect(notes()[0]).toMatch(/: A, B(?:\[31m)?, C and 2 more/);
+      expect(process.exitCode).toBeUndefined();
+    });
+
+    it('should say nothing for other lists, in quiet mode or without permissions', async () => {
+      await writeSettings({ permissions: { allow: ['Read'], deny: ['WebFetch'] } });
+      await writeProject({ allow: ['Read'] });
+      await compileCommand({ cwd: directory });
+      await writeProject(undefined);
+      await compileCommand({ cwd: directory });
+      await writeProject({ allow: [] });
+      setContext({ logLevel: LogLevel.Quiet });
+      await compileCommand({ cwd: directory });
+
+      expect(notes()).toEqual([]);
+    });
   });
 
   it.each<[string, unknown, unknown]>([
