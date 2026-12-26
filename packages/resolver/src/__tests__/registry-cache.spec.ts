@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { promises as fs } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { RegistryCache } from '../registry-cache.js';
@@ -44,15 +44,72 @@ describe('RegistryCache', () => {
 
     it('should differ from the folder of each other version, also without letter case', () => {
       const versions = ['a/b', 'a-b', 'a/B', 'A/b', 'A-b', 'a%2fb', 'a+b', 'ä-b', 'a.', 'a'];
+      const devices = ['con', 'CON', 'aux', 'aux.1', 'aux-1', 'com1', 'nul.txt'];
       const long = `feature/${'x'.repeat(300)}`;
-      const folders = [...versions, long, `${long}y`].map(folderOf);
+      const folders = [...versions, ...devices, long, `${long}y`].map(folderOf);
 
       expect(new Set(folders.map((folder) => folder.toLowerCase())).size).toBe(folders.length);
-      for (const folder of folders) expect(folder).toMatch(/^[a-z0-9._+-]{1,60}$/);
+      for (const folder of folders) {
+        expect(folder).toMatch(/^[a-z0-9._+-]{1,60}$/);
+        expect(folder).not.toMatch(/^(?:con|aux|com1|nul)(?:\.|$)/);
+      }
     });
 
     it('should tell which version it is for', () => {
       expect(folderOf('release/1.0')).toMatch(/^release-1\.0\+[0-9a-f]{16}$/);
+    });
+  });
+
+  describe('the folder of an address', () => {
+    const folderOf = (url: string): string =>
+      relative(join(testBaseDir, 'checkouts'), dirname(cache.getCachePath(url, 'main')));
+
+    it.each([
+      ['https://git.test/org/repo', 'https://git.test/Org/repo'],
+      ['https://git.test/org/repo', 'https://git.test/org/Repo'],
+      ['https://git.test/Org/repo', 'https://git.test/ORG/repo'],
+      ['git@git.test:org/repo', 'git@git.test:Org/Repo'],
+      ['https://git.test/org/repo', 'https://git.test/org./repo'],
+      ['https://git.test/org/repo', 'https://git.test/org/repo.'],
+      ['https://git.test/org/a%2Fb', 'https://git.test/org/a%2fb'],
+      ['https://git.test/org/a%2Fb', 'https://git.test/org/a-2fb'],
+      ['https://git.test/a/org/repo', 'https://git.test/a/Org/repo'],
+    ])('should not be the same for %s and %s on any file system', (left, right) => {
+      // macOS and Windows ignore the case, and Windows drops a dot at the end of a name.
+      const seen = (url: string): string =>
+        folderOf(url)
+          .toLowerCase()
+          .replace(/\.(?=[\\/]|$)/g, '');
+
+      expect(seen(left)).not.toBe(seen(right));
+    });
+
+    it('should tell which repository it is for', () => {
+      const [host, owner, repo] = folderOf('https://git.test/Org/My.Repo').split(sep);
+
+      expect(host).toBe('git.test');
+      expect(owner).toMatch(/^org\+[0-9a-f]{16}$/);
+      expect(repo).toMatch(/^my\.repo\+[0-9a-f]{16}$/);
+    });
+
+    it('should be the same for each way to write the address of one repository', () => {
+      const folders = [
+        'https://git.test/Org/repo',
+        'https://Git.Test/Org/repo',
+        'https://git.test/Org/repo/',
+        'http://git.test/Org/repo',
+        'git@git.test:Org/repo',
+        'git.test/Org/repo',
+      ].map(folderOf);
+
+      expect(new Set(folders).size).toBe(1);
+    });
+
+    it('should not be a device of Windows', () => {
+      const [, owner, repo] = folderOf('https://git.test/con/aux.git').split(sep);
+
+      expect(owner).toMatch(/^con\+[0-9a-f]{16}$/);
+      expect(repo).toMatch(/^aux-git\+[0-9a-f]{16}$/);
     });
   });
 

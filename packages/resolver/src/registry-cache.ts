@@ -21,6 +21,26 @@ function validatePathComponent(component: string, label: string): void {
   }
 }
 
+/** A name which is the same on every file system. Windows keeps names such as `con` for devices. */
+const PLAIN_NAME =
+  /^(?!(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$))[a-z0-9](?:[a-z0-9._-]*[a-z0-9_-])?$/;
+
+/**
+ * The folder name of a version or of a part of an address. A version with `/` would lie in the
+ * folder of another one, and `Main` would be `main` on macOS and Windows, so such a name gets a
+ * key. No plain name has the `+` before the key.
+ */
+function folderName(name: string): string {
+  if (PLAIN_NAME.test(name)) return name;
+  const readable = name
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, '-')
+    // `aux.` is a device on Windows, whatever comes behind it.
+    .replace(/^([a-z]{3}\d?)\./, '$1-')
+    .slice(0, 40);
+  return `${readable}+${createHash('sha256').update(name).digest('hex').slice(0, 16)}`;
+}
+
 /**
  * A repository URL as a cache path. Credentials in the URL are left out, and a
  * short key for them keeps one account's entries from any other URL.
@@ -38,8 +58,9 @@ function cacheName(repoUrl: string): string {
     plain && !/^(?:_nested|file)\//i.test(path) && /^[^/]+\/[^/]+\/[^/]+\/?$/.test(path);
   // The address still tells a port from a path part.
   const hashed = plain ? path : address;
+  const [host = '', ...ownerRepo] = path.split('/').filter(Boolean);
   const name = hostOwnerRepo
-    ? path
+    ? [host.toLowerCase(), ...ownerRepo].map(folderName).join('/')
     : `_nested/${createHash('sha256').update(hashed).digest('hex').slice(0, 16)}`;
   return accountKey ? `_${accountKey}/${name}` : name;
 }
@@ -94,23 +115,6 @@ export async function writeRegistryMeta(folder: string, commit: string): Promise
   await writeFile(metaPath, JSON.stringify(meta, null, 2));
 }
 
-/** A name which is the same on every file system. */
-const PLAIN_VERSION = /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9_-])?$/;
-
-/**
- * The folder name of a version. A version with `/` would lie in the folder of another one, and
- * `Main` would be `main` on macOS and Windows, so such a version gets a name with a key. No
- * plain version has the `+` before the key.
- */
-function versionFolder(version: string): string {
-  if (PLAIN_VERSION.test(version)) return version;
-  const readable = version
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]/g, '-')
-    .slice(0, 40);
-  return `${readable}+${createHash('sha256').update(version).digest('hex').slice(0, 16)}`;
-}
-
 /**
  * Hierarchical cache for registry imports.
  * Layout: <baseDir>/checkouts/<host>/<owner>/<repo>/<folder of the version>/
@@ -124,7 +128,7 @@ export class RegistryCache {
     validatePathComponent(version, 'version');
     // The folders `registries` and `repositories` are not read: there, a version can lie in
     // the folder of another one.
-    const result = join(this.baseDir, 'checkouts', normalized, versionFolder(version));
+    const result = join(this.baseDir, 'checkouts', normalized, folderName(version));
     // Verify the resolved path stays within baseDir
     const rel = relative(resolve(this.baseDir), resolve(result));
     if (rel.startsWith('..')) {

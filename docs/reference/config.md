@@ -411,9 +411,10 @@ The registry cache is `~/.promptscript/cache/checkouts`. `~/.promptscript/cache/
 once more. Cache folders made by an older version can hold a password in their name. You can delete
 both, and `~/.promptscript/.cache/git`.
 
-Each version of a repository has its own folder there. The folder of a version with a `/` or a
-capital letter, such as `release/1.0`, has a key at the end of its name: `release-1.0+` and 16
-characters.
+Each version of a repository has its own folder there. A version, an owner or a repository with a
+`/`, a capital letter or another unusual character has a key at the end of its folder name:
+`release/1.0` is `release-1.0+` and 16 characters, and the owner `Acme` is `acme+` and 16 characters.
+So `Acme/repo` and `acme/repo` do not share a folder, also on macOS and Windows.
 
 A repository URL has the form `host/owner/repo`, with more levels where the host has them. Write a
 local repository as a `file://` URL.
