@@ -8,6 +8,7 @@ import {
 import { resolveOutputPathTokens } from './path-tokens.js';
 import { appendResourceCapabilityWarnings } from './resource-capability-warnings.js';
 import { appendSkillContractWarnings } from './skill-contract-warnings.js';
+import { appendSkillNameWarnings } from './skill-name-warnings.js';
 import type {
   CanonicalFormatter,
   Formatter,
@@ -29,7 +30,7 @@ export function isLegacyFormatter(formatter: Formatter): formatter is LegacyForm
 
 /**
  * Format a program, resolve `{{prs.*}}` path tokens for the target, and
- * report authored resource blocks and skill contracts the target drops.
+ * report authored resource blocks, skills and skill contracts the target drops.
  */
 export function formatProgram(
   formatter: Formatter,
@@ -44,7 +45,13 @@ export function formatProgram(
     formatter.name,
     options?.version
   );
-  return appendSkillContractWarnings(withResourceWarnings, program, formatter.name, options);
+  const withNameWarnings = appendSkillNameWarnings(
+    withResourceWarnings,
+    program,
+    formatter.name,
+    options
+  );
+  return appendSkillContractWarnings(withNameWarnings, program, formatter.name, options);
 }
 
 /**
