@@ -511,7 +511,7 @@ jobs:
           node-version: '24'
 
       - name: Install PromptScript
-        run: npm install -g @promptscript/cli
+        run: npm install -g @promptscript/cli@2
 
       - name: Validate
         run: prs validate --strict
@@ -551,7 +551,7 @@ jobs:
           node-version: '24'
 
       - name: Install PromptScript
-        run: npm install -g @promptscript/cli
+        run: npm install -g @promptscript/cli@2
 
       - name: Validate registry
         run: prs registry validate --strict
