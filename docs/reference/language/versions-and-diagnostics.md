@@ -130,6 +130,7 @@ their replacement, models outside `models.supported`, and inconsistent
 | PS4002     | Target cannot preserve requested capability                                                            | Use documented target fallback                                         |
 | PS4003     | Target cannot keep or use a part of `@agents`, such as a field, a tool or an MCP setting, or all of it | Do what the warning suggests, see [Agents](../../features/agents.md)   |
 | PS4004     | Target cannot run or write the model                                                                   | Pick another model or set a target name                                |
+| PS4005     | Target does not write a skill contract                                                                 | Describe it in the skill body or change target                         |
 | PS5001     | `releases` missing or invalid                                                                          | Add `releases.environments`                                            |
 | PS5002     | Environment not in `releases.environments`                                                             | Use a configured environment                                           |
 | PS5003     | Release bundle or prompt missing                                                                       | Run `prs release build` or restore the file                            |
