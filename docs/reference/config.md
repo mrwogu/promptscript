@@ -1269,8 +1269,10 @@ differs from the new output.
 
 JSON files, such as the MCP files `.mcp.json`, `.codex/mcp.json`,
 `.factory/mcp.json`, `.gemini/mcp_config.json` and `.vscode/mcp.json`, cannot
-carry a marker. Without the manifest, `prs compile` cannot tell if it generated a
-JSON file, so it does not overwrite one whose content differs. Set
+carry a marker. Prompt bundles and hook settings files are different: a bundle
+is known by its `$schema` line, and hooks are merged into a settings file. For
+other JSON files, without the manifest, `prs compile` cannot tell if it
+generated one, so it does not overwrite one whose content differs. Set
 `output.manifest: true` to let it rewrite its own files. Turned on before a
 change, it needs no `--force`: the unchanged file is recorded. For a file which
 already differs, save the edits you made to it, delete that file and run
