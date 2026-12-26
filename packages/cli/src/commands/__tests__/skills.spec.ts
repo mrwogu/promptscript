@@ -142,6 +142,8 @@ const {
 
 import type { LockfileDependency } from '@promptscript/core';
 
+import { ConsoleOutput } from '../../output/console.js';
+
 vi.mock('../../output/console.js', () => ({
   createSpinner: vi.fn(() => mockSpinner),
   ConsoleOutput: {
