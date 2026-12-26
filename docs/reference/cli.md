@@ -1242,6 +1242,11 @@ or Git working tree.
 On Windows, `prs` runs Git by the absolute path found in the fully qualified entries of `PATH`, so a
 `git.exe` in the project cannot take its place. A `git.cmd` shim alone is not enough.
 
+Relative and empty `PATH` entries are ignored for every Git command of `prs`, and for the hooks
+which `git commit` and `git push` run. `prs registry publish` works on the repository of the
+registry path, also inside a Git hook of another repository. Your signing setup, hooks, credential
+helpers and Git config apply.
+
 #### prs registry list
 
 List configured registry alias mappings, showing the merged project, global user and system result.
@@ -1993,6 +1998,10 @@ prs lock
 # Preview changes without writing
 prs lock --dry-run
 ```
+
+`prs lock` follows inline `@use` imports in `@skills`, `@extend skills`, `@extend skills.<name>`,
+and `@override skills`. If an import points to a local file, the scanner follows that file's
+imports and pins its remote dependencies.
 
 `prs lock` fails without writing when a remote dependency cannot be resolved. Commit
 `promptscript.lock` to version control.
