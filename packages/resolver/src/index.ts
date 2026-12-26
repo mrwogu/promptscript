@@ -38,7 +38,8 @@ export {
 } from './registry.js';
 
 // Git executable
-export { getGitCommand, resolveWindowsGit } from './git-executable.js';
+export { getGitCommand, resolveWindowsGit, resolveWindowsProgram } from './git-executable.js';
+export { absolutePathEnvironment } from './git-environment.js';
 
 // Git registry
 export {
@@ -67,10 +68,13 @@ export {
   buildAuthenticatedUrl,
   getCacheKey,
   parseVersionedPath,
+  hasUnsafePathParts,
+  shownRefusedUrl,
   isKnownGitHost,
   getWebUrl,
   redactUrl,
   redactRepoUrl,
+  stripUrlCredentials,
   type ParsedGitUrl,
   type ParsedVersionedPath,
 } from './git-url-utils.js';
@@ -83,6 +87,7 @@ export {
   sameRepositoryUrls,
   repositoryKey,
   findLockedDependency,
+  findLockedReference,
   type LockLookupOptions,
   type LockConflictHandler,
 } from './lock-credentials.js';

@@ -36,6 +36,9 @@ import type { TextPart } from '@promptscript/core';
 import type { Value } from '@promptscript/core';
 
 // @public
+export function absolutePathEnvironment(environment?: Readonly<NodeJS.ProcessEnv>): NodeJS.ProcessEnv;
+
+// @public
 export function applyExtends(ast: Program, logger?: Logger): Program;
 
 export { bindParams }
@@ -116,6 +119,7 @@ export interface CompositionOptions {
     // Warning: (ae-forgotten-export) The symbol "ResolvedCompositionFile" needs to be exported by the entry point index.d.ts
     resolveFile: (absPath: string, context?: CompositionResolutionContext) => Promise<Program | ResolvedCompositionFile>;
     resolvePath: (ref: string, fromFile: string) => string;
+    skillNames?: ReadonlySet<string>;
 }
 
 // @public
@@ -155,7 +159,7 @@ export const DEFAULT_GIT_TIMEOUT_MS = 60000;
 export function detectContentType(content: string): ContentType;
 
 // @internal (undocumented)
-export function discoverNativeContent(dir: string, logger?: Logger): Promise<Program | null>;
+export function discoverNativeContent(dir: string, logger?: Logger, mayRead?: (path: string) => boolean | Promise<boolean>): Promise<Program | null>;
 
 // @internal
 export function expandAlias(aliasPath: string, registries: RegistriesConfig): ExpandedAlias;
@@ -181,6 +185,8 @@ export class FileLoader {
     getProjectRoot(): string;
     getRegistryPath(): string;
     load(path: string): Promise<string>;
+    // @internal
+    mayRead(path: string): boolean;
     resolveRef(ref: PathReference, fromFile: string): string;
     toAbsolutePath(path: string): string;
 }
@@ -212,6 +218,9 @@ export function findFallbackUrl(repoUrl: string, registries: RegistriesConfig): 
 
 // @public
 export function findLockedDependency(dependencies: Lockfile['dependencies'], repoUrl: string, options?: LockLookupOptions): [string, LockfileDependency] | undefined;
+
+// @public
+export function findLockedReference(lockfile: Lockfile, repoUrl: string, relativePath: string, version: string): string | undefined;
 
 // @internal
 export function findRegistryEntry(repoUrl: string, registries: RegistriesConfig): RegistryAliasEntry | undefined;
@@ -355,6 +364,9 @@ export function hashVendorRepository(directory: string): Promise<string>;
 export function hasLockfileCredentials(lockfile: Lockfile): boolean;
 
 // @public
+export function hasUnsafePathParts(url: string): boolean;
+
+// @public
 export class HttpRegistry implements Registry {
     constructor(options: HttpRegistryOptions);
     clearCache(): void;
@@ -469,6 +481,7 @@ export interface NativeSkillOptions {
     onInlineSkill?: (skillName: string) => void;
     onSkillSource?: (skillMdPath: string, skillName: string, takesAppendedText?: boolean) => void;
     projectRoot?: string;
+    registryProjectRoot?: string;
     universalDir?: string;
 }
 
@@ -666,6 +679,7 @@ export interface ResolverOptions extends LoaderOptions {
     cacheDir?: string;
     guardRequiresDepth?: number;
     logger?: Logger;
+    onRegistryImport?: (repoUrl: string, version: string, from?: string) => Promise<void>;
     readOnly?: boolean;
     referenceRoots?: Record<string, string[]>;
     skills?: NativeSkillOptions;
@@ -686,10 +700,16 @@ export function resolveVendoredRepository(vendorDir: string, repoUrl: string, ex
 export function resolveWindowsGit(pathValue: string | undefined, exists?: (path: string) => boolean): string | undefined;
 
 // @public
+export function resolveWindowsProgram(name: string, pathValue: string | undefined, exists?: (path: string) => boolean): string | undefined;
+
+// @public
 export function restoreLockfileCredentials(lockfile: Lockfile, configuredUrls: readonly string[]): Lockfile;
 
 // @public
 export function sameRepositoryUrls(repoUrl: string, registries?: RegistriesConfig): string[];
+
+// @internal
+export function shownRefusedUrl(url: string): string;
 
 // @internal
 export interface SkillFilterOptions {
@@ -769,6 +789,9 @@ export type SkillValidationSeverity = 'error' | 'warning';
 
 // @public
 export function stripLockfileCredentials(lockfile: Lockfile, onConflict?: LockConflictHandler): Lockfile;
+
+// @public
+export function stripUrlCredentials(url: string): string;
 
 export { TemplateContext }
 

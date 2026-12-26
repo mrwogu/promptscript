@@ -2,12 +2,14 @@ import { createHash } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { constants } from 'node:fs';
 import { lstat, open, readFile, readdir, readlink, realpath } from 'node:fs/promises';
-import { basename, dirname, join, posix, relative, sep } from 'node:path';
+import { basename, dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { getGitCommand } from './git-executable.js';
+import { absolutePathEnvironment } from './git-environment.js';
 import { isInsideCachePath } from './reference-hasher.js';
-import { redactRepoUrl } from './git-url-utils.js';
+import { assertSafeRepoUrl, redactRepoUrl, shownRefusedUrl } from './git-url-utils.js';
 import { lockRepositoryUrl } from './lock-credentials.js';
+import { isRepositoryTarget } from './repository-files.js';
 
 export const VENDOR_MANIFEST_FILE = '.vendor-manifest.json';
 export const VENDOR_GIT_DIR = '.promptscript-git';
@@ -101,7 +103,7 @@ async function readGitBooleanConfig(
       ['config', '--no-includes', '--file', filePath, '--bool', '--get', key],
       {
         env: {
-          PATH: process.env['PATH'],
+          ...absolutePathEnvironment({ PATH: process.env['PATH'] }),
           GIT_CONFIG_GLOBAL: NULL_DEVICE,
           GIT_CONFIG_NOSYSTEM: '1',
         },
@@ -132,7 +134,8 @@ async function resolveSafeRepositorySymlink(
   if (
     targetPath === repositoryRoot ||
     !isInsideCachePath(targetPath, repositoryRoot) ||
-    isInsideCachePath(targetPath, gitMetadataRoot)
+    isInsideCachePath(targetPath, gitMetadataRoot) ||
+    !isRepositoryTarget(targetPath, repositoryRoot)
   ) {
     throw new Error(`Symbolic links must resolve inside vendor repositories: ${symlinkPath}`);
   }
@@ -166,6 +169,8 @@ function localVendorPath(repoUrl: string, pathname: string): string {
  * @throws Error when the URL has no usable host and path
  */
 export function getVendorRepositoryRelativePath(repoUrl: string): string {
+  // The URL parser drops `..` parts, which would name the folder of another repository.
+  assertSafeRepoUrl(repoUrl);
   const sshMatch = /^git@([^:]+):(.+)$/.exec(repoUrl);
   const candidate = sshMatch
     ? `https://${sshMatch[1]}/${sshMatch[2]}`
@@ -176,7 +181,7 @@ export function getVendorRepositoryRelativePath(repoUrl: string): string {
   try {
     url = new URL(candidate.replace(/^git:\/\//, 'https://'));
   } catch {
-    throw new Error(`Invalid Git repository URL: ${redactRepoUrl(repoUrl)}`);
+    throw new Error(`Invalid Git repository URL: ${shownRefusedUrl(repoUrl)}`);
   }
   if (url.protocol === 'file:' && url.hostname === '') {
     return localVendorPath(repoUrl, url.pathname);
@@ -190,10 +195,12 @@ export function getVendorRepositoryRelativePath(repoUrl: string): string {
     );
   if (
     !host ||
+    url.hostname === '.' ||
+    url.hostname === '..' ||
     segments.length < 2 ||
     segments.some((segment) => !segment || segment === '.' || segment === '..')
   ) {
-    throw new Error(`Invalid Git repository URL: ${redactRepoUrl(repoUrl)}`);
+    throw new Error(`Invalid Git repository URL: ${shownRefusedUrl(repoUrl)}`);
   }
   return posix.join(host, ...segments);
 }
@@ -268,124 +275,186 @@ export async function hashVendorRepository(directory: string): Promise<string> {
   return `sha256-${hash.digest('hex')}`;
 }
 
-export async function verifyGitRepositoryCheckout(
-  directory: string,
-  gitDirectoryName: string,
-  expectedCommit: string,
-  allowedUntrackedFiles: ReadonlySet<string> = new Set(),
-  options: { allowPartial?: boolean } = {}
+/** A checkout to compare with a commit, and how to run Git in it without its settings. */
+interface GitCheckout {
+  readonly directory: string;
+  readonly gitDir: string;
+  readonly commit: string;
+  readonly args: readonly string[];
+  readonly env: NodeJS.ProcessEnv;
+}
+
+interface WorktreeFiles {
+  readonly regular: string[];
+  /** The text of each symbolic link. */
+  readonly symlinks: Map<string, Buffer>;
+}
+
+function contentMismatch(commit: string): Error {
+  return new Error(`Vendored repository contents do not match commit ${commit}`);
+}
+
+async function rejectMetadataSymlinks(currentDirectory: string): Promise<void> {
+  for (const entry of await readdir(currentDirectory, { withFileTypes: true })) {
+    const entryPath = join(currentDirectory, entry.name);
+    if (entry.isSymbolicLink()) {
+      throw new Error(`Symbolic links are not allowed in vendor Git metadata: ${entryPath}`);
+    }
+    if (entry.isDirectory()) {
+      await rejectMetadataSymlinks(entryPath);
+    }
+  }
+}
+
+async function rejectMetadataPath(
+  gitDir: string,
+  relativePath: string,
+  message: string
 ): Promise<void> {
-  const gitDir = join(directory, gitDirectoryName);
-  async function rejectMetadataSymlinks(currentDirectory: string): Promise<void> {
-    for (const entry of await readdir(currentDirectory, { withFileTypes: true })) {
-      const entryPath = join(currentDirectory, entry.name);
-      if (entry.isSymbolicLink()) {
-        throw new Error(`Symbolic links are not allowed in vendor Git metadata: ${entryPath}`);
-      }
-      if (entry.isDirectory()) {
-        await rejectMetadataSymlinks(entryPath);
-      }
+  try {
+    await lstat(join(gitDir, ...relativePath.split('/')));
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT') {
+      return;
     }
+    throw error;
   }
-  async function rejectMetadataPath(relativePath: string, message: string): Promise<void> {
-    try {
-      await lstat(join(gitDir, ...relativePath.split('/')));
-      throw new Error(`${message}: ${gitDir}`);
-    } catch (error) {
-      if (!(
-        typeof error === 'object' &&
-        error !== null &&
-        'code' in error &&
-        error.code === 'ENOENT'
-      )) {
-        throw error;
-      }
-    }
-  }
-  const gitMetadata = await lstat(gitDir);
-  if (!gitMetadata.isDirectory() || gitMetadata.isSymbolicLink()) {
-    throw new Error(`Invalid vendor Git metadata directory: ${gitDir}`);
-  }
-  await rejectMetadataSymlinks(gitDir);
-  const [repositoryRoot, gitMetadataRoot] = await Promise.all([
-    realpath(directory),
-    realpath(gitDir),
-  ]);
-  const localConfigContent = await readBoundedRegularFile(
-    join(gitDir, 'config'),
-    MAX_GIT_CONFIG_BYTES,
-    'Vendor Git config'
-  );
-  const localConfig = localConfigContent.toString('utf-8');
-  // Partial clones (promisor remotes) are rejected for vendored repositories,
-  // which must stay self-contained. Registry caches clone with
-  // --filter=blob:none --sparse (see issue #455), and `git clone --sparse`
-  // enables the worktreeConfig extension, so `allowPartial` relaxes the
-  // partial-clone and worktree-config checks. The worktree config file stays
-  // inside the Git directory, but its include directives could still pull in
-  // external configuration, so those are rejected even with `allowPartial`.
-  const externalGitSourcesError = (): string =>
-    `External or partial Git object sources are not allowed: ${gitDir}. ` +
-    (options.allowPartial
-      ? `Delete the checkout directory ${directory} and re-run this command to re-clone it.`
-      : `Run 'prs vendor sync' to re-vendor the dependency, then re-run this command.`);
-  if (/^[ \t]*\[(?:include|includeif)\b/im.test(localConfig)) {
-    throw new Error(externalGitSourcesError());
+  throw new Error(`${message}: ${gitDir}`);
+}
+
+/**
+ * Reject Git settings which take objects or settings from outside the Git directory.
+ *
+ * Partial clones (promisor remotes) are rejected for vendored repositories,
+ * which must stay self-contained. Registry caches clone with
+ * --filter=blob:none --sparse (see issue #455), and `git clone --sparse`
+ * enables the worktreeConfig extension, so `allowPartial` relaxes the
+ * partial-clone and worktree-config checks. The worktree config file stays
+ * inside the Git directory, but its include directives could still pull in
+ * external configuration, so those are rejected even with `allowPartial`.
+ */
+async function rejectExternalGitSources(
+  directory: string,
+  gitDir: string,
+  allowPartial: boolean
+): Promise<void> {
+  const include = /^[ \t]*\[(?:include|includeif)\b/im;
+  const externalGitSourcesError = (): Error =>
+    new Error(
+      `External or partial Git object sources are not allowed: ${gitDir}. ` +
+        (allowPartial
+          ? `Delete the checkout directory ${directory} and re-run this command to re-clone it.`
+          : `Run 'prs vendor sync' to re-vendor the dependency, then re-run this command.`)
+    );
+  const configPath = join(gitDir, 'config');
+  const localConfig = (
+    await readBoundedRegularFile(configPath, MAX_GIT_CONFIG_BYTES, 'Vendor Git config')
+  ).toString('utf-8');
+  if (include.test(localConfig)) {
+    throw externalGitSourcesError();
   }
   const usesWorktreeConfig = await readGitBooleanConfig(
-    join(gitDir, 'config'),
+    configPath,
     'extensions.worktreeConfig',
     'Git worktree config extension'
   );
-  if (
-    !options.allowPartial &&
-    (usesWorktreeConfig ||
-      /\bpromisor\s*=\s*true\b/i.test(localConfig) ||
-      /\bpartialclone/i.test(localConfig))
-  ) {
-    throw new Error(externalGitSourcesError());
+  if (!allowPartial) {
+    const isPartial =
+      /\bpromisor\s*=\s*true\b/i.test(localConfig) || /\bpartialclone/i.test(localConfig);
+    if (usesWorktreeConfig || isPartial) {
+      throw externalGitSourcesError();
+    }
+    return;
   }
-  if (options.allowPartial && usesWorktreeConfig) {
+  if (usesWorktreeConfig) {
     const worktreeConfig = (
       await readOptionalBoundedRegularFile(join(gitDir, 'config.worktree'), 'Git worktree config')
     ).toString('utf-8');
-    if (/^[ \t]*\[(?:include|includeif)\b/im.test(worktreeConfig)) {
-      throw new Error(externalGitSourcesError());
+    if (include.test(worktreeConfig)) {
+      throw externalGitSourcesError();
     }
   }
-  await rejectMetadataPath('commondir', 'Git common directories are not allowed');
-  await rejectMetadataPath(
-    'objects/info/alternates',
-    'Git object alternates are not allowed in vendor metadata'
-  );
-  await rejectMetadataPath(
-    'objects/info/http-alternates',
-    'Git HTTP alternates are not allowed in vendor metadata'
-  );
-  const commonArgs = [`--git-dir=${gitDir}`, `--work-tree=${directory}`];
-  const environment: NodeJS.ProcessEnv = {
-    PATH: process.env['PATH'],
-    GIT_CONFIG_GLOBAL: NULL_DEVICE,
-    GIT_CONFIG_NOSYSTEM: '1',
-    GIT_CONFIG_COUNT: '1',
-    GIT_CONFIG_KEY_0: 'protocol.allow',
-    GIT_CONFIG_VALUE_0: 'never',
-    GIT_NO_LAZY_FETCH: '1',
-    GIT_NO_REPLACE_OBJECTS: '1',
-  };
-  const head = await execFileAsync(getGitCommand(), [...commonArgs, 'rev-parse', 'HEAD'], {
-    env: environment,
-  });
-  if (head.stdout.trim().toLowerCase() !== expectedCommit.toLowerCase()) {
-    throw new Error(`Vendored repository commit does not match the lockfile: ${directory}`);
-  }
+}
 
+/** Read one `ls-tree` record, such as `100644 blob <id>\t<path>`. */
+function parseTreeRecord(row: string): [path: string, file: TrackedGitFile] {
+  const metadataSeparator = row.indexOf('\t');
+  const metadata = row.slice(0, metadataSeparator).split(' ');
+  const path = row.slice(metadataSeparator + 1);
+  const [mode, entryType, objectId, ...extraFields] = metadata;
+  if (
+    metadataSeparator < 0 ||
+    entryType !== 'blob' ||
+    extraFields.length > 0 ||
+    mode === undefined ||
+    objectId === undefined
+  ) {
+    throw new Error(`Unsupported Git tree entry in vendored repository: ${path}`);
+  }
+  if (mode !== '100644' && mode !== '100755' && mode !== '120000') {
+    throw new Error(`Unsupported Git tree mode in vendored repository: ${path}`);
+  }
+  return [path, { objectId, executable: mode === '100755', symbolicLink: mode === '120000' }];
+}
+
+/**
+ * Call `onRecord` with each record which a NUL byte ends.
+ *
+ * @returns The length of the text after the last NUL byte
+ */
+async function readRecords(
+  stream: AsyncIterable<Buffer>,
+  onRecord: (row: string) => void
+): Promise<number> {
+  let pendingRecord = Buffer.alloc(0);
+  for await (const chunk of stream) {
+    const output = pendingRecord.length > 0 ? Buffer.concat([pendingRecord, chunk]) : chunk;
+    let recordStart = 0;
+    let separator = output.indexOf(0, recordStart);
+    while (separator >= 0) {
+      if (separator > recordStart) {
+        onRecord(output.toString('utf8', recordStart, separator));
+      }
+      recordStart = separator + 1;
+      separator = output.indexOf(0, recordStart);
+    }
+    pendingRecord =
+      recordStart < output.length ? Buffer.from(output.subarray(recordStart)) : Buffer.alloc(0);
+    if (pendingRecord.length > MAX_GIT_TREE_RECORD_BYTES) {
+      throw new Error(`Git ls-tree record exceeds ${MAX_GIT_TREE_RECORD_BYTES} bytes`);
+    }
+  }
+  return pendingRecord.length;
+}
+
+/** Read all of the error output, and keep its first bytes. */
+async function readErrorOutput(stream: AsyncIterable<Buffer>): Promise<string> {
+  const chunks: Buffer[] = [];
+  let bytes = 0;
+  let isTruncated = false;
+  for await (const chunk of stream) {
+    const remaining = MAX_GIT_STDERR_BYTES - bytes;
+    if (remaining > 0) {
+      const captured = chunk.subarray(0, remaining);
+      chunks.push(Buffer.from(captured));
+      bytes += captured.length;
+    }
+    if (chunk.length > remaining) {
+      isTruncated = true;
+    }
+  }
+  const text = Buffer.concat(chunks, bytes).toString('utf8');
+  return (isTruncated ? `${text}\n[stderr truncated]` : text).trim();
+}
+
+/** The files of the commit. */
+async function readTrackedFiles(checkout: GitCheckout): Promise<Map<string, TrackedGitFile>> {
   const trackedFiles = new Map<string, TrackedGitFile>();
   const treeProcess = spawn(
     getGitCommand(),
-    [...commonArgs, 'ls-tree', '-r', '-z', expectedCommit],
+    [...checkout.args, 'ls-tree', '-r', '-z', checkout.commit],
     {
-      env: environment,
+      env: checkout.env,
       stdio: ['ignore', 'pipe', 'pipe'],
     }
   );
@@ -399,174 +468,206 @@ export async function verifyGitRepositoryCheckout(
       resolveProcess({ code, signal });
     });
   });
+  const stderrCompletion = readErrorOutput(treeProcess.stderr as AsyncIterable<Buffer>);
 
-  const stderrChunks: Buffer[] = [];
-  let stderrBytes = 0;
-  let stderrTruncated = false;
-  const stderrCompletion = (async (): Promise<void> => {
-    for await (const chunk of treeProcess.stderr as AsyncIterable<Buffer>) {
-      const remaining = MAX_GIT_STDERR_BYTES - stderrBytes;
-      if (remaining > 0) {
-        const captured = chunk.subarray(0, remaining);
-        stderrChunks.push(Buffer.from(captured));
-        stderrBytes += captured.length;
-      }
-      if (chunk.length > remaining) {
-        stderrTruncated = true;
-      }
-    }
-  })();
-
-  let pendingRecord = Buffer.alloc(0);
+  let unterminated = 0;
   let stdoutError: Error | null = null;
   try {
-    for await (const chunk of treeProcess.stdout as AsyncIterable<Buffer>) {
-      const output = pendingRecord.length > 0 ? Buffer.concat([pendingRecord, chunk]) : chunk;
-      let recordStart = 0;
-      let separator = output.indexOf(0, recordStart);
-      while (separator >= 0) {
-        if (separator > recordStart) {
-          const row = output.toString('utf8', recordStart, separator);
-          const metadataSeparator = row.indexOf('\t');
-          const metadata = row.slice(0, metadataSeparator).split(' ');
-          const path = row.slice(metadataSeparator + 1);
-          const [mode, entryType, objectId, ...extraFields] = metadata;
-          if (
-            metadataSeparator < 0 ||
-            entryType !== 'blob' ||
-            extraFields.length > 0 ||
-            mode === undefined ||
-            objectId === undefined
-          ) {
-            throw new Error(`Unsupported Git tree entry in vendored repository: ${path}`);
-          }
-          if (mode !== '100644' && mode !== '100755' && mode !== '120000') {
-            throw new Error(`Unsupported Git tree mode in vendored repository: ${path}`);
-          }
-          trackedFiles.set(path, {
-            objectId,
-            executable: mode === '100755',
-            symbolicLink: mode === '120000',
-          });
-        }
-        recordStart = separator + 1;
-        separator = output.indexOf(0, recordStart);
-      }
-      pendingRecord =
-        recordStart < output.length ? Buffer.from(output.subarray(recordStart)) : Buffer.alloc(0);
-      if (pendingRecord.length > MAX_GIT_TREE_RECORD_BYTES) {
-        throw new Error(`Git ls-tree record exceeds ${MAX_GIT_TREE_RECORD_BYTES} bytes`);
-      }
-    }
+    unterminated = await readRecords(treeProcess.stdout as AsyncIterable<Buffer>, (row) => {
+      trackedFiles.set(...parseTreeRecord(row));
+    });
   } catch (error) {
     stdoutError = error instanceof Error ? error : new Error(String(error), { cause: error });
     treeProcess.kill();
   }
 
-  const [{ code, signal }] = await Promise.all([processCompletion, stderrCompletion]);
-  if (processError) {
-    throw processError;
-  }
-  if (stdoutError) {
-    throw stdoutError;
+  const [{ code, signal }, details] = await Promise.all([processCompletion, stderrCompletion]);
+  const failure = processError ?? stdoutError;
+  if (failure) {
+    throw failure;
   }
   if (code !== 0) {
-    const stderrOutput = Buffer.concat(stderrChunks, stderrBytes).toString('utf8');
-    const stderrDetails = stderrTruncated ? `${stderrOutput}\n[stderr truncated]` : stderrOutput;
-    const details = stderrDetails.trim();
     const status = signal ? `signal ${signal}` : `exit code ${code ?? 'unknown'}`;
     throw new Error(`Git ls-tree failed with ${status}${details ? `: ${details}` : ''}`);
   }
-  if (pendingRecord.length > 0) {
+  if (unterminated > 0) {
     throw new Error('Git ls-tree output ended with an unterminated record');
   }
+  return trackedFiles;
+}
 
-  let worktreeFileCount = 0;
-  const regularFiles: string[] = [];
-  const worktreeSymlinks = new Map<string, Buffer>();
-  async function collectFiles(currentDirectory: string, prefix: string): Promise<void> {
-    const entries = await readdir(currentDirectory, { withFileTypes: true });
-    for (const entry of entries) {
-      if (prefix === '' && entry.name === gitDirectoryName) {
-        continue;
+/** Collect the files on disk, and check their kinds and modes against the commit. */
+async function collectWorktreeFiles(
+  { directory, gitDir, commit }: GitCheckout,
+  trackedFiles: ReadonlyMap<string, TrackedGitFile>,
+  allowedUntrackedFiles: ReadonlySet<string>
+): Promise<WorktreeFiles> {
+  const files: WorktreeFiles = { regular: [], symlinks: new Map() };
+  const [repositoryRoot, gitMetadataRoot] = await Promise.all([
+    realpath(directory),
+    realpath(gitDir),
+  ]);
+
+  async function addSymlink(entryPath: string, relativePath: string): Promise<void> {
+    if (!trackedFiles.get(relativePath)?.symbolicLink) {
+      throw new Error(`Symbolic links are not allowed for regular files: ${entryPath}`);
+    }
+    const targetPath = await resolveSafeRepositorySymlink(
+      entryPath,
+      repositoryRoot,
+      gitMetadataRoot
+    );
+    const targetRelativePath = relative(repositoryRoot, targetPath).split(sep).join('/');
+    const trackedTarget = trackedFiles.get(targetRelativePath);
+    if (!trackedTarget || trackedTarget.symbolicLink) {
+      throw new Error(`Symbolic links must target tracked regular files: ${entryPath}`);
+    }
+    files.symlinks.set(relativePath, await readlink(entryPath, { encoding: 'buffer' }));
+  }
+
+  async function addRegularFile(entryPath: string, relativePath: string): Promise<void> {
+    if (allowedUntrackedFiles.has(relativePath)) return;
+    const tracked = trackedFiles.get(relativePath);
+    if (tracked?.symbolicLink) {
+      throw new Error(`Vendored repository symbolic links do not match commit ${commit}`);
+    }
+    if (tracked && process.platform !== 'win32') {
+      const metadata = await lstat(entryPath);
+      if (Boolean(metadata.mode & 0o111) !== tracked.executable) {
+        throw new Error(`Vendored repository executable modes do not match commit ${commit}`);
       }
+    }
+    files.regular.push(relativePath);
+  }
+
+  async function visit(currentDirectory: string, prefix: string): Promise<void> {
+    for (const entry of await readdir(currentDirectory, { withFileTypes: true })) {
       const entryPath = join(currentDirectory, entry.name);
+      if (entryPath === gitDir) continue;
       const relativePath = posix.join(prefix, entry.name);
       if (entry.isSymbolicLink()) {
-        const tracked = trackedFiles.get(relativePath);
-        if (!tracked?.symbolicLink) {
-          throw new Error(`Symbolic links are not allowed for regular files: ${entryPath}`);
-        }
-        const targetPath = await resolveSafeRepositorySymlink(
-          entryPath,
-          repositoryRoot,
-          gitMetadataRoot
-        );
-        const targetRelativePath = relative(repositoryRoot, targetPath).split(sep).join('/');
-        const trackedTarget = trackedFiles.get(targetRelativePath);
-        if (!trackedTarget || trackedTarget.symbolicLink) {
-          throw new Error(`Symbolic links must target tracked regular files: ${entryPath}`);
-        }
-        worktreeFileCount += 1;
-        worktreeSymlinks.set(relativePath, await readlink(entryPath, { encoding: 'buffer' }));
+        await addSymlink(entryPath, relativePath);
       } else if (entry.isDirectory()) {
-        await collectFiles(entryPath, relativePath);
+        await visit(entryPath, relativePath);
       } else if (entry.isFile()) {
-        if (!allowedUntrackedFiles.has(relativePath)) {
-          const tracked = trackedFiles.get(relativePath);
-          if (tracked?.symbolicLink) {
-            throw new Error(
-              `Vendored repository symbolic links do not match commit ${expectedCommit}`
-            );
-          }
-          if (tracked && process.platform !== 'win32') {
-            const metadata = await lstat(entryPath);
-            if (Boolean(metadata.mode & 0o111) !== tracked.executable) {
-              throw new Error(
-                `Vendored repository executable modes do not match commit ${expectedCommit}`
-              );
-            }
-          }
-          worktreeFileCount += 1;
-          regularFiles.push(relativePath);
-        }
+        await addRegularFile(entryPath, relativePath);
       } else {
         throw new Error(`Unsupported vendor repository entry: ${entryPath}`);
       }
     }
   }
-  await collectFiles(directory, '');
 
-  if (
-    (!options.allowPartial && worktreeFileCount !== trackedFiles.size) ||
-    regularFiles.some((path) => !trackedFiles.has(path))
-  ) {
-    throw new Error(`Vendored repository contents do not match commit ${expectedCommit}`);
-  }
+  await visit(directory, '');
+  return files;
+}
+
+/**
+ * Whether a file is missing which a sparse checkout does not leave out. Git gets the folder as
+ * an argument: started in a subfolder, it would list the files of that one only.
+ */
+async function hasDeletedFiles({ directory, args, env }: GitCheckout): Promise<boolean> {
+  const deleted = await execFileAsync(
+    getGitCommand(),
+    ['-C', directory, ...args, '-c', 'core.fsmonitor=false', 'ls-files', '--deleted', '-z'],
+    { env }
+  );
+  return deleted.stdout !== '';
+}
+
+/** Compare the contents of the files with the object ids of the commit. */
+async function verifyFileContents(
+  { directory, commit, args, env }: GitCheckout,
+  trackedFiles: ReadonlyMap<string, TrackedGitFile>,
+  { regular, symlinks }: WorktreeFiles
+): Promise<void> {
   const batchSize = 100;
-  for (let index = 0; index < regularFiles.length; index += batchSize) {
-    const paths = regularFiles.slice(index, index + batchSize);
+  for (let index = 0; index < regular.length; index += batchSize) {
+    const paths = regular.slice(index, index + batchSize);
     const filePaths = paths.map((path) => join(directory, ...path.split('/')));
     const objects = await execFileAsync(
       getGitCommand(),
-      [...commonArgs, 'hash-object', '--no-filters', '--', ...filePaths],
-      { env: environment }
+      [...args, 'hash-object', '--no-filters', '--', ...filePaths],
+      { env }
     );
     const objectIds = objects.stdout.trim().split(/\r?\n/);
     if (
       objectIds.length !== paths.length ||
       paths.some((path, offset) => objectIds[offset] !== trackedFiles.get(path)?.objectId)
     ) {
-      throw new Error(`Vendored repository contents do not match commit ${expectedCommit}`);
+      throw contentMismatch(commit);
     }
   }
-  for (const [path, linkTarget] of worktreeSymlinks) {
-    const tracked = trackedFiles.get(path);
+  for (const [path, linkTarget] of symlinks) {
     // Git stores symlink target text as a blob, so no object database read is needed.
-    if (!tracked || hashGitBlob(linkTarget) !== tracked.objectId) {
-      throw new Error(`Vendored repository contents do not match commit ${expectedCommit}`);
+    if (hashGitBlob(linkTarget) !== trackedFiles.get(path)?.objectId) {
+      throw contentMismatch(commit);
     }
   }
+}
+
+export async function verifyGitRepositoryCheckout(
+  directory: string,
+  gitDirectoryName: string,
+  expectedCommit: string,
+  allowedUntrackedFiles: ReadonlySet<string> = new Set(),
+  options: { allowPartial?: boolean } = {}
+): Promise<void> {
+  const allowPartial = options.allowPartial === true;
+  const gitDir = join(directory, gitDirectoryName);
+  const gitMetadata = await lstat(gitDir);
+  if (!gitMetadata.isDirectory() || gitMetadata.isSymbolicLink()) {
+    throw new Error(`Invalid vendor Git metadata directory: ${gitDir}`);
+  }
+  await rejectMetadataSymlinks(gitDir);
+  await rejectExternalGitSources(directory, gitDir, allowPartial);
+  await rejectMetadataPath(gitDir, 'commondir', 'Git common directories are not allowed');
+  await rejectMetadataPath(
+    gitDir,
+    'objects/info/alternates',
+    'Git object alternates are not allowed in vendor metadata'
+  );
+  await rejectMetadataPath(
+    gitDir,
+    'objects/info/http-alternates',
+    'Git HTTP alternates are not allowed in vendor metadata'
+  );
+
+  const checkout: GitCheckout = {
+    directory,
+    gitDir,
+    commit: expectedCommit,
+    // Absolute, because Git reads them relative to the folder of `-C`
+    args: [`--git-dir=${resolve(gitDir)}`, `--work-tree=${resolve(directory)}`],
+    env: {
+      ...absolutePathEnvironment({ PATH: process.env['PATH'] }),
+      GIT_CONFIG_GLOBAL: NULL_DEVICE,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_COUNT: '1',
+      GIT_CONFIG_KEY_0: 'protocol.allow',
+      GIT_CONFIG_VALUE_0: 'never',
+      GIT_NO_LAZY_FETCH: '1',
+      GIT_NO_REPLACE_OBJECTS: '1',
+    },
+  };
+  const head = await execFileAsync(getGitCommand(), [...checkout.args, 'rev-parse', 'HEAD'], {
+    env: checkout.env,
+  });
+  if (head.stdout.trim().toLowerCase() !== expectedCommit.toLowerCase()) {
+    throw new Error(`Vendored repository commit does not match the lockfile: ${directory}`);
+  }
+
+  const trackedFiles = await readTrackedFiles(checkout);
+  const files = await collectWorktreeFiles(checkout, trackedFiles, allowedUntrackedFiles);
+  if (files.regular.some((path) => !trackedFiles.has(path))) {
+    throw contentMismatch(expectedCommit);
+  }
+  const isIncomplete = allowPartial
+    ? await hasDeletedFiles(checkout)
+    : files.regular.length + files.symlinks.size !== trackedFiles.size;
+  if (isIncomplete) {
+    throw contentMismatch(expectedCommit);
+  }
+  await verifyFileContents(checkout, trackedFiles, files);
 }
 
 export async function verifyVendoredGitRepository(

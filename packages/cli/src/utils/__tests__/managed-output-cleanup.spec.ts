@@ -400,7 +400,7 @@ describe('cleanupManagedOutputs', () => {
 
     expect(JSON.parse(merged!)).toEqual({
       permissions: {
-        allow: ['Bash(npm test)'],
+        allow: ['Read', 'Bash(npm test)'],
         deny: ['Read(./.env)'],
         defaultMode: 'plan',
       },

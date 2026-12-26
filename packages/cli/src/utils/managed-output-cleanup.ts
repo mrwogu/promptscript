@@ -1,4 +1,5 @@
 import { constants, existsSync } from 'node:fs';
+import { withoutInjectedHeader } from './output-plan.js';
 import { execFile, spawn, type ChildProcessByStdio } from 'node:child_process';
 import type { Readable, Writable } from 'node:stream';
 import { createHash } from 'node:crypto';
@@ -21,8 +22,10 @@ import { getRuntimeInfo } from '../runtime/runtime-info.js';
 import { resolveSelfInvocation, type SelfInvocation } from '../runtime/self-invocation.js';
 import {
   compareCodeUnits,
+  ErrorCode,
   isPromptTarget,
   isUneditedGeneratedFile,
+  PSError,
   type OmittedManagedDirectory,
   type RetiredOutputFile,
 } from '@promptscript/core';
@@ -264,6 +267,8 @@ export interface ManagedOutputCleanupOptions {
   omittedDirectories?: readonly OmittedManagedDirectory[];
   /** Hashes of the generated files manifest, by path. A file without a header is known by them. */
   recorded?: Readonly<Record<string, { sha256: string }>>;
+  /** The configured header, which older versions also wrote into JSON hook files */
+  header?: string;
 }
 
 interface DirectoryGuard {
@@ -358,7 +363,8 @@ export async function cleanupManagedOutputs(
       options.dryRun === true,
       removed,
       rewritten,
-      reportUnresolvedWorker
+      reportUnresolvedWorker,
+      options.header
     );
   }
 
@@ -701,13 +707,15 @@ async function removeManagedFile(
   dryRun: boolean,
   removed: string[],
   rewritten: string[],
-  onUnresolvedWorker: () => void
+  onUnresolvedWorker: () => void,
+  header: string | undefined
 ): Promise<void> {
   const fileStat = await safeLstat(file);
   if (!fileStat?.isFile() || fileStat.isSymbolicLink()) return;
   const content = await readFile(file, 'utf-8');
   const prunedHooks =
-    removePromptScriptOwnedHooks(file, content) ?? removeObsoleteCodexContent(file, content);
+    removePromptScriptOwnedHooks(file, withoutInjectedHeader(file, content, header)) ??
+    removeObsoleteCodexContent(file, content);
   if (!prunedHooks && !(await isPromptScriptGenerated(file, true))) return;
 
   const guards = await openAncestorDirectories(outputRoot, file);
@@ -1518,7 +1526,7 @@ export function mergePromptScriptHookOutput(
     ) {
       return undefined;
     }
-    return JSON.stringify(mergeGeneratedSettings(existing, generated), null, 2) + '\n';
+    return JSON.stringify(mergeGeneratedSettings(path, existing, generated), null, 2) + '\n';
   }
   if (
     isSettingsOutputPath(path) &&
@@ -1530,7 +1538,7 @@ export function mergePromptScriptHookOutput(
   return (
     JSON.stringify(
       toHookOutputShape(path, {
-        ...mergeGeneratedSettings(existing, generated),
+        ...mergeGeneratedSettings(path, existing, generated),
         hooks: mergeHookEvents(existingHooks ?? {}, generatedHooks),
       }),
       null,
@@ -1554,27 +1562,68 @@ function isSettingsOutputPath(path: string): boolean {
   return SETTINGS_OUTPUT_SUFFIXES.some((suffix) => normalized.endsWith(suffix));
 }
 
+// Lists under `permissions` which both the user and the config add rules to.
+const PERMISSION_LISTS = ['allow', 'ask', 'deny', 'additionalDirectories'] as const;
+
 /**
  * Merge generated settings keys into an existing settings object.
  *
  * Keys PromptScript does not generate stay as they are. For object values
  * (`permissions`, `env`, `enabledPlugins`) only the generated sub-keys are
  * replaced, so a user's `permissions.defaultMode` or own `env` entries survive.
+ * The permission lists are joined, so no rule of the user is lost.
  * The `hooks` key is left to the hook merge.
+ *
+ * @throws PSError when a permission list cannot be joined.
  */
 export function mergeGeneratedSettings(
+  path: string,
   existing: Record<string, unknown>,
   generated: Record<string, unknown>
 ): Record<string, unknown> {
   const merged: Record<string, unknown> = { ...existing };
   for (const [key, value] of Object.entries(generated)) {
     if (key === 'hooks') continue;
+    if (key === 'permissions' && existing[key] !== undefined) {
+      merged[key] = mergePermissions(path, existing[key], value);
+      continue;
+    }
     const existingObject = getJsonObject(existing[key]);
     const generatedObject = getJsonObject(value);
     merged[key] =
       existingObject && generatedObject ? { ...existingObject, ...generatedObject } : value;
   }
   return merged;
+}
+
+function mergePermissions(
+  path: string,
+  existing: unknown,
+  generated: unknown
+): Record<string, unknown> {
+  const own = getJsonObject(existing);
+  if (!own) throw unmergeable(path, '"permissions" is not an object');
+  const added = getJsonObject(generated) ?? {};
+
+  const merged: Record<string, unknown> = { ...own, ...added };
+  for (const list of PERMISSION_LISTS) {
+    const rules = added[list];
+    const kept = own[list];
+    if (!Array.isArray(rules) || kept === undefined) continue;
+    if (!Array.isArray(kept) || !kept.every((rule) => typeof rule === 'string')) {
+      throw unmergeable(path, `"permissions.${list}" is not a list of strings`);
+    }
+    merged[list] = [...new Set([...kept, ...rules])];
+  }
+  return merged;
+}
+
+function unmergeable(path: string, problem: string): PSError {
+  return new PSError(
+    `Cannot merge the settings into ${path}: ${problem} in that file. Fix it, then compile again. No file was written.`,
+    ErrorCode.RESOLVE_ERROR,
+    { location: { file: path, line: 1, column: 1 } }
+  );
 }
 
 export interface RemovedOwnedHooks {

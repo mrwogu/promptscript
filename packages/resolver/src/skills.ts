@@ -33,6 +33,7 @@ import {
   findSealedFileErrors,
   isNodeOfType,
   textField,
+  frontmatterField,
 } from '@promptscript/core';
 import type {
   Logger,
@@ -53,7 +54,16 @@ import type {
   TextPart,
 } from '@promptscript/core';
 import { bodyLoc, makeObjectContent } from './ast-factory.js';
-import { appendedContent, hasReplacedContent, withAppendedContent } from './extended-content.js';
+import { hasGitSegment, isRepositoryTarget, mayReadPath } from './repository-files.js';
+import {
+  appendedContent,
+  hasReplacedContent,
+  withAddedReferences,
+  withAppendedContent,
+  hasListsOf,
+  recordListsFile,
+  withoutOwnPhases,
+} from './extended-content.js';
 import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
 import {
   limitSkillResources,
@@ -1785,7 +1795,7 @@ export async function discoverSkillResources(
 
     // Skip files inside skipped directories
     const pathSegments = relPath.split(sep);
-    if (pathSegments.some((s) => SKIP_DIRS.has(s))) continue;
+    if (pathSegments.some((s) => SKIP_DIRS.has(s)) || hasGitSegment(relPath)) continue;
 
     // Apply .skillignore rules
     if (ignoreRules && isIgnoredByRules(relPathNormalized, ignoreRules)) {
@@ -1918,7 +1928,7 @@ export async function resolveSkillReferences(
         ...resourceLocation,
       });
     }
-    if (!isInside(realBasePath, realFullPath) || realBasePath === realFullPath) {
+    if (!isRepositoryTarget(realFullPath, realBasePath)) {
       throw new ResolveError(`Reference path escapes skill directory: ${normalizedRef}`, {
         ...resourceLocation,
       });
@@ -2056,7 +2066,7 @@ export async function resolveSkillScripts(
         ...resourceLocation,
       });
     }
-    if (!isInside(realBasePath, realFullPath) || realBasePath === realFullPath) {
+    if (!isRepositoryTarget(realFullPath, realBasePath)) {
       throw new ResolveError(`Script path escapes skill directory: ${normalizedScriptPath}`, {
         ...resourceLocation,
       });
@@ -2134,6 +2144,8 @@ export interface NativeSkillOptions {
    * is the `.promptscript` directory.
    */
   projectRoot?: string;
+  /** Project root for the rules of the registry folder. */
+  registryProjectRoot?: string;
   /** Logger for reporting skipped files and resolution decisions. */
   logger?: Logger;
   /**
@@ -2274,7 +2286,7 @@ async function skillSubdirectories(dir: string): Promise<string[]> {
     return entries
       .filter((entry) => entry.isDirectory() && !SKIP_DIRS.has(entry.name))
       .map((entry) => entry.name)
-      .filter(isSafeSkillName);
+      .filter((name) => isSafeSkillName(name) && !hasGitSegment(name));
   } catch {
     return [];
   }
@@ -2539,24 +2551,6 @@ function isValueNode(value: Record<string, unknown>): boolean {
   );
 }
 
-/** Convert a .prs value to plain data that can be written as YAML. */
-function toFrontmatterValue(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(toFrontmatterValue);
-  if (!isRecord(value)) return value;
-  if (isTextContent(value)) return value.value;
-  if (isNodeOfType(value, 'TemplateExpression')) return `{{${value.name}}}`;
-  // A SKILL.md contract has no range type.
-  if (isNodeOfType(value, 'TypeExpression')) {
-    return value.kind === 'range' ? 'number' : value.kind;
-  }
-
-  const result = createSafeRecord<unknown>();
-  for (const [key, item] of Object.entries(value)) {
-    result[key] = toFrontmatterValue(item);
-  }
-  return result;
-}
-
 /**
  * The fields of a .prs contract as plain data, or undefined when the value is
  * not a contract. Then the SKILL.md one stays in the frontmatter.
@@ -2566,13 +2560,7 @@ function contractFields(contract: unknown): Record<string, Record<string, unknow
   const fields = createSafeRecord<Record<string, unknown>>();
   for (const [name, field] of Object.entries(contract)) {
     if (!isRecord(field) || isValueNode(field)) return undefined;
-    const plain = toFrontmatterValue(field) as Record<string, unknown>;
-    const type = field['type'];
-    if (isRecord(type) && isRecord(type['constraints']) && plain['options'] === undefined) {
-      const options = type['constraints']['options'];
-      if (options !== undefined) plain['options'] = toFrontmatterValue(options);
-    }
-    fields[name] = plain;
+    fields[name] = frontmatterField(field as Record<string, Value>);
   }
   return fields;
 }
@@ -2803,6 +2791,24 @@ function isWrittenOnlyIn(node: ValueNode | undefined, file: string): boolean {
 /** Where the text of a value is written, which can differ from the place of the value. */
 function writtenLoc(node: ValueNode): SourceLocation {
   return node.loc[TEXT_PARTS]?.[0]?.loc ?? node.loc;
+}
+
+/**
+ * The `references` and `scripts` of a SKILL.md for the skill. The lists of a skill which was read
+ * from this file before hold the ones of the file, with the changes of the layers above it.
+ */
+function nativeLists(
+  { references, scripts }: ParsedSkillMd,
+  file: string,
+  skill: Record<string, Value>
+): Record<string, Value> {
+  const readBefore = nativeSkillFile(skill) === file || hasListsOf(skill, file);
+  const reads = (key: string): boolean => !readBefore || skill[key] === undefined;
+  return {
+    ...(references && reads('references') && withAddedReferences(references, file, skill)),
+    ...(scripts && reads('scripts') && { scripts }),
+    ...recordListsFile(file),
+  };
 }
 
 /** The SKILL.md a skill's content was already read from, if any. */
@@ -3155,6 +3161,16 @@ export async function resolveNativeSkills(
     const found = skillMdPath ? await fileExists(skillMdPath) : false;
     if (!found && isWrittenInPrs(skillObj)) options?.onInlineSkill?.(skillName);
 
+    if (
+      found &&
+      skillMdPath &&
+      !mayReadPath(skillMdPath, registryPath, options?.registryProjectRoot)
+    ) {
+      throw new ResolveError(
+        `Path traversal detected: skill '${skillName}' links outside the repository.`
+      );
+    }
+
     if (skillMdPath && found) {
       const rawContent = await readSkillFile(skillMdPath, logger);
       if (rawContent === undefined) {
@@ -3173,8 +3189,12 @@ export async function resolveNativeSkills(
         const parsed = parseSkillMd(rawContent, skillMdPath);
         const frontmatterLocations = getSkillFrontmatterLocations(parsed);
 
+        // The phases which this file adds are no change of a sealed value. In an import they are a
+        // part of the skill, which a file of the project must not change.
+        const isImport = options?.deferSealErrors === true && !isSkillsDir;
+        const ownSkill = isImport ? skillObj : withoutOwnPhases(skillObj, sourceFile);
         // The registry is a fallback, so a param of its file must not stop a skill which seals its own
-        if (isRegistry && isOtherBody(skillObj, parsed.content, skillMdPath)) {
+        if (isRegistry && isOtherBody(ownSkill, parsed.content, skillMdPath)) {
           logger.verbose(`Ignoring SKILL.md for sealed skill '${skillName}': ${skillMdPath}`);
           if (isWrittenInPrs(skillObj)) options?.onInlineSkill?.(skillName);
           continue;
@@ -3221,12 +3241,7 @@ export async function resolveNativeSkills(
         if (parsed.outputs !== undefined && !Object.hasOwn(skillObj, 'outputs')) {
           updatedSkill['outputs'] = parsed.outputs as unknown as Value;
         }
-        if (parsed.references !== undefined) {
-          updatedSkill['references'] = parsed.references as unknown as Value;
-        }
-        if (parsed.scripts !== undefined) {
-          updatedSkill['scripts'] = parsed.scripts as unknown as Value;
-        }
+        Object.assign(updatedSkill, nativeLists(parsed, skillMdPath, skillObj));
         if (parsed.compatibility !== undefined && !Object.hasOwn(skillObj, 'compatibility')) {
           updatedSkill['compatibility'] = parsed.compatibility;
         }
@@ -3272,8 +3287,8 @@ export async function resolveNativeSkills(
             source !== null &&
             isSameText(await readSkillFile(source, logger), rawContent);
           const before = isSameFile
-            ? valuesOutside(skillObj, skillMdPath, (key) => valueNode(skillName, key))
-            : replaceValues(skillObj, skillObj['__rawFrontmatter']);
+            ? valuesOutside(ownSkill, skillMdPath, (key) => valueNode(skillName, key))
+            : replaceValues(ownSkill, skillObj['__rawFrontmatter']);
           if (!isTrusted && !isCopy) {
             [sealError] = sealedChanges(
               skillName,

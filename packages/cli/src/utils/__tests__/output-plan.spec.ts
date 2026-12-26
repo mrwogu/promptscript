@@ -1,6 +1,10 @@
 import { createOutputPlan, noopLogger } from '@promptscript/core';
 import type { CompileResult, FormatterOutput } from '@promptscript/compiler';
-import { applyConfiguredHeader, finalizeOutputPlan } from '../output-plan.js';
+import {
+  applyConfiguredHeader,
+  finalizeOutputPlan,
+  withoutInjectedHeader,
+} from '../output-plan.js';
 
 vi.mock('../../prettier/post-format.js', () => ({
   postFormatWithPrettier: vi.fn(async (outputs: Map<string, FormatterOutput>) => {
@@ -189,5 +193,22 @@ describe('applyConfiguredHeader for prompt files', () => {
 
     expect(JSON.parse(bundle.content)).toHaveProperty('description');
     expect(bundle.content).not.toContain('# Header');
+  });
+});
+
+describe('withoutInjectedHeader', () => {
+  const repair = (content: string): string =>
+    withoutInjectedHeader('.claude/settings.json', content, 'Do not edit.');
+
+  it('should leave invalid JSON without a marker as it is', () => {
+    const content = '{\n\nDo not edit.\n}';
+
+    expect(repair(content)).toBe(content);
+  });
+
+  it('should leave a file which stays invalid without the header as it is', () => {
+    const content = '{ "a": "# promptscript-generated:a",\n\nDo not edit.\n';
+
+    expect(repair(content)).toBe(content);
   });
 });

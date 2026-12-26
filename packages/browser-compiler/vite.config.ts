@@ -4,11 +4,13 @@ import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 
 const browserFsShim = resolve(__dirname, 'src/shims/fs.ts');
+const browserPathShim = resolve(__dirname, 'src/shims/path.ts');
 
 export const BROWSER_NODE_ALIASES = {
   fs: browserFsShim,
-  path: 'path-browserify',
-  'node:path': 'path-browserify',
+  // path-browserify itself needs process.cwd() for relative paths
+  path: browserPathShim,
+  'node:path': browserPathShim,
 } as const;
 
 // Copies package.json, README, LICENSE and the type declarations next to the bundle.

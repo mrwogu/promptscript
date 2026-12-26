@@ -37,11 +37,28 @@ it.each(ROWS)('$name', async (row) => {
   if (row.elements) expect(elements).toEqual(row.elements);
 });
 
+it.each([
+  ['a map', '{ items: { q: "Q" } }', 'n'],
+  ['a map below a list', '{ items: ["x", { m: { items: { q: "Q" } } }] }', 'n.items.m'],
+])('gives an entry next to a text its own place over %s', async (_name, base, path) => {
+  const meta = '@meta { id: "t" syntax: "1.6.0" }';
+  const { places } = await resolveOnDisk({
+    block: 'standards',
+    files: {
+      'b.prs': `${meta}\n@standards {\n  n: ${base}\n}\n`,
+      'project.prs': `${meta}\n@inherit ./b\n@extend standards.${path} {\n  - "e1"\n  """T"""\n}\n`,
+    },
+  });
+
+  expect(places).toMatchObject({ e1: 'project.prs', Q: 'b.prs' });
+});
+
 /** The plain properties of a block, the file of each string and the place of each element. */
-async function resolveOnDisk({
-  block,
-  files,
-}: Row): Promise<{ properties: unknown; places: object; elements: string[] }> {
+async function resolveOnDisk({ block, files }: Pick<Row, 'block' | 'files'>): Promise<{
+  properties: unknown;
+  places: object;
+  elements: string[];
+}> {
   const root = mkdtempSync(join(tmpdir(), 'promptscript-joined-items-'));
   directories.push(root);
   for (const [name, content] of Object.entries(files)) {

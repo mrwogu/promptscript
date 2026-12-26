@@ -32,25 +32,27 @@ describe('RegistryCache', () => {
   describe('getCachePath', () => {
     it('returns correct hierarchical path for https URL', () => {
       const result = cache.getCachePath('https://github.com/org/repo', 'v1.0.0');
-      expect(result).toBe(join(testBaseDir, 'registries', 'github.com', 'org', 'repo', 'v1.0.0'));
+      expect(result).toBe(join(testBaseDir, 'repositories', 'github.com', 'org', 'repo', 'v1.0.0'));
     });
 
     it('returns correct hierarchical path for git@ URL', () => {
       const result = cache.getCachePath('git@github.com:org/repo', 'main');
-      expect(result).toBe(join(testBaseDir, 'registries', 'github.com', 'org', 'repo', 'main'));
+      expect(result).toBe(join(testBaseDir, 'repositories', 'github.com', 'org', 'repo', 'main'));
     });
 
     it('returns correct hierarchical path for http URL', () => {
       const result = cache.getCachePath('http://example.com/org/repo', 'develop');
-      expect(result).toBe(join(testBaseDir, 'registries', 'example.com', 'org', 'repo', 'develop'));
+      expect(result).toBe(
+        join(testBaseDir, 'repositories', 'example.com', 'org', 'repo', 'develop')
+      );
     });
   });
 
   describe('credentials in the URL', () => {
-    const withPassword = 'http://bot:pwsecret@127.0.0.1:7603/org/A.git';
+    const withAccount = 'http://bot:pwsecret@127.0.0.1:7603/org/A.git';
 
     it.each([
-      withPassword,
+      withAccount,
       'bot:pwsecret@127.0.0.1:7603/org/A.git',
       'bot:pwsecret=(,"@127.0.0.1:7603/org/A.git',
       'bot:pwsecret@gitlab/org/r',
@@ -60,23 +62,24 @@ describe('RegistryCache', () => {
       expect(result).not.toContain('pwsecret');
       expect(result).not.toContain('bot:');
       expect(result).not.toContain(join('bot', 'pwsecret'));
-      expect(result.startsWith(join(testBaseDir, 'registries'))).toBe(true);
+      expect(result.startsWith(join(testBaseDir, 'repositories'))).toBe(true);
     });
 
     it('keeps the content of one account away from a URL without it', async () => {
-      await cache.set(withPassword, 'v1.0.0', 'abc');
+      await cache.set(withAccount, 'v1.0.0', 'abc');
+      await fs.mkdir(join(cache.getCachePath(withAccount, 'v1.0.0'), '.git'));
 
-      expect(await cache.has(withPassword, 'v1.0.0')).toBe(true);
+      expect(await cache.has(withAccount, 'v1.0.0')).toBe(true);
       expect(await cache.has('http://127.0.0.1:7603/org/A.git', 'v1.0.0')).toBe(false);
       expect(await cache.has('http://bot:other@127.0.0.1:7603/org/A.git', 'v1.0.0')).toBe(false);
     });
 
     it('keeps them out of the tag list file name and apart from other accounts', async () => {
-      await cache.setTagsMeta(withPassword, ['v1.0.0']);
+      await cache.setTagsMeta(withAccount, ['v1.0.0']);
 
       const files = await fs.readdir(join(testBaseDir, 'meta'));
       expect(files.join()).not.toContain('pwsecret');
-      expect((await cache.getTagsMeta(withPassword))?.tags).toEqual(['v1.0.0']);
+      expect((await cache.getTagsMeta(withAccount))?.tags).toEqual(['v1.0.0']);
       expect(await cache.getTagsMeta('http://127.0.0.1:7603/org/A.git')).toBeNull();
     });
   });
@@ -99,6 +102,7 @@ describe('RegistryCache', () => {
       const repoUrl = 'https://github.com/org/repo';
       const version = 'v1.0.0';
       await cache.set(repoUrl, version, 'abc123');
+      await fs.mkdir(join(cache.getCachePath(repoUrl, version), '.git'));
 
       // Act
       const result = await cache.has(repoUrl, version);
@@ -257,6 +261,51 @@ describe('RegistryCache', () => {
       expect(result?.tags).toEqual(tags);
       expect(result?.fetchedAt).toBeGreaterThanOrEqual(before);
       expect(result?.fetchedAt).toBeLessThanOrEqual(after);
+    });
+
+    it.each([
+      ['https://host.example/a-b/c', 'https://host.example/a/b-c'],
+      ['https://host.example/a/b%2Fc', 'https://host.example/a/b/c'],
+      ['https://host.example:8443/o/r', 'https://host.example/8443/o/r'],
+      ['https://host.example/o/R', 'https://host.example/o/r'],
+    ])('keeps the tags of %s and %s apart', async (first, second) => {
+      // Arrange
+      await cache.setTagsMeta(first, ['v9.0.0']);
+
+      // Act
+      const before = await cache.getTagsMeta(second);
+      await cache.setTagsMeta(second, ['v1.0.0']);
+
+      // Assert
+      expect(before).toBeNull();
+      expect((await cache.getTagsMeta(first))?.tags).toEqual(['v9.0.0']);
+      expect((await cache.getTagsMeta(second))?.tags).toEqual(['v1.0.0']);
+    });
+
+    it('keeps the tags of a long address with many groups', async () => {
+      // Arrange
+      const repoUrl = `https://host.example/${'group/'.repeat(60)}repo`;
+
+      // Act
+      await cache.setTagsMeta(repoUrl, ['v1.0.0']);
+
+      // Assert
+      expect((await cache.getTagsMeta(repoUrl))?.tags).toEqual(['v1.0.0']);
+    });
+
+    it('does not read a tag list under the file name of an older version', async () => {
+      // Arrange
+      await fs.mkdir(join(testBaseDir, 'meta'), { recursive: true });
+      await fs.writeFile(
+        join(testBaseDir, 'meta', 'host.example-a-b-c.json'),
+        JSON.stringify({ tags: ['v9.0.0'], fetchedAt: Date.now() })
+      );
+
+      // Act
+      const result = await cache.getTagsMeta('https://host.example/a/b-c');
+
+      // Assert
+      expect(result).toBeNull();
     });
 
     it('overwrites existing tag meta on second call', async () => {

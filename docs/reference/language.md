@@ -1073,16 +1073,16 @@ Define reusable skills that AI assistants can invoke:
 </a>
 <!-- playground-link-end -->
 
-| Property                 | Type     | Formatter       | Description                            |
-| ------------------------ | -------- | --------------- | -------------------------------------- |
-| `description`            | string   | All             | Human-readable description             |
-| `content`                | string   | All             | Detailed skill instructions            |
-| `disableModelInvocation` | boolean  | GitHub, Factory | Prevent model from auto-invoking skill |
-| `userInvocable`          | boolean  | Claude, Factory | Allow user to manually invoke skill    |
-| `context`                | string   | Claude          | Context mode: `"fork"` or `"inherit"`  |
-| `agent`                  | string   | Claude          | Agent type: `"general-purpose"`, etc.  |
-| `model`                  | string   | Claude, Grok    | Model to use while the skill is active |
-| `allowedTools`           | string[] | Claude, Factory | Tools the skill can use                |
+| Property                 | Type     | Formatter                     | Description                                                        |
+| ------------------------ | -------- | ----------------------------- | ------------------------------------------------------------------ |
+| `description`            | string   | All                           | Human-readable description                                         |
+| `content`                | string   | All                           | Detailed skill instructions                                        |
+| `disableModelInvocation` | boolean  | GitHub, Claude, Grok, Factory | Prevent model from auto-invoking skill                             |
+| `userInvocable`          | boolean  | GitHub, Claude, Grok, Factory | `false` hides the skill from the user, in Grok also from the model |
+| `context`                | string   | Claude                        | Context mode: `"fork"` or `"inherit"`                              |
+| `agent`                  | string   | Claude                        | Agent type: `"general-purpose"`, etc.                              |
+| `model`                  | string   | Claude, Grok                  | Model to use while the skill is active                             |
+| `allowedTools`           | string[] | Claude, Factory               | Tools the skill can use                                            |
 
 Skills are output differently based on the formatter:
 
@@ -1432,6 +1432,7 @@ The values of a list are joined with commas in fields such as `languages` and in
 value ends with a list, a heading, a table, a quote or another such block, the next value starts below
 it, behind a blank line and without a comma. A value of one line, such as `> 5`, keeps the comma.
 Below such a block it stays text: its mark is escaped, as in `\> 5`.
+In a code fence without a closing fence, each next value is a line of the code, without a comma or an escape.
 
 In every block, a line that is indented by four columns or more after a blank line is indented code
 and stays as written, also a `#` comment in it. In `@restrictions` it moves into the
@@ -2046,6 +2047,9 @@ yourself, such as `items: ["a", { b: "1" }]`. Dash entries and a list without ma
 map or text. A list which holds a text of its own goes after a text, so that the texts keep their
 order. Any other list is replaced by a map as usual, for example `items: ["a", {}]`. `items!` replaces
 the whole value. In `@skills`, which has no `!`, use `@override skills.review.metadata.items { ... }`.
+
+Dash entries without a written `items`, as in `@extend x { - "e" }`, go in front of the map when
+`x.items` is a map with fields. A text or an empty map there is replaced.
 
 Dash entries join the list also when the same statement writes more than them:
 

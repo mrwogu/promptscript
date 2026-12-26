@@ -22,6 +22,8 @@ Object.assign(process.env, {
   GIT_AUTHOR_EMAIL: 't@t.invalid',
   GIT_COMMITTER_NAME: 't',
   GIT_COMMITTER_EMAIL: 't@t.invalid',
+  // The system config on macOS enables osxkeychain, which prompts under a temporary HOME
+  GIT_CONFIG_NOSYSTEM: '1',
 });
 
 export const gitIn =
@@ -33,7 +35,17 @@ export const gitIn =
 export function commitWork(served: string, message: string, tag?: string): string {
   const git = gitIn(join(served, 'work'));
   git('add', '.');
-  git('-c', 'user.name=t', '-c', 'user.email=t@t.invalid', 'commit', '-m', message);
+  git(
+    '-c',
+    'user.name=t',
+    '-c',
+    'user.email=t@t.invalid',
+    '-c',
+    'commit.gpgSign=false',
+    'commit',
+    '-m',
+    message
+  );
   if (tag) git('tag', tag);
   return git('rev-parse', 'HEAD');
 }
@@ -81,6 +93,11 @@ export async function enterProject(prefix: string): Promise<string> {
   process.chdir(project);
   await mkdir('.promptscript');
   await mkdir('home');
+  // A config of the developer may name a credential helper. This replaces the one under
+  // HOME and XDG_CONFIG_HOME, and the two below add settings without a file.
+  vi.stubEnv('GIT_CONFIG_GLOBAL', join(project, 'home', '.gitconfig'));
+  vi.stubEnv('GIT_CONFIG_COUNT', undefined);
+  vi.stubEnv('GIT_CONFIG_PARAMETERS', undefined);
   output = [];
   const capture = (...values: unknown[]): void => {
     output.push(values.map(String).join(' '));
@@ -93,6 +110,7 @@ export async function enterProject(prefix: string): Promise<string> {
 
 export async function leaveProject(project: string): Promise<void> {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   process.chdir(originalCwd);
   process.env['HOME'] = originalHome;
   process.exitCode = undefined;
