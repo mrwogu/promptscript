@@ -261,18 +261,16 @@ A registry address which starts with the name of a Git remote helper, such as
 
 See [Imports inside a Registry File](registry.md#imports-inside-a-registry-file).
 
-## Skill Examples Which Grew Are Cleaned Up
+## Skill Examples Which Grew Are Back to One Copy
 
 With `markers: none`, 1.29.1 read its own `SKILL.md` in `.agents/skills` back, so each compile added
-the examples of the skill again. The first compile after the upgrade writes such a file once again
-from your `.prs` files, without `--force`, and the other copies of the skill with it.
+the examples of the skill again. The first compile after the upgrade replaces the copies at the end
+of such a file with one, and writes the other copies of the skill the same way. Older copies stay
+when you changed the examples in `.prs` or added your own text after them.
 
-A file which is not recognized is still read as a source, so it gets one more copy of the examples
-with each compile. This happens when the file holds anything else than the skill in your `.prs`
-files, for example your edit. It also happens when the output does not look as your `.prs` files
-write it now: the examples changed, or the content has markdown which the output writes in another
-way, such as a table or a `*` list.
-Save your own edits, delete the file and compile once.
+The file stays the source of the skill, as before. When an edit of a skill in `.prs` has no effect,
+or a field such as `allowedTools` is missing in a skill file, save your own edits, delete the file
+and compile once.
 
 ## Grok Writes the Claude Files by Default
 

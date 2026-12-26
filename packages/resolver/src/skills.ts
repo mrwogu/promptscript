@@ -1,6 +1,5 @@
 import { readFile, readdir, access, lstat, realpath } from 'node:fs/promises';
 import { basename, resolve, dirname, relative, isAbsolute, sep } from 'node:path';
-import { readdirSync } from 'node:fs';
 import {
   isAlias,
   isCollection,
@@ -10,7 +9,6 @@ import {
   isScalar,
   isSeq,
   parseDocument,
-  visit,
   stringify,
 } from 'yaml';
 import {
@@ -37,7 +35,6 @@ import {
   type SkillSeal,
   isNodeOfType,
   textField,
-  trimText,
   type Logger,
   type Program,
   type Block,
@@ -2167,11 +2164,6 @@ export interface NativeSkillOptions {
    * one a generated files manifest lists. Such a file is never a source.
    */
   isGeneratedCopy?: (skillMdPath: string, content: string) => boolean;
-  /**
-   * Whether a SKILL.md can be what an older version wrote, which recorded no origin. It is taken
-   * for one only when it also holds nothing but the skill as a `.prs` file writes it.
-   */
-  isOlderOutput?: (skillMdPath: string, content: string) => boolean;
   /** A file which uses this one can still give skill arguments. */
   deferParams?: boolean;
   /** The arguments of a `@use` or `@inherit` can still fill a `{{template}}`. */
@@ -3737,10 +3729,7 @@ export async function resolveNativeSkills(
   const properties: Record<string, Value> = { ...skillsContent.properties };
 
   const isSkillsDir = isInSkillsDirectory(sourceFile);
-  const folders = await findSkillFolders(
-    isSkillsDir ? undefined : localPath,
-    withOlderOutput(options, properties)
-  );
+  const folders = await findSkillFolders(isSkillsDir ? undefined : localPath, options);
   const hasAdded = addUndeclaredSkills(properties, folders, options, logger);
   if (Object.keys(properties).length === 0) return ast;
 
@@ -3748,7 +3737,7 @@ export async function resolveNativeSkills(
     registryPath,
     sourceFile,
     localPath,
-    options: withOlderOutput(options, properties),
+    options,
     logger,
     isSkillsDir,
     isLibraryStep: options.isReadAgain === true && options.owners?.isForeign(sourceFile) === true,
@@ -3775,123 +3764,6 @@ export async function resolveNativeSkills(
   if (!hasAdded && loadedSkills.size === 0) return ast;
   const content = { ...skillsContent, properties };
   return withLoadedSkills(ast, skillsBlock, content, sourceFile, loadedSkills);
-}
-
-/** The options with the older outputs of the skills of a file among its generated copies. */
-function withOlderOutput(
-  options: NativeSkillOptions,
-  skills: Readonly<Record<string, Value>>
-): NativeSkillOptions {
-  const { isOlderOutput, isGeneratedCopy } = options;
-  if (!isOlderOutput) return options;
-  return {
-    ...options,
-    isGeneratedCopy: (path, content) =>
-      isGeneratedCopy?.(path, content) === true ||
-      (isOlderOutput(path, content) && isOnlyTheSkill(path, content, skills)),
-  };
-}
-
-/**
- * Whether a SKILL.md holds nothing that the `.prs` skill of its name does not have: its
- * description, its content and its examples, once or repeated. Such a file can be written
- * again from the `.prs` file alone, so nothing of it is lost when it is no source.
- */
-function isOnlyTheSkill(
-  path: string,
-  content: string,
-  skills: Readonly<Record<string, Value>>
-): boolean {
-  const name = basename(dirname(path));
-  const skill = asRecord(skills[name]) as Record<string, Value> | undefined;
-  if (!skill || !isWrittenInPrs(skill)) return false;
-  // Another file beside it can be one of the user. Finder adds its own to any folder.
-  if (readdirSync(dirname(path)).some((file) => file !== 'SKILL.md' && file !== '.DS_Store'))
-    return false;
-  const parsed = parseSkillMd(content, path);
-  if (parsed.name !== name || parsed.description !== textOf(skill['description'] as Value))
-    return false;
-  if (!hasTwoPlainKeys(parsed.rawFrontmatter ?? '')) return false;
-  return restates(parsed.content, textOf(skill['content'] as Value), asRecord(skill['examples']));
-}
-
-/** Whether a frontmatter is two keys and no comment, as a compile writes it. */
-function hasTwoPlainKeys(frontmatter: string): boolean {
-  const document = parseDocument(frontmatter);
-  const { contents } = document;
-  if (!isMap(contents) || contents.items.length !== 2) return false;
-  let hasComment = Boolean(document.comment || document.commentBefore);
-  visit(document, {
-    Node: (_, node) => {
-      hasComment ||= Boolean(node.comment || node.commentBefore);
-    },
-  });
-  return !hasComment;
-}
-
-/**
- * Whether a body is the content, followed only by whole copies of the examples as a
- * compile renders them. Indentation counts, because an edit can be nothing else.
- */
-function restates(
-  body: string,
-  content: string,
-  examples: Readonly<Record<string, unknown>> | undefined
-): boolean {
-  const own = tidy(dedentText(content));
-  const text = tidy(body);
-  if (!text.startsWith(own)) return false;
-  let rest = own === '' && text !== '' ? `\n\n${text}` : text.slice(own.length);
-  // An older version could lose the indentation of an example when it read its file back
-  const copies = examples
-    ? [false, true].map((flat) => `\n\n${tidy(renderedExamples(examples, flat))}`)
-    : [];
-  while (rest !== '') {
-    const copy = copies.find((candidate) => rest.startsWith(candidate));
-    if (copy === undefined) return false;
-    rest = rest.slice(copy.length);
-  }
-  return true;
-}
-
-/** The examples section of a skill file, as the formatters write it. */
-function renderedExamples(examples: Readonly<Record<string, unknown>>, flat: boolean): string {
-  const fenced = (value: unknown): string => {
-    const lines = trimText(textOf(value as Value)).split('\n');
-    const text = (flat ? lines.map((line) => line.trimStart()) : lines).join('\n');
-    const runs = text.match(/`{3,}/g) ?? [];
-    const fence = '`'.repeat(Math.max(2, ...runs.map((run) => run.length)) + 1);
-    return `${fence}\n${text}\n${fence}`;
-  };
-  const entries = Object.entries(examples).map(([name, example]) => {
-    const { input, output, description } = asRecord(example) ?? {};
-    const summary = textOf(description as Value)
-      .replace(/\s+/g, ' ')
-      .trim();
-    return [
-      `### Example: ${name}`,
-      ...(summary === '' ? [] : [summary]),
-      '**Input:**',
-      fenced(input),
-      '**Output:**',
-      fenced(output),
-    ].join('\n\n');
-  });
-  return ['## Examples', ...entries].join('\n\n');
-}
-
-/** A text without line end differences, trailing spaces and repeated blank lines. */
-function tidy(text: string): string {
-  return text
-    .split('\n')
-    .map((line) => line.trimEnd())
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .replace(/^\n+|\n+$/g, '');
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return isRecord(value) ? value : undefined;
 }
 
 /** Keys of a skill that can come from SKILL.md frontmatter, with their YAML names. */

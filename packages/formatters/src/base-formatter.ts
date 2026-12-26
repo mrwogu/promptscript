@@ -101,6 +101,28 @@ export function isSkillIncluded(name: string, options?: FormatOptions): boolean 
 }
 
 /**
+ * A text without the blocks at its end, or nothing when it ends with none of them. A block
+ * stands after a blank line, outside of a code block.
+ */
+function stripTrailingBlocks(text: string, blocks: readonly string[]): string | undefined {
+  const lines = text.split('\n');
+  const kinds = lines.map(createFenceTracker(lines));
+  let rest = text;
+  let count = lines.length;
+  for (;;) {
+    const block = blocks.find((item) => rest === item || rest.endsWith(`\n\n${item}`));
+    if (block === undefined) break;
+    const start = count - block.split('\n').length;
+    // The same text inside a code block of the body is no copy
+    if (kinds[start] !== 'text') break;
+    const head = rest.slice(0, rest.length - block.length).trimEnd();
+    count = head === '' ? 0 : head.split('\n').length;
+    rest = head;
+  }
+  return rest === text ? undefined : rest;
+}
+
+/**
  * Abstract base formatter with common helper methods.
  * Extend this class to create new formatter implementations.
  */
@@ -1586,12 +1608,61 @@ export abstract class BaseFormatter implements Formatter {
     return lines;
   }
 
-  /** Add the examples of a skill to the end of the body of its skill file. */
+  /**
+   * Add the examples of a skill to the end of the body of its skill file. A SKILL.md which
+   * is its own source is read back with the examples, so they must not be added again:
+   * copies at the end are replaced by one, and a section elsewhere in the body stays.
+   */
   protected withSkillExamples(body: string, examples: SkillExample[] | undefined): string {
     if (!examples?.length) return body;
 
+    const section = this.renderSkillExamples(examples);
+    let own = this.withoutTrailingCopies(body, examples);
+    if (own === undefined) {
+      own = body.trimEnd();
+      if (this.hasSection(own, section)) return own;
+    }
+    return own ? `${own}\n\n${section}` : section;
+  }
+
+  private renderSkillExamples(examples: SkillExample[]): string {
     const entries = examples.map((example) => this.renderExampleEntry(example).join('\n'));
-    return [...(body ? [body.trimEnd()] : []), '## Examples', ...entries].join('\n\n');
+    return ['## Examples', ...entries].join('\n\n');
+  }
+
+  /** A body without the copies of the examples at its end, or nothing when it has none. */
+  private withoutTrailingCopies(body: string, examples: SkillExample[]): string | undefined {
+    // An older version could lose the indentation of an example when it read its file back
+    const flat = (text: string): string => trimRawText(text).replace(/^[ \t]+/gm, '');
+    const copies = [
+      examples,
+      examples.map((item) => ({ ...item, input: flat(item.input), output: flat(item.output) })),
+    ]
+      .map((variant) => this.renderSkillExamples(variant))
+      .flatMap((copy) => [copy, this.normalizeMarkdownForPrettier(copy)]);
+    return stripTrailingBlocks(body.replaceAll('\r\n', '\n').trimEnd(), copies);
+  }
+
+  /**
+   * Whether a body has all lines of a section in a row, outside of code blocks. Blank
+   * lines and spaces do not count, because a file which is read back can differ in them.
+   */
+  private hasSection(body: string, section: string): boolean {
+    const plain = (line: string): string => line.trim().replace(/\s+/g, ' ');
+    const wanted = this.normalizeMarkdownForPrettier(section)
+      .split('\n')
+      .map(plain)
+      .filter((line) => line !== '');
+    const lines = this.normalizeMarkdownForPrettier(body).split('\n');
+    const kindOf = createFenceTracker(lines);
+    const found = lines.flatMap((line, index) => {
+      const isText = kindOf(line, index) === 'text' && !/^( {4}|\t)/.test(line);
+      return line.trim() === '' ? [] : [{ text: plain(line), isText }];
+    });
+    return found.some(
+      ({ isText }, start) =>
+        isText && wanted.every((line, offset) => found[start + offset]?.text === line)
+    );
   }
 
   /** Base path for skills, or null if formatter has no skill support. */

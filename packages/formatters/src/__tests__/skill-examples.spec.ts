@@ -1,10 +1,16 @@
 import type { Program, Value } from '@promptscript/core';
 import { describe, expect, it } from 'vitest';
 import { CodexFormatter } from '../formatters/codex.js';
+import { FormatterRegistry } from '../index.js';
+import type { Formatter } from '../types.js';
 
 const loc = { file: 'test.prs', line: 1, column: 1 };
 
-function render(content: string, examples: Record<string, Value>): string {
+function render(
+  content: string,
+  examples: Record<string, Value>,
+  formatter: Formatter = new CodexFormatter()
+): string {
   const ast: Program = {
     type: 'Program',
     uses: [],
@@ -23,7 +29,7 @@ function render(content: string, examples: Record<string, Value>): string {
     ],
     loc,
   };
-  const output = new CodexFormatter().format(ast, { version: 'full' });
+  const output = formatter.format(ast, { version: 'full' });
   const file = output.additionalFiles?.find((f) => f.path.endsWith('demo/SKILL.md'));
   return file?.content.split('---\n\n')[1] ?? '';
 }
@@ -46,5 +52,138 @@ describe('examples in a skill file', () => {
     const body = render('Text.', { one: { input, output: 'b' } });
 
     expect(body).toContain(`${fence}\n${input}\n${fence}`);
+  });
+});
+
+describe('examples which a body already has', () => {
+  const one = { input: 'a', output: 'b', description: 'First  one' };
+  const two = { input: 'c\n\n  d', output: '```\ne\n```' };
+  const count = (body: string, line: string): number =>
+    body.split('\n').filter((found) => found === line).length;
+  const withOne = render('Text.', { one });
+  const section = withOne.slice(withOne.indexOf('## Examples')).trimEnd();
+
+  it.each([
+    ['as it was written', withOne],
+    ['with text after the section', `${withOne.trimEnd()}\n\n## Rules\n\nStay short.`],
+    [
+      'with other blank lines and spaces',
+      withOne.replace(/\n\n/g, '\n').replace('First  one', 'First one'),
+    ],
+    ['with CRLF line ends', withOne.replaceAll('\n', '\r\n')],
+    ['with text between two copies of the section', `${withOne.trimEnd()}\n\nMine.\n\n${section}`],
+  ])('should not add the section again %s', (_case, body) => {
+    const again = render(body, { one });
+
+    expect(count(again.replaceAll('\r', ''), '## Examples')).toBe(
+      count(body.replaceAll('\r', ''), '## Examples')
+    );
+  });
+
+  it.each([
+    ['in an outer code block', `Text.\n\n\`\`\`\`markdown\n${section}\n\`\`\`\``],
+    ['in a code block which is not closed', `Text.\n\n\`\`\`\`markdown\n\n${section}`],
+    ['in indented code', `Text.\n\n${section.replace(/^(?=.)/gm, '    ')}\n\nMore.`],
+    [
+      'with another line between',
+      `Text.\n\n${section.replace('**Output:**', 'Note.\n\n**Output:**')}`,
+    ],
+    ['with its lines in another order', `Text.\n\n${section.split('\n').reverse().join('\n')}`],
+  ])('should add the section when the body has it only %s', (_case, body) => {
+    const again = render(body, { one });
+
+    expect(again.trimEnd().endsWith(section)).toBe(true);
+  });
+
+  it('should add the whole section for a part, and only once', () => {
+    const first = render(withOne, { one, two });
+    const second = render(first, { one, two });
+
+    expect(count(first, '### Example: one')).toBe(2);
+    expect(count(first, '### Example: two')).toBe(1);
+    expect(second.trimEnd()).toBe(first.trimEnd());
+  });
+
+  const formatters = FormatterRegistry.list().filter((name) =>
+    render('Text.', { one }, FormatterRegistry.get(name)!).includes('## Examples')
+  );
+
+  it('should cover the formatters with their own skill files', () => {
+    expect(formatters).toEqual(expect.arrayContaining(['claude', 'codex', 'factory', 'github']));
+  });
+
+  it.each(formatters)('should be stable for %s', (name) => {
+    const formatter = FormatterRegistry.get(name)!;
+
+    const again = render(render('Text.', { one, two }, formatter), { one, two }, formatter);
+
+    expect(count(again, '## Examples')).toBe(1);
+  });
+});
+
+describe('copies of the examples at the end of a body', () => {
+  const examples = {
+    one: { input: 'a', output: 'b', description: 'Uses snake_case' },
+    two: { input: 'if x:\n    y', output: '```\ne\n```' },
+  };
+  const shapes: Record<string, string> = {
+    'a paragraph': 'Body.',
+    'a dash list under a text line': 'Rules:\n- a\n- b',
+    'a star list under a text line': 'Rules:\n* a\n* b',
+    'a numbered list under a text line': 'Rules:\n1. a\n2. b',
+    'a dash list with a blank line': 'Rules:\n\n- a\n- b',
+    'a numbered list with a blank line': 'Rules:\n\n1. a\n2. b',
+    'text under a heading': '# Title\nText.',
+    'a list under a heading': '# Title\n- a',
+    'a heading with a blank line': '# Title\n\nText.',
+    'a fence under a text line': 'Run:\n```bash\nls\n```',
+    'a fence with a blank line': 'Run:\n\n```bash\nls\n```',
+    'a star list': '* a\n* b',
+    'a plus list': '+ a\n+ b',
+    'a list with parentheses': '1) a\n2) b',
+    'a dash list': '- a\n- b',
+    'an ordered list': '1. a\n2. b',
+    snake_case: 'Use my_var_name here.',
+    'a dunder name': 'See __init__ first.',
+    'star italics': 'An *important* point.',
+    'underscore italics': 'An _important_ point.',
+    bold: 'An **important** point.',
+    'inline code': 'Run `my_var`.',
+    'an unaligned table': '|a|bbbb|\n|-|-|\n|cc|d|',
+    'an aligned table': '| a   | b   |\n| --- | --- |\n| c   | d   |',
+    'a list nested by four spaces': '- a\n    - b',
+    'a list nested by two spaces': '- a\n  - b',
+    'repeated spaces': 'Text with   spaces.',
+    'a hard line break': 'One.  \nTwo.',
+    'blank lines': 'One.\n\n\n\nTwo.',
+    'a quote': '> a\nb',
+    'indented code': 'Text.\n\n    code()',
+    'an own examples heading': '## Examples\n\nOwn.',
+    'no content': '',
+  };
+
+  const body = (content: string): string => render(content, examples).trimEnd();
+  const sections = (text: string): number =>
+    text.split('\n').filter((line) => line === '### Example: two').length;
+
+  it.each(Object.entries(shapes))('should keep one copy with %s', (_shape, content) => {
+    const first = body(content);
+    const second = body(first);
+    const section = first.slice(first.lastIndexOf('## Examples'));
+    const grown = body(`${first}\n\n${section}\n\n${section}`);
+
+    expect(sections(first)).toBe(1);
+    expect(sections(second)).toBe(1);
+    expect(body(second)).toBe(second);
+    expect(sections(grown)).toBe(1);
+  });
+
+  it('should take off copies which lost the indentation of an example', () => {
+    const first = body('Body.');
+    const flat = first.slice(first.indexOf('## Examples')).replace('    y', 'y');
+
+    const grown = body(`Body.\n\n${flat}\n\n${flat}`);
+
+    expect(grown).toBe(first);
   });
 });

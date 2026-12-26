@@ -43,11 +43,9 @@ export async function trackSkillSources(
   };
   const isGeneratedCopy = either('isGeneratedCopy');
   const isCopyOfSource = either('isCopyOfSource');
-  const isOlderOutput = either('isOlderOutput');
   const copies = {
     ...(isGeneratedCopy ? { isGeneratedCopy } : {}),
     ...(isCopyOfSource ? { isCopyOfSource } : {}),
-    ...(isOlderOutput ? { isOlderOutput } : {}),
   };
   const read: string[] = [];
   const inlineNames = new Set<string>();

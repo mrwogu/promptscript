@@ -16,7 +16,7 @@ export function resolveUniversalDir(
   universalDir: string | boolean | undefined,
   hooks: Pick<
     NativeSkillOptions,
-    'isGeneratedCopy' | 'isCopyOfSource' | 'isOlderOutput' | 'onSkillSource' | 'onInlineSkill'
+    'isGeneratedCopy' | 'isCopyOfSource' | 'onSkillSource' | 'onInlineSkill'
   > = {}
 ): NativeSkillOptions | undefined {
   if (universalDir === false) return undefined;
