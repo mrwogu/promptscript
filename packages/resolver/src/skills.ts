@@ -32,6 +32,7 @@ import {
   FILE_PATH_KEY,
   FILE_VALUES_KEY,
   OTHER_FILES_KEY,
+  textList,
   valueNodeToValue,
   isTextContent,
   findNodeOfType,
@@ -1450,7 +1451,6 @@ export function recordFileValues(
   parts: ReadonlyMap<string, FilePart> = new Map()
 ): void {
   const values: Record<string, Value> = { [FILE_PATH_KEY]: file };
-  const others: Record<string, Value> = {};
   const body = bodyOfFile(skill, file);
   if (body !== undefined) values['content'] = body;
   for (const key of [...FRONTMATTER_KEYS.map(([skillKey]) => skillKey), '__rawFrontmatter']) {
@@ -1459,12 +1459,10 @@ export function recordFileValues(
     const part = parts.get(key);
     if (part) {
       values[key] = part.filled;
-      if (part.loc.file !== file) others[key] = part.loc.file;
     } else if (!isWritten || isFileValue(before, key)) {
       values[key] = skill[key]!;
     }
   }
-  if (Object.keys(others).length > 0) values[OTHER_FILES_KEY] = others;
   skill[FILE_VALUES_KEY] = values;
 }
 
@@ -2835,9 +2833,8 @@ function namePlace(
 }
 
 function fieldNode(node: ValueNode | undefined, name: string): ObjectFieldNode | undefined {
-  return node?.type === 'ObjectValueNode'
-    ? node.fields.filter((field) => field.name === name).at(-1)
-    : undefined;
+  if (node?.type !== 'ObjectValueNode') return undefined;
+  return [...node.fields].reverse().find((field) => field.name === name);
 }
 
 /** What is known of a field. The options of a field can be the ones of its type. */
@@ -3316,44 +3313,6 @@ function isMixed(skill: Record<string, Value>, key: string): boolean {
   return isRecord(known) && isRecord(skill[key]) && !isFileValue(skill, key);
 }
 
-/**
- * The parts which the skill has from another file than the SKILL.md at `path`,
- * for example from an import of the same name. They have the parameters of
- * their own file.
- */
-async function otherFileParts(
-  skill: Record<string, Value>,
-  path: string,
-  native: ParsedSkillMd,
-  { skillName, extendIn, deferParams, deferTemplates, prsValue }: SkillFillOptions
-): Promise<Map<string, FilePart>> {
-  const keysByFile = new Map<string, FilledKey[]>();
-  for (const key of TEXT_KEYS) {
-    const file = fileOfValue(skill, key);
-    if (file === undefined || file === path) continue;
-    // A whole value stays only when this SKILL.md has none
-    if (!isMixed(skill, key) && !(isFileValue(skill, key) && !native[key])) continue;
-    keysByFile.set(file, [...(keysByFile.get(file) ?? []), key]);
-  }
-  const result = new Map<string, FilePart>();
-  const args = extractSkillArgs(skill);
-  const how = { skill: skillName, deferred: deferTemplates, composedIn: extendIn };
-  for (const [file, keys] of keysByFile) {
-    if (!(await fileExists(file))) continue;
-    const parsed = parseSkillMd(await readFile(file, 'utf-8'), file);
-    // A missing argument matters only when a value needs one
-    const hasName = keys.some((key) => JSON.stringify(parsed[key] ?? '').includes('{{'));
-    const waits = !hasName || (deferParams && lacksArgument(parsed.params, args));
-    const fillPart: PartFill = waits
-      ? (part) => part
-      : skillPartFill(skill, parsed.params, args, how, argumentPlace(prsValue)).fillPart;
-    for (const [key, part] of fileParts(skill, keys, { path: file, parsed }, fillPart)) {
-      result.set(key, part);
-    }
-  }
-  return result;
-}
-
 /** Fill the parts of a value which are still the ones of the file. */
 function refillParts(value: Value, mixed: MixedValue): Value {
   let result = value;
@@ -3402,8 +3361,6 @@ function fillFrontmatterValues(
 interface SkillFileUse {
   /** False when a .prs file replaced the body. */
   takesBody?: boolean;
-  /** The parts which the skill has from other files. */
-  others?: ReadonlyMap<string, FilePart>;
   /** The file with the body, when it is not the one with the frontmatter. */
   bodyFile?: SkillFile;
   /** The fields which the file adds to a value of the project, by the key of the value. */
@@ -3442,7 +3399,6 @@ function fillFromFile(
   options: SkillFillOptions,
   {
     takesBody = true,
-    others = new Map(),
     bodyFile = { path, raw, parsed },
     added = new Map(),
     lists,
@@ -3473,22 +3429,16 @@ function fillFromFile(
     filled,
     lists ?? nativeLists(parsed, path, skill, (key) => isOpenValue(skill, key))
   );
-  const own = fileParts(
+  const parts = fileParts(
     skill,
     FILLED_KEYS.filter((key) => isMixed(skill, key)),
     { path, parsed },
     fillPart
   );
-  for (const [key, part] of own) {
-    if (added.has(key)) own.set(key, { ...part, added: added.get(key) });
-  }
-  const parts = new Map([...others, ...own]);
-  // The .prs contract with the parts of other files as their parameters fill them
-  const shown = { ...skill };
   for (const [key, part] of parts) {
-    filled[key] = refillParts(skill[key]!, part);
-    if (others.has(key) && isMixed(skill, key)) shown[key] = filled[key];
+    if (added.has(key)) parts.set(key, { ...part, added: added.get(key) });
   }
+  for (const [key, part] of parts) filled[key] = refillParts(skill[key]!, part);
   // The raw frontmatter starts on the line after the opening delimiter
   let rawFrontmatter: FrontmatterUpdate | undefined;
   if (parsed.rawFrontmatter !== undefined) {
@@ -3497,7 +3447,7 @@ function fillFromFile(
     rawFrontmatter = rawFrontmatterWithPrsValues(
       parsed,
       original,
-      shown,
+      skill,
       { skillName, skillMdPath: path, prsValue },
       logger
     );
@@ -3646,7 +3596,7 @@ function warnLostNames(
 
 /** The field names of a contract, or the items of a list. */
 function valueNames(value: Value | undefined): ReadonlySet<string> {
-  if (Array.isArray(value)) return new Set(value.map((item) => String(item)));
+  if (Array.isArray(value)) return new Set(textList(value));
   return new Set(isRecord(value) ? Object.keys(value) : []);
 }
 
@@ -4346,7 +4296,6 @@ async function fillFromSkillFile(
   const loaded = fillFromFile(declared, source, fillOptions, {
     // The content of an @extend is an overlay on the body, so it stays
     takesBody: !hasReplacedContent(skill),
-    others: await otherFileParts(declared, source.path, source.parsed, fillOptions),
     bodyFile,
     added,
     lists: listsOfSkillFile(parsed, path, skill),
@@ -4621,7 +4570,8 @@ function placeInSkillFile(
   if (node.type === 'ObjectValueNode') {
     return { ...node, fields: node.fields.map((field) => place(field, field.name)) };
   }
-  if (node.type === 'ArrayValueNode') return { ...node, elements: node.elements.map(place) };
+  if (node.type === 'ArrayValueNode')
+    return { ...node, elements: node.elements.map((item, index) => place(item, index)) };
   if (node.type !== 'ScalarValueNode' || typeof node.value !== 'string') return node;
   const value = node.value;
   const steps = JSON.stringify(path);

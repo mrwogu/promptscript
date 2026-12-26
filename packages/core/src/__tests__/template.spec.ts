@@ -1555,6 +1555,53 @@ describe('interpolateContent of a skill read from a SKILL.md', () => {
     expect(result['__fileValues']).toMatchObject({ content: '{{lang}} py' });
   });
 
+  it('should fill the parts of the canonical body in the same way', () => {
+    const own = { at: 9, length: 8, sourceLength: 7 };
+    const from = { part: { text: '{{lang}} {{own}}', loc }, edits: [own] };
+    const bodies = {
+      placed: { ...loc, [TEXT_PARTS]: [{ text: '{{lang}} {{lang}}', loc, from }] },
+      plain: loc,
+    };
+    const properties = Object.fromEntries(
+      Object.entries(bodies).map(([name, place]) => [
+        name,
+        { content: { type: 'TextContent', value: '{{lang}} {{lang}}', loc: place } },
+      ])
+    ) as unknown as Record<string, Value>;
+    const content: ObjectContent = { type: 'ObjectContent', properties, loc };
+    const block = {
+      type: 'Block' as const,
+      name: 'skills',
+      content,
+      canonicalBody: blockContentToBody(content),
+      loc,
+    };
+    const ast: Program = { type: 'Program', blocks: [block], extends: [], uses: [], loc };
+
+    const [filled] = interpolateAST(ast, ctx).blocks;
+
+    const { placed, plain } = (blockBodyToContent(filled!.canonicalBody!) as ObjectContent)
+      .properties as unknown as Record<string, { content: TextContent }>;
+    expect(placed!.content.value).toBe('{{lang}} py');
+    expect(placed!.content.loc[TEXT_PARTS]?.map((part) => part.text)).toEqual(['{{lang}} py']);
+    expect(plain!.content).toMatchObject({ value: '{{lang}} {{lang}}', loc });
+  });
+
+  it('should fill the arguments of a body which was changed after it was read', () => {
+    const content = skillWith(loc.file);
+    const skill = content.properties['a'] as Record<string, unknown>;
+    const parts = [{ text: 'Old {{lang}}', loc }];
+    skill['content'] = {
+      type: 'TextContent',
+      value: 'New {{lang}} {{other}}',
+      loc: { ...loc, [TEXT_PARTS]: parts },
+    };
+
+    expect(interpolateContent(content, ctx)).toMatchObject({
+      properties: { a: { content: { value: 'New py {{other}}' } } },
+    });
+  });
+
   it('should refuse an unknown name in a body written in a .prs file', () => {
     const content = skillWith('/project/b.prs');
     delete (content.properties['a'] as Record<string, Value>)['__fileValues'];

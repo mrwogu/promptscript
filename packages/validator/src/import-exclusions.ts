@@ -276,8 +276,10 @@ function copyPieces(
     if (!isCovered(copy.loc)) continue;
     const from = copy.at + shift;
     const to = from + copy.length;
-    pieces.push({ start: position, end: from, covered: false });
-    pieces.push({ start: from, end: to, covered: true });
+    pieces.push(
+      { start: position, end: from, covered: false },
+      { start: from, end: to, covered: true }
+    );
     position = to;
   }
   pieces.push({ start: position, end, covered: false });

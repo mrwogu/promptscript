@@ -112,9 +112,12 @@ describe('a {{name}} in the body of a SKILL.md which only a parent declares', ()
     expect((review['content'] as { value: string }).value).toBe(`${BODY}\n\n${end}`);
   });
 
-  it('should stay as it is written in a composed phase', async () => {
+  it.each([
+    ['a local skill', SKILL],
+    ['a registry skill', REGISTRY],
+  ])('should stay as it is written in a composed phase with %s', async (_name, path) => {
     const result = await resolve({
-      [REGISTRY]: source,
+      [path]: source,
       'b.prs': declared,
       'p.prs':
         '@meta { id: "p" syntax: "1.6.0" }\n@skills {\n  @use ./b(lang: "py")\n  ops: { description: "o" content: "OPS" }\n}\n',
