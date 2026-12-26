@@ -93,8 +93,11 @@ export async function enterProject(prefix: string): Promise<string> {
   process.chdir(project);
   await mkdir('.promptscript');
   await mkdir('home');
-  // Git also reads a config under XDG_CONFIG_HOME, which may name a credential helper
-  vi.stubEnv('XDG_CONFIG_HOME', join(project, 'home', '.config'));
+  // A config of the developer may name a credential helper. This replaces the one under
+  // HOME and XDG_CONFIG_HOME, and the two below add settings without a file.
+  vi.stubEnv('GIT_CONFIG_GLOBAL', join(project, 'home', '.gitconfig'));
+  vi.stubEnv('GIT_CONFIG_COUNT', undefined);
+  vi.stubEnv('GIT_CONFIG_PARAMETERS', undefined);
   output = [];
   const capture = (...values: unknown[]): void => {
     output.push(values.map(String).join(' '));
