@@ -371,7 +371,12 @@ When these files import other repositories and your project has a lockfile, `prs
 `Remote dependency is not pinned by the lockfile`. Run `prs lock` once and commit the lockfile.
 
 The registry cache has a new folder, so repositories are fetched once more. Without access to the
-network, run `prs vendor sync` before you update.
+network, run `prs vendor sync` before you update. It needs a lockfile, so run `prs lock` first when you
+have none.
+
+This is also so in CI with a restored cache: the first run needs the network. GitHub Actions saves a
+cache only once for each key, so change the key, or the new folder is not saved. See
+[Cache Registry](ci.md#4-cache-registry) for the folders to cache.
 
 A link in a registry folder which leads out of the folder is refused, also when the folder is no Git
 checkout. When the folder lies inside your project, its links can lead to any file of the project. Copy
