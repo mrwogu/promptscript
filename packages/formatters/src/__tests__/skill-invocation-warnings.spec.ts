@@ -49,10 +49,14 @@ describe('skill invocation warnings', () => {
     ]);
   });
 
-  it('should not warn without a version, which writes no skill files', () => {
-    expect(invocationWarnings('grok', { userInvocable: false }, { version: undefined })).toEqual(
-      []
-    );
+  it('should warn without a version, which writes the skill files', () => {
+    expect(
+      invocationWarnings('grok', { userInvocable: false }, { version: undefined })
+    ).toHaveLength(1);
+  });
+
+  it('should not warn for version simple, which writes no skill files', () => {
+    expect(invocationWarnings('grok', { userInvocable: false }, { version: 'simple' })).toEqual([]);
   });
 
   it('should read the frontmatter of a SKILL.md', () => {
