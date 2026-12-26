@@ -215,7 +215,7 @@ describe('mcp-helpers', () => {
       );
       const toml = serializeMcpServersToToml(servers);
       expect(toml).toContain('[mcp_servers.fs]');
-      expect(toml).toContain('command = ["node", "fs.mjs"]');
+      expect(toml).toContain('command = "node"\nargs = ["fs.mjs"]');
     });
 
     it('should serialize http server with url, env, and headers', () => {
