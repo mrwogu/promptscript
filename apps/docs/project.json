@@ -7,6 +7,12 @@
     "build": {
       "command": "astro build",
       "options": { "cwd": "apps/docs" },
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/docs/**/*",
+        "{workspaceRoot}/apps/vscode/syntaxes/promptscript.tmLanguage.json"
+      ],
       "outputs": ["{workspaceRoot}/dist/apps/docs"]
     },
     "serve": {
