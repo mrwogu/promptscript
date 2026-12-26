@@ -25,6 +25,8 @@ purpose until the hardcoded expectations match the values you verified.
       it by hand with a new `checkedOn`; the workflow never rewrites a price.
 - [ ] Check the API id on the provider page; set `apiId` when it differs
       from the drafted id.
+- [ ] Verify `rejectsSampling` on the provider page; the draft copies it from
+      the release before the new one, and a new model can differ.
 - [ ] Check successors across families and floating aliases
       (`opus`, `sonnet`, `haiku`, `fable`), then sweep the docs, run
       `pnpm docs:validate --update-outputs`, `./scripts/sync-skill.sh`, and
