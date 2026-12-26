@@ -152,6 +152,8 @@ describe('useLocalFiles', () => {
     usePlaygroundStore.setState({
       files: [{ path: 'test.prs', content: 'content' }],
       activeFile: 'test.prs',
+      // Nothing is left from an earlier connection
+      saved: null,
     });
 
     let capturedHandler: ((event: { type: string; path: string }) => void) | null = null;
@@ -214,7 +216,7 @@ describe('useLocalFiles', () => {
       });
 
       // Assert
-      expect(log).toHaveBeenCalledWith('Failed to load files from server:', failure);
+      expect(log).toHaveBeenCalledWith('Failed to sync load to server:', failure);
       expect(usePlaygroundStore.getState().files.map((f) => f.path)).toEqual(['test.prs']);
       log.mockRestore();
     }

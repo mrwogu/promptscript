@@ -165,4 +165,29 @@ describe('formatter skill references', () => {
       expect(dataFile!.content).not.toContain('<!-- from:');
     });
   });
+
+  describe('Cursor formatter with incomplete resource entries', () => {
+    it('should inline only the entries with a path, an empty file as a bare heading', () => {
+      // Arrange
+      const ast = makeAst({
+        expert: {
+          description: 'Expert skill',
+          content: 'Help users.',
+          resources: [
+            'references/only-a-name.md',
+            { content: 'Text without a path.' },
+            { relativePath: 'references/empty.md', content: '' },
+          ],
+        },
+      });
+
+      // Act
+      const result = new CursorFormatter().format(ast);
+
+      // Assert
+      expect(result.content.split('## References')[1]?.trim()).toBe('### empty.md (from expert)');
+      expect(result.content).not.toContain('only-a-name');
+      expect(result.content).not.toContain('Text without a path.');
+    });
+  });
 });

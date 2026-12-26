@@ -1,6 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { LocalFileProvider } from '../local-file-provider';
 
+function answer(response: Partial<Response>): void {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(response as Response);
+}
+
+function answerJson(body: unknown): void {
+  answer({ ok: true, json: () => Promise.resolve(body) });
+}
+
 describe('LocalFileProvider', () => {
   let provider: LocalFileProvider;
 
@@ -29,164 +37,86 @@ describe('LocalFileProvider', () => {
 
   it('listFiles fetches from /api/files', async () => {
     const mockFiles = { files: [{ path: 'test.prs', size: 10, modified: '2026-01-01' }] };
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve(mockFiles),
-    } as Response);
+    answerJson(mockFiles);
 
     const result = await provider.listFiles();
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/files');
+    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/files', expect.anything());
     expect(result).toEqual(mockFiles.files);
   });
 
-  it('readFile fetches from /api/files/*', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ path: 'test.prs', content: 'hello' }),
-    } as Response);
+  it.each([
+    ['fetches from /api/files/*', 'test.prs', 'test.prs'],
+    ['preserves path slashes (no encodeURIComponent)', 'src/team.prs', 'src/team.prs'],
+    ['encodes # in path segments', 'file#hash.prs', 'file%23hash.prs'],
+    ['encodes ? in path segments', 'file?query.prs', 'file%3Fquery.prs'],
+    ['encodes % in path segments', '100%done.prs', '100%25done.prs'],
+    ['encodes spaces but preserves slashes', 'dir/sub dir/file.prs', 'dir/sub%20dir/file.prs'],
+  ])('readFile %s', async (_, path, encoded) => {
+    answerJson({ path, content: 'hello' });
 
-    const content = await provider.readFile('test.prs');
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/files/test.prs');
+    const content = await provider.readFile(path);
+
+    expect(fetch).toHaveBeenCalledWith(
+      `http://localhost:3000/api/files/${encoded}`,
+      expect.anything()
+    );
     expect(content).toBe('hello');
   });
 
-  it('readFile preserves path slashes (no encodeURIComponent)', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ path: 'src/team.prs', content: 'hello' }),
-    } as Response);
+  it.each([
+    ['writeFile', 'PUT', 'test.prs', 'test.prs'],
+    ['writeFile', 'PUT', 'file#hash.prs', 'file%23hash.prs'],
+    ['createFile', 'POST', 'new.prs', 'new.prs'],
+    ['createFile', 'POST', 'new?file.prs', 'new%3Ffile.prs'],
+  ] as const)('%s sends %s with the text for %s', async (action, method, path, encoded) => {
+    answer({ ok: true });
 
-    await provider.readFile('src/team.prs');
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/files/src/team.prs');
+    await provider[action](path, 'updated');
+
+    expect(fetch).toHaveBeenCalledWith(
+      `http://localhost:3000/api/files/${encoded}`,
+      expect.objectContaining({
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: 'updated' }),
+      })
+    );
   });
 
-  it('readFile encodes # in path segments', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ path: 'file#hash.prs', content: 'hello' }),
-    } as Response);
+  it.each([
+    ['test.prs', 'test.prs'],
+    ['100%done.prs', '100%25done.prs'],
+  ])('deleteFile sends DELETE for %s', async (path, encoded) => {
+    answer({ ok: true });
 
-    await provider.readFile('file#hash.prs');
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/files/file%23hash.prs');
-  });
+    await provider.deleteFile(path);
 
-  it('readFile encodes ? in path segments', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ path: 'file?query.prs', content: 'hello' }),
-    } as Response);
-
-    await provider.readFile('file?query.prs');
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/files/file%3Fquery.prs');
-  });
-
-  it('readFile encodes % in path segments', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ path: '100%done.prs', content: 'hello' }),
-    } as Response);
-
-    await provider.readFile('100%done.prs');
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/files/100%25done.prs');
-  });
-
-  it('readFile encodes spaces but preserves slashes', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ path: 'dir/sub dir/file.prs', content: 'hello' }),
-    } as Response);
-
-    await provider.readFile('dir/sub dir/file.prs');
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/files/dir/sub%20dir/file.prs');
-  });
-
-  it('writeFile encodes special characters in path', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true } as Response);
-
-    await provider.writeFile('file#hash.prs', 'updated');
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/files/file%23hash.prs', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content: 'updated' }),
-    });
-  });
-
-  it('createFile encodes special characters in path', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true } as Response);
-
-    await provider.createFile('new?file.prs', 'content');
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/files/new%3Ffile.prs', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content: 'content' }),
-    });
-  });
-
-  it('deleteFile encodes special characters in path', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true } as Response);
-
-    await provider.deleteFile('100%done.prs');
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/files/100%25done.prs', {
-      method: 'DELETE',
-    });
-  });
-
-  it('writeFile sends PUT to /api/files/*', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true } as Response);
-
-    await provider.writeFile('test.prs', 'updated');
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/files/test.prs', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content: 'updated' }),
-    });
-  });
-
-  it('createFile sends POST to /api/files/*', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true } as Response);
-
-    await provider.createFile('new.prs', 'content');
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/files/new.prs', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content: 'content' }),
-    });
-  });
-
-  it('deleteFile sends DELETE to /api/files/*', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true } as Response);
-
-    await provider.deleteFile('test.prs');
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/files/test.prs', {
-      method: 'DELETE',
-    });
+    expect(fetch).toHaveBeenCalledWith(
+      `http://localhost:3000/api/files/${encoded}`,
+      expect.objectContaining({ method: 'DELETE' })
+    );
   });
 
   it('throws on failed fetch', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({
       ok: false,
       statusText: 'Not Found',
+      json: () => Promise.resolve({}),
     } as Response);
 
     await expect(provider.readFile('nope.prs')).rejects.toThrow('Not Found');
   });
 
   it('fetchConfig returns project config from /api/config', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ project: { targets: ['claude'] } }),
-    } as Response);
+    answerJson({ project: { targets: ['claude'] } });
 
     const result = await provider.fetchConfig();
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/config');
+    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/config', expect.anything());
     expect(result).toEqual({ targets: ['claude'] });
   });
 
   it('fetchConfig returns null when project is null', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ project: null }),
-    } as Response);
+    answerJson({ project: null });
 
     const result = await provider.fetchConfig();
     expect(result).toBeNull();
