@@ -322,9 +322,7 @@ function describeServerLoss(
             `env "${key}" has a variable reference which target "codex" does not expand. Codex sends it as text.`,
             'Use { fromEnv: "NAME" } with the name of the env key.'
           )
-        )
-    );
-    warnings.push(
+        ),
       ...variables
         .filter(([key, variable]) => key !== variable)
         .map(([key]) =>
