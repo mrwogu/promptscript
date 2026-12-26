@@ -679,6 +679,7 @@ export class GitHubFormatter extends BaseFormatter {
 
     for (const [name, value] of Object.entries(props)) {
       if (value && typeof value === 'object' && !Array.isArray(value)) {
+        if (!this.isSafeSkillName(name)) continue;
         if (!this.shouldIncludeSkill(name, options)) continue;
         const obj = value as Record<string, Value>;
         skills.push({
@@ -743,11 +744,9 @@ export class GitHubFormatter extends BaseFormatter {
       lines.push(body);
     }
 
-    // Strip leading slashes from name for clean file paths
-    const cleanName = config.name.replace(/^\/+/, '');
     const skillDirPath = this.resolveSkillDir(
       '.github/skills',
-      cleanName,
+      config.name,
       config.outputDir,
       options
     );

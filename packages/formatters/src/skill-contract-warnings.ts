@@ -29,11 +29,6 @@ type ContractKey = (typeof CONTRACT_KEYS)[number];
  */
 const FRONTMATTER_FILTERING_TARGETS: ReadonlySet<string> = new Set(['factory']);
 
-/** GitHub writes every skill name. Other targets skip unsafe ones. */
-function writesSkillName(target: string, name: string): boolean {
-  return target === 'github' || isSafeFileName(name);
-}
-
 function isRecord(value: Value | undefined): value is Record<string, Value> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -53,7 +48,8 @@ function hasFields(value: Value | undefined): boolean {
   return isRecord(value) && Object.keys(value).some((key) => !COMPILER_METADATA_KEYS.has(key));
 }
 
-function skillEntries(
+/** @internal Shared by the skill warnings. */
+export function skillEntries(
   ast: Program
 ): { readonly location: SourceLocation; readonly entries: Record<string, Value> } | undefined {
   const block = ast.blocks.find((candidate) => candidate.name === 'skills');
@@ -147,6 +143,19 @@ function suggestionFor(target: string, filtering: boolean, fromSkillFile: boolea
 }
 
 /**
+ * Whether the target writes skill files in the selected version.
+ *
+ * @internal Shared by the skill warnings.
+ */
+export function writesSkillFiles(target: string, options: FormatOptions | undefined): boolean {
+  if (!isKnownTarget(target) || isPromptTarget(target)) return false;
+  const capability = TARGET_CAPABILITIES[target];
+  if (capability.unsupportedBlocks.includes('skills')) return false;
+  const resource = capability.resources.find((candidate) => candidate.kind === 'skills');
+  return resource?.versions.includes(resolveTargetVersion(capability, options?.version)) ?? false;
+}
+
+/**
  * Warn when a skill declares `inputs` or `outputs` but the target does not
  * write them to its skill file.
  *
@@ -167,24 +176,17 @@ export function getSkillContractWarnings(
   target: string,
   options: FormatOptions | undefined
 ): FormatterWarning[] {
-  if (!isKnownTarget(target) || isPromptTarget(target)) return [];
+  if (!writesSkillFiles(target, options)) return [];
 
   const skills = skillEntries(ast);
   if (!skills) return [];
-
-  const capability = TARGET_CAPABILITIES[target];
-  if (capability.unsupportedBlocks.includes('skills')) return [];
-  const resource = capability.resources.find((candidate) => candidate.kind === 'skills');
-  if (!resource?.versions.includes(resolveTargetVersion(capability, options?.version))) {
-    return [];
-  }
 
   const filtering = FRONTMATTER_FILTERING_TARGETS.has(target);
   const warnings: FormatterWarning[] = [];
 
   for (const [name, skill] of Object.entries(skills.entries)) {
     if (COMPILER_METADATA_KEYS.has(name) || !isRecord(skill)) continue;
-    if (!writesSkillName(target, name) || !isSkillIncluded(name, options)) continue;
+    if (!isSafeFileName(name) || !isSkillIncluded(name, options)) continue;
 
     const dropped = droppedContract(skill, filtering);
     if (dropped.length === 0) continue;
