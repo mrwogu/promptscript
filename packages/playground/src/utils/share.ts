@@ -29,6 +29,8 @@ export interface ShareableState {
   files: Array<{ path: string; content: string }>;
   /** Entry file path */
   entry?: string;
+  /** Set when the user chose the first file as entry, which `entry` alone does not tell */
+  chosen?: boolean;
   /** Active formatter */
   formatter?: KnownTarget;
   /** Non-default config settings */
@@ -151,6 +153,7 @@ export function encodeState(
   const state: ShareableState = {
     files: files.map((f) => ({ path: f.path, content: f.content })),
     entry: entry ?? files[0]?.path,
+    chosen: entry !== undefined && entry === files[0]?.path ? true : undefined,
     formatter,
     config: config ? getConfigDiff(config) : undefined,
     version: CURRENT_VERSION,
