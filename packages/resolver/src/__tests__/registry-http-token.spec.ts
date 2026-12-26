@@ -52,39 +52,47 @@ describe('the token of an HTTP registry', () => {
       (error: unknown) => inspect(error)
     );
 
-  it.each(['SECRET1\nSECRET2', 'SECRET1\r\nSECRET2', '\nSECRET1', 'SECRET1\u2028SECRET2'])(
-    'is refused before a request when it cannot be sent: %j',
-    (token) => {
-      const sent = fakeFetch();
-      const create = (tokenSource?: string): string => {
-        try {
-          createHttpRegistry({
-            baseUrl: 'https://registry.example',
-            auth: { type: 'bearer', token, tokenSource },
-          });
-          return 'no error';
-        } catch (error) {
-          return inspect(error);
-        }
-      };
+  it.each([
+    'SECRET1\nSECRET2',
+    'SECRET1\r\nSECRET2',
+    '\nSECRET1',
+    'SECRET1\u2028SECRET2',
+    '\uFEFFSECRET1',
+    'SECRET1\u200B',
+  ])('is refused before a request when it cannot be sent: %j', (token) => {
+    const sent = fakeFetch();
+    const create = (tokenSource?: string): string => {
+      try {
+        createHttpRegistry({
+          baseUrl: 'https://registry.example',
+          auth: { type: 'bearer', token, tokenSource },
+        });
+        return 'no error';
+      } catch (error) {
+        return inspect(error);
+      }
+    };
 
-      expect(create('MY_TOKEN')).toContain('The registry token in MY_TOKEN holds a line break');
-      expect(create()).toContain('The registry token in registry.auth.token holds');
-      expect(create('MY_TOKEN')).not.toContain('SECRET');
-      expect(sent).toEqual([]);
+    expect(create('MY_TOKEN')).toContain('The registry token in MY_TOKEN holds a line break');
+    expect(create()).toContain('The registry token in registry.auth.token holds');
+    expect(create('MY_TOKEN')).not.toContain('SECRET');
+    expect(sent).toEqual([]);
+  });
+
+  it.each(['\n', '\r\n', ' \t', '\u2028', '\uFEFF', '\uFEFF\n'])(
+    'is sent without the whitespace at its end: %j',
+    async (end) => {
+      const sent = fakeFetch();
+
+      await createHttpRegistry({
+        baseUrl: 'https://registry.example',
+        auth: { type: 'bearer', token: `${TOKEN}${end}` },
+        retry: { maxRetries: 0, initialDelay: 0 },
+      }).fetch('a.prs');
+
+      expect(sent[0]?.authorization).toBe(`Bearer ${TOKEN}`);
     }
   );
-
-  it('can end with a line break', async () => {
-    const sent = fakeFetch();
-
-    await createHttpRegistry({
-      baseUrl: 'https://registry.example',
-      auth: { type: 'bearer', token: `${TOKEN}\n` },
-    }).fetch('a.prs');
-
-    expect(sent[0]?.authorization).toBe(`Bearer ${TOKEN}`);
-  });
 
   it.each([
     ['bearer', 'SECRET1 SECRET2', 'bad value "SECRET1 SECRET2", SECRET2'],

@@ -207,7 +207,7 @@ function isNotFoundAnswer(error: unknown): boolean {
   return error instanceof HttpStatusError && error.status === 404;
 }
 
-/** What a header value cannot hold, such as a line break. Whitespace at its end is cut off. */
+/** What a header value cannot hold, such as a line break. */
 const NOT_IN_A_HEADER = /[^\t\x20-\x7E\x80-\xFF]/;
 
 /** Shorter parts of a token are too common in other words to be replaced. */
@@ -249,7 +249,12 @@ export class HttpRegistry implements Registry {
 
   constructor(options: HttpRegistryOptions) {
     this.baseUrl = options.baseUrl.replace(/\/$/, ''); // Remove trailing slash
-    this.auth = options.auth;
+    // A token read from a file often ends with a line break. Cut off here, so that the value
+    // which is checked is the one which is sent.
+    this.auth =
+      options.auth?.type === 'bearer'
+        ? { ...options.auth, token: options.auth.token.trimEnd() }
+        : options.auth;
     this.cacheEnabled = options.cache?.enabled ?? false;
     this.cacheTtl = options.cache?.ttl ?? 300000; // 5 minutes default
     this.maxRetries = options.retry?.maxRetries ?? 3;
@@ -262,7 +267,7 @@ export class HttpRegistry implements Registry {
         `Registry token not sent to ${redactRepoUrl(this.baseUrl)}: a token is sent only ` +
           'over https://. Use an https:// URL in registry.url.'
       );
-    } else if (this.auth?.type === 'bearer' && NOT_IN_A_HEADER.test(this.auth.token.trimEnd())) {
+    } else if (this.auth?.type === 'bearer' && NOT_IN_A_HEADER.test(this.auth.token)) {
       // Checked here, because the error of a request would quote the token
       throw new Error(
         `The registry token in ${this.auth.tokenSource ?? 'registry.auth.token'} holds a line ` +
