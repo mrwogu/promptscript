@@ -1398,9 +1398,12 @@ function filledBody(
 function filledDescription(
   parsed: ParsedSkillMd,
   written: Value | undefined,
-  fill: SkillFill
+  fill: SkillFill,
+  fromSkillFile = false
 ): string | undefined {
-  if (!parsed.description || (textField(written) ?? written) || fill.waits) return undefined;
+  if (!parsed.description || ((textField(written) ?? written) && !fromSkillFile) || fill.waits) {
+    return undefined;
+  }
   return filledText(parsed.description, parsed, fill);
 }
 
@@ -2353,11 +2356,14 @@ function rawFrontmatterWithPrsValues(
   skill: Record<string, Value>,
   importedContracts: ImportedContracts,
   source: SkillValueSource,
+  resolvedDescription: string | undefined,
+  fromPrsDescription: boolean,
+  resolvedLicense: string | undefined,
   logger: Logger
 ): FrontmatterUpdate {
   const values: Record<string, unknown> = {};
 
-  const prsDescription = textField(skill['description']);
+  const prsDescription = fromPrsDescription ? textField(skill['description']) : resolvedDescription;
   if (
     prsDescription?.trim() &&
     parsed.description !== undefined &&
@@ -2367,6 +2373,14 @@ function rawFrontmatterWithPrsValues(
   }
 
   const written = frontmatterValues(rawFrontmatter);
+  if (
+    resolvedLicense?.trim() &&
+    parsed.license !== undefined &&
+    parsed.license.trim() !== resolvedLicense.trim() &&
+    Object.hasOwn(written, 'license')
+  ) {
+    values['license'] = resolvedLicense;
+  }
   for (const key of CONTRACT_KEYS) {
     const contract = contractToWrite(
       skill[key],
@@ -2379,7 +2393,9 @@ function rawFrontmatterWithPrsValues(
 
   const update = setFrontmatterValues(rawFrontmatter, values);
   // A contract that SKILL.md does not have replaces nothing.
-  const replacedKeys = Object.keys(values).filter((key) => Object.hasOwn(written, key));
+  const replacedKeys = Object.keys(values).filter(
+    (key) => Object.hasOwn(written, key) && (key !== 'description' || fromPrsDescription)
+  );
   warnReplacedKeys(replacedKeys, update.text, skill, source, logger);
   return update;
 }
@@ -2819,6 +2835,31 @@ function nativeSkillFile(skill: Record<string, Value>): string | null {
   return typeof loc?.file === 'string' && basename(loc.file) === 'SKILL.md' ? loc.file : null;
 }
 
+/**
+ * The SKILL.md which gave the frontmatter of a skill, when a .prs file gives its content.
+ * The value nodes keep the file where each field was written.
+ */
+function writtenSkillFile(
+  skillName: string,
+  valueNode: (skill: string, key: string) => ValueNode | undefined
+): string | null {
+  for (const key of [
+    'description',
+    'params',
+    'inputs',
+    'outputs',
+    'references',
+    'scripts',
+    '__rawFrontmatter',
+  ]) {
+    const node = valueNode(skillName, key);
+    if (!node) continue;
+    const file = authoredFile(node);
+    if (basename(file) === 'SKILL.md') return file;
+  }
+  return null;
+}
+
 type SkillValues = Record<string, Value>;
 
 /** Whether a SKILL.md has another body than the sealed content of a skill. */
@@ -3149,7 +3190,10 @@ export async function resolveNativeSkills(
           // project) is read again from that file, so this project's arguments
           // and shared files apply. The registry does not outrank it.
           isFallback = true;
-          const other = nativeSkillFile(skillObj) ?? registryCandidate;
+          const other =
+            nativeSkillFile(skillObj) ??
+            writtenSkillFile(skillName, valueNode) ??
+            registryCandidate;
           // The copy is the last source left, unless the file writes the skill itself.
           const writesContent = skillObj['content'] !== undefined;
           if (copy && !writesContent && !(await fileExists(other))) return copy;
@@ -3216,7 +3260,8 @@ export async function resolveNativeSkills(
           options?.deferParams === true && !composed
         );
 
-        const readsBody = !hasReplacedContent(skillObj);
+        const readsBody =
+          !hasReplacedContent(skillObj) && !(isFallback && isWrittenInPrs(skillObj));
         // The composition checks these after it binds the arguments of its `@use`.
         recordTemplateParams(updatedSkill, composed && readsBody, parsed, fill.args);
 
@@ -3229,7 +3274,15 @@ export async function resolveNativeSkills(
 
         // Use native description only as fallback when not set in .prs
         // Also interpolate description if it has template vars
-        const description = filledDescription(parsed, skillObj['description'], fill);
+        const writtenDescription = valueNode(skillName, 'description');
+        const descriptionFromSkill =
+          writtenDescription !== undefined && authoredFile(writtenDescription) === skillMdPath;
+        const description = filledDescription(
+          parsed,
+          skillObj['description'],
+          fill,
+          descriptionFromSkill
+        );
         if (description !== undefined) updatedSkill['description'] = description;
 
         if (parsed.params !== undefined && !Object.hasOwn(skillObj, 'params')) {
@@ -3259,6 +3312,9 @@ export async function resolveNativeSkills(
             skillObj,
             await readImportedContracts(skillObj, skillMdPath, skillNode(skillsBlock, skillName)),
             { skillName, skillMdPath, prsValue: (key) => valueNode(skillName, key) },
+            description,
+            !descriptionFromSkill && textField(skillObj['description']) !== undefined,
+            typeof updatedSkill['license'] === 'string' ? updatedSkill['license'] : undefined,
             logger
           );
           frontmatterUpdates.set(skillName, update);
@@ -3267,7 +3323,9 @@ export async function resolveNativeSkills(
 
         // Set license from SKILL.md frontmatter if present
         if (parsed.license !== undefined && !skillObj['license']) {
-          updatedSkill['license'] = parsed.license;
+          updatedSkill['license'] = fill.waits
+            ? parsed.license
+            : filledText(parsed.license, parsed, fill);
         }
 
         const sealed = skillObj['sealed'];
@@ -3567,9 +3625,9 @@ function withNativeLocations(
     const found = locations.get(name);
     if (!found || node.type !== 'ObjectValueNode') return node;
     const own = node.fields.find((field) => field.name === 'description')?.value;
-    // A description which parameters filled is still the one of SKILL.md
-    const description = own && descriptionPart(own);
     const strings = frontmatterStrings.get(name);
+    // A description which parameters filled is still the one of SKILL.md
+    const description = strings?.get('description')?.[0]?.part ?? (own && descriptionPart(own));
     return {
       ...node,
       fields: node.fields.map((field) => {
