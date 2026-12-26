@@ -28,6 +28,7 @@ import {
 } from '../mcp-helpers.js';
 import { findPluginsBlock, extractPlugins, serializePluginsToJson } from '../plugin-helpers.js';
 import { pickTargetSettings } from '../settings-helpers.js';
+import { blockFrontmatter } from '../raw-frontmatter.js';
 import { resolveSourceSectionTitle } from '../section-title-resolver.js';
 import { toTargetModel } from '../model-mapping.js';
 import { applyAgentTargeting, appendEmptyToolListWarnings } from '../agent-targeting.js';
@@ -438,8 +439,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
                   executable: typeof r['executable'] === 'boolean' ? r['executable'] : undefined,
                 }))
               : undefined,
-          rawFrontmatter:
-            typeof obj['__rawFrontmatter'] === 'string' ? obj['__rawFrontmatter'] : undefined,
+          rawFrontmatter: blockFrontmatter(obj['__rawFrontmatter']),
           examples: this.extractSkillExamples(obj),
           outputDir: typeof obj['__outputDir'] === 'string' ? obj['__outputDir'] : undefined,
         });

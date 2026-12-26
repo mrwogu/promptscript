@@ -35,6 +35,7 @@ import {
   MCP_ENV_REFERENCES,
   CLAUDE_MIN_TIMEOUT_MS,
 } from '../mcp-helpers.js';
+import { blockFrontmatter } from '../raw-frontmatter.js';
 import {
   claudeMcpAccess,
   type DeniedMcpServer,
@@ -726,8 +727,7 @@ export class ClaudeFormatter extends BaseFormatter {
                   executable: typeof r['executable'] === 'boolean' ? r['executable'] : undefined,
                 }))
               : undefined,
-          rawFrontmatter:
-            typeof obj['__rawFrontmatter'] === 'string' ? obj['__rawFrontmatter'] : undefined,
+          rawFrontmatter: blockFrontmatter(obj['__rawFrontmatter']),
           examples: this.extractSkillExamples(obj),
           outputDir: typeof obj['__outputDir'] === 'string' ? obj['__outputDir'] : undefined,
         });

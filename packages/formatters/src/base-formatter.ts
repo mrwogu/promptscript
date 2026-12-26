@@ -58,6 +58,7 @@ import {
   nodeText,
 } from './node-text.js';
 import { mapParagraphs } from './paragraphs.js';
+import { blockFrontmatter } from './raw-frontmatter.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
 import { textEntries } from './text-entries.js';
 import type {
@@ -1844,8 +1845,7 @@ export abstract class BaseFormatter implements Formatter {
                   executable: typeof r['executable'] === 'boolean' ? r['executable'] : undefined,
                 }))
               : undefined,
-          rawFrontmatter:
-            typeof obj['__rawFrontmatter'] === 'string' ? obj['__rawFrontmatter'] : undefined,
+          rawFrontmatter: blockFrontmatter(obj['__rawFrontmatter']),
           examples: this.extractSkillExamples(obj),
           outputDir: typeof obj['__outputDir'] === 'string' ? obj['__outputDir'] : undefined,
         });
