@@ -51,6 +51,11 @@ asks first. A shared link opens and compiles its entry file.
 The page says when an example id is unknown, when a link cannot be read, and which settings of
 a link it ignored.
 
+## Page Meta
+
+The agent count in `index.html` comes from the target catalog at build time. The deploy workflow
+adds `noindex` to the copy under `/playground-dev/`.
+
 ## Tech Stack
 
 - [React](https://react.dev/) 19
