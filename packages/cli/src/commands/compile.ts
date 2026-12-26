@@ -585,25 +585,30 @@ async function refuseUnmergeableSettings(
 /**
  * Name the `allow` rules of a settings file which the config does not have. A rule
  * which was taken out of the config is still given, and compile cannot tell it
- * from a rule of the user.
+ * from a rule of the user. Empty permissions give no output, so the config decides
+ * whether to look.
  */
 async function noteKeptAllowRules(
-  outputs: Iterable<FormatterOutput>,
+  targets: readonly { name: string; config?: TargetConfig }[],
+  outputs: ReadonlyMap<string, FormatterOutput>,
   outputRoot: string,
   configName: string
 ): Promise<void> {
-  for (const output of outputs) {
-    if (!output.path.endsWith('.claude/settings.json')) continue;
-    const existing = await readFileOrUndefined(resolve(outputRoot, output.path));
-    const rules = existing === undefined ? [] : findKeptAllowRules(existing, output.content);
-    if (rules.length === 0) continue;
-    const names = rules.slice(0, 3).map(stripControlCharacters).join(', ');
-    const more = rules.length > 3 ? ` and ${rules.length - 3} more` : '';
-    const kept = rules.length === 1 ? '1 allow rule' : `${rules.length} allow rules`;
-    ConsoleOutput.info(
-      `Kept ${kept} of ${output.path} which ${rules.length === 1 ? 'is' : 'are'} not in ${configName}: ${names}${more}`
-    );
-  }
+  const isConfigured = targets.some(
+    ({ name, config }) => name === 'claude' && config?.settings?.permissions !== undefined
+  );
+  if (!isConfigured) return;
+  const path = '.claude/settings.json';
+  const existing = await readFileOrUndefined(resolve(outputRoot, path));
+  if (existing === undefined) return;
+  const rules = findKeptAllowRules(existing, outputs.get(path)?.content ?? '{}');
+  if (rules.length === 0) return;
+  const names = rules.slice(0, 3).map(stripControlCharacters).join(', ');
+  const more = rules.length > 3 ? ` and ${rules.length - 3} more` : '';
+  const kept = rules.length === 1 ? '1 allow rule' : `${rules.length} allow rules`;
+  ConsoleOutput.info(
+    `Kept ${kept} of ${path} which ${rules.length === 1 ? 'is' : 'are'} not in ${configName}: ${names}${more}`
+  );
 }
 
 /**
@@ -1413,11 +1418,15 @@ async function compileCommandWithResult(
           }
         : {}),
     });
-    await noteKeptAllowRules(
-      effectiveOutputs.values(),
-      effectiveOptions.output ?? process.cwd(),
-      basename(configFile)
-    );
+    // A resource-only run writes no settings file
+    if (resourceKinds.size === 0) {
+      await noteKeptAllowRules(
+        targets,
+        effectiveOutputs,
+        effectiveOptions.output ?? process.cwd(),
+        basename(configFile)
+      );
+    }
     // Everything --check finds out of date: files to write, files to remove.
     const drift: string[] = [...writeResult.written];
     if (legacyMigration) {

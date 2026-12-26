@@ -8,13 +8,13 @@ import { LogLevel, setContext } from '../output/console.js';
 
 let directory: string;
 
-async function writeProject(permissions: unknown): Promise<void> {
+async function writeProject(permissions: unknown, settings: object = {}): Promise<void> {
   await writeFile(
     join(directory, 'promptscript.yaml'),
     JSON.stringify({
       id: 'settings-merge',
       syntax: '1.0.0',
-      targets: [{ claude: { settings: { permissions } } }],
+      targets: [{ claude: { settings: { ...settings, permissions } } }],
     })
   );
 }
@@ -124,6 +124,8 @@ describe('compile with a settings file of the user', () => {
       ['a shorter list', { allow: ['Read'] }],
       ['an empty list', { allow: null }],
       ['only deny rules', { deny: ['WebFetch'] }],
+      ['empty permissions', {}],
+      ['permissions without a value', null],
     ])('should name them on each compile for %s', async (_, permissions) => {
       await writeProject({ allow: ['Read', 'Bash(rm *)'] });
       await compileCommand({ cwd: directory });
@@ -139,6 +141,38 @@ describe('compile with a settings file of the user', () => {
       expect(notes()).toHaveLength(2);
       for (const note of notes()) expect(note).toContain(`ℹ ${expected}`);
       expect(process.exitCode).toBeUndefined();
+    });
+
+    it('should name them for empty permissions next to another setting', async () => {
+      await writeSettings({ permissions: { allow: ['Read'] } });
+      await writeProject({}, { model: 'opus' });
+
+      await compileCommand({ cwd: directory });
+
+      expect(notes()).toHaveLength(1);
+      expect(notes()[0]).toContain('Kept 1 allow rule of .claude/settings.json');
+      expect(await readSettings()).toEqual({ permissions: { allow: ['Read'] }, model: 'opus' });
+    });
+
+    it('should count a rule once when the file has it twice', async () => {
+      await writeSettings({ permissions: { allow: ['A', 'A', 'B'] } });
+      await writeProject({ allow: ['Read'] });
+
+      await compileCommand({ cwd: directory, check: true });
+      await compileCommand({ cwd: directory });
+
+      expect(notes()).toHaveLength(2);
+      for (const note of notes()) expect(note).toMatch(/Kept 2 allow rules of .*: A, B$/);
+    });
+
+    it('should say nothing for empty permissions without a rule or a file', async () => {
+      await writeProject({});
+      await compileCommand({ cwd: directory });
+      expect(existsSync(settingsPath())).toBe(false);
+      await writeSettings({ permissions: { deny: ['Read'] } });
+      await compileCommand({ cwd: directory });
+
+      expect(notes()).toEqual([]);
     });
 
     it('should name three rules at most, on one line, also in strict mode', async () => {

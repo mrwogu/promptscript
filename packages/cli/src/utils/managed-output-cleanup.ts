@@ -1440,15 +1440,16 @@ function mergePermissions(
   return merged;
 }
 
-/** The `allow` rules of a settings file which the generated permissions do not have. */
+/** The `allow` rules of a settings file which the generated permissions do not have, each once. */
 export function findKeptAllowRules(existingContent: string, generatedContent: string): string[] {
   const permissions = getJsonObject(parseJsonObject(generatedContent)?.['permissions']);
   const existing = getJsonObject(parseJsonObject(existingContent)?.['permissions']);
-  if (!permissions || !Array.isArray(existing?.['allow'])) return [];
-  const generated = new Set(Array.isArray(permissions['allow']) ? permissions['allow'] : []);
-  return existing['allow'].filter(
+  if (!Array.isArray(existing?.['allow'])) return [];
+  const generated = new Set(Array.isArray(permissions?.['allow']) ? permissions['allow'] : []);
+  const rules = existing['allow'].filter(
     (rule): rule is string => typeof rule === 'string' && !generated.has(rule)
   );
+  return [...new Set(rules)];
 }
 
 function unmergeable(path: string, problem: string): PSError {
