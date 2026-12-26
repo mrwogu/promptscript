@@ -321,3 +321,351 @@ describe('PS035: valid-mcp-servers', () => {
     expect(messages.some((m) => m.message.includes('url must be a string'))).toBe(true);
   });
 });
+
+describe('PS035: MCP servers of an agent', () => {
+  function agentMessages(mcpServers: Value, targets?: Value): string[] {
+    const properties: Record<string, Value> = { description: 'd', mcpServers };
+    if (targets !== undefined) properties['targets'] = targets;
+    const messages: string[] = [];
+    validMcpServers.validate({
+      ast: {
+        type: 'Program',
+        uses: [],
+        extends: [],
+        loc,
+        blocks: [
+          {
+            type: 'Block',
+            name: 'agents',
+            loc,
+            content: { type: 'ObjectContent', properties: { a: properties }, loc },
+          },
+        ],
+      },
+      config: {},
+      report: ({ message }) => messages.push(message),
+    });
+    return messages;
+  }
+
+  it('should accept names, limits and configs under native names', () => {
+    const messages = agentMessages({
+      one: true,
+      two: { tools: ['read'], disabled: true },
+      three: { type: 'local', command: 'run', args: ['-v'] },
+      four: { url: 'https://example.com' },
+    });
+
+    expect(messages).toEqual([]);
+  });
+
+  it.each([
+    [{ type: 'ws', url: 'https://a.example' }, 'invalid transport "ws"'],
+    [{ url: 'ftp://a.example' }, 'url must be http(s) scheme'],
+    [
+      { command: ['run'], env: { API_TOKEN: 'x' } },
+      'env "API_TOKEN" appears to be a secret - use { fromEnv: "VAR_NAME" } instead',
+    ],
+    [{ command: ['run'], timeoutMs: -1 }, 'timeoutMs must be a number above 0'],
+    [{ tools: 'read' }, 'tools must be a list of strings'],
+    [{ disabled_tools: 'x' }, 'disabled_tools must be a list of strings'],
+    [{ disabled: 'yes' }, 'disabled must be true or false'],
+    [{ command: ['run'], args: 'x' }, 'args must be a list of strings'],
+    [
+      { command: ['run'], env: { ACCESS_TOKENS: 'ghp_abc' } },
+      'env "ACCESS_TOKENS" appears to be a secret - use { fromEnv: "VAR_NAME" } instead',
+    ],
+    [
+      { command: ['run'], env: { TOKEN: '1234' } },
+      'env "TOKEN" appears to be a secret - use { fromEnv: "VAR_NAME" } instead',
+    ],
+  ])('should check %j', (server, problem) => {
+    const messages = agentMessages({ s: server });
+
+    expect(messages).toEqual([`Agent "a": MCP server "s": ${problem}`]);
+  });
+
+  it('should check the servers of an agent for one target', () => {
+    const messages = agentMessages(['x'], { codex: { mcpServers: { s: { timeoutMs: 0 } } } });
+
+    expect(messages).toHaveLength(1);
+  });
+
+  it('should ignore a list of names and a server which is a text', () => {
+    expect(agentMessages(['x'])).toEqual([]);
+    expect(agentMessages({ s: 'x' })).toEqual([]);
+  });
+});
+
+describe('PS035: a count of tokens and top-level args', () => {
+  it('should not take a count of tokens for a secret', () => {
+    const messages = validate({
+      s: { transport: 'stdio', command: ['run'], env: { MAX_TOKENS: '4096' } },
+    });
+
+    expect(messages).toEqual([]);
+  });
+
+  it('should report args which are no list', () => {
+    const messages = validate({ s: { transport: 'stdio', command: ['run'], args: 'x' } });
+
+    expect(messages.map(({ message }) => message)).toEqual([
+      'MCP server "s": args must be a list of strings',
+    ]);
+  });
+});
+
+describe('PS035: the exemption of token counts', () => {
+  const messages = (env: Record<string, Value>): number =>
+    validate({ s: { transport: 'stdio', command: ['run'], env } }).length;
+
+  it.each(['MAX_TOKENS', 'maxTokens', 'TOKENS_LIMIT', 'THINKING_BUDGET_TOKENS'])(
+    'should accept a number in %s',
+    (key) => {
+      expect(messages({ [key]: '4096' })).toBe(0);
+    }
+  );
+
+  it.each(['ACCESS_TOKENS', 'TOKENS', 'MAX_API_TOKENS', 'ADMIN_TOKENS', 'MAX_AUTH_TOKENS'])(
+    'should report a number in %s',
+    (key) => {
+      expect(messages({ [key]: '123456789' })).toBe(1);
+    }
+  );
+});
+
+describe('PS035: allow lists with no tool in common', () => {
+  const server = { transport: 'stdio', command: ['run'] };
+
+  it('should warn once for a server', () => {
+    const messages = validate({ s: { ...server, enabledTools: ['a'], tools: ['b'] } });
+
+    expect(messages.map((m) => m.severity)).toEqual(['warning']);
+    expect(messages[0]!.message).toBe(
+      'MCP server "s": "enabledTools" and "tools" have no tool in common, so no tool is allowed'
+    );
+  });
+
+  it.each([
+    [{ enabledTools: [] }],
+    [{ enabledTools: [], tools: ['b'] }],
+    [{ enabledTools: ['a', 'b'], tools: ['b'] }],
+    [{ enabledTools: ['*'], tools: ['b'] }],
+  ])('should accept %j', (lists) => {
+    expect(validate({ s: { ...server, ...lists } })).toEqual([]);
+  });
+});
+
+describe('PS035: a list of tools which is no list of strings', () => {
+  const names = ['enabledTools', 'enabled_tools', 'tools', 'disabledTools', 'disabled_tools'];
+  const forms: Value[] = [
+    'read',
+    1,
+    [1],
+    { read: true },
+    {},
+    { type: 'TextContent', value: 'read', loc: { file: 'a.prs', line: 1, column: 1 } },
+  ];
+  const cases = names.flatMap((name) => forms.map((value) => ({ name, value })));
+  const server = { transport: 'stdio', command: ['run'] };
+
+  it.each(cases)('should report $value in $name', ({ name, value }) => {
+    const messages = validate({ s: { ...server, [name]: value } });
+
+    expect(messages.map((m) => m.severity)).toEqual(['error']);
+    expect(messages[0]!.message).toContain(name);
+  });
+
+  it.each(cases)('should report $value in $name of an agent entry', ({ name, value }) => {
+    for (const entry of [{ [name]: value }, { ...server, [name]: value }]) {
+      const messages: string[] = [];
+      const severities: (string | undefined)[] = [];
+      validMcpServers.validate({
+        ast: {
+          type: 'Program',
+          uses: [],
+          extends: [],
+          loc,
+          blocks: [
+            {
+              type: 'Block',
+              name: 'agents',
+              loc,
+              content: {
+                type: 'ObjectContent',
+                properties: { a: { description: 'd', mcpServers: { s: entry } } },
+                loc,
+              },
+            },
+          ],
+        },
+        config: {},
+        report: ({ message, severity }) => {
+          messages.push(message);
+          severities.push(severity);
+        },
+      });
+
+      expect(severities).toEqual(['error']);
+      expect(messages[0]).toContain(name);
+    }
+  });
+
+  it('should accept the per-tool table of codex', () => {
+    const tools = { read: { approval_mode: 'approve' } };
+
+    expect(validate({ s: { ...server, tools } })).toEqual([]);
+  });
+});
+
+describe('PS035: a switch of a server', () => {
+  const server = { transport: 'stdio', command: ['run'] };
+
+  it('should report "enabled" which is no boolean', () => {
+    const messages = validate({ s: { ...server, enabled: 'false' } });
+
+    expect(messages.map((m) => m.message)).toEqual([
+      'MCP server "s": enabled must be true or false',
+    ]);
+  });
+
+  it('should report a per-tool setting which codex does not have', () => {
+    const messages = validate({ s: { ...server, tools: { read: { enabled: false } } } });
+
+    expect(messages.map((m) => m.message)).toEqual([
+      'MCP server "s": tools must be a list of strings',
+    ]);
+  });
+});
+
+describe('PS035: env values which are not strings', () => {
+  const server = { transport: 'stdio', command: ['run'] };
+
+  it('should accept numbers and booleans', () => {
+    const env = { PORT: 8080, USE_TOKEN: true, MAX_TOKENS: 4096 };
+
+    expect(validate({ s: { ...server, env } })).toEqual([]);
+  });
+
+  it('should report lists, null and a numeric value of a key-like name', () => {
+    const env = { LIST: ['a'], NONE: null, API_TOKEN: 12345 };
+
+    const messages = validate({ s: { ...server, env } });
+
+    expect(messages.map((m) => [m.message, m.severity])).toEqual([
+      ['MCP server "s": env "LIST" must be a string', 'error'],
+      ['MCP server "s": env "NONE" must be a string', 'error'],
+      [
+        'MCP server "s": env "API_TOKEN" appears to be a secret - use { fromEnv: "VAR_NAME" } instead',
+        'error',
+      ],
+    ]);
+  });
+});
+
+describe('PS035: literal values in headers and arguments', () => {
+  const remote = { transport: 'http', url: 'https://example.com/mcp' };
+  const literal = (what: string): string =>
+    `MCP server "s": ${what} is a literal value, which is written into the output files`;
+
+  it('should warn for an Authorization or key-like header', () => {
+    const headers = { Authorization: 'Bearer abc', 'X-Api-Key': 'abc', Accept: 'text/plain' };
+
+    const messages = validate({ s: { ...remote, headers } });
+
+    expect(messages.map((m) => [m.message, m.severity])).toEqual([
+      [literal('header "Authorization"'), 'warning'],
+      [literal('header "X-Api-Key"'), 'warning'],
+    ]);
+  });
+
+  it.each(['Bearer ${TOKEN}', '${TOKEN}', 'Bearer $TOKEN', '{{token}}', ''])(
+    'should accept the reference %j',
+    (value) => {
+      expect(validate({ s: { ...remote, headers: { Authorization: value } } })).toEqual([]);
+    }
+  );
+
+  it('should warn for the value after a flag of a secret', () => {
+    const messages = validate({
+      s: {
+        transport: 'stdio',
+        command: ['run', '--token', 'abc'],
+        args: ['--api-key=a=b'],
+      },
+    });
+
+    expect(messages.map((m) => m.message)).toEqual([
+      literal('the value of argument "--token"'),
+      literal('the value of argument "--api-key"'),
+    ]);
+  });
+
+  it('should not guess about other arguments', () => {
+    const args = [
+      '--token-file',
+      'token.txt',
+      '--token',
+      '${TOKEN}',
+      '--secret',
+      '/run/secrets/a',
+      '--password',
+      '--verbose',
+      '--max-tokens',
+      '4096',
+      '--private-key=./key.pem',
+      'token',
+      'abc',
+      '--api-key',
+    ];
+
+    expect(validate({ s: { transport: 'stdio', command: ['run'], args } })).toEqual([]);
+  });
+});
+
+describe('PS035: references in env', () => {
+  const server = { transport: 'stdio', command: ['run'] };
+  const check = (value: Value): ValidationMessage[] =>
+    validate({ s: { ...server, env: { API_TOKEN: value } } });
+
+  it.each([
+    '${API_TOKEN}',
+    '${env:API_TOKEN}',
+    '${API_TOKEN:-}',
+    '$API_TOKEN',
+    'Bearer ${T}',
+    'Basic $T',
+    'token {{ token }}',
+    '${{ secrets.COPILOT_MCP_T }}',
+    '${{ vars.COPILOT_MCP_T }}',
+  ])('should accept %j for a key-like name', (value) => {
+    expect(check(value)).toEqual([]);
+  });
+
+  it.each([
+    'sk-live-abc123${X}',
+    'sk-live-abc123${',
+    'sk-live-abc123{{',
+    'pa${ss',
+    'pa$word',
+    'sk $live',
+    'sk ${X}',
+    '$ecretPass123',
+    '${TOKEN:-sk-live-abc123}',
+    '${X}sk-live-abc123',
+    '${{ secrets.X }}abc',
+  ])('should refuse %j as a literal', (value) => {
+    expect(check(value).map((m) => m.severity)).toEqual(['error']);
+  });
+
+  it.each([123, true, null, '', 'sk-live-abc123', '1A', 'A B'])(
+    'should reject %j as the name in "fromEnv", without printing it',
+    (fromEnv) => {
+      const messages = validate({ s: { ...server, env: { TOKEN: { fromEnv } } } });
+
+      expect(messages.map((m) => m.message)).toEqual([
+        'MCP server "s": env "TOKEN": "fromEnv" must be the name of a variable',
+      ]);
+    }
+  );
+});

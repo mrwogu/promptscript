@@ -4,7 +4,7 @@ import { compile } from '@promptscript/browser-compiler';
 import { useUrlState } from '../useUrlState';
 import { useCompiler } from '../useCompiler';
 import { usePlaygroundStore } from '../../store';
-import { decodeState, encodeState } from '../../utils/share';
+import { decodeState, encodeState, getEncodedState } from '../../utils/share';
 
 vi.mock('@promptscript/browser-compiler', () => ({
   compile: vi.fn().mockResolvedValue({
@@ -26,6 +26,7 @@ describe('useUrlState entry file', () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    localStorage.clear();
     usePlaygroundStore.setState(initial, true);
   });
 
@@ -45,7 +46,7 @@ describe('useUrlState entry file', () => {
 
     expect(usePlaygroundStore.getState().activeFile).toBe('service.prs');
     expect(vi.mocked(compile).mock.lastCall?.[1]).toBe('service.prs');
-    const saved = new URL(window.location.href).searchParams.get('s');
+    const saved = getEncodedState(new URL(window.location.href));
     expect(decodeState(saved!)?.entry).toBe('service.prs');
   });
 
