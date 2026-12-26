@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, renderHook, screen, fireEvent } from '@testing-library/react';
+import { act, render, renderHook, screen, fireEvent } from '@testing-library/react';
 import { selectShowFileTree, usePlaygroundStore } from '../../store';
 import { FileTree } from '../FileTree';
 import { useFileActions } from '../../hooks/useFileActions';
@@ -63,6 +63,23 @@ describe('FileTree', () => {
     expect(state.activeFile).toBe('lib/util.prs');
     expect(state.entryFile).toBe('lib/util.prs');
     expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  it('focuses the rename field and Undo when they appear, and not again on a render', () => {
+    render(<FileTree />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rename project.prs' }));
+    const input = screen.getByRole('textbox', { name: 'New name for project.prs' });
+    expect(input).toHaveFocus();
+    fireEvent.keyDown(input, { key: 'Escape' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete lib/util.prs' }));
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveFocus();
+    const other = screen.getByRole('button', { name: 'Rename project.prs' });
+    other.focus();
+    act(() => usePlaygroundStore.setState({ openTabs: [] }));
+
+    expect(other).toHaveFocus();
   });
 
   it('renames a file and keeps the focus on it', () => {

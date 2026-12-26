@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { usePlaygroundStore } from '../store';
 import { useFileActions } from '../hooks/useFileActions';
 import type { FileProvider } from '../providers/file-provider';
+import { focusOnMount } from '../utils/focus-on-mount';
 
 interface FileTreeProps {
   provider?: FileProvider | null;
@@ -16,7 +17,7 @@ function rowColors(isActive: boolean, isOpen: boolean): string {
   return 'text-gray-500 hover:bg-ps-surface/50 hover:text-gray-300';
 }
 
-export function FileTree({ provider }: FileTreeProps) {
+export function FileTree({ provider }: Readonly<FileTreeProps>) {
   const files = usePlaygroundStore((s) => s.files);
   const activeFile = usePlaygroundStore((s) => s.activeFile);
   const openTabs = usePlaygroundStore((s) => s.openTabs);
@@ -86,6 +87,7 @@ export function FileTree({ provider }: FileTreeProps) {
               return (
                 <input
                   key={path}
+                  ref={focusOnMount}
                   type="text"
                   aria-label={`New name for ${path}`}
                   value={name}
@@ -98,7 +100,6 @@ export function FileTree({ provider }: FileTreeProps) {
                     }
                   }}
                   className="w-full px-3 py-1 bg-ps-surface text-white border-b border-ps-primary outline-none"
-                  autoFocus
                 />
               );
             }
@@ -153,7 +154,7 @@ export function FileTree({ provider }: FileTreeProps) {
         {deleted && (
           <span className="block px-3 py-2 text-xs text-gray-400 border-t border-ps-border break-all">
             Deleted {deleted.file.path}.{' '}
-            <button onClick={restoreFile} className="text-ps-primary underline" autoFocus>
+            <button ref={focusOnMount} onClick={restoreFile} className="text-ps-primary underline">
               Undo
             </button>
           </span>
