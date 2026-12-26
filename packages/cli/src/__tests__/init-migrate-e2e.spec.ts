@@ -6,11 +6,16 @@ import { tmpdir } from 'node:os';
 import { parse as parseYaml } from 'yaml';
 import { initCommand } from '../commands/init.js';
 import { migrateCommand } from '../commands/migrate.js';
+import { compileCommand } from '../commands/compile.js';
+import { validateCommand } from '../commands/validate.js';
 
 vi.mock('ora', () => ({
   default: vi.fn().mockReturnValue({
     start: vi.fn().mockReturnThis(),
     succeed: vi.fn().mockReturnThis(),
+    fail: vi.fn().mockReturnThis(),
+    warn: vi.fn().mockReturnThis(),
+    stop: vi.fn().mockReturnThis(),
   }),
 }));
 
@@ -47,6 +52,18 @@ describe('init and migrate filesystem contract', () => {
     expect(config.targets).toEqual(['claude']);
     expect(existsSync('.github')).toBe(false);
     expect(existsSync('.claude/skills/promptscript/SKILL.md')).toBe(true);
+  });
+
+  it('starts a project whose restriction reads as one and passes strict validation', async () => {
+    await initCommand({ yes: true, targets: ['claude'], hooks: false });
+
+    await validateCommand({ strict: true });
+    await compileCommand({});
+
+    expect(process.exitCode).toBeUndefined();
+    expect(await readFile('CLAUDE.md', 'utf-8')).toContain(
+      "## Don'ts\n\n- Don't commit secrets or credentials"
+    );
   });
 
   it('changes nothing when migrate finds no candidates', async () => {
