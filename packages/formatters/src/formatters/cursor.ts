@@ -25,6 +25,10 @@ import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title
 import { applyAgentTargeting } from '../agent-targeting.js';
 import { stripListMarker } from '../list-item.js';
 
+function isObjectValue(value: Value | undefined): value is Record<string, Value> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 /**
  * Supported Cursor format versions.
  *
@@ -284,40 +288,50 @@ export class CursorFormatter extends BaseFormatter {
     options?: FormatOptions,
     writesSkills = false
   ): string {
-    const skillsBlock = this.findBlock(ast, 'skills');
-    if (!skillsBlock) return '';
-
-    const props = this.getProps(skillsBlock.content);
-    const sections: string[] = [];
-    const emittedResources = new Set<string>();
-
-    for (const [skillName, value] of Object.entries(props)) {
-      if (writesSkills && !this.isSafeSkillName(skillName)) continue;
-      if (!this.shouldIncludeSkill(skillName, options)) continue;
-      if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
-      const obj = value as Record<string, Value>;
-      const resources = obj['resources'];
-      if (!resources || !Array.isArray(resources)) continue;
-
-      for (const r of resources) {
-        if (!r || typeof r !== 'object' || Array.isArray(r)) continue;
-        const res = r as Record<string, Value>;
-        const relativePath = res['relativePath'] ? this.valueToString(res['relativePath']) : '';
-        const content = res['content'] ? this.valueToString(res['content']) : '';
-        const normalizedPath = this.normalizeResourcePath(relativePath);
-        if (!normalizedPath || !normalizedPath.split('/').includes('references')) continue;
-
-        const resourceKey = `${skillName}:${normalizedPath}`;
-        if (emittedResources.has(resourceKey)) continue;
-        emittedResources.add(resourceKey);
-
-        const fileName = normalizedPath.split('/').pop() ?? normalizedPath;
-        sections.push(`### ${fileName} (from ${skillName})\n\n${content}`);
-      }
-    }
+    const sections = this.getReferenceSkills(ast, options, writesSkills).flatMap(
+      ([skillName, skill]) => this.renderSkillReferences(skillName, skill['resources'])
+    );
 
     if (sections.length === 0) return '';
     return '\n\n## References\n\n' + sections.join('\n\n---\n\n');
+  }
+
+  /** The skills whose references go into the main file. */
+  private getReferenceSkills(
+    ast: Program,
+    options: FormatOptions | undefined,
+    writesSkills: boolean
+  ): [string, Record<string, Value>][] {
+    const skillsBlock = this.findBlock(ast, 'skills');
+    if (!skillsBlock) return [];
+
+    return Object.entries(this.getProps(skillsBlock.content)).filter(
+      (entry): entry is [string, Record<string, Value>] => {
+        const [skillName, value] = entry;
+        if (writesSkills && !this.isSafeSkillName(skillName)) return false;
+        return this.shouldIncludeSkill(skillName, options) && isObjectValue(value);
+      }
+    );
+  }
+
+  /** One section for each file in a references/ folder, the first one when a path is there twice. */
+  private renderSkillReferences(skillName: string, resources: Value | undefined): string[] {
+    if (!Array.isArray(resources)) return [];
+
+    const sections = new Map<string, string>();
+    for (const resource of resources) {
+      if (!isObjectValue(resource)) continue;
+      const relativePath = resource['relativePath']
+        ? this.valueToString(resource['relativePath'])
+        : '';
+      const path = this.normalizeResourcePath(relativePath);
+      const segments = path?.split('/') ?? [];
+      if (!path || !segments.includes('references') || sections.has(path)) continue;
+
+      const content = resource['content'] ? this.valueToString(resource['content']) : '';
+      sections.set(path, `### ${segments.at(-1)} (from ${skillName})\n\n${content}`);
+    }
+    return [...sections.values()];
   }
 
   /**
