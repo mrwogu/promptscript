@@ -41,6 +41,7 @@ export * from './block-merge.js';
 export * from './block-shapes.js';
 export * from './block-aliases.js';
 export * from './block-override.js';
+export * from './skill-seals.js';
 export * from './block-import.js';
 export * from './prompt-definitions.js';
 export * from './prompt-bundle-hash.js';

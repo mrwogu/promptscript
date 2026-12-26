@@ -66,6 +66,8 @@ export interface PlaygroundState {
   openTabs: string[];
   /** Entry file of a shared link, null when the compiler picks it */
   entryFile: string | null;
+  /** The `prs serve` host which the files came from, null for a project of the browser */
+  server: string | null;
   deleted: DeletedFile | null;
 
   // Compilation
@@ -97,6 +99,7 @@ export interface PlaygroundState {
   setEntryFile: (path: string) => void;
   renameFile: (oldPath: string, newPath: string) => void;
   setFiles: (files: FileState[]) => void;
+  setServer: (server: string | null) => void;
   openFile: (path: string) => void;
   closeTab: (path: string) => void;
 
@@ -221,6 +224,8 @@ function createDefaultTargets(): Record<KnownTarget, TargetSettings> {
   return targets;
 }
 
+export const DEFAULT_FORMATTER: KnownTarget = 'github';
+
 export const DEFAULT_CONFIG: PlaygroundConfig = {
   targets: createDefaultTargets(),
   formatting: {
@@ -237,12 +242,13 @@ export const usePlaygroundStore = create<PlaygroundState>((set, get) => ({
   activeFile: 'project.prs',
   openTabs: ['project.prs'],
   entryFile: null,
+  server: null,
   deleted: null,
   isCompiling: false,
   compileResult: null,
   lastCompileTime: null,
   config: DEFAULT_CONFIG,
-  activeFormatter: 'github',
+  activeFormatter: DEFAULT_FORMATTER,
   showErrors: false,
   showExamples: false,
   showConfig: false,
@@ -333,8 +339,11 @@ export const usePlaygroundStore = create<PlaygroundState>((set, get) => ({
       openTabs: files.map((f) => f.path),
       activeFile: files[0]?.path ?? 'project.prs',
       entryFile: null,
+      server: null,
       deleted: null,
     }),
+
+  setServer: (server) => set({ server }),
 
   openFile: (path) =>
     set((state) => ({

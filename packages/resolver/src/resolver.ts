@@ -36,6 +36,9 @@ import {
   getSyntaxFeatureUsages,
   INHERITANCE_MERGE_POLICY,
   findSealedMergeErrors,
+  keepSeals,
+  recordSeals,
+  withForeignSeals,
   inheritedSkills,
   keepMergedReferenceSources,
   mergeBlockCollections,
@@ -93,9 +96,7 @@ import { collectSkillResources, toSkillResourceValues } from './skill-resources.
 import { detectContentType } from './content-detector.js';
 import { fileLoc, makeBlock, makeObjectContent, makeTextContent } from './ast-factory.js';
 import {
-  keepSeals,
   recordOverriddenContent,
-  recordSeals,
   withoutContentChanges,
   withoutContentKeys,
 } from './extended-content.js';
@@ -108,7 +109,12 @@ import {
   type ResolvedCompositionFile,
 } from './skill-composition.js';
 import { GitRegistry, isGitLockError, normalizeGitTimeout } from './git-registry.js';
-import { RegistryCache, isRegistryCheckout, writeRegistryMeta } from './registry-cache.js';
+import {
+  CACHE_METADATA_FILE,
+  RegistryCache,
+  isRegistryCheckout,
+  writeRegistryMeta,
+} from './registry-cache.js';
 import { replaceFolder } from './checkout-swap.js';
 import { hashContent, isInsideCachePath, isRealPathInside } from './reference-hasher.js';
 import { discoverNativeContent } from './auto-discovery.js';
@@ -120,6 +126,7 @@ import {
   resolveVendoredRepository,
   verifyGitRepositoryCheckout,
 } from './vendor-manifest.js';
+import { SkillOwners } from './skill-owners.js';
 import { redactRepoUrl } from './git-url-utils.js';
 import { findLockedDependency, repositoryKey, sameRepositoryUrls } from './lock-credentials.js';
 
@@ -696,6 +703,7 @@ export class Resolver {
   private readonly completeFolders = new Map<string, Set<string>>();
   /** The cached copies whose Git lock stayed too long, so no import waits for it again. */
   private readonly abandonedLocks = new Set<string>();
+  private readonly cacheDir: string;
 
   constructor(options: ResolverOptions) {
     this.options = options;
@@ -708,6 +716,7 @@ export class Resolver {
       '.promptscript',
       'cache'
     );
+    this.cacheDir = resolve(options.cacheDir ?? defaultCacheDir);
     this.registryCache = new RegistryCache(options.cacheDir ?? defaultCacheDir);
   }
 
@@ -795,15 +804,9 @@ export class Resolver {
    * and missing out-of-cone files are allowed.
    */
   private async verifyCacheCommit(cachePath: string, commit: string): Promise<void> {
-    await verifyGitRepositoryCheckout(
-      cachePath,
-      '.git',
-      commit,
-      new Set(['.prs-registry-meta.json']),
-      {
-        allowPartial: true,
-      }
-    );
+    await verifyGitRepositoryCheckout(cachePath, '.git', commit, new Set([CACHE_METADATA_FILE]), {
+      allowPartial: true,
+    });
   }
 
   private async isCacheAtCommit(cachePath: string, commit: string): Promise<boolean> {
@@ -1096,6 +1099,27 @@ export class Resolver {
     return { inheritedLocalPath, localDiscoveryPath, discoveryOptions, skillDiscoveryOptions };
   }
 
+  /** Tells the files of the project which has these native skills from the files of others. */
+  private skillOwners({ localDiscoveryPath, discoveryOptions }: NativeDiscovery): SkillOwners {
+    const { vendorDir, referenceRoots } = this.options;
+    return new SkillOwners({
+      projectRoot: resolve(discoveryOptions.projectRoot ?? this.loader.getProjectRoot()),
+      localPath: resolve(localDiscoveryPath),
+      registryPath: resolve(this.loader.getRegistryPath()),
+      cacheDir: this.cacheDir,
+      ...(vendorDir ? { vendorDir: resolve(vendorDir) } : {}),
+      referenceRoots: Object.values(referenceRoots ?? {})
+        .flat()
+        .map((root) => resolve(root)),
+    });
+  }
+
+  /** The blocks with only the seals which the file must not change. */
+  private withSealsOfOthers(blocks: readonly Block[], absPath: string): Block[] {
+    const owners = this.skillOwners(this.nativeDiscovery(absPath, false, false));
+    return withForeignSeals(blocks, (file) => owners.isSealOfOther(file, absPath));
+  }
+
   /**
    * An @extend runs before the discovery of the skills on disk, so this declares the ones
    * it targets.
@@ -1167,6 +1191,7 @@ export class Resolver {
     });
 
     ast = recordSeals(ast, absPath);
+    const isReadAgain = !isEntry && inheritedLocalPath === undefined;
 
     // Resolve native skill files (replace @skills content with SKILL.md files if available)
     ast = await resolveNativeSkills(
@@ -1178,7 +1203,9 @@ export class Resolver {
         ...skillDiscoveryOptions,
         ...deferral(isEntry, compositionContext, errors),
         // An inherited project has its own SKILL.md files, which the entry does not read
-        deferSealErrors: errors.length > 0 || (!isEntry && inheritedLocalPath === undefined),
+        deferSealErrors: errors.length > 0 || isReadAgain,
+        isReadAgain,
+        owners: this.skillOwners(discovery),
       }
     );
 
@@ -1621,7 +1648,8 @@ export class Resolver {
           provenanceEvents,
           { ...compositionContext, skillNames }
         ),
-      errors
+      errors,
+      (blocks) => this.withSealsOfOthers(blocks, absPath)
     );
 
     for (const operation of operations) {
@@ -2150,7 +2178,11 @@ export class Resolver {
           errors.push(
             ...findSealedMergeErrors(resolvedParent.blocks, blocks, ast.blocks),
             // The parent wins here, so it can change a skill which an earlier @use imported
-            ...findSealedMergeErrors(ast.blocks, blocks, ast.inherit)
+            ...findSealedMergeErrors(
+              this.withSealsOfOthers(ast.blocks, absPath),
+              blocks,
+              ast.inherit
+            )
           );
         } else {
           onParent?.(resolvedParent.blocks);
