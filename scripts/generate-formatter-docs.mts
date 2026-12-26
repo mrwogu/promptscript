@@ -608,6 +608,7 @@ const INTEGRATION_NOTES: Record<string, string> = {
     'the servers in a trusted project. They are open to every agent. A server which',
     'only one agent writes inline is not added there. A value which Codex cannot hold',
     'is reported with `PS4002`, and a server without a command or url is left out.',
+    'The `cwd` of a `stdio` server, its working directory, is written too.',
     '',
     'Codex connects to stdio and streamable HTTP servers only, so an `sse` server',
     'is left out, also of agent files. A `${NAME}` in `env`, `command` or `url` is',

@@ -240,6 +240,22 @@ describe('the compile after a merge into a config.toml of the user', () => {
     expect(content).toContain('web_search = true');
   });
 
+  it.each([
+    ['--force', { force: true }, ''],
+    ['output.overwrite', {}, '  overwrite: true\n'],
+  ])('replaces the whole file with %s', async (_name, options, output) => {
+    await merged(`${USER}\n${HOOKS}`);
+    await limits(9);
+    await write('promptscript.yaml', `${await read('promptscript.yaml')}${output}`);
+
+    expect(await compile(options)).toBeUndefined();
+
+    const content = await read(CONFIG);
+    expect(content).toContain('max_threads = 9');
+    expect(content).not.toContain('web_search');
+    expect(content).not.toContain('set by PromptScript');
+  });
+
   it('does not take over a setting which the user wrote', async () => {
     await enterDirectory();
     await limits(4);

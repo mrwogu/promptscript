@@ -797,8 +797,9 @@ async function writeOutputs(
     const existingContent = fileExists ? await readFileOrUndefined(outputPath) : undefined;
     const existingHookOutputOwned =
       existingContent !== undefined && isPromptScriptOwnedHookOutput(output.path, existingContent);
+    // Force replaces the whole file, with the settings of the user in it
     const migratedCodexContent =
-      existingContent === undefined
+      existingContent === undefined || options.force
         ? undefined
         : migrateCodexConfig(output.path, existingContent, output.content);
     const mergedHookContent =

@@ -1,5 +1,10 @@
 import type { ModelsConfig, Program, Value } from '@promptscript/core';
-import { isTextContent, mergeToolLists, plainValue } from '@promptscript/core';
+import {
+  isTextContent,
+  mergeToolLists,
+  normalizeMcpServerConfig,
+  plainValue,
+} from '@promptscript/core';
 import {
   MarkdownInstructionFormatter,
   type MarkdownAgentConfig,
@@ -118,8 +123,10 @@ const CODEX_TOOL_LISTS: ReadonlySet<string> = new Set(['enabled_tools', 'disable
 function codexMcpServerConfig(config: object): Record<string, unknown> {
   const { command, args, url, headers, env, envFrom, disabled, timeoutMs, tools, ...rest } =
     mergeToolLists(config as Record<string, Value>);
+  const { transport } = normalizeMcpServerConfig(config as Record<string, Value>);
+  const declaredRemote = transport === 'http' || transport === 'sse';
   // Codex refuses command keys with a url, and header keys with a command
-  const remote = command === undefined && url !== undefined;
+  const remote = url !== undefined && (command === undefined || declaredRemote);
   const result: Record<string, unknown> = remote
     ? { url, ...toCodexHeaders(textValues(headers)).config }
     : codexCommand(command, args);
@@ -127,6 +134,8 @@ function codexMcpServerConfig(config: object): Record<string, unknown> {
   for (const [key, value] of Object.entries(rest)) {
     // Codex infers the transport
     if (['name', 'transport', 'type'].includes(key)) continue;
+    // A command key, which only a stdio server has
+    if (key === 'cwd' && remote && declaredRemote) continue;
     // A `null` tool list is one which is not written
     if (value === null && CODEX_TOOL_LISTS.has(CODEX_MCP_KEYS[key] ?? key)) continue;
     const list = key === 'enabledTools' && Array.isArray(value) && value.includes('*');

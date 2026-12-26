@@ -167,6 +167,70 @@ describe('Codex MCP servers in .codex/config.toml', () => {
     ]);
   });
 
+  it.each(['${{ secrets.KEY }}', '${{vars.KEY}}'])('should warn about %s as text', (reference) => {
+    const output = format({
+      local: { transport: 'stdio', command: ['run', reference] },
+      remote: { url: `https://example.com/${reference}/mcp` },
+      plain: { transport: 'stdio', command: ['run', '{{ KEY }}', '$', '${}', 'a{b}'] },
+    });
+
+    expect(output.warnings?.map((w) => w.message)).toEqual([
+      'MCP server "local" command has a variable reference which target "codex" does not expand. Codex sends it as text.',
+      'MCP server "remote" url has a variable reference which target "codex" does not expand. Codex sends it as text.',
+    ]);
+  });
+
+  describe('a server with a url and a command', () => {
+    const URL = 'https://example.com/mcp';
+    const BOTH = { url: URL, command: ['node', 'fallback.js'], headers: { A: 'b' } };
+
+    function agentFile(entry: Record<string, unknown>): string {
+      const ast = program({});
+      ast.blocks = [
+        {
+          type: 'Block',
+          name: 'agents',
+          content: {
+            type: 'ObjectContent',
+            properties: {
+              a: { description: 'd', content: 'c', mcpServers: { s: entry } } as unknown as Value,
+            },
+            loc,
+          },
+          loc,
+        },
+      ];
+      const output = new CodexFormatter().format(ast, { version: 'full' });
+      return file(output, '.codex/agents/a.toml') ?? '';
+    }
+
+    const REMOTE = `[mcp_servers.s]\nurl = "${URL}"\nhttp_headers = { A = "b" }`;
+    const LOCAL = '[mcp_servers.s]\ncommand = "node"\nargs = ["fallback.js"]';
+
+    it('should be written as the http server which it declares', () => {
+      const output = format({ s: { ...BOTH, transport: 'http' } });
+
+      expect(file(output, '.codex/config.toml')).toBe(`${REMOTE}\n`);
+      expect(output.warnings).toBeUndefined();
+    });
+
+    it.each([{ transport: 'http' }, { type: 'http' }, { type: 'streamable-http' }])(
+      'should be written as http into an agent file for %j',
+      (declared) => {
+        const content = agentFile({ ...BOTH, ...declared, cwd: 'tools' });
+
+        expect(content.trimEnd().endsWith(REMOTE)).toBe(true);
+      }
+    );
+
+    it.each([{}, { transport: 'stdio' }])('should stay a command server for %j', (declared) => {
+      const output = format({ s: { ...BOTH, ...declared } });
+
+      expect(file(output, '.codex/config.toml')).toBe(`${LOCAL}\n`);
+      expect(agentFile({ ...BOTH, ...declared })).toContain(LOCAL);
+    });
+  });
+
   it('should leave sse servers out of agent files too', () => {
     const ast = program({ q: { transport: 'sse', url: 'https://example.com/sse' }, s: STDIO });
     const agent = (mcpServers: unknown): Value =>

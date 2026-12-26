@@ -259,7 +259,8 @@ function isHiddenPattern(tools: readonly string[] | undefined): boolean {
   return hasToolPattern(tools) && !tools?.includes('*');
 }
 
-const BRACED_REFERENCE = /\$\{[A-Za-z_]/;
+/** `${NAME}` and `${{ secrets.NAME }}` anywhere in a text. */
+const BRACED_REFERENCE = /\$\{(?:\{\s*)?[A-Za-z_]/;
 
 /** References in a stdio server, which Codex does not expand. */
 function describeTextReferences(
