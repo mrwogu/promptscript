@@ -128,7 +128,7 @@ function missingFromFrontmatter(
 function droppedContract(skill: Record<string, Value>, filtering: boolean): readonly string[] {
   const declared = CONTRACT_KEYS.filter((key) => hasFields(skill[key]));
   const rawFrontmatter = skill['__rawFrontmatter'];
-  if (filtering || typeof rawFrontmatter !== 'string') return declared;
+  if (filtering || declared.length === 0 || typeof rawFrontmatter !== 'string') return declared;
   return missingFromFrontmatter(rawFrontmatter, skill, declared);
 }
 

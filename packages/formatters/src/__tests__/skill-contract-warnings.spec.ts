@@ -355,6 +355,19 @@ describe('skill contract warnings', () => {
     expect(warnings).toEqual([]);
   });
 
+  it('does not read the frontmatter of a skill without a contract', () => {
+    // Arrange
+    const ast = createProgram({
+      reporter: { description: 'Reports', content: 'body', __rawFrontmatter: 'name: *none' },
+    });
+
+    // Act
+    const warnings = getSkillContractWarnings(ast, 'claude', undefined);
+
+    // Assert
+    expect(warnings).toEqual([]);
+  });
+
   it('warns for a skill whose name starts with two underscores', () => {
     // Arrange
     const ast = createProgram({ __review: INLINE_SKILL });
