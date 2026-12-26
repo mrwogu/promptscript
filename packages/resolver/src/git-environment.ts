@@ -71,6 +71,29 @@ function absolutePathEntries(pathValue: string): string {
 }
 
 /**
+ * An environment whose PATH has no relative or empty entries, for a program that runs in a
+ * checkout. Without any absolute entry PATH is left out, and the system default applies: an
+ * empty PATH would search the checkout.
+ *
+ * @param environment - The environment to copy
+ */
+export function absolutePathEnvironment(
+  environment: Readonly<NodeJS.ProcessEnv> = process.env
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [name, value] of Object.entries(environment)) {
+    // Windows names the variable `Path`
+    if (name.toUpperCase() !== 'PATH') {
+      env[name] = value;
+      continue;
+    }
+    const path = absolutePathEntries(value ?? '');
+    if (path !== '') env[name] = path;
+  }
+  return env;
+}
+
+/**
  * The name a variable of the user is passed on as, or `undefined` to drop it.
  * Windows names are case-insensitive, elsewhere only the exact name is read by
  * Git. The simple-git guard ignores case on every platform.
@@ -98,16 +121,9 @@ export function buildGitEnvironment(overrides: Readonly<Record<string, string>>)
   allowEnvironment: string[];
 } {
   const env: Record<string, string> = {};
-  for (const [name, value] of Object.entries(process.env)) {
+  for (const [name, value] of Object.entries(absolutePathEnvironment())) {
     const passed = passedName(name);
-    if (value === undefined || passed === undefined) continue;
-    if (passed.toUpperCase() !== 'PATH') {
-      env[passed] = value;
-      continue;
-    }
-    // An empty PATH would search the checkout. Without one, the system default applies.
-    const path = absolutePathEntries(value);
-    if (path !== '') env[passed] = path;
+    if (value !== undefined && passed !== undefined) env[passed] = value;
   }
   Object.assign(env, FIXED_ENVIRONMENT, overrides);
   const allowEnvironment = Object.keys(env)
