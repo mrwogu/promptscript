@@ -1053,8 +1053,9 @@ prs serve --read-only
 1. Run `prs serve` in your project directory
 2. The CLI prints a playground URL: `https://getpromptscript.dev/playground/?server=127.0.0.1:3000`
 3. Open the URL - the playground loads your local `.prs` files
-4. Edit in the playground or your editor - changes sync both ways via WebSocket
-5. The playground reads your `promptscript.yaml` and applies your project configuration (enabled targets, formatting settings)
+4. Edit in the playground and press Cmd+S or Ctrl+S to write the file to the disk. Rename and delete change the disk at once
+5. Edit in your editor - the playground loads the file again when it changes on the disk. This replaces text in the playground which you did not save, without a question
+6. The playground reads your `promptscript.yaml` and applies your project configuration (enabled targets, formatting settings)
 
 **File discovery:** The server scans only the source directory (`.promptscript/` by default, or the directory from `input.entry` in your `promptscript.yaml`) and config files - not the entire repository.
 
@@ -1073,9 +1074,9 @@ All compilation happens locally in your browser - no data is sent to any externa
 :::
 
 :::note[Security]
-The server has no authentication. Anyone who can connect to it can read your source files, and change them unless you pass `--read-only`. A `--host` other than a loopback address prints a warning.
+The server has no authentication. Anyone who can connect to it can read your source files, and change and delete them unless you pass `--read-only`. A `--host` other than a loopback address prints a warning.
 
-**CORS** limits browsers only. By default web pages from `https://getpromptscript.dev` can call the API. `--cors-origin` allows another origin instead. `--cors-origin '*'` lets every web page you open call the API, and turns off the WebSocket origin check. Clients that send no `Origin` header, such as `curl`, are always accepted.
+**CORS** limits browsers only. By default web pages from `https://getpromptscript.dev` can call the API. `--cors-origin` allows another origin instead. With `--cors-origin '*'` every web page you open can read, change and delete your source files while the server runs, and the WebSocket origin check is off. Add `--read-only` when you need `*`, then the pages can only read. Clients that send no `Origin` header, such as `curl`, are always accepted.
 
 **Host header:** to block DNS rebinding, the server answers `403` unless the request names a loopback host (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`) or the value of `--host`. When `--host` is not a loopback host, it also accepts any IP address. Other DNS names are refused, so a reverse proxy must send one of the accepted values as `Host`. The server logs each refused name once, up to 20 names.
 
