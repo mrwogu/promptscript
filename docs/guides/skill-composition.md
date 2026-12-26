@@ -8,7 +8,7 @@ description: Compose complex skills from sub-skill files in PromptScript. Each p
 Skill composition lets you build complex skills from multiple sub-skill files. Each sub-skill is a standard `.prs` file that can be independently tested, compiled, and owned by different teams.
 
 :::tip[Try it interactively]
-Open the [PromptScript Playground](https://getpromptscript.dev/playground/) and load the **Skill Composition** example from the gallery (Examples → Advanced) to experiment with the multi-file ops/triage/code-fix layout described below without leaving your browser.
+Open the [**Skill Composition** example in the PromptScript Playground](https://getpromptscript.dev/playground/?e=skill-composition) to experiment with the multi-file ops/triage/code-fix layout described below without leaving your browser.
 :::
 
 Use `@use` directives inside a `@skills` block to import sub-skills as ordered phases:
@@ -129,27 +129,62 @@ When this sub-skill is composed, its `@knowledge` and `@restrictions` appear und
 
 All existing `@use` features work inside skill blocks:
 
+<!-- playground-link-skip -->
+
 ```promptscript
 @skills {
   ops: {
     description: "Production operations"
-
-    # Relative path
-    @use ./phases/health-scan
-
-    # With parameters
-    @use ./phases/triage(severity: "critical")
-
-    # With alias (determines phase name)
-    @use ./phases/code-fix as autofix
-
-    # Registry path
-    @use @shared/phases/monitoring
   }
+
+  # Relative path
+  @use ./phases/health-scan
+
+  # With parameters
+  @use ./phases/triage(severity: "critical")
+
+  # With alias (determines phase name)
+  @use ./phases/code-fix as autofix
+
+  # Registry path
+  @use @shared/phases/monitoring
 }
 ```
 
 Params passed to a composed phase are bound against the `params` declared in the phase's `@meta`. Declared defaults apply when an argument is omitted, and `{{name}}` is replaced in the phase's skill content, `@restrictions`, `@knowledge` and `@standards`. An unknown argument, a value of the wrong type, or a required param with no default and no argument is a compile error.
+
+## Which Skills Get the Phases
+
+The phases go into each skill that the same `@skills` block names. An inherited or imported skill that
+the block does not name does not change.
+
+To add phases to an inherited skill, name it in the block:
+
+<!-- playground-link-skip -->
+
+```promptscript
+@inherit @company/base
+
+@skills {
+  review: {}
+  @use ./phases/security-check
+}
+```
+
+The `@inherit` can be above or below the block. In both cases the phases follow the content of the
+inherited skill.
+
+A skill from a top-level `@use ./base` can be named only in syntax `1.5.0` or later, in a block below
+the `@use`. In other cases the two skills with one name are an error.
+
+When the text of the skill comes from a `SKILL.md`, the phases follow its body.
+
+An inline `@use` in a block that names no skill has no effect, and the compiler prints a warning. A
+skill that is only a text, such as `review: "Review the code"`, gets no phases and a warning too. Write
+the text in its `content`.
+
+An inline `@use` in `@extend skills` adds the phases to every skill of the extended block, also to the
+ones that the `@extend` does not name.
 
 ## How Composition Works
 

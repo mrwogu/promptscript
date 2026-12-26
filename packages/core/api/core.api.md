@@ -5,6 +5,18 @@
 ```ts
 
 // @internal
+export interface AddedPhases {
+    // (undocumented)
+    readonly contents: ReadonlyMap<string, string>;
+    // (undocumented)
+    readonly inlineUses: readonly [InlineUseDeclaration, ...InlineUseDeclaration[]];
+    readonly lists: ReadonlyMap<string, readonly string[]>;
+}
+
+// @internal
+export function addedPhases(pending: readonly Block[], composed: readonly Block[]): AddedPhases | undefined;
+
+// @internal
 export function addFieldsToText(text: TextContent, fields: Record<string, unknown>, source: SourceLocation | undefined): MixedContent;
 
 // @public
@@ -591,10 +603,10 @@ export interface ComposedPhase {
 }
 
 // @internal
-export function composeSkill(skill: Record<string, Value>, phases: readonly ResolvedPhase[], currentFile: string, input: {
-    readonly name: string;
-    readonly block: Block;
-}): Record<string, Value>;
+export function composeSkill(skill: Record<string, Value>, phases: readonly ResolvedPhase[], currentFile: string, input: SkillPlace): Record<string, Value>;
+
+// @internal
+export function composeSkills(block: Block, content: ObjectContent, skillNames: ReadonlySet<string> | undefined, compose: (skill: Record<string, Value>, place: SkillPlace) => Record<string, Value>): ObjectContent;
 
 // @internal
 export function consumeInlineUses(ast: Program): Program;
@@ -657,6 +669,9 @@ export function createOutputPlan(candidates: readonly OutputPlanCandidate[]): Ou
 
 // @internal
 export function createPathReference(path: string, loc: SourceLocation): PathReference;
+
+// @internal
+export function createPhaseComposer(resolve: PhaseComposer['compose'], errors: ResolveError[]): PhaseComposer;
 
 // @internal
 export function createTargetCapability(target: KnownTarget, seed: TargetCapabilitySeed): TargetCapability;
@@ -1357,6 +1372,9 @@ export function findPositionKey(value: unknown): string | undefined;
 export function findRuntimeSlots(text: string): RuntimeSlotMatch[];
 
 // @internal
+export function findSealedFileErrors(name: string, skill: Record<string, Value>, fromFile: Record<string, Value>, file: string): ResolveError[];
+
+// @internal
 export function findSealedMergeErrors(before: readonly Block[], after: readonly Block[], local: readonly Block[] | SkillsSource): ResolveError[];
 
 // @internal
@@ -1385,6 +1403,12 @@ export interface FormattingConfig {
 
 // @internal
 export function formatVersion(version: SemVer): string;
+
+// @internal
+export function frontmatterField(field: Record<string, Value>): Record<string, unknown>;
+
+// @internal
+export function frontmatterValue(value: unknown): unknown;
 
 // @public
 export function getAgentFieldStatus(target: KnownTarget, field: CanonicalAgentField): AgentFieldStatus;
@@ -1569,6 +1593,9 @@ export interface GuardRequiresOptions {
 
 // @public
 export function hashPromptBundle(bundle: object): string;
+
+// @internal
+export function hasPendingComposition(blocks: readonly Block[]): boolean;
 
 // @internal
 export function hasPhaseParts(parts: readonly TextPart[]): boolean;
@@ -2937,6 +2964,9 @@ export interface InlineUseEntry extends CanonicalNode {
 }
 
 // @internal
+export function inlineUseSkillNames(blocks: readonly Block[], logger?: Pick<Logger, 'warn'>): ReadonlySet<string> | undefined;
+
+// @internal
 export function interpolateAST(ast: Program, ctx: TemplateContext): Program;
 
 // @internal
@@ -3775,6 +3805,12 @@ export type PathTokenName = (typeof PATH_TOKEN_NAMES)[number];
 
 // @public
 export type PathTokenValues = Partial<Record<PathTokenName, string>>;
+
+// @internal
+export interface PhaseComposer {
+    compose(ast: Program, skillNames?: ReadonlySet<string>): Promise<Program>;
+    composeAgain(ast: Program, before: readonly Block[]): Promise<Program>;
+}
 
 // @internal
 export function phaseContextBlocks(ast: Program): PlacedSkillPhase['contextBlocks'];
@@ -4755,6 +4791,14 @@ export interface SkillPhaseFields {
 export function skillPhaseFields(skill: Readonly<Record<string, Value>>): SkillPhaseFields;
 
 // @internal
+export interface SkillPlace {
+    // (undocumented)
+    readonly block: Block;
+    // (undocumented)
+    readonly name: string;
+}
+
+// @internal
 export function skillReferenceFiles(skill: Readonly<Record<string, Value>>, blockFile: string): Map<string, string[]>;
 
 // @public
@@ -4767,6 +4811,9 @@ export interface SkillsSource {
     // (undocumented)
     readonly loc: SourceLocation;
 }
+
+// @internal
+export function skillsWithoutPhases(input: AddedPhases, before: readonly Block[], after: readonly Block[]): ReadonlySet<string>;
 
 // @public
 export interface SourceAttribution {
@@ -5461,6 +5508,9 @@ export function warnAboutReplacedShortcuts(before: Block, after: Block, loc: Sou
 
 // @internal
 export function widthOf(text: string, start?: number): number;
+
+// @internal
+export function withInlineUses(ast: Program, input: AddedPhases): Program;
 
 // @internal
 export function withLocalPlaces(body: BlockBody, other: BlockBody, file: string): BlockBody;

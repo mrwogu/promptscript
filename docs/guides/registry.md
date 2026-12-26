@@ -295,6 +295,37 @@ around the imported directory. A 73 MB monorepo where a full clone times out
 usually resolves in about a second. If the server does not support partial
 clones, PromptScript falls back to a plain shallow clone automatically.
 
+## Imports inside a Registry File
+
+A `.prs` file that is imported from a Git repository resolves its own `@use`, `@inherit`, `@extend` and `@override`, like a local file. Errors in these statements stop the compilation.
+
+```promptscript
+# standards/security.prs in the repository
+@meta { id: "security" syntax: "1.5.0" }
+
+@use ./base            # a file in the same folder of the repository
+@use ../shared/logging # a file elsewhere in the repository
+@use @company/quality  # a registry alias from the config of your project
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEcWDKwAmGasLgB6ODEYBXahCwBPKrV4RWvXDF7UYaZnCXNqygDqsAAiRiDewDcMS9zIGfMUq3-ZewyELm4AjBQArBQADD4AvpaWVnIyvBSSAEYYybzZObm8fBi8kLAaWjr8pLpgzFDCMNS8zGDaOLr6hsZYphasfInJFKlwOGIwwpJQzADmU5pT+byFxbowUDIA7q36pS1tBkYmZtl8ABSTjBhQvAC0vMIQcBhpsMJFprzkGMpT1MxyIgBKBJJXRWFhkITKSQARzklyUymOiz0MFmAiO8MyRV+JF2vBYrEg8yavGUfwaNGYACtZFgQDE6OhsHhECAMjI1PQmGwOFxWXwAMpyNDkCBjfjMPFEUjkNr-OC8LYwCi8AByzCwHzEmpJ5WEzHktn8WAgbDoixEvFYGuR+kuWsYAGsMFNlQlbPZgJZshBnK42ZkYG5vb5-IF-aEAGxRYNaXgkCCETQuLDUORB1hxawCISicQKr1xlh1FzINwABSgGEYMBwNTqDRzIjEwjcAF0QxwBHNSxWqzW67V6vxBM3xO3LFmrPp0RBGCa2AWQ7c+9Xa-XhzPU3OF6xYzF6YyQJhcPgwcwIawobD4SpOSAGATeXT+bwhSKoGLXnBJeVpWQSjTVgFSVFV1U1TBqB1Zo9QNOQjUEXdzVzK0bUKO0rkwJ0XTdawPUKQsfT9Nxz0va84U-bwQBDOA-EEcMQgoaNomouMEyTVgUzTDMpybPMJAcENixgXsQErNdBwbEdcxbCc4y7E1WCmUTxIHDdG1Hfi5KnLdFHnU1gMEuMVzE-t1yHBpdJ3Az93pNsGE4VNlHwf9ZXvBgADd6mMNh8GCekgA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
+- A relative path starts at the folder of the file. It cannot leave the repository, also not through a symlink.
+- Only files of the registry are read. A link to a place outside the repository, or to the Git data of the checkout, is an error when the file is needed. In a registry folder which is no Git checkout, a link cannot leave the folder. This holds for imports, folder imports, skills and their reference files. A link without a target is skipped in a folder import, with a warning.
+- A path like `@core/../../x`, which leaves the registry folder, is an error. A file of a registry folder cannot import a file of your project.
+- A registry folder inside your project which is no Git checkout follows the rules of project files: relative imports and links can reach the whole project, but cannot leave it.
+- An inline `@use` counts towards the limit of three levels, also across repositories.
+- A repository URL with `.`, `..`, an empty part or a backslash is refused.
+- Another repository is imported with its URL or with an alias from `promptscript.yaml` of your project. A config file in the registry repository is not read.
+- A namespace that is not an alias, like `@core/base`, is read from the registry root of the same repository and version: `<root>/@core/base.prs`. A version suffix is ignored, as for the configured registry. A missing file is an error.
+- The registry root is the `root` of a project alias of that repository which contains the importing file. Without such an alias it is the repository root.
+- `prs lock` pins the repositories that registry files import. In a project with a lockfile, an import that is not pinned is an error.
+- One repository has one version. A version which your project writes wins over the one of a registry file, see [prs lock](../reference/cli.md#prs-lock).
+
 ## Version Pinning
 
 Pin to a specific version for stability:
@@ -771,7 +802,13 @@ name. Such a lockfile now fails `prs compile` and `prs validate --strict` with
 
 ### Integrity Hashes
 
-The `dependencies` map pins each remote repository to an exact commit.
+The `dependencies` map pins each remote repository to an exact commit. The commit covers every file
+of a repository, such as the `scripts` of a skill. When the cached copy of a pinned repository has a
+changed or missing file, `prs compile` clones it again.
+
+The `references` map lists only the files of `references`. A skill that is read from the `@skills`
+folder of the default Git registry has no entries there.
+
 Registry-sourced files listed by `@skills.references` are recorded separately in
 the top-level `references` map using the repository URL, relative path, and
 locked version as the key. This applies to aliased imports and the default Git

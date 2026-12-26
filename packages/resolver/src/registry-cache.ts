@@ -1,6 +1,7 @@
+import { createHash, scryptSync } from 'node:crypto';
 import { mkdir, stat, writeFile, readFile, lstat } from 'node:fs/promises';
 import { join, resolve, relative } from 'node:path';
-import { cacheIdentity } from './git-url-utils.js';
+import { assertSafeRepoUrl, cacheIdentity } from './git-url-utils.js';
 
 interface CacheMeta {
   commit: string;
@@ -26,13 +27,40 @@ function validatePathComponent(component: string, label: string): void {
  */
 function cacheName(repoUrl: string): string {
   const { url, accountKey } = cacheIdentity(repoUrl);
-  const name = url.replace(/^(https?:\/\/|git@|git:\/\/)/, '').replace(':', '/');
+  assertSafeRepoUrl(url);
+  const address = url.replace(/^(https?:\/\/|git@|git:\/\/)/, '');
+  const path = address.replace(':', '/');
+  // A repository of another depth than host/owner/repo could lie in the checkout of another
+  // one, so it gets a folder of its own.
+  // Outside the scp form, a `:` is a port, which must not read like a path part.
+  const plain = url.startsWith('git@') || address === path;
+  const hostOwnerRepo =
+    plain && !/^(?:_nested|file)\//i.test(path) && /^[^/]+\/[^/]+\/[^/]+\/?$/.test(path);
+  // The address still tells a port from a path part.
+  const hashed = plain ? path : address;
+  const name = hostOwnerRepo
+    ? path
+    : `_nested/${createHash('sha256').update(hashed).digest('hex').slice(0, 16)}`;
   return accountKey ? `_${accountKey}/${name}` : name;
+}
+
+const tagListFiles = new Map<string, string>();
+
+/** The file name of a tag list: a key, so every repository has its own and its length is fixed. */
+function tagListFile(repoUrl: string): string {
+  const { url, accountKey = '' } = cacheIdentity(repoUrl);
+  const identity = `${accountKey} ${url}`;
+  let file = tagListFiles.get(identity);
+  if (file === undefined) {
+    file = `${scryptSync(identity, 'promptscript-tags', 16).toString('hex')}.json`;
+    tagListFiles.set(identity, file);
+  }
+  return file;
 }
 
 /**
  * Hierarchical cache for registry imports.
- * Layout: <baseDir>/registries/<host>/<owner>/<repo>/<version>/
+ * Layout: <baseDir>/repositories/<host>/<owner>/<repo>/<version>/
  * Separate from the existing GitCacheManager flat hash cache.
  */
 export class RegistryCache {
@@ -41,7 +69,8 @@ export class RegistryCache {
   getCachePath(repoUrl: string, version: string): string {
     const normalized = cacheName(repoUrl);
     validatePathComponent(version, 'version');
-    const result = join(this.baseDir, 'registries', normalized, version);
+    // The folder `registries` of older versions is not read.
+    const result = join(this.baseDir, 'repositories', normalized, version);
     // Verify the resolved path stays within baseDir
     const rel = relative(resolve(this.baseDir), resolve(result));
     if (rel.startsWith('..')) {
@@ -52,9 +81,10 @@ export class RegistryCache {
 
   async has(repoUrl: string, version: string): Promise<boolean> {
     try {
-      const metaPath = join(this.getCachePath(repoUrl, version), '.prs-registry-meta.json');
-      await stat(metaPath);
-      return true;
+      const cachePath = this.getCachePath(repoUrl, version);
+      await stat(join(cachePath, '.prs-registry-meta.json'));
+      // Without its own Git data, the folder is no checkout of the repository.
+      return (await lstat(join(cachePath, '.git'))).isDirectory();
     } catch {
       return false;
     }
@@ -114,8 +144,7 @@ export class RegistryCache {
   /** Get cached tag list for a repo (for semver range resolution) */
   async getTagsMeta(repoUrl: string): Promise<{ tags: string[]; fetchedAt: number } | null> {
     try {
-      const normalized = cacheName(repoUrl);
-      const metaPath = join(this.baseDir, 'meta', `${normalized.replace(/\//g, '-')}.json`);
+      const metaPath = join(this.baseDir, 'meta', tagListFile(repoUrl));
       const raw = await readFile(metaPath, 'utf-8');
       const parsed: unknown = JSON.parse(raw);
       return parsed as { tags: string[]; fetchedAt: number };
@@ -126,10 +155,9 @@ export class RegistryCache {
 
   /** Cache tag list for a repo */
   async setTagsMeta(repoUrl: string, tags: string[]): Promise<void> {
-    const normalized = cacheName(repoUrl);
     const metaDir = join(this.baseDir, 'meta');
     await mkdir(metaDir, { recursive: true });
-    const metaPath = join(metaDir, `${normalized.replace(/\//g, '-')}.json`);
+    const metaPath = join(metaDir, tagListFile(repoUrl));
     await writeFile(metaPath, JSON.stringify({ tags, fetchedAt: Date.now() }, null, 2));
   }
 }
