@@ -632,8 +632,9 @@ export function findSealedFileErrors(
       variables && message.includes("'content'")
         ? ` The sealed text has params, so keep ${variables} and the \`params\` there.`
         : '';
+    const where = sealedIn ? ` It is sealed in ${sealedIn}.` : '';
     return new ResolveError(
-      `${message}.${sealedIn && ` It is sealed in ${sealedIn}.`} Write the sealed value in this SKILL.md, or remove the file.${keep}`,
+      `${message}.${where} Write the sealed value in this SKILL.md, or remove the file.${keep}`,
       location
     );
   });
