@@ -1,3 +1,4 @@
+import { extname } from 'node:path';
 import {
   createOutputPlan,
   isPromptTarget,
@@ -38,7 +39,7 @@ function applyHeaderToOutput(output: FormatterOutput, header: string): void {
   const markerIndex = lines.findIndex((line) =>
     PROMPTSCRIPT_MARKERS.some((marker) => line.includes(marker))
   );
-  if (markerIndex !== -1) {
+  if (markerIndex !== -1 && takesFreeText(output.path)) {
     let insertionIndex = markerIndex + 1;
     if (lines[0] === '---') {
       const frontmatterEnd = lines.indexOf('---', 1);
@@ -53,6 +54,52 @@ function applyHeaderToOutput(output: FormatterOutput, header: string): void {
 
   for (const child of output.additionalFiles ?? []) {
     applyHeaderToOutput(child, header);
+  }
+}
+
+/**
+ * The header is free text, which Markdown holds. JSON, TOML, YAML and code files stay as the
+ * formatter wrote them. Plain rules files such as `.clinerules` carry no marker, so they never
+ * get the header.
+ */
+function takesFreeText(path: string): boolean {
+  return ['', '.md', '.mdc', '.txt'].includes(extname(path).toLowerCase());
+}
+
+/**
+ * Versions up to 1.29.1 wrote the header into JSON hook files, below the first hook
+ * command, which made them invalid. Takes exactly that block out, so that such a
+ * file can be read and written again. Any other content is returned as it is.
+ */
+export function withoutInjectedHeader(
+  path: string,
+  content: string,
+  header: string | undefined
+): string {
+  const block = header?.trim().split(/\r?\n/);
+  if (!block?.[0] || !path.endsWith('.json') || isJson(content)) return content;
+
+  const lines = content.split('\n');
+  const marker = lines.findIndex((line) =>
+    PROMPTSCRIPT_MARKERS.some((pattern) => line.includes(pattern))
+  );
+  if (marker === -1) return content;
+  const injected = ['', ...block];
+  const found = injected.every(
+    (line, index) => lines[marker + 1 + index]?.replace(/\r$/, '') === line
+  );
+  if (!found) return content;
+  lines.splice(marker + 1, injected.length);
+  const repaired = lines.join('\n');
+  return isJson(repaired) ? repaired : content;
+}
+
+function isJson(content: string): boolean {
+  try {
+    JSON.parse(content.replace(/^\uFEFF/, ''));
+    return true;
+  } catch {
+    return false;
   }
 }
 

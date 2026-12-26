@@ -97,7 +97,8 @@ async function compareOutput(
   output: FormatterOutput,
   outputRoot: string,
   showFull: boolean,
-  pager: Pager
+  pager: Pager,
+  header: string | undefined
 ): Promise<boolean> {
   const outputPath = resolve(outputRoot, output.path);
   const newContent = output.content;
@@ -114,7 +115,7 @@ async function compareOutput(
   // File exists - compare content (strip markers to ignore timestamp-only changes)
   const existingContent = await readFile(outputPath, 'utf-8');
   const existingStripped = stripMarkers(existingContent);
-  const plannedContent = getPlannedContent(output, existingContent).content;
+  const plannedContent = getPlannedContent(output, existingContent, header).content;
   const newStripped = stripMarkers(plannedContent);
 
   if (existingStripped === newStripped) {
@@ -325,6 +326,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         outputRoot,
         entryPath,
         outputs: finalized.outputs,
+        header: config.output?.header,
         warnings: [
           ...result.warnings,
           ...finalized.warnings.map((message) => ({
@@ -357,7 +359,13 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
 
     // Compare outputs with existing files
     for (const output of finalized.outputs.values()) {
-      const hasChanges = await compareOutput(output, outputRoot, showFull, pager);
+      const hasChanges = await compareOutput(
+        output,
+        outputRoot,
+        showFull,
+        pager,
+        config.output?.header
+      );
       if (hasChanges) {
         hasDiff = true;
       }
