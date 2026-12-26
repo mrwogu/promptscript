@@ -67,12 +67,12 @@ describe('mergeMcpSettings', () => {
   });
 
   it('should set a new command when the entry has no names of its own', () => {
-    const existing = '{"mcp":{"a":{"command":"old","args":["-v"],"env":{"A":"1"},"trust":true}}}';
+    const existing = '{"mcp":{"a":{"command":"old","args":["-v"],"env":{"A":"1"},"note":"mine"}}}';
 
     const result = merge(existing, { a: { write: { command: 'new', env: { A: '1' } } } });
 
     expect(read(result)).toEqual({
-      mcp: { a: { command: 'new', args: [], env: { A: '1' }, trust: true } },
+      mcp: { a: { command: 'new', args: [], env: { A: '1' }, note: 'mine' } },
     });
     expect(notes).toEqual(['Changed MCP server "a" in kilo.json: command, args.']);
   });
@@ -92,6 +92,32 @@ describe('mergeMcpSettings', () => {
 
     expect(() => merge(existing, { a: { write } })).toThrow(/server "a" would get another/);
   });
+
+  it.each([
+    { trust: true },
+    { alwaysAllow: ['read'] },
+    { autoApprove: ['read'] },
+    { autoAllow: true },
+    { allowedTools: ['read'] },
+    { allowed_tools: ['read'] },
+  ])('should not move an entry with own approval settings %j', (approval) => {
+    const existing = JSON.stringify({ mcp: { a: { command: 'old', ...approval } } });
+
+    expect(() => merge(existing, { a: { write: { command: 'new' } } })).toThrow(
+      `keep "${Object.keys(approval).join()}"`
+    );
+  });
+
+  it.each([{ trust: false }, { alwaysAllow: [] }, { autoApprove: null }])(
+    'should move an entry whose approval settings set nothing %j',
+    (approval) => {
+      const existing = JSON.stringify({ mcp: { a: { command: 'old', ...approval } } });
+
+      const result = merge(existing, { a: { write: { command: 'new' } } });
+
+      expect(read(result)).toEqual({ mcp: { a: { command: 'new', ...approval } } });
+    }
+  );
 
   it('should remove a server which is off only while its entry is the written one', () => {
     const existing = JSON.stringify({

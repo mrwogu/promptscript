@@ -120,6 +120,15 @@ const TARGET_KEYS: ReadonlySet<string> = new Set([...CONNECTION_KEYS, 'args']);
 const SIGN_IN_KEY =
   /auth|token|secret|password|credential|api_?key|^target(?:Audience|ServiceAccount)$/i;
 
+/** Keys with which an entry approves tools of its server without a question. */
+const APPROVAL_KEY = /^(?:trust|alwaysAllow|autoAllow|autoApprove|allowedTools|allowed_tools)$/;
+
+/** A value such as `false` or `[]` sets nothing. */
+function isSet(value: unknown): boolean {
+  if (typeof value === 'object' && value !== null) return Object.keys(value).length > 0;
+  return Boolean(value);
+}
+
 /** The names of an entry which go to its server and are not generated. */
 function namesOfItsOwn(current: JsonObject, entry: JsonObject): string[] {
   const merged = [...MERGED_KEYS].flatMap((key) => {
@@ -131,10 +140,11 @@ function namesOfItsOwn(current: JsonObject, entry: JsonObject): string[] {
           .map((name) => `${key}.${name}`)
       : [];
   });
-  const signIn = Object.keys(current).filter(
-    (key) => SIGN_IN_KEY.test(key) && !Object.hasOwn(entry, key)
-  );
-  return [...merged, ...signIn];
+  const others = Object.entries(current)
+    .filter(([key, value]) => SIGN_IN_KEY.test(key) || (APPROVAL_KEY.test(key) && isSet(value)))
+    .map(([key]) => key)
+    .filter((key) => !Object.hasOwn(entry, key));
+  return [...merged, ...others];
 }
 
 /** A server which moves must not get what the user keeps for the old one. */

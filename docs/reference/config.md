@@ -679,7 +679,8 @@ and without `output.manifest`:
 - The command stops before it writes anything when the file is not valid JSON
   or has a key of a server twice, when an entry there connects another way
   (`command` or `url`), or when a change would remove a comment. A server entry
-  with own `env` or `headers` is not moved to another address or command:
+  with own `env`, `headers` or approval settings is not moved to another address
+  or command:
   `prs compile` stops, also with `--force`, and you edit the entry by hand.
 
 Cline, Goose and OpenHands document no project MCP file, so no file is written
