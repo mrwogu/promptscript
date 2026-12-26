@@ -175,7 +175,8 @@ export function EnvVarsPanel() {
             <code className="text-gray-400">${'{VAR}'}</code> or{' '}
             <code className="text-gray-400">${'{VAR:-default}'}</code> in your PRS files.
             <br />
-            <strong>Note:</strong> Do not use real secrets.
+            <strong>Note:</strong> Do not use real secrets. The values are part of the share link
+            and of the copy which this browser keeps.
           </p>
         </div>
 

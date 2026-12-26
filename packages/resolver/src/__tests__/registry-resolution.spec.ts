@@ -2389,11 +2389,20 @@ describe('Resolver — registry marker handling', () => {
       },
     });
 
+    const getCachePath = vi.spyOn(RegistryCache.prototype, 'getCachePath');
+
     await resolver.resolve(prsFile);
 
+    const url = 'https://github.com/acme/prs-standards.git';
+    expect(new Set(getCachePath.mock.calls.map(([, version]) => version))).toEqual(
+      new Set(['main'])
+    );
+    getCachePath.mockRestore();
+    // The clone is made next to the folder of the version
+    const parent = dirname(new RegistryCache(cacheDir).getCachePath(url, 'main'));
     expect(mockGit.clone).toHaveBeenCalledWith(
-      'https://github.com/acme/prs-standards.git',
-      new RegistryCache(cacheDir).getCachePath('https://github.com/acme/prs-standards.git', 'main'),
+      url,
+      expect.stringContaining(join(parent, '.prs-new-')),
       ['--depth=1', '--branch=main', '--single-branch']
     );
   });

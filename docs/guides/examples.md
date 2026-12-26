@@ -200,8 +200,8 @@ ForgeCode, Hermes, Jules, Kimi, MiMo, Mux, Neovate, Prompt Text, Qoder, Roo, War
 Zed.
 
 No target writes skill files in `simple` mode. Claude Code and GitHub Copilot write them
-in `full` mode, which is their default. Cursor and Grok write them only in `full` mode,
-which you set in `promptscript.yaml`.
+in `full` mode, which is their default, and so does Grok. Cursor writes them only in
+`full` mode, which you set in `promptscript.yaml`.
 
 ## Multiple Examples
 

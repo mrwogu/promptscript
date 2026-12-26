@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, scryptSync } from 'node:crypto';
 import { mkdir, stat, writeFile, readFile, lstat } from 'node:fs/promises';
 import { join, resolve, relative } from 'node:path';
 import { assertSafeRepoUrl, cacheIdentity } from './git-url-utils.js';
@@ -44,6 +44,56 @@ function cacheName(repoUrl: string): string {
   return accountKey ? `_${accountKey}/${name}` : name;
 }
 
+const tagListFiles = new Map<string, string>();
+
+/** The file name of a tag list: a key, so every repository has its own and its length is fixed. */
+function tagListFile(repoUrl: string): string {
+  const { url, accountKey = '' } = cacheIdentity(repoUrl);
+  const identity = `${accountKey} ${url}`;
+  let file = tagListFiles.get(identity);
+  if (file === undefined) {
+    file = `${scryptSync(identity, 'promptscript-tags', 16).toString('hex')}.json`;
+    tagListFiles.set(identity, file);
+  }
+  return file;
+}
+
+/** The file which the cache writes into the folder of each checkout. */
+export const CACHE_METADATA_FILE = '.prs-registry-meta.json';
+
+/** Whether a folder is a complete checkout of the cache. */
+export async function isRegistryCheckout(folder: string): Promise<boolean> {
+  try {
+    await stat(join(folder, CACHE_METADATA_FILE));
+    // Without its own Git data, the folder is no checkout of the repository.
+    return (await lstat(join(folder, '.git'))).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** Record the commit of a checkout in its folder. */
+export async function writeRegistryMeta(folder: string, commit: string): Promise<void> {
+  const metaPath = join(folder, CACHE_METADATA_FILE);
+
+  // Reject symlinks: a cloned repo could contain .prs-registry-meta.json as a
+  // symlink to an arbitrary host path, causing this write to overwrite that target.
+  try {
+    const statResult = await lstat(metaPath);
+    if (statResult.isSymbolicLink()) {
+      throw new Error(
+        `Refusing to write metadata: ${metaPath} is a symlink (possible supply-chain attack)`
+      );
+    }
+  } catch (err) {
+    // ENOENT is expected when no meta file exists yet
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+  }
+
+  const meta: CacheMeta = { commit, cachedAt: Date.now() };
+  await writeFile(metaPath, JSON.stringify(meta, null, 2));
+}
+
 /**
  * Hierarchical cache for registry imports.
  * Layout: <baseDir>/repositories/<host>/<owner>/<repo>/<version>/
@@ -67,10 +117,7 @@ export class RegistryCache {
 
   async has(repoUrl: string, version: string): Promise<boolean> {
     try {
-      const cachePath = this.getCachePath(repoUrl, version);
-      await stat(join(cachePath, '.prs-registry-meta.json'));
-      // Without its own Git data, the folder is no checkout of the repository.
-      return (await lstat(join(cachePath, '.git'))).isDirectory();
+      return await isRegistryCheckout(this.getCachePath(repoUrl, version));
     } catch {
       return false;
     }
@@ -79,24 +126,7 @@ export class RegistryCache {
   async set(repoUrl: string, version: string, commit: string): Promise<string> {
     const cachePath = this.getCachePath(repoUrl, version);
     await mkdir(cachePath, { recursive: true });
-    const metaPath = join(cachePath, '.prs-registry-meta.json');
-
-    // Reject symlinks: a cloned repo could contain .prs-registry-meta.json as a
-    // symlink to an arbitrary host path, causing this write to overwrite that target.
-    try {
-      const statResult = await lstat(metaPath);
-      if (statResult.isSymbolicLink()) {
-        throw new Error(
-          `Refusing to write metadata: ${metaPath} is a symlink (possible supply-chain attack)`
-        );
-      }
-    } catch (err) {
-      // ENOENT is expected when no meta file exists yet
-      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-    }
-
-    const meta: CacheMeta = { commit, cachedAt: Date.now() };
-    await writeFile(metaPath, JSON.stringify(meta, null, 2));
+    await writeRegistryMeta(cachePath, commit);
     return cachePath;
   }
 
@@ -106,7 +136,7 @@ export class RegistryCache {
       return false;
     }
     try {
-      const metaPath = join(this.getCachePath(repoUrl, version), '.prs-registry-meta.json');
+      const metaPath = join(this.getCachePath(repoUrl, version), CACHE_METADATA_FILE);
       const raw = await readFile(metaPath, 'utf-8');
       const parsed: unknown = JSON.parse(raw);
       const meta = parsed as CacheMeta;
@@ -118,7 +148,7 @@ export class RegistryCache {
 
   async getMeta(repoUrl: string, version: string): Promise<CacheMeta | null> {
     try {
-      const metaPath = join(this.getCachePath(repoUrl, version), '.prs-registry-meta.json');
+      const metaPath = join(this.getCachePath(repoUrl, version), CACHE_METADATA_FILE);
       const raw = await readFile(metaPath, 'utf-8');
       const parsed: unknown = JSON.parse(raw);
       return parsed as CacheMeta;
@@ -130,8 +160,7 @@ export class RegistryCache {
   /** Get cached tag list for a repo (for semver range resolution) */
   async getTagsMeta(repoUrl: string): Promise<{ tags: string[]; fetchedAt: number } | null> {
     try {
-      const normalized = cacheName(repoUrl);
-      const metaPath = join(this.baseDir, 'meta', `${normalized.replace(/\//g, '-')}.json`);
+      const metaPath = join(this.baseDir, 'meta', tagListFile(repoUrl));
       const raw = await readFile(metaPath, 'utf-8');
       const parsed: unknown = JSON.parse(raw);
       return parsed as { tags: string[]; fetchedAt: number };
@@ -142,10 +171,9 @@ export class RegistryCache {
 
   /** Cache tag list for a repo */
   async setTagsMeta(repoUrl: string, tags: string[]): Promise<void> {
-    const normalized = cacheName(repoUrl);
     const metaDir = join(this.baseDir, 'meta');
     await mkdir(metaDir, { recursive: true });
-    const metaPath = join(metaDir, `${normalized.replace(/\//g, '-')}.json`);
+    const metaPath = join(metaDir, tagListFile(repoUrl));
     await writeFile(metaPath, JSON.stringify({ tags, fetchedAt: Date.now() }, null, 2));
   }
 }

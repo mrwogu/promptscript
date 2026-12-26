@@ -185,3 +185,28 @@ export function collectSkillResourcePaths(paths: Iterable<string>): Map<string, 
   }
   return resources;
 }
+
+const PLAIN_RULES = /(?:^|\/)\.(?:clinerules|goosehints|roorules|cursorrules)$/;
+
+const MARKED_TOML = /(?:^|\/)\.openhands\/mcp_config\.toml$/;
+
+/**
+ * Whether a path is a Markdown or text rules file without a `.md` extension,
+ * which takes the same marker as a Markdown file.
+ *
+ * @param path - Output path or absolute path of the file
+ * @internal Used by the compiler and the CLI.
+ */
+export function isPlainRulesPath(path: string): boolean {
+  return PLAIN_RULES.test(path.replaceAll('\\', '/'));
+}
+
+/**
+ * Whether a path is a TOML file which only PromptScript writes, marked on its first line.
+ *
+ * @param path - Output path or absolute path of the file
+ * @internal Used by the compiler and the CLI.
+ */
+export function isMarkedTomlPath(path: string): boolean {
+  return MARKED_TOML.test(path.replaceAll('\\', '/'));
+}

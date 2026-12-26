@@ -1245,7 +1245,12 @@ skills]` installs only generated agent and skill directories into the global
 root. Protected personal files such as `~/.factory/AGENTS.md` are never
 written, and resource-only runs skip managed cleanup.
 
-`markers` sets the comment that marks a generated Markdown file:
+`markers` sets the comment that marks a generated Markdown file. The rules files
+`.clinerules`, `.goosehints`, `.roorules` and `.cursorrules` take the same
+comment, and `.openhands/mcp_config.toml` starts with a
+`# promptscript-generated:` line. `header` is not added to a TOML file. JSON
+files have no place for a comment: with `manifest` on, compile knows them from
+the manifest.
 
 - `timestamp` (default) writes the generation time, for example
   `<!-- PromptScript 2026-11-03T10:00:00.000Z | source: ... -->`. When the
@@ -1277,6 +1282,17 @@ also finds stale files. Hook files that PromptScript merges with your own
 entries are not listed; managed cleanup handles them. After the manifest is
 turned on or lost, `prs compile` can ask for `--force` for a skill resource that
 differs from the new output.
+
+JSON files, such as the MCP files `.mcp.json`, `.codex/mcp.json`,
+`.factory/mcp.json`, `.gemini/mcp_config.json` and `.vscode/mcp.json`, cannot
+carry a marker. Prompt bundles and hook settings files are different: a bundle
+is known by its `$schema` line, and hooks are merged into a settings file. For
+other JSON files, without the manifest, `prs compile` cannot tell if it
+generated one, so it does not overwrite one whose content differs. Set
+`output.manifest: true` to let it rewrite its own files. Turned on before a
+change, it needs no `--force`: the unchanged file is recorded. For a file which
+already differs, save the edits you made to it, delete that file and run
+`prs compile`.
 
 The manifest also tells the bundled `promptscript` skill apart from a skill of
 your own. A target such as `codex` writes it into the universal directory, and

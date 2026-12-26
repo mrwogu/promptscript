@@ -24,8 +24,15 @@ async function compile(
 afterEach(removeTempProjects);
 
 describe('userInvocable: false with the grok target', () => {
-  it('should not warn for grok without a version, which writes no skill files', async () => {
+  it('should warn for grok without a version, which writes the full output', async () => {
     const { shared, warnings } = await compile([{ name: 'grok' }]);
+
+    expect(shared).toContain('user-invocable: false');
+    expect(warnings).toHaveLength(1);
+  });
+
+  it('should not warn for grok with version simple, which writes no skill files', async () => {
+    const { shared, warnings } = await compile([{ name: 'grok', config: { version: 'simple' } }]);
 
     expect(shared).toBeUndefined();
     expect(warnings).toEqual([]);
@@ -42,6 +49,6 @@ describe('userInvocable: false with the grok target', () => {
     const { shared, warnings } = await compile([{ name: 'claude' }, { name: 'grok' }]);
 
     expect(shared).toContain('user-invocable: false');
-    expect(warnings).toEqual([]);
+    expect(warnings).toHaveLength(1);
   });
 });
