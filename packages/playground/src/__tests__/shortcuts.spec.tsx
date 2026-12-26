@@ -1,18 +1,21 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { App } from '../App';
+import { ExampleGallery } from '../components/ExampleGallery';
 import { usePlaygroundStore } from '../store';
 
 const compile = vi.fn();
 const share = vi.fn();
 const save = vi.fn();
+const connect = vi.fn();
+const connection = { status: 'connected' };
 
 vi.mock('../hooks/useServerConnection', () => ({
   useServerConnection: () => ({
-    status: 'connected',
+    status: connection.status,
     serverHost: '127.0.0.1:3000',
     error: null,
-    connect: vi.fn(),
+    connect,
     disconnect: vi.fn(),
     onFileEvent: vi.fn(),
   }),
@@ -77,5 +80,57 @@ describe('keyboard shortcuts', () => {
 
     expect(usePlaygroundStore.getState().saved).toBeNull();
     expect(usePlaygroundStore.getState().fileErrors).toEqual({});
+  });
+
+  describe('with text which did not reach the disk', () => {
+    beforeEach(() => {
+      connection.status = 'disconnected';
+      const { setFiles, fileId, markUnsent } = usePlaygroundStore.getState();
+      setFiles([{ path: 'a.prs', content: 'typed' }]);
+      markUnsent(fileId('a.prs'));
+    });
+
+    afterEach(() => {
+      connection.status = 'connected';
+      vi.restoreAllMocks();
+    });
+
+    const leave = (): boolean => fireEvent(window, new Event('beforeunload', { cancelable: true }));
+
+    it('asks before the page closes', () => {
+      render(<App />);
+      expect(leave()).toBe(false);
+
+      usePlaygroundStore.getState().setFiles([{ path: 'a.prs', content: 'other' }]);
+
+      expect(leave()).toBe(true);
+    });
+
+    it.each([
+      ['connects', true, 1],
+      ['stays', false, 0],
+    ])('asks before another server, and %s', (_, answer, calls) => {
+      const ask = vi.spyOn(window, 'confirm').mockReturnValue(answer);
+      render(<App />);
+
+      fireEvent.click(screen.getByText('Connect to local server'));
+      fireEvent.click(screen.getByText('Connect'));
+
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(connect).toHaveBeenCalledTimes(calls);
+    });
+
+    it('asks before an example', () => {
+      const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      render(<ExampleGallery />);
+      const example = screen.getAllByRole('button').find((b) => b.textContent!.length > 20)!;
+
+      fireEvent.click(example);
+      expect(usePlaygroundStore.getState().files[0]!.content).toBe('typed');
+
+      ask.mockReturnValue(true);
+      fireEvent.click(example);
+      expect(usePlaygroundStore.getState().files[0]!.content).not.toBe('typed');
+    });
   });
 });

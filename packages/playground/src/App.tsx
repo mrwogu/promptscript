@@ -15,8 +15,9 @@ import { useCompiler } from './hooks/useCompiler';
 import { useUrlState } from './hooks/useUrlState';
 import { useServerConnection } from './hooks/useServerConnection';
 import { useLocalFiles } from './hooks/useLocalFiles';
-import { usePlaygroundStore, selectShowFileTree } from './store';
+import { usePlaygroundStore, selectShowFileTree, selectUnsentPaths } from './store';
 import { hasFlag, setFlag } from './utils/flags';
+import { mayReplaceFiles } from './utils/unsent';
 
 function PlaygroundLayout() {
   // Initialize compiler hook
@@ -76,6 +77,22 @@ function PlaygroundLayout() {
       window.history.replaceState(null, '', url.toString());
     }
   }, [serverHost, status]);
+
+  const handleConnect = useCallback(
+    (host: string) => {
+      if (mayReplaceFiles()) void connect(host);
+    },
+    [connect]
+  );
+
+  // Text on its way to the disk is lost when the page goes, and there is no local copy of it
+  useEffect(() => {
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (selectUnsentPaths(usePlaygroundStore.getState()).length > 0) e.preventDefault();
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, []);
 
   const handleDisconnect = useCallback(() => {
     disconnect();
@@ -144,7 +161,7 @@ function PlaygroundLayout() {
         status={status}
         serverHost={serverHost}
         error={error}
-        onConnect={connect}
+        onConnect={handleConnect}
         onDisconnect={handleDisconnect}
       />
       <NoticeBar />

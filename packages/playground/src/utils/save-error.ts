@@ -1,5 +1,6 @@
 import { usePlaygroundStore } from '../store';
-import { FileChangeError, isClosed, type ChangeFailure } from '../providers/file-provider';
+import { FileChangeError, type ChangeFailure, type FileProvider } from '../providers/file-provider';
+import { isShown } from './disk-sync';
 
 const REASONS: Record<ChangeFailure, (detail: string) => string> = {
   unreachable: () => 'The server is not reachable.',
@@ -8,6 +9,8 @@ const REASONS: Record<ChangeFailure, (detail: string) => string> = {
   missing: () => 'The file is not on the disk.',
   failed: (detail) => `The request failed: ${detail}.`,
 };
+
+export const ONLY_IN_BROWSER = 'The change is only in the browser.';
 
 function reasonOf(error: unknown): string {
   return error instanceof FileChangeError
@@ -20,12 +23,16 @@ export function reportFailure(
   path: string,
   action: string,
   error: unknown,
-  consequence: string
+  consequence: string,
+  provider?: FileProvider
 ): void {
-  // The page has moved on, what an ended connection says does not concern it
-  if (isClosed(error)) return;
   console.error(`Failed to sync ${action} to server:`, error);
+  // The page can have a file with this name from another project by now
+  const isGone = provider !== undefined && !isShown(provider);
+  const name = isGone ? `${path} on ${provider.host}` : path;
+  const left =
+    isGone && consequence === ONLY_IN_BROWSER ? 'The change is not on its disk.' : consequence;
   usePlaygroundStore
     .getState()
-    .setFileError(path, `Could not ${action} ${path}. ${reasonOf(error)} ${consequence}`);
+    .setFileError(name, `Could not ${action} ${name}. ${reasonOf(error)} ${left}`);
 }

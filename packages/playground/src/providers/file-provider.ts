@@ -13,9 +13,10 @@ export interface FileProvider {
   createFile(path: string, content: string): Promise<void>;
   deleteFile(path: string): Promise<void>;
   readonly isReadOnly: boolean;
-  /** The connection which this provider stands for has ended. */
+  /** The server which it talks to. */
+  readonly host?: string;
+  /** The page has the files of another connection now. Changes still reach this server. */
   readonly isClosed?: boolean;
-  /** Do not pass on any answer which still comes. */
   close?(): void;
 }
 
@@ -32,9 +33,4 @@ export class FileChangeError extends PSError {
     super(message, 'FILE_CHANGE');
     this.name = 'FileChangeError';
   }
-}
-
-/** Whether the request belongs to a connection which has ended. */
-export function isClosed(error: unknown): boolean {
-  return (error as Error).name === 'AbortError';
 }

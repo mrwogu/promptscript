@@ -57,6 +57,7 @@ export interface DeletedFile {
   file: FileState;
   index: number;
   wasEntry: boolean;
+  id: number;
 }
 
 export interface PlaygroundState {
@@ -69,6 +70,10 @@ export interface PlaygroundState {
   /** The `prs serve` host which the files came from, null for a project of the browser */
   server: string | null;
   deleted: DeletedFile | null;
+  /** A number for each file by path, which stays through renames */
+  fileIds: Record<string, number>;
+  /** Files by id whose text was sent to the server and is not on its disk yet. */
+  unsent: Record<number, number>;
 
   // Compilation
   isCompiling: boolean;
@@ -104,6 +109,11 @@ export interface PlaygroundState {
   /** Null content means that the file is not on the disk. */
   markSaved: (path: string, content: string | null) => void;
   setFileError: (path: string, message: string | null) => void;
+  fileId: (path: string) => number;
+  /** The text of the file is on its way. Returns the number of this send. */
+  markUnsent: (id: number) => number;
+  /** The send has worked, and so has everything which was asked before it. */
+  markSent: (id: number, send: number) => void;
   setEntryFile: (path: string) => void;
   renameFile: (oldPath: string, newPath: string) => void;
   setFiles: (files: FileState[]) => void;
@@ -248,6 +258,9 @@ function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T
   return Object.fromEntries(Object.entries(record).filter(([name]) => name !== key));
 }
 
+let lastId = 0;
+let lastSend = 0;
+
 export const usePlaygroundStore = create<PlaygroundState>((set, get) => ({
   // Initial state
   files: [{ path: 'project.prs', content: DEFAULT_FILE }],
@@ -256,6 +269,8 @@ export const usePlaygroundStore = create<PlaygroundState>((set, get) => ({
   entryFile: null,
   server: null,
   deleted: null,
+  fileIds: { 'project.prs': 0 },
+  unsent: {},
   isCompiling: false,
   compileResult: null,
   lastCompileTime: null,
@@ -288,6 +303,7 @@ export const usePlaygroundStore = create<PlaygroundState>((set, get) => ({
         files: [...state.files, { path, content }],
         openTabs: [...state.openTabs, path],
         activeFile: path,
+        fileIds: { ...state.fileIds, [path]: ++lastId },
       };
     }),
 
@@ -304,14 +320,17 @@ export const usePlaygroundStore = create<PlaygroundState>((set, get) => ({
         openTabs: newTabs,
         activeFile: newActiveFile,
         entryFile: state.entryFile === path ? null : state.entryFile,
+        fileIds: withoutKey(state.fileIds, path),
       };
     }),
 
   removeFile: (path) => {
-    const { files, entryFile, deleteFile } = get();
+    const { files, entryFile, deleteFile, fileId } = get();
     const index = files.findIndex((f) => f.path === path);
     if (index === -1 || files.length === 1) return;
-    set({ deleted: { file: files[index]!, index, wasEntry: entryFile === path } });
+    set({
+      deleted: { file: files[index]!, index, wasEntry: entryFile === path, id: fileId(path) },
+    });
     deleteFile(path);
   },
 
@@ -330,6 +349,7 @@ export const usePlaygroundStore = create<PlaygroundState>((set, get) => ({
         openTabs: [...state.openTabs, deleted.file.path],
         activeFile: deleted.file.path,
         entryFile: deleted.wasEntry ? deleted.file.path : state.entryFile,
+        fileIds: { ...state.fileIds, [deleted.file.path]: deleted.id },
         deleted: rest,
       };
     }),
@@ -349,6 +369,28 @@ export const usePlaygroundStore = create<PlaygroundState>((set, get) => ({
       return { fileErrors: message === null ? rest : { ...rest, [path]: message } };
     }),
 
+  fileId: (path) => {
+    const known = get().fileIds[path];
+    if (known !== undefined) return known;
+    const id = ++lastId;
+    set((state) => ({ fileIds: { ...state.fileIds, [path]: id } }));
+    return id;
+  },
+
+  markUnsent: (id) => {
+    const send = ++lastSend;
+    set((state) => ({ unsent: { ...state.unsent, [id]: send } }));
+    return send;
+  },
+
+  markSent: (id, send) =>
+    set((state) => {
+      const last = state.unsent[id];
+      return last === undefined || last > send
+        ? {}
+        : { unsent: withoutKey(state.unsent, String(id)) };
+    }),
+
   setEntryFile: (path) =>
     set((state) => ({
       entryFile: path,
@@ -356,13 +398,16 @@ export const usePlaygroundStore = create<PlaygroundState>((set, get) => ({
       activeFile: path,
     })),
 
-  renameFile: (oldPath, newPath) =>
+  renameFile: (oldPath, newPath) => {
+    const id = get().fileId(oldPath);
     set((state) => ({
       files: state.files.map((f) => (f.path === oldPath ? { ...f, path: newPath } : f)),
       openTabs: state.openTabs.map((t) => (t === oldPath ? newPath : t)),
       activeFile: state.activeFile === oldPath ? newPath : state.activeFile,
       entryFile: state.entryFile === oldPath ? newPath : state.entryFile,
-    })),
+      fileIds: { ...withoutKey(state.fileIds, oldPath), [newPath]: id },
+    }));
+  },
 
   setFiles: (files) =>
     set({
@@ -372,6 +417,8 @@ export const usePlaygroundStore = create<PlaygroundState>((set, get) => ({
       entryFile: null,
       server: null,
       deleted: null,
+      fileIds: Object.fromEntries(files.map((f) => [f.path, ++lastId])),
+      unsent: {},
     }),
 
   setServer: (server) => set({ server }),
@@ -497,8 +544,23 @@ export const selectShowFileTree = (state: PlaygroundState): boolean =>
 export const selectIsUnsaved =
   (path: string) =>
   (state: PlaygroundState): boolean =>
-    state.saved !== null &&
-    state.files.some((f) => f.path === path && f.content !== state.saved?.[path]);
+    state.files.some(
+      (f) =>
+        f.path === path &&
+        // After Disconnect only what was sent and did not arrive counts
+        (state.saved === null
+          ? Object.hasOwn(state.unsent, state.fileIds[path] ?? -1)
+          : f.content !== state.saved[path])
+    );
+
+/** The files whose text was sent to the server and is not on its disk. */
+export const selectUnsentPaths = (state: PlaygroundState): string[] =>
+  state.files
+    .map((f) => f.path)
+    .filter(
+      (path) =>
+        Object.hasOwn(state.unsent, state.fileIds[path] ?? -1) && selectIsUnsaved(path)(state)
+    );
 
 export const selectFilesAsMap = (state: PlaygroundState) => {
   const map: Record<string, string> = {};
