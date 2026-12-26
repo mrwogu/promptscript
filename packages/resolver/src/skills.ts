@@ -35,24 +35,22 @@ import {
   type SkillSeal,
   isNodeOfType,
   textField,
-} from '@promptscript/core';
-import type {
-  Logger,
-  Program,
-  Block,
-  BlockEntry,
-  MixedContent,
-  BlockContent,
-  ObjectContent,
-  Value,
-  TextContent,
-  ParamDefinition,
-  ParamType,
-  SkillContractField,
-  SourceLocation,
-  BlockBody,
-  ValueNode,
-  TextPart,
+  type Logger,
+  type Program,
+  type Block,
+  type BlockEntry,
+  type MixedContent,
+  type BlockContent,
+  type ObjectContent,
+  type Value,
+  type TextContent,
+  type ParamDefinition,
+  type ParamType,
+  type SkillContractField,
+  type SourceLocation,
+  type BlockBody,
+  type ValueNode,
+  type TextPart,
 } from '@promptscript/core';
 import type { SkillOwners } from './skill-owners.js';
 import { bodyLoc, makeObjectContent } from './ast-factory.js';
@@ -2987,7 +2985,7 @@ function sealChange(
     );
   // Each file is asked for its own seal, so the error names only those of the property
   const text = (seal: SkillSeal): string | undefined => errors(seal.sealed, '')[0]?.message;
-  const [first] = seals.filter((seal) => text(seal) !== undefined);
+  const first = seals.find((seal) => text(seal) !== undefined);
   if (!first) return undefined;
   const files = seals.filter((seal) => text(seal) === text(first)).map(({ file: by }) => shown(by));
   return errors(first.sealed, [...new Set(files)].join(' and '))[0];
@@ -3250,6 +3248,34 @@ async function projectSkillFile(
   return isSource ? universalCandidate : null;
 }
 
+/**
+ * Whether a sealed content which an imported file of the project has stays, so a merge compares no
+ * value of the SKILL.md with it. A skill without one takes it from the SKILL.md.
+ */
+function keepsSealedContent(
+  skillName: string,
+  skill: Record<string, Value>,
+  { options, picked }: NativeSkillPass
+): boolean {
+  return (
+    options.isReadAgain === true &&
+    skill['sealed'] !== undefined &&
+    skill['content'] !== undefined &&
+    skillName !== picked
+  );
+}
+
+/**
+ * Whether a skill of the project needs no file before the project reads its own. Only a seal needs
+ * what the library has, and the registry gives nothing to a skill of the project.
+ */
+function waitsForProjectFile(
+  skill: Record<string, Value>,
+  { isLibraryStep }: NativeSkillPass
+): boolean {
+  return skill['sealed'] === undefined || (!isLibraryStep && nativeSkillFile(skill) === null);
+}
+
 /** The SKILL.md to read for a skill, which may not exist. */
 async function placeOfSkillFile(
   skillName: string,
@@ -3261,13 +3287,7 @@ async function placeOfSkillFile(
     const isRegistry = path === registryCandidate;
     return { path, isRegistry, isProjectFile: isProjectFile && !isRegistry };
   };
-  // A sealed content which an imported file of the project has stays, so a merge compares no
-  // value of the SKILL.md with it. A skill without one takes it from the SKILL.md.
-  const keepsContent =
-    pass.options.isReadAgain === true &&
-    skill['sealed'] !== undefined &&
-    skill['content'] !== undefined &&
-    skillName !== pass.picked;
+  const keepsContent = keepsSealedContent(skillName, skill, pass);
   if (pass.isSkillsDir) {
     const beside = resolve(dirname(pass.sourceFile), skillName, 'SKILL.md');
     // A file in the skills folder of the project has a SKILL.md of the project beside it
@@ -3279,10 +3299,7 @@ async function placeOfSkillFile(
   if (projectFile) {
     const isReadLater = (pass.isLibraryStep && skillName !== pass.picked) || keepsContent;
     if (!isReadLater) return place(projectFile, true);
-    // The project reads its file later. Until then a seal needs what the library has, and the
-    // registry gives nothing to a skill of the project.
-    if (skill['sealed'] === undefined) return undefined;
-    if (!pass.isLibraryStep && nativeSkillFile(skill) === null) return undefined;
+    if (waitsForProjectFile(skill, pass)) return undefined;
   }
   // A skill already read from a SKILL.md (for example by an inherited
   // project) is read again from that file, so this project's arguments
@@ -3319,10 +3336,7 @@ type FallbackKey = 'params' | 'inputs' | 'outputs' | 'compatibility' | 'metadata
 /** The skill with the body and the frontmatter of its SKILL.md. */
 function withFileValues(
   skill: Record<string, Value>,
-  parsed: ParsedSkillMd,
-  rawContent: string,
-  skillMdPath: string,
-  fill: SkillFill,
+  { place: { path: skillMdPath }, rawContent, parsed, fill }: ReadSkillFile,
   { sourceFile }: NativeSkillPass,
   composed: boolean,
   imported: readonly string[]
@@ -3570,12 +3584,12 @@ async function fillFromSkillFile(
   const composed = skillName === pass.picked;
   const fill = fillOfSkill(skillName, skill, parsed, pass);
   const imported = await importedBodies(skillName, skill, path, pass);
-  const updated = withFileValues(skill, parsed, rawContent, path, fill, pass, composed, imported);
+  const file = { place, rawContent, parsed, fill };
+  const updated = withFileValues(skill, file, pass, composed, imported);
   const rawFrontmatter = await frontmatterOfSkill(skillName, skill, parsed, path, pass);
   if (rawFrontmatter) updated['__rawFrontmatter'] = rawFrontmatter.text;
   if (parsed.license !== undefined && !skill['license']) updated['license'] = parsed.license;
 
-  const file = { place, rawContent, parsed, fill };
   const sealError = await sealErrorOf(skillName, skill, updated, file, pass);
   if (sealError) {
     // An import can still leave the skill out, so only the entry file reports it. The registry

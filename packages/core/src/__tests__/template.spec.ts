@@ -856,14 +856,23 @@ describe('template', () => {
         params: new Map([['name', 'World']]),
         sourceFile: 'test.prs',
       };
-      const record = { file: '{{name}}/SKILL.md', before: ['{{name}} {{other}}'], appended: '' };
+      const record = {
+        file: '{{name}}/SKILL.md',
+        before: ['{{name}} {{other}}'],
+        appended: '',
+        replacedFile: null,
+      };
       const content: ObjectContent = {
         type: 'ObjectContent',
-        properties: { s: { content: '{{name}}', [REPLACED_TEXT_KEY]: record } },
+        properties: { s: { content: '{{name}}', count: 1, [REPLACED_TEXT_KEY]: record } },
         loc,
       };
       const filled = {
-        s: { content: 'World', [REPLACED_TEXT_KEY]: { ...record, before: ['World {{other}}'] } },
+        s: {
+          content: 'World',
+          count: 1,
+          [REPLACED_TEXT_KEY]: { ...record, before: ['World {{other}}'] },
+        },
       };
       const ast: Program = {
         type: 'Program',

@@ -183,6 +183,26 @@ describe('findSealedFileErrors', () => {
   });
 });
 
+describe('findSealedFileErrors with params', () => {
+  it.each([
+    ['content', true],
+    ['description', false],
+  ])('should name the params only for a change of the content: %s', (property, hasHint) => {
+    const skill = { content: 'c', description: 'd', sealed: [property] };
+
+    const [error] = findSealedFileErrors(
+      's',
+      skill,
+      { ...skill, [property]: 'n' },
+      '/p/skills/s/SKILL.md',
+      'base.prs',
+      ['p']
+    );
+
+    expect(error?.message.includes('keep {{p}}')).toBe(hasHint);
+  });
+});
+
 describe('inheritedSkills', () => {
   it('should have the skills of the parent before the merge and the imported skills', () => {
     const parent = [skills({ s: { content: 'c' } })];

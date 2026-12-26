@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -766,6 +766,134 @@ describe('sealed when a SKILL.md has the name of an imported skill', () => {
 
     const base = registry === 'app' ? '@co/base.prs' : '.promptscript/@co/base.prs';
     expect(messages).toEqual([message('content', base)]);
+  });
+
+  describe('when an own file and the entry file read one SKILL.md', () => {
+    const params = 'description: d\nparams:\n  p: { type: string, default: a }';
+
+    it.each([
+      ['a text', skillMd('n'), 'n'],
+      ['a param', skillMd('n {{p}}', params), 'n a'],
+    ])('should read it again with %s', async (_name, local, expected) => {
+      const { messages, skills } = await run({
+        ...project('@use ./mid\n'),
+        'app/.promptscript/mid.prs': `${meta()}@use @co/base\n`,
+        [BASE]: meta() + skill('description: "d" sealed: ["description"]'),
+        [LOCAL]: local,
+      });
+
+      expect(messages).toEqual([]);
+      expect(field(skills, 'content')).toBe(expected);
+    });
+  });
+
+  it('should refuse other arguments than the own file had', async () => {
+    const { messages } = await run({
+      ...project(`@use ./mid\n${skill('params: { p: "v" }')}`),
+      'app/.promptscript/mid.prs': `${meta()}@use @co/base\n`,
+      [BASE]: meta() + skill('description: "d" sealed: ["content"]'),
+      [LOCAL]: skillMd('n {{p}}', 'description: d\nparams:\n  p: { type: string, default: a }'),
+    });
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("Cannot change sealed property 'content'");
+  });
+
+  it('should skip an empty folder of shared resources', async () => {
+    await mkdir(join(root, 'app/.promptscript/shared'), { recursive: true });
+
+    const { messages, skills } = await run({
+      ...project(skill('description: "d"')),
+      [LOCAL]: skillMd('n'),
+    });
+
+    expect(messages).toEqual([]);
+    expect(field(skills, 'resources')).toBeUndefined();
+  });
+
+  it('should skip a folder of shared resources which cannot be read', async () => {
+    const shared = join(root, 'app/.promptscript/shared');
+    await mkdir(shared, { recursive: true });
+    await chmod(shared, 0o000);
+
+    const { messages } = await run({
+      ...project(skill('description: "d"')),
+      [LOCAL]: skillMd('n'),
+    });
+    await chmod(shared, 0o755);
+
+    expect(messages).toEqual([]);
+  });
+
+  it.each([
+    ['is a folder', false],
+    ['links out of the registry', true],
+  ])('should not compare the phases with a registry SKILL.md which %s', async (_name, isLink) => {
+    const registryFile = join(root, 'app/registry/@skills/s/SKILL.md');
+    await mkdir(isLink ? dirname(registryFile) : registryFile, { recursive: true });
+    if (isLink) {
+      await writeFile(join(root, 'outside.md'), skillMd('outside'));
+      await symlink(join(root, 'outside.md'), registryFile);
+    }
+
+    const { messages, skills } = await run({
+      ...project('@use @co/base\n'),
+      [BASE]: `${meta()}@skills {\n  s: { description: "d" }\n  @use ./first\n}\n`,
+      'app/registry/@co/first.prs':
+        meta() + skill('description: "first" content: "first phase"', 'first'),
+      [LOCAL]: skillMd('n'),
+    });
+
+    expect(messages).toEqual([]);
+    expect(field(skills, 'content')).toContain('first phase');
+  });
+
+  it.each([
+    ['a skill with another file', skillMd('c'), 'S'],
+    ['a skill which nothing seals', skillMd('n'), 'S'],
+  ])('should accept a name in another case for %s', async (_name, local, folder) => {
+    const { messages } = await run({
+      ...project(`@use @co/base\n`),
+      [BASE]: meta() + skill(`description: "d" content: "c"`),
+      [`app/.promptscript/skills/${folder}/SKILL.md`]: local,
+    });
+
+    expect(messages).toEqual([]);
+  });
+
+  it('should accept a name in another case for a skill which is only a text', async () => {
+    const { messages } = await run({
+      ...project('@skills { s: "x" }'),
+      'app/.promptscript/skills/S/SKILL.md': skillMd('n'),
+    });
+
+    expect(messages).toEqual([]);
+  });
+
+  it('should read the SKILL.md of the universal folder over an imported skill', async () => {
+    const { messages, skills } = await run({
+      ...project('@use @co/base\n'),
+      [BASE]: meta() + skill('description: "d" content: "c"'),
+      'app/.agents/skills/s/SKILL.md': skillMd('n'),
+    });
+
+    expect(messages).toEqual([]);
+    expect(field(skills, 'content')).toBe('n');
+  });
+
+  it('should skip the resources which are no files', async () => {
+    const { messages, skills } = await run({
+      ...project(
+        skill('resources: ["x", { relativePath: "a" }, { relativePath: "b.txt", content: "b" }]')
+      ),
+      [LOCAL]: skillMd('n'),
+      'app/.promptscript/skills/s/a.txt': 'a',
+    });
+
+    expect(messages).toEqual([]);
+    expect(field(skills, 'resources')).toEqual(
+      ['b.txt', 'a.txt'].map((relativePath) => expect.objectContaining({ relativePath }))
+    );
   });
 
   describe.skipIf(!existsSync(tmpdir().toUpperCase()))('with a path in another case', () => {

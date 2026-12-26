@@ -19,7 +19,7 @@ import { Logger } from '@promptscript/core';
 import { normalizeBlockAliases } from '@promptscript/core';
 import type { ObjectContent } from '@promptscript/core';
 import type { ParamArgument } from '@promptscript/core';
-import type { ParamDefinition } from '@promptscript/core';
+import { ParamDefinition } from '@promptscript/core';
 import type { PathReference } from '@promptscript/core';
 import { Program } from '@promptscript/core';
 import { ProvenanceTrace } from '@promptscript/core';
@@ -28,12 +28,12 @@ import type { RegistryAliasEntry } from '@promptscript/core';
 import { ResolveError } from '@promptscript/core';
 import { resolveGuardRequires } from '@promptscript/core';
 import { resolveUseImport } from '@promptscript/core';
-import type { SkillContractField } from '@promptscript/core';
+import { SkillContractField } from '@promptscript/core';
 import { SkillSeal } from '@promptscript/core';
-import type { SourceLocation } from '@promptscript/core';
+import { SourceLocation } from '@promptscript/core';
 import { TemplateContext } from '@promptscript/core';
 import type { TextContent } from '@promptscript/core';
-import type { TextPart } from '@promptscript/core';
+import { TextPart } from '@promptscript/core';
 import { Value } from '@promptscript/core';
 
 // @public

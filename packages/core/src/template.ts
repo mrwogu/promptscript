@@ -369,7 +369,7 @@ function interpolateValue(value: Value, ctx: TemplateContext): Value {
   // TypeExpressions don't need interpolation
   if (isNodeOfType(value, 'TypeExpression')) return value;
 
-  return typeof value === 'object' ? interpolateFields(value, ctx) : value;
+  return interpolateFields(value, ctx);
 }
 
 /** Interpolate all values of a plain object. */
@@ -399,7 +399,7 @@ function interpolateReplaced(record: Value, ctx: TemplateContext): Record<string
   for (const [key, value] of Object.entries(result)) {
     if (key === 'file' || key === 'replacedFile') continue;
     if (typeof value === 'string') result[key] = fill(value);
-    else if (Array.isArray(value)) result[key] = value.map((text) => fill(String(text)));
+    else result[key] = (value as string[]).map((text) => fill(text));
   }
   return result;
 }

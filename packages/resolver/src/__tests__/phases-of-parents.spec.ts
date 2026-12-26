@@ -132,7 +132,7 @@ describe('phases of a parent and a SKILL.md of the project', () => {
 
       const found = await resolve(syntax, parent, place(block(SEALED, 'q')), inherited);
 
-      expect(found.split('\n\n## Phase').length).toBe(inherited.split('\n\n## Phase').length + 1);
+      expect(found.split('\n\n## Phase')).toHaveLength(inherited.split('\n\n## Phase').length + 1);
       expect(found.startsWith(inherited)).toBe(true);
       expect(found).toMatch(/project phase$/);
     }
