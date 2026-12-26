@@ -55,10 +55,10 @@ describe('SkillOwners of vendored and cached repositories', () => {
 
   it.each([
     ['nested groups of the vendor folder', 'vendor/host/team/sub', '', '.promptscript-git'],
-    ['one owner with an account key', 'cache/repositories/_k/host/team', '1.0.0', '.git'],
+    ['one owner with an account key', 'cache/checkouts/_k/host/team', '1.0.0', '.git'],
     [
       'a repository with another depth',
-      'cache/repositories/_nested',
+      'cache/checkouts/_nested',
       '1.0.0',
       '.prs-registry-meta.json',
     ],
@@ -85,7 +85,7 @@ describe('SkillOwners of vendored and cached repositories', () => {
   });
 
   it('should count the versions of a cached repository as one', async () => {
-    const repository = 'cache/repositories/host/team/one';
+    const repository = 'cache/checkouts/host/team/one';
     const owners = await ownersOf(['1.0.0', '2.0.0'].map((v) => `${repository}/${v}/.git`));
     const seal = { file: join(root, repository, '1.0.0/base.prs'), sealed: true };
 

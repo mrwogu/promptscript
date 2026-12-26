@@ -222,7 +222,7 @@ describe('the bounds of a registry folder', () => {
     ])('should have a cache path: %s', (url) => {
       const cache = new RegistryCache(join(root, 'cache'));
 
-      expect(cache.getCachePath(url, 'latest')).toContain(join(root, 'cache', 'repositories'));
+      expect(cache.getCachePath(url, 'latest')).toContain(join(root, 'cache', 'checkouts'));
       expect(getCacheKey(url)).not.toContain('/');
     });
 
@@ -255,7 +255,7 @@ describe('the bounds of a registry folder', () => {
         const cache = new RegistryCache(join(root, 'cache'));
 
         expect(cache.getCachePath(url, 'latest')).toMatch(
-          /repositories.[_]nested.[0-9a-f]{16}.latest$/
+          /checkouts.[_]nested.[0-9a-f]{16}.latest$/
         );
       }
     );
