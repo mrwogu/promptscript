@@ -122,8 +122,9 @@ async function compareOutput(
   pager: Pager,
   {
     isOwnedContent,
+    header,
     ...comparison
-  }: OutputComparison & { isOwnedContent: (content: string) => boolean }
+  }: OutputComparison & { isOwnedContent: (content: string) => boolean; header?: string }
 ): Promise<boolean> {
   const outputPath = resolve(outputRoot, output.path);
   const newContent = output.content;
@@ -138,7 +139,7 @@ async function compareOutput(
   }
 
   const existingContent = await readFile(outputPath, 'utf-8');
-  const plannedContent = getPlannedContent(output, existingContent).content;
+  const plannedContent = getPlannedContent(output, existingContent, header).content;
 
   const isOwned = (): boolean => isOwnedContent(existingContent);
   if (isSameOutput(output, existingContent, plannedContent, { ...comparison, isOwned })) {
@@ -439,6 +440,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         outputRoot,
         entryPath,
         outputs: outputs,
+        header: config.output?.header,
         warnings: [
           ...result.warnings,
           ...finalized.warnings.map((message) => ({
@@ -488,6 +490,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         markers: config.output?.markers,
         resource: skillResources.has(output.path),
         isOwnedContent: (content) => isOwned(output.path, content),
+        header: config.output?.header,
       });
       if (hasChanges) {
         hasDiff = true;
