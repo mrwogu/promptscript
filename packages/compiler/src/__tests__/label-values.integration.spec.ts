@@ -118,6 +118,59 @@ describe('a block as the value of a known field', () => {
   });
 });
 
+describe('a value which needs lines of its own', () => {
+  it.each(TARGETS)('writes a link reference below its label for %s', async (name) => {
+    const output = await compile(
+      '@context { notes: """\n[docs]: https://docs.example\nSee [docs].\n""" }\n@standards { a: "b" }',
+      name
+    );
+
+    expect(output).toMatch(/\n *\n *\[docs\]: https:\/\/docs\.example\n *See \[docs\]\./);
+  });
+
+  it.each(TARGETS.filter((name) => name !== 'cursor' && !isPrompt(name)))(
+    'writes a commit example with a body as code for %s',
+    async (name) => {
+      const output = await compile(
+        '@context { a: "b" }\n@standards { git: { example: """\nfeat: a\n\nThe body.\n""" } }',
+        name
+      );
+
+      expect(output).toMatch(/- Example:\n( +)```\n\1feat: a\n\n\1The body\.\n\1```$/m);
+    }
+  );
+
+  it.each(['github', 'antigravity'])('starts below the link of the format for %s', async (name) => {
+    const output = await compile(
+      `@context { a: "b" }\n@standards { git: { format: ${list('Format')} types: ["feat", ${list('Type')}] } }`,
+      name
+    );
+
+    expect(output).toMatch(/- Use \[this format\]\([^)]+\):\n/);
+    expect(output).toMatch(written('Format'));
+    expect(output).toContain('- Types: `feat`,\n');
+    expect(output).toMatch(written('Type'));
+  });
+
+  it('keeps an example which is a fence for claude', async () => {
+    const output = await compile(
+      '@context { a: "b" }\n@standards { git: { example: """\n```text\nfeat: a\n```\n""" } }',
+      'claude'
+    );
+
+    expect(output).toContain('- Example:\n  ```text\n  feat: a\n  ```\n');
+  });
+
+  it('keeps a fence in the tech stack for cursor', async () => {
+    const output = await compile(
+      '@context { techStack: """\n- Vue\n```sh\nnode -v\n```\n""" runtime: "Node" }\n@standards { a: "b" }',
+      'cursor'
+    );
+
+    expect(output).toMatch(/Tech stack: Vue\n```sh\nnode -v\n```\n+Node\n/);
+  });
+});
+
 describe('a value of one line of a known field', () => {
   it.each(TARGETS)('stays behind its label for %s', async (name) => {
     const output = await compile(

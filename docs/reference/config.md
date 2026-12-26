@@ -140,7 +140,7 @@ models:
   # Models the instructions are written and tested for (PS041)
   supported:
     - opus
-    - gpt-5.3-codex
+    - gpt-6.2-sol
 
   # Custom model profiles, or overrides of built-in profiles
   # profiles:
@@ -1071,7 +1071,7 @@ models:
   supported:
     - opus
     - claude-sonnet-5
-    - gpt-5.3-codex
+    - gpt-6.2-sol
   profiles:
     claude-opus-9:
       provider: anthropic
@@ -1112,19 +1112,19 @@ exception is a value the target spells its own way: GitHub Copilot writes
 
 #### Target model names
 
-| Target                  | Written value                                                                | `inherit` | Providers |
-| ----------------------- | ---------------------------------------------------------------------------- | --------- | --------- |
-| Claude Code, Grok Build | Floating aliases as written, other models as API id                          | Written   | Anthropic |
-| GitHub Copilot          | Display name, such as `Claude Sonnet 5` or `GPT-5.3-Codex`; `auto` is `Auto` | Omitted   | All       |
-| Factory AI              | API id                                                                       | Written   | All       |
-| Codex                   | API id                                                                       | Omitted   | OpenAI    |
-| Cursor                  | Profile id, which has no snapshot date, such as `claude-sonnet-4-5`          | Written   | All       |
+| Target                  | Written value                                                              | `inherit` | Providers |
+| ----------------------- | -------------------------------------------------------------------------- | --------- | --------- |
+| Claude Code, Grok Build | Floating aliases as written, other models as API id                        | Written   | Anthropic |
+| GitHub Copilot          | Display name, such as `Claude Sonnet 5` or `GPT-6.2 Sol`; `auto` is `Auto` | Omitted   | All       |
+| Factory AI              | API id; Claude Fable 5.1 and later with a dot, such as `claude-fable-5.2`  | Written   | All       |
+| Codex                   | API id                                                                     | Omitted   | OpenAI    |
+| Cursor                  | Profile id, which has no snapshot date, such as `claude-haiku-4-5`         | Written   | All       |
 
 The [Model Catalog](models.md#target-model-names) shows what each target
 writes for common values.
 
 For older releases the API id is a dated snapshot, such as
-`claude-sonnet-4-5-20250929`. GitHub Copilot and Factory AI map `specModel`
+`claude-haiku-4-5-20251001`. GitHub Copilot and Factory AI map `specModel`
 the same way, and Claude Code and Grok Build also map the `model` field of
 skills. A model from a provider the target cannot run is omitted from that
 target's output and reported with a PS4004 warning during compilation. So is
