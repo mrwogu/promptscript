@@ -12,6 +12,7 @@ describe('FileTabs', () => {
       openTabs: ['test.prs'],
       activeFile: 'test.prs',
       showFileTree: false,
+      saved: { 'test.prs': '@identity Test' },
     });
   });
 

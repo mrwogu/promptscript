@@ -1,3 +1,5 @@
+import { PSError } from '@promptscript/core';
+
 export interface FileListEntry {
   path: string;
   size: number;
@@ -11,4 +13,24 @@ export interface FileProvider {
   createFile(path: string, content: string): Promise<void>;
   deleteFile(path: string): Promise<void>;
   readonly isReadOnly: boolean;
+  /** The server which it talks to. */
+  readonly host?: string;
+  /** The page has the files of another connection now. Changes still reach this server. */
+  readonly isClosed?: boolean;
+  close?(): void;
+}
+
+export type ChangeFailure = 'unreachable' | 'read-only' | 'refused' | 'missing' | 'failed';
+
+/** A read or a change of a file which the server did not do. */
+export class FileChangeError extends PSError {
+  constructor(
+    message: string,
+    readonly reason: ChangeFailure,
+    /** What the server or the browser said. */
+    readonly detail: string
+  ) {
+    super(message, 'FILE_CHANGE');
+    this.name = 'FileChangeError';
+  }
 }
