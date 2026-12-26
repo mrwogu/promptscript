@@ -625,25 +625,47 @@ describe('PS035: literal values in headers and arguments', () => {
 
 describe('PS035: references in env', () => {
   const server = { transport: 'stdio', command: ['run'] };
+  const check = (value: Value): ValidationMessage[] =>
+    validate({ s: { ...server, env: { API_TOKEN: value } } });
 
-  it.each(['${API_TOKEN}', '${API_TOKEN:-none}', '$API_TOKEN', 'Bearer ${T}', '{{token}}'])(
-    'should accept %j for a key-like name',
-    (value) => {
-      expect(validate({ s: { ...server, env: { API_TOKEN: value } } })).toEqual([]);
+  it.each([
+    '${API_TOKEN}',
+    '${env:API_TOKEN}',
+    '${API_TOKEN:-}',
+    '$API_TOKEN',
+    'Bearer ${T}',
+    'Basic $T',
+    'token {{ token }}',
+    '${{ secrets.COPILOT_MCP_T }}',
+    '${{ vars.COPILOT_MCP_T }}',
+  ])('should accept %j for a key-like name', (value) => {
+    expect(check(value)).toEqual([]);
+  });
+
+  it.each([
+    'sk-live-abc123${X}',
+    'sk-live-abc123${',
+    'sk-live-abc123{{',
+    'pa${ss',
+    'pa$word',
+    'sk $live',
+    'sk ${X}',
+    '$ecretPass123',
+    '${TOKEN:-sk-live-abc123}',
+    '${X}sk-live-abc123',
+    '${{ secrets.X }}abc',
+  ])('should refuse %j as a literal', (value) => {
+    expect(check(value).map((m) => m.severity)).toEqual(['error']);
+  });
+
+  it.each([123, true, null, '', 'sk-live-abc123', '1A', 'A B'])(
+    'should reject %j as the name in "fromEnv", without printing it',
+    (fromEnv) => {
+      const messages = validate({ s: { ...server, env: { TOKEN: { fromEnv } } } });
+
+      expect(messages.map((m) => m.message)).toEqual([
+        'MCP server "s": env "TOKEN": "fromEnv" must be the name of a variable',
+      ]);
     }
   );
-
-  it('should still reject a literal value', () => {
-    const messages = validate({ s: { ...server, env: { API_TOKEN: 'pa$word' } } });
-
-    expect(messages.map((m) => m.severity)).toEqual(['error']);
-  });
-
-  it.each([123, true, null, ''])('should reject %j as the name in "fromEnv"', (fromEnv) => {
-    const messages = validate({ s: { ...server, env: { TOKEN: { fromEnv } } } });
-
-    expect(messages.map((m) => m.message)).toEqual([
-      'MCP server "s": env "TOKEN": "fromEnv" must be the name of a variable',
-    ]);
-  });
 });

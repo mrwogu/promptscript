@@ -271,3 +271,61 @@ describe('a denied claude server whose name starts another name', () => {
     expect(shared([...tool.warnings, ...longer.warnings])).toEqual([]);
   });
 });
+
+describe('a codex entry which adds to the headers and env of a named server', () => {
+  it('should keep the other headers, and let the entry win', () => {
+    const { agent } = format(
+      new CodexFormatter(),
+      { web: { headers: { 'X-K': '${X_K}', 'x-same': 'new' } } },
+      {
+        web: { transport: 'http', url: URL, headers: { Authorization: '${A}', 'X-Same': 'old' } },
+      }
+    );
+
+    expect(agent).toContain('env_http_headers = { Authorization = "A", X-K = "X_K" }');
+    expect(agent).toContain('http_headers = { x-same = "new" }');
+    expect(agent).not.toContain('old');
+  });
+
+  it('should keep the other env values and variables', () => {
+    const { agent } = format(
+      new CodexFormatter(),
+      { s: { env: { B: 'new', C: 'fixed' } } },
+      {
+        s: {
+          transport: 'stdio',
+          command: ['run'],
+          env: { A: 'kept', B: 'old', C: { fromEnv: 'C' }, D: { fromEnv: 'D' } },
+        },
+      }
+    );
+
+    expect(agent).toContain('env = { A = "kept", B = "new", C = "fixed" }');
+    expect(agent).toContain('env_vars = ["D"]');
+  });
+});
+
+describe('references which a target does not expand', () => {
+  it('should be reported for env of a codex agent', () => {
+    const env = { A: '${A}', B: '$B', C: 'pa$word' };
+
+    const { warnings } = format(new CodexFormatter(), { s: { command: ['run'], env } });
+
+    expect(warnings.filter((m) => m.includes('does not expand'))).toEqual(
+      ['A', 'B'].map(
+        (key) =>
+          `Agent "worker": MCP server "s" env "${key}" has a variable reference which target "codex" does not expand. Codex sends it as text.`
+      )
+    );
+  });
+
+  it('should be reported for a secrets reference without the prefix on github', () => {
+    const env = { A: '${{ secrets.TOKEN }}', B: '${{ vars.COPILOT_MCP_B }}' };
+
+    const { warnings } = format(new GitHubFormatter(), { s: { command: ['run'], env } });
+
+    expect(warnings.filter((m) => m.includes('pass on'))).toEqual([
+      'Agent "worker": MCP server "s" env "A" reads a variable which target "github" does not pass on.',
+    ]);
+  });
+});

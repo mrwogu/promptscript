@@ -226,28 +226,41 @@ function agentMcpServers(
     const defined = definedMcpServers.find((s) => s.name === name);
     if (!defined) return [];
     const own = plainValue(mcpServers!) as Record<string, Value>;
-    return [{ ...narrowServer(defined, limits), ...namedOverrides(own[name]) }];
+    return [withOverrides(narrowServer(defined, limits), own[name])];
   });
 }
 
-/** The `env` and `headers` which a named entry has itself. */
-function namedOverrides(
-  entry: Value | undefined
-): Pick<McpServerDefinition, 'env' | 'envFrom' | 'headers'> {
-  if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return {};
+/** A server with the `env` and `headers` of a named entry, which win per key. */
+function withOverrides(server: McpServerDefinition, entry: Value | undefined): McpServerDefinition {
+  if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return server;
   const { env, headers } = entry as Record<string, Value>;
-  const [server] = extractMcpServers({
+  const [own] = extractMcpServers({
     content: {
       type: 'ObjectContent',
       properties: { own: { transport: 'stdio', env: env ?? null, headers: headers ?? null } },
     },
   });
-  const { env: ownEnv, envFrom, headers: ownHeaders } = server!;
-  return {
-    ...(ownEnv ? { env: ownEnv } : {}),
-    ...(envFrom ? { envFrom } : {}),
-    ...(ownHeaders ? { headers: ownHeaders } : {}),
-  };
+  const { env: fixed = {}, envFrom = {}, headers: added = {} } = own!;
+  const changed = new Set([...Object.keys(fixed), ...Object.keys(envFrom)]);
+  // Header names ignore case
+  const replaced = new Set(Object.keys(added).map((name) => name.toLowerCase()));
+  const merged: McpServerDefinition = { ...server };
+  if (changed.size > 0) {
+    merged.env = { ...without(server.env, (key) => changed.has(key)), ...fixed };
+    merged.envFrom = { ...without(server.envFrom, (key) => changed.has(key)), ...envFrom };
+  }
+  if (replaced.size > 0) {
+    const kept = without(server.headers, (name) => replaced.has(name.toLowerCase()));
+    merged.headers = { ...kept, ...added };
+  }
+  return merged;
+}
+
+function without(
+  record: Record<string, string> | undefined,
+  isReplaced: (key: string) => boolean
+): Record<string, string> {
+  return Object.fromEntries(Object.entries(record ?? {}).filter(([key]) => !isReplaced(key)));
 }
 
 /**
@@ -283,9 +296,12 @@ function agentMcpServerLines(
       const defined = find(name);
       if (!defined) return own && limitKeys(limits).length === 0 ? table(name, own) : [];
       const extra = Object.fromEntries(
-        otherKeys.map((key) => [key, (own as Record<string, unknown>)[key]])
+        otherKeys
+          .filter((key) => key !== 'env' && key !== 'headers')
+          .map((key) => [key, (own as Record<string, unknown>)[key]])
       );
-      return table(name, { ...narrowServer(defined, limits), ...extra });
+      const merged = withOverrides(narrowServer(defined, limits), own as Value);
+      return table(name, { ...merged, ...extra });
     }
   );
 }

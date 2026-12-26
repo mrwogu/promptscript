@@ -36,8 +36,21 @@ function isSecret(key: string, value: string): boolean {
 }
 
 const AUTHORIZATION_HEADER = /^(?:proxy-)?authorization$/i;
-/** A `${NAME}`, a `$NAME` after an optional scheme, or a `{{name}}`. */
-const REFERENCE = /\$\{|\{\{|^(?:\w+ )?\$[A-Za-z_]\w*$/;
+/**
+ * A value which is a reference as a whole, also after a scheme word. A default,
+ * as in `${NAME:-value}`, or any other text beside it is a literal.
+ */
+const REFERENCE = new RegExp(
+  '^(?:(?:[Bb]earer|[Bb]asic|[Tt]oken) )?(?:' +
+    [
+      String.raw`\$\{(?:env:)?[A-Za-z_]\w*(?::-)?\}`,
+      String.raw`\$[A-Z_][A-Z0-9_]*`,
+      String.raw`\{\{\s*[\w.-]+\s*\}\}`,
+      String.raw`\$\{\{\s*(?:secrets|vars)\.[A-Za-z_]\w*\s*\}\}`,
+    ].join('|') +
+    ')$'
+);
+const VARIABLE_NAME = /^[A-Za-z_]\w*$/;
 /** A flag whose value is the secret itself, not a file or a setting of it. */
 const SECRET_FLAG = /^--[\w-]*(?:token|secret|password|api[_-]?key|private[_-]?key)$/i;
 
@@ -185,7 +198,8 @@ function envMessages(env: Value | undefined): string[] {
     if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
       const reference = (value as Record<string, Value>)['fromEnv'];
       if (reference === undefined) return [`env "${key}" object must have "fromEnv" reference`];
-      const isName = typeof reference === 'string' && reference !== '';
+      // The value is not printed, because it can be the secret itself
+      const isName = typeof reference === 'string' && VARIABLE_NAME.test(reference);
       return isName ? [] : [`env "${key}": "fromEnv" must be the name of a variable`];
     }
     if (typeof value === 'boolean') return [];
