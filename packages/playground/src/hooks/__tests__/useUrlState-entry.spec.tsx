@@ -57,4 +57,18 @@ describe('useUrlState entry file', () => {
     expect(usePlaygroundStore.getState().entryFile).toBeNull();
     expect(usePlaygroundStore.getState().activeFile).toBe('project.prs');
   });
+
+  it('keeps a chosen entry which a deleted file left first', () => {
+    const { setFiles, setEntryFile, deleteFile } = usePlaygroundStore.getState();
+    setFiles(FILES);
+    setEntryFile('service.prs');
+    deleteFile('project.prs');
+    const { files, entryFile } = usePlaygroundStore.getState();
+    window.history.replaceState(null, '', `/?s=${encodeState(files, undefined, entryFile!)}`);
+    usePlaygroundStore.setState(initial, true);
+
+    renderHook(() => useUrlState());
+
+    expect(usePlaygroundStore.getState().entryFile).toBe('service.prs');
+  });
 });

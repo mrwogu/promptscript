@@ -48,9 +48,9 @@ function loadExample(id: string): boolean {
   return true;
 }
 
-/** Every link names its first file by default, so only another one is a choice. */
-function openEntry({ files, entry }: ShareableState): void {
-  if (entry !== files[0]?.path && files.some((f) => f.path === entry)) {
+/** Every link names its first file by default, so that one is a choice only when marked. */
+function openEntry({ files, entry, chosen }: ShareableState): void {
+  if ((chosen === true || entry !== files[0]?.path) && files.some((f) => f.path === entry)) {
     usePlaygroundStore.getState().setEntryFile(entry!);
   }
 }

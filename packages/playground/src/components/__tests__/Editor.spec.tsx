@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render } from '@testing-library/react';
+import { URI } from 'monaco-editor/base/common/uri.js';
+import { modelPath } from '../../utils/model-path';
 import { usePlaygroundStore } from '../../store';
 import { Editor } from '../Editor';
 
@@ -35,7 +37,7 @@ vi.mock('@monaco-editor/react', () => ({
     fake.props = props;
     useEffect(() => {
       props.beforeMount({
-        Uri: { parse: (path: string) => path },
+        Uri: URI,
         editor: { getModels: () => fake.models },
         languages: { registerCompletionItemProvider: vi.fn() },
       });
@@ -46,7 +48,7 @@ vi.mock('@monaco-editor/react', () => ({
 }));
 
 function model(path: string, value: string) {
-  return { uri: { toString: () => path }, getValue: () => value, dispose: vi.fn() };
+  return { uri: URI.parse(modelPath(path)), getValue: () => value, dispose: vi.fn() };
 }
 
 const FILES = [
@@ -75,11 +77,43 @@ describe('Editor', () => {
 
     expect(fake.focus).toHaveBeenCalled();
     expect(seen).toEqual({
-      'project.prs': 'promptscript',
-      'scripts/check.mjs': 'javascript',
-      'promptscript.yaml': 'yaml',
-      LICENSE: 'plaintext',
+      [modelPath('project.prs')]: 'promptscript',
+      [modelPath('scripts/check.mjs')]: 'javascript',
+      [modelPath('promptscript.yaml')]: 'yaml',
+      [modelPath('LICENSE')]: 'plaintext',
     });
+  });
+
+  it('gives a file of any name a model path which the URI parser of Monaco takes', () => {
+    const names = [
+      'my file:notes.prs',
+      'a b.prs',
+      'a%20b.prs',
+      'a#b.prs',
+      'a?b.prs',
+      '100%.prs',
+      'a\\b.prs',
+      'a/b.prs',
+      '/a/b.prs',
+      '//a/b.prs',
+      'a:b',
+      'lone \uD800.prs',
+    ];
+    usePlaygroundStore.getState().setFiles(names.map((path) => ({ path, content: path })));
+    const kept = names.map((name) => model(name, name));
+    fake.models = kept;
+    render(<Editor />);
+    const uris = new Set<string>();
+
+    for (const name of names) {
+      act(() => usePlaygroundStore.getState().setActiveFile(name));
+      uris.add(URI.parse(fake.props!.path).toString());
+    }
+    act(() => usePlaygroundStore.getState().updateFile(names[0]!, names[0]!));
+
+    expect(uris.size).toBe(names.length);
+    // The effect finds the model of each file by the same path, so it keeps them all
+    for (const { dispose } of kept) expect(dispose).not.toHaveBeenCalled();
   });
 
   it('takes a change of the files before the editor is ready', () => {

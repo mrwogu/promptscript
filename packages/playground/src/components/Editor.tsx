@@ -8,6 +8,7 @@ import {
   PRS_LANGUAGE_ID,
 } from '../utils/prs-language';
 import { languageForPath } from '../utils/file-language';
+import { modelPath } from '../utils/model-path';
 
 export function Editor() {
   const activeFile = usePlaygroundStore((s) => s.activeFile);
@@ -24,7 +25,7 @@ export function Editor() {
     if (!monaco || !editorRef.current) return;
 
     const contents = new Map(
-      files.map((f) => [monaco.Uri.parse(f.path).toString(), f.content] as const)
+      files.map((f) => [monaco.Uri.parse(modelPath(f.path)).toString(), f.content] as const)
     );
     const shown = editorRef.current.getModel();
     for (const model of monaco.editor.getModels()) {
@@ -58,7 +59,7 @@ export function Editor() {
     <div className="h-full">
       <MonacoEditor
         height="100%"
-        path={activeFile}
+        path={modelPath(activeFile)}
         language={languageForPath(activeFile)}
         theme="prs-dark"
         value={content}
