@@ -1345,7 +1345,8 @@ that setting until one compile has written the origins.
 
 An earlier release read a `SKILL.md` without a marker back as a source, so the
 examples of a skill were added again by each compile. Now copies of the examples
-at its end are replaced by one. The file stays a source: when an edit of the
+at its end are replaced by one, and no more are added when an older copy stands
+elsewhere or Prettier changed it. The file stays a source: when an edit of the
 skill in `.prs` has no effect, or a field such as `allowedTools` is missing in a
 skill file, save your own edits, delete the file and compile once.
 

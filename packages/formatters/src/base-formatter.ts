@@ -123,6 +123,39 @@ function stripTrailingBlocks(text: string, blocks: readonly string[]): string | 
 }
 
 /**
+ * A markdown text as what Prettier does not change in it: each line of a code block, and the
+ * prose between them without emphasis, list markers and line breaks. A heading stands alone.
+ */
+function looseBlocks(text: string): string[] {
+  const lines = text.split('\n');
+  const kinds = lines.map(createFenceTracker(lines));
+  const blocks: string[] = [];
+  let prose: string[] = [];
+  const endProse = (): void => {
+    const joined = prose
+      .join(' ')
+      .replace(/[*_\\]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (joined) blocks.push(joined);
+    prose = [];
+  };
+  lines.forEach((line, index) => {
+    if (kinds[index] !== 'text') {
+      endProse();
+      blocks.push(line.trimEnd());
+      return;
+    }
+    const isHeading = /^ {0,3}#/.test(line);
+    if (isHeading) endProse();
+    prose.push(line.replace(/^\s*(?:[-+]|\d+[.)])[ \t]+/, ''));
+    if (isHeading) endProse();
+  });
+  endProse();
+  return blocks;
+}
+
+/**
  * Abstract base formatter with common helper methods.
  * Extend this class to create new formatter implementations.
  */
@@ -1616,11 +1649,19 @@ export abstract class BaseFormatter implements Formatter {
   protected withSkillExamples(body: string, examples: SkillExample[] | undefined): string {
     if (!examples?.length) return body;
 
+    // An older version could lose the indentation of an example when it read its file back
+    const flat = (text: string): string => trimRawText(text).replace(/^[ \t]+/gm, '');
+    const unindented = examples.map((item) => ({
+      ...item,
+      input: flat(item.input),
+      output: flat(item.output),
+    }));
     const section = this.renderSkillExamples(examples);
-    let own = this.withoutTrailingCopies(body, examples);
+    const sections = [section, this.renderSkillExamples(unindented)];
+    let own = this.withoutTrailingCopies(body, sections);
     if (own === undefined) {
       own = body.trimEnd();
-      if (this.hasSection(own, section)) return own;
+      if (this.hasSection(own, sections)) return own;
     }
     return own ? `${own}\n\n${section}` : section;
   }
@@ -1631,38 +1672,22 @@ export abstract class BaseFormatter implements Formatter {
   }
 
   /** A body without the copies of the examples at its end, or nothing when it has none. */
-  private withoutTrailingCopies(body: string, examples: SkillExample[]): string | undefined {
-    // An older version could lose the indentation of an example when it read its file back
-    const flat = (text: string): string => trimRawText(text).replace(/^[ \t]+/gm, '');
-    const copies = [
-      examples,
-      examples.map((item) => ({ ...item, input: flat(item.input), output: flat(item.output) })),
-    ]
-      .map((variant) => this.renderSkillExamples(variant))
-      .flatMap((copy) => [copy, this.normalizeMarkdownForPrettier(copy)]);
+  private withoutTrailingCopies(body: string, sections: string[]): string | undefined {
+    const copies = sections.flatMap((copy) => [copy, this.normalizeMarkdownForPrettier(copy)]);
     return stripTrailingBlocks(body.replaceAll('\r\n', '\n').trimEnd(), copies);
   }
 
   /**
-   * Whether a body has all lines of a section in a row, outside of code blocks. Blank
-   * lines and spaces do not count, because a file which is read back can differ in them.
+   * Whether a body has a section. The match is loose outside of code blocks, because the
+   * file which is read back went through Prettier.
    */
-  private hasSection(body: string, section: string): boolean {
-    const plain = (line: string): string => line.trim().replace(/\s+/g, ' ');
-    const wanted = this.normalizeMarkdownForPrettier(section)
-      .split('\n')
-      .map(plain)
-      .filter((line) => line !== '');
-    const lines = this.normalizeMarkdownForPrettier(body).split('\n');
-    const kindOf = createFenceTracker(lines);
-    const found = lines.flatMap((line, index) => {
-      const isText = kindOf(line, index) === 'text' && !/^( {4}|\t)/.test(line);
-      return line.trim() === '' ? [] : [{ text: plain(line), isText }];
-    });
-    return found.some(
-      ({ isText }, start) =>
-        isText && wanted.every((line, offset) => found[start + offset]?.text === line)
-    );
+  private hasSection(body: string, sections: string[]): boolean {
+    const found = looseBlocks(body);
+    return sections
+      .map(looseBlocks)
+      .some((wanted) =>
+        found.some((_, start) => wanted.every((block, offset) => found[start + offset] === block))
+      );
   }
 
   /** Base path for skills, or null if formatter has no skill support. */

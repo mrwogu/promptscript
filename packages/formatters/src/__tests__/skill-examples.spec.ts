@@ -160,6 +160,11 @@ describe('copies of the examples at the end of a body', () => {
     'indented code': 'Text.\n\n    code()',
     'an own examples heading': '## Examples\n\nOwn.',
     'no content': '',
+    'a table with long cells':
+      '| a | b |\n|---|---|\n| a very long cell which goes on and on and on | d |',
+    'a horizontal rule': 'One.\n***\nTwo.',
+    'a setext heading': 'Title\n=====\nText.',
+    'an escaped slot': 'Write \\{{name}} here.',
   };
 
   const body = (content: string): string => render(content, examples).trimEnd();
@@ -176,6 +181,30 @@ describe('copies of the examples at the end of a body', () => {
     expect(sections(second)).toBe(1);
     expect(body(second)).toBe(second);
     expect(sections(grown)).toBe(1);
+  });
+
+  it.each([
+    ['indentation', '    y', '  y'],
+    ['spaces between words', 'a  b', 'a b'],
+  ])('should add an example which changed only in its %s', (_change, before, after) => {
+    const example = (line: string): Record<string, Value> => ({
+      one: { input: `if x:\n${line}`, output: 'o' },
+    });
+    const first = render('Body.', example(before));
+
+    const second = render(first, example(after));
+
+    expect(second).toContain(`if x:\n${after}`);
+    expect(render(second, example(after)).trimEnd()).toBe(second.trimEnd());
+  });
+
+  it('should leave a file which Prettier rewrote', () => {
+    const example = { one: { input: 'a', output: 'b', description: '1) Use *it* and __that__' } };
+    const rewritten = render('Body.', example)
+      .replace('1) Use *it* and __that__', '1. Use _it_ and\n   **that**')
+      .trimEnd();
+
+    expect(render(rewritten, example).trimEnd()).toBe(rewritten);
   });
 
   it('should take off copies which lost the indentation of an example', () => {

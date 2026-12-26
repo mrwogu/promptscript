@@ -265,8 +265,9 @@ See [Imports inside a Registry File](registry.md#imports-inside-a-registry-file)
 
 With `markers: none`, 1.29.1 read its own `SKILL.md` in `.agents/skills` back, so each compile added
 the examples of the skill again. The first compile after the upgrade replaces the copies at the end
-of such a file with one, and writes the other copies of the skill the same way. Older copies stay
-when you changed the examples in `.prs` or added your own text after them.
+of such a file with one, and writes the other copies of the skill the same way. Older copies stay,
+and get no more, when you changed the examples in `.prs`, added your own text after them, or
+Prettier writes the description of an example in another way, such as `*it*`.
 
 The file stays the source of the skill, as before. When an edit of a skill in `.prs` has no effect,
 or a field such as `allowedTools` is missing in a skill file, save your own edits, delete the file
