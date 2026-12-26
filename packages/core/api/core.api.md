@@ -394,6 +394,9 @@ export function blockTextParts(input: Block): readonly TextPart[];
 // @public
 export type BlockTypeName = (typeof BLOCK_TYPES)[number];
 
+// @internal
+export const BOUND_NAMES_KEY = "__boundNames";
+
 // @public
 export interface BuildProfileConfig {
     enabled?: boolean;
@@ -1367,6 +1370,12 @@ export interface FieldEntry extends CanonicalNode {
 
 // @public
 export type FieldsOnText = 'keep-text' | 'replace-text';
+
+// @internal
+export const FILE_PATH_KEY = "__file";
+
+// @internal
+export const FILE_VALUES_KEY = "__fileValues";
 
 // @public
 export class FileNotFoundError extends ResolveError {
@@ -3641,6 +3650,9 @@ export interface OpenRouterModelEntry {
 // @internal
 export type OpenRouterPricing = Pick<ModelPricing, 'inputUsdPerMillion' | 'outputUsdPerMillion'>;
 
+// @internal
+export const OTHER_FILES_KEY = "__otherFiles";
+
 // @public
 export const OUTPUT_RESOURCE_KINDS: readonly OutputResourceKind[];
 
@@ -4546,7 +4558,7 @@ export function removeTextColumns(line: string, count: number): string;
 export const REPLACED_TEXT_KEY = "__replacedText";
 
 // @internal
-export function replacedText(part: TextPart, pattern: RegExp, replace: (match: string, name: string) => string, placeOf?: (name: string) => SourceLocation | TextPart | undefined): TextPart;
+export function replacedText(part: TextPart, pattern: RegExp, replace: (match: string, name: string) => string, placeOf?: (name: string) => SourceLocation | TextPart | undefined, within?: readonly TextEdit[]): TextPart;
 
 // @public
 export interface ReplaceModifier extends BaseNode {
@@ -5194,6 +5206,7 @@ export interface TemplateContext {
     args?: readonly ParamArgument[];
     params: Map<string, Value>;
     sourceFile: string;
+    trustFileValues?: boolean;
 }
 
 // @public
@@ -5219,6 +5232,16 @@ export interface TextContent extends BaseNode {
     // (undocumented)
     readonly type: 'TextContent';
     value: string;
+}
+
+// @public
+export interface TextCopy {
+    // (undocumented)
+    readonly at: number;
+    // (undocumented)
+    readonly length: number;
+    // (undocumented)
+    readonly loc: SourceLocation;
 }
 
 // @public
@@ -5249,6 +5272,7 @@ export function textList(value: Value | undefined): string[];
 
 // @public
 export interface TextPart {
+    readonly copies?: readonly TextCopy[];
     readonly from?: {
         readonly part: TextPart;
         readonly edits: readonly TextEdit[];
