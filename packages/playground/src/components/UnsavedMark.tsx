@@ -1,6 +1,6 @@
 import { selectIsUnsaved, usePlaygroundStore } from '../store';
 
-export function UnsavedMark({ path }: { path: string }) {
+export function UnsavedMark({ path }: { readonly path: string }) {
   const unsaved = usePlaygroundStore(selectIsUnsaved(path));
   if (!unsaved) return null;
 
