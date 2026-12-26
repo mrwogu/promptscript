@@ -799,6 +799,8 @@ export class GitRegistry implements Registry {
       const original = addError instanceof Error ? addError : new Error(String(addError));
       // `set` would drop what the other process adds
       if (isGitLockError(original)) throw this.redacted(original);
+      // Another process fetched all files meanwhile
+      if (original.message.includes('no sparse-checkout to add to')) return;
       // Git < 2.26 has no `add` subcommand; emulate it with list + set.
       try {
         const listed = await git.raw(['sparse-checkout', 'list']);

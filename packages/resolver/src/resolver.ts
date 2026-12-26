@@ -654,14 +654,26 @@ function deferral(
 const MAX_GIT_LOCK_PAUSE_MS = 1000;
 const MAX_WIDENINGS = 3;
 
+/** The lock file which a Git command holds, or left behind, in a checkout. */
+function findGitLock(cachePath: string): string | undefined {
+  return ['index.lock', 'info/sparse-checkout.lock']
+    .map((name) => join(cachePath, '.git', name))
+    .find((path) => existsSync(path));
+}
+
 /** Whether Git failed because of the lock file of another command, not because of missing access. */
 function isLockedByOther(cachePath: string, error: unknown): boolean {
   if (!isGitLockError(error)) return false;
-  return (
-    /File exists/.test(String(error)) ||
-    ['index.lock', 'info/sparse-checkout.lock'].some((name) =>
-      existsSync(join(cachePath, '.git', name))
-    )
+  return /File exists/.test(String(error)) || findGitLock(cachePath) !== undefined;
+}
+
+/** Say what to do about a lock file which stays. */
+function describeGitLock(cachePath: string, error: unknown): unknown {
+  const lockFile = findGitLock(cachePath);
+  if (!lockFile) return error;
+  return new Error(
+    `another Git command keeps this checkout locked. Check that no other Git command runs, then delete this file: ${lockFile}`,
+    { cause: error }
   );
 }
 
@@ -930,10 +942,10 @@ export class Resolver {
           seenChange = lastChange();
           deadline = Date.now() + wait;
         }
-        if (!isLockedByOther(cachePath, error) || this.abandonedLocks.has(cachePath)) throw error;
-        if (Date.now() > deadline) {
+        if (!isLockedByOther(cachePath, error)) throw error;
+        if (this.abandonedLocks.has(cachePath) || Date.now() > deadline) {
           this.abandonedLocks.add(cachePath);
-          throw error;
+          throw describeGitLock(cachePath, error);
         }
         this.logger.debug(`Another command changes ${cachePath}, waiting ${pause} ms`);
         await delay(pause);

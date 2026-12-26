@@ -243,8 +243,24 @@ describe('the files of a cached copy', () => {
 
     expect(callsOfFirst).toBeGreaterThan(1);
     expect(addPaths).toHaveBeenCalledTimes(callsOfFirst + 1);
-    expect(errors).toContain('sparse-checkout.lock');
+    const lockFile = join(checkout, '.git', 'info/sparse-checkout.lock');
+    expect(errors).toContain(`no other Git command runs, then delete this file: ${lockFile}`);
+    expect(existsSync(lockFile)).toBe(true);
   }, 60000);
+
+  it('should be there when another command fetches all files at the same time', async () => {
+    await cacheCopy('latest', 'skills/a');
+    vi.spyOn(GitRegistry.prototype, 'isSparseCheckout').mockImplementationOnce(async () => {
+      git(checkout, 'sparse-checkout', 'disable');
+      return true;
+    });
+
+    const { errors, output } = await resolve('skills/b/SKILL.md');
+
+    expect(errors).toBe('');
+    expect(output).toContain('BODY-b');
+    expect(existsSync(join(checkout, 'skills/c/sub/extra.txt'))).toBe(true);
+  }, 30000);
 
   it('should not be waited for without write access', async () => {
     await cacheCopy('latest', 'skills/a');
