@@ -118,8 +118,11 @@ Supported keys are `model`, `permissions` (`allow`, `deny`, `ask`), `env` and
 `enabledPlugins`. PromptScript merges them into an existing
 `.claude/settings.json`. Keys it does not generate stay as they are. For object
 keys only the generated sub-keys are replaced: your `permissions.defaultMode` or
-own `env` variables survive, while a generated `permissions.allow` replaces the
-old `allow` list. A key removed from the config is not removed from the file.
+own `env` variables survive. The `permissions` lists are joined, so your own rules
+stay. A key or a rule removed from the config is not removed from the file.
+`prs compile` names the `allow` rules which are only in the file. When you remove
+the whole `permissions` key, the rules stay in the file and compile does not name
+them. Remove them there by hand.
 
 ## Example Output
 

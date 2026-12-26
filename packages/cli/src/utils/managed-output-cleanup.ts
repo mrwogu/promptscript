@@ -1423,7 +1423,7 @@ function mergePermissions(
   existing: unknown,
   generated: unknown
 ): Record<string, unknown> {
-  const own = getJsonObject(existing);
+  const own = getJsonObject(existing ?? {});
   if (!own) throw unmergeable(path, '"permissions" is not an object');
   const added = getJsonObject(generated) ?? {};
 
@@ -1431,13 +1431,23 @@ function mergePermissions(
   for (const list of PERMISSION_LISTS) {
     const rules = added[list];
     const kept = own[list];
-    if (!Array.isArray(rules) || kept === undefined) continue;
+    if (!Array.isArray(rules) || kept === undefined || kept === null) continue;
     if (!Array.isArray(kept) || !kept.every((rule) => typeof rule === 'string')) {
       throw unmergeable(path, `"permissions.${list}" is not a list of strings`);
     }
     merged[list] = [...new Set([...kept, ...rules])];
   }
   return merged;
+}
+
+/** The `allow` rules of a settings file which are not in `configured`, each once. */
+export function findKeptAllowRules(content: string, configured: readonly string[]): string[] {
+  const permissions = getJsonObject(parseJsonObject(content)?.['permissions']);
+  if (!Array.isArray(permissions?.['allow'])) return [];
+  const rules = permissions['allow'].filter(
+    (rule): rule is string => typeof rule === 'string' && !configured.includes(rule)
+  );
+  return [...new Set(rules)];
 }
 
 function unmergeable(path: string, problem: string): PSError {

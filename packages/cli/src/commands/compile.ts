@@ -14,7 +14,13 @@ import type {
   MarkerMode,
 } from '@promptscript/core';
 import { openLockfile } from '../utils/lock-credentials.js';
-import { collectSkillResourcePaths, ErrorCode, isValidLockfile, PSError } from '@promptscript/core';
+import {
+  classifyOutputResource,
+  collectSkillResourcePaths,
+  ErrorCode,
+  isValidLockfile,
+  PSError,
+} from '@promptscript/core';
 import { differsInLineEndingsOnly, isSameOutput } from '../utils/markers.js';
 import { isExecutableBitDrift } from '../utils/file-mode.js';
 
@@ -40,6 +46,7 @@ import {
   isHookOutputPath,
   isPromptScriptOwnedHookOutput,
   mergePromptScriptCodexConfig,
+  findKeptAllowRules,
   mergePromptScriptHookOutput,
   removeHookOutputIfUnchanged,
   removePromptScriptOwnedCodexHooks,
@@ -88,6 +95,7 @@ import {
   resolveProjectRoot,
 } from '../utils/project-config.js';
 import { PS5008_OUTPUT_IN_RELEASE_DIRECTORY, ReleaseError } from './release/errors.js';
+import { stripControlCharacters } from './release/git.js';
 import { RELEASE_DIRECTORY } from './release/layout.js';
 import { printableWarning } from '../utils/resolver-warnings.js';
 
@@ -578,6 +586,51 @@ async function refuseUnmergeableSettings(
     const existing = await readFileOrUndefined(resolve(outputRoot, output.path));
     if (existing !== undefined) mergePromptScriptHookOutput(output.path, existing, output.content);
   }
+}
+
+const CLAUDE_SETTINGS_PATH = '.claude/settings.json';
+
+type CompileTarget = { name: string; config?: TargetConfig };
+
+/** Whether a target writes `permissions` to the Claude settings file. Only its full version does. */
+function writesPermissions({ name, config }: CompileTarget): boolean {
+  return (
+    name === 'claude' &&
+    config?.version !== 'simple' &&
+    config?.version !== 'multifile' &&
+    config?.settings?.permissions !== undefined
+  );
+}
+
+/** The `allow` rules of each Claude target of the config, also of builds which do not run now. */
+function configuredAllowRules(config: PromptScriptConfig): string[] {
+  const builds = Object.values(config.builds ?? {}).map((build) => build.targets);
+  return [config.targets, ...builds]
+    .flatMap((targets) => parseTargetEntries(targets))
+    .filter(({ name }) => name === 'claude')
+    .flatMap((target) => target.config?.settings?.permissions?.allow ?? []);
+}
+
+/**
+ * Name the `allow` rules of a settings file which the config does not have. A rule
+ * which was taken out of the config is still given, and compile cannot tell it
+ * from a rule of the user.
+ */
+async function noteKeptAllowRules(
+  configured: readonly string[],
+  outputRoot: string,
+  configName: string
+): Promise<void> {
+  const existing = await readFileOrUndefined(resolve(outputRoot, CLAUDE_SETTINGS_PATH));
+  if (existing === undefined) return;
+  const rules = findKeptAllowRules(existing, configured);
+  if (rules.length === 0) return;
+  const names = rules.slice(0, 3).map(stripControlCharacters).join(', ');
+  const more = rules.length > 3 ? ` and ${rules.length - 3} more` : '';
+  const kept = rules.length === 1 ? '1 allow rule' : `${rules.length} allow rules`;
+  ConsoleOutput.info(
+    `Kept ${kept} of ${CLAUDE_SETTINGS_PATH} which ${rules.length === 1 ? 'is' : 'are'} not in ${configName}: ${names}${more}`
+  );
 }
 
 /**
@@ -1388,6 +1441,16 @@ async function compileCommandWithResult(
           }
         : {}),
     });
+    const isSettingsSelected =
+      resourceKinds.size === 0 ||
+      resourceKinds.has(classifyOutputResource('claude', CLAUDE_SETTINGS_PATH));
+    if (isSettingsSelected && targets.some(writesPermissions)) {
+      await noteKeptAllowRules(
+        configuredAllowRules(config),
+        effectiveOptions.output ?? process.cwd(),
+        basename(configFile)
+      );
+    }
     // Everything --check finds out of date: files to write, files to remove.
     const drift: string[] = [...writeResult.written];
     if (legacyMigration) {
