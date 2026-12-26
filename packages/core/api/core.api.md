@@ -761,8 +761,23 @@ export function ensureAgentProvenance(program: Program, source: string, action?:
 // @internal
 export function entriesFirst(entries: readonly Value[], field: Value | undefined): Value[];
 
+// @internal
+export function entryFile(program: Program, blockName: string, name: string): string;
+
 // @public (undocumented)
 export type EnvironmentVariableProvider = (name: string) => string | undefined;
+
+// @internal
+export const EQUAL_DEFINITIONS_KEY = "__equalDefinitions";
+
+// @internal
+export function equalCopies(skill: Value | undefined): EqualSkillCopies[];
+
+// @internal
+export interface EqualSkillCopies {
+    files: string[];
+    places: SourceLocation[];
+}
 
 // @public
 export enum ErrorCode {
@@ -1323,6 +1338,9 @@ export interface ExtendOperation extends CanonicalNode {
 
 // @public
 export function extractPromptDefinitions(program: ProgramInput): PromptExtraction;
+
+// @internal
+export function extractRegistry(source: string): string | null;
 
 // @public
 export type FactoryHooksFile = 'hooks.json' | 'settings.json';
@@ -4811,6 +4829,7 @@ export interface SkillPhaseFields {
     content?: string;
     // (undocumented)
     description?: string;
+    equalDefinitions?: EqualSkillCopies[];
     // (undocumented)
     inputs?: Record<string, Value>;
     // (undocumented)
@@ -5562,6 +5581,12 @@ export function withInlineUses(ast: Program, input: AddedPhases): Program;
 
 // @internal
 export function withLocalPlaces(body: BlockBody, other: BlockBody, file: string): BlockBody;
+
+// @internal
+export function withoutEqualSkills(target: Program, source: Program, merged: Program): {
+    target: Program;
+    source: Program;
+};
 
 // @internal
 export function withoutInternalSkillKeys<T extends ExtendBlock | OverrideBlock>(statement: T, path: readonly string[], logger?: Pick<Logger, 'warn'>): T | undefined;

@@ -1,3 +1,4 @@
+import { equalCopies, type EqualSkillCopies } from './equal-skills.js';
 import type {
   Block,
   BlockContent,
@@ -127,6 +128,8 @@ export interface SkillPhaseFields {
   requires: string[];
   inputs?: Record<string, Value>;
   outputs?: Record<string, Value>;
+  /** The equal definitions which the skill keeps. */
+  equalDefinitions?: EqualSkillCopies[];
 }
 
 /** The text of a field with its own white space. */
@@ -149,6 +152,9 @@ export function skillPhaseFields(skill: Readonly<Record<string, Value>>): SkillP
     requires: textList(skill['requires']),
     inputs: authoredFields(skill['inputs']),
     outputs: authoredFields(skill['outputs']),
+    ...(equalCopies(skill).length > 0 && {
+      equalDefinitions: equalCopies(skill),
+    }),
   };
 }
 
