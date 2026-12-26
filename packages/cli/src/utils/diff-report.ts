@@ -13,9 +13,9 @@ import { isExecutableBitDrift } from './file-mode.js';
 import {
   cleanupManagedOutputs,
   isPromptScriptOwnedHookOutput,
-  mergePromptScriptCodexConfig,
+  migrateCodexConfig,
   mergePromptScriptHookOutput,
-  removePromptScriptOwnedCodexHooks,
+  removeObsoleteCodexContent,
   removePromptScriptOwnedHooks,
 } from './managed-output-cleanup.js';
 import { isSameOutput, stripMarkers } from './markers.js';
@@ -122,6 +122,8 @@ export interface BuildCompilationDiffOptions {
   partial?: boolean;
   /** The configured header. The planned content holds it, and older versions wrote it into JSON hook files */
   header?: string;
+  /** Compile replaces files of the user, as `output.overwrite` says */
+  overwrite?: boolean;
 }
 
 interface MarkerMetadata {
@@ -265,25 +267,23 @@ function outputIdentity(
  *
  * Hook and Codex settings outputs can preserve user-owned configuration while
  * still being safely updated by `prs compile`. Diff must compare that merged
- * candidate, not the formatter's generated fragment.
+ * candidate, not the formatter's generated fragment. With `output.overwrite`
+ * compile replaces every file, a Codex config without the merge.
  */
 export function getPlannedContent(
   output: FormatterOutput,
   existingContent: string | undefined,
-  header?: string
+  header?: string,
+  overwrite = false
 ): { content: string; safelyWritable: boolean } {
   if (existingContent === undefined) {
     return { content: output.content, safelyWritable: true };
   }
 
   const existingHookOutputOwned = isPromptScriptOwnedHookOutput(output.path, existingContent);
-  const prunedCodexConfig = removePromptScriptOwnedCodexHooks(output.path, existingContent);
-  const migratedCodexContent =
-    prunedCodexConfig === undefined
-      ? undefined
-      : prunedCodexConfig.empty
-        ? output.content
-        : mergePromptScriptCodexConfig(prunedCodexConfig.content, output.content);
+  const migratedCodexContent = overwrite
+    ? undefined
+    : migrateCodexConfig(output.path, existingContent, output.content);
   const mergedHookContent = existingHookOutputOwned
     ? undefined
     : (mergePromptScriptHookOutput(
@@ -295,6 +295,7 @@ export function getPlannedContent(
   return {
     content: mergedHookContent ?? output.content,
     safelyWritable:
+      overwrite ||
       existingHookOutputOwned ||
       mergedHookContent !== undefined ||
       isPromptScriptOwnedOutput(output.path, existingContent),
@@ -529,7 +530,7 @@ export async function buildCompilationDiff(
         });
       }
 
-      const planned = getPlannedContent(output, existingContent, options.header);
+      const planned = getPlannedContent(output, existingContent, options.header, options.overwrite);
       const modeChanged = isExecutableBitDrift(output.mode, outputPath);
       const contentMatches =
         existingContent !== undefined &&
@@ -588,6 +589,7 @@ export async function buildCompilationDiff(
       outputRoot,
       dryRun: true,
       omittedDirectories: options.omittedDirectories,
+      recorded: manifest?.files,
       header: options.header,
     });
     for (const removedPath of cleanup.removed) {
@@ -621,7 +623,7 @@ export async function buildCompilationDiff(
         removePromptScriptOwnedHooks(
           rewrittenPath,
           withoutInjectedHeader(rewrittenPath, existingContent, options.header)
-        ) ?? removePromptScriptOwnedCodexHooks(rewrittenPath, existingContent);
+        ) ?? removeObsoleteCodexContent(rewrittenPath, existingContent);
       if (!prunedHooks || prunedHooks.empty) continue;
 
       const marker = parseMarkerMetadata(existingContent);

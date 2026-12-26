@@ -21,6 +21,7 @@ import {
   type LoadedState,
 } from '../utils/share';
 import { loadDraft, saveDraft } from '../utils/draft';
+import { openForeignFiles } from '../utils/foreign-files';
 
 function getServerParam(): string | null {
   const url = new URL(window.location.href);
@@ -211,7 +212,11 @@ export function useUrlState() {
       // The load cancels the pending sync
       if (unsavedRef.current) keepCopy(addressRef.current);
       unsavedRef.current = false;
-      loadFromUrl();
+      if (!openForeignFiles(loadFromUrl)) {
+        // A reload must not open the link which the user has just refused
+        if (addressRef.current) window.history.replaceState(null, '', addressRef.current);
+        return;
+      }
       addressRef.current = window.location.href;
       loadedRef.current = snapshot();
       editedRef.current = false;

@@ -10,6 +10,7 @@ export const SIDEBAR = [
     label: 'Start',
     items: [
       { label: 'Getting Started', slug: 'getting-started' },
+      { label: 'Skill, Agent and MCP Server', slug: 'guides/first-capabilities' },
       { label: 'Why PromptScript', slug: 'guides/vs-manual' },
       { label: 'Tutorial: Team Layers', slug: 'tutorial' },
       { label: 'Tutorial: Checkout Service', slug: 'examples/real-life-checkout-service' },
