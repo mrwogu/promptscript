@@ -85,6 +85,17 @@ describe('the folders of Git data', () => {
       expect(await found()).toEqual(names.map((name) => join('docs', name)));
     });
 
+    it('should not belong to it when a stopped run left one unfinished', async () => {
+      await mkdir(join(directory, '.git'));
+      await writeFile(join(directory, '.prs-cache-meta.json.12.1766700000000.temporary'), '{');
+      await writeFile(join(directory, 'notes.temporary'), 'n');
+
+      expect(await found()).toEqual([
+        ...names.map((name) => join('docs', name)),
+        'notes.temporary',
+      ]);
+    });
+
     it('should belong to it in a vendored copy, which has only committed files', async () => {
       await mkdir(join(directory, '.promptscript-git'));
 

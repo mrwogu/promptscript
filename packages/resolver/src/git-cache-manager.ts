@@ -76,6 +76,16 @@ const DEFAULT_TTL = 3600000;
 
 /** The file which the cache writes into the checkout of a repository. */
 export const GIT_CACHE_META_FILE = '.prs-cache-meta.json';
+/** The end of its name until it is complete. */
+const UNFINISHED_SUFFIX = '.temporary';
+
+/** Whether the cache writes a file with this name. A stopped run can leave an unfinished one. */
+export function isGitCacheFile(name: string): boolean {
+  return (
+    name === GIT_CACHE_META_FILE ||
+    (name.startsWith(`${GIT_CACHE_META_FILE}.`) && name.endsWith(UNFINISHED_SUFFIX))
+  );
+}
 
 /**
  * Manager for Git repository cache.
@@ -336,7 +346,7 @@ export class GitCacheManager {
     const metadataPath = join(cachePath, GIT_CACHE_META_FILE);
     const temporaryPath = join(
       cachePath,
-      `${GIT_CACHE_META_FILE}.${process.pid}.${Date.now()}.temporary`
+      `${GIT_CACHE_META_FILE}.${process.pid}.${Date.now()}${UNFINISHED_SUFFIX}`
     );
     try {
       try {
