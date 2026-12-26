@@ -49,6 +49,12 @@ describe('skill invocation warnings', () => {
     ]);
   });
 
+  it('should not warn without a version, which writes no skill files', () => {
+    expect(invocationWarnings('grok', { userInvocable: false }, { version: undefined })).toEqual(
+      []
+    );
+  });
+
   it('should read the frontmatter of a SKILL.md', () => {
     const warnings = invocationWarnings('grok', {
       __rawFrontmatter: 'name: deploy\ndescription: Deploy.\nuser-invocable: false',

@@ -1,10 +1,4 @@
-import {
-  resolveTargetVersion,
-  TARGET_CAPABILITIES,
-  type Block,
-  type Program,
-  type Value,
-} from '@promptscript/core';
+import type { Block, Program, Value } from '@promptscript/core';
 import { parse as parseYaml } from 'yaml';
 import type { FormatOptions, FormatterOutput, FormatterWarning } from './types.js';
 
@@ -42,22 +36,17 @@ function emittedSkills(
 }
 
 /**
- * Warn about the skills with `userInvocable: false` for Grok Build, which hides them from the model
- * too.
+ * Warn about the skills with `userInvocable: false` in the skill files of Grok Build, which hides
+ * them from the model too.
  *
  * @internal
  */
-export function getSkillInvocationWarnings(
+export function appendSkillInvocationWarnings(
+  output: FormatterOutput,
   ast: Program,
-  target: string,
-  options?: FormatOptions
-): FormatterWarning[] {
-  if (target !== 'grok') return [];
-  const capability = TARGET_CAPABILITIES[target];
-  const resource = capability.resources.find(({ kind }) => kind === 'skills');
-  if (!resource?.versions.includes(resolveTargetVersion(capability, options?.version))) return [];
-
-  return ast.blocks
+  options: FormatOptions | undefined
+): FormatterOutput {
+  const warnings: FormatterWarning[] = ast.blocks
     .filter(({ name }) => name === 'skills')
     .flatMap((block) => {
       const hidden = emittedSkills(block, options)
@@ -75,16 +64,6 @@ export function getSkillInvocationWarnings(
         },
       ];
     });
-}
-
-/** @internal */
-export function appendSkillInvocationWarnings(
-  output: FormatterOutput,
-  ast: Program,
-  target: string,
-  options: FormatOptions | undefined
-): FormatterOutput {
-  const warnings = getSkillInvocationWarnings(ast, target, options);
   if (warnings.length === 0) return output;
   return { ...output, warnings: [...(output.warnings ?? []), ...warnings] };
 }
