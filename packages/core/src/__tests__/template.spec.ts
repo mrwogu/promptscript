@@ -1496,3 +1496,164 @@ describe('valueToText', () => {
     expect(() => valueToText({ n: typeName })).toThrow('A type name cannot be inserted');
   });
 });
+
+describe('interpolateContent of a skill read from a SKILL.md', () => {
+  const loc = { file: '/project/skills/a/SKILL.md', line: 5, column: 1 };
+  const ctx = {
+    params: new Map<string, Value>([['lang', 'py']]),
+    sourceFile: 'b.prs',
+    trustFileValues: true,
+  };
+  const skillWith = (file: string): ObjectContent => ({
+    type: 'ObjectContent',
+    properties: {
+      a: {
+        content: { type: 'TextContent', value: '{{lang}} {{other}}', loc: { ...loc, file } },
+        __rawFrontmatter: 'description: {{other}}',
+        __fileValues: { __rawFrontmatter: 'description: {{other}}' },
+        resources: [
+          { relativePath: 'n.md', content: '{{other}}', origin: '/project/skills/a/n.md' },
+        ],
+      },
+    },
+    loc,
+  });
+
+  it('should leave its body and the copies of files alone', () => {
+    expect(interpolateContent(skillWith(loc.file), ctx)).toMatchObject({
+      properties: {
+        a: {
+          content: { value: '{{lang}} {{other}}' },
+          __rawFrontmatter: 'description: {{other}}',
+          resources: [{ content: '{{other}}' }],
+        },
+      },
+    });
+  });
+
+  it('should fill only the arguments in its body, and what an @extend appended', () => {
+    const content = skillWith(loc.file);
+    const skill = content.properties['a'] as Record<string, unknown>;
+    const source = { text: '{{lang}} {{own}}', loc };
+    const own = { at: 9, length: 8, sourceLength: 7 };
+    const body = '{{lang}} {{lang}}';
+    const appended = { text: 'Add {{lang}}', loc: { file: 'b.prs', line: 3, column: 1 } };
+    const parts = [{ text: body, loc, from: { part: source, edits: [own] } }, appended];
+    skill['content'] = {
+      type: 'TextContent',
+      value: `${body}\n\nAdd {{lang}}`,
+      loc: { ...loc, [TEXT_PARTS]: parts },
+    };
+    Object.assign(skill['__fileValues'] as object, { __file: loc.file, content: body });
+
+    const filled = interpolateContent(content, ctx) as ObjectContent;
+
+    const result = filled.properties['a'] as Record<string, unknown>;
+    const text = result['content'] as TextContent;
+    expect(text.value).toBe('{{lang}} py\n\nAdd py');
+    expect(text.loc[TEXT_PARTS]?.map((part) => part.text)).toEqual(['{{lang}} py', 'Add py']);
+    expect(result['__fileValues']).toMatchObject({ content: '{{lang}} py' });
+  });
+
+  it('should refuse an unknown name in a body written in a .prs file', () => {
+    const content = skillWith('/project/b.prs');
+    delete (content.properties['a'] as Record<string, Value>)['__fileValues'];
+    delete (content.properties['a'] as Record<string, Value>)['__rawFrontmatter'];
+
+    expect(() => interpolateContent(content, ctx)).toThrow('{{other}}');
+  });
+});
+
+describe('the values which a SKILL.md gave to a skill', () => {
+  const fill = (review: Record<string, Value>, trustFileValues = true): unknown => {
+    const filled = interpolateContent(
+      {
+        type: 'ObjectContent',
+        properties: { review },
+        loc: { file: 'a.prs', line: 1, column: 1 },
+      },
+      { params: new Map([['b', 'B']]), sourceFile: 'a.prs', trustFileValues }
+    ) as ObjectContent;
+    return filled.properties['review'];
+  };
+
+  it('should keep a name without a value, also in the next file', () => {
+    const description = '{{a}} {{b}}';
+
+    expect(fill({ description, __fileValues: { description } })).toEqual({
+      description: '{{a}} B',
+      __fileValues: { description: '{{a}} B' },
+      __boundNames: [['b', 'B']],
+    });
+  });
+
+  it('should keep an unknown name only in the body of the recorded file', () => {
+    const body = (value: string, file: string): Value => ({
+      type: 'TextContent',
+      value,
+      loc: { file, line: 1, column: 1 },
+    });
+    const __fileValues = { __file: '{{b}}/x.md', content: '{{a}} {{b}}' };
+
+    expect(fill({ content: body('{{a}} {{b}}', '{{b}}/x.md'), __fileValues })).toMatchObject({
+      content: { value: '{{a}} B' },
+      __fileValues: { __file: '{{b}}/x.md', content: '{{a}} B' },
+    });
+    expect(() => fill({ content: body('{{a}} {{b}}', 'a.prs'), __fileValues })).toThrow('{{a}}');
+    expect(() => fill({ content: body('{{a}}', '{{b}}/x.md'), __fileValues })).toThrow('{{a}}');
+  });
+
+  it('should leave the raw frontmatter to the resolver', () => {
+    const __rawFrontmatter = 'description: {{b}}';
+
+    expect(
+      fill({
+        __rawFrontmatter,
+        __fileValues: { __rawFrontmatter },
+        __boundNames: [['a', '{{b}}']],
+      })
+    ).toEqual({
+      __rawFrontmatter,
+      __fileValues: { __rawFrontmatter },
+      __boundNames: [
+        ['a', 'B'],
+        ['b', 'B'],
+      ],
+    });
+    expect(fill({ __rawFrontmatter, __fileValues: {} })).toMatchObject({
+      __rawFrontmatter: 'description: B',
+    });
+  });
+
+  it('should refuse an unknown name in a value which is not the one of the file', () => {
+    const __fileValues = { description: '{{a}}' };
+
+    expect(() => fill({ description: 'x {{a}}', __fileValues })).toThrow('{{a}}');
+    expect(() => fill({ license: '{{a}}', __fileValues })).toThrow('{{a}}');
+    expect(() => fill({ description: ['{{a}}'], __fileValues })).toThrow('{{a}}');
+  });
+
+  it('should tell apart the parts of a merged list and object', () => {
+    const __fileValues = { allowedTools: ['{{a}}'], metadata: { x: '{{a}}', y: { z: '{{a}}' } } };
+
+    expect(
+      fill({
+        allowedTools: ['{{a}}', '{{b}}'],
+        metadata: { x: '{{a}}', y: { z: '{{a}}', w: '{{b}}' }, own: '{{b}}' },
+        __fileValues,
+      })
+    ).toMatchObject({
+      allowedTools: ['{{a}}', 'B'],
+      metadata: { x: '{{a}}', y: { z: '{{a}}', w: 'B' }, own: 'B' },
+    });
+    expect(() => fill({ allowedTools: ['{{a}}', '{{c}}'], __fileValues })).toThrow('{{c}}');
+    expect(() => fill({ metadata: { x: '{{a}}', own: '{{c}}' }, __fileValues })).toThrow('{{c}}');
+  });
+
+  it('should not trust the key unless the caller says so', () => {
+    expect(() =>
+      fill({ description: '{{a}}', __fileValues: { description: '{{a}}' } }, false)
+    ).toThrow('{{a}}');
+    expect(() => fill({ description: '{{a}}', __fileValues: '{{b}}' })).toThrow('{{a}}');
+  });
+});

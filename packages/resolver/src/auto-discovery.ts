@@ -8,6 +8,7 @@ import {
   parseSkillMd,
   placeImportedSkills,
   placeMarkdownValues,
+  recordFileValues,
   rememberMarkdownSource,
   rememberSkillSource,
 } from './skills.js';
@@ -37,7 +38,8 @@ async function fileExists(path: string): Promise<boolean> {
 
 function addParsedSkillMetadata(
   skillProps: Record<string, Value>,
-  parsed: ReturnType<typeof parseSkillMd>
+  parsed: ReturnType<typeof parseSkillMd>,
+  file: string
 ): void {
   if (parsed.params !== undefined) skillProps['params'] = parsed.params as unknown as Value;
   if (parsed.inputs !== undefined) skillProps['inputs'] = parsed.inputs as unknown as Value;
@@ -57,6 +59,7 @@ function addParsedSkillMetadata(
   if (parsed.rawFrontmatter !== undefined) {
     skillProps['__rawFrontmatter'] = parsed.rawFrontmatter;
   }
+  recordFileValues(skillProps, file);
 }
 
 /**
@@ -84,7 +87,7 @@ async function buildDiscoveredSkill(
   if (parsed.content) {
     skillProps['content'] = makeTextContent(parsed.content, skillMdPath, raw);
   }
-  addParsedSkillMetadata(skillProps, parsed);
+  addParsedSkillMetadata(skillProps, parsed, skillMdPath);
   rememberSkillSource(skillProps, parsed, skillMdPath);
   skillProps['__baseSource'] = skillMdPath;
 

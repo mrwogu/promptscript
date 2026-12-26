@@ -18,9 +18,10 @@ import type {
   TextContent,
   TemplateExpression,
   SourceLocation,
+  ObjectFieldNode,
   ValueNode,
 } from './types/index.js';
-import { TEXT_PARTS, type TextPart } from './types/source.js';
+import { TEXT_PARTS, type TextEdit, type TextPart } from './types/source.js';
 import {
   MissingParamError,
   UnknownParamError,
@@ -44,6 +45,11 @@ export interface TemplateContext {
   params: Map<string, Value>;
   /** Source file being interpolated (for error messages) */
   sourceFile: string;
+  /**
+   * Whether `__fileValues` can be read. Only for a caller which refuses that key
+   * in the text of a user, see {@link FILE_VALUES_KEY}.
+   */
+  trustFileValues?: boolean;
   /** The arguments which were written, so that a filled parameter keeps its place */
   args?: readonly ParamArgument[];
 }
@@ -54,6 +60,42 @@ export interface TemplateContext {
  * @internal Shared with the resolver.
  */
 export const REPLACED_TEXT_KEY = '__replacedText';
+
+/**
+ * The key under which the resolver keeps the values of a skill as its SKILL.md
+ * gives them. A value which is still the same comes from that file, so a
+ * `{{name}}` without a value stays as it is written there. The resolver refuses
+ * the key in a .prs file and removes it from the final result.
+ *
+ * @internal Shared by the resolver.
+ */
+export const FILE_VALUES_KEY = '__fileValues';
+
+/**
+ * The entry of `__fileValues` with the path of the file of the skill. Its
+ * `content` entry is the text of the body.
+ *
+ * @internal Shared by the resolver.
+ */
+export const FILE_PATH_KEY = '__file';
+
+/**
+ * The entry of `__fileValues` with the paths of the values which another file
+ * gave, by their key. A local SKILL.md can take the place of an imported file.
+ *
+ * @internal Shared by the resolver.
+ */
+export const OTHER_FILES_KEY = '__otherFiles';
+
+/**
+ * The key under which binding keeps the values of the parameters of a file, as
+ * pairs of name and text, for a skill from a SKILL.md. The resolver fills the raw
+ * frontmatter with them, because a value must be written as YAML there. It is
+ * handled like {@link FILE_VALUES_KEY}.
+ *
+ * @internal Shared by the resolver.
+ */
+export const BOUND_NAMES_KEY = '__boundNames';
 
 /**
  * Type guard to check if a value is a TemplateExpression. A map of the author with
@@ -237,18 +279,29 @@ export const TEMPLATE_VARIABLE_PATTERN = /\{\{([a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*)\
  * @throws UndefinedVariableError if a variable is used but not defined
  */
 export function interpolateText(text: string, ctx: TemplateContext): string {
+  return replaceVariables(text, ctx, false);
+}
+
+/** `keepUnknown` leaves a name without a value as it is written. */
+function replaceVariables(text: string, ctx: TemplateContext, keepUnknown: boolean): string {
   return text.replaceAll(TEMPLATE_VARIABLE_PATTERN, (match, varName: string) =>
-    variableText(match, varName, ctx)
+    variableText(match, varName, ctx, keepUnknown)
   );
 }
 
 /** The text which replaces one variable. */
-function variableText(match: string, varName: string, ctx: TemplateContext): string {
+function variableText(
+  match: string,
+  varName: string,
+  ctx: TemplateContext,
+  keepUnknown: boolean
+): string {
   // Dotted names such as the runtime slot {{input.name}} are never compile time
   // variables, so they pass through untouched.
   if (varName.includes('.')) return match;
   const value = ctx.params.get(varName);
   if (value === undefined) {
+    if (keepUnknown) return match;
     throw new UndefinedVariableError(varName, ctx.sourceFile);
   }
   return valueToText(value);
@@ -260,21 +313,33 @@ function placeOf(name: string, ctx: TemplateContext): SourceLocation | undefined
   return [...(ctx.args ?? [])].reverse().find((arg) => arg.name === name)?.loc;
 }
 
-/** Fill a part, and remember where its variables were. */
-function interpolatePart(part: TextPart, ctx: TemplateContext): TextPart {
+/**
+ * Fill a part, and remember where its variables were. A name without a value
+ * stays, because filling the whole value already reports it when it must.
+ */
+function interpolatePart(
+  part: TextPart,
+  ctx: TemplateContext,
+  within?: readonly TextEdit[]
+): TextPart {
   return replacedText(
     part,
     TEMPLATE_VARIABLE_PATTERN,
-    (match, varName) => variableText(match, varName, ctx),
-    (varName) => placeOf(varName, ctx)
+    (match, varName) => variableText(match, varName, ctx, true),
+    (varName) => placeOf(varName, ctx),
+    within
   );
 }
 
 /**
  * Interpolate a text and the text of its parts, which findings are placed by.
  */
-function interpolateTextNode(text: TextContent, ctx: TemplateContext): TextContent {
-  const result = { ...text, value: interpolateText(text.value, ctx) };
+function interpolateTextNode(
+  text: TextContent,
+  ctx: TemplateContext,
+  keepUnknown = false
+): TextContent {
+  const result = { ...text, value: replaceVariables(text.value, ctx, keepUnknown) };
   if (!isSourceLocation(text.loc)) return result;
   const parts = text.loc[TEXT_PARTS];
   if (parts) {
@@ -290,6 +355,43 @@ function interpolateTextNode(text: TextContent, ctx: TemplateContext): TextConte
   return result;
 }
 
+/** The body of a SKILL.md takes only the parameters which the file declares. */
+function isSkillFile(path: unknown): boolean {
+  return typeof path === 'string' && /(?:^|[/\\])SKILL\.md$/.test(path);
+}
+
+/**
+ * Fill the parts of a SKILL.md body. Its own text stays as it is written, for example a `{{name}}` of
+ * another template language. An argument of the skill and what an `@extend` appended are filled.
+ */
+function fillSkillFileParts(parts: readonly TextPart[], ctx: TemplateContext): TextPart[] {
+  return parts.map((part, index) =>
+    interpolatePart(part, ctx, index === 0 ? (part.from?.edits ?? []) : undefined)
+  );
+}
+
+function fillSkillFileBody(text: TextContent, ctx: TemplateContext): TextContent {
+  const parts = text.loc[TEXT_PARTS];
+  if (!parts) return text;
+  const filled = fillSkillFileParts(parts, ctx);
+  const body = parts[0]!.text;
+  const value = text.value.startsWith(body)
+    ? filled[0]!.text + replaceVariables(text.value.slice(body.length), ctx, true)
+    : replaceVariables(text.value, ctx, true);
+  return { ...text, value, loc: { ...text.loc, [TEXT_PARTS]: filled } };
+}
+
+function isSkillFileBody({ name, value }: ObjectFieldNode): boolean {
+  return name === 'content' && value.type === 'TextValueNode' && isSkillFile(value.loc.file);
+}
+
+function fillSkillFileNode(field: ObjectFieldNode, ctx: TemplateContext): ObjectFieldNode {
+  const parts = field.value.loc[TEXT_PARTS];
+  if (!parts) return field;
+  const loc = { ...field.value.loc, [TEXT_PARTS]: fillSkillFileParts(parts, ctx) };
+  return { ...field, value: { ...field.value, loc } };
+}
+
 /**
  * Fill the parts of the placed values below a node, as their values are filled.
  */
@@ -303,9 +405,11 @@ function interpolateNodeParts(node: ValueNode, ctx: TemplateContext, isSkill = f
       : {}),
   });
   if (node.type === 'ObjectValueNode') {
-    const fields = node.fields.map((field) =>
-      isSkill && RESOLVER_KEYS.has(field.name) ? field : fill(field)
-    );
+    const fields = node.fields.map((field) => {
+      if (!isSkill) return fill(field);
+      if (RESOLVER_KEYS.has(field.name)) return field;
+      return isSkillFileBody(field) ? fillSkillFileNode(field, ctx) : fill(field);
+    });
     return { ...node, fields };
   }
   if (node.type === 'ArrayValueNode') return { ...node, elements: node.elements.map(fill) };
@@ -379,19 +483,6 @@ function interpolateValue(value: Value, ctx: TemplateContext): Value {
   return interpolateFields(value, ctx);
 }
 
-/** Interpolate all values of a plain object. */
-function interpolateFields(
-  value: Record<string, Value>,
-  ctx: TemplateContext
-): Record<string, Value> {
-  const result: Record<string, Value> = {};
-  for (const [key, val] of Object.entries(value)) {
-    if (key === '__referenceSources') result[key] = interpolatePaths(val, ctx);
-    else result[key] = interpolateValue(val, ctx);
-  }
-  return result;
-}
-
 /** The keys of a skill whose values only the resolvers write, and which have paths of the disk. */
 const RESOLVER_KEYS: ReadonlySet<string> = new Set([REPLACED_TEXT_KEY, SEALED_BY_KEY]);
 
@@ -421,10 +512,7 @@ function interpolateSkill(value: Value, ctx: TemplateContext): Value {
  * stays as it is. The keys with a path of the disk are no texts.
  */
 function interpolateReplaced(record: Value, ctx: TemplateContext): Record<string, Value> {
-  const fill = (text: string): string =>
-    text.replaceAll(TEMPLATE_VARIABLE_PATTERN, (match, varName: string) =>
-      ctx.params.has(varName) ? variableText(match, varName, ctx) : match
-    );
+  const fill = (text: string): string => replaceVariables(text, ctx, true);
   const result = { ...(record as Record<string, Value>) };
   for (const [key, value] of Object.entries(result)) {
     if (key === 'file' || key === 'replacedFile') continue;
@@ -434,6 +522,162 @@ function interpolateReplaced(record: Value, ctx: TemplateContext): Record<string
     }
   }
   return result;
+}
+
+/**
+ * Interpolate the values of a plain object. In the body, the frontmatter and
+ * the copies of files which a skill took from its SKILL.md, a `{{name}}` which
+ * no parameter has stays as it is written.
+ */
+function interpolateFields(
+  object: Record<string, Value>,
+  ctx: TemplateContext
+): Record<string, Value> {
+  const fileValues = ctx.trustFileValues ? readFileValues(object) : undefined;
+  const body = skillFileBody(object, fileValues);
+  const fromFile = body !== undefined || fileValues !== undefined;
+  const result: Record<string, Value> = {};
+  for (const [key, value] of Object.entries(object)) {
+    if (fileValues && isLeftToResolver(key, value, fileValues)) {
+      result[key] = value;
+    } else if (fromFile && key === 'resources' && Array.isArray(value)) {
+      result[key] = value.map((resource) => fillResource(resource, ctx));
+    } else if (key === 'content' && body) {
+      result[key] = isSkillFile(body.loc.file)
+        ? fillSkillFileBody(body, ctx)
+        : interpolateTextNode(body, ctx, true);
+    } else if (key === '__referenceSources') {
+      result[key] = interpolatePaths(value, ctx);
+    } else {
+      result[key] = fillFileValue(value, ownValue(fileValues, key), ctx);
+    }
+  }
+  return fileValues ? { ...result, ...nextFileValues(object, result, fileValues, ctx) } : result;
+}
+
+/** The text of a skill file body, without what an `@extend` appended to it. */
+function bodyText(content: Value | undefined): string | undefined {
+  if (content === undefined || !isTextContent(content)) return undefined;
+  return content.loc[TEXT_PARTS]?.[0]?.text ?? content.value;
+}
+
+/** What the next file which binds parameters has to know about a skill. */
+function nextFileValues(
+  object: Record<string, Value>,
+  filled: Record<string, Value>,
+  fileValues: Record<string, Value>,
+  ctx: TemplateContext
+): Record<string, Value> {
+  const next = fillKnown(fileValues, ctx) as Record<string, Value>;
+  for (const key of ['__rawFrontmatter', FILE_PATH_KEY, OTHER_FILES_KEY]) {
+    if (Object.hasOwn(fileValues, key)) next[key] = fileValues[key]!;
+  }
+  if (isSkillFile(fileValues[FILE_PATH_KEY]) && Object.hasOwn(fileValues, 'content')) {
+    const isUnchanged = bodyText(object['content']) === fileValues['content'];
+    next['content'] = isUnchanged ? bodyText(filled['content'])! : fileValues['content']!;
+  }
+  return {
+    [FILE_VALUES_KEY]: next,
+    [BOUND_NAMES_KEY]: boundNames(object, ctx),
+  };
+}
+
+/** The raw frontmatter is YAML, so the resolver fills it. It writes the other two keys. */
+function isLeftToResolver(key: string, value: Value, fileValues: Record<string, Value>): boolean {
+  if (key === '__rawFrontmatter') return value === fileValues[key];
+  return key === FILE_VALUES_KEY || key === BOUND_NAMES_KEY;
+}
+
+/** The names of earlier files come first. Their values can use the names of this one. */
+function boundNames(object: Record<string, Value>, ctx: TemplateContext): Value {
+  const earlier = fillKnown(object[BOUND_NAMES_KEY] ?? [], ctx) as Value[];
+  const added = Array.from(ctx.params, ([name, value]): Value => [name, valueToText(value)]);
+  return [...earlier, ...added];
+}
+
+function readFileValues(object: Record<string, Value>): Record<string, Value> | undefined {
+  const values = object[FILE_VALUES_KEY];
+  return isPlainRecord(values) ? values : undefined;
+}
+
+function isPlainRecord(value: Value | undefined): value is Record<string, Value> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function ownValue(object: Record<string, Value> | undefined, key: string): Value | undefined {
+  return object && Object.hasOwn(object, key) ? object[key] : undefined;
+}
+
+function isSameValue(value: Value, other: Value): boolean {
+  return value === other || JSON.stringify(value) === JSON.stringify(other);
+}
+
+/**
+ * Fill a value which a SKILL.md gave. A part which a .prs file added or changed
+ * must know all its names.
+ */
+function fillFileValue(value: Value, original: Value | undefined, ctx: TemplateContext): Value {
+  let filled: Value;
+  if (original === undefined) {
+    filled = interpolateValue(value, ctx);
+  } else if (isSameValue(value, original)) {
+    filled = fillKnown(value, ctx);
+  } else if (Array.isArray(value) && Array.isArray(original)) {
+    filled = value.map((item) =>
+      fillFileValue(
+        item,
+        original.find((known) => isSameValue(item, known)),
+        ctx
+      )
+    );
+  } else if (isPlainRecord(value) && isPlainRecord(original) && !('type' in value)) {
+    const entries = Object.entries(value).map(([key, item]): [string, Value] => {
+      return [key, fillFileValue(item, ownValue(original, key), ctx)];
+    });
+    filled = Object.fromEntries(entries);
+  } else {
+    filled = interpolateValue(value, ctx);
+  }
+  return filled;
+}
+
+/** Fill the known names in every string of a value. */
+function fillKnown(value: Value, ctx: TemplateContext): Value {
+  let filled: Value = value;
+  if (typeof value === 'string') {
+    filled = replaceVariables(value, ctx, true);
+  } else if (Array.isArray(value)) {
+    filled = value.map((item) => fillKnown(item, ctx));
+  } else if (typeof value === 'object' && value !== null) {
+    const entries = Object.entries(value as Record<string, Value>);
+    filled = Object.fromEntries(entries.map(([key, item]) => [key, fillKnown(item, ctx)]));
+  }
+  return filled;
+}
+
+/**
+ * A resource file read from disk has an `origin`. It keeps a name without a
+ * value. A resource written in a .prs file must know all its names.
+ */
+function fillResource(resource: Value, ctx: TemplateContext): Value {
+  const fromDisk = typeof resource === 'object' && resource !== null && 'origin' in resource;
+  return fromDisk ? fillKnown(resource, ctx) : interpolateValue(resource, ctx);
+}
+
+/** The body of a skill, when it was read from a SKILL.md or another skill file. */
+function skillFileBody(
+  object: Record<string, Value>,
+  fileValues: Record<string, Value> | undefined
+): TextContent | undefined {
+  const content = object['content'];
+  if (typeof content !== 'object' || content === null || !('loc' in content)) return undefined;
+  const text = content as unknown as TextContent;
+  if (text.type !== 'TextContent') return undefined;
+  // What an @extend appended to the body is a part of its own
+  const body = text.loc[TEXT_PARTS]?.[0] ?? { text: text.value, loc: text.loc };
+  const isFileBody =
+    fileValues?.['content'] === body.text && fileValues[FILE_PATH_KEY] === body.loc.file;
+  return isFileBody || isSkillFile(text.loc.file) ? text : undefined;
 }
 
 /**
