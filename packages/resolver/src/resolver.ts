@@ -1,4 +1,4 @@
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { lstat, readdir, readFile, readlink, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -116,6 +116,7 @@ import {
   isRegistryCheckout,
   writeRegistryMeta,
 } from './registry-cache.js';
+import { waitForCheckout, withCheckoutLock } from './checkout-lock.js';
 import { replaceFolder } from './checkout-swap.js';
 import { hashContent, isInsideCachePath, isRealPathInside } from './reference-hasher.js';
 import { discoverNativeContent } from './auto-discovery.js';
@@ -671,6 +672,26 @@ function isLockedByOther(cachePath: string, error: unknown): boolean {
   return /File exists/.test(String(error)) || findGitLock(cachePath) !== undefined;
 }
 
+/**
+ * In the Git data of a checkout while a run changes its files. It lists the folders which were
+ * complete before, and stays when the change does not get to its end.
+ */
+const changeMarker = (cachePath: string): string => join(cachePath, '.git', 'prs-changing');
+
+const isInFolder = (path: string, folder: string): boolean =>
+  folder === '' || `${path}/`.startsWith(`${folder}/`);
+
+/** Whether a file of the folder can be half written. */
+function isBeingChanged(cachePath: string, folder: string): boolean {
+  let marker: string;
+  try {
+    marker = readFileSync(changeMarker(cachePath), 'utf-8');
+  } catch {
+    return false;
+  }
+  return !marker.split('\n').some((kept) => kept !== '' && isInFolder(folder, kept));
+}
+
 /** Say what to do about a lock file which stays. */
 function describeGitLock(cachePath: string, error: unknown): unknown {
   const lockFile = findGitLock(cachePath);
@@ -787,30 +808,33 @@ export class Resolver {
     const fallbackRepoUrl =
       lockEntry?.gitUrl ??
       (this.options.registries ? findFallbackUrl(repoUrl, this.options.registries) : undefined);
-    await replaceFolder(
-      cachePath,
-      async (folder) => {
-        await gitRegistry.cloneAtTag(repoUrl, tag, folder, fallbackRepoUrl, sparseCone);
-        if (commit) {
-          this.logger.verbose(`Checking out locked commit: ${commit}`);
-          await gitRegistry.checkoutCommit(folder, commit);
-        }
-        await writeRegistryMeta(folder, commit ?? lockEntry?.commit ?? 'unknown');
-        if (existsSync(cachePath)) {
-          // An import of a file at the root has no folder
-          const used = [...(this.completeFolders.get(cachePath) ?? [])].filter((path) =>
-            statSync(join(cachePath, path), { throwIfNoEntry: false })?.isDirectory()
-          );
-          await gitRegistry.copySparsePaths(cachePath, folder, used);
-        }
-        if (commit) await this.verifyCacheCommit(folder, commit);
-      },
-      async (folder) =>
-        (await isRegistryCheckout(folder)) &&
-        (!needsFiles || (await this.hasImportedFiles(folder, importedFolder))) &&
-        (!commit || (await this.isCacheAtCommit(folder, commit)))
-    );
-    this.completeFolders.delete(cachePath);
+    const isUsable = async (folder: string): Promise<boolean> =>
+      (await isRegistryCheckout(folder)) &&
+      !existsSync(changeMarker(folder)) &&
+      (!needsFiles || (await this.hasImportedFiles(folder, importedFolder))) &&
+      (!commit || (await this.isCacheAtCommit(folder, commit)));
+    const build = async (folder: string): Promise<void> => {
+      await gitRegistry.cloneAtTag(repoUrl, tag, folder, fallbackRepoUrl, sparseCone);
+      if (commit) {
+        this.logger.verbose(`Checking out locked commit: ${commit}`);
+        await gitRegistry.checkoutCommit(folder, commit);
+      }
+      await writeRegistryMeta(folder, commit ?? lockEntry?.commit ?? 'unknown');
+      if (existsSync(cachePath)) {
+        // An import of a file at the root has no folder
+        const used = [...(this.completeFolders.get(cachePath) ?? [])].filter((path) =>
+          statSync(join(cachePath, path), { throwIfNoEntry: false })?.isDirectory()
+        );
+        await gitRegistry.copySparsePaths(cachePath, folder, used);
+      }
+      if (commit) await this.verifyCacheCommit(folder, commit);
+    };
+    await withCheckoutLock(cachePath, this.lockTimeout(repoUrl), async () => {
+      // Another command can have cloned it while this one waited
+      if (await isUsable(cachePath)) return;
+      await replaceFolder(cachePath, build, isUsable);
+      this.completeFolders.delete(cachePath);
+    });
     this.abandonedLocks.delete(cachePath);
   }
 
@@ -837,17 +861,25 @@ export class Resolver {
   /** Whether the cached copy has the files an import reads. A folder without Git data does not. */
   private async hasImportedFiles(cachePath: string, folder: string): Promise<boolean> {
     const complete = this.completeFolders.get(cachePath) ?? new Set<string>();
-    if ([...complete].some((path) => path === '' || `${folder}/`.startsWith(`${path}/`))) {
-      return true;
-    }
+    if ([...complete].some((path) => isInFolder(folder, path))) return true;
     try {
       if (!(await hasFilesOfFolder(cachePath, folder))) return false;
+      // After the look, because a change which began during it can have written half of a file
+      if (isBeingChanged(cachePath, folder)) return false;
       this.completeFolders.set(cachePath, complete.add(folder));
       return true;
     } catch (error) {
       this.logger.debug(`Cannot list the files of ${cachePath}: ${String(error)}`);
       return false;
     }
+  }
+
+  /** Like `hasImportedFiles`, but wait for another command which is writing them. */
+  private async canReadFiles(repoUrl: string, cachePath: string, folder: string): Promise<boolean> {
+    if (await this.hasImportedFiles(cachePath, folder)) return true;
+    if (!isBeingChanged(cachePath, folder)) return false;
+    await waitForCheckout(cachePath, this.lockTimeout(repoUrl));
+    return this.hasImportedFiles(cachePath, folder);
   }
 
   /**
@@ -872,12 +904,16 @@ export class Resolver {
         (await hasAbsentTarget(directory, cachePath)));
     if (isRoot || linked || (!isComplete && folder === '')) {
       this.logger.verbose(`Materializing full checkout: ${redactRepoUrl(repoUrl)}`);
-      await gitRegistry.disableSparseCheckout(cachePath);
+      await this.changeCheckout(repoUrl, cachePath, [], () =>
+        gitRegistry.disableSparseCheckout(cachePath)
+      );
     } else if (!isComplete || (!existsSync(resolvedFullPath) && !existsSync(directory))) {
       this.logger.verbose(`Widening sparse checkout for ${redactRepoUrl(repoUrl)}: ${subPath}`);
       // Cone mode accepts directories only, and always has the files at the root
       const isRootFile = folder === subPath && subPath.endsWith('.prs');
-      await gitRegistry.addSparsePaths(cachePath, isRootFile ? [] : [folder]);
+      await this.changeCheckout(repoUrl, cachePath, isComplete ? [] : [folder], () =>
+        gitRegistry.addSparsePaths(cachePath, isRootFile ? [] : [folder])
+      );
     }
   }
 
@@ -890,9 +926,10 @@ export class Resolver {
     imported: { subPath: string; resolvedFullPath: string; folder: string },
     clone: () => Promise<void>
   ): Promise<void> {
-    let isComplete = await this.hasImportedFiles(cachePath, imported.folder);
-    // Two commands which add a folder at the same time can undo each other, so add it again
-    for (let round = 0; round < MAX_WIDENINGS; round++) {
+    let isComplete = await this.canReadFiles(repoUrl, cachePath, imported.folder);
+    // An older version takes no lock, and can undo what this command adds, so add it again
+    const rounds = isBeingChanged(cachePath, imported.folder) ? 0 : MAX_WIDENINGS;
+    for (let round = 0; round < rounds; round++) {
       await this.widenWhenUnlocked(repoUrl, cachePath, imported, isComplete);
       if (isComplete) return;
       isComplete = await this.hasImportedFiles(cachePath, imported.folder);
@@ -922,16 +959,56 @@ export class Resolver {
     });
   }
 
-  /** Change a sparse checkout. While another command changes it, wait and try again. */
+  /** How long a command waits for another one, which is as long as that one can fetch. */
+  private lockTimeout(repoUrl: string): number {
+    return normalizeGitTimeout(findRegistryEntry(repoUrl, this.options.registries ?? {})?.timeout);
+  }
+
+  /**
+   * Change the files of a cached copy in place while no other command does.
+   *
+   * @param missing - Folders which the change adds. When another command has added all of them
+   *   meanwhile, nothing is changed.
+   */
+  private async changeCheckout(
+    repoUrl: string,
+    cachePath: string,
+    missing: readonly string[],
+    change: () => Promise<void>
+  ): Promise<void> {
+    await withCheckoutLock(cachePath, this.lockTimeout(repoUrl), async () => {
+      const found = await Promise.all(
+        missing.map((folder) => this.hasImportedFiles(cachePath, folder))
+      );
+      if (missing.length > 0 && found.every(Boolean)) return;
+      const gitRegistry = this.getGitRegistry(repoUrl);
+      // Another command has fetched all files
+      if (!(await gitRegistry.isSparseCheckout(cachePath))) return;
+      const marker = changeMarker(cachePath);
+      // A change which did not get to its end. Only a new clone makes its folders usable again.
+      const isMarked = existsSync(marker);
+      if (!isMarked) {
+        const kept = await gitRegistry.listSparsePaths(cachePath);
+        writeFileSync(marker, `${kept.join('\n')}\n`);
+      }
+      try {
+        await change();
+      } catch (error) {
+        // After any other error a file can be half written
+        if (!isMarked && isGitLockError(error)) rmSync(marker, { force: true });
+        throw error;
+      }
+      if (!isMarked) rmSync(marker, { force: true });
+    });
+  }
+
+  /** Change a sparse checkout. While Git keeps it locked for another command, try again. */
   private async runWhenUnlocked(
     repoUrl: string,
     cachePath: string,
     change: () => Promise<void>
   ): Promise<void> {
-    // As long as another command can fetch
-    const wait = normalizeGitTimeout(
-      findRegistryEntry(repoUrl, this.options.registries ?? {})?.timeout
-    );
+    const wait = this.lockTimeout(repoUrl);
     const lastChange = (): number | undefined =>
       statSync(join(cachePath, '.git', 'info', 'sparse-checkout'), { throwIfNoEntry: false })
         ?.mtimeMs;
@@ -1022,7 +1099,9 @@ export class Resolver {
   ): Promise<void> {
     for (let round = 0; round < MAX_WIDENINGS; round++) {
       await this.runWhenUnlocked(repoUrl, cachePath, () =>
-        this.getGitRegistry(repoUrl).addSparsePaths(cachePath, folders)
+        this.changeCheckout(repoUrl, cachePath, folders, () =>
+          this.getGitRegistry(repoUrl).addSparsePaths(cachePath, folders)
+        )
       );
       const complete = await Promise.all(
         folders.map((folder) => this.hasImportedFiles(cachePath, folder))
@@ -2699,7 +2778,7 @@ export class Resolver {
               cause: error,
             });
           }
-        } else if (!(await this.hasImportedFiles(cachePath, importedFolder))) {
+        } else if (!(await this.canReadFiles(repoUrl, cachePath, importedFolder))) {
           throw new Error(
             `${incomplete}. Read-only resolution cannot repair the registry cache. Run \`prs compile\` first.`
           );

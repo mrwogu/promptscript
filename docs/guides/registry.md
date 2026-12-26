@@ -225,7 +225,8 @@ When you configure a Git registry, the CLI handles everything automatically:
 
 1. **On first use:** The registry is cloned to `~/.promptscript/.cache/git/<hash>/`
 2. **On subsequent uses:** The cached version is used if not stale (default: 1 hour TTL)
-3. **On cache expiry:** The registry is updated with `git fetch`
+3. **On cache expiry:** The registry is updated with `git fetch`. A new commit is checked out next
+   to the cached copy and then takes its place
 
 With a lockfile, the cached version is used whatever its age when it matches the locked commit. Otherwise the locked commit is cloned again.
 
@@ -824,6 +825,13 @@ changed or missing file, `prs compile` clones it again.
 A new clone is made next to the cached copy and takes its place when it is complete. When the
 repository cannot be reached, the command fails and the cached copy stays. Commands which run at
 the same time can use the same cache.
+
+Only one command at a time changes a cached copy, the others wait for it. For that time there is a
+file `.prs-lock-<key>` next to the copy. A command which only needs files that are there already does
+not wait. When a command was killed, the next one which changes the copy removes its lock after some
+seconds. For the lock of another computer or container which shares the cache folder it takes as long
+as the Git timeout. When a command keeps the lock for more than ten Git timeouts, the others stop
+with an error which names the file.
 
 The `references` map lists only the files of `references`. A skill that is read from the `@skills`
 folder of the default Git registry has no entries there.

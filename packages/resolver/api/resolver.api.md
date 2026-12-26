@@ -226,6 +226,9 @@ export function findLockedReference(lockfile: Lockfile, repoUrl: string, relativ
 // @internal
 export function findRegistryEntry(repoUrl: string, registries: RegistriesConfig): RegistryAliasEntry | undefined;
 
+// @internal
+export function folderIdentity(path: string): Promise<string | undefined>;
+
 // @public
 export function formatSkillValidationIssues(issues: readonly SkillValidationIssue[]): string;
 
@@ -335,6 +338,8 @@ export class GitRegistry implements Registry {
     getCommitHash(ref?: string): Promise<string>;
     isSparseCheckout(targetDir: string): Promise<boolean>;
     list(path: string): Promise<string[]>;
+    // @internal
+    listSparsePaths(targetDir: string): Promise<string[]>;
     listTags(repoUrl: string, cache?: RegistryCache): Promise<string[]>;
     refresh(ref?: string): Promise<void>;
     removeRemote(targetDir: string): Promise<void>;
@@ -493,6 +498,9 @@ export interface NativeSkillOptions {
 }
 
 export { normalizeBlockAliases }
+
+// @internal
+export function normalizeGitTimeout(timeout: number | undefined): number;
 
 // @public
 export function normalizeGitUrl(url: string): string;
@@ -893,6 +901,9 @@ export function versionSatisfiesRange(version: string, range: string): boolean;
 
 // @internal
 export const VIRTUAL_LOC: SourceLocation;
+
+// @internal
+export function waitForCheckout(checkout: string, timeout: number): Promise<void>;
 
 // @public
 export function warnFallbackUsed(url: string, fallbackUrl: string): void;

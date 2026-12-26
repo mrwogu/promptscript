@@ -189,10 +189,10 @@ describe('a cached checkout which another run replaces', { timeout: 30_000 }, ()
         await writtenAt(await cached(), Date.now() - 2 * ttl);
       }
       const registry = createRegistry(ttl);
-      // Else the stale copy is updated in its place
+      // Else the stale copy is updated without a clone
       vi.spyOn(
-        registry as unknown as { fetchUpdates(): Promise<void> },
-        'fetchUpdates'
+        registry as unknown as { updateCopy(): Promise<string> },
+        'updateCopy'
       ).mockRejectedValue(new Error('no update'));
       let published = 0;
       publishDuring(look, async () => {

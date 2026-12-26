@@ -11,9 +11,11 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { FileNotFoundError, type Lockfile, type PromptScriptConfig } from '@promptscript/core';
 import {
   createGitRegistry,
+  folderIdentity,
   GitCacheManager,
   GitRefNotFoundError,
   loadVendorManifest,
+  normalizeGitTimeout,
   normalizeGitUrl,
   readReplaceable,
   findLockedDependency,
@@ -23,6 +25,7 @@ import {
   resolveVendoredRepository,
   verifyGitRepositoryCheckout,
   versionSatisfiesRange,
+  waitForCheckout,
   redactUrl,
   redactRepoUrl,
 } from '@promptscript/resolver';
@@ -189,13 +192,24 @@ export async function resolveRegistryPath(
     const cachePath = cacheManager.getCachePath(normalizedUrl, ref);
 
     const lockedCommit = lockedRepository?.[1].commit;
-    let isCloned = false;
+    // The folder which had the locked commit at the last look
+    let verifiedFolder: string | undefined;
 
     const provideCopy = async (): Promise<string> => {
-      const entry = await cacheManager.get(normalizedUrl, ref);
+      let entry = await cacheManager.get(normalizedUrl, ref);
+      if (!entry && options.readOnly) {
+        // Another run can replace the copy, and there is no folder for a moment
+        await waitForCheckout(cachePath, normalizeGitTimeout(gitConfig.timeout));
+        entry = await cacheManager.get(normalizedUrl, ref);
+      }
+      verifiedFolder = undefined;
       if (entry && lockedCommit !== undefined) {
+        const folder = await folderIdentity(cachePath);
         // The files of a commit do not change, so the age of the copy does not matter
-        if (await isAtCommit(cachePath, lockedCommit)) return cachePath;
+        if (await isAtCommit(cachePath, lockedCommit)) {
+          verifiedFolder = folder;
+          return cachePath;
+        }
         if (options.readOnly) {
           throw new Error(
             `Cached Git registry does not match locked commit ${lockedCommit}: ${cachePath}. ` +
@@ -231,14 +245,16 @@ export async function resolveRegistryPath(
       await loadRegistry(gitConfig.url, () =>
         lockedCommit === undefined ? updateRegistry(registry) : registry.cloneAtCommit(lockedCommit)
       );
-      isCloned = true;
       return cachePath;
     };
 
     return readReplaceable(
       provideCopy,
       async () => {
-        if (isCloned && lockedCommit !== undefined) await verifyCommit(cachePath, lockedCommit);
+        // Also a copy which another run put there after the look
+        const isVerified =
+          verifiedFolder !== undefined && (await folderIdentity(cachePath)) === verifiedFolder;
+        if (lockedCommit !== undefined && !isVerified) await verifyCommit(cachePath, lockedCommit);
         // The path is checked when the repository is there
         return {
           path: await resolveRegistrySubPath(cachePath, gitConfig.path),

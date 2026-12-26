@@ -27,12 +27,14 @@ const {
   mockResolveVendoredRepository,
   mockVerifyGitRepository,
   mockVersionSatisfiesRange,
+  mockWaitForCheckout,
 } = vi.hoisted(() => ({
   mockIsRealPathInside: vi.fn().mockResolvedValue(true),
   mockLoadVendorManifest: vi.fn().mockResolvedValue(null),
   mockResolveVendoredRepository: vi.fn().mockResolvedValue('/project/.promptscript/vendor/repo'),
   mockVerifyGitRepository: vi.fn().mockResolvedValue(undefined),
   mockVersionSatisfiesRange: vi.fn().mockReturnValue(true),
+  mockWaitForCheckout: vi.fn().mockResolvedValue(undefined),
 }));
 
 // Mock the resolver module - this gets hoisted
@@ -50,6 +52,10 @@ vi.mock('@promptscript/resolver', async (importOriginal) => ({
   isRealPathInside: mockIsRealPathInside,
   readReplaceable: (await importOriginal<typeof import('@promptscript/resolver')>())
     .readReplaceable,
+  folderIdentity: (await importOriginal<typeof import('@promptscript/resolver')>()).folderIdentity,
+  normalizeGitTimeout: (await importOriginal<typeof import('@promptscript/resolver')>())
+    .normalizeGitTimeout,
+  waitForCheckout: mockWaitForCheckout,
   versionSatisfiesRange: mockVersionSatisfiesRange,
   GitCacheManager: class {
     getCachePath = mockCacheManager.getCachePath;
@@ -920,6 +926,38 @@ describe('utils/registry-resolver', () => {
 
         expect(result.path).toBe(join(checkout, 'configs'));
         expect(isThere.at(-1)).toBe(true);
+      });
+
+      it('waits for the other run when it may only read', async () => {
+        mockCacheManager.get.mockResolvedValueOnce(null).mockResolvedValue({ isStale: false });
+
+        const result = await resolveRegistryPath(SUBPATH_CONFIG, { readOnly: true });
+
+        expect(mockWaitForCheckout).toHaveBeenCalledWith(checkout, 60_000);
+        expect(result.path).toBe(join(checkout, 'configs'));
+      });
+
+      it('compares a copy which came after the look with the locked commit', async () => {
+        mockCacheManager.get.mockResolvedValue({ isStale: true });
+        mockVerifyGitRepository
+          .mockImplementationOnce(async () => {
+            await moveAway();
+            await mkdir(join(checkout, 'configs'), { recursive: true });
+          })
+          .mockRejectedValueOnce(new Error('another commit'));
+
+        await expect(resolveRegistryPath(SUBPATH_CONFIG, { lockfile: LOCKFILE })).rejects.toThrow(
+          'another commit'
+        );
+      });
+
+      it('compares the same copy with the locked commit once', async () => {
+        mockCacheManager.get.mockResolvedValue({ isStale: true });
+        mockVerifyGitRepository.mockClear();
+
+        await resolveRegistryPath(SUBPATH_CONFIG, { lockfile: LOCKFILE });
+
+        expect(mockVerifyGitRepository).toHaveBeenCalledTimes(1);
       });
 
       it('fails when the checkout does not come back', async () => {
