@@ -90,6 +90,11 @@ describe.skipIf(process.platform === 'win32')('registry passwords and the lockfi
     await leaveProject(project);
   });
 
+  // Reads the config only, so it fails without opening a dialog
+  it('leaves Git without a credential helper', () => {
+    expect(() => gitIn(project)('config', '--get', 'credential.helper')).toThrow();
+  });
+
   it('keeps the password out of the lockfile and the vendor manifest', async () => {
     await lock();
 
