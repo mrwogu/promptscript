@@ -1384,6 +1384,52 @@ command = "echo old # promptscript-generated:owned"
     expect(process.exitCode).toBe(1);
   });
 
+  describe('line endings', () => {
+    const crlf = (text: string): string => text.replaceAll('\n', '\r\n');
+    const note = '  (line endings differ: CRLF vs LF)';
+    /** The note and the changed lines, as the pager gets them. */
+    const printed = (): string[] =>
+      mockPagerWrite.mock.calls
+        .map(([line]) => String(line))
+        .filter((line) => /^ {2}(?:[-+] |\(line endings)/.test(line));
+
+    it.each([
+      ['CRLF', crlf(page(marker(OLD)))],
+      ['mixed line endings', page(marker(OLD)).replace('\n', '\r\n')],
+    ])('should print only the note for a file with %s', async (_name, existing) => {
+      arrange(existing, undefined, page(marker(NEW)));
+
+      await diffCommand({ pager: false });
+
+      expect(printed()).toEqual([note]);
+    });
+
+    it.each([false, true])('should print only the changed line (full: %s)', async (full) => {
+      arrange(crlf(page(marker(OLD))), undefined, page(marker(NEW)).replace('Body', 'Text'));
+
+      await diffCommand({ pager: false, full });
+
+      expect(printed()).toEqual([note, '  - Body.', '  + Text.']);
+    });
+
+    it('should print no note when both sides have CRLF', async () => {
+      arrange(crlf('a\nb\n'), undefined, crlf('a\nc\n'));
+
+      await diffCommand({ pager: false });
+
+      expect(printed()).toEqual(['  - b', '  + c']);
+    });
+
+    it('should still exit 1 with --check', async () => {
+      arrange(crlf(page(marker(OLD))), undefined, page(marker(NEW)));
+
+      await diffCommand({ pager: false, check: true });
+
+      expect(process.exitCode).toBe(1);
+      process.exitCode = undefined;
+    });
+  });
+
   describe('--check', () => {
     it('should exit 1 and name the missing file', async () => {
       arrange(undefined);
