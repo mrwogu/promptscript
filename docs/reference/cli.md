@@ -898,6 +898,9 @@ prs diff --format json --include-content
 prs diff --check
 ```
 
+For a modified file the text output shows at most 20 changed lines, taken from both the removed and
+the added ones. Use `--full` to see all of them.
+
 JSON reports use the versioned
 [diff schema](https://getpromptscript.dev/schema/diff/v1.json). Content is omitted by default;
 each output change includes a deterministic `sha256-<hex>` hash after generation markers are
