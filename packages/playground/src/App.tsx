@@ -20,7 +20,7 @@ import { useLocalFiles } from './hooks/useLocalFiles';
 import { usePlaygroundStore, selectShowFileTree } from './store';
 import { hasFlag, setFlag } from './utils/flags';
 import { mayReplaceFiles } from './utils/foreign-files';
-import { keepUnsaved, keepUnsent } from './utils/unsaved-copy';
+import { keepUnsaved, canKeepUnsaved } from './utils/unsaved-copy';
 
 function PlaygroundLayout() {
   // Initialize compiler hook
@@ -89,10 +89,10 @@ function PlaygroundLayout() {
     [connect]
   );
 
-  // Text on its way to the disk is lost with the page when the browser cannot keep it
+  // Unsaved text is lost with the page when the browser cannot keep it
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (!keepUnsent()) e.preventDefault();
+      if (!canKeepUnsaved()) e.preventDefault();
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);

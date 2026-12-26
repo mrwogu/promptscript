@@ -1,12 +1,14 @@
 import { selectIsUnsaved, usePlaygroundStore } from '../store';
-import { keepUnsent } from './unsaved-copy';
+import { canKeepUnsaved } from './unsaved-copy';
 
 /** Ask before other files replace text which would be lost. */
 export function mayReplaceFiles(): boolean {
   const state = usePlaygroundStore.getState();
   // After Disconnect the browser keeps what did not reach the disk
   const isLost =
-    state.saved === null ? !keepUnsent() : state.files.some((f) => selectIsUnsaved(f.path)(state));
+    state.saved === null
+      ? !canKeepUnsaved()
+      : state.files.some((f) => selectIsUnsaved(f.path)(state));
   return !isLost || window.confirm('Replace the files in the editor? Unsaved text will be lost.');
 }
 

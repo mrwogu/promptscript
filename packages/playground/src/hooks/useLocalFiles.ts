@@ -208,7 +208,8 @@ async function saveInTurn(
   const shown = nameOnPage(file);
   // A delete took the file away while the save waited
   if (file.isDeleted || (shown === undefined && isShown(provider, file))) return;
-  if (waitsForChoice(shown)) return;
+  // A question about another server is not one about this save
+  if (canAsk(provider, file) && waitsForChoice(shown)) return;
   let place: Place | null = null;
   try {
     place = await findPlace(provider, file, path, content);
@@ -283,15 +284,26 @@ export function useLocalFiles(
     else if (before) shareQueue(provider, before);
     hostRef.current = serverHost;
     if (!isReturn) setSaved(null);
-    // The files of the page belong to the new address from now on
-    else if (state.server !== serverHost) closeOthers();
+    else if (state.server !== serverHost) {
+      // The files of the page belong to the new address from now on
+      closeOthers();
+      setKeptProject(undefined);
+      state.setEnvVars({});
+    }
+    // Until the files of the server are here, the page has the ones of another project
+    let isShowing = isReturn;
+    const onShow = (): void => {
+      closeOthers();
+      isShowing = true;
+      setKeptProject(provider.workspace);
+    };
 
     const loadConfig = async (): Promise<void> => {
       try {
         const projectConfig = await provider.fetchConfig();
         // Skip update if provider changed while requests were pending
         if (providerRef.current !== provider) return;
-        setKeptProject(provider.workspace);
+        if (isShowing) setKeptProject(provider.workspace);
         // Another project gets the defaults also when the server names no config
         if (projectConfig || other) {
           const currentConfig = usePlaygroundStore.getState().config;
@@ -319,7 +331,7 @@ export function useLocalFiles(
           if (providerRef.current !== provider) return;
           reportFailure('the project', 'load', err, 'The page may not show what is on the disk.');
         })
-      : loadProject(provider, serverHost, () => providerRef.current === provider, closeOthers);
+      : loadProject(provider, serverHost, () => providerRef.current === provider, onShow);
     loadConfig();
 
     // Every way out of a connection ends here

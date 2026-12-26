@@ -1,5 +1,6 @@
 import { usePlaygroundStore } from '../store';
-import { focusEditor } from '../utils/editor-focus';
+import { focusEditor, isInEditor } from '../utils/editor-focus';
+import { keepText } from '../utils/unsaved-copy';
 
 const BUTTON = 'px-2 py-0.5 text-xs border border-ps-border rounded text-white hover:bg-ps-surface';
 
@@ -17,6 +18,9 @@ export function DiskConflictBar() {
     openFile(path);
     // The editor shows the file first, so that the load can be undone there
     setTimeout(() => {
+      const { files: now } = usePlaygroundStore.getState();
+      // While the editor loads there is no Undo, so the browser keeps the text
+      if (!isInEditor(now.find((f) => f.path === path)?.content)) keepText(path);
       resolveConflict(path, 'disk');
       focusEditor();
     }, 0);

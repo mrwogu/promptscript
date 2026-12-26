@@ -10,7 +10,7 @@ interface FakeServer {
   writes: string[];
   /** Requests which answer with this status, by "METHOD path". "LIST" is the file list. */
   refused: Record<string, number>;
-  /** Requests which wait, by "METHOD path". */
+  /** Requests which wait, by "METHOD path", "LIST" or "CONFIG". */
   gates: Record<string, Promise<void> | undefined>;
   /** An answer which was already on its way arrives although the request is given up. */
   ignoreAbort: boolean;
@@ -66,6 +66,7 @@ async function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
   const method = init?.method ?? 'GET';
   if (url.endsWith('/api/health')) return Response.json({});
   if (url.endsWith('/api/config')) {
+    await server.gates['CONFIG'];
     return Response.json({ mode: 'readwrite', workspace: server.workspace, project: null });
   }
   const path = url.split('/api/files/')[1];

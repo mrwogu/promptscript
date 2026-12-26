@@ -281,6 +281,7 @@ function reconcile(provider: FileProvider, path: string, disk: string | null): v
   if (current === undefined) {
     if (disk !== null) addInBackground(path, disk);
     takeOver(provider, path, disk);
+    state.setConflict(path);
     return;
   }
   if (current === disk) {

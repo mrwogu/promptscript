@@ -69,7 +69,8 @@ function store(kept: KeptText[]): void {
 function add(texts: KeptText[]): void {
   const kept = current();
   const fresh = texts.filter((text) => !kept.some((other) => isSame(other, text)));
-  if (fresh.length > 0) store([...kept, ...fresh]);
+  // What the browser refused before is tried again
+  if (fresh.length > 0 || useKeptStore.getState().unstored) store([...kept, ...fresh]);
 }
 
 /** A text of the page as it is kept, with the project which it belongs to. */
@@ -82,16 +83,26 @@ export function setKeptProject(project: string | undefined): void {
   useKeptStore.setState({ project });
 }
 
-/** Copy every text which is not on the disk. */
+/** Copy every text which is not on the disk, or which a waiting save can still replace there. */
 export function keepUnsaved(): void {
   const state = usePlaygroundStore.getState();
-  add(state.files.filter((file) => selectIsUnsaved(file.path)(state)).map(ofProject));
+  const isSent = (path: string): boolean => Object.hasOwn(state.unsent, state.fileIds[path] ?? -1);
+  add(
+    state.files.filter(({ path }) => selectIsUnsaved(path)(state) || isSent(path)).map(ofProject)
+  );
 }
 
-/** Keep the text which was sent to the server that has ended. False when it cannot be stored. */
-export function keepUnsent(): boolean {
+/** Copy the unsaved text of one file. */
+export function keepText(path: string): void {
   const state = usePlaygroundStore.getState();
-  if (state.saved || !state.files.some((file) => selectIsUnsaved(file.path)(state))) return true;
+  const file = state.files.find((other) => other.path === path);
+  if (file && selectIsUnsaved(path)(state)) add([ofProject(file)]);
+}
+
+/** Keep the text which is not on the disk. False when the browser cannot store it. */
+export function canKeepUnsaved(): boolean {
+  const state = usePlaygroundStore.getState();
+  if (!state.files.some((file) => selectIsUnsaved(file.path)(state))) return true;
   keepUnsaved();
   return !useKeptStore.getState().unstored;
 }
@@ -100,16 +111,21 @@ export function discardKept(text: KeptText): void {
   const kept = current();
   if (kept.some((other) => isSame(other, text))) {
     store(kept.filter((other) => !isSame(other, text)));
+    return;
+  }
+  // Another tab has discarded it, so only this page still shows it
+  const own = useKeptStore.getState().kept;
+  if (own.some((other) => isSame(other, text))) {
+    useKeptStore.setState({ kept: own.filter((other) => !isSame(other, text)) });
   }
 }
 
 /** Put a kept text into the editor. Unsaved text which it replaces is kept in its place. */
 export function openKept(text: KeptText): void {
   const state = usePlaygroundStore.getState();
-  const file = state.files.find((other) => other.path === text.path);
-  if (file && selectIsUnsaved(text.path)(state)) add([ofProject(file)]);
+  keepText(text.path);
   discardKept(text);
-  if (!file) {
+  if (!state.files.some((file) => file.path === text.path)) {
     state.addFile(text.path, text.content);
     return;
   }

@@ -81,6 +81,8 @@ function undoRename(file: TrackedFile, newPath: string, target: string): boolean
 interface Rename {
   /** The name on the disk before it, null when the file was not there. */
   readonly source: string | null;
+  /** The text which was read there, null when it could not be read. */
+  readonly before: string | null;
   readonly newPath: string;
   readonly content: string;
   /** The name which the file gets back when the rename fails. */
@@ -105,10 +107,10 @@ function takeBack(
 
 /** The new name could not be created. Take the rename back, or say what is left. */
 function renameFailed(server: FileProvider, file: TrackedFile, rename: Rename, err: unknown): void {
-  const { source, newPath, content, target } = rename;
+  const { source, before, newPath, content, target } = rename;
   file.renameError = err;
-  // The text did not change, so the disk has it under the old name
-  if (source !== null && content === file.text) dropKept(server, [newPath], content);
+  // The disk has the text under the old name
+  if (content === before) dropKept(server, [newPath], content);
   if (isShown(server, file)) {
     // A later rename or delete of the file waits, and does what is right for it
     if (file.isDeleted || file.renames > 0) return;
@@ -124,6 +126,15 @@ function renameFailed(server: FileProvider, file: TrackedFile, rename: Rename, e
     const isSame = file.disk === source && !file.isDeleted && file.renames === 0;
     if (isSame) takeBack(server, file, rename, err);
   });
+}
+
+/** A later rename gave the file the name which it has on the disk, so nothing is to be done. */
+function renamedBack(server: FileProvider, file: TrackedFile, path: string): void {
+  const err = file.renameError;
+  // The rename before it left this question to the last one
+  if (file.isDeleted || file.renames > 0 || !(err instanceof UnseenVersion)) return;
+  file.renameError = undefined;
+  if (canAsk(server, file)) askAbout(server, file, path, err.disk, 'rename');
 }
 
 /** The second half of a rename, after the new file is on the disk. */
@@ -157,7 +168,10 @@ async function renameOnServer(
   file.renames--;
   file.undoneTo = undefined;
   clearError(server, oldPath);
-  if (source === newPath) return;
+  if (source === newPath) {
+    renamedBack(server, file, newPath);
+    return;
+  }
   let before: string | null = null;
   try {
     if (source !== null) {
@@ -166,7 +180,8 @@ async function renameOnServer(
     }
     await server.createFile(newPath, content);
   } catch (err) {
-    renameFailed(server, file, { source, newPath, content, target: source ?? oldPath }, err);
+    const target = source ?? oldPath;
+    renameFailed(server, file, { source, before, newPath, content, target }, err);
     return;
   }
   setPlace(server, file, newPath, content);
