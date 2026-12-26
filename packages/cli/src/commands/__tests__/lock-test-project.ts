@@ -93,6 +93,8 @@ export async function enterProject(prefix: string): Promise<string> {
   process.chdir(project);
   await mkdir('.promptscript');
   await mkdir('home');
+  // Git also reads a config under XDG_CONFIG_HOME, which may name a credential helper
+  vi.stubEnv('XDG_CONFIG_HOME', join(project, 'home', '.config'));
   output = [];
   const capture = (...values: unknown[]): void => {
     output.push(values.map(String).join(' '));
@@ -105,6 +107,7 @@ export async function enterProject(prefix: string): Promise<string> {
 
 export async function leaveProject(project: string): Promise<void> {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   process.chdir(originalCwd);
   process.env['HOME'] = originalHome;
   process.exitCode = undefined;
