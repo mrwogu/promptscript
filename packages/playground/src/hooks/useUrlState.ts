@@ -21,6 +21,7 @@ import {
   type LoadedState,
 } from '../utils/share';
 import { loadDraft, saveDraft } from '../utils/draft';
+import { mayReplaceFiles } from '../utils/unsent';
 
 function getServerParam(): string | null {
   const url = new URL(window.location.href);
@@ -208,6 +209,7 @@ export function useUrlState() {
 
     // A link pasted into the address bar changes only the fragment, without a reload
     const handleHashChange = () => {
+      if (!mayReplaceFiles()) return;
       // The load cancels the pending sync
       if (unsavedRef.current) keepCopy(addressRef.current);
       unsavedRef.current = false;
