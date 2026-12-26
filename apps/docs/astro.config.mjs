@@ -23,7 +23,11 @@ const browserShims = {
         new URL('../../packages/browser-compiler/src/shims/fs.ts', import.meta.url)
       );
     }
-    if (id === 'path') return this.resolve('path-browserify');
+    if (id === 'path' || id === 'node:path') {
+      return fileURLToPath(
+        new URL('../../packages/browser-compiler/src/shims/path.ts', import.meta.url)
+      );
+    }
     return null;
   },
 };
@@ -87,6 +91,8 @@ export default defineConfig({
   integrations: [
     // Starlight skips its own sitemap when this one is present.
     sitemap({
+      // The API symbol pages stay reachable from their package pages.
+      filter: (page) => !/\/api-reference\/[^/]+\/src\/./.test(new URL(page).pathname),
       serialize(item) {
         const lastmod = lastModified.get(new URL(item.url).pathname);
         return lastmod ? { ...item, lastmod } : item;
@@ -129,7 +135,6 @@ export default defineConfig({
           tag: 'meta',
           attrs: { name: 'twitter:image', content: `${SITE}/assets/images/og-image.png` },
         },
-        { tag: 'script', attrs: { src: '/init-demo.js', defer: true } },
       ],
       plugins: [
         starlightLinksValidator({

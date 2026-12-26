@@ -1,5 +1,6 @@
 import { useEffect, useRef, useCallback } from 'react';
-import { usePlaygroundStore, type FormatterName, type PlaygroundConfig } from '../store';
+import type { KnownTarget } from '@promptscript/core';
+import { DEFAULT_CONFIG, usePlaygroundStore, type PlaygroundConfig } from '../store';
 import { LocalFileProvider, type ProjectConfig } from '../providers/local-file-provider';
 import type { FileWatchEvent } from './types';
 
@@ -16,14 +17,14 @@ export function applyProjectConfig(
   if (projectConfig.targets && projectConfig.targets.length > 0) {
     // Start with all targets disabled
     const targets = { ...config.targets };
-    for (const key of Object.keys(targets) as FormatterName[]) {
+    for (const key of Object.keys(targets) as KnownTarget[]) {
       targets[key] = { ...targets[key], enabled: false };
     }
 
     // Enable targets from config
     for (const entry of projectConfig.targets) {
       if (typeof entry === 'string') {
-        const name = entry as FormatterName;
+        const name = entry as KnownTarget;
         if (targets[name]) {
           targets[name] = {
             ...targets[name],
@@ -33,7 +34,7 @@ export function applyProjectConfig(
         }
       } else {
         for (const [name, settings] of Object.entries(entry)) {
-          const key = name as FormatterName;
+          const key = name as KnownTarget;
           if (targets[key]) {
             targets[key] = {
               ...targets[key],
@@ -82,6 +83,8 @@ export function useLocalFiles(
   onFileEvent: (handler: (event: FileWatchEvent) => void) => void
 ): UseLocalFilesResult {
   const setFiles = usePlaygroundStore((s) => s.setFiles);
+  const setServer = usePlaygroundStore((s) => s.setServer);
+  const setEnvVars = usePlaygroundStore((s) => s.setEnvVars);
   const setConfig = usePlaygroundStore((s) => s.setConfig);
   const setActiveFormatter = usePlaygroundStore((s) => s.setActiveFormatter);
   const updateFile = usePlaygroundStore((s) => s.updateFile);
@@ -99,6 +102,8 @@ export function useLocalFiles(
 
     const provider = new LocalFileProvider(serverHost);
     providerRef.current = provider;
+    // Settings of another project, maybe with secrets, must not stay for this one
+    const other = usePlaygroundStore.getState().server !== serverHost;
 
     const loadFiles = async (): Promise<void> => {
       try {
@@ -114,6 +119,8 @@ export function useLocalFiles(
         if (providerRef.current !== provider) return;
         if (files.length > 0) {
           setFiles(files);
+          setServer(serverHost);
+          if (other) setEnvVars({});
         }
       } catch (err) {
         console.error('Failed to load files from server:', err);
@@ -125,14 +132,18 @@ export function useLocalFiles(
         const projectConfig = await provider.fetchConfig();
         // Skip update if provider changed while requests were pending
         if (providerRef.current !== provider) return;
-        if (projectConfig) {
+        // Another project gets the defaults also when the server names no config
+        if (projectConfig || other) {
           const currentConfig = usePlaygroundStore.getState().config;
-          const newConfig = applyProjectConfig(currentConfig, projectConfig);
+          const base = other
+            ? { ...DEFAULT_CONFIG, envVars: currentConfig.envVars }
+            : currentConfig;
+          const newConfig = applyProjectConfig(base, projectConfig ?? {});
           setConfig(newConfig);
 
           // Set active formatter to first enabled target
           const firstEnabled = (
-            Object.entries(newConfig.targets) as [FormatterName, { enabled: boolean }][]
+            Object.entries(newConfig.targets) as [KnownTarget, { enabled: boolean }][]
           ).find(([, s]) => s.enabled);
           if (firstEnabled) {
             setActiveFormatter(firstEnabled[0]);
@@ -145,7 +156,7 @@ export function useLocalFiles(
 
     loadFiles();
     loadConfig();
-  }, [serverHost, setFiles, setConfig, setActiveFormatter]);
+  }, [serverHost, setFiles, setServer, setEnvVars, setConfig, setActiveFormatter]);
 
   useEffect(() => {
     onFileEvent(async (event: FileWatchEvent) => {
@@ -167,6 +178,7 @@ export function useLocalFiles(
           case 'file:created': {
             const content = await provider.readFile(event.path);
             addFile(event.path, content);
+            setServer(serverHost);
             break;
           }
           case 'file:deleted':
@@ -177,7 +189,7 @@ export function useLocalFiles(
         console.error('Failed to load files from server:', err);
       }
     });
-  }, [onFileEvent, updateFile, addFile, deleteFile]);
+  }, [serverHost, onFileEvent, updateFile, addFile, setServer, deleteFile]);
 
   const saveFile = useCallback(async (path: string, content: string): Promise<void> => {
     const provider = providerRef.current;

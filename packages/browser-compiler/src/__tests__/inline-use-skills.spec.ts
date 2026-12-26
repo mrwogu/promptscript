@@ -38,3 +38,28 @@ it.each(cases)(
     expect(warn).toHaveBeenCalledTimes(warnings);
   }
 );
+
+it('prints the phases of an import once next to a SKILL.md with the whole text', async () => {
+  const meta = '@meta { id: "t" syntax: "1.7.0" }\n';
+  const fs = new VirtualFileSystem({
+    '@co/p.prs': `${meta}@skills { p: { description: "p" content: "PHASE" } }`,
+    '@co/base.prs': `${meta}@skills {\n  s: { description: "d" content: "BODY" }\n  @use ./p\n}`,
+    'project.prs': `${meta}@inherit @co/base`,
+  });
+  const textOf = async (): Promise<string[]> => {
+    const resolver = new BrowserResolver({ fs, logger: noopLogger });
+    const { canonicalAst, errors } = await resolver.resolve('project.prs');
+    expect(errors).toEqual([]);
+    const skills = canonicalAst!.blocks.find(({ name }) => name === 'skills')!;
+    const { properties } = blockBodyToContent(skills.body) as ObjectContent;
+    const { content } = properties['s'] as { content: { value: string } };
+    return [content.value, ...(content.value.match(/BODY|PHASE/g) ?? [])];
+  };
+  const [whole, ...parts] = await textOf();
+  expect(parts).toEqual(['BODY', 'PHASE']);
+
+  const file = `---\nname: s\ndescription: d\n---\n${whole}\n`;
+  fs.write('.promptscript/skills/s/SKILL.md', file);
+
+  expect(await textOf()).toEqual([whole, ...parts]);
+});

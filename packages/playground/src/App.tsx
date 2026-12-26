@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Header } from './components/Header';
 import { ConnectionBar } from './components/ConnectionBar';
+import { NoticeBar } from './components/NoticeBar';
 import { FileTabs } from './components/FileTabs';
 import { FileTree } from './components/FileTree';
 import { Editor } from './components/Editor';
@@ -13,7 +14,8 @@ import { useCompiler } from './hooks/useCompiler';
 import { useUrlState } from './hooks/useUrlState';
 import { useServerConnection } from './hooks/useServerConnection';
 import { useLocalFiles } from './hooks/useLocalFiles';
-import { usePlaygroundStore } from './store';
+import { usePlaygroundStore, selectShowFileTree } from './store';
+import { hasFlag, setFlag } from './utils/flags';
 
 function PlaygroundLayout() {
   // Initialize compiler hook
@@ -26,7 +28,7 @@ function PlaygroundLayout() {
 
   const showExamples = usePlaygroundStore((s) => s.showExamples);
   const setShowExamples = usePlaygroundStore((s) => s.setShowExamples);
-  const showFileTree = usePlaygroundStore((s) => s.showFileTree);
+  const showFileTree = usePlaygroundStore(selectShowFileTree);
 
   const [leftWidth, setLeftWidth] = useState(50);
   const [isDragging, setIsDragging] = useState(false);
@@ -34,11 +36,11 @@ function PlaygroundLayout() {
 
   // Onboarding: show examples on first visit
   useEffect(() => {
-    const visited = localStorage.getItem('prs-playground-visited');
+    const visited = hasFlag('localStorage', 'prs-playground-visited');
     const hasUrlState = window.location.search.length > 0 || window.location.hash.length > 1;
     if (!visited && !hasUrlState) {
       setShowExamples(true);
-      localStorage.setItem('prs-playground-visited', '1');
+      setFlag('localStorage', 'prs-playground-visited');
     }
   }, [setShowExamples]);
 
@@ -46,7 +48,7 @@ function PlaygroundLayout() {
   useEffect(() => {
     const check = () => {
       if (window.innerWidth < 768) {
-        const dismissed = sessionStorage.getItem('prs-mobile-dismissed');
+        const dismissed = hasFlag('sessionStorage', 'prs-mobile-dismissed');
         if (!dismissed) setShowMobileBanner(true);
       } else {
         setShowMobileBanner(false);
@@ -133,7 +135,7 @@ function PlaygroundLayout() {
 
   const dismissMobile = () => {
     setShowMobileBanner(false);
-    sessionStorage.setItem('prs-mobile-dismissed', '1');
+    setFlag('sessionStorage', 'prs-mobile-dismissed');
   };
 
   return (
@@ -146,6 +148,7 @@ function PlaygroundLayout() {
         onConnect={connect}
         onDisconnect={handleDisconnect}
       />
+      <NoticeBar />
 
       {/* Mobile overlay */}
       {showMobileBanner && (
@@ -167,7 +170,7 @@ function PlaygroundLayout() {
 
       <main className="flex-1 flex overflow-hidden">
         {/* File tree */}
-        {showFileTree && <FileTree />}
+        {showFileTree && <FileTree provider={provider} />}
 
         {/* Editor panel */}
         <div className="flex flex-col border-r border-ps-border" style={{ width: `${leftWidth}%` }}>

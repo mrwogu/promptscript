@@ -29,6 +29,7 @@ export async function createServer(options: ServerOptions): Promise<FastifyInsta
 
   await app.register(fastifyCors, {
     origin: options.corsOrigin,
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'DELETE'],
   });
 
   await app.register(fastifyRateLimit, { max: 1000, timeWindow: '1 minute' });

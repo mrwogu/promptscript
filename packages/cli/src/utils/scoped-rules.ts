@@ -15,10 +15,10 @@ export interface ScopedRule {
 }
 
 /** These targets write scoped rules only with a multifile version. */
-const NEEDS_MULTIFILE: ReadonlySet<string> = new Set(['cursor', 'grok']);
+const NEEDS_MULTIFILE: ReadonlySet<string> = new Set(['cursor']);
 
 /** These targets write scoped rules, but not with `version: simple`. */
-const NOT_IN_SIMPLE: ReadonlySet<string> = new Set(['claude', 'github', 'factory']);
+const NOT_IN_SIMPLE: ReadonlySet<string> = new Set(['claude', 'github', 'factory', 'grok']);
 
 export function writesScopedRules({ name, config }: ParsedTarget): boolean {
   const version = config?.version;
@@ -31,10 +31,7 @@ export function writesScopedRules({ name, config }: ParsedTarget): boolean {
   return featureSupport['path-specific-rules'] === 'supported';
 }
 
-/**
- * Target entries for a new config, so that imported scoped rules are written. Grok with a
- * multifile version also writes CLAUDE.md and .claude/rules/, so that stays a choice of the user.
- */
+/** Target entries for a new config, so that imported scoped rules are written. */
 export function withRuleVersions(targets: readonly string[]): TargetEntry[] {
   return targets.map((name) => (name === 'cursor' ? { [name]: { version: 'multifile' } } : name));
 }
@@ -61,8 +58,7 @@ export function scopedRuleWarning(
   if (without.length > 0) {
     warning += ` Configured targets that do not write them: ${without.join(', ')}.`;
     for (const name of without.filter((target) => NEEDS_MULTIFILE.has(target))) {
-      const also = name === 'grok' ? ', which also writes CLAUDE.md and .claude/rules/' : '';
-      warning += ` ${name} writes them with version: multifile${also}.`;
+      warning += ` ${name} writes them with version: multifile.`;
     }
   }
   return [warning];
