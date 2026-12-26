@@ -194,6 +194,8 @@ function manifestKey(root: string, path: string): string {
 export interface GeneratedSkillCopies {
   /** Never a source: the bundled skill and copies of skills written in `.prs` */
   isGeneratedCopy: (path: string, content: string) => boolean;
+  /** Listed without an origin and unchanged, so an older version can have written it */
+  isOlderOutput: (path: string, content: string) => boolean;
   /** Copy of another file: a source only when nothing else has the skill */
   isCopyOfSource: (path: string, content: string) => boolean;
 }
@@ -223,6 +225,10 @@ export async function findGeneratedSkillCopies(
     isGeneratedCopy: (path, content) => {
       const entry = unchanged(path, content);
       return entry?.origin === 'inline' || entry?.target === 'promptscript';
+    },
+    isOlderOutput: (path, content) => {
+      const entry = unchanged(path, content);
+      return entry !== undefined && entry.origin === undefined;
     },
     isCopyOfSource: (path, content) => unchanged(path, content)?.origin === 'copy',
   };

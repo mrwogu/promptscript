@@ -1,5 +1,6 @@
 import { readFile, readdir, access, lstat, realpath } from 'node:fs/promises';
 import { basename, resolve, dirname, relative, isAbsolute, sep } from 'node:path';
+import { readdirSync } from 'node:fs';
 import {
   isAlias,
   isCollection,
@@ -2164,6 +2165,11 @@ export interface NativeSkillOptions {
    * one a generated files manifest lists. Such a file is never a source.
    */
   isGeneratedCopy?: (skillMdPath: string, content: string) => boolean;
+  /**
+   * Whether a SKILL.md can be what an older version wrote, which recorded no origin. It is taken
+   * for one only when it also holds nothing but the skill as a `.prs` file writes it.
+   */
+  isOlderOutput?: (skillMdPath: string, content: string) => boolean;
   /** A file which uses this one can still give skill arguments. */
   deferParams?: boolean;
   /** The arguments of a `@use` or `@inherit` can still fill a `{{template}}`. */
@@ -3729,7 +3735,10 @@ export async function resolveNativeSkills(
   const properties: Record<string, Value> = { ...skillsContent.properties };
 
   const isSkillsDir = isInSkillsDirectory(sourceFile);
-  const folders = await findSkillFolders(isSkillsDir ? undefined : localPath, options);
+  const folders = await findSkillFolders(
+    isSkillsDir ? undefined : localPath,
+    withOlderOutput(options, properties)
+  );
   const hasAdded = addUndeclaredSkills(properties, folders, options, logger);
   if (Object.keys(properties).length === 0) return ast;
 
@@ -3737,7 +3746,7 @@ export async function resolveNativeSkills(
     registryPath,
     sourceFile,
     localPath,
-    options,
+    options: withOlderOutput(options, properties),
     logger,
     isSkillsDir,
     isLibraryStep: options.isReadAgain === true && options.owners?.isForeign(sourceFile) === true,
@@ -3764,6 +3773,78 @@ export async function resolveNativeSkills(
   if (!hasAdded && loadedSkills.size === 0) return ast;
   const content = { ...skillsContent, properties };
   return withLoadedSkills(ast, skillsBlock, content, sourceFile, loadedSkills);
+}
+
+/** The options with the older outputs of the skills of a file among its generated copies. */
+function withOlderOutput(
+  options: NativeSkillOptions,
+  skills: Readonly<Record<string, Value>>
+): NativeSkillOptions {
+  const { isOlderOutput, isGeneratedCopy } = options;
+  if (!isOlderOutput) return options;
+  return {
+    ...options,
+    isGeneratedCopy: (path, content) =>
+      isGeneratedCopy?.(path, content) === true ||
+      (isOlderOutput(path, content) && isOnlyTheSkill(path, content, skills)),
+  };
+}
+
+/**
+ * Whether a SKILL.md holds nothing that the `.prs` skill of its name does not have: its
+ * description, its content and its examples, once or repeated. Such a file can be written
+ * again from the `.prs` file alone, so nothing of it is lost when it is no source.
+ */
+function isOnlyTheSkill(
+  path: string,
+  content: string,
+  skills: Readonly<Record<string, Value>>
+): boolean {
+  const name = basename(dirname(path));
+  const skill = asRecord(skills[name]) as Record<string, Value> | undefined;
+  if (!skill || !isWrittenInPrs(skill)) return false;
+  // Another file beside it can be one of the user
+  if (readdirSync(dirname(path)).length !== 1) return false;
+  const parsed = parseSkillMd(content, path);
+  if (parsed.name !== name || parsed.description !== textOf(skill['description'] as Value))
+    return false;
+  const keys = [...(parsed.rawFrontmatter ?? '').matchAll(/^([\w-]+):/gm)].map(([, key]) => key);
+  if (keys.some((key) => key !== 'name' && key !== 'description')) return false;
+  return restates(parsed.content, textOf(skill['content'] as Value), asRecord(skill['examples']));
+}
+
+/** Whether a body is the content, followed only by lines of the rendered examples. */
+function restates(
+  body: string,
+  content: string,
+  examples: Readonly<Record<string, unknown>> | undefined
+): boolean {
+  const lines = textLines(body);
+  const own = textLines(content);
+  if (own.some((line, index) => lines[index] !== line)) return false;
+  const rendered = new Set(['## Examples', '**Input:**', '**Output:**']);
+  for (const [name, example] of Object.entries(examples ?? {})) {
+    const { input, output, description } = asRecord(example) ?? {};
+    const texts = [input, output].map((value) => textOf(value as Value));
+    for (const line of [`### Example: ${name}`, ...texts.flatMap(textLines)]) rendered.add(line);
+    const summary = textOf(description as Value);
+    if (summary !== '') rendered.add(summary.replace(/[\r\n]+/g, ' ').trim());
+  }
+  return lines
+    .slice(own.length)
+    .every((line) => rendered.has(line) || /^(`{3,}|~{3,})\w*$/.test(line));
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return isRecord(value) ? value : undefined;
+}
+
+/** The lines of a text which have something, without their indentation. */
+function textLines(text: string): string[] {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
 }
 
 /** Keys of a skill that can come from SKILL.md frontmatter, with their YAML names. */

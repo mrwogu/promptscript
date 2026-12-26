@@ -261,6 +261,16 @@ A registry address which starts with the name of a Git remote helper, such as
 
 See [Imports inside a Registry File](registry.md#imports-inside-a-registry-file).
 
+## Skill Examples Which Grew Are Cleaned Up
+
+With `markers: none`, 1.29.1 read its own `SKILL.md` in `.agents/skills` back, so each compile added
+the examples of the skill again. The first compile after the upgrade writes such a file once again
+from your `.prs` files, without `--force`, and the other copies of the skill with it.
+
+A file which holds anything else than the skill in your `.prs` files stays as it is, for example
+when you edited it or changed the examples. Delete it and compile once, when you do not need its
+text.
+
 ## Grok Writes the Claude Files by Default
 
 A `grok` target without a `version` wrote the `simple` output. Now the default is `full`, as the

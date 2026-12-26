@@ -480,6 +480,7 @@ export interface NativeSkillOptions {
     discoverUndeclared?: boolean;
     isCopyOfSource?: (skillMdPath: string, content: string) => boolean;
     isGeneratedCopy?: (skillMdPath: string, content: string) => boolean;
+    isOlderOutput?: (skillMdPath: string, content: string) => boolean;
     isReadAgain?: boolean;
     logger?: Logger;
     onInlineSkill?: (skillName: string) => void;
