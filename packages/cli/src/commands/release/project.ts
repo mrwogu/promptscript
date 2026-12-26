@@ -21,6 +21,7 @@ import {
   resolveProjectConfigPath,
   resolveProjectRoot,
   type ProjectPathOptions,
+  resolveProjectPath,
 } from '../../utils/project-config.js';
 import { toReleaseLocation, type ReleaseDiagnostic } from '../../utils/release-report.js';
 import { buildValidatorConfig } from '../../utils/validator-config.js';
@@ -315,7 +316,7 @@ export async function compileRelease(
   machineReadable: boolean
 ): Promise<CompiledRelease> {
   const { root, config } = project;
-  const entryPath = resolve(root, config.input?.entry ?? './.promptscript/project.prs');
+  const entryPath = resolveProjectPath(root, config.input?.entry ?? './.promptscript/project.prs');
   if (!existsSync(entryPath)) {
     throw new ReleaseError(
       PS5001_RELEASE_CONFIG,

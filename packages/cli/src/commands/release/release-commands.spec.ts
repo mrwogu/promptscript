@@ -1,7 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Command } from 'commander';
@@ -76,7 +86,8 @@ async function project(
   prs = source('You answer refund requests.'),
   parent = tmpdir()
 ) {
-  const root = await mkdtemp(join(parent, 'promptscript-release-'));
+  // The commands report real paths, and macOS links the temp folder.
+  const root = await realpath(await mkdtemp(join(parent, 'promptscript-release-')));
   directories.push(root);
   await mkdir(join(root, '.promptscript'), { recursive: true });
   await writeFile(join(root, 'promptscript.yaml'), config);

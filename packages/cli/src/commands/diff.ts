@@ -28,7 +28,7 @@ import {
   unmarkSkillSources,
 } from '../utils/generated-manifest.js';
 import { removeStaleGeneratedFiles } from '../utils/managed-output-cleanup.js';
-import { loadProjectLockfile } from '../utils/project-config.js';
+import { loadProjectLockfile, resolveProjectPath } from '../utils/project-config.js';
 import { trackSkillSources } from '../utils/skill-sources.js';
 import { formatKeptFilesHint } from '../utils/output-ownership.js';
 import { loadBundledSkillContent } from '../utils/bundled-skill.js';
@@ -289,7 +289,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       skillHooks: skills.hooks,
     });
 
-    const entryPath = resolve(
+    const entryPath = resolveProjectPath(
       projectRoot,
       buildProfile?.entry ?? config.input?.entry ?? './.promptscript/project.prs'
     );

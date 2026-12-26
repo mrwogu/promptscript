@@ -41,6 +41,7 @@ import {
   PENDING_INTEGRITY,
   refreshManagedSkillOwnerIntegrity,
 } from '../utils/skill-lock-integrity.js';
+import { resolveProjectPath } from '../utils/project-config.js';
 
 /** Path to the lockfile relative to cwd. */
 export const LOCKFILE_PATH = 'promptscript.lock';
@@ -401,8 +402,10 @@ export async function lockCommand(options: LockOptions): Promise<void> {
  * with or without a lockfile, so it is left out.
  */
 function findEntryPaths(config: PromptScriptConfig, projectRoot: string): string[] {
-  const configured = getEffectiveEntryPaths(config).map((path) => resolve(projectRoot, path));
-  const main = resolve(projectRoot, config.input?.entry ?? '.promptscript/project.prs');
+  const configured = getEffectiveEntryPaths(config).map((path) =>
+    resolveProjectPath(projectRoot, path)
+  );
+  const main = resolveProjectPath(projectRoot, config.input?.entry ?? '.promptscript/project.prs');
   const present = [...new Set([...configured, main])].filter((path) => existsSync(path));
   if (present.length === 0) return [configured[0]!];
   for (const path of configured.filter((path) => !present.includes(path))) {

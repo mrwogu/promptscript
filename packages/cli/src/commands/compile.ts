@@ -174,7 +174,7 @@ function describeEmptyTargets(context: EmptyTargetsContext): string {
 
 function resolveOutputBase(projectRoot: string, output: string | undefined): string {
   if (!output) return projectRoot;
-  return isAbsolute(output) ? output : resolve(projectRoot, output);
+  return resolveProjectPath(projectRoot, output);
 }
 
 function validateWritePathSymlinks(outputPath: string, outputRoot: string): string | undefined {
@@ -1261,7 +1261,9 @@ async function compileCommandWithResult(
     });
 
     const entry = buildProfile?.entry ?? config.input?.entry;
-    const entryPath = entry ? resolve(projectRoot, entry) : resolve(localPath, 'project.prs');
+    const entryPath = entry
+      ? resolveProjectPath(projectRoot, entry)
+      : resolve(localPath, 'project.prs');
 
     if (!existsSync(entryPath)) {
       spinner.fail('Entry file not found');
