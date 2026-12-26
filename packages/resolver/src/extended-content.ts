@@ -4,6 +4,7 @@ import {
   isTextContent,
   joinReferenceFiles,
   joinSkillText,
+  normalizePath,
   REPLACED_TEXT_KEY,
   SEALED_BY_KEY,
   sealedNames,
@@ -50,6 +51,15 @@ const INHERITED_CONTENT = '__inheritedContent';
  * `references` of `SKILL.md` take the place of the ones in the `.prs` file.
  */
 const ADDED_REFERENCES = '__addedReferences';
+
+/**
+ * The paths which each file removed from the `references`, so a removal of a base does not hold for
+ * the `SKILL.md` of the project which uses it.
+ */
+const REMOVED_REFERENCES = '__removedReferences';
+
+/** Stands for all paths which an `@override` of the list does not have. */
+const ALL_PATHS = '*';
 
 /** The tools which phases added to the ones of a skill, by the file with the inline `@use`. */
 const ADDED_TOOLS = '__addedTools';
@@ -245,6 +255,79 @@ export function withAddedReferences(
   return {
     references: [...new Set([...references, ...added])],
     __referenceSources: Object.fromEntries(joinReferenceFiles(own, files)),
+  };
+}
+
+/**
+ * The fields for the `references` of a skill whose `SKILL.md` was read before. A path which a layer
+ * removed and another one added again is still the file next to the `SKILL.md`.
+ *
+ * @param references - The paths in the `SKILL.md`
+ * @param file - The path of the `SKILL.md`
+ */
+export function withNativeSources(
+  references: readonly string[],
+  file: string,
+  skill: Record<string, Value>
+): Record<string, Value> {
+  const recorded = skill['__referenceSources'];
+  if (!isRecord(recorded)) return {};
+  const native = new Set(references.map(normalizePath));
+  const paths = textList(skill['references']).filter(
+    (path) => native.has(normalizePath(path)) && Object.hasOwn(recorded, path)
+  );
+  if (paths.length === 0) return {};
+  const own = new Map(paths.map((path) => [path, [file]]));
+  const files = skillReferenceFiles({ ...skill, references: paths }, '');
+  return {
+    __referenceSources: { ...recorded, ...Object.fromEntries(joinReferenceFiles(own, files)) },
+  };
+}
+
+/** Record the paths which `file` removed from the `references` of the skill. */
+export function recordRemovedReferences(
+  skill: Record<string, Value>,
+  paths: readonly string[],
+  file: string
+): Record<string, Value> {
+  if (paths.length === 0) return skill;
+  const files = isRecord(skill[REMOVED_REFERENCES]) ? skill[REMOVED_REFERENCES] : {};
+  const removed = [...new Set([...textList(files[file]), ...paths.map(normalizePath)])];
+  return { ...skill, [REMOVED_REFERENCES]: { ...files, [file]: removed } };
+}
+
+/**
+ * The `references` of a skill with the ones of the `SKILL.md` of the project which only other files
+ * than `reader` removed. They removed the file of an import, and this is another one.
+ *
+ * @param references - The paths in the `SKILL.md`
+ * @param file - The path of the `SKILL.md`
+ */
+export function withOwnReferences(
+  references: readonly string[],
+  file: string,
+  skill: Record<string, Value>,
+  reader: string
+): Record<string, Value> {
+  if (!isRecord(skill[REMOVED_REFERENCES])) return {};
+  const { [reader]: here, ...others } = skill[REMOVED_REFERENCES];
+  const isIn = (removed: readonly string[], path: string): boolean =>
+    removed.includes(ALL_PATHS) || removed.includes(normalizePath(path));
+  const removedHere = textList(here);
+  const removedBefore = Object.values(others).flatMap((paths) => textList(paths));
+  const current = textList(skill['references']);
+  const known = new Set(current.map(normalizePath));
+  const back = references.filter(
+    (path) =>
+      !known.has(normalizePath(path)) && isIn(removedBefore, path) && !isIn(removedHere, path)
+  );
+  if (back.length === 0) return {};
+  return {
+    references: [...current, ...back],
+    __referenceSources: {
+      ...(skill['__referenceSources'] as Record<string, Value> | undefined),
+      ...Object.fromEntries(back.map((path) => [path, file])),
+    },
   };
 }
 
@@ -445,12 +528,41 @@ export function recordOverriddenContent(blocks: Block[], path: readonly string[]
   });
 }
 
+/**
+ * Record the skills of a `@skills` block whose `references` an `@override` in `file` wrote.
+ *
+ * @param path - The path below the block, empty when the whole block was replaced
+ */
+export function recordOverriddenReferences(
+  blocks: Block[],
+  path: readonly string[],
+  file: string
+): Block[] {
+  const [name, property] = path;
+  if (property !== undefined && property !== 'references') return blocks;
+
+  return blocks.map((block) => {
+    if (block.name !== 'skills' || !('properties' in block.content)) return block;
+    const skills = block.content.properties;
+    const names = name === undefined ? Object.keys(skills) : [name];
+    const written = names.filter((skill) => {
+      const value = skills[skill];
+      return isRecord(value) && value['references'] !== undefined;
+    });
+    const content = changeSkills(block.content, written, (skill) =>
+      recordRemovedReferences(skill, [ALL_PATHS], file)
+    );
+    return { ...block, content };
+  });
+}
+
 const isContentKey = (key: string): boolean =>
   [
     REPLACED_CONTENT,
     APPENDED_CONTENT,
     INHERITED_CONTENT,
     ADDED_REFERENCES,
+    REMOVED_REFERENCES,
     ADDED_TOOLS,
     LISTS_FILE,
     REPLACED_TEXT_KEY,

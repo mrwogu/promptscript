@@ -52,7 +52,11 @@ import {
   isParserNode,
   recordCreatedReferenceSources,
 } from '@promptscript/core';
-import { recordAddedReferences, recordContentChanges } from './extended-content.js';
+import {
+  recordAddedReferences,
+  recordContentChanges,
+  recordRemovedReferences,
+} from './extended-content.js';
 import { IMPORT_MARKER_PREFIX, getOriginalBlockName } from './imports.js';
 
 // ── Skill-aware merge strategy sets ──────────────────────────────────
@@ -807,7 +811,10 @@ function mergeSkillValue(
     base[key] = mergeSkillProperty(key, baseVal, extVal, ext.loc, logger);
     if (key === 'references' && source) {
       const before = skillListItems(baseVal) ?? [];
-      recordReferenceSources(base, before, skillListItems(extVal) ?? [], source);
+      const items = skillListItems(extVal) ?? [];
+      const removed = items.filter((item) => item.startsWith('!')).map((item) => item.slice(1));
+      Object.assign(base, recordRemovedReferences(base, removed, source));
+      recordReferenceSources(base, before, items, source);
     }
     trace.push({ property: key, source, ...skillStrategy(key) });
   }

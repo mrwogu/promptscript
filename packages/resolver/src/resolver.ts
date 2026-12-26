@@ -100,6 +100,7 @@ import {
   recordOverriddenContent,
   withoutContentChanges,
   withoutContentKeys,
+  recordOverriddenReferences,
 } from './extended-content.js';
 import { createSkillDeclarer, type SkillDeclarer } from './found-skills.js';
 import { normalizeBlockAliases } from './normalize.js';
@@ -1839,7 +1840,8 @@ export class Resolver {
               override.targetPath
             ).split('.');
             if (overridden === 'skills') {
-              result = { ...result, blocks: recordOverriddenContent(result.blocks, below) };
+              const blocks = recordOverriddenContent(result.blocks, below);
+              result = { ...result, blocks: recordOverriddenReferences(blocks, below, absPath) };
             }
             if (override.replacement.type === 'BlockReplacement') {
               provenanceEvents.push(
