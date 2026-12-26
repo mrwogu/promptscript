@@ -1,8 +1,9 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { assertSearchIndex } from './check-search-index.mjs';
+import { assertSearchIndex, checkSearchIndex } from './check-search-index.mjs';
 
 describe('assertSearchIndex', () => {
   let dir: string;
@@ -67,9 +68,48 @@ describe('assertSearchIndex', () => {
     expect(() => assertSearchIndex(dir)).toThrow('cannot read pagefind-entry.json');
   });
 
+  it.each(['null', '{}', '{"languages":{}}'])('refuses the entry %s', (content) => {
+    writeFileSync(join(dir, 'pagefind-entry.json'), content);
+
+    expect(() => assertSearchIndex(dir)).toThrow('lists no pages');
+  });
+
   it('refuses an index without pages', () => {
     writeEntry(0);
 
     expect(() => assertSearchIndex(dir)).toThrow('lists no pages');
+  });
+});
+
+describe('checkSearchIndex', () => {
+  let site: string;
+
+  const runHook = (): void =>
+    checkSearchIndex().hooks['astro:build:done']({ dir: pathToFileURL(`${site}/`) });
+
+  beforeEach(() => {
+    site = mkdtempSync(join(tmpdir(), 'prs-search-site-'));
+    const index = join(site, 'pagefind');
+    mkdirSync(index);
+    writeFileSync(
+      join(index, 'pagefind-entry.json'),
+      JSON.stringify({ languages: { en: { hash: 'en_1', wasm: null, page_count: 1 } } })
+    );
+    writeFileSync(join(index, 'pagefind.js'), 'content');
+    writeFileSync(join(index, 'wasm.unknown.pagefind'), 'content');
+  });
+
+  afterEach(() => {
+    rmSync(site, { recursive: true, force: true });
+  });
+
+  it('passes the build with a healthy index', () => {
+    expect(runHook).not.toThrow();
+  });
+
+  it('fails the build with a broken index', () => {
+    writeFileSync(join(site, 'pagefind', 'pagefind.js'), '');
+
+    expect(runHook).toThrow('pagefind.js is empty');
   });
 });
