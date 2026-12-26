@@ -1290,8 +1290,9 @@ references such as `${TOKEN}` stay as written. Without `enabledTools`, `tools` i
 `["*"]`, because Copilot requires it. A server with `disabled: true` is
 left out. `disabledTools`, `timeoutMs` and the `headers` of a `stdio` server are
 reported with `PS4003` and omitted. GitHub passes on only variables whose name
-starts with `COPILOT_MCP_`. A `${NAME}` without this prefix in `headers` or
-`env` is written and reported with `PS4003`.
+starts with `COPILOT_MCP_`. A `${NAME}` without this prefix in `headers`, `env`,
+`args` or `url` is written and reported with `PS4003`, and so is a `$NAME` which
+is a whole value.
 
 <!-- output:github for="agents-example" file="agents/code-reviewer.md" -->
 
@@ -1731,7 +1732,8 @@ Defines project-local MCP (Model Context Protocol) server configurations. Requir
 
 `headers` must be an object with quoted strings, and `enabledTools` and `disabledTools` lists of quoted strings.
 
-Plaintext values are rejected for secret-bearing environment keys. Use
+Plaintext values are rejected for secret-bearing environment keys. A reference,
+such as `"${API_TOKEN}"`, is no plaintext value and is written as it is. Use
 `{ fromEnv: "NAME" }` to read a variable when the server starts. PromptScript
 writes the reference form of the file and reads no environment variable:
 

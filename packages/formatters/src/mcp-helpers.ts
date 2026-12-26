@@ -242,6 +242,10 @@ function describeValue(value: unknown): string {
   return typeof value === 'string' ? value : JSON.stringify(value);
 }
 
+function isText(value: unknown): value is string {
+  return typeof value === 'string';
+}
+
 function parseEntry(name: string, config: Record<string, Value>): AgentMcpEntry {
   const properties = normalizeMcpServerConfig(config);
   const { transport, enabledTools, disabledTools } = properties;
@@ -256,8 +260,8 @@ function parseEntry(name: string, config: Record<string, Value>): AgentMcpEntry 
     const limits: McpServerLimits = {};
     if (properties['disabled'] === true) limits.disabled = true;
     const enabled = properties['enabledTools'];
-    if (Array.isArray(enabled)) limits.enabledTools = enabled as string[];
-    if (Array.isArray(disabledTools)) limits.disabledTools = disabledTools as string[];
+    if (Array.isArray(enabled)) limits.enabledTools = enabled.filter(isText);
+    if (Array.isArray(disabledTools)) limits.disabledTools = disabledTools.filter(isText);
     const otherKeys = Object.keys(config).filter((key) => !isKnownKey(LIMIT_KEYS, config, key));
     return { name, limits, otherKeys, unknownTransport };
   }

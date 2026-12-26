@@ -104,6 +104,35 @@ describe('variable references in a github agent', () => {
 
     expect(passed(warnings)).toEqual([warning('env "A"')]);
   });
+
+  it.each(['$TOK', 'Bearer $TOK', '--token=$TOK', '${TOK}'])(
+    'should be reported for %s in an argument and the url',
+    (text) => {
+      const { warnings } = format(new GitHubFormatter(), {
+        s: { command: ['run', text, text] },
+        u: { url: text },
+      });
+
+      expect(passed(warnings)).toEqual([
+        warning('an argument'),
+        warning('the url').replace('"s"', '"u"'),
+      ]);
+    }
+  );
+
+  it('should not be reported for a "$" in a normal text or a passed name', () => {
+    const env = {
+      A: 'costs $5',
+      B: 'pa$word',
+      C: 'use $HOME here',
+      D: '$COPILOT_MCP_A',
+      E: '${{ secrets.COPILOT_MCP_A }}',
+    };
+
+    const { warnings } = format(new GitHubFormatter(), { s: { command: ['run'], env } });
+
+    expect(passed(warnings)).toEqual([]);
+  });
 });
 
 describe('the timeout of an inline server in claude', () => {
@@ -154,7 +183,91 @@ describe('the OpenHands file', () => {
 
     const lines = serializeMcpServersToToml(servers).split('\n');
 
+    expect(lines).toContain('disabled = true');
+    expect(lines).toContain('timeout_ms = 100');
     expect(lines.indexOf('disabled = true')).toBeLessThan(lines.indexOf('[mcp_servers.s.env]'));
     expect(lines.indexOf('timeout_ms = 100')).toBeLessThan(lines.indexOf('[mcp_servers.s.env]'));
+  });
+});
+
+describe('null tool lists of a codex agent', () => {
+  it('should be left out, while an empty list stays', () => {
+    const { agent } = format(new CodexFormatter(), {
+      s: { command: ['run'], enabledTools: null, tools: null, disabledTools: [] },
+    });
+
+    expect(agent).not.toContain('""');
+    expect(agent).not.toContain('enabled_tools');
+    expect(agent).toContain('disabled_tools = []');
+  });
+});
+
+describe('a codex entry which changes a named server', () => {
+  const defined = { s: { transport: 'http', url: URL } };
+  const prefix = 'Agent "worker": MCP server "s"';
+
+  it('should report an env which a url server cannot take', () => {
+    const { agent, warnings } = format(
+      new CodexFormatter(),
+      { s: { env: { MODE: 'test' } } },
+      defined
+    );
+
+    expect(agent).not.toContain('MODE');
+    expect(warnings.filter((m) => m.startsWith(prefix))).toEqual([
+      `${prefix} changes "env", which target "codex" does not apply from an agent file. The agent gets the MCP servers of the session.`,
+      `${prefix} field "env" is not supported by target "codex" and will be omitted.`,
+    ]);
+  });
+
+  it('should report headers which a command server cannot take', () => {
+    const { warnings } = format(
+      new CodexFormatter(),
+      { s: { headers: { A: '1' }, env: { B: { fromEnv: 'B' } } } },
+      { s: { transport: 'stdio', command: ['run'] } }
+    );
+
+    expect(warnings.join('\n')).toContain('field "headers" is not supported');
+  });
+
+  it('should say nothing for a plain name', () => {
+    const { warnings } = format(new CodexFormatter(), ['s'], defined);
+
+    expect(warnings).toEqual([]);
+  });
+});
+
+describe('an allow list with numbers in a named entry', () => {
+  it('should not stop the formatter, and allow no tool', () => {
+    const { agent } = format(
+      new ClaudeFormatter(),
+      { s: { enabledTools: [1] } },
+      { s: { transport: 'http', url: URL } }
+    );
+
+    expect(agent).toContain("disallowedTools: ['mcp__s']");
+  });
+});
+
+describe('a denied claude server whose name starts another name', () => {
+  const shared = (warnings: string[]): string[] =>
+    warnings.filter((m) => m.includes('also denies'));
+
+  it('should report the longer name', () => {
+    const { warnings } = format(new ClaudeFormatter(), { reports: false, reports__v2: true });
+
+    expect(shared(warnings)).toEqual([
+      'Agent "worker": denying MCP server "reports" also denies "reports__v2", because the tool names of "reports__v2" start like those of "reports".',
+    ]);
+  });
+
+  it('should say nothing for a single denied tool or the longer server', () => {
+    const tool = format(new ClaudeFormatter(), {
+      reports: { disabledTools: ['run'] },
+      reports__v2: true,
+    });
+    const longer = format(new ClaudeFormatter(), { reports: true, reports__v2: false });
+
+    expect(shared([...tool.warnings, ...longer.warnings])).toEqual([]);
   });
 });

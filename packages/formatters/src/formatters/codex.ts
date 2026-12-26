@@ -108,6 +108,8 @@ const CODEX_MCP_KEYS: Readonly<Record<string, string>> = {
   disabledTools: 'disabled_tools',
 };
 
+const CODEX_TOOL_LISTS: ReadonlySet<string> = new Set(['enabled_tools', 'disabled_tools']);
+
 /**
  * TOML config entries for one MCP server, a definition or an inline config.
  * Keys of Codex itself stay as written.
@@ -124,6 +126,8 @@ function codexMcpServerConfig(config: object): Record<string, unknown> {
   for (const [key, value] of Object.entries(rest)) {
     // Codex infers the transport
     if (['name', 'transport', 'type'].includes(key)) continue;
+    // A `null` tool list is one which is not written
+    if (value === null && CODEX_TOOL_LISTS.has(CODEX_MCP_KEYS[key] ?? key)) continue;
     const list = key === 'enabledTools' && Array.isArray(value) && value.includes('*');
     if (!list) result[CODEX_MCP_KEYS[key] ?? key] = value;
   }
@@ -141,7 +145,7 @@ function codexMcpServerConfig(config: object): Record<string, unknown> {
 /** A list is the allowlist of GitHub; Codex keeps a table under `tools`. */
 function codexTools(tools: unknown): Record<string, unknown> {
   if (Array.isArray(tools)) return tools.includes('*') ? {} : { enabled_tools: tools };
-  return tools === undefined ? {} : { tools };
+  return tools === undefined || tools === null ? {} : { tools };
 }
 
 /** A command list is the executable and the arguments before `args`. */
@@ -220,8 +224,30 @@ function agentMcpServers(
   return parseAgentMcpEntries(mcpServers).flatMap(({ name, server, limits }) => {
     if (server) return [server];
     const defined = definedMcpServers.find((s) => s.name === name);
-    return defined ? [narrowServer(defined, limits)] : [];
+    if (!defined) return [];
+    const own = plainValue(mcpServers!) as Record<string, Value>;
+    return [{ ...narrowServer(defined, limits), ...namedOverrides(own[name]) }];
   });
+}
+
+/** The `env` and `headers` which a named entry has itself. */
+function namedOverrides(
+  entry: Value | undefined
+): Pick<McpServerDefinition, 'env' | 'envFrom' | 'headers'> {
+  if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return {};
+  const { env, headers } = entry as Record<string, Value>;
+  const [server] = extractMcpServers({
+    content: {
+      type: 'ObjectContent',
+      properties: { own: { transport: 'stdio', env: env ?? null, headers: headers ?? null } },
+    },
+  });
+  const { env: ownEnv, envFrom, headers: ownHeaders } = server!;
+  return {
+    ...(ownEnv ? { env: ownEnv } : {}),
+    ...(envFrom ? { envFrom } : {}),
+    ...(ownHeaders ? { headers: ownHeaders } : {}),
+  };
 }
 
 /**

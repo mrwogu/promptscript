@@ -244,6 +244,9 @@ function describeLimitLoss(
 
 const TEXT_REFERENCE = /\$\{([A-Za-z_]\w*)(?::-[^}]*)?\}/g;
 
+/** `$NAME` as a whole value, also after a scheme such as `Bearer` or a flag. */
+const BARE_REFERENCE = /^(?:\w+ |--?[\w-]+=)?\$([A-Za-z_]\w*)$/;
+
 const IGNORED_DISABLED_SERVER =
   'The server is written as disabled, which current Codex does not apply from an agent file. The agent gets the MCP servers of the session.';
 
@@ -319,15 +322,23 @@ function describeServerLoss(
     );
   }
   if (target === 'github') {
-    const unpassed = [
+    // GitHub replaces references in every text of a server
+    const texts: (readonly [string, string | undefined])[] = [
+      ...Object.entries(server.env ?? {}).map(([key, text]) => [`env "${key}"`, text] as const),
+      ...Object.entries((stdio ? undefined : server.headers) ?? {}).map(
+        ([key, text]) => [`header "${key}"`, text] as const
+      ),
+      ...(server.command ?? []).map((text) => ['an argument', text] as const),
+      ['the url', server.url],
+    ];
+    const unpassed = new Set([
       ...variables
         .filter(([, variable]) => !isPassedByGitHub(variable))
         .map(([key]) => `env "${key}"`),
-      ...referencingKeys(server.env).map((key) => `env "${key}"`),
-      ...referencingKeys(stdio ? undefined : server.headers).map((key) => `header "${key}"`),
-    ];
+      ...texts.filter(([, text]) => hasUnpassedReference(text ?? '')).map(([what]) => what),
+    ]);
     warnings.push(
-      ...unpassed.map((what) =>
+      ...[...unpassed].map((what) =>
         warn(
           `${what} reads a variable which target "github" does not pass on.`,
           'Use a variable whose name starts with "COPILOT_MCP_".'
@@ -351,13 +362,11 @@ function isPassedByGitHub(variable: string): boolean {
   return variable.startsWith('COPILOT_MCP_');
 }
 
-/** Keys whose text has a `${NAME}` which GitHub does not pass on. */
-function referencingKeys(values: Record<string, string> | undefined): string[] {
-  return Object.entries(values ?? {})
-    .filter(([, text]) =>
-      [...text.matchAll(TEXT_REFERENCE)].some(([, name]) => !isPassedByGitHub(name!))
-    )
-    .map(([key]) => key);
+/** Whether a text has a reference to a variable which GitHub does not pass on. */
+function hasUnpassedReference(text: string): boolean {
+  const names = [...text.matchAll(TEXT_REFERENCE)].map(([, name]) => name!);
+  const bare = BARE_REFERENCE.exec(text)?.[1];
+  return [...names, ...(bare === undefined ? [] : [bare])].some((name) => !isPassedByGitHub(name));
 }
 
 type AgentMcpField = 'disabled' | 'disabledTools' | 'timeoutMs' | 'headers' | 'env';
@@ -415,9 +424,13 @@ export function getAgentMcpCapabilityWarnings(
         location
       );
     }),
-    ...(access.shared ?? []).map(({ server, other }) =>
+    ...(access.shared ?? []).map(({ server, other, byPrefix }) =>
       agentCompatibilityWarning(
-        `Agent "${agentName}": denying MCP server "${server}" also denies "${other}", because target "${target}" writes both names alike in tool names.`,
+        `Agent "${agentName}": denying MCP server "${server}" also denies "${other}", because ${
+          byPrefix
+            ? `the tool names of "${other}" start like those of "${server}"`
+            : `target "${target}" writes both names alike in tool names`
+        }.`,
         'Rename one of the servers.',
         location
       )
@@ -515,12 +528,14 @@ function describeNamedEntryLoss(
 /** Codex does not let an agent file override the MCP servers of the session. */
 function describeSessionServers(
   prefix: string,
-  { server, limits }: AgentMcpEntry,
+  { server, limits, otherKeys }: AgentMcpEntry,
   location: SourceLocation
 ): FormatterWarning[] {
   const [limit] = limitKeys(server ?? limits);
-  if (!server && limit === undefined) return [];
-  const what = server ? 'has its own config' : `is limited with "${limit}"`;
+  const [changed] = otherKeys;
+  if (!server && limit === undefined && changed === undefined) return [];
+  const named = limit === undefined ? `changes "${changed}"` : `is limited with "${limit}"`;
+  const what = server ? 'has its own config' : named;
   return [
     agentCompatibilityWarning(
       `${prefix} ${what}, which target "codex" does not apply from an agent file. The agent gets the MCP servers of the session.`,
