@@ -876,6 +876,9 @@ prs diff [options]
 | `--color`               | Force colored output                      |
 | `--no-color`            | Disable colored output                    |
 
+The diff also lists a file which `prs compile` would remove or rewrite although no
+target writes it any more.
+
 **Examples:**
 
 ```bash
@@ -910,6 +913,8 @@ for errors and 0 for valid reports, including reports with changes.
 `ownership` and the `user-owned` kind follow the overwrite rule of `prs compile`: a file is managed
 by PromptScript when it has a marker, or the generated files manifest lists it unchanged. In a
 project that does not keep a manifest, a resource next to a generated `SKILL.md` is managed too.
+With `output.overwrite: true` compile replaces the files of the user, so they are `changed` and not
+`user-owned`. `ownership` stays `user`.
 
 With `--check` the command also exits 1 when a generated file is out of date: a file is missing,
 differs (content or executable bit), should be removed, or is in the way and is not managed by
@@ -1053,14 +1058,19 @@ prs serve --read-only
 1. Run `prs serve` in your project directory
 2. The CLI prints a playground URL: `https://getpromptscript.dev/playground/?server=127.0.0.1:3000`
 3. Open the URL - the playground loads your local `.prs` files
-4. Edit in the playground or your editor - changes sync both ways via WebSocket
-5. The playground reads your `promptscript.yaml` and applies your project configuration (enabled targets, formatting settings)
+4. Edit in the playground and press Cmd+S or Ctrl+S to write the file to the disk. Rename and delete change the disk at once
+5. Edit in your editor - the playground loads the file again when it changes on the disk. A file with unsaved text is not replaced, you choose between your text and the disk
+6. The playground reads your `promptscript.yaml` and applies your project configuration (enabled targets, formatting settings)
 
-`Cmd/Ctrl+S` saves the open file to disk. A file with text which is not on the disk is marked in the file tree and in its tab. When a save, create, rename or delete fails, the playground says why (server not reachable, read-only mode, refused file, other error). A rename writes the new file first and then removes the old one, so when only the first step works you have both files.
+A file with text which is not on the disk is marked in the file tree and in its tab. When a save, create, rename or delete fails, the playground says why (server not reachable, read-only mode, refused file, other error). A rename writes the new file first and then removes the old one, so when only the first step works you have both files.
+
+When a file with unsaved text changes on the disk, "Keep mine" keeps your text, and the next save writes it over the disk version. "Load from disk" takes the disk version, and Cmd+Z or Ctrl+Z in the editor brings your text back. Until you choose, the file is not saved. When such a file is deleted or renamed on the disk, your text stays in the playground. After a lost connection the same rules apply to all files.
+
+The playground reads a file again before it saves, renames or deletes it. When the disk has a text which you have not seen, or the file is gone, nothing is written and you choose. Nothing is changed on the disk until the project is loaded. A file which cannot be loaded is named in a message, and the other files are shown. When the open file is deleted on the disk and has no unsaved text, the editor says so. A shared link or an example which is opened while connected asks first when you have unsaved text, and a save of it asks before it writes over a file of the project. However a connection ends - Disconnect, a lost connection, another address or a closed page - the browser keeps the unsaved text at once, and the next connection offers to open it. A request which gets no answer in 15 seconds is given up, the page says that the server is not reachable and the text stays unsaved.
 
 **File discovery:** The server scans only the source directory (`.promptscript/` by default, or the directory from `input.entry` in your `promptscript.yaml`) and config files - not the entire repository.
 
-**Order of changes:** The playground sends the changes of a file one after another. Until the project is loaded, it changes no file on the disk. The changes which still wait at Disconnect are finished.
+**Order of changes:** The playground sends the changes of a file one after another. The changes which still wait at Disconnect are finished, and the browser keeps the unsaved text.
 
 **API endpoints** (used by the playground):
 
@@ -1071,6 +1081,8 @@ prs serve --read-only
 | `/api/files`   | GET                 | List `.prs` and config files                                         |
 | `/api/files/*` | GET/PUT/POST/DELETE | Read, update, create, delete `.prs` and config files                 |
 | `/ws`          | WebSocket           | Real-time file change events                                         |
+
+`GET`, `PUT` and `POST` of a file answer with an `ETag` header for its content. A `PUT` or `DELETE` with that value in `If-Match` is done only while the file still has this content, else the server answers `412` and leaves the file as it is. A file which is gone answers `412` too. Without `If-Match` every write and delete is done. A `404` means that there is no such file. When the file is there but the server cannot read or delete it, the answer is `500`. The check guards against changes which were made before the request. A program which writes the file at the very moment of the request can still be overwritten.
 
 :::note[Privacy]
 All compilation happens locally in your browser - no data is sent to any external server. The `prs serve` command only serves files to the playground running in your browser.
@@ -2425,15 +2437,18 @@ uses 0 and 1; see [`prs eval import`](#prs-eval-import).
 ## Errors in `.prs` Files
 
 In text output, `prs compile`, `prs validate`, `prs check`, `prs diff`, `prs lock`, `prs update`,
-`prs inspect` and `prs explain` print an error with its place, when it is known:
+`prs inspect` and `prs explain` print an error with its code and its place, when they are known:
 
 ```text
-  ✗ Cannot override sealed property 'content' on skill (sealed by base definition)
+  ✗ PS2000: Cannot override sealed property 'content' on skill (sealed by base definition)
     at /project/.promptscript/project.prs:4:18
 ```
 
 Paths are absolute, except in `prs explain` without `--absolute-paths`. Several errors are printed one
 after the other, each with its own place.
+
+The [diagnostics table](language/versions-and-diagnostics.md#key-diagnostics) says what the common codes
+mean.
 
 ## Troubleshooting
 

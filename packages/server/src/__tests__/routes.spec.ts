@@ -1,5 +1,5 @@
-import { existsSync } from 'node:fs';
-import { mkdtemp, writeFile, mkdir, rm, readFile, symlink } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
+import { chmod, mkdtemp, writeFile, mkdir, rm, readFile, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
@@ -7,6 +7,11 @@ import type { FastifyInstance } from 'fastify';
 import { registerRoutes } from '../routes/files.js';
 import { registerHealthRoute } from '../routes/health.js';
 import { registerConfigRoute } from '../routes/config.js';
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...actual, mkdir: vi.fn(actual.mkdir) };
+});
 
 describe('server routes', () => {
   let app: FastifyInstance;
@@ -456,5 +461,254 @@ describe('server routes', () => {
       });
       expect(res.statusCode).toBe(403);
     });
+  });
+});
+
+describe('file routes with If-Match', () => {
+  const URL = '/api/files/.promptscript/team.prs';
+  let app: FastifyInstance;
+  let workspace: string;
+  let file: string;
+
+  beforeEach(async () => {
+    workspace = await mkdtemp(join(tmpdir(), 'prs-test-'));
+    await mkdir(join(workspace, '.promptscript'), { recursive: true });
+    file = join(workspace, '.promptscript/team.prs');
+    await writeFile(file, 'one');
+    app = Fastify();
+    registerRoutes(app, workspace, false);
+    await app.ready();
+  });
+
+  afterEach(async () => {
+    await app.close();
+    await rm(workspace, { recursive: true, force: true });
+  });
+
+  const tagOf = async (): Promise<string> =>
+    String((await app.inject({ method: 'GET', url: URL })).headers['etag']);
+
+  function change(method: 'PUT' | 'DELETE', match?: string, url = URL) {
+    return app.inject({
+      method,
+      url,
+      headers: match === undefined ? {} : { 'if-match': match },
+      ...(method === 'PUT' && { payload: { content: 'two' } }),
+    });
+  }
+
+  const onDisk = (): Promise<string> => readFile(file, 'utf-8');
+
+  it('tags the content, the same for the same bytes', async () => {
+    const tag = await tagOf();
+
+    expect(tag).toMatch(/^"[0-9a-f]{64}"$/);
+    expect(await tagOf()).toBe(tag);
+    await writeFile(file, 'other');
+    expect(await tagOf()).not.toBe(tag);
+  });
+
+  it('writes over the version which was read, and answers with the new tag', async () => {
+    const res = await change('PUT', await tagOf());
+
+    expect(res.statusCode).toBe(200);
+    expect(await onDisk()).toBe('two');
+    expect(res.headers['etag']).toBe(await tagOf());
+  });
+
+  it.each(['PUT', 'DELETE'] as const)('refuses a %s over a changed file', async (method) => {
+    const tag = await tagOf();
+    await writeFile(file, 'theirs');
+
+    const res = await change(method, tag);
+
+    expect(res.statusCode).toBe(412);
+    expect(res.json()).toEqual({ error: 'File changed on the disk' });
+    expect(await onDisk()).toBe('theirs');
+  });
+
+  it.each(['PUT', 'DELETE'] as const)('refuses a %s of a file which is gone', async (method) => {
+    const tag = await tagOf();
+    await rm(file);
+
+    const res = await change(method, tag);
+
+    expect(res.statusCode).toBe(412);
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it('deletes the version which was read', async () => {
+    const res = await change('DELETE', await tagOf());
+
+    expect(res.statusCode).toBe(200);
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it.each(['*', '"other", TAG'])('takes "%s" as a match', async (header) => {
+    const res = await change('PUT', header.replace('TAG', await tagOf()));
+
+    expect(res.statusCode).toBe(200);
+  });
+
+  it.each(['"a,*,b"', '"a, *"', '"other", *', 'W/TAG', '"a,TAG', 'TAG_OPEN', '"', ''])(
+    'does not take `%s` as a match',
+    async (header) => {
+      const tag = await tagOf();
+      await writeFile(file, 'one');
+
+      const res = await change(
+        'PUT',
+        header.replace('TAG_OPEN', tag.slice(0, -1)).replace('TAG', tag)
+      );
+
+      expect(res.statusCode).toBe(412);
+      expect(await onDisk()).toBe('one');
+    }
+  );
+
+  it('finds the tag next to one with a comma', async () => {
+    const res = await change('PUT', `"a,b" , W/"c,d",${await tagOf()}`);
+
+    expect(res.statusCode).toBe(200);
+  });
+
+  it.each(['PUT', 'DELETE'] as const)('refuses a %s of a missing file with `*`', async (method) => {
+    await rm(file);
+
+    const res = await change(method, '*');
+
+    expect(res.statusCode).toBe(412);
+    expect(existsSync(file)).toBe(false);
+  });
+
+  // Root and Windows read the file in spite of its mode
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0).each([
+    ['PUT', '*', 200],
+    ['PUT', ' * ', 200],
+    ['PUT', '"any"', 500],
+    ['DELETE', '*', 200],
+    ['DELETE', '"any"', 500],
+  ] as const)(
+    'answers a %s of a file which it cannot read, with %s: %i',
+    async (method, match, status) => {
+      await chmod(file, 0o200);
+
+      const res = await change(method, match);
+
+      expect(res.statusCode).toBe(status);
+    }
+  );
+
+  it.each(['PUT', 'DELETE'] as const)('does a %s without If-Match as before', async (method) => {
+    await writeFile(file, 'theirs');
+
+    const res = await change(method);
+
+    expect(res.statusCode).toBe(200);
+  });
+
+  it('gives a new file its tag', async () => {
+    const url = '/api/files/.promptscript/new.prs';
+
+    const res = await app.inject({ method: 'POST', url, payload: { content: 'new' } });
+    const read = await app.inject({ method: 'GET', url });
+
+    expect(res.headers['etag']).toBe(read.headers['etag']);
+  });
+
+  it('does not create a file over one which came in the meantime', async () => {
+    const created = join(workspace, '.promptscript/new.prs');
+    // Between the look for the file and the write
+    vi.mocked(mkdir).mockImplementationOnce(async () => {
+      await writeFile(created, 'theirs');
+      return undefined;
+    });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/files/.promptscript/new.prs',
+      payload: { content: 'new' },
+    });
+
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: 'File already exists' });
+    expect(res.headers['etag']).toBeUndefined();
+    expect(await readFile(created, 'utf-8')).toBe('theirs');
+  });
+
+  it('answers 500 when a new file cannot be written', async () => {
+    // Another program removes the folder again before the write
+    vi.mocked(mkdir).mockImplementationOnce(async () => undefined);
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/files/.promptscript/gone/new.prs',
+      payload: { content: 'new' },
+    });
+
+    expect(res.statusCode).toBe(500);
+    expect(res.json()).toEqual({ error: 'Create failed' });
+    expect(res.headers['etag']).toBeUndefined();
+    expect(existsSync(join(workspace, '.promptscript/gone'))).toBe(false);
+  });
+
+  it('never shows a new file before it has its text', async () => {
+    const url = '/api/files/.promptscript/new.prs';
+    const created = join(workspace, '.promptscript/new.prs');
+    const seen = new Set<string>();
+    let isDone = false;
+    // Looks at the file each time the server lets something else run
+    const look = (): void => {
+      if (existsSync(created)) seen.add(readFileSync(created, 'utf-8'));
+      if (!isDone) setImmediate(look);
+    };
+    look();
+
+    const res = await app.inject({ method: 'POST', url, payload: { content: 'new' } });
+    look();
+    isDone = true;
+
+    expect(res.statusCode).toBe(201);
+    expect([...seen]).toEqual(['new']);
+  });
+
+  it.each([
+    ['PUT', 'Write failed'],
+    ['DELETE', 'Delete failed'],
+  ] as const)('answers 500 when a %s cannot compare the file', async (method, error) => {
+    await rm(file);
+    await mkdir(file);
+
+    const res = await change(method, '"any"');
+
+    expect(res.statusCode).toBe(500);
+    expect(res.json()).toEqual({ error });
+    expect(existsSync(file)).toBe(true);
+  });
+
+  it.each([
+    ['GET', 'Read failed'],
+    ['DELETE', 'Delete failed'],
+  ] as const)('does not call a file missing when its %s fails', async (method, error) => {
+    await rm(file);
+    await mkdir(file);
+
+    const res = await app.inject({ method, url: URL });
+
+    expect(res.statusCode).toBe(500);
+    expect(res.json()).toEqual({ error });
+  });
+
+  it.each(['GET', 'DELETE'] as const)('answers 404 to a %s of a missing file', async (method) => {
+    await rm(file);
+
+    const missing = await app.inject({ method, url: URL });
+    await writeFile(file, 'one');
+    const below = await app.inject({ method, url: `${URL}/child.prs` });
+
+    for (const res of [missing, below]) {
+      expect(res.statusCode).toBe(404);
+      expect(res.json()).toEqual({ error: 'File not found' });
+    }
   });
 });

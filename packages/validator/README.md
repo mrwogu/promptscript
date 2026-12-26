@@ -47,7 +47,7 @@ This is an internal package bundled into `@promptscript/cli`. It is not publishe
 | PS033 | valid-agent-config           | warning  | Agent fields must match portable and target-specific schemas                            |
 | PS034 | valid-hooks                  | warning  | Hook definitions must match the portable hooks schema                                   |
 | PS035 | valid-mcp-servers            | warning  | MCP server definitions must match the portable schema                                   |
-| PS036 | valid-plugins                | warning  | Plugin definitions must match the portable schema                                       |
+| PS036 | valid-plugins                | error    | Plugin definitions must match the portable schema                                       |
 | PS037 | valid-section-headers        | error    | Validate contextual section header overrides                                            |
 | PS038 | valid-block-shape            | warning  | Built-in blocks must use supported canonical content shapes                             |
 | PS039 | agent-namespaces             | error    | Namespaced agent names must be well-formed and match provenance                         |

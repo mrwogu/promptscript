@@ -31,7 +31,6 @@ useCompileHooks();
 
 describe.each([
   ['claude', '.mcp.json'],
-  ['codex', '.codex/mcp.json'],
   ['factory', '.factory/mcp.json'],
   ['gemini', '.gemini/mcp_config.json'],
   ['github', '.vscode/mcp.json'],

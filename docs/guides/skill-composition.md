@@ -151,7 +151,7 @@ All existing `@use` features work inside skill blocks:
 }
 ```
 
-Params passed to a composed phase are bound against the `params` declared in the phase's `@meta`. Declared defaults apply when an argument is omitted, and `{{name}}` is replaced in the phase's skill content, `@restrictions`, `@knowledge` and `@standards`. An unknown argument, a value of the wrong type, or a required param with no default and no argument is a compile error.
+Params passed to a composed phase are bound against the `params` declared in the phase's `@meta`. Declared defaults apply when an argument is omitted, and `{{name}}` is replaced in the phase's skill content, `@restrictions`, `@knowledge` and `@standards`. When the skill of the phase has a `SKILL.md`, its body takes only the parameters which the `SKILL.md` declares, see [Parameter Definitions](../reference/language.md#parameter-definitions). An unknown argument, a value of the wrong type, or a required param with no default and no argument is a compile error.
 
 ## Which Skills Get the Phases
 
