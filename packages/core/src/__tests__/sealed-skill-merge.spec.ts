@@ -170,15 +170,36 @@ describe('findSealedFileErrors', () => {
       's',
       { content: 'c', description: 'd', sealed: ['content'] },
       { content: 'n', description: 'n', sealed: ['content'] },
-      '/p/skills/s/SKILL.md'
+      '/p/skills/s/SKILL.md',
+      'base.prs'
     );
 
     expect(errors.map(({ message }) => message)).toEqual([
       expect.stringContaining(
-        'Cannot change sealed property \'content\' on skill "s". Write the sealed value in this SKILL.md, or remove the file.'
+        'Cannot change sealed property \'content\' on skill "s". It is sealed in base.prs. Write the sealed value in this SKILL.md, or remove the file.'
       ),
     ]);
     expect(errors[0]?.location).toEqual({ file: '/p/skills/s/SKILL.md', line: 1, column: 1 });
+  });
+});
+
+describe('findSealedFileErrors with params', () => {
+  it.each([
+    ['content', true],
+    ['description', false],
+  ])('should name the params only for a change of the content: %s', (property, hasHint) => {
+    const skill = { content: 'c', description: 'd', sealed: [property] };
+
+    const [error] = findSealedFileErrors(
+      's',
+      skill,
+      { ...skill, [property]: 'n' },
+      '/p/skills/s/SKILL.md',
+      'base.prs',
+      ['p']
+    );
+
+    expect(error?.message.includes('keep {{p}}')).toBe(hasHint);
   });
 });
 
