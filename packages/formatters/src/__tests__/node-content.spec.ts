@@ -121,6 +121,14 @@ describe('joinValues with a block in the middle', () => {
   });
 
   it.each([
+    [['```\nx', '~~~', '```', '# h'], '```\nx\n~~~\n```\n\\# h'],
+    // A later marker makes the indented line a fence, so the `~~~` below it is code
+    [['a\n      ```\n~~~', '    ```', '# h', 'b'], 'a\n      ```\n~~~\n    ```\n\\# h, b'],
+  ])('ends an open fence with a later value in %j', (values, expected) => {
+    expect(joinValues(values)).toBe(expected);
+  });
+
+  it.each([
     ['- a\n\n  ```', '\n'],
     ['1. a\n   ~~~\n   ```', '\n'],
     ['a\n\n    ```', '\n\n'],
@@ -148,6 +156,28 @@ describe('joinValues with a block in the middle', () => {
 
   it('escapes a line which ends with a carriage return', () => {
     expect(joinValues(['- a\n- b', '# x\r'])).toBe('- a\n- b\n\n\\# x');
+  });
+
+  it.each([
+    [['[a]: /a\n[b]: /b', '[V]: 1.2\nmore'], '[a]: /a\n[b]: /b\n\n\\[V]: 1.2\nmore'],
+    [['- a\n- b', '[V]: 1.2\nmore'], '- a\n- b\n\n\\[V]: 1.2\nmore'],
+    [['- a\n- b', '[V]: 1.2\rmore'], '- a\n- b\n\n\\[V]: 1.2\rmore'],
+    [['- a\n- b', '[V]: 1\n[T]: 2\n[U]: 3'], '- a\n- b\n\n\\[V]: 1\n[T]: 2\n[U]: 3'],
+    [['- a\n- b', '[V]: 1.2\nSee [v].'], '- a\n- b\n\n[V]: 1.2\nSee [v].'],
+    [['[V]: 1.2', '[a]: /a\nSee [a].'], '\\[V]: 1.2,\n\n[a]: /a\nSee [a].'],
+    [['[V]: 1.2', 'a', '- b\n- c'], '[V]: 1.2, a,\n- b\n- c'],
+    [['[V]: 1.2', 'a'], '[V]: 1.2, a'],
+    [['[a]: /a\n[V]: 1.2', '- b\n- c'], '\\[a]: /a\n[V]: 1.2,\n- b\n- c'],
+    [['Text.\n\n[V]: 1.2', '- a'], 'Text.\n\n[V]: 1.2, - a'],
+    [['Text.\n\n[a]: /a', 'b'], 'Text.\n\n[a]: /a\n\nb'],
+  ])('shows a line in brackets in %j', (values, expected) => {
+    expect(joinValues(values)).toBe(expected);
+  });
+
+  it('keeps values which start with the same label behind a field label', () => {
+    const joined = joinValues(['[Type]: bug\nFix it.', '[Type]: feature\nAdd it.']);
+
+    expect(labelled('Types', joined)).toBe('Types: [Type]: bug\nFix it., [Type]: feature\nAdd it.');
   });
 
   it('uses its mark only between texts', () => {

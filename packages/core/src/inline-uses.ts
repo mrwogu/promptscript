@@ -291,12 +291,14 @@ export interface PhaseComposer {
  *
  * @param resolve - Reads the files of the inline uses and composes them
  * @param errors - Gets an error for a sealed property which phases change in `composeAgain`
+ * @param foreignSeals - Leaves only the seals of others, because a project can change its own
  *
  * @internal Shared by the resolvers.
  */
 export function createPhaseComposer(
   resolve: PhaseComposer['compose'],
-  errors: ResolveError[]
+  errors: ResolveError[],
+  foreignSeals: (blocks: readonly Block[]) => readonly Block[] = (blocks) => blocks
 ): PhaseComposer {
   let added: readonly AddedPhases[] = [];
 
@@ -317,7 +319,9 @@ export function createPhaseComposer(
       const removed = removedEntries(phases, before, ast.blocks);
       result = await compose(withInlineUses(result, phases), skillNames);
       result = withoutEntries(result, removed, skillNames);
-      errors.push(...findSealedMergeErrors(blocks, result.blocks, phases.inlineUses[0]));
+      errors.push(
+        ...findSealedMergeErrors(foreignSeals(blocks), result.blocks, phases.inlineUses[0])
+      );
     }
     return result;
   }

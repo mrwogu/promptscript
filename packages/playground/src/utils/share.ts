@@ -192,6 +192,26 @@ export function decodeState(encoded: string): ShareableState | null {
   }
 }
 
+/** Links longer than this are cut by some chat and mail tools. */
+export const LONG_LINK_LENGTH = 8000;
+
+/**
+ * The encoded state of an address. It is in the fragment, which is not sent to
+ * the server. Older links, as the badges in the docs, have it in the query.
+ */
+export function getEncodedState(url: URL): string | null {
+  return new URLSearchParams(url.hash.slice(1)).get('s') ?? url.searchParams.get('s');
+}
+
+function setEncodedState(url: URL, encoded: string, formatter?: KnownTarget): void {
+  url.searchParams.delete('s');
+  url.searchParams.delete('e');
+  url.hash = `s=${encoded}`;
+  if (formatter) {
+    url.searchParams.set('f', formatter);
+  }
+}
+
 /**
  * Generate a shareable URL from the current state.
  */
@@ -203,10 +223,7 @@ export function generateShareUrl(
 ): string {
   const encoded = encodeState(files, formatter, entry, config);
   const url = new URL(window.location.href);
-  url.searchParams.set('s', encoded);
-  if (formatter) {
-    url.searchParams.set('f', formatter);
-  }
+  setEncodedState(url, encoded, formatter);
   return url.toString();
 }
 
@@ -304,31 +321,40 @@ function sanitizeConfig(config: unknown, ignored: string[]): PartialConfig | und
 }
 
 /**
+ * Drop what this playground cannot use from a decoded state.
+ */
+export function sanitizeState(state: ShareableState): LoadedState {
+  const ignored: string[] = [];
+  const config = sanitizeConfig(state.config, ignored);
+  let { formatter } = state;
+  if (formatter !== undefined && !isKnownTarget(formatter)) {
+    ignored.push('formatter');
+    formatter = undefined;
+  }
+  return { ...state, config, formatter, ignored };
+}
+
+/**
  * Load state from the current URL if present.
  */
 export function loadStateFromUrl(): LoadedState | null {
   const url = new URL(window.location.href);
-  const encoded = url.searchParams.get('s');
+  const encoded = getEncodedState(url);
 
   if (!encoded) return null;
 
   const state = decodeState(encoded);
   if (!state) return null;
 
-  const ignored: string[] = [];
-  state.config = sanitizeConfig(state.config, ignored);
-  if (state.formatter !== undefined && !isKnownTarget(state.formatter)) {
-    ignored.push('formatter');
-    state.formatter = undefined;
-  }
+  const loaded = sanitizeState(state);
 
   // Override formatter if specified in URL and it's a known formatter
   const formatter = url.searchParams.get('f');
   if (formatter && isKnownTarget(formatter)) {
-    state.formatter = formatter;
+    loaded.formatter = formatter;
   }
 
-  return { ...state, ignored };
+  return loaded;
 }
 
 /**
@@ -350,12 +376,8 @@ export function updateUrlState(
 ): void {
   const encoded = encodeState(files, formatter, entry, config);
   const url = new URL(window.location.href);
-  url.searchParams.set('s', encoded);
-  if (formatter) {
-    url.searchParams.set('f', formatter);
-  }
-  // Remove example param when state is manually edited
-  url.searchParams.delete('e');
+  // This also removes the example param of a state which was edited
+  setEncodedState(url, encoded, formatter);
 
   window.history.replaceState(null, '', url.toString());
 }
@@ -368,7 +390,24 @@ export function clearUrlState(): void {
   url.searchParams.delete('s');
   url.searchParams.delete('f');
   url.searchParams.delete('e');
+  url.hash = '';
   window.history.replaceState(null, '', url.toString());
+}
+
+/**
+ * What the user should know before sending a link to somebody.
+ */
+export function getShareWarnings(url: string, config: PlaygroundConfig): string[] {
+  const warnings: string[] = [];
+  if (Object.keys(config.envVars).length > 0) {
+    warnings.push('The link holds the values of your environment variables. Do not share secrets.');
+  }
+  if (url.length > LONG_LINK_LENGTH) {
+    warnings.push(
+      `The link is ${url.length} characters long. Some chat and mail tools cut long links.`
+    );
+  }
+  return warnings;
 }
 
 /**
