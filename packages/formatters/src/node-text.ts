@@ -59,6 +59,22 @@ export function nodeContent(value: Value): Value | undefined {
   return readNode(value, blockText);
 }
 
+/** The new end of the joined text and what is added for a value which no open fence takes. */
+function joinOutsideFence(
+  value: string,
+  part: string,
+  added: string,
+  mark: string
+): { part: string; added: string } {
+  const isInBlock = LINE_END.test(part) && endsInBlock(part);
+  if (isInBlock || endsWithFence(added)) {
+    const below = `\n${plainLine(value)}`;
+    return { part: below, added: isInBlock ? `\n${below}` : below };
+  }
+  // Behind other text, a value of one line starts no block
+  return { part: value, added: `${mark}${behind(value)}` };
+}
+
 /**
  * Join values with `, `, or another mark. A fence is only one on a line of its own, so no
  * value goes behind its closer and no opener goes behind other text. The other blocks are
@@ -79,15 +95,7 @@ export function joinValues(values: readonly string[], mark = ','): string {
       added = `\n${value}`;
       part += added;
     } else {
-      const isInBlock = LINE_END.test(part) && endsInBlock(part);
-      if (isInBlock || endsWithFence(added)) {
-        part = `\n${plainLine(value)}`;
-        added = isInBlock ? `\n${part}` : part;
-      } else {
-        // Behind other text, a value of one line starts no block
-        part = value;
-        added = `${mark}${behind(value)}`;
-      }
+      ({ part, added } = joinOutsideFence(value, part, added, mark));
     }
     joined += added;
   }
