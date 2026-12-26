@@ -35,6 +35,15 @@ load the Support Refund Reply example.
 Prompt targets compile in a separate pass without environment variables. A `${VAR}` in a prompt
 stays text in the bundle, the same as with the CLI. Coding targets still get your variables.
 
+## Links
+
+- `?e=<id>` opens a gallery example, for example `?e=skill-composition`.
+- `?s=<state>` opens a shared link. The Share button makes it.
+- `f=<target>` selects the output tab.
+
+The page says when an example id is unknown, when a link cannot be read, and which settings of
+a link it ignored.
+
 ## Tech Stack
 
 - [React](https://react.dev/) 19

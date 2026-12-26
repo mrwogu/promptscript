@@ -73,6 +73,8 @@ export interface PlaygroundState {
   showConfig: boolean;
   showEnvVars: boolean;
   showFileTree: boolean;
+  /** Message about something the page could not do, until the user closes it */
+  notice: string | null;
 
   // File actions
   setActiveFile: (path: string) => void;
@@ -107,6 +109,7 @@ export interface PlaygroundState {
   setShowConfig: (show: boolean) => void;
   setShowEnvVars: (show: boolean) => void;
   setShowFileTree: (show: boolean) => void;
+  setNotice: (notice: string | null) => void;
 }
 
 export const DEFAULT_FILE = `@meta {
@@ -229,6 +232,7 @@ export const usePlaygroundStore = create<PlaygroundState>((set) => ({
   showConfig: false,
   showEnvVars: false,
   showFileTree: false,
+  notice: null,
 
   // File actions
   setActiveFile: (path) => set({ activeFile: path }),
@@ -376,6 +380,7 @@ export const usePlaygroundStore = create<PlaygroundState>((set) => ({
   setShowConfig: (show) => set({ showConfig: show }),
   setShowEnvVars: (show) => set({ showEnvVars: show }),
   setShowFileTree: (show) => set({ showFileTree: show }),
+  setNotice: (notice) => set({ notice }),
 }));
 
 // Selectors
