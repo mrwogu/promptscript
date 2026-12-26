@@ -1,13 +1,26 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Editor } from '../components/Editor';
 import { KeptTextBar } from '../components/KeptTextBar';
-import { useFileActions, type FileActions } from '../hooks/useFileActions';
-import { useLocalFiles } from '../hooks/useLocalFiles';
 import { LocalFileProvider } from '../providers/local-file-provider';
-import { usePlaygroundStore } from '../store';
 import { setFocusTarget } from '../utils/editor-focus';
 import { discardKept, keepUnsaved, useKeptStore } from '../utils/unsaved-copy';
+import {
+  connect,
+  errors,
+  hold,
+  page,
+  paths,
+  report,
+  resetFakeServer,
+  save,
+  server,
+  settle,
+  start,
+  store,
+  text,
+  type,
+} from './fake-server';
 
 const focusEditor = vi.fn();
 
@@ -21,116 +34,12 @@ vi.mock('@monaco-editor/react', async () => {
   };
 });
 
-const initial = usePlaygroundStore.getState();
-const onFileEvent = vi.fn();
 const KEY = 'prs-playground-unsaved';
-/** An answer which was already on its way arrives although the request is given up. */
-let ignoreAbort: boolean;
-/** The folder which the server says it serves. */
-let workspace: string | undefined;
-
-let disk: Record<string, string>;
-let writes: string[];
-/** Requests which answer with this status, by "METHOD path". "LIST" is the file list. */
-let refused: Record<string, number>;
-/** Requests which wait, by "METHOD path". */
-let gates: Record<string, Promise<void> | undefined>;
-
-/** Hold the next request until the returned function is called. */
-function hold(request: string): () => void {
-  let open = () => {};
-  gates[request] = new Promise<void>((done) => (open = done));
-  return () => open();
-}
-
-/** As the browser does, a request which is given up rejects. */
-function abortable(work: Promise<void>, signal?: AbortSignal | null): Promise<void> {
-  return new Promise((done, fail) => {
-    if (!ignoreAbort) signal?.addEventListener('abort', () => fail(signal.reason as Error));
-    void work.then(done);
-  });
-}
-
-async function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const url = String(input);
-  const method = init?.method ?? 'GET';
-  if (url.endsWith('/api/health')) return Response.json({});
-  if (url.endsWith('/api/config')) {
-    return Response.json({ mode: 'readwrite', workspace, project: null });
-  }
-  const path = url.split('/api/files/')[1];
-  const request = path === undefined ? 'LIST' : `${method} ${path}`;
-  const gate = gates[request];
-  delete gates[request];
-  // A read takes its answer first, so a held one is old when it arrives
-  const listed = Object.keys(disk).map((p) => ({ path: p }));
-  const content = path === undefined ? undefined : disk[path];
-  if (gate) await abortable(gate, init?.signal);
-  if (refused[request]) {
-    return Response.json({ error: 'Forbidden' }, { status: refused[request] });
-  }
-  if (path === undefined) return Response.json({ files: listed });
-  if (method === 'GET') {
-    return content === undefined ? new Response('{}', { status: 404 }) : Response.json({ content });
-  }
-  writes.push(request);
-  if (method === 'POST' && path in disk) return new Response('{}', { status: 409 });
-  if (method === 'DELETE') delete disk[path];
-  else disk[path] = (JSON.parse(String(init?.body)) as { content: string }).content;
-  return Response.json({});
-}
-
-const store = () => usePlaygroundStore.getState();
-const text = (path: string) => store().files.find((f) => f.path === path)?.content;
-const paths = () => store().files.map((f) => f.path);
-const errors = () => Object.values(store().fileErrors).join(' ');
-const settle = () => act(() => new Promise<void>((done) => setTimeout(done, 5)));
-const type = (path: string, content: string) => act(() => store().updateFile(path, content));
-
-async function connect() {
-  const hook = renderHook(({ host }: { host: string | null }) => useLocalFiles(host, onFileEvent), {
-    initialProps: { host: '127.0.0.1:3000' as string | null },
-  });
-  await settle();
-  // The actions of the page share the connection, and so its queues
-  const { provider } = hook.result.current;
-  actions = renderHook(() => useFileActions(provider)).result.current;
-  return hook;
-}
-
-let actions: FileActions;
-
-function report(event: { type: string; path?: string }): Promise<void> {
-  const handler = onFileEvent.mock.lastCall![0] as (event: object) => Promise<void>;
-  return handler(event);
-}
-
-/** Start work which waits for a held request. */
-function start(work: () => Promise<void>): Promise<void> {
-  let running!: Promise<void>;
-  act(() => {
-    running = work();
-  });
-  return running;
-}
-
-async function save(hook: Awaited<ReturnType<typeof connect>>, path: string) {
-  await act(() => hook.result.current.saveFile(path, text(path)!));
-}
 
 beforeEach(() => {
-  disk = { 'a.prs': 'one', 'b.prs': 'two' };
-  writes = [];
-  refused = {};
-  gates = {};
-  ignoreAbort = false;
-  workspace = undefined;
   localStorage.clear();
   useKeptStore.setState({ kept: [], project: undefined, unstored: false });
-  usePlaygroundStore.setState(initial, true);
-  vi.spyOn(globalThis, 'fetch').mockImplementation(fakeFetch);
-  vi.spyOn(console, 'error').mockImplementation(() => {});
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  resetFakeServer();
 });
 
 afterEach(() => {
@@ -177,7 +86,7 @@ describe('the end of a connection', () => {
 
     expect(text('a.prs')).toBe('work');
     expect(store().conflicts).toEqual({});
-    disk['a.prs'] = 'from the other server';
+    server.disk['a.prs'] = 'from the other server';
     await goTo(hook, null);
     await goTo(hook, '127.0.0.1:5000');
     expect(text('a.prs')).toBe('work');
@@ -187,7 +96,7 @@ describe('the end of a connection', () => {
   it('loads another project when nothing is unsaved', async () => {
     const hook = await connect();
     await goTo(hook, null);
-    disk = { 'c.prs': 'three' };
+    server.disk = { 'c.prs': 'three' };
 
     await goTo(hook, OTHER);
 
@@ -199,7 +108,7 @@ describe('the end of a connection', () => {
     const hook = await connect();
     type('a.prs', 'work');
     await goTo(hook, null);
-    refused['LIST'] = 500;
+    server.refused['LIST'] = 500;
 
     await goTo(hook, OTHER);
 
@@ -228,27 +137,27 @@ describe('the end of a connection', () => {
     await goTo(hook, OTHER);
     type('a.prs', 'second');
     await save(hook, 'a.prs');
-    expect(disk['a.prs']).toBe('second');
-    expect(writes).toEqual(['PUT a.prs']);
+    expect(server.disk['a.prs']).toBe('second');
+    expect(server.writes).toEqual(['PUT a.prs']);
 
     // The text of before goes to its own server, although later
     answer();
     await act(() => Promise.all([hung, behind]));
-    expect(writes).toHaveLength(3);
+    expect(server.writes).toHaveLength(3);
     expect(store().saved?.['a.prs']).toBe('second');
     expect(errors()).toBe('');
   });
 
   it('ignores a late answer of the old connection', async () => {
     const hook = await connect();
-    ignoreAbort = true;
-    disk['b.prs'] = 'old project';
+    server.ignoreAbort = true;
+    server.disk['b.prs'] = 'old project';
     const answer = hold('GET b.prs');
     const late = start(() => report({ type: 'file:changed', path: 'b.prs' }));
     await settle();
 
     await disconnect(hook);
-    disk = { 'b.prs': 'new project' };
+    server.disk = { 'b.prs': 'new project' };
     await goTo(hook, OTHER);
     answer();
     await act(() => late);
@@ -258,10 +167,10 @@ describe('the end of a connection', () => {
   });
 
   it.each([
-    ['rename', () => actions.renameFile('a.prs', 'n.prs'), 'GET a.prs'],
-    ['delete', () => actions.deleteFile('a.prs'), 'GET a.prs'],
-    ['move', () => actions.renameFile('a.prs', 'n.prs'), 'DELETE a.prs'],
-    ['create', () => actions.createFile('n.prs'), 'POST n.prs'],
+    ['rename', () => page.actions.renameFile('a.prs', 'n.prs'), 'GET a.prs'],
+    ['delete', () => page.actions.deleteFile('a.prs'), 'GET a.prs'],
+    ['move', () => page.actions.renameFile('a.prs', 'n.prs'), 'DELETE a.prs'],
+    ['create', () => page.actions.createFile('n.prs'), 'POST n.prs'],
   ])('says nothing about a %s of the old connection', async (_, work, request) => {
     const hook = await connect();
     hold(request);
@@ -271,7 +180,7 @@ describe('the end of a connection', () => {
     await disconnect(hook);
     await settle();
     expect(errors()).toBe('');
-    disk = { 'a.prs': 'one', 'b.prs': 'two' };
+    server.disk = { 'a.prs': 'one', 'b.prs': 'two' };
     await goTo(hook, OTHER);
 
     expect(paths()).toEqual(['a.prs', 'b.prs']);
@@ -287,7 +196,7 @@ describe('a save of a name which the page no longer has', () => {
     act(() => store().setSaved(null));
     act(() => store().markSaved('a.prs', 'text'));
 
-    expect(writes).toEqual([]);
+    expect(server.writes).toEqual([]);
     expect(store().saved).toBeNull();
   });
 });
@@ -331,20 +240,20 @@ describe('a server which does not answer', () => {
     expect(errors()).toContain('The server is not reachable.');
     expect(store().saved!['a.prs']).toBe('one');
     await save(hook, 'a.prs');
-    expect(disk['a.prs']).toBe('work');
+    expect(server.disk['a.prs']).toBe('work');
   });
 });
 
 describe('a rename which is refused', () => {
   it('never gives two files the same path', async () => {
-    disk['c.prs'] = 'three';
+    server.disk['c.prs'] = 'three';
     await connect();
     type('a.prs', 'A typed');
     type('c.prs', 'C typed');
-    disk['a.prs'] = 'newer';
+    server.disk['a.prs'] = 'newer';
     const answer = hold('GET a.prs');
-    act(() => void actions.renameFile('a.prs', 'x.prs'));
-    act(() => void actions.renameFile('c.prs', 'a.prs'));
+    act(() => void page.actions.renameFile('a.prs', 'x.prs'));
+    act(() => void page.actions.renameFile('c.prs', 'a.prs'));
     await settle();
 
     answer();
@@ -359,9 +268,9 @@ describe('a rename which is refused', () => {
   it('keeps the new name while another file has the old one', async () => {
     await connect();
     type('a.prs', 'A typed');
-    disk['a.prs'] = 'newer';
+    server.disk['a.prs'] = 'newer';
     const answer = hold('GET a.prs');
-    act(() => void actions.renameFile('a.prs', 'x.prs'));
+    act(() => void page.actions.renameFile('a.prs', 'x.prs'));
     await settle();
     act(() => store().addFile('a.prs', 'made meanwhile'));
 
@@ -431,7 +340,7 @@ describe('text kept beside a connection', () => {
     const hook = await connect();
     type('a.prs', 'work');
     await disconnect(hook);
-    disk = { 'b.prs': 'two' };
+    server.disk = { 'b.prs': 'two' };
     await goTo(hook, OTHER);
     render(<KeptTextBar />);
 
@@ -554,11 +463,11 @@ describe('text kept beside a connection', () => {
   });
 
   it('names the project of a text which is from another one', async () => {
-    workspace = '/work/first';
+    server.workspace = '/work/first';
     const hook = await connect();
     type('a.prs', 'work');
     await disconnect(hook);
-    workspace = '/work/second';
+    server.workspace = '/work/second';
     await goTo(hook, OTHER);
 
     render(<KeptTextBar />);
@@ -570,7 +479,7 @@ describe('text kept beside a connection', () => {
     const hook = await connect();
     type('a.prs', 'work');
     await disconnect(hook);
-    workspace = '/work/second';
+    server.workspace = '/work/second';
     await goTo(hook, OTHER);
 
     render(<KeptTextBar />);
