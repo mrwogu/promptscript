@@ -1,8 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compileCommand } from '../commands/compile.js';
+import { enterDirectory, read, useCompileHooks, write } from './skill-compile-harness.js';
 
 const TARGETS = [
   'claude',
@@ -48,10 +48,6 @@ function withInjectedHeader(content: string): string {
   return lines.join('\n');
 }
 
-async function read(path: string): Promise<string> {
-  return readFile(join(directory, path), 'utf8');
-}
-
 /** The hook files which hold a command, and so took the header. */
 async function hookFiles(): Promise<string[]> {
   const files = await filesBelow(directory);
@@ -63,24 +59,17 @@ async function hookFiles(): Promise<string[]> {
 }
 
 describe('compile with output.header', () => {
+  useCompileHooks();
+
   beforeEach(async () => {
-    directory = await mkdtemp(join(tmpdir(), 'prs-header-json-'));
-    await mkdir(join(directory, '.promptscript'));
-    await writeFile(
-      join(directory, '.promptscript', 'project.prs'),
+    await enterDirectory();
+    directory = process.cwd();
+    await write(
+      '.promptscript/project.prs',
       '@meta { id: "header-json" syntax: "1.6.0" }\n@identity { """\n  Helper.\n""" }\n' +
         '@hooks {\n  a: { event: "post-tool-use" command: ["echo", "hi"] }\n}\n'
     );
     process.exitCode = undefined;
-    vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-  });
-
-  afterEach(async () => {
-    vi.restoreAllMocks();
-    process.exitCode = undefined;
-    await rm(directory, { recursive: true, force: true });
   });
 
   it('should write it only into files which take free text', async () => {
@@ -149,6 +138,7 @@ describe('compile with output.header', () => {
 
     expect(await read(path)).toBe(broken);
   });
+
   it.each([false, true])(
     'should remove the hooks of a broken file when @hooks is gone, dry run %s',
     async (dryRun) => {
