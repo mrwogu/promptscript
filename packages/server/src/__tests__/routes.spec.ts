@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { chmod, mkdtemp, writeFile, mkdir, rm, readFile, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -587,6 +587,7 @@ describe('file routes with If-Match', () => {
     ['PUT', ' * ', 200],
     ['PUT', '"any"', 500],
     ['DELETE', '*', 200],
+    ['DELETE', '"any"', 500],
   ] as const)(
     'answers a %s of a file which it cannot read, with %s: %i',
     async (method, match, status) => {
@@ -635,12 +636,63 @@ describe('file routes with If-Match', () => {
     expect(await readFile(created, 'utf-8')).toBe('theirs');
   });
 
-  it('answers 500 when the file cannot be compared', async () => {
+  it('never shows a new file before it has its text', async () => {
+    const url = '/api/files/.promptscript/new.prs';
+    const created = join(workspace, '.promptscript/new.prs');
+    const seen = new Set<string>();
+    let isDone = false;
+    // Looks at the file each time the server lets something else run
+    const look = (): void => {
+      if (existsSync(created)) seen.add(readFileSync(created, 'utf-8'));
+      if (!isDone) setImmediate(look);
+    };
+    look();
+
+    const res = await app.inject({ method: 'POST', url, payload: { content: 'new' } });
+    look();
+    isDone = true;
+
+    expect(res.statusCode).toBe(201);
+    expect([...seen]).toEqual(['new']);
+  });
+
+  it.each([
+    ['PUT', 'Write failed'],
+    ['DELETE', 'Delete failed'],
+  ] as const)('answers 500 when a %s cannot compare the file', async (method, error) => {
     await rm(file);
     await mkdir(file);
 
-    const res = await change('PUT', '"any"');
+    const res = await change(method, '"any"');
 
     expect(res.statusCode).toBe(500);
+    expect(res.json()).toEqual({ error });
+    expect(existsSync(file)).toBe(true);
+  });
+
+  it.each([
+    ['GET', 'Read failed'],
+    ['DELETE', 'Delete failed'],
+  ] as const)('does not call a file missing when its %s fails', async (method, error) => {
+    await rm(file);
+    await mkdir(file);
+
+    const res = await app.inject({ method, url: URL });
+
+    expect(res.statusCode).toBe(500);
+    expect(res.json()).toEqual({ error });
+  });
+
+  it.each(['GET', 'DELETE'] as const)('answers 404 to a %s of a missing file', async (method) => {
+    await rm(file);
+
+    const missing = await app.inject({ method, url: URL });
+    await writeFile(file, 'one');
+    const below = await app.inject({ method, url: `${URL}/child.prs` });
+
+    for (const res of [missing, below]) {
+      expect(res.statusCode).toBe(404);
+      expect(res.json()).toEqual({ error: 'File not found' });
+    }
   });
 });

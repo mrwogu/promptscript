@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { unlinkSync, writeFileSync } from 'node:fs';
-import { readFile, writeFile, stat, mkdir, lstat, realpath } from 'node:fs/promises';
+import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { readFile, stat, mkdir, lstat, realpath } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import fg from 'fast-glob';
 import { resolveSafePath, PathTraversalError } from '../path-guard.js';
@@ -13,6 +13,17 @@ const MAX_BODY_SIZE = 1_048_576; // 1MB
 /** The answer to an `If-Match` which the file on the disk does not satisfy. */
 const CHANGED = { error: 'File changed on the disk' };
 const EXISTS = { error: 'File already exists' };
+const MISSING = { error: 'File not found' };
+
+function hasCode(err: unknown, ...codes: string[]): boolean {
+  return err instanceof Error && 'code' in err && codes.includes(String(err.code));
+}
+
+/** Whether the error says that there is no such file. Any other error must not come out as a 404. */
+function isMissing(err: unknown): boolean {
+  // ENOTDIR is a path below a file
+  return hasCode(err, 'ENOENT', 'ENOTDIR');
+}
 
 interface SourcePath {
   path: string;
@@ -42,14 +53,22 @@ async function resolveSourcePath(workspace: string, filePath: string): Promise<S
 }
 
 // A client cannot read such a file, so it must not overwrite or delete it either.
-async function holdsCredentialOnDisk(source: SourcePath): Promise<boolean> {
+// Synchronous, so that no other request comes between this check and the change.
+function holdsCredentialOnDisk(source: SourcePath): boolean {
   if (!source.isConfig) return false;
   try {
-    return configTextHoldsCredential(await readFile(source.path, 'utf-8'));
+    return configTextHoldsCredential(readFileSync(source.path, 'utf-8'));
   } catch (err) {
-    if (err instanceof Error && 'code' in err && err.code === 'ENOENT') return false;
+    if (hasCode(err, 'ENOENT')) return false;
     throw err;
   }
+}
+
+/** What a file route answers when it fails. */
+interface Failure {
+  error: string;
+  /** The answer for a file which is not there, when that is no failure of the server. */
+  missing?: { error: string };
 }
 
 export function registerRoutes(app: FastifyInstance, workspace: string, readOnly: boolean): void {
@@ -75,7 +94,7 @@ export function registerRoutes(app: FastifyInstance, workspace: string, readOnly
   const withSource = async (
     reply: FastifyReply,
     filePath: string,
-    failure: { status: number; error: string },
+    failure: Failure,
     handle: (source: SourcePath) => Promise<unknown>
   ): Promise<unknown> => {
     try {
@@ -86,14 +105,15 @@ export function registerRoutes(app: FastifyInstance, workspace: string, readOnly
       if (err instanceof PathTraversalError) {
         return reply.status(403).send({ error: 'Forbidden' });
       }
-      return reply.status(failure.status).send({ error: failure.error });
+      if (failure.missing && isMissing(err)) return reply.status(404).send(failure.missing);
+      return reply.status(500).send({ error: failure.error });
     }
   };
 
   const withWritableSource: typeof withSource = async (reply, filePath, failure, handle) => {
     if (readOnly) return reply.status(403).send({ error: 'Read-only mode' });
     return withSource(reply, filePath, failure, async (source) => {
-      if (await holdsCredentialOnDisk(source)) {
+      if (holdsCredentialOnDisk(source)) {
         return reply.status(403).send({ error: CREDENTIAL_ERROR });
       }
       return handle(source);
@@ -103,7 +123,7 @@ export function registerRoutes(app: FastifyInstance, workspace: string, readOnly
   // Read file
   app.get<{ Params: { '*': string } }>('/api/files/*', async (request, reply) => {
     const filePath = request.params['*'];
-    const failure = { status: 404, error: 'File not found' };
+    const failure = { error: 'Read failed', missing: MISSING };
     return withSource(reply, filePath, failure, async (source) => {
       const bytes = await readFile(source.path);
       const content = bytes.toString('utf-8');
@@ -122,7 +142,7 @@ export function registerRoutes(app: FastifyInstance, workspace: string, readOnly
     { bodyLimit: MAX_BODY_SIZE },
     async (request, reply) => {
       const filePath = request.params['*'];
-      const failure = { status: 500, error: 'Write failed' };
+      const failure = { error: 'Write failed' };
       return withWritableSource(reply, filePath, failure, async (source) => {
         // Nothing may be awaited between the comparison and the write
         if (!matchesDisk(source.path, request.headers['if-match'])) {
@@ -141,7 +161,7 @@ export function registerRoutes(app: FastifyInstance, workspace: string, readOnly
     { bodyLimit: MAX_BODY_SIZE },
     async (request, reply) => {
       const filePath = request.params['*'];
-      const failure = { status: 500, error: 'Create failed' };
+      const failure = { error: 'Create failed' };
       return withWritableSource(reply, filePath, failure, async (source) => {
         try {
           await stat(source.path);
@@ -151,12 +171,11 @@ export function registerRoutes(app: FastifyInstance, workspace: string, readOnly
         }
         await mkdir(dirname(source.path), { recursive: true });
         try {
-          await writeFile(source.path, request.body.content, { encoding: 'utf-8', flag: 'wx' });
+          // Synchronous, or another request could find the file before it has its text
+          writeFileSync(source.path, request.body.content, { encoding: 'utf-8', flag: 'wx' });
         } catch (err) {
           // Another request or program was faster
-          if (err instanceof Error && 'code' in err && err.code === 'EEXIST') {
-            return reply.status(409).send(EXISTS);
-          }
+          if (hasCode(err, 'EEXIST')) return reply.status(409).send(EXISTS);
           throw err;
         }
         reply.header('ETag', fileTag(request.body.content));
@@ -168,7 +187,7 @@ export function registerRoutes(app: FastifyInstance, workspace: string, readOnly
   // Delete file
   app.delete<{ Params: { '*': string } }>('/api/files/*', async (request, reply) => {
     const filePath = request.params['*'];
-    const failure = { status: 404, error: 'File not found' };
+    const failure = { error: 'Delete failed', missing: MISSING };
     return withWritableSource(reply, filePath, failure, async (source) => {
       // Nothing may be awaited between the comparison and the delete
       if (!matchesDisk(source.path, request.headers['if-match'])) {
