@@ -374,6 +374,9 @@ local testing.
 6. Regenerate the reference page with `pnpm docs:models`.
 7. When a floating alias (`opus`, `sonnet`, `haiku`, or `fable`) moves to a new
    release, also:
+   - update the model tables of the home page
+     (`apps/docs/src/components/home.html`) and the README; a spec in
+     `scripts/` compares them with the catalog
    - search for the display name of the replaced release, such as
      `rg "Claude Sonnet 5" docs skills`, and update hand-written examples
    - run `./scripts/sync-skill.sh` if `skills/promptscript/SKILL.md` changed
