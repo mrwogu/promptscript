@@ -223,9 +223,37 @@ Give the value in your project, or add a `default` in the skill file:
 skill file. Now it has the one of the `.prs` file, as for any other skill. This is also so for a skill
 without `params`. Remove the `description` from the `.prs` file to keep the one of the skill file.
 
-**A parameter of a parameterized file fills all text values of the frontmatter.** Before, the generated
-file could have the value in `description` and still `{{name}}` in `license` or `metadata`. The body of
-a `SKILL.md` does not change: it takes only the parameters which the `SKILL.md` declares.
+**The generated `SKILL.md` has the values in all its frontmatter.** A parameter of a parameterized file
+already filled the `description`, but `license` and `metadata` could still have the `{{name}}` in the
+generated file. In a parameterized file which you inherit or use, the body and the resource files of a
+`SKILL.md` do not take these parameters, as before.
+
+**A parameter of a phase file no longer fills the body of a `SKILL.md`.** This is for a parameterized file
+which you compose with an inline `@use`, when its skill has a `SKILL.md` in your project, in the registry
+or in an import. Before, `Vue {{name}}` in that body became `Vue py`. Now `{{name}}` stays, and from
+syntax `1.6.0` there is a warning (`PS045`). To get the value again, declare the parameter in the
+`SKILL.md`:
+
+```yaml
+params:
+  name:
+    type: string
+```
+
+and pass it in the phase file:
+
+```text
+@meta { id: "phase" syntax: "1.6.0" params: { name: string } }
+
+@skills {
+  review: { name: {{name}} }
+}
+```
+
+A `SKILL.md` of your own project is also a skill without the phase. Give its parameter a `default`, or
+the compile stops because the value is missing.
+
+See [Parameter Definitions](../reference/language.md#parameter-definitions).
 
 ## Import Paths Are Checked More Strictly
 

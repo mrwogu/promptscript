@@ -194,16 +194,20 @@ imported skill stays, unless the registry has a skill with the same name.
 A composed file gets its values from itself and from the arguments of its
 `@use`.
 
-The body of a `SKILL.md` takes only the parameters which the `SKILL.md` declares. Any other
-`{{name}}` in it stays as it is written, for example in a Vue or Handlebars example, also when a
-parameterized file which declares or imports the skill has a parameter `name`. To use that value,
-declare the parameter in the `SKILL.md` and pass it with `params: { name: {{name}} }`. A resource
-file is not filled either.
+When a parameterized file declares or imports a skill, its parameters go into the parts of the
+`SKILL.md` like this. The same is true for a phase file, which is composed with an inline `@use`:
 
-The frontmatter also takes the parameters of the parameterized file. This is the same for the body
-of a skill file with another name, and for the resource files of an imported skill whose body a
-`.prs` file replaces. A `{{name}}` which no parameter has stays as it is written there too.
-This does not apply to text of a `.prs` file, also when it sets a value or an
+- **Body:** only the parameters which the `SKILL.md` declares are filled. Any other `{{name}}` stays as
+  it is written, for example in a Vue or Handlebars example. To use a value of the parameterized file,
+  declare the parameter in the `SKILL.md` and pass it with `params: { name: {{name}} }`.
+- **Frontmatter:** the parameters of the `SKILL.md` and the ones of the parameterized file are filled.
+  A `{{name}}` which none of them has stays as it is written.
+- **Resource files**, for example in `references/`: nothing is filled.
+
+The body of a skill file with another name, and the resource files of an imported skill whose body a
+`.prs` file replaces, also take the parameters of the parameterized file.
+
+These rules are not for text of a `.prs` file, also when it sets a value or an
 argument of such a skill. There an unknown `{{name}}` is an error. The keys
 `__fileValues` and `__boundNames` are reserved for the resolver, also as names of
 skill parameters.
