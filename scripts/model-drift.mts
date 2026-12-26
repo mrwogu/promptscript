@@ -18,14 +18,10 @@ import { fileURLToPath } from 'node:url';
 import {
   MODEL_PROFILES,
   detectModelDrift,
-  displacedProfile,
-  formatProfileEntry,
   parseOpenRouterModels,
-  type ModelDriftCandidate,
   type ModelDriftReport,
-  type ModelProfile,
 } from '@promptscript/core';
-import { familySignature, insertFamilyEntry } from './model-insert.mjs';
+import { draftReleases } from './model-insert.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -60,63 +56,18 @@ function printReport(report: ModelDriftReport): void {
   console.log('Model reference: https://getpromptscript.dev/reference/models/');
 }
 
-/** Give the displaced release a successor field, inline or multiline. */
-function addSuccessor(source: string, displaced: ModelProfile, successorId: string): string {
-  const signature = familySignature(displaced.provider, displaced.family);
-  const lines = source.split('\n');
-  const index = lines.findIndex((line) =>
-    line.trimStart().startsWith(`${signature} '${displaced.version}',`)
-  );
-  if (index < 0) throw new Error(`no entry found for ${displaced.id}`);
-  const line = lines[index] ?? '';
-  const brace = line.indexOf('{');
-  if (brace >= 0) {
-    lines[index] =
-      line.slice(0, brace + 1) + ` successor: '${successorId}',` + line.slice(brace + 1);
-    return lines.join('\n');
-  }
-  const close = line.includes(');') ? line.lastIndexOf(');') : line.lastIndexOf('),');
-  if (close < 0) throw new Error(`no fields or parameter list on the ${displaced.id} entry`);
-  lines[index] = line.slice(0, close) + `, { successor: '${successorId}' }` + line.slice(close);
-  return lines.join('\n');
-}
-
-/** A minimal profile for entries the current run drafted. */
-function draftedProfile(candidate: ModelDriftCandidate): ModelProfile {
-  return {
-    id: candidate.id,
-    provider: candidate.provider,
-    family: candidate.family,
-    version: candidate.version,
-    displayName: candidate.displayName,
-    apiId: candidate.id,
-    aliases: [],
-    status: 'current',
-    targets: {},
-  };
-}
-
 function apply(report: ModelDriftReport): void {
   if (report.candidates.length === 0) {
     console.log('Model catalog is in sync with OpenRouter; nothing to draft.');
     return;
   }
-  let source = readFileSync(PROFILES_SOURCE, 'utf8');
-  const profiles: ModelProfile[] = [...MODEL_PROFILES];
   const checkedOn = new Date().toISOString().slice(0, 10);
-  for (const candidate of report.candidates) {
-    source = insertFamilyEntry(
-      source,
-      candidate.provider,
-      candidate.family,
-      formatProfileEntry(candidate, checkedOn)
-    );
-    const displaced = displacedProfile(candidate, profiles);
-    if (displaced !== undefined) {
-      source = addSuccessor(source, displaced, candidate.id);
-    }
-    profiles.push(draftedProfile(candidate));
-  }
+  let source = draftReleases(
+    readFileSync(PROFILES_SOURCE, 'utf8'),
+    report.candidates,
+    MODEL_PROFILES,
+    checkedOn
+  );
   source = source.replace(/Checked on \d{4}-\d{2}-\d{2}/, `Checked on ${checkedOn}`);
   writeFileSync(PROFILES_SOURCE, source);
   console.log(`Drafted ${report.candidates.length} release(s) into model-profiles.ts.`);
