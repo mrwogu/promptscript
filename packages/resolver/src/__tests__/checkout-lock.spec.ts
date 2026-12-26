@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -67,6 +67,26 @@ describe('the lock of a checkout', { timeout: 30_000 }, () => {
     expect(await readdir(parent)).toEqual([]);
   });
 
+  it('fails when its file cannot be read', async () => {
+    await mkdir(file);
+    const change = vi.fn();
+
+    await expect(withCheckoutLock(checkout, TIMEOUT, change)).rejects.toThrow();
+
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it('fails when its file cannot be written', async () => {
+    const full = Object.assign(new Error('no space left'), { code: 'ENOSPC' });
+    vi.mocked(writeFile).mockRejectedValueOnce(full);
+    const change = vi.fn();
+
+    await expect(withCheckoutLock(checkout, TIMEOUT, change)).rejects.toThrow('no space left');
+
+    expect(change).not.toHaveBeenCalled();
+    expect(await readdir(parent)).toEqual([]);
+  });
+
   it('does not hold back a change of another checkout', async () => {
     const answer = await withCheckoutLock(checkout, TIMEOUT, () =>
       withCheckoutLock(join(parent, 'v2'), TIMEOUT, async () => 'both')
@@ -107,6 +127,7 @@ describe('the lock of a checkout', { timeout: 30_000 }, () => {
   it.each([
     ['of another computer', () => leaveLock(1, 'another-host')],
     ['which was not written', () => writeFile(file, '')],
+    ['with other content', () => writeFile(file, '{}')],
   ])('is taken over when it stays silent: one %s', async (_name, leave) => {
     await leave();
     const startedAt = Date.now();

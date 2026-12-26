@@ -95,6 +95,20 @@ describe('the update of an expired registry', { timeout: 30_000 }, () => {
     expect(await fs.readdir(cacheDir)).toHaveLength(1);
   });
 
+  it('clones again each time when the cache is off', async () => {
+    await metadata({ lastUpdated: Date.now() });
+    await publish('new');
+    const registry = new GitRegistry({
+      url: pathToFileURL(repo).href,
+      cacheDir,
+      cache: { enabled: false },
+    });
+
+    expect(await registry.fetch('one')).toBe('new');
+    await publish('newer');
+    expect(await registry.fetch('one')).toBe('newer');
+  });
+
   it('follows a tag which was moved', async () => {
     git(repo, 'tag', 'v1');
     await createRegistry('v1').fetch('one');

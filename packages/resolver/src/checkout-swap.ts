@@ -142,6 +142,13 @@ function isInUse(error: unknown): boolean {
   return ['EPERM', 'EACCES', 'EBUSY'].includes((error as NodeJS.ErrnoException).code ?? '');
 }
 
+/** Move a replaced folder back when there is none at `target`. */
+async function takeBack(old: string, target: string): Promise<void> {
+  if (await folderIdentity(target)) return;
+  // Fails when there is no old folder, or when it or `target` is in use
+  await rename(old, target).catch(() => undefined);
+}
+
 /** The error after the last try to replace a folder. */
 function lastSwapError(target: string, error: unknown): unknown {
   return isInUse(error) ? new FolderInUseError(target, error) : error;
@@ -221,10 +228,7 @@ export async function replaceFolder(
       }
     }
   } finally {
-    // Fails when there is no old folder, or when it or `target` is in use
-    if (!isPublished && !(await folderIdentity(target))) {
-      await rename(old, target).catch(() => undefined);
-    }
+    if (!isPublished) await takeBack(old, target);
     await rm(source, { recursive: true, force: true });
   }
 }
