@@ -77,6 +77,31 @@ function undoRename(file: TrackedFile, newPath: string, target: string): boolean
   return true;
 }
 
+/** The new name could not be created. Give the file its old name back, or say what is left. */
+function renameFailed(
+  server: FileProvider,
+  file: TrackedFile,
+  source: string | null,
+  target: string,
+  newPath: string,
+  content: string,
+  err: unknown
+): void {
+  file.renameError = err;
+  const { fileIds, markUnsent } = usePlaygroundStore.getState();
+  let undone = false;
+  if (isShown(server)) {
+    // A later rename or delete of the file waits, and does what is right for it
+    const isRenamed = fileIds[newPath] !== file.id && Object.values(fileIds).includes(file.id);
+    if (file.isDeleted || isRenamed) return;
+    if (source !== null && content !== diskOf(server)[source]) markUnsent(file.id);
+    undone = undoRename(file, newPath, target);
+  }
+  const left = source === null ? ONLY_IN_BROWSER : 'On the disk it keeps its old name.';
+  const consequence = undone ? 'The file keeps its old name.' : left;
+  reportFailure(target, 'rename', err, consequence, server);
+}
+
 /** A rename is a create and a delete. No file may be lost when only one works. */
 async function renameOnServer(
   server: FileProvider,
@@ -95,18 +120,7 @@ async function renameOnServer(
   try {
     await server.createFile(newPath, content);
   } catch (err) {
-    file.renameError = err;
-    const { fileIds, markUnsent } = usePlaygroundStore.getState();
-    if (isShown(server)) {
-      // A later rename or delete of the file waits, and does what is right for it
-      const isRenamed = fileIds[newPath] !== file.id && Object.values(fileIds).includes(file.id);
-      if (file.isDeleted || isRenamed) return;
-      if (source !== null && content !== diskOf(server)[source]) markUnsent(file.id);
-    }
-    const undone = isShown(server) && undoRename(file, newPath, target);
-    const left = source === null ? ONLY_IN_BROWSER : 'On the disk it keeps its old name.';
-    const consequence = undone ? 'The file keeps its old name.' : left;
-    reportFailure(target, 'rename', err, consequence, server);
+    renameFailed(server, file, source, target, newPath, content, err);
     return;
   }
   setPlace(server, file, newPath);

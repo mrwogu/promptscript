@@ -1,4 +1,4 @@
-import { usePlaygroundStore } from '../store';
+import { usePlaygroundStore, withoutKey } from '../store';
 import { FileChangeError, type FileProvider } from '../providers/file-provider';
 
 /** A file of the page and where the disk has it. It stays the same file through renames. */
@@ -67,8 +67,7 @@ export function isOnDisk(provider: FileProvider, path: string): boolean {
 
 /** Note what the disk holds now. Null content means that the file is not there. */
 export function markDisk(provider: FileProvider, path: string, content: string | null): void {
-  const { [path]: _before, ...rest } = diskOf(provider);
-  void _before;
+  const rest = withoutKey(diskOf(provider), path);
   connectionOf(provider).disk = content === null ? rest : { ...rest, [path]: content };
   if (isShown(provider)) usePlaygroundStore.getState().markSaved(path, content);
 }

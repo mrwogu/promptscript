@@ -254,7 +254,7 @@ export const DEFAULT_CONFIG: PlaygroundConfig = {
   envVars: {},
 };
 
-function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
+export function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
   return Object.fromEntries(Object.entries(record).filter(([name]) => name !== key));
 }
 
