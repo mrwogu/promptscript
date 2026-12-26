@@ -541,6 +541,20 @@ function overwriteRefusal(files: readonly string[], unrecorded: ReadonlySet<stri
 }
 
 /**
+ * Stop the run before anything is written when a settings file of the user
+ * cannot be merged. `--force` does not change this.
+ */
+async function refuseUnmergeableSettings(
+  outputs: readonly FormatterOutput[],
+  outputRoot: string
+): Promise<void> {
+  for (const output of outputs) {
+    const existing = await readFileOrUndefined(resolve(outputRoot, output.path));
+    if (existing !== undefined) mergePromptScriptHookOutput(output.path, existing, output.content);
+  }
+}
+
+/**
  * Write output files to disk or show dry-run preview.
  * Handles overwrite protection for user files.
  */
@@ -624,6 +638,8 @@ async function writeOutputs(
       ErrorCode.INVALID_PATH
     );
   }
+
+  await refuseUnmergeableSettings(plannedOutputs, outputRoot);
 
   // Pre-flight: user-level personal files are never compiler output. A
   // global output root (for example --output "$HOME") must not clobber the
