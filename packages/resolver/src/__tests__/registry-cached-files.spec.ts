@@ -1,0 +1,306 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Logger } from '@promptscript/core';
+import { GitRegistry } from '../git-registry.js';
+import { RegistryCache } from '../registry-cache.js';
+import { Resolver } from '../resolver.js';
+
+const lookups = vi.hoisted((): string[] => []);
+
+vi.mock('../vendor-manifest.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../vendor-manifest.js')>();
+  return {
+    ...actual,
+    hasFilesOfFolder: (directory: string, folder: string): Promise<boolean> => {
+      lookups.push(folder);
+      return actual.hasFilesOfFolder(directory, folder);
+    },
+  };
+});
+
+const skill = (name: string): string => `---\nname: ${name}\ndescription: d\n---\nBODY-${name}\n`;
+
+const BASE = '@meta { id: "b" syntax: "1.7.0" }\n@identity { """BASE""" }\n';
+
+describe('the files of a cached copy', () => {
+  let root: string;
+  let served: string;
+  let url: string;
+  let checkout: string;
+  let resolver: Resolver;
+
+  const git = (directory: string, ...args: string[]): string =>
+    execFileSync(
+      'git',
+      ['-C', directory, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args],
+      { encoding: 'utf-8', stdio: 'pipe' }
+    ).trim();
+
+  const createResolver = (timeout?: number, logger?: Logger): Resolver =>
+    new Resolver({
+      registryPath: join(root, 'registry'),
+      localPath: root,
+      registries: { '@x': timeout === undefined ? url : { url, timeout } },
+      cacheDir: join(root, 'cache'),
+      cache: false,
+      logger,
+    });
+
+  const resolve = (...paths: string[]): Promise<{ errors: string; output: string }> =>
+    resolveWith(resolver, 'project.prs', ...paths);
+
+  async function resolveWith(
+    used: Resolver,
+    file: string,
+    ...paths: string[]
+  ): Promise<{ errors: string; output: string }> {
+    const uses = paths.map((path) => `@use @x/${path}`).join('\n');
+    writeFileSync(join(root, file), `@meta { id: "t" syntax: "1.7.0" }\n${uses}\n`);
+    const result = await used.resolve(join(root, file));
+    return {
+      errors: result.errors.map((error) => error.message).join('\n'),
+      output: JSON.stringify(result.canonicalAst),
+    };
+  }
+
+  /** Put a copy with only these folders into the cache. */
+  async function cacheCopy(version: string, ...folders: string[]): Promise<void> {
+    const cache = new RegistryCache(join(root, 'cache'));
+    checkout = cache.getCachePath(url, version);
+    mkdirSync(dirname(checkout), { recursive: true });
+    git(root, 'clone', '-q', '--sparse', url, checkout);
+    if (folders.length > 0) git(checkout, 'sparse-checkout', 'set', ...folders);
+    else git(checkout, 'sparse-checkout', 'disable');
+    await cache.set(url, version, 'unknown');
+  }
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'prs-cached-files-'));
+    served = join(root, 'served');
+    for (const name of ['a', 'b', 'c']) {
+      mkdirSync(join(served, 'skills', name, 'sub'), { recursive: true });
+      writeFileSync(join(served, 'skills', name, 'SKILL.md'), skill(name));
+      writeFileSync(join(served, 'skills', name, 'sub', 'extra.txt'), `EXTRA-${name}`);
+      writeFileSync(join(served, 'skills', name, 'base.prs'), BASE);
+    }
+    git(served, 'init', '-q');
+    git(served, 'add', '-A');
+    git(served, 'commit', '-qm', 't');
+    url = pathToFileURL(served).href;
+    resolver = createResolver();
+    lookups.length = 0;
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it('should be looked up once for all imports of a folder', async () => {
+    await cacheCopy('latest', 'skills');
+
+    const first = await resolve('skills/a', 'skills/b', 'skills/c/SKILL.md');
+    const lookupsOfFirst = [...lookups];
+    resolver.invalidate([join(root, 'project.prs')]);
+    await resolve('skills/a');
+
+    expect(first.errors).toBe('');
+    expect(lookupsOfFirst).toEqual(['skills']);
+    expect(lookups).toEqual(['skills', 'skills']);
+  });
+
+  it('should be looked up again after a new clone', async () => {
+    await cacheCopy('latest');
+    rmSync(join(checkout, 'skills/b/sub/extra.txt'));
+
+    const { errors } = await resolve('skills/a/SKILL.md', 'skills/b/SKILL.md', 'skills/a/SKILL.md');
+
+    expect(errors).toBe('');
+    expect(existsSync(join(checkout, 'skills/a/sub/extra.txt'))).toBe(true);
+    expect(existsSync(join(checkout, 'skills/b/sub/extra.txt'))).toBe(true);
+    expect(lookups.filter((folder) => folder === 'skills/a')).toHaveLength(2);
+  });
+
+  it('should be fetched after another command has changed the copy', async () => {
+    await cacheCopy('latest', 'skills/a');
+    const lockFile = join(checkout, '.git/info/sparse-checkout.lock');
+    writeFileSync(lockFile, '');
+    setTimeout(() => rmSync(lockFile), 1000);
+
+    const { errors, output } = await resolve('skills/b/SKILL.md');
+
+    expect(errors).toBe('');
+    expect(output).toContain('BODY-b');
+    expect(existsSync(join(checkout, 'skills/a/sub/extra.txt'))).toBe(true);
+    expect(existsSync(join(checkout, 'skills/b/sub/extra.txt'))).toBe(true);
+  }, 30000);
+
+  describe('which a skill at the root refers to', () => {
+    const refers = (name: string): string =>
+      '@meta { id: "r" syntax: "1.7.0" }\n' +
+      `@skills { ${name}: { description: "d" content: "c" references: ["./${name}-refs/r.md"] } }\n`;
+
+    beforeEach(async () => {
+      for (const name of ['one', 'two']) {
+        mkdirSync(join(served, `${name}-refs`));
+        writeFileSync(join(served, `${name}-refs/r.md`), 'r');
+        writeFileSync(join(served, `${name}.prs`), refers(name));
+      }
+      git(served, 'add', '-A');
+      git(served, 'commit', '-qm', 't2');
+      await cacheCopy('latest', 'skills/a');
+    });
+
+    it('should be fetched after another command has changed the copy', async () => {
+      const lockFile = join(checkout, '.git/info/sparse-checkout.lock');
+      writeFileSync(lockFile, '');
+      setTimeout(() => rmSync(lockFile), 1000);
+
+      const { errors } = await resolve('one');
+
+      expect(errors).toBe('');
+      expect(existsSync(join(checkout, 'one-refs/r.md'))).toBe(true);
+    }, 30000);
+
+    it('should be added again when another command has undone it', async () => {
+      const addPaths = vi.spyOn(GitRegistry.prototype, 'addSparsePaths');
+      addPaths.mockImplementationOnce(async () => undefined);
+
+      await resolve('one');
+
+      expect(addPaths).toHaveBeenCalledTimes(2);
+      expect(existsSync(join(checkout, 'one-refs/r.md'))).toBe(true);
+    }, 30000);
+
+    it('should be named in the log when they stay away', async () => {
+      const addPaths = vi.spyOn(GitRegistry.prototype, 'addSparsePaths').mockResolvedValue();
+      const verbose = vi.fn();
+      const logger: Logger = { verbose, debug: vi.fn(), warn: vi.fn() };
+
+      await resolveWith(createResolver(undefined, logger), 'project.prs', 'one');
+
+      expect(addPaths).toHaveBeenCalledTimes(3);
+      expect(verbose).toHaveBeenCalledWith(expect.stringContaining('lacks files of one-refs'));
+    }, 30000);
+
+    it('should be there for commands which start together', async () => {
+      const names = ['one', 'two', 'one', 'two'];
+
+      const results = await Promise.all(
+        names.map((name, index) => resolveWith(createResolver(), `project-${index}.prs`, name))
+      );
+
+      expect(results.map(({ errors }) => errors)).toEqual(names.map(() => ''));
+      expect(existsSync(join(checkout, 'one-refs/r.md'))).toBe(true);
+      expect(existsSync(join(checkout, 'two-refs/r.md'))).toBe(true);
+    }, 60000);
+  });
+
+  it('should not be fetched again when another command has fetched them', async () => {
+    await cacheCopy('latest', 'skills/a');
+    const lockFile = join(checkout, '.git/info/sparse-checkout.lock');
+    const addPaths = vi.spyOn(GitRegistry.prototype, 'addSparsePaths');
+    addPaths.mockImplementationOnce(async () => {
+      git(checkout, 'sparse-checkout', 'add', 'skills/b');
+      throw new Error(`fatal: Unable to create '${lockFile}': File exists.`);
+    });
+
+    const { errors, output } = await resolve('skills/b/SKILL.md');
+
+    expect(errors).toBe('');
+    expect(output).toContain('BODY-b');
+    expect(addPaths).toHaveBeenCalledTimes(1);
+  });
+
+  it('should be complete for commands which start together without a copy', async () => {
+    const names = ['a', 'b', 'c', 'a', 'b', 'c'];
+
+    const results = await Promise.all(
+      names.map((name, index) =>
+        resolveWith(createResolver(), `project-${index}.prs`, `skills/${name}/SKILL.md`)
+      )
+    );
+
+    for (const [index, { errors, output }] of results.entries()) {
+      expect(errors).toBe('');
+      expect(output).toContain(`EXTRA-${names[index]}`);
+    }
+  }, 60000);
+
+  it('should be waited for once when a lock file was left behind', async () => {
+    await cacheCopy('latest', 'skills/a');
+    writeFileSync(join(checkout, '.git/info/sparse-checkout.lock'), '');
+    resolver = createResolver(4000);
+    const addPaths = vi.spyOn(GitRegistry.prototype, 'addSparsePaths');
+
+    await resolve('skills/b/SKILL.md').catch(() => undefined);
+    const callsOfFirst = addPaths.mock.calls.length;
+    const { errors } = await resolve('skills/c/SKILL.md');
+
+    expect(callsOfFirst).toBeGreaterThan(1);
+    expect(addPaths).toHaveBeenCalledTimes(callsOfFirst + 1);
+    expect(errors).toContain('sparse-checkout.lock');
+  }, 60000);
+
+  it('should not be waited for without write access', async () => {
+    await cacheCopy('latest', 'skills/a');
+    const addPaths = vi
+      .spyOn(GitRegistry.prototype, 'addSparsePaths')
+      .mockRejectedValue(new Error("fatal: Unable to create 'x.lock': Permission denied"));
+
+    const { errors } = await resolve('skills/b/SKILL.md');
+
+    expect(errors).toContain('Permission denied');
+    expect(addPaths).toHaveBeenCalledTimes(1);
+  });
+
+  it('should not be fetched for a complete import without an extension', async () => {
+    await cacheCopy('latest', 'skills/a');
+    const addPaths = vi.spyOn(GitRegistry.prototype, 'addSparsePaths');
+
+    const { errors, output } = await resolve('skills/a/base');
+
+    expect(errors).toBe('');
+    expect(output).toContain('BASE');
+    expect(addPaths).not.toHaveBeenCalled();
+  });
+
+  it('should be fetched for a folder at the root', async () => {
+    await cacheCopy('latest', 'skills/a');
+
+    const { errors, output } = await resolve('skills');
+
+    expect(errors).toBe('');
+    expect(output).toContain('BODY-b');
+    expect(git(checkout, 'sparse-checkout', 'list')).toBe('skills');
+  });
+
+  it('should be named in the error when they cannot be fetched', async () => {
+    await cacheCopy('latest');
+    rmSync(join(checkout, 'skills/b/sub/extra.txt'));
+    renameSync(served, join(root, 'away'));
+
+    const { errors } = await resolve('skills/b/SKILL.md');
+
+    expect(errors).toContain('does not have all files of skills/b/SKILL.md');
+    expect(errors).toMatch(/and they cannot be fetched: \w+/);
+    expect(existsSync(join(checkout, 'skills/b/SKILL.md'))).toBe(true);
+  });
+
+  it('should keep the folders of other imports in a new clone', async () => {
+    const commit = git(served, 'rev-parse', 'HEAD');
+    await cacheCopy(commit, 'skills/a', 'skills/b');
+    git(checkout, 'commit', '-q', '--allow-empty', '-m', 'other');
+
+    const { errors } = await resolve(`skills/b/SKILL.md@${commit}`);
+
+    expect(errors).toBe('');
+    expect(git(checkout, 'rev-parse', 'HEAD')).toBe(commit);
+    expect(existsSync(join(checkout, 'skills/a/sub/extra.txt'))).toBe(true);
+    expect(existsSync(join(checkout, 'skills/c/sub/extra.txt'))).toBe(false);
+  });
+});
