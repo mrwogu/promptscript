@@ -11,11 +11,29 @@ const SOURCE = `@meta { id: "p" syntax: "1.6.0" }
     description: "Reviews code"
     content: """
       Body.
+
+      - a
+        - nested
+
+      \`\`\`python
+      if x:
+          y()
+      \`\`\`
     """
     examples: { basic: { input: "a" output: "b" description: "First" } }
   }
 }
 `;
+
+const BODY = `Body.
+
+- a
+  - nested
+
+\`\`\`python
+if x:
+    y()
+\`\`\``;
 
 const EXAMPLES = `## Examples
 
@@ -71,33 +89,54 @@ describe('a SKILL.md which an older version wrote', () => {
   }
 
   it.each([
-    ['no examples', 'Body.'],
-    ['one copy', `Body.\n\n${EXAMPLES}`],
-    ['several copies', `Body.\n\n${EXAMPLES}\n\n${EXAMPLES}\n\n${EXAMPLES}`],
-    ['CRLF line ends', `Body.\n\n${EXAMPLES}`.replaceAll('\n', '\r\n')],
+    ['no examples', BODY],
+    ['one copy', `${BODY}\n\n${EXAMPLES}`],
+    ['several copies', `${BODY}\n\n${EXAMPLES}\n\n${EXAMPLES}\n\n${EXAMPLES}`],
+    ['CRLF line ends', `${BODY}\n\n${EXAMPLES}`.replaceAll('\n', '\r\n')],
   ])('should be no source with %s', async (_, body) => {
     expect(await isSource(skillMd(body))).toBe(false);
   });
 
+  const grown = `${BODY}\n\n${EXAMPLES}`;
+
   it.each([
-    ['text of the user after the examples', skillMd(`Body.\n\n${EXAMPLES}\n\nMy own note.`)],
-    ['an edited content', skillMd(`Body, edited.\n\n${EXAMPLES}`)],
-    ['an example which the .prs file does not have', skillMd('Body.\n\n### Example: mine')],
-    ['another description', skillMd('Body.', 'name: review\ndescription: Mine')],
-    ['another name', skillMd('Body.', 'name: other\ndescription: Reviews code')],
+    ['a list item moved to the left', skillMd(grown.replace('  - nested', '- nested'))],
+    ['other indentation in a code block', skillMd(grown.replace('    y()', '  y()'))],
+    ['a line of an example as an own rule after them', skillMd(`${grown}\n\nb`)],
+    ['a line of an example before the examples', skillMd(`${BODY}\n\nFirst\n\n${EXAMPLES}`)],
+    ['an empty fence at the end', skillMd(`${grown}\n\n\`\`\`\n\`\`\``)],
+    ['a part of a copy', skillMd(`${grown}\n\n## Examples`)],
+    [
+      'a comment line in the frontmatter',
+      skillMd(grown, '# mine\nname: review\ndescription: Reviews code'),
+    ],
+    [
+      'a comment behind the description',
+      skillMd(grown, 'name: review\ndescription: Reviews code # mine'),
+    ],
+    ['a quoted key', skillMd(grown, 'name: review\ndescription: Reviews code\n"license": MIT')],
+    ['text of the user after the examples', skillMd(`${BODY}\n\n${EXAMPLES}\n\nMy own note.`)],
+    ['an edited content', skillMd(grown.replace('Body.', 'Body, edited.'))],
+    ['an example which the .prs file does not have', skillMd(`${BODY}\n\n### Example: mine`)],
+    ['another description', skillMd(BODY, 'name: review\ndescription: Mine')],
+    ['another name', skillMd(BODY, 'name: other\ndescription: Reviews code')],
     [
       'another frontmatter key',
-      skillMd('Body.', 'name: review\ndescription: Reviews code\nlicense: MIT'),
+      skillMd(BODY, 'name: review\ndescription: Reviews code\nlicense: MIT'),
     ],
   ])('should stay a source with %s', async (_, content) => {
     expect(await isSource(content)).toBe(true);
   });
 
   it('should stay a source when the manifest does not list it so', async () => {
-    expect(await isSource(skillMd(`Body.\n\n${EXAMPLES}`), { listed: false })).toBe(true);
+    expect(await isSource(skillMd(`${BODY}\n\n${EXAMPLES}`), { listed: false })).toBe(true);
   });
 
   it('should stay a source with another file beside it', async () => {
-    expect(await isSource(skillMd('Body.'), { beside: 'notes.md' })).toBe(true);
+    expect(await isSource(skillMd(BODY), { beside: 'notes.md' })).toBe(true);
+  });
+
+  it('should be no source with a .DS_Store beside it', async () => {
+    expect(await isSource(skillMd(BODY), { beside: '.DS_Store' })).toBe(false);
   });
 });

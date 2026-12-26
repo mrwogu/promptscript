@@ -267,9 +267,12 @@ With `markers: none`, 1.29.1 read its own `SKILL.md` in `.agents/skills` back, s
 the examples of the skill again. The first compile after the upgrade writes such a file once again
 from your `.prs` files, without `--force`, and the other copies of the skill with it.
 
-A file which holds anything else than the skill in your `.prs` files stays as it is, for example
-when you edited it or changed the examples. Delete it and compile once, when you do not need its
-text.
+A file which is not recognized is still read as a source, so it gets one more copy of the examples
+with each compile. This happens when the file holds anything else than the skill in your `.prs`
+files, for example your edit. It also happens when the output does not look as your `.prs` files
+write it now: the examples changed, or the content has markdown which the output writes in another
+way, such as a table or a `*` list.
+Save your own edits, delete the file and compile once.
 
 ## Grok Writes the Claude Files by Default
 

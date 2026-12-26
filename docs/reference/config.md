@@ -1346,10 +1346,11 @@ that setting until one compile has written the origins.
 An earlier release read a `SKILL.md` without a marker back as a source, so the
 examples of a skill were added again by each compile. Such a file is written
 again from the `.prs` file, without `--force`, when the manifest lists it
-unchanged and it holds nothing else: the description, the content and the
-examples of the skill, with no other frontmatter key and no other file in its
-directory. Otherwise it stays a source. Delete it and compile once, when you do
-not need its text.
+unchanged and it holds nothing else: the content of the skill with its
+indentation, whole copies of its examples, only `name` and `description` in the
+frontmatter, no comment, and no other file than `.DS_Store` in its directory.
+Otherwise it stays a source and grows with each compile. Save your own edits,
+delete it and compile once.
 
 While a generated `SKILL.md` is unchanged, it stays a copy, whatever else is in
 its directory. A file that you add there is not copied to other targets, and

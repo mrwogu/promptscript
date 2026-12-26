@@ -10,6 +10,7 @@ import {
   isScalar,
   isSeq,
   parseDocument,
+  visit,
   stringify,
 } from 'yaml';
 import {
@@ -36,6 +37,7 @@ import {
   type SkillSeal,
   isNodeOfType,
   textField,
+  trimText,
   type Logger,
   type Program,
   type Block,
@@ -3803,48 +3805,93 @@ function isOnlyTheSkill(
   const name = basename(dirname(path));
   const skill = asRecord(skills[name]) as Record<string, Value> | undefined;
   if (!skill || !isWrittenInPrs(skill)) return false;
-  // Another file beside it can be one of the user
-  if (readdirSync(dirname(path)).length !== 1) return false;
+  // Another file beside it can be one of the user. Finder adds its own to any folder.
+  if (readdirSync(dirname(path)).some((file) => file !== 'SKILL.md' && file !== '.DS_Store'))
+    return false;
   const parsed = parseSkillMd(content, path);
   if (parsed.name !== name || parsed.description !== textOf(skill['description'] as Value))
     return false;
-  const keys = [...(parsed.rawFrontmatter ?? '').matchAll(/^([\w-]+):/gm)].map(([, key]) => key);
-  if (keys.some((key) => key !== 'name' && key !== 'description')) return false;
+  if (!hasTwoPlainKeys(parsed.rawFrontmatter ?? '')) return false;
   return restates(parsed.content, textOf(skill['content'] as Value), asRecord(skill['examples']));
 }
 
-/** Whether a body is the content, followed only by lines of the rendered examples. */
+/** Whether a frontmatter is two keys and no comment, as a compile writes it. */
+function hasTwoPlainKeys(frontmatter: string): boolean {
+  const document = parseDocument(frontmatter);
+  const { contents } = document;
+  if (!isMap(contents) || contents.items.length !== 2) return false;
+  let hasComment = Boolean(document.comment || document.commentBefore);
+  visit(document, {
+    Node: (_, node) => {
+      hasComment ||= Boolean(node.comment || node.commentBefore);
+    },
+  });
+  return !hasComment;
+}
+
+/**
+ * Whether a body is the content, followed only by whole copies of the examples as a
+ * compile renders them. Indentation counts, because an edit can be nothing else.
+ */
 function restates(
   body: string,
   content: string,
   examples: Readonly<Record<string, unknown>> | undefined
 ): boolean {
-  const lines = textLines(body);
-  const own = textLines(content);
-  if (own.some((line, index) => lines[index] !== line)) return false;
-  const rendered = new Set(['## Examples', '**Input:**', '**Output:**']);
-  for (const [name, example] of Object.entries(examples ?? {})) {
-    const { input, output, description } = asRecord(example) ?? {};
-    const texts = [input, output].map((value) => textOf(value as Value));
-    for (const line of [`### Example: ${name}`, ...texts.flatMap(textLines)]) rendered.add(line);
-    const summary = textOf(description as Value);
-    if (summary !== '') rendered.add(summary.replace(/[\r\n]+/g, ' ').trim());
+  const own = tidy(dedentText(content));
+  const text = tidy(body);
+  if (!text.startsWith(own)) return false;
+  let rest = own === '' && text !== '' ? `\n\n${text}` : text.slice(own.length);
+  // An older version could lose the indentation of an example when it read its file back
+  const copies = examples
+    ? [false, true].map((flat) => `\n\n${tidy(renderedExamples(examples, flat))}`)
+    : [];
+  while (rest !== '') {
+    const copy = copies.find((candidate) => rest.startsWith(candidate));
+    if (copy === undefined) return false;
+    rest = rest.slice(copy.length);
   }
-  return lines
-    .slice(own.length)
-    .every((line) => rendered.has(line) || /^(`{3,}|~{3,})\w*$/.test(line));
+  return true;
+}
+
+/** The examples section of a skill file, as the formatters write it. */
+function renderedExamples(examples: Readonly<Record<string, unknown>>, flat: boolean): string {
+  const fenced = (value: unknown): string => {
+    const lines = trimText(textOf(value as Value)).split('\n');
+    const text = (flat ? lines.map((line) => line.trimStart()) : lines).join('\n');
+    const runs = text.match(/`{3,}/g) ?? [];
+    const fence = '`'.repeat(Math.max(2, ...runs.map((run) => run.length)) + 1);
+    return `${fence}\n${text}\n${fence}`;
+  };
+  const entries = Object.entries(examples).map(([name, example]) => {
+    const { input, output, description } = asRecord(example) ?? {};
+    const summary = textOf(description as Value)
+      .replace(/\s+/g, ' ')
+      .trim();
+    return [
+      `### Example: ${name}`,
+      ...(summary === '' ? [] : [summary]),
+      '**Input:**',
+      fenced(input),
+      '**Output:**',
+      fenced(output),
+    ].join('\n\n');
+  });
+  return ['## Examples', ...entries].join('\n\n');
+}
+
+/** A text without line end differences, trailing spaces and repeated blank lines. */
+function tidy(text: string): string {
+  return text
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/^\n+|\n+$/g, '');
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return isRecord(value) ? value : undefined;
-}
-
-/** The lines of a text which have something, without their indentation. */
-function textLines(text: string): string[] {
-  return text
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line !== '');
 }
 
 /** Keys of a skill that can come from SKILL.md frontmatter, with their YAML names. */
