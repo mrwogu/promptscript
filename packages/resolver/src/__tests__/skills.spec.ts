@@ -5,6 +5,7 @@ import {
   parseSkillMd,
   resolveSkillScripts,
 } from '../skills.js';
+import { realpathSync } from 'node:fs';
 import { chmod, mkdir, writeFile, rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -1190,7 +1191,8 @@ Generated skill content.
         localPath,
         {
           universalDir: '.agents',
-          isGeneratedCopy: (path) => path.startsWith(join(testDir, '.agents')),
+          // Universal skills are reported by their real path, and macOS links the temp folder.
+          isGeneratedCopy: (path) => path.startsWith(join(realpathSync(testDir), '.agents')),
         }
       );
 
