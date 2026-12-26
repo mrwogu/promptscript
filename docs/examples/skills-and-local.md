@@ -382,8 +382,8 @@ Example local file (`CLAUDE.local.md`):
 | ------------------------ | -------- | :----: | :----: | :-----: | ---------------------------------------- |
 | `description`            | string   |  Yes   |  Yes   |   Yes   | Human-readable description               |
 | `content`                | string   |  Yes   |  Yes   |   Yes   | Detailed skill instructions              |
-| `disableModelInvocation` | boolean  |  Yes   |   No   |   Yes   | Prevent model from auto-invoking         |
-| `userInvocable`          | boolean  |   No   |  Yes   |   Yes   | Allow user to manually invoke            |
+| `disableModelInvocation` | boolean  |  Yes   |  Yes   |   Yes   | Prevent model from auto-invoking         |
+| `userInvocable`          | boolean  |  Yes   |  Yes   |   Yes   | Allow user to manually invoke            |
 | `context`                | string   |   No   |  Yes   |   No    | Context mode: `"fork"` or `"inherit"`    |
 | `agent`                  | string   |   No   |  Yes   |   No    | Agent type for execution                 |
 | `model`                  | string   |   No   |  Yes   |   No    | Model to use while the skill is active   |

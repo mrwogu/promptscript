@@ -172,6 +172,22 @@ describe('two equal definitions of a skill', () => {
     ]);
   });
 
+  it('keeps the files which seal either of them', () => {
+    const sealedIn = (file: string): Value => ({
+      content: 'Text',
+      sealed: ['content'],
+      __sealedBy: [{ file, sealed: ['content'] }],
+    });
+    const target = skills('one.prs', { a: sealedIn('one.prs') });
+
+    const once = resolveUseImport(target, use(), skills('two.prs', { a: sealedIn('two.prs') }));
+    const twice = resolveUseImport(once, use(), skills('three.prs', { a: sealedIn('two.prs') }));
+
+    const expected = ['one.prs', 'two.prs'].map((file) => ({ file, sealed: ['content'] }));
+    expect(skillsOf(once)['a']!['__sealedBy']).toEqual(expected);
+    expect(skillsOf(twice)['a']!['__sealedBy']).toEqual(expected);
+  });
+
   it('leaves the places alone when parameters are filled', () => {
     const copies = [{ files: ['{{a}}.prs'], places: [at('{{a}}.prs')] }] as unknown as Value;
     const program = skills('one.prs', { a: { __equalDefinitions: copies } });

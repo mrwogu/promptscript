@@ -188,7 +188,7 @@ and the parameter. Give the value in `@skills` or with `@extend`, or add a
 `default` in `SKILL.md`. `required: false` is not read. This also applies to an
 imported or composed `SKILL.md`, including one from a third party, and to a skill
 with its own `content`. To keep that content, remove or rename the `SKILL.md`. When
-the skill seals `content`, such a `SKILL.md` is an error.
+an imported file seals `content` of the skill, such a `SKILL.md` is an error.
 A composed file gets its values from itself and from the arguments of its
 `@use`. A `{{name}}` in the `params` of a skill takes the value of the
 parameter `name` of a parameterized file.
@@ -1083,16 +1083,16 @@ Define reusable skills that AI assistants can invoke:
 </a>
 <!-- playground-link-end -->
 
-| Property                 | Type     | Formatter       | Description                            |
-| ------------------------ | -------- | --------------- | -------------------------------------- |
-| `description`            | string   | All             | Human-readable description             |
-| `content`                | string   | All             | Detailed skill instructions            |
-| `disableModelInvocation` | boolean  | GitHub, Factory | Prevent model from auto-invoking skill |
-| `userInvocable`          | boolean  | Claude, Factory | Allow user to manually invoke skill    |
-| `context`                | string   | Claude          | Context mode: `"fork"` or `"inherit"`  |
-| `agent`                  | string   | Claude          | Agent type: `"general-purpose"`, etc.  |
-| `model`                  | string   | Claude, Grok    | Model to use while the skill is active |
-| `allowedTools`           | string[] | Claude, Factory | Tools the skill can use                |
+| Property                 | Type     | Formatter                     | Description                                                        |
+| ------------------------ | -------- | ----------------------------- | ------------------------------------------------------------------ |
+| `description`            | string   | All                           | Human-readable description                                         |
+| `content`                | string   | All                           | Detailed skill instructions                                        |
+| `disableModelInvocation` | boolean  | GitHub, Claude, Grok, Factory | Prevent model from auto-invoking skill                             |
+| `userInvocable`          | boolean  | GitHub, Claude, Grok, Factory | `false` hides the skill from the user, in Grok also from the model |
+| `context`                | string   | Claude                        | Context mode: `"fork"` or `"inherit"`                              |
+| `agent`                  | string   | Claude                        | Agent type: `"general-purpose"`, etc.                              |
+| `model`                  | string   | Claude, Grok                  | Model to use while the skill is active                             |
+| `allowedTools`           | string[] | Claude, Factory               | Tools the skill can use                                            |
 
 Skills are output differently based on the formatter:
 
@@ -1395,9 +1395,12 @@ heading which is outside code blocks, indented code and list items. A section wi
 stays with the rest of the text.
 
 A named field is written as `Label: text`. When its text has more than one line and starts with a list,
-a code fence, indented code, a heading, a table, a quote, a thematic break or an HTML block such as
-`<div>`, it starts below the label. There is a blank line between them when Markdown needs one. A text
-of one line and other tags, such as `<rules>`, stay behind the label.
+a code fence, indented code, a heading, a table, a quote, a thematic break, a link reference such as
+`[docs]: https://example.com`, a footnote or an HTML block such as `<div>`, it starts below the label.
+There is a blank line between them when Markdown needs one. A text of one line and other tags, such as
+`<rules>`, stay behind the label. A line such as `[Version]: 1.2.3` stays behind the label too, unless
+its target starts with a scheme such as `https://`, with `/`, `./` or `../`, or other text uses
+`[Version]`. With a `<` in the text, no use counts.
 
 The values of a list are joined with commas in fields such as `languages` and in nested fields. When a
 value ends with a list, a heading, a table, a quote or another such block, the next value starts below
@@ -2125,7 +2128,7 @@ property is a compilation error. Append-strategy properties are not affected.
 The seal also holds for a local `@skills` block which has a skill with the name of an inherited or
 imported skill. The local skill can repeat a sealed value and seal more properties, but it cannot
 change a sealed property or remove a name from `sealed`. A `SKILL.md` of the project cannot change a
-sealed property which the skill has in a `.prs` file.
+property which an imported file seals. It can change what the project seals itself.
 
 ### Internal Keys
 

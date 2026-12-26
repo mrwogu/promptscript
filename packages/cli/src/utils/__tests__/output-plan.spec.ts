@@ -1,6 +1,11 @@
 import { createOutputPlan, noopLogger } from '@promptscript/core';
 import type { CompileResult, FormatterOutput } from '@promptscript/compiler';
-import { applyConfiguredHeader, finalizeOutputPlan } from '../output-plan.js';
+import {
+  applyConfiguredHeader,
+  finalizeOutputPlan,
+  withoutInjectedHeader,
+  withoutInsertedMarker,
+} from '../output-plan.js';
 
 vi.mock('../../prettier/post-format.js', () => ({
   postFormatWithPrettier: vi.fn(async (outputs: Map<string, FormatterOutput>) => {
@@ -170,5 +175,53 @@ describe('applyConfiguredHeader for prompt files', () => {
 
     expect(JSON.parse(bundle.content)).toHaveProperty('description');
     expect(bundle.content).not.toContain('# Header');
+  });
+});
+
+describe('withoutInjectedHeader', () => {
+  const repair = (content: string): string =>
+    withoutInjectedHeader('.claude/settings.json', content, 'Do not edit.');
+
+  it('should leave invalid JSON without a marker as it is', () => {
+    const content = '{\n\nDo not edit.\n}';
+
+    expect(repair(content)).toBe(content);
+  });
+
+  it('should leave a file which stays invalid without the header as it is', () => {
+    const content = '{ "a": "# promptscript-generated:a",\n\nDo not edit.\n';
+
+    expect(repair(content)).toBe(content);
+  });
+});
+
+describe('withoutInsertedMarker', () => {
+  const stamp = 'static | source: a.prs | target: cursor';
+  const html = `<!-- PromptScript ${stamp} - do not edit -->`;
+  const withHeader = (content: string): string => {
+    const output: FormatterOutput = { path: '.cursorrules', content };
+    applyConfiguredHeader(new Map([[output.path, output]]), 'One\n\nTwo');
+    return output.content;
+  };
+
+  it.each([
+    ['at the top', `${html}\n\nOne\n\nTwo\n\nBody\n`, 'One\n\nTwo\n\nBody\n'],
+    ['below a title', `# Title\n\n${html}\n\nBody\n`, '# Title\n\nBody\n'],
+    [
+      'in frontmatter',
+      `---\n# promptscript-generated: ${stamp}\na: 1\n---\n\nBody\n`,
+      '---\na: 1\n---\n\nBody\n',
+    ],
+  ])('should give back the content for a marker %s', (_name, marked, original) => {
+    expect(withoutInsertedMarker(marked, undefined)).toBe(original);
+    expect(withoutInsertedMarker(withHeader(marked), 'One\n\nTwo\n')).toBe(original);
+  });
+
+  it.each([
+    ['a marker further down', `Intro\n\n${html}\n\nBody\n`],
+    ['no marker', 'One\n\nTwo\n\nBody\n'],
+    ['another marker in the text', `${html}\n\n<!-- PromptScript example -->\n`],
+  ])('should find nothing to take out for %s', (_name, content) => {
+    expect(withoutInsertedMarker(content, 'One\n\nTwo')).toBeUndefined();
   });
 });

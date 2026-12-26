@@ -93,6 +93,8 @@ interface SkillConfig {
   name: string;
   /** Description */
   description: string;
+  /** Whether the user can invoke the skill */
+  userInvocable?: boolean;
   /** Whether to disable model invocation */
   disableModelInvocation?: boolean;
   /** Optional argument hint */
@@ -682,6 +684,7 @@ export class GitHubFormatter extends BaseFormatter {
         skills.push({
           name,
           description: obj['description'] ? this.descriptionText(obj['description']) : name,
+          userInvocable: obj['userInvocable'] !== false,
           disableModelInvocation: obj['disableModelInvocation'] === true,
           argumentHint: obj['argumentHint'] ? this.valueToString(obj['argumentHint']) : undefined,
           content: obj['content'] ? this.valueToString(obj['content']) : '',
@@ -719,6 +722,9 @@ export class GitHubFormatter extends BaseFormatter {
         `name: ${this.yamlPlain(config.name)}`,
         `description: ${this.yamlPreferredQuoted(config.description)}`
       );
+      if (config.userInvocable === false) {
+        lines.push('user-invocable: false');
+      }
       if (config.disableModelInvocation) {
         lines.push('disable-model-invocation: true');
       }
@@ -1482,7 +1488,7 @@ export class GitHubFormatter extends BaseFormatter {
   }
 
   private formatRestriction(text: string): string {
-    const formatted = text.replace(/^Never\s+/i, "Don't ");
+    const formatted = text.replace(/^Never[ \t]+/i, "Don't ");
 
     return formatted;
   }

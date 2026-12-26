@@ -3,6 +3,7 @@
  * skill keeps the places of the other ones: their texts are the same, only their files are new.
  */
 import type { Block, FieldEntry, Program, SourceLocation, Value } from './types/index.js';
+import { SEALED_BY_KEY, skillSeals, type SkillSeal } from './skill-seals.js';
 import { isPlainObject } from './utils/index.js';
 import { isParserNode } from './utils/content-nodes.js';
 
@@ -170,6 +171,17 @@ function joinedTraces(
   return [...kept, ...added.filter((entry) => !known.has(JSON.stringify(entry)))];
 }
 
+/** The files which seal two equal skills, so a change is checked against the seals of both. */
+function joinedSeals(
+  skill: Record<string, Value>,
+  other: Record<string, Value>
+): SkillSeal[] | undefined {
+  const own = skillSeals(skill);
+  const known = new Set(own.map((seal) => JSON.stringify(seal)));
+  const added = skillSeals(other).filter((seal) => !known.has(JSON.stringify(seal)));
+  return added.length > 0 ? [...own, ...added] : undefined;
+}
+
 /**
  * Take from an imported program the skills which the target already has. The caller has
  * checked that two skills of one name are equal.
@@ -199,10 +211,12 @@ export function withoutEqualSkills(
     if (!isPlainObject(skill) || !isPlainObject(other) || isParserNode(skill)) continue;
     const copies = joinedCopies(target, source, name, skill, other);
     const traces = joinedTraces(skill, other);
-    if (copies.length === 0 && !traces) continue;
+    const seals = joinedSeals(skill, other);
+    if (copies.length === 0 && !traces && !seals) continue;
     properties[name] = {
       ...(skill as Record<string, Value>),
       ...(traces && { __layerTrace: traces }),
+      ...(seals && { [SEALED_BY_KEY]: seals as unknown as Value }),
       ...(copies.length > 0 && { [EQUAL_DEFINITIONS_KEY]: copies as unknown as Value }),
     };
   }

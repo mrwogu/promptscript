@@ -871,6 +871,13 @@ its default directory. For example, this writes Factory skills under
 | `settings`          | `claude`, `factory` | object | Project settings merged into `.claude/settings.json` (`model`, `permissions`, `env`, `enabledPlugins`) or `.factory/settings.json` (`model`, `enabledPlugins`) |
 | `hooksFile`         | `factory`           | string | Where `@hooks` go: `hooks.json` (default, `.factory/hooks.json`) or `settings.json` (`hooks` key of `.factory/settings.json`)                                  |
 
+An existing `.claude/settings.json` keeps your own entries. The
+`permissions.allow`, `ask`, `deny` and `additionalDirectories` lists are joined:
+your rules come first, then the new ones from the config, each once. A rule which
+you remove from the config stays in the file, because PromptScript cannot tell it
+from a rule you wrote. Delete it from the file yourself. Each of these lists must
+be a list of strings, or the compile stops and writes no file.
+
 **Codex Native Output:**
 
 The `codex` target emits native Codex agent TOML files in addition to `AGENTS.md`:
@@ -1222,11 +1229,15 @@ output:
 | Field       | Type     | Default     | Description                                                                                                                           |
 | ----------- | -------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `baseDir`   | string   | `.`         | Base directory for generated output                                                                                                   |
-| `header`    | string   | -           | Header added to Markdown after PromptScript metadata and frontmatter                                                                  |
+| `header`    | string   | -           | Header added to Markdown after PromptScript metadata and frontmatter, never to JSON, TOML, YAML or code                               |
 | `overwrite` | boolean  | `false`     | Overwrite conflicting user files without prompting, like `--force`                                                                    |
 | `resources` | string[] | -           | Compile only these resource kinds (`agents`, `skills`, `commands`, `mcp`, `hooks`, `plugins`, `main`); `prs compile --resources` wins |
 | `markers`   | string   | `timestamp` | Generated file marker: `timestamp`, `static` or `none`                                                                                |
 | `manifest`  | boolean  | `false`     | Write `.promptscript-generated.json` in the output directory and remove stale generated files                                         |
+
+PromptScript 1.29.1 and earlier also wrote `header` into JSON hook files, which made them
+invalid. Compile with the same `header` to repair such a file. If you changed or removed
+`header` since then, delete those lines from the file yourself or use `--force`.
 
 `resources` selects what a compile emits. A selection without `main` omits
 root instruction files, so `baseDir: '${HOME}'` with `resources: [agents,
@@ -1234,7 +1245,12 @@ skills]` installs only generated agent and skill directories into the global
 root. Protected personal files such as `~/.factory/AGENTS.md` are never
 written, and resource-only runs skip managed cleanup.
 
-`markers` sets the comment that marks a generated Markdown file:
+`markers` sets the comment that marks a generated Markdown file. The rules files
+`.clinerules`, `.goosehints`, `.roorules` and `.cursorrules` take the same
+comment, and `.openhands/mcp_config.toml` starts with a
+`# promptscript-generated:` line. `header` is not added to a TOML file. JSON
+files have no place for a comment: with `manifest` on, compile knows them from
+the manifest.
 
 - `timestamp` (default) writes the generation time, for example
   `<!-- PromptScript 2026-11-03T10:00:00.000Z | source: ... -->`. When the
@@ -1266,6 +1282,17 @@ also finds stale files. Hook files that PromptScript merges with your own
 entries are not listed; managed cleanup handles them. After the manifest is
 turned on or lost, `prs compile` can ask for `--force` for a skill resource that
 differs from the new output.
+
+JSON files, such as the MCP files `.mcp.json`, `.codex/mcp.json`,
+`.factory/mcp.json`, `.gemini/mcp_config.json` and `.vscode/mcp.json`, cannot
+carry a marker. Prompt bundles and hook settings files are different: a bundle
+is known by its `$schema` line, and hooks are merged into a settings file. For
+other JSON files, without the manifest, `prs compile` cannot tell if it
+generated one, so it does not overwrite one whose content differs. Set
+`output.manifest: true` to let it rewrite its own files. Turned on before a
+change, it needs no `--force`: the unchanged file is recorded. For a file which
+already differs, save the edits you made to it, delete that file and run
+`prs compile`.
 
 The manifest also tells the bundled `promptscript` skill apart from a skill of
 your own. A target such as `codex` writes it into the universal directory, and

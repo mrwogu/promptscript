@@ -18,6 +18,7 @@ export * from './indent-columns.js';
 export * from './text-field.js';
 export * from './trim-text.js';
 export * from './plain-value.js';
+export * from './frontmatter-value.js';
 export {
   appendText,
   findPositionKey,
