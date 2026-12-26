@@ -866,6 +866,93 @@ fi
       allowPartial: true,
     });
 
+  describe.skipIf(process.platform === 'win32')('Git calls with allowPartial', () => {
+    const originalPath = process.env['PATH'];
+
+    afterEach(() => {
+      process.env['PATH'] = originalPath;
+    });
+
+    it.each([
+      { entry: '.', tracked: true },
+      { entry: '.', tracked: false },
+      { entry: '', tracked: true },
+      { entry: '', tracked: false },
+    ])(
+      'uses the Git of the user with "$entry" in PATH (tracked file: $tracked)',
+      async ({ entry, tracked }) => {
+        const repositoryDir = await createTempDirectory();
+        const marker = join(await createTempDirectory(), 'started');
+        const addFile = async (): Promise<void> => {
+          await writeFile(join(repositoryDir, 'git'), `#!/bin/sh\ntouch '${marker}'\n`);
+          await chmod(join(repositoryDir, 'git'), 0o755);
+        };
+        await writeFile(join(repositoryDir, 'base.prs'), '@meta { id: "base" }');
+        if (tracked) await addFile();
+        const commit = await initializeVendoredGitRepository(repositoryDir);
+        if (!tracked) await addFile();
+        process.env['PATH'] = `${entry}${delimiter}${originalPath}`;
+
+        const verified = verifyWithAllowPartial(repositoryDir, commit);
+
+        await (tracked
+          ? expect(verified).resolves.toBeUndefined()
+          : expect(verified).rejects.toThrow('do not match commit'));
+        expect(existsSync(marker)).toBe(false);
+      }
+    );
+
+    it('finds an untracked file without a list of the missing files', async () => {
+      const repositoryDir = await createTempDirectory();
+      const marker = join(await createTempDirectory(), 'listed');
+      await writeFile(join(repositoryDir, 'base.prs'), '@meta { id: "base" }');
+      const commit = await initializeVendoredGitRepository(repositoryDir);
+      await writeFile(join(repositoryDir, 'extra.prs'), '@meta { id: "extra" }');
+
+      await withFakeGit(`case "$*" in *ls-files*) touch '${marker}' ;; esac`, async () => {
+        await expect(verifyWithAllowPartial(repositoryDir, commit)).rejects.toThrow(
+          'do not match commit'
+        );
+      });
+
+      expect(existsSync(marker)).toBe(false);
+    });
+
+    it.each(['absolute', 'relative'])(
+      'finds a missing file from a subfolder (%s path)',
+      async (kind) => {
+        const absolute = await createTempDirectory();
+        await mkdir(join(absolute, 'sub'));
+        await writeFile(join(absolute, 'base.prs'), '@meta { id: "base" }');
+        await writeFile(join(absolute, 'sub', 'other.prs'), '@meta { id: "other" }');
+        const commit = await initializeVendoredGitRepository(absolute);
+        await unlink(join(absolute, 'base.prs'));
+        const repositoryDir = kind === 'absolute' ? absolute : relative(process.cwd(), absolute);
+        // Only the call which lists files starts in the subfolder
+        const startInSubfolder =
+          kind === 'absolute'
+            ? `case "$*" in *ls-files*) cd '${join(absolute, 'sub')}' ;; esac`
+            : '';
+
+        await withFakeGit(startInSubfolder, async () => {
+          await expect(verifyWithAllowPartial(repositoryDir, commit)).rejects.toThrow(
+            'do not match commit'
+          );
+        });
+      }
+    );
+
+    it('accepts a complete checkout with a relative path', async () => {
+      const repositoryDir = await createTempDirectory();
+      await writeFile(join(repositoryDir, 'base.prs'), '@meta { id: "base" }');
+      const commit = await initializeVendoredGitRepository(repositoryDir);
+
+      await expect(
+        verifyWithAllowPartial(relative(process.cwd(), repositoryDir), commit)
+      ).resolves.toBeUndefined();
+    });
+  });
+
   it('accepts partial clone metadata for registry caches with allowPartial', async () => {
     const repositoryDir = await createTempDirectory();
     await writeFile(join(repositoryDir, 'base.prs'), '@meta { id: "base" }');
@@ -1031,6 +1118,13 @@ fi
     await writeFile(join(repositoryDir, 'base.prs'), '@meta { id: "base" }');
     await writeFile(join(repositoryDir, 'extra.prs'), '@meta { id: "extra" }');
     const commit = await initializeVendoredGitRepository(repositoryDir);
+    await execFileAsync('git', [
+      `--git-dir=${join(repositoryDir, VENDOR_GIT_DIR)}`,
+      `--work-tree=${repositoryDir}`,
+      'update-index',
+      '--skip-worktree',
+      'extra.prs',
+    ]);
     await rm(join(repositoryDir, 'extra.prs'));
 
     await expect(
@@ -1038,6 +1132,22 @@ fi
     ).rejects.toThrow('contents do not match');
     await expect(verifyWithAllowPartial(repositoryDir, commit)).resolves.toBeUndefined();
   });
+
+  it.each(['extra.prs', 'skills'])(
+    'rejects a file which is missing in a sparse checkout with allowPartial: %s',
+    async (removed) => {
+      const repositoryDir = await createTempDirectory();
+      await mkdir(join(repositoryDir, 'skills'));
+      await writeFile(join(repositoryDir, 'extra.prs'), '@meta { id: "extra" }');
+      await writeFile(join(repositoryDir, 'skills', 'a.txt'), 'a');
+      const commit = await initializeVendoredGitRepository(repositoryDir);
+      await rm(join(repositoryDir, removed), { recursive: true });
+
+      await expect(verifyWithAllowPartial(repositoryDir, commit)).rejects.toThrow(
+        'contents do not match'
+      );
+    }
+  );
 
   it('rejects worktree-specific Git configuration', async () => {
     const repositoryDir = await createTempDirectory();

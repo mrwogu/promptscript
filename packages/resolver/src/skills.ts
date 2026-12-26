@@ -33,6 +33,7 @@ import {
   findSealedFileErrors,
   isNodeOfType,
   textField,
+  frontmatterField,
 } from '@promptscript/core';
 import type {
   Logger,
@@ -2285,7 +2286,7 @@ async function skillSubdirectories(dir: string): Promise<string[]> {
     return entries
       .filter((entry) => entry.isDirectory() && !SKIP_DIRS.has(entry.name))
       .map((entry) => entry.name)
-      .filter(isSafeSkillName);
+      .filter((name) => isSafeSkillName(name) && !hasGitSegment(name));
   } catch {
     return [];
   }
@@ -2550,24 +2551,6 @@ function isValueNode(value: Record<string, unknown>): boolean {
   );
 }
 
-/** Convert a .prs value to plain data that can be written as YAML. */
-function toFrontmatterValue(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(toFrontmatterValue);
-  if (!isRecord(value)) return value;
-  if (isTextContent(value)) return value.value;
-  if (isNodeOfType(value, 'TemplateExpression')) return `{{${value.name}}}`;
-  // A SKILL.md contract has no range type.
-  if (isNodeOfType(value, 'TypeExpression')) {
-    return value.kind === 'range' ? 'number' : value.kind;
-  }
-
-  const result = createSafeRecord<unknown>();
-  for (const [key, item] of Object.entries(value)) {
-    result[key] = toFrontmatterValue(item);
-  }
-  return result;
-}
-
 /**
  * The fields of a .prs contract as plain data, or undefined when the value is
  * not a contract. Then the SKILL.md one stays in the frontmatter.
@@ -2577,13 +2560,7 @@ function contractFields(contract: unknown): Record<string, Record<string, unknow
   const fields = createSafeRecord<Record<string, unknown>>();
   for (const [name, field] of Object.entries(contract)) {
     if (!isRecord(field) || isValueNode(field)) return undefined;
-    const plain = toFrontmatterValue(field) as Record<string, unknown>;
-    const type = field['type'];
-    if (isRecord(type) && isRecord(type['constraints']) && plain['options'] === undefined) {
-      const options = type['constraints']['options'];
-      if (options !== undefined) plain['options'] = toFrontmatterValue(options);
-    }
-    fields[name] = plain;
+    fields[name] = frontmatterField(field as Record<string, Value>);
   }
   return fields;
 }

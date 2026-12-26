@@ -70,7 +70,7 @@ import {
 } from '../utils/legacy-factory-hooks.js';
 import { loadBundledSkillContent } from '../utils/bundled-skill.js';
 import { formatKeptFilesHint, isPromptScriptOwnedOutput } from '../utils/output-ownership.js';
-import { finalizeOutputPlan } from '../utils/output-plan.js';
+import { finalizeOutputPlan, withoutInjectedHeader } from '../utils/output-plan.js';
 import {
   collectSkillBaseDirs,
   filterOutputsByResources,
@@ -561,7 +561,7 @@ async function refuseUnmergeableSettings(
 async function writeOutputs(
   outputs: Map<string, FormatterOutput>,
   options: CompileOptions,
-  _config: PromptScriptConfig,
+  config: PromptScriptConfig,
   services: CliServices,
   ownership: WriteOwnership = {}
 ): Promise<WriteResult> {
@@ -688,8 +688,11 @@ async function writeOutputs(
       const mergedHookContent =
         existingContent === undefined || existingHookOutputOwned
           ? undefined
-          : (mergePromptScriptHookOutput(output.path, existingContent, output.content) ??
-            migratedCodexContent);
+          : (mergePromptScriptHookOutput(
+              output.path,
+              withoutInjectedHeader(output.path, existingContent, config.output?.header),
+              output.content
+            ) ?? migratedCodexContent);
       if (mergedHookContent !== undefined || existingHookOutputOwned) continue;
       if (existingContent !== undefined && isOwned(output.path, existingContent)) continue;
       noteRecord(output, outputPath);
@@ -765,8 +768,11 @@ async function writeOutputs(
     const mergedHookContent =
       existingContent === undefined || existingHookOutputOwned
         ? undefined
-        : (mergePromptScriptHookOutput(output.path, existingContent, output.content) ??
-          migratedCodexContent);
+        : (mergePromptScriptHookOutput(
+            output.path,
+            withoutInjectedHeader(output.path, existingContent, config.output?.header),
+            output.content
+          ) ?? migratedCodexContent);
     const desiredContent =
       existingContent === undefined ? output.content : (mergedHookContent ?? output.content);
     if (output.path.endsWith('/SKILL.md') && existingContent !== undefined) {
@@ -1373,6 +1379,7 @@ async function compileCommandWithResult(
         outputRoot: effectiveOptions.output,
         dryRun: effectiveOptions.dryRun,
         omittedDirectories: result.outputPlan?.omittedManagedDirectories,
+        header: config.output?.header,
       });
       drift.push(...cleanupResult.removed, ...(cleanupResult.rewritten ?? []));
       for (const removedPath of cleanupResult.removed) {
