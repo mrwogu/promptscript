@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdtemp, writeFile, mkdir, rm, readFile, symlink } from 'node:fs/promises';
+import { chmod, mkdtemp, writeFile, mkdir, rm, readFile, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
@@ -7,6 +7,11 @@ import type { FastifyInstance } from 'fastify';
 import { registerRoutes } from '../routes/files.js';
 import { registerHealthRoute } from '../routes/health.js';
 import { registerConfigRoute } from '../routes/config.js';
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...actual, mkdir: vi.fn(actual.mkdir) };
+});
 
 describe('server routes', () => {
   let app: FastifyInstance;
@@ -545,6 +550,54 @@ describe('file routes with If-Match', () => {
     expect(res.statusCode).toBe(200);
   });
 
+  it.each(['"a,*,b"', '"a, *"', '"other", *', 'W/TAG', '"a,TAG', 'TAG_OPEN', '"', ''])(
+    'does not take `%s` as a match',
+    async (header) => {
+      const tag = await tagOf();
+      await writeFile(file, 'one');
+
+      const res = await change(
+        'PUT',
+        header.replace('TAG_OPEN', tag.slice(0, -1)).replace('TAG', tag)
+      );
+
+      expect(res.statusCode).toBe(412);
+      expect(await onDisk()).toBe('one');
+    }
+  );
+
+  it('finds the tag next to one with a comma', async () => {
+    const res = await change('PUT', `"a,b" , W/"c,d",${await tagOf()}`);
+
+    expect(res.statusCode).toBe(200);
+  });
+
+  it.each(['PUT', 'DELETE'] as const)('refuses a %s of a missing file with `*`', async (method) => {
+    await rm(file);
+
+    const res = await change(method, '*');
+
+    expect(res.statusCode).toBe(412);
+    expect(existsSync(file)).toBe(false);
+  });
+
+  // Root and Windows read the file in spite of its mode
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0).each([
+    ['PUT', '*', 200],
+    ['PUT', ' * ', 200],
+    ['PUT', '"any"', 500],
+    ['DELETE', '*', 200],
+  ] as const)(
+    'answers a %s of a file which it cannot read, with %s: %i',
+    async (method, match, status) => {
+      await chmod(file, 0o200);
+
+      const res = await change(method, match);
+
+      expect(res.statusCode).toBe(status);
+    }
+  );
+
   it.each(['PUT', 'DELETE'] as const)('does a %s without If-Match as before', async (method) => {
     await writeFile(file, 'theirs');
 
@@ -560,6 +613,26 @@ describe('file routes with If-Match', () => {
     const read = await app.inject({ method: 'GET', url });
 
     expect(res.headers['etag']).toBe(read.headers['etag']);
+  });
+
+  it('does not create a file over one which came in the meantime', async () => {
+    const created = join(workspace, '.promptscript/new.prs');
+    // Between the look for the file and the write
+    vi.mocked(mkdir).mockImplementationOnce(async () => {
+      await writeFile(created, 'theirs');
+      return undefined;
+    });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/files/.promptscript/new.prs',
+      payload: { content: 'new' },
+    });
+
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: 'File already exists' });
+    expect(res.headers['etag']).toBeUndefined();
+    expect(await readFile(created, 'utf-8')).toBe('theirs');
   });
 
   it('answers 500 when the file cannot be compared', async () => {

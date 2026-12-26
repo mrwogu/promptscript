@@ -12,6 +12,7 @@ const MAX_BODY_SIZE = 1_048_576; // 1MB
 
 /** The answer to an `If-Match` which the file on the disk does not satisfy. */
 const CHANGED = { error: 'File changed on the disk' };
+const EXISTS = { error: 'File already exists' };
 
 interface SourcePath {
   path: string;
@@ -144,12 +145,20 @@ export function registerRoutes(app: FastifyInstance, workspace: string, readOnly
       return withWritableSource(reply, filePath, failure, async (source) => {
         try {
           await stat(source.path);
-          return reply.status(409).send({ error: 'File already exists' });
+          return reply.status(409).send(EXISTS);
         } catch {
           // File doesn't exist — good
         }
         await mkdir(dirname(source.path), { recursive: true });
-        await writeFile(source.path, request.body.content, 'utf-8');
+        try {
+          await writeFile(source.path, request.body.content, { encoding: 'utf-8', flag: 'wx' });
+        } catch (err) {
+          // Another request or program was faster
+          if (err instanceof Error && 'code' in err && err.code === 'EEXIST') {
+            return reply.status(409).send(EXISTS);
+          }
+          throw err;
+        }
         reply.header('ETag', fileTag(request.body.content));
         return reply.status(201).send({ path: filePath, status: 'created' });
       });
