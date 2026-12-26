@@ -2,6 +2,8 @@ import { useEffect, useRef, useCallback } from 'react';
 import type { KnownTarget } from '@promptscript/core';
 import { DEFAULT_CONFIG, usePlaygroundStore, type PlaygroundConfig } from '../store';
 import { LocalFileProvider, type ProjectConfig } from '../providers/local-file-provider';
+import { FileChangeError } from '../providers/file-provider';
+import { reportFailure } from '../utils/save-error';
 import type { FileWatchEvent } from './types';
 
 /**
@@ -91,6 +93,9 @@ export function useLocalFiles(
   const addFile = usePlaygroundStore((s) => s.addFile);
   const deleteFile = usePlaygroundStore((s) => s.deleteFile);
 
+  const setSaved = usePlaygroundStore((s) => s.setSaved);
+  const markSaved = usePlaygroundStore((s) => s.markSaved);
+
   const providerRef = useRef<LocalFileProvider | null>(null);
   const recentSavesRef = useRef<Set<string>>(new Set());
 
@@ -104,6 +109,7 @@ export function useLocalFiles(
     providerRef.current = provider;
     // Settings of another project, maybe with secrets, must not stay for this one
     const other = usePlaygroundStore.getState().server !== serverHost;
+    setSaved(null);
 
     const loadFiles = async (): Promise<void> => {
       try {
@@ -122,6 +128,7 @@ export function useLocalFiles(
           setServer(serverHost);
           if (other) setEnvVars({});
         }
+        setSaved(Object.fromEntries(files.map((f) => [f.path, f.content])));
       } catch (err) {
         console.error('Failed to load files from server:', err);
       }
@@ -156,7 +163,7 @@ export function useLocalFiles(
 
     loadFiles();
     loadConfig();
-  }, [serverHost, setFiles, setServer, setEnvVars, setConfig, setActiveFormatter]);
+  }, [serverHost, setFiles, setServer, setEnvVars, setConfig, setActiveFormatter, setSaved]);
 
   useEffect(() => {
     onFileEvent(async (event: FileWatchEvent) => {
@@ -173,32 +180,49 @@ export function useLocalFiles(
           case 'file:changed': {
             const content = await provider.readFile(event.path);
             updateFile(event.path, content);
+            markSaved(event.path, content);
             break;
           }
           case 'file:created': {
             const content = await provider.readFile(event.path);
             addFile(event.path, content);
             setServer(serverHost);
+            markSaved(event.path, content);
             break;
           }
           case 'file:deleted':
             deleteFile(event.path);
+            markSaved(event.path, null);
             break;
         }
       } catch (err) {
         console.error('Failed to load files from server:', err);
       }
     });
-  }, [serverHost, onFileEvent, updateFile, addFile, setServer, deleteFile]);
+  }, [serverHost, onFileEvent, updateFile, addFile, setServer, deleteFile, markSaved]);
 
   const saveFile = useCallback(async (path: string, content: string): Promise<void> => {
     const provider = providerRef.current;
-    if (!provider) return;
+    const { saved, setFileError, markSaved } = usePlaygroundStore.getState();
+    const failed = (error: unknown): void =>
+      reportFailure(path, 'save', error, 'The change is only in the browser.');
+
+    if (!provider) {
+      // The connection was lost for good, the files still come from that server
+      if (saved) failed(new FileChangeError('No server', 'unreachable', 'no answer'));
+      return;
+    }
 
     recentSavesRef.current.add(path);
     setTimeout(() => recentSavesRef.current.delete(path), 1000);
 
-    await provider.writeFile(path, content);
+    setFileError(path, null);
+    try {
+      await provider.writeFile(path, content);
+      markSaved(path, content);
+    } catch (err) {
+      failed(err);
+    }
   }, []);
 
   return { saveFile, provider: providerRef.current };

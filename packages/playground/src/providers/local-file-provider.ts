@@ -1,4 +1,9 @@
-import type { FileProvider, FileListEntry } from './file-provider';
+import {
+  FileChangeError,
+  type ChangeFailure,
+  type FileProvider,
+  type FileListEntry,
+} from './file-provider';
 
 /**
  * Encode each path segment with encodeURIComponent while preserving `/` separators.
@@ -6,6 +11,16 @@ import type { FileProvider, FileListEntry } from './file-provider';
  */
 function encodePath(path: string): string {
   return path.split('/').map(encodeURIComponent).join('/');
+}
+
+/** The error text of the server, or the status when it sent none. */
+async function errorText(res: Response): Promise<string> {
+  try {
+    const data = (await res.json()) as { error?: string };
+    return data.error ?? res.statusText;
+  } catch {
+    return res.statusText;
+  }
 }
 
 export class LocalFileProvider implements FileProvider {
@@ -33,28 +48,58 @@ export class LocalFileProvider implements FileProvider {
   }
 
   async writeFile(path: string, content: string): Promise<void> {
-    const res = await fetch(`${this.baseUrl}/api/files/${encodePath(path)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content }),
-    });
-    if (!res.ok) throw new Error(`Failed to write file: ${res.statusText}`);
+    await this.change('Failed to write file', path, 'PUT', content);
   }
 
   async createFile(path: string, content: string): Promise<void> {
-    const res = await fetch(`${this.baseUrl}/api/files/${encodePath(path)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content }),
-    });
-    if (!res.ok) throw new Error(`Failed to create file: ${res.statusText}`);
+    await this.change('Failed to create file', path, 'POST', content);
   }
 
   async deleteFile(path: string): Promise<void> {
-    const res = await fetch(`${this.baseUrl}/api/files/${encodePath(path)}`, {
-      method: 'DELETE',
-    });
-    if (!res.ok) throw new Error(`Failed to delete file: ${res.statusText}`);
+    await this.change('Failed to delete file', path, 'DELETE');
+  }
+
+  private async change(
+    failure: string,
+    path: string,
+    method: 'PUT' | 'POST' | 'DELETE',
+    content?: string
+  ): Promise<void> {
+    const fail = (reason: ChangeFailure, detail: string): FileChangeError =>
+      new FileChangeError(`${failure}: ${detail}`, reason, detail);
+
+    let res: Response;
+    try {
+      res = await fetch(`${this.baseUrl}/api/files/${encodePath(path)}`, {
+        method,
+        ...(content !== undefined && {
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ content }),
+        }),
+      });
+    } catch {
+      // The browser gives no reason, so ask the server whether it is there at all
+      const mode = await this.fetchMode();
+      if (mode === null) throw fail('unreachable', 'no answer');
+      if (mode === 'readonly') throw fail('read-only', 'Read-only mode');
+      throw fail('failed', 'the browser blocked the request');
+    }
+    if (res.ok) return;
+
+    const detail = await errorText(res);
+    if (res.status !== 403) throw fail('failed', detail);
+    throw fail(detail === 'Read-only mode' ? 'read-only' : 'refused', detail);
+  }
+
+  private async fetchMode(): Promise<string | null> {
+    try {
+      const res = await fetch(`${this.baseUrl}/api/config`);
+      if (!res.ok) return null;
+      const data = (await res.json()) as { mode?: string };
+      return data.mode ?? 'readwrite';
+    } catch {
+      return null;
+    }
   }
 
   async fetchConfig(): Promise<ProjectConfig | null> {

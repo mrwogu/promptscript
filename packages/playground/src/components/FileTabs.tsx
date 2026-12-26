@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { LATEST_SYNTAX_VERSION } from '@promptscript/core';
 import { usePlaygroundStore, selectShowFileTree } from '../store';
 import { useFileActions } from '../hooks/useFileActions';
+import { UnsavedMark } from './UnsavedMark';
 import type { FileProvider } from '../providers/file-provider';
 
 interface FileTabsProps {
@@ -13,10 +14,9 @@ export function FileTabs({ provider }: FileTabsProps = {}) {
   const openTabs = usePlaygroundStore((s) => s.openTabs);
   const activeFile = usePlaygroundStore((s) => s.activeFile);
   const setActiveFile = usePlaygroundStore((s) => s.setActiveFile);
-  const addFile = usePlaygroundStore((s) => s.addFile);
   const closeTab = usePlaygroundStore((s) => s.closeTab);
   const showFileTree = usePlaygroundStore(selectShowFileTree);
-  const { renameFile } = useFileActions(provider);
+  const { createFile, renameFile } = useFileActions(provider);
   const setShowFileTree = usePlaygroundStore((s) => s.setShowFileTree);
 
   const [editingFile, setEditingFile] = useState<string | null>(null);
@@ -52,7 +52,7 @@ export function FileTabs({ provider }: FileTabsProps = {}) {
     const content = isFirstFile
       ? `@meta {\n  id: "${id}"\n  syntax: "${LATEST_SYNTAX_VERSION}"\n}\n`
       : '';
-    addFile(name, content);
+    createFile(name, content);
   };
 
   const handleDoubleClick = (path: string) => {
@@ -107,6 +107,7 @@ export function FileTabs({ provider }: FileTabsProps = {}) {
           ) : (
             <>
               <span className="truncate max-w-[120px]">{file.path.split('/').pop()}</span>
+              <UnsavedMark path={file.path} />
               {openTabs.length > 1 && (
                 <button
                   onClick={(e) => {

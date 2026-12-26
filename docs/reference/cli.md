@@ -1056,6 +1056,8 @@ prs serve --read-only
 4. Edit in the playground or your editor - changes sync both ways via WebSocket
 5. The playground reads your `promptscript.yaml` and applies your project configuration (enabled targets, formatting settings)
 
+`Cmd/Ctrl+S` saves the open file to disk. A file with text which is not on the disk is marked in the file tree and in its tab. When a save, create, rename or delete fails, the playground says why (server not reachable, read-only mode, refused file, other error). A rename writes the new file first and then removes the old one, so when only the first step works you have both files.
+
 **File discovery:** The server scans only the source directory (`.promptscript/` by default, or the directory from `input.entry` in your `promptscript.yaml`) and config files - not the entire repository.
 
 **API endpoints** (used by the playground):

@@ -88,6 +88,10 @@ export interface PlaygroundState {
   showFileTree: boolean | null;
   /** Message about something the page could not do, until the user closes it */
   notice: string | null;
+  /** What the disk of `prs serve` holds, by path. Null without a server. */
+  saved: Record<string, string> | null;
+  /** The last failed change of a file on the server, by path. */
+  fileErrors: Record<string, string>;
 
   // File actions
   setActiveFile: (path: string) => void;
@@ -95,7 +99,11 @@ export interface PlaygroundState {
   addFile: (path: string, content: string) => void;
   deleteFile: (path: string) => void;
   removeFile: (path: string) => void;
-  restoreFile: () => void;
+  restoreFile: (removed?: DeletedFile) => void;
+  setSaved: (saved: Record<string, string> | null) => void;
+  /** Null content means that the file is not on the disk. */
+  markSaved: (path: string, content: string | null) => void;
+  setFileError: (path: string, message: string | null) => void;
   setEntryFile: (path: string) => void;
   renameFile: (oldPath: string, newPath: string) => void;
   setFiles: (files: FileState[]) => void;
@@ -236,6 +244,10 @@ export const DEFAULT_CONFIG: PlaygroundConfig = {
   envVars: {},
 };
 
+function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
+  return Object.fromEntries(Object.entries(record).filter(([name]) => name !== key));
+}
+
 export const usePlaygroundStore = create<PlaygroundState>((set, get) => ({
   // Initial state
   files: [{ path: 'project.prs', content: DEFAULT_FILE }],
@@ -255,6 +267,8 @@ export const usePlaygroundStore = create<PlaygroundState>((set, get) => ({
   showEnvVars: false,
   showFileTree: null,
   notice: null,
+  saved: null,
+  fileErrors: {},
 
   // File actions
   setActiveFile: (path) => set({ activeFile: path }),
@@ -301,9 +315,9 @@ export const usePlaygroundStore = create<PlaygroundState>((set, get) => ({
     deleteFile(path);
   },
 
-  restoreFile: () =>
+  restoreFile: (removed) =>
     set((state) => {
-      const { deleted } = state;
+      const deleted = removed ?? state.deleted;
       if (!deleted || state.files.some((f) => f.path === deleted.file.path)) {
         return { deleted: null };
       }
@@ -316,6 +330,21 @@ export const usePlaygroundStore = create<PlaygroundState>((set, get) => ({
         entryFile: deleted.wasEntry ? deleted.file.path : state.entryFile,
         deleted: null,
       };
+    }),
+
+  setSaved: (saved) => set(saved ? { saved } : { saved, fileErrors: {} }),
+
+  markSaved: (path, content) =>
+    set((state) => {
+      if (!state.saved) return {};
+      const rest = withoutKey(state.saved, path);
+      return { saved: content === null ? rest : { ...rest, [path]: content } };
+    }),
+
+  setFileError: (path, message) =>
+    set((state) => {
+      const rest = withoutKey(state.fileErrors, path);
+      return { fileErrors: message === null ? rest : { ...rest, [path]: message } };
     }),
 
   setEntryFile: (path) =>
@@ -461,6 +490,13 @@ export const selectActiveFileContent = (state: PlaygroundState) =>
 /** Without a choice of the user the tree shows when there is more than one file. */
 export const selectShowFileTree = (state: PlaygroundState): boolean =>
   state.showFileTree ?? state.files.length > 1;
+
+/** Whether the file has text which is not on the disk of the server. */
+export const selectIsUnsaved =
+  (path: string) =>
+  (state: PlaygroundState): boolean =>
+    state.saved !== null &&
+    state.files.some((f) => f.path === path && f.content !== state.saved?.[path]);
 
 export const selectFilesAsMap = (state: PlaygroundState) => {
   const map: Record<string, string> = {};

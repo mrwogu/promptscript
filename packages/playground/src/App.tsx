@@ -3,6 +3,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { Header } from './components/Header';
 import { ConnectionBar } from './components/ConnectionBar';
 import { NoticeBar } from './components/NoticeBar';
+import { FileErrorBar } from './components/FileErrorBar';
 import { FileTabs } from './components/FileTabs';
 import { FileTree } from './components/FileTree';
 import { Editor } from './components/Editor';
@@ -24,7 +25,6 @@ function PlaygroundLayout() {
 
   const { status, serverHost, error, connect, disconnect, onFileEvent } = useServerConnection();
   const { saveFile, provider } = useLocalFiles(serverHost, onFileEvent);
-  const isLocalMode = status === 'connected';
 
   const showExamples = usePlaygroundStore((s) => s.showExamples);
   const setShowExamples = usePlaygroundStore((s) => s.setShowExamples);
@@ -79,6 +79,7 @@ function PlaygroundLayout() {
 
   const handleDisconnect = useCallback(() => {
     disconnect();
+    usePlaygroundStore.getState().setSaved(null);
     clearServerParam();
     const url = new URL(window.location.href);
     url.searchParams.delete('server');
@@ -89,24 +90,22 @@ function PlaygroundLayout() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key === 's' && !e.shiftKey) {
-        e.preventDefault();
-        doCompile();
-        if (isLocalMode) {
-          const state = usePlaygroundStore.getState();
-          const content = state.files.find((f) => f.path === state.activeFile)?.content;
-          if (content !== undefined) {
-            saveFile(state.activeFile, content);
-          }
-        }
-      } else if (mod && e.key === 's' && e.shiftKey) {
-        e.preventDefault();
+      // Shift and Caps Lock turn the key into "S"
+      if (!mod || e.key.toLowerCase() !== 's') return;
+      e.preventDefault();
+      if (e.shiftKey) {
         handleShare();
+        return;
       }
+      doCompile();
+      // Does nothing without a server, and reports its own failures
+      const state = usePlaygroundStore.getState();
+      const content = state.files.find((f) => f.path === state.activeFile)?.content;
+      if (content !== undefined) void saveFile(state.activeFile, content);
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [doCompile, handleShare, isLocalMode, saveFile]);
+  }, [doCompile, handleShare, saveFile]);
 
   // Resizable panel drag handling
   const handleMouseDown = useCallback(() => {
@@ -149,6 +148,7 @@ function PlaygroundLayout() {
         onDisconnect={handleDisconnect}
       />
       <NoticeBar />
+      <FileErrorBar />
 
       {/* Mobile overlay */}
       {showMobileBanner && (
@@ -175,7 +175,8 @@ function PlaygroundLayout() {
         {/* Editor panel */}
         <div className="flex flex-col border-r border-ps-border" style={{ width: `${leftWidth}%` }}>
           <FileTabs provider={provider} />
-          <div className="flex-1">
+          {/* min-h-0 lets the editor shrink when a message bar opens above */}
+          <div className="flex-1 min-h-0">
             <Editor />
           </div>
         </div>
