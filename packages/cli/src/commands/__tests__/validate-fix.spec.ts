@@ -652,10 +652,15 @@ describe('validateCommand --fix', () => {
     expect(console.log).not.toHaveBeenCalledWith(expect.stringContaining('Skipping'));
   });
 
-  it('should reject an invalid lockfile before fixing files', async () => {
+  it('should report an invalid lockfile before fixing files', async () => {
     writeFileSync(join(tmpDir, 'promptscript.lock'), 'version: 1');
 
-    await expect(validateCommand({ fix: true })).rejects.toThrow('Invalid lockfile');
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await validateCommand({ fix: true });
+
+    expect(process.exitCode).toBe(1);
+    expect(errors.mock.calls.join('\n')).toContain('Invalid lockfile');
   });
 
   it('should load a valid lockfile when no files need fixes', async () => {
@@ -690,5 +695,22 @@ describe('validateCommand --fix', () => {
     expect(output).toContain('quote fences');
     expect(output).toContain('declare syntax "1.7.0"');
     expect(output).not.toContain('No syntax version fixes needed.');
+  });
+  it('should report a broken config without a stack trace and write nothing', async () => {
+    // Arrange
+    const dir = join(tmpDir, '.promptscript');
+    mkdirSync(dir, { recursive: true });
+    const source = '@meta {\n  id: "main"\n  syntax: "1.0.0"\n}\n@agents {\n}\n';
+    writeFileSync(join(dir, 'main.prs'), source);
+    writeFileSync(join(tmpDir, 'promptscript.yaml'), 'id: p\n  bad: [unclosed\n');
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    // Act
+    await validateCommand({ fix: true });
+
+    // Assert
+    expect(process.exitCode).toBe(1);
+    expect(errors.mock.calls.join('\n')).toContain('Failed to parse promptscript.yaml');
+    expect(readFileSync(join(dir, 'main.prs'), 'utf-8')).toBe(source);
   });
 });

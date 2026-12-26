@@ -365,7 +365,16 @@ export async function validateCommand(options: ValidateOptions): Promise<void> {
   }
 
   if (options.fix) {
-    await runFix(options.files);
+    try {
+      await runFix(options.files);
+    } catch (error) {
+      handleValidationError(
+        error instanceof Error ? error : new Error(String(error)),
+        false,
+        [],
+        createSpinner('Loading configuration...').start()
+      );
+    }
     return;
   }
 
