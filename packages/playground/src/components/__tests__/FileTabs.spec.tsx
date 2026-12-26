@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
+import { LATEST_SYNTAX_VERSION } from '@promptscript/core';
 import { usePlaygroundStore } from '../../store';
 import { FileTabs } from '../FileTabs';
 import type { FileProvider } from '../../providers/file-provider';
@@ -93,5 +94,24 @@ describe('FileTabs', () => {
     });
 
     consoleSpy.mockRestore();
+  });
+
+  it('leaves a further new file empty', () => {
+    render(<FileTabs />);
+
+    fireEvent.click(screen.getByTitle('Add new file'));
+
+    expect(usePlaygroundStore.getState().files[1]).toEqual({ path: 'new-file.prs', content: '' });
+  });
+
+  it('declares the latest syntax in the first new file', () => {
+    usePlaygroundStore.setState({ files: [], openTabs: [] });
+    render(<FileTabs />);
+
+    fireEvent.click(screen.getByTitle('Add new file'));
+
+    expect(usePlaygroundStore.getState().files[0]?.content).toContain(
+      `syntax: "${LATEST_SYNTAX_VERSION}"`
+    );
   });
 });

@@ -285,13 +285,13 @@ export class GitCacheManager {
     constructor(options?: GitCacheManagerOptions);
     cleanupStale(): Promise<number>;
     clear(): Promise<void>;
-    get(url: string, ref: string): Promise<CacheEntry | null>;
+    get(url: string, ref: string, folder?: string): Promise<CacheEntry | null>;
     getCachePath(url: string, ref: string): string;
     getSize(): Promise<number>;
     isValid(url: string, ref: string): Promise<boolean>;
     list(): Promise<CacheEntry[]>;
     remove(url: string, ref: string): Promise<void>;
-    set(url: string, ref: string, commitHash: string): Promise<string>;
+    set(url: string, ref: string, commitHash: string, folder?: string): Promise<string>;
     touch(url: string, ref: string, commitHash?: string): Promise<void>;
 }
 
@@ -324,6 +324,7 @@ export class GitRegistry implements Registry {
     constructor(options: GitRegistryOptions);
     addSparsePaths(targetDir: string, paths: readonly string[]): Promise<void>;
     checkoutCommit(targetDir: string, commit: string): Promise<void>;
+    cloneAtCommit(commit: string): Promise<string>;
     cloneAtTag(repoUrl: string, tag: string | undefined, targetDir: string, fallbackRepoUrl?: string, sparsePath?: string): Promise<void>;
     cloneSparse(repoUrl: string, ref: string, targetDir: string, sparsePath: string, fallbackRepoUrl?: string): Promise<void>;
     disableSparseCheckout(targetDir: string): Promise<void>;

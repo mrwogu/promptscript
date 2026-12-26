@@ -107,6 +107,15 @@ describe('the bounds of a registry folder', () => {
     expect(output).not.toContain(KEPT);
   });
 
+  it('should read a folder of the project whose name starts with two dots', async () => {
+    write(project, { '..y/k.prs': `${META}\n@context { k: "IN-DOTS" }` });
+
+    const { errors, output } = await resolve('@use ./..y/k');
+
+    expect(errors).toBe('');
+    expect(output).toContain('IN-DOTS');
+  });
+
   it('should read a registry folder which is a link inside a repository', async () => {
     const real = join(root, 'real');
     write(real, { '@core/a.prs': `${META}\n@context { a: "1" }` });
@@ -347,6 +356,26 @@ describe('the bounds of a registry folder', () => {
         }
       }
     });
+  });
+
+  it('should refuse an inline import which leaves the registry', async () => {
+    const { errors, output } = await resolve('@skills {\n  @use @core/../../elsewhere/s.md\n}');
+
+    expect(errors).toContain('outside the registry');
+    expect(output).not.toContain(KEPT);
+  });
+
+  it('should refuse an inline import into the project from a checkout inside it', async () => {
+    const vendored = join(project, 'vendor/registry');
+    write(vendored, {
+      '.promptscript-git/HEAD': 'x',
+      '@core/a.prs': `${META}\n@skills {\n  @use ../../../secret\n}`,
+    });
+
+    const { errors, output } = await resolve('@use @core/a', { registryPath: vendored });
+
+    expect(errors).toContain('not allowed');
+    expect(output).not.toContain(KEPT);
   });
 
   it('should say that the target of an imported namespace path is missing', async () => {

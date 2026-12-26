@@ -138,11 +138,11 @@ describe.skipIf(!INTEGRATION_ENABLED)(
       });
     });
 
-    describe.skipIf(!GITHUB_TOKEN)('private repository with token', () => {
+    describe('private repository with token', () => {
       // These tests require a GitHub token with repo access
       // Set TEST_GIT_REGISTRY_TOKEN to your personal access token
 
-      it('should authenticate with token', async () => {
+      it.skipIf(!GITHUB_TOKEN)('should authenticate with token', async () => {
         // Using a public repo but with auth to verify token handling
         const registry = new GitRegistry({
           url: PUBLIC_REPO_URL,
