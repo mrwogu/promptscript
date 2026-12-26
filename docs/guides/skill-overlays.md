@@ -274,11 +274,45 @@ If an `@extend` block attempts to override a sealed property, compilation fails:
 ResolveError: Cannot override sealed property 'content' on skill (sealed by base definition)
 ```
 
+The same is true for a local `@skills` block which has a skill with the name of an inherited or
+imported skill. It cannot change a sealed property and cannot remove a name from `sealed`:
+
+```
+ResolveError: Cannot change sealed property 'content' on skill "compliance-check"
+```
+
+The local skill can repeat a sealed value, change any other property and seal more properties. An
+`@inherit` below a `@use` is checked in the same way, because the inherited file wins there.
+
+A `SKILL.md` of your project, in `.promptscript/skills/<name>/` or in the universal directory, also
+cannot change a sealed property of a skill from a `.prs` file:
+
+```
+ResolveError: Cannot change sealed property 'content' on skill "compliance-check". Write the sealed value in this SKILL.md, or remove the file.
+```
+
+A skill without `content` still takes it from the `SKILL.md`, with each property which the skill does not
+have. The output has the frontmatter of the `SKILL.md`, so a sealed `allowedTools`, `context` or `agent`
+must be there too. A library can also have a `SKILL.md` beside its own `.prs` file. That file is from the
+same author, so it is read as before.
+
+Write `sealed` in the file which has the sealed value. When another file between the base and your project
+adds only `sealed`, it seals what the skill has at that place, and a `SKILL.md` of your project is already
+in it.
+
+A `SKILL.md` in `@skills/<name>/` of the registry is only a fallback. It is ignored when it would change a
+sealed property. When the sealed content comes from a `SKILL.md` with `params`, a later layer can still
+pass their values.
+
+The phases of an [inline `@use`](skill-composition.md) go into every skill of the merged block, so they
+also stop with this error when an inherited or imported skill seals `content` or `allowedTools`. Put
+your composed skill in its own file and import that file with `@use`.
+
 ### Rules
 
 - Only **replace-strategy** properties can be sealed — append-strategy properties (`references`, `requires`) remain extendable even when `sealed: true`
 - One name can be written without a list, such as `sealed: "content"`, and a name can also be a `"""` text block
-- Only the **base skill author** can set `sealed` — overlays cannot add or modify it
+- Only the **base skill author** can set `sealed` — `@extend` and `@override` cannot add or modify it
 - `sealed` is a hard error, not a warning — the overlay must remove the conflicting override
 - Validator PS029 warns when `sealed` contains non-replace-strategy property names
 

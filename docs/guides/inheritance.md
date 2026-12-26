@@ -504,8 +504,18 @@ If an `@extend` block attempts to override a sealed property, compilation fails:
 ResolveError: Cannot override sealed property 'content' on skill (sealed by base definition)
 ```
 
+The same is true for a local `@skills` block which has a skill with the name of an inherited or
+imported skill. It cannot change a sealed property and cannot remove a name from `sealed`:
+
+```
+ResolveError: Cannot change sealed property 'content' on skill "code-review"
+```
+
+The local skill can repeat a sealed value, change any other property and seal more properties.
+A `SKILL.md` of the project also cannot change it, see [Enforcement](skill-overlays.md#enforcement).
+
 Use `sealed: true` to seal all replace-strategy properties at once. Only the base skill
-author can set `sealed` — overlays cannot add or remove it. Append-strategy properties
+author can set `sealed` — `@extend` and `@override` cannot add or remove it. Append-strategy properties
 (`references`, `requires`) remain extendable even when `sealed: true` is set.
 
 ## Composition with @use

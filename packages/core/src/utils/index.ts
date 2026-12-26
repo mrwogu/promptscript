@@ -22,6 +22,8 @@ export {
   findPositionKey,
   findTextPart,
   textPartSpans,
+  textPieces,
+  type TextPiece,
   isPositionKey,
   joinedLocation,
   reshapedLocation,

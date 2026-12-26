@@ -125,6 +125,7 @@ describe('valid-semver rule (PS003)', () => {
       expect(isValidSemver('1.0.0-alpha')).toBe(true);
       expect(isValidSemver('1.0.0-alpha.1')).toBe(true);
       expect(isValidSemver('1.0.0+build')).toBe(true);
+      expect(isValidSemver('1.0.0+build.1')).toBe(true);
       expect(isValidSemver('1.0.0-alpha+build')).toBe(true);
       expect(isValidSemver('1.0.0-0A')).toBe(true);
       expect(isValidSemver('1.0.0-alpha.0')).toBe(true);
@@ -149,6 +150,11 @@ describe('valid-semver rule (PS003)', () => {
       expect(isValidSemver('1.0.0+bad!')).toBe(false);
       expect(isValidSemver('invalid')).toBe(false);
       expect(isValidSemver('')).toBe(false);
+      expect(isValidSemver('1.0.0-01')).toBe(false);
+      expect(isValidSemver('1.0.0-alpha..1')).toBe(false);
+      expect(isValidSemver('1.0.0+')).toBe(false);
+      expect(isValidSemver('1.0.0-alpha+')).toBe(false);
+      expect(isValidSemver('1.0.0+build..1')).toBe(false);
     });
 
     it('should reject version starting with prerelease separator', () => {

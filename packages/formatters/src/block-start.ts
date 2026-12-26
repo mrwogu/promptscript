@@ -1,6 +1,8 @@
 import { indentWidth } from '@promptscript/core';
-import { isListLine } from './code-fences.js';
+import { createLineTracker, isListLine } from './code-fences.js';
 
+/** The end of a line. Markdown takes a lone carriage return for one too, but the last one ends no line. */
+export const LINE_END = /\r?\n|\r(?!$)/;
 const FENCE = /^(?:```|~~~)/;
 const EMPTY_ITEM = /^(?:[-+*]|\d{1,9}[.)])$/;
 /** A thematic break which would make a heading of the text above. */
@@ -28,10 +30,14 @@ const RAW_HTML: readonly (readonly [RegExp, RegExp])[] = [
   [/^<!\[CDATA\[/, /\]\]>/],
 ];
 
+function startsWithBlockTag(line: string): boolean {
+  const tag = /^<\/?([a-z][a-z\d]*)(?:\s|\/?>|$)/i.exec(line)?.[1];
+  return tag !== undefined && BLOCK_TAGS.has(tag.toLowerCase());
+}
+
 /** Other tags, such as `<b>` or `<rules>`, and HTML which ends on its line can follow a label. */
 function opensHtml(line: string): boolean {
-  const tag = /^<\/?([a-z][a-z\d]*)(?:\s|\/?>|$)/i.exec(line)?.[1];
-  if (tag && BLOCK_TAGS.has(tag.toLowerCase())) return true;
+  if (startsWithBlockTag(line)) return true;
   return RAW_HTML.some(([open, close]) => open.test(line) && !close.test(line));
 }
 
@@ -81,7 +87,7 @@ function startsUnderlined(lines: readonly string[]): boolean {
  * below. Undefined for other texts, and for a text of one line.
  */
 export function ownLine(text: string): '\n' | '\n\n' | undefined {
-  const lines = text.split('\n');
+  const lines = text.split(LINE_END);
   if (lines.length === 1) return undefined;
   const [line = '', second = ''] = lines;
   const first = line.trim();
@@ -97,12 +103,41 @@ export function ownLine(text: string): '\n' | '\n\n' | undefined {
   return startsUnderlined(lines) ? '\n\n' : undefined;
 }
 
+/** A fence on one line. With more backticks behind it, the line is inline code. */
+const OPEN_FENCE = /^(?:`{3,}[^`]*$|~{3})/;
+/** The number of a list item, which cannot be escaped in front of its first digit. */
+const ITEM_NUMBER = /^(\d{1,9})(?=[.)](?:\s|$))/;
+/** A link definition, which is not shown at all. */
+const LINK_DEFINITION = /^\[(?:\\.|[^\]\\])+\]:/;
+
+/**
+ * A text of one line, as written on a line of its own below a block. It is no block behind
+ * other text, so a mark at its start is escaped to stay text.
+ */
+export function plainLine(text: string): string {
+  const line = text.trim();
+  if (LINE_END.test(line)) return text;
+  if (ITEM_NUMBER.test(line)) return line.replace(ITEM_NUMBER, '$1\\');
+  // The rest of a fence could open inline code or struck text, which ends in a later value
+  if (OPEN_FENCE.test(line))
+    return line.replace(/^(?:`+|~+)/, (run) => run.replaceAll(/./g, String.raw`\$&`));
+  const isMark =
+    isListLine(line) ||
+    EMPTY_ITEM.test(line) ||
+    line.startsWith('>') ||
+    HEADING.test(line) ||
+    THEMATIC_BREAK.test(line) ||
+    LINK_DEFINITION.test(line) ||
+    RAW_HTML.some(([open, close]) => open.test(line) && !close.test(line));
+  return isMark ? `\\${line}` : line;
+}
+
 /**
  * Whether the text starts with a list, a fence or indented code and has more lines.
  * Only there the indentation of the first line has a meaning.
  */
 export function startsWithLevel(text: string): boolean {
-  const [line = '', second] = text.split('\n', 2);
+  const [line = '', second] = text.split(LINE_END, 2);
   if (second === undefined) return false;
   const first = line.trim();
   return indentWidth(line) >= 4 || isListLine(first) || EMPTY_ITEM.test(first) || FENCE.test(first);
@@ -113,6 +148,60 @@ export function startsWithLevel(text: string): boolean {
  * one, or has only dashes and would make a thematic break with the marker.
  */
 export function startsBelowMarker(text: string): boolean {
-  const [first = ''] = text.split('\n', 1);
+  const [first = ''] = text.split(LINE_END, 1);
   return /^-[- \t]*-\s*$/.test(first) || (/^[ \t]/.test(text) && startsWithLevel(text));
+}
+
+/** Whether a line is a list item of the paragraph. Below prose, a list starts only with one. */
+function hasList(paragraph: readonly string[]): boolean {
+  return paragraph.some((line, index) =>
+    index === 0
+      ? isListLine(line) || EMPTY_ITEM.test(line)
+      : isListLine(line) && !LATER_NUMBER.test(line)
+  );
+}
+
+/** A tag alone on its line opens HTML too, but not below or behind other text. */
+const LONE_TAG = /^<\/?[a-z][a-z\d-]*(?:\s[^<>]*)?>$/i;
+
+/** Whether HTML of more lines ends on the last one. */
+function endsRawHtml(lines: readonly string[], last: string): boolean {
+  return RAW_HTML.some(
+    ([open, close]) => close.test(last) && lines.some((line) => open.test(line.trim()))
+  );
+}
+
+/**
+ * Whether the last line of a text is in a list, a quote, a heading, a table or another
+ * block, which takes in what is written behind it. A fence is no such block here. The
+ * text can be written behind other text, unless it starts with a blank line.
+ */
+export function endsInBlock(text: string): boolean {
+  const lines = text.split(LINE_END);
+  const track = createLineTracker(lines);
+  let start = 0;
+  let item: number | undefined;
+  for (const [index, line] of lines.entries()) {
+    const { kind, content } = track(line, index);
+    if (kind !== 'text' || !line.trim()) start = index + 1;
+    item = content;
+  }
+  // The lines below the last blank line or fence
+  const indents = lines.slice(start).map(indentWidth);
+  const paragraph = lines.slice(start).map((line) => line.trim());
+  const last = paragraph.at(-1);
+  if (last === undefined) return false;
+  const isItem = isListLine(last) || EMPTY_ITEM.test(last);
+  return (
+    (isItem ? hasList(paragraph) : item !== undefined) ||
+    (Number(indents[0]) >= 4 && Number(indents.at(-1)) >= 4) ||
+    /^(?:>|#{1,6}(?:\s|$))/.test(last) ||
+    THEMATIC_BREAK.test(last) ||
+    (paragraph.length > 1 && HEADING_UNDERLINE.test(last)) ||
+    endsRawHtml(lines, last) ||
+    (start > 0 && LONE_TAG.test(String(paragraph[0]))) ||
+    paragraph.some(
+      (line, index) => startsWithBlockTag(line) || startsTable(paragraph[index - 1] ?? '', line)
+    )
+  );
 }

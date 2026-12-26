@@ -161,6 +161,10 @@ The `params` field defines parameters for parameterized inheritance:
 | `boolean` | `enabled: boolean`     | `true` or `false`     |
 | `enum`    | `mode: enum("a", "b")` | One of listed options |
 
+Any other type in `params`, such as `range` or an object, is an error. A plain
+value such as `x: "s"` is an error too. Write each name once, without quotes, and
+do not use a reserved word such as `string` as a name.
+
 **Parameter Modifiers:**
 
 | Pattern                    | Meaning                     |
@@ -168,6 +172,26 @@ The `params` field defines parameters for parameterized inheritance:
 | `name: string`             | Required, must be provided  |
 | `name?: string`            | Optional, can be omitted    |
 | `name: string = "default"` | Optional with default value |
+
+A field of `@meta`, also one in a nested object, takes no `?`, no `!` and no default.
+That is an error. For `params`, write them on a parameter.
+
+Only the `params` field of `@meta` declares parameters. In any other place
+`{ name: string }` is an ordinary object whose values are type names, at any depth.
+
+A type name is not an argument. In the `params` of a skill in `@skills`,
+`language: string` and `language: string = "go"` pass no value, so the default in
+`SKILL.md` applies. Write `language: "go"` to pass a value.
+
+A required skill parameter which gets no value is an error which names the skill
+and the parameter. Give the value in `@skills` or with `@extend`, or add a
+`default` in `SKILL.md`. `required: false` is not read. This also applies to an
+imported or composed `SKILL.md`, including one from a third party, and to a skill
+with its own `content`. To keep that content, remove or rename the `SKILL.md`. When
+the skill seals `content`, such a `SKILL.md` is an error.
+A composed file gets its values from itself and from the arguments of its
+`@use`. A `{{name}}` in the `params` of a skill takes the value of the
+parameter `name` of a parameterized file.
 
 ## Syntax Versions
 
@@ -608,6 +632,11 @@ Things the AI should never do:
 <!-- playground-link-end -->
 
 Restrictions are concatenated during inheritance.
+
+In a text block, each line is one list item. Nested items, the indented lines of an item, indented code
+below a blank line and code fences stay in the item above them. Indented code at the start of the text
+has no item above it, so each of its lines is an item. So is each line of a code fence which is never
+closed. A `---` line is left out and ends the item above.
 
 A named field in this block is printed as one more list item, after the list and with its name as a
 label. For example `network: "no uploads"` gives `- Network: no uploads`. `true` prints only the name.
@@ -1360,8 +1389,15 @@ a code fence, indented code, a heading, a table, a quote, a thematic break or an
 `<div>`, it starts below the label. There is a blank line between them when Markdown needs one. A text
 of one line and other tags, such as `<rules>`, stay behind the label.
 
+The values of a list are joined with commas in fields such as `languages` and in nested fields. When a
+value ends with a list, a heading, a table, a quote or another such block, the next value starts below
+it, behind a blank line and without a comma. A value of one line, such as `> 5`, keeps the comma.
+Below such a block it stays text: its mark is escaped, as in `\> 5`.
+In a code fence without a closing fence, each next value is a line of the code, without a comma or an escape.
+
 In every block, a line that is indented by four columns or more after a blank line is indented code
-and stays as written, also a `#` comment in it. A list or a closed code fence is not taken for
+and stays as written, also a `#` comment in it. In `@restrictions` it moves into the
+list item above. A list or a closed code fence is not taken for
 indented code. A fence indented by four columns or more without a closing fence opens no block. Its
 closing fence can be indented less, when it belongs to the block. A marker without a pair is a guess.
 Cursor prints most text as written.
@@ -2052,7 +2088,7 @@ on append-strategy properties (`references`, `requires`).
 
 ### Sealed Properties
 
-Prevent `@extend` from overriding specific replace-strategy properties:
+Prevent higher layers from overriding specific replace-strategy properties:
 
 ```promptscript
 @skills {
@@ -2072,6 +2108,11 @@ Prevent `@extend` from overriding specific replace-strategy properties:
 `sealed: true` seals all replace-strategy properties. One name can be written without a list, and a
 name can also be a `"""` text block. Attempting to override a sealed
 property is a compilation error. Append-strategy properties are not affected.
+
+The seal also holds for a local `@skills` block which has a skill with the name of an inherited or
+imported skill. The local skill can repeat a sealed value and seal more properties, but it cannot
+change a sealed property or remove a name from `sealed`. A `SKILL.md` of the project cannot change a
+sealed property which the skill has in a `.prs` file.
 
 ### Internal Keys
 

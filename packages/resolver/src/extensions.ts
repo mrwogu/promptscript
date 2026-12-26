@@ -39,7 +39,7 @@ import {
   prepareBlockContentForMerge,
   reconcileBlockBodyAtPath,
   SKILL_REPLACE_PROPERTY_NAMES,
-  sealedProperties,
+  assertNotSealed,
   resolveAgentTargetPath,
   contentBesideEntries,
   listContentAtPath,
@@ -50,6 +50,7 @@ import {
   keepStringAtPath,
   isNodeOfType,
   isParserNode,
+  recordCreatedReferenceSources,
 } from '@promptscript/core';
 import { recordContentChanges } from './extended-content.js';
 import { IMPORT_MARKER_PREFIX, getOriginalBlockName } from './imports.js';
@@ -174,7 +175,17 @@ export function applyExtend(blocks: Block[], ext: ExtendBlock, logger?: Logger):
     assertSkillPathCanExtend(target.content, deepPath, extension);
   }
 
-  const merged = mergeExtension(target, deepPath, extension, replacementKeys, skillContext, logger);
+  const extended = mergeExtension(
+    target,
+    deepPath,
+    extension,
+    replacementKeys,
+    skillContext,
+    logger
+  );
+  const merged = skillContext
+    ? recordCreatedReferenceSources(target, extended, ext.loc.file)
+    : extended;
   assertEntryTexts(target.name, target.content, merged.content, ext.loc);
   warnAboutReplacedShortcuts(target, merged, ext.loc, logger);
   const applied = skillContext
@@ -208,12 +219,7 @@ function assertSkillPathCanExtend(content: BlockContent, path: string[], ext: Ex
   }
 
   const properties = isObjectContent(skill) ? skill.properties : skill;
-  if (sealedProperties(properties['sealed']).has(propertyName)) {
-    throw new ResolveError(
-      `Cannot override sealed property '${propertyName}' on skill (sealed by base definition)`,
-      ext.loc
-    );
-  }
+  assertNotSealed(properties['sealed'], propertyName, ext.loc);
 }
 
 /**
@@ -788,19 +794,14 @@ function mergeSkillValue(
 ): Value {
   const base = propertyBag(existing);
   const trace: LayerTraceEntry[] = [];
-  const sealedKeys = sealedProperties(base['sealed']);
+  const sealed = base['sealed'];
   const source = ext.loc.file;
 
   for (const [key, extVal] of Object.entries(ext.properties)) {
     // Never overwrite resolver-generated metadata
     if (isResolverSkillKey(key)) continue;
     // Block overrides of sealed replace-strategy properties
-    if (sealedKeys.has(key)) {
-      throw new ResolveError(
-        `Cannot override sealed property '${key}' on skill (sealed by base definition)`,
-        ext.loc
-      );
-    }
+    assertNotSealed(sealed, key, ext.loc);
     const baseVal = base[key];
     base[key] = mergeSkillProperty(key, baseVal, extVal, ext.loc, logger);
     if (key === 'references' && source) {

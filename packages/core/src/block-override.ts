@@ -29,6 +29,7 @@ import { ResolveError } from './errors/index.js';
 import { deepClone } from './utils/index.js';
 import { resolveAgentTargetPath } from './agent-names.js';
 import { isFixedNodeField } from './utils/merge.js';
+import { isNodeOfType } from './utils/content-nodes.js';
 import { textField } from './utils/text-field.js';
 import { stepIntoValue } from './value-fields.js';
 
@@ -102,6 +103,39 @@ export function sealedNames(value: Value | undefined): string[] {
 export function sealedProperties(value: Value | undefined): Set<string> {
   if (value === true) return new Set(SKILL_REPLACE_PROPERTIES);
   return new Set(sealedNames(value).filter((name) => SKILL_REPLACE_PROPERTIES.has(name)));
+}
+
+/** The names in `sealed` whose parameter has no value yet, so any property can be meant. */
+function openSealNames(value: Value | undefined): string[] {
+  return sealedNames(value).filter((name) => name.includes('{{'));
+}
+
+/**
+ * Stop an `@extend` which changes a sealed property of a skill.
+ *
+ * @throws ResolveError when the property is sealed, or can be sealed by a name without a value
+ * @internal Shared by the resolvers.
+ */
+export function assertNotSealed(
+  sealed: Value | undefined,
+  property: string,
+  location: SourceLocation
+): void {
+  if (!SKILL_REPLACE_PROPERTIES.has(property)) return;
+  if (sealedProperties(sealed).has(property)) {
+    throw new ResolveError(
+      `Cannot override sealed property '${property}' on skill (sealed by base definition)`,
+      location
+    );
+  }
+  const [open] = openSealNames(sealed);
+  if (open !== undefined) {
+    throw new ResolveError(openSealMessage('override', property, 'skill', open), location);
+  }
+}
+
+function openSealMessage(verb: string, property: string, skill: string, name: string): string {
+  return `Cannot ${verb} property '${property}' on ${skill} because the name '${name}' in 'sealed' has no value yet. Pass a value for its parameter.`;
 }
 
 function replacementToBlockContent(
@@ -532,16 +566,168 @@ function assertSealedValues(
   }
 }
 
+/** What a change of one skill does against the seal of the inherited skill. */
+function sealedMergeMessages(
+  name: string,
+  inherited: Value,
+  merged: Value | undefined,
+  location: SourceLocation
+): string[] {
+  const skill = getRecord(inherited);
+  const sealed = sealedProperties(skill?.['sealed']);
+  const open = openSealNames(skill?.['sealed']);
+  if (!skill || sealed.size + open.length === 0) return [];
+  if (merged === undefined) {
+    return [`Cannot remove skill "${name}" because it contains sealed properties.`];
+  }
+  const result = getRecord(merged);
+  if (!result) {
+    return [
+      `Cannot replace skill "${name}" with non-object content because sealed properties must remain enforceable.`,
+    ];
+  }
+  const remaining = new Set([
+    ...sealedProperties(result['sealed']),
+    ...openSealNames(result['sealed']),
+  ]);
+  const isWeaker =
+    result['sealed'] !== true && [...sealed, ...open].some((name) => !remaining.has(name));
+  const changed = SKILL_REPLACE_PROPERTY_NAMES.filter(
+    (property) => !semanticValuesEqual(result[property], skill[property], location)
+  );
+  const [openName] = open;
+  const unsure =
+    openName === undefined
+      ? []
+      : changed
+          .filter((property) => !sealed.has(property))
+          .map((property) => openSealMessage('change', property, `skill "${name}"`, openName));
+  return [
+    ...(isWeaker ? [`Cannot change protected property 'sealed' on skill "${name}"`] : []),
+    ...changed
+      .filter((property) => sealed.has(property))
+      .map((property) => `Cannot change sealed property '${property}' on skill "${name}"`),
+    ...unsure,
+  ];
+}
+
+/**
+ * The errors for a `SKILL.md` which changes a sealed property of a skill written elsewhere.
+ *
+ * @internal Used by the resolver.
+ */
+export function findSealedFileErrors(
+  name: string,
+  skill: Record<string, Value>,
+  fromFile: Record<string, Value>,
+  file: string
+): ResolveError[] {
+  const location = { file, line: 1, column: 1 };
+  return sealedMergeMessages(name, skill, fromFile, location).map(
+    (message) =>
+      new ResolveError(
+        `${message}. Write the sealed value in this SKILL.md, or remove the file.`,
+        location
+      )
+  );
+}
+
+/**
+ * A local block or operation, which an error is placed at.
+ *
+ * @internal Shared by the resolvers.
+ */
+export interface SkillsSource {
+  readonly loc: SourceLocation;
+  readonly canonicalBody?: BlockBody;
+}
+
+function skillsBlock(blocks: readonly Block[]): Block | undefined {
+  return blocks.find((block) => block.name === 'skills');
+}
+
+function skillsOf(blocks: readonly Block[]): Record<string, Value> {
+  const block = skillsBlock(blocks);
+  return (block && getProperties(block.content)) ?? {};
+}
+
+/**
+ * The errors for a local block or operation which changes a sealed property of a skill that was
+ * there before, by a merge of a skill of the same name or by the phases of an inline `@use`. It can
+ * repeat a sealed value and can seal more properties.
+ *
+ * @param before - Blocks with the sealed skills
+ * @param after - Blocks after the merge and the composition
+ * @param local - The local blocks, or the operation
+ *
+ * @internal Shared by the resolvers.
+ */
+export function findSealedMergeErrors(
+  before: readonly Block[],
+  after: readonly Block[],
+  local: readonly Block[] | SkillsSource
+): ResolveError[] {
+  const source = 'loc' in local ? local : skillsBlock(local);
+  if (!source) return [];
+  const result = skillsOf(after);
+
+  return Object.entries(skillsOf(before)).flatMap(([name, skill]) => {
+    const value = Object.hasOwn(result, name) ? result[name] : undefined;
+    const location = skillLocation(source, name);
+    return sealedMergeMessages(name, skill, value, location).map(
+      (message) => new ResolveError(message, location)
+    );
+  });
+}
+
+/**
+ * The skills of a merged program which do not come from the local blocks: the skills of the parent
+ * as they were before the merge, and the imported skills, which no local skill has the name of.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function inheritedSkills(
+  parent: readonly Block[],
+  local: readonly Block[],
+  merged: readonly Block[]
+): Block[] {
+  const block = skillsBlock(merged) ?? skillsBlock(parent);
+  if (!block) return [];
+  const own = skillsOf(local);
+  const imported = Object.entries(skillsOf(merged)).filter(([name]) => !Object.hasOwn(own, name));
+  const properties = { ...Object.fromEntries(imported), ...skillsOf(parent) };
+  return [{ ...block, content: { type: 'ObjectContent', properties, loc: block.loc } }];
+}
+
+/** Where the block names the skill. */
+function skillLocation(source: SkillsSource, name: string): SourceLocation {
+  const field = source.canonicalBody?.entries.find(
+    (entry) => entry.type === 'FieldEntry' && entry.name === name
+  );
+  return field?.loc ?? source.loc;
+}
+
+/** Whether two values of a skill property mean the same: the notation of a text has no effect. */
 function semanticValuesEqual(
   left: Value | undefined,
   right: Value | undefined,
   location: SourceLocation
 ): boolean {
   if (left === undefined || right === undefined) return left === right;
-  return (
-    JSON.stringify(withoutCanonicalLocations(createValueNode(left, location))) ===
-    JSON.stringify(withoutCanonicalLocations(createValueNode(right, location)))
-  );
+  return comparableValue(left, location) === comparableValue(right, location);
+}
+
+/** The value without the notation of its texts, and a list without the duplicates a merge removes. */
+function comparableValue(value: Value, location: SourceLocation): string {
+  const textOf = (item: Value): string =>
+    JSON.stringify(withoutCanonicalLocations(createValueNode(plainText(item), location)));
+  return Array.isArray(value) ? JSON.stringify([...new Set(value.map(textOf))]) : textOf(value);
+}
+
+/** A text block or a parameter as the text that it stands for. */
+function plainText(value: Value): Value {
+  if (isNodeOfType(value, 'TextContent')) return value.value;
+  return isNodeOfType(value, 'TemplateExpression') ? `{{${value.name}}}` : value;
 }
 
 function withoutCanonicalLocations(value: unknown): unknown {

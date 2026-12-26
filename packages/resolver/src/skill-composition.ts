@@ -20,10 +20,14 @@ import {
   reconcileBlockBody,
   composeSkill,
   phaseContextBlocks,
+  rejectUnfilledTemplates,
   ResolveError,
   skillContentParts,
   skillPhaseFields,
+  textList,
+  skillReferenceFiles,
 } from '@promptscript/core';
+import { composedSkillName } from './skills.js';
 
 // ── Configuration constants ────────────────────────────────────────
 
@@ -232,13 +236,31 @@ function bindSubSkillParams(
   }
   try {
     const params = bindParams(inlineUse.params, subAst.meta?.params, absPath, inlineUse.loc);
-    return params.size > 0 ? interpolateAST(subAst, { params, sourceFile: absPath }) : subAst;
+    const ctx = { params, sourceFile: absPath, args: inlineUse.params };
+    return params.size > 0 ? interpolateAST(subAst, ctx) : subAst;
   } catch (err) {
     throw new ResolveError(
       `Failed to bind params for sub-skill '${inlineUse.path.raw}': ${err instanceof Error ? err.message : String(err)}`,
       inlineUse.loc
     );
   }
+}
+
+/**
+ * Reject a `{{template}}` in an argument which goes into the text that the composition takes
+ * from a SKILL.md.
+ */
+function rejectUnfilledArguments(ast: Program, absPath: string): void {
+  const skills = ast.blocks.find((block) => block.name === 'skills')?.content;
+  if (skills?.type !== 'ObjectContent') return;
+  const name = composedSkillName(Object.keys(skills.properties), absPath);
+  const skill = skills.properties[name ?? ''];
+  if (!isSkillObject(skill)) return;
+  const obj = skill as Record<string, Value>;
+  const params = obj['params'] as Record<string, Value> | undefined;
+  rejectUnfilledTemplates(
+    textList(obj['__templateArgs']).map((param) => params?.[param] ?? obj[param])
+  );
 }
 
 /**
@@ -306,6 +328,7 @@ async function resolveInlineUse(
   }
 
   subAst = bindSubSkillParams(subAst, inlineUse, absPath);
+  rejectUnfilledArguments(subAst, absPath);
 
   // Extract skill definition from the sub-skill's @skills block
   const skillDef = extractSkillDefinition(subAst, absPath);
@@ -329,6 +352,7 @@ async function resolveInlineUse(
     skillParts: skillDef.skillParts ?? [],
     allowedTools: skillDef.allowedTools,
     references: skillDef.references,
+    ...(skillDef.referenceFiles ? { referenceFiles: skillDef.referenceFiles } : {}),
     requires: skillDef.requires,
     inputs: skillDef.inputs,
     outputs: skillDef.outputs,
@@ -362,6 +386,7 @@ interface ExtractedSkillDef {
   skillParts?: readonly TextPart[];
   allowedTools: string[];
   references: string[];
+  referenceFiles?: ReadonlyMap<string, string[]>;
   requires: string[];
   inputs?: Record<string, Value>;
   outputs?: Record<string, Value>;
@@ -393,8 +418,7 @@ function extractSkillDefinition(ast: Program, absPath: string): ExtractedSkillDe
   const props = (skillsBlock.content as ObjectContent).properties;
   const skillNames = Object.keys(props);
 
-  // Try to match by filename first, then use first entry
-  const matchName = skillNames.find((n) => n === fileBaseName) ?? skillNames[0];
+  const matchName = composedSkillName(skillNames, absPath);
   if (!matchName) {
     return {
       name: fileBaseName,
@@ -426,6 +450,7 @@ function extractSkillDefinition(ast: Program, absPath: string): ExtractedSkillDe
     name: matchName,
     definitionLoc,
     ...skillPhaseFields(obj),
+    referenceFiles: skillReferenceFiles(obj, skillsBlock.loc.file),
     skillParts: skillContentParts(obj, matchName, skillsBlock),
   };
 }

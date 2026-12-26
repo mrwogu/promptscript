@@ -184,6 +184,13 @@ export interface MetaBlock extends BaseNode {
    * printer. Not updated by inheritance merges, so read it only on a freshly parsed program.
    */
   fieldLocs?: Record<string, SourceLocation>;
+  /**
+   * Arrays and objects of the fields as written, with their positions, by field key. Set and
+   * used like `fieldLocs`.
+   */
+  fieldNodes?: Record<string, ValueNode>;
+  /** The same for the parameter defaults in `params`, by parameter name */
+  defaultNodes?: Record<string, ValueNode>;
 }
 
 /**
@@ -559,7 +566,9 @@ export interface ObjectFieldNode extends CanonicalNode {
   readonly type: 'ObjectFieldNode';
   readonly name: string;
   readonly value: ValueNode;
+  /** Set when the source marks the field with `?`. */
   readonly optional?: boolean;
+  /** Value after `=` in the source. */
   readonly defaultValue?: ValueNode;
 }
 

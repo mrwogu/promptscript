@@ -89,7 +89,7 @@ export class PromptScriptParser extends CstParser {
     this.CONSUME(At);
     this.CONSUME(Meta);
     this.CONSUME(LBrace);
-    this.MANY(() => this.SUBRULE(this.field));
+    this.MANY(() => this.SUBRULE(this.field, { ARGS: [true] }));
     this.CONSUME(RBrace);
   });
 
@@ -241,7 +241,8 @@ export class PromptScriptParser extends CstParser {
    *
    * Note: StringType/NumberType/BooleanType are also valid field keys (e.g., { string: "value" })
    */
-  private field = this.RULE('field', () => {
+  private field = this.RULE('field', (isMetaField?: boolean) => {
+    const takesParamDefs = isMetaField === true && this.isParamsKeyAhead();
     this.OR([
       { ALT: () => this.CONSUME(Identifier) },
       { ALT: () => this.CONSUME(StringLiteral) },
@@ -253,7 +254,7 @@ export class PromptScriptParser extends CstParser {
       this.OR2([{ ALT: () => this.CONSUME(Question) }, { ALT: () => this.CONSUME(Bang) }])
     );
     this.CONSUME(Colon);
-    this.SUBRULE(this.value);
+    this.SUBRULE(this.value, { ARGS: [takesParamDefs] });
     this.OPTION2(() => {
       this.CONSUME(Equals);
       this.SUBRULE2(this.value);
@@ -267,8 +268,10 @@ export class PromptScriptParser extends CstParser {
    *
    * Note: paramDefList must come before object since both start with LBrace,
    * and paramDefList is more specific (contains paramType like 'string', 'number', 'boolean').
+   * Only the `params` field of the meta block declares parameters. Everywhere else
+   * the same text is an object.
    */
-  private value = this.RULE('value', () => {
+  private value = this.RULE('value', (takesParamDefs?: boolean) => {
     this.OR([
       { ALT: () => this.CONSUME(StringLiteral) },
       { ALT: () => this.CONSUME(NumberLiteral) },
@@ -278,7 +281,10 @@ export class PromptScriptParser extends CstParser {
       { ALT: () => this.CONSUME(Null) },
       { ALT: () => this.CONSUME(TextBlock) },
       { ALT: () => this.SUBRULE(this.array) },
-      { ALT: () => this.SUBRULE(this.paramDefList), GATE: () => this.isParamDefListAhead() },
+      {
+        ALT: () => this.SUBRULE(this.paramDefList),
+        GATE: () => takesParamDefs === true && this.isParamDefListAhead(),
+      },
       { ALT: () => this.SUBRULE(this.object) },
       { ALT: () => this.SUBRULE(this.typeExpr) },
       { ALT: () => this.SUBRULE(this.templateExpr) },
@@ -336,14 +342,16 @@ export class PromptScriptParser extends CstParser {
     return false;
   }
 
+  /** True when the field about to be parsed is named `params`, quoted or not. */
+  private isParamsKeyAhead(): boolean {
+    return ['params', '"params"', "'params'"].includes(this.LA(1).image);
+  }
+
   /**
    * Check if we're about to parse a paramDefList.
    * A paramDefList starts with '{' and contains paramDef entries like 'name: string'.
-   * It is only the value of a `params` field: any other object may have typed fields too.
    */
   private isParamDefListAhead(): boolean {
-    if (!this.isParamsFieldValue()) return false;
-
     // Look ahead to see if this is a param definition list
     // Format: { identifier '?'? ':' (string|number|boolean|enum) }
     const tokens = this.LA(1);
@@ -377,14 +385,6 @@ export class PromptScriptParser extends CstParser {
     }
 
     return false;
-  }
-
-  /** True when the value about to be parsed directly follows `params:`, `params?:` or `params!:`. */
-  private isParamsFieldValue(): boolean {
-    if (this.LA(0)?.tokenType?.name !== 'Colon') return false;
-    const marked = ['Question', 'Bang'].includes(this.LA(-1)?.tokenType?.name ?? '');
-    const key = this.LA(marked ? -2 : -1);
-    return ['params', '"params"', "'params'"].includes(key?.image ?? '');
   }
 
   /**

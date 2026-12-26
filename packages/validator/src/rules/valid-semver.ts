@@ -1,24 +1,14 @@
+import { isValidVersion } from '@promptscript/core';
 import type { ValidationRule } from '../types.js';
 
-const SEMVER_CORE = '(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)';
-const SEMVER_PRERELEASE =
-  '(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*';
-const SEMVER_BUILD = '[0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*';
-const SEMVER_RE = new RegExp(`^${SEMVER_CORE}(?:-${SEMVER_PRERELEASE})?(?:\\+${SEMVER_BUILD})?$`);
-
 /**
- * Check if a string is a valid semantic version (SemVer 2.0.0).
- * Validates MAJOR.MINOR.PATCH with optional prerelease and build metadata,
- * rejecting leading zeros in numeric core and prerelease identifiers.
+ * Check if a string is a valid semantic version.
+ * Validates MAJOR.MINOR.PATCH format with optional prerelease and build metadata.
  *
  * @internal
  */
 export function isValidSemver(version: string): boolean {
-  if (!version) {
-    return false;
-  }
-
-  return SEMVER_RE.test(version);
+  return isValidVersion(version);
 }
 
 /**
