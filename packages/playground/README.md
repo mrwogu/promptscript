@@ -55,7 +55,11 @@ warns when variables are in it, or when it is very long.
 
 The browser keeps one copy of the last edited state in `localStorage`. It comes back when you open
 the playground without a link, or reload before the address caught up. Opening a link does not
-replace the copy, editing it does. There is no copy of a project from `prs serve`.
+replace the copy, editing it does. There is no copy of a project from `prs serve`, also after
+`Disconnect`.
+
+A link, an example and another server start from the default settings, so variables of the project
+before them do not get into the next link.
 
 ## Completion
 

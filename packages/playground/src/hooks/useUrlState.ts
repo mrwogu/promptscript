@@ -4,7 +4,7 @@
 
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { isKnownTarget } from '@promptscript/core';
-import { usePlaygroundStore, type PlaygroundState } from '../store';
+import { DEFAULT_FORMATTER, usePlaygroundStore, type PlaygroundState } from '../store';
 import { EXAMPLES, applyExample } from '../components/ExampleGallery';
 import {
   loadStateFromUrl,
@@ -74,12 +74,9 @@ function applyState(state: LoadedState): string[] {
   const { setFiles, setActiveFormatter, setConfig } = usePlaygroundStore.getState();
   setFiles(state.files);
   openEntry(state);
-  if (state.formatter) {
-    setActiveFormatter(state.formatter);
-  }
-  if (state.config) {
-    setConfig(mergeConfigWithDefaults(state.config));
-  }
+  // A link leaves out the defaults, so nothing may stay from the project before it
+  setActiveFormatter(state.formatter ?? DEFAULT_FORMATTER);
+  setConfig(mergeConfigWithDefaults(state.config));
   return state.ignored.length > 0
     ? [
         `Some settings of the shared link are not supported and were ignored: ${state.ignored.join(', ')}.`,
@@ -176,14 +173,16 @@ export function useUrlState() {
   const loadedRef = useRef(snapshot());
   const editedRef = useRef(false);
   const unsavedRef = useRef(false);
+  // Address of the project in the editor, the location may name the next one already
+  const addressRef = useRef('');
   const handleShare = useShare();
 
-  const keepCopy = useCallback(() => {
-    // Files of a connected project stay on the disk of the user
-    if (getServerParam()) return;
+  const keepCopy = useCallback((address = window.location.href) => {
     const state = usePlaygroundStore.getState();
+    // Files of a `prs serve` project stay on the disk of the user, also after a disconnect
+    if (state.server || getServerParam()) return;
     saveDraft({
-      url: window.location.href,
+      url: address,
       state: encodeState(
         state.files,
         state.activeFormatter,
@@ -201,6 +200,7 @@ export function useUrlState() {
     if (serverParam) return;
     loadFromUrl();
     loadedRef.current = snapshot();
+    addressRef.current = window.location.href;
   }, []);
 
   useEffect(() => {
@@ -208,7 +208,11 @@ export function useUrlState() {
 
     // A link pasted into the address bar changes only the fragment, without a reload
     const handleHashChange = () => {
+      // The load cancels the pending sync
+      if (unsavedRef.current) keepCopy(addressRef.current);
+      unsavedRef.current = false;
       loadFromUrl();
+      addressRef.current = window.location.href;
       loadedRef.current = snapshot();
       editedRef.current = false;
     };
@@ -241,6 +245,7 @@ export function useUrlState() {
 
     debounceRef.current = setTimeout(() => {
       updateUrlState(files, activeFormatter, entryFile ?? undefined, config);
+      addressRef.current = window.location.href;
       if (editedRef.current) {
         keepCopy();
         unsavedRef.current = false;
