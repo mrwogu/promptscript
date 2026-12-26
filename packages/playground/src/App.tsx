@@ -13,7 +13,7 @@ import { useCompiler } from './hooks/useCompiler';
 import { useUrlState } from './hooks/useUrlState';
 import { useServerConnection } from './hooks/useServerConnection';
 import { useLocalFiles } from './hooks/useLocalFiles';
-import { usePlaygroundStore } from './store';
+import { usePlaygroundStore, selectShowFileTree } from './store';
 
 function PlaygroundLayout() {
   // Initialize compiler hook
@@ -26,7 +26,7 @@ function PlaygroundLayout() {
 
   const showExamples = usePlaygroundStore((s) => s.showExamples);
   const setShowExamples = usePlaygroundStore((s) => s.setShowExamples);
-  const showFileTree = usePlaygroundStore((s) => s.showFileTree);
+  const showFileTree = usePlaygroundStore(selectShowFileTree);
 
   const [leftWidth, setLeftWidth] = useState(50);
   const [isDragging, setIsDragging] = useState(false);
@@ -167,7 +167,7 @@ function PlaygroundLayout() {
 
       <main className="flex-1 flex overflow-hidden">
         {/* File tree */}
-        {showFileTree && <FileTree />}
+        {showFileTree && <FileTree provider={provider} />}
 
         {/* Editor panel */}
         <div className="flex flex-col border-r border-ps-border" style={{ width: `${leftWidth}%` }}>

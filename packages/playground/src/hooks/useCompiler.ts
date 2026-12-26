@@ -9,9 +9,11 @@ const DEBOUNCE_MS = 300;
 
 /**
  * Find the entry file for compilation.
- * The entry file is the one containing @meta block, or 'project.prs' as fallback.
+ * A shared link may name it. Else it is 'project.prs', or the file with a @meta block.
  */
-function findEntryFile(files: Record<string, string>): string {
+function findEntryFile(files: Record<string, string>, chosen: string | null): string {
+  if (chosen !== null && files[chosen] !== undefined) return chosen;
+
   const paths = Object.keys(files);
 
   // Check for project.prs (exact or in subdirectory)
@@ -143,6 +145,7 @@ function mergeResults(results: CompileResult[]): CompileResult {
 export function useCompiler() {
   const files = usePlaygroundStore(useShallow(selectFilesAsMap));
   const config = usePlaygroundStore((s) => s.config);
+  const chosenEntry = usePlaygroundStore((s) => s.entryFile);
   const setCompiling = usePlaygroundStore((s) => s.setCompiling);
   const setCompileResult = usePlaygroundStore((s) => s.setCompileResult);
 
@@ -151,7 +154,7 @@ export function useCompiler() {
 
   const doCompile = useCallback(async () => {
     // Build compile key from files + config to detect changes
-    const compileKey = JSON.stringify({ files, config });
+    const compileKey = JSON.stringify({ files, config, chosenEntry });
     if (compileKey === lastCompileKey.current) return;
     lastCompileKey.current = compileKey;
 
@@ -193,7 +196,7 @@ export function useCompiler() {
       return;
     }
 
-    const entryFile = findEntryFile(files);
+    const entryFile = findEntryFile(files, chosenEntry);
     setCompiling(true);
     try {
       const run = async (
@@ -233,7 +236,7 @@ export function useCompiler() {
     } finally {
       setCompiling(false);
     }
-  }, [files, config, setCompiling, setCompileResult]);
+  }, [files, config, chosenEntry, setCompiling, setCompileResult]);
 
   // Debounced compile on file changes
   useEffect(() => {
