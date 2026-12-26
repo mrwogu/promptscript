@@ -3320,6 +3320,57 @@ describe('dash entries over an object', () => {
     if (items.type !== 'ArrayValueNode') throw new Error('Expected items list');
     expect(items.elements.map((element) => element.loc)).toEqual([at(2), at(3)]);
   });
+
+  /** The nodes of `n` after dash entries in lines 5 and 6 over a map in line 1. */
+  function nodeOverMap(rest: BlockEntry[], merged: Value): ObjectValueNode {
+    const base = object({ n: { items: { q: 'Q' } } });
+    const incoming = createBlockBody(
+      [
+        ...[5, 6].map((line) => ({
+          type: 'ListEntry' as const,
+          value: createValueNode(`e${line}`, at(line)),
+          loc: at(line),
+        })),
+        ...rest,
+      ],
+      at(4)
+    );
+    const reconciled = reconcileBlockBodyAtPath(
+      blockContentToBody(base),
+      incoming,
+      base,
+      object({ items: ['e5', 'e6'] }),
+      object({ n: merged }),
+      ['n']
+    );
+    return (reconciled.entries[0] as { value: ObjectValueNode }).value;
+  }
+
+  it('and the map keep their own places', () => {
+    const node = nodeOverMap([], { items: ['e5', 'e6', { q: 'Q' }] });
+
+    const items = node.fields.find((field) => field.name === 'items')!.value as ArrayValueNode;
+    expect(items.elements.slice(0, 2).map((element) => element.loc)).toEqual([at(5), at(6)]);
+    const map = items.elements[2]!.value as ObjectValueNode;
+    expect(map.fields.map(({ name, loc }) => [name, loc])).toEqual([['q', at(1)]]);
+  });
+
+  it('keep their own places next to a new text', () => {
+    const text = { type: 'TextContent' as const, value: 'T', loc: at(7) };
+    const node = nodeOverMap([{ type: 'TextEntry', text: 'T', loc: at(7) }], {
+      type: 'MixedContent',
+      text,
+      properties: { items: { q: 'Q' } },
+      listItems: ['e5', 'e6'],
+      loc: at(4),
+    } as unknown as Value);
+
+    const entries = node.fields.find((field) => field.name === 'listItems')!.value;
+    expect((entries as ArrayValueNode).elements.map((element) => element.loc)).toEqual([
+      at(5),
+      at(6),
+    ]);
+  });
 });
 
 describe('the places of dash entries which a path writes', () => {
