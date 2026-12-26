@@ -1,41 +1,121 @@
+import { useEffect } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render } from '@testing-library/react';
 import { usePlaygroundStore } from '../../store';
 import { Editor } from '../Editor';
 
-const props = vi.fn();
+interface EditorProps {
+  path: string;
+  language: string;
+  onChange: (value: string | undefined) => void;
+  beforeMount: (monaco: unknown) => void;
+  onMount: (editor: unknown) => void;
+}
+
+const fake = vi.hoisted(() => ({
+  props: null as EditorProps | null,
+  models: [] as Array<{
+    uri: { toString: () => string };
+    getValue: () => string;
+    dispose: () => void;
+  }>,
+  shown: undefined as unknown,
+  focus: vi.fn(),
+  ready: true,
+}));
+
+vi.mock('../../utils/prs-language', async (original) => ({
+  ...(await original<object>()),
+  registerPrsLanguage: vi.fn(),
+  createPrsCompletionProvider: vi.fn(),
+}));
+
 vi.mock('@monaco-editor/react', () => ({
-  default: (received: { path: string; language: string }) => {
-    props(received);
+  default: (props: EditorProps) => {
+    fake.props = props;
+    useEffect(() => {
+      props.beforeMount({
+        Uri: { parse: (path: string) => path },
+        editor: { getModels: () => fake.models },
+        languages: { registerCompletionItemProvider: vi.fn() },
+      });
+      if (fake.ready) props.onMount({ focus: fake.focus, getModel: () => fake.shown });
+    }, []);
     return null;
   },
 }));
 
+function model(path: string, value: string) {
+  return { uri: { toString: () => path }, getValue: () => value, dispose: vi.fn() };
+}
+
+const FILES = [
+  { path: 'project.prs', content: 'a' },
+  { path: 'scripts/check.mjs', content: 'b' },
+  { path: 'promptscript.yaml', content: 'c' },
+  { path: 'LICENSE', content: 'd' },
+];
+
 describe('Editor', () => {
   beforeEach(() => {
-    usePlaygroundStore.getState().setFiles([
-      { path: 'project.prs', content: 'a' },
-      { path: 'scripts/check.mjs', content: 'b' },
-      { path: 'promptscript.yaml', content: 'c' },
-      { path: 'LICENSE', content: 'd' },
-    ]);
+    fake.models = [];
+    fake.shown = undefined;
+    fake.ready = true;
+    usePlaygroundStore.getState().setFiles(FILES);
   });
 
   it('gives each file its own model and the language of its extension', () => {
     render(<Editor />);
     const seen: Record<string, string> = {};
 
-    for (const { path } of usePlaygroundStore.getState().files) {
+    for (const { path } of FILES) {
       act(() => usePlaygroundStore.getState().setActiveFile(path));
-      const last = props.mock.lastCall![0] as { path: string; language: string };
-      seen[last.path] = last.language;
+      seen[fake.props!.path] = fake.props!.language;
     }
 
+    expect(fake.focus).toHaveBeenCalled();
     expect(seen).toEqual({
       'project.prs': 'promptscript',
       'scripts/check.mjs': 'javascript',
       'promptscript.yaml': 'yaml',
       LICENSE: 'plaintext',
     });
+  });
+
+  it('takes a change of the files before the editor is ready', () => {
+    fake.ready = false;
+    const stale = model('LICENSE', 'old text');
+    fake.models = [stale];
+    render(<Editor />);
+
+    act(() => usePlaygroundStore.getState().updateFile('LICENSE', 'changed'));
+
+    expect(stale.dispose).not.toHaveBeenCalled();
+  });
+
+  it('writes the typed text to the shown file', () => {
+    render(<Editor />);
+
+    act(() => fake.props!.onChange('typed'));
+    act(() => fake.props!.onChange(undefined));
+
+    expect(usePlaygroundStore.getState().files[0]?.content).toBe('typed');
+  });
+
+  it('drops the models of removed files and of hidden files with old text', () => {
+    const shown = model('project.prs', 'text which is being typed');
+    const current = model('promptscript.yaml', 'c');
+    const stale = model('LICENSE', 'old text');
+    const removed = model('gone.prs', 'x');
+    fake.models = [shown, current, stale, removed];
+    fake.shown = shown;
+    render(<Editor />);
+
+    act(() => usePlaygroundStore.getState().updateFile('scripts/check.mjs', 'changed'));
+
+    expect(removed.dispose).toHaveBeenCalled();
+    expect(stale.dispose).toHaveBeenCalled();
+    expect(current.dispose).not.toHaveBeenCalled();
+    expect(shown.dispose).not.toHaveBeenCalled();
   });
 });

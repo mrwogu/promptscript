@@ -33,4 +33,23 @@ describe('useCompiler order', () => {
     expect(state.compileResult?.stats.totalTime).toBe(2);
     expect(state.isCompiling).toBe(false);
   });
+
+  it('stops the spinner when all targets are turned off during a compile', () => {
+    vi.mocked(compile).mockImplementation(() => new Promise<CompileResult>(() => {}));
+    renderHook(() => useCompiler());
+    expect(usePlaygroundStore.getState().isCompiling).toBe(true);
+
+    act(() => {
+      const { config, setConfig } = usePlaygroundStore.getState();
+      const targets = Object.fromEntries(
+        Object.entries(config.targets).map(([name, settings]) => [
+          name,
+          { ...settings, enabled: false },
+        ])
+      );
+      setConfig({ ...config, targets: targets as typeof config.targets });
+    });
+
+    expect(usePlaygroundStore.getState().isCompiling).toBe(false);
+  });
 });

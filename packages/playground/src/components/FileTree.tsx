@@ -10,7 +10,13 @@ interface FileTreeProps {
 const ROW_ACTION =
   'px-1 text-gray-500 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100';
 
-export function FileTree({ provider }: FileTreeProps = {}) {
+function rowColors(isActive: boolean, isOpen: boolean): string {
+  if (isActive) return 'bg-ps-surface text-white';
+  if (isOpen) return 'text-gray-300 hover:bg-ps-surface/50';
+  return 'text-gray-500 hover:bg-ps-surface/50 hover:text-gray-300';
+}
+
+export function FileTree({ provider }: FileTreeProps) {
   const files = usePlaygroundStore((s) => s.files);
   const activeFile = usePlaygroundStore((s) => s.activeFile);
   const openTabs = usePlaygroundStore((s) => s.openTabs);
@@ -99,13 +105,7 @@ export function FileTree({ provider }: FileTreeProps = {}) {
             return (
               <div
                 key={path}
-                className={`group flex items-center pr-1 ${
-                  isActive
-                    ? 'bg-ps-surface text-white'
-                    : isOpen
-                      ? 'text-gray-300 hover:bg-ps-surface/50'
-                      : 'text-gray-500 hover:bg-ps-surface/50 hover:text-gray-300'
-                }`}
+                className={`group flex items-center pr-1 ${rowColors(isActive, isOpen)}`}
               >
                 <button
                   ref={(button) => {
@@ -148,17 +148,17 @@ export function FileTree({ provider }: FileTreeProps = {}) {
           })}
         </div>
       ))}
-      {/* The live region stays mounted, or screen readers miss the message */}
-      <div role="status">
+      {/* <output> is a live region. It stays mounted, or screen readers miss the message */}
+      <output className="block">
         {deleted && (
-          <div className="px-3 py-2 text-xs text-gray-400 border-t border-ps-border break-all">
+          <span className="block px-3 py-2 text-xs text-gray-400 border-t border-ps-border break-all">
             Deleted {deleted.file.path}.{' '}
             <button onClick={restoreFile} className="text-ps-primary underline" autoFocus>
               Undo
             </button>
-          </div>
+          </span>
         )}
-      </div>
+      </output>
     </div>
   );
 }

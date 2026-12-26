@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
-import { usePlaygroundStore } from '../../store';
+import { render, renderHook, screen, fireEvent } from '@testing-library/react';
+import { selectShowFileTree, usePlaygroundStore } from '../../store';
 import { FileTree } from '../FileTree';
+import { useFileActions } from '../../hooks/useFileActions';
 import type { FileProvider } from '../../providers/file-provider';
 
 const FILES = [
@@ -81,6 +82,67 @@ describe('FileTree', () => {
     rename('project.prs', 'lib/check.mjs');
 
     expect(paths()).toEqual(['project.prs', 'lib/check.mjs']);
+  });
+
+  it('opens a file on click, renames on double click and submits when the input loses focus', () => {
+    render(<FileTree />);
+    const row = () => screen.getByRole('button', { name: 'util.prs' });
+
+    fireEvent.click(row());
+    expect(usePlaygroundStore.getState().activeFile).toBe('lib/util.prs');
+
+    fireEvent.doubleClick(row());
+    const input = screen.getByRole('textbox', { name: 'New name for lib/util.prs' });
+    fireEvent.change(input, { target: { value: 'lib/helpers.prs' } });
+    fireEvent.keyDown(input, { key: 'a' });
+    fireEvent.blur(input);
+
+    expect(paths()).toEqual(['project.prs', 'lib/helpers.prs']);
+  });
+
+  it('renames nothing for an empty name, an unknown file or without a deleted file', () => {
+    const { result } = renderHook(() => useFileActions());
+
+    expect(result.current.renameFile('project.prs', '  ')).toBeNull();
+    expect(result.current.renameFile('gone.prs', 'new.prs')).toBeNull();
+    result.current.restoreFile();
+
+    expect(usePlaygroundStore.getState().files).toEqual(FILES);
+  });
+
+  it('dims the files which have no open tab', () => {
+    usePlaygroundStore.getState().closeTab('lib/util.prs');
+    render(<FileTree />);
+
+    const row = screen.getByRole('button', { name: 'util.prs' }).parentElement;
+
+    expect(row).toHaveClass('text-gray-500');
+  });
+
+  it('keeps the last file and does not restore a path which is in use again', () => {
+    const store = () => usePlaygroundStore.getState();
+
+    store().removeFile('gone.prs');
+    expect(store().deleted).toBeNull();
+    store().removeFile('lib/util.prs');
+    store().removeFile('project.prs');
+    expect(paths()).toEqual(['project.prs']);
+
+    // The server reported the file again before the user pressed Undo
+    store().addFile('lib/util.prs', 'from disk');
+    store().restoreFile();
+
+    expect(store().files).toHaveLength(2);
+    expect(store().files[1]?.content).toBe('from disk');
+    expect(store().deleted).toBeNull();
+  });
+
+  it('shows the tree for more than one file until the user chooses', () => {
+    expect(selectShowFileTree(usePlaygroundStore.getState())).toBe(true);
+
+    usePlaygroundStore.getState().setShowFileTree(false);
+
+    expect(selectShowFileTree(usePlaygroundStore.getState())).toBe(false);
   });
 
   it('asks before it deletes a file of a connected server, and restores it there', () => {
