@@ -1386,6 +1386,11 @@ command = "echo old # promptscript-generated:owned"
 
   describe('line endings', () => {
     const crlf = (text: string): string => text.replaceAll('\n', '\r\n');
+    /** Only the first line ends with CRLF. */
+    const mixed = (text: string): string => {
+      const [first, ...rest] = text.split('\n');
+      return `${first}\r\n${rest.join('\n')}`;
+    };
     const note = '  (line endings differ: CRLF vs LF)';
     /** The note and the changed lines, as the pager gets them. */
     const printed = (): string[] =>
@@ -1395,7 +1400,7 @@ command = "echo old # promptscript-generated:owned"
 
     it.each([
       ['CRLF', crlf(page(marker(OLD)))],
-      ['mixed line endings', page(marker(OLD)).replace('\n', '\r\n')],
+      ['mixed line endings', mixed(page(marker(OLD)))],
     ])('should print only the note for a file with %s', async (_name, existing) => {
       arrange(existing, undefined, page(marker(NEW)));
 
@@ -1413,8 +1418,7 @@ command = "echo old # promptscript-generated:owned"
     });
 
     it('should print the note when both sides have CRLF in other places', async () => {
-      const existing = page(marker(OLD)).replace('\n', '\r\n');
-      arrange(existing, undefined, crlf(page(marker(NEW))));
+      arrange(mixed(page(marker(OLD))), undefined, crlf(page(marker(NEW))));
 
       await diffCommand({ pager: false });
 
