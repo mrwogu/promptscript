@@ -276,8 +276,14 @@ export class CursorFormatter extends BaseFormatter {
    * Generate inline references section from @skills block.
    * Finds all skills with resources in a references/ subdirectory and
    * appends them as a ## References section.
+   *
+   * @param writesSkills - The version writes skill files, so a skill it skips gives no references
    */
-  private inlineSkillReferences(ast: Program, options?: FormatOptions): string {
+  private inlineSkillReferences(
+    ast: Program,
+    options?: FormatOptions,
+    writesSkills = false
+  ): string {
     const skillsBlock = this.findBlock(ast, 'skills');
     if (!skillsBlock) return '';
 
@@ -286,6 +292,7 @@ export class CursorFormatter extends BaseFormatter {
     const emittedResources = new Set<string>();
 
     for (const [skillName, value] of Object.entries(props)) {
+      if (writesSkills && !this.isSafeSkillName(skillName)) continue;
       if (!this.shouldIncludeSkill(skillName, options)) continue;
       if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
       const obj = value as Record<string, Value>;
@@ -383,7 +390,11 @@ export class CursorFormatter extends BaseFormatter {
    * Format for multifile Cursor with glob-based targeting.
    * Generates separate .mdc files for different glob patterns.
    */
-  private formatMultifile(ast: Program, options?: FormatOptions): FormatterOutput {
+  private formatMultifile(
+    ast: Program,
+    options?: FormatOptions,
+    writesSkills = false
+  ): FormatterOutput {
     const additionalFiles: FormatterOutput[] = [];
 
     // Extract globs from @guards block
@@ -408,7 +419,7 @@ export class CursorFormatter extends BaseFormatter {
     mainSections.push(this.frontmatter(ast));
     this.addCommonSections(ast, mainSections);
 
-    const inlineRefs = this.inlineSkillReferences(ast, options);
+    const inlineRefs = this.inlineSkillReferences(ast, options, writesSkills);
 
     return {
       path: options?.outputPath ?? CURSOR_VERSIONS.modern.outputPath,
@@ -422,7 +433,7 @@ export class CursorFormatter extends BaseFormatter {
    * Emits .agents/skills/<name>/SKILL.md and .cursor/agents/<name>.md.
    */
   private formatFull(ast: Program, options?: FormatOptions): FormatterOutput {
-    const result = this.formatMultifile(ast, options);
+    const result = this.formatMultifile(ast, options, true);
     const additionalFiles = [...(result.additionalFiles ?? [])];
 
     // Generate native skill files (.agents/skills/<name>/SKILL.md)

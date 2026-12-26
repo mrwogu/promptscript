@@ -9,7 +9,14 @@ const loc: SourceLocation = { file: 'names.prs', line: 1, column: 1 };
 const UNSAFE_NAMES = ['bad/../name', '..', 'unsafe/x', '/lead', 'back\\slash'];
 
 function skill(body: string): Value {
-  return { description: 'Probe', content: body };
+  return {
+    description: 'Probe',
+    content: body,
+    resources: [
+      { relativePath: 'scripts/run.sh', content: body },
+      { relativePath: 'references/notes.md', content: body },
+    ],
+  };
 }
 
 function createProgram(skills: Record<string, Value>): Program {
@@ -113,9 +120,14 @@ describe('skill name warnings', () => {
 
         // Assert
         const content = collectContent(output);
-        const writesSkills = content.includes('body-of-the-safe-skill');
-        if (writesSkills) targetsWithSkills++;
-        expect(content, label).not.toContain('body-of-an-unsafe-skill');
+        // Some versions without skill files put the references into the main file
+        const writesSkills = (output.additionalFiles ?? []).some((file) =>
+          file.content.includes('body-of-the-safe-skill')
+        );
+        if (writesSkills) {
+          targetsWithSkills++;
+          expect(content, label).not.toContain('body-of-an-unsafe-skill');
+        }
         expect(nameWarnings(output), label).toEqual(
           writesSkills
             ? UNSAFE_NAMES.map(
