@@ -22,6 +22,7 @@ import {
   type Program,
 } from '@promptscript/core';
 import { openLockfile } from '../utils/lock-credentials.js';
+import { messageWithCode } from '../utils/located-errors.js';
 import { collectResolverWarnings, printResolverWarnings } from '../utils/resolver-warnings.js';
 import { maskLongFences, parse } from '@promptscript/parser';
 import { Resolver, type ResolverOptions } from '@promptscript/resolver';
@@ -68,7 +69,7 @@ function printValidationErrors(errors: ValidationResult['errors']): void {
 
   console.log(`Errors (${errors.length}):`);
   for (const err of errors) {
-    ConsoleOutput.error(err.message);
+    ConsoleOutput.error(messageWithCode(err));
     if (err.location) {
       ConsoleOutput.muted(`at ${err.location.file}:${err.location.line}:${err.location.column}`);
     }
@@ -480,7 +481,7 @@ function handleValidationError(
     outputJsonResult(createValidateReport(false, [entry], [], resolverWarnings));
   } else {
     spinner.fail('Error');
-    ConsoleOutput.error(error.message);
+    ConsoleOutput.error(messageWithCode(error));
     printResolverWarnings(resolverWarnings);
   }
   process.exitCode = 1;

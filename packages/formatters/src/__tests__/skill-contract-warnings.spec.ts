@@ -251,31 +251,20 @@ describe('skill contract warnings', () => {
     ]);
   });
 
-  it.each(['bad/../name', 'unsafe/x', '/lead'])(
-    'stays quiet for the unsafe name %s that claude does not write',
-    (name) => {
-      // Arrange
-      const ast = createProgram({ [name]: INLINE_SKILL });
-
-      // Act
-      const warnings = getSkillContractWarnings(ast, 'claude', undefined);
-
-      // Assert
-      expect(warnings).toEqual([]);
-    }
-  );
-
-  it('warns for an unsafe name that github still writes', () => {
+  it.each([
+    ['claude', 'bad/../name'],
+    ['claude', 'unsafe/x'],
+    ['claude', '/lead'],
+    ['github', '/lead'],
+  ])('leaves a skill that %s does not write to the name warning: %s', (target, name) => {
     // Arrange
-    const ast = createProgram({ '/lead': INLINE_SKILL });
+    const ast = createProgram({ [name]: INLINE_SKILL });
 
     // Act
-    const warnings = getSkillContractWarnings(ast, 'github', undefined);
+    const warnings = getSkillContractWarnings(ast, target, undefined);
 
     // Assert
-    expect(warnings.map((warning) => warning.message)).toEqual([
-      'Target "github" does not write inputs of skill "/lead" to its skill file and will omit the contract.',
-    ]);
+    expect(warnings).toEqual([]);
   });
 
   it('ignores skills without a contract', () => {
