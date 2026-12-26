@@ -515,12 +515,12 @@ function isUniversalSkillFile(path: string, { directories }: SkillSources): bool
   return path.endsWith('/SKILL.md') && directories.some((directory) => path.startsWith(directory));
 }
 
-/** Whether a file exists and carries no generation marker. */
 async function isFileOnDisk(path: string): Promise<boolean> {
   const stat = await lstat(path).catch(() => undefined);
   return stat?.isFile() === true;
 }
 
+/** Whether a file exists and carries no generation marker. */
 async function isUnmarked(path: string): Promise<boolean> {
   const content = await readFile(path, 'utf-8').catch(() => undefined);
   return content !== undefined && !isGeneratedByPromptScript(content);

@@ -30,6 +30,17 @@ export interface TextPart {
   readonly reshaped?: boolean;
   /** Set when `text` was made by replacing ranges of another part. */
   readonly from?: { readonly part: TextPart; readonly edits: readonly TextEdit[] };
+  /** The ranges of the text which repeat a value held elsewhere. */
+  readonly copies?: readonly TextCopy[];
+}
+
+/**
+ * `length` characters at `at` of a text which repeat the value held at `loc`.
+ */
+export interface TextCopy {
+  readonly at: number;
+  readonly length: number;
+  readonly loc: SourceLocation;
 }
 
 /**

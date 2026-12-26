@@ -230,18 +230,58 @@ export function uncoveredMatches(
 
   const held = !parts.some((part) => part.loc.file === loc.file);
   const isPieceCovered = (at: SourceLocation): boolean => isCovered(at) && (!held || excluded);
-  const pieces = [...textPartSpans(parts, text)].map(({ part, start, end }) => ({
-    start,
-    end,
-    inner: placedPieces(part, start, end),
-  }));
+  // The ranges of copies are certain only while the text is made of the parts alone
+  const spans = [...textPartSpans(parts, text)];
+  let isCertain =
+    parts.some((part) => part.copies) &&
+    spans.length === parts.filter((part) => part.text.trim() !== '').length;
+  const pieces: { start: number; end: number; inner: CheckedPiece[] }[] = [];
+  for (const { part, from, start, end } of spans) {
+    isCertain &&= text.slice(from, start).trim() === '';
+    const inner = part.copies
+      ? copyPieces(part, start, end, (at) => isCertain && isCovered(at))
+      : placedPieces(part, start, end).map((piece) => ({
+          ...piece,
+          covered: isPieceCovered(piece.loc),
+        }));
+    pieces.push({ start, end, inner });
+  }
   const all = pieces.flatMap((span) => span.inner);
-  const covered = all.map((piece) => isPieceCovered(piece.loc));
-  if (!covered.includes(true)) return EVERY_MATCH;
-  if (excluded && !covered.includes(false)) return undefined;
+  const uncovered = all.filter((piece) => !piece.covered);
+  if (!excluded && uncovered.length === all.length) return EVERY_MATCH;
+  if (excluded && uncovered.length === 0) return undefined;
 
-  const uncovered = all.filter((_piece, index) => !covered[index]);
   return filterRanges(text, reportableRanges(text, pieces, uncovered, excluded), excluded);
+}
+
+interface CheckedPiece extends TextRange {
+  covered: boolean;
+}
+
+/**
+ * The pieces of a part which repeats values held elsewhere, such as the frontmatter of a skill.
+ * A repeated value is covered when the place which holds it is, because it is checked there. All
+ * other text of such a part, such as the name of a new field, is not covered.
+ */
+function copyPieces(
+  part: TextPart,
+  start: number,
+  end: number,
+  isCovered: (at: SourceLocation) => boolean
+): CheckedPiece[] {
+  const shift = start - (part.text.length - part.text.trimStart().length);
+  const pieces: CheckedPiece[] = [];
+  let position = start;
+  for (const copy of part.copies ?? []) {
+    if (!isCovered(copy.loc)) continue;
+    const from = copy.at + shift;
+    const to = from + copy.length;
+    pieces.push({ start: position, end: from, covered: false });
+    pieces.push({ start: from, end: to, covered: true });
+    position = to;
+  }
+  pieces.push({ start: position, end, covered: false });
+  return pieces.filter((piece) => piece.start < piece.end);
 }
 
 /** The pieces of a part, at their positions in the joined text where it stands. */

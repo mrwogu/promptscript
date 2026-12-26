@@ -113,7 +113,7 @@ describe('commands/inspect', () => {
     );
 
     const { inspectCommand } = await import('../commands/inspect.js');
-    await inspectCommand('code-review', {} as InspectOptions);
+    await inspectCommand('code-review', {});
 
     expect(process.exitCode).toBeUndefined();
     expect(console.log).toHaveBeenCalled();
@@ -483,7 +483,7 @@ describe('commands/inspect', () => {
     );
 
     const { inspectCommand } = await import('../commands/inspect.js');
-    await inspectCommand('code-review', {} as InspectOptions);
+    await inspectCommand('code-review', {});
 
     expect(process.exitCode).toBeUndefined();
     const output = (console.log as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0]).join('\n');

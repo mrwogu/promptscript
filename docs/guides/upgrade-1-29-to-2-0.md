@@ -17,6 +17,8 @@ fixes until you update them.
 | [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory)   | you keep skills, commands or agents in `.agents` or in your `universalDir`                                     |
 | [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)           | an `@extend` writes fields into a value which can only be text, such as `content` of a skill                   |
 | [A seal holds for a local skill](#a-seal-holds-for-a-local-skill)                               | your project has a skill or a `SKILL.md` with the name of an inherited or imported skill with `sealed`         |
+| [A local `SKILL.md` replaces the imported one](#a-local-skillmd-replaces-the-imported-one)      | a `SKILL.md` of your project has the name of a skill which you import or inherit                               |
+| [Skill parameters also fill the frontmatter](#skill-parameters-also-fill-the-frontmatter)       | a skill file has `params`, or a `.prs` file writes the `description` of an imported skill                      |
 | [Phases go only into the skills of their block](#phases-go-only-into-the-skills-of-their-block) | an inline `@use` in `@skills` or `@extend skills` adds phases, or such a skill has a `SKILL.md`                |
 | [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)               | an import has a version behind a `/`, or your files use syntax `1.6.0` or later                                |
 | [Statements in registry files take effect](#statements-in-registry-files-take-effect)           | you import a `.prs` file from a Git repository and it has its own `@use`, `@inherit`, `@extend` or `@override` |
@@ -65,6 +67,9 @@ Run this once and commit the lockfile:
 prs lock
 git add promptscript.lock
 ```
+
+When a `.prs` file replaces the body of an imported skill from a parameterized file, a `{{name}}` in a
+reference path of its `SKILL.md` now stays as it is written. Run `prs lock` once in such a project too.
 
 ## `prs validate` Checks the Universal Directory
 
@@ -151,6 +156,76 @@ writes it. Before, its phases were missing or went into the skills of the inheri
 failed with `File not found`. Look at the diff of the generated files.
 
 See [Which Skills Get the Phases](skill-composition.md#which-skills-get-the-phases).
+
+## A Local `SKILL.md` Replaces the Imported One
+
+When a `SKILL.md` of your project has the name of an imported or inherited skill, all its frontmatter
+now comes from your file. Before, the output mixed the two files. For example with this import:
+
+```yaml
+# skills/review/SKILL.md, imported with @use
+name: review
+description: Shared review
+inputs:
+  scope: { type: string, description: What to review }
+license: MIT
+```
+
+and this file of the project:
+
+```yaml
+# .promptscript/skills/review/SKILL.md
+name: review
+description: Our review
+```
+
+| Value         | Before          | Now                        |
+| ------------- | --------------- | -------------------------- |
+| `description` | `Shared review` | `Our review`               |
+| `inputs`      | has `scope`     | no `inputs`, and a warning |
+| `license`     | dropped         | dropped                    |
+
+The warning names each input, output and allowed tool which only the imported file has:
+
+```text
+Skill 'review': .promptscript/skills/review/SKILL.md replaces skills/review/SKILL.md and does not have its inputs (scope). Add them to .promptscript/skills/review/SKILL.md to keep them.
+```
+
+Copy the values which you need to your file. An `@extend` which adds an input adds it to the inputs of
+your file. An `@override skills.review.inputs` is an error when your file has no `inputs`. Write
+`@extend skills.review { inputs: { ... } }` instead. A value which a `.prs`
+file of your project writes stays. A local file without frontmatter replaces only the body. The
+`references` and `scripts` of the imported skill stay when your file does not have them.
+
+## Skill Parameters Also Fill the Frontmatter
+
+The `params` of a skill file now fill its body and its frontmatter, also when you import the skill.
+Before, a `{{name}}` in the `description` was often still in the generated file. Three things can change
+in your project.
+
+**A missing parameter is an error in more places.** A skill file which is not named `SKILL.md`, such as
+`ext/review.md`, and an imported skill whose `content` a `.prs` file replaces were not checked before.
+Now a required parameter without a value stops the compile:
+
+```text
+Missing required skill parameter: language of skill 'review'. Give it a value in @skills or with @extend skills.review { language: "..." }, or add a default in review.md.
+```
+
+Give the value in your project, or add a `default` in the skill file:
+
+```promptscript
+@use ./ext/review.md
+@extend skills.review { language: "python" }
+```
+
+**The `description` of a `.prs` file is used.** When the skill file is not named `SKILL.md`, or a
+`.prs` file replaces the body of the imported skill, the generated file had the `description` of the
+skill file. Now it has the one of the `.prs` file, as for any other skill. This is also so for a skill
+without `params`. Remove the `description` from the `.prs` file to keep the one of the skill file.
+
+**A parameter of a parameterized file fills all text values of the frontmatter.** Before, the generated
+file could have the value in `description` and still `{{name}}` in `license` or `metadata`. The body of
+a `SKILL.md` does not change: it takes only the parameters which the `SKILL.md` declares.
 
 ## Import Paths Are Checked More Strictly
 

@@ -222,7 +222,7 @@ function bindSubSkillParams(
   }
   try {
     const params = bindParams(inlineUse.params, subAst.meta?.params, absPath, inlineUse.loc);
-    const ctx = { params, sourceFile: absPath, args: inlineUse.params };
+    const ctx = { params, sourceFile: absPath, args: inlineUse.params, trustFileValues: true };
     return params.size > 0 ? interpolateAST(subAst, ctx) : subAst;
   } catch (err) {
     throw new ResolveError(

@@ -118,6 +118,103 @@ describe('parameters of a composed skill', () => {
   });
 });
 
+describe('a .prs skill which replaces the body of an imported SKILL.md', () => {
+  const SKILL_FILE = 'ext/review/SKILL.md';
+  const reviewSkill = (name: string): string =>
+    `---\nname: review\ndescription: Reviews {{${name}}}\nlicense: L {{${name}}}\nparams:\n  ${name}:\n    type: string\n---\nBODY {{${name}}} end.\n`;
+  const project = (language = ' language: "rs"'): string =>
+    `${META}@use ./ext/review/SKILL.md\n@skills {\n  review: {\n    content: "Mine"${language}\n  }\n}\n`;
+
+  interface ReviewSkill {
+    content: { value: string } | string;
+    description: string;
+    license: string;
+    resources: { relativePath: string; content: string }[];
+    __rawFrontmatter: string;
+  }
+
+  function reviewOf(result: string): ReviewSkill {
+    const { ast } = JSON.parse(result) as {
+      ast: { blocks: { name: string; content: { properties: { review: ReviewSkill } } }[] };
+    };
+    return ast.blocks.find((block) => block.name === 'skills')!.content.properties.review;
+  }
+
+  const textOf = ({ content }: ReviewSkill): string =>
+    typeof content === 'string' ? content : content.value;
+
+  it('should fill the description from the SKILL.md and keep its own body', async () => {
+    const result = await outcome({ [SKILL_FILE]: reviewSkill('language'), 'p.prs': project() });
+
+    const review = reviewOf(result);
+    expect(review.description).toBe('Reviews rs');
+    expect(review.__rawFrontmatter).toContain('description: Reviews rs\n');
+    expect(review.__rawFrontmatter).not.toContain('{{');
+    expect(textOf(review)).toBe('Mine');
+  });
+
+  it('should report a missing required parameter', async () => {
+    const result = await outcome({ [SKILL_FILE]: reviewSkill('language'), 'p.prs': project('') });
+
+    expect(result).toContain(MISSING);
+  });
+
+  const OWN_PARAM = reviewSkill('lang');
+  const PARENT_PARAM = OWN_PARAM.replace(/params:\n.*\n.*\n/, '');
+  it.each([
+    ['@skills', PARENT_PARAM, '@skills { review: { content: "Mine" } }'],
+    ['@extend', PARENT_PARAM, '@extend skills.review { content: "Mine" }'],
+    ['@skills and a param', OWN_PARAM, '@skills { review: { content: "Mine" lang: {{lang}} } }'],
+    ['@extend and a param', OWN_PARAM, '@extend skills.review { content: "Mine" lang: {{lang}} }'],
+  ])('should fill it from the params of a parent with %s', async (_form, file, block) => {
+    const result = await outcome({
+      [SKILL_FILE]: file,
+      'ext/review/notes.md': 'Use {{lang}}.',
+      'b.prs': `@meta { id: "b" syntax: "1.6.0" params: { lang: string } }\n@use ./ext/review/SKILL.md\n${block}\n`,
+      'p.prs': `${META}@inherit ./b(lang: "py")\n`,
+    });
+
+    const review = reviewOf(result);
+    expect(review.description).toBe('Reviews py');
+    expect(review.license).toBe('L py');
+    expect(review.__rawFrontmatter).not.toContain('{{');
+    expect(review.resources).toContainEqual(
+      expect.objectContaining({ relativePath: 'notes.md', content: 'Use py.' })
+    );
+    expect(textOf(review)).toBe('Mine');
+  });
+});
+
+describe('a local SKILL.md beside an imported one which a registry file seals', () => {
+  const IMPORTED =
+    '---\nname: review\ndescription: Shared\nallowed-tools: [Read]\n---\nShared body.\n';
+  const files = (sealed: string, local: string): Record<string, string> => ({
+    'registry/@company/ext/review/SKILL.md': IMPORTED,
+    '.promptscript/skills/review/SKILL.md': local,
+    'registry/@company/b.prs': `${META}@use ./ext/review/SKILL.md\n@skills { review: { sealed: [${sealed}] } }\n`,
+    'p.prs': `${META}@inherit @company/b\n`,
+  });
+
+  it.each([
+    ['allowedTools', '---\nname: review\ndescription: Shared\n---\nShared body.\n'],
+    ['description', '---\nname: review\ndescription: Own\n---\nShared body.\n'],
+    ['content', '---\nname: review\ndescription: Shared\n---\nOwn body.\n'],
+  ])('should report that it changes the sealed %s', async (property, local) => {
+    const result = await outcome(files(`"${property}"`, local));
+
+    expect(result).toContain(`Cannot change sealed property '${property}' on skill "review"`);
+  });
+
+  it('should take the place of the values which have no seal', async () => {
+    const local = '---\nname: review\ndescription: Own\n---\nShared body.\n';
+
+    const result = await outcome(files('"content"', local));
+
+    expect(result).toContain('"description":"Own"');
+    expect(result).not.toContain('allowedTools');
+  });
+});
+
 describe('skills of a phase file which the composition leaves out', () => {
   const PICKED = 'content: """\nGOOD\n"""';
 
