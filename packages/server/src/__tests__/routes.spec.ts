@@ -636,6 +636,22 @@ describe('file routes with If-Match', () => {
     expect(await readFile(created, 'utf-8')).toBe('theirs');
   });
 
+  it('answers 500 when a new file cannot be written', async () => {
+    // Another program removes the folder again before the write
+    vi.mocked(mkdir).mockImplementationOnce(async () => undefined);
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/files/.promptscript/gone/new.prs',
+      payload: { content: 'new' },
+    });
+
+    expect(res.statusCode).toBe(500);
+    expect(res.json()).toEqual({ error: 'Create failed' });
+    expect(res.headers['etag']).toBeUndefined();
+    expect(existsSync(join(workspace, '.promptscript/gone'))).toBe(false);
+  });
+
   it('never shows a new file before it has its text', async () => {
     const url = '/api/files/.promptscript/new.prs';
     const created = join(workspace, '.promptscript/new.prs');
