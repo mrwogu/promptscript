@@ -288,6 +288,63 @@ function describeTextReferences(
   return warnings;
 }
 
+/** What the server table of Codex cannot express, apart from whole fields. */
+function describeCodexLoss(
+  prefix: string,
+  server: McpServerDefinition,
+  location: SourceLocation | undefined,
+  disabledResult: string
+): FormatterWarning[] {
+  const warn = (message: string, suggestion: string): FormatterWarning =>
+    agentCompatibilityWarning(`${prefix} ${message}`, suggestion, location);
+  const warnings = isHiddenPattern(server.disabledTools)
+    ? [
+        warn(
+          `has a pattern in "disabledTools", which target "codex" is not known to support. ${disabledResult}`,
+          'Name each tool in full.'
+        ),
+      ]
+    : [];
+  if (server.transport === 'stdio') {
+    return [
+      ...warnings,
+      ...describeTextReferences(prefix, server, location),
+      ...Object.entries(server.envFrom ?? {})
+        .filter(([key, variable]) => key !== variable)
+        .map(([key]) =>
+          warn(
+            `env "${key}" reads another variable, which target "codex" cannot express. It will be omitted.`,
+            'Give the env key the name of the variable.'
+          )
+        ),
+    ];
+  }
+  const { textHeaders, repeatedHeaders } = toCodexHeaders(server.headers ?? {});
+  warnings.push(
+    ...repeatedHeaders.map((header) =>
+      warn(
+        `header "${header}" repeats "Authorization" in another case and will be omitted.`,
+        'Keep one Authorization header.'
+      )
+    ),
+    ...textHeaders.map((header) =>
+      warn(
+        `header "${header}" has a variable reference which target "codex" does not expand. Codex sends it as text.`,
+        'Use "${NAME}" as the whole value, or "Bearer ${NAME}" in Authorization.'
+      )
+    )
+  );
+  if (BRACED_REFERENCE.test(server.url ?? '')) {
+    warnings.push(
+      warn(
+        'url has a variable reference which target "codex" does not expand. Codex sends it as text.',
+        'Write the URL in full, or send the variable in a header with "${NAME}" as the whole value, which is written to env_http_headers.'
+      )
+    );
+  }
+  return warnings;
+}
+
 /** What the server table of an agent file loses of one server. */
 function describeServerLoss(
   prefix: string,
@@ -324,52 +381,8 @@ function describeServerLoss(
       warn(`field "${field}" is not supported by target "${target}" and will be omitted.`)
     );
 
-  if (target === 'codex' && isHiddenPattern(server.disabledTools)) {
-    warnings.push(
-      warn(
-        `has a pattern in "disabledTools", which target "codex" is not known to support. ${disabledResult}`,
-        'Name each tool in full.'
-      )
-    );
-  }
-  if (target === 'codex' && !stdio) {
-    const { textHeaders, repeatedHeaders } = toCodexHeaders(server.headers ?? {});
-    warnings.push(
-      ...repeatedHeaders.map((header) =>
-        warn(
-          `header "${header}" repeats "Authorization" in another case and will be omitted.`,
-          'Keep one Authorization header.'
-        )
-      ),
-      ...textHeaders.map((header) =>
-        warn(
-          `header "${header}" has a variable reference which target "codex" does not expand. Codex sends it as text.`,
-          'Use "${NAME}" as the whole value, or "Bearer ${NAME}" in Authorization.'
-        )
-      )
-    );
-  }
-  if (target === 'codex' && !stdio && BRACED_REFERENCE.test(server.url ?? '')) {
-    warnings.push(
-      warn(
-        'url has a variable reference which target "codex" does not expand. Codex sends it as text.',
-        'Write the URL in full, or send the variable in a header with "${NAME}" as the whole value, which is written to env_http_headers.'
-      )
-    );
-  }
-
-  if (target === 'codex' && stdio) {
-    warnings.push(
-      ...describeTextReferences(prefix, server, location),
-      ...variables
-        .filter(([key, variable]) => key !== variable)
-        .map(([key]) =>
-          warn(
-            `env "${key}" reads another variable, which target "codex" cannot express. It will be omitted.`,
-            'Give the env key the name of the variable.'
-          )
-        )
-    );
+  if (target === 'codex') {
+    warnings.push(...describeCodexLoss(prefix, server, location, disabledResult));
   }
   if (target === 'github') {
     // GitHub replaces references in every text of a server
