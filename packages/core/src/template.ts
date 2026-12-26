@@ -1,3 +1,4 @@
+import { EQUAL_DEFINITIONS_KEY } from './equal-skills.js';
 import { isTextContent } from './utils/merge.js';
 import { findNodeOfType, isNodeOfType } from './utils/content-nodes.js';
 import { valueText } from './utils/plain-value.js';
@@ -393,7 +394,11 @@ function interpolateFields(
 }
 
 /** The keys of a skill whose values only the resolvers write, and which have paths of the disk. */
-const RESOLVER_KEYS: ReadonlySet<string> = new Set([REPLACED_TEXT_KEY, SEALED_BY_KEY]);
+const RESOLVER_KEYS: ReadonlySet<string> = new Set([
+  EQUAL_DEFINITIONS_KEY,
+  REPLACED_TEXT_KEY,
+  SEALED_BY_KEY,
+]);
 
 /**
  * Interpolate one skill of a `@skills` block. The same keys elsewhere belong to the author.
@@ -403,6 +408,9 @@ function interpolateSkill(value: Value, ctx: TemplateContext): Value {
   const skill = value as Record<string, Value>;
   const authored = Object.entries(skill).filter(([key]) => !RESOLVER_KEYS.has(key));
   const result = interpolateFields(Object.fromEntries(authored), ctx);
+  if (Object.hasOwn(skill, EQUAL_DEFINITIONS_KEY)) {
+    result[EQUAL_DEFINITIONS_KEY] = skill[EQUAL_DEFINITIONS_KEY]!;
+  }
   if (Object.hasOwn(skill, REPLACED_TEXT_KEY)) {
     result[REPLACED_TEXT_KEY] = interpolateReplaced(skill[REPLACED_TEXT_KEY]!, ctx);
   }

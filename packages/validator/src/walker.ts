@@ -1,28 +1,29 @@
-import type {
-  ArrayElementNode,
-  FieldEntry,
-  MixedContent,
-  ObjectContent,
-  Program,
-  Block,
-  BlockBody,
-  ExtendBlock,
-  BlockContent,
-  OverrideBlock,
-  Value,
-  ValueNode,
-  SourceLocation,
-  UseDeclaration,
-  TextEdit,
-  TextPart,
-} from '@promptscript/core';
 import {
+  type ArrayElementNode,
+  type FieldEntry,
+  type MixedContent,
+  type ObjectContent,
+  type Program,
+  type Block,
+  type BlockBody,
+  type ExtendBlock,
+  type BlockContent,
+  type OverrideBlock,
+  type Value,
+  type ValueNode,
+  type SourceLocation,
+  type UseDeclaration,
+  type TextEdit,
+  type TextPart,
+  EQUAL_DEFINITIONS_KEY,
   TEXT_PARTS,
   blockBodyToContent,
   findTextPart,
   isPositionKey,
   isSourceLocation,
   isTextContent,
+  equalCopies,
+  type EqualSkillCopies,
   valueNodeToValue,
 } from '@promptscript/core';
 
@@ -30,7 +31,12 @@ import {
  * Callback function for text content. `inDefault` is true for a text in the `= value` default of
  * a field, which no target prints.
  */
-export type TextCallback = (text: string, loc: SourceLocation, inDefault?: boolean) => void;
+export type TextCallback = (
+  text: string,
+  loc: SourceLocation,
+  inDefault?: boolean,
+  copies?: readonly EqualSkillCopies[]
+) => void;
 
 /**
  * Callback function for blocks.
@@ -60,6 +66,11 @@ export interface WalkTextOptions {
    * any other block or property is still scanned.
    */
   skipSkillResources?: boolean;
+  /**
+   * Give the callback the equal definitions of the skill whose text it gets, so a rule reads
+   * their places.
+   */
+  equalDefinitions?: boolean;
 }
 
 /**
@@ -74,11 +85,13 @@ export function walkText(ast: Program, callback: TextCallback, options?: WalkTex
 
   // Walk blocks
   for (const block of ast.blocks) {
+    const withCopies = block.name === 'skills' && options?.equalDefinitions === true;
     let content = block.name === 'skills' ? withoutSkillMetadata(block.content) : block.content;
     if (block.name === 'guards') content = withoutGuardCopies(content);
     if (skipResources) content = withoutSkillResources([block.name], content);
     const body = withoutDefaultResources([block.name], block.canonicalBody, skipResources);
-    walkBlockContent(content, block.loc, callback, exclude, body);
+    const walkOne = withCopies ? walkSkillsWithCopies : walkPlainBlock;
+    walkOne(block, content, callback, exclude, body);
     walkPresentationTitles(block.canonicalBody, callback);
   }
 
@@ -101,6 +114,50 @@ export function walkText(ast: Program, callback: TextCallback, options?: WalkTex
   }
 }
 
+/** Walk the content of a block. */
+function walkPlainBlock(
+  block: Block,
+  content: BlockContent,
+  callback: TextCallback,
+  exclude: Set<string> | undefined,
+  body: BlockBody | undefined
+): void {
+  walkBlockContent(content, block.loc, callback, exclude, body);
+}
+
+/** Walk a `@skills` block, and name the equal definitions of the skill of each text. */
+function walkSkillsWithCopies(
+  block: Block,
+  content: BlockContent,
+  callback: TextCallback,
+  exclude: Set<string> | undefined,
+  body: BlockBody | undefined
+): void {
+  if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') {
+    walkBlockContent(content, block.loc, callback, exclude, body);
+    return;
+  }
+  // The metadata is gone from `content`, so the copies are read from the block
+  const records = (block.content as ObjectContent).properties;
+  const entries = Object.entries(content.properties);
+  const hasCopies = ([name]: [string, Value]): boolean => equalCopies(records[name]).length > 0;
+  const others = entries.filter((entry) => !hasCopies(entry));
+  const rest = { ...content, properties: Object.fromEntries(others) };
+  walkBlockContent(rest, block.loc, callback, exclude, body);
+
+  for (const [name, skill] of entries.filter(hasCopies)) {
+    const copies = equalCopies(records[name]);
+    const withCopies: TextCallback = (text, loc, inDefault) =>
+      callback(text, loc, inDefault, copies);
+    const alone: ObjectContent = {
+      type: 'ObjectContent',
+      properties: Object.fromEntries([[name, skill]]),
+      loc: content.loc,
+    };
+    walkBlockContent(alone, block.loc, withCopies, exclude, body);
+  }
+}
+
 /**
  * Keys the resolver writes on skill records. They hold file paths and merge
  * bookkeeping, no formatter emits them, and the resolver sets them itself:
@@ -120,6 +177,7 @@ const RESOLVER_SKILL_METADATA = [
   '__addedTools',
   '__listsFile',
   '__sealedBy',
+  EQUAL_DEFINITIONS_KEY,
 ];
 
 /**
