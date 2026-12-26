@@ -1493,7 +1493,7 @@ export class ClaudeFormatter extends BaseFormatter {
     const block = this.findBlock(ast, 'restrictions');
     if (!block) return null;
 
-    const items = this.restrictionItems(block, (text) => text.replace(/^Never\s+/i, "Don't "));
+    const items = this.restrictionItems(block, (text) => text.replace(/^Never[ \t]+/i, "Don't "));
     if (items.length === 0) return null;
     const content = renderer.renderList(items);
     return (

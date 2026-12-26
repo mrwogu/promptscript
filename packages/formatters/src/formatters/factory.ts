@@ -186,7 +186,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
         postWork: 'Build & Test',
         restrictions: "Don'ts",
       },
-      restrictionsTransform: (s: string) => s.replace(/^Never\s+/i, "Don't "),
+      restrictionsTransform: (s: string) => s.replace(/^Never[ \t]+/i, "Don't "),
     });
   }
 

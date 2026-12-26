@@ -21,6 +21,7 @@ fixes until you update them.
 | [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)               | an import has a version behind a `/`, or your files use syntax `1.6.0` or later                                |
 | [Statements in registry files take effect](#statements-in-registry-files-take-effect)           | you import a `.prs` file from a Git repository and it has its own `@use`, `@inherit`, `@extend` or `@override` |
 | [Grok writes the Claude files by default](#grok-writes-the-claude-files-by-default)             | you have the `grok` target without a `version`                                                                 |
+| [More files carry a marker](#more-files-carry-a-marker)                                         | you compile for `cline`, `goose`, `roo`, `openhands` or the `legacy` version of `cursor`                       |
 
 ## Check Your Project
 
@@ -218,3 +219,16 @@ targets:
 ```
 
 See [Output Versions](../reference/formatters/grok.md#output-versions).
+
+## More Files Carry a Marker
+
+`.clinerules`, `.goosehints`, `.roorules`, `.cursorrules` and `.openhands/mcp_config.toml` had no
+marker. So `prs compile` refused its own file as soon as the source changed. They carry a marker now.
+
+A file of an earlier release is taken over while it holds exactly what compile writes now without
+the marker and your `output.header`. Run `prs compile` right after you upgrade, before you edit your `.prs` files, and commit
+the result. Where the file differs, `prs compile` stops and names it. Check the file, then run
+`prs compile --force`.
+
+JSON files have no place for a marker. Turn [`output.manifest`](../reference/config.md) on to keep
+compiling over them.
