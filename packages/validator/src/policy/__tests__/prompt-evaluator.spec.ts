@@ -343,7 +343,7 @@ describe('evaluatePromptPolicies', () => {
       const subjects = [
         subject({ governance: high, model: { ref: 'claude-opus-5-5' } }),
         subject({ governance: high, model: { ref: 'sonnet' } }),
-        subject({ governance: high, model: { ref: 'claude-sonnet-5-5' } }),
+        subject({ governance: high, model: { ref: 'claude-sonnet-5-6' } }),
       ];
 
       // Act / Assert

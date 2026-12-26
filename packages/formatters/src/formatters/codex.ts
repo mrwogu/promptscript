@@ -1,5 +1,10 @@
 import type { ModelsConfig, Program, Value } from '@promptscript/core';
-import { isTextContent, plainValue } from '@promptscript/core';
+import {
+  isTextContent,
+  mergeToolLists,
+  normalizeMcpServerConfig,
+  plainValue,
+} from '@promptscript/core';
 import {
   MarkdownInstructionFormatter,
   type MarkdownAgentConfig,
@@ -15,6 +20,7 @@ import { nameList, textField } from '../text-field.js';
 import {
   appendAgentCapabilityWarnings,
   getAgentMcpCapabilityWarnings,
+  getMcpFileCapabilityWarnings,
   type AgentMcpServers,
 } from '../agent-capability-warnings.js';
 import { toTargetModel } from '../model-mapping.js';
@@ -23,7 +29,13 @@ import {
   extractMcpServers,
   serializeMcpServersToJsonString,
   type McpServerDefinition,
+  parseAgentMcpEntries,
+  envText,
+  isInlineServerMap,
   toCodexHeaders,
+  hasToolPattern,
+  limitKeys,
+  narrowServer,
 } from '../mcp-helpers.js';
 import { findPluginsBlock, extractPlugins, serializePluginsToJson } from '../plugin-helpers.js';
 import { escapeTomlString, tomlKey, tomlMultilineString } from '../toml.js';
@@ -95,26 +107,109 @@ function serializeTomlValue(value: unknown, indent = ''): string {
   return '""';
 }
 
+/** Codex names of the server keys it spells differently. */
+const CODEX_MCP_KEYS: Readonly<Record<string, string>> = {
+  headers: 'http_headers',
+  enabledTools: 'enabled_tools',
+  disabledTools: 'disabled_tools',
+};
+
+const CODEX_TOOL_LISTS: ReadonlySet<string> = new Set(['enabled_tools', 'disabled_tools']);
+
 /**
- * TOML config entries for one resolved MCP server definition.
+ * TOML config entries for one MCP server, a definition or an inline config.
+ * Keys of Codex itself stay as written.
  */
-function mcpServerTomlConfig(server: McpServerDefinition): Record<string, unknown> {
-  const config: Record<string, unknown> = {};
-  if (server.command) config['command'] = server.command;
-  if (server.url) config['url'] = server.url;
-  // Codex refuses header keys on a stdio server
-  if (server.transport !== 'stdio' && server.headers) {
-    Object.assign(config, toCodexHeaders(server.headers).config);
+function codexMcpServerConfig(config: object): Record<string, unknown> {
+  const { command, args, url, headers, env, envFrom, disabled, timeoutMs, tools, ...rest } =
+    mergeToolLists(config as Record<string, Value>);
+  const { transport } = normalizeMcpServerConfig(config as Record<string, Value>);
+  const declaredRemote = transport === 'http' || transport === 'sse';
+  // Codex refuses command keys with a url, and header keys with a command
+  const remote = url !== undefined && (command === undefined || declaredRemote);
+  // `cwd` is a command key, which only a stdio server has
+  if (remote && declaredRemote) delete rest['cwd'];
+  const result: Record<string, unknown> = {
+    ...(remote
+      ? { url, ...toCodexHeaders(textValues(headers)).config }
+      : { ...codexCommand(command, args), ...codexEnv(env, envFrom) }),
+    ...codexOtherKeys(rest),
+    ...codexTools(tools),
+  };
+  // Codex is not known to match patterns, so a pattern disables the server
+  const patterns = hasToolPattern(textNames(rest['disabledTools']));
+  if (disabled === true || patterns) result['enabled'] = false;
+  if (typeof timeoutMs === 'number' && timeoutMs > 0) {
+    result['startup_timeout_sec'] = timeoutMs / 1000;
+    result['tool_timeout_sec'] = timeoutMs / 1000;
   }
-  if (server.env) config['env'] = server.env;
-  if (server.enabledTools) config['enabled_tools'] = server.enabledTools;
-  if (server.disabledTools) config['disabled_tools'] = server.disabledTools;
-  if (server.disabled) config['enabled'] = false;
-  if (server.timeoutMs) {
-    config['startup_timeout_sec'] = server.timeoutMs / 1000;
-    config['tool_timeout_sec'] = server.timeoutMs / 1000;
+  return result;
+}
+
+/** The keys which need no other value, under the names of Codex. */
+function codexOtherKeys(config: Record<string, Value>): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(config)) {
+    // Codex infers the transport
+    if (['name', 'transport', 'type'].includes(key)) continue;
+    // A `null` tool list is one which is not written
+    if (value === null && CODEX_TOOL_LISTS.has(CODEX_MCP_KEYS[key] ?? key)) continue;
+    const list = key === 'enabledTools' && Array.isArray(value) && value.includes('*');
+    if (!list) result[CODEX_MCP_KEYS[key] ?? key] = value;
   }
-  return config;
+  return result;
+}
+
+/** A list is the allowlist of GitHub; Codex keeps a table under `tools`. */
+function codexTools(tools: unknown): Record<string, unknown> {
+  if (Array.isArray(tools)) return tools.includes('*') ? {} : { enabled_tools: tools };
+  return tools === undefined || tools === null ? {} : { tools };
+}
+
+/** A command list is the executable and the arguments before `args`. */
+function codexCommand(command: unknown, args: unknown): Record<string, unknown> {
+  const list = Array.isArray(command) ? [...command, ...[args ?? []].flat()] : undefined;
+  const [executable, ...tail] = list ?? [command];
+  const rest = list ? tail : args;
+  const hasArgs = Array.isArray(rest) ? rest.length > 0 : rest !== undefined;
+  return {
+    ...(executable === undefined ? {} : { command: executable }),
+    ...(hasArgs ? { args: rest } : {}),
+  };
+}
+
+function textNames(list: unknown): string[] {
+  return Array.isArray(list) ? list.filter((name) => typeof name === 'string') : [];
+}
+
+function textValues(record: unknown): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(record ?? {}).filter(
+      (entry): entry is [string, string] => typeof entry[1] === 'string'
+    )
+  );
+}
+
+/**
+ * `env` holds fixed values. Codex forwards a variable only under its own name,
+ * through `env_vars`.
+ */
+function codexEnv(env: unknown, envFrom: unknown): Record<string, unknown> {
+  const fixed: Record<string, unknown> = {};
+  const variables: Record<string, unknown> = { ...(envFrom as Record<string, unknown>) };
+  for (const [key, value] of Object.entries(env ?? {})) {
+    // `KEY: "${KEY}"` asks for the variable of the same name, which Codex can forward
+    const variable =
+      value === `\${${key}}` ? key : (value as { fromEnv?: unknown } | null)?.fromEnv;
+    const text = envText(value);
+    if (variable !== undefined) variables[key] = variable;
+    else if (text !== undefined) fixed[key] = text;
+  }
+  const forwarded = Object.keys(variables).filter((key) => variables[key] === key);
+  return {
+    ...(Object.keys(fixed).length > 0 ? { env: fixed } : {}),
+    ...(forwarded.length > 0 ? { env_vars: forwarded } : {}),
+  };
 }
 
 /**
@@ -141,42 +236,132 @@ function mcpServerTableLines(serverName: string, config: Record<string, unknown>
   ];
 }
 
-/** An `mcpServers` object holds the server configs themselves, not their names. */
-function isInlineServerMap(mcpServers: Value | undefined): mcpServers is Record<string, Value> {
-  const isList = textField(mcpServers) !== undefined || Array.isArray(mcpServers);
-  return !isList && mcpServers !== null && typeof mcpServers === 'object';
+/** Project settings of Codex. Top-level keys must stand before the first table. */
+function projectConfigToml(
+  settings: FormatOptions['targetConfig'],
+  servers: readonly McpServerDefinition[]
+): { content: string; skipped: string[]; written: McpServerDefinition[] } {
+  const keys: string[] = [];
+  if (typeof settings?.maxThreads === 'number' && settings.maxThreads > 0) {
+    keys.push(`max_threads = ${Math.floor(settings.maxThreads)}`);
+  }
+  if (typeof settings?.maxDepth === 'number' && settings.maxDepth > 0) {
+    keys.push(`max_depth = ${Math.floor(settings.maxDepth)}`);
+  }
+  if (typeof settings?.agentsFile === 'string' && settings.agentsFile.length > 0) {
+    keys.push(`agents_file = "${escapeTomlString(settings.agentsFile)}"`);
+  }
+
+  const sections = keys.length > 0 ? [keys.join('\n')] : [];
+  const skipped: string[] = [];
+  const written: McpServerDefinition[] = [];
+  for (const server of servers) {
+    // Codex connects to stdio and streamable HTTP servers only
+    if (server.transport === 'sse') continue;
+    const config = codexMcpServerConfig(server);
+    // Codex does not start with a table which names no transport
+    if (config['command'] === undefined && config['url'] === undefined) skipped.push(server.name);
+    else {
+      sections.push(mcpServerTableLines(server.name, config).join('\n'));
+      written.push(server);
+    }
+  }
+  const content = sections.length > 0 ? `${sections.join('\n\n')}\n` : '';
+  return { content, skipped, written };
 }
 
-/** The top-level servers which the mcpServers field names. */
-function namedMcpServers(
+/** The server of each entry of the mcpServers field, its own or a top-level one. */
+function agentMcpServers(
   mcpServers: Value | undefined,
   definedMcpServers: readonly McpServerDefinition[]
 ): McpServerDefinition[] {
-  const names = isInlineServerMap(mcpServers) ? [] : nameList(mcpServers);
-  return definedMcpServers.filter((server) => names.includes(server.name));
+  return parseAgentMcpEntries(mcpServers).flatMap(({ name, server, limits }) => {
+    if (server) return [server];
+    const defined = definedMcpServers.find((s) => s.name === name);
+    if (!defined) return [];
+    const own = plainValue(mcpServers!) as Record<string, Value>;
+    return [withOverrides(narrowServer(defined, limits), own[name])];
+  });
+}
+
+/** A server with the `env` and `headers` of a named entry, which win per key. */
+function withOverrides(server: McpServerDefinition, entry: Value | undefined): McpServerDefinition {
+  if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return server;
+  const { env, headers } = entry as Record<string, Value>;
+  const [own] = extractMcpServers({
+    content: {
+      type: 'ObjectContent',
+      properties: { own: { transport: 'stdio', env: env ?? null, headers: headers ?? null } },
+    },
+  });
+  const { env: fixed = {}, envFrom = {}, headers: added = {} } = own!;
+  const changed = new Set([...Object.keys(fixed), ...Object.keys(envFrom)]);
+  // Header names ignore case
+  const replaced = new Set(Object.keys(added).map((name) => name.toLowerCase()));
+  const merged: McpServerDefinition = { ...server };
+  if (changed.size > 0) {
+    merged.env = { ...without(server.env, (key) => changed.has(key)), ...fixed };
+    merged.envFrom = { ...without(server.envFrom, (key) => changed.has(key)), ...envFrom };
+  }
+  if (replaced.size > 0) {
+    const kept = without(server.headers, (name) => replaced.has(name.toLowerCase()));
+    merged.headers = { ...kept, ...added };
+  }
+  return merged;
+}
+
+function without(
+  record: Record<string, string> | undefined,
+  isReplaced: (key: string) => boolean
+): Record<string, string> {
+  return Object.fromEntries(Object.entries(record ?? {}).filter(([key]) => !isReplaced(key)));
 }
 
 /**
  * mcp_servers section lines from the mcpServers field.
  *
  * Accepts an inline object of server configs or the canonical array of
- * server names; names resolve against the top-level @mcpServers block
- * through `resolvedMcpServers`, and names without a definition are omitted.
+ * server names; names resolve against the top-level @mcpServers block, and
+ * names without a definition are omitted. An inline entry without a command or
+ * url adds its keys to that server.
  */
 function agentMcpServerLines(
   mcpServers: Value | undefined,
-  resolvedMcpServers?: ReadonlyMap<string, Record<string, unknown>>
+  definedMcpServers: readonly McpServerDefinition[] = []
 ): string[] {
-  if (isInlineServerMap(mcpServers)) {
-    const servers = plainValue(mcpServers) as Record<string, unknown>;
-    return Object.entries(servers)
-      .filter(([, config]) => config !== null && typeof config === 'object')
-      .flatMap(([name, config]) => mcpServerTableLines(name, config as Record<string, unknown>));
+  const find = (name: string): McpServerDefinition | undefined =>
+    definedMcpServers.find((server) => server.name === name);
+  // Codex cannot connect to sse, which the warnings report
+  const table = (name: string, config: object, transport: unknown): string[] =>
+    transport === 'sse' ? [] : mcpServerTableLines(name, codexMcpServerConfig(config));
+
+  if (!isInlineServerMap(mcpServers)) {
+    return nameList(mcpServers).flatMap((name) => {
+      const defined = find(name);
+      return defined ? table(name, defined, defined.transport) : [];
+    });
   }
-  return nameList(mcpServers).flatMap((serverName) => {
-    const config = resolvedMcpServers?.get(serverName);
-    return config ? mcpServerTableLines(serverName, config) : [];
-  });
+  const authored = plainValue(mcpServers) as Record<string, unknown>;
+  return parseAgentMcpEntries(mcpServers).flatMap(
+    ({ name, server, limits, otherKeys, unknownTransport }) => {
+      if (unknownTransport !== undefined) return [];
+      const value = authored[name];
+      const own = typeof value === 'object' && value !== null ? value : undefined;
+      if (server) return table(name, value as object, server.transport);
+      const defined = find(name);
+      if (!defined) {
+        const { transport, type } = (own ?? {}) as { transport?: unknown; type?: unknown };
+        return own && limitKeys(limits).length === 0 ? table(name, own, transport ?? type) : [];
+      }
+      const extra = Object.fromEntries(
+        otherKeys
+          .filter((key) => key !== 'env' && key !== 'headers')
+          .map((key) => [key, (own as Record<string, unknown>)[key]])
+      );
+      const merged = withOverrides(narrowServer(defined, limits), own as Value);
+      return table(name, { ...merged, ...extra }, defined.transport);
+    }
+  );
 }
 
 /**
@@ -193,7 +378,7 @@ function agentMcpServerLines(
 function serializeAgentToml(
   agentName: string,
   agent: Record<string, Value>,
-  resolvedMcpServers?: ReadonlyMap<string, Record<string, unknown>>,
+  definedMcpServers?: readonly McpServerDefinition[],
   models?: ModelsConfig
 ): string {
   const lines: string[] = [];
@@ -240,7 +425,7 @@ function serializeAgentToml(
 
   // mcp_servers from mcpServers: inline configs or names resolved against
   // the top-level @mcpServers block.
-  const serverTables = agentMcpServerLines(agent['mcpServers'], resolvedMcpServers);
+  const serverTables = agentMcpServerLines(agent['mcpServers'], definedMcpServers);
   if (serverTables.length > 0) {
     lines.push('', '[mcp_servers]', ...serverTables);
   }
@@ -277,6 +462,7 @@ const MAX_AGENTS_MD_SIZE = 32 * 1024;
  * Generates:
  * - Root `AGENTS.md` through MarkdownInstructionFormatter
  * - `.codex/agents/<name>.toml` for each agent in @agents
+ * - `.codex/config.toml` with the agent settings and the `@mcpServers` tables
  * - `.agents/skills/<name>/SKILL.md` for skills (fixture-confirmed path)
  *
  * Agent field mapping:
@@ -422,27 +608,19 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
         }))
       : [];
 
-    if (
-      targetConfig &&
-      (targetConfig.maxThreads || targetConfig.maxDepth || targetConfig.agentsFile)
-    ) {
-      const configLines: string[] = [];
-      if (typeof targetConfig?.maxThreads === 'number' && targetConfig.maxThreads > 0) {
-        configLines.push(`max_threads = ${Math.floor(targetConfig.maxThreads)}`);
-      }
-      if (typeof targetConfig?.maxDepth === 'number' && targetConfig.maxDepth > 0) {
-        configLines.push(`max_depth = ${Math.floor(targetConfig.maxDepth)}`);
-      }
-      if (typeof targetConfig?.agentsFile === 'string' && targetConfig.agentsFile.length > 0) {
-        configLines.push(`agents_file = "${escapeTomlString(targetConfig.agentsFile)}"`);
-      }
-      if (configLines.length > 0) {
-        extraFiles.push({
-          path: '.codex/config.toml',
-          content: configLines.join('\n') + '\n',
-        });
-        managedDirs.push('.codex');
-      }
+    // Agent name arrays resolve against the same definitions.
+    const mcpServersBlock = findMcpServersBlock(ast);
+    const definedMcpServers = mcpServersBlock ? extractMcpServers(mcpServersBlock) : [];
+    const projectConfig = projectConfigToml(targetConfig, definedMcpServers);
+    if (projectConfig.content) {
+      extraFiles.push({ path: '.codex/config.toml', content: projectConfig.content });
+      managedDirs.push('.codex');
+    }
+    if (definedMcpServers.length > 0) {
+      // Earlier releases wrote the servers there, where Codex does not read them
+      result.retiredOutputFiles = [
+        { path: '.codex/mcp.json', content: serializeMcpServersToJsonString(definedMcpServers) },
+      ];
     }
 
     if (Object.keys(hookConfig).length > 0) {
@@ -452,21 +630,6 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
       });
       if (!managedDirs.includes('.codex')) managedDirs.push('.codex');
     }
-
-    // Generate .codex/mcp.json from top-level @mcpServers block; agent name
-    // arrays resolve against the same definitions.
-    const mcpServersBlock = findMcpServersBlock(ast);
-    const definedMcpServers = mcpServersBlock ? extractMcpServers(mcpServersBlock) : [];
-    if (definedMcpServers.length > 0) {
-      extraFiles.push({
-        path: '.codex/mcp.json',
-        content: serializeMcpServersToJsonString(definedMcpServers),
-      });
-      managedDirs.push('.codex');
-    }
-    const resolvedMcpServers = new Map(
-      definedMcpServers.map((server) => [server.name, mcpServerTomlConfig(server)])
-    );
 
     // Generate .codex/plugins.json from @plugins block
     const pluginsBlock = findPluginsBlock(ast);
@@ -484,7 +647,7 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
     // Override agent files with full TOML including all fields.
     // super.format() already applied the agent targeting, do the same here.
     const targetedAst = this.targetedAst(ast, options);
-    const agentMcpServers: AgentMcpServers[] = [];
+    const mcpServersByAgent: AgentMcpServers[] = [];
     const agentsBlock = targetedAst.blocks.find((b) => b.name === 'agents');
     if (agentsBlock && agentsBlock.content.type === 'ObjectContent') {
       const nativeNames = this.getNativeAgentNameMap(targetedAst);
@@ -494,16 +657,11 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
         if (!isValidAgentName(agentName)) continue;
         const agent = agentValue as Record<string, Value>;
         const nativeAgentName = nativeNames.get(agentName) ?? agentName;
-        agentMcpServers.push({
+        mcpServersByAgent.push({
           agentName: nativeAgentName,
-          servers: namedMcpServers(agent['mcpServers'], definedMcpServers),
+          servers: agentMcpServers(agent['mcpServers'], definedMcpServers),
         });
-        const toml = serializeAgentToml(
-          nativeAgentName,
-          agent,
-          resolvedMcpServers,
-          options?.models
-        );
+        const toml = serializeAgentToml(nativeAgentName, agent, definedMcpServers, options?.models);
         extraFiles.push({
           path: `.codex/agents/${nativeAgentName}.toml`,
           content: toml,
@@ -516,7 +674,32 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
 
     const warnings = [
       ...hookWarnings,
-      ...getAgentMcpCapabilityWarnings(targetedAst, agentMcpServers, this.name, ['headers']),
+      ...definedMcpServers
+        .filter((server) => server.transport === 'sse')
+        .map(({ name }) => ({
+          code: 'PS4002',
+          ruleName: 'target-compatibility',
+          message: `MCP server "${name}" uses transport "sse", which target "codex" does not support, and will be omitted.`,
+          suggestion: 'Use a streamable HTTP endpoint with transport "http".',
+          location: mcpServersBlock?.loc,
+        })),
+      ...getMcpFileCapabilityWarnings(
+        projectConfig.written,
+        this.name,
+        ['headers', 'env'],
+        mcpServersBlock?.loc
+      ),
+      ...projectConfig.skipped.map((name) => ({
+        code: 'PS4002',
+        ruleName: 'target-compatibility',
+        message: `MCP server "${name}" has no command or url and will be omitted.`,
+        suggestion: 'Add a command or url to the server in @mcpServers.',
+        location: mcpServersBlock?.loc,
+      })),
+      ...getAgentMcpCapabilityWarnings(targetedAst, mcpServersByAgent, this.name, [
+        'headers',
+        'env',
+      ]),
     ];
 
     if (extraFiles.length > 0) {

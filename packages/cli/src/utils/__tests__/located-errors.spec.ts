@@ -1,7 +1,7 @@
 import { stripVTControlCharacters } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ResolveError } from '@promptscript/core';
-import { locationOf, printError, printErrors } from '../located-errors.js';
+import { locationOf, messageWithCode, printError, printErrors } from '../located-errors.js';
 
 const LOCATION = { file: '/project/a.prs', line: 3, column: 5 };
 
@@ -26,9 +26,20 @@ describe('located errors', () => {
     printError(new ResolveError('Bad extension', LOCATION), { prefix: 'Inspect failed: ' });
 
     expect(lines).toEqual([
-      expect.stringContaining('✗ Inspect failed: Bad extension'),
+      expect.stringContaining('✗ Inspect failed: PS2000: Bad extension'),
       '    at /project/a.prs:3:5',
     ]);
+  });
+
+  it.each([
+    ['the code of a rule', { code: 'PS005', message: 'Blocked' }, 'PS005: Blocked'],
+    ['the code of a resolver error', new ResolveError('Missing'), 'PS2000: Missing'],
+    ['no code of the compiler for an unknown error', { code: 'PS0000', message: 'Bad' }, 'Bad'],
+    ['no code of Node.js', { code: 'ENOENT', message: 'Bad' }, 'Bad'],
+    ['no code which is not a text', { code: 5, message: 'Bad' }, 'Bad'],
+    ['a text as it is', 'Bad', 'Bad'],
+  ])('should put %s in front of the message', (_name, error, text) => {
+    expect(messageWithCode(error)).toBe(text);
   });
 
   it.each([
@@ -60,9 +71,9 @@ describe('located errors', () => {
     printError(new AggregateError(errors, 'One; Two'));
 
     expect(lines).toEqual([
-      expect.stringContaining('✗ One'),
+      expect.stringContaining('✗ PS2000: One'),
       '    at /project/a.prs:3:5',
-      expect.stringContaining('✗ Two'),
+      expect.stringContaining('✗ PS2000: Two'),
     ]);
   });
 

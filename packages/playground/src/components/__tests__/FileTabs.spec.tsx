@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
+import { LATEST_SYNTAX_VERSION } from '@promptscript/core';
 import { usePlaygroundStore } from '../../store';
 import { FileTabs } from '../FileTabs';
 import type { FileProvider } from '../../providers/file-provider';
@@ -11,6 +12,7 @@ describe('FileTabs', () => {
       openTabs: ['test.prs'],
       activeFile: 'test.prs',
       showFileTree: false,
+      saved: { 'test.prs': '@identity Test' },
     });
   });
 
@@ -19,7 +21,7 @@ describe('FileTabs', () => {
     const mockDeleteFile = vi.fn().mockResolvedValue(undefined);
     const mockProvider: FileProvider = {
       listFiles: vi.fn(),
-      readFile: vi.fn(),
+      readFile: vi.fn().mockResolvedValue('@identity Test'),
       writeFile: vi.fn(),
       createFile: mockCreateFile,
       deleteFile: mockDeleteFile,
@@ -39,10 +41,10 @@ describe('FileTabs', () => {
 
     // Wait for async provider calls to complete
     await vi.waitFor(() => {
-      expect(mockCreateFile).toHaveBeenCalledWith('renamed.prs', '@identity Test');
+      expect(mockDeleteFile).toHaveBeenCalledWith('test.prs');
     });
 
-    expect(mockDeleteFile).toHaveBeenCalledWith('test.prs');
+    expect(mockCreateFile).toHaveBeenCalledWith('renamed.prs', '@identity Test');
 
     // Verify store was also updated
     const state = usePlaygroundStore.getState();
@@ -69,7 +71,7 @@ describe('FileTabs', () => {
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const mockProvider: FileProvider = {
       listFiles: vi.fn(),
-      readFile: vi.fn(),
+      readFile: vi.fn().mockResolvedValue('@identity Test'),
       writeFile: vi.fn(),
       createFile: vi.fn().mockRejectedValue(new Error('Network error')),
       deleteFile: vi.fn(),
@@ -93,5 +95,24 @@ describe('FileTabs', () => {
     });
 
     consoleSpy.mockRestore();
+  });
+
+  it('leaves a further new file empty', () => {
+    render(<FileTabs />);
+
+    fireEvent.click(screen.getByTitle('Add new file'));
+
+    expect(usePlaygroundStore.getState().files[1]).toEqual({ path: 'new-file.prs', content: '' });
+  });
+
+  it('declares the latest syntax in the first new file', () => {
+    usePlaygroundStore.setState({ files: [], openTabs: [] });
+    render(<FileTabs />);
+
+    fireEvent.click(screen.getByTitle('Add new file'));
+
+    expect(usePlaygroundStore.getState().files[0]?.content).toContain(
+      `syntax: "${LATEST_SYNTAX_VERSION}"`
+    );
   });
 });
