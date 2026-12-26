@@ -155,18 +155,21 @@ async function compareOutput(
   pager.write(chalk.yellow(`~ ${outputPath} (modified)`));
   pager.write('');
 
+  // Normalize CRLF -> LF before stripping markers so marker removal doesn't leave extra blank lines.
+  const existingNorm = existingContent.replace(/\r\n/g, '\n');
+  const plannedNorm = plannedContent.replace(/\r\n/g, '\n');
+  const lineEndingsDiffer =
+    (existingContent !== plannedContent && existingNorm === plannedNorm) ||
+    existingContent.includes('\r\n') !== plannedContent.includes('\r\n');
   // Markers are noise in the diff, unless they are all that differs.
-  const stripped = [stripMarkers(existingContent), stripMarkers(plannedContent)] as const;
+  const stripped = [stripMarkers(existingNorm), stripMarkers(plannedNorm)] as const;
   const [before, after] =
-    stripped[0] === stripped[1] ? [existingContent, plannedContent] : stripped;
-  // Normalize CRLF -> LF for line comparison so line-ending differences don't mark every line changed.
-  const beforeNorm = before.replace(/\r\n/g, '\n');
-  const afterNorm = after.replace(/\r\n/g, '\n');
-  if (before.includes('\r\n') !== after.includes('\r\n')) {
+    stripped[0] === stripped[1] ? [existingNorm, plannedNorm] : stripped;
+  if (lineEndingsDiffer) {
     pager.write(chalk.gray('  (line endings differ: CRLF vs LF)'));
   }
-  if (beforeNorm !== afterNorm) {
-    printSimpleDiff(beforeNorm.split('\n'), afterNorm.split('\n'), showFull, pager);
+  if (before !== after) {
+    printSimpleDiff(before.split('\n'), after.split('\n'), showFull, pager);
   }
   pager.write('');
 
