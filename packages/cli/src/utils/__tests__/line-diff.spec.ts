@@ -54,6 +54,16 @@ describe('diffLines', () => {
     ]);
   });
 
+  it('falls back to removed then added lines beyond the edit-distance cap', () => {
+    const existing = Array.from({ length: 2001 }, (_, i) => `old ${i}`);
+    const added = Array.from({ length: 2001 }, (_, i) => `new ${i}`);
+    const result = diffLines(existing, added);
+    expect(result).toHaveLength(4002);
+    expect(result.slice(0, 2001).every((e) => e.kind === 'removed')).toBe(true);
+    expect(result.slice(2001).every((e) => e.kind === 'added')).toBe(true);
+    expect(new Set(result.map((e) => e.line)).size).toBe(4002);
+  });
+
   it('keeps repeated lines matched by position in the sequence', () => {
     expect(diffLines(['x', 'a', 'x'], ['x', 'x', 'a', 'x'])).toEqual([
       { kind: 'added', line: 'x' },

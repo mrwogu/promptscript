@@ -45,6 +45,29 @@ function trimCommon(
  * MAX_EDIT_DISTANCE. Memory is O(D^2) in the edit distance D, not O(N*M) in
  * the file sizes, so sparse edits in long files stay cheap.
  */
+function myersStep(
+  v: Int32Array,
+  offset: number,
+  k: number,
+  d: number,
+  existing: string[],
+  added: string[]
+): number {
+  let x: number;
+  if (k === -d || (k !== d && (v[offset + k - 1] ?? 0) < (v[offset + k + 1] ?? 0))) {
+    x = v[offset + k + 1] ?? 0;
+  } else {
+    x = (v[offset + k - 1] ?? 0) + 1;
+  }
+  let y = x - k;
+  while (x < existing.length && y < added.length && existing[x] === added[y]) {
+    x++;
+    y++;
+  }
+  v[offset + k] = x;
+  return x;
+}
+
 function myersTrace(
   existing: string[],
   added: string[]
@@ -57,19 +80,8 @@ function myersTrace(
   for (let d = 0; d <= Math.min(max, MAX_EDIT_DISTANCE); d++) {
     trace.push(v.slice(offset - d, offset + d + 1));
     for (let k = -d; k <= d; k += 2) {
-      let x: number;
-      if (k === -d || (k !== d && (v[offset + k - 1] ?? 0) < (v[offset + k + 1] ?? 0))) {
-        x = v[offset + k + 1] ?? 0;
-      } else {
-        x = (v[offset + k - 1] ?? 0) + 1;
-      }
-      let y = x - k;
-      while (x < existing.length && y < added.length && existing[x] === added[y]) {
-        x++;
-        y++;
-      }
-      v[offset + k] = x;
-      if (x >= existing.length && y >= added.length) {
+      const x = myersStep(v, offset, k, d, existing, added);
+      if (x >= existing.length && x - k >= added.length) {
         return { trace, distance: d };
       }
     }
