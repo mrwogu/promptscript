@@ -247,6 +247,10 @@ const TEXT_REFERENCE = /\$\{([A-Za-z_]\w*)(?::-[^}]*)?\}/g;
 /** `$NAME` as a whole value, also after a scheme such as `Bearer` or a flag. */
 const BARE_REFERENCE = /^(?:\w+ |--?[\w-]+=)?\$([A-Za-z_]\w*)$/;
 
+/** `${{ secrets.NAME }}` and `${{ vars.NAME }}`. */
+const ACTIONS_REFERENCE = /\$\{\{\s*(?:secrets|vars)\.([A-Za-z_]\w*)\s*\}\}/g;
+const CODEX_ENV_REFERENCE = /\$\{|^\$[A-Z_][A-Z0-9_]*$/;
+
 const IGNORED_DISABLED_SERVER =
   'The server is written as disabled, which current Codex does not apply from an agent file. The agent gets the MCP servers of the session.';
 
@@ -271,8 +275,8 @@ function describeTextReferences(
     );
   const warnings = Object.entries(env)
     // The key of the same name is forwarded through env_vars
-    .filter(([key, value]) => value !== `\${${key}}` && BRACED_REFERENCE.test(value))
-    .map(([key]) => warn(`env "${key}"`, 'Use { fromEnv: "NAME" }.'));
+    .filter(([key, value]) => value !== `\${${key}}` && CODEX_ENV_REFERENCE.test(value))
+    .map(([key]) => warn(`env "${key}"`, 'Use { fromEnv: "NAME" } with the name of the env key.'));
   if (command.some((part) => BRACED_REFERENCE.test(part))) {
     warnings.push(
       warn(
@@ -410,7 +414,9 @@ function isPassedByGitHub(variable: string): boolean {
 
 /** Whether a text has a reference to a variable which GitHub does not pass on. */
 function hasUnpassedReference(text: string): boolean {
-  const names = [...text.matchAll(TEXT_REFERENCE)].map(([, name]) => name!);
+  const names = [TEXT_REFERENCE, ACTIONS_REFERENCE].flatMap((pattern) =>
+    [...text.matchAll(pattern)].map(([, name]) => name!)
+  );
   const bare = BARE_REFERENCE.exec(text)?.[1];
   return [...names, ...(bare === undefined ? [] : [bare])].some((name) => !isPassedByGitHub(name));
 }

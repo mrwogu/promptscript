@@ -153,7 +153,7 @@ describe('Codex MCP servers in .codex/config.toml', () => {
     });
 
     expect(output.warnings?.map((w) => `${w.code} ${w.message} ${w.suggestion}`)).toEqual([
-      'PS4002 MCP server "s" env "A" has a variable reference which target "codex" does not expand. Codex sends it as text. Use { fromEnv: "NAME" }.',
+      'PS4002 MCP server "s" env "A" has a variable reference which target "codex" does not expand. Codex sends it as text. Use { fromEnv: "NAME" } with the name of the env key.',
       'PS4002 MCP server "s" command has a variable reference which target "codex" does not expand. Codex sends it as text. Pass the variable with { fromEnv: "NAME" } in env and let the server read it.',
     ]);
   });

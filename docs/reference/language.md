@@ -1733,7 +1733,9 @@ Defines project-local MCP (Model Context Protocol) server configurations. Requir
 `headers` must be an object with quoted strings, and `enabledTools` and `disabledTools` lists of quoted strings.
 
 Plaintext values are rejected for secret-bearing environment keys. A reference,
-such as `"${API_TOKEN}"`, is no plaintext value and is written as it is. Use
+such as `"${API_TOKEN}"` or `"Bearer ${API_TOKEN}"`, is no plaintext value and
+is written as it is, when it is the whole value. A default, as in
+`"${API_TOKEN:-abc}"`, counts as plaintext. Use
 `{ fromEnv: "NAME" }` to read a variable when the server starts. PromptScript
 writes the reference form of the file and reads no environment variable:
 
