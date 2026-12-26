@@ -3797,6 +3797,37 @@ describe('addMarkerToOutput edge cases', () => {
   });
 });
 
+describe('marker of a TOML file', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('is not added when the first line has it already', async () => {
+    const content =
+      '# promptscript-generated: static | source: a.prs | target: openhands\nkey = 1\n';
+    mockResolve.mockResolvedValue(createResolveSuccess(createTestProgram()));
+    mockValidate.mockReturnValue(createValidationSuccess());
+    const formatter: Formatter = {
+      name: 'toml-formatter',
+      outputPath: '.openhands/mcp_config.toml',
+      description: 'TOML output formatter',
+      defaultConvention: 'markdown',
+      format: vi.fn(() => ({ path: '.openhands/mcp_config.toml', content })),
+      getSkillBasePath: () => null,
+      getSkillFileName: () => null,
+      referencesMode: () => 'none' as const,
+    };
+    const compiler = new Compiler({
+      resolver: { registryPath: '/registry' },
+      formatters: [formatter],
+    });
+
+    const result = await compiler.compile('./test.prs');
+
+    expect(result.outputs.get('.openhands/mcp_config.toml')?.content).toBe(content);
+  });
+});
+
 describe('marker modes', () => {
   function skillFormatter(): Formatter {
     return {
