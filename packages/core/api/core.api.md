@@ -3024,6 +3024,9 @@ export function isKnownSyntaxVersion(version: string): boolean;
 export function isKnownTarget(name: string): name is KnownTarget;
 
 // @internal
+export function isMarkedTomlPath(path: string): boolean;
+
+// @internal
 export function isMixedContentNode(node: ObjectValueNode): boolean;
 
 // @internal
@@ -3040,6 +3043,9 @@ export function isPathTokenName(name: string): boolean;
 
 // @internal
 export function isPlainObject(val: unknown): val is Record<string, unknown>;
+
+// @internal
+export function isPlainRulesPath(path: string): boolean;
 
 // @internal
 export function isPortableHookInterpreter(value: string): value is PortableHookInterpreter;
