@@ -463,7 +463,7 @@ export function getOutdatedChanges(report: CompilationDiffReport): CompilationDi
 export async function createDiffOwnershipCheck(
   options: Pick<
     BuildCompilationDiffOptions,
-    'outputs' | 'skillSources' | 'keepsManifest' | 'header'
+    'outputs' | 'skillSources' | 'keepsManifest' | 'markers' | 'header'
   >,
   outputRoot: string,
   manifest: GeneratedManifest | undefined
@@ -474,7 +474,7 @@ export async function createDiffOwnershipCheck(
     outputRoot,
     manifest && (await withoutReplacedSources(manifest, sources, outputRoot)),
     options.keepsManifest,
-    options.header
+    options
   );
 }
 

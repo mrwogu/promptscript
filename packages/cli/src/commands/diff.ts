@@ -481,6 +481,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         outputs,
         skillSources: { read: skills.read, inline: skills.inline(), from: skills.from },
         keepsManifest: config.output?.manifest === true || config.output?.markers === 'none',
+        markers: config.output?.markers,
         header: config.output?.header,
       },
       outputRoot,
