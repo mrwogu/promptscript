@@ -1060,6 +1060,8 @@ prs serve --read-only
 
 **File discovery:** The server scans only the source directory (`.promptscript/` by default, or the directory from `input.entry` in your `promptscript.yaml`) and config files - not the entire repository.
 
+**Order of changes:** The playground sends the changes of a file one after another. Until the project is loaded, it changes no file on the disk. Disconnect drops the changes which still wait.
+
 **API endpoints** (used by the playground):
 
 | Endpoint       | Method              | Description                                                          |

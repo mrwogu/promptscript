@@ -1,10 +1,11 @@
 import { usePlaygroundStore } from '../store';
-import { FileChangeError, type ChangeFailure } from '../providers/file-provider';
+import { FileChangeError, isClosed, type ChangeFailure } from '../providers/file-provider';
 
 const REASONS: Record<ChangeFailure, (detail: string) => string> = {
   unreachable: () => 'The server is not reachable.',
   'read-only': () => 'The server runs in read-only mode.',
   refused: (detail) => `The server refused the file: ${detail}.`,
+  missing: () => 'The file is not on the disk.',
   failed: (detail) => `The request failed: ${detail}.`,
 };
 
@@ -21,6 +22,8 @@ export function reportFailure(
   error: unknown,
   consequence: string
 ): void {
+  // The page has moved on, what an ended connection says does not concern it
+  if (isClosed(error)) return;
   console.error(`Failed to sync ${action} to server:`, error);
   usePlaygroundStore
     .getState()

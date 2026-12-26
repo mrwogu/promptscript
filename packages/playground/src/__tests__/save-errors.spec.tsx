@@ -18,6 +18,7 @@ type Answer = 'ok' | 'down' | 'blocked' | { status: number; error?: string };
 let answers: Partial<Record<string, Answer>>;
 let mode: 'readwrite' | 'readonly';
 let requests: string[];
+let onDisk: Set<string>;
 
 function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = String(input);
@@ -29,7 +30,12 @@ function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Respon
   if (url.endsWith('/api/files')) {
     return Promise.resolve(Response.json({ files: [{ path: 'a.prs' }, { path: 'b.prs' }] }));
   }
-  if (method === 'GET') return Promise.resolve(Response.json({ content: 'on disk' }));
+  if (method === 'GET') {
+    const found = onDisk.has(url.split('/api/files/')[1]!);
+    return Promise.resolve(
+      found ? Response.json({ content: 'on disk' }) : new Response('{}', { status: 404 })
+    );
+  }
 
   requests.push(`${method} ${url.split('/api/files/')[1]}`);
   const answer = answers[method] ?? 'ok';
@@ -68,6 +74,7 @@ describe('failed changes with prs serve', () => {
     answers = {};
     mode = 'readwrite';
     requests = [];
+    onDisk = new Set(['a.prs', 'b.prs']);
     usePlaygroundStore.setState(initial, true);
     vi.spyOn(globalThis, 'fetch').mockImplementation(fakeFetch);
     vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -258,23 +265,10 @@ describe('failed changes with prs serve', () => {
     expect(requests).toEqual([]);
   });
 
-  it('keeps the text of the old file when the files of the disk are not known', async () => {
-    usePlaygroundStore.getState().setFiles([{ path: 'a.prs', content: 'text' }]);
-    answers = { DELETE: { status: 500, error: 'Unlink failed' } };
-    const { result } = renderHook(() => useFileActions(provider));
-
-    act(() => void result.current.renameFile('a.prs', 'c.prs'));
-    await settle();
-
-    expect(store().files).toEqual([
-      { path: 'c.prs', content: 'text' },
-      { path: 'a.prs', content: 'text' },
-    ]);
-  });
-
   it('follows the changes which the server reports', async () => {
     await connect();
     const report = onFileEvent.mock.lastCall![0] as (event: object) => Promise<void>;
+    onDisk = new Set(['a.prs', 'c.prs']);
 
     await act(() => report({ type: 'file:created', path: 'c.prs' }));
     await act(() => report({ type: 'file:changed', path: 'a.prs' }));

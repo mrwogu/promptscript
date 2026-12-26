@@ -26,11 +26,20 @@ async function errorText(res: Response): Promise<string> {
 export class LocalFileProvider implements FileProvider {
   private baseUrl: string;
   readonly isReadOnly: boolean;
+  private readonly ending = new AbortController();
 
   constructor(serverHost: string, readOnly: boolean = false) {
     const protocol = serverHost.endsWith(':443') ? 'https' : 'http';
     this.baseUrl = `${protocol}://${serverHost}`;
     this.isReadOnly = readOnly;
+  }
+
+  get isClosed(): boolean {
+    return this.ending.signal.aborted;
+  }
+
+  close(): void {
+    this.ending.abort();
   }
 
   async listFiles(): Promise<FileListEntry[]> {
@@ -42,8 +51,12 @@ export class LocalFileProvider implements FileProvider {
 
   async readFile(path: string): Promise<string> {
     const res = await fetch(`${this.baseUrl}/api/files/${encodePath(path)}`);
+    if (res.status === 404) {
+      throw new FileChangeError('Failed to read file: not found', 'missing', 'File not found');
+    }
     if (!res.ok) throw new Error(`Failed to read file: ${res.statusText}`);
     const data = (await res.json()) as { content: string };
+    this.ending.signal.throwIfAborted();
     return data.content;
   }
 
@@ -80,13 +93,17 @@ export class LocalFileProvider implements FileProvider {
     } catch {
       // The browser gives no reason, so ask the server whether it is there at all
       const mode = await this.fetchMode();
+      this.ending.signal.throwIfAborted();
       if (mode === null) throw fail('unreachable', 'no answer');
       if (mode === 'readonly') throw fail('read-only', 'Read-only mode');
       throw fail('failed', 'the browser blocked the request');
     }
+    this.ending.signal.throwIfAborted();
     if (res.ok) return;
 
     const detail = await errorText(res);
+    this.ending.signal.throwIfAborted();
+    if (res.status === 404) throw fail('missing', detail);
     if (res.status !== 403) throw fail('failed', detail);
     throw fail(detail === 'Read-only mode' ? 'read-only' : 'refused', detail);
   }

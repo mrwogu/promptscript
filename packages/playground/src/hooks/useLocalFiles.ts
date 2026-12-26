@@ -1,8 +1,9 @@
-import { useEffect, useRef, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import type { KnownTarget } from '@promptscript/core';
 import { DEFAULT_CONFIG, usePlaygroundStore, type PlaygroundConfig } from '../store';
 import { LocalFileProvider, type ProjectConfig } from '../providers/local-file-provider';
 import { FileChangeError } from '../providers/file-provider';
+import { queued, readDisk } from '../utils/disk-sync';
 import { reportFailure } from '../utils/save-error';
 import type { FileWatchEvent } from './types';
 
@@ -75,6 +76,24 @@ export function applyProjectConfig(
   return config;
 }
 
+/** Take over what the disk holds for a file which the server reported. */
+async function refresh(provider: LocalFileProvider, host: string, path: string): Promise<void> {
+  const disk = await readDisk(provider, path);
+  const { files, saved, addFile, setServer, deleteFile, markSaved } = usePlaygroundStore.getState();
+  if (!saved) return;
+  const isShown = files.some((f) => f.path === path);
+  // A change of this page comes back as an event. Text which was typed since then stays,
+  // and so does a file which the page could not write.
+  if (isShown && (disk === saved[path] || !Object.hasOwn(saved, path))) return;
+  if (disk === null) {
+    deleteFile(path);
+  } else {
+    addFile(path, disk);
+    setServer(host);
+  }
+  markSaved(path, disk);
+}
+
 interface UseLocalFilesResult {
   saveFile: (path: string, content: string) => Promise<void>;
   provider: LocalFileProvider | null;
@@ -89,24 +108,24 @@ export function useLocalFiles(
   const setEnvVars = usePlaygroundStore((s) => s.setEnvVars);
   const setConfig = usePlaygroundStore((s) => s.setConfig);
   const setActiveFormatter = usePlaygroundStore((s) => s.setActiveFormatter);
-  const updateFile = usePlaygroundStore((s) => s.updateFile);
-  const addFile = usePlaygroundStore((s) => s.addFile);
-  const deleteFile = usePlaygroundStore((s) => s.deleteFile);
-
   const setSaved = usePlaygroundStore((s) => s.setSaved);
-  const markSaved = usePlaygroundStore((s) => s.markSaved);
 
   const providerRef = useRef<LocalFileProvider | null>(null);
-  const recentSavesRef = useRef<Set<string>>(new Set());
+  // For the components, which have to render again with the new connection
+  const [current, setCurrent] = useState<LocalFileProvider | null>(null);
+  // Changes which the server reports wait until the files are here
+  const loadedRef = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     if (!serverHost) {
       providerRef.current = null;
+      setCurrent(null);
       return;
     }
 
     const provider = new LocalFileProvider(serverHost);
     providerRef.current = provider;
+    setCurrent(provider);
     // Settings of another project, maybe with secrets, must not stay for this one
     const other = usePlaygroundStore.getState().server !== serverHost;
     setSaved(null);
@@ -130,7 +149,7 @@ export function useLocalFiles(
         }
         setSaved(Object.fromEntries(files.map((f) => [f.path, f.content])));
       } catch (err) {
-        console.error('Failed to load files from server:', err);
+        if (!provider.isClosed) console.error('Failed to load files from server:', err);
       }
     };
 
@@ -161,45 +180,26 @@ export function useLocalFiles(
       }
     };
 
-    loadFiles();
+    loadedRef.current = loadFiles();
     loadConfig();
+
+    return () => provider.close();
   }, [serverHost, setFiles, setServer, setEnvVars, setConfig, setActiveFormatter, setSaved]);
 
   useEffect(() => {
     onFileEvent(async (event: FileWatchEvent) => {
-      // Only `.prs` files are sources, as on load. The server reports the project config too.
-      if (!event.path.endsWith('.prs') || recentSavesRef.current.has(event.path)) {
-        return;
-      }
-
       const provider = providerRef.current;
-      if (!provider) return;
+      // Only `.prs` files are sources, as on load. The server reports the project config too.
+      if (!provider || !serverHost || !event.path.endsWith('.prs')) return;
 
+      await loadedRef.current;
       try {
-        switch (event.type) {
-          case 'file:changed': {
-            const content = await provider.readFile(event.path);
-            updateFile(event.path, content);
-            markSaved(event.path, content);
-            break;
-          }
-          case 'file:created': {
-            const content = await provider.readFile(event.path);
-            addFile(event.path, content);
-            setServer(serverHost);
-            markSaved(event.path, content);
-            break;
-          }
-          case 'file:deleted':
-            deleteFile(event.path);
-            markSaved(event.path, null);
-            break;
-        }
+        await queued(provider, [event.path], () => refresh(provider, serverHost, event.path));
       } catch (err) {
-        console.error('Failed to load files from server:', err);
+        if (!provider.isClosed) console.error('Failed to load files from server:', err);
       }
     });
-  }, [serverHost, onFileEvent, updateFile, addFile, setServer, deleteFile, markSaved]);
+  }, [serverHost, onFileEvent]);
 
   const saveFile = useCallback(async (path: string, content: string): Promise<void> => {
     const provider = providerRef.current;
@@ -213,17 +213,23 @@ export function useLocalFiles(
       return;
     }
 
-    recentSavesRef.current.add(path);
-    setTimeout(() => recentSavesRef.current.delete(path), 1000);
+    if (!saved) {
+      setFileError(path, `${path} was not saved. The project is not loaded.`);
+      return;
+    }
 
     setFileError(path, null);
     try {
-      await provider.writeFile(path, content);
-      markSaved(path, content);
+      await queued(provider, [path], async () => {
+        // A rename which was refused or a delete took the name away while the save waited
+        if (!usePlaygroundStore.getState().files.some((f) => f.path === path)) return;
+        await provider.writeFile(path, content);
+        markSaved(path, content);
+      });
     } catch (err) {
       failed(err);
     }
   }, []);
 
-  return { saveFile, provider: providerRef.current };
+  return { saveFile, provider: current };
 }

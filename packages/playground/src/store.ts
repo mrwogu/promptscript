@@ -318,8 +318,10 @@ export const usePlaygroundStore = create<PlaygroundState>((set, get) => ({
   restoreFile: (removed) =>
     set((state) => {
       const deleted = removed ?? state.deleted;
+      // Undo of a newer deletion stays possible
+      const rest = deleted === state.deleted ? null : state.deleted;
       if (!deleted || state.files.some((f) => f.path === deleted.file.path)) {
-        return { deleted: null };
+        return { deleted: rest };
       }
       const files = [...state.files];
       files.splice(deleted.index, 0, deleted.file);
@@ -328,7 +330,7 @@ export const usePlaygroundStore = create<PlaygroundState>((set, get) => ({
         openTabs: [...state.openTabs, deleted.file.path],
         activeFile: deleted.file.path,
         entryFile: deleted.wasEntry ? deleted.file.path : state.entryFile,
-        deleted: null,
+        deleted: rest,
       };
     }),
 
