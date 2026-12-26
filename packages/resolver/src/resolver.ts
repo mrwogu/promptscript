@@ -984,6 +984,9 @@ export class Resolver {
       );
       if (complete.every(Boolean)) return;
     }
+    this.logger.verbose(
+      `Registry cache of ${redactRepoUrl(repoUrl)} still lacks files of ${folders.join(', ')} after ${MAX_WIDENINGS} attempts.`
+    );
   }
 
   private async resolveWithContext(

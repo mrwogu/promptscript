@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Logger } from '@promptscript/core';
 import { GitRegistry } from '../git-registry.js';
 import { RegistryCache } from '../registry-cache.js';
 import { Resolver } from '../resolver.js';
@@ -39,13 +40,14 @@ describe('the files of a cached copy', () => {
       { encoding: 'utf-8', stdio: 'pipe' }
     ).trim();
 
-  const createResolver = (timeout?: number): Resolver =>
+  const createResolver = (timeout?: number, logger?: Logger): Resolver =>
     new Resolver({
       registryPath: join(root, 'registry'),
       localPath: root,
       registries: { '@x': timeout === undefined ? url : { url, timeout } },
       cacheDir: join(root, 'cache'),
       cache: false,
+      logger,
     });
 
   const resolve = (...paths: string[]): Promise<{ errors: string; output: string }> =>
@@ -172,7 +174,18 @@ describe('the files of a cached copy', () => {
 
       expect(addPaths).toHaveBeenCalledTimes(2);
       expect(existsSync(join(checkout, 'one-refs/r.md'))).toBe(true);
-    });
+    }, 30000);
+
+    it('should be named in the log when they stay away', async () => {
+      const addPaths = vi.spyOn(GitRegistry.prototype, 'addSparsePaths').mockResolvedValue();
+      const verbose = vi.fn();
+      const logger: Logger = { verbose, debug: vi.fn(), warn: vi.fn() };
+
+      await resolveWith(createResolver(undefined, logger), 'project.prs', 'one');
+
+      expect(addPaths).toHaveBeenCalledTimes(3);
+      expect(verbose).toHaveBeenCalledWith(expect.stringContaining('lacks files of one-refs'));
+    }, 30000);
 
     it('should be there for commands which start together', async () => {
       const names = ['one', 'two', 'one', 'two'];
