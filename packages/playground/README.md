@@ -42,6 +42,13 @@ language. The file tree shows when there is more than one file. Rename and delet
 a deleted file has an Undo button. On a connected `prs serve` the change goes to disk, and delete
 asks first. A shared link opens and compiles its entry file.
 
+Changes of a file reach `prs serve` in the order in which you make them, also after `Disconnect`. A
+text which is not on the disk then keeps its unsaved mark, and the page asks before it replaces it
+or closes. When a change fails, a message says what is on the disk.
+
+`?server=` and the connect field take a host name or an IP address with an optional port, such as
+`localhost:3000` or `[::1]:3000`. The page sends nothing to any other value.
+
 ## Links and Local Copy
 
 The state is in the fragment of the address (`#s=`), so it is not sent to the server and a large
