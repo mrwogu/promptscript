@@ -53,8 +53,52 @@ describe('blockFrontmatter', () => {
     ['an empty mapping', '# before\n{} # after\n... # end', '# before\n# after\n# end'],
     ['a key with dots before an end marker', '...a: x\r\n...\r\n', '...a: x'],
     ['an end marker', 'name: s\r\ntools:  [a,  b]\r\n...', 'name: s\r\ntools:  [a,  b]'],
+    [
+      'a keep-chomped scalar before an end marker (LF)',
+      'name: s\nnotes: |+\n  text\n\n...',
+      'name: s\nnotes: |+\n  text\n\n',
+    ],
+    [
+      'a keep-chomped scalar before an end marker (CRLF)',
+      'name: s\r\nnotes: |+\r\n  text\r\n\r\n...\r\n',
+      'name: s\r\nnotes: |+\r\n  text\r\n\r\n',
+    ],
+    [
+      'a keep-chomped scalar with a single trailing newline before an end marker',
+      'name: s\nnotes: |+\n  text\n...',
+      'name: s\nnotes: |+\n  text',
+    ],
+    ['a comment line after an end marker', 'name: s\n...\n# trailing', 'name: s\n# trailing'],
+    [
+      'YAML 1.1 scalars when dropping the directive',
+      '%YAML 1.1\n--- { name: s, description: d, b1: yes, b2: off, qs: "yes", oct: 010, f: 1:30, i: 9007199254740993 }',
+      'name: s\ndescription: d\nb1: true\nb2: false\nqs: "yes"\noct: 8\nf: 90\ni: 9007199254740993',
+    ],
   ])('should write one field per line for %s', (_name, raw, expected) => {
     expect(blockFrontmatter(raw)).toBe(expected);
+  });
+
+  it('should preserve keep-chomped trailing newlines when written into SKILL.md (LF & CRLF)', () => {
+    for (const raw of [
+      'name: s\ndescription: d\nnotes: |+\n  text\n\n...',
+      'name: s\r\ndescription: d\r\nnotes: |+\r\n  text\r\n\r\n...\r\n',
+    ]) {
+      expect(writtenFields(new CodexFormatter(), { __rawFrontmatter: raw }), raw).toEqual({
+        name: 's',
+        description: 'd',
+        notes: 'text\n\n',
+      });
+    }
+  });
+
+  it('should preserve YAML 1.1 boolean values when written for claude', () => {
+    const raw = '%YAML 1.1\n--- { name: s, description: d, custom: yes, quoted: "yes" }';
+    expect(writtenFields(new ClaudeFormatter(), { __rawFrontmatter: raw })).toEqual({
+      name: 's',
+      description: 'd',
+      custom: true,
+      quoted: 'yes',
+    });
   });
 
   it('should ignore a value which is no text', () => {
