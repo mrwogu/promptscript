@@ -37,6 +37,32 @@ describe('the shared merge rules of a skill', () => {
     expect(deepMerge({ list: base }, { list: incoming })).toEqual({ list: merged });
   });
 
+  it('compares two texts of a list without the place where they are written', () => {
+    const other = { file: 'y.prs', line: 9, column: 5 };
+    const text = (value: string, place = loc) => ({ type: 'TextContent', value, loc: place });
+    const variable = (name: string, place = loc) => ({
+      type: 'TemplateExpression',
+      name,
+      loc: place,
+    });
+    const base: unknown[] = [text('Grep'), { k: text('v') }, variable('tool')];
+    const incoming = [
+      text('Grep', other),
+      { k: text('v', other) },
+      variable('tool', other),
+      text('Glob', other),
+      // A text in quotes and a map of an author stay values of their own.
+      'Grep',
+      { type: 'TextContent', value: 'Grep' },
+      { value: 'Grep', loc },
+      { value: 'Grep', loc: other },
+    ];
+    const merged = [...base, ...incoming.slice(3)];
+
+    expect(uniqueConcat(base, incoming)).toEqual(merged);
+    expect(deepMerge({ list: base }, { list: incoming })).toEqual({ list: merged });
+  });
+
   it('does not share the values of a list with its sources', () => {
     const item = { k: 1 };
 

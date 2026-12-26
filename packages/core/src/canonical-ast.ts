@@ -45,7 +45,7 @@ import type {
 } from './types/index.js';
 import { TEXT_PARTS } from './types/source.js';
 import type { SyntaxFeatureUsage } from './syntax-versions.js';
-import { deepClone, itemsPartIndex } from './utils/index.js';
+import { deepClone, equalityKey, itemsPartIndex } from './utils/index.js';
 import { isFilledMap } from './utils/items-list.js';
 import { isSourceLocation } from './utils/source-location.js';
 import { selectPresentationEntries } from './presentation.js';
@@ -1117,12 +1117,12 @@ function withLocalElements<T extends EntryNode>(
     others
       .filter((entry) => entry.value.loc.file === file)
       .reverse()
-      .map((entry) => [JSON.stringify(valueNodeToValue(entry.value)), entry])
+      .map((entry) => [equalityKey(valueNodeToValue(entry.value)), entry])
   );
   if (local.size === 0) return [...entries];
   return entries.map((entry) => {
     if (entry.value.loc.file === file) return entry;
-    return local.get(JSON.stringify(valueNodeToValue(entry.value))) ?? entry;
+    return local.get(equalityKey(valueNodeToValue(entry.value))) ?? entry;
   });
 }
 
@@ -1915,7 +1915,7 @@ function withRootEntries(
   );
   if (hasOwnField || !base.entries.some((entry) => entry.type === 'ListEntry')) return base;
 
-  const keyOf = (entry: ListEntry): string => JSON.stringify(valueNodeToValue(entry.value));
+  const keyOf = (entry: ListEntry): string => equalityKey(valueNodeToValue(entry.value));
   const added = new Map(
     incoming.entries
       .filter((entry): entry is ListEntry => entry.type === 'ListEntry')

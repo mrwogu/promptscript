@@ -75,6 +75,25 @@ describe('a value which both files have keeps the line of the local file', () =>
   });
 
   it.each([
+    ['a list of texts', 'list: ["""both"""]'],
+    ['a nested list of texts', 'n: { list: ["""both"""] }'],
+    ['a list of maps with a text', 'list: [{ k: """both""" }]'],
+  ])('once in %s', async (_name, field) => {
+    const block = `@standards {\n${field}\n}\n`;
+
+    for (const syntax of SYNTAXES) {
+      for (const statement of ['@use ./base', '@inherit ./base']) {
+        const files = { 'base.prs': block };
+        const after = await places({ ...files, 'project.prs': `${block}${statement}\n` }, syntax);
+        const before = await places({ ...files, 'project.prs': `${statement}\n${block}` }, syntax);
+
+        expect(after).toEqual(['both project.prs:3']);
+        expect(before).toEqual(['both project.prs:4']);
+      }
+    }
+  });
+
+  it.each([
     ['a plain value', 'k: "both"'],
     ['a text', 'k: """both"""'],
     ['a nested value', 'k: { deep: { k: "both" } }'],

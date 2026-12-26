@@ -417,6 +417,19 @@ export function uniqueConcat<T>(base: readonly T[], incoming: readonly T[]): T[]
 }
 
 /**
+ * What a value holds, as a text to compare it with another one. The place where a text, a map
+ * with a text or a placeholder is written does not count, at any depth.
+ *
+ * @internal Shared by the merges of the resolvers.
+ */
+export function equalityKey(value: unknown): string {
+  // A node stays unlike a map of an author with the same fields, which has no `loc`.
+  return JSON.stringify(value, (_key, nested: unknown) =>
+    isParserNode(nested) ? { ...nested, loc: null } : nested
+  );
+}
+
+/**
  * Deduplicate an array while preserving order.
  */
 function deduplicateArray<T>(arr: readonly T[]): T[] {
@@ -424,7 +437,7 @@ function deduplicateArray<T>(arr: readonly T[]): T[] {
   const result: T[] = [];
 
   for (const item of arr) {
-    const key = `${typeof item}:${JSON.stringify(item)}`;
+    const key = `${typeof item}:${equalityKey(item)}`;
     if (!seen.has(key)) {
       seen.add(key);
       result.push(item);

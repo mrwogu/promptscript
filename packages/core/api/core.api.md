@@ -761,6 +761,9 @@ export function entriesFirst(entries: readonly Value[], field: Value | undefined
 // @public (undocumented)
 export type EnvironmentVariableProvider = (name: string) => string | undefined;
 
+// @internal
+export function equalityKey(value: unknown): string;
+
 // @public
 export enum ErrorCode {
     // (undocumented)
