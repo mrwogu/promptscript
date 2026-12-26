@@ -224,7 +224,7 @@ function createDefaultTargets(): Record<KnownTarget, TargetSettings> {
   return targets;
 }
 
-export const DEFAULT_FORMATTER: FormatterName = 'github';
+export const DEFAULT_FORMATTER: KnownTarget = 'github';
 
 export const DEFAULT_CONFIG: PlaygroundConfig = {
   targets: createDefaultTargets(),

@@ -1,10 +1,6 @@
 import { useEffect, useRef, useCallback } from 'react';
-import {
-  DEFAULT_CONFIG,
-  usePlaygroundStore,
-  type FormatterName,
-  type PlaygroundConfig,
-} from '../store';
+import type { KnownTarget } from '@promptscript/core';
+import { DEFAULT_CONFIG, usePlaygroundStore, type PlaygroundConfig } from '../store';
 import { LocalFileProvider, type ProjectConfig } from '../providers/local-file-provider';
 import type { FileWatchEvent } from './types';
 
@@ -21,14 +17,14 @@ export function applyProjectConfig(
   if (projectConfig.targets && projectConfig.targets.length > 0) {
     // Start with all targets disabled
     const targets = { ...config.targets };
-    for (const key of Object.keys(targets) as FormatterName[]) {
+    for (const key of Object.keys(targets) as KnownTarget[]) {
       targets[key] = { ...targets[key], enabled: false };
     }
 
     // Enable targets from config
     for (const entry of projectConfig.targets) {
       if (typeof entry === 'string') {
-        const name = entry as FormatterName;
+        const name = entry as KnownTarget;
         if (targets[name]) {
           targets[name] = {
             ...targets[name],
@@ -38,7 +34,7 @@ export function applyProjectConfig(
         }
       } else {
         for (const [name, settings] of Object.entries(entry)) {
-          const key = name as FormatterName;
+          const key = name as KnownTarget;
           if (targets[key]) {
             targets[key] = {
               ...targets[key],
@@ -147,7 +143,7 @@ export function useLocalFiles(
 
           // Set active formatter to first enabled target
           const firstEnabled = (
-            Object.entries(newConfig.targets) as [FormatterName, { enabled: boolean }][]
+            Object.entries(newConfig.targets) as [KnownTarget, { enabled: boolean }][]
           ).find(([, s]) => s.enabled);
           if (firstEnabled) {
             setActiveFormatter(firstEnabled[0]);
