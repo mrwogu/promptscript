@@ -1404,6 +1404,12 @@ export interface FormattingConfig {
 // @internal
 export function formatVersion(version: SemVer): string;
 
+// @internal
+export function frontmatterField(field: Record<string, Value>): Record<string, unknown>;
+
+// @internal
+export function frontmatterValue(value: unknown): unknown;
+
 // @public
 export function getAgentFieldStatus(target: KnownTarget, field: CanonicalAgentField): AgentFieldStatus;
 
