@@ -33,43 +33,55 @@ export function useShare() {
   );
 }
 
+/** Load the example of `?e=` with the tab of `?f=`. False when there is no such example. */
+function loadExample(id: string): boolean {
+  const example = EXAMPLES.find((candidate) => candidate.id === id);
+  if (!example) return false;
+
+  applyExample(example);
+  const formatter = new URL(window.location.href).searchParams.get('f');
+  if (formatter && isKnownTarget(formatter)) {
+    usePlaygroundStore.getState().setActiveFormatter(formatter);
+  }
+  return true;
+}
+
+/** Load the state of `?s=`. Returns what the user should know about it. */
+function loadSharedState(): string[] {
+  const { setFiles, setActiveFormatter, setConfig } = usePlaygroundStore.getState();
+  const state = loadStateFromUrl();
+  if (!state || state.files.length === 0) {
+    return new URL(window.location.href).searchParams.has('s')
+      ? ['The shared link could not be read. It may be cut off.']
+      : [];
+  }
+
+  setFiles(state.files);
+  if (state.formatter) {
+    setActiveFormatter(state.formatter);
+  }
+  if (state.config) {
+    setConfig(mergeConfigWithDefaults(state.config));
+  }
+  return state.ignored.length > 0
+    ? [
+        `Some settings of the shared link are not supported and were ignored: ${state.ignored.join(', ')}.`,
+      ]
+    : [];
+}
+
 /** Apply `?e=` or `?s=` of the address to the store. */
 function loadFromUrl(): void {
-  const { setFiles, setActiveFormatter, setConfig, setNotice } = usePlaygroundStore.getState();
-  const url = new URL(window.location.href);
   const notes: string[] = [];
 
   const exampleId = getExampleIdFromUrl();
   if (exampleId !== null) {
-    const example = EXAMPLES.find((candidate) => candidate.id === exampleId);
-    if (example) {
-      applyExample(example);
-      const formatter = url.searchParams.get('f');
-      if (formatter && isKnownTarget(formatter)) setActiveFormatter(formatter);
-      return;
-    }
+    if (loadExample(exampleId)) return;
     notes.push(`There is no example "${exampleId}". Open Examples to choose one.`);
   }
+  notes.push(...loadSharedState());
 
-  const state = loadStateFromUrl();
-  if (state && state.files.length > 0) {
-    setFiles(state.files);
-    if (state.formatter) {
-      setActiveFormatter(state.formatter);
-    }
-    if (state.config) {
-      setConfig(mergeConfigWithDefaults(state.config));
-    }
-    if (state.ignored.length > 0) {
-      notes.push(
-        `Some settings of the shared link are not supported and were ignored: ${state.ignored.join(', ')}.`
-      );
-    }
-  } else if (url.searchParams.has('s')) {
-    notes.push('The shared link could not be read. It may be cut off.');
-  }
-
-  if (notes.length > 0) setNotice(notes.join(' '));
+  if (notes.length > 0) usePlaygroundStore.getState().setNotice(notes.join(' '));
 }
 
 /**

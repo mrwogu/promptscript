@@ -258,6 +258,18 @@ const FORMATTING_CHECKS: Record<string, Check> = {
   printWidth: (v) => Number.isInteger(v) && (v as number) > 0,
 };
 
+function sanitizeTargets(value: Record<string, unknown>, ignored: string[]): object {
+  const targets: Record<string, unknown> = {};
+  for (const [name, settings] of Object.entries(value)) {
+    if (isKnownTarget(name)) {
+      targets[name] = pickValid(settings, targetChecks(name), `targets.${name}`, ignored);
+    } else {
+      ignored.push(`targets.${name}`);
+    }
+  }
+  return targets;
+}
+
 /**
  * Drop the config values of a link which would break the page, for example
  * a target which was removed after the link was made.
@@ -272,15 +284,7 @@ function sanitizeConfig(config: unknown, ignored: string[]): PartialConfig | und
   const result: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(config)) {
     if (key === 'targets' && isRecord(value)) {
-      const targets: Record<string, unknown> = {};
-      for (const [name, settings] of Object.entries(value)) {
-        if (isKnownTarget(name)) {
-          targets[name] = pickValid(settings, targetChecks(name), `targets.${name}`, ignored);
-        } else {
-          ignored.push(`targets.${name}`);
-        }
-      }
-      result['targets'] = targets;
+      result['targets'] = sanitizeTargets(value, ignored);
     } else if (key === 'formatting') {
       result['formatting'] = pickValid(value, FORMATTING_CHECKS, 'formatting', ignored);
     } else if (key === 'envVars' && isRecord(value)) {

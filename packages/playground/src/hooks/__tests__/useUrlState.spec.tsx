@@ -3,10 +3,11 @@ import { join } from 'node:path';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import LZString from 'lz-string';
-import { useUrlState } from '../useUrlState';
+import { useShare, useUrlState } from '../useUrlState';
 import { NoticeBar } from '../../components/NoticeBar';
 import { EXAMPLES } from '../../components/ExampleGallery';
 import { DEFAULT_CONFIG, usePlaygroundStore } from '../../store';
+import { decodeState } from '../../utils/share';
 
 const FILES = [{ path: 'project.prs', content: '@meta { id: "shared" }' }];
 
@@ -78,7 +79,7 @@ describe('useUrlState', () => {
             github: { enabled: 'yes', version: 'none' },
             claude: { enabled: false },
           },
-          formatting: { tabWidth: 8, printWidth: 100 },
+          formatting: { tabWidth: 8, proseWrap: 'sometimes', printWidth: 100 },
           envVars: { GOOD: 'x', BAD: 1 },
           extra: true,
         },
@@ -97,6 +98,7 @@ describe('useUrlState', () => {
       'targets.github.enabled',
       'targets.github.version',
       'formatting.tabWidth',
+      'formatting.proseWrap',
       'envVars.BAD',
       'extra',
       'formatter',
@@ -112,6 +114,73 @@ describe('useUrlState', () => {
     const state = usePlaygroundStore.getState();
     expect(state.files).toEqual(initial.files);
     expect(state.notice).toContain('could not be read');
+  });
+
+  it('keeps the output tab when ?f= of an example names no target', () => {
+    open('?e=hello-world&f=gone');
+
+    expect(usePlaygroundStore.getState().activeFormatter).toBe(initial.activeFormatter);
+  });
+
+  it('loads the files and the tab of a link without settings', () => {
+    open(link({ files: FILES, formatter: 'claude', version: '1' }));
+
+    const state = usePlaygroundStore.getState();
+    expect(state.files).toEqual(FILES);
+    expect(state.activeFormatter).toBe('claude');
+    expect(state.config).toEqual(DEFAULT_CONFIG);
+    expect(state.notice).toBeNull();
+  });
+
+  it.each([
+    ['config', 'text'],
+    ['targets', { targets: 'text' }],
+    ['targets.claude', { targets: { claude: null } }],
+    ['formatting', { formatting: [] }],
+    ['envVars', { envVars: 'text' }],
+  ])('drops %s of the wrong kind', (name, config) => {
+    open(link({ files: FILES, config, version: '1' }));
+
+    const state = usePlaygroundStore.getState();
+    expect(state.files).toEqual(FILES);
+    expect(state.config).toEqual(DEFAULT_CONFIG);
+    expect(state.notice).toContain(`ignored: ${name}.`);
+  });
+
+  it('keeps the valid choices of a target and drops the others', () => {
+    open(
+      link({
+        files: FILES,
+        version: '1',
+        config: {
+          targets: {
+            claude: { convention: 'xml' },
+            factory: { rulesMode: 'split' },
+            github: { convention: 'yaml', rulesMode: 'many' },
+          },
+          formatting: { proseWrap: 'always', tabWidth: 4 },
+        },
+      })
+    );
+
+    const { config, notice } = usePlaygroundStore.getState();
+    expect(config.targets['claude'].convention).toBe('xml');
+    expect(config.targets['factory'].rulesMode).toBe('split');
+    expect(config.targets['github']).toEqual(DEFAULT_CONFIG.targets['github']);
+    expect(config.formatting).toMatchObject({ proseWrap: 'always', tabWidth: 4 });
+    expect(notice).toContain('ignored: targets.github.convention, targets.github.rulesMode.');
+  });
+
+  it('copies a link with the files of the editor', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    usePlaygroundStore.setState({ files: FILES });
+    const { result } = renderHook(() => useShare());
+
+    await expect(result.current()).resolves.toBe(true);
+
+    const shared = new URL(writeText.mock.lastCall![0] as string).searchParams.get('s')!;
+    expect(decodeState(shared)?.files).toEqual(FILES);
   });
 
   it('shows the message until it is dismissed', () => {
