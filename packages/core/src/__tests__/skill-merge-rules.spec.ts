@@ -220,6 +220,15 @@ describe('the dash entries of an @extend in a plain value', () => {
 
     expect(mergeWithEntries(target, ext, merge(target))).toEqual(expected);
   });
+
+  it.each([
+    ['a map which is there', { items: { a: '1' } }, { items: ['e', { a: '1' }], k: 'K' }],
+    ['no empty map', { items: {} }, { items: ['e'], k: 'K' }],
+  ])('go alone in front of %s', (_name, target: Value, expected) => {
+    const ext = content({ k: 'K' }, ['e']);
+
+    expect(mergeWithEntries(target, ext, merge(target))).toEqual(expected);
+  });
 });
 
 describe('the element of a list `items` which takes the next write', () => {

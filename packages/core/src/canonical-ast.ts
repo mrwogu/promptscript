@@ -46,6 +46,7 @@ import type {
 import { TEXT_PARTS } from './types/source.js';
 import type { SyntaxFeatureUsage } from './syntax-versions.js';
 import { deepClone, itemsPartIndex } from './utils/index.js';
+import { isFilledMap } from './utils/items-list.js';
 import { isSourceLocation } from './utils/source-location.js';
 import { selectPresentationEntries } from './presentation.js';
 import { hasPhaseParts } from './skill-phase.js';
@@ -1449,16 +1450,6 @@ function entriesField(body: BlockBody): ObjectFieldNode {
   };
 }
 
-/** The value which the path names in the content of a block. */
-function valueAtPath(content: BlockContent, path: readonly string[]): unknown {
-  let target: unknown = 'properties' in content ? content.properties : undefined;
-  for (const key of path) {
-    if (isNodeOfType(target, 'MixedContent')) target = target.properties;
-    target = isRecord(target) && Object.hasOwn(target, key) ? target[key] : undefined;
-  }
-  return target;
-}
-
 /** Put the nodes of the dash entries in front of the `items` field of this node. */
 function joinEntriesToItems(node: ObjectValueNode, body: BlockBody): ObjectValueNode {
   const entries = entryElements(body);
@@ -1858,7 +1849,8 @@ export function listContentAtPath(
 /**
  * The content of an `@extend` with a path to a list `items` which ends with a map or a text. The
  * parser reads dash entries next to fields as the field `items`, so they are set apart here: they
- * are entries of the list, and the fields are for its element.
+ * are entries of the list, and the fields are for its element. Entries over an object whose
+ * `items` is a map are set apart too, so that they do not replace the map.
  *
  * @param joinsItems - False below the `items` of a skill itself
  * @internal Shared by the resolvers.
@@ -1877,8 +1869,13 @@ export function contentBesideEntries(
     !content.listItems &&
     entries.some((entry) => entry.type === 'ListEntry') &&
     !entries.some((entry) => entry.type === 'FieldEntry' && entry.name === 'items');
-  if (!isFolded || path.at(-1) !== 'items') return content;
-  if (itemsPartIndex(authoredValueAtPath(base, path)) < 0) return content;
+  if (!isFolded) return content;
+  const target = authoredValueAtPath(base, path);
+  const takesEntries =
+    path.at(-1) === 'items' && Array.isArray(target)
+      ? itemsPartIndex(target) >= 0
+      : isFilledMap(authoredValueAtPath(base, [...path, 'items']));
+  if (!takesEntries) return content;
   const { items, ...properties } = content.properties;
   return { ...content, properties, listItems: items as Value[] };
 }
@@ -1938,6 +1935,20 @@ function withRootEntries(
 }
 
 /**
+ * Entries alone have no map which the map of the base could join, and it must not join the last
+ * entry. An empty map keeps the place of the base map.
+ */
+function withPlaceForMap(node: ValueNode): ValueNode {
+  return replaceFields(node as ObjectValueNode, 'items', (field) => {
+    // The parser gives folded entries as a list
+    const list = field.value as ArrayValueNode;
+    const value = createValueNode({}, list.loc);
+    const element = { type: 'ArrayElementNode' as const, value, loc: list.loc };
+    return { ...list, elements: [...list.elements, element] };
+  });
+}
+
+/**
  * The node of an `@extend` with a path, and the field with its dash entries when the merge keeps
  * them apart from the node.
  */
@@ -1951,7 +1962,7 @@ function extensionNodes(
 ): { incomingNode: ValueNode; listItems: ObjectFieldNode | undefined } {
   const written = blockBodyToValueNode(incoming, incomingContent);
   // In a text with fields the entries stay apart from `items`, so nothing is joined
-  const hasText = isNodeOfType(valueAtPath(baseContent, path), 'MixedContent');
+  const hasText = isNodeOfType(authoredValueAtPath(baseContent, path, joinsItems), 'MixedContent');
   // Below a list `items` the entries are entries of the list, and the fields are for its element
   const beside = contentBesideEntries(incoming, incomingContent, baseContent, path);
   const isBesideList =
@@ -1960,7 +1971,13 @@ function extensionNodes(
     beside.listItems !== undefined &&
     path.at(-1) === 'items' &&
     itemsPartIndex(authoredValueAtPath(baseContent, path)) >= 0;
-  if (isBesideList) {
+  const isSetApart = joinsItems && beside !== incomingContent;
+  // A text next to the entries keeps them apart from the map of the base
+  const hasNewText =
+    isSetApart &&
+    isNodeOfType(authoredValueAtPath(mergedContent, path, joinsItems), 'MixedContent') &&
+    !hasText;
+  if (isBesideList || hasNewText) {
     // The parser can give the entries as the field `items`, which the statement does not have
     const isFolded = beside !== incomingContent && written.type === 'ObjectValueNode';
     const incomingNode: ValueNode = isFolded
@@ -1972,8 +1989,11 @@ function extensionNodes(
     return { incomingNode: written, listItems: separateEntries(incoming, incomingContent) };
   }
   // A property of a skill can replace the entries, then its node is the written one
-  const isJoined = Array.isArray(valueAtPath(mergedContent, [...path, 'items']));
-  const incomingNode = isJoined ? joinListEntries(written, incoming, incomingContent) : written;
+  const isJoined = Array.isArray(
+    authoredValueAtPath(mergedContent, [...path, 'items'], joinsItems)
+  );
+  const joined = isJoined ? joinListEntries(written, incoming, incomingContent) : written;
+  const incomingNode = isJoined && isSetApart ? withPlaceForMap(joined) : joined;
   return { incomingNode, listItems: undefined };
 }
 
