@@ -8,15 +8,15 @@ import { LogLevel, setContext } from '../output/console.js';
 
 let directory: string;
 
-async function writeProject(permissions: unknown, settings: object = {}): Promise<void> {
+async function writeConfig(config: object): Promise<void> {
   await writeFile(
     join(directory, 'promptscript.yaml'),
-    JSON.stringify({
-      id: 'settings-merge',
-      syntax: '1.0.0',
-      targets: [{ claude: { settings: { ...settings, permissions } } }],
-    })
+    JSON.stringify({ id: 'settings-merge', syntax: '1.0.0', ...config })
   );
+}
+
+async function writeProject(permissions: unknown, settings: object = {}): Promise<void> {
+  await writeConfig({ targets: [{ claude: { settings: { ...settings, permissions } } }] });
 }
 
 function settingsPath(): string {
@@ -173,6 +173,94 @@ describe('compile with a settings file of the user', () => {
       await compileCommand({ cwd: directory });
 
       expect(notes()).toEqual([]);
+    });
+
+    const claude = (allow: unknown, config: object = {}): object => ({
+      claude: { ...config, settings: { permissions: { allow } } },
+    });
+
+    it.each(['simple', 'multifile'])(
+      'should say nothing for version %s, which writes no settings',
+      async (version) => {
+        await writeSettings({ permissions: { allow: ['Read', 'Mine'] } });
+        await writeConfig({ targets: [claude(['Read'], { version })] });
+
+        await compileCommand({ cwd: directory });
+
+        expect(notes()).toEqual([]);
+        expect(await readSettings()).toEqual({ permissions: { allow: ['Read', 'Mine'] } });
+      }
+    );
+
+    it.each<[string, number]>([
+      ['hooks', 1],
+      ['skills,hooks', 1],
+      ['skills', 0],
+      ['main', 0],
+    ])('should follow the resource selection %s', async (resources, count) => {
+      await writeSettings({ permissions: { allow: ['Read', 'Mine'] } });
+      await writeProject({ allow: ['Read'] });
+
+      await compileCommand({ cwd: directory, resources: resources.split(',') });
+
+      expect(notes()).toHaveLength(count);
+      for (const note of notes()) expect(note).toMatch(/Kept 1 allow rule of .*: Mine$/);
+    });
+
+    it('should know the rules of each Claude target', async () => {
+      await writeSettings({ permissions: { allow: ['A', 'B', 'C', 'Mine'] } });
+      await writeConfig({
+        targets: [claude(['A']), claude(['B']), claude(['C'], { version: 'simple' })],
+      });
+
+      await compileCommand({ cwd: directory });
+      await compileCommand({ cwd: directory, target: 'claude' });
+
+      expect(notes()).toHaveLength(2);
+      for (const note of notes()) expect(note).toMatch(/Kept 1 allow rule of .*: Mine$/);
+    });
+
+    it('should know the rules of the other builds', async () => {
+      await writeSettings({ permissions: { allow: ['A', 'B', 'Mine'] } });
+      await writeConfig({
+        targets: [claude(['A'])],
+        builds: { other: { targets: [claude(['B'])] }, silent: { targets: ['claude'] } },
+      });
+
+      await compileCommand({ cwd: directory, build: 'silent' });
+      expect(notes()).toEqual([]);
+      await compileCommand({ cwd: directory, build: 'other' });
+
+      expect(notes()).toHaveLength(1);
+      expect(notes()[0]).toMatch(/Kept 1 allow rule of .*: Mine$/);
+    });
+
+    it('should read the settings of the output directory', async () => {
+      await writeSettings({ permissions: { allow: ['Root'] } });
+      await mkdir(join(directory, 'out', '.claude'), { recursive: true });
+      await writeFile(
+        join(directory, 'out', '.claude', 'settings.json'),
+        JSON.stringify({ permissions: { allow: ['Out'] } })
+      );
+      await writeConfig({
+        targets: [claude(['Read'], { output: 'docs/CLAUDE.md' })],
+        output: { baseDir: 'out' },
+      });
+
+      await compileCommand({ cwd: directory });
+
+      expect(notes()).toHaveLength(1);
+      expect(notes()[0]).toMatch(/Kept 1 allow rule of .*: Out$/);
+    });
+
+    it('should name them in a dry run and write nothing', async () => {
+      const content = await writeSettings({ permissions: { allow: ['Mine'] } });
+      await writeProject({ allow: ['Read'] });
+
+      await compileCommand({ cwd: directory, dryRun: true });
+
+      expect(notes()).toHaveLength(1);
+      expect(await readFile(settingsPath(), 'utf8')).toBe(content);
     });
 
     it('should name three rules at most, on one line, also in strict mode', async () => {
