@@ -1,5 +1,10 @@
 import { describe, expect, it, beforeEach, vi, afterEach } from 'vitest';
-import { TARGET_DEFINITIONS, type Program, type SourceLocation } from '@promptscript/core';
+import {
+  TARGET_DEFINITIONS,
+  type Program,
+  type SourceLocation,
+  type Value,
+} from '@promptscript/core';
 import { AntigravityFormatter, ANTIGRAVITY_VERSIONS } from '../formatters/antigravity.js';
 
 const createLoc = (): SourceLocation => ({
@@ -1370,7 +1375,7 @@ Never leave TODO without issue reference`,
       expect(workflow?.content).toContain('title: "Deploy Production"');
     });
 
-    it('should handle steps as string format', () => {
+    const formatWorkflowShortcut = (name: string, shortcut: Record<string, Value>) => {
       const ast: Program = {
         ...createMinimalProgram(),
         blocks: [
@@ -1379,24 +1384,35 @@ Never leave TODO without issue reference`,
             name: 'shortcuts',
             content: {
               type: 'ObjectContent',
-              properties: {
-                '/build': {
-                  description: 'Build workflow',
-                  steps: '1. Compile\n2. Bundle\n3. Minify',
-                },
-              },
+              properties: { [name]: shortcut },
               loc: createLoc(),
             },
             loc: createLoc(),
           },
         ],
       };
+      return formatter.format(ast).additionalFiles?.[0];
+    };
 
-      const result = formatter.format(ast);
-      const workflow = result.additionalFiles?.[0];
+    it('should handle steps as string format', () => {
+      const workflow = formatWorkflowShortcut('/build', {
+        description: 'Build workflow',
+        steps: '1. Compile\n2. Bundle\n3. Minify',
+      });
       expect(workflow?.content).toContain('1. Compile');
       expect(workflow?.content).toContain('2. Bundle');
       expect(workflow?.content).toContain('3. Minify');
+    });
+
+    it('should preserve decimal numbers at the start of string workflow steps (#993)', () => {
+      const workflow = formatWorkflowShortcut('/ship', {
+        prompt: 'Ship',
+        steps: '2.5 GB is the limit\n1. Build\n2. Test',
+      });
+      expect(workflow?.path).toBe('.agent/workflows/ship.md');
+      expect(workflow?.content).toContain('1. 2.5 GB is the limit');
+      expect(workflow?.content).toContain('2. Build');
+      expect(workflow?.content).toContain('3. Test');
     });
   });
 
@@ -1659,6 +1675,41 @@ flowchart TB
 
       const result = formatter.format(ast);
       expect(result.content).toContain("## Don'ts\n\n- Severity: high\n- Category: security");
+    });
+  });
+
+  describe('agent capability warnings', () => {
+    it('reports PS4003 for @agents in every Antigravity version', () => {
+      // Arrange
+      const ast: Program = {
+        ...createMinimalProgram(),
+        blocks: [
+          {
+            type: 'Block',
+            name: 'agents',
+            content: {
+              type: 'ObjectContent',
+              properties: {
+                reviewer: {
+                  description: 'Reviews code',
+                  content: 'Review the change.',
+                },
+              },
+              loc: createLoc(),
+            },
+            loc: createLoc(),
+          },
+        ],
+      };
+
+      for (const version of ['simple', 'frontmatter', 'agents-md']) {
+        // Act
+        const result = formatter.format(ast, { version });
+
+        // Assert
+        const codes = (result.warnings ?? []).map((warning) => warning.code);
+        expect(codes, `version ${version}`).toContain('PS4003');
+      }
     });
   });
 

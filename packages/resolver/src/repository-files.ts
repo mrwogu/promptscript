@@ -1,0 +1,129 @@
+/**
+ * Which files of a registry checkout may be read. Every reader of a checkout
+ * uses these rules, so they can not differ.
+ */
+import { ResolveError } from '@promptscript/core';
+import { existsSync, lstatSync, realpathSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+
+/** A link which leads to a file that may not be read. */
+export class LinkRefusedError extends ResolveError {
+  constructor(path: string) {
+    super(`Path traversal detected: ${path} links outside the repository.`);
+  }
+}
+
+/** Folders which hold Git data: of a clone, and of a vendored copy. */
+const GIT_FOLDERS: ReadonlySet<string> = new Set(['.git', '.promptscript-git']);
+
+/** Whether a relative path goes through, or names, a folder or file of Git. */
+export function hasGitSegment(path: string): boolean {
+  return path.split(/[\\/]/).some((segment) => GIT_FOLDERS.has(segment.toLowerCase()));
+}
+
+/** Whether a real path is a file or folder of the repository at a real root. */
+export function isRepositoryTarget(target: string, root: string): boolean {
+  const relation = relative(root, target);
+  return (
+    relation !== '' &&
+    relation !== '..' &&
+    !relation.startsWith(`..${sep}`) &&
+    !isAbsolute(relation) &&
+    !hasGitSegment(relation)
+  );
+}
+
+export function isWithin(folder: string, path: string): boolean {
+  const relation = relative(resolve(folder), resolve(path));
+  return relation !== '..' && !relation.startsWith(`..${sep}`) && !isAbsolute(relation);
+}
+
+/**
+ * Whether a path may be read. Paths of the registry folder follow
+ * `isRegistryRead`, also when they are in the project too. Only a project
+ * which lies inside the registry folder keeps its own files out of these rules.
+ */
+export function mayReadPath(path: string, registry: string, projectRoot?: string): boolean {
+  if (!isWithin(registry, path)) return true;
+  if (projectRoot && isWithin(registry, projectRoot) && isWithin(projectRoot, path)) return true;
+  return isRegistryRead(path, registry, projectRoot);
+}
+
+/** The path with its links followed, or as given when there is nothing to follow. */
+function realOf(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
+/**
+ * The Git checkout which holds a folder, if there is one. The search starts where
+ * the folder really is. For a folder inside the project, the repository of the
+ * project itself does not count.
+ */
+function checkoutOf(folder: string, projectRoot: string | undefined): string | undefined {
+  const start = realOf(folder);
+  const project = projectRoot === undefined ? undefined : realOf(projectRoot);
+  const stop = project !== undefined && isWithin(project, start) ? project : undefined;
+  for (let current = start; current !== stop; current = dirname(current)) {
+    if ([...GIT_FOLDERS].some((name) => existsSync(join(current, name)))) return current;
+    if (current === dirname(current)) break;
+  }
+  return undefined;
+}
+
+/**
+ * Whether a registry folder lies inside the project and is no Git checkout. Its files
+ * follow the rules of project files: their relative imports may reach the whole project.
+ */
+function isPlainProjectFolder(registry: string, projectRoot: string): boolean {
+  return (
+    !isWithin(registry, projectRoot) &&
+    isWithin(projectRoot, registry) &&
+    checkoutOf(registry, projectRoot) === undefined
+  );
+}
+
+/**
+ * The folder which an import of a registry file may not leave, when the file is one and
+ * has such a bound. A registry folder is bounded by itself. A plain folder inside the
+ * project has no bound here, since the loader keeps every relative import in the project.
+ */
+export function registryBoundOf(
+  file: string,
+  registry: string,
+  projectRoot: string
+): string | undefined {
+  if (!isWithin(registry, file)) return undefined;
+  if (isWithin(registry, projectRoot) && isWithin(projectRoot, file)) return undefined;
+  return isPlainProjectFolder(registry, projectRoot) ? undefined : resolve(registry);
+}
+
+/**
+ * Whether a path of a registry folder may be read. A path which does not exist
+ * may, so the reader reports it as missing. A link without a target may not.
+ * A link may lead to a file of the checkout. In a folder that is no checkout it may lead
+ * to a file of the folder, and to one of the project when the folder lies inside it.
+ */
+export function isRegistryRead(path: string, registry: string, projectRoot?: string): boolean {
+  if (hasGitSegment(relative(registry, path))) return false;
+  if (!lstatSync(path, { throwIfNoEntry: false }) && !existsSync(path)) return true;
+  try {
+    const target = realpathSync(path);
+    const checkout = checkoutOf(registry, projectRoot);
+    if (checkout === undefined) {
+      const roots = [realpathSync(registry)];
+      if (projectRoot !== undefined && isPlainProjectFolder(registry, projectRoot)) {
+        roots.push(realpathSync(projectRoot));
+      }
+      const root = roots.find((candidate) => isWithin(candidate, target));
+      return root !== undefined && !hasGitSegment(relative(root, target));
+    }
+    const root = realpathSync(checkout);
+    return target === root || isRepositoryTarget(target, root);
+  } catch {
+    return false;
+  }
+}

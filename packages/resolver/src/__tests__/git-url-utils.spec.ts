@@ -419,10 +419,7 @@ describe('redactRepoUrl of a value with something before the scheme', () => {
     ['//u:pw@host.example/r', '//host.example/r'],
     ['-u https://u:pw@host.example/r', '-u https://host.example/r'],
     ['bot::pw@host.example/r', 'host.example/r'],
-    [
-      'https://host.example/r?m=https://u:pw@mirror.example/r',
-      'https://host.example/r?m=https://mirror.example/r',
-    ],
+    ['https://host.example/r?m=https://u:pw@mirror.example/r', 'https://host.example/r?m=***'],
   ])('redacts %s', (value, expected) => {
     expect(redactRepoUrl(value)).toBe(expected);
   });
