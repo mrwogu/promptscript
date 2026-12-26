@@ -4063,7 +4063,11 @@ async function placeOfSkillFile(
   // A skill already read from a SKILL.md (for example by an inherited
   // project) is read again from that file, so this project's arguments
   // and shared files apply. The registry does not outrank it.
-  const other = nativeSkillFile(skill) ?? registryCandidate;
+  const native = nativeSkillFile(skill);
+  // Nor does it outrank another file which the project imports.
+  const imported = recordedFile(skill);
+  if (!native && imported && imported.path !== registryCandidate) return undefined;
+  const other = native ?? registryCandidate;
   // The copy is the last source left, unless the file writes the skill itself.
   const copy = isUnwritten(skill) ? pass.folders.copies.get(skillName) : undefined;
   return place(copy && !(await fileExists(other)) ? copy : other, false);
