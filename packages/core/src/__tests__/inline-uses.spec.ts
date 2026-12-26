@@ -260,3 +260,89 @@ describe('createPhaseComposer', () => {
     expect(await composer.composeAgain(await composer.compose(plain), plain.blocks)).toEqual(plain);
   });
 });
+
+describe('list entries which were removed before the phases are composed again', () => {
+  const text = (value: string): Value => ({ type: 'TextContent', value, loc: LOC });
+  const withFields = (properties: Record<string, Value>): Value => ({
+    type: 'MixedContent',
+    properties,
+    loc: LOC,
+  });
+  /** Not `@skills` blocks, or blocks without a map of skills. */
+  const others: Block[] = [
+    { ...skillsBlock({ a: { references: ['other.md'] } }), name: 'context' },
+    {
+      type: 'Block',
+      name: 'skills',
+      content: { type: 'ArrayContent', elements: [], loc: LOC },
+      loc: LOC,
+    },
+  ];
+
+  const skillsOf = (ast: Program): unknown =>
+    (ast.blocks[2]!.content as { properties: unknown }).properties;
+
+  it('should take out only the entries which are missing before and after the merge', async () => {
+    const composed = {
+      a: withFields({
+        content: 'P',
+        references: ['./gone.md', text('kept.md'), 'parent.md', 7],
+        requires: 'no list',
+      }),
+      b: 'a text',
+      c: { references: ['gone.md'] },
+      d: { references: ['added.md'] },
+    };
+    const composer = createPhaseComposer(
+      async () => program([...others, skillsBlock(composed)]),
+      []
+    );
+    const first = await composer.compose(
+      program([skillsBlock({ a: { content: 'A' } }, [INLINE_USE])])
+    );
+    const before = [
+      ...others,
+      skillsBlock({
+        a: withFields({ content: 'P', references: [text('./kept.md')] }),
+        b: composed.b,
+        c: composed.c,
+      }),
+    ];
+
+    const result = await composer.composeAgain(
+      program([...others, skillsBlock({ a: { content: 'BASE', references: ['parent.md'] } })]),
+      before
+    );
+
+    expect(first.blocks).toHaveLength(3);
+    expect(skillsOf(result)).toEqual({
+      ...composed,
+      a: withFields({
+        content: 'P',
+        references: [text('kept.md'), 'parent.md', 7],
+        requires: 'no list',
+      }),
+    });
+    expect(result.blocks.slice(0, 2)).toEqual(others);
+  });
+
+  it('should keep the skills which did not lose their phases, and a skill which is a text', async () => {
+    const before = [...others, skillsBlock({ a: { content: 'P', references: ['r.md'] } })];
+    let calls = 0;
+    const composer = createPhaseComposer(
+      async () =>
+        program(
+          calls++ === 0 ? before : [...others, skillsBlock({ a: 'a text', b: { references: [] } })]
+        ),
+      []
+    );
+    await composer.compose(program([skillsBlock({ a: {} }, [INLINE_USE])]));
+
+    const result = await composer.composeAgain(
+      program([...others, skillsBlock({ a: { content: 'BASE' } })]),
+      before
+    );
+
+    expect(skillsOf(result)).toEqual({ a: 'a text', b: { references: [] } });
+  });
+});

@@ -10,6 +10,7 @@ export interface AddedPhases {
     readonly contents: ReadonlyMap<string, string>;
     // (undocumented)
     readonly inlineUses: readonly [InlineUseDeclaration, ...InlineUseDeclaration[]];
+    readonly lists: ReadonlyMap<string, readonly string[]>;
 }
 
 // @internal

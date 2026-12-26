@@ -2,7 +2,9 @@ import { findSealedMergeErrors } from './block-override.js';
 import type { ResolveError } from './errors/index.js';
 import type { Logger } from './logger.js';
 import type { Block, InlineUseDeclaration, ObjectContent, Program, Value } from './types/index.js';
+import { normalizePath } from './skill-references.js';
 import { authoredFields, isNodeOfType } from './utils/content-nodes.js';
+import { textField, textList } from './utils/text-field.js';
 
 /**
  * Consume pending inline uses after a composition attempt fails.
@@ -104,6 +106,8 @@ function usesText(uses: readonly InlineUseDeclaration[]): string {
 export interface AddedPhases {
   readonly inlineUses: readonly [InlineUseDeclaration, ...InlineUseDeclaration[]];
   readonly contents: ReadonlyMap<string, string>;
+  /** The `references` and `requires` of the skills after it. */
+  readonly lists: ReadonlyMap<string, readonly string[]>;
 }
 
 /** The text of the content of each skill in the `@skills` blocks. */
@@ -142,7 +146,11 @@ export function addedPhases(
   if (!first) return undefined;
   const before = skillTexts(pending);
   const changed = [...skillTexts(composed)].filter(([skill, text]) => before.get(skill) !== text);
-  return { inlineUses: [first, ...rest], contents: new Map(changed) };
+  return {
+    inlineUses: [first, ...rest],
+    contents: new Map(changed),
+    lists: skillLists(composed),
+  };
 }
 
 /**
@@ -183,21 +191,56 @@ export function withInlineUses(ast: Program, { inlineUses }: AddedPhases): Progr
 /** The skill lists which `!` can remove entries from. */
 const REMOVABLE_LISTS = ['references', 'requires'] as const;
 
+function listKey(skill: string, list: string): string {
+  return JSON.stringify([skill, list]);
+}
+
+/** The paths of each removable list of the skills, as `!` compares them. */
+function skillLists(blocks: readonly Block[]): Map<string, string[]> {
+  const lists = new Map<string, string[]>();
+  for (const { name, content } of blocks) {
+    if (name !== 'skills' || content.type !== 'ObjectContent') continue;
+    for (const [skill, value] of Object.entries(content.properties)) {
+      for (const list of REMOVABLE_LISTS) {
+        const key = listKey(skill, list);
+        const paths = textList(authoredFields(value)?.[list]).map(normalizePath);
+        lists.set(key, [...(lists.get(key) ?? []), ...paths]);
+      }
+    }
+  }
+  return lists;
+}
+
 /**
- * Composing phases again adds their list entries again. An entry which is neither in the
- * skill before the merge nor after it was removed, so it stays away.
+ * The entries which a composition had in its skills and which a later step removed: they are
+ * missing before the merge, and the merge does not bring them back.
  */
-function withoutRemovedEntries(
-  composed: Program,
+function removedEntries(
+  { lists }: AddedPhases,
   before: readonly Block[],
   merged: readonly Block[]
+): Map<string, ReadonlySet<string>> {
+  const old = skillLists(before);
+  const current = skillLists(merged);
+  return new Map(
+    [...lists].map(([key, paths]) => {
+      const kept = new Set([...(old.get(key) ?? []), ...(current.get(key) ?? [])]);
+      return [key, new Set(paths.filter((path) => !kept.has(path)))];
+    })
+  );
+}
+
+/** Composing phases again adds their list entries again, so take out the removed ones. */
+function withoutEntries(
+  composed: Program,
+  removed: ReadonlyMap<string, ReadonlySet<string>>,
+  skillNames: ReadonlySet<string>
 ): Program {
-  const kept = [...before, ...merged];
   const blocks = composed.blocks.map((block) => {
     if (block.name !== 'skills' || block.content.type !== 'ObjectContent') return block;
     const properties = Object.entries(block.content.properties).map(([skill, value]) => [
       skill,
-      withKeptEntries(value, skill, kept),
+      skillNames.has(skill) ? withoutSkillEntries(value, skill, removed) : value,
     ]);
     const content = { ...block.content, properties: Object.fromEntries(properties) };
     return { ...block, content };
@@ -205,26 +248,25 @@ function withoutRemovedEntries(
   return { ...composed, blocks };
 }
 
-function withKeptEntries(value: Value, skill: string, kept: readonly Block[]): Value {
+function withoutSkillEntries(
+  value: Value,
+  skill: string,
+  removed: ReadonlyMap<string, ReadonlySet<string>>
+): Value {
   const fields = authoredFields(value);
   if (!fields) return value;
   const filtered = { ...fields };
   for (const list of REMOVABLE_LISTS) {
     const entries = fields[list];
-    if (!Array.isArray(entries)) continue;
-    const allowed = new Set(listEntries(kept, skill, list).map((entry) => JSON.stringify(entry)));
-    filtered[list] = entries.filter((entry) => allowed.has(JSON.stringify(entry)));
+    const gone = removed.get(listKey(skill, list));
+    if (!Array.isArray(entries) || !gone) continue;
+    filtered[list] = entries.filter((entry) => {
+      const path = textField(entry);
+      return path === undefined || !gone.has(normalizePath(path));
+    });
   }
   // A text with fields holds them in `properties`
   return fields === value ? filtered : ({ ...(value as object), properties: filtered } as Value);
-}
-
-function listEntries(blocks: readonly Block[], skill: string, list: string): Value[] {
-  return blocks.flatMap(({ name, content }) => {
-    if (name !== 'skills' || content.type !== 'ObjectContent') return [];
-    const entries = authoredFields(content.properties[skill])?.[list];
-    return Array.isArray(entries) ? entries : [];
-  });
 }
 
 /**
@@ -272,10 +314,12 @@ export function createPhaseComposer(
       const skillNames = skillsWithoutPhases(phases, before, ast.blocks);
       if (skillNames.size === 0) continue;
       const { blocks } = result;
+      const removed = removedEntries(phases, before, ast.blocks);
       result = await compose(withInlineUses(result, phases), skillNames);
+      result = withoutEntries(result, removed, skillNames);
       errors.push(...findSealedMergeErrors(blocks, result.blocks, phases.inlineUses[0]));
     }
-    return result === ast ? ast : withoutRemovedEntries(result, before, ast.blocks);
+    return result;
   }
 
   return { compose, composeAgain };

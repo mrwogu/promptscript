@@ -127,8 +127,8 @@ follow the body.
 
 `prs compile` stops when it would write the phases into the `SKILL.md` they were added to. This can happen
 for a skill in `.agents/skills`, which is a source, when a target such as Codex writes its skills there
-too. Move the whole skill folder to `.promptscript/skills/<name>`. When a target's `skillBaseDir` is that
-folder, change the `skillBaseDir` too.
+too. Move the whole skill folder to `.promptscript/skills/<name>`. When a target's `skillBaseDir` is
+`.promptscript/skills`, change it too.
 
 An inline `@use` in `@extend skills` is now composed in syntax before `1.5.0` too, in the file which
 writes it. Before, its phases were missing or went into the skills of the inheriting file, or that file

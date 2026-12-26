@@ -70,7 +70,7 @@ Keep these limits in mind:
 - `prs compile` stops with an error, also with `--force`, when it would write an appended text or the phases
   of an inline `@use` into the `SKILL.md` it was read from. A project with such a text, which was ignored before, must
   move the whole skill folder, with its resources, to `.promptscript/skills/<name>/`. When a target's
-  `skillBaseDir` is that folder, change the `skillBaseDir` too.
+  `skillBaseDir` is `.promptscript/skills`, change it too.
 
 ## Resolution Order
 
