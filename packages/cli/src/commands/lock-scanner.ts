@@ -2,8 +2,20 @@ import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from '@promptscript/parser';
-import { detectContentType, FileLoader, parseRegistryMarker } from '@promptscript/resolver';
-import type { PathReference, RegistriesConfig } from '@promptscript/core';
+import {
+  detectContentType,
+  FileLoader,
+  isInsideCachePath,
+  parseRegistryMarker,
+  redactRepoUrl,
+  redactUrl,
+} from '@promptscript/resolver';
+import {
+  ParseError,
+  ResolveError,
+  type PathReference,
+  type RegistriesConfig,
+} from '@promptscript/core';
 
 /**
  * A remote import discovered by scanning `.prs` files.
@@ -39,6 +51,8 @@ export interface ScanOptions {
   deduplicate?: boolean;
   /** Include source file and line metadata in results */
   includeLocations?: boolean;
+  /** Files below this folder are not scanned */
+  skipFolder?: string;
 }
 
 /**
@@ -50,7 +64,8 @@ export interface ScanOptions {
  * imports (e.g. `@company/guards` when a registries config is provided).
  *
  * The scanner does NOT recurse into remote imports — only local files are
- * followed.
+ * followed. `prs lock` pins the imports of registry files while it resolves
+ * the references.
  *
  * @param entryPath - Absolute path to the entry `.prs` file
  * @param options - Scan options (localPath, registries)
@@ -101,6 +116,7 @@ export async function collectRemoteImports(
   }
 
   async function scanLocalReference(resolved: string): Promise<void> {
+    if (options.skipFolder && isInsideCachePath(resolved, options.skipFolder)) return;
     if (!resolved.endsWith('.prs') && !resolved.endsWith('.md')) {
       return;
     }
@@ -129,9 +145,13 @@ export async function collectRemoteImports(
       resolved = loader.resolveRef(path, sourceFile);
     } catch (error) {
       if (options.strict) {
-        throw new Error(`Cannot resolve import '${path.raw}' in ${sourceFile}`, {
-          cause: error,
-        });
+        const reason = redactUrl(error instanceof Error ? error.message : String(error));
+        throw new ResolveError(
+          `Cannot resolve import '${redactRepoUrl(path.raw)}' in ${sourceFile}: ${reason}`,
+          path.loc,
+          undefined,
+          error instanceof Error ? error : undefined
+        );
       }
       return;
     }
@@ -159,7 +179,11 @@ export async function collectRemoteImports(
 
     const { ast, errors } = parse(source, { filename: filePath, tolerant: true });
     if (options.strict && errors.length > 0) {
-      throw new Error(`Cannot scan invalid PromptScript file: ${filePath}: ${errors[0]!.message}`);
+      const { message, location } = errors[0]!;
+      throw new ParseError(
+        `Cannot scan invalid PromptScript file: ${filePath}: ${message}`,
+        location
+      );
     }
     if (!ast) return;
 

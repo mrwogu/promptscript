@@ -295,6 +295,37 @@ around the imported directory. A 73 MB monorepo where a full clone times out
 usually resolves in about a second. If the server does not support partial
 clones, PromptScript falls back to a plain shallow clone automatically.
 
+## Imports inside a Registry File
+
+A `.prs` file that is imported from a Git repository resolves its own `@use`, `@inherit`, `@extend` and `@override`, like a local file. Errors in these statements stop the compilation.
+
+```promptscript
+# standards/security.prs in the repository
+@meta { id: "security" syntax: "1.5.0" }
+
+@use ./base            # a file in the same folder of the repository
+@use ../shared/logging # a file elsewhere in the repository
+@use @company/quality  # a registry alias from the config of your project
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEcWDKwAmGasLgB6ODEYBXahCwBPKrV4RWvXDF7UYaZnCXNqygDqsAAiRiDewDcMS9zIGfMUq3-ZewyELm4AjBQArBQADD4AvpaWVnIyvBSSAEYYybzZObm8fBi8kLAaWjr8pLpgzFDCMNS8zGDaOLr6hsZYphasfInJFKlwOGIwwpJQzADmU5pT+byFxbowUDIA7q36pS1tBkYmZtl8ABSTjBhQvAC0vMIQcBhpsMJFprzkGMpT1MxyIgBKBJJXRWFhkITKSQARzklyUymOiz0MFmAiO8MyRV+JF2vBYrEg8yavGUfwaNGYACtZFgQDE6OhsHhECAMjI1PQmGwOFxWXwAMpyNDkCBjfjMPFEUjkNr-OC8LYwCi8AByzCwHzEmpJ5WEzHktn8WAgbDoixEvFYGuR+kuWsYAGsMFNlQlbPZgJZshBnK42ZkYG5vb5-IF-aEAGxRYNaXgkCCETQuLDUORB1hxawCISicQKr1xlh1FzINwABSgGEYMBwNTqDRzIjEwjcAF0QxwBHNSxWqzW67V6vxBM3xO3LFmrPp0RBGCa2AWQ7c+9Xa-XhzPU3OF6xYzF6YyQJhcPgwcwIawobD4SpOSAGATeXT+bwhSKoGLXnBJeVpWQSjTVgFSVFV1U1TBqB1Zo9QNOQjUEXdzVzK0bUKO0rkwJ0XTdawPUKQsfT9Nxz0va84U-bwQBDOA-EEcMQgoaNomouMEyTVgUzTDMpybPMJAcENixgXsQErNdBwbEdcxbCc4y7E1WCmUTxIHDdG1Hfi5KnLdFHnU1gMEuMVzE-t1yHBpdJ3Az93pNsGE4VNlHwf9ZXvBgADd6mMNh8GCekgA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
+- A relative path starts at the folder of the file. It cannot leave the repository, also not through a symlink.
+- Only files of the registry are read. A link to a place outside the repository, or to the Git data of the checkout, is an error when the file is needed. In a registry folder which is no Git checkout, a link cannot leave the folder. This holds for imports, folder imports, skills and their reference files. A link without a target is skipped in a folder import, with a warning.
+- A path like `@core/../../x`, which leaves the registry folder, is an error. A file of a registry folder cannot import a file of your project.
+- A registry folder inside your project which is no Git checkout follows the rules of project files: relative imports and links can reach the whole project, but cannot leave it.
+- An inline `@use` counts towards the limit of three levels, also across repositories.
+- A repository URL with `.`, `..`, an empty part or a backslash is refused.
+- Another repository is imported with its URL or with an alias from `promptscript.yaml` of your project. A config file in the registry repository is not read.
+- A namespace that is not an alias, like `@core/base`, is read from the registry root of the same repository and version: `<root>/@core/base.prs`. A version suffix is ignored, as for the configured registry. A missing file is an error.
+- The registry root is the `root` of a project alias of that repository which contains the importing file. Without such an alias it is the repository root.
+- `prs lock` pins the repositories that registry files import. In a project with a lockfile, an import that is not pinned is an error.
+- One repository has one version. A version which your project writes wins over the one of a registry file, see [prs lock](../reference/cli.md#prs-lock).
+
 ## Version Pinning
 
 Pin to a specific version for stability:
@@ -310,6 +341,12 @@ Or in `.prs` files:
 ```promptscript
 @inherit @stacks/react@1.0.0
 ```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH34IVhwYahMBOBFGAGs4AHpqGAxGLH507JyQfLp0bDxEEH4atobm1vaqWhAGFnZOLB5eAGU3NHIIaVl5W14iUnI7ag9lcpaKXgA5Zix7DGp75jAFct5xZkY3LREsCDYdDEnl4rDuYl4LQwUAe9Q0MAoxSEIl4gSsIRSIzG9SaUPanRyOTywTgCREyXCIHSWVyIDiJAghFKYSwpxgPkKvjGnke4mUaOCLCkYWQEQAClA2jAcMwoFJqLIRDzqN4QABdOIcGqldQi8WSxjS2XyxUYZWqjUFYotGqVdoA1j8uIAWkpEqlMrlFUh8FZEHtbDy+V6aoYS2ojnwh2iCJo9BAADcKnAHfhUr0gA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
 
 ---
 
@@ -588,6 +625,16 @@ Once configured, use the alias as the scope prefix in any import:
 </a>
 <!-- playground-link-end -->
 
+An `@` which starts a path segment is part of the path. So `@company/@org/base` has the path
+`@org/base`. The version starts at the first other `@` and runs to the end. So
+`@company/@org/base@1.2.0` has the same path at version `1.2.0`, and `@company/base@feature/x`
+names the branch `feature/x`. A path and a version may hold letters, digits, `. _ - /` and,
+in a version, also `^ ~ @`.
+
+A version cannot follow a `/`. A last segment which is a whole version is an error, such as
+`/@1.2`, `/@v1.2.0`, `/@1.x` or `/@^1`. Any other name is a folder, such as `/@2024`, `/@v2`
+or `/@v2-legacy`.
+
 ---
 
 ## Go-Style URL Imports
@@ -732,6 +779,24 @@ references:
     hash: sha256-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef # 64-char SHA-256
     lockedAt: 2026-03-23T10:00:00.000Z # ISO timestamp of when `prs lock` recorded this hash
 ```
+
+A path in a `references` key of the lockfile is relative to the root of its repository, while a path
+in a skill's `references` list is relative to the file that defines the skill, or, for a path added
+by `@extend`, to the file with the `@extend`. A new path in an `@override` is relative to the file with
+the `@override`. If no such file exists there, it is relative to the file of the replaced skill. A path
+that the skill already had keeps its file.
+
+When a local `@skills` block has a skill with the same name as an inherited or imported skill, each
+path stays relative to the file that lists it. If both list the same path, the file next to the
+inherited or imported skill is used.
+
+The paths of a skill that an `@extend` creates are relative to the file with the `@extend`. The paths
+of a phase of an [inline `@use`](skill-composition.md) are relative to the file of the phase.
+
+Earlier versions could miss the hash of a registry skill reference in a project that has its own
+`@skills` block, also when a skill there only changes another field of the registry skill of the same
+name. Such a lockfile now fails `prs compile` and `prs validate --strict` with
+`has no integrity hash in lockfile`. Run `prs lock` once and commit the result.
 
 `integrity: sha256-pending` is the literal value `prs lock` writes for Git dependencies: the commit pin is the security guarantee, so no content hash is claimed for the repository as a whole. Managed Markdown-sourced skill entries get a computed `sha256-<hex>` instead, aggregated from their child entries.
 
@@ -880,6 +945,10 @@ registry:
 ```
 
 The `tokenEnvVar` field names the environment variable that holds the token - it is never stored in plain text.
+No registry token is sent over plain `http://`, only over `https://`. This holds for both kinds of a registry:
+
+- a Git registry (`registry.git`, `registries`),
+- an HTTP registry (`registry.url` with `registry.auth`). The token goes only to the host of `registry.url`, also after a redirect. With an `http://` URL `prs pull` says that the token is not sent.
 
 ### User-Level Token Configuration
 

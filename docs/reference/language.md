@@ -24,6 +24,8 @@ above explain decisions and show resolved results step by step.
 
 ## File Structure
 
+Files are UTF-8. A byte order mark at the start is ignored.
+
 A PromptScript file (`.prs`) consists of:
 
 ```promptscript
@@ -113,14 +115,15 @@ Every PromptScript file must have a `@meta` block defining metadata:
 }
 ```
 
-| Field    | Required | Description                          |
-| -------- | -------- | ------------------------------------ |
-| `id`     | Yes      | Unique identifier (string)           |
-| `syntax` | Yes      | PromptScript syntax version (semver) |
-| `org`    | No       | Organization name                    |
-| `team`   | No       | Team name                            |
-| `tags`   | No       | Array of tags                        |
-| `params` | No       | Parameter definitions for templates  |
+| Field         | Required | Description                              |
+| ------------- | -------- | ---------------------------------------- |
+| `id`          | Yes      | Unique identifier (string)               |
+| `syntax`      | Yes      | PromptScript syntax version (semver)     |
+| `org`         | No       | Organization name                        |
+| `team`        | No       | Team name                                |
+| `tags`        | No       | Array of tags                            |
+| `description` | No       | Description, used by `agentsFrontmatter` |
+| `params`      | No       | Parameter definitions for templates      |
 
 ### Parameter Definitions
 
@@ -158,6 +161,10 @@ The `params` field defines parameters for parameterized inheritance:
 | `boolean` | `enabled: boolean`     | `true` or `false`     |
 | `enum`    | `mode: enum("a", "b")` | One of listed options |
 
+Any other type in `params`, such as `range` or an object, is an error. A plain
+value such as `x: "s"` is an error too. Write each name once, without quotes, and
+do not use a reserved word such as `string` as a name.
+
 **Parameter Modifiers:**
 
 | Pattern                    | Meaning                     |
@@ -165,6 +172,26 @@ The `params` field defines parameters for parameterized inheritance:
 | `name: string`             | Required, must be provided  |
 | `name?: string`            | Optional, can be omitted    |
 | `name: string = "default"` | Optional with default value |
+
+A field of `@meta`, also one in a nested object, takes no `?`, no `!` and no default.
+That is an error. For `params`, write them on a parameter.
+
+Only the `params` field of `@meta` declares parameters. In any other place
+`{ name: string }` is an ordinary object whose values are type names, at any depth.
+
+A type name is not an argument. In the `params` of a skill in `@skills`,
+`language: string` and `language: string = "go"` pass no value, so the default in
+`SKILL.md` applies. Write `language: "go"` to pass a value.
+
+A required skill parameter which gets no value is an error which names the skill
+and the parameter. Give the value in `@skills` or with `@extend`, or add a
+`default` in `SKILL.md`. `required: false` is not read. This also applies to an
+imported or composed `SKILL.md`, including one from a third party, and to a skill
+with its own `content`. To keep that content, remove or rename the `SKILL.md`. When
+the skill seals `content`, such a `SKILL.md` is an error.
+A composed file gets its values from itself and from the arguments of its
+`@use`. A `{{name}}` in the `params` of a skill takes the value of the
+parameter `name` of a parameterized file.
 
 ## Syntax Versions
 
@@ -181,6 +208,7 @@ The `syntax` field in `@meta` declares which version of the PromptScript languag
 | `1.4.0` | Stable  | All 1.3.0 features + `@hooks`, `@mcpServers`, `@plugins`                                                                                                       |
 | `1.5.0` | Stable  | All 1.4.0 features + `@header` section titles, `@override` replacement, declaration order, unquoted `${VAR}` values                                            |
 | `1.6.0` | Current | All 1.5.0 features + validated `@prompts` entries with typed inputs and runtime slots; coding agent targets skip them, `bundle` and `prompt-text` compile them |
+| `1.7.0` | Opt-in  | All 1.6.0 features + [long text fences](#text-that-holds-triple-quotes) for text that holds `"""`                                                              |
 
 :::note[Block Availability]
 `@workflows` emits workflow files such as `.claude/workflows/<name>.md`.
@@ -200,7 +228,7 @@ The `syntax` field in `@meta` declares which version of the PromptScript languag
 | `@plugins`    | `1.4.0`                    |
 
 All other built-in blocks are available from `1.0.0`.
-Regular block field replacement with `field!: value` requires syntax `1.3.0`. Generated section title overrides with `@header`, atomic target replacement with `@override`, and unquoted `${VAR}` values require syntax `1.5.0`.
+Regular block field replacement with `field!: value` requires syntax `1.3.0`. Generated section title overrides with `@header`, atomic target replacement with `@override`, and unquoted `${VAR}` values require syntax `1.5.0`. [Long text fences](#text-that-holds-triple-quotes) require syntax `1.7.0`.
 
 ### Validation (PS018, PS019)
 
@@ -218,9 +246,9 @@ prs validate --fix          # Fix syntax versions in .prs files
 prs upgrade                 # Upgrade all .prs files to the latest syntax version
 ```
 
-`prs validate --fix` rewrites the `syntax: "..."` line in each `@meta` block to the minimum version required by resolved blocks and syntax features. It follows inheritance, imports, and skill composition.
+`prs validate --fix` rewrites the `syntax: "..."` line in each `@meta` block to the minimum version required by resolved blocks and syntax features. It follows inheritance, imports, and skill composition. It skips a file without a `syntax` field. It also leaves a file as it is, with a warning, when the new version would change how its quote fences are read. If you meant a long fence, declare syntax `1.7.0` by hand and do not run `prs fmt` before, because it writes the old reading. Otherwise run `prs fmt` on that file, then fix it again.
 
-`prs upgrade` upgrades all files to the latest known syntax version regardless of what blocks they use.
+`prs upgrade` upgrades all files to the current syntax version, `1.6.0`, regardless of what blocks they use. `1.7.0` is opt-in: declare it yourself in files that use a long text fence. `prs validate --fix` cannot do it for a file without `syntax`, or for a file that is also valid with only `"""` blocks.
 
 ## @inherit Declaration
 
@@ -279,7 +307,7 @@ When you use `@use`, all blocks from the imported file are merged into your file
 
 - **TextContent**: Concatenated (source + target), with automatic deduplication of identical content
 - **ObjectContent**: Deep merged (the imported source wins same-shape key conflicts)
-- **ArrayContent**: Unique concatenation (preserves order, removes duplicates)
+- **ArrayContent**: Unique concatenation (preserves order, removes duplicates; the number `1` and the text `"1"` are two values)
 
 For incompatible block shapes, the existing target body wins. Under syntax
 `1.5.0`, later declarations can modify the merged result, so a local block,
@@ -351,6 +379,7 @@ Control which blocks are imported using the reserved `only` and `exclude` parame
 
 - `only` and `exclude` are mutually exclusive — using both is a validation error (PS021)
 - Values are block type names: `identity`, `context`, `standards`, `knowledge`, `skills`, `shortcuts`, `commands`, `guards`, `restrictions`, `agents`, etc.
+- A name can also be a `"""` text block
 - Unknown block names produce a warning (for forward compatibility)
 - Block filtering does not apply to `@inherit` directives
 
@@ -382,6 +411,7 @@ When importing from a repository or directory that contains multiple skills, con
 
 - `includes` and `excludes` are mutually exclusive — using both is a validation error (PS021)
 - Values are skill names (the keys inside the `@skills` block, matching the skill's frontmatter `name`)
+- A name can also be a `"""` text block
 - If neither is specified, all skills are imported (current behavior)
 - Skill filtering applies to imports that produce a `@skills` block (directory imports, remote repo imports)
 - Can be combined with `only`/`exclude` block filters — they operate at different levels (blocks vs skills within a block)
@@ -447,7 +477,12 @@ The identity block defines who the AI assistant should be.
 
 :::tip[Best Practice]
 Start your `@identity` with "You are..." for consistent output across all formatters.
-Multiline strings are automatically dedented to remove source indentation.
+Multiline strings are automatically dedented: the indentation that all lines share is removed. A tab
+goes to the next tab stop of four. A line that is deeper keeps the rest, also the first one, so four
+more spaces make an indented code block, and a nested list keeps its levels. Text that starts on the
+line of the opening `"""` is not measured: the common indentation of the lines below it is removed.
+Nested lists and code get flat this way, for example `"""- parent` with its children below. Start them
+on a new line, so the first line counts and the nesting is kept.
 :::
 
 ### @context
@@ -515,7 +550,7 @@ The `errors` key is automatically mapped to `error-handling` in the output for b
 
 #### Structured Keys: git, config, documentation, diagrams
 
-Four keys render as dedicated sections instead of code-standard subsections: `git` (commit conventions), `config` (tool configuration), `documentation` (doc standards), and `diagrams` (diagram preferences). Each known field gets specialized rendering (e.g. `git.format`, `git.types`, `diagrams.format`).
+Four keys render as dedicated sections instead of code-standard subsections: `git` (commit conventions), `config` (tool configuration), `documentation` (doc standards), and `diagrams` (diagram preferences). Each known field gets specialized rendering (e.g. `git.format`, `git.types`, `diagrams.format`). GitHub and Antigravity link the commit format to `git.reference` when it is a URL or a path; other text is listed as `Reference:`.
 
 **Custom fields are kept.** Any extra key inside these objects renders as a generic `Label: value` list item - `true` renders as a bare label, `false`/`null` are dropped, nested objects render inline as `key: value` pairs. Known fields accept the same shapes: `true` emits the built-in wording, while a string replaces it with your own text:
 
@@ -574,7 +609,7 @@ Free-form text is also supported via a triple-quoted string:
 <!-- playground-link-end -->
 
 :::note[Per-target support]
-Free-form text `@standards` currently renders only for the Factory target. Other targets render property-style `@standards` content only.
+Free-form text renders under the code standards heading on every target, above any keys declared in the same block. Headings in the text are shifted to nest under that heading.
 :::
 
 ### @restrictions
@@ -597,6 +632,15 @@ Things the AI should never do:
 <!-- playground-link-end -->
 
 Restrictions are concatenated during inheritance.
+
+In a text block, each line is one list item. Nested items, the indented lines of an item, indented code
+below a blank line and code fences stay in the item above them. Indented code at the start of the text
+has no item above it, so each of its lines is an item. So is each line of a code fence which is never
+closed. A `---` line is left out and ends the item above.
+
+A named field in this block is printed as one more list item, after the list and with its name as a
+label. For example `network: "no uploads"` gives `- Network: no uploads`. `true` prints only the name.
+Fields that are `false`, `null` or empty are not printed.
 
 ### @shortcuts
 
@@ -1158,6 +1202,18 @@ Define specialized AI agents for target platforms with native agent support:
 | `isolation`           | string   | No       | Isolation mode: `worktree` (Claude, grok only)                                       |
 | `targets`             | object   | No       | Per-target field overrides, e.g. `targets: { claude: { tools: [...] } }`             |
 
+`tools` and `disallowedTools` may also be one string or text block, with names
+separated by commas or line breaks. A name may start with `- `. A value that
+names no tool, such as `""`, a number or an unbound `{{name}}`, is an error
+(PS033), because a target would leave every tool open. An item of a list names
+one tool.
+
+GitHub Copilot reads `tools: []` as no tools. Claude, grok and factory have no
+documented way to write it: the key is left out, the agent gets every tool, and
+the compile warns (PS4003). The warning does not fail the build, so name the
+tools instead. `tools: []` in `targets.claude`, `targets.grok` or
+`targets.factory` is an error (PS033).
+
 See [Per-Target Overrides](../features/agents.md#per-target-overrides) for
 `targets`, the Factory and Claude Code tool name mapping, and `includeAgents` /
 `excludeAgents`.
@@ -1180,6 +1236,12 @@ under mapping:
 - Models: Copilot names from the [model catalog](models.md); floating aliases pick the
   newest release, listed in [Floating Aliases](models.md#floating-aliases), and `inherit` is
   omitted
+
+Each inlined server keeps `url` and `headers` (`http` and `sse`), `command` and
+`args` (`stdio`), `env`, and `enabledTools`, written as `tools`. Variable
+references such as `${TOKEN}` stay as written. A server with `disabled: true` is
+left out. `disabledTools`, `timeoutMs` and the `headers` of a `stdio` server are
+reported with `PS4003` and omitted.
 
 <!-- output:github for="agents-example" file="agents/code-reviewer.md" -->
 
@@ -1314,6 +1376,32 @@ A file may declare either block once. Before syntax `1.5.0`, `@shortcuts` and `@
 
 Reference documentation and knowledge:
 
+The canonical form is free text. Keys and dash list entries are a legacy form (PS038).
+Every target renders them as a `Label: value` list under a Knowledge heading.
+
+Targets with their own command sections print `## Development Commands` and `## Post-Work
+Verification` there when the section holds a fenced code block. A section ends at the next `## `
+heading which is outside code blocks, indented code and list items. A section without a code block
+stays with the rest of the text.
+
+A named field is written as `Label: text`. When its text has more than one line and starts with a list,
+a code fence, indented code, a heading, a table, a quote, a thematic break or an HTML block such as
+`<div>`, it starts below the label. There is a blank line between them when Markdown needs one. A text
+of one line and other tags, such as `<rules>`, stay behind the label.
+
+The values of a list are joined with commas in fields such as `languages` and in nested fields. When a
+value ends with a list, a heading, a table, a quote or another such block, the next value starts below
+it, behind a blank line and without a comma. A value of one line, such as `> 5`, keeps the comma.
+Below such a block it stays text: its mark is escaped, as in `\> 5`.
+In a code fence without a closing fence, each next value is a line of the code, without a comma or an escape.
+
+In every block, a line that is indented by four columns or more after a blank line is indented code
+and stays as written, also a `#` comment in it. In `@restrictions` it moves into the
+list item above. A list or a closed code fence is not taken for
+indented code. A fence indented by four columns or more without a closing fence opens no block. Its
+closing fence can be indented less, when it belongs to the block. A marker without a pair is a guess.
+Cursor prints most text as written.
+
 ```promptscript
 @knowledge {
   """
@@ -1384,6 +1472,10 @@ Structured few-shot examples for AI assistants (requires syntax `1.2.0`):
 | `input`       | Yes      | The input the AI receives                 |
 | `output`      | Yes      | The expected output the AI should produce |
 | `description` | No       | Human-readable label for the example      |
+
+`input` and `output` are text: a string or a text block in triple quotes. A number, `true` or
+`false` is printed as text too. The warning PS023 reports an object, a list, `null` or an empty text, an
+entry that is not an object, and `examples` of a skill that is not an object.
 
 Examples can also be defined inline within a `@skills` entry via the `examples` property, scoping them to that specific skill.
 
@@ -1586,6 +1678,8 @@ Defines project-local MCP (Model Context Protocol) server configurations. Requir
 | `url`       | Yes\*    | string   | HTTP(S) URL (http/sse only)           |
 | `env`       | No       | object   | Non-secret environment values         |
 
+`headers` must be an object with quoted strings, and `enabledTools` and `disabledTools` lists of quoted strings.
+
 Plaintext values are rejected for secret-bearing environment keys. Current target serializers emit
 string environment values only, so provide credentials through target-native runtime or secret
 management rather than `.prs` source.
@@ -1765,7 +1859,8 @@ themselves.
 | PS046 | warning  | Slots in the system message                                                                                                                                             |
 
 PS045 and PS018 also apply, see [Versions and Diagnostics](language/versions-and-diagnostics.md).
-PS045 skips fenced code blocks, inline code spans and escaped `\{{`.
+PS045 skips fenced code blocks, inline code spans and escaped `\{{`. PS043 and PS045 also skip the
+`= value` default of a field, which no target prints and no prompt composes.
 
 ## @extend Block
 
@@ -1790,6 +1885,134 @@ Modify inherited or existing blocks:
   coverage: 90
 }
 ```
+
+### Extending a List
+
+Dash entries in an `@extend` whose path names a list are added at the end of the list. Entries which
+are there already are not added again:
+
+```promptscript
+@standards {
+  testing: ["Use Vitest"]
+}
+
+@extend standards.testing {
+  - "Cover edge cases"
+}
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH344EU8ManFlQKsFeCwIVnUw5AiAVTg7ADUTeoiAXR9C1mKiDk9ZMvEKqooOUsb1XhrggFpwkABhZgA3GGpeaXU7RgxOuDz8kHz+hk4sakd8IlJyGCpaEAY92gg2fFS1yAA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
+This is only for a body with nothing but dash entries. With a text or a field next to them, the new
+value replaces the list. The properties of a skill have their own rules, see
+[Skill Overlays](../guides/skill-overlays.md#append-example).
+
+### Extending a Text Value
+
+Fields written into a text value stay next to the text:
+
+```promptscript
+@standards {
+  naming: """
+    Use clear names.
+  """
+}
+
+@extend standards.naming { cases: { files: "kebab-case" } }
+@extend standards.naming.cases { folders: "kebab-case" }
+@extend standards.naming.text { """Avoid abbreviations.""" }
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH344EU8ManFlQKteVlIIVnUUkFjW2uCAVTg7RlgKutJ4Cji2vMLWYqIOT1ky8QqqinqSRvVeYB0MHrgwzchYXfCQAGsYACMMc4BaRm2YCN58p6nCGZlSjHLKuGWGpoodx2GxUzCgUloLTOlxuQIeIBevmmnA+80WvxWawoHDeILGIAAggA3ZgQGRXc7UGBEiDYCBsX74p4gfIAXQYnCw1Ec+CIpHIMCotBADCJMFo9NY+FSLKAA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
+In a path, the names after such a value are its fields. `text` is the text itself, unless a field
+has this name. `@extend` appends to the text and `@override` replaces it. Writing fields to `text`
+is an error.
+
+The field `value` is special for a text without fields: `@extend standards.naming { value: "NEW" }`
+makes `NEW` the text. Next to a text with fields, `value` is a field like any other.
+
+This is for `"""` texts. Fields written into a plain string such as `"Use clear names."` replace it.
+An object without fields changes neither of them.
+
+A `"""` text which an `@extend` writes to a new name, a map, a list or a string takes its place. It is
+a text value too, by path and by name, so a later `@extend` adds fields to it or appends to it.
+
+Some values are strings: everything in `@hooks`, `@mcpServers` and `@plugins`, a whole entry,
+`model`, `specModel` and `isolation` in `@agents`, `model`, `context` and the `type` of an input, an
+output or a parameter in `@skills`, `mode`, `workflow` and `steps` in `@shortcuts` and `@commands`,
+and `activation`, `globs`, `glob` and `files` directly in `@guards`. There, a new text written by
+path is a string, and a next text replaces it. A `"""` text by name is read as the string too. Only in
+`@hooks` and `@mcpServers`, write a quoted string.
+
+Where an output writes a value as data, a `"""` text is the same as the string: a parameter of a skill
+with a `SKILL.md`, a value of an MCP server of an agent and the values of a composed phase. A text
+with fields is an object there, with the text as the field `text`.
+
+Some fields can only be text, because an output reads them as one text. Fields written into them are
+an error. This is also so for an entry of these blocks which is a text, such as a skill without
+fields:
+
+| Block                        | Fields which can only be text                                                                                                                 |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@agents`, also `targets`    | `description`, `content`, `prompt`, `model`, `specModel`, `permissionMode`, `memory`, `reasoningEffort`, `specReasoningEffort`, `sandboxMode` |
+| `@skills`                    | `description`, `content`, `prompt`, `argumentHint`, `agent`, `model`                                                                          |
+| `@shortcuts`, `@commands`    | `description`, `content`, `prompt`, `argumentHint`, `agent`, `model`, `allowedTools`                                                          |
+| `@guards`                    | `description`, `content`, `prompt`, `excludeAgent`                                                                                            |
+| `@workflows`                 | `description`, `content`, `prompt`                                                                                                            |
+| `@examples`, also in a skill | `input`, `output`, `description`                                                                                                              |
+| `@prompts`                   | `description`, `system`, `user`, `owner`, `domain`, `risk`                                                                                    |
+
+These fields can be a text or an object, but not both. Here only fields next to a `"""` text are an
+error:
+
+- `@agents`: `tools`, `disallowedTools`, `skills` and `mcpServers`
+- `@context`: `techStack` and its fields, `monorepo`, `languages`, `frameworks`, `runtime`, `architecture`, `diagrams.tool`, and
+  `tool` and `packageManager` of `monorepo`
+- `@standards`: `format`, `reference` and `maxSubjectLength` of `git`, `format` and `example` of
+  `diagrams`, `framework`, `coverage` and `pattern` of `testing`, `languages`, `frameworks` and
+  `testing` of `code`, `naming.files`, and `verifyBefore`, `verifyAfter` and `codeExamples` of
+  `documentation`
+
+Write such a field with a `!` in `@extend` to replace the text with an object.
+
+In other values of a skill, an object replaces a text, unless the object is empty. A text which has
+fields already keeps its text and gets the new fields.
+
+A placeholder such as `{{name}}` or a type name such as `string` cannot hold fields. Written fields
+take its place.
+
+An `@extend` which writes a map to a list `items` merges into the map at the end of that list, when
+it is the only map there and has at least one field. In a list without a map, a `"""` text at the end
+takes the next map or text, also in the values of a skill. This also holds for a list which you wrote
+yourself, such as `items: ["a", { b: "1" }]`. Dash entries and a list without maps go in front of that
+map or text. A list which holds a text of its own goes after a text, so that the texts keep their
+order. Any other list is replaced by a map as usual, for example `items: ["a", {}]`. `items!` replaces
+the whole value. In `@skills`, which has no `!`, use `@override skills.review.metadata.items { ... }`.
+
+Dash entries without a written `items`, as in `@extend x { - "e" }`, go in front of the map when
+`x.items` is a map with fields. A text or an empty map there is replaced.
+
+Dash entries join the list also when the same statement writes more than them:
+
+- `@extend x.items { - "e" b: "B" }`: the fields go into that map or text. A `"""` text next to the
+  entries does the same.
+- `@extend x { - "e" items: { b: "B" } }`: the map goes into that map or text. A text in `items` goes
+  into that text. Over a list with a map it is an entry of its own, in front of the map.
+
+This also holds for a path: `@extend x.items { c: "C" }` writes into that map or text, and
+`@extend x.items.b { d: "D" }` writes below it. The `items` field of a skill itself, such as
+`skills.review.items`, does not have this rule.
+Dash entries next to an `items` field in an `@extend` of a skill are entries of `items`.
+The result is then a list, so a map or text which a later statement writes to `items` replaces it.
 
 ### Replacing Regular Block Fields
 
@@ -1844,8 +2067,11 @@ When `@extend` targets a skill definition inside `@skills`, properties follow de
 | Strategy          | Properties                                                                                                                    |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | **Replace**       | `content`, `description`, `trigger`, `userInvocable`, `allowedTools`, `disableModelInvocation`, `context`, `agent`, `license` |
-| **Append**        | `references`, `requires`                                                                                                      |
+| **Append**        | `references`, `examples`, `requires`                                                                                          |
 | **Shallow merge** | `params`, `inputs`, `outputs`                                                                                                 |
+
+The text at the content path, `@extend skills.<name>.content`, appends to the content the skill has.
+For a skill with a `SKILL.md`, that is its body, or the text an earlier layer replaced it with. See [Skills Found on Disk](../guides/skill-overlays.md#skills-found-on-disk).
 
 ### Reference Negation
 
@@ -1865,7 +2091,7 @@ on append-strategy properties (`references`, `requires`).
 
 ### Sealed Properties
 
-Prevent `@extend` from overriding specific replace-strategy properties:
+Prevent higher layers from overriding specific replace-strategy properties:
 
 ```promptscript
 @skills {
@@ -1882,12 +2108,24 @@ Prevent `@extend` from overriding specific replace-strategy properties:
 </a>
 <!-- playground-link-end -->
 
-`sealed: true` seals all replace-strategy properties. Attempting to override a sealed
+`sealed: true` seals all replace-strategy properties. One name can be written without a list, and a
+name can also be a `"""` text block. Attempting to override a sealed
 property is a compilation error. Append-strategy properties are not affected.
+
+The seal also holds for a local `@skills` block which has a skill with the name of an inherited or
+imported skill. The local skill can repeat a sealed value and seal more properties, but it cannot
+change a sealed property or remove a name from `sealed`. A `SKILL.md` of the project cannot change a
+sealed property which the skill has in a `.prs` file.
+
+### Internal Keys
+
+Keys with `__` in front on a skill, such as `__outputDir`, belong to the resolver. It ignores such a
+key in a file. You get a warning with the key and its line from `prs compile` and `prs validate`. This
+applies to `@skills`, `@extend` and `@override`. Keys below a property, such as `metadata: { __x: "1" }`, stay as written.
 
 ### Overlay Consistency Warnings
 
-The resolver emits warnings during compile when an `@extend` overlay drifts from its base.
+The resolver emits warnings when an `@extend` overlay drifts from its base.
 These warnings are always shown (not gated by `--verbose` or `--strict`):
 
 | Warning            | Trigger                                                                     |
@@ -1896,8 +2134,8 @@ These warnings are always shown (not gated by `--verbose` or `--strict`):
 | Stale skill target | `@extend` inside `@skills` would create a new skill not defined by the base |
 | Negation orphan    | `!entry` in `references`/`requires` doesn't match any base element          |
 
-These come from the resolver, not the validator (`PS0XX` rules). They appear during
-`prs compile`, not `prs validate`. See the [Skill Overlays Guide](../guides/skill-overlays.md)
+These come from the resolver, not the validator (`PS0XX` rules). `prs compile` and `prs validate`
+show them, and `prs validate --strict` does not fail because of them. See the [Skill Overlays Guide](../guides/skill-overlays.md)
 for examples and remediation.
 
 ## Values
@@ -1973,6 +2211,53 @@ Multi-line strings:
 
 Both forms are semantically equivalent - choose based on readability.
 :::
+
+#### Text That Holds Triple Quotes
+
+A `"""` block ends at the next `"""`, so its text cannot hold one. For such
+text, open the block with a long fence: four or more quotes at the end of a
+line. Close it with a line that starts with the same number of quotes. All
+quotes inside a line are text, including `"""` and shorter runs.
+
+````promptscript
+@meta { id: "docstrings" syntax: "1.7.0" }
+
+@context {
+  """"
+  Write a docstring for every function:
+
+  ```python
+  def add(a, b):
+      """Add two numbers."""
+  ```
+  """"
+}
+````
+
+Use four quotes. If the text holds four, use five. If it holds five, use seven.
+
+Rules:
+
+- Only spaces or tabs may follow the opening quotes on their line.
+- The closing quotes are the first thing on their line, after optional spaces or
+  tabs. Punctuation such as `,` or `}` may follow, as after `"""`.
+- A text line that starts with the same number of quotes closes the block, even
+  when it is indented or has text after it. Take a longer fence for such text.
+- The text is dedented like a `"""` block.
+- A run whose length is a multiple of three, such as `""""""`, is read as empty
+  `"""` blocks, not as a fence.
+- Some files are valid both with long fences and with only `"""` blocks. Such a
+  file is read with long fences when `@meta` declares syntax `1.7.0` or higher.
+  With an older or no `syntax` it keeps the `"""` meaning, so files written
+  before long fences do not change. Declare `1.7.0` to be sure how a fence is
+  read: a declared file that does not parse with long fences reports the error.
+  The reading follows `syntax` as written, so `"${V}"` never selects long fences.
+- `prs fmt` writes a long fence only for text that holds `"""`. It reads the
+  result back, takes a longer fence if needed, and leaves the file as it is when
+  no fence gives the same meaning.
+
+Long fences need syntax `1.7.0`. Compiler releases from before this syntax
+version cannot read them.
 
 #### Example: Mixed Usage
 
@@ -2257,6 +2542,23 @@ The following are reserved and cannot be used as identifiers:
 `@prompts` holds the prompts of an application. GitHub Copilot prompt files are generated from
 `@shortcuts` with `prompt: true`. Use the `@workflows` block for reusable procedures.
 :::
+
+## Keys Reserved for Source Positions
+
+`file`, `line`, `column` and `offset` under a field named `loc` are reserved for
+source positions. The parser reports an error when one of them is written:
+
+- in the object value of a `loc` field, at any depth
+- through an `@extend` or `@override` path, such as `@extend standards.a.loc { file: "x" }`
+  or `@override standards.a.loc.line { 1 }`
+- in an object passed as a template argument or used as a parameter default
+
+The same applies to a `loc` key in a `default` of `params`, `inputs` or `outputs` in
+`SKILL.md` frontmatter.
+
+`loc` itself is an ordinary field name, so `loc: "Warsaw"` and `loc: { city: "Warsaw" }`
+are allowed. If a file already uses one of the reserved keys under `loc`, rename the key
+or the `loc` field.
 
 ## File Extensions
 
@@ -2578,8 +2880,11 @@ then adds to that replacement. A root override replaces the complete block body:
 
 Root replacements accept regular text, object, array, or mixed block bodies.
 Nested replacements also accept standalone object, string, number, boolean, and
-`null` values. The complete target path must already exist when the operation
-runs. Missing targets and traversal through scalar values are errors.
+`null` values. Over a list, a body with nothing but dash entries is the new list:
+`@override standards.testing { - "Use Vitest" }` writes `["Use Vitest"]`. Over any other
+value, such entries are an object with the field `items`. The complete target path must
+already exist when the operation runs. Missing targets and traversal through scalar values
+are errors.
 
 Operations use declaration order in syntax `1.5.0`. This includes `@inherit`,
 top-level `@use`, local blocks, `@extend`, and `@override`. An `@override` used

@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
+import { withoutByteOrderMark } from './byte-order-mark.js';
 import { detectFormat, getParser, type DetectedFormat } from './detector.js';
 import { mapSections } from './mapper.js';
 import { emitPrs } from './emitter.js';
@@ -17,39 +18,43 @@ export interface ImportResult {
   sections: ScoredSection[];
   totalConfidence: number;
   warnings: string[];
-  /** Changes to the text of `prsContent` that need a look. */
-  emitWarnings: string[];
 }
 
 export async function importFile(
   filepath: string,
   options: ImportOptions = {}
 ): Promise<ImportResult> {
-  // Headings and frontmatter are matched per line, so Windows line endings go first.
-  const raw = (await readFile(filepath, 'utf-8')).replaceAll('\r\n', '\n');
+  return importContent(await readInstructionFile(filepath), filepath, options);
+}
 
+/**
+ * Headings and frontmatter are matched per line, so Windows line endings and a byte order mark go
+ * first.
+ */
+export async function readInstructionFile(filepath: string): Promise<string> {
+  return withoutByteOrderMark(await readFile(filepath, 'utf-8')).replaceAll('\r\n', '\n');
+}
+
+/** Import instruction text that was already read; `filepath` picks the format and the name. */
+export function importContent(
+  raw: string,
+  filepath: string,
+  options: ImportOptions = {}
+): ImportResult {
   if (raw.trim().length === 0) {
     throw new Error('Empty file');
   }
 
   const format = options.format ?? detectFormat(filepath);
   const parser = getParser(format);
-  const markdownSections = parser.parse(raw, filepath);
-  const sections = mapSections(markdownSections);
+  const markdownSections = parser.parse(withoutByteOrderMark(raw), filepath);
+  const sections = mapSections(markdownSections, basename(filepath));
 
   const totalConfidence =
     sections.length > 0 ? sections.reduce((sum, s) => sum + s.confidence, 0) / sections.length : 0;
 
   const projectName = deriveProjectName(filepath);
-  const emitWarnings: string[] = [];
-  const prsContent = emitPrs(sections, {
-    projectName,
-    onReplacedQuotes: (block) =>
-      emitWarnings.push(
-        `@${block} from ${basename(filepath)} held three or more double quotes in a row. ` +
-          'They were written as single quotes, check that block.'
-      ),
-  });
+  const prsContent = emitPrs(sections, { projectName });
   const yamlConfig = generateYamlConfig(projectName, format);
 
   const warnings: string[] = [];
@@ -70,7 +75,6 @@ export async function importFile(
     sections,
     totalConfidence,
     warnings,
-    emitWarnings,
   };
 }
 

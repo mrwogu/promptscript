@@ -90,6 +90,10 @@ vi.mock('../lock-scanner.js', () => ({
   collectRemoteImports: mockCollectRemoteImports,
 }));
 
+vi.mock('../lock-vendor.js', () => ({
+  findStaleVendoredRepositories: async (): Promise<string[]> => [],
+}));
+
 vi.mock('../lock-references.js', () => ({
   generateLockfileReferences: mockGenerateLockfileReferences,
 }));
@@ -99,8 +103,7 @@ vi.mock('../../utils/registry-resolver.js', () => ({
 }));
 
 vi.mock('@promptscript/resolver', async (importOriginal) => ({
-  redactUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactUrl,
-  redactRepoUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactRepoUrl,
+  ...(await import('./lock-resolver-exports.js')).lockExports(await importOriginal()),
   createGitRegistry: vi.fn((options: unknown) => {
     mockCreateRegistryOptions(options);
     return { resolveVersion: mockResolveVersion, getCommitHash: mockGetCommitHash };
@@ -122,7 +125,8 @@ vi.mock('yaml', () => ({
 }));
 
 import { lockCommand, resolveRemoteDependency } from '../lock.js';
-import type { LockfileDependency } from '@promptscript/core';
+import { ConsoleOutput } from '../../output/console.js';
+import { ResolveError, type LockfileDependency } from '@promptscript/core';
 
 describe('lockCommand', () => {
   beforeEach(() => {
@@ -147,6 +151,36 @@ describe('lockCommand', () => {
     expect(mockFail).toHaveBeenCalledWith('No project config found');
     expect(process.exitCode).toBe(1);
   });
+
+  it.each(['lock', 'update'] as const)(
+    'should print a resolution error with its place: %s',
+    async (command) => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      mockFindConfigFile.mockReturnValue('promptscript.yaml');
+      mockLoadConfig.mockResolvedValue({
+        targets: [],
+        registries: { '@company': 'github.com/company/base' },
+      });
+      mockExistsSync.mockReturnValue(false);
+      mockGenerateLockfileReferences.mockRejectedValue(
+        new ResolveError('Bad import of https://host/x.git?token=abc', {
+          file: '/project/a.prs',
+          line: 3,
+          column: 1,
+        })
+      );
+
+      await lockCommand({ command });
+
+      expect(ConsoleOutput.error).toHaveBeenCalledWith(
+        expect.stringMatching(/^Bad import of (?!.*abc)/)
+      );
+      expect(consoleError.mock.calls).toEqual([['    at /project/a.prs:3:1']]);
+      expect(mockWriteFile).not.toHaveBeenCalled();
+      expect(process.exitCode).toBe(1);
+      consoleError.mockRestore();
+    }
+  );
 
   it('should warn when no registries configured and no scanned imports', async () => {
     mockFindConfigFile.mockReturnValue('promptscript.yaml');
@@ -182,7 +216,8 @@ describe('lockCommand', () => {
           'github.com/company/base': expect.any(Object),
         }),
       }),
-      []
+      [],
+      expect.any(Function)
     );
     expect(mockSucceed).toHaveBeenCalledWith('Lockfile generated');
     const written = (mockWriteFile.mock.calls[0] as unknown[])[1] as string;
@@ -731,6 +766,103 @@ describe('lockCommand', () => {
     expect(mockValidateRemoteAccess).toHaveBeenCalledTimes(1);
   });
 
+  describe('imports of registry files', () => {
+    type PinImport = (repoUrl: string, version: string) => Promise<void>;
+
+    /** The references step reports these imports, as the resolver does for registry files. */
+    function reportImports(...imports: [string, string][]): void {
+      mockGenerateLockfileReferences.mockImplementationOnce(
+        async (...args: unknown[]): Promise<Record<string, never>> => {
+          const pinImport = args[5] as PinImport;
+          for (const [repoUrl, version] of imports) {
+            await pinImport(repoUrl, version);
+          }
+          return {};
+        }
+      );
+    }
+
+    const written = (): Record<string, { version: string; commit: string }> =>
+      (
+        JSON.parse((mockWriteFile.mock.calls[0] as unknown[])[1] as string) as {
+          dependencies: Record<string, { version: string; commit: string }>;
+        }
+      ).dependencies;
+
+    beforeEach(() => {
+      mockFindConfigFile.mockReturnValue('promptscript.yaml');
+      mockLoadConfig.mockResolvedValue({
+        targets: [],
+        registries: { '@company': 'github.com/company/base' },
+      });
+      mockExistsSync.mockReturnValue(false);
+    });
+
+    it('should pin each of them once', async () => {
+      reportImports(
+        ['github.com/other/rules', ''],
+        ['github.com/other/rules', ''],
+        ['github.com/company/base', '']
+      );
+
+      await lockCommand({});
+
+      expect(Object.keys(written())).toEqual(['github.com/company/base', 'github.com/other/rules']);
+      expect(mockValidateRemoteAccess).toHaveBeenCalledTimes(2);
+    });
+
+    it('should fail when two files ask for different versions', async () => {
+      // The files report their imports on each walk
+      for (let walk = 1; walk <= 2; walk++) {
+        reportImports(['github.com/other/rules', 'main'], ['github.com/other/rules', 'next']);
+      }
+
+      await lockCommand({});
+
+      expect(mockWriteFile).not.toHaveBeenCalled();
+      expect(process.exitCode).toBe(1);
+    });
+
+    it('should update the pin of the named one only', async () => {
+      const old = { version: 'latest', commit: 'a'.repeat(40), integrity: 'sha256-a' };
+      mockExistsSync.mockReturnValue(true);
+      mockReadFile.mockResolvedValue(
+        JSON.stringify({
+          version: 1,
+          dependencies: { 'github.com/company/base': old, 'github.com/other/rules': old },
+        })
+      );
+      reportImports(['github.com/other/rules', '']);
+
+      await lockCommand({ update: true, updatePackage: 'other' });
+
+      expect(process.exitCode).toBeUndefined();
+      expect(written()['github.com/company/base']!.commit).toBe(old.commit);
+      expect(written()['github.com/other/rules']!.commit).toBe(
+        '1234567890abcdef1234567890abcdef12345678'
+      );
+    });
+
+    it('should keep the entry of a skill which no file imports here', async () => {
+      const skill = {
+        version: 'latest',
+        commit: 'b'.repeat(40),
+        integrity: 'sha256-b',
+        source: 'md',
+      };
+      mockExistsSync.mockReturnValue(true);
+      mockReadFile.mockResolvedValue(
+        JSON.stringify({ version: 1, dependencies: { 'github.com/org/skills': skill } })
+      );
+      reportImports(['github.com/org/skills', '']);
+
+      await lockCommand({});
+
+      expect(process.exitCode).toBeUndefined();
+      expect(written()['github.com/org/skills']).toEqual(skill);
+    });
+  });
+
   it('should fail when updatePackage matches no dependency', async () => {
     mockFindConfigFile.mockReturnValue('promptscript.yaml');
     mockLoadConfig.mockResolvedValue({
@@ -1031,6 +1163,27 @@ describe('lockCommand', () => {
     expect(printed).not.toContain('pwsecret');
   });
 
+  it('resolves two SSH users of one repository together', async () => {
+    mockFindConfigFile.mockReturnValue('promptscript.yaml');
+    mockLoadConfig.mockResolvedValue({
+      targets: [],
+      registries: {
+        '@a': 'ssh://alice@host.example/org/skills',
+        '@b': 'ssh://bob@host.example/org/skills',
+      },
+    });
+    mockExistsSync.mockReturnValue(false);
+    mockCollectRemoteImports.mockResolvedValueOnce([
+      { repoUrl: 'ssh://alice@host.example/org/skills', path: 'x', version: 'main' },
+      { repoUrl: 'ssh://bob@host.example/org/skills', path: 'x', version: 'dev' },
+    ]);
+
+    await lockCommand({});
+
+    expect(process.exitCode).toBe(1);
+    expect(mockWriteFile).not.toHaveBeenCalled();
+  });
+
   it('keeps the SSH user in the lockfile that --dry-run prints', async () => {
     const repository = 'ssh://git@host.example:2222/org/skills';
     const pin = {
@@ -1087,9 +1240,9 @@ describe('lockCommand', () => {
     logSpy.mockRestore();
     expect(printed).not.toMatch(/pwsecret|pwother|pw secret/);
     const lock = JSON.parse(printed) as { dependencies: Record<string, unknown> };
-    expect(Object.keys(lock.dependencies)).toEqual(
-      expect.arrayContaining(['gitlab/org/skills', 'gitlab/org/skills (2)'])
-    );
+    // As written: two keys with one pin become one entry.
+    expect(Object.keys(lock.dependencies)).toContain('gitlab/org/skills');
+    expect(printed).not.toContain('gitlab/org/skills (2)');
   });
 
   it('should merge metadata for an md-sourced dependency that is still requested', async () => {
@@ -1163,7 +1316,8 @@ describe('lockCommand', () => {
       expect.any(String),
       expect.any(String),
       expect.objectContaining({ references }),
-      []
+      [],
+      expect.any(Function)
     );
   });
 

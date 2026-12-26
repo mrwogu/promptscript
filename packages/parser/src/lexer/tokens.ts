@@ -1,4 +1,5 @@
-import { createToken, Lexer, TokenType } from 'chevrotain';
+import { createToken, Lexer, TokenType, type IToken } from 'chevrotain';
+import { matchTextBlock } from './text-block.js';
 
 // ============================================================
 // Whitespace & Comments (whitespace skipped, comments collected in a side group)
@@ -30,10 +31,16 @@ export const LineComment = createToken({
 // Text Blocks (greedy - must be before other tokens)
 // ============================================================
 
-/** @internal */
+/**
+ * `"""text"""`, or a long fence: four or more quotes on their own line, closed
+ * by a line that starts with the same number of quotes.
+ *
+ * @internal
+ */
 export const TextBlock = createToken({
   name: 'TextBlock',
-  pattern: /"""[\s\S]*?"""/,
+  pattern: { exec: matchTextBlock },
+  start_chars_hint: ['"'],
   line_breaks: true,
 });
 
@@ -43,19 +50,15 @@ export const TextBlock = createToken({
 // ============================================================
 
 /**
- * A scope segment such as the `@org/base` in `@company/@org/base@1.2.0`.
- * The lookahead keeps it from swallowing a trailing version, which would
- * otherwise leave nothing for the version group to match.
+ * All that follows the first "@" behind a path: scope segments such as `@org/base` and the
+ * version. `splitImportVersion` of core tells the two apart.
  */
-const SCOPE_SEGMENT = String.raw`(?:@[a-zA-Z_][a-zA-Z0-9_-]*\/[a-zA-Z0-9_/.-]*(?=@))?`;
-const VERSION_SUFFIX = String.raw`(?:@[a-zA-Z0-9^~./-]+)?`;
+const AT_SUFFIX = '(?:@[a-zA-Z0-9_^~./@-]+)?';
 
 /** @internal */
 export const PathReference = createToken({
   name: 'PathReference',
-  pattern: new RegExp(
-    String.raw`@[a-zA-Z_][a-zA-Z0-9_-]*\/[a-zA-Z0-9_/.-]*${SCOPE_SEGMENT}${VERSION_SUFFIX}`
-  ),
+  pattern: new RegExp(String.raw`@[a-zA-Z_][a-zA-Z0-9_-]*\/[a-zA-Z0-9_/.-]*${AT_SUFFIX}`),
 });
 
 /** @internal */
@@ -72,9 +75,7 @@ export const RelativePath = createToken({
  */
 export const SshPath = createToken({
   name: 'SshPath',
-  pattern: new RegExp(
-    String.raw`git@[a-zA-Z0-9.-]+:[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_/.-]+${SCOPE_SEGMENT}${VERSION_SUFFIX}`
-  ),
+  pattern: new RegExp(String.raw`git@[a-zA-Z0-9.-]+:[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_/.-]+${AT_SUFFIX}`),
 });
 
 // ============================================================
@@ -97,7 +98,7 @@ export const Identifier = createToken({
 export const UrlPath = createToken({
   name: 'UrlPath',
   pattern: new RegExp(
-    String.raw`[a-zA-Z][a-zA-Z0-9-]*\.[a-zA-Z]{2,}\/[a-zA-Z0-9_./-]+${SCOPE_SEGMENT}${VERSION_SUFFIX}`
+    String.raw`[a-zA-Z][a-zA-Z0-9-]*\.[a-zA-Z]{2,}\/[a-zA-Z0-9_./-]+${AT_SUFFIX}`
   ),
   longer_alt: Identifier,
 });
@@ -206,16 +207,48 @@ export const BooleanType = createToken({
 });
 
 // Template expression tokens
+const SPACE_AND_COMMENTS = /(?:\s|#.*\n)*/y;
+const OBJECT_START = /["'{}]|[\w-]+[?!\s]*:/y;
+
+/** True when a key or a brace follows: the `{{` before it opens two objects. */
+function opensObjects(text: string, offset: number): boolean {
+  SPACE_AND_COMMENTS.lastIndex = offset;
+  // The sticky pattern also matches nothing, so there is always a result.
+  OBJECT_START.lastIndex = offset + SPACE_AND_COMMENTS.exec(text)![0].length;
+  return OBJECT_START.test(text);
+}
+
 /** @internal */
 export const TemplateOpen = createToken({
   name: 'TemplateOpen',
-  pattern: /\{\{/,
+  pattern: {
+    exec: (text: string, offset: number): [string] | null =>
+      text.startsWith('{{', offset) && !opensObjects(text, offset + 2) ? ['{{'] : null,
+  },
+  line_breaks: false,
+  start_chars_hint: ['{'],
 });
+
+/** True when a `{{` is open and no brace came after it. */
+function isInTemplate(matched: readonly IToken[]): boolean {
+  for (let index = matched.length - 1; index >= 0; index--) {
+    const { name } = matched[index]!.tokenType;
+    if (name === 'TemplateOpen') return true;
+    if (name === 'TemplateClose' || name === 'LBrace' || name === 'RBrace') return false;
+  }
+  return false;
+}
 
 /** @internal */
 export const TemplateClose = createToken({
   name: 'TemplateClose',
-  pattern: /\}\}/,
+  // Outside a template `}}` closes two objects.
+  pattern: {
+    exec: (text: string, offset: number, matched: IToken[]): [string] | null =>
+      text.startsWith('}}', offset) && isInTemplate(matched) ? ['}}'] : null,
+  },
+  line_breaks: false,
+  start_chars_hint: ['}'],
 });
 
 // ============================================================

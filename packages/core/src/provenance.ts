@@ -1,8 +1,11 @@
 import type {
+  ArrayValueNode,
   BlockBody,
   BlockContent,
   CanonicalBlock,
   InlineUseDeclaration,
+  ObjectFieldNode,
+  ObjectValueNode,
   ProgramInput,
   ProvenanceAction,
   ProvenanceEntry,
@@ -13,7 +16,7 @@ import type {
   SourceLocation,
   ValueNode,
 } from './types/index.js';
-import { blockContentToBody, isCanonicalProgram } from './canonical-ast.js';
+import { blockContentToBody, isCanonicalProgram, isMixedContentNode } from './canonical-ast.js';
 import { deepClone } from './utils/index.js';
 
 interface MutableProvenanceEntry {
@@ -170,6 +173,26 @@ function eventStep(event: ProvenanceEvent): ProvenanceStep {
 
 function sourceKey(source: SourceLocation): string {
   return `${source.file}\0${source.line}\0${source.column}\0${source.offset ?? ''}`;
+}
+
+/**
+ * What makes two steps or events the same. The chain of a `@use` path is left out: a file
+ * which is imported along many paths would get one for each path, and their number grows
+ * exponentially. An `@inherit` chain stays, as readers of the trace follow it.
+ */
+function identityKey(item: ProvenanceStep | ProvenanceEvent): string {
+  const inherited = item.chain?.every((link) => link.operation === 'inherit');
+  return JSON.stringify({ ...item, chain: inherited ? item.chain : undefined });
+}
+
+/** The first of each item, in order. */
+function uniqueByIdentity<T extends ProvenanceStep | ProvenanceEvent>(items: readonly T[]): T[] {
+  const byKey = new Map<string, T>();
+  for (const item of items) {
+    const key = identityKey(item);
+    if (!byKey.has(key)) byKey.set(key, item);
+  }
+  return [...byKey.values()];
 }
 
 function selectInheritedEntry(
@@ -353,6 +376,89 @@ function valueNodeToValue(node: ValueNode): unknown {
   }
 }
 
+/** The fields of an object. A path does not name `properties`, where a text has its fields. */
+function authoredFields(node: ObjectValueNode): readonly ObjectFieldNode[] {
+  if (!isMixedContentNode(node)) return node.fields;
+  return node.fields.flatMap(({ name, value }) =>
+    name === 'properties' && value.type === 'ObjectValueNode' ? value.fields : []
+  );
+}
+
+/**
+ * The entries of the value which the path names in the body of its block, so the entries of an
+ * `@extend` are matched with their places in the final list. The body of the block stays for the
+ * block itself, and for a path which names no list and no object.
+ */
+function bodyAtPath(body: BlockBody, targetPath: string): BlockBody {
+  const value = nodeAtPath(body, targetPath);
+  if (value?.type === 'ArrayValueNode') return listBody(body, value);
+  if (value?.type !== 'ObjectValueNode') return body;
+  return {
+    ...body,
+    entries: authoredFields(value).map((entry) => ({ ...entry, type: 'FieldEntry' })),
+  };
+}
+
+/** The value which the path names in the body of its block. None for the block itself. */
+function nodeAtPath(body: BlockBody, targetPath: string): ValueNode | undefined {
+  let fields: readonly { readonly name: string; readonly value: ValueNode }[] = body.entries.filter(
+    (entry) => entry.type === 'FieldEntry'
+  );
+  let value: ValueNode | undefined;
+  for (const name of targetPath.split('.').slice(1)) {
+    value = [...fields].reverse().find((field) => field.name === name)?.value;
+    fields = value?.type === 'ObjectValueNode' ? authoredFields(value) : [];
+  }
+  return value;
+}
+
+/** The elements of a list as the entries of a body. */
+function listBody(body: BlockBody, list: ArrayValueNode): BlockBody {
+  return {
+    ...body,
+    entries: list.elements.map((element) => ({ ...element, type: 'ListEntry' })),
+  };
+}
+
+/** The path and the final list of the dash entries. Over an object, they are in `items`. */
+function listOfEntries(
+  atTarget: BlockBody | undefined,
+  targetPath: string,
+  finalBody: BlockBody | undefined
+): [string, BlockBody | undefined] {
+  const isOverObject =
+    finalBody !== undefined &&
+    atTarget?.entries.some((entry) => entry.type === 'ListEntry') === false &&
+    atTarget.entries.some((entry) => entry.type === 'FieldEntry' && entry.name === 'items');
+  if (!isOverObject) return [targetPath, atTarget];
+  const listPath = `${targetPath}.items`;
+  return [listPath, bodyAtPath(finalBody, listPath)];
+}
+
+/** A list of the final value, and the places in it which have an event already. */
+interface EntryList {
+  readonly path: string;
+  readonly body: BlockBody | undefined;
+  readonly used: Set<number>;
+}
+
+/** The lists where a dash entry can be. A text with an own `items` field has them in `listItems`. */
+function listsOfEntries(
+  atTarget: BlockBody | undefined,
+  targetPath: string,
+  finalBody: BlockBody | undefined
+): [EntryList, ...EntryList[]] {
+  const [path, body] = listOfEntries(atTarget, targetPath, finalBody);
+  const list: EntryList = { path, body, used: new Set() };
+  if (!finalBody) return [list];
+  const target = nodeAtPath(finalBody, targetPath);
+  if (target?.type !== 'ObjectValueNode' || !isMixedContentNode(target)) return [list];
+  const separate = target.fields.find((field) => field.name === 'listItems')?.value;
+  if (separate?.type !== 'ArrayValueNode') return [list];
+  const separateBody = listBody(finalBody, separate);
+  return [list, { path: `${targetPath}.listItems`, body: separateBody, used: new Set() }];
+}
+
 /** @internal Used by the resolver for provenance trace building. */
 export interface ProvenanceEventOptions {
   /** Final content used to map incoming values to final canonical positions. */
@@ -443,12 +549,12 @@ export function collectProvenanceEvents(
 
   let textIndex = 0;
   let listIndex = 0;
-  const finalBody =
-    options.finalBody ??
-    (options.finalContent ? blockContentToBody(options.finalContent) : undefined);
+  const finalBody = options.finalBody
+    ? bodyAtPath(options.finalBody, targetPath)
+    : options.finalContent && blockContentToBody(options.finalContent);
   const baseBody =
     options.baseBody ?? (options.baseContent ? blockContentToBody(options.baseContent) : undefined);
-  const usedFinalListIndexes = new Set<number>();
+  const lists = listsOfEntries(finalBody, targetPath, options.finalBody);
   for (const entry of body.entries) {
     if (entry.type === 'FieldEntry') {
       const path = `${targetPath}.${entry.name}`;
@@ -466,14 +572,16 @@ export function collectProvenanceEvents(
         finalNodeForEntry(baseBody, entry)
       );
     } else if (entry.type === 'ListEntry') {
-      const finalIndex = finalListIndexForEntry(finalBody, entry, usedFinalListIndexes);
+      const list =
+        lists.find(({ body, used }) => finalListIndexForEntry(body, entry, used) >= 0) ?? lists[0];
+      const finalIndex = finalListIndexForEntry(list.body, entry, list.used);
       if (finalBody && finalIndex < 0) {
         listIndex++;
         continue;
       }
-      const path = `${targetPath}[${finalBody ? finalIndex : listIndex}]`;
+      const path = `${list.path}[${finalBody ? finalIndex : listIndex}]`;
       listIndex++;
-      if (finalBody) usedFinalListIndexes.add(finalIndex);
+      if (finalBody) list.used.add(finalIndex);
       collectEventValuePaths(
         events,
         entry.value,
@@ -483,7 +591,7 @@ export function collectProvenanceEvents(
         action,
         strategy,
         targetPath,
-        finalNodeForEntry(finalBody, entry),
+        finalNodeForEntry(list.body, entry),
         options.resolveDetails,
         finalNodeForEntry(baseBody, entry)
       );
@@ -645,15 +753,9 @@ export function collectProvenance(
       ? options.inherited.filter((candidate) => candidate.path === entry.path)
       : [];
     const inherited = selectInheritedEntry(entry.path, entry.source, inheritedCandidates);
-    const history: ProvenanceStep[] = [];
-    for (const candidate of inheritedCandidates) {
-      for (const step of candidate.history) {
-        const key = JSON.stringify(step);
-        if (!history.some((existing) => JSON.stringify(existing) === key)) {
-          history.push(deepClone(step));
-        }
-      }
-    }
+    const history: ProvenanceStep[] = uniqueByIdentity(
+      inheritedCandidates.flatMap((candidate) => candidate.history)
+    ).map((step) => deepClone(step));
     if (history.length === 0) {
       history.push(declarationStep(entry.source, 'selected'));
     } else if (!inherited || sourceKey(inherited.source) !== sourceKey(entry.source)) {
@@ -663,10 +765,7 @@ export function collectProvenance(
       ...(eventsByPath.get(entry.path) ?? []),
       ...(eventsBySource.get(sourceKey(entry.source)) ?? []),
     ];
-    for (const event of matchingEvents.filter(
-      (event, index, all) =>
-        all.findIndex((candidate) => JSON.stringify(candidate) === JSON.stringify(event)) === index
-    )) {
+    for (const event of uniqueByIdentity(matchingEvents)) {
       history.push(eventStep(event));
     }
     result.push({

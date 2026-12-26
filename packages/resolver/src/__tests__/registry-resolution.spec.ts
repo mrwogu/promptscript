@@ -8,7 +8,12 @@ import { join, resolve, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { ResolveError, type PathReference, type RegistriesConfig } from '@promptscript/core';
+import {
+  ResolveError,
+  type Logger,
+  type PathReference,
+  type RegistriesConfig,
+} from '@promptscript/core';
 import {
   FileLoader,
   REGISTRY_MARKER_PREFIX,
@@ -449,7 +454,8 @@ describe('Resolver — registry marker handling', () => {
   async function resolveWithClonedStandards(
     name: string,
     project: string[],
-    standards: string[]
+    standards: string[],
+    logger?: Logger
   ): Promise<ResolvedAST> {
     const tempDir = join(testCacheDir, name);
     await fs.mkdir(tempDir, { recursive: true });
@@ -465,6 +471,7 @@ describe('Resolver — registry marker handling', () => {
       registries: TEST_REGISTRIES,
       cache: false,
       cacheDir: join(testCacheDir, `regcache-${name}`),
+      logger,
     });
     return resolver.resolve(prsFile);
   }
@@ -580,12 +587,18 @@ describe('Resolver — registry marker handling', () => {
         '  syntax: "1.0.0"',
         '}',
         '',
+        '@use ./extra',
+        '',
         '@context {',
         '  """',
         '  Vendored standards',
         '  """',
         '}',
       ].join('\n')
+    );
+    await fs.writeFile(
+      join(repositoryDir, 'extra.prs'),
+      '@meta { id: "extra" syntax: "1.0.0" }\n@standards { extra: "Vendored extra" }'
     );
     const commit = await initializeVendoredGitRepository(repositoryDir);
     const integrity = await hashVendorRepository(repositoryDir);
@@ -631,7 +644,7 @@ describe('Resolver — registry marker handling', () => {
     const result = await resolver.resolve(entryPath);
 
     expect(result.errors).toHaveLength(0);
-    expect(result.ast).not.toBeNull();
+    expect(JSON.stringify(result.canonicalAst)).toContain('Vendored extra');
     expect(mockGit.clone).not.toHaveBeenCalled();
   });
 
@@ -1072,6 +1085,78 @@ describe('Resolver — registry marker handling', () => {
     expect(result.errors.length).toBeGreaterThan(0);
   });
 
+  it('reports a diagnostic of a .prs file in registry import that still parses', async () => {
+    // Arrange
+    const tempDir = join(testCacheDir, 'project-diagnostic');
+    await fs.mkdir(tempDir, { recursive: true });
+    const prsFile = join(tempDir, 'test.prs');
+    await fs.writeFile(
+      prsFile,
+      '@meta { id: "t" syntax: "1.0.0" }\n@use @acme/reserved\n@identity { """x""" }\n'
+    );
+    mockGit.clone.mockImplementation(async (_url: string, targetDir: string) => {
+      await fs.mkdir(targetDir, { recursive: true });
+      await fs.writeFile(
+        join(targetDir, 'reserved.prs'),
+        '@meta { id: "r" syntax: "1.0.0" }\n@standards { loc: { line: 1 } }\n'
+      );
+    });
+    const resolver = new Resolver({
+      registryPath: resolve(FIXTURES_DIR, 'registry'),
+      localPath: tempDir,
+      registries: TEST_REGISTRIES,
+      cache: false,
+      cacheDir: join(testCacheDir, 'regcache-diagnostic'),
+    });
+
+    // Act
+    const result = await resolver.resolve(prsFile);
+
+    // Assert
+    expect(result.errors.map((error) => error.message).join()).toContain(
+      'reserved for source positions'
+    );
+  });
+
+  it.each([
+    ['a .prs file with a diagnostic', '@standards { loc: { line: 1 } }', 'reserved'],
+    ['a broken .prs file', 'not valid {{{', 'Expecting'],
+  ])('reports %s to every entry that imports it from the cache', async (name, body, message) => {
+    // Arrange
+    const tempDir = join(testCacheDir, `project-cached-${name.length}`);
+    await fs.mkdir(tempDir, { recursive: true });
+    const entries = ['one.prs', 'two.prs'].map((file) => join(tempDir, file));
+    for (const entry of entries) {
+      await fs.writeFile(
+        entry,
+        '@meta { id: "t" syntax: "1.0.0" }\n@use @acme/reserved\n@identity { """x""" }\n'
+      );
+    }
+    mockGit.clone.mockImplementation(async (_url: string, targetDir: string) => {
+      await fs.mkdir(targetDir, { recursive: true });
+      await fs.writeFile(
+        join(targetDir, 'reserved.prs'),
+        `@meta { id: "r" syntax: "1.0.0" }\n${body}\n`
+      );
+    });
+    const resolver = new Resolver({
+      registryPath: resolve(FIXTURES_DIR, 'registry'),
+      localPath: tempDir,
+      registries: TEST_REGISTRIES,
+      cacheDir: join(testCacheDir, `regcache-cached-${name.length}`),
+    });
+
+    // Act
+    const results = [await resolver.resolve(entries[0]!), await resolver.resolve(entries[1]!)];
+
+    // Assert
+    for (const result of results) {
+      const found = result.errors.filter((error) => error.message.includes(message));
+      expect(found).toHaveLength(results[0]!.errors.length);
+      expect(found.length).toBeGreaterThan(0);
+    }
+  });
+
   it('returns error for invalid registry marker', async () => {
     // Arrange - verify the invalid marker branch directly.
     const parsed = parseRegistryMarker('not-a-registry-marker');
@@ -1123,11 +1208,12 @@ describe('Resolver — registry marker handling', () => {
       registryPath: resolve(FIXTURES_DIR, 'registry'),
       localPath: tempDir,
       registries: {
-        '@acme': 'https://example.com/repo\0unexpected',
+        '@acme': 'https://example.com/repo',
       },
       cache: false,
       cacheDir: join(testCacheDir, 'malformed-marker-cache'),
     });
+    vi.spyOn(resolver.getLoader(), 'resolveRef').mockReturnValue(`${REGISTRY_MARKER_PREFIX}bad`);
 
     // Act
     const result = await resolver.resolve(prsFile);
@@ -1545,6 +1631,31 @@ describe('Resolver — registry marker handling', () => {
     expect(review?.['__baseSource']).toEqual(
       expect.stringMatching(/regcache-base-source.*standards\.prs$/)
     );
+  });
+
+  it.each([
+    '@use @acme/standards',
+    '@inherit @acme/standards',
+    '@use @acme/standards into "skills/x"',
+  ])('cleans the skills of a registry file too: %s', async (statement) => {
+    const warn = vi.fn();
+    const result = await resolveWithClonedStandards(
+      `internal-keys-${statement.replace(/\W+/g, '-')}`,
+      ['@meta { id: "internal-keys" syntax: "1.6.0" }', statement],
+      [
+        '@meta { id: "acme-standards" syntax: "1.6.0" }',
+        '@skills { review: { description: "Review code" __rawFrontmatter: "name: other" } }',
+      ],
+      { warn, verbose: vi.fn(), debug: vi.fn() }
+    );
+
+    expect(result.errors).toEqual([]);
+    const content = result.ast?.blocks.find((b) => b.name === 'skills')?.content;
+    expect(content).toMatchObject({ properties: { review: { description: 'Review code' } } });
+    expect(content).not.toHaveProperty('properties.review.__rawFrontmatter');
+    expect(warn.mock.calls).toEqual([
+      [expect.stringMatching(/"__rawFrontmatter" at .*standards\.prs:2 is ignored/)],
+    ]);
   });
 
   it('resolves a root-level registry import via auto-discovery (no sub-path)', async () => {
@@ -2118,6 +2229,7 @@ describe('Resolver — registry marker handling', () => {
     const cacheDir = join(testCacheDir, 'regcache-read-only-mismatch');
     const registryCache = new RegistryCache(cacheDir);
     await registryCache.set(repoUrl, 'latest', 'b'.repeat(40));
+    await fs.mkdir(join(registryCache.getCachePath(repoUrl, 'latest'), '.git'));
     await fs.writeFile(
       join(registryCache.getCachePath(repoUrl, 'latest'), 'standards.prs'),
       '@meta { id: "stale-standards" syntax: "1.0.0" }'

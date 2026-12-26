@@ -1,51 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { skillDependencies } from '../rules/skill-dependencies.js';
-import type { RuleContext, ValidatorConfig, ValidationMessage } from '../types.js';
-import type { Program, Block, ObjectContent, SourceLocation } from '@promptscript/core';
+import { makeAST, makeSkillsBlock, mixed, ruleRunner, textSkill } from './skill-rule-helper.js';
 
-const loc: SourceLocation = { file: 'test.prs', line: 1, column: 1, offset: 0 };
-
-function makeSkillsBlock(properties: Record<string, unknown>): Block {
-  return {
-    type: 'Block',
-    name: 'skills',
-    content: {
-      type: 'ObjectContent',
-      properties: properties as Record<string, import('@promptscript/core').Value>,
-      loc,
-    } as ObjectContent,
-    loc,
-  };
-}
-
-function makeAST(blocks: Block[]): Program {
-  return {
-    type: 'Program',
-    uses: [],
-    blocks,
-    extends: [],
-    loc,
-  };
-}
-
-function runRule(ast: Program): ValidationMessage[] {
-  const messages: ValidationMessage[] = [];
-  const config: ValidatorConfig = {};
-  const ctx: RuleContext = {
-    ast,
-    config,
-    report: (msg) => {
-      messages.push({
-        ...msg,
-        ruleId: skillDependencies.id,
-        ruleName: skillDependencies.name,
-        severity: skillDependencies.defaultSeverity,
-      });
-    },
-  };
-  skillDependencies.validate(ctx);
-  return messages;
-}
+const runRule = ruleRunner(skillDependencies);
 
 describe('skill-dependencies rule', () => {
   it('passes for valid requires', () => {
@@ -135,5 +92,44 @@ describe('skill-dependencies rule', () => {
     ]);
     const msgs = runRule(ast);
     expect(msgs).toHaveLength(0);
+  });
+
+  it.each([
+    ['a text with fields next to it', textSkill],
+    ['a text with properties', mixed],
+  ])('checks the requires of a skill which is %s', (_form, skill) => {
+    const ast = makeAST([makeSkillsBlock({ a: skill({ requires: ['missing'] }) })]);
+
+    const msgs = runRule(ast);
+
+    expect(msgs.map((msg) => msg.message)).toEqual([
+      'Skill "a" requires "missing" which does not exist in @skills',
+    ]);
+  });
+
+  it('checks a skills block which also has a text', () => {
+    const block = makeSkillsBlock({});
+    block.content = mixed({ a: { requires: ['b'] }, b: { requires: ['a'] } }) as never;
+
+    const msgs = runRule(makeAST([block]));
+
+    expect(msgs.map((msg) => msg.message)).toEqual([
+      'Circular dependency detected involving skill "a"',
+      'Circular dependency detected involving skill "b"',
+    ]);
+  });
+
+  it('passes for a skill which is a text without fields', () => {
+    const ast = makeAST([makeSkillsBlock({ a: textSkill({}), b: 'body', c: ['x'] })]);
+
+    expect(runRule(ast)).toHaveLength(0);
+  });
+
+  it('leaves a `!name` entry of a skill which is a text to PS028', () => {
+    const ast = makeAST([
+      makeSkillsBlock({ a: textSkill({ requires: ['b', '!b', '!c'] }), b: {} }),
+    ]);
+
+    expect(runRule(ast)).toHaveLength(0);
   });
 });

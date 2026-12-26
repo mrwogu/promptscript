@@ -226,6 +226,14 @@ describe('git-url-utils', () => {
       });
     });
 
+    it.each([
+      ['team/@2024-x.prs', 'team/@2024-x.prs', undefined],
+      ['@company/@2024', '@company/@2024', undefined],
+      ['@company/base@feature/x', '@company/base', 'feature/x'],
+    ])('should split %s by the rule of imports', (path, base, version) => {
+      expect(parseVersionedPath(path)).toEqual({ path: base, version });
+    });
+
     it('should handle path without version', () => {
       expect(parseVersionedPath('@company/base')).toEqual({
         path: '@company/base',
@@ -411,10 +419,7 @@ describe('redactRepoUrl of a value with something before the scheme', () => {
     ['//u:pw@host.example/r', '//host.example/r'],
     ['-u https://u:pw@host.example/r', '-u https://host.example/r'],
     ['bot::pw@host.example/r', 'host.example/r'],
-    [
-      'https://host.example/r?m=https://u:pw@mirror.example/r',
-      'https://host.example/r?m=https://mirror.example/r',
-    ],
+    ['https://host.example/r?m=https://u:pw@mirror.example/r', 'https://host.example/r?m=***'],
   ])('redacts %s', (value, expected) => {
     expect(redactRepoUrl(value)).toBe(expected);
   });

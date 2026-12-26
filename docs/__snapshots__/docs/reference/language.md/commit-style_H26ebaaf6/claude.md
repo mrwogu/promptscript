@@ -29,6 +29,6 @@ const x = users.filter(u => u.active).map(u => u.email);
 
 ```
 const activeEmails = users
-.filter(u => u.active)
-.map(u => u.email);
+  .filter(u => u.active)
+  .map(u => u.email);
 ```

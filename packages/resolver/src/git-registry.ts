@@ -23,7 +23,15 @@ import { getGitCommand } from './git-executable.js';
 import { NULL_DEVICE } from './vendor-manifest.js';
 import { GitCacheManager } from './git-cache-manager.js';
 import type { RegistryCache } from './registry-cache.js';
-import { parseVersionedPath, normalizeGitUrl, redactUrl, redactRepoUrl } from './git-url-utils.js';
+import {
+  isHiddenUrl,
+  parseVersionedPath,
+  normalizeGitUrl,
+  redactUrl,
+  redactRepoUrl,
+  secretParts,
+  stripUrlCredentials,
+} from './git-url-utils.js';
 
 /** 24-hour TTL for cached tag lists */
 const TAGS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -142,15 +150,59 @@ export interface GitRegistryOptions {
 
 /**
  * A message without the credentials of the URLs it is about, such as Git's own
- * error text. Each of them is removed exactly, then every other URL.
+ * error text. Each of them is removed exactly, also as Git shows it, without its user
+ * part. Then their secret parts are removed, and the credentials of every other URL.
  */
 function redactAbout(message: string, ...urls: string[]): string {
+  const given = urls.filter(Boolean);
+  const forms = given.flatMap((url) =>
+    [url, stripUrlCredentials(url)].map((form): [string, string] => [form, redactRepoUrl(url)])
+  );
+  // A short part can stand in a longer one, so the longest comes first
+  const parts = given.flatMap(secretParts).sort(([left], [right]) => right.length - left.length);
   return redactUrl(
-    urls.reduce(
-      (text, url) => (url ? text.replaceAll(url, () => redactRepoUrl(url)) : text),
+    [...forms, ...parts].reduce(
+      (text, [form, shown]) => text.replaceAll(form, () => shown),
       message
     )
   );
+}
+
+/**
+ * A Git error for a URL which messages show shortened: Git can name any part of such a
+ * URL, so only what went wrong stays, in words the checks of Git errors know.
+ */
+function withoutGitText(error: Error, url: string): Error {
+  const { message } = error;
+  // Neither holds text of Git: one is a time limit, the other is written here
+  if (isGitTimeoutError(error) || message.includes(REDIRECT_MARKER)) return error;
+  let cause = 'Git could not reach the repository';
+  if (isRefError(error)) cause = "couldn't find remote ref";
+  else if (isAuthFailure(error) || /permission denied|invalid credentials/i.test(message)) {
+    cause = 'Authentication failed';
+  } else if (/(?:repository|project) .*not found/i.test(message)) {
+    cause = 'repository not found';
+  } else if (isPartialCloneUnsupported(error)) cause = 'filtering not recognized';
+  else if (message.includes('mismatched algorithms')) cause = 'mismatched algorithms';
+  return new Error(
+    `${cause} at ${redactRepoUrl(url)} (Git's message is left out, it may show a part of the address)`
+  );
+}
+
+/** What a message may use of an error of Git for a URL. */
+function shownGitError(thrown: unknown, url: string): Error {
+  const error = thrown instanceof Error ? thrown : new Error(String(thrown));
+  return isHiddenUrl(url) ? withoutGitText(error, url) : error;
+}
+
+/** Run Git against a URL, and keep its text out of the errors when the URL is hidden. */
+async function hidingGitText<T>(url: string, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof Error && isHiddenUrl(url)) throw withoutGitText(error, url);
+    throw error;
+  }
 }
 
 /**
@@ -200,6 +252,56 @@ export class GitRefNotFoundError extends Error {
     super(`Git ref not found: ${ref} in ${redactRepoUrl(url)}`);
     this.url = redactRepoUrl(url);
     this.name = 'GitRefNotFoundError';
+  }
+}
+
+/**
+ * Check if an error is a ref not found error.
+ */
+function isRefError(error: Error): boolean {
+  const message = error.message.toLowerCase();
+  return (
+    message.includes('could not find remote branch') ||
+    message.includes("couldn't find remote ref") ||
+    message.includes('pathspec') ||
+    message.includes('did not match any') ||
+    message.includes('not found in upstream')
+  );
+}
+
+/**
+ * A ref which cannot be the name of a branch, a tag or a commit.
+ *
+ * @internal
+ */
+export class GitRefNameError extends GitRefNotFoundError {
+  constructor(ref: string, url: string) {
+    super(ref, url);
+    this.message = redactAbout(
+      `Invalid Git ref ${JSON.stringify(ref)} for ${redactRepoUrl(url)}. ` +
+        'Use a branch, a tag or a commit hash.' +
+        (ref && isSemverRange(ref) ? ' Run `prs lock` to resolve a version range.' : ''),
+      url
+    );
+    this.name = 'GitRefNameError';
+  }
+}
+
+const NOT_A_REF_NAME = /^$|^[-+]|[:*^~?[\\\s\p{Cc}]|\.\.|@\{/u;
+
+/** An empty segment or a `.` segment, which would move the cache folder of the ref. */
+const EMPTY_SEGMENT = /(?:^|\/)\.?(?:\/|$)/;
+
+/**
+ * Check a ref before it is given to Git. A version range has to be resolved first.
+ * Without a ref, Git takes the default branch, so there is nothing to check.
+ *
+ * @throws GitRefNameError when the ref is not a name
+ * @internal
+ */
+export function assertGitRef(ref: string | undefined, url: string): void {
+  if (ref !== undefined && (NOT_A_REF_NAME.test(ref) || EMPTY_SEGMENT.test(ref))) {
+    throw new GitRefNameError(ref, url);
   }
 }
 
@@ -395,6 +497,7 @@ export class GitRegistry implements Registry {
    */
   async refresh(ref?: string): Promise<void> {
     const targetRef = ref ?? this.defaultRef;
+    assertGitRef(targetRef, this.url);
     await this.cacheManager.remove(this.url, targetRef);
     await this.ensureCloned(targetRef);
   }
@@ -408,6 +511,7 @@ export class GitRegistry implements Registry {
    * @param commit - Commit hash to checkout
    */
   async checkoutCommit(targetDir: string, commit: string): Promise<void> {
+    assertGitRef(commit, this.url);
     const git = this.createGit(targetDir);
     try {
       await git.raw(['config', 'core.autocrlf', 'false']);
@@ -417,7 +521,7 @@ export class GitRegistry implements Registry {
       if (isGitTimeoutError(error)) {
         throw createGitTimeoutError(this.url, this.timeout, error);
       }
-      throw err;
+      throw this.redacted(err);
     }
 
     try {
@@ -447,7 +551,7 @@ export class GitRegistry implements Registry {
           if (isGitTimeoutError(error)) {
             throw createGitTimeoutError(this.url, this.timeout, error);
           }
-          throw fullFetchErr;
+          throw this.redacted(fullFetchErr);
         }
       }
     }
@@ -459,7 +563,7 @@ export class GitRegistry implements Registry {
       if (isGitTimeoutError(error)) {
         throw createGitTimeoutError(this.url, this.timeout, error);
       }
-      throw err;
+      throw this.redacted(err);
     }
   }
 
@@ -472,7 +576,7 @@ export class GitRegistry implements Registry {
       if (isGitTimeoutError(error)) {
         throw createGitTimeoutError(this.url, this.timeout, error);
       }
-      throw err;
+      throw this.redacted(err);
     }
   }
 
@@ -495,7 +599,7 @@ export class GitRegistry implements Registry {
       if (isGitTimeoutError(error)) {
         throw createGitTimeoutError(this.url, this.timeout, error);
       }
-      throw err;
+      throw this.redacted(err);
     }
   }
 
@@ -520,6 +624,7 @@ export class GitRegistry implements Registry {
     fallbackRepoUrl?: string,
     sparsePath?: string
   ): Promise<void> {
+    assertGitRef(tag, repoUrl);
     if (existsSync(targetDir)) {
       await fs.rm(targetDir, { recursive: true, force: true });
     }
@@ -536,13 +641,15 @@ export class GitRegistry implements Registry {
       if (isGitTimeoutError(error)) {
         throw createGitTimeoutError(repoUrl, this.timeout, error);
       }
-      if (tag && this.isRefError(error)) {
+      if (tag && isRefError(error)) {
         throw new GitRefNotFoundError(tag, repoUrl);
       }
       if (this.isAccessError(error)) {
         if (fallbackRepoUrl) {
           try {
-            await this.performClone(git, fallbackRepoUrl, targetDir, tag, sparsePath);
+            await hidingGitText(fallbackRepoUrl, () =>
+              this.performClone(git, fallbackRepoUrl, targetDir, tag, sparsePath)
+            );
             warnFallbackUsed(repoUrl, fallbackRepoUrl);
             return;
           } catch (fallbackErr) {
@@ -632,8 +739,22 @@ export class GitRegistry implements Registry {
       await this.createGit(targetDir).raw(['sparse-checkout', 'disable']);
     } catch (err) {
       this.throwIfGitTimeout(err);
-      throw err instanceof Error ? err : new Error(String(err));
+      throw this.redacted(err instanceof Error ? err : new Error(String(err)));
     }
+  }
+
+  /**
+   * A raw Git error without credentials. Git can name the URL with its user
+   * name, which may be a token, and callers print the message.
+   */
+  private redacted(err: unknown, url: string = this.url): unknown {
+    if (err instanceof Error) {
+      // The origin of a clone can be the URL as given
+      const urls = [url, this.originalUrl, this.transportUrl];
+      err.message = redactAbout(err.message, ...urls);
+      if (err.stack) err.stack = redactAbout(err.stack, ...urls);
+    }
+    return err;
   }
 
   /** Convert a raw Git error into a GitCloneError when it is a timeout. */
@@ -669,7 +790,7 @@ export class GitRegistry implements Registry {
         await git.raw(['sparse-checkout', 'set', ...new Set([...current, ...extra])]);
       } catch (setErr) {
         this.throwIfGitTimeout(setErr);
-        throw original;
+        throw this.redacted(original);
       }
     }
   }
@@ -702,7 +823,7 @@ export class GitRegistry implements Registry {
       if (isGitTimeoutError(error)) {
         throw createGitTimeoutError(repoUrl, this.timeout, error);
       }
-      throw err;
+      throw this.redacted(err, repoUrl);
     }
 
     // Parse "abc123\trefs/tags/v1.0.0" lines; strip peeled tag suffixes (^{})
@@ -759,6 +880,7 @@ export class GitRegistry implements Registry {
     sparsePath: string,
     fallbackRepoUrl?: string
   ): Promise<void> {
+    assertGitRef(ref, repoUrl);
     if (existsSync(targetDir)) {
       await fs.rm(targetDir, { recursive: true, force: true });
     }
@@ -777,7 +899,9 @@ export class GitRegistry implements Registry {
       }
       if (this.isAccessError(error) && fallbackRepoUrl) {
         try {
-          await this.performClone(git, fallbackRepoUrl, targetDir, ref, sparsePath);
+          await hidingGitText(fallbackRepoUrl, () =>
+            this.performClone(git, fallbackRepoUrl, targetDir, ref, sparsePath)
+          );
           warnFallbackUsed(repoUrl, fallbackRepoUrl);
           return;
         } catch (fallbackErr) {
@@ -790,7 +914,7 @@ export class GitRegistry implements Registry {
           );
         }
       }
-      if (this.isRefError(error)) {
+      if (isRefError(error)) {
         throw new GitRefNotFoundError(ref, repoUrl);
       }
       if (this.isAuthError(error)) {
@@ -841,6 +965,7 @@ export class GitRegistry implements Registry {
    * Ensure the repository is cloned and at the correct ref.
    */
   private async ensureCloned(ref: string): Promise<string> {
+    assertGitRef(ref, this.url);
     // Check if we have a valid cache
     if (this.cacheEnabled) {
       const entry = await this.cacheManager.get(this.url, ref);
@@ -908,7 +1033,7 @@ export class GitRegistry implements Registry {
 
       // Check if ref doesn't exist first (more specific than auth errors)
       // A "branch not found" can sometimes look like an auth error to git
-      if (this.isRefError(error)) {
+      if (isRefError(error)) {
         // Try cloning without branch specification and checkout afterward
         try {
           await this.atRemote(cloneUrl, (url) => git.clone(url, targetPath, ['--depth=1']));
@@ -920,7 +1045,7 @@ export class GitRegistry implements Registry {
           if (isGitTimeoutError(fetchError)) {
             throw createGitTimeoutError(this.url, this.timeout, fetchError);
           }
-          if (this.isRefError(fetchError)) {
+          if (isRefError(fetchError)) {
             throw new GitRefNotFoundError(ref, this.url);
           }
           throw new GitCloneError(
@@ -985,15 +1110,17 @@ export class GitRegistry implements Registry {
     await fs.mkdir(targetPath, { recursive: true });
 
     try {
-      await git.clone(url, targetPath, ['--depth=1', `--branch=${ref}`, '--single-branch']);
+      await hidingGitText(url, () =>
+        git.clone(url, targetPath, ['--depth=1', `--branch=${ref}`, '--single-branch'])
+      );
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
       if (isGitTimeoutError(error)) {
         throw createGitTimeoutError(url, this.timeout, error);
       }
-      if (this.isRefError(error)) {
+      if (isRefError(error)) {
         try {
-          await git.clone(url, targetPath, ['--depth=1']);
+          await hidingGitText(url, () => git.clone(url, targetPath, ['--depth=1']));
           const repoGit = this.createGit(targetPath);
           await repoGit.fetch(['origin', ref, '--depth=1']);
           await repoGit.checkout(ref);
@@ -1002,7 +1129,7 @@ export class GitRegistry implements Registry {
           if (isGitTimeoutError(fetchError)) {
             throw createGitTimeoutError(url, this.timeout, fetchError);
           }
-          if (this.isRefError(fetchError)) {
+          if (isRefError(fetchError)) {
             throw new GitRefNotFoundError(ref, url);
           }
           throw new GitCloneError(
@@ -1038,7 +1165,7 @@ export class GitRegistry implements Registry {
       }
 
       // If ref is a tag or commit, try direct checkout
-      if (this.isRefError(error)) {
+      if (isRefError(error)) {
         try {
           await git.fetch(['origin', '--tags', '--depth=1']);
           await git.checkout(ref);
@@ -1052,7 +1179,7 @@ export class GitRegistry implements Registry {
         }
       }
 
-      throw error;
+      throw this.redacted(error);
     }
   }
 
@@ -1069,7 +1196,7 @@ export class GitRegistry implements Registry {
       if (isGitTimeoutError(error)) {
         throw createGitTimeoutError(this.url, this.timeout, error);
       }
-      throw err;
+      throw this.redacted(err);
     }
   }
 
@@ -1154,10 +1281,8 @@ export class GitRegistry implements Registry {
     const credentials = Buffer.from(`${token}:`).toString('base64');
     const header = `Authorization: Basic ${credentials}`;
     // Git requests the transport URL, which can lack the ".git" of the normalized
-    // one. A plain http URL that normalizes to https keeps getting no header.
-    const written = /^https:\/\//i.test(this.transportUrl)
-      ? [this.url, this.transportUrl]
-      : [this.url];
+    // one. A token is never sent over plain http.
+    const written = [this.url, this.transportUrl].filter((url) => /^https:\/\//i.test(url));
     // And the ".git" form, for the retry after a redirect
     const urls = new Set([...written, ...written.map((url) => dotGitUrl(url) ?? url)]);
     const entries = [...urls].flatMap((url): [string, string][] => [
@@ -1180,7 +1305,12 @@ export class GitRegistry implements Registry {
    * redirected one is tried once more with it, on the same host. Anything else
    * fails with the redirect error.
    */
-  private async atRemote<T>(url: string, run: (url: string) => Promise<T>): Promise<T> {
+  private atRemote<T>(url: string, run: (url: string) => Promise<T>): Promise<T> {
+    return hidingGitText(url, () => this.followingDotGit(url, run));
+  }
+
+  /** Ask again with `.git` when the server redirects the URL without it. */
+  private async followingDotGit<T>(url: string, run: (url: string) => Promise<T>): Promise<T> {
     try {
       return await run(url);
     } catch (error) {
@@ -1263,20 +1393,6 @@ export class GitRegistry implements Registry {
       this.isAuthError(error) ||
       message.includes('repository not found') ||
       message.includes('project not found')
-    );
-  }
-
-  /**
-   * Check if an error is a ref not found error.
-   */
-  private isRefError(error: Error): boolean {
-    const message = error.message.toLowerCase();
-    return (
-      message.includes('could not find remote branch') ||
-      message.includes("couldn't find remote ref") ||
-      message.includes('pathspec') ||
-      message.includes('did not match any') ||
-      message.includes('not found in upstream')
     );
   }
 }
@@ -1525,6 +1641,11 @@ export async function validateRemoteAccess(
   ref?: string,
   options: RemoteValidationOptions = {}
 ): Promise<RemoteValidation> {
+  try {
+    assertGitRef(ref, repoUrl);
+  } catch (error) {
+    return { accessible: false, error: (error as Error).message };
+  }
   const timeout = normalizeGitTimeout(options.timeout);
   const git = createRemoteValidationGit(undefined, timeout);
   try {
@@ -1562,10 +1683,10 @@ export async function validateRemoteAccess(
 
     return {
       accessible: true,
-      headCommit: commitHash && /^[0-9a-f]{40}$/.test(commitHash) ? commitHash : undefined,
+      headCommit: /^[0-9a-f]{40}$/.exec(commitHash ?? '')?.[0],
     };
   } catch (err) {
-    const error = err instanceof Error ? err : new Error(String(err));
+    const error = shownGitError(err, repoUrl);
 
     if (isGitTimeoutError(error)) {
       return {

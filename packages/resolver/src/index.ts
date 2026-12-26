@@ -67,13 +67,29 @@ export {
   buildAuthenticatedUrl,
   getCacheKey,
   parseVersionedPath,
+  hasUnsafePathParts,
+  shownRefusedUrl,
   isKnownGitHost,
   getWebUrl,
   redactUrl,
   redactRepoUrl,
+  stripUrlCredentials,
   type ParsedGitUrl,
   type ParsedVersionedPath,
 } from './git-url-utils.js';
+
+export {
+  lockRepositoryUrl,
+  stripLockfileCredentials,
+  restoreLockfileCredentials,
+  hasLockfileCredentials,
+  sameRepositoryUrls,
+  repositoryKey,
+  findLockedDependency,
+  findLockedReference,
+  type LockLookupOptions,
+  type LockConflictHandler,
+} from './lock-credentials.js';
 
 // Git cache manager
 export {
@@ -131,8 +147,8 @@ export { resolveSkillComposition } from './skill-composition.js';
 export type { CompositionOptions } from './skill-composition.js';
 
 // Guard requires resolution
-export { resolveGuardRequires } from './guard-requires.js';
-export type { GuardRequiresOptions } from './guard-requires.js';
+export { resolveGuardRequires } from '@promptscript/core';
+export type { GuardRequiresOptions } from '@promptscript/core';
 
 // Skill resolution
 export {
@@ -149,6 +165,7 @@ export type {
   ParsedSkillMd,
   SkillFrontmatterBlock,
   SkillFrontmatterLocations,
+  FrontmatterString,
 } from './skills.js';
 
 // Skill resource collection

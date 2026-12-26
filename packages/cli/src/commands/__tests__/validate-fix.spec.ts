@@ -133,6 +133,22 @@ describe('fixSyntaxVersion', () => {
   ])('should reject malformed or mismatched syntax fields: %s', (content) => {
     expect(fixSyntaxVersion(content, '1.0.0', '1.1.0')).toBeNull();
   });
+
+  it('should not read triple quotes inside a long fence as a delimiter', () => {
+    const fence = '""""';
+    const content = `@meta {
+  id: "t"
+  note: ${fence}
+  one ${'"'.repeat(3)} } syntax: "1.0.0"
+  ${fence}
+  syntax: "1.0.0"
+}
+`;
+
+    const result = fixSyntaxVersion(content, '1.0.0', '1.7.0');
+
+    expect(result).toBe(content.replace('  syntax: "1.0.0"\n}', '  syntax: "1.7.0"\n}'));
+  });
 });
 
 describe('discoverPrsFiles', () => {
@@ -509,6 +525,133 @@ describe('validateCommand --fix', () => {
     expect(console.log).toHaveBeenCalledWith('No syntax version fixes needed.');
   });
 
+  it('should skip a file with a non-semver syntax version and keep fixing other files', async () => {
+    mkdirSync(join(tmpDir, '.promptscript'), { recursive: true });
+    writeFileSync(join(tmpDir, '.promptscript', 'env.prs'), '@meta { id: "e" syntax: "${V}" }\n');
+    writeFileSync(
+      join(tmpDir, '.promptscript', 'project.prs'),
+      `@meta {
+  id: "test"
+  syntax: "1.0.0"
+}
+
+@agents {
+  helper: {
+    description: "A helper"
+    content: "You are a helper."
+  }
+}
+`
+    );
+
+    await validateCommand({ fix: true });
+
+    expect(readFileSync(join(tmpDir, '.promptscript', 'env.prs'), 'utf-8')).toBe(
+      '@meta { id: "e" syntax: "${V}" }\n'
+    );
+    expect(readFileSync(join(tmpDir, '.promptscript', 'project.prs'), 'utf-8')).toContain(
+      'syntax: "1.1.0"'
+    );
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining('Skipping'));
+    expect(console.log).toHaveBeenCalledWith('\n1 file(s) skipped.');
+    expect(console.log).not.toHaveBeenCalledWith('No syntax version fixes needed.');
+  });
+
+  it.each(['01.0.0', '1.0.0+', '1.0.0-01'])(
+    'should skip syntax "%s" even when the file has an @agents block',
+    async (syntax) => {
+      mkdirSync(join(tmpDir, '.promptscript'), { recursive: true });
+      const source = `@meta {
+  id: "test"
+  syntax: "${syntax}"
+}
+
+@agents {
+  helper: {
+    description: "A helper"
+    content: "You are a helper."
+  }
+}
+`;
+      writeFileSync(join(tmpDir, '.promptscript', 'project.prs'), source);
+
+      await validateCommand({ fix: true });
+
+      expect(readFileSync(join(tmpDir, '.promptscript', 'project.prs'), 'utf-8')).toBe(source);
+      expect(console.log).toHaveBeenCalledWith(expect.stringContaining('Skipping'));
+      expect(console.log).toHaveBeenCalledWith('\n1 file(s) skipped.');
+      expect(console.log).not.toHaveBeenCalledWith('No syntax version fixes needed.');
+    }
+  );
+
+  it.each([
+    '1.0',
+    '1',
+    '0',
+    'true',
+    'false',
+    'null',
+    '["1.0.0"]',
+    '{{version}}',
+    '"""\n    1.0.0\n  """',
+  ])('should skip and name a file with syntax %s', async (syntax) => {
+    mkdirSync(join(tmpDir, '.promptscript'), { recursive: true });
+    const file = join(tmpDir, '.promptscript', 'project.prs');
+    const source = `@meta {\n  id: "test"\n  syntax: ${syntax}\n}\n@agents {\n  helper: { description: "A helper" content: "Help." }\n}\n`;
+    writeFileSync(file, source);
+
+    await validateCommand({ fix: true });
+
+    expect(readFileSync(file, 'utf-8')).toBe(source);
+    expect(console.log).toHaveBeenCalledWith(
+      expect.stringMatching(/^Skipping: .*project\.prs has a syntax version which is not a string$/)
+    );
+    expect(console.log).toHaveBeenCalledWith('\n1 file(s) skipped.');
+    expect(console.log).not.toHaveBeenCalledWith('No syntax version fixes needed.');
+  });
+
+  it('should skip and name a file with an empty syntax version', async () => {
+    mkdirSync(join(tmpDir, '.promptscript'), { recursive: true });
+    const file = join(tmpDir, '.promptscript', 'project.prs');
+    const source = '@meta {\n  id: "test"\n  syntax: ""\n}\n';
+    writeFileSync(file, source);
+
+    await validateCommand({ fix: true });
+
+    expect(readFileSync(file, 'utf-8')).toBe(source);
+    expect(console.log).toHaveBeenCalledWith(
+      expect.stringMatching(/^Skipping: .*project\.prs has an invalid syntax version ""$/)
+    );
+    expect(console.log).toHaveBeenCalledWith('\n1 file(s) skipped.');
+    expect(console.log).not.toHaveBeenCalledWith('No syntax version fixes needed.');
+  });
+
+  it('should fix a valid syntax version with build metadata', async () => {
+    mkdirSync(join(tmpDir, '.promptscript'), { recursive: true });
+    writeFileSync(
+      join(tmpDir, '.promptscript', 'project.prs'),
+      `@meta {
+  id: "test"
+  syntax: "1.0.0+build.1"
+}
+
+@agents {
+  helper: {
+    description: "A helper"
+    content: "You are a helper."
+  }
+}
+`
+    );
+
+    await validateCommand({ fix: true });
+
+    expect(readFileSync(join(tmpDir, '.promptscript', 'project.prs'), 'utf-8')).toContain(
+      'syntax: "1.1.0"'
+    );
+    expect(console.log).not.toHaveBeenCalledWith(expect.stringContaining('Skipping'));
+  });
+
   it('should reject an invalid lockfile before fixing files', async () => {
     writeFileSync(join(tmpDir, 'promptscript.lock'), 'version: 1');
 
@@ -524,5 +667,28 @@ describe('validateCommand --fix', () => {
     await validateCommand({ fix: true });
 
     expect(console.log).toHaveBeenCalledWith('No syntax version fixes needed.');
+  });
+
+  it.each([
+    ['reads another way', '@identity {\n""""\nt\n"""\n}\n@context {\n""""} # """ }\n'],
+    ['stops parsing', '@identity {\n""""\nHello\n"""\n}\n@context {\n""""\nWorld\n"""\n}\n'],
+  ])('should not raise the version of a file that then %s', async (_name, body) => {
+    const dir = join(tmpDir, '.promptscript');
+    mkdirSync(dir, { recursive: true });
+    const source = `@meta {\n  id: "main"\n  syntax: "1.6.0"\n}\n@use ./fenced\n${body}`;
+    writeFileSync(join(dir, 'main.prs'), source);
+    writeFileSync(
+      join(dir, 'fenced.prs'),
+      '@meta { id: "fenced" syntax: "1.7.0" }\n@standards {\n  a: """"\n  x """\n  """"\n}\n'
+    );
+
+    await validateCommand({ fix: true, files: [join(dir, 'main.prs')] });
+
+    expect(readFileSync(join(dir, 'main.prs'), 'utf-8')).toBe(source);
+    const output = vi.mocked(console.log).mock.calls.join('\n');
+    expect(output).toContain('main.prs');
+    expect(output).toContain('quote fences');
+    expect(output).toContain('declare syntax "1.7.0"');
+    expect(output).not.toContain('No syntax version fixes needed.');
   });
 });

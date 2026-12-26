@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join, dirname, resolve } from 'node:path';
-import { parse as parseYaml } from 'yaml';
+import { parseYaml } from '../utils/yaml.js';
 import type { PrettierMarkdownOptions, PromptScriptConfig } from '@promptscript/core';
 import { DEFAULT_PRETTIER_OPTIONS } from '@promptscript/core';
 

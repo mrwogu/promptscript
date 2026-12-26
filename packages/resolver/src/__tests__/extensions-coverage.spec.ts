@@ -325,7 +325,7 @@ describe('applyExtends additional coverage', () => {
       const result = applyExtends(ast);
       const content = result.blocks[0]?.content as ObjectContent;
 
-      expect(content.properties['value']).toBe('new');
+      expect(content.properties['value']).toEqual(createTextContent('new'));
     });
 
     it('should handle null values when merging', () => {
@@ -337,7 +337,7 @@ describe('applyExtends additional coverage', () => {
       const result = applyExtends(ast);
       const content = result.blocks[0]?.content as ObjectContent;
 
-      expect(content.properties['value']).toBe('new');
+      expect(content.properties['value']).toEqual(createTextContent('new'));
     });
 
     it('should handle undefined values when merging', () => {
@@ -349,7 +349,7 @@ describe('applyExtends additional coverage', () => {
       const result = applyExtends(ast);
       const content = result.blocks[0]?.content as ObjectContent;
 
-      expect(content.properties['value']).toBe('new');
+      expect(content.properties['value']).toEqual(createTextContent('new'));
     });
   });
 
@@ -363,7 +363,7 @@ describe('applyExtends additional coverage', () => {
       const result = applyExtends(ast);
       const content = result.blocks[0]?.content as ObjectContent;
 
-      expect(content.properties['text']).toBe('extracted');
+      expect(content.properties['text']).toEqual(createTextContent('extracted'));
     });
 
     it('should extract properties from MixedContent', () => {
@@ -601,7 +601,7 @@ describe('applyExtends additional coverage', () => {
       const result = applyExtends(ast);
       const content = result.blocks[0]?.content as ObjectContent;
 
-      expect(content.properties['direct']).toBe('value');
+      expect(content.properties['direct']).toEqual(createTextContent('value'));
     });
 
     it('should handle mergeMixedContent with both texts', () => {
@@ -627,6 +627,26 @@ describe('applyExtends additional coverage', () => {
       expect(content.properties['prop']).toBe('val');
       expect(content.properties['newProp']).toBe('newVal');
     });
+
+    it.each(['identity', 'config.mixed'])(
+      'should keep the text when the extension of %s has none',
+      (path) => {
+        const original = createMixedContent(createTextContent('original'), {});
+        const ast = createProgram({
+          blocks: [
+            path === 'identity'
+              ? createBlock('identity', original)
+              : createBlock('config', createObjectContent({ mixed: original as unknown as Value })),
+          ],
+          extends: [createExtendBlock(path, createMixedContent(undefined, { added: 'yes' }))],
+        });
+
+        const result = applyExtends(ast);
+
+        expect(JSON.stringify(result)).toContain('"value":"original"');
+        expect(JSON.stringify(result)).toContain('"added":"yes"');
+      }
+    );
 
     it('should handle uniqueConcat with objects', () => {
       const ast = createProgram({

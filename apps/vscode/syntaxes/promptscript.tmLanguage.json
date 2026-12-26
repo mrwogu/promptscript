@@ -11,6 +11,7 @@
     { "include": "#ssh-import" },
     { "include": "#url-import" },
     { "include": "#relative-import" },
+    { "include": "#long-fence-string" },
     { "include": "#triple-string" },
     { "include": "#double-string" },
     { "include": "#single-string" },
@@ -34,7 +35,7 @@
       "name": "comment.line.number-sign.prs"
     },
     "registry-import": {
-      "match": "@[a-zA-Z_][a-zA-Z0-9_-]*/[a-zA-Z0-9_/.-]*(?:@[a-zA-Z_][a-zA-Z0-9_-]*/[a-zA-Z0-9_/.-]*(?=@))?(?:@[a-zA-Z0-9^~./-]+)?",
+      "match": "@[a-zA-Z_][a-zA-Z0-9_-]*/[a-zA-Z0-9_/.-]*(?:@[a-zA-Z0-9_^~./@-]+)?",
       "name": "entity.name.import.registry.prs"
     },
     "control-directive": {
@@ -50,21 +51,50 @@
       "name": "entity.name.tag.block.prs"
     },
     "ssh-import": {
-      "match": "git@[a-zA-Z0-9.-]+:[a-zA-Z0-9_.-]+/[a-zA-Z0-9_/.-]+(?:@[a-zA-Z_][a-zA-Z0-9_-]*/[a-zA-Z0-9_/.-]*(?=@))?(?:@[a-zA-Z0-9^~./-]+)?",
+      "match": "git@[a-zA-Z0-9.-]+:[a-zA-Z0-9_.-]+/[a-zA-Z0-9_/.-]+(?:@[a-zA-Z0-9_^~./@-]+)?",
       "name": "entity.name.import.ssh.prs"
     },
     "url-import": {
-      "match": "[a-zA-Z][a-zA-Z0-9-]*\\.[a-zA-Z]{2,}/[a-zA-Z0-9_./-]+(?:@[a-zA-Z_][a-zA-Z0-9_-]*/[a-zA-Z0-9_/.-]*(?=@))?(?:@[a-zA-Z0-9^~./-]+)?",
+      "match": "[a-zA-Z][a-zA-Z0-9-]*\\.[a-zA-Z]{2,}/[a-zA-Z0-9_./-]+(?:@[a-zA-Z0-9_^~./@-]+)?",
       "name": "entity.name.import.url.prs"
     },
     "relative-import": {
       "match": "\\.\\./[a-zA-Z0-9_/.-]+|\\./[a-zA-Z0-9_/.-]+",
       "name": "entity.name.import.relative.prs"
     },
+    "long-fence-string": {
+      "begin": "(?<!\")(?!(?:\"\"\")+(?!\"))(?=(\"{4,})[ \\t]*$)\"",
+      "end": "^[ \\t]*(\\1)(?!\")",
+      "name": "string.quoted.triple.prs",
+      "patterns": [{ "include": "#long-fence-body" }]
+    },
+    "long-fence-body": {
+      "comment": "The outer rule takes one quote and this one the rest. Its while rule ends open code and open slots at the closing line.",
+      "begin": "\\G(\"{3,})[ \\t]*$",
+      "while": "^(?![ \\t]*\"\\1(?!\"))",
+      "patterns": [{ "include": "#text-body" }]
+    },
     "triple-string": {
       "begin": "\"\"\"",
       "end": "\"\"\"",
       "name": "string.quoted.triple.prs",
+      "patterns": [
+        {
+          "comment": "A code fence right before the closing quotes does not open code",
+          "match": "`{3,}(?=[ \\t]*\"\"\")",
+          "name": "punctuation.definition.fence.prs"
+        },
+        { "include": "#triple-lines" },
+        { "include": "#text-body" }
+      ]
+    },
+    "triple-lines": {
+      "comment": "The while rule ends open code and open slots before a line with the closing quotes",
+      "begin": "(?:\\G|^)(?!.*\"\"\")",
+      "while": "^(?!.*\"\"\")",
+      "patterns": [{ "include": "#text-body" }]
+    },
+    "text-body": {
       "patterns": [
         { "include": "#fenced-code" },
         { "include": "#escaped-slot" },
@@ -323,7 +353,7 @@
       "name": "variable.other.env.prs"
     },
     "template-expression": {
-      "begin": "\\{\\{",
+      "begin": "\\{\\{(?=\\s*[A-Za-z_][\\w-]*\\s*\\}\\})",
       "end": "\\}\\}",
       "beginCaptures": {
         "0": { "name": "punctuation.definition.template.begin.prs" }
@@ -333,7 +363,7 @@
       },
       "patterns": [
         {
-          "match": "[a-zA-Z_][a-zA-Z0-9_]*",
+          "match": "[a-zA-Z_][\\w-]*",
           "name": "variable.other.template.prs"
         }
       ]
@@ -355,7 +385,7 @@
           "name": "variable.language.slot.prs"
         },
         {
-          "match": "[a-zA-Z_][a-zA-Z0-9_]*",
+          "match": "[a-zA-Z_][\\w-]*",
           "name": "variable.other.template.prs"
         },
         {

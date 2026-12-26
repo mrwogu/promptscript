@@ -125,6 +125,21 @@ describe('applyAgentTargeting', () => {
     expect(props['a']).toEqual({ description: 'A', tools: ['Read', 'Bash'], model: 'sonnet' });
   });
 
+  it.each(['reviewer', 'TextContent'])('merges an agent with the type "%s"', (type) => {
+    const ast = makeProgram({
+      a: {
+        description: 'A',
+        type,
+        tools: ['Execute'],
+        targets: { claude: { type: 'mine', tools: ['Bash'] } },
+      },
+    });
+
+    const props = agentProps(applyAgentTargeting(ast, 'claude'));
+
+    expect(props['a']).toEqual({ description: 'A', type: 'mine', tools: ['Bash'] });
+  });
+
   it('keeps shared fields when there is no override for the target', () => {
     const ast = makeProgram({
       a: { description: 'A', tools: ['Read'], targets: { factory: { tools: ['LS'] } } },

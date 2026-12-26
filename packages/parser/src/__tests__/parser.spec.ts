@@ -484,11 +484,11 @@ describe('parse', () => {
           title: 'Localized Project',
           source: 'legacy',
         },
-        { type: 'TextEntry', text: '          Project details' },
+        { type: 'TextEntry', text: 'Project details' },
       ]);
       expect(current.ast?.blocks[0]?.content).toMatchObject({
         type: 'TextContent',
-        value: '          Project details',
+        value: 'Project details',
       });
       expect(current.ast?.syntaxFeatures).toContainEqual(
         expect.objectContaining({
@@ -498,7 +498,7 @@ describe('parse', () => {
       expect(legacy.ast?.blocks[0]?.canonicalBody?.entries).toMatchObject([
         {
           type: 'TextEntry',
-          text: '## Localized Project\n          Project details',
+          text: '## Localized Project\nProject details',
         },
       ]);
     });
@@ -516,7 +516,7 @@ describe('parse', () => {
       expect(result.errors).toHaveLength(0);
       expect(result.ast?.blocks[0]?.canonicalBody?.entries).toMatchObject([
         { type: 'PresentationEntry', title: 'Background', source: 'explicit' },
-        { type: 'TextEntry', text: '## A\n          Text a.' },
+        { type: 'TextEntry', text: '## A\nText a.' },
       ]);
     });
 
@@ -533,7 +533,7 @@ describe('parse', () => {
       expect(result.ast?.blocks[0]?.canonicalBody?.entries).toMatchObject([
         {
           type: 'TextEntry',
-          text: '## Domain Heading\n          Domain details',
+          text: '## Domain Heading\nDomain details',
         },
       ]);
     });
@@ -1006,6 +1006,34 @@ describe('number literal overflow', () => {
   });
 });
 
+describe('text block locations', () => {
+  const textLoc = (block: string): unknown => {
+    const ast = parseOrThrow(`@identity {\n${block}\n}\n`, { filename: 'text.prs' });
+    const content = ast.blocks[0]!.content;
+    return content.type === 'TextContent' ? content.loc : undefined;
+  };
+
+  it.each([
+    ['on the line after the quotes', '  """\n  text\n  """', { line: 3, column: 3, offset: 20 }],
+    ['on the line of the quotes', '  """text"""', { line: 2, column: 6, offset: 17 }],
+    ['after blank lines', '  """\n\n\n  text\n  """', { line: 5, column: 3, offset: 22 }],
+    ['of an empty block', '  """\n  """', { line: 2, column: 3, offset: 14 }],
+  ])('should point at the text %s', (_name, block, expected) => {
+    expect(textLoc(block)).toEqual({ file: 'text.prs', ...expected });
+  });
+
+  it('should point at the text of a field value', () => {
+    const ast = parseOrThrow('@standards {\n  note: """\nHello\n  """\n}\n');
+    const content = ast.blocks[0]!.content;
+    const note = content.type === 'ObjectContent' ? content.properties['note'] : undefined;
+
+    expect(note).toMatchObject({ type: 'TextContent', loc: { line: 3, column: 1 } });
+    expect(ast.blocks[0]!.canonicalBody?.entries[0]).toMatchObject({
+      value: { loc: { line: 3, column: 1 } },
+    });
+  });
+});
+
 describe('@meta field positions', () => {
   it('records where each field key starts, params included, keeping the first of a repeat', () => {
     const { ast } = parse('@meta {\n  id: "a"\n    params: { a: string }\n  id: "b"\n}');
@@ -1020,5 +1048,29 @@ describe('@meta field positions', () => {
       ['id', 2, 3],
       ['params', 3, 5],
     ]);
+  });
+});
+
+describe('parse: a scope in an import path is no version', () => {
+  it.each([
+    ['@company/@stacks', undefined],
+    ['@company/@org/base', undefined],
+    ['@company/@org/base@1.2.0', '1.2.0'],
+    ['github.com/acme/standards/@stacks', undefined],
+    ['@company/base@feature/x', 'feature/x'],
+    ['@company/base@dep/@org/x', 'dep/@org/x'],
+    ['github.com/acme/repo@feature/x', 'feature/x'],
+    ['git@github.com:acme/repo/skills', undefined],
+    ['@company/@org@1.2.0', '1.2.0'],
+    ['github.com/o/r/@stacks@1.2.0', '1.2.0'],
+    ['@company/@org/base@user/x@fix', 'user/x@fix'],
+    ['@company/base@user@fix', 'user@fix'],
+    ['@company/base@my_branch', 'my_branch'],
+    ['git@github.com:acme/repo/@stacks@my_branch', 'my_branch'],
+  ])('should read the version of %s', (path, version) => {
+    const result = parse(`@use ${path}`);
+
+    expect(result.errors).toEqual([]);
+    expect(result.ast!.uses[0]!.path.version).toBe(version);
   });
 });

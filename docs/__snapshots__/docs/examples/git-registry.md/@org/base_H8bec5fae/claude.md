@@ -9,6 +9,7 @@ Follow our coding standards and best practices.
 
 - Code review required for all changes
 - Tests required for all code
+- Use conventional commits format
 
 ## Don'ts
 

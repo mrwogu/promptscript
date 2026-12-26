@@ -3,12 +3,16 @@
  */
 import { describe, it, expect } from 'vitest';
 import type {
+  FieldEntry,
   ParamDefinition,
   ParamArgument,
   Program,
   TextContent,
   ObjectContent,
+  ObjectFieldNode,
   TemplateExpression,
+  Value,
+  ValueNode,
 } from '../types/index.js';
 import {
   MissingParamError,
@@ -18,13 +22,14 @@ import {
 } from '../errors/index.js';
 import {
   bindParams,
+  valueToText,
   interpolateText,
   interpolateContent,
   interpolateAST,
   isTemplateExpression,
   type TemplateContext,
 } from '../template.js';
-import { createBlockBody, createValueNode } from '../canonical-ast.js';
+import { createBlockBody, createValueNode, valueNodeToValue } from '../canonical-ast.js';
 
 // Helper to create a location
 const loc = { file: 'test.prs', line: 1, column: 1 };
@@ -54,6 +59,8 @@ function makeArg(name: string, value: unknown): ParamArgument {
     loc,
   };
 }
+
+import { TEXT_PARTS } from '../types/source.js';
 
 describe('template', () => {
   describe('isTemplateExpression', () => {
@@ -253,6 +260,32 @@ describe('template', () => {
       expect(result.properties['version']).toBe('1.0.0');
     });
 
+    it('should interpolate the reference paths which the resolver recorded', () => {
+      const ctx: TemplateContext = { params: new Map([['p', 'a']]), sourceFile: 'test.prs' };
+      const skill = { references: ['{{p}}.md'], __referenceSources: { '{{p}}.md': ['/r/b.prs'] } };
+      const content: ObjectContent = { type: 'ObjectContent', properties: { s: skill }, loc };
+
+      const result = interpolateContent(content, ctx) as ObjectContent;
+
+      expect(result.properties['s']).toEqual({
+        references: ['a.md'],
+        __referenceSources: { 'a.md': ['/r/b.prs'] },
+      });
+    });
+
+    it.each([
+      [{ '{{p}}.md': ['/r/b.prs'], 'a.md': ['/p.prs', '/r/b.prs'] }, ['/r/b.prs', '/p.prs']],
+      [{ 'a.md': ['/p.prs'], '{{p}}.md': '/r/b.prs' }, ['/p.prs', '/r/b.prs']],
+    ])('should join the files of reference paths which become equal: %j', (sources, files) => {
+      const ctx: TemplateContext = { params: new Map([['p', 'a']]), sourceFile: 'test.prs' };
+      const skill = { __referenceSources: sources };
+      const content: ObjectContent = { type: 'ObjectContent', properties: { s: skill }, loc };
+
+      const result = interpolateContent(content, ctx) as ObjectContent;
+
+      expect(result.properties['s']).toEqual({ __referenceSources: { 'a.md': files } });
+    });
+
     it('should interpolate nested objects', () => {
       const ctx: TemplateContext = {
         params: new Map([['value', 'interpolated']]),
@@ -354,6 +387,52 @@ describe('template', () => {
         defaultValue: { type: 'ScalarValueNode', value: 'World' },
       });
       expect(entries[2]).toMatchObject({ text: 'Bye World' });
+    });
+
+    it('keeps the place of the last argument which fills a bare parameter', () => {
+      const place = { file: 'project.prs', line: 7, column: 3 };
+      const ctx: TemplateContext = {
+        params: new Map([
+          ['name', 'World'],
+          ['other', 'Default'],
+        ]),
+        sourceFile: 'test.prs',
+        args: [
+          { type: 'ParamArgument', name: 'name', value: 'First', loc: { ...place, line: 6 } },
+          { type: 'ParamArgument', name: 'name', value: 'World', loc: place },
+        ],
+      };
+      const field = (name: string): FieldEntry => ({
+        type: 'FieldEntry',
+        name,
+        value: createValueNode({ type: 'TemplateExpression', name, loc }, loc),
+        loc,
+      });
+      const ast: Program = {
+        type: 'Program',
+        uses: [],
+        blocks: [
+          {
+            type: 'Block',
+            name: 'context',
+            content: { type: 'ObjectContent', properties: {}, loc },
+            canonicalBody: createBlockBody([field('name'), field('other')], loc),
+            loc,
+          },
+        ],
+        extends: [],
+        loc,
+      };
+
+      const entries = interpolateAST(ast, ctx).blocks[0]!.canonicalBody!.entries;
+
+      const [filled, byDefault] = entries as FieldEntry[];
+      expect(filled!.value).toMatchObject({ type: 'ScalarValueNode', value: 'World' });
+      expect(filled!.value.loc[TEXT_PARTS]).toEqual([
+        { text: 'World', loc: place, reshaped: true },
+      ]);
+      expect(byDefault!.value).toMatchObject({ type: 'ScalarValueNode', value: 'Default', loc });
+      expect(byDefault!.value.loc[TEXT_PARTS]).toBeUndefined();
     });
 
     it('interpolates canonical list entries, inline uses, and extension bodies', () => {
@@ -650,6 +729,119 @@ describe('template', () => {
       if (replacement?.type === 'ValueReplacement') {
         expect(replacement.value).toMatchObject({ value: 'Run eslint in strict mode' });
       }
+    });
+
+    describe('defaults of nested fields', () => {
+      const field = (
+        name: string,
+        value: ValueNode,
+        defaultValue?: ValueNode
+      ): ObjectFieldNode => ({
+        type: 'ObjectFieldNode',
+        name,
+        value,
+        loc,
+        ...(defaultValue ? { defaultValue } : {}),
+      });
+      const object = (...fields: ObjectFieldNode[]): ValueNode => ({
+        type: 'ObjectValueNode',
+        fields,
+        loc,
+      });
+      const text = (value: string): ValueNode => createValueNode(value, loc);
+      const bare = createValueNode({ type: 'TemplateExpression', name: 'name', loc }, loc);
+      const ctx: TemplateContext = {
+        params: new Map([['name', 'World']]),
+        sourceFile: 'test.prs',
+      };
+      const programWith = (value: ValueNode, defaultValue?: ValueNode): Program => {
+        const body = createBlockBody(
+          [{ type: 'FieldEntry', name: 'a', value, loc, ...(defaultValue && { defaultValue }) }],
+          loc
+        );
+        return {
+          type: 'Program',
+          uses: [],
+          blocks: [
+            {
+              type: 'Block',
+              name: 'standards',
+              content: { type: 'ObjectContent', properties: { a: valueNodeToValue(value) }, loc },
+              canonicalBody: body,
+              loc,
+            },
+          ],
+          extends: [],
+          loc,
+        };
+      };
+
+      it('should fill a string and a bare variable, and keep the value', () => {
+        const ast = programWith(
+          object(field('y', text('b'), text('Hi {{name}}')), field('z', text('{{name}}'), bare))
+        );
+
+        const [entry] = interpolateAST(ast, ctx).blocks[0]!.canonicalBody!.entries;
+
+        expect(entry).toMatchObject({
+          value: {
+            fields: [
+              { name: 'y', value: { value: 'b' }, defaultValue: { value: 'Hi World' } },
+              { name: 'z', value: { value: 'World' }, defaultValue: { value: 'World' } },
+            ],
+          },
+        });
+      });
+
+      it('should fill a default in a list and in another default', () => {
+        const inner = object(field('w', text('c'), text('{{name}}')));
+        const list: ValueNode = {
+          type: 'ArrayValueNode',
+          elements: [
+            { type: 'ArrayElementNode', value: object(field('y', text('b'), inner)), loc },
+          ],
+          loc,
+        };
+        const filled = { fields: [{ name: 'w', defaultValue: { value: 'World' } }] };
+
+        const [entry] = interpolateAST(programWith(list, inner), ctx).blocks[0]!.canonicalBody!
+          .entries;
+
+        expect(entry).toMatchObject({
+          value: { elements: [{ value: { fields: [{ name: 'y', defaultValue: filled }] } }] },
+          defaultValue: filled,
+        });
+      });
+
+      it('should fill a default in the value of an override', () => {
+        const ast: Program = {
+          ...programWith(text('b')),
+          overrides: [
+            {
+              type: 'OverrideBlock',
+              targetPath: 'standards.a',
+              replacement: {
+                type: 'ValueReplacement',
+                value: object(field('y', text('b'), text('{{name}}'))),
+                loc,
+              },
+              loc,
+            },
+          ],
+        };
+
+        const result = interpolateAST(ast, ctx);
+
+        expect(result.overrides?.[0]?.replacement).toMatchObject({
+          value: { fields: [{ name: 'y', defaultValue: { value: 'World' } }] },
+        });
+      });
+
+      it('should report an unknown variable', () => {
+        const ast = programWith(object(field('y', text('b'), text('{{other}}'))));
+
+        expect(() => interpolateAST(ast, ctx)).toThrow(UndefinedVariableError);
+      });
     });
   });
 
@@ -1164,7 +1356,20 @@ describe('template', () => {
       expect(result).toEqual({
         type: 'TextContent',
         value: 'Hello World!',
-        loc,
+        // The position remembers what was filled, for the column of a finding
+        loc: {
+          ...loc,
+          [TEXT_PARTS]: [
+            {
+              text: 'Hello World!',
+              loc,
+              from: {
+                part: { text: 'Hello {{name}}!', loc },
+                edits: [{ at: 6, length: 5, sourceLength: 8 }],
+              },
+            },
+          ],
+        },
       });
     });
 
@@ -1213,5 +1418,28 @@ describe('template', () => {
       expect(resultText.type).toBe('TextContent');
       expect(resultText.value).toBe('Hello World!');
     });
+  });
+});
+
+describe('valueToText', () => {
+  const loc = { file: 'a.prs', line: 2, column: 3 };
+  const template = { type: 'TemplateExpression', name: 'x', loc } as unknown as Value;
+  const typeName = { type: 'TypeExpression', kind: 'string', loc } as unknown as Value;
+  const text = { type: 'TextContent', value: 'go', loc } as unknown as Value;
+
+  it('should write a template as its name and a text block as its text', () => {
+    expect(valueToText(template)).toBe('{{x}}');
+    expect(valueToText(text)).toBe('go');
+    expect(valueToText({ n: [template, text, 1, null] })).toBe('{"n":["{{x}}","go",1,null]}');
+  });
+
+  it('should keep any other node as it is', () => {
+    const other = { type: 'ParamDefinition', loc: 1 } as unknown as Value;
+
+    expect(valueToText(other)).toBe('{"type":"ParamDefinition","loc":1}');
+  });
+
+  it('should refuse a type name with its position', () => {
+    expect(() => valueToText({ n: typeName })).toThrow('A type name cannot be inserted');
   });
 });

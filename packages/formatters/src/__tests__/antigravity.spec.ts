@@ -1,5 +1,10 @@
 import { describe, expect, it, beforeEach, vi, afterEach } from 'vitest';
-import type { Program, SourceLocation } from '@promptscript/core';
+import {
+  TARGET_DEFINITIONS,
+  type Program,
+  type SourceLocation,
+  type Value,
+} from '@promptscript/core';
 import { AntigravityFormatter, ANTIGRAVITY_VERSIONS } from '../formatters/antigravity.js';
 
 const createLoc = (): SourceLocation => ({
@@ -65,6 +70,19 @@ describe('AntigravityFormatter', () => {
   });
 
   describe('format', () => {
+    it('should use the catalog default version when no version is set', () => {
+      // Arrange
+      const ast = createMinimalProgram();
+      const version = TARGET_DEFINITIONS.antigravity.features.defaultVersion;
+
+      // Act
+      const implicit = formatter.format(ast);
+      const explicit = formatter.format(ast, { version });
+
+      // Assert
+      expect(implicit).toEqual(explicit);
+    });
+
     it('should generate header with title', () => {
       const ast = createMinimalProgram();
       const result = formatter.format(ast);
@@ -1357,7 +1375,7 @@ Never leave TODO without issue reference`,
       expect(workflow?.content).toContain('title: "Deploy Production"');
     });
 
-    it('should handle steps as string format', () => {
+    const formatWorkflowShortcut = (name: string, shortcut: Record<string, Value>) => {
       const ast: Program = {
         ...createMinimalProgram(),
         blocks: [
@@ -1366,24 +1384,35 @@ Never leave TODO without issue reference`,
             name: 'shortcuts',
             content: {
               type: 'ObjectContent',
-              properties: {
-                '/build': {
-                  description: 'Build workflow',
-                  steps: '1. Compile\n2. Bundle\n3. Minify',
-                },
-              },
+              properties: { [name]: shortcut },
               loc: createLoc(),
             },
             loc: createLoc(),
           },
         ],
       };
+      return formatter.format(ast).additionalFiles?.[0];
+    };
 
-      const result = formatter.format(ast);
-      const workflow = result.additionalFiles?.[0];
+    it('should handle steps as string format', () => {
+      const workflow = formatWorkflowShortcut('/build', {
+        description: 'Build workflow',
+        steps: '1. Compile\n2. Bundle\n3. Minify',
+      });
       expect(workflow?.content).toContain('1. Compile');
       expect(workflow?.content).toContain('2. Bundle');
       expect(workflow?.content).toContain('3. Minify');
+    });
+
+    it('should preserve decimal numbers at the start of string workflow steps (#993)', () => {
+      const workflow = formatWorkflowShortcut('/ship', {
+        prompt: 'Ship',
+        steps: '2.5 GB is the limit\n1. Build\n2. Test',
+      });
+      expect(workflow?.path).toBe('.agent/workflows/ship.md');
+      expect(workflow?.content).toContain('1. 2.5 GB is the limit');
+      expect(workflow?.content).toContain('2. Build');
+      expect(workflow?.content).toContain('3. Test');
     });
   });
 
@@ -1498,6 +1527,30 @@ Never leave TODO without issue reference`,
       expect(result.content).toContain('**Stack:** TypeScript');
     });
 
+    it('should start a list of the tech stack below its label', () => {
+      const ast: Program = {
+        ...createMinimalProgram(),
+        blocks: [
+          {
+            type: 'Block',
+            name: 'context',
+            content: {
+              type: 'ObjectContent',
+              properties: { techStack: '- TypeScript\n- Go', runtime: 'Node', frameworks: 'Vue' },
+              loc: createLoc(),
+            },
+            loc: createLoc(),
+          },
+        ],
+      };
+
+      const result = formatter.format(ast);
+
+      expect(result.content).toContain(
+        '**Stack:**\n- TypeScript\n- Go\n\n**Runtime:** Node\n**Frameworks:** Vue'
+      );
+    });
+
     it('should fall back to the built-in documentation wording', () => {
       const ast: Program = {
         ...createMinimalProgram(),
@@ -1600,7 +1653,7 @@ flowchart TB
   });
 
   describe('restrictions edge cases', () => {
-    it('should return empty list when restrictions has ObjectContent without items', () => {
+    it('should print the fields when restrictions has ObjectContent without items', () => {
       const ast: Program = {
         ...createMinimalProgram(),
         blocks: [
@@ -1621,8 +1674,7 @@ flowchart TB
       };
 
       const result = formatter.format(ast);
-      // Should not crash and restrictions section should not appear
-      expect(result.content).not.toContain("## Don'ts");
+      expect(result.content).toContain("## Don'ts\n\n- Severity: high\n- Category: security");
     });
   });
 

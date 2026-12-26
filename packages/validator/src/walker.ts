@@ -1,4 +1,8 @@
 import type {
+  ArrayElementNode,
+  FieldEntry,
+  MixedContent,
+  ObjectContent,
   Program,
   Block,
   BlockBody,
@@ -6,15 +10,27 @@ import type {
   BlockContent,
   OverrideBlock,
   Value,
+  ValueNode,
   SourceLocation,
   UseDeclaration,
+  TextEdit,
+  TextPart,
 } from '@promptscript/core';
-import { blockBodyToContent, valueNodeToValue } from '@promptscript/core';
+import {
+  TEXT_PARTS,
+  blockBodyToContent,
+  findTextPart,
+  isPositionKey,
+  isSourceLocation,
+  isTextContent,
+  valueNodeToValue,
+} from '@promptscript/core';
 
 /**
- * Callback function for text content.
+ * Callback function for text content. `inDefault` is true for a text in the `= value` default of
+ * a field, which no target prints.
  */
-export type TextCallback = (text: string, loc: SourceLocation) => void;
+export type TextCallback = (text: string, loc: SourceLocation, inDefault?: boolean) => void;
 
 /**
  * Callback function for blocks.
@@ -59,8 +75,10 @@ export function walkText(ast: Program, callback: TextCallback, options?: WalkTex
   // Walk blocks
   for (const block of ast.blocks) {
     let content = block.name === 'skills' ? withoutSkillMetadata(block.content) : block.content;
+    if (block.name === 'guards') content = withoutGuardCopies(content);
     if (skipResources) content = withoutSkillResources([block.name], content);
-    walkBlockContent(content, block.loc, callback, exclude);
+    const body = withoutDefaultResources([block.name], block.canonicalBody, skipResources);
+    walkBlockContent(content, block.loc, callback, exclude, body);
     walkPresentationTitles(block.canonicalBody, callback);
   }
 
@@ -69,7 +87,9 @@ export function walkText(ast: Program, callback: TextCallback, options?: WalkTex
     const content = skipResources
       ? withoutSkillResources(ext.targetPath.split('.'), ext.content)
       : ext.content;
-    walkBlockContent(content, ext.loc, callback, exclude);
+    const path = ext.targetPath.split('.');
+    const body = withoutDefaultResources(path, ext.canonicalBody, skipResources);
+    walkBlockContent(content, ext.loc, callback, exclude, body);
     walkPresentationTitles(ext.canonicalBody, callback);
   }
 
@@ -88,7 +108,18 @@ export function walkText(ast: Program, callback: TextCallback, options?: WalkTex
  * `__composedFrom` each composed phase. A path there is not prompt text, and a
  * random path segment would read as Base64 to the obfuscation scan.
  */
-const RESOLVER_SKILL_METADATA = ['__baseSource', '__layerTrace', '__composedFrom'];
+const RESOLVER_SKILL_METADATA = [
+  '__baseSource',
+  '__referenceSources',
+  '__layerTrace',
+  '__composedFrom',
+  '__replacedContent',
+  '__appendedContent',
+  '__inheritedContent',
+  '__addedTools',
+  '__listsFile',
+  '__sealedBy',
+];
 
 /**
  * Drop the resolver metadata from each skill. Only these keys on skill records
@@ -96,18 +127,58 @@ const RESOLVER_SKILL_METADATA = ['__baseSource', '__layerTrace', '__composedFrom
  * (`__rawFrontmatter` included, it is shipped text), are still scanned.
  */
 function withoutSkillMetadata(content: BlockContent): BlockContent {
-  if (content.type !== 'ObjectContent') return content;
-  const properties: Record<string, Value> = {};
-  for (const [name, skill] of Object.entries(content.properties)) {
-    if (skill !== null && typeof skill === 'object' && !Array.isArray(skill)) {
-      const rest: Record<string, Value> = { ...(skill as Record<string, Value>) };
-      for (const key of RESOLVER_SKILL_METADATA) delete rest[key];
-      properties[name] = rest;
-    } else {
-      properties[name] = skill;
-    }
-  }
-  return { ...content, properties };
+  if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return content;
+  const entries = Object.entries(content.properties).map(([name, skill]): [string, Value] => {
+    const fields = asRecord(skill);
+    if (!fields) return [name, skill];
+    const rest = { ...fields };
+    for (const key of RESOLVER_SKILL_METADATA) delete rest[key];
+    return [name, rest];
+  });
+  // `fromEntries` keeps an entry named `__proto__`, which an assignment loses
+  return { ...content, properties: Object.fromEntries(entries) };
+}
+
+/**
+ * Drop from `__resolvedRequires` the text which repeats the guard it names, so a
+ * text is scanned once, in the guard which has it. A name is walked where a
+ * `requires` lists it. Every other item is scanned, since formatters print it.
+ */
+function withoutGuardCopies(content: BlockContent): BlockContent {
+  if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return content;
+  const guards = content.properties;
+  const required = new Set(
+    Object.values(guards).flatMap((guard) => {
+      const names = asRecord(guard)?.['requires'];
+      return Array.isArray(names) ? names : [];
+    })
+  );
+  const entries = Object.entries(guards).map(([name, guard]): [string, Value] => {
+    const items = asRecord(guard)?.['__resolvedRequires'];
+    if (!Array.isArray(items)) return [name, guard];
+    const left = items.flatMap((item): Value[] => {
+      if (!isGuardCopy(item, guards)) return [item];
+      const dep = asRecord(item)!['name']!;
+      return required.has(dep) ? [] : [{ name: dep }];
+    });
+    return [name, { ...(guard as Record<string, Value>), __resolvedRequires: left }];
+  });
+  return { ...content, properties: Object.fromEntries(entries) };
+}
+
+/** Whether an item holds only the name and the text of a guard of the block. */
+function isGuardCopy(item: Value, guards: Record<string, Value>): boolean {
+  const { name, content, ...rest } = asRecord(item) ?? {};
+  if (typeof name !== 'string' || typeof content !== 'string') return false;
+  if (Object.keys(rest).length > 0 || !Object.hasOwn(guards, name)) return false;
+  const source = asRecord(guards[name])?.['content'] ?? '';
+  return content === (isTextContent(source) ? source.value : source);
+}
+
+function asRecord(value: Value | undefined): Record<string, Value> | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, Value>)
+    : undefined;
 }
 
 /**
@@ -124,19 +195,35 @@ function withoutSkillResources(path: string[], content: BlockContent): BlockCont
       : content;
   }
   if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return content;
-  const properties: Record<string, Value> = {};
-  for (const [key, value] of Object.entries(content.properties)) {
-    if (path.length === 2) {
-      if (key !== 'resources') properties[key] = value;
-    } else if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-      const rest: Record<string, Value> = { ...(value as Record<string, Value>) };
-      delete rest['resources'];
-      properties[key] = rest;
-    } else {
-      properties[key] = value;
-    }
-  }
-  return { ...content, properties };
+  const fields = Object.entries(content.properties);
+  const entries =
+    path.length === 2
+      ? fields.filter(([key]) => key !== 'resources')
+      : fields.map(withoutResourcesField);
+  return { ...content, properties: Object.fromEntries(entries) };
+}
+
+function withoutResourcesField([name, value]: [string, Value]): [string, Value] {
+  const fields = asRecord(value);
+  if (!fields) return [name, value];
+  const rest = { ...fields };
+  delete rest['resources'];
+  return [name, rest];
+}
+
+/** Drop `resources` from the `= value` default of each skill, which only the canonical body holds. */
+function withoutDefaultResources(
+  path: string[],
+  body: BlockBody | undefined,
+  skip: boolean
+): BlockBody | undefined {
+  if (!skip || !body || path.length !== 1 || path[0] !== 'skills') return body;
+  const entries = body.entries.map((entry) => {
+    if (entry.type !== 'FieldEntry' || entry.defaultValue?.type !== 'ObjectValueNode') return entry;
+    const fields = entry.defaultValue.fields.filter((field) => field.name !== 'resources');
+    return { ...entry, defaultValue: { ...entry.defaultValue, fields } };
+  });
+  return { ...body, entries };
 }
 
 function walkOverrideReplacement(
@@ -152,7 +239,8 @@ function walkOverrideReplacement(
       skipResources ? withoutSkillResources(override.targetPath.split('.'), body) : body,
       replacement.loc ?? override.loc,
       callback,
-      exclude
+      exclude,
+      withoutDefaultResources(override.targetPath.split('.'), replacement.body, skipResources)
     );
     walkPresentationTitles(replacement.body, callback);
     return;
@@ -165,18 +253,20 @@ function walkOverrideReplacement(
     value !== null &&
     typeof value === 'object' &&
     !Array.isArray(value) &&
-    (value as { type?: unknown }).type !== 'TextContent'
+    !isTextContent(value) &&
+    !isParserNode(value as Record<string, Value>)
   ) {
     const scoped = withoutSkillResources(override.targetPath.split('.'), {
       type: 'ObjectContent',
       properties: value as Record<string, Value>,
       loc,
     });
-    walkBlockContent(scoped, loc, callback, exclude);
+    const { properties } = scoped as ObjectContent;
+    walkObjectFields(properties, loc, callback, exclude, replacement.value);
     return;
   }
   if (skipResources && isSkillResourcesPath(override.targetPath)) return;
-  walkValue(value, loc, callback, exclude);
+  walkValue(value, loc, callback, exclude, replacement.value);
 }
 
 function isSkillResourcesPath(targetPath: string): boolean {
@@ -226,6 +316,24 @@ export function walkUses(ast: Program, callback: UseCallback): void {
   }
 }
 
+/** Canonical nodes that hold the source locations plain values do not carry. */
+interface ContentNodes {
+  fields: ReadonlyMap<string, FieldEntry>;
+  items: readonly ArrayElementNode[];
+}
+
+function contentNodes(body: BlockBody | undefined): ContentNodes {
+  const fields = new Map<string, FieldEntry>();
+  const items: ArrayElementNode[] = [];
+  for (const entry of body?.entries ?? []) {
+    if (entry.type === 'FieldEntry') fields.set(entry.name, entry);
+    if (entry.type === 'ListEntry') {
+      items.push({ type: 'ArrayElementNode', value: entry.value, loc: entry.loc });
+    }
+  }
+  return { fields, items };
+}
+
 /**
  * Walk content within a block.
  */
@@ -233,40 +341,49 @@ function walkBlockContent(
   content: BlockContent,
   fallbackLoc: SourceLocation,
   callback: TextCallback,
-  exclude?: Set<string>
+  exclude?: Set<string>,
+  body?: BlockBody
 ): void {
+  const loc = content.loc ?? fallbackLoc;
+  const nodes = contentNodes(body);
   switch (content.type) {
     case 'TextContent':
-      callback(content.value, content.loc ?? fallbackLoc);
-      break;
-    case 'ObjectContent':
-      walkObjectProperties(content.properties, content.loc ?? fallbackLoc, callback, exclude);
+      callback(content.value, loc);
       break;
     case 'ArrayContent':
-      walkArrayElements(content.elements, content.loc ?? fallbackLoc, callback, exclude);
+      walkArrayElements(content.elements, loc, callback, exclude, nodes.items);
       break;
     case 'MixedContent':
-      if (content.text) {
-        callback(content.text.value, content.text.loc ?? fallbackLoc);
-      }
-      walkObjectProperties(content.properties, content.loc ?? fallbackLoc, callback, exclude);
+      if (content.text) callback(content.text.value, content.text.loc ?? fallbackLoc);
+      walkContentProperties(content, loc, callback, exclude, nodes);
+      break;
+    case 'ObjectContent':
+      walkContentProperties(content, loc, callback, exclude, nodes);
       break;
   }
 }
 
 /**
- * Walk object properties looking for text content.
+ * Walk the properties and dash list items of object or mixed content.
  */
-function walkObjectProperties(
-  properties: Record<string, Value>,
+function walkContentProperties(
+  content: ObjectContent | MixedContent,
   loc: SourceLocation,
   callback: TextCallback,
-  exclude?: Set<string>
+  exclude: Set<string> | undefined,
+  { fields, items }: ContentNodes
 ): void {
-  for (const [key, value] of Object.entries(properties)) {
+  for (const [key, value] of Object.entries(content.properties)) {
     if (exclude?.has(key)) continue;
-    walkValue(value, loc, callback, exclude);
+    const field = fields.get(key);
+    // Without an `items` field, the dash list is projected onto `items`.
+    if (!field && key === 'items' && Array.isArray(value)) {
+      walkArrayElements(value, loc, callback, exclude, items);
+    } else {
+      walkField(value, loc, callback, exclude, field);
+    }
   }
+  if (content.listItems) walkArrayElements(content.listItems, loc, callback, exclude, items);
 }
 
 /**
@@ -276,11 +393,15 @@ function walkArrayElements(
   elements: Value[],
   loc: SourceLocation,
   callback: TextCallback,
-  exclude?: Set<string>
+  exclude?: Set<string>,
+  nodes?: readonly ArrayElementNode[]
 ): void {
-  for (const element of elements) {
-    walkValue(element, loc, callback, exclude);
-  }
+  // A stale body must not label an element with the location of another one.
+  const aligned = nodes?.length === elements.length ? nodes : undefined;
+  elements.forEach((element, index) => {
+    const node = aligned?.[index];
+    walkValue(element, node?.loc ?? loc, callback, exclude, node?.value);
+  });
 }
 
 /**
@@ -290,24 +411,133 @@ function walkValue(
   value: Value,
   loc: SourceLocation,
   callback: TextCallback,
+  exclude?: Set<string>,
+  node?: ValueNode
+): void {
+  const valueLoc = node?.loc ?? loc;
+  if (typeof value === 'string') {
+    callback(value, valueLoc);
+  } else if (Array.isArray(value)) {
+    walkArrayElements(
+      value,
+      valueLoc,
+      callback,
+      exclude,
+      node?.type === 'ArrayValueNode' ? node.elements : undefined
+    );
+  } else if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, Value>;
+    const fields = isParserNode(record)
+      ? withoutPosition(record)
+      : walkTextContent(record, valueLoc, callback, node);
+    // Regular object or non-TextContent AST node - recurse into properties
+    walkObjectFields(fields, valueLoc, callback, exclude, node);
+  }
+}
+
+/** Values for which the parser keeps a source position under `loc`. */
+const POSITIONED_VALUES: ReadonlySet<unknown> = new Set([
+  'TypeExpression',
+  'TemplateExpression',
+  'ParamDefinition',
+  'ObjectContent',
+  'ArrayContent',
+  'MixedContent',
+  'InlineUseDeclaration',
+  'PathReference',
+  'ParamArgument',
+]);
+
+/**
+ * Whether a value is one which the parser made and placed. An author cannot
+ * write a location under `loc`, so a `loc` of an author does not match.
+ */
+function isParserNode(value: Record<string, Value>): boolean {
+  return POSITIONED_VALUES.has(value['type']) && isSourceLocation(value['loc']);
+}
+
+/**
+ * A source position is not text, and its file path must not be read as one.
+ * `@extend` can merge the keys of an author into a position, so the other keys
+ * of `loc` are left to walk.
+ */
+function withoutPosition(value: Record<string, Value>): Record<string, Value> {
+  const { loc, ...rest } = value;
+  const others = Object.entries(loc as object).filter(([key]) => !isPositionKey(key));
+  return others.length > 0 ? { ...rest, loc: Object.fromEntries(others) } : rest;
+}
+
+/**
+ * Report the text of a TextContent node. `@extend` can add keys to such a node, and they ship too,
+ * so returns the fields that are left to walk. A `loc` that is not a location is a key from a
+ * file, so it is left to walk as well.
+ */
+function walkTextContent(
+  value: Record<string, Value>,
+  loc: SourceLocation,
+  callback: TextCallback,
+  node?: ValueNode
+): Record<string, Value> {
+  const { type, value: text, loc: textLoc, ...rest } = value;
+  if (type !== 'TextContent' || typeof text !== 'string') return value;
+  if (isSourceLocation(textLoc)) {
+    callback(text, textLoc);
+    return withoutPosition({ ...rest, loc: textLoc });
+  }
+  const written =
+    node?.type === 'ObjectValueNode'
+      ? node.fields.find((field) => field.name === 'value')
+      : undefined;
+  callback(text, written?.value.loc ?? loc);
+  return textLoc === undefined ? rest : { ...rest, loc: textLoc };
+}
+
+/**
+ * Walk the fields of a plain object value.
+ */
+function walkObjectFields(
+  value: Record<string, Value>,
+  loc: SourceLocation,
+  callback: TextCallback,
+  exclude?: Set<string>,
+  node?: ValueNode
+): void {
+  const fields = new Map(
+    node?.type === 'ObjectValueNode' ? node.fields.map((field) => [field.name, field]) : []
+  );
+  for (const [key, item] of Object.entries(value)) {
+    if (exclude?.has(key)) continue;
+    walkField(item, loc, callback, exclude, fields.get(key));
+  }
+  // The keys of a text are not in `value`, and their defaults are still to walk
+  for (const key of ['type', 'value']) {
+    const field = fields.get(key);
+    if (field && !Object.hasOwn(value, key) && !exclude?.has(key)) {
+      walkDefault(field.defaultValue, callback, exclude);
+    }
+  }
+}
+
+/** Walk the value of a field, and its default, which only the canonical node holds. */
+function walkField(
+  value: Value,
+  loc: SourceLocation,
+  callback: TextCallback,
+  exclude?: Set<string>,
+  field?: Pick<FieldEntry, 'value' | 'defaultValue' | 'loc'>
+): void {
+  walkValue(value, field?.loc ?? loc, callback, exclude, field?.value);
+  walkDefault(field?.defaultValue, callback, exclude);
+}
+
+function walkDefault(
+  fallback: ValueNode | undefined,
+  callback: TextCallback,
   exclude?: Set<string>
 ): void {
-  if (typeof value === 'string') {
-    callback(value, loc);
-  } else if (Array.isArray(value)) {
-    walkArrayElements(value, loc, callback, exclude);
-  } else if (value !== null && typeof value === 'object') {
-    // Check if it's a TextContent node (terminal — extract text and stop)
-    if ('type' in value) {
-      const typed = value as { type: string; value?: string; loc?: SourceLocation };
-      if (typed.type === 'TextContent' && typeof typed.value === 'string') {
-        callback(typed.value, typed.loc ?? loc);
-        return;
-      }
-    }
-    // Regular object or non-TextContent AST node — recurse into properties
-    walkObjectProperties(value as Record<string, Value>, loc, callback, exclude);
-  }
+  if (!fallback) return;
+  const inDefault: TextCallback = (text, at) => callback(text, at, true);
+  walkValue(valueNodeToValue(fallback), fallback.loc, inDefault, exclude, fallback);
 }
 
 /**
@@ -322,6 +552,10 @@ export function offsetLocation(
   text: string,
   charIndex: number
 ): SourceLocation {
+  const parts = baseLoc[TEXT_PARTS];
+  const found = parts && findTextPart(parts, text, charIndex);
+  if (found) return partOffset(found.part, found.index);
+
   let line = baseLoc.line;
   let column = baseLoc.column;
 
@@ -340,6 +574,44 @@ export function offsetLocation(
     column,
     offset: baseLoc.offset !== undefined ? baseLoc.offset + charIndex : undefined,
   };
+}
+
+/** Where the character at `index` of a part is written. */
+function partOffset(part: TextPart, index: number): SourceLocation {
+  // A part whose lines are not those of the file can only name its start
+  if (part.reshaped) return part.loc;
+  if (part.from) {
+    const placed = part.from.edits.find(
+      (edit) => index >= edit.at && index < edit.at + edit.length
+    );
+    if (placed?.value) return partOffset(placed.value, index - placed.at);
+    return placed?.loc ?? partOffset(part.from.part, sourceIndex(part.from.edits, index));
+  }
+  return offsetLocation(part.loc, part.text, index);
+}
+
+/**
+ * The index in the source text of the character at `index` of the new one. A
+ * position inside a replacement is the start of what was replaced.
+ */
+function sourceIndex(edits: readonly TextEdit[], index: number): number {
+  let grown = 0;
+  for (const edit of edits) {
+    if (index < edit.at) break;
+    if (index < edit.at + edit.length) return edit.at - grown;
+    grown += edit.length - edit.sourceLength;
+  }
+  return index - grown;
+}
+
+/**
+ * The location of a finding for a rule which reports the start of a text. A
+ * joined text has a part for each file, so the finding is placed in its part.
+ *
+ * @internal
+ */
+export function partLocation(loc: SourceLocation, text: string, charIndex: number): SourceLocation {
+  return loc[TEXT_PARTS] ? offsetLocation(loc, text, charIndex) : loc;
 }
 
 /**

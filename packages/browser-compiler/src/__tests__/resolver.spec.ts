@@ -1,15 +1,17 @@
 import { describe, it, expect, vi } from 'vitest';
+import { BrowserResolver } from '../resolver.js';
+import { VirtualFileSystem } from '../virtual-fs.js';
 import {
   SYNTAX_FEATURES,
   type Block,
   type ExtendBlock,
   type InlineUseDeclaration,
+  type ObjectContent,
   type Program,
   type ProvenanceEvent,
   type Value,
+  TEXT_PARTS,
 } from '@promptscript/core';
-import { BrowserResolver } from '../resolver.js';
-import { VirtualFileSystem } from '../virtual-fs.js';
 
 describe('BrowserResolver', () => {
   describe('resolve', () => {
@@ -173,7 +175,8 @@ describe('BrowserResolver', () => {
 
       expect(result.errors).toEqual([]);
       expect(content.listItems).toEqual(['base list', 'extension list']);
-      expect(content.inlineUses?.map((use) => use.path.raw)).toEqual(['./extension']);
+      expect(content.inlineUses).toBeUndefined();
+      expect(result.sources).toContain('extension.prs');
     });
 
     it('preserves nested canonical locations from deep extensions', async () => {
@@ -811,6 +814,134 @@ describe('BrowserResolver', () => {
       expect(standards.content.properties['linting']).toEqual(['Use ESLint', 'Use Biome']);
     });
 
+    it.each([
+      ['@extend standards.a { loc: "here" }', 'here'],
+      ['@extend standards.a { loc!: "here" }', 'here'],
+      ['@extend standards.a { loc: { city: "x" } }', { city: 'x' }],
+    ])('should keep the position of a text value with %s', async (extension, loc) => {
+      const fs = new VirtualFileSystem({
+        'project.prs': `@meta { id: "project" syntax: "1.4.0" }
+@standards {
+  a: """
+plain
+  """
+}
+${extension}`,
+      });
+      const resolver = new BrowserResolver({ fs });
+
+      const result = await resolver.resolve('project.prs');
+
+      expect(result.errors).toEqual([]);
+      expect(result).toMatchObject({
+        ast: {
+          blocks: [
+            {
+              content: {
+                properties: {
+                  a: {
+                    text: { value: 'plain', loc: { file: 'project.prs', line: 4 } },
+                    properties: { loc },
+                  },
+                },
+              },
+            },
+          ],
+        },
+      });
+    });
+
+    it.each([
+      '@extend standards.a.value { """new""" }',
+      '@extend standards.a { value: "new" }',
+      '@extend standards.a { value!: "new" }',
+    ])('should move a text value to the new text with %s', async (extension) => {
+      const fs = new VirtualFileSystem({
+        'project.prs': `@meta { id: "project" syntax: "1.4.0" }
+@standards {
+  a: """
+plain
+  """
+}
+${extension}`,
+      });
+      const resolver = new BrowserResolver({ fs });
+
+      const result = await resolver.resolve('project.prs');
+
+      expect(result.errors).toEqual([]);
+      expect(result).toMatchObject({
+        ast: { blocks: [{ content: { properties: { a: { value: 'new', loc: { line: 7 } } } } }] },
+      });
+    });
+
+    it.each([
+      '@extend standards.a.value.extra { """new""" }',
+      '@extend standards.a { value: null }',
+      '@override standards.a.value { ["new"] }',
+    ])('should refuse something that is not text written by %s', async (statement) => {
+      const fs = new VirtualFileSystem({
+        'project.prs': `@meta { id: "project" syntax: "1.4.0" }
+@standards {
+  a: """
+plain
+  """
+}
+${statement}`,
+      });
+      const resolver = new BrowserResolver({ fs });
+
+      const result = await resolver.resolve('project.prs');
+
+      expect(result.errors.map((error) => error.message).join()).toContain(
+        'The value of a text can only be replaced with text'
+      );
+    });
+
+    it.each([
+      '@extend standards.a.constraints { options: ["x"] }',
+      '@extend standards.a.constraints.options { - "x" }',
+    ])('should move a type annotation that is written into with %s', async (statement) => {
+      const fs = new VirtualFileSystem({
+        'project.prs': `@meta { id: "project" syntax: "1.4.0" }
+@standards {
+  a: enum("y")
+}
+${statement}`,
+      });
+      const resolver = new BrowserResolver({ fs });
+
+      const result = await resolver.resolve('project.prs');
+
+      expect(result.errors).toEqual([]);
+      expect(result).toMatchObject({
+        ast: {
+          blocks: [
+            { content: { properties: { a: { type: 'TypeExpression', loc: { line: 5 } } } } },
+          ],
+        },
+      });
+    });
+
+    it('should refuse an override of the loc of a text value', async () => {
+      const fs = new VirtualFileSystem({
+        'project.prs': `@meta { id: "project" syntax: "1.4.0" }
+@standards {
+  a: """
+plain
+  """
+}
+@override standards.a.loc { """other.prs""" }`,
+      });
+      const resolver = new BrowserResolver({ fs });
+
+      const result = await resolver.resolve('project.prs');
+
+      expect(result.errors.map((error) => error.message).join()).toContain(
+        'cannot be changed at segment "loc"'
+      );
+    });
+
     it('should retain inherited replacement feature usage', async () => {
       const fs = new VirtualFileSystem({
         'project.prs': `@meta { id: "project" syntax: "1.2.0" }
@@ -990,7 +1121,7 @@ describe('BrowserResolver', () => {
       );
     });
 
-    it('should enforce sealing for synthetic ObjectContent skill AST values', () => {
+    it('should enforce sealing for synthetic ObjectContent skill AST values', async () => {
       const loc = { file: 'test.prs', line: 1, column: 1 };
       const ast: Program = {
         type: 'Program',
@@ -1032,9 +1163,11 @@ describe('BrowserResolver', () => {
       };
       const resolver = new BrowserResolver({ fs: new VirtualFileSystem({}) });
 
-      expect(() =>
-        (resolver as unknown as { applyExtends(program: Program): Program }).applyExtends(ast)
-      ).toThrow("Cannot override sealed property 'description' on skill");
+      await expect(
+        (resolver as unknown as { applyExtends(program: Program): Promise<Program> }).applyExtends(
+          ast
+        )
+      ).rejects.toThrow("Cannot override sealed property 'description' on skill");
     });
 
     it('should preserve text-only skills content when adding a root skill overlay', async () => {
@@ -1088,7 +1221,7 @@ describe('BrowserResolver', () => {
       expect(skills.content.properties['deploy']).toBeDefined();
     });
 
-    it('should merge synthetic ObjectContent root skill overlays', () => {
+    it('should merge synthetic ObjectContent root skill overlays', async () => {
       const loc = { file: 'test.prs', line: 1, column: 1 };
       const skillsBlock: Block = {
         type: 'Block',
@@ -1129,8 +1262,8 @@ describe('BrowserResolver', () => {
       };
       const resolver = new BrowserResolver({ fs: new VirtualFileSystem({}) });
 
-      const result = (
-        resolver as unknown as { applyExtends(program: Program): Program }
+      const result = await (
+        resolver as unknown as { applyExtends(program: Program): Promise<Program> }
       ).applyExtends(ast);
       const skills = result.blocks.find((block) => block.name === 'skills');
 
@@ -1166,7 +1299,7 @@ describe('BrowserResolver', () => {
         throw new Error('expected ObjectContent for skills block');
       }
       expect(skills.content.properties['review']).toEqual({
-        description: 'Review code',
+        description: expect.objectContaining({ type: 'TextContent', value: 'Review code' }),
         type: 'TextContent',
       });
     });
@@ -1215,6 +1348,7 @@ describe('BrowserResolver', () => {
 
       expect(result.errors).toHaveLength(1);
       expect(result.errors[0]?.message).toContain("Cannot override sealed property 'content'");
+      expect(result.errors[0]?.location).toMatchObject({ file: 'project.prs', line: 9 });
     });
 
     it('should reject non-object overlays at the skills block root', async () => {
@@ -2788,7 +2922,7 @@ describe('BrowserResolver', () => {
       }
     });
 
-    it('should flatten property-only MixedContent and preserve auxiliary shapes', () => {
+    it('should flatten property-only MixedContent and preserve auxiliary shapes', async () => {
       const loc = { file: 'test.prs', line: 1, column: 1 };
       const ast: Program = {
         type: 'Program',
@@ -2863,8 +2997,8 @@ describe('BrowserResolver', () => {
       };
       const resolver = new BrowserResolver({ fs: new VirtualFileSystem({}) });
 
-      const result = (
-        resolver as unknown as { applyExtends(program: Program): Program }
+      const result = await (
+        resolver as unknown as { applyExtends(program: Program): Promise<Program> }
       ).applyExtends(ast);
       const config = result.blocks[0]?.content;
 
@@ -2890,7 +3024,13 @@ describe('BrowserResolver', () => {
         text: {
           type: 'TextContent',
           value: 'Base\n\nExtension',
-          loc,
+          loc: {
+            ...loc,
+            [TEXT_PARTS]: [
+              { text: 'Base', loc },
+              { text: 'Extension', loc },
+            ],
+          },
         },
         properties: {
           existing: 'value',
@@ -3418,6 +3558,31 @@ describe('BrowserResolver', () => {
       }
     });
 
+    it.each([
+      ['only: ["""skills"""]', ['skills'], ['alpha', 'beta']],
+      ['exclude: ["""knowledge"""]', ['skills'], ['alpha', 'beta']],
+      ['includes: ["""alpha"""]', ['knowledge', 'skills'], ['alpha']],
+      ['excludes: ["""alpha"""]', ['knowledge', 'skills'], ['beta']],
+    ])('should read a text block in the filter %s', async (filter, blocks, skills) => {
+      const fs = new VirtualFileSystem({
+        'project.prs': `@meta { id: "test" syntax: "1.1.0" }
+@use ./shared(${filter})`,
+        'shared.prs': `@meta { id: "shared" syntax: "1.1.0" }
+@knowledge { """Known""" }
+@skills {
+  alpha: { description: "Alpha" }
+  beta: { description: "Beta" }
+}`,
+      });
+
+      const result = await new BrowserResolver({ fs }).resolve('project.prs');
+
+      expect(result.errors).toEqual([]);
+      expect(result.ast?.blocks.map((b) => b.name)).toEqual(blocks);
+      const content = result.ast?.blocks.find((b) => b.name === 'skills')?.content;
+      expect(Object.keys((content as ObjectContent).properties)).toEqual(skills);
+    });
+
     it('should remove specified skills with excludes filter', async () => {
       const fs = new VirtualFileSystem({
         'project.prs': `@meta { id: "test" syntax: "1.1.0" }
@@ -3784,5 +3949,96 @@ describe('BrowserResolver composed-from markers and the cache', () => {
     await resolver.resolve('b.prs');
 
     expect(await resolver.resolve('a.prs')).toBe(first);
+  });
+});
+
+describe('BrowserResolver replacing a text with !', () => {
+  it('does not merge the new value into the old text', async () => {
+    const fs = new VirtualFileSystem({
+      'a.prs': `@meta { id: "a" syntax: "1.4.0" }
+@standards { a: """old""" b: "x" }
+@extend standards { a!: { value: 5 } }`,
+    });
+
+    const result = await new BrowserResolver({ fs }).resolve('a.prs');
+
+    expect(result.errors).toEqual([]);
+    expect(result).toMatchObject({
+      ast: { blocks: [{ content: { properties: { a: { value: 5 }, b: 'x' } } }] },
+    });
+  });
+});
+
+describe('BrowserResolver mixed extension without a text', () => {
+  const loc = { file: 'test.prs', line: 1, column: 1 };
+  const original = {
+    type: 'MixedContent',
+    text: { type: 'TextContent', value: 'original', loc },
+    properties: {},
+    loc,
+  };
+  const added = { type: 'MixedContent', properties: { added: 'yes' }, loc };
+
+  it.each(['identity', 'config.mixed'])('keeps the text of %s', async (path) => {
+    const content =
+      path === 'identity'
+        ? original
+        : { type: 'ObjectContent', properties: { mixed: original }, loc };
+    const ast = {
+      type: 'Program',
+      blocks: [{ type: 'Block', name: path.split('.')[0], content, loc }],
+      uses: [],
+      extends: [{ type: 'ExtendBlock', targetPath: path, content: added, loc }],
+      loc,
+    } as unknown as Program;
+    const resolver = new BrowserResolver({ fs: new VirtualFileSystem({}) });
+
+    const result = await (
+      resolver as unknown as { applyExtends(program: Program): Promise<Program> }
+    ).applyExtends(ast);
+
+    expect(JSON.stringify(result)).toContain('"value":"original"');
+    expect(JSON.stringify(result)).toContain('"added":"yes"');
+  });
+});
+
+describe('BrowserResolver version of a registry path', () => {
+  it.each(['@ns/base@v1.0.0', '@ns/base@^1.0.0', '@ns/base@1.0.0', '@ns/@2024-x'])(
+    'should find the file of %s',
+    async (path) => {
+      const fs = new VirtualFileSystem({
+        '@ns/base.prs': `@meta { id: "b" syntax: "1.0.0" }`,
+        '@ns/@2024-x.prs': `@meta { id: "x" syntax: "1.0.0" }`,
+        'project.prs': `@meta { id: "p" syntax: "1.0.0" }\n@use ${path}`,
+      });
+
+      const result = await new BrowserResolver({ fs }).resolve('project.prs');
+
+      expect(result.errors).toEqual([]);
+    }
+  );
+});
+
+describe('BrowserResolver written paths', () => {
+  const files = (syntax: string, line: string): VirtualFileSystem =>
+    new VirtualFileSystem({
+      '@ns/base.prs': `@meta { id: "b" syntax: "1.0.0" }`,
+      'project.prs': `@meta { id: "p" syntax: "${syntax}" }\n${line}`,
+    });
+
+  it.each(['1.4.0', '1.6.0'])('should keep the uses at syntax %s', async (syntax) => {
+    const fs = files(syntax, '@use @ns/base');
+
+    const result = await new BrowserResolver({ fs }).resolve('project.prs');
+
+    expect(result).toMatchObject({ ast: { uses: [{ path: { raw: '@ns/base' } }] } });
+  });
+
+  it('should refuse a version behind "/"', async () => {
+    const fs = files('1.0.0', '@use @ns/@1.2.0');
+
+    await expect(new BrowserResolver({ fs }).resolve('project.prs')).rejects.toThrow(
+      'A version cannot follow "/"'
+    );
   });
 });

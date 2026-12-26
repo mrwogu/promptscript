@@ -54,7 +54,11 @@ const INVALID_FIXTURES = new Set<string>([
 
 /** Tracked files only, so untracked WIP and other worktrees never change the suite. */
 function loadFixtures(): { name: string; source: string }[] {
-  const listed = execFileSync('git', ['ls-files', '*.prs'], { cwd: repoRoot, encoding: 'utf-8' });
+  const listed = execFileSync('git', ['ls-files', '*.prs'], {
+    cwd: repoRoot,
+    encoding: 'utf-8',
+    timeout: 30_000,
+  });
   return listed
     .split('\n')
     .filter((name) => name !== '' && !INVALID_FIXTURES.has(name))
@@ -465,14 +469,11 @@ describe('printProgram @meta comments', () => {
     expect(roundTrip(source)).toBe(source);
   });
 
-  it('moves comments inside nested field values after the field, without losing any', () => {
-    // Known limit: meta values carry no positions.
+  it('keeps comments inside nested field values in place', () => {
     const source =
       '@meta {\n  tags: [\n    # first item\n    "a", # one\n    "b"\n  ]\n  owner: {\n    # nested\n    team: "x"\n  } # after owner\n  id: "a"\n}\n';
 
-    expect(roundTrip(source)).toBe(
-      '@meta {\n  tags: ["a", "b"]\n  # first item\n  # one\n  owner: {\n    team: "x"\n  }\n  # nested\n  # after owner\n  id: "a"\n}\n'
-    );
+    expect(roundTrip(source)).toBe(source);
   });
 
   it('keeps fields in key order, params last, when a field has no position', () => {

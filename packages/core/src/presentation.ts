@@ -22,10 +22,14 @@ function sourceRank(entry: PresentationEntry): number {
   return entry.source === 'explicit' ? 2 : 1;
 }
 
-function parseLegacyHeading(text: string): { title: string; end: number } | undefined {
-  if (!text.startsWith('##')) return undefined;
+/** With four spaces, the line would be code. */
+const HEADING_START = /^ {0,3}##/;
 
-  let index = 2;
+function parseLegacyHeading(text: string): { title: string; end: number } | undefined {
+  const start = HEADING_START.exec(text)?.[0];
+  if (start === undefined) return undefined;
+
+  let index = start.length;
   if (text[index] !== ' ' && text[index] !== '\t') return undefined;
   while (text[index] === ' ' || text[index] === '\t') index++;
 
@@ -135,10 +139,26 @@ export function normalizeLegacyHeadingEntries(
     titleLoc: textEntry.loc,
   };
   const remainder = textEntry.text.slice(heading.end);
+  // A remainder starts on the line after the heading.
+  const { offset } = textEntry.loc;
+  const remainderLoc = {
+    ...textEntry.loc,
+    line: textEntry.loc.line + 1,
+    column: 1,
+    ...(offset === undefined ? {} : { offset: offset + heading.end }),
+  };
   return [
     ...entries.slice(0, textIndex),
     presentation,
-    ...(remainder ? [{ ...textEntry, text: remainder }] : []),
+    ...(remainder
+      ? [
+          {
+            ...textEntry,
+            text: remainder,
+            loc: remainderLoc,
+          },
+        ]
+      : []),
     ...entries.slice(textIndex + 1),
   ];
 }

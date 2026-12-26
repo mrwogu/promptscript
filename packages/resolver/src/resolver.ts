@@ -1,10 +1,12 @@
 import { existsSync } from 'node:fs';
-import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { lstat, readdir, readFile, readlink, realpath } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { parse } from '@promptscript/parser';
 import {
+  dropInternalSkillKeys,
   noopLogger,
   type Logger,
+  type Block,
   type BlockContent,
   type CanonicalProgram,
   type ExtendBlock,
@@ -13,22 +15,30 @@ import {
   type Value,
   type Lockfile,
   type ParseError,
+  type PathReference,
   ResolveError,
   CircularDependencyError,
   FileNotFoundError,
   ErrorCode,
   bindParams,
   applyOverride,
+  interpolateAST,
   blockBodyToContent,
   consumeInlineUses,
+  hasPendingComposition,
+  createPhaseComposer,
+  inlineUseSkillNames,
   deepClone,
   AgentConflictError,
   ensureAgentProvenance,
   getInlineUses,
   getSyntaxFeatureUsages,
   INHERITANCE_MERGE_POLICY,
-  interpolateAST,
+  findSealedMergeErrors,
+  inheritedSkills,
+  keepMergedReferenceSources,
   mergeBlockCollections,
+  recordOverrideReferenceSources,
   normalizeProgram,
   collectProvenance,
   collectProvenanceEvents,
@@ -45,11 +55,17 @@ import {
   type ProvenanceTrace,
   usesSequentialOperations,
   type TemplateContext,
+  isNodeOfType,
+  isContentNode,
+  resolveGuardRequires,
+  splitImportVersion,
 } from '@promptscript/core';
+import { missingReferenceFolders } from './reference-checkout.js';
 import {
   FileLoader,
   type LoaderOptions,
   REGISTRY_MARKER_PREFIX,
+  buildRegistryMarker,
   parseRegistryMarker,
 } from './loader.js';
 import { resolveInheritance } from './inheritance.js';
@@ -62,27 +78,39 @@ import {
 } from './imports.js';
 import { applyExtend } from './extensions.js';
 import {
+  findUndeclaredSkillNames,
   resolveNativeSkills,
   resolveNativeCommands,
   resolveNativeAgents,
   parseSkillMd,
+  placeImportedSkills,
+  rememberSkillSource,
   skillNameFromPath,
   type NativeSkillOptions,
 } from './skills.js';
 import { collectSkillResources, toSkillResourceValues } from './skill-resources.js';
 import { detectContentType } from './content-detector.js';
 import { fileLoc, makeBlock, makeObjectContent, makeTextContent } from './ast-factory.js';
-import { resolveGuardRequires } from './guard-requires.js';
+import {
+  keepSeals,
+  recordOverriddenContent,
+  recordSeals,
+  withoutContentChanges,
+  withoutContentKeys,
+} from './extended-content.js';
+import { createSkillDeclarer, type SkillDeclarer } from './found-skills.js';
 import { normalizeBlockAliases } from './normalize.js';
 import {
   resolveSkillComposition,
+  type CompositionOptions,
   type CompositionResolutionContext,
   type ResolvedCompositionFile,
 } from './skill-composition.js';
 import { GitRegistry } from './git-registry.js';
 import { RegistryCache } from './registry-cache.js';
-import { hashContent, isRealPathInside } from './reference-hasher.js';
+import { hashContent, isInsideCachePath, isRealPathInside } from './reference-hasher.js';
 import { discoverNativeContent } from './auto-discovery.js';
+import { hasGitSegment, isRepositoryTarget, LinkRefusedError } from './repository-files.js';
 import { findFallbackUrl, findRegistryEntry } from './alias-resolver.js';
 import {
   loadVendorManifest,
@@ -90,6 +118,7 @@ import {
   verifyGitRepositoryCheckout,
 } from './vendor-manifest.js';
 import { redactRepoUrl } from './git-url-utils.js';
+import { findLockedDependency, repositoryKey, sameRepositoryUrls } from './lock-credentials.js';
 
 /**
  * Wrap a parse error as PS2000 and keep the parser error as its cause,
@@ -116,21 +145,49 @@ function isValueRecord(value: unknown): value is Record<string, Value> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** What the statements of one file add to, and how its skills are composed and declared. */
+interface StatementImports {
+  sources: string[];
+  dependencies: Set<string>;
+  errors: ResolveError[];
+  inheritedProvenance: ProvenanceEntry[];
+  provenanceEvents: ProvenanceEvent[];
+  compositionContext?: CompositionResolutionContext;
+  declareFound: SkillDeclarer;
+}
+
+interface NativeDiscovery {
+  /** Set for an `@inherit` target which reads the sources of its own project */
+  inheritedLocalPath: string | undefined;
+  localDiscoveryPath: string;
+  discoveryOptions: NativeSkillOptions;
+  skillDiscoveryOptions: NativeSkillOptions;
+}
+
 /**
  * Record the file that defines each skill, so the layer-boundary policy can
  * measure how far an @extend is from the base definition. Runs before imports
  * are merged, so it only sees this file's own skills, and it overwrites any
- * `__baseSource` written by hand so a file cannot claim another layer.
+ * `__baseSource` written by hand so a file cannot claim another layer. A
+ * hand-written `__referenceSources` is dropped, as only the resolver sets it. A
+ * skill which is a text gets no such field: it has no fields, and a block merge
+ * would take it for a map.
  */
 function stampSkillBaseSource(ast: Program, source: string): Program {
   let changed = false;
   const blocks = ast.blocks.map((block) => {
-    if (block.name !== 'skills' || block.content.type !== 'ObjectContent') return block;
+    if (!isCompositionBlock(block)) return block;
 
     changed = true;
     const properties: Record<string, Value> = {};
     for (const [name, skill] of Object.entries(block.content.properties)) {
-      properties[name] = isValueRecord(skill) ? { ...skill, __baseSource: source } : skill;
+      if (!isValueRecord(skill) || isNodeOfType(skill, 'TextContent')) {
+        properties[name] = skill;
+        continue;
+      }
+      const own = withoutContentChanges({ ...skill, __baseSource: source });
+      delete own['__referenceSources'];
+      properties[name] = own;
     }
     return { ...block, content: { ...block.content, properties } };
   });
@@ -172,8 +229,8 @@ function contentAtPath(content: BlockContent, path: string): BlockContent | unde
   let value: unknown = content;
   for (const part of parts) {
     if (isValueRecord(value)) {
-      if (value['type'] === 'ObjectContent' || value['type'] === 'MixedContent') {
-        value = (value['properties'] as Record<string, Value> | undefined)?.[part];
+      if (isNodeOfType(value, 'ObjectContent') || isNodeOfType(value, 'MixedContent')) {
+        value = value.properties[part];
       } else {
         value = value[part];
       }
@@ -181,15 +238,7 @@ function contentAtPath(content: BlockContent, path: string): BlockContent | unde
       return undefined;
     }
   }
-  if (
-    isValueRecord(value) &&
-    (value['type'] === 'TextContent' ||
-      value['type'] === 'ObjectContent' ||
-      value['type'] === 'ArrayContent' ||
-      value['type'] === 'MixedContent')
-  ) {
-    return value as unknown as BlockContent;
-  }
+  if (isContentNode(value)) return value;
   if (isValueRecord(value)) {
     return {
       type: 'ObjectContent',
@@ -299,11 +348,31 @@ type CompositionBlock = Program['blocks'][number] & {
   content: Extract<BlockContent, { type: 'ObjectContent' | 'MixedContent' }>;
 };
 
+/** What a composition takes from the resolution of its file. */
+interface CompositionRun {
+  absPath: string;
+  sources: string[];
+  dependencies: Set<string>;
+  errors: ResolveError[];
+  context: ResolutionContext;
+  provenanceEvents: ProvenanceEvent[];
+  compositionContext?: CompositionResolutionContext;
+}
+
 function isCompositionBlock(block: Program['blocks'][number]): block is CompositionBlock {
   return (
     block.name === 'skills' &&
     (block.content.type === 'ObjectContent' || block.content.type === 'MixedContent')
   );
+}
+
+/** The skills with phases, each with its `__composedFrom`. */
+function composedSkills(ast: Program): [string, Value[]][] {
+  const skills = ast.blocks.find(isCompositionBlock)?.content.properties ?? {};
+  return Object.entries(skills).flatMap(([name, skill]): [string, Value[]][] => {
+    const composed = isValueRecord(skill) ? skill['__composedFrom'] : undefined;
+    return Array.isArray(composed) ? [[name, composed]] : [];
+  });
 }
 
 function addParsedSkillMetadata(
@@ -341,9 +410,38 @@ function redactRef(ref: string): string {
 }
 
 /**
+ * The name which composition keeps for an inline import of another repository. It ends up in
+ * the AST and in messages, so it holds no user part of the URL. Two URLs which differ only
+ * there get a number.
+ */
+function shownImportPath(
+  { repoUrl, version }: { repoUrl: string; version: string },
+  fileName: string,
+  marker: string,
+  imports: Map<string, string>
+): string {
+  const repository = repositoryKey(redactRepoUrl(repoUrl));
+  const suffix = version ? `@${version}` : '';
+  const name = `${repository}${suffix}`;
+  for (let copy = 1; ; copy++) {
+    const number = copy > 1 ? `~${copy}` : '';
+    const path = `${REGISTRY_MARKER_PREFIX}${name}${number}/${fileName}`;
+    if ((imports.get(path) ?? marker) === marker) {
+      imports.set(path, marker);
+      return path;
+    }
+  }
+}
+
+/**
  * Options for the resolver.
  */
 export interface ResolverOptions extends LoaderOptions {
+  /**
+   * Called before each import from a Git repository is looked up in the lockfile,
+   * also for the imports of registry files. `prs lock` adds the pin here.
+   */
+  onRegistryImport?: (repoUrl: string, version: string, from?: string) => Promise<void>;
   /** Whether to cache resolved ASTs. Defaults to true. */
   cache?: boolean;
   /** Refuse remote registry clones and cache metadata writes. */
@@ -419,10 +517,64 @@ interface ResolutionContext {
   readonly preflightRegistryImports: Map<string, PreflightRegistryImport>;
   readonly operationModeCache: Map<string, boolean>;
   readonly parsedFiles: Map<string, ParsedFile>;
+  /** The registry files of this resolution, by their path. */
+  readonly registryFiles: Map<string, RegistryOrigin>;
+  /** Markers of inline imports in registry files, by the path that composition uses. */
+  readonly inlineRegistryImports: Map<string, string>;
+}
+
+/** The repository checkout that a registry file was read from. */
+interface RegistryOrigin {
+  repoUrl: string;
+  version: string;
+  root: string;
+}
+
+/** Whether a parsed file has an inline `@use`, so its result depends on the composition depth. */
+function hasInlineUses(ast: Program): boolean {
+  return [...ast.blocks, ...ast.extends].some(({ content }) => {
+    if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return false;
+    return (content.inlineUses?.length ?? 0) > 0;
+  });
+}
+
+/** Whether a parsed file asks the resolver to do anything with other blocks or files. */
+function hasStatements(ast: Program): boolean {
+  return (
+    Boolean(ast.inherit) ||
+    ast.uses.length > 0 ||
+    ast.extends.length > 0 ||
+    (ast.overrides?.length ?? 0) > 0 ||
+    ast.blocks.some((block) => getInlineUses(block).length > 0)
+  );
+}
+
+async function isLink(path: string): Promise<boolean> {
+  const stat = await lstat(path).catch(() => undefined);
+  return stat?.isSymbolicLink() === true;
+}
+
+/** Tells whether a file or folder may be read. */
+type MayRead = (path: string) => boolean | Promise<boolean>;
+
+/** Whether a link at or below the path names a file of the repository which is not there. */
+async function hasAbsentTarget(path: string, repository: string): Promise<boolean> {
+  const stat = await lstat(path).catch(() => undefined);
+  if (stat?.isSymbolicLink()) {
+    const target = resolve(dirname(path), await readlink(path));
+    return !existsSync(target) && isRepositoryTarget(target, resolve(repository));
+  }
+  if (!stat?.isDirectory()) return false;
+  for (const name of await readdir(path)) {
+    if (!hasGitSegment(name) && (await hasAbsentTarget(join(path, name), repository))) return true;
+  }
+  return false;
 }
 
 function createResolutionContext(): ResolutionContext {
   return {
+    registryFiles: new Map(),
+    inlineRegistryImports: new Map(),
     resolving: new Set(),
     preflightRegistryImports: new Map(),
     operationModeCache: new Map(),
@@ -465,6 +617,30 @@ function addDependencyPaths(dependencies: Set<string>, paths: readonly string[])
   }
 }
 
+interface InheritOptions {
+  /** The parent is below the local blocks, so its values win. */
+  readonly parentWins?: boolean;
+  /** Gets the blocks of the parent before the merge, when its values do not win. */
+  readonly onParent?: (blocks: Block[]) => void;
+}
+
+/**
+ * What a later step can still give to the skills of a file. Only the entry file
+ * has every skill argument: a parent or an import can take one from its
+ * parameters, or get it from the file which uses it. The skill which a
+ * composition takes from a file gets nothing later. After an error the
+ * arguments may be incomplete, so that error is the only one to report.
+ */
+function deferral(
+  isEntry: boolean,
+  composition: CompositionResolutionContext | undefined,
+  errors: readonly ResolveError[]
+): { deferParams: boolean; deferTemplates: boolean; composed: boolean } {
+  const failed = errors.length > 0;
+  const later = failed || !isEntry;
+  return { deferParams: later, deferTemplates: later, composed: !failed && Boolean(composition) };
+}
+
 /**
  * Resolver for PromptScript files with inheritance and import support.
  *
@@ -487,8 +663,12 @@ function addDependencyPaths(dependencies: Set<string>, paths: readonly string[])
  * ```
  */
 export class Resolver {
+  /** The repositories of the registry checkouts of this resolver, by folder. */
+  private readonly checkouts = new Map<string, string>();
   private readonly loader: FileLoader;
   private readonly cache: Map<string, ResolvedAST>;
+  /** The registry imports whose file has an inline `@use`. */
+  private readonly composingImports = new Set<string>();
   private readonly cacheEnabled: boolean;
   private readonly logger: Logger;
   private readonly options: ResolverOptions;
@@ -572,6 +752,28 @@ export class Resolver {
   }
 
   /**
+   * The cache folder that holds the file in a checkout of the locked commit.
+   * Every URL of a repository has its own folder, and some can be stale.
+   */
+  private async cacheFolderAt(
+    cachePaths: readonly string[],
+    relativePath: string,
+    commit: string | undefined
+  ): Promise<string | undefined> {
+    if (!commit) return undefined;
+    for (const cachePath of cachePaths) {
+      if (!existsSync(join(cachePath, relativePath))) continue;
+      try {
+        await this.verifyCacheCommit(cachePath, commit);
+        return cachePath;
+      } catch {
+        // A checkout of another commit, or a changed one
+      }
+    }
+    return undefined;
+  }
+
+  /**
    * Resolve a PromptScript file and all its dependencies.
    *
    * @param entryPath - Path to the entry file
@@ -582,7 +784,32 @@ export class Resolver {
     entryPath: string,
     compositionContext?: CompositionResolutionContext
   ): Promise<ResolvedAST> {
-    return this.resolveWithContext(entryPath, createResolutionContext(), compositionContext);
+    const resolved = await this.resolveWithContext(
+      entryPath,
+      createResolutionContext(),
+      compositionContext
+    );
+    if (resolved.canonicalAst) await this.checkOutReferences(resolved.canonicalAst.blocks);
+    return resolved;
+  }
+
+  /** The checkout of the default Git registry which holds a file. */
+  private defaultRegistryOrigin(path: string): { repoUrl: string; root: string } | undefined {
+    for (const [repoUrl, roots] of Object.entries(this.options.referenceRoots ?? {})) {
+      const root = roots.find((candidate) => path && isInsideCachePath(path, candidate));
+      if (root) return { repoUrl, root };
+    }
+    return undefined;
+  }
+
+  /** Fetch the folders of skill references which the sparse checkouts left out. */
+  private async checkOutReferences(blocks: CanonicalProgram['blocks']): Promise<void> {
+    for (const [root, folders] of missingReferenceFolders(blocks, this.checkouts.keys())) {
+      const gitRegistry = this.getGitRegistry(this.checkouts.get(root)!);
+      if (await gitRegistry.isSparseCheckout(root)) {
+        await gitRegistry.addSparsePaths(root, [...folders]);
+      }
+    }
   }
 
   private async resolveWithContext(
@@ -637,6 +864,51 @@ export class Resolver {
     }
   }
 
+  /** Where a file reads its native skills, commands and agents from, and how. */
+  private nativeDiscovery(absPath: string, isEntry: boolean, viaInherit: boolean): NativeDiscovery {
+    // Preserve the parent fallback for custom local paths.
+    // An inherited project reads its native skills, commands and agents from
+    // its own .promptscript directory, like it does when it compiles alone.
+    // Only for @inherit: a @use of the same file keeps this project's sources.
+    const inheritedLocalPath = viaInherit ? this.inheritedLocalPath(absPath) : undefined;
+    const localDiscoveryPath = inheritedLocalPath ?? this.loader.getLocalPath();
+    const configuredProjectRoot = inheritedLocalPath
+      ? dirname(inheritedLocalPath)
+      : (this.options.skills?.projectRoot ?? this.options.projectRoot);
+    const projectRoot =
+      configuredProjectRoot ??
+      (basename(this.loader.getLocalPath()) === '.promptscript'
+        ? this.loader.getProjectRoot()
+        : undefined);
+    const discoveryOptions = {
+      ...this.options.skills,
+      ...(projectRoot ? { projectRoot } : {}),
+      registryProjectRoot: this.loader.getProjectRoot(),
+      logger: this.logger,
+    };
+    const skillDiscoveryOptions =
+      isEntry || inheritedLocalPath
+        ? discoveryOptions
+        : { ...discoveryOptions, discoverUndeclared: false };
+    return { inheritedLocalPath, localDiscoveryPath, discoveryOptions, skillDiscoveryOptions };
+  }
+
+  /**
+   * An @extend runs before the discovery of the skills on disk, so this declares the ones
+   * it targets.
+   */
+  private async extendedSkillDeclarer(
+    ast: Program,
+    absPath: string,
+    localPath: string,
+    options: NativeSkillOptions
+  ): Promise<SkillDeclarer> {
+    const found = ast.extends.some((extension) => extension.targetPath.includes('skills'))
+      ? await findUndeclaredSkillNames(absPath, localPath, options)
+      : new Set<string>();
+    return createSkillDeclarer(found, absPath, this.logger);
+  }
+
   /**
    * Perform the actual resolution.
    */
@@ -666,148 +938,45 @@ export class Resolver {
       };
     }
 
-    let ast = parseData.ast;
-    const sequentialOperations = await this.usesSequentialOperationsAfterComposition(
-      ast,
+    const discovery = this.nativeDiscovery(absPath, isEntry, viaInherit);
+    const { inheritedLocalPath, localDiscoveryPath, discoveryOptions, skillDiscoveryOptions } =
+      discovery;
+    const declareFound = await this.extendedSkillDeclarer(
+      parseData.ast,
       absPath,
-      context
+      localDiscoveryPath,
+      skillDiscoveryOptions
     );
-    ast = normalizeBlockAliases(ast, {
-      preserveDeclarationOrder: sequentialOperations,
+
+    let ast = await this.resolveStatements(parseData.ast, absPath, context, {
+      sources,
+      dependencies,
+      errors,
+      inheritedProvenance,
+      provenanceEvents,
+      compositionContext,
+      declareFound,
     });
-    ast = ensureAgentProvenance(ast, absPath);
-    this.logger.debug(`AST node count: ${this.countNodes(ast)}`);
-
-    if (sequentialOperations) {
-      ast = await this.resolveSequentialOperations(
-        ast,
-        absPath,
-        sources,
-        dependencies,
-        errors,
-        context,
-        inheritedProvenance,
-        provenanceEvents,
-        compositionContext
-      );
-    } else {
-      // Preserve legacy phase ordering through syntax 1.5.x.
-      ast = await this.resolveInherit(
-        ast,
-        absPath,
-        sources,
-        dependencies,
-        errors,
-        context,
-        inheritedProvenance,
-        false
-      );
-      ast = await this.resolveImports(
-        ast,
-        absPath,
-        sources,
-        dependencies,
-        errors,
-        context,
-        inheritedProvenance
-      );
-    }
-
-    // Legacy phase order resolves inline composition after top-level imports.
-    if (!sequentialOperations) {
-      ast = await this.resolveComposition(
-        ast,
-        absPath,
-        sources,
-        dependencies,
-        errors,
-        context,
-        provenanceEvents,
-        compositionContext
-      );
-    }
-
-    // Apply extensions
-    if (!sequentialOperations && ast.extends.length > 0) {
-      this.logger.debug(`Applying ${ast.extends.length} extension(s)`);
-    }
-    if (!sequentialOperations) {
-      const syntaxFeatures = getSyntaxFeatureUsages(ast);
-      let extended = ast;
-      for (const extension of ast.extends) {
-        const targetPath = effectiveCompositionPath(extended.blocks, extension.targetPath);
-        const baseBlock = extended.blocks.find((block) => block.name === targetPath.split('.')[0]);
-        extended = {
-          ...extended,
-          blocks: applyExtend(extended.blocks, extension, this.logger),
-        };
-        const rootName = targetPath.split('.')[0];
-        const finalBlockContent = extended.blocks.find((block) => block.name === rootName)?.content;
-        const finalBlock = extended.blocks.find((block) => block.name === rootName);
-        const finalContent = finalBlockContent
-          ? contentAtPath(finalBlockContent, targetPath)
-          : undefined;
-        provenanceEvents.push(
-          ...collectProvenanceEvents(
-            extension.canonicalBody,
-            targetPath,
-            'extend',
-            extension.loc,
-            extension.replacements?.length ? 'replaced' : 'merged',
-            extensionStrategy(targetPath, Boolean(extension.replacements?.length)),
-            {
-              finalContent,
-              finalBody: finalBlock?.canonicalBody,
-              baseContent: baseBlock?.content,
-              resolveDetails: skillLayerDetails(finalBlockContent, targetPath, extension.loc.file),
-            }
-          )
-        );
-      }
-      ast = {
-        ...extended,
-        blocks: extended.blocks.filter((block) => !block.name.startsWith(IMPORT_MARKER_PREFIX)),
-        extends: [],
-        syntaxFeatures,
-      };
-    }
 
     // Resolve guard requires dependencies
     ast = resolveGuardRequires(ast, {
       maxDepth: this.options.guardRequiresDepth ?? 3,
     });
 
-    // Resolve native skill files (replace @skills content with SKILL.md files if available)
-    // Preserve the parent fallback for custom local paths.
-    // An inherited project reads its native skills, commands and agents from
-    // its own .promptscript directory, like it does when it compiles alone.
-    // Only for @inherit: a @use of the same file keeps this project's sources.
-    const inheritedLocalPath = viaInherit ? this.inheritedLocalPath(absPath) : undefined;
-    const localDiscoveryPath = inheritedLocalPath ?? this.loader.getLocalPath();
-    const configuredProjectRoot = inheritedLocalPath
-      ? dirname(inheritedLocalPath)
-      : (this.options.skills?.projectRoot ?? this.options.projectRoot);
-    const projectRoot =
-      configuredProjectRoot ??
-      (basename(this.loader.getLocalPath()) === '.promptscript'
-        ? this.loader.getProjectRoot()
-        : undefined);
-    const discoveryOptions = {
-      ...this.options.skills,
-      ...(projectRoot ? { projectRoot } : {}),
-      logger: this.logger,
-    };
-    const skillDiscoveryOptions =
-      isEntry || inheritedLocalPath
-        ? discoveryOptions
-        : { ...discoveryOptions, discoverUndeclared: false };
+    ast = recordSeals(ast, absPath);
 
+    // Resolve native skill files (replace @skills content with SKILL.md files if available)
     ast = await resolveNativeSkills(
       ast,
       this.loader.getRegistryPath(),
       absPath,
       localDiscoveryPath,
-      skillDiscoveryOptions
+      {
+        ...skillDiscoveryOptions,
+        ...deferral(isEntry, compositionContext, errors),
+        // An inherited project has its own SKILL.md files, which the entry does not read
+        deferSealErrors: errors.length > 0 || (!isEntry && inheritedLocalPath === undefined),
+      }
     );
 
     // Auto-discover command files from local and universal directories
@@ -838,6 +1007,8 @@ export class Resolver {
     }
 
     collectDependencyPaths(ast, dependencies);
+    // Nothing merges the entry file further, so its skills do not need the content keys
+    if (isEntry) ast = withoutContentKeys(ast);
     this.logger.debug(`Resolved ${sources.length} source file(s)`);
     return {
       ast,
@@ -851,6 +1022,244 @@ export class Resolver {
       dependencies: [...dependencies],
       errors,
     };
+  }
+
+  /**
+   * Resolve the statements of a parsed file: `@inherit`, `@use`, `@extend` and `@override`.
+   * Local files and registry files both go through here.
+   */
+  private async resolveStatements(
+    parsed: Program,
+    absPath: string,
+    context: ResolutionContext,
+    imports: StatementImports
+  ): Promise<Program> {
+    const { sources, dependencies, errors, inheritedProvenance, provenanceEvents } = imports;
+    const { compositionContext, declareFound } = imports;
+    let ast = parsed;
+    const sequentialOperations = await this.usesSequentialOperationsAfterComposition(
+      ast,
+      absPath,
+      context
+    );
+    ast = normalizeBlockAliases(ast, {
+      preserveDeclarationOrder: sequentialOperations,
+    });
+    ast = ensureAgentProvenance(ast, absPath);
+    this.logger.debug(`AST node count: ${this.countNodes(ast)}`);
+
+    const localBlocks = ast.blocks;
+    let parentBlocks: Block[] = [];
+    if (sequentialOperations) {
+      ast = await this.resolveSequentialOperations(
+        ast,
+        absPath,
+        sources,
+        dependencies,
+        errors,
+        context,
+        inheritedProvenance,
+        provenanceEvents,
+        compositionContext,
+        declareFound
+      );
+    } else {
+      // Preserve legacy phase ordering through syntax 1.5.x.
+      ast = await this.resolveInherit(
+        ast,
+        absPath,
+        sources,
+        dependencies,
+        errors,
+        context,
+        inheritedProvenance,
+        { onParent: (blocks) => (parentBlocks = blocks) }
+      );
+      ast = await this.resolveImports(
+        ast,
+        absPath,
+        sources,
+        dependencies,
+        errors,
+        context,
+        inheritedProvenance
+      );
+    }
+
+    // Legacy phase order resolves inline composition after top-level imports.
+    if (!sequentialOperations) {
+      const skillNames = inlineUseSkillNames(localBlocks, this.logger);
+      const sealed = inheritedSkills(parentBlocks, localBlocks, ast.blocks);
+      ast = await this.resolveComposition(
+        ast,
+        absPath,
+        sources,
+        dependencies,
+        errors,
+        context,
+        provenanceEvents,
+        { ...compositionContext, skillNames }
+      );
+      errors.push(...findSealedMergeErrors(sealed, ast.blocks, localBlocks));
+    }
+
+    if (!sequentialOperations) {
+      ast = await this.applyExtensions(ast, absPath, context, imports);
+    }
+
+    return ast;
+  }
+
+  /** The `@extend` statements of a file up to syntax 1.5.x, applied after its imports. */
+  private async applyExtensions(
+    ast: Program,
+    absPath: string,
+    context: ResolutionContext,
+    imports: StatementImports
+  ): Promise<Program> {
+    const { declareFound, provenanceEvents } = imports;
+    if (ast.extends.length > 0) {
+      this.logger.debug(`Applying ${ast.extends.length} extension(s)`);
+    }
+    let extended: Program = { ...ast, syntaxFeatures: getSyntaxFeatureUsages(ast) };
+    for (const written of ast.extends) {
+      const { blocks: blocksBefore } = extended;
+      const declared = declareFound.declare(
+        extended.blocks,
+        written,
+        effectiveCompositionPath(extended.blocks, written.targetPath)
+      );
+      extended = { ...extended, blocks: declared.blocks };
+      const { extension } = declared;
+      if (!extension) continue;
+      const targetPath = effectiveCompositionPath(extended.blocks, extension.targetPath);
+      const baseBlock = extended.blocks.find((block) => block.name === targetPath.split('.')[0]);
+      extended = {
+        ...extended,
+        blocks: applyExtend(extended.blocks, extension, this.logger),
+      };
+      const rootName = targetPath.split('.')[0];
+      const finalBlockContent = extended.blocks.find((block) => block.name === rootName)?.content;
+      const finalBlock = extended.blocks.find((block) => block.name === rootName);
+      const finalContent = finalBlockContent
+        ? contentAtPath(finalBlockContent, targetPath)
+        : undefined;
+      provenanceEvents.push(
+        ...collectProvenanceEvents(
+          extension.canonicalBody,
+          targetPath,
+          'extend',
+          extension.loc,
+          extension.replacements?.length ? 'replaced' : 'merged',
+          extensionStrategy(targetPath, Boolean(extension.replacements?.length)),
+          {
+            finalContent,
+            finalBody: finalBlock?.canonicalBody,
+            baseContent: baseBlock?.content,
+            resolveDetails: skillLayerDetails(finalBlockContent, targetPath, extension.loc.file),
+          }
+        )
+      );
+      extended = await this.composeExtended(extended, extension, blocksBefore, {
+        ...imports,
+        absPath,
+        context,
+      });
+    }
+    return {
+      ...extended,
+      blocks: extended.blocks.filter((block) => !block.name.startsWith(IMPORT_MARKER_PREFIX)),
+      extends: [],
+    };
+  }
+
+  /**
+   * Resolve an import reference of a file. A registry file reaches its own repository
+   * with relative paths and with namespaces below the registry root, and others with
+   * URLs and the aliases of the project config. A local path would read a file of the
+   * project, so there is no such form.
+   */
+  private resolveRef(ref: PathReference, fromFile: string, context: ResolutionContext): string {
+    const origin = context.registryFiles.get(fromFile);
+    if (!origin) {
+      return this.loader.resolveRef(ref, fromFile);
+    }
+
+    const directory = dirname(relative(origin.root, fromFile)).split(sep).join('/');
+    if (ref.isRelative) {
+      return this.sameRepositoryMarker(origin, directory, ref.raw, ref);
+    }
+
+    const target = this.loader.resolveRef(ref, fromFile);
+    if (target.startsWith(REGISTRY_MARKER_PREFIX)) {
+      return target;
+    }
+    if (!ref.raw.startsWith('@')) {
+      throw new ResolveError(
+        `Cannot import '${ref.raw}' from a registry file. ` +
+          'Use a relative path, a repository URL or a registry alias of the project config.',
+        ref.loc
+      );
+    }
+    // As for a file of the configured registry, `@namespace/path` starts at the registry
+    // root and a version suffix is ignored: the file comes from the version at hand.
+    const raw = ref.version ? ref.raw.replace(`@${ref.version}`, '') : ref.raw;
+    return this.sameRepositoryMarker(origin, this.registryRoot(origin, directory), raw, ref);
+  }
+
+  /** The marker of a path below `base` in the repository of a registry file. */
+  private sameRepositoryMarker(
+    origin: RegistryOrigin,
+    base: string,
+    path: string,
+    ref: PathReference
+  ): string {
+    const joined = posix.join(base, path).replace(/\/$/, '');
+    if (joined === '..' || joined.startsWith('../')) {
+      throw new ResolveError(`Import leaves the repository of the file: ${ref.raw}`, ref.loc);
+    }
+    return buildRegistryMarker(origin.repoUrl, joined === '.' ? '' : joined, origin.version);
+  }
+
+  /**
+   * The folder of a repository that holds the namespaces of a registry file: the `root`
+   * of a project alias of the repository that contains the file, else the repository root.
+   */
+  private registryRoot(origin: RegistryOrigin, directory: string): string {
+    const repository = repositoryKey(origin.repoUrl);
+    const roots = Object.values(this.options.registries ?? {}).flatMap((entry) => {
+      if (typeof entry === 'string' || !entry.root) return [];
+      if (repositoryKey(entry.url) !== repository) return [];
+      const root = entry.root
+        .split('/')
+        .filter((segment) => segment !== '' && segment !== '.')
+        .join('/');
+      return directory === root || directory.startsWith(`${root}/`) ? [root] : [];
+    });
+    return roots.reduce((longest, root) => (root.length > longest.length ? root : longest), '');
+  }
+
+  /**
+   * The path that skill composition uses for an inline import. An import of a registry file
+   * from its own repository gets the path of the file in the checkout, never the marker.
+   */
+  private compositionPath(
+    ref: PathReference,
+    fromFile: string,
+    context: ResolutionContext
+  ): string {
+    const target = this.resolveRef(ref, fromFile, context);
+    const origin = context.registryFiles.get(fromFile);
+    const marker = parseRegistryMarker(target);
+    if (!marker) return target;
+    const fileName = /\.(?:prs|md)$/.test(marker.path) ? marker.path : `${marker.path}.prs`;
+    // Another repository has no path on disk before it is fetched
+    if (marker.repoUrl !== origin?.repoUrl || marker.version !== origin.version) {
+      return shownImportPath(marker, fileName, target, context.inlineRegistryImports);
+    }
+    const path = join(origin.root, fileName);
+    context.inlineRegistryImports.set(path, target);
+    return path;
   }
 
   /**
@@ -898,7 +1307,7 @@ export class Resolver {
     for (const reference of references) {
       let dependencyPath: string;
       try {
-        dependencyPath = this.loader.resolveRef(reference, absPath);
+        dependencyPath = this.resolveRef(reference, absPath, context);
       } catch {
         // The normal resolution pass reports invalid references.
         continue;
@@ -910,10 +1319,8 @@ export class Resolver {
       try {
         if (dependencyPath.startsWith(REGISTRY_MARKER_PREFIX)) {
           const preflightErrors: ResolveError[] = [];
-          const dependency = await this.resolveRegistryImport(
-            dependencyPath,
-            preflightErrors,
-            context
+          const dependency = await this.resolveImportedBy(absPath, context, () =>
+            this.resolveRegistryImport(dependencyPath, preflightErrors, context)
           );
           dependencyAst = dependency.ast;
           context.preflightRegistryImports.set(dependencyPath, {
@@ -952,6 +1359,21 @@ export class Resolver {
     return false;
   }
 
+  /** Resolve with the file which holds the statement as the last one being resolved. */
+  private async resolveImportedBy<T>(
+    importer: string,
+    context: ResolutionContext,
+    resolveImport: () => Promise<T>
+  ): Promise<T> {
+    const added = !context.resolving.has(importer);
+    context.resolving.add(importer);
+    try {
+      return await resolveImport();
+    } finally {
+      if (added) context.resolving.delete(importer);
+    }
+  }
+
   private async resolveSequentialOperations(
     ast: Program,
     absPath: string,
@@ -961,7 +1383,8 @@ export class Resolver {
     context: ResolutionContext,
     inheritedProvenance: ProvenanceEntry[],
     provenanceEvents: ProvenanceEvent[],
-    compositionContext?: CompositionResolutionContext
+    compositionContext: CompositionResolutionContext | undefined,
+    declareFound: SkillDeclarer
   ): Promise<Program> {
     const operations = normalizeProgram(ast).operations;
     const localBlockNames = new Set<string>();
@@ -975,7 +1398,27 @@ export class Resolver {
       syntaxFeatures: getSyntaxFeatureUsages(ast),
     };
 
+    const skillsText = (program: Program): string =>
+      JSON.stringify(program.blocks.find((block) => block.name === 'skills')?.content) ?? '';
+
+    const composer = createPhaseComposer(
+      (program, skillNames) =>
+        this.resolveComposition(
+          program,
+          absPath,
+          sources,
+          dependencies,
+          errors,
+          context,
+          provenanceEvents,
+          { ...compositionContext, skillNames }
+        ),
+      errors
+    );
+
     for (const operation of operations) {
+      const before = skillsText(result);
+      const { blocks: blocksBefore } = result;
       switch (operation.type) {
         case 'InheritOperation':
           result = await this.resolveInherit(
@@ -991,8 +1434,10 @@ export class Resolver {
             errors,
             context,
             inheritedProvenance,
-            true
+            { parentWins: true }
           );
+          if (skillsText(result) !== before) declareFound.merged();
+          result = await composer.composeAgain(result, blocksBefore);
           break;
         case 'UseOperation':
           result = await this.resolveImports(
@@ -1008,6 +1453,7 @@ export class Resolver {
             inheritedProvenance
           );
           result = { ...result, uses: [] };
+          if (skillsText(result) !== before) declareFound.merged();
           break;
         case 'BlockOperation': {
           const block = toLegacyBlock(operation.block, { preserveCanonicalBody: true });
@@ -1015,26 +1461,24 @@ export class Resolver {
             ...result,
             blocks: localBlockNames.has(block.name)
               ? [...result.blocks, block]
-              : mergeBlockCollections(result.blocks, [block], {
-                  content: INHERITANCE_MERGE_POLICY,
-                  outputOrder: 'base',
-                }),
+              : keepMergedReferenceSources(
+                  result.blocks,
+                  [block],
+                  mergeBlockCollections(result.blocks, [block], {
+                    content: INHERITANCE_MERGE_POLICY,
+                    outputOrder: 'base',
+                    localFile: block.loc.file,
+                  })
+                ),
           };
           localBlockNames.add(block.name);
-          result = await this.resolveComposition(
-            result,
-            absPath,
-            sources,
-            dependencies,
-            errors,
-            context,
-            provenanceEvents,
-            compositionContext
-          );
+          if (block.name === 'skills') declareFound.merged();
+          result = await composer.compose(result, inlineUseSkillNames([block], this.logger));
+          errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, [block]));
           break;
         }
         case 'ExtendOperation': {
-          const extension: ExtendBlock = {
+          const written: ExtendBlock = {
             type: 'ExtendBlock',
             targetPath: operation.extension.targetPath,
             content: blockBodyToContent(operation.extension.body),
@@ -1051,6 +1495,14 @@ export class Resolver {
               : {}),
             loc: deepClone(operation.extension.loc),
           };
+          const declared = declareFound.declare(
+            result.blocks,
+            written,
+            effectiveCompositionPath(result.blocks, written.targetPath)
+          );
+          result = { ...result, blocks: declared.blocks };
+          const { extension } = declared;
+          if (!extension) break;
           try {
             const baseBlock = result.blocks.find(
               (block) =>
@@ -1090,16 +1542,10 @@ export class Resolver {
                 }
               )
             );
-            result = await this.resolveComposition(
-              result,
-              absPath,
-              sources,
-              dependencies,
-              errors,
-              context,
-              provenanceEvents,
-              compositionContext
-            );
+            // The composition skips a skill which is only a text, so warn about it
+            inlineUseSkillNames(result.blocks, this.logger);
+            result = await composer.compose(result);
+            errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, extension));
           } catch (error) {
             errors.push(
               error instanceof ResolveError
@@ -1124,9 +1570,24 @@ export class Resolver {
             loc: deepClone(operation.override.loc),
           };
           try {
-            result = applyOverride(result, override, {
+            const replaced = applyOverride(result, override, {
               importMarkerPrefix: IMPORT_MARKER_PREFIX,
+              logger: this.logger,
             });
+            result = {
+              ...replaced,
+              blocks: keepSeals(
+                result.blocks,
+                recordOverrideReferenceSources(result.blocks, replaced.blocks, absPath)
+              ),
+            };
+            const [overridden, ...below] = effectiveCompositionPath(
+              result.blocks,
+              override.targetPath
+            ).split('.');
+            if (overridden === 'skills') {
+              result = { ...result, blocks: recordOverriddenContent(result.blocks, below) };
+            }
             if (override.replacement.type === 'BlockReplacement') {
               provenanceEvents.push(
                 ...collectProvenanceEvents(
@@ -1147,16 +1608,10 @@ export class Resolver {
                 )
               );
             }
-            result = await this.resolveComposition(
-              result,
-              absPath,
-              sources,
-              dependencies,
-              errors,
-              context,
-              provenanceEvents,
-              compositionContext
-            );
+            // The composition skips a skill which is only a text, so warn about it
+            inlineUseSkillNames(result.blocks, this.logger);
+            result = await composer.compose(result);
+            errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, override));
           } catch (error) {
             errors.push(
               error instanceof ResolveError
@@ -1178,7 +1633,7 @@ export class Resolver {
       ...result,
       blocks: result.blocks.filter((block) => !block.name.startsWith(IMPORT_MARKER_PREFIX)),
       inherit: undefined,
-      uses: [],
+      uses: ast.uses,
       extends: [],
       overrides: [],
       syntaxFeatures: getSyntaxFeatureUsages(result),
@@ -1269,6 +1724,10 @@ export class Resolver {
         errors.push(new ResolveError(err.message));
         return { ast: null };
       }
+      if (err instanceof ResolveError) {
+        errors.push(err);
+        return { ast: null };
+      }
       throw err;
     }
 
@@ -1288,24 +1747,28 @@ export class Resolver {
       return { ast: mdAst };
     }
 
-    const parseResult = parse(source, { filename: absPath });
-
-    if (!parseResult.ast) {
-      for (const e of parseResult.errors) {
-        errors.push(fromParseError(e));
-      }
-      return { ast: null };
-    }
-
-    const parseErrors = parseResult.errors.map((err) => fromParseError(err));
+    const parseErrors: ResolveError[] = [];
+    const parsed = this.parseSource(source, absPath, parseErrors);
     errors.push(...parseErrors);
-    const ast = stampSkillBaseSource(parseResult.ast, absPath);
+    if (!parsed) return { ast: null };
+
+    const ast = stampSkillBaseSource(parsed, absPath);
     context.parsedFiles.set(absPath, {
       ast,
       errors: parseErrors,
     });
 
     return { ast };
+  }
+
+  /**
+   * Parse the source of a PromptScript file. Every file goes through here, wherever it is from,
+   * so none can write the keys which the resolver keeps on a skill.
+   */
+  private parseSource(source: string, filename: string, errors: ResolveError[]): Program | null {
+    const { ast, errors: parseErrors } = parse(source, { filename });
+    errors.push(...parseErrors.map((error) => fromParseError(error)));
+    return ast && dropInternalSkillKeys(ast, this.logger);
   }
 
   /**
@@ -1328,17 +1791,7 @@ export class Resolver {
 
     if (contentType === 'prs') {
       // Parse as PromptScript
-      const parseResult = parse(source, { filename: absPath });
-      if (!parseResult.ast) {
-        for (const e of parseResult.errors) {
-          errors.push(fromParseError(e));
-        }
-        return { ast: null };
-      }
-      for (const err of parseResult.errors) {
-        errors.push(fromParseError(err));
-      }
-      return { ast: parseResult.ast };
+      return { ast: this.parseSource(source, absPath, errors) };
     }
 
     // skill or raw -> synthesize Program with @skills block
@@ -1371,9 +1824,10 @@ export class Resolver {
       skillProps['description'] = parsed.description;
     }
     if (parsed.content) {
-      skillProps['content'] = makeTextContent(parsed.content, absPath);
+      skillProps['content'] = makeTextContent(parsed.content, absPath, source);
     }
     addParsedSkillMetadata(skillProps, parsed);
+    rememberSkillSource(skillProps, parsed, absPath);
 
     // Discover resource files alongside the SKILL.md and explicit reference
     // entries. This mirrors the behaviour of resolveNativeSkills() so a skill
@@ -1389,7 +1843,9 @@ export class Resolver {
     const program: Program = {
       type: 'Program',
       blocks: [
-        makeBlock('skills', makeObjectContent({ [skillName]: skillProps }, absPath), absPath),
+        placeImportedSkills(
+          makeBlock('skills', makeObjectContent({ [skillName]: skillProps }, absPath), absPath)
+        ),
       ],
       uses: [],
       extends: [],
@@ -1410,13 +1866,13 @@ export class Resolver {
     errors: ResolveError[],
     context: ResolutionContext,
     inheritedProvenance: ProvenanceEntry[] = [],
-    parentWins = false
+    { parentWins = false, onParent }: InheritOptions = {}
   ): Promise<Program> {
     if (!ast.inherit) {
       return ast;
     }
 
-    const parentPath = this.loader.resolveRef(ast.inherit.path, absPath);
+    const parentPath = this.resolveRef(ast.inherit.path, absPath, context);
     this.logger.verbose(`Resolving inherit: ${ast.inherit.path.raw}`);
     this.logger.verbose(`  → ${redactRef(parentPath)}`);
 
@@ -1453,8 +1909,12 @@ export class Resolver {
             );
 
             if (params.size > 0) {
-              const ctx: TemplateContext = { params, sourceFile: redactRef(parentPath) };
-              resolvedParent = interpolateAST(parent.ast, ctx);
+              const ctx: TemplateContext = {
+                params,
+                sourceFile: redactRef(parentPath),
+                args: ast.inherit.params,
+              };
+              resolvedParent = interpolateAST(resolvedParent, ctx);
               this.logger.debug(`Interpolated ${params.size} parameter(s)`);
             }
           } catch (err) {
@@ -1467,15 +1927,27 @@ export class Resolver {
 
         this.logger.debug(`Merging with parent AST`);
         const inherited = resolveInheritance(resolvedParent, ast);
-        return parentWins
-          ? {
-              ...inherited,
-              blocks: mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
+        const blocks = parentWins
+          ? keepMergedReferenceSources(
+              resolvedParent.blocks,
+              ast.blocks,
+              mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
                 content: INHERITANCE_MERGE_POLICY,
                 outputOrder: 'base',
-              }),
-            }
-          : inherited;
+                localFile: ast.loc.file,
+              })
+            )
+          : inherited.blocks;
+        if (parentWins) {
+          errors.push(
+            ...findSealedMergeErrors(resolvedParent.blocks, blocks, ast.blocks),
+            // The parent wins here, so it can change a skill which an earlier @use imported
+            ...findSealedMergeErrors(ast.blocks, blocks, ast.inherit)
+          );
+        } else {
+          onParent?.(resolvedParent.blocks);
+        }
+        return { ...inherited, blocks };
       }
     } catch (err) {
       if (err instanceof CircularDependencyError) {
@@ -1511,7 +1983,7 @@ export class Resolver {
     let result = ast;
 
     for (const use of ast.uses) {
-      const importPath = this.loader.resolveRef(use.path, absPath);
+      const importPath = this.resolveRef(use.path, absPath, context);
       this.logger.verbose(`Resolving import: ${use.path.raw}`);
       this.logger.verbose(`  → ${redactRef(importPath)}`);
 
@@ -1558,8 +2030,12 @@ export class Resolver {
               );
 
               if (params.size > 0) {
-                const ctx: TemplateContext = { params, sourceFile: redactRef(importPath) };
-                resolvedImport = interpolateAST(imported.ast, ctx);
+                const ctx: TemplateContext = {
+                  params,
+                  sourceFile: redactRef(importPath),
+                  args: remaining,
+                };
+                resolvedImport = interpolateAST(resolvedImport, ctx);
                 this.logger.debug(`Interpolated ${params.size} parameter(s)`);
               }
             } catch (err) {
@@ -1630,6 +2106,30 @@ export class Resolver {
     return result;
   }
 
+  /** Compose the inline @use which an @extend added, when it added one. */
+  private async composeExtended(
+    extended: Program,
+    extension: ExtendBlock,
+    blocksBefore: readonly Block[],
+    run: CompositionRun
+  ): Promise<Program> {
+    if (!hasPendingComposition(extended.blocks)) return extended;
+    // The composition skips a skill which is only a text, so warn about it
+    inlineUseSkillNames(extended.blocks, this.logger);
+    const composed = await this.resolveComposition(
+      extended,
+      run.absPath,
+      run.sources,
+      run.dependencies,
+      run.errors,
+      run.context,
+      run.provenanceEvents,
+      run.compositionContext
+    );
+    run.errors.push(...findSealedMergeErrors(blocksBefore, composed.blocks, extension));
+    return composed;
+  }
+
   /**
    * Resolve inline @use declarations within @skills blocks (skill composition).
    */
@@ -1641,7 +2141,7 @@ export class Resolver {
     errors: ResolveError[],
     context: ResolutionContext,
     provenanceEvents: ProvenanceEvent[] = [],
-    compositionContext?: CompositionResolutionContext
+    composition: Pick<CompositionOptions, 'resolutionStack' | 'depth' | 'skillNames'> = {}
   ): Promise<Program> {
     try {
       const inlineUses = ast.blocks
@@ -1652,32 +2152,32 @@ export class Resolver {
       ast = await resolveSkillComposition(ast, {
         currentFile: absPath,
         projectRoot: this.loader.getProjectRoot(),
-        ...(compositionContext
-          ? {
-              resolutionStack: compositionContext.resolutionStack,
-              depth: compositionContext.depth,
-            }
-          : {}),
+        ...composition,
         resolvePath: (ref: string, fromFile: string): string => {
           // Build a PathReference from the raw string, matching how the parser does it
           const isRelative = ref.startsWith('./') || ref.startsWith('../');
-          const segments = ref.split('/').filter((s) => s !== '.' && s !== '..');
+          const { path, version } = isRelative ? { path: ref } : splitImportVersion(ref);
+          const segments = path.split('/').filter((s) => s !== '.' && s !== '..');
 
           const pathRef = {
             type: 'PathReference' as const,
             raw: ref,
             segments,
+            version,
             isRelative,
             loc: { file: fromFile, line: 1, column: 1, offset: 0 },
           };
 
-          return this.loader.resolveRef(pathRef, fromFile);
+          return this.compositionPath(pathRef, fromFile, context);
         },
         resolveFile: async (
           subPath: string,
           childContext?: CompositionResolutionContext
         ): Promise<ResolvedCompositionFile> => {
-          const subResult = await this.resolveWithContext(subPath, context, childContext);
+          const marker = context.inlineRegistryImports.get(subPath);
+          const subResult = marker
+            ? await this.resolveRegistryImport(marker, errors, context, childContext)
+            : await this.resolveWithContext(subPath, context, childContext);
           if (subResult.sources.length > 0) {
             sources.push(...subResult.sources);
           }
@@ -1690,28 +2190,21 @@ export class Resolver {
           }
           return {
             ast: subResult.ast,
-            provenance: subResult.provenance,
+            // An inline import of a registry file is named by its path, like a local one.
+            provenance: marker ? { ...subResult.provenance, entry: subPath } : subResult.provenance,
           };
         },
       });
-      const skillsBlock = ast.blocks.find(
-        (block) => block.name === 'skills' && block.content.type === 'ObjectContent'
+      provenanceEvents.push(
+        ...composedSkills(ast).flatMap(([skillName, composed]) =>
+          collectCompositionProvenanceEvents(
+            composed,
+            inlineUses,
+            (declaration) => this.compositionPath(declaration.path, absPath, context),
+            skillName
+          )
+        )
       );
-      if (skillsBlock?.content.type === 'ObjectContent') {
-        for (const [skillName, skillValue] of Object.entries(skillsBlock.content.properties)) {
-          if (!isValueRecord(skillValue)) continue;
-          const composed = skillValue['__composedFrom'];
-          if (!Array.isArray(composed)) continue;
-          provenanceEvents.push(
-            ...collectCompositionProvenanceEvents(
-              composed,
-              inlineUses,
-              (declaration) => this.loader.resolveRef(declaration.path, absPath),
-              skillName
-            )
-          );
-        }
-      }
     } catch (err) {
       if (err instanceof ResolveError) {
         errors.push(err);
@@ -1743,15 +2236,18 @@ export class Resolver {
   private async resolveRegistryImport(
     marker: string,
     errors: ResolveError[],
-    context: ResolutionContext
+    context: ResolutionContext,
+    compositionContext?: CompositionResolutionContext
   ): Promise<ResolvedAST> {
+    // A stored result was resolved at another depth, which matters when the file composes.
+    const isReusable = (): boolean => !compositionContext || !this.composingImports.has(marker);
     const preflightResult = context.preflightRegistryImports.get(marker);
     if (preflightResult) {
       context.preflightRegistryImports.delete(marker);
       if (preflightResult.type === 'error') {
         throw preflightResult.error;
       }
-      return preflightResult.result;
+      if (isReusable()) return preflightResult.result;
     }
 
     const parsed = parseRegistryMarker(marker);
@@ -1770,30 +2266,28 @@ export class Resolver {
     const dependencies = new Set<string>();
 
     // Check internal AST cache
-    if (this.cacheEnabled && this.cache.has(marker)) {
+    if (this.cacheEnabled && isReusable() && this.cache.has(marker)) {
       this.logger.debug(`Cache hit (AST): ${redactRef(marker)}`);
       return this.cache.get(marker)!;
     }
 
-    context.resolving.add(marker);
+    const firstDiagnostic = errors.length;
+    let resolvingFile: string | undefined;
 
     try {
+      if (this.options.onRegistryImport) {
+        const importer = [...context.resolving].slice(-1).join('');
+        const origin = context.registryFiles.get(importer) ?? this.defaultRegistryOrigin(importer);
+        const from =
+          origin &&
+          `${relative(origin.root, importer).split(sep).join('/')} in ${redactRepoUrl(origin.repoUrl)}`;
+        await this.options.onRegistryImport(repoUrl, version, from);
+      }
+
       // Check lockfile for pinned commit
-      const normalizeLockKey = (value: string): string =>
-        value
-          .replace(/^(?:https?:\/\/|git:\/\/)/i, '')
-          .replace(/^git@([^:]+):/, '$1/')
-          .replace(/\.git(?=\/|$)/, '');
-      const normalizedRepoUrl = normalizeLockKey(repoUrl);
-      const lockEntry = Object.entries(this.options.lockfile?.dependencies ?? {}).find(
-        ([key, dependency]) => {
-          const normalizedKey = normalizeLockKey(key);
-          return (
-            normalizedKey === normalizedRepoUrl ||
-            (dependency.source === 'md' && normalizedKey === `${normalizedRepoUrl}/${subPath}`)
-          );
-        }
-      )?.[1];
+      const lockEntry = findLockedDependency(this.options.lockfile?.dependencies ?? {}, repoUrl, {
+        path: subPath,
+      })?.[1];
       const effectiveVersion = lockEntry?.version ?? (version || 'latest');
       const lockfileCommit =
         lockEntry?.commit &&
@@ -1920,6 +2414,7 @@ export class Resolver {
         }
       }
       dependencies.add(cachePath);
+      if (!vendoredPath && !this.options.readOnly) this.checkouts.set(cachePath, repoUrl);
 
       // Resolve the file path within the cached repo. An empty sub-path means
       // the import targets the repository root (e.g. `@use github.com/foo/bar`)
@@ -1945,25 +2440,6 @@ export class Resolver {
               `Path traversal detected: subpath '${subPath}' escapes repository cache boundary.`
             )
           );
-          context.resolving.delete(marker);
-          return {
-            ast: null,
-            canonicalAst: null,
-            sources: [marker],
-            errors,
-            provenance: emptyProvenance(redactRef(marker)),
-          };
-        }
-        if (
-          existsSync(resolvedFullPath) &&
-          !(await isRealPathInside(resolvedFullPath, cachePath))
-        ) {
-          errors.push(
-            new ResolveError(
-              `Path traversal detected: subpath '${subPath}' resolves outside the repository cache boundary.`
-            )
-          );
-          context.resolving.delete(marker);
           return {
             ast: null,
             canonicalAst: null,
@@ -1988,10 +2464,12 @@ export class Resolver {
         if (await gitRegistry.isSparseCheckout(cachePath)) {
           const fileMissing = !isRoot && !existsSync(resolvedFullPath);
           const dirMissing = !isRoot && !existsSync(join(cachePath, subPath));
-          if (isRoot) {
-            this.logger.verbose(
-              `Materializing full checkout for root import: ${redactRepoUrl(repoUrl)}`
-            );
+          const linked =
+            !isRoot &&
+            ((await hasAbsentTarget(resolvedFullPath, cachePath)) ||
+              (await hasAbsentTarget(join(cachePath, subPath), cachePath)));
+          if (isRoot || linked) {
+            this.logger.verbose(`Materializing full checkout: ${redactRepoUrl(repoUrl)}`);
             await gitRegistry.disableSparseCheckout(cachePath);
           } else if (fileMissing || dirMissing) {
             this.logger.verbose(
@@ -2011,6 +2489,26 @@ export class Resolver {
         }
       }
 
+      // Checked here, since widening the sparse checkout can add the file.
+      if (
+        !isRoot &&
+        existsSync(resolvedFullPath) &&
+        !(await isRealPathInside(resolvedFullPath, cachePath))
+      ) {
+        errors.push(
+          new ResolveError(
+            `Path traversal detected: subpath '${subPath}' resolves outside the repository cache boundary.`
+          )
+        );
+        return {
+          ast: null,
+          canonicalAst: null,
+          sources: [marker],
+          errors,
+          provenance: emptyProvenance(redactRef(marker)),
+        };
+      }
+
       let resolvedAST: Program | null = null;
 
       if (!isRoot && existsSync(resolvedFullPath) && isMdPath) {
@@ -2025,15 +2523,14 @@ export class Resolver {
         this.logger.debug(`Found .prs file: ${resolvedFullPath}`);
         dependencies.add(resolvedFullPath);
         const source = await this.loader.load(resolvedFullPath);
-        const parseResult = parse(source, { filename: resolvedFullPath });
-
-        if (parseResult.ast) {
-          resolvedAST = stampSkillBaseSource(parseResult.ast, resolvedFullPath);
-        } else {
-          for (const e of parseResult.errors) {
-            errors.push(fromParseError(e));
-          }
-        }
+        const parsed = this.parseSource(source, resolvedFullPath, errors);
+        resolvedAST = parsed && stampSkillBaseSource(parsed, resolvedFullPath);
+      } else if (!isRoot && (await isLink(resolvedFullPath))) {
+        errors.push(
+          new ResolveError(
+            `Cannot resolve registry import: '${subPath}' in ${redactRepoUrl(repoUrl)} is a link and its target is missing.`
+          )
+        );
       } else if (isMdPath) {
         // Explicit .md path that does not exist — do not fall through to
         // directory auto-discovery (subPath is a file, not a directory).
@@ -2057,7 +2554,6 @@ export class Resolver {
               `Path traversal detected: subpath '${subPath}' resolves outside the repository cache boundary.`
             )
           );
-          context.resolving.delete(marker);
           return {
             ast: null,
             canonicalAst: null,
@@ -2070,10 +2566,14 @@ export class Resolver {
         if (!isRoot && !existsSync(discoverDir)) {
           errors.push(
             new ResolveError(
-              `Cannot resolve registry import: path '${subPath}' does not exist in repository ${redactRepoUrl(repoUrl)}.`
+              `Cannot resolve registry import: path '${subPath}' does not exist in repository ${redactRepoUrl(repoUrl)} ` +
+                `(no file '${resolvedFileName}' and no such folder).`
             )
           );
         } else {
+          // The repository root itself is no file or folder in the repository.
+          const mayRead = async (path: string): Promise<boolean> =>
+            (isRoot && path === cachePath) || (await isRealPathInside(path, cachePath));
           this.logger.debug(
             `No .prs found, trying directory scan and auto-discovery: ${discoverDir}`
           );
@@ -2082,41 +2582,79 @@ export class Resolver {
           // Scan errors only matter when the scan produced skills: an empty
           // directory scan is the normal path into auto-discovery below.
           const scanErrors: ResolveError[] = [];
-          const dirResult = await this.tryDirectoryScan(
-            discoverDir,
-            [marker],
-            dependencies,
-            scanErrors
-          );
-          if (dirResult?.ast) {
-            resolvedAST = dirResult.ast;
-            errors.push(...scanErrors);
-          } else {
-            resolvedAST = await discoverNativeContent(discoverDir, this.logger);
+          try {
+            const dirResult = await this.tryDirectoryScan(
+              discoverDir,
+              [marker],
+              dependencies,
+              scanErrors,
+              mayRead
+            );
+            if (dirResult?.ast) {
+              resolvedAST = dirResult.ast;
+              errors.push(...scanErrors);
+            } else {
+              resolvedAST = await discoverNativeContent(discoverDir, this.logger, mayRead);
 
-            if (!resolvedAST) {
-              const where = isRoot ? '<repository root>' : `'${subPath}'`;
-              const hint = isRoot
-                ? ` Specify a sub-path (e.g. ${redactRepoUrl(repoUrl)}/skills/<name>).`
-                : '';
-              errors.push(
-                new ResolveError(
-                  `Cannot resolve registry import: no .prs file, .md file, or native content at ${where} in ${redactRepoUrl(repoUrl)}.${hint}`
-                )
-              );
+              if (!resolvedAST) {
+                const where = isRoot ? '<repository root>' : `'${subPath}'`;
+                const hint = isRoot
+                  ? ` Specify a sub-path (e.g. ${redactRepoUrl(repoUrl)}/skills/<name>).`
+                  : '';
+                errors.push(
+                  new ResolveError(
+                    `Cannot resolve registry import: no .prs file, .md file, or native content at ${where} in ${redactRepoUrl(repoUrl)}.${hint}`
+                  )
+                );
+              }
             }
+          } catch (error: unknown) {
+            if (!(error instanceof LinkRefusedError)) throw error;
+            errors.push(error);
           }
         }
+      }
+
+      const sources = [marker];
+      const inheritedProvenance: ProvenanceEntry[] = [];
+      const provenanceEvents: ProvenanceEvent[] = [];
+      if (resolvedAST && hasStatements(resolvedAST)) {
+        if (context.resolving.has(resolvedFullPath)) {
+          throw new CircularDependencyError([...context.resolving, resolvedFullPath]);
+        }
+        resolvingFile = resolvedFullPath;
+        context.resolving.add(resolvingFile);
+        context.registryFiles.set(resolvingFile, { repoUrl, version, root: cachePath });
+        if (hasInlineUses(resolvedAST)) this.composingImports.add(marker);
+        resolvedAST = await this.resolveStatements(resolvedAST, resolvingFile, context, {
+          sources,
+          dependencies,
+          errors,
+          inheritedProvenance,
+          provenanceEvents,
+          compositionContext,
+          // The skills on the disk of the project are not those of the registry file.
+          declareFound: createSkillDeclarer(new Set(), resolvingFile, this.logger),
+        });
+      }
+
+      // As for a local file, after the statements: they bring the seals of other files.
+      if (resolvedAST && !isRoot && existsSync(resolvedFullPath)) {
+        resolvedAST = recordSeals(resolvedAST, resolvedFullPath);
       }
 
       const result: ResolvedAST = {
         ast: resolvedAST,
         canonicalAst: resolvedAST ? normalizeProgram(resolvedAST) : null,
-        sources: [marker],
+        sources: [...new Set(sources)],
         dependencies: [...dependencies],
         errors: [],
         provenance: resolvedAST
-          ? collectProvenance(resolvedAST, { entry: redactRef(marker) })
+          ? collectProvenance(resolvedAST, {
+              entry: redactRef(marker),
+              inherited: inheritedProvenance,
+              events: provenanceEvents,
+            })
           : emptyProvenance(redactRef(marker)),
       };
       if (resolvedAST) {
@@ -2124,13 +2662,14 @@ export class Resolver {
         result.dependencies = [...dependencies];
       }
 
-      if (this.cacheEnabled) {
-        this.cache.set(marker, result);
+      // A caller reports the errors of a cached result, since a cache hit does not parse again.
+      if (this.cacheEnabled && isReusable()) {
+        this.cache.set(marker, { ...result, errors: errors.slice(firstDiagnostic) });
       }
 
       return result;
     } finally {
-      context.resolving.delete(marker);
+      if (resolvingFile) context.resolving.delete(resolvingFile);
     }
   }
 
@@ -2149,7 +2688,8 @@ export class Resolver {
     dirPath: string,
     sources: string[],
     dependencies: Set<string>,
-    errors: ResolveError[]
+    errors: ResolveError[],
+    bound?: MayRead
   ): Promise<{ ast: Program | null } | null> {
     dependencies.add(dirPath);
     let stat;
@@ -2164,7 +2704,24 @@ export class Resolver {
     }
 
     this.logger.verbose(`Directory import detected: ${dirPath}`);
-    const properties = await this.scanDirectoryForSkills(dirPath, errors);
+    const mayRead: MayRead = bound ?? ((path) => this.loader.mayRead(path));
+    if (!(await mayRead(dirPath))) {
+      errors.push(
+        new ResolveError(
+          `Path traversal detected: '${basename(dirPath)}' links outside the repository.`
+        )
+      );
+      return { ast: null };
+    }
+    let properties: Record<string, Value>;
+    try {
+      properties = await this.scanDirectoryForSkills(dirPath, errors, mayRead);
+    } catch (error: unknown) {
+      // A registry import gives a bound and reports the error itself.
+      if (bound || !(error instanceof LinkRefusedError)) throw error;
+      errors.push(error);
+      return { ast: null };
+    }
 
     if (Object.keys(properties).length === 0) {
       errors.push(new ResolveError(`No skills found in directory: ${dirPath}`));
@@ -2175,7 +2732,9 @@ export class Resolver {
 
     const program: Program = {
       type: 'Program',
-      blocks: [makeBlock('skills', makeObjectContent(properties, dirPath), dirPath)],
+      blocks: [
+        placeImportedSkills(makeBlock('skills', makeObjectContent(properties, dirPath), dirPath)),
+      ],
       uses: [],
       extends: [],
       loc: fileLoc(dirPath),
@@ -2204,10 +2763,11 @@ export class Resolver {
    */
   private async scanDirectoryForSkills(
     dir: string,
-    errors: ResolveError[]
+    errors: ResolveError[],
+    mayRead: MayRead
   ): Promise<Record<string, Value>> {
     const properties: Record<string, Value> = {};
-    const rootSkill = await this.readRootSkill(dir, errors);
+    const rootSkill = await this.readRootSkill(dir, errors, mayRead);
     if (rootSkill) {
       properties[rootSkill[0]] = rootSkill[1];
     }
@@ -2225,7 +2785,7 @@ export class Resolver {
       }
 
       for (const entry of entries) {
-        if (!entry.isDirectory()) continue;
+        if (!entry.isDirectory() || hasGitSegment(entry.name)) continue;
         if (entry.isSymbolicLink()) continue;
 
         const subDir = join(currentDir, entry.name);
@@ -2244,7 +2804,7 @@ export class Resolver {
         let foundSkill = false;
 
         try {
-          const skillContent = await readFile(skillMdPath, 'utf-8');
+          const skillContent = await this.readSkillFile(skillMdPath, mayRead);
           const skillErrors: ResolveError[] = [];
           const [skillName, skillProps] = await this.buildSkillFromMd(
             skillMdPath,
@@ -2267,7 +2827,7 @@ export class Resolver {
           // SKILL.md not found, try dirname.md fallback
           const dirnameMdPath = join(subDir, `${entry.name}.md`);
           try {
-            const fallbackContent = await readFile(dirnameMdPath, 'utf-8');
+            const fallbackContent = await this.readSkillFile(dirnameMdPath, mayRead);
             const skillErrors: ResolveError[] = [];
             const [skillName, skillProps] = await this.buildSkillFromMd(
               dirnameMdPath,
@@ -2315,20 +2875,36 @@ export class Resolver {
    */
   private async readRootSkill(
     dir: string,
-    errors: ResolveError[]
+    errors: ResolveError[],
+    mayRead: MayRead
   ): Promise<[string, Record<string, Value>] | null> {
     const skillMdPath = join(dir, 'SKILL.md');
 
     let source: string;
     try {
-      source = await readFile(skillMdPath, 'utf-8');
-    } catch {
+      source = await this.readSkillFile(skillMdPath, mayRead);
+    } catch (error: unknown) {
+      if (error instanceof ResolveError) {
+        throw error;
+      }
       return null;
     }
 
     const skill = await this.buildSkillFromMd(skillMdPath, source, basename(dir), errors);
     this.logger.debug(`Found skill "${skill[0]}" via SKILL.md in ${dir}`);
     return skill;
+  }
+
+  /** Read a skill file of a directory scan, after a check of where it leads. */
+  private async readSkillFile(path: string, mayRead: MayRead): Promise<string> {
+    if (!existsSync(path)) {
+      if (await isLink(path)) {
+        this.logger.warn(`Skipped ${path}: the target of the link is missing.`);
+      }
+    } else if (!(await mayRead(path))) {
+      throw new LinkRefusedError(path);
+    }
+    return readFile(path, 'utf-8');
   }
 
   /**
@@ -2358,9 +2934,10 @@ export class Resolver {
       skillProps['description'] = parsed.description;
     }
     if (parsed.content) {
-      skillProps['content'] = makeTextContent(parsed.content, skillMdPath);
+      skillProps['content'] = makeTextContent(parsed.content, skillMdPath, source);
     }
     addParsedSkillMetadata(skillProps, parsed);
+    rememberSkillSource(skillProps, parsed, skillMdPath);
     skillProps['__baseSource'] = skillMdPath;
 
     const collected = await collectSkillResources(skillMdPath, parsed, this.logger);
@@ -2465,18 +3042,18 @@ export class Resolver {
           repositoryPath = vendoredPath;
         } else {
           const configuredRoots = Object.entries(this.options.referenceRoots ?? {}).find(
-            ([configuredRepoUrl]) =>
-              configuredRepoUrl
-                .replace(/^(?:https?:\/\/|git:\/\/)/i, '')
-                .replace(/^git@([^:]+):/, '$1/')
-                .replace(/\.git(?=\/|$)/, '') ===
-              repoUrl
-                .replace(/^(?:https?:\/\/|git:\/\/)/i, '')
-                .replace(/^git@([^:]+):/, '$1/')
-                .replace(/\.git(?=\/|$)/, '')
+            ([configuredRepoUrl]) => repositoryKey(configuredRepoUrl) === repositoryKey(repoUrl)
           )?.[1];
+          const cachePaths = sameRepositoryUrls(repoUrl, this.options.registries).map((url) =>
+            this.registryCache.getCachePath(url, version)
+          );
           repositoryPath =
             configuredRoots?.find((root) => existsSync(root)) ??
+            (await this.cacheFolderAt(
+              cachePaths,
+              relativePath,
+              lockfile.dependencies[repoUrl]?.commit
+            )) ??
             this.registryCache.getCachePath(repoUrl, version);
         }
         const fullPath = join(repositoryPath, relativePath);

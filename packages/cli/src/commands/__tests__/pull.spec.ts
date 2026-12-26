@@ -64,8 +64,7 @@ vi.mock('../../config/loader.js', () => ({
 }));
 
 vi.mock('@promptscript/resolver', async (importOriginal) => ({
-  redactUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactUrl,
-  redactRepoUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactRepoUrl,
+  ...(await import('./lock-resolver-exports.js')).lockExports(await importOriginal()),
   createFileSystemRegistry: vi.fn(() => mockRegistry),
   createHttpRegistry: vi.fn(() => mockRegistry),
   createGitRegistry: vi.fn(() => mockRegistry),
@@ -129,6 +128,21 @@ describe('pullCommand', () => {
       'utf-8'
     );
     expect(mockSucceed).toHaveBeenCalledWith('Pulled from registry');
+  });
+
+  it.each([
+    ['@company/@org/base', 'company/@org/base.prs'],
+    ['@company/@org/base@1.2.0', 'company/@org/base.prs'],
+    ['@company/base@feature/x', 'company/base.prs'],
+  ])('should pull the file of %s', async (inherit, file) => {
+    mockLoadConfig.mockResolvedValue({ inherit, registry: { path: './registry' }, targets: [] });
+    mockExistsSync.mockImplementation((path: string) => path === './registry');
+    mockExists.mockResolvedValue(true);
+    mockFetch.mockResolvedValue('# content');
+
+    await pullCommand({});
+
+    expect(mockFetch).toHaveBeenCalledWith(file);
   });
 
   it('should show dry-run output without writing files', async () => {

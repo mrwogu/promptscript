@@ -96,6 +96,25 @@ Use triple quotes (three double-quote characters) to wrap multiline text.
 Text is automatically dedented - leading whitespace from source indentation is stripped.
 Use for prose, markdown, or freeform content.
 
+Text that holds three quotes needs a long fence (syntax `1.7.0`): open with four
+or more quotes at the end of a line and close with a line that starts with the
+same number of quotes, after optional spaces or tabs. A text line that starts
+with the same number of quotes closes the block, even when indented or followed
+by text, so take a longer fence: use four quotes, if the text holds four use
+five, if it holds five use seven. A run whose
+length is a multiple of three is not a fence. Declare syntax `1.7.0` in `@meta`
+to be sure the fence is read as a fence: without it, a file that is also valid
+with only `"""` blocks keeps that meaning. Older compiler releases cannot read
+this form.
+
+```promptscript
+@context {
+  """"
+  Use `"""` for docstrings.
+  """"
+}
+```
+
 Example: `@identity` with a text block describing an AI persona starting with "You are..."
 
 ### Object Content (key-value pairs)
@@ -872,7 +891,7 @@ on `references` and `requires`. Validator PS028 warns about `!` in base definiti
 
 #### Overlay consistency warnings
 
-The resolver emits warnings during compile when an overlay drifts from its base. Always shown
+The resolver emits warnings when an overlay drifts from its base. Always shown
 (not gated by `--verbose`):
 
 - **Orphaned extend** — `@extend target "X" not found — overlay will be ignored.` Triggered when
@@ -882,12 +901,12 @@ The resolver emits warnings during compile when an overlay drifts from its base.
 - **Negation orphan** — `Negation "!path" did not match any base entry — it may be stale.`
   Triggered when a `!entry` in references/requires doesn't match anything in the base.
 
-These come from the resolver, not the validator (PS0XX rules). They appear during `prs compile`,
-not `prs validate`.
+These come from the resolver, not the validator (PS0XX rules). `prs compile` and `prs validate`
+show them, and `prs validate --strict` does not fail because of them.
 
 #### Sealed properties
 
-Prevent `@extend` from overriding specified replace-strategy properties:
+Prevent higher layers from changing specified replace-strategy properties:
 
 ```
 @skills {
@@ -899,8 +918,10 @@ Prevent `@extend` from overriding specified replace-strategy properties:
 ```
 
 `sealed: true` seals all replace-strategy properties. Attempting to override a sealed
-property is a hard compilation error. Only the base skill author can set `sealed` —
-overlays cannot add or modify it. Append-strategy properties remain extendable.
+property is a hard compilation error, also for a local skill with the same name or a
+`SKILL.md` which changes a sealed value from a `.prs` file. A `SKILL.md` from `@skills` in
+the registry is ignored there. `@extend` and `@override` cannot set `sealed`. A local skill can seal
+more properties, but not fewer. Append-strategy properties remain extendable.
 Validator PS029 warns about invalid entries in `sealed`.
 
 #### Skill composition (inline @use)
@@ -920,8 +941,12 @@ Import sub-skills within a `@skills` block to compose multi-phase workflows:
 ```
 
 Each `@use` resolves the referenced `.prs` file, extracts its skill definition and context
-blocks, and flattens them as numbered phase sections into the parent skill's content. The
-`as alias` form controls the phase display name. Validator PS027 checks composition validity.
+blocks, and flattens them as numbered phase sections into the content of each skill that the same
+block names. A skill which is only a text, such as `ops: "Run operations"`, gets a warning and no
+phases: write the text in its `content` field. An inherited skill gets the phases only when the block
+names it, such as `ops: {}`. For
+a skill from a top-level `@use`, do this in syntax 1.5.0 or later, below the `@use`. The `as alias`
+form controls the phase display name. Validator PS027 checks composition validity.
 
 ### Parameterized Inheritance (Template Variables)
 
@@ -1132,6 +1157,7 @@ The `syntax` field in `@meta` declares the PromptScript language version (semver
 | `1.4.0` | Adds `@hooks`, `@mcpServers`, and `@plugins`                                                                            |
 | `1.5.0` | Adds `@header` section titles, `@override` replacement, and unquoted `${VAR}` values                                    |
 | `1.6.0` | Adds validated `@prompts` entries with typed inputs and runtime slots; coding agent targets skip them                   |
+| `1.7.0` | Adds long text fences (opt-in; `prs upgrade` stays at `1.6.0`)                                                          |
 
 ### Block Version Requirements
 
@@ -1151,6 +1177,7 @@ Generated section title overrides with `@header` require syntax `1.5.0`.
 Atomic replacement with `@override` requires syntax `1.5.0`.
 Unquoted `${VAR}` references as values require syntax `1.5.0`.
 Entries in `@prompts` require syntax `1.6.0`.
+Long text fences require syntax `1.7.0`.
 
 ### Generated Section Headers
 

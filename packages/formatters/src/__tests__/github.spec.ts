@@ -332,7 +332,7 @@ describe('GitHubFormatter', () => {
       expect(result.content).not.toContain('Internal content');
     });
 
-    it('should skip restrictions section when content is ObjectContent', () => {
+    it('should print the fields in the restrictions section when content is ObjectContent', () => {
       const ast: Program = {
         ...createMinimalProgram(),
         blocks: [
@@ -352,7 +352,7 @@ describe('GitHubFormatter', () => {
       };
 
       const result = formatter.format(ast);
-      expect(result.content).not.toContain('## donts');
+      expect(result.content).toContain('## donts\n\n- Key: value');
     });
 
     it('should use kebab-case for section names', () => {

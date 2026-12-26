@@ -19,9 +19,15 @@ organization version.
 | `1.4.0` | Hooks, MCP servers, and plugins                                                                                                                               |
 | `1.5.0` | Contextual section headers, atomic `@override`, declaration-order operations, unquoted `${VAR}` values                                                        |
 | `1.6.0` | Prompt definitions: validated `@prompts` entries with typed inputs and runtime slots; coding agent targets skip them, `bundle` and `prompt-text` compile them |
+| `1.7.0` | Long text fences: a text block opened by four or more quotes can hold `"""`                                                                                   |
 
 Use the minimum required version for reusable published fragments. Use current
 syntax for new project entry files.
+
+The current syntax, which `prs init` writes and `prs upgrade` upgrades to, is
+`1.6.0`. `1.7.0` is opt-in and only needed for
+[long text fences](../language.md#text-that-holds-triple-quotes). Compiler
+releases from before `1.7.0` cannot read them.
 
 Operation semantics follow the complete reachable composition graph. An
 inherited, imported, inline-composed, or extension-carried source declaring
@@ -62,7 +68,8 @@ see [`@prompts`](../language.md#prompts). The parser rejects a `__proto__` field
 name in every block, and PS042 rejects the other prototype names. PS045 only runs from `1.6.0`, because
 from that version a `{{name}}` that nothing bound is reported instead of being
 printed silently. Fenced code blocks, inline code spans and escaped `\{{` are
-skipped, so documentation of template syntax stays quiet. No target emits prompt definitions.
+skipped, so documentation of template syntax stays quiet. The `= value` default of a field is skipped
+too, because no target prints it. No target emits prompt definitions.
 
 Policies in `promptscript.yaml` act on the entries through PS030, located at the entry: a
 missing governance field, a risk below a `risk-floor`, a model outside a `model-allowlist`,

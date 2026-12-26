@@ -1,6 +1,6 @@
 import type { Lockfile } from '@promptscript/core';
 import type { RuleContext, ValidationRule } from '../types.js';
-import { findLockfileDependency, isValidationExcludeLike } from '../import-exclusions.js';
+import { findLockfileDependencies, isValidationExcludeLike } from '../import-exclusions.js';
 
 function reportInvalidExclude(ctx: RuleContext): void {
   ctx.report({
@@ -17,7 +17,8 @@ function validateExclude(ctx: RuleContext, value: unknown, lockfile: Lockfile | 
   }
   if (ctx.config.ignoreHashes || !lockfile) return;
 
-  const dependency = findLockfileDependency(value.import, lockfile);
+  const dependencies = findLockfileDependencies(value.import, lockfile);
+  const [dependency] = dependencies;
   if (!dependency) {
     ctx.report({
       message: `Exclude for import "${value.import}" does not match any dependency pinned in promptscript.lock.`,
@@ -34,7 +35,8 @@ function validateExclude(ctx: RuleContext, value: unknown, lockfile: Lockfile | 
     return;
   }
 
-  if (value.commit !== dependency.commit) {
+  // The commit of any pin of the repository: findings are only suppressed for that one
+  if (!dependencies.some((candidate) => candidate.commit === value.commit)) {
     ctx.report({
       message: `Stale exclude for import "${value.import}": promptscript.lock pins commit ${dependency.commit} but the exclude records ${value.commit}.`,
       suggestion:

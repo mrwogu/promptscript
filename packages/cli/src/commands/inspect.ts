@@ -1,11 +1,27 @@
 import { existsSync } from 'node:fs';
-import { resolve, basename } from 'node:path';
-import type { ObjectContent, TextContent } from '@promptscript/core';
-import { Resolver } from '@promptscript/resolver';
+import { basename, relative, resolve } from 'node:path';
+import {
+  isInternalSkillKey,
+  isTextContent,
+  sealedNames,
+  type CanonicalBlock,
+  type CanonicalProgram,
+  type ObjectContent,
+  type ProvenanceTrace,
+  type SourceLocation,
+  type Value,
+} from '@promptscript/core';
 import type { InspectOptions } from '../types.js';
-import { CONFIG_FILES, loadEffectiveConfig } from '../config/loader.js';
-import { resolveRegistryPath } from '../utils/registry-resolver.js';
 import { ConsoleOutput, createSpinner } from '../output/console.js';
+import { openProject } from '../utils/open-project.js';
+import { printError, printErrors } from '../utils/located-errors.js';
+import { collectResolverWarnings, printResolverWarnings } from '../utils/resolver-warnings.js';
+
+/** An error of the resolver, as the JSON output has it. */
+interface Diagnostic {
+  readonly message: string;
+  readonly location?: SourceLocation;
+}
 
 interface LayerTraceEntry {
   property: string;
@@ -14,36 +30,91 @@ interface LayerTraceEntry {
   action: string;
 }
 
+/** The file which declares a skill. The position of a text can be of an extension. */
+function declaringFile(
+  name: string,
+  skill: Value,
+  block: CanonicalBlock,
+  provenance: ProvenanceTrace
+): string {
+  if (isTextContent(skill)) {
+    const entry = provenance.entries.find(({ path }) => path === `skills.${name}`);
+    return (entry?.source ?? skill.loc).file;
+  }
+  const { __baseSource: source } = skill as Record<string, unknown>;
+  return typeof source === 'string' ? source : (block.loc?.file ?? '<unknown>');
+}
+
+/**
+ * Print a skill of the resolved project.
+ *
+ * @returns Whether the project has the skill
+ */
+function showSkill(
+  skillName: string,
+  options: InspectOptions,
+  ast: CanonicalProgram,
+  provenance: ProvenanceTrace,
+  diagnostics: readonly Diagnostic[]
+): boolean {
+  // Find @skills block
+  const skillsBlock = ast.blocks.find((b) => b.name === 'skills');
+  if (!skillsBlock || skillsBlock.content.type !== 'ObjectContent') {
+    ConsoleOutput.error('No @skills block in resolved output');
+    process.exitCode = 1;
+    return false;
+  }
+
+  const content = skillsBlock.content as ObjectContent;
+  const availableSkills = Object.keys(content.properties);
+
+  // Find the target skill
+  const skillValue = content.properties[skillName];
+  if (
+    !skillValue ||
+    typeof skillValue !== 'object' ||
+    skillValue === null ||
+    Array.isArray(skillValue)
+  ) {
+    ConsoleOutput.error(
+      `Skill '${skillName}' not found. Available skills: ${availableSkills.join(', ')}`
+    );
+    process.exitCode = 1;
+    return false;
+  }
+
+  const skill = skillValue as Record<string, unknown>;
+  const trace = (
+    Array.isArray(skill['__layerTrace']) ? skill['__layerTrace'] : []
+  ) as LayerTraceEntry[];
+  const sealed =
+    skill['sealed'] === true
+      ? ['(all replace)']
+      : sealedNames(skill['sealed'] as Value | undefined);
+  const composedFrom = Array.isArray(skill['__composedFrom']) ? skill['__composedFrom'] : null;
+  const baseSource = declaringFile(skillName, skillValue, skillsBlock, provenance);
+
+  if (options.format === 'json') {
+    outputJson(skillName, skill, trace, sealed, composedFrom, baseSource, diagnostics);
+  } else if (options.layers) {
+    outputLayers(skillName, skill, trace, sealed, baseSource);
+  } else {
+    outputProperties(skillName, skill, trace, sealed, baseSource);
+  }
+  return true;
+}
+
 /**
  * `prs inspect <skill-name>` — show per-property provenance for a skill.
  */
 export async function inspectCommand(skillName: string, options: InspectOptions): Promise<void> {
   const isJson = options.format === 'json';
+  const collected = collectResolverWarnings();
   const spinner = isJson ? createSpinner('').stop() : createSpinner('Resolving...').start();
 
   try {
     const projectRoot = options.cwd ? resolve(options.cwd) : process.cwd();
-    const configPath = options.config
-      ? resolve(projectRoot, options.config)
-      : options.cwd
-        ? CONFIG_FILES.map((file) => resolve(projectRoot, file)).find((file) => existsSync(file))
-        : undefined;
-    if (options.cwd && !configPath) {
-      throw new Error(`No PromptScript configuration found in ${projectRoot}. Run: prs init`);
-    }
-
-    const config = await loadEffectiveConfig(configPath);
-    const registry = await resolveRegistryPath(config);
-    const localPath = resolve(projectRoot, '.promptscript');
-
-    const resolver = new Resolver({
-      registryPath: registry.isRemote ? registry.path : resolve(projectRoot, registry.path),
-      localPath,
-      projectRoot,
-      registries: config.registries,
-    });
-
-    const entryPath = resolve(projectRoot, config.input?.entry ?? '.promptscript/project.prs');
+    const { resolver, entryPath } = await openProject(projectRoot, options, collected.logger);
     if (!existsSync(entryPath)) {
       spinner.stop();
       ConsoleOutput.error(`Entry file not found: ${entryPath}`);
@@ -53,72 +124,32 @@ export async function inspectCommand(skillName: string, options: InspectOptions)
 
     const result = await resolver.resolve(entryPath);
 
-    if (!result.ast) {
+    const { canonicalAst, provenance } = result;
+    if (!canonicalAst) {
       spinner.stop();
       ConsoleOutput.error('Resolution failed');
-      for (const err of result.errors) {
-        ConsoleOutput.error(`  ${err.message}`);
-      }
+      printErrors(result.errors);
       process.exitCode = 1;
       return;
     }
 
     spinner.stop();
-
-    // Find @skills block
-    const skillsBlock = result.ast.blocks.find((b) => b.name === 'skills');
-    if (!skillsBlock || skillsBlock.content.type !== 'ObjectContent') {
-      ConsoleOutput.error('No @skills block in resolved output');
-      process.exitCode = 1;
-      return;
-    }
-
-    const content = skillsBlock.content as ObjectContent;
-    const availableSkills = Object.keys(content.properties);
-
-    // Find the target skill
-    const skillValue = content.properties[skillName];
-    if (
-      !skillValue ||
-      typeof skillValue !== 'object' ||
-      skillValue === null ||
-      Array.isArray(skillValue)
-    ) {
-      ConsoleOutput.error(
-        `Skill '${skillName}' not found. Available skills: ${availableSkills.join(', ')}`
-      );
-      process.exitCode = 1;
-      return;
-    }
-
-    const skill = skillValue as Record<string, unknown>;
-    const trace = (
-      Array.isArray(skill['__layerTrace']) ? skill['__layerTrace'] : []
-    ) as LayerTraceEntry[];
-    const sealed = Array.isArray(skill['sealed'])
-      ? (skill['sealed'] as string[])
-      : skill['sealed'] === true
-        ? ['(all replace)']
-        : [];
-    const composedFrom = Array.isArray(skill['__composedFrom']) ? skill['__composedFrom'] : null;
-    const baseSource =
-      typeof skill['__baseSource'] === 'string'
-        ? skill['__baseSource']
-        : (skillsBlock.loc?.file ?? '<unknown>');
-
-    if (isJson) {
-      outputJson(skillName, skill, trace, sealed, composedFrom, baseSource);
-    } else if (options.layers) {
-      outputLayers(skillName, skill, trace, sealed, baseSource);
-    } else {
-      outputProperties(skillName, skill, trace, sealed, baseSource);
-    }
+    if (result.errors.length > 0) process.exitCode = 1;
+    const diagnostics = result.errors.map(({ message, location }): Diagnostic => ({
+      message,
+      ...(location
+        ? { location: { ...location, file: relative(projectRoot, location.file) } }
+        : {}),
+    }));
+    const isShown = showSkill(skillName, options, canonicalAst, provenance, diagnostics);
+    // JSON output has the errors in a field
+    if (!isShown || !isJson) printErrors(result.errors);
   } catch (error) {
     spinner.stop();
-    ConsoleOutput.error(
-      `Inspect failed: ${error instanceof Error ? error.message : String(error)}`
-    );
+    printError(error, { prefix: 'Inspect failed: ' });
     process.exitCode = 1;
+  } finally {
+    printResolverWarnings(collected.list(), { stderr: true });
   }
 }
 
@@ -130,13 +161,8 @@ function summarizeValue(val: unknown): string {
   if (typeof val === 'boolean') return String(val);
   if (Array.isArray(val)) return `${val.length} items`;
   if (typeof val === 'object' && val !== null) {
-    const obj = val as Record<string, unknown>;
-    if (obj['type'] === 'TextContent') {
-      const text = (obj as unknown as TextContent).value;
-      const lines = text.split('\n').length;
-      return `(${lines} lines)`;
-    }
-    return `{${Object.keys(obj).length} keys}`;
+    if (isTextContent(val)) return `(${val.value.split('\n').length} lines)`;
+    return `{${Object.keys(val).length} keys}`;
   }
   return String(val);
 }
@@ -158,15 +184,12 @@ function getPropertySource(
   return { source: baseSource, strategy: 'base' };
 }
 
-const INTERNAL_KEYS = new Set([
-  'type',
-  'loc',
-  'properties',
-  '__layerTrace',
-  '__composedFrom',
-  '__baseSource',
-  'composedFrom',
-]);
+const INTERNAL_KEYS = new Set(['type', 'loc', 'properties', 'composedFrom']);
+
+/** Whether a key is resolver data and not a property which an author wrote. */
+function isInternalKey(key: string): boolean {
+  return isInternalSkillKey(key) || INTERNAL_KEYS.has(key);
+}
 
 function outputProperties(
   skillName: string,
@@ -180,7 +203,7 @@ function outputProperties(
   const sealedSet = new Set(sealed);
 
   for (const [key, val] of Object.entries(skill)) {
-    if (INTERNAL_KEYS.has(key)) continue;
+    if (isInternalKey(key)) continue;
 
     const { source, strategy } = getPropertySource(key, trace, baseSource);
     const isSealed = sealedSet.has(key) || (skill['sealed'] === true && strategy === 'base');
@@ -215,7 +238,7 @@ function outputLayers(
   // Layer 1: base
   console.log(`Layer 1 -- ${shortPath(baseSource)} (base)`);
   for (const [key, val] of Object.entries(skill)) {
-    if (INTERNAL_KEYS.has(key)) continue;
+    if (isInternalKey(key)) continue;
     const hasTraceEntry = trace.some((t) => t.property === key);
     if (!hasTraceEntry) {
       console.log(`  + ${key}: ${summarizeValue(val)}`);
@@ -245,7 +268,8 @@ function outputJson(
   trace: LayerTraceEntry[],
   sealed: string[],
   composedFrom: unknown,
-  baseSource: string
+  baseSource: string,
+  diagnostics: readonly Diagnostic[]
 ): void {
   const layers = new Map<string, LayerTraceEntry[]>();
   for (const entry of trace) {
@@ -256,7 +280,7 @@ function outputJson(
 
   const properties: Record<string, unknown> = {};
   for (const [key, val] of Object.entries(skill)) {
-    if (INTERNAL_KEYS.has(key)) continue;
+    if (isInternalKey(key)) continue;
     const { source, strategy } = getPropertySource(key, trace, baseSource);
     properties[key] = {
       value: summarizeValue(val),
@@ -277,6 +301,7 @@ function outputJson(
     properties,
     sealed,
     composedFrom: composedFrom ?? null,
+    diagnostics,
   };
 
   console.log(JSON.stringify(output, null, 2));
