@@ -122,7 +122,8 @@ describe('@prompts completion', () => {
       },
     };
     const model = {
-      getWordUntilPosition: vi.fn().mockReturnValue({ startColumn: 1, endColumn: 2 }),
+      getWordUntilPosition: vi.fn().mockReturnValue({ word: '', startColumn: 2, endColumn: 2 }),
+      getValueInRange: vi.fn().mockReturnValue('@'),
     };
     const provider = createPrsCompletionProvider(monaco as never);
 
@@ -135,7 +136,7 @@ describe('@prompts completion', () => {
 
     const prompts = suggestions.find((item) => item.label === '@prompts');
     expect(prompts?.insertText).toContain('@prompts {');
-    expect(prompts?.insertText).toContain('description: "$2"');
-    expect(prompts?.insertText).toContain('{{input.$3}}');
+    expect(prompts?.insertText).toContain('description: "${2:');
+    expect(prompts?.insertText).toContain('{{input.${3:message}}}');
   });
 });

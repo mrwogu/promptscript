@@ -1,10 +1,12 @@
 import { existsSync } from 'node:fs';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { type Server } from 'node:http';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { RegistryCache } from '@promptscript/resolver';
+import { compileCommand } from '../compile.js';
 import {
+  clearOutput,
   compile,
   configure,
   createRepository,
@@ -12,6 +14,7 @@ import {
   leaveProject,
   listen,
   lock,
+  printed,
   publish,
 } from './lock-test-project.js';
 
@@ -63,6 +66,29 @@ describe.skipIf(process.platform === 'win32')('the files of a cached repository'
     await compile();
 
     expect(await readFile(OUTPUT, 'utf-8')).toBe('extra\n');
+  });
+
+  it('should stay when the repository cannot be cloned again', async () => {
+    await rm(join(checkout, 'skills/r/extra.txt'));
+    server.close();
+    clearOutput();
+
+    await compileCommand({ force: true });
+
+    expect(process.exitCode, printed()).toBe(1);
+    expect(existsSync(join(checkout, 'skills/r/SKILL.md'))).toBe(true);
+    expect(await readdir(dirname(checkout))).toEqual(['1.0.0']);
+  });
+
+  it('should be cloned by commands which run at the same time', async () => {
+    await rm(checkout, { recursive: true });
+    clearOutput();
+
+    await Promise.all([1, 2, 3].map(() => compileCommand({ dryRun: true })));
+
+    expect(process.exitCode ?? 0, printed()).toBe(0);
+    expect(existsSync(join(checkout, 'skills/r/extra.txt'))).toBe(true);
+    expect(await readdir(dirname(checkout))).toEqual(['1.0.0']);
   });
 
   it('should not be cloned again for a folder which nothing imports', async () => {

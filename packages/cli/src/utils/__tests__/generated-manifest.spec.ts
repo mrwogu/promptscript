@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -210,7 +210,8 @@ describe('manifest copies of a skill file', () => {
     from: Array<[string, string]>,
     extra = false
   ): Promise<unknown> {
-    const root = await mkdtemp(join(tmpdir(), 'promptscript-copy-'));
+    // Discovery reports real paths, and macOS links the temp folder.
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'promptscript-copy-')));
     await mkdir(join(root, '.agents/skills/a'), { recursive: true });
     await writeFile(join(root, path), 'text');
     if (extra) await writeFile(join(root, '.agents/skills/a/mine.md'), 'mine');
