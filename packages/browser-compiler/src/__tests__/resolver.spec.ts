@@ -175,7 +175,8 @@ describe('BrowserResolver', () => {
 
       expect(result.errors).toEqual([]);
       expect(content.listItems).toEqual(['base list', 'extension list']);
-      expect(content.inlineUses?.map((use) => use.path.raw)).toEqual(['./extension']);
+      expect(content.inlineUses).toBeUndefined();
+      expect(result.sources).toContain('extension.prs');
     });
 
     it('preserves nested canonical locations from deep extensions', async () => {
@@ -1120,7 +1121,7 @@ plain
       );
     });
 
-    it('should enforce sealing for synthetic ObjectContent skill AST values', () => {
+    it('should enforce sealing for synthetic ObjectContent skill AST values', async () => {
       const loc = { file: 'test.prs', line: 1, column: 1 };
       const ast: Program = {
         type: 'Program',
@@ -1162,9 +1163,11 @@ plain
       };
       const resolver = new BrowserResolver({ fs: new VirtualFileSystem({}) });
 
-      expect(() =>
-        (resolver as unknown as { applyExtends(program: Program): Program }).applyExtends(ast)
-      ).toThrow("Cannot override sealed property 'description' on skill");
+      await expect(
+        (resolver as unknown as { applyExtends(program: Program): Promise<Program> }).applyExtends(
+          ast
+        )
+      ).rejects.toThrow("Cannot override sealed property 'description' on skill");
     });
 
     it('should preserve text-only skills content when adding a root skill overlay', async () => {
@@ -1218,7 +1221,7 @@ plain
       expect(skills.content.properties['deploy']).toBeDefined();
     });
 
-    it('should merge synthetic ObjectContent root skill overlays', () => {
+    it('should merge synthetic ObjectContent root skill overlays', async () => {
       const loc = { file: 'test.prs', line: 1, column: 1 };
       const skillsBlock: Block = {
         type: 'Block',
@@ -1259,8 +1262,8 @@ plain
       };
       const resolver = new BrowserResolver({ fs: new VirtualFileSystem({}) });
 
-      const result = (
-        resolver as unknown as { applyExtends(program: Program): Program }
+      const result = await (
+        resolver as unknown as { applyExtends(program: Program): Promise<Program> }
       ).applyExtends(ast);
       const skills = result.blocks.find((block) => block.name === 'skills');
 
@@ -2919,7 +2922,7 @@ plain
       }
     });
 
-    it('should flatten property-only MixedContent and preserve auxiliary shapes', () => {
+    it('should flatten property-only MixedContent and preserve auxiliary shapes', async () => {
       const loc = { file: 'test.prs', line: 1, column: 1 };
       const ast: Program = {
         type: 'Program',
@@ -2994,8 +2997,8 @@ plain
       };
       const resolver = new BrowserResolver({ fs: new VirtualFileSystem({}) });
 
-      const result = (
-        resolver as unknown as { applyExtends(program: Program): Program }
+      const result = await (
+        resolver as unknown as { applyExtends(program: Program): Promise<Program> }
       ).applyExtends(ast);
       const config = result.blocks[0]?.content;
 
@@ -3976,7 +3979,7 @@ describe('BrowserResolver mixed extension without a text', () => {
   };
   const added = { type: 'MixedContent', properties: { added: 'yes' }, loc };
 
-  it.each(['identity', 'config.mixed'])('keeps the text of %s', (path) => {
+  it.each(['identity', 'config.mixed'])('keeps the text of %s', async (path) => {
     const content =
       path === 'identity'
         ? original
@@ -3990,8 +3993,8 @@ describe('BrowserResolver mixed extension without a text', () => {
     } as unknown as Program;
     const resolver = new BrowserResolver({ fs: new VirtualFileSystem({}) });
 
-    const result = (
-      resolver as unknown as { applyExtends(program: Program): Program }
+    const result = await (
+      resolver as unknown as { applyExtends(program: Program): Promise<Program> }
     ).applyExtends(ast);
 
     expect(JSON.stringify(result)).toContain('"value":"original"');

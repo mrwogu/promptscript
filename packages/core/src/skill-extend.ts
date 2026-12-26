@@ -11,7 +11,7 @@ import type {
   Value,
 } from './types/index.js';
 import { authoredFields, isNodeOfType, isParserNode } from './utils/content-nodes.js';
-import { listElements, objectFields } from './utils/items-list.js';
+import { isFilledMap, listElements, objectFields } from './utils/items-list.js';
 import {
   deepClone,
   itemsPartFor,
@@ -53,6 +53,11 @@ export function mergeWithEntries<T extends Value | undefined>(
 ): T {
   const items = isRecord(target) ? target['items'] : undefined;
   const written = ext.properties['items'];
+  // Entries alone go in front of a map which is there
+  if (ext.listItems && written === undefined && isFilledMap(items)) {
+    const fields = merge(ext.properties) as Record<string, Value>;
+    return { ...fields, items: [...uniqueConcat([], ext.listItems), items] } as unknown as T;
+  }
   const isBeside = ext.listItems && written !== undefined && !Array.isArray(written);
   // Over a list the entries are appended, unless the list has an element which takes `written`
   const isInPlace = Array.isArray(items) ? itemsPartFor(items, written) >= 0 : items !== undefined;
