@@ -4349,11 +4349,7 @@ function warnIgnoredPrsContent(
   const contentFile = isTextContent(content) ? content.loc.file : undefined;
   const node = options.prsValue('content');
   const nodeFile = node ? authoredFile(node) : undefined;
-  const file = contentFile?.endsWith('.prs')
-    ? contentFile
-    : nodeFile?.endsWith('.prs')
-      ? nodeFile
-      : 'the .prs file';
+  const file = [contentFile, nodeFile].find((f) => f?.endsWith('.prs')) ?? 'the .prs file';
   options.logger.warn(
     `Skill '${skillName}': content in ${file} differs from ${skillMdPath}. ` +
       `Using ${skillMdPath}.`
