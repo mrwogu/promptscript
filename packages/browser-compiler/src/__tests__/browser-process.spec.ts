@@ -81,7 +81,14 @@ describe('browser compiler without a working directory', () => {
     const excluded = await compile(imported, 'project.prs', { formatters: ['claude'], validator });
     const local = await compile(files, 'project.prs', { formatters: ['claude'], validator });
 
+    const notExcluded = await compile(imported, 'project.prs', {
+      formatters: ['claude'],
+      validator: { ...validator, excludes: [] },
+    });
+
+    expect(excluded.errors).toEqual([]);
     expect(messages(excluded).join()).not.toContain('Blocked pattern detected');
     expect(messages(local).join()).toContain('Blocked pattern detected');
+    expect(messages(notExcluded).join()).toContain('Blocked pattern detected');
   });
 });
