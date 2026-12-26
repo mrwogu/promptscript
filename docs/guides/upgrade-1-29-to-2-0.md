@@ -152,8 +152,10 @@ allowed. A tool list which is no list, such as `tools: "read"` or
 takes only `approval_mode` and `output_token_limit`, and only the own config of
 a Codex agent writes it.
 
-An inline server is now written into the agent file, together with the value of
-an inline header such as `Authorization`. Check that no secret is in it.
+Claude, GitHub and Codex agent files now have an inline server, together with
+the value of an inline header such as `Authorization`. Check that no secret is in
+it. Factory and Cursor write only the name of the server, with `PS4003`, so
+define the server in `@mcpServers` for them.
 
 Other changes in the output:
 
@@ -162,9 +164,11 @@ Other changes in the output:
   `mcpServers: []`, with `PS4003`.
 - A GitHub agent no longer gets a server which is disabled. Its servers now have
   `headers` and `tools`, which is `["*"]` without `enabledTools`. A `${NAME}`
-  without the `COPILOT_MCP_` prefix is reported with `PS4003`.
-- `{ fromEnv: "NAME" }` was dropped. Now the MCP files have a reference to the
-  variable, so set it before you use the server.
+  or `$NAME` without the `COPILOT_MCP_` prefix is reported with `PS4003`.
+- `{ fromEnv: "NAME" }` was dropped. Now the MCP files of Claude Code, Cursor,
+  VS Code, Factory, Gemini CLI and Qwen Code have a reference to the variable, so
+  set it before you use the server. Other outputs still leave it out, see the
+  [table of outputs](../reference/language.md#mcpservers).
 - In Codex agent files and in the OpenHands file, a `command` list is now
   `command` and `args`. Codex agent files write `headers` as `http_headers`,
   `env_http_headers` or `bearer_token_env_var`.

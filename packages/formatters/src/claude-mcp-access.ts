@@ -30,6 +30,8 @@ export interface DroppedMcpTools {
 export interface SharedMcpName {
   server: string;
   other: string;
+  /** The names differ, but the tool names of `other` start like those of `server`. */
+  byPrefix?: boolean;
 }
 
 export interface DeniedMcpServer {
@@ -154,13 +156,24 @@ function addEntry(
   );
 }
 
-/** The other servers which a deny rule of a server also matches. */
-function sharedNames(denied: Iterable<string>, names: readonly string[]): SharedMcpName[] {
-  return [...denied].flatMap((server) =>
-    names
-      .filter((other) => other !== server && toolNamePart(other) === toolNamePart(server))
-      .map((other) => ({ server, other }))
-  );
+/**
+ * The other servers which the deny rules of a server also match. A rule for a
+ * whole `reports` server also covers the tools of `reports__v2`.
+ */
+function sharedNames(
+  deny: ReadonlyMap<string, readonly string[]>,
+  names: readonly string[]
+): SharedMcpName[] {
+  return [...deny].flatMap(([server, rules]) => {
+    const part = toolNamePart(server);
+    const isWhole = rules.includes(wholeServerRule(server));
+    return names.flatMap((other): SharedMcpName[] => {
+      if (other === server) return [];
+      if (toolNamePart(other) === part) return [{ server, other }];
+      const covered = isWhole && toolNamePart(other).startsWith(`${part}__`);
+      return covered ? [{ server, other, byPrefix: true }] : [];
+    });
+  });
 }
 
 /**
@@ -197,7 +210,7 @@ export function claudeMcpAccess(
     const rules = [...deny.values()].flat();
     access.disallowedTools = [...new Set([...(disallowedTools ?? []), ...rules])];
     const names = [...new Set([...servers, ...entries].map((s) => s.name))];
-    access.shared = sharedNames(deny.keys(), names);
+    access.shared = sharedNames(deny, names);
   }
   return access;
 }

@@ -184,13 +184,16 @@ function envMessages(env: Value | undefined): string[] {
   return Object.entries(env as Record<string, Value>).flatMap(([key, value]) => {
     if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
       const reference = (value as Record<string, Value>)['fromEnv'];
-      return reference === undefined ? [`env "${key}" object must have "fromEnv" reference`] : [];
+      if (reference === undefined) return [`env "${key}" object must have "fromEnv" reference`];
+      const isName = typeof reference === 'string' && reference !== '';
+      return isName ? [] : [`env "${key}": "fromEnv" must be the name of a variable`];
     }
     if (typeof value === 'boolean') return [];
     if (typeof value !== 'string' && typeof value !== 'number') {
       return [`env "${key}" must be a string`];
     }
-    return isSecret(key, String(value))
+    const isReference = typeof value === 'string' && REFERENCE.test(value);
+    return !isReference && isSecret(key, String(value))
       ? [`env "${key}" appears to be a secret - use { fromEnv: "VAR_NAME" } instead`]
       : [];
   });
