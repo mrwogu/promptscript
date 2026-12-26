@@ -54,6 +54,7 @@ describe('prs pull from an http registry with a token', () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     server.close();
     process.chdir(originalCwd);
     process.env['HOME'] = originalHome;
@@ -71,5 +72,24 @@ describe('prs pull from an http registry with a token', () => {
     expect(output).not.toContain(TOKEN);
     expect(authorization).toEqual([undefined, undefined]);
     expect(await readFile('.promptscript/.inherited/team/base.prs', 'utf-8')).toContain('base');
+  });
+
+  it('names the variable of a token which cannot be sent, without printing it', async () => {
+    vi.stubEnv('PULL_SPEC_TOKEN', 'SECRET1\nSECRET2');
+    const config = await readFile('promptscript.yaml', 'utf-8');
+    await writeFile(
+      'promptscript.yaml',
+      config
+        .replace('http://', 'https://')
+        .replace(`token: ${TOKEN}`, 'tokenEnvVar: PULL_SPEC_TOKEN')
+    );
+
+    await pullCommand({});
+
+    const output = printed.join('\n');
+    expect(process.exitCode).toBe(1);
+    expect(output).toContain('The registry token in PULL_SPEC_TOKEN holds a line break');
+    expect(output).not.toContain('SECRET');
+    expect(authorization).toEqual([]);
   });
 });
