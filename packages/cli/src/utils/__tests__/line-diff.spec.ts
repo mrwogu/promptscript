@@ -64,6 +64,19 @@ describe('diffLines', () => {
     expect(new Set(result.map((e) => e.line)).size).toBe(4002);
   });
 
+  it('keeps unchanged lines out of the diff beyond the edit-distance cap', () => {
+    const existing = Array.from({ length: 3000 }, (_, i) => `line ${i}`);
+    const inserted = Array.from({ length: 2001 }, (_, i) => `inserted ${i}`);
+    const added = [...inserted, ...existing.slice(0, -1), 'replaced final line'];
+    const result = diffLines(existing, added);
+    expect(result).toHaveLength(2003);
+    expect(result.slice(0, 2001)).toEqual(inserted.map((line) => ({ kind: 'added', line })));
+    expect(result.slice(2001)).toEqual([
+      { kind: 'removed', line: 'line 2999' },
+      { kind: 'added', line: 'replaced final line' },
+    ]);
+  });
+
   it('keeps repeated lines matched by position in the sequence', () => {
     expect(diffLines(['x', 'a', 'x'], ['x', 'x', 'a', 'x'])).toEqual([
       { kind: 'added', line: 'x' },

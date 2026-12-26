@@ -6,8 +6,10 @@ export interface LineDiffEntry {
 /**
  * Upper bound on the Myers edit distance we search for. Sparse edits in a
  * long file have a small distance and stay exact; a wholesale rewrite of a
- * long file would need a quadratic trace, so past this bound we fall back to
- * reporting the whole changed region as removed then added.
+ * long file would need a quadratic trace, so past this bound we subdivide
+ * the region at lines that are unique to both sides (patience anchors) and
+ * retry each part, which keeps unchanged lines out of the result. Only a
+ * region with no such anchor is reported as removed then added.
  */
 const MAX_EDIT_DISTANCE = 2000;
 
@@ -129,14 +131,104 @@ function backtrack(
  *
  * Only added/removed lines are returned; unchanged lines are omitted.
  */
-export function diffLines(existingLines: string[], newLines: string[]): LineDiffEntry[] {
+interface Anchor {
+  existingIndex: number;
+  addedIndex: number;
+}
+
+/**
+ * Lines occurring exactly once on both sides, reduced to the longest
+ * subsequence that appears in the same order on both sides. Those lines are
+ * unchanged, so the regions between them can be diffed independently.
+ */
+function uniqueAnchors(existing: string[], added: string[]): Anchor[] {
+  const seen = new Map<
+    string,
+    { existingCount: number; existingIndex: number; addedCount: number; addedIndex: number }
+  >();
+  existing.forEach((line, index) => {
+    const entry = seen.get(line) ?? {
+      existingCount: 0,
+      existingIndex: index,
+      addedCount: 0,
+      addedIndex: -1,
+    };
+    entry.existingCount++;
+    seen.set(line, entry);
+  });
+  added.forEach((line, index) => {
+    const entry = seen.get(line);
+    if (entry) {
+      entry.addedCount++;
+      entry.addedIndex = index;
+    }
+  });
+  const candidates = [...seen.values()]
+    .filter((entry) => entry.existingCount === 1 && entry.addedCount === 1)
+    .map((entry): Anchor => ({ existingIndex: entry.existingIndex, addedIndex: entry.addedIndex }))
+    .sort((a, b) => a.existingIndex - b.existingIndex);
+  return longestOrderedAnchors(candidates);
+}
+
+function longestOrderedAnchors(candidates: Anchor[]): Anchor[] {
+  const tails: number[] = [];
+  const previous: number[] = candidates.map(() => -1);
+  candidates.forEach((candidate, index) => {
+    let low = 0;
+    let high = tails.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if ((candidates[tails[mid] ?? 0]?.addedIndex ?? 0) < candidate.addedIndex) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    previous[index] = low > 0 ? (tails[low - 1] ?? -1) : -1;
+    tails[low] = index;
+  });
+  const anchors: Anchor[] = [];
+  let index = tails[tails.length - 1] ?? -1;
+  while (index >= 0) {
+    const candidate = candidates[index];
+    if (candidate) {
+      anchors.push(candidate);
+    }
+    index = previous[index] ?? -1;
+  }
+  return anchors.reverse();
+}
+
+function diffRegion(existingLines: string[], newLines: string[]): LineDiffEntry[] {
   const { existing, added } = trimCommon(existingLines, newLines);
   const result = myersTrace(existing, added);
-  if (result === null) {
+  if (result !== null) {
+    return backtrack(existing, added, result.trace, result.distance);
+  }
+  const anchors = uniqueAnchors(existing, added);
+  if (anchors.length === 0) {
     return [
       ...existing.map((line): LineDiffEntry => ({ kind: 'removed', line })),
       ...added.map((line): LineDiffEntry => ({ kind: 'added', line })),
     ];
   }
-  return backtrack(existing, added, result.trace, result.distance);
+  const entries: LineDiffEntry[] = [];
+  let existingStart = 0;
+  let addedStart = 0;
+  for (const anchor of anchors) {
+    entries.push(
+      ...diffRegion(
+        existing.slice(existingStart, anchor.existingIndex),
+        added.slice(addedStart, anchor.addedIndex)
+      )
+    );
+    existingStart = anchor.existingIndex + 1;
+    addedStart = anchor.addedIndex + 1;
+  }
+  entries.push(...diffRegion(existing.slice(existingStart), added.slice(addedStart)));
+  return entries;
+}
+
+export function diffLines(existingLines: string[], newLines: string[]): LineDiffEntry[] {
+  return diffRegion(existingLines, newLines);
 }
