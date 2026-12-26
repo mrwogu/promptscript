@@ -565,7 +565,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: npm install -g @promptscript/cli
+      - run: npm install -g @promptscript/cli@2
       - run: prs registry validate --strict
 ```
 

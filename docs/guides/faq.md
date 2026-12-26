@@ -132,6 +132,9 @@ npx @promptscript/cli@latest compile # npx, no install step
 docker pull ghcr.io/mrwogu/promptscript:latest  # Docker
 ```
 
+These commands can also bring a new major version. Read its upgrade guide first, for example
+[Upgrade 1.29 to 2.0](upgrade-1-29-to-2-0.md).
+
 Formatter behavior can change between versions, so teams that pin the CLI version in CI should
 upgrade the pin deliberately.
 

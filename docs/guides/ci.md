@@ -54,9 +54,10 @@ flowchart LR
 ## GitHub Actions
 
 :::tip[Pin the CLI version]
-Examples below install the latest CLI for simplicity. Pin an exact version in CI
-(`npm install -g @promptscript/cli@1.19.0`) so validation and compiled output stay
-reproducible, then upgrade the pin deliberately with a reviewed change.
+Examples below pin the major version. Without `@2` a pipeline gets the next major version on the
+day of its release, with its breaking changes. Minor versions can still change the compiled output.
+Pin an exact version (`npm install -g @promptscript/cli@2.0.0`) to keep it reproducible, then
+upgrade the pin with a reviewed change.
 :::
 
 ### Basic Validation
@@ -84,7 +85,7 @@ jobs:
           node-version: '24'
 
       - name: Install PromptScript CLI
-        run: npm install -g @promptscript/cli
+        run: npm install -g @promptscript/cli@2
 
       - name: Validate PromptScript files
         run: prs validate --strict
@@ -121,7 +122,7 @@ jobs:
           node-version: '24'
 
       - name: Install PromptScript CLI
-        run: npm install -g @promptscript/cli
+        run: npm install -g @promptscript/cli@2
 
       - name: Validate
         run: prs validate --strict
@@ -183,7 +184,7 @@ jobs:
           node-version: '24'
 
       - name: Install PromptScript CLI
-        run: npm install -g @promptscript/cli
+        run: npm install -g @promptscript/cli@2
 
       - name: Pull registry
         run: prs pull
@@ -240,7 +241,7 @@ jobs:
           node-version: '24'
 
       - name: Install PromptScript CLI
-        run: npm install -g @promptscript/cli
+        run: npm install -g @promptscript/cli@2
 
       - name: Validate and compile
         run: |
@@ -299,7 +300,7 @@ jobs:
           node-version: '24'
 
       - name: Install PromptScript CLI
-        run: npm install -g @promptscript/cli
+        run: npm install -g @promptscript/cli@2
 
       - name: Validate ${{ matrix.project }}
         # Projects do not all live under apps/ - shared sits in packages/.
@@ -599,7 +600,7 @@ promptscript:
   image: node:22-alpine
   before_script:
     - apk add --no-cache git
-    - npm install -g @promptscript/cli
+    - npm install -g @promptscript/cli@2
   script:
     - prs validate --strict
     - prs compile
@@ -628,7 +629,7 @@ promptscript:
     GITHUB_TOKEN: $REGISTRY_TOKEN
   before_script:
     - apk add --no-cache git
-    - npm install -g @promptscript/cli
+    - npm install -g @promptscript/cli@2
   script:
     - prs pull
     - prs validate --strict
@@ -659,7 +660,7 @@ promptscript:
       - .promptscript-home/.promptscript/.cache/
   before_script:
     - apk add --no-cache git
-    - npm install -g @promptscript/cli
+    - npm install -g @promptscript/cli@2
   script:
     - prs pull
     - prs validate --strict
@@ -683,7 +684,7 @@ promptscript:
   image: node:22-alpine
   before_script:
     - apk add --no-cache git
-    - npm install -g @promptscript/cli
+    - npm install -g @promptscript/cli@2
   script:
     - prs validate --strict
     - prs compile
@@ -745,7 +746,7 @@ steps:
       versionSpec: '20.x'
     displayName: 'Setup Node.js'
 
-  - script: npm install -g @promptscript/cli
+  - script: npm install -g @promptscript/cli@2
     displayName: 'Install PromptScript CLI'
 
   - script: prs validate --strict
@@ -783,7 +784,7 @@ steps:
       versionSpec: '20.x'
     displayName: 'Setup Node.js'
 
-  - script: npm install -g @promptscript/cli
+  - script: npm install -g @promptscript/cli@2
     displayName: 'Install PromptScript CLI'
 
   - script: prs pull
@@ -834,7 +835,7 @@ stages:
             inputs:
               versionSpec: '20.x'
 
-          - script: npm install -g @promptscript/cli
+          - script: npm install -g @promptscript/cli@2
             displayName: 'Install CLI'
 
           - script: prs validate --strict --format json > $(Build.ArtifactStagingDirectory)/validation.json
@@ -856,7 +857,7 @@ stages:
             inputs:
               versionSpec: '20.x'
 
-          - script: npm install -g @promptscript/cli
+          - script: npm install -g @promptscript/cli@2
             displayName: 'Install CLI'
 
           - script: prs compile
@@ -893,7 +894,7 @@ pipeline {
     stages {
         stage('Setup') {
             steps {
-                sh 'npm install -g @promptscript/cli'
+                sh 'npm install -g @promptscript/cli@2'
             }
         }
 
@@ -950,7 +951,7 @@ pipeline {
     stages {
         stage('Setup') {
             steps {
-                sh 'npm install -g @promptscript/cli'
+                sh 'npm install -g @promptscript/cli@2'
             }
         }
 
@@ -1011,7 +1012,7 @@ pipeline {
                 expression { env.HAS_PRS_CHANGES == 'true' }
             }
             steps {
-                sh 'npm install -g @promptscript/cli'
+                sh 'npm install -g @promptscript/cli@2'
                 sh 'prs validate --strict'
                 sh 'prs compile'
                 sh 'git diff --exit-code'
@@ -1040,7 +1041,7 @@ jobs:
       - checkout
       - run:
           name: Install PromptScript CLI
-          command: npm install -g @promptscript/cli
+          command: npm install -g @promptscript/cli@2
       - run:
           name: Validate
           command: prs validate --strict
@@ -1103,7 +1104,7 @@ jobs:
       - image: cimg/node:22.22
     steps:
       - checkout
-      - run: npm install -g @promptscript/cli
+      - run: npm install -g @promptscript/cli@2
       - run: prs validate --strict
       - run: prs compile
       - run: git diff --exit-code
@@ -1131,7 +1132,7 @@ pipelines are in the [Docker Guide](docker.md).
 
 ```yaml
 # Pseudoconfiguration - any CI system with Docker support
-image: ghcr.io/mrwogu/promptscript:latest
+image: ghcr.io/mrwogu/promptscript:2
 
 steps:
   - prs validate --strict
@@ -1172,8 +1173,8 @@ Catch issues before they reach CI with local pre-commit hooks.
    # Only run if .prs files are staged
    if git diff --cached --name-only | grep -qE '\.prs$|promptscript\.yaml$'; then
      echo "Validating PromptScript files..."
-     npx --package=@promptscript/cli prs validate --strict
-     npx --package=@promptscript/cli prs compile
+     npx --package=@promptscript/cli@2 prs validate --strict
+     npx --package=@promptscript/cli@2 prs compile
 
      # Check if compile changed or created any files, including untracked ones.
      # Adjust the path list to the outputs of your configured targets.
@@ -1195,14 +1196,14 @@ repos:
     hooks:
       - id: promptscript-validate
         name: Validate PromptScript
-        entry: npx --package=@promptscript/cli prs validate --strict
+        entry: npx --package=@promptscript/cli@2 prs validate --strict
         language: system
         files: '\.prs$|promptscript\.yaml$'
         pass_filenames: false
 
       - id: promptscript-compile
         name: Compile PromptScript
-        entry: bash -c 'npx --package=@promptscript/cli prs compile && git diff --exit-code'
+        entry: bash -c 'npx --package=@promptscript/cli@2 prs compile && git diff --exit-code'
         language: system
         files: '\.prs$|promptscript\.yaml$'
         pass_filenames: false

@@ -9,17 +9,17 @@ Run PromptScript CLI in Docker containers for consistent environments across dev
 
 ## Quick Start
 
-Pull the latest image and validate your PromptScript files:
+Pull the image and validate your PromptScript files:
 
 ```bash
 # Pull the image
-docker pull ghcr.io/mrwogu/promptscript:latest
+docker pull ghcr.io/mrwogu/promptscript:2
 
 # Validate files in current directory
-docker run --rm -v $(pwd):/workspace ghcr.io/mrwogu/promptscript:latest validate
+docker run --rm -v $(pwd):/workspace ghcr.io/mrwogu/promptscript:2 validate
 
 # Compile to all targets
-docker run --rm -v $(pwd):/workspace ghcr.io/mrwogu/promptscript:latest compile
+docker run --rm -v $(pwd):/workspace ghcr.io/mrwogu/promptscript:2 compile
 ```
 
 ## Image Tags
@@ -28,16 +28,19 @@ docker run --rm -v $(pwd):/workspace ghcr.io/mrwogu/promptscript:latest compile
 | -------- | ---------------------------------- | ------------------------------------ |
 | `latest` | Latest stable release              | `ghcr.io/mrwogu/promptscript:latest` |
 | `next`   | Latest pre-release (alpha/beta/rc) | `ghcr.io/mrwogu/promptscript:next`   |
-| `X.Y.Z`  | Specific version                   | `ghcr.io/mrwogu/promptscript:1.0.0`  |
-| `X.Y`    | Latest patch of minor version      | `ghcr.io/mrwogu/promptscript:1.0`    |
-| `X`      | Latest minor of major version      | `ghcr.io/mrwogu/promptscript:1`      |
+| `X.Y.Z`  | Specific version                   | `ghcr.io/mrwogu/promptscript:2.0.0`  |
+| `X.Y`    | Latest patch of minor version      | `ghcr.io/mrwogu/promptscript:2.0`    |
+| `X`      | Latest minor of major version      | `ghcr.io/mrwogu/promptscript:2`      |
 
 All tags are generated automatically by CI/CD when a new version is released.
+
+The examples on this page use the major version tag. With `latest` a pipeline gets the next major
+version on the day of its release, with its breaking changes.
 
 For production environments, pin to a specific version:
 
 ```bash
-docker pull ghcr.io/mrwogu/promptscript:1.0.0
+docker pull ghcr.io/mrwogu/promptscript:2.0.0
 ```
 
 ## Basic Usage
@@ -45,7 +48,7 @@ docker pull ghcr.io/mrwogu/promptscript:1.0.0
 ### Initialize a New Project
 
 ```bash
-docker run --rm -v $(pwd):/workspace ghcr.io/mrwogu/promptscript:latest \
+docker run --rm -v $(pwd):/workspace ghcr.io/mrwogu/promptscript:2 \
   init --name myproject --targets github claude opencode gemini
 ```
 
@@ -53,32 +56,32 @@ docker run --rm -v $(pwd):/workspace ghcr.io/mrwogu/promptscript:latest \
 
 ```bash
 # Basic validation
-docker run --rm -v $(pwd):/workspace ghcr.io/mrwogu/promptscript:latest validate
+docker run --rm -v $(pwd):/workspace ghcr.io/mrwogu/promptscript:2 validate
 
 # Strict mode (treat warnings as errors)
-docker run --rm -v $(pwd):/workspace ghcr.io/mrwogu/promptscript:latest validate --strict
+docker run --rm -v $(pwd):/workspace ghcr.io/mrwogu/promptscript:2 validate --strict
 
 # JSON output for parsing
-docker run --rm -v $(pwd):/workspace ghcr.io/mrwogu/promptscript:latest validate --format json
+docker run --rm -v $(pwd):/workspace ghcr.io/mrwogu/promptscript:2 validate --format json
 ```
 
 ### Compile to Target Formats
 
 ```bash
 # Compile to all configured targets
-docker run --rm -v $(pwd):/workspace ghcr.io/mrwogu/promptscript:latest compile
+docker run --rm -v $(pwd):/workspace ghcr.io/mrwogu/promptscript:2 compile
 
 # Dry run (preview without writing files)
-docker run --rm -v $(pwd):/workspace ghcr.io/mrwogu/promptscript:latest compile --dry-run
+docker run --rm -v $(pwd):/workspace ghcr.io/mrwogu/promptscript:2 compile --dry-run
 
 # Watch mode for development
-docker run --rm -it -v $(pwd):/workspace ghcr.io/mrwogu/promptscript:latest compile --watch
+docker run --rm -it -v $(pwd):/workspace ghcr.io/mrwogu/promptscript:2 compile --watch
 ```
 
 ### Check Configuration
 
 ```bash
-docker run --rm -v $(pwd):/workspace ghcr.io/mrwogu/promptscript:latest check
+docker run --rm -v $(pwd):/workspace ghcr.io/mrwogu/promptscript:2 check
 ```
 
 ## Environment Variables
@@ -98,19 +101,19 @@ Configure the CLI behavior through environment variables:
 docker run --rm \
   -v $(pwd):/workspace \
   -e GITHUB_TOKEN="$GITHUB_TOKEN" \
-  ghcr.io/mrwogu/promptscript:latest pull
+  ghcr.io/mrwogu/promptscript:2 pull
 
 # Verbose output
 docker run --rm \
   -v $(pwd):/workspace \
   -e PROMPTSCRIPT_VERBOSE=1 \
-  ghcr.io/mrwogu/promptscript:latest compile
+  ghcr.io/mrwogu/promptscript:2 compile
 
 # Disable colors (useful for CI logs)
 docker run --rm \
   -v $(pwd):/workspace \
   -e NO_COLOR=1 \
-  ghcr.io/mrwogu/promptscript:latest validate
+  ghcr.io/mrwogu/promptscript:2 validate
 ```
 
 ## CI/CD Integration
@@ -130,7 +133,7 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/mrwogu/promptscript:latest
+      image: ghcr.io/mrwogu/promptscript:2
     steps:
       - uses: actions/checkout@v4
 
@@ -153,7 +156,7 @@ jobs:
 
 ```yaml
 promptscript:
-  image: ghcr.io/mrwogu/promptscript:latest
+  image: ghcr.io/mrwogu/promptscript:2
   script:
     - node /app/bin/prs.js validate --strict
     - node /app/bin/prs.js compile
@@ -170,7 +173,7 @@ promptscript:
 pipeline {
     agent {
         docker {
-            image 'ghcr.io/mrwogu/promptscript:latest'
+            image 'ghcr.io/mrwogu/promptscript:2'
         }
     }
     stages {
@@ -199,7 +202,7 @@ pipeline {
 pool:
   vmImage: 'ubuntu-latest'
 
-container: ghcr.io/mrwogu/promptscript:latest
+container: ghcr.io/mrwogu/promptscript:2
 
 steps:
   - checkout: self
@@ -223,13 +226,13 @@ When using a private PromptScript registry, pass your authentication token:
 docker run --rm \
   -v $(pwd):/workspace \
   -e GITHUB_TOKEN="$GITHUB_TOKEN" \
-  ghcr.io/mrwogu/promptscript:latest pull
+  ghcr.io/mrwogu/promptscript:2 pull
 
 # Compile with registry access
 docker run --rm \
   -v $(pwd):/workspace \
   -e GITHUB_TOKEN="$GITHUB_TOKEN" \
-  ghcr.io/mrwogu/promptscript:latest compile
+  ghcr.io/mrwogu/promptscript:2 compile
 ```
 
 For CI/CD, use secrets:
@@ -241,7 +244,7 @@ For CI/CD, use secrets:
     docker run --rm \
       -v ${{ github.workspace }}:/workspace \
       -e GITHUB_TOKEN=${{ secrets.REGISTRY_TOKEN }} \
-      ghcr.io/mrwogu/promptscript:latest compile
+      ghcr.io/mrwogu/promptscript:2 compile
 ```
 
 ## Playground Server
@@ -254,7 +257,7 @@ docker compose up playground
 
 # Or directly
 docker run --rm -p 127.0.0.1:3000:3000 -v $(pwd):/workspace \
-  ghcr.io/mrwogu/promptscript:latest \
+  ghcr.io/mrwogu/promptscript:2 \
   serve --host 0.0.0.0
 ```
 
@@ -270,7 +273,7 @@ For read-only access (e.g. demos or shared environments):
 
 ```bash
 docker run --rm -p 127.0.0.1:3000:3000 -v $(pwd):/workspace:ro \
-  ghcr.io/mrwogu/promptscript:latest \
+  ghcr.io/mrwogu/promptscript:2 \
   serve --host 0.0.0.0 --read-only
 ```
 
@@ -310,7 +313,7 @@ The container runs as non-root user (UID 1000). Ensure your mounted directory is
 id -u
 
 # If not 1000, you may need to adjust permissions or run as root
-docker run --rm -u root -v $(pwd):/workspace ghcr.io/mrwogu/promptscript:latest compile
+docker run --rm -u root -v $(pwd):/workspace ghcr.io/mrwogu/promptscript:2 compile
 ```
 
 ### Git Safe Directory
@@ -325,10 +328,10 @@ The image configures `/workspace` as a safe directory. Ensure you're mounting to
 
 ```bash
 # Correct - mount to /workspace
-docker run --rm -v $(pwd):/workspace ghcr.io/mrwogu/promptscript:latest compile
+docker run --rm -v $(pwd):/workspace ghcr.io/mrwogu/promptscript:2 compile
 
 # Incorrect - different mount point
-docker run --rm -v $(pwd):/app ghcr.io/mrwogu/promptscript:latest compile
+docker run --rm -v $(pwd):/app ghcr.io/mrwogu/promptscript:2 compile
 ```
 
 ### Interactive Commands
@@ -336,7 +339,7 @@ docker run --rm -v $(pwd):/app ghcr.io/mrwogu/promptscript:latest compile
 For commands that require input (like `init` without flags), use `-it`:
 
 ```bash
-docker run --rm -it -v $(pwd):/workspace ghcr.io/mrwogu/promptscript:latest init
+docker run --rm -it -v $(pwd):/workspace ghcr.io/mrwogu/promptscript:2 init
 ```
 
 ### Container Not Found
@@ -348,7 +351,7 @@ If the image pull fails:
 docker login ghcr.io
 
 # Try pulling with explicit registry
-docker pull ghcr.io/mrwogu/promptscript:latest
+docker pull ghcr.io/mrwogu/promptscript:2
 ```
 
 ### Debug Mode
@@ -359,7 +362,7 @@ Enable verbose output for troubleshooting:
 docker run --rm \
   -v $(pwd):/workspace \
   -e PROMPTSCRIPT_VERBOSE=1 \
-  ghcr.io/mrwogu/promptscript:latest compile
+  ghcr.io/mrwogu/promptscript:2 compile
 ```
 
 ### Shell Access
@@ -367,7 +370,7 @@ docker run --rm \
 For debugging, access the container shell:
 
 ```bash
-docker run --rm -it --entrypoint sh ghcr.io/mrwogu/promptscript:latest
+docker run --rm -it --entrypoint sh ghcr.io/mrwogu/promptscript:2
 ```
 
 ## Image Details
