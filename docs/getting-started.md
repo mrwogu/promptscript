@@ -71,14 +71,21 @@ result.
 
 ### 1. Initialize Your Repository
 
-Run this in the root of your project. An empty folder with a Git repository is fine too:
+Run this in the root of your project:
+
+```bash
+prs init --yes --targets claude github cursor
+```
+
+No project yet? Make an empty one first, then run the command above in it:
 
 ```bash
 mkdir my-app
 cd my-app
 git init
-prs init --yes --targets claude github cursor
 ```
+
+`prs init` writes these files:
 
 ```text
 ✔ PromptScript initialized
