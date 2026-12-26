@@ -132,7 +132,9 @@ describe('a .prs skill which replaces the body of an imported SKILL.md', () => {
       ast: {
         blocks: {
           name: string;
-          content: { properties: Record<string, { __rawFrontmatter?: string }> };
+          content: {
+            properties: Record<string, { content?: unknown; __rawFrontmatter?: string }>;
+          };
         }[];
       };
     };
@@ -140,12 +142,41 @@ describe('a .prs skill which replaces the body of an imported SKILL.md', () => {
     expect(skills?.['review']?.['__rawFrontmatter']).toBe(
       'name: review\ndescription: "Reviews rs"\nparams:\n  language:\n    type: string'
     );
+    expect(JSON.stringify(skills?.['review']?.['content'])).toContain('Mine');
   });
 
   it('should report a missing required parameter', async () => {
     const result = await outcome({ [SKILL_FILE]: REVIEW_SKILL, 'p.prs': project('') });
 
     expect(result).toContain(MISSING);
+  });
+});
+
+describe('a parent with parameters which uses a SKILL.md and sets its own content', () => {
+  const SKILL_FILE = '.promptscript/lib/review/SKILL.md';
+  const SKILL = '---\nname: review\ndescription: d\nlicense: L {{lang}}\n---\nBODY end.\n';
+  const PARENT =
+    '@meta { id: "b" syntax: "1.6.0" params: { lang: string } }\n' +
+    '@use ./.promptscript/lib/review\n@skills { review: { content: "Mine" } }\n';
+
+  it('should fill the license of the skill', async () => {
+    const result = await outcome({
+      [SKILL_FILE]: SKILL,
+      'b.prs': PARENT,
+      'p.prs': '@meta { id: "p" syntax: "1.6.0" }\n@inherit ./b(lang: "py")\n',
+    });
+
+    const parsed = JSON.parse(result) as {
+      ast: {
+        blocks: {
+          name: string;
+          content: { properties: Record<string, { license?: string; __rawFrontmatter?: string }> };
+        }[];
+      };
+    };
+    const skills = parsed.ast.blocks.find((block) => block.name === 'skills')?.content.properties;
+    expect(skills?.['review']?.['license']).toBe('L py');
+    expect(skills?.['review']?.['__rawFrontmatter']).toContain('license: "L py"');
   });
 });
 

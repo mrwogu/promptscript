@@ -2358,6 +2358,7 @@ function rawFrontmatterWithPrsValues(
   source: SkillValueSource,
   resolvedDescription: string | undefined,
   fromPrsDescription: boolean,
+  resolvedLicense: string | undefined,
   logger: Logger
 ): FrontmatterUpdate {
   const values: Record<string, unknown> = {};
@@ -2372,6 +2373,14 @@ function rawFrontmatterWithPrsValues(
   }
 
   const written = frontmatterValues(rawFrontmatter);
+  if (
+    resolvedLicense?.trim() &&
+    parsed.license !== undefined &&
+    parsed.license.trim() !== resolvedLicense.trim() &&
+    Object.hasOwn(written, 'license')
+  ) {
+    values['license'] = resolvedLicense;
+  }
   for (const key of CONTRACT_KEYS) {
     const contract = contractToWrite(
       skill[key],
@@ -3251,7 +3260,8 @@ export async function resolveNativeSkills(
           options?.deferParams === true && !composed
         );
 
-        const readsBody = !hasReplacedContent(skillObj);
+        const readsBody =
+          !hasReplacedContent(skillObj) && !(isFallback && isWrittenInPrs(skillObj));
         // The composition checks these after it binds the arguments of its `@use`.
         recordTemplateParams(updatedSkill, composed && readsBody, parsed, fill.args);
 
@@ -3304,6 +3314,7 @@ export async function resolveNativeSkills(
             { skillName, skillMdPath, prsValue: (key) => valueNode(skillName, key) },
             description,
             !descriptionFromSkill && textField(skillObj['description']) !== undefined,
+            typeof updatedSkill['license'] === 'string' ? updatedSkill['license'] : undefined,
             logger
           );
           frontmatterUpdates.set(skillName, update);
@@ -3312,7 +3323,9 @@ export async function resolveNativeSkills(
 
         // Set license from SKILL.md frontmatter if present
         if (parsed.license !== undefined && !skillObj['license']) {
-          updatedSkill['license'] = parsed.license;
+          updatedSkill['license'] = fill.waits
+            ? parsed.license
+            : filledText(parsed.license, parsed, fill);
         }
 
         const sealed = skillObj['sealed'];
@@ -3612,9 +3625,9 @@ function withNativeLocations(
     const found = locations.get(name);
     if (!found || node.type !== 'ObjectValueNode') return node;
     const own = node.fields.find((field) => field.name === 'description')?.value;
-    // A description which parameters filled is still the one of SKILL.md
-    const description = own && descriptionPart(own);
     const strings = frontmatterStrings.get(name);
+    // A description which parameters filled is still the one of SKILL.md
+    const description = strings?.get('description')?.[0]?.part ?? (own && descriptionPart(own));
     return {
       ...node,
       fields: node.fields.map((field) => {
