@@ -289,7 +289,8 @@ Build organization, team, and project layers with deterministic merge rules:
   absolute paths. JSON includes `version`, `path`, `entries`, and `diagnostics`. The command exits
   nonzero for fatal resolution diagnostics or missing paths, but warning-only diagnostics succeed.
 
-Remote imports are pinned in `promptscript.lock` with commit and integrity data. Vendor mode mirrors
+Remote imports are pinned in `promptscript.lock` with commit and integrity data. This includes
+inline `@use` imports in skill definitions, extensions, and whole-block overrides. Vendor mode mirrors
 resolved dependencies into `.promptscript/vendor/` for offline and air-gapped builds.
 
 ## Portable Skills, Native Agents

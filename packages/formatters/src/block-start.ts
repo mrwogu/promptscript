@@ -3,6 +3,8 @@ import { createLineTracker, isListLine } from './code-fences.js';
 import { mapOutsideCodeSpans } from './code-spans.js';
 import { mapParagraphs } from './paragraphs.js';
 
+/** The end of a line. Markdown takes a lone carriage return for one too, but the last one ends no line. */
+export const LINE_END = /\r?\n|\r(?!$)/;
 const FENCE = /^(?:```|~~~)/;
 const EMPTY_ITEM = /^(?:[-+*]|\d{1,9}[.)])$/;
 /** A thematic break which would make a heading of the text above. */
@@ -101,7 +103,7 @@ function startsWithDefinition(lines: readonly string[]): boolean {
 
 /** Whether the first line is text which Markdown would take for a link reference and not show. */
 export function isHiddenText(text: string): boolean {
-  const lines = text.split('\n');
+  const lines = text.split(LINE_END);
   const [first = ''] = lines;
   const isReference = indentWidth(first) < 4 && linkReference(first.trim()) !== undefined;
   return isReference && !startsWithDefinition(lines);
@@ -153,7 +155,7 @@ function startsUnderlined(lines: readonly string[]): boolean {
  * below. Undefined for other texts, and for a text of one line.
  */
 export function ownLine(text: string): '\n' | '\n\n' | undefined {
-  const lines = text.split('\n');
+  const lines = text.split(LINE_END);
   if (lines.length === 1) return undefined;
   const [line = '', second = ''] = lines;
   const first = line.trim();
@@ -172,7 +174,7 @@ export function ownLine(text: string): '\n' | '\n\n' | undefined {
 
 /** Whether a text is one paragraph, so it can stand in a link or in inline code. */
 export function isParagraph(text: string): boolean {
-  const lines = text.split('\n').map((line) => line.trim());
+  const lines = text.split(LINE_END).map((line) => line.trim());
   if (lines.length === 1) return true;
   return (
     ownLine(text) === undefined &&
@@ -196,7 +198,7 @@ const LINK_DEFINITION = /^\[(?:\\.|[^\]\\])+\]:/;
 export function plainLine(text: string): string {
   const line = text.trim();
   // The lines below it are then a part of its paragraph, where no link reference can start
-  if (line.includes('\n'))
+  if (LINE_END.test(line))
     return isHiddenText(text) ? text.replace(/^(\s*)\[/, String.raw`$1\[`) : text;
   if (ITEM_NUMBER.test(line)) return line.replace(ITEM_NUMBER, '$1\\');
   // The rest of a fence could open inline code or struck text, which ends in a later value
@@ -218,7 +220,7 @@ export function plainLine(text: string): string {
  * Only there the indentation of the first line has a meaning.
  */
 export function startsWithLevel(text: string): boolean {
-  const [line = '', second] = text.split('\n', 2);
+  const [line = '', second] = text.split(LINE_END, 2);
   if (second === undefined) return false;
   const first = line.trim();
   return indentWidth(line) >= 4 || isListLine(first) || EMPTY_ITEM.test(first) || FENCE.test(first);
@@ -229,7 +231,7 @@ export function startsWithLevel(text: string): boolean {
  * one, or has only dashes and would make a thematic break with the marker.
  */
 export function startsBelowMarker(text: string): boolean {
-  const [first = ''] = text.split('\n', 1);
+  const [first = ''] = text.split(LINE_END, 1);
   return /^-[- \t]*-\s*$/.test(first) || (/^[ \t]/.test(text) && startsWithLevel(text));
 }
 
@@ -258,7 +260,7 @@ function endsRawHtml(lines: readonly string[], last: string): boolean {
  * text can be written behind other text, unless it starts with a blank line.
  */
 export function endsInBlock(text: string): boolean {
-  const lines = text.split('\n');
+  const lines = text.split(LINE_END);
   const track = createLineTracker(lines);
   let start = 0;
   let item: number | undefined;
