@@ -16,11 +16,13 @@ fixes until you update them.
 | [Some lockfiles need `prs lock` once](#some-lockfiles-need-prs-lock-once)                       | your project has its own `@skills` block and imports a registry skill with `references`                        |
 | [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory)   | you keep skills, commands or agents in `.agents` or in your `universalDir`                                     |
 | [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)           | an `@extend` writes fields into a value which can only be text, such as `content` of a skill                   |
+| [MCP server configs are checked more strictly](#mcp-server-configs-are-checked-more-strictly)   | an agent has its own MCP config, or a server has `args` or `timeoutMs`                                         |
 | [A seal holds for a local skill](#a-seal-holds-for-a-local-skill)                               | your project has a skill or a `SKILL.md` with the name of an inherited or imported skill with `sealed`         |
 | [Phases go only into the skills of their block](#phases-go-only-into-the-skills-of-their-block) | an inline `@use` in `@skills` or `@extend skills` adds phases, or such a skill has a `SKILL.md`                |
 | [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)               | an import has a version behind a `/`, or your files use syntax `1.6.0` or later                                |
 | [Statements in registry files take effect](#statements-in-registry-files-take-effect)           | you import a `.prs` file from a Git repository and it has its own `@use`, `@inherit`, `@extend` or `@override` |
 | [Grok writes the Claude files by default](#grok-writes-the-claude-files-by-default)             | you have the `grok` target without a `version`                                                                 |
+| [More files carry a marker](#more-files-carry-a-marker)                                         | you compile for `cline`, `goose`, `roo`, `openhands` or the `legacy` version of `cursor`                       |
 
 ## Check Your Project
 
@@ -92,6 +94,73 @@ Fields written into other `"""` texts were lost too. Now they are in the output,
 of the generated files.
 
 See [Extending a Text Value](../reference/language.md#extending-a-text-value) for the full list.
+
+## MCP Server Configs Are Checked More Strictly
+
+PS035 now also checks the MCP server configs of agents, including
+`targets.<target>.mcpServers`. These are new errors:
+
+- `timeoutMs` of 0 or below, also in `@mcpServers`.
+- `args` which is not a list, also in `@mcpServers`.
+- A plain secret in `env`, such as `API_TOKEN: "abc"`. Use `{ fromEnv: "API_TOKEN" }`.
+- `tools`, `enabledTools` or `disabledTools` as a string, and `disabled` as a string.
+- An inline `command` which is an empty list or has items which are not strings.
+- An `env` value which is an object without `fromEnv`.
+- A `fromEnv` which is no variable name, such as `MY-VAR` or `a.b`, also in
+  `@mcpServers`.
+- `headers` which are not an object, or a header which is not a string.
+- `timeoutMs` as a string, and a `transport` which is not a string.
+- An inline transport other than `stdio`, `local`, `http`, `streamable-http` or
+  `sse`, such as `type: "ws"` or `type: "remote"`.
+- An inline `url` which does not start with `http://` or `https://`, such as
+  `url: "${MCP_URL}"`.
+- An `env` value which is a list or `null`, also in `@mcpServers`. A number with
+  a key-like name, such as `API_TOKEN: 12345`, is now checked like a string.
+
+PS035 also warns for a literal value in an `Authorization` or key-like header,
+and after a flag such as `--token`.
+
+The output changes too. Claude agents can now get `disallowedTools` and a
+shorter `tools` list from their MCP limits, so an agent can lose tools it had.
+
+`enabled_tools` and `disabled_tools` now count like `enabledTools` and
+`disabledTools`, so an output can have fewer tools than before.
+
+A GitHub agent no longer gets a server whose `disabledTools` cannot be taken
+from a list of names, for example without `enabledTools`. A warning says so.
+
+PS035 warns when the allow lists of one server (`enabledTools`,
+`enabled_tools`, `tools`) have no tool in common, because no tool is then
+allowed. A tool list which is no list, such as `tools: "read"` or
+`disabledTools: "read"`, is an error and allows no tool. The per-tool `tools` table of Codex stays valid.
+
+`enabled: false` now counts like `disabled: true`. The per-tool `tools` table
+takes only `approval_mode` and `output_token_limit`, and only the own config of
+a Codex agent writes it.
+
+Claude, GitHub and Codex agent files now have an inline server, together with
+the value of an inline header such as `Authorization`. Check that no secret is in
+it. Factory and Cursor write only the name of the server, with `PS4003`, so
+define the server in `@mcpServers` for them.
+
+Other changes in the output:
+
+- A Factory droid no longer gets a server which its entry limits. For example,
+  `gh: { enabledTools: ["read"] }` was `mcpServers: ["gh"]` and is now
+  `mcpServers: []`, with `PS4003`.
+- A GitHub agent no longer gets a server which is disabled. Its servers now have
+  `headers` and `tools`, which is `["*"]` without `enabledTools`. A `${NAME}`
+  or `$NAME` without the `COPILOT_MCP_` prefix is reported with `PS4003`.
+- `{ fromEnv: "NAME" }` was dropped. Now the MCP files of Claude Code, Cursor,
+  VS Code, Factory, Gemini CLI and Qwen Code have a reference to the variable, so
+  set it before you use the server. Other outputs still leave it out, see the
+  [table of outputs](../reference/language.md#mcpservers).
+- In Codex agent files and in the OpenHands file, a `command` list is now
+  `command` and `args`. Codex agent files write `headers` as `http_headers`,
+  `env_http_headers` or `bearer_token_env_var`.
+- Numbers and booleans in `env` are written as text. Before, most files left
+  them out.
+- A Claude agent gets the `timeout` of an inline server when it is 1000 or more.
 
 ## A Seal Holds for a Local Skill
 
@@ -218,3 +287,16 @@ targets:
 ```
 
 See [Output Versions](../reference/formatters/grok.md#output-versions).
+
+## More Files Carry a Marker
+
+`.clinerules`, `.goosehints`, `.roorules`, `.cursorrules` and `.openhands/mcp_config.toml` had no
+marker. So `prs compile` refused its own file as soon as the source changed. They carry a marker now.
+
+A file of an earlier release is taken over while it holds exactly what compile writes now without
+the marker and your `output.header`. Run `prs compile` right after you upgrade, before you edit your `.prs` files, and commit
+the result. Where the file differs, `prs compile` stops and names it. Check the file, then run
+`prs compile --force`.
+
+JSON files have no place for a marker. Turn [`output.manifest`](../reference/config.md) on to keep
+compiling over them.
