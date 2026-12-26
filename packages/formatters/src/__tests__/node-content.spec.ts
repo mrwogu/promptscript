@@ -62,12 +62,40 @@ describe('joinValues with a block in the middle', () => {
     [['- a\n- b', 'c'], '- a\n- b\n\nc'],
     [['Text.\n\n## Rules', 'c'], 'Text.\n\n## Rules\n\nc'],
     [['- a\n- b', '- c\n- d', 'e'], '- a\n- b\n\n- c\n- d\n\ne'],
-    [['> a\n> b', '> c', 'd'], '> a\n> b\n\n> c\n\nd'],
-    [['```\na\n```', '- b', 'c'], '```\na\n```\n- b\n\nc'],
+    [['> a\n> b', '> c', 'd'], '> a\n> b\n\n\\> c, d'],
+    [['```\na\n```', '- b', 'c'], '```\na\n```\n\\- b, c'],
     [['- a\n- b', '<x>\ny\n</x>', 'c'], '- a\n- b\n\n<x>\ny\n</x>\n\nc'],
     [['- a\n- b\nEnd.', 'c'], '- a\n- b\nEnd., c'],
   ])('starts the value behind it in %j on its own', (values, expected) => {
     expect(joinValues(values)).toBe(expected);
+  });
+
+  it.each([
+    ['> 5', '\\> 5'],
+    ['# channel', '\\# channel'],
+    ['- a', '\\- a'],
+    ['+ 1', '\\+ 1'],
+    ['-', '\\-'],
+    ['2024. Year', '2024\\. Year'],
+    ['1) one', '1\\) one'],
+    ['---', '\\---'],
+    ['```js', '\\`\\`\\`js'],
+    ['~~~', '\\~\\~\\~'],
+    ['<!-- n', '\\<!-- n'],
+    ['  # x', '\\# x'],
+    ['# x\n', '\\# x'],
+    ['[x]: y', '\\[x]: y'],
+    ['[x](y)', '[x](y)'],
+    ['<!-- n -->', '<!-- n -->'],
+    ['```a```', '```a```'],
+    ['<rules>', '<rules>'],
+    ['#5', '#5'],
+    ['-5', '-5'],
+    ['1.5 GB', '1.5 GB'],
+    ['**a**', '**a**'],
+  ])('keeps the line %j text below a block', (value, expected) => {
+    expect(joinValues(['- a\n- b', value])).toBe(`- a\n- b\n\n${expected}`);
+    expect(joinValues(['```\na\n```', value])).toBe(`\`\`\`\na\n\`\`\`\n${expected}`);
   });
 
   it.each([
@@ -77,6 +105,49 @@ describe('joinValues with a block in the middle', () => {
     [['a\nb', 'c'], 'a\nb, c'],
   ])('keeps %j on the line', (values, expected) => {
     expect(joinValues(values)).toBe(expected);
+  });
+
+  it.each([
+    [['a\n```', '- b'], 'a\n```\n- b'],
+    [['a\n~~~\n```', '# b'], 'a\n~~~\n```\n# b'],
+    [['a\n```', '- b', '# c'], 'a\n```\n- b\n# c'],
+    [['```\na', '- b\n- c', '# d'], '```\na\n- b\n- c\n# d'],
+    [['a\n```', 'b', '```', '# c'], 'a\n```\nb\n```\n\\# c'],
+    [['- a\n- b', '# c\r~~~\rd', '# e'], '- a\n- b\n\n# c\r~~~\rd\n# e'],
+    [['a\n```', '```', '# b'], 'a\n```\n```\n\\# b'],
+    [['a\n```', '```\n\n- b\n- c', '# d'], 'a\n```\n```\n\n- b\n- c\n\n\\# d'],
+  ])('writes no escape into an open fence in %j', (values, expected) => {
+    expect(joinValues(values)).toBe(expected);
+  });
+
+  it.each([
+    ['- a\n\n  ```', '\n'],
+    ['1. a\n   ~~~\n   ```', '\n'],
+    ['a\n\n    ```', '\n\n'],
+    ['- a\n\n      ```', '\n\n'],
+  ])('escapes a mark below %j, where no fence is open', (text, separator) => {
+    expect(joinValues([text, '# b'])).toBe(`${text}${separator}\\# b`);
+  });
+
+  it.each(['# x\ry', '- x\r- y', '# x\r\ny'])('keeps the lines of %j', (value) => {
+    expect(joinValues(['- a\n- b', value])).toBe(`- a\n- b\n\n${value}`);
+  });
+
+  it.each([
+    [['p', '```\rcode', '# h'], 'p,\n```\rcode\n# h'],
+    [['```\na\r```', '# h'], '```\na\r```\n\\# h'],
+    [['```\na', 'x\r```', '# h'], '```\na\nx\r```\n\\# h'],
+    [['a\n```\r', '# h'], 'a\n```\r\n# h'],
+  ])('reads a fence next to a carriage return in %j', (values, expected) => {
+    expect(joinValues(values)).toBe(expected);
+  });
+
+  it('starts a value below a list whose lines end with a carriage return', () => {
+    expect(joinValues(['- a\r- b', '# c'])).toBe('- a\r- b\n\n\\# c');
+  });
+
+  it('escapes a line which ends with a carriage return', () => {
+    expect(joinValues(['- a\n- b', '# x\r'])).toBe('- a\n- b\n\n\\# x');
   });
 
   it('uses its mark only between texts', () => {

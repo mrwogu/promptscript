@@ -7,7 +7,11 @@ import { Resolver } from '../resolver.js';
 const BASE = `@standards {
   testing: ["a"]
   n: { list: ["a"] }
+  t: """
+    text
+  """
 }
+@extend standards.t { list: ["a"] }
 @skills {
   s: { description: "d" references: ["a.md"] }
 }
@@ -81,11 +85,29 @@ describe.each(['1.0.0', '1.6.0'])('the history of appended list entries, syntax 
   });
 
   it.each<[string, string, Record<string, number[]>]>([
+    [
+      'a list below a text',
+      't.list {\n  - "b"\n  - "c"\n}',
+      {
+        'standards.t.properties.list[0]': [9],
+        'standards.t.properties.list[1]': [4],
+        'standards.t.properties.list[2]': [5],
+      },
+    ],
     ['an object with a list', 'n {\n  - "o"\n}', { 'standards.n.items[0]': [4] }],
     [
       'an object, next to a field',
       'n {\n  y: "2"\n  - "o"\n  - "p"\n}',
       { 'standards.n.items[0]': [5], 'standards.n.items[1]': [6] },
+    ],
+    [
+      'a text with fields, next to its `items`',
+      't {\n  items: ["i"]\n  - "o"\n  - "p"\n}',
+      {
+        'standards.t.properties.items[0]': [4],
+        'standards.t.listItems[0]': [5],
+        'standards.t.listItems[1]': [6],
+      },
     ],
   ])('has a step on each entry added over %s', async (_name, extension, expected) => {
     const steps = await extendSteps(syntax, `@use ./base\n@extend standards.${extension}\n`);

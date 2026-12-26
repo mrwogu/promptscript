@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { blockBodyToContent } from '@promptscript/core';
 import { BrowserResolver } from '../resolver.js';
 import { VirtualFileSystem } from '../virtual-fs.js';
 
@@ -20,22 +21,43 @@ describe('sealed when a skill is merged by name in the browser', () => {
     const meta = `@meta { id: "t" syntax: "${syntax}" }\n`;
     const fs = new VirtualFileSystem({ 'base.prs': meta + BASE, 'project.prs': meta + body });
 
-    const { ast, errors } = await new BrowserResolver({ fs }).resolve('project.prs');
+    const { canonicalAst, errors } = await new BrowserResolver({ fs }).resolve('project.prs');
 
     expect(errors.map(({ message }) => message)).toEqual(expected);
     if (expected.length > 0) return;
-    expect(ast?.blocks.find(({ name }) => name === 'skills')?.content).toMatchObject({
+    const block = canonicalAst!.blocks.find(({ name }) => name === 'skills')!;
+    expect(blockBodyToContent(block.body)).toMatchObject({
       properties: { s: { content: 'c', sealed: ['content'] } },
     });
   });
 
+  it.each<[string, string, string[]]>([
+    ['sealed: "content"', '@inherit ./other\n', [CONTENT]],
+    ['sealed: "content"', '@skills { s: { sealed: "description" } }\n', []],
+  ])('should check a base with %s and %s', async (sealed, change, expected) => {
+    const meta = '@meta { id: "t" syntax: "1.7.0" }\n';
+    const fs = new VirtualFileSystem({
+      'base.prs': meta + BASE.replace('sealed: ["content"]', sealed),
+      'other.prs': meta + '@skills { s: { description: "d" content: "n" } }\n',
+      'project.prs': `${meta}@use ./base\n${change}`,
+    });
+
+    const { errors } = await new BrowserResolver({ fs }).resolve('project.prs');
+
+    expect(errors.map(({ message }) => message)).toEqual(expected);
+  });
+
   const PHASE = '@skills { phase: { description: "p" content: "p" } }\n';
   const COMPOSED = '@skills {\n  t: { description: "t" content: "t" }\n  @use ./phase\n}\n';
+  const SAME = '@skills {\n  s: { description: "d" }\n  @use ./phase\n}\n';
   const OWN = '@skills {\n  s: { description: "d" content: "c" sealed: true }\n  @use ./phase\n}\n';
   it.each<[string, string, string, string[]]>([
-    ['1.2.0', BASE, `@inherit ./base\n${COMPOSED}`, [CONTENT]],
-    ['1.2.0', BASE, `@use ./base\n${COMPOSED}`, [CONTENT]],
-    ['1.7.0', BASE, `@inherit ./base\n${COMPOSED}`, [CONTENT]],
+    ['1.2.0', BASE, `@inherit ./base\n${SAME}`, [CONTENT]],
+    ['1.7.0', BASE, `@inherit ./base\n${SAME}`, [CONTENT]],
+    ['1.2.0', BASE, `@inherit ./base\n${COMPOSED}`, []],
+    ['1.2.0', BASE, `@use ./base\n${COMPOSED}`, []],
+    ['1.7.0', BASE, `@inherit ./base\n${COMPOSED}`, []],
+    ['1.2.0', BASE, '@use ./base\n@extend skills {\n  @use ./phase\n}\n', [CONTENT]],
     ['1.7.0', BASE, '@use ./base\n@extend skills {\n  @use ./phase\n}\n', [CONTENT]],
     [
       '1.7.0',
@@ -44,6 +66,7 @@ describe('sealed when a skill is merged by name in the browser', () => {
       [CONTENT],
     ],
     ['1.7.0', BASE, `${COMPOSED}@inherit ./base\n`, []],
+    ['1.7.0', BASE, `${SAME}@inherit ./base\n`, [CONTENT]],
     ['1.2.0', OWN, '@inherit ./base\n', []],
     ['1.7.0', OWN, '@inherit ./base\n', []],
   ])('should check an inline @use: %s, base %s, %s', async (syntax, base, body, expected) => {
