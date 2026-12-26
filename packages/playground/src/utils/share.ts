@@ -4,7 +4,7 @@
  */
 
 import LZString from 'lz-string';
-import type { KnownTarget } from '@promptscript/core';
+import { TARGET_DEFINITIONS, isKnownTarget, type KnownTarget } from '@promptscript/core';
 import {
   DEFAULT_CONFIG,
   type FileState,
@@ -29,6 +29,8 @@ export interface ShareableState {
   files: Array<{ path: string; content: string }>;
   /** Entry file path */
   entry?: string;
+  /** Set when the user chose the first file as entry, which `entry` alone does not tell */
+  chosen?: boolean;
   /** Active formatter */
   formatter?: KnownTarget;
   /** Non-default config settings */
@@ -151,6 +153,7 @@ export function encodeState(
   const state: ShareableState = {
     files: files.map((f) => ({ path: f.path, content: f.content })),
     entry: entry ?? files[0]?.path,
+    chosen: entry !== undefined && entry === files[0]?.path ? true : undefined,
     formatter,
     config: config ? getConfigDiff(config) : undefined,
     version: CURRENT_VERSION,
@@ -207,16 +210,103 @@ export function generateShareUrl(
   return url.toString();
 }
 
+/** A decoded link without the settings this playground cannot use. */
+export interface LoadedState extends ShareableState {
+  /** Names of the dropped settings, to tell the user */
+  ignored: string[];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+type Check = (value: unknown) => boolean;
+
+/** Keep the fields which have a check and pass it, report all others. */
+function pickValid(
+  value: unknown,
+  checks: Record<string, Check>,
+  prefix: string,
+  ignored: string[]
+): Record<string, unknown> {
+  if (!isRecord(value)) {
+    ignored.push(prefix);
+    return {};
+  }
+  const result: Record<string, unknown> = {};
+  for (const [key, field] of Object.entries(value)) {
+    if (Object.hasOwn(checks, key) && checks[key]!(field)) {
+      result[key] = field;
+    } else {
+      ignored.push(`${prefix}.${key}`);
+    }
+  }
+  return result;
+}
+
+function targetChecks(target: KnownTarget): Record<string, Check> {
+  const { versions, versionAliases } = TARGET_DEFINITIONS[target];
+  return {
+    enabled: (v) => typeof v === 'boolean',
+    version: (v) =>
+      typeof v === 'string' && (Object.hasOwn(versions, v) || Object.hasOwn(versionAliases, v)),
+    convention: (v) => v === 'markdown' || v === 'xml',
+    rulesMode: (v) => v === 'monolith' || v === 'split',
+  };
+}
+
+const FORMATTING_CHECKS: Record<string, Check> = {
+  tabWidth: (v) => v === 2 || v === 4,
+  proseWrap: (v) => v === 'always' || v === 'never' || v === 'preserve',
+  printWidth: (v) => Number.isInteger(v) && (v as number) > 0,
+};
+
+function sanitizeTargets(value: Record<string, unknown>, ignored: string[]): object {
+  const targets: Record<string, unknown> = {};
+  for (const [name, settings] of Object.entries(value)) {
+    if (isKnownTarget(name)) {
+      targets[name] = pickValid(settings, targetChecks(name), `targets.${name}`, ignored);
+    } else {
+      ignored.push(`targets.${name}`);
+    }
+  }
+  return targets;
+}
+
 /**
- * Set of valid formatter names extracted from the default config targets.
- * Used to validate the `f` URL parameter before storing it.
+ * Drop the config values of a link which would break the page, for example
+ * a target which was removed after the link was made.
  */
-const VALID_FORMATTERS: ReadonlySet<string> = new Set(Object.keys(DEFAULT_CONFIG.targets));
+function sanitizeConfig(config: unknown, ignored: string[]): PartialConfig | undefined {
+  if (config === undefined) return undefined;
+  if (!isRecord(config)) {
+    ignored.push('config');
+    return undefined;
+  }
+
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(config)) {
+    if (key === 'targets' && isRecord(value)) {
+      result['targets'] = sanitizeTargets(value, ignored);
+    } else if (key === 'formatting') {
+      result['formatting'] = pickValid(value, FORMATTING_CHECKS, 'formatting', ignored);
+    } else if (key === 'envVars' && isRecord(value)) {
+      const names = Object.keys(value);
+      const checks = Object.fromEntries(
+        names.map((name) => [name, (v: unknown) => typeof v === 'string'])
+      );
+      result['envVars'] = pickValid(value, checks, 'envVars', ignored);
+    } else {
+      ignored.push(key);
+    }
+  }
+  return result as PartialConfig;
+}
 
 /**
  * Load state from the current URL if present.
  */
-export function loadStateFromUrl(): ShareableState | null {
+export function loadStateFromUrl(): LoadedState | null {
   const url = new URL(window.location.href);
   const encoded = url.searchParams.get('s');
 
@@ -225,13 +315,20 @@ export function loadStateFromUrl(): ShareableState | null {
   const state = decodeState(encoded);
   if (!state) return null;
 
-  // Override formatter if specified in URL and it's a known formatter
-  const formatter = url.searchParams.get('f');
-  if (formatter && VALID_FORMATTERS.has(formatter)) {
-    state.formatter = formatter as KnownTarget;
+  const ignored: string[] = [];
+  state.config = sanitizeConfig(state.config, ignored);
+  if (state.formatter !== undefined && !isKnownTarget(state.formatter)) {
+    ignored.push('formatter');
+    state.formatter = undefined;
   }
 
-  return state;
+  // Override formatter if specified in URL and it's a known formatter
+  const formatter = url.searchParams.get('f');
+  if (formatter && isKnownTarget(formatter)) {
+    state.formatter = formatter;
+  }
+
+  return { ...state, ignored };
 }
 
 /**

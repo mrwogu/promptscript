@@ -179,6 +179,20 @@ describe.skipIf(process.platform === 'win32')('one repository used in several wa
     await compile();
   });
 
+  it('locks and compiles an inline import from a repository', async () => {
+    await publish(served, {
+      'co/phase.prs':
+        '@meta { id: "phase" syntax: "1.0.0" }\n@skills { phase: { description: "p" content: "PHASE" } }\n',
+    });
+    await configure(`  '@x': '${withAccount('PW1')}'`);
+    await writeEntry('@skills { s: { description: "d" content: "MAIN" }\n@use @x/co/phase }');
+
+    await lock();
+
+    await compile();
+    await succeeds(() => validateCommand({}));
+  });
+
   it('does not print a query token in a Git error', async () => {
     await configure(`  '@x': 'https://localhost:1/org/repo.git?access_token=tok3nvalue'`);
     await writeEntry('@inherit @x/co/base@^1.0.0');

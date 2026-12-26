@@ -52,11 +52,21 @@ export interface PlaygroundConfig {
   envVars: Record<string, string>;
 }
 
+/** A file removed in the file tree, kept for undo. */
+export interface DeletedFile {
+  file: FileState;
+  index: number;
+  wasEntry: boolean;
+}
+
 export interface PlaygroundState {
   // Files
   files: FileState[];
   activeFile: string;
   openTabs: string[];
+  /** Entry file of a shared link, null when the compiler picks it */
+  entryFile: string | null;
+  deleted: DeletedFile | null;
 
   // Compilation
   isCompiling: boolean;
@@ -72,13 +82,19 @@ export interface PlaygroundState {
   showExamples: boolean;
   showConfig: boolean;
   showEnvVars: boolean;
-  showFileTree: boolean;
+  /** null until the user decides, then the tree stays as chosen */
+  showFileTree: boolean | null;
+  /** Message about something the page could not do, until the user closes it */
+  notice: string | null;
 
   // File actions
   setActiveFile: (path: string) => void;
   updateFile: (path: string, content: string) => void;
   addFile: (path: string, content: string) => void;
   deleteFile: (path: string) => void;
+  removeFile: (path: string) => void;
+  restoreFile: () => void;
+  setEntryFile: (path: string) => void;
   renameFile: (oldPath: string, newPath: string) => void;
   setFiles: (files: FileState[]) => void;
   openFile: (path: string) => void;
@@ -107,6 +123,7 @@ export interface PlaygroundState {
   setShowConfig: (show: boolean) => void;
   setShowEnvVars: (show: boolean) => void;
   setShowFileTree: (show: boolean) => void;
+  setNotice: (notice: string | null) => void;
 }
 
 export const DEFAULT_FILE = `@meta {
@@ -214,11 +231,13 @@ export const DEFAULT_CONFIG: PlaygroundConfig = {
   envVars: {},
 };
 
-export const usePlaygroundStore = create<PlaygroundState>((set) => ({
+export const usePlaygroundStore = create<PlaygroundState>((set, get) => ({
   // Initial state
   files: [{ path: 'project.prs', content: DEFAULT_FILE }],
   activeFile: 'project.prs',
   openTabs: ['project.prs'],
+  entryFile: null,
+  deleted: null,
   isCompiling: false,
   compileResult: null,
   lastCompileTime: null,
@@ -228,7 +247,8 @@ export const usePlaygroundStore = create<PlaygroundState>((set) => ({
   showExamples: false,
   showConfig: false,
   showEnvVars: false,
-  showFileTree: false,
+  showFileTree: null,
+  notice: null,
 
   // File actions
   setActiveFile: (path) => set({ activeFile: path }),
@@ -239,11 +259,17 @@ export const usePlaygroundStore = create<PlaygroundState>((set) => ({
     })),
 
   addFile: (path, content) =>
-    set((state) => ({
-      files: [...state.files, { path, content }],
-      openTabs: [...state.openTabs, path],
-      activeFile: path,
-    })),
+    set((state) => {
+      // The server reports files which a rename or an undo here has just created
+      if (state.files.some((f) => f.path === path)) {
+        return { files: state.files.map((f) => (f.path === path ? { ...f, content } : f)) };
+      }
+      return {
+        files: [...state.files, { path, content }],
+        openTabs: [...state.openTabs, path],
+        activeFile: path,
+      };
+    }),
 
   deleteFile: (path) =>
     set((state) => {
@@ -253,14 +279,52 @@ export const usePlaygroundStore = create<PlaygroundState>((set) => ({
         state.activeFile === path
           ? (newTabs[newTabs.length - 1] ?? newFiles[0]?.path ?? 'project.prs')
           : state.activeFile;
-      return { files: newFiles, openTabs: newTabs, activeFile: newActiveFile };
+      return {
+        files: newFiles,
+        openTabs: newTabs,
+        activeFile: newActiveFile,
+        entryFile: state.entryFile === path ? null : state.entryFile,
+      };
     }),
+
+  removeFile: (path) => {
+    const { files, entryFile, deleteFile } = get();
+    const index = files.findIndex((f) => f.path === path);
+    if (index === -1 || files.length === 1) return;
+    set({ deleted: { file: files[index]!, index, wasEntry: entryFile === path } });
+    deleteFile(path);
+  },
+
+  restoreFile: () =>
+    set((state) => {
+      const { deleted } = state;
+      if (!deleted || state.files.some((f) => f.path === deleted.file.path)) {
+        return { deleted: null };
+      }
+      const files = [...state.files];
+      files.splice(deleted.index, 0, deleted.file);
+      return {
+        files,
+        openTabs: [...state.openTabs, deleted.file.path],
+        activeFile: deleted.file.path,
+        entryFile: deleted.wasEntry ? deleted.file.path : state.entryFile,
+        deleted: null,
+      };
+    }),
+
+  setEntryFile: (path) =>
+    set((state) => ({
+      entryFile: path,
+      openTabs: state.openTabs.includes(path) ? state.openTabs : [...state.openTabs, path],
+      activeFile: path,
+    })),
 
   renameFile: (oldPath, newPath) =>
     set((state) => ({
       files: state.files.map((f) => (f.path === oldPath ? { ...f, path: newPath } : f)),
       openTabs: state.openTabs.map((t) => (t === oldPath ? newPath : t)),
       activeFile: state.activeFile === oldPath ? newPath : state.activeFile,
+      entryFile: state.entryFile === oldPath ? newPath : state.entryFile,
     })),
 
   setFiles: (files) =>
@@ -268,6 +332,8 @@ export const usePlaygroundStore = create<PlaygroundState>((set) => ({
       files,
       openTabs: files.map((f) => f.path),
       activeFile: files[0]?.path ?? 'project.prs',
+      entryFile: null,
+      deleted: null,
     }),
 
   openFile: (path) =>
@@ -376,11 +442,16 @@ export const usePlaygroundStore = create<PlaygroundState>((set) => ({
   setShowConfig: (show) => set({ showConfig: show }),
   setShowEnvVars: (show) => set({ showEnvVars: show }),
   setShowFileTree: (show) => set({ showFileTree: show }),
+  setNotice: (notice) => set({ notice }),
 }));
 
 // Selectors
 export const selectActiveFileContent = (state: PlaygroundState) =>
   state.files.find((f) => f.path === state.activeFile)?.content ?? '';
+
+/** Without a choice of the user the tree shows when there is more than one file. */
+export const selectShowFileTree = (state: PlaygroundState): boolean =>
+  state.showFileTree ?? state.files.length > 1;
 
 export const selectFilesAsMap = (state: PlaygroundState) => {
   const map: Record<string, string> = {};

@@ -90,6 +90,14 @@ describe.skipIf(process.platform === 'win32')('registry passwords and the lockfi
     await leaveProject(project);
   });
 
+  // Reads the config only, so it fails without opening a dialog
+  it('leaves Git without a credential helper', () => {
+    // Sees a helper for this URL too. 1 is "not set", a broken config gives 128
+    expect(() =>
+      gitIn(project)('config', '--get-urlmatch', 'credential.helper', registryUrl(''))
+    ).toThrow(expect.objectContaining({ status: 1 }));
+  });
+
   it('keeps the password out of the lockfile and the vendor manifest', async () => {
     await lock();
 

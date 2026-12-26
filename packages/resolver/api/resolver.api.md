@@ -36,6 +36,9 @@ import type { TextPart } from '@promptscript/core';
 import type { Value } from '@promptscript/core';
 
 // @public
+export function absolutePathEnvironment(environment?: Readonly<NodeJS.ProcessEnv>): NodeJS.ProcessEnv;
+
+// @public
 export function applyExtends(ast: Program, logger?: Logger): Program;
 
 export { bindParams }
@@ -281,13 +284,13 @@ export class GitCacheManager {
     constructor(options?: GitCacheManagerOptions);
     cleanupStale(): Promise<number>;
     clear(): Promise<void>;
-    get(url: string, ref: string): Promise<CacheEntry | null>;
+    get(url: string, ref: string, folder?: string): Promise<CacheEntry | null>;
     getCachePath(url: string, ref: string): string;
     getSize(): Promise<number>;
     isValid(url: string, ref: string): Promise<boolean>;
     list(): Promise<CacheEntry[]>;
     remove(url: string, ref: string): Promise<void>;
-    set(url: string, ref: string, commitHash: string): Promise<string>;
+    set(url: string, ref: string, commitHash: string, folder?: string): Promise<string>;
     touch(url: string, ref: string, commitHash?: string): Promise<void>;
 }
 
@@ -320,6 +323,7 @@ export class GitRegistry implements Registry {
     constructor(options: GitRegistryOptions);
     addSparsePaths(targetDir: string, paths: readonly string[]): Promise<void>;
     checkoutCommit(targetDir: string, commit: string): Promise<void>;
+    cloneAtCommit(commit: string): Promise<string>;
     cloneAtTag(repoUrl: string, tag: string | undefined, targetDir: string, fallbackRepoUrl?: string, sparsePath?: string): Promise<void>;
     cloneSparse(repoUrl: string, ref: string, targetDir: string, sparsePath: string, fallbackRepoUrl?: string): Promise<void>;
     disableSparseCheckout(targetDir: string): Promise<void>;
@@ -695,6 +699,9 @@ export function resolveVendoredRepository(vendorDir: string, repoUrl: string, ex
 
 // @public
 export function resolveWindowsGit(pathValue: string | undefined, exists?: (path: string) => boolean): string | undefined;
+
+// @public
+export function resolveWindowsProgram(name: string, pathValue: string | undefined, exists?: (path: string) => boolean): string | undefined;
 
 // @public
 export function restoreLockfileCredentials(lockfile: Lockfile, configuredUrls: readonly string[]): Lockfile;

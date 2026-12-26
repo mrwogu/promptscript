@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { usePlaygroundStore } from '../store';
-import { useUrlState } from '../hooks/useUrlState';
+import { useShare } from '../hooks/useUrlState';
 import { VERSION, GITHUB_URL, DOCS_URL, DOCS_LINKS } from '../constants';
 
 export function Header() {
@@ -13,7 +13,7 @@ export function Header() {
   const showEnvVars = usePlaygroundStore((s) => s.showEnvVars);
   const setShowEnvVars = usePlaygroundStore((s) => s.setShowEnvVars);
   const envVarsCount = Object.keys(usePlaygroundStore((s) => s.config.envVars)).length;
-  const { handleShare } = useUrlState();
+  const handleShare = useShare();
 
   const isLocalMode = window.location.search.includes('server=');
 
