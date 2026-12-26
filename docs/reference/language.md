@@ -1301,7 +1301,7 @@ is a whole value.
 name: code-reviewer
 description: Reviews code for quality and best practices
 tools: ['read', 'search', 'execute']
-model: Claude Sonnet 5.5
+model: Claude Sonnet 5.6
 ---
 
 You are a senior code reviewer ensuring high standards.
