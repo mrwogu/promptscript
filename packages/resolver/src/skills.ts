@@ -4356,7 +4356,10 @@ function ignoredPrsContent(
   if (isSameText(prsContent, body) || isSameText(prsContent, loaded['content'])) return [];
 
   const content = skill['content'];
-  const contentFile = isTextContent(content) ? content.loc.file : undefined;
+  // An appended text has a file of its own, and it stays
+  const contentFile = isTextContent(content)
+    ? (content.loc[TEXT_PARTS]?.[0] ?? content).loc.file
+    : undefined;
   const node = options.prsValue('content');
   const nodeFile = node ? authoredFile(node) : undefined;
   const file = [contentFile, nodeFile].find((f) => f?.endsWith('.prs')) ?? 'the .prs file';
