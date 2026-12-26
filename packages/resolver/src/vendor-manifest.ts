@@ -7,8 +7,9 @@ import { promisify } from 'node:util';
 import { getGitCommand } from './git-executable.js';
 import { absolutePathEnvironment } from './git-environment.js';
 import { isInsideCachePath } from './reference-hasher.js';
-import { redactRepoUrl } from './git-url-utils.js';
+import { assertSafeRepoUrl, redactRepoUrl, shownRefusedUrl } from './git-url-utils.js';
 import { lockRepositoryUrl } from './lock-credentials.js';
+import { isRepositoryTarget } from './repository-files.js';
 
 export const VENDOR_MANIFEST_FILE = '.vendor-manifest.json';
 export const VENDOR_GIT_DIR = '.promptscript-git';
@@ -133,7 +134,8 @@ async function resolveSafeRepositorySymlink(
   if (
     targetPath === repositoryRoot ||
     !isInsideCachePath(targetPath, repositoryRoot) ||
-    isInsideCachePath(targetPath, gitMetadataRoot)
+    isInsideCachePath(targetPath, gitMetadataRoot) ||
+    !isRepositoryTarget(targetPath, repositoryRoot)
   ) {
     throw new Error(`Symbolic links must resolve inside vendor repositories: ${symlinkPath}`);
   }
@@ -167,6 +169,8 @@ function localVendorPath(repoUrl: string, pathname: string): string {
  * @throws Error when the URL has no usable host and path
  */
 export function getVendorRepositoryRelativePath(repoUrl: string): string {
+  // The URL parser drops `..` parts, which would name the folder of another repository.
+  assertSafeRepoUrl(repoUrl);
   const sshMatch = /^git@([^:]+):(.+)$/.exec(repoUrl);
   const candidate = sshMatch
     ? `https://${sshMatch[1]}/${sshMatch[2]}`
@@ -177,7 +181,7 @@ export function getVendorRepositoryRelativePath(repoUrl: string): string {
   try {
     url = new URL(candidate.replace(/^git:\/\//, 'https://'));
   } catch {
-    throw new Error(`Invalid Git repository URL: ${redactRepoUrl(repoUrl)}`);
+    throw new Error(`Invalid Git repository URL: ${shownRefusedUrl(repoUrl)}`);
   }
   if (url.protocol === 'file:' && url.hostname === '') {
     return localVendorPath(repoUrl, url.pathname);
@@ -191,10 +195,12 @@ export function getVendorRepositoryRelativePath(repoUrl: string): string {
     );
   if (
     !host ||
+    url.hostname === '.' ||
+    url.hostname === '..' ||
     segments.length < 2 ||
     segments.some((segment) => !segment || segment === '.' || segment === '..')
   ) {
-    throw new Error(`Invalid Git repository URL: ${redactRepoUrl(repoUrl)}`);
+    throw new Error(`Invalid Git repository URL: ${shownRefusedUrl(repoUrl)}`);
   }
   return posix.join(host, ...segments);
 }

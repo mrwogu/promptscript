@@ -402,11 +402,17 @@ With Git registry, you can pin imports to specific versions using Git tags:
 Defines short aliases for Git repository URLs. Aliases are used as scope prefixes in `@use` and `@inherit` paths, resolving to their full Git URL at compile time.
 
 Use `auth.tokenEnvVar` rather than a password in a URL. If a URL must carry one, percent-encode `/`,
-`?` and `#` in it, or `prs` cannot recognise the password and hide it in messages.
+`?` and `#` in it: a repository address is checked before it is used, and refused when Git could not
+use it. Messages show `***` for each value of a query.
 `promptscript.lock` and the vendor manifest do not store it, see [prs lock](cli.md#prs-lock).
 
-Cache folders made by an older version can hold a password in their name. You can delete
-`~/.promptscript/cache/registries` and `~/.promptscript/.cache/git`.
+The registry cache is `~/.promptscript/cache/repositories`. `~/.promptscript/cache/registries`
+of an older version is not used, so repositories are fetched once more. Cache folders made by an
+older version can hold a password in their name. You can delete `~/.promptscript/cache/registries`
+and `~/.promptscript/.cache/git`.
+
+A repository URL has the form `host/owner/repo`, with more levels where the host has them. Write a
+local repository as a `file://` URL.
 
 #### Simple Form
 
@@ -864,6 +870,13 @@ its default directory. For example, this writes Factory skills under
 | `autoMode`          | `claude`            | string | Claude auto mode: `acceptEdits`, `plan`, `bypassPermissions` (maps to .claude/settings.json)                                                                   |
 | `settings`          | `claude`, `factory` | object | Project settings merged into `.claude/settings.json` (`model`, `permissions`, `env`, `enabledPlugins`) or `.factory/settings.json` (`model`, `enabledPlugins`) |
 | `hooksFile`         | `factory`           | string | Where `@hooks` go: `hooks.json` (default, `.factory/hooks.json`) or `settings.json` (`hooks` key of `.factory/settings.json`)                                  |
+
+An existing `.claude/settings.json` keeps your own entries. The
+`permissions.allow`, `ask`, `deny` and `additionalDirectories` lists are joined:
+your rules come first, then the new ones from the config, each once. A rule which
+you remove from the config stays in the file, because PromptScript cannot tell it
+from a rule you wrote. Delete it from the file yourself. Each of these lists must
+be a list of strings, or the compile stops and writes no file.
 
 **Codex Native Output:**
 
