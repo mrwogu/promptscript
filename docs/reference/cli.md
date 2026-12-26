@@ -2421,15 +2421,18 @@ uses 0 and 1; see [`prs eval import`](#prs-eval-import).
 ## Errors in `.prs` Files
 
 In text output, `prs compile`, `prs validate`, `prs check`, `prs diff`, `prs lock`, `prs update`,
-`prs inspect` and `prs explain` print an error with its place, when it is known:
+`prs inspect` and `prs explain` print an error with its code and its place, when they are known:
 
 ```text
-  ✗ Cannot override sealed property 'content' on skill (sealed by base definition)
+  ✗ PS2000: Cannot override sealed property 'content' on skill (sealed by base definition)
     at /project/.promptscript/project.prs:4:18
 ```
 
 Paths are absolute, except in `prs explain` without `--absolute-paths`. Several errors are printed one
 after the other, each with its own place.
+
+The [diagnostics table](language/versions-and-diagnostics.md#key-diagnostics) says what the common codes
+mean.
 
 ## Troubleshooting
 

@@ -377,7 +377,7 @@ Encoded payloads are decoded first, so hiding an attack in hex or Base64 does no
 ```text
 $ prs validate --strict
 ✖ Validation failed
-✗ Blocked pattern detected:
+✗ PS005: Blocked pattern detected:
   ignore\s+(all\s+)?previous\s+instructions
   at project.prs:8:1
 ✗ PS012: Malicious content detected
