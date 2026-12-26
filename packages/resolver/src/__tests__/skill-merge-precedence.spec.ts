@@ -771,6 +771,43 @@ describe('skills declared in .prs and found in .promptscript/skills', () => {
       expect(warnings).toEqual([]);
     });
 
+    it('should not warn when @extend replaces the content of an import', async () => {
+      const { errors, skills } = await resolveProject({
+        'a.prs': `${META('a')}@skills {\n  x: { content: """Inline from a""" }\n}\n`,
+        'project.prs': `${META('project')}@use ./a\n\n@extend skills.x {\n  content: """Replacement."""\n}\n`,
+      });
+
+      expect(errors).toEqual([]);
+      expect((skills['x']?.['content'] as { value: string }).value).toBe('Replacement.');
+      expect(warnings).toEqual([]);
+    });
+
+    it('should name the file of the ignored text when another file appends to it', async () => {
+      await mkdir(join(local, 'fragments', 'skills'), { recursive: true });
+      const { errors, skills } = await resolveProject({
+        'fragments/skills/base.prs': `${META('base')}@skills {\n  x: { content: """Inline from base""" }\n}\n`,
+        'project.prs': `${META('project')}@use ./fragments/skills/base\n\n@extend skills.x.content {\n  """Extra note."""\n}\n`,
+      });
+
+      expect(errors).toEqual([]);
+      expect((skills['x']?.['content'] as { value: string }).value).toContain('Extra note.');
+      expect((skills['x']?.['content'] as { value: string }).value).toContain('Body of x.');
+      expect(warnings).toEqual([
+        `Skill 'x': content in ${join(local, 'fragments', 'skills', 'base.prs')} differs from ` +
+          `${join(local, 'skills', 'x', 'SKILL.md')}. Using ${join(local, 'skills', 'x', 'SKILL.md')}.`,
+      ]);
+    });
+
+    it('should not warn when the .prs content is empty', async () => {
+      const { errors, skills } = await resolveProject({
+        'project.prs': `${META('project')}@skills {\n  x: { content: "" }\n}\n`,
+      });
+
+      expect(errors).toEqual([]);
+      expect((skills['x']?.['content'] as { value: string }).value).toBe('Body of x.');
+      expect(warnings).toEqual([]);
+    });
+
     it('should not warn when SKILL.md has an empty body and .prs content is kept', async () => {
       await mkdir(join(local, 'skills', 'empty'), { recursive: true });
       await writeFile(
