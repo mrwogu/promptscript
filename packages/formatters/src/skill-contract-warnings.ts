@@ -1,5 +1,7 @@
 import {
+  frontmatterField,
   isKnownTarget,
+  isParserNode,
   isPromptTarget,
   resolveTargetVersion,
   TARGET_CAPABILITIES,
@@ -67,27 +69,6 @@ const FIELD_DEFAULTS: Readonly<Record<string, unknown>> = { description: '', typ
 
 const FIELD_ATTRIBUTES = ['description', 'type', 'options', 'default'] as const;
 
-/** A `.prs` file can set an attribute as a text block or an unquoted type. */
-function plainValue(value: Value | undefined): unknown {
-  if (!isRecord(value)) return value;
-  if (value['type'] === 'TextContent') return value['value'];
-  // A SKILL.md contract has no range type, the resolver writes it as a number.
-  if (value['type'] === 'TypeExpression') {
-    return value['kind'] === 'range' ? 'number' : value['kind'];
-  }
-  return value;
-}
-
-/** `enum("a", "b")` sets the options through the type. */
-function declaredValue(field: Record<string, Value>, attribute: string): unknown {
-  const type = field['type'];
-  if (attribute === 'options' && field['options'] === undefined && isRecord(type)) {
-    const constraints = type['constraints'];
-    if (isRecord(constraints)) return constraints['options'];
-  }
-  return plainValue(field[attribute]);
-}
-
 /**
  * The resolver converts a SKILL.md default to the declared type. A default set
  * in a `.prs` file is written as it is, so both forms have to match.
@@ -104,8 +85,12 @@ function typedDefault(value: unknown, type: unknown): unknown {
 function isWrittenField(declared: Value | undefined, written: Value | undefined): boolean {
   if (!isRecord(written)) return false;
   if (!isRecord(declared)) return true;
+  // A node in place of a field is no contract field, so the resolver does not write it.
+  if (isParserNode(declared)) return false;
+  // Compare what the resolver writes for a field which a `.prs` file sets.
+  const field = frontmatterField(declared);
   return FIELD_ATTRIBUTES.every((attribute) => {
-    const value = declaredValue(declared, attribute);
+    const value = field[attribute];
     if (value === undefined) return true;
     const copied =
       attribute === 'default'

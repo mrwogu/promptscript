@@ -316,6 +316,7 @@ describe('skill contract warnings', () => {
   const typeNode = (kind: string, constraints?: Record<string, Value>): Value => ({
     type: 'TypeExpression',
     kind,
+    loc: { ...loc },
     ...(constraints ? { constraints } : {}),
   });
 
