@@ -127,27 +127,35 @@ function codexMcpServerConfig(config: object): Record<string, unknown> {
   const declaredRemote = transport === 'http' || transport === 'sse';
   // Codex refuses command keys with a url, and header keys with a command
   const remote = url !== undefined && (command === undefined || declaredRemote);
-  const result: Record<string, unknown> = remote
-    ? { url, ...toCodexHeaders(textValues(headers)).config }
-    : codexCommand(command, args);
-  if (!remote) Object.assign(result, codexEnv(env, envFrom));
-  for (const [key, value] of Object.entries(rest)) {
-    // Codex infers the transport
-    if (['name', 'transport', 'type'].includes(key)) continue;
-    // A command key, which only a stdio server has
-    if (key === 'cwd' && remote && declaredRemote) continue;
-    // A `null` tool list is one which is not written
-    if (value === null && CODEX_TOOL_LISTS.has(CODEX_MCP_KEYS[key] ?? key)) continue;
-    const list = key === 'enabledTools' && Array.isArray(value) && value.includes('*');
-    if (!list) result[CODEX_MCP_KEYS[key] ?? key] = value;
-  }
-  Object.assign(result, codexTools(tools));
+  // `cwd` is a command key, which only a stdio server has
+  if (remote && declaredRemote) delete rest['cwd'];
+  const result: Record<string, unknown> = {
+    ...(remote
+      ? { url, ...toCodexHeaders(textValues(headers)).config }
+      : { ...codexCommand(command, args), ...codexEnv(env, envFrom) }),
+    ...codexOtherKeys(rest),
+    ...codexTools(tools),
+  };
   // Codex is not known to match patterns, so a pattern disables the server
   const patterns = hasToolPattern(textNames(rest['disabledTools']));
   if (disabled === true || patterns) result['enabled'] = false;
   if (typeof timeoutMs === 'number' && timeoutMs > 0) {
     result['startup_timeout_sec'] = timeoutMs / 1000;
     result['tool_timeout_sec'] = timeoutMs / 1000;
+  }
+  return result;
+}
+
+/** The keys which need no other value, under the names of Codex. */
+function codexOtherKeys(config: Record<string, Value>): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(config)) {
+    // Codex infers the transport
+    if (['name', 'transport', 'type'].includes(key)) continue;
+    // A `null` tool list is one which is not written
+    if (value === null && CODEX_TOOL_LISTS.has(CODEX_MCP_KEYS[key] ?? key)) continue;
+    const list = key === 'enabledTools' && Array.isArray(value) && value.includes('*');
+    if (!list) result[CODEX_MCP_KEYS[key] ?? key] = value;
   }
   return result;
 }
