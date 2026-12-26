@@ -660,6 +660,53 @@ describe('compile command - overwrite protection', () => {
       });
     });
 
+    it('should say what to do with a hand-written Codex config.toml', async () => {
+      const path = '.codex/config.toml';
+      const outputs = new Map([[path, createMockOutput(path, '[mcp_servers.s]\n')]]);
+      mockCompile.mockResolvedValue({
+        success: true,
+        outputs,
+        stats: { totalTime: 100, resolveTime: 50, validateTime: 25, formatTime: 25 },
+        warnings: [],
+        errors: [],
+      });
+      mockExistsSync.mockReturnValue(true);
+      mockReadFile.mockResolvedValue('model = "x"\n# promptscript-generated: quoted\n');
+
+      mockIsTTY.mockReturnValue(false);
+
+      await compileCommand({}, mockServices);
+
+      expect(process.exitCode).toBe(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        expect.stringContaining('Move your settings to ~/.codex/config.toml')
+      );
+      expect(mockRewriteHookOutputIfUnchanged).not.toHaveBeenCalled();
+    });
+
+    it('should say what Codex reads when it asks about config.toml', async () => {
+      const path = '.codex/config.toml';
+      const outputs = new Map([[path, createMockOutput(path, '[mcp_servers.s]\n')]]);
+      mockCompile.mockResolvedValue({
+        success: true,
+        outputs,
+        stats: { totalTime: 100, resolveTime: 50, validateTime: 25, formatTime: 25 },
+        warnings: [],
+        errors: [],
+      });
+      mockExistsSync.mockReturnValue(true);
+      mockReadFile.mockResolvedValue('model = "x"\n');
+      mockIsTTY.mockReturnValue(true);
+      mockPrompts.select.mockResolvedValue('no');
+
+      await compileCommand({}, mockServices);
+
+      expect(mockPrompts.select).toHaveBeenCalledWith(
+        expect.objectContaining({ message: expect.stringContaining('answer No to keep it') })
+      );
+      expect(mockRewriteHookOutputIfUnchanged).not.toHaveBeenCalled();
+    });
+
     it('should migrate owned Codex TOML hooks without a prompt', async () => {
       const path = '.codex/config.toml';
       const outputs = new Map([[path, createMockOutput(path, 'max_threads = 8\n')]]);
@@ -690,7 +737,7 @@ command = "echo old # promptscript-generated:owned"
       expect(mockPrompts.select).not.toHaveBeenCalled();
       expect(mockWriteFile).toHaveBeenCalledWith(
         resolve(path),
-        'max_threads = 8\n\nmodel = "gpt-5"\n',
+        'max_threads = 8 # set by PromptScript\n\nmodel = "gpt-5"\n',
         'utf-8'
       );
     });
@@ -725,7 +772,7 @@ matcher = "Edit"
       expect(mockPrompts.select).not.toHaveBeenCalled();
       expect(mockWriteFile).toHaveBeenCalledWith(
         resolve(path),
-        'max_threads = 8\n\nmodel = "gpt-5"\n',
+        'max_threads = 8 # set by PromptScript\n\nmodel = "gpt-5"\n',
         'utf-8'
       );
     });
@@ -947,6 +994,31 @@ command = "echo old # promptscript-generated:owned"
         );
         expect(mockWriteFile).not.toHaveBeenCalled();
         expect(mockPrompts.select).not.toHaveBeenCalled();
+      });
+
+      it('should explain a config.toml which changes during the run', async () => {
+        const path = '.codex/config.toml';
+        mockCompile.mockResolvedValue({
+          success: true,
+          outputs: new Map([[path, createMockOutput(path, 'a = 1\n')]]),
+          stats: { totalTime: 100, resolveTime: 50, validateTime: 25, formatTime: 25 },
+          warnings: [],
+          errors: [],
+        });
+        mockExistsSync.mockReturnValue(true);
+        // The check before the writes sees the file as planned, the write loop does not
+        let reads = 0;
+        mockReadFile.mockImplementation((file: string) =>
+          Promise.resolve(file.endsWith('config.toml') && ++reads > 1 ? 'b = 2\n' : 'a = 1\n')
+        );
+
+        await compileCommand({}, mockServices);
+
+        expect(process.exitCode).toBe(1);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          expect.stringContaining('would not write now: b.')
+        );
+        expect(mockWriteFile).not.toHaveBeenCalled();
       });
 
       it.each([

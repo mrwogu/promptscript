@@ -876,6 +876,9 @@ prs diff [options]
 | `--color`               | Force colored output                      |
 | `--no-color`            | Disable colored output                    |
 
+The diff also lists a file which `prs compile` would remove or rewrite although no
+target writes it any more.
+
 **Examples:**
 
 ```bash

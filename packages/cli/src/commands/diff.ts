@@ -505,9 +505,25 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       hasDiff = true;
     }
 
-    const outdated = check ? getOutdatedChanges(await buildReport()) : [];
+    // Compile also rewrites and removes files which no target writes any more.
+    const report = await buildReport();
+    const listed = new Set(
+      [...[...outputs.values()].map((output) => output.path), ...staleFiles].map((path) =>
+        resolve(outputRoot, path)
+      )
+    );
+    for (const change of report.changes) {
+      const path = resolve(outputRoot, change.path);
+      if (listed.has(path)) continue;
+      if (change.kind === 'removed') pager.write(chalk.red(`- ${path} (removed)`));
+      else if (change.kind === 'changed') pager.write(chalk.yellow(`~ ${path} (modified)`));
+      else continue;
+      hasDiff = true;
+    }
 
-    if (!hasDiff && outdated.length === 0 && markerDrift.size === 0) {
+    const outdated = check ? getOutdatedChanges(report) : [];
+
+    if (!hasDiff && outdated.length === 0 && (!check || markerDrift.size === 0)) {
       pager.write('');
       pager.write(chalk.green('  ✓ All files are up to date'));
     }

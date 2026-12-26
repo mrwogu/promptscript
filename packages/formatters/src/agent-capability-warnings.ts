@@ -259,9 +259,38 @@ function isHiddenPattern(tools: readonly string[] | undefined): boolean {
   return hasToolPattern(tools) && !tools?.includes('*');
 }
 
+const BRACED_REFERENCE = /\$\{[A-Za-z_]/;
+
+/** References in a stdio server, which Codex does not expand. */
+function describeTextReferences(
+  prefix: string,
+  { command = [], env = {} }: McpServerDefinition,
+  location: SourceLocation | undefined
+): FormatterWarning[] {
+  const warn = (part: string, suggestion: string): FormatterWarning =>
+    agentCompatibilityWarning(
+      `${prefix} ${part} has a variable reference which target "codex" does not expand. Codex sends it as text.`,
+      suggestion,
+      location
+    );
+  const warnings = Object.entries(env)
+    // The key of the same name is forwarded through env_vars
+    .filter(([key, value]) => value !== `\${${key}}` && CODEX_ENV_REFERENCE.test(value))
+    .map(([key]) => warn(`env "${key}"`, 'Use { fromEnv: "NAME" } with the name of the env key.'));
+  if (command.some((part) => BRACED_REFERENCE.test(part))) {
+    warnings.push(
+      warn(
+        'command',
+        'Pass the variable with { fromEnv: "NAME" } in env and let the server read it.'
+      )
+    );
+  }
+  return warnings;
+}
+
 /** What the server table of an agent file loses of one server. */
 function describeServerLoss(
-  agentName: string,
+  prefix: string,
   server: McpServerDefinition,
   target: string,
   fields: readonly AgentMcpField[],
@@ -269,12 +298,19 @@ function describeServerLoss(
   /** What a pattern which disables the server means for this file. */
   disabledResult: string
 ): FormatterWarning[] {
-  const prefix = `Agent "${agentName}": MCP server "${server.name}"`;
   if (server.disabled && fields.includes('disabled')) {
     return [describeLimitLoss(prefix, target, 'disabled', location)];
   }
   const warn = (message: string, suggestion = MCP_SETTINGS_SUGGESTION): FormatterWarning =>
     agentCompatibilityWarning(`${prefix} ${message}`, suggestion, location);
+  if (target === 'codex' && server.transport === 'sse') {
+    return [
+      warn(
+        `uses transport "sse", which target "codex" does not support, and will be omitted.`,
+        'Use a streamable HTTP endpoint with transport "http".'
+      ),
+    ];
+  }
   const stdio = server.transport === 'stdio';
   const variables = Object.entries(server.envFrom ?? {});
 
@@ -313,16 +349,18 @@ function describeServerLoss(
       )
     );
   }
+  if (target === 'codex' && !stdio && BRACED_REFERENCE.test(server.url ?? '')) {
+    warnings.push(
+      warn(
+        'url has a variable reference which target "codex" does not expand. Codex sends it as text.',
+        'Write the URL in full, or send the variable in a header with "${NAME}" as the whole value, which is written to env_http_headers.'
+      )
+    );
+  }
+
   if (target === 'codex' && stdio) {
     warnings.push(
-      ...Object.entries(server.env ?? {})
-        .filter(([, text]) => CODEX_ENV_REFERENCE.test(text))
-        .map(([key]) =>
-          warn(
-            `env "${key}" has a variable reference which target "codex" does not expand. Codex sends it as text.`,
-            'Use { fromEnv: "NAME" } with the name of the env key.'
-          )
-        ),
+      ...describeTextReferences(prefix, server, location),
       ...variables
         .filter(([key, variable]) => key !== variable)
         .map(([key]) =>
@@ -453,7 +491,14 @@ export function getAgentMcpCapabilityWarnings(
       describeDeniedServer(agentName, server, target, location)
     ),
     ...servers.flatMap((server) =>
-      describeServerLoss(agentName, server, target, fields, location, IGNORED_DISABLED_SERVER)
+      describeServerLoss(
+        `Agent "${agentName}": MCP server "${server.name}"`,
+        server,
+        target,
+        fields,
+        location,
+        IGNORED_DISABLED_SERVER
+      )
     ),
     ...omitted.map(({ server, field, limit }) => {
       const prefix = `Agent "${agentName}": MCP server "${server}"`;
@@ -472,6 +517,27 @@ export function getAgentMcpCapabilityWarnings(
       );
     }),
   ]);
+}
+
+/** What the MCP file of a target loses of the servers in `@mcpServers`. */
+export function getMcpFileCapabilityWarnings(
+  servers: readonly McpServerDefinition[],
+  target: string,
+  fields: readonly AgentMcpField[],
+  location: SourceLocation | undefined
+): FormatterWarning[] {
+  return servers
+    .flatMap((server) =>
+      describeServerLoss(
+        `MCP server "${server.name}"`,
+        server,
+        target,
+        fields,
+        location,
+        'The server is disabled.'
+      )
+    )
+    .map((warning) => ({ ...warning, code: 'PS4002', ruleName: 'target-compatibility' }));
 }
 
 /** Targets whose agent files can take MCP servers. */

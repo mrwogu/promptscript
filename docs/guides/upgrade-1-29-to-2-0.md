@@ -16,6 +16,7 @@ fixes until you update them.
 | [Some lockfiles need `prs lock` once](#some-lockfiles-need-prs-lock-once)                       | your project has its own `@skills` block and imports a registry skill with `references`                        |
 | [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory)   | you keep skills, commands or agents in `.agents` or in your `universalDir`                                     |
 | [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)           | an `@extend` writes fields into a value which can only be text, such as `content` of a skill                   |
+| [Codex MCP servers move to `.codex/config.toml`](#codex-mcp-servers-move-to-codexconfigtoml)    | you have the `codex` target and `@mcpServers`, or a `.codex/config.toml` which you wrote or edited             |
 | [MCP server configs are checked more strictly](#mcp-server-configs-are-checked-more-strictly)   | an agent has its own MCP config, or a server has `args` or `timeoutMs`                                         |
 | [A seal holds for a local skill](#a-seal-holds-for-a-local-skill)                               | your project has a skill or a `SKILL.md` with the name of an inherited or imported skill with `sealed`         |
 | [Phases go only into the skills of their block](#phases-go-only-into-the-skills-of-their-block) | an inline `@use` in `@skills` or `@extend skills` adds phases, or such a skill has a `SKILL.md`                |
@@ -95,6 +96,22 @@ of the generated files.
 
 See [Extending a Text Value](../reference/language.md#extending-a-text-value) for the full list.
 
+## Codex MCP Servers Move to `.codex/config.toml`
+
+The `codex` target writes the servers of `@mcpServers` as `[mcp_servers.<name>]` tables in
+`.codex/config.toml`. Before, it wrote `.codex/mcp.json`, which Codex does not read.
+
+- **Codex now starts these servers** in a trusted project. Check the list before you compile.
+- `prs compile` removes `.codex/mcp.json` while it holds what your current `@mcpServers` gives.
+  A file with other content stays, for example when a server has `args`, which 1.29.1 did not write.
+  Codex does not read this file, so you can delete it yourself.
+- A `.codex/config.toml` which you wrote or edited is not overwritten, so `prs compile` stops.
+  This holds also for settings added below the generated header. Move your settings to
+  `~/.codex/config.toml` and delete the project file.
+- `prs compile --force` replaces the whole `.codex/config.toml`, with your own settings in it. Save
+  them first, for example in `~/.codex/config.toml`.
+- An `sse` server is left out, because Codex cannot connect to it.
+
 ## MCP Server Configs Are Checked More Strictly
 
 PS035 now also checks the MCP server configs of agents, including
@@ -153,7 +170,8 @@ Other changes in the output:
   or `$NAME` without the `COPILOT_MCP_` prefix is reported with `PS4003`.
 - `{ fromEnv: "NAME" }` was dropped. Now the MCP files of Claude Code, Cursor,
   VS Code, Factory, Gemini CLI and Qwen Code have a reference to the variable, so
-  set it before you use the server. Other outputs still leave it out, see the
+  set it before you use the server. Codex files name it in `env_vars` when the key
+  has the same name. Other outputs still leave it out, see the
   [table of outputs](../reference/language.md#mcpservers).
 - In Codex agent files and in the OpenHands file, a `command` list is now
   `command` and `args`. Codex agent files write `headers` as `http_headers`,
@@ -297,6 +315,9 @@ A file of an earlier release is taken over while it holds exactly what compile w
 the marker and your `output.header`. Run `prs compile` right after you upgrade, before you edit your `.prs` files, and commit
 the result. Where the file differs, `prs compile` stops and names it. Check the file, then run
 `prs compile --force`.
+
+An `.openhands/mcp_config.toml` with a `stdio` server always differs, because `command` is a text and
+`args` a list now. So it needs `--force` once.
 
 JSON files have no place for a marker. Turn [`output.manifest`](../reference/config.md) on to keep
 compiling over them.

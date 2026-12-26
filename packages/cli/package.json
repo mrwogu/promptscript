@@ -55,6 +55,7 @@
     "minimatch": "^11.0.19",
     "ora": "^10.0.0",
     "prettier": "^3.10.3",
+    "smol-toml": "^1.9.1",
     "yaml": "^2.9.1"
   },
   "devDependencies": {

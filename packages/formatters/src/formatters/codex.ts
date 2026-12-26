@@ -15,6 +15,7 @@ import { nameList, textField } from '../text-field.js';
 import {
   appendAgentCapabilityWarnings,
   getAgentMcpCapabilityWarnings,
+  getMcpFileCapabilityWarnings,
   type AgentMcpServers,
 } from '../agent-capability-warnings.js';
 import { toTargetModel } from '../model-mapping.js';
@@ -180,7 +181,9 @@ function codexEnv(env: unknown, envFrom: unknown): Record<string, unknown> {
   const fixed: Record<string, unknown> = {};
   const variables: Record<string, unknown> = { ...(envFrom as Record<string, unknown>) };
   for (const [key, value] of Object.entries(env ?? {})) {
-    const variable = (value as { fromEnv?: unknown } | null)?.fromEnv;
+    // `KEY: "${KEY}"` asks for the variable of the same name, which Codex can forward
+    const variable =
+      value === `\${${key}}` ? key : (value as { fromEnv?: unknown } | null)?.fromEnv;
     const text = envText(value);
     if (variable !== undefined) variables[key] = variable;
     else if (text !== undefined) fixed[key] = text;
@@ -214,6 +217,40 @@ function mcpServerTableLines(serverName: string, config: Record<string, unknown>
     mcpServerTomlTableHeader(serverName),
     ...Object.entries(config).map(([key, val]) => `${tomlKey(key)} = ${serializeTomlValue(val)}`),
   ];
+}
+
+/** Project settings of Codex. Top-level keys must stand before the first table. */
+function projectConfigToml(
+  settings: FormatOptions['targetConfig'],
+  servers: readonly McpServerDefinition[]
+): { content: string; skipped: string[]; written: McpServerDefinition[] } {
+  const keys: string[] = [];
+  if (typeof settings?.maxThreads === 'number' && settings.maxThreads > 0) {
+    keys.push(`max_threads = ${Math.floor(settings.maxThreads)}`);
+  }
+  if (typeof settings?.maxDepth === 'number' && settings.maxDepth > 0) {
+    keys.push(`max_depth = ${Math.floor(settings.maxDepth)}`);
+  }
+  if (typeof settings?.agentsFile === 'string' && settings.agentsFile.length > 0) {
+    keys.push(`agents_file = "${escapeTomlString(settings.agentsFile)}"`);
+  }
+
+  const sections = keys.length > 0 ? [keys.join('\n')] : [];
+  const skipped: string[] = [];
+  const written: McpServerDefinition[] = [];
+  for (const server of servers) {
+    // Codex connects to stdio and streamable HTTP servers only
+    if (server.transport === 'sse') continue;
+    const config = codexMcpServerConfig(server);
+    // Codex does not start with a table which names no transport
+    if (config['command'] === undefined && config['url'] === undefined) skipped.push(server.name);
+    else {
+      sections.push(mcpServerTableLines(server.name, config).join('\n'));
+      written.push(server);
+    }
+  }
+  const content = sections.length > 0 ? `${sections.join('\n\n')}\n` : '';
+  return { content, skipped, written };
 }
 
 /** The server of each entry of the mcpServers field, its own or a top-level one. */
@@ -277,13 +314,14 @@ function agentMcpServerLines(
 ): string[] {
   const find = (name: string): McpServerDefinition | undefined =>
     definedMcpServers.find((server) => server.name === name);
-  const table = (name: string, config: object): string[] =>
-    mcpServerTableLines(name, codexMcpServerConfig(config));
+  // Codex cannot connect to sse, which the warnings report
+  const table = (name: string, config: object, transport: unknown): string[] =>
+    transport === 'sse' ? [] : mcpServerTableLines(name, codexMcpServerConfig(config));
 
   if (!isInlineServerMap(mcpServers)) {
     return nameList(mcpServers).flatMap((name) => {
       const defined = find(name);
-      return defined ? table(name, defined) : [];
+      return defined ? table(name, defined, defined.transport) : [];
     });
   }
   const authored = plainValue(mcpServers) as Record<string, unknown>;
@@ -292,16 +330,19 @@ function agentMcpServerLines(
       if (unknownTransport !== undefined) return [];
       const value = authored[name];
       const own = typeof value === 'object' && value !== null ? value : undefined;
-      if (server) return table(name, value as object);
+      if (server) return table(name, value as object, server.transport);
       const defined = find(name);
-      if (!defined) return own && limitKeys(limits).length === 0 ? table(name, own) : [];
+      if (!defined) {
+        const { transport, type } = (own ?? {}) as { transport?: unknown; type?: unknown };
+        return own && limitKeys(limits).length === 0 ? table(name, own, transport ?? type) : [];
+      }
       const extra = Object.fromEntries(
         otherKeys
           .filter((key) => key !== 'env' && key !== 'headers')
           .map((key) => [key, (own as Record<string, unknown>)[key]])
       );
       const merged = withOverrides(narrowServer(defined, limits), own as Value);
-      return table(name, { ...merged, ...extra });
+      return table(name, { ...merged, ...extra }, defined.transport);
     }
   );
 }
@@ -404,6 +445,7 @@ const MAX_AGENTS_MD_SIZE = 32 * 1024;
  * Generates:
  * - Root `AGENTS.md` through MarkdownInstructionFormatter
  * - `.codex/agents/<name>.toml` for each agent in @agents
+ * - `.codex/config.toml` with the agent settings and the `@mcpServers` tables
  * - `.agents/skills/<name>/SKILL.md` for skills (fixture-confirmed path)
  *
  * Agent field mapping:
@@ -549,27 +591,19 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
         }))
       : [];
 
-    if (
-      targetConfig &&
-      (targetConfig.maxThreads || targetConfig.maxDepth || targetConfig.agentsFile)
-    ) {
-      const configLines: string[] = [];
-      if (typeof targetConfig?.maxThreads === 'number' && targetConfig.maxThreads > 0) {
-        configLines.push(`max_threads = ${Math.floor(targetConfig.maxThreads)}`);
-      }
-      if (typeof targetConfig?.maxDepth === 'number' && targetConfig.maxDepth > 0) {
-        configLines.push(`max_depth = ${Math.floor(targetConfig.maxDepth)}`);
-      }
-      if (typeof targetConfig?.agentsFile === 'string' && targetConfig.agentsFile.length > 0) {
-        configLines.push(`agents_file = "${escapeTomlString(targetConfig.agentsFile)}"`);
-      }
-      if (configLines.length > 0) {
-        extraFiles.push({
-          path: '.codex/config.toml',
-          content: configLines.join('\n') + '\n',
-        });
-        managedDirs.push('.codex');
-      }
+    // Agent name arrays resolve against the same definitions.
+    const mcpServersBlock = findMcpServersBlock(ast);
+    const definedMcpServers = mcpServersBlock ? extractMcpServers(mcpServersBlock) : [];
+    const projectConfig = projectConfigToml(targetConfig, definedMcpServers);
+    if (projectConfig.content) {
+      extraFiles.push({ path: '.codex/config.toml', content: projectConfig.content });
+      managedDirs.push('.codex');
+    }
+    if (definedMcpServers.length > 0) {
+      // Earlier releases wrote the servers there, where Codex does not read them
+      result.retiredOutputFiles = [
+        { path: '.codex/mcp.json', content: serializeMcpServersToJsonString(definedMcpServers) },
+      ];
     }
 
     if (Object.keys(hookConfig).length > 0) {
@@ -578,18 +612,6 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
         content: JSON.stringify({ hooks: hookConfig }, null, 2) + '\n',
       });
       if (!managedDirs.includes('.codex')) managedDirs.push('.codex');
-    }
-
-    // Generate .codex/mcp.json from top-level @mcpServers block; agent name
-    // arrays resolve against the same definitions.
-    const mcpServersBlock = findMcpServersBlock(ast);
-    const definedMcpServers = mcpServersBlock ? extractMcpServers(mcpServersBlock) : [];
-    if (definedMcpServers.length > 0) {
-      extraFiles.push({
-        path: '.codex/mcp.json',
-        content: serializeMcpServersToJsonString(definedMcpServers),
-      });
-      managedDirs.push('.codex');
     }
 
     // Generate .codex/plugins.json from @plugins block
@@ -635,6 +657,28 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
 
     const warnings = [
       ...hookWarnings,
+      ...definedMcpServers
+        .filter((server) => server.transport === 'sse')
+        .map(({ name }) => ({
+          code: 'PS4002',
+          ruleName: 'target-compatibility',
+          message: `MCP server "${name}" uses transport "sse", which target "codex" does not support, and will be omitted.`,
+          suggestion: 'Use a streamable HTTP endpoint with transport "http".',
+          location: mcpServersBlock?.loc,
+        })),
+      ...getMcpFileCapabilityWarnings(
+        projectConfig.written,
+        this.name,
+        ['headers', 'env'],
+        mcpServersBlock?.loc
+      ),
+      ...projectConfig.skipped.map((name) => ({
+        code: 'PS4002',
+        ruleName: 'target-compatibility',
+        message: `MCP server "${name}" has no command or url and will be omitted.`,
+        suggestion: 'Add a command or url to the server in @mcpServers.',
+        location: mcpServersBlock?.loc,
+      })),
       ...getAgentMcpCapabilityWarnings(targetedAst, mcpServersByAgent, this.name, [
         'headers',
         'env',

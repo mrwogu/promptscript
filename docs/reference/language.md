@@ -1747,7 +1747,7 @@ writes the reference form of the file and reads no environment variable:
 | Claude Code, Grok, Factory, Gemini CLI and Qwen Code files | `${NAME}`     |
 | `.cursor/mcp.json` and `.vscode/mcp.json`                  | `${env:NAME}` |
 | Claude and GitHub agent files                              | `${NAME}`     |
-| Codex agent files, for a variable with the env key's name  | `env_vars`    |
+| Codex files, for a variable with the env key's name        | `env_vars`    |
 
 Other outputs have no documented form. They omit the value with a warning. GitHub
 passes an agent only variables whose name starts with `COPILOT_MCP_`.

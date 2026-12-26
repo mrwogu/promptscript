@@ -303,16 +303,39 @@ describe('a codex entry which adds to the headers and env of a named server', ()
     expect(agent).toContain('env = { A = "kept", B = "new", C = "fixed" }');
     expect(agent).toContain('env_vars = ["D"]');
   });
+
+  it('should forward a variable which replaces a fixed value', () => {
+    const { agent } = format(
+      new CodexFormatter(),
+      { s: { env: { B: '${B}' } } },
+      { s: { transport: 'stdio', command: ['run'], env: { A: 'kept', B: 'old' } } }
+    );
+
+    expect(agent).toContain('env = { A = "kept" }');
+    expect(agent).toContain('env_vars = ["B"]');
+  });
+
+  it('should still leave out an sse server', () => {
+    const { agent } = format(
+      new CodexFormatter(),
+      { s: { headers: { 'X-K': 'v' } } },
+      { s: { transport: 'sse', url: URL } }
+    );
+
+    expect(agent).not.toContain('mcp_servers');
+  });
 });
 
 describe('references which a target does not expand', () => {
   it('should be reported for env of a codex agent', () => {
-    const env = { A: '${A}', B: '$B', C: 'pa$word' };
+    // Codex gets A through env_vars, because the variable has the name of the key
+    const env = { A: '${A}', B: '$B', C: 'pa$word', D: '${{ secrets.D }}' };
 
-    const { warnings } = format(new CodexFormatter(), { s: { command: ['run'], env } });
+    const { agent, warnings } = format(new CodexFormatter(), { s: { command: ['run'], env } });
 
+    expect(agent).toContain('env_vars = ["A"]');
     expect(warnings.filter((m) => m.includes('does not expand'))).toEqual(
-      ['A', 'B'].map(
+      ['B', 'D'].map(
         (key) =>
           `Agent "worker": MCP server "s" env "${key}" has a variable reference which target "codex" does not expand. Codex sends it as text.`
       )

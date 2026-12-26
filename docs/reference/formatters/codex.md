@@ -46,7 +46,7 @@ targets:
 | Lifecycle hooks   | `.codex/hooks.json`              | Project hooks in `multifile` and `full` modes     |
 | Skills            | `.agents/skills/<name>/SKILL.md` | Reusable skill definitions in `full` mode         |
 | Agents            | `.codex/agents/<name>.toml`      | Agent configurations                              |
-| MCP servers       | `.codex/mcp.json`                | MCP server config in `multifile` and `full` modes |
+| MCP servers       | `.codex/config.toml`             | MCP server config in `multifile` and `full` modes |
 | Plugins           | `.codex/plugins.json`            | Plugin config in `multifile` and `full` modes     |
 
 ## Output Versions
@@ -61,7 +61,7 @@ targets:
 
 | Block         | Support                                                                                                                           |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `@mcpServers` | `.codex/mcp.json` (json)                                                                                                          |
+| `@mcpServers` | `.codex/config.toml` (toml)                                                                                                       |
 | `@hooks`      | `.codex/hooks.json` in `multifile`, `full`                                                                                        |
 | Hook events   | `pre-terminal-command`, `pre-tool-use`, `post-tool-use`, `session-start`, `setup`, `user-prompt-submit`, `subagent-start`, `stop` |
 
@@ -87,6 +87,37 @@ Codex does not expand variables in `http_headers`. A value there with another
 reference, such as `$NAME` or `${NAME:-default}`, is sent as text and reported
 with `PS4003`. PromptScript reads no environment variable. The `headers` of a
 `stdio` server are omitted with `PS4003`.
+
+Each `@mcpServers` entry is written as a `[mcp_servers.<name>]` table in
+`.codex/config.toml`, below the top-level keys. Codex reads this file and starts
+the servers in a trusted project. They are open to every agent. A server which
+only one agent writes inline is not added there. A value which Codex cannot hold
+is reported with `PS4002`, and a server without a command or url is left out.
+The `cwd` of a `stdio` server, its working directory, is written too.
+
+Codex connects to stdio and streamable HTTP servers only, so an `sse` server
+is left out, also of agent files. A `${NAME}` in `env`, `command` or `url` is
+sent as text. `env` with
+`KEY: "${KEY}"` or `{ fromEnv: "KEY" }` passes the variable through `env_vars`.
+
+PromptScript writes a header of two lines into the file, with a hash of the
+content. It rewrites and removes the file only while the content matches. Once
+you edit the file, `prs compile` asks in a terminal and fails without one, and a
+run which has nothing to write there keeps the file and says so. With `markers:
+none` the generated files manifest holds the hash. If that manifest is lost, the
+next change of the servers needs you to delete the file, or `--force`. Keep your
+own settings in `~/.codex/config.toml`. `--force` and `output.overwrite` replace
+the file.
+
+When `prs compile` takes the old hooks of PromptScript out of a file of yours, it
+merges `maxThreads` and `maxDepth` into it. Each merged line ends with
+`# set by PromptScript`, follows the config and is removed when the config no longer
+has the limit. The first merge also takes over top-level `max_threads`, `max_depth`
+and `agents_file` without the line, where earlier releases wrote them. After it,
+lines without the mark are yours and are not changed: with another value there,
+`prs compile` does not write the file.
+
+Native MCP reference: <https://developers.openai.com/codex/mcp>
 
 Native hook reference: <https://developers.openai.com/codex/hooks>
 

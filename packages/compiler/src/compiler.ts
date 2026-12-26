@@ -7,6 +7,7 @@ import {
   isPlainRulesPath,
   isPromptTarget,
   markerStamp,
+  editGuard,
   noopLogger,
   normalizeProvenanceFiles,
   portableRealpathSync,
@@ -207,6 +208,12 @@ function addMarkerToOutput(
 
   if (mode === 'none') {
     return output;
+  }
+
+  // Codex users write this file by hand too, so ownership needs a mark which an edit breaks
+  if (path === '.codex/config.toml') {
+    const marker = generateYamlMarker(source, target, mode);
+    return { ...output, content: `${marker}\n${editGuard(content)}\n${content}` };
   }
 
   // TOML takes a comment before the first key. A string further down may quote a marker.
@@ -994,6 +1001,7 @@ export class Compiler {
             ...(file.managedOutputFiles !== undefined
               ? { managedOutputFiles: file.managedOutputFiles }
               : {}),
+            ...(file.retiredOutputFiles && { retiredOutputFiles: file.retiredOutputFiles }),
           },
           labelFor(target),
           target,
@@ -1024,6 +1032,7 @@ export class Compiler {
           ...(file.managedOutputFiles !== undefined
             ? { managedOutputFiles: file.managedOutputFiles }
             : {}),
+          ...(file.retiredOutputFiles && { retiredOutputFiles: file.retiredOutputFiles }),
         };
         outputs.set(file.path, output);
         if (file.role === 'resource') {
