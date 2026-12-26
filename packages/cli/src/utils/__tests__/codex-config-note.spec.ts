@@ -46,11 +46,16 @@ describe('codexConfigNote', () => {
     expect(text).toContain('written or edited by hand');
   });
 
-  it('should name no line of a file which is not TOML', () => {
-    const text = note('token = SECRET\n[broken\n');
+  it('should say where a file is not TOML, without its text', () => {
+    const text = note('a = 1\ntoken = SECRET\n[broken\n');
 
-    expect(text).toContain('written or edited by hand. Move');
+    expect(text).toMatch(/config\.toml is not valid TOML, see line 2, column \d+\. Move/);
+    expect(text).not.toContain('edited by hand');
     expect(text).not.toContain('SECRET');
+  });
+
+  it('should read a file with a byte order mark', () => {
+    expect(note('\uFEFFmodel = "x"\n')).toContain('would not write now: model.');
   });
 
   it('should not tell to move settings into the file itself', () => {

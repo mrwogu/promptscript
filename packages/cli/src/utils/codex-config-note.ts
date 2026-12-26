@@ -4,7 +4,7 @@
 
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
-import { parse } from 'smol-toml';
+import { parse, TomlError } from 'smol-toml';
 
 const LISTED = 5;
 /** A key which can be named. Any other can be a URL or a header with a token in it. */
@@ -31,14 +31,22 @@ function ownKeys(existing: TomlTable, planned: TomlTable, prefix = ''): string[]
   });
 }
 
-/** Own key paths of a file, none when it is not TOML or too deep to compare. */
-function ownPaths(existing: string, planned: string): string[] {
+/** What is wrong with the file. The text of a parse error quotes the file, so it is left out. */
+function describeFile(existing: string, planned: string): string {
+  const edited = '.codex/config.toml was written or edited by hand.';
+  let own: string[];
   try {
     // A table such as [mcp_servers] is new only as a whole, name what is in it
-    return ownKeys(parse(existing), { mcp_servers: {}, ...parse(planned) });
-  } catch {
-    return [];
+    own = ownKeys(parse(existing.replace(/^\uFEFF/, '')), { mcp_servers: {}, ...parse(planned) });
+  } catch (error) {
+    // A file can also be too deep to compare
+    if (!(error instanceof TomlError)) return edited;
+    return `.codex/config.toml is not valid TOML, see line ${error.line}, column ${error.column}.`;
   }
+  if (own.length === 0) return edited;
+  const more = own.length > LISTED ? ` and ${own.length - LISTED} more` : '';
+  const list = own.slice(0, LISTED).join(', ');
+  return `${edited} It has what PromptScript would not write now: ${list}${more}.`;
 }
 
 /**
@@ -55,14 +63,8 @@ export function codexConfigNote(outputPath: string, existing: string, planned: s
       'into a project directory instead. --force replaces the file and your settings are lost.'
     );
   }
-  const own = ownPaths(existing, planned);
-  const more = own.length > LISTED ? ` and ${own.length - LISTED} more` : '';
-  const list =
-    own.length > 0
-      ? ` It has what PromptScript would not write now: ${own.slice(0, LISTED).join(', ')}${more}.`
-      : '';
   return (
-    `.codex/config.toml was written or edited by hand.${list} Move your settings to ` +
+    `${describeFile(existing, planned)} Move your settings to ` +
     '~/.codex/config.toml, delete the file and compile again, or run prs compile in a ' +
     'terminal and answer No to keep it. --force replaces it and they are lost.'
   );

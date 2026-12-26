@@ -85,6 +85,34 @@ describe('Codex MCP servers in .codex/config.toml', () => {
     expect(output.warnings).toBeUndefined();
   });
 
+  it('should write the cwd of a stdio server, also for an agent which names it', () => {
+    const ast = program({ s: { ...STDIO, cwd: 'tools' } });
+    ast.blocks.push({
+      type: 'Block',
+      name: 'agents',
+      content: {
+        type: 'ObjectContent',
+        properties: { a: { description: 'd', content: 'c', mcpServers: ['s'] } },
+        loc,
+      },
+      loc,
+    });
+
+    const output = new CodexFormatter().format(ast, { version: 'full' });
+
+    const table = '[mcp_servers.s]\ncommand = "npx"\nargs = ["-y", "my-server"]\ncwd = "tools"\n';
+    expect(file(output, '.codex/config.toml')).toBe(table);
+    expect(file(output, '.codex/agents/a.toml')).toContain(table.trimEnd());
+  });
+
+  it('should leave cwd out of a remote server, which has no process', () => {
+    const output = format({ r: { url: 'https://example.com/mcp', cwd: 'tools' } });
+
+    expect(file(output, '.codex/config.toml')).toBe(
+      '[mcp_servers.r]\nurl = "https://example.com/mcp"\n'
+    );
+  });
+
   it('should warn about the values which Codex cannot hold', () => {
     const output = format({
       local: { ...STDIO, headers: { A: 'b' }, env: { TOKEN: { fromEnv: 'OTHER' } } },

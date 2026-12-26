@@ -27,6 +27,8 @@ export interface McpServerDefinition {
   transport: McpTransport;
   /** Command for stdio transport. */
   command?: string[];
+  /** Working directory of the process for stdio transport. Only Codex gets it. */
+  cwd?: string;
   /** URL for http/sse transport. */
   url?: string;
   /** HTTP headers for http/sse transport. */
@@ -108,6 +110,9 @@ export function extractMcpServers(mcpServersBlock: {
     };
 
     if (Array.isArray(command)) server.command = commandList(command, obj['args']);
+
+    const cwd = obj['cwd'];
+    if (typeof cwd === 'string' && inferredTransport === 'stdio') server.cwd = cwd;
 
     if (typeof url === 'string') {
       server.url = url;
