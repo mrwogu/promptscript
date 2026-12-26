@@ -1,5 +1,5 @@
 ---
-# promptscript-generated: 2026-12-23T00:44:15.294Z | source: .promptscript/project.prs | target: github
+# promptscript-generated: 2026-11-03T15:58:24.434Z | source: .promptscript/project.prs | target: github
 name: promptscript
 description: >-
   PromptScript language expert for reading, writing, modifying, and
@@ -96,25 +96,6 @@ PromptScript has four canonical content shapes inside blocks:
 Use triple quotes (three double-quote characters) to wrap multiline text.
 Text is automatically dedented - leading whitespace from source indentation is stripped.
 Use for prose, markdown, or freeform content.
-
-Text that holds three quotes needs a long fence (syntax `1.7.0`): open with four
-or more quotes at the end of a line and close with a line that starts with the
-same number of quotes, after optional spaces or tabs. A text line that starts
-with the same number of quotes closes the block, even when indented or followed
-by text, so take a longer fence: use four quotes, if the text holds four use
-five, if it holds five use seven. A run whose
-length is a multiple of three is not a fence. Declare syntax `1.7.0` in `@meta`
-to be sure the fence is read as a fence: without it, a file that is also valid
-with only `"""` blocks keeps that meaning. Older compiler releases cannot read
-this form.
-
-```promptscript
-@context {
-  """"
-  Use `"""` for docstrings.
-  """"
-}
-```
 
 Example: `@identity` with a text block describing an AI persona starting with "You are..."
 
@@ -562,7 +543,6 @@ Portable events:
 | `post-tool-use`        | After a tool invocation   |
 | `session-start`        | Agent session start       |
 | `setup`                | Session setup             |
-| `user-prompt-submit`   | User sends a message      |
 | `subagent-start`       | Subagent start            |
 | `notification`         | Agent notification        |
 | `stop`                 | Agent stop                |
@@ -590,13 +570,6 @@ Codex `Bash`, Windsurf `pre_run_command`, Cursor `run_terminal_cmd`, Gemini
 `run_shell_command`, and VS Code `run_in_terminal`. Override a native tool name
 with `targets.<name>.matcher`. Cursor, Gemini, and VS Code report best-effort
 `PS4002` warnings. GitHub and Grok omit the event with `PS4002`.
-
-`user-prompt-submit` output reaches the model as plain stdout on Claude Code,
-Factory, and Codex. Gemini needs a JSON object with
-`hookSpecificOutput.additionalContext`. GitHub, Cursor, VS Code, and Grok run the
-hook but report `PS4002` because the output does not reach the model or this is
-not documented. Windsurf and OpenCode omit the hook with `PS4002`. A matcher has
-no effect on this event, and the root guard exits `1` so the prompt is not blocked.
 
 Target overrides may change `event`, `matcher`, `timeoutMs`, `statusMessage`,
 `continueOnFailure`, `enabled`, or `cwd`. Native hook files are emitted only in
@@ -1152,7 +1125,6 @@ The `syntax` field in `@meta` declares the PromptScript language version (semver
 | `1.4.0` | Adds `@hooks`, `@mcpServers`, and `@plugins`                                                                            |
 | `1.5.0` | Adds `@header` section titles, `@override` replacement, and unquoted `${VAR}` values                                    |
 | `1.6.0` | Adds validated `@prompts` entries with typed inputs and runtime slots; coding agent targets skip them                   |
-| `1.7.0` | Adds long text fences (opt-in; `prs upgrade` stays at `1.6.0`)                                                          |
 
 ### Block Version Requirements
 
@@ -1172,7 +1144,6 @@ Generated section title overrides with `@header` require syntax `1.5.0`.
 Atomic replacement with `@override` requires syntax `1.5.0`.
 Unquoted `${VAR}` references as values require syntax `1.5.0`.
 Entries in `@prompts` require syntax `1.6.0`.
-Long text fences require syntax `1.7.0`.
 
 ### Generated Section Headers
 
@@ -1277,7 +1248,6 @@ prs pull                    # Update registry
 prs diff --target claude    # Show compilation diff
 prs diff --all --format json # Machine-readable diff report for CI
 prs diff --format json --include-content # Include generated content in the report
-prs diff --check            # Exit 1 if a generated file is out of date (CI)
 prs lock                    # Generate/update promptscript.lock
 prs lock --dry-run          # Preview lockfile changes
 prs update                  # Re-resolve all remote imports to latest
