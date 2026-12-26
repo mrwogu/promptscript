@@ -9,7 +9,7 @@ import { LocalFileProvider } from '../providers/local-file-provider';
 import { usePlaygroundStore } from '../store';
 
 const initial = usePlaygroundStore.getState();
-const provider = new LocalFileProvider('127.0.0.1:3000');
+let provider: LocalFileProvider;
 const onFileEvent = vi.fn();
 
 type Answer = 'ok' | 'down' | 'blocked' | { status: number; error?: string };
@@ -71,6 +71,7 @@ async function save(hook: Awaited<ReturnType<typeof connect>>, path: string, con
 
 describe('failed changes with prs serve', () => {
   beforeEach(() => {
+    provider = new LocalFileProvider('127.0.0.1:3000');
     answers = {};
     mode = 'readwrite';
     requests = [];
@@ -262,6 +263,24 @@ describe('failed changes with prs serve', () => {
     await act(() => hook.result.current.saveFile('a.prs', 'typed'));
 
     expect(store().fileErrors).toEqual({});
+    expect(requests).toEqual([]);
+  });
+
+  it.each(['rename', 'delete'])('does not %s before the project is loaded', async (action) => {
+    usePlaygroundStore.getState().setFiles([
+      { path: 'a.prs', content: 'text' },
+      { path: 'b.prs', content: 'more' },
+    ]);
+    const { result } = renderHook(() => useFileActions(provider));
+
+    act(() => {
+      if (action === 'rename') result.current.renameFile('a.prs', 'c.prs');
+      else result.current.deleteFile('a.prs');
+    });
+    await settle();
+
+    expect(paths()).toEqual(['a.prs', 'b.prs']);
+    expect(errors()).toContain(`Could not ${action} a.prs. The project is not loaded.`);
     expect(requests).toEqual([]);
   });
 

@@ -1058,14 +1058,19 @@ prs serve --read-only
 1. Run `prs serve` in your project directory
 2. The CLI prints a playground URL: `https://getpromptscript.dev/playground/?server=127.0.0.1:3000`
 3. Open the URL - the playground loads your local `.prs` files
-4. Edit in the playground or your editor - changes sync both ways via WebSocket
-5. The playground reads your `promptscript.yaml` and applies your project configuration (enabled targets, formatting settings)
+4. Edit in the playground and press Cmd+S or Ctrl+S to write the file to the disk. Rename and delete change the disk at once
+5. Edit in your editor - the playground loads the file again when it changes on the disk. A file with unsaved text is not replaced, you choose between your text and the disk
+6. The playground reads your `promptscript.yaml` and applies your project configuration (enabled targets, formatting settings)
 
-`Cmd/Ctrl+S` saves the open file to disk. A file with text which is not on the disk is marked in the file tree and in its tab. When a save, create, rename or delete fails, the playground says why (server not reachable, read-only mode, refused file, other error). A rename writes the new file first and then removes the old one, so when only the first step works you have both files.
+A file with text which is not on the disk is marked in the file tree and in its tab. When a save, create, rename or delete fails, the playground says why (server not reachable, read-only mode, refused file, other error). A rename writes the new file first and then removes the old one, so when only the first step works you have both files.
+
+When a file with unsaved text changes on the disk, "Keep mine" keeps your text, and the next save writes it over the disk version. "Load from disk" takes the disk version, and Cmd+Z or Ctrl+Z in the editor brings your text back. Until you choose, the file is not saved. When such a file is deleted or renamed on the disk, your text stays in the playground. After a lost connection the same rules apply to all files.
+
+The playground reads a file again before it saves, renames or deletes it. When the disk has a text which you have not seen, or the file is gone, nothing is written and you choose. Nothing is changed on the disk until the project is loaded. A file which cannot be loaded is named in a message, and the other files are shown. When the open file is deleted on the disk and has no unsaved text, the editor says so. A shared link or an example which is opened while connected asks first when you have unsaved text, and a save of it asks before it writes over a file of the project. However a connection ends - Disconnect, a lost connection, another address or a closed page - the browser keeps the unsaved text at once, and the next connection offers to open it. A request which gets no answer in 15 seconds is given up, the page says that the server is not reachable and the text stays unsaved.
 
 **File discovery:** The server scans only the source directory (`.promptscript/` by default, or the directory from `input.entry` in your `promptscript.yaml`) and config files - not the entire repository.
 
-**Order of changes:** The playground sends the changes of a file one after another. Until the project is loaded, it changes no file on the disk. The changes which still wait at Disconnect are finished.
+**Order of changes:** The playground sends the changes of a file one after another. The changes which still wait at Disconnect are finished, and the browser keeps the unsaved text.
 
 **API endpoints** (used by the playground):
 

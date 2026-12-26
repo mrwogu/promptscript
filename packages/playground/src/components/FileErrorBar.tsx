@@ -1,6 +1,7 @@
 import { usePlaygroundStore } from '../store';
+import { focusEditor } from '../utils/editor-focus';
 
-/** Changes of files which did not reach the disk of `prs serve`. */
+/** What could not be read from or written to the disk of `prs serve`. */
 export function FileErrorBar() {
   const fileErrors = usePlaygroundStore((s) => s.fileErrors);
   const setFileError = usePlaygroundStore((s) => s.setFileError);
@@ -15,7 +16,10 @@ export function FileErrorBar() {
         >
           <span className="flex-1 break-words">{message}</span>
           <button
-            onClick={() => setFileError(path, null)}
+            onClick={() => {
+              setFileError(path, null);
+              focusEditor();
+            }}
             className="text-gray-400 hover:text-white"
             aria-label={`Dismiss message about ${path}`}
           >
