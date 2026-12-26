@@ -316,7 +316,7 @@ A `.prs` file that is imported from a Git repository resolves its own `@use`, `@
 
 - A relative path starts at the folder of the file. It cannot leave the repository, also not through a symlink.
 - Only files of the registry are read. A link to a place outside the repository, or to the Git data of the checkout, is an error when the file is needed. In a registry folder which is no Git checkout, a link cannot leave the folder. This holds for imports, folder imports, skills and their reference files. A link without a target is skipped in a folder import, with a warning.
-- A path like `@core/../../x`, which leaves the registry folder, is an error. A file of a registry folder cannot import a file of your project.
+- A path like `@core/../../x`, which leaves the registry folder, is an error. A file of a registry folder cannot read files of your project, also not through a symlink. This holds too when the folder is beside your project in one repository.
 - A registry folder inside your project which is no Git checkout follows the rules of project files: relative imports and links can reach the whole project, but cannot leave it.
 - An inline `@use` counts towards the limit of three levels, also across repositories.
 - A repository URL with `.`, `..`, an empty part or a backslash is refused.
