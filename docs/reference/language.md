@@ -1273,14 +1273,25 @@ as `get_*` in a limit. `"*"` in `disabledTools` denies the server. Your own
 `disallowedTools` stay.
 
 The value of an inline header such as `Authorization` is written into the agent
-file as it is.
+file as it is. PS035 warns when it is a literal value and the header is
+`Authorization` or has a key-like name, such as `X-Api-Key`. It warns the same
+way for a literal value after a flag such as `--token`. Use a variable reference,
+such as `${TOKEN}`.
+
+An `env` value is always text. Numbers and booleans are written as text, and a
+list, a map other than `{ fromEnv }` or `null` is a PS035 error.
+
+A Claude agent gets the `timeout` of an inline server from `timeoutMs` or
+`timeout`, when it is 1000 or more. A lower value is left out with `PS4003`.
 
 Each inlined server keeps `url` and `headers` (`http` and `sse`), `command` and
 `args` (`stdio`), `env`, and `enabledTools`, written as `tools`. Variable
 references such as `${TOKEN}` stay as written. Without `enabledTools`, `tools` is
 `["*"]`, because Copilot requires it. A server with `disabled: true` is
 left out. `disabledTools`, `timeoutMs` and the `headers` of a `stdio` server are
-reported with `PS4003` and omitted.
+reported with `PS4003` and omitted. GitHub passes on only variables whose name
+starts with `COPILOT_MCP_`. A `${NAME}` without this prefix in `headers` or
+`env` is written and reported with `PS4003`.
 
 <!-- output:github for="agents-example" file="agents/code-reviewer.md" -->
 

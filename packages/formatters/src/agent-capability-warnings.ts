@@ -23,6 +23,7 @@ import {
   toCodexHeaders,
   type AgentMcpEntry,
   type McpServerDefinition,
+  CLAUDE_MIN_TIMEOUT_MS,
 } from './mcp-helpers.js';
 import type { DeniedMcpServer, DroppedMcpTools, SharedMcpName } from './claude-mcp-access.js';
 import type { FormatterOutput, FormatterWarning } from './types.js';
@@ -241,6 +242,8 @@ function describeLimitLoss(
   return agentCompatibilityWarning(`${message}${inherited}`, MCP_SETTINGS_SUGGESTION, location);
 }
 
+const TEXT_REFERENCE = /\$\{([A-Za-z_]\w*)(?::-[^}]*)?\}/g;
+
 const IGNORED_DISABLED_SERVER =
   'The server is written as disabled, which current Codex does not apply from an agent file. The agent gets the MCP servers of the session.';
 
@@ -316,18 +319,45 @@ function describeServerLoss(
     );
   }
   if (target === 'github') {
-    warnings.push(
+    const unpassed = [
       ...variables
-        .filter(([, variable]) => !variable.startsWith('COPILOT_MCP_'))
-        .map(([key]) =>
-          warn(
-            `env "${key}" reads a variable which target "github" does not pass on.`,
-            'Use a variable whose name starts with "COPILOT_MCP_".'
-          )
+        .filter(([, variable]) => !isPassedByGitHub(variable))
+        .map(([key]) => `env "${key}"`),
+      ...referencingKeys(server.env).map((key) => `env "${key}"`),
+      ...referencingKeys(stdio ? undefined : server.headers).map((key) => `header "${key}"`),
+    ];
+    warnings.push(
+      ...unpassed.map((what) =>
+        warn(
+          `${what} reads a variable which target "github" does not pass on.`,
+          'Use a variable whose name starts with "COPILOT_MCP_".'
         )
+      )
+    );
+  }
+  const { timeoutMs } = server;
+  if (target === 'claude' && timeoutMs !== undefined && timeoutMs < CLAUDE_MIN_TIMEOUT_MS) {
+    warnings.push(
+      warn(
+        `field "timeoutMs" is below ${CLAUDE_MIN_TIMEOUT_MS}, the shortest "timeout" of target "claude", and will be omitted.`,
+        `Use ${CLAUDE_MIN_TIMEOUT_MS} or more.`
+      )
     );
   }
   return warnings;
+}
+
+function isPassedByGitHub(variable: string): boolean {
+  return variable.startsWith('COPILOT_MCP_');
+}
+
+/** Keys whose text has a `${NAME}` which GitHub does not pass on. */
+function referencingKeys(values: Record<string, string> | undefined): string[] {
+  return Object.entries(values ?? {})
+    .filter(([, text]) =>
+      [...text.matchAll(TEXT_REFERENCE)].some(([, name]) => !isPassedByGitHub(name!))
+    )
+    .map(([key]) => key);
 }
 
 type AgentMcpField = 'disabled' | 'disabledTools' | 'timeoutMs' | 'headers' | 'env';
