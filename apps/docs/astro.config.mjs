@@ -128,7 +128,6 @@ export default defineConfig({
           tag: 'meta',
           attrs: { name: 'twitter:image', content: `${SITE}/assets/images/og-image.png` },
         },
-        { tag: 'script', attrs: { src: '/init-demo.js', defer: true } },
       ],
       plugins: [
         starlightLinksValidator({
