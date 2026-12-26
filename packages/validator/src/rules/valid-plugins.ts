@@ -1,6 +1,7 @@
 import type { ValidationRule } from '../types.js';
 import type { Value } from '@promptscript/core';
 import { textOf } from './skill-fields.js';
+import { isValidSemver } from './valid-semver.js';
 
 /**
  * PS036: Valid plugin definitions.
@@ -56,7 +57,7 @@ export const validPlugins: ValidationRule = {
       // Validate version (optional, must be semver if present)
       const version = textOf(plugin['version']);
       if (version !== undefined && typeof version === 'string') {
-        if (!/^\d+\.\d+\.\d+(-[a-zA-Z0-9.-]+)?$/.test(version)) {
+        if (!isValidSemver(version)) {
           ctx.report({
             message: `Plugin "${pluginName}": invalid version "${version}"`,
             location: pluginsBlock.loc,

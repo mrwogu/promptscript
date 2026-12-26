@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { chmod, mkdtemp, mkdir, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises';
@@ -419,6 +419,36 @@ fi
           );
         });
       }
+    }
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'uses the Git of the absolute PATH entries only',
+    async () => {
+      const repositoryDir = await createTempDirectory();
+      await writeFile(join(repositoryDir, 'base.prs'), '@meta { id: "base" }');
+      const commit = await initializeVendoredGitRepository(repositoryDir);
+      // Without this section the config of the repository is not read with Git
+      await writeFile(
+        join(repositoryDir, VENDOR_GIT_DIR, 'config'),
+        '\n[extensions]\n\tworktreeConfig = false\n',
+        { flag: 'a' }
+      );
+      const other = await createTempDirectory();
+      await writeFile(join(other, 'git'), '#!/bin/sh\ntouch "$0.started"\nexit 1\n');
+      await chmod(join(other, 'git'), 0o755);
+      vi.stubEnv(
+        'PATH',
+        `${relative(process.cwd(), other)}${delimiter}${process.env['PATH'] ?? ''}`
+      );
+
+      try {
+        await expect(verifyVendoredGitRepository(repositoryDir, commit)).resolves.toBeUndefined();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+
+      expect(existsSync(join(other, 'git.started'))).toBe(false);
     }
   );
 

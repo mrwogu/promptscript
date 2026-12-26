@@ -42,6 +42,11 @@ async function root(): Promise<string> {
   return directory;
 }
 
+/** Make an empty folder the whole PATH. With an empty PATH, the system default would find Git. */
+async function hideGit(): Promise<void> {
+  vi.stubEnv('PATH', await root());
+}
+
 afterEach(async () => {
   for (const directory of directories.splice(0)) {
     await rm(directory, { recursive: true, force: true });
@@ -232,11 +237,13 @@ describe('Git path identity', () => {
     try {
       vi.stubEnv('GIT_DIR', join(project, 'missing'));
       await expect(trackedApprovals(project)).rejects.toMatchObject({ code: 'PS5108' });
-      vi.stubEnv('PATH', '');
-      await expect(trackedApprovals(project)).rejects.toMatchObject({
+      await hideGit();
+      const refused = await trackedApprovals(project).catch((error: unknown) => error);
+      expect(refused).toMatchObject({
         code: 'PS5108',
-        message: expect.not.stringContaining('..'),
+        message: expect.stringContaining('git is not installed'),
       });
+      expect((refused as Error).message).not.toContain('..');
     } finally {
       vi.unstubAllEnvs();
     }
@@ -347,7 +354,7 @@ describe('committedRecords', () => {
       message: expect.stringContaining('0000000000'),
     });
     try {
-      vi.stubEnv('PATH', '');
+      await hideGit();
       await expect(committedRecords(project, files)).rejects.toMatchObject({
         code: 'PS5108',
         message: expect.stringContaining('git is not installed'),
@@ -363,8 +370,11 @@ describe('committedRecords', () => {
 
     await expect(committedApprovalFiles(project)).rejects.toMatchObject({ code: 'PS5108' });
     try {
-      vi.stubEnv('PATH', '');
-      await expect(committedApprovalFiles(project)).rejects.toMatchObject({ code: 'PS5108' });
+      await hideGit();
+      await expect(committedApprovalFiles(project)).rejects.toMatchObject({
+        code: 'PS5108',
+        message: expect.stringContaining('git is not installed'),
+      });
     } finally {
       vi.unstubAllEnvs();
     }

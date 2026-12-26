@@ -1998,6 +1998,9 @@ map or text. A list which holds a text of its own goes after a text, so that the
 order. Any other list is replaced by a map as usual, for example `items: ["a", {}]`. `items!` replaces
 the whole value. In `@skills`, which has no `!`, use `@override skills.review.metadata.items { ... }`.
 
+Dash entries without a written `items`, as in `@extend x { - "e" }`, go in front of the map when
+`x.items` is a map with fields. A text or an empty map there is replaced.
+
 Dash entries join the list also when the same statement writes more than them:
 
 - `@extend x.items { - "e" b: "B" }`: the fields go into that map or text. A `"""` text next to the

@@ -67,9 +67,10 @@ Keep these limits in mind:
   text, and `validate` reports PS049.
 - Skill params such as `{{who}}` are not filled in appended text. From syntax `1.6.0`, `validate`
   reports them as PS045, except in code spans, fenced blocks and escaped `\{{`.
-- `prs compile` stops with an error, also with `--force`, when it would write an appended text into
-  the `SKILL.md` it was read from. A project with such an append, which was ignored before, must
-  move the whole skill folder, with its resources, to `.promptscript/skills/<name>/`.
+- `prs compile` stops with an error, also with `--force`, when it would write an appended text or the phases
+  of an inline `@use` into the `SKILL.md` it was read from. A project with such a text, which was ignored before, must
+  move the whole skill folder, with its resources, to `.promptscript/skills/<name>/`. When a target's
+  `skillBaseDir` is `.promptscript/skills`, change it too.
 
 ## Resolution Order
 
@@ -304,9 +305,10 @@ A `SKILL.md` in `@skills/<name>/` of the registry is only a fallback. It is igno
 sealed property. When the sealed content comes from a `SKILL.md` with `params`, a later layer can still
 pass their values.
 
-The phases of an [inline `@use`](skill-composition.md) go into every skill of the merged block, so they
-also stop with this error when an inherited or imported skill seals `content` or `allowedTools`. Put
-your composed skill in its own file and import that file with `@use`.
+The phases of an [inline `@use`](skill-composition.md) follow the same rule. They stop with this error
+when the block names an inherited or imported skill that seals `content`, or seals `allowedTools` and a
+phase changes its value. A skill which
+seals its own values in the same file still gets the phases, also after the body of its `SKILL.md`.
 
 ### Rules
 

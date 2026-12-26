@@ -55,6 +55,28 @@ describe('a skill with an appended text', () => {
     }
   );
 
+  it('is not written with the phases of an inline @use either', async () => {
+    await createProject('codex');
+    await write(
+      '.promptscript/phase.prs',
+      '@meta { id: "f" syntax: "1.0.0" }\n@skills { phase: { description: "p" content: "One" } }\n'
+    );
+    await write(
+      '.promptscript/project.prs',
+      '@meta { id: "t" syntax: "1.0.0" }\n@identity { """You are a tester.""" }\n' +
+        '@skills {\n  alpha: {}\n  @use ./phase\n}\n'
+    );
+    await write(UNIVERSAL, SOURCE);
+    const error = vi.mocked(console.error);
+    error.mockClear();
+
+    const codes = [await compile(), await compile({ force: true })];
+
+    expect(codes).toEqual([1, 1]);
+    expect(await read(UNIVERSAL)).toBe(SOURCE);
+    expect(error.mock.calls.join('\n')).toContain('the phases of an inline @use');
+  });
+
   it.each(['\n', '\r\n'])(
     'compiles over the SKILL.md it was read from when the append is empty: %j',
     async (lineEnding) => {

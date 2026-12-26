@@ -5,6 +5,7 @@ import { lstat, open, readFile, readdir, readlink, realpath } from 'node:fs/prom
 import { basename, dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { getGitCommand } from './git-executable.js';
+import { absolutePathEnvironment } from './git-environment.js';
 import { isInsideCachePath } from './reference-hasher.js';
 import { assertSafeRepoUrl, redactRepoUrl, shownRefusedUrl } from './git-url-utils.js';
 import { lockRepositoryUrl } from './lock-credentials.js';
@@ -102,7 +103,7 @@ async function readGitBooleanConfig(
       ['config', '--no-includes', '--file', filePath, '--bool', '--get', key],
       {
         env: {
-          PATH: process.env['PATH'],
+          ...absolutePathEnvironment({ PATH: process.env['PATH'] }),
           GIT_CONFIG_GLOBAL: NULL_DEVICE,
           GIT_CONFIG_NOSYSTEM: '1',
         },
@@ -638,7 +639,7 @@ export async function verifyGitRepositoryCheckout(
     // Absolute, because Git reads them relative to the folder of `-C`
     args: [`--git-dir=${resolve(gitDir)}`, `--work-tree=${resolve(directory)}`],
     env: {
-      PATH: process.env['PATH'],
+      ...absolutePathEnvironment({ PATH: process.env['PATH'] }),
       GIT_CONFIG_GLOBAL: NULL_DEVICE,
       GIT_CONFIG_NOSYSTEM: '1',
       GIT_CONFIG_COUNT: '1',
