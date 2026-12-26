@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { LATEST_SYNTAX_VERSION } from '@promptscript/core';
 import { usePlaygroundStore, selectShowFileTree } from '../store';
 import { useFileActions } from '../hooks/useFileActions';
 import type { FileProvider } from '../providers/file-provider';
@@ -48,7 +49,9 @@ export function FileTabs({ provider }: FileTabsProps = {}) {
     // Only add @meta boilerplate for the first file (entry point)
     const isFirstFile = files.length === 0;
     const id = name.replace(/^.*\//, '').replace('.prs', '');
-    const content = isFirstFile ? '@meta {\n  id: "' + id + '"\n  syntax: "1.0.0"\n}\n' : '';
+    const content = isFirstFile
+      ? `@meta {\n  id: "${id}"\n  syntax: "${LATEST_SYNTAX_VERSION}"\n}\n`
+      : '';
     addFile(name, content);
   };
 

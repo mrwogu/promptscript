@@ -51,6 +51,11 @@ asks first. A shared link opens and compiles its entry file.
 The page says when an example id is unknown, when a link cannot be read, and which settings of
 a link it ignored.
 
+## Completion
+
+Type `@` to get the directives. The blocks come from `BLOCK_TYPES` of core, so a new block needs a
+snippet before the package typechecks, and a spec compiles each snippet.
+
 ## Page Meta
 
 The agent count in `index.html` comes from the target catalog at build time. The deploy workflow
