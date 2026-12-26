@@ -140,6 +140,75 @@ describe('Host header check', () => {
   });
 });
 
+describe('CORS preflight', () => {
+  const ALLOWED = 'https://getpromptscript.dev';
+
+  async function preflight(
+    method: string,
+    options: Partial<ServerOptions> = {},
+    headers: Record<string, string> = {}
+  ): Promise<{ status: number; origin: unknown; methods: string[]; bodyHeader: unknown }> {
+    server = await createServer({ ...serverOptions('127.0.0.1'), ...options });
+    const res = await server.inject({
+      method: 'OPTIONS',
+      url: '/api/files/.promptscript/test.prs',
+      headers: {
+        host: 'localhost:3000',
+        origin: ALLOWED,
+        'access-control-request-method': method,
+        'access-control-request-headers': 'content-type',
+        ...headers,
+      },
+    });
+    return {
+      status: res.statusCode,
+      origin: res.headers['access-control-allow-origin'],
+      methods: String(res.headers['access-control-allow-methods'] ?? '').split(/,\s*/),
+      bodyHeader: res.headers['access-control-allow-headers'],
+    };
+  }
+
+  it.each(['PUT', 'DELETE', 'POST'])(
+    'allows %s with JSON from the allowed origin',
+    async (method) => {
+      const res = await preflight(method);
+
+      expect(res.status).toBe(204);
+      expect(res.origin).toBe(ALLOWED);
+      expect(res.methods).toContain(method);
+      expect(res.bodyHeader).toBe('content-type');
+    }
+  );
+
+  it.each(['PUT', 'DELETE'])('does not allow another origin for %s', async (method) => {
+    const res = await preflight(method, {}, { origin: 'https://evil.example' });
+
+    // The browser compares this with the origin of the page and blocks the request.
+    expect(res.origin).not.toBe('https://evil.example');
+    expect(res.origin).not.toBe('*');
+  });
+
+  it.each(['PUT', 'DELETE', 'POST'])('does not allow %s in read-only mode', async (method) => {
+    const res = await preflight(method, { readOnly: true });
+
+    expect(res.methods).toEqual(['GET', 'HEAD']);
+  });
+
+  it.each(['PUT', 'DELETE'])('allows %s from every origin with "*"', async (method) => {
+    const res = await preflight(method, { corsOrigin: '*' }, { origin: 'https://other.example' });
+
+    expect(res.origin).toBe('*');
+    expect(res.methods).toContain(method);
+  });
+
+  it.each(['PUT', 'DELETE'])('refuses %s for a foreign Host header', async (method) => {
+    const res = await preflight(method, { corsOrigin: '*' }, { host: 'evil.example:3000' });
+
+    expect(res.status).toBe(403);
+    expect(res.origin).toBeUndefined();
+  });
+});
+
 describe('refused Host log', () => {
   let warnings: string[];
 
