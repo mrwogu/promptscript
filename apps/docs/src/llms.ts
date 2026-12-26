@@ -112,7 +112,7 @@ function convertCards(body: string, pageId: string): string {
       return `- [${title}](${target})${suffix}`;
     }
   );
-  for (const block of ['init-demo', 'formatter-tiers']) result = dropDiv(result, block);
+  result = dropDiv(result, 'formatter-tiers');
   return result
     .replaceAll(
       /^(?:<div class="(?:ref-list|formatter-cards)">|<\/div>|<!-- prettier-ignore -->)$\n?/gm,

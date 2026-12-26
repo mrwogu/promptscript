@@ -99,7 +99,7 @@
 
 /* Custom HTML blocks ported from MkDocs set their own spacing. Cancel the
    Starlight flow margin between siblings; class rules still win. */
-:where(.home-page, .ref-list, .formatter-cards, .formatter-tiers, .init-demo__wrapper) * + * {
+:where(.home-page, .ref-list, .formatter-cards, .formatter-tiers) * + * {
   margin-top: 0;
 }
 .home-code-window pre {
