@@ -54,6 +54,8 @@ describe('the shared merge rules of a skill', () => {
       // A text in quotes and a map of an author stay values of their own.
       'Grep',
       { type: 'TextContent', value: 'Grep' },
+      { type: 'TextContent', value: 'Grep', loc: null },
+      { type: 'TextContent', value: 'Grep', loc: {} },
       { value: 'Grep', loc },
       { value: 'Grep', loc: other },
     ];
