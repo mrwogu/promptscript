@@ -11,6 +11,7 @@ const LEFTOVER_AGE_MS = 24 * 60 * 60 * 1000;
 const SWAP_DELAYS_MS = [50, 100, 200, 300, 400];
 const CHECK_ATTEMPTS = 10;
 const CHECK_DELAY_MS = 200;
+const READ_ATTEMPTS = 3;
 
 /** Tells the folder from another one with the same path; `undefined` when there is none. */
 async function folderIdentity(path: string): Promise<string | undefined> {
@@ -47,6 +48,43 @@ async function isReplacedByOther(
     const current = await folderIdentity(target);
     if (check === CHECK_ATTEMPTS || !current || current === before) return false;
     await delay(CHECK_DELAY_MS);
+  }
+}
+
+/**
+ * Read from a folder which another run can replace at any time. During the swap there is no
+ * folder, and after it the replaced one is deleted. So an answer, also an error, counts only
+ * when the same folder was there before and after the read. Else the folder is located again.
+ *
+ * @param locate - Makes sure that the folder is there, and returns its path
+ * @param read - Reads from the folder
+ * @param mustSettle - Fail when the folder is missing or replaced at the last try too, for an
+ *   answer which is wrong for another folder. Else the last answer counts.
+ */
+export async function readReplaceable<T>(
+  locate: () => Promise<string>,
+  read: (folder: string) => Promise<T>,
+  mustSettle = false
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    const folder = await locate();
+    const before = await folderIdentity(folder);
+    const isSettled = async (): Promise<boolean> =>
+      before !== undefined && (await folderIdentity(folder)) === before;
+    const isLast = attempt === READ_ATTEMPTS;
+    let answer: T;
+    try {
+      answer = await read(folder);
+    } catch (error) {
+      if (isLast || (await isSettled())) throw error;
+      continue;
+    }
+    if ((isLast && !mustSettle) || (await isSettled())) return answer;
+    if (isLast) {
+      throw new Error(
+        `The cached repository is missing, or other commands replace it: ${folder}. Try again.`
+      );
+    }
   }
 }
 

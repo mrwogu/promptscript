@@ -101,6 +101,8 @@ export {
   type CacheEntry,
 } from './git-cache-manager.js';
 
+export { readReplaceable } from './checkout-swap.js';
+
 // Registry cache (hierarchical, for semver tag resolution)
 export { RegistryCache } from './registry-cache.js';
 
