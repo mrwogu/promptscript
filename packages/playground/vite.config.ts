@@ -4,10 +4,16 @@ import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { nxReadySignal } from '@nx/vite/plugins/nx-ready-signal.plugin';
+// The config is loaded before any package is built, so it reads the source of core
+// eslint-disable-next-line @nx/enforce-module-boundaries
+import { TARGET_DEFINITIONS, isPromptTarget } from '../core/src/target-catalog.js';
 
 // Read version from CLI package.json (source of truth for releases)
 const cliPackagePath = resolve(__dirname, '../cli/package.json');
 const cliPackage = JSON.parse(readFileSync(cliPackagePath, 'utf-8')) as { version: string };
+
+// The page meta names the number of agents, so it follows the target catalog
+const codingTargets = Object.keys(TARGET_DEFINITIONS).filter((name) => !isPromptTarget(name));
 
 const fsShim = resolve(__dirname, '../browser-compiler/src/shims/fs.ts');
 const pathShim = resolve(__dirname, '../browser-compiler/src/shims/path.ts');
@@ -16,7 +22,15 @@ export default defineConfig(({ mode }) => ({
   root: __dirname,
   base: './',
   cacheDir: '../../node_modules/.vite/packages/playground',
-  plugins: [react(), nxReadySignal()],
+  plugins: [
+    react(),
+    nxReadySignal(),
+    {
+      name: 'page-meta',
+      transformIndexHtml: (html: string) =>
+        html.replaceAll('%CODING_TARGETS%', String(codingTargets.length)),
+    },
+  ],
   define: {
     __APP_VERSION__: JSON.stringify(cliPackage.version),
   },
