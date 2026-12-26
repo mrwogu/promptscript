@@ -148,9 +148,12 @@ function evalTable(): string {
   ].join('\n');
 }
 
-/** The rows of the page, without the padding which Prettier adds. */
-function unpadded(page: string): Set<string> {
-  return new Set(page.split('\n').map((line) => line.replace(/ *\| */g, '|')));
+/** A table row without the padding which Prettier adds. */
+function unpad(row: string): string {
+  return row
+    .split('|')
+    .map((cell) => cell.trim())
+    .join('|');
 }
 
 function insert(page: string, code: string, fact: string): string {
@@ -182,10 +185,10 @@ function entryProblem(code: string, fact: string, body: string | undefined): str
 }
 
 function evalProblems(page: string): string[] {
-  const rows = unpadded(page);
+  const rows = new Set(page.split('\n').map(unpad));
   const evals = evalCodes();
   const missing = [...evals]
-    .filter(([code, meaning]) => !rows.has(evalRow(code, meaning).replace(/ *\| */g, '|')))
+    .filter(([code, meaning]) => !rows.has(unpad(evalRow(code, meaning))))
     .map(([code]) => `${code}: no row with the doc comment of ${EVAL_FILE}`);
   const gone = [...page.matchAll(/^\| <a id="ps\d+"><\/a>(PS\d+) /gm)]
     .filter(([, code = '']) => !evals.has(code))
@@ -238,7 +241,8 @@ if (process.argv.includes('--write')) {
     if (code in NOT_SHOWN) continue;
     page = page.includes(`\n### ${code}\n`) ? withFact(page, code, fact) : insert(page, code, fact);
   }
-  writeFileSync(PAGE, `${page.split(`\n${EVAL_HEADING}\n`)[0]!.trimEnd()}\n\n${evalTable()}`);
+  const [entries = ''] = page.split(`\n${EVAL_HEADING}\n`);
+  writeFileSync(PAGE, `${entries.trimEnd()}\n\n${evalTable()}`);
   page = readFileSync(PAGE, 'utf8');
 }
 
