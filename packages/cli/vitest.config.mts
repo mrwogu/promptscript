@@ -14,6 +14,8 @@ const INTEGRATION_SPECS = [
   // A real compile, of a temp project or of the fixtures
   'src/__tests__/application-prompt-examples.spec.ts',
   'src/__tests__/application-prompts-guide.spec.ts',
+  'src/__tests__/compile-config-target.spec.ts',
+  'src/__tests__/explain-command.spec.ts',
   'src/__tests__/init-migrate-e2e.spec.ts',
   'src/__tests__/policy-engine-guide.spec.ts',
   'src/__tests__/prompt-bundle-parity.spec.ts',
@@ -28,6 +30,7 @@ const INTEGRATION_SPECS = [
   'src/__tests__/update-check-smoke.spec.ts',
   'src/commands/approve/approve.spec.ts',
   'src/commands/approve/records.spec.ts',
+  'src/commands/release/git.spec.ts',
   'src/commands/release/release-commands.spec.ts',
   'src/utils/__tests__/managed-output-worker-path.spec.ts',
   // The whole command graph on a cold import
