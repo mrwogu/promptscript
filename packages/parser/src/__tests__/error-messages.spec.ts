@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createTokenInstance } from 'chevrotain';
-import { describeParseErrors, errorMessages } from '../grammar/error-messages.js';
+import { describeParseErrors, errorMessages, visible } from '../grammar/error-messages.js';
 import { tokenize } from '../lexer/lexer.js';
 import { Identifier, Question } from '../lexer/tokens.js';
 import { parse } from '../parse.js';
@@ -376,5 +376,9 @@ describe('messages of parse errors', () => {
 
     expect(result.errors).toEqual([]);
     expect(result.ast).toMatchSnapshot();
+  });
+
+  it('writes control and format characters as escapes', () => {
+    expect(visible('a\u0007b\u202Ec')).toBe('a\\u0007b\\u202ec');
   });
 });
