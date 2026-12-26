@@ -42,6 +42,15 @@ language. The file tree shows when there is more than one file. Rename and delet
 a deleted file has an Undo button. On a connected `prs serve` the change goes to disk, and delete
 asks first. A shared link opens and compiles its entry file.
 
+## Links
+
+- `?e=<id>` opens a gallery example, for example `?e=skill-composition`.
+- `?s=<state>` opens a shared link. The Share button makes it.
+- `f=<target>` selects the output tab.
+
+The page says when an example id is unknown, when a link cannot be read, and which settings of
+a link it ignored.
+
 ## Tech Stack
 
 - [React](https://react.dev/) 19

@@ -1974,11 +1974,17 @@ const COMPLEXITY_LABELS = {
   advanced: 'Advanced',
 };
 
+/** Put the files and settings of an example into the editor. */
+export function applyExample(example: Example): void {
+  const { setFiles, setEnvVars, setTargetEnabled } = usePlaygroundStore.getState();
+  setFiles(example.files);
+  // Set env vars if the example has them, otherwise clear them
+  setEnvVars(example.envVars ?? {});
+  for (const target of example.targets ?? []) setTargetEnabled(target, true);
+}
+
 export function ExampleGallery() {
-  const setFiles = usePlaygroundStore((s) => s.setFiles);
   const setShowExamples = usePlaygroundStore((s) => s.setShowExamples);
-  const setEnvVars = usePlaygroundStore((s) => s.setEnvVars);
-  const setTargetEnabled = usePlaygroundStore((s) => s.setTargetEnabled);
   const modalRef = useRef<HTMLDivElement>(null);
 
   useFocusTrap(modalRef, true);
@@ -1992,10 +1998,7 @@ export function ExampleGallery() {
   }, [setShowExamples]);
 
   const loadExample = (example: Example) => {
-    setFiles(example.files);
-    // Set env vars if the example has them, otherwise clear them
-    setEnvVars(example.envVars ?? {});
-    for (const target of example.targets ?? []) setTargetEnabled(target, true);
+    applyExample(example);
     setShowExamples(false);
   };
 

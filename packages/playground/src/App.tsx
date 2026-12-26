@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Header } from './components/Header';
 import { ConnectionBar } from './components/ConnectionBar';
+import { NoticeBar } from './components/NoticeBar';
 import { FileTabs } from './components/FileTabs';
 import { FileTree } from './components/FileTree';
 import { Editor } from './components/Editor';
@@ -146,6 +147,7 @@ function PlaygroundLayout() {
         onConnect={connect}
         onDisconnect={handleDisconnect}
       />
+      <NoticeBar />
 
       {/* Mobile overlay */}
       {showMobileBanner && (

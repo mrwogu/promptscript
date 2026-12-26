@@ -1,27 +1,25 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { act, renderHook } from '@testing-library/react';
-import { compile } from '@promptscript/browser-compiler';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import LZString from 'lz-string';
 import { useUrlState } from '../useUrlState';
-import { useCompiler } from '../useCompiler';
-import { usePlaygroundStore } from '../../store';
-import { decodeState, encodeState } from '../../utils/share';
+import { NoticeBar } from '../../components/NoticeBar';
+import { EXAMPLES } from '../../components/ExampleGallery';
+import { DEFAULT_CONFIG, usePlaygroundStore } from '../../store';
 
-vi.mock('@promptscript/browser-compiler', () => ({
-  compile: vi.fn().mockResolvedValue({
-    success: true,
-    outputs: new Map(),
-    errors: [],
-    warnings: [],
-    stats: { resolveTime: 0, validateTime: 0, formatTime: 0, totalTime: 0 },
-  }),
-}));
+const FILES = [{ path: 'project.prs', content: '@meta { id: "shared" }' }];
 
-const FILES = [
-  { path: 'project.prs', content: 'one' },
-  { path: 'service.prs', content: 'two' },
-];
+function open(query: string): void {
+  window.history.replaceState(null, '', `/${query}`);
+  renderHook(() => useUrlState());
+}
 
-describe('useUrlState entry file', () => {
+function link(state: object): string {
+  return `?s=${LZString.compressToEncodedURIComponent(JSON.stringify(state))}`;
+}
+
+describe('useUrlState', () => {
   const initial = usePlaygroundStore.getState();
 
   beforeEach(() => {
@@ -34,27 +32,111 @@ describe('useUrlState entry file', () => {
     window.history.replaceState(null, '', '/');
   });
 
-  it('opens and compiles the entry file of a shared link and keeps it in the link', async () => {
-    window.history.replaceState(null, '', `/?s=${encodeState(FILES, undefined, 'service.prs')}`);
+  it('loads the example of ?e=', () => {
+    open('?e=support-refund-reply&f=claude');
 
-    renderHook(() => {
-      useUrlState();
-      useCompiler();
-    });
-    await act(() => vi.advanceTimersByTimeAsync(1000));
-
-    expect(usePlaygroundStore.getState().activeFile).toBe('service.prs');
-    expect(vi.mocked(compile).mock.lastCall?.[1]).toBe('service.prs');
-    const saved = new URL(window.location.href).searchParams.get('s');
-    expect(decodeState(saved!)?.entry).toBe('service.prs');
+    const state = usePlaygroundStore.getState();
+    const example = EXAMPLES.find((candidate) => candidate.id === 'support-refund-reply');
+    expect(state.files).toEqual(example?.files);
+    expect(state.config.targets['bundle'].enabled).toBe(true);
+    expect(state.activeFormatter).toBe('claude');
+    expect(state.notice).toBeNull();
   });
 
-  it('leaves the choice to the compiler when the link names its first file', async () => {
-    window.history.replaceState(null, '', `/?s=${encodeState(FILES)}`);
+  it('knows every example which the docs link to', () => {
+    const docs = join(__dirname, '../../../../../docs');
+    const ids = readdirSync(docs, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith('.md'))
+      .flatMap((entry) => [
+        ...readFileSync(join(entry.parentPath, entry.name), 'utf8').matchAll(
+          /playground\/\?e=([\w-]+)/g
+        ),
+      ])
+      .map((match) => match[1]);
 
-    renderHook(() => useUrlState());
+    expect(ids.length).toBeGreaterThan(0);
+    expect(EXAMPLES.map((example) => example.id)).toEqual(expect.arrayContaining(ids));
+  });
 
-    expect(usePlaygroundStore.getState().entryFile).toBeNull();
-    expect(usePlaygroundStore.getState().activeFile).toBe('project.prs');
+  it('says when the example id is unknown', () => {
+    open('?e=no-such-example');
+
+    const state = usePlaygroundStore.getState();
+    expect(state.files).toEqual(initial.files);
+    expect(state.notice).toContain('There is no example "no-such-example"');
+  });
+
+  it('drops unknown targets and wrong values and keeps the address in sync', () => {
+    open(
+      link({
+        files: FILES,
+        formatter: 'gone',
+        version: '1',
+        config: {
+          targets: {
+            gone: { enabled: true },
+            github: { enabled: 'yes', version: 'none' },
+            claude: { enabled: false },
+          },
+          formatting: { tabWidth: 8, printWidth: 100 },
+          envVars: { GOOD: 'x', BAD: 1 },
+          extra: true,
+        },
+      })
+    );
+
+    const { config, files, notice } = usePlaygroundStore.getState();
+    expect(files).toEqual(FILES);
+    expect(config.targets).not.toHaveProperty('gone');
+    expect(config.targets['github']).toEqual(DEFAULT_CONFIG.targets['github']);
+    expect(config.targets['claude'].enabled).toBe(false);
+    expect(config.formatting).toEqual({ ...DEFAULT_CONFIG.formatting, printWidth: 100 });
+    expect(config.envVars).toEqual({ GOOD: 'x' });
+    for (const name of [
+      'targets.gone',
+      'targets.github.enabled',
+      'targets.github.version',
+      'formatting.tabWidth',
+      'envVars.BAD',
+      'extra',
+      'formatter',
+    ]) {
+      expect(notice).toContain(name);
+    }
+    expect(() => act(() => vi.advanceTimersByTime(1000))).not.toThrow();
+  });
+
+  it('opens the entry file of a link which has an unknown target', () => {
+    open(
+      link({
+        files: [...FILES, { path: 'service.prs', content: 'two' }],
+        entry: 'service.prs',
+        version: '1',
+        config: { targets: { gone: { enabled: true } } },
+      })
+    );
+    act(() => vi.advanceTimersByTime(1000));
+
+    const state = usePlaygroundStore.getState();
+    expect(state.entryFile).toBe('service.prs');
+    expect(state.activeFile).toBe('service.prs');
+    expect(state.notice).toContain('targets.gone');
+  });
+
+  it('says when a shared link cannot be read', () => {
+    open('?s=broken');
+
+    const state = usePlaygroundStore.getState();
+    expect(state.files).toEqual(initial.files);
+    expect(state.notice).toContain('could not be read');
+  });
+
+  it('shows the message until it is dismissed', () => {
+    usePlaygroundStore.setState({ notice: 'Something was ignored.' });
+    render(<NoticeBar />);
+    expect(screen.getByRole('status')).toHaveTextContent('Something was ignored.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss message' }));
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
   });
 });
