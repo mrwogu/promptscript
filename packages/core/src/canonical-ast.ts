@@ -46,6 +46,7 @@ import type {
 import { TEXT_PARTS } from './types/source.js';
 import type { SyntaxFeatureUsage } from './syntax-versions.js';
 import { deepClone, itemsPartIndex } from './utils/index.js';
+import { deduplicateArray } from './utils/merge.js';
 import { isFilledMap } from './utils/items-list.js';
 import { isSourceLocation } from './utils/source-location.js';
 import { selectPresentationEntries } from './presentation.js';
@@ -1878,6 +1879,32 @@ export function contentBesideEntries(
   if (!takesEntries) return content;
   const { items, ...properties } = content.properties;
   return { ...content, properties, listItems: items as Value[] };
+}
+
+/**
+ * An `@extend` with each of its dash entries next to an `items` field once. An equal entry
+ * goes from the content and from the canonical body, so the places of the others stay theirs.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function withUniqueEntries(ext: ExtendBlock): ExtendBlock {
+  const { content, canonicalBody } = ext;
+  if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return ext;
+  const written = content.listItems ?? [];
+  const listItems = deduplicateArray(written);
+  if (listItems.length === written.length) return ext;
+
+  let kept = 0;
+  const isKept = written.map((item) => item === listItems[kept] && ++kept > 0);
+  let next = 0;
+  const entries = canonicalBody?.entries.filter(
+    (entry) => entry.type !== 'ListEntry' || isKept[next++] !== false
+  );
+  return {
+    ...ext,
+    content: { ...content, listItems },
+    ...(canonicalBody && entries ? { canonicalBody: { ...canonicalBody, entries } } : {}),
+  };
 }
 
 /**

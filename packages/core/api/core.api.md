@@ -694,6 +694,9 @@ export function dedentLines(lines: readonly string[]): string[];
 export function dedentText(text: string): string;
 
 // @internal
+export function deduplicateArray<T>(arr: readonly T[]): T[];
+
+// @internal
 export function deepClone<T>(value: T): T;
 
 // @internal
@@ -5563,6 +5566,9 @@ export function withoutResolverKeys<T extends BlockContent>(content: T): T;
 
 // @internal
 export function withoutSeals(ast: Program): Program;
+
+// @internal
+export function withUniqueEntries(ext: ExtendBlock): ExtendBlock;
 
 // @public
 export const XML_CONVENTION: OutputConvention;
