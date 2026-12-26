@@ -231,7 +231,8 @@ function describeInContext(
     if (text) return text;
   }
   // The "@" before the reported token, or the token itself
-  const header = open ? undefined : missingBlockStart(tokens, atEnd ? lastAt : index);
+  const headerAt = atEnd ? lastAt : index;
+  const header = open ? undefined : missingBlockStart(tokens, headerAt);
   if (header) return header;
   return atEnd
     ? error.message.replace('found the end of the file.', 'the file ends here.')
