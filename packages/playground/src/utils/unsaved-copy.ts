@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { selectIsUnsaved, usePlaygroundStore, type FileState } from '../store';
+import { selectIsOnlyHere, usePlaygroundStore, type FileState } from '../store';
 
 /**
  * Text which was not on the disk when a connection ended. It has its own place in the
@@ -83,28 +83,24 @@ export function setKeptProject(project: string | undefined): void {
   useKeptStore.setState({ project });
 }
 
-/** Copy every text which is not on the disk, or which a waiting save can still replace there. */
+/** Copy every text which only the page may have. */
 export function keepUnsaved(): void {
   const state = usePlaygroundStore.getState();
-  const isSent = (path: string): boolean => Object.hasOwn(state.unsent, state.fileIds[path] ?? -1);
-  add(
-    state.files.filter(({ path }) => selectIsUnsaved(path)(state) || isSent(path)).map(ofProject)
-  );
+  add(state.files.filter(({ path }) => selectIsOnlyHere(path)(state)).map(ofProject));
 }
 
-/** Copy the unsaved text of one file. */
+/** Copy the text of one file. */
 export function keepText(path: string): void {
-  const state = usePlaygroundStore.getState();
-  const file = state.files.find((other) => other.path === path);
-  if (file && selectIsUnsaved(path)(state)) add([ofProject(file)]);
+  const file = usePlaygroundStore.getState().files.find((other) => other.path === path);
+  if (file) add([ofProject(file)]);
 }
 
-/** Keep the text which is not on the disk. False when the browser cannot store it. */
+/** Keep the text which only the page may have. False when the browser cannot store it. */
 export function canKeepUnsaved(): boolean {
-  const state = usePlaygroundStore.getState();
-  if (!state.files.some((file) => selectIsUnsaved(file.path)(state))) return true;
   keepUnsaved();
-  return !useKeptStore.getState().unstored;
+  // Also text of files which are not on the page any more
+  const { kept, unstored } = useKeptStore.getState();
+  return !unstored || kept.length === 0;
 }
 
 export function discardKept(text: KeptText): void {
@@ -123,7 +119,7 @@ export function discardKept(text: KeptText): void {
 /** Put a kept text into the editor. Unsaved text which it replaces is kept in its place. */
 export function openKept(text: KeptText): void {
   const state = usePlaygroundStore.getState();
-  keepText(text.path);
+  if (selectIsOnlyHere(text.path)(state)) keepText(text.path);
   discardKept(text);
   if (!state.files.some((file) => file.path === text.path)) {
     state.addFile(text.path, text.content);

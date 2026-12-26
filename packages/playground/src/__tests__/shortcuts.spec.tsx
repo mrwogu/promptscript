@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { App } from '../App';
 import { ExampleGallery } from '../components/ExampleGallery';
-import { useKeptStore } from '../utils/unsaved-copy';
+import { discardKept, useKeptStore } from '../utils/unsaved-copy';
 import { usePlaygroundStore } from '../store';
 
 const compile = vi.fn();
@@ -126,8 +126,11 @@ describe('keyboard shortcuts', () => {
       render(<App />);
       expect(leave()).toBe(false);
 
+      // The browser did not store it, so it is still only in this page
       usePlaygroundStore.getState().setFiles([{ path: 'a.prs', content: 'other' }]);
+      expect(leave()).toBe(false);
 
+      act(() => discardKept({ path: 'a.prs', content: 'typed' }));
       expect(leave()).toBe(true);
     });
 

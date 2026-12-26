@@ -595,6 +595,17 @@ export const selectIsUnsaved =
           : f.content !== state.saved[path])
     );
 
+/**
+ * Whether the text may be nowhere else than on the page. Besides unsaved text this is one which
+ * a waiting save can replace on the disk, and an older one while the user has to choose.
+ */
+export const selectIsOnlyHere =
+  (path: string) =>
+  (state: PlaygroundState): boolean =>
+    selectIsUnsaved(path)(state) ||
+    Object.hasOwn(state.conflicts, path) ||
+    Object.hasOwn(state.unsent, state.fileIds[path] ?? -1);
+
 export const selectFilesAsMap = (state: PlaygroundState) => {
   const map: Record<string, string> = {};
   for (const file of state.files) {
