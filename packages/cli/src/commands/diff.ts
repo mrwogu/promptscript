@@ -159,9 +159,15 @@ async function compareOutput(
   const stripped = [stripMarkers(existingContent), stripMarkers(plannedContent)] as const;
   const [before, after] =
     stripped[0] === stripped[1] ? [existingContent, plannedContent] : stripped;
-  const existingLines = before.split('\n');
-  const newLines = after.split('\n');
-  printSimpleDiff(existingLines, newLines, showFull, pager);
+  // Normalize CRLF -> LF for line comparison so line-ending differences don't mark every line changed.
+  const beforeNorm = before.replace(/\r\n/g, '\n');
+  const afterNorm = after.replace(/\r\n/g, '\n');
+  if (before.includes('\r\n') !== after.includes('\r\n')) {
+    pager.write(chalk.gray('  (line endings differ: CRLF vs LF)'));
+  }
+  if (beforeNorm !== afterNorm) {
+    printSimpleDiff(beforeNorm.split('\n'), afterNorm.split('\n'), showFull, pager);
+  }
   pager.write('');
 
   return true;
