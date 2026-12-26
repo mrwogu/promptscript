@@ -108,6 +108,30 @@ describe('draftReleases', () => {
     ]);
   });
 
+  it.each([
+    ['copies rejectsSampling to each new release', true, ['10', '11']],
+    ['leaves rejectsSampling out when the last release has none', undefined, []],
+  ])('%s', (_name, rejectsSampling, expected) => {
+    const drafted = draftReleases(
+      "claude('opus', '9', {}),",
+      [candidate('opus', '10', '2026-12-01'), candidate('opus', '11', '2026-12-02')],
+      // The release before the last one has the other value
+      [
+        {
+          ...profile('opus', '8', 'claude-opus-9'),
+          rejectsSampling: rejectsSampling ? undefined : true,
+        },
+        { ...profile('opus', '9'), rejectsSampling },
+      ],
+      '2026-12-26'
+    );
+
+    const entries = drafted
+      .split("claude('opus', ")
+      .filter((text) => text.includes('rejectsSampling: true,'));
+    expect(entries.map((text) => text.slice(1, 3))).toEqual(expected);
+  });
+
   it('throws when the displaced release has no entry', () => {
     expect(() => draft([OLD, HAIKU], [candidate('opus', '10', '2026-12-01')])).toThrow(
       'no entry found for claude-opus-9'

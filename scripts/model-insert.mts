@@ -65,8 +65,34 @@ function addSuccessor(source: string, displaced: ModelProfile, successorId: stri
   return lines.join('\n');
 }
 
+/** The newest known release of the family a candidate belongs to. */
+function previousRelease(
+  { provider, family }: ModelDriftCandidate,
+  profiles: readonly ModelProfile[]
+): ModelProfile | undefined {
+  return profiles
+    .filter((profile) => profile.provider === provider && profile.family === family)
+    .sort((a, b) => compareModelVersions(a.version, b.version))
+    .at(-1);
+}
+
+/** Entry text for a candidate. OpenRouter does not say if a model rejects sampling. */
+function draftedEntry(
+  candidate: ModelDriftCandidate,
+  checkedOn: string,
+  rejectsSampling: boolean | undefined
+): string {
+  const entry = formatProfileEntry(candidate, checkedOn);
+  return rejectsSampling === undefined
+    ? entry
+    : entry.replace('{\n', `{\n    rejectsSampling: ${rejectsSampling},\n`);
+}
+
 /** A minimal profile for entries the current run drafted. */
-function draftedProfile(candidate: ModelDriftCandidate): ModelProfile {
+function draftedProfile(
+  candidate: ModelDriftCandidate,
+  rejectsSampling: boolean | undefined
+): ModelProfile {
   return {
     id: candidate.id,
     provider: candidate.provider,
@@ -77,6 +103,7 @@ function draftedProfile(candidate: ModelDriftCandidate): ModelProfile {
     aliases: [],
     status: 'current',
     targets: {},
+    rejectsSampling,
   };
 }
 
@@ -84,6 +111,7 @@ function draftedProfile(candidate: ModelDriftCandidate): ModelProfile {
  * Draft new releases into the source, each after the last entry of its
  * family. Several releases of one family form a chain of successors, so
  * they go in by version, and each displaced release counts only once.
+ * `rejectsSampling` is copied from the release before the new one.
  */
 export function draftReleases(
   source: string,
@@ -96,18 +124,19 @@ export function draftReleases(
   let drafted = source;
   for (const candidate of byVersion) {
     const { provider, family, id } = candidate;
+    const rejectsSampling = previousRelease(candidate, known)?.rejectsSampling;
     drafted = insertFamilyEntry(
       drafted,
       provider,
       family,
-      formatProfileEntry(candidate, checkedOn)
+      draftedEntry(candidate, checkedOn, rejectsSampling)
     );
     const displaced = displacedProfile(candidate, known);
     if (displaced !== undefined) {
       drafted = addSuccessor(drafted, displaced, id);
       known = known.filter((profile) => profile !== displaced);
     }
-    known.push(draftedProfile(candidate));
+    known.push(draftedProfile(candidate, rejectsSampling));
   }
   return drafted;
 }

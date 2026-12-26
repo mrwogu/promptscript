@@ -78,6 +78,8 @@ function apply(report: ModelDriftReport): void {
   console.log('- Verify retirement dates and statuses; OpenRouter rarely carries them.');
   console.log('- Verify the drafted pricing against the provider pricing page; a');
   console.log('  changed price on an existing entry is updated by hand, never by this job.');
+  console.log('- Verify rejectsSampling on the provider page; the draft copies it from');
+  console.log('  the release before, and a new model can differ.');
   console.log('- Check successors across families and floating aliases');
   console.log('  (opus, sonnet, haiku, fable), then sweep the docs, run');
   console.log('  pnpm docs:validate --update-outputs, ./scripts/sync-skill.sh, and');
