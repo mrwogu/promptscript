@@ -75,6 +75,25 @@ describe('a value which both files have keeps the line of the local file', () =>
   });
 
   it.each([
+    ['a list of texts', 'list: ["""both"""]'],
+    ['a nested list of texts', 'n: { list: ["""both"""] }'],
+    ['a list of maps with a text', 'list: [{ k: """both""" }]'],
+  ])('once in %s', async (_name, field) => {
+    const block = `@standards {\n${field}\n}\n`;
+
+    for (const syntax of SYNTAXES) {
+      for (const statement of ['@use ./base', '@inherit ./base']) {
+        const files = { 'base.prs': block };
+        const after = await places({ ...files, 'project.prs': `${block}${statement}\n` }, syntax);
+        const before = await places({ ...files, 'project.prs': `${statement}\n${block}` }, syntax);
+
+        expect(after).toEqual(['both project.prs:3']);
+        expect(before).toEqual(['both project.prs:4']);
+      }
+    }
+  });
+
+  it.each([
     ['a plain value', 'k: "both"'],
     ['a text', 'k: """both"""'],
     ['a nested value', 'k: { deep: { k: "both" } }'],
@@ -173,5 +192,61 @@ describe('a value which both files have keeps the line of the local file', () =>
         'written project.prs:5',
       ]);
     }
+  });
+});
+
+describe('the entries of a list which ends with a text have their own places', () => {
+  /** The place of each element of `standards.list`, with the file and line of its history. */
+  async function sources(files: Record<string, string>): Promise<string[]> {
+    const root = mkdtempSync(join(tmpdir(), 'promptscript-equal-entry-'));
+    directories.push(root);
+    for (const [name, content] of Object.entries(files)) {
+      writeFileSync(join(root, name), `@meta { id: "t" syntax: "1.6.0" }\n${content}`);
+    }
+    const resolver = new Resolver({ registryPath: root, projectRoot: root, localPath: root });
+    const { provenance, errors } = await resolver.resolve(join(root, 'project.prs'));
+    expect(errors).toEqual([]);
+    return provenance!.entries
+      .filter((entry) => entry.path.startsWith('standards.list['))
+      .map(({ path, source }) => `${path} ${basename(source.file)}:${source.line}`)
+      .sort((a, b) => a.localeCompare(b));
+  }
+
+  const list = (...texts: string[]): string =>
+    `@standards {\nlist: [\n${texts.map((text) => `"""${text}"""`).join(',\n')}\n]\n}\n`;
+
+  it.each(['@use ./base', '@inherit ./base'])('after %s', async (statement) => {
+    const files = { 'base.prs': list('a'), 'project.prs': `${statement}\n${list('b', 'a')}` };
+
+    expect(await sources(files)).toEqual([
+      'standards.list[0] project.prs:6',
+      'standards.list[1] project.prs:5',
+    ]);
+  });
+
+  it('after two imports', async () => {
+    const files = {
+      'one.prs': list('a', 'b'),
+      'two.prs': list('b'),
+      'project.prs': '@use ./one\n@use ./two\n',
+    };
+
+    expect(await sources(files)).toEqual([
+      'standards.list[0] two.prs:4',
+      'standards.list[1] one.prs:4',
+    ]);
+  });
+
+  it('after an @extend', async () => {
+    const files = {
+      'base.prs': list('a'),
+      'project.prs': `@inherit ./base\n@extend standards.list {\n- "b"\n}\n@extend standards {\nlist: ["""a""", """c"""]\n}\n`,
+    };
+
+    expect(await sources(files)).toEqual([
+      'standards.list[0] project.prs:7',
+      'standards.list[1] project.prs:4',
+      'standards.list[2] project.prs:7',
+    ]);
   });
 });
