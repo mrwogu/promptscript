@@ -432,7 +432,7 @@ export class GitRegistry implements Registry {
       if (!existsSync(filePath)) {
         throw new FileNotFoundError(path);
       }
-      return fs.readFile(filePath, 'utf-8');
+      return await fs.readFile(filePath, 'utf-8');
     });
   }
 
@@ -447,8 +447,8 @@ export class GitRegistry implements Registry {
       const { path: basePath, version } = parseVersionedPath(path);
       const ref = version ?? this.defaultRef;
 
-      return await this.readCheckout(ref, async (repoPath) =>
-        existsSync(this.resolveFilePath(repoPath, basePath))
+      return await this.readCheckout(ref, (repoPath) =>
+        Promise.resolve(existsSync(this.resolveFilePath(repoPath, basePath)))
       );
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
