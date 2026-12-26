@@ -1747,13 +1747,13 @@ Defines portable plugin bundles that group skills, hooks, and MCP servers. Requi
 </a>
 <!-- playground-link-end -->
 
-| Field         | Required | Type     | Description                     |
-| ------------- | -------- | -------- | ------------------------------- |
-| `description` | No       | string   | Plugin description              |
-| `version`     | No       | string   | Semantic version (e.g. `1.0.0`) |
-| `skills`      | No       | string[] | Referenced skill names          |
-| `hooks`       | No       | string[] | Referenced hook IDs             |
-| `mcpServers`  | No       | string[] | Referenced MCP server names     |
+| Field         | Required | Type     | Description                               |
+| ------------- | -------- | -------- | ----------------------------------------- |
+| `description` | No       | string   | Plugin description                        |
+| `version`     | No       | string   | Semantic version, quoted (e.g. `"1.0.0"`) |
+| `skills`      | No       | string[] | Referenced skill names                    |
+| `hooks`       | No       | string[] | Referenced hook IDs                       |
+| `mcpServers`  | No       | string[] | Referenced MCP server names               |
 
 Marketplace publishing and installation are outside the compiler scope.
 
