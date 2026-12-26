@@ -12,6 +12,7 @@ import {
   copyShareUrl,
   getExampleIdFromUrl,
   mergeConfigWithDefaults,
+  type ShareableState,
 } from '../utils/share';
 
 function getServerParam(): string | null {
@@ -26,10 +27,11 @@ export function useShare() {
   const files = usePlaygroundStore((s) => s.files);
   const activeFormatter = usePlaygroundStore((s) => s.activeFormatter);
   const config = usePlaygroundStore((s) => s.config);
+  const entryFile = usePlaygroundStore((s) => s.entryFile);
 
   return useCallback(
-    () => copyShareUrl(files, activeFormatter, undefined, config),
-    [files, activeFormatter, config]
+    () => copyShareUrl(files, activeFormatter, entryFile ?? undefined, config),
+    [files, activeFormatter, entryFile, config]
   );
 }
 
@@ -46,6 +48,13 @@ function loadExample(id: string): boolean {
   return true;
 }
 
+/** Every link names its first file by default, so that one is a choice only when marked. */
+function openEntry({ files, entry, chosen }: ShareableState): void {
+  if ((chosen === true || entry !== files[0]?.path) && files.some((f) => f.path === entry)) {
+    usePlaygroundStore.getState().setEntryFile(entry!);
+  }
+}
+
 /** Load the state of `?s=`. Returns what the user should know about it. */
 function loadSharedState(): string[] {
   const { setFiles, setActiveFormatter, setConfig } = usePlaygroundStore.getState();
@@ -57,6 +66,7 @@ function loadSharedState(): string[] {
   }
 
   setFiles(state.files);
+  openEntry(state);
   if (state.formatter) {
     setActiveFormatter(state.formatter);
   }
@@ -92,6 +102,7 @@ export function useUrlState() {
   const files = usePlaygroundStore((s) => s.files);
   const activeFormatter = usePlaygroundStore((s) => s.activeFormatter);
   const config = usePlaygroundStore((s) => s.config);
+  const entryFile = usePlaygroundStore((s) => s.entryFile);
 
   const [serverParam, setServerParam] = useState(getServerParam);
   const initialLoadRef = useRef(false);
@@ -117,7 +128,7 @@ export function useUrlState() {
     }
 
     debounceRef.current = setTimeout(() => {
-      updateUrlState(files, activeFormatter, undefined, config);
+      updateUrlState(files, activeFormatter, entryFile ?? undefined, config);
     }, 1000);
 
     return () => {
@@ -125,7 +136,7 @@ export function useUrlState() {
         clearTimeout(debounceRef.current);
       }
     };
-  }, [files, activeFormatter, config]);
+  }, [files, activeFormatter, entryFile, config]);
 
   const clearServerParam = useCallback(() => {
     setServerParam(null);
