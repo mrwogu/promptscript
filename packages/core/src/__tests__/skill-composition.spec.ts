@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { ResolveError } from '../errors/index.js';
 import {
   composeSkill,
+  composeSkills,
   phaseContextBlocks,
   rejectUnfilledTemplates,
   type ResolvedPhase,
 } from '../skill-composition.js';
-import type { Block, Program, SourceLocation, Value } from '../types/index.js';
+import type { Block, ObjectContent, Program, SourceLocation, Value } from '../types/index.js';
 
 const loc: SourceLocation = { file: 'ph.prs', line: 1, column: 1 };
 const block = (name: string, content: object): Block =>
@@ -127,5 +128,36 @@ describe('composeSkill', () => {
     const large = phase({ skillContent: 'x'.repeat(256 * 1024) });
 
     expect(() => composeSkill({}, [large], 'project.prs', skills)).toThrow(ResolveError);
+  });
+});
+
+describe('composeSkills', () => {
+  const content = {
+    type: 'ObjectContent',
+    properties: { a: { content: 'A' }, b: {}, text: 'T', list: ['L'], none: null },
+    inlineUses: [],
+    loc,
+  } as ObjectContent;
+
+  it.each<[string, Set<string> | undefined, string[]]>([
+    ['every skill', undefined, ['a', 'b']],
+    ['the named skills', new Set(['b', 'text']), ['b']],
+    ['no skill', new Set(), []],
+  ])('should compose %s and remove the inline uses', (_name, names, expected) => {
+    const source = skills.block;
+
+    const composed = composeSkills(source, content, names, (skill, { name, block }) => ({
+      ...skill,
+      by: block === source ? name : '',
+    }));
+
+    const added = Object.fromEntries(
+      expected.map((name) => [name, { ...(content.properties[name] as object), by: name }])
+    );
+    expect(composed).toEqual({
+      ...content,
+      properties: { ...content.properties, ...added },
+      inlineUses: undefined,
+    });
   });
 });
