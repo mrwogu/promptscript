@@ -5,11 +5,13 @@ import { parse } from '@promptscript/parser';
 import {
   detectContentType,
   FileLoader,
+  isInsideCachePath,
   parseRegistryMarker,
   redactRepoUrl,
   redactUrl,
 } from '@promptscript/resolver';
 import {
+  blockBodyToContent,
   ParseError,
   ResolveError,
   type PathReference,
@@ -50,6 +52,8 @@ export interface ScanOptions {
   deduplicate?: boolean;
   /** Include source file and line metadata in results */
   includeLocations?: boolean;
+  /** Files below this folder are not scanned */
+  skipFolder?: string;
 }
 
 /**
@@ -61,7 +65,8 @@ export interface ScanOptions {
  * imports (e.g. `@company/guards` when a registries config is provided).
  *
  * The scanner does NOT recurse into remote imports — only local files are
- * followed.
+ * followed. `prs lock` pins the imports of registry files while it resolves
+ * the references.
  *
  * @param entryPath - Absolute path to the entry `.prs` file
  * @param options - Scan options (localPath, registries)
@@ -112,6 +117,7 @@ export async function collectRemoteImports(
   }
 
   async function scanLocalReference(resolved: string): Promise<void> {
+    if (options.skipFolder && isInsideCachePath(resolved, options.skipFolder)) return;
     if (!resolved.endsWith('.prs') && !resolved.endsWith('.md')) {
       return;
     }
@@ -182,10 +188,20 @@ export async function collectRemoteImports(
     }
     if (!ast) return;
 
-    const inlineUses = ast.blocks.flatMap((block) =>
-      block.name === 'skills' &&
-      (block.content.type === 'ObjectContent' || block.content.type === 'MixedContent')
-        ? (block.content.inlineUses ?? [])
+    const skillContents = [
+      ...ast.blocks.filter((block) => block.name === 'skills').map((block) => block.content),
+      ...ast.extends
+        .filter(({ targetPath }) => targetPath === 'skills' || targetPath.startsWith('skills.'))
+        .map((extension) => extension.content),
+      ...(ast.overrides ?? []).flatMap(({ targetPath, replacement }) =>
+        targetPath === 'skills' && replacement.type === 'BlockReplacement'
+          ? [blockBodyToContent(replacement.body)]
+          : []
+      ),
+    ];
+    const inlineUses = skillContents.flatMap((content) =>
+      content.type === 'ObjectContent' || content.type === 'MixedContent'
+        ? (content.inlineUses ?? [])
         : []
     );
     const paths = [

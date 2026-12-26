@@ -587,12 +587,18 @@ describe('Resolver — registry marker handling', () => {
         '  syntax: "1.0.0"',
         '}',
         '',
+        '@use ./extra',
+        '',
         '@context {',
         '  """',
         '  Vendored standards',
         '  """',
         '}',
       ].join('\n')
+    );
+    await fs.writeFile(
+      join(repositoryDir, 'extra.prs'),
+      '@meta { id: "extra" syntax: "1.0.0" }\n@standards { extra: "Vendored extra" }'
     );
     const commit = await initializeVendoredGitRepository(repositoryDir);
     const integrity = await hashVendorRepository(repositoryDir);
@@ -638,7 +644,7 @@ describe('Resolver — registry marker handling', () => {
     const result = await resolver.resolve(entryPath);
 
     expect(result.errors).toHaveLength(0);
-    expect(result.ast).not.toBeNull();
+    expect(JSON.stringify(result.canonicalAst)).toContain('Vendored extra');
     expect(mockGit.clone).not.toHaveBeenCalled();
   });
 
@@ -1202,11 +1208,12 @@ describe('Resolver — registry marker handling', () => {
       registryPath: resolve(FIXTURES_DIR, 'registry'),
       localPath: tempDir,
       registries: {
-        '@acme': 'https://example.com/repo\0unexpected',
+        '@acme': 'https://example.com/repo',
       },
       cache: false,
       cacheDir: join(testCacheDir, 'malformed-marker-cache'),
     });
+    vi.spyOn(resolver.getLoader(), 'resolveRef').mockReturnValue(`${REGISTRY_MARKER_PREFIX}bad`);
 
     // Act
     const result = await resolver.resolve(prsFile);
@@ -2222,6 +2229,7 @@ describe('Resolver — registry marker handling', () => {
     const cacheDir = join(testCacheDir, 'regcache-read-only-mismatch');
     const registryCache = new RegistryCache(cacheDir);
     await registryCache.set(repoUrl, 'latest', 'b'.repeat(40));
+    await fs.mkdir(join(registryCache.getCachePath(repoUrl, 'latest'), '.git'));
     await fs.writeFile(
       join(registryCache.getCachePath(repoUrl, 'latest'), 'standards.prs'),
       '@meta { id: "stale-standards" syntax: "1.0.0" }'

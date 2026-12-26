@@ -28,6 +28,7 @@ import {
   type ResolvedAST,
   sameRepositoryUrls,
   repositoryKey,
+  findLockedReference,
 } from '@promptscript/resolver';
 import {
   Validator,
@@ -709,10 +710,24 @@ export class Compiler {
             const sourceReferences =
               registryReferencePaths.get(sourceFile) ?? new Map<string, string>();
             const relativePath = relation.replaceAll('\\', '/');
-            const referenceKey = `${referenceRoot.repoUrl}\0${relativePath}\0${referenceRoot.version}`;
-            sourceReferences.set(ref, referenceKey);
+            let lockedKey: string | undefined;
+            try {
+              lockedKey = findLockedReference(
+                this.options.resolver.lockfile,
+                referenceRoot.repoUrl,
+                relativePath,
+                referenceRoot.version
+              );
+            } catch (error) {
+              compileErrors.push({ ...this.toCompileError(error as Error), location: block.loc });
+              continue;
+            }
+            sourceReferences.set(
+              ref,
+              lockedKey ?? `${referenceRoot.repoUrl}\0${relativePath}\0${referenceRoot.version}`
+            );
             registryReferencePaths.set(sourceFile, sourceReferences);
-            if (!Object.hasOwn(this.options.resolver.lockfile.references ?? {}, referenceKey)) {
+            if (lockedKey === undefined) {
               compileErrors.push({
                 name: 'ResolveError',
                 code: 'PS2023',

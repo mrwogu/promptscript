@@ -558,7 +558,7 @@ export class AntigravityFormatter extends BaseFormatter {
         .map((line) => line.trim())
         .filter((line) => line.length > 0);
       stepLines.forEach((step, index) => {
-        const cleanStep = step.replace(/^\d+\.\s*/, '').replace(/^-\s*/, '');
+        const cleanStep = step.replace(/^\d+\.\s+/, '').replace(/^-\s*/, '');
         lines.push(`${index + 1}. ${cleanStep}`);
       });
     }
