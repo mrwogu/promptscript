@@ -439,10 +439,11 @@ describe('prs-language', () => {
 
       const mockModel = {
         getWordUntilPosition: vi.fn().mockReturnValue({
-          word: '@',
-          startColumn: 1,
+          word: '',
+          startColumn: 2,
           endColumn: 2,
         }),
+        getValueInRange: vi.fn().mockReturnValue('@'),
       };
 
       const mockPosition = {
@@ -485,6 +486,7 @@ describe('prs-language', () => {
           startColumn: 1,
           endColumn: 1,
         }),
+        getValueInRange: vi.fn().mockReturnValue(''),
       };
 
       const mockPosition = {
@@ -498,7 +500,7 @@ describe('prs-language', () => {
       const metaSuggestion = result.suggestions.find((s: { label: string }) => s.label === '@meta');
       expect(metaSuggestion).toBeDefined();
       expect(metaSuggestion.insertText).toContain('@meta');
-      expect(metaSuggestion.insertText).toContain('$1');
+      expect(metaSuggestion.insertText).toContain('${1:my-project}');
       expect(metaSuggestion.insertTextRules).toBe(4); // InsertAsSnippet
     });
 
@@ -520,6 +522,7 @@ describe('prs-language', () => {
           startColumn: 1,
           endColumn: 1,
         }),
+        getValueInRange: vi.fn().mockReturnValue(''),
       };
 
       const mockPosition = {

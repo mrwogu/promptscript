@@ -137,11 +137,11 @@ describe('cardsToMarkdown', () => {
     expect(cardsToMarkdown(body, 'guides')).toBe(body);
   });
 
-  it('drops demo terminals with all nested markup', () => {
+  it('drops the formatter tiers with all nested markup', () => {
     const body = [
       'Before.',
       '<!-- prettier-ignore -->',
-      '<div class="init-demo" id="x">',
+      '<div class="formatter-tiers" id="x">',
       '<div class="a">',
       'text',
       '</div>',

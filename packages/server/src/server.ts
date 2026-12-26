@@ -28,6 +28,8 @@ export async function createServer(options: ServerOptions): Promise<FastifyInsta
   app.addHook('onRequest', createHostGuard(options.host));
 
   await app.register(fastifyCors, {
+    // The playground sends the ETag of a file back as If-Match
+    exposedHeaders: ['ETag'],
     origin: options.corsOrigin,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'DELETE'],
   });

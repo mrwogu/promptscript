@@ -455,12 +455,12 @@ describe('CodexFormatter', () => {
 
       const result = formatter.format(program, { version: 'multifile' });
       const additional = result.additionalFiles ?? [];
-      const mcpFile = additional.find((f) => f.path === '.codex/mcp.json');
+      const mcpFile = additional.find((f) => f.path === '.codex/config.toml');
       const pluginsFile = additional.find((f) => f.path === '.codex/plugins.json');
       const workerFile = additional.find((f) => f.path === '.codex/agents/worker.toml');
 
       expect(mcpFile).toBeDefined();
-      expect(mcpFile!.content).toContain('"url": "https://example.com/mcp"');
+      expect(mcpFile!.content).toContain('url = "https://example.com/mcp"');
       expect(pluginsFile).toBeDefined();
       expect(pluginsFile!.content).toContain('"audit"');
       expect(workerFile).toBeDefined();
@@ -505,7 +505,7 @@ describe('CodexFormatter', () => {
       );
       expect(agentToml).toBeDefined();
       expect(agentToml!.content).toContain('[mcp_servers.fs]');
-      expect(agentToml!.content).toContain('command = ["node", "fs.mjs"]');
+      expect(agentToml!.content).toContain('command = "node"\nargs = ["fs.mjs"]');
     });
 
     it('should resolve agent mcpServers names against the @mcpServers block', () => {
@@ -551,7 +551,7 @@ describe('CodexFormatter', () => {
       );
       expect(agentToml).toBeDefined();
       expect(agentToml!.content).toContain('[mcp_servers.fs]');
-      expect(agentToml!.content).toContain('command = ["node", "fs.mjs"]');
+      expect(agentToml!.content).toContain('command = "node"\nargs = ["fs.mjs"]');
       // A name without a top-level definition is omitted, not faked.
       expect(agentToml!.content).not.toContain('mcp_servers.ghost');
     });

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GENERATED_MANIFEST_FILE, hashContent } from '../generated-manifest.js';
@@ -10,7 +10,8 @@ const SKILL = '.agents/skills/alpha/SKILL.md';
 
 /** A project whose universal SKILL.md is a generated copy. */
 async function projectWithCopy(): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), 'promptscript-sources-'));
+  // Discovery reports real paths, and macOS links the temp folder.
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'promptscript-sources-')));
   directories.push(root);
   await mkdir(join(root, SKILL, '..'), { recursive: true });
   await writeFile(join(root, SKILL), 'Text.\n');

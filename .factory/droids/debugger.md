@@ -1,8 +1,8 @@
 ---
-# promptscript-generated: 2026-11-03T01:18:01.325Z | source: .promptscript/project.prs | target: factory
+# promptscript-generated: 2026-12-26T06:53:18.236Z | source: .promptscript/project.prs | target: factory
 name: debugger
 description: Debugs errors, test failures, and unexpected behavior. Knows PromptScript architecture.
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 tools: ['Read', 'Edit', 'Execute', 'Grep', 'Glob']
 ---
 
