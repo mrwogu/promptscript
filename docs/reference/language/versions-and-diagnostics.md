@@ -114,7 +114,6 @@ their replacement, models outside `models.supported`, and inconsistent
 | PS048      | Second block with the same name in one file                                                     | Merge the blocks into one                                              |
 | PS049      | Declared skill has no SKILL.md and no content                                                   | Add the SKILL.md next to the declaring project or set content          |
 | PS4002     | Target cannot preserve requested capability                                                     | Use documented target fallback                                         |
-| PS4003     | Target cannot keep an agent field or tool                                                       | Remove the field or tool, or ignore it                                 |
 | PS4004     | Target cannot run or write the model                                                            | Pick another model or set a target name                                |
 | PS4005     | Target does not write a skill contract                                                          | Describe it in the skill body or change target                         |
 | PS5001     | `releases` missing or invalid                                                                   | Add `releases.environments`                                            |
