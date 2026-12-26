@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { usePlaygroundStore, type PlaygroundConfig } from '../../store';
 import { useLocalFiles, applyProjectConfig } from '../useLocalFiles';
+import { FileChangeError } from '../../providers/file-provider';
 
 const mockListFiles = vi
   .fn()
@@ -14,6 +15,7 @@ vi.mock('../../providers/local-file-provider', () => {
     listFiles = mockListFiles;
     readFile = mockReadFile;
     writeFile = mockWriteFile;
+    close = vi.fn();
   }
   return { LocalFileProvider };
 });
@@ -163,6 +165,7 @@ describe('useLocalFiles', () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
 
+    mockReadFile.mockRejectedValueOnce(new FileChangeError('gone', 'missing', 'File not found'));
     await act(async () => {
       capturedHandler?.({ type: 'file:deleted', path: 'test.prs' });
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -227,7 +230,7 @@ describe('useLocalFiles', () => {
     expect(mockWriteFile).not.toHaveBeenCalled();
   });
 
-  it('saveFile writes to provider and suppresses echo', async () => {
+  it('saveFile writes to provider', async () => {
     const { result } = renderHook(() => useLocalFiles('localhost:3000', mockOnFileEvent));
 
     await act(async () => {
