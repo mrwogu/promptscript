@@ -23,6 +23,7 @@ const fake = vi.hoisted(() => ({
   }>,
   shown: undefined as unknown,
   focus: vi.fn(),
+  pushUndoStop: vi.fn(),
   ready: true,
 }));
 
@@ -41,7 +42,12 @@ vi.mock('@monaco-editor/react', () => ({
         editor: { getModels: () => fake.models },
         languages: { registerCompletionItemProvider: vi.fn() },
       });
-      if (fake.ready) props.onMount({ focus: fake.focus, getModel: () => fake.shown });
+      if (fake.ready)
+        props.onMount({
+          focus: fake.focus,
+          getModel: () => fake.shown,
+          pushUndoStop: fake.pushUndoStop,
+        });
     }, []);
     return null;
   },
@@ -63,6 +69,7 @@ describe('Editor', () => {
     fake.models = [];
     fake.shown = undefined;
     fake.ready = true;
+    fake.pushUndoStop.mockClear();
     usePlaygroundStore.getState().setFiles(FILES);
   });
 
@@ -125,6 +132,17 @@ describe('Editor', () => {
     act(() => usePlaygroundStore.getState().updateFile('LICENSE', 'changed'));
 
     expect(stale.dispose).not.toHaveBeenCalled();
+  });
+
+  it('starts an undo step before a text from outside reaches the editor', () => {
+    fake.shown = model('project.prs', 'a');
+    render(<Editor />);
+
+    act(() => usePlaygroundStore.getState().updateFile('scripts/check.mjs', 'other file'));
+    expect(fake.pushUndoStop).not.toHaveBeenCalled();
+    act(() => usePlaygroundStore.getState().updateFile('project.prs', 'from disk'));
+
+    expect(fake.pushUndoStop).toHaveBeenCalled();
   });
 
   it('writes the typed text to the shown file', () => {

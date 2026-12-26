@@ -1,21 +1,39 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useCallback, useState } from 'react';
 import type { KnownTarget } from '@promptscript/core';
-import { DEFAULT_CONFIG, usePlaygroundStore, type PlaygroundConfig } from '../store';
+import {
+  DEFAULT_CONFIG,
+  usePlaygroundStore,
+  selectIsUnsaved,
+  type FileState,
+  type PlaygroundConfig,
+} from '../store';
 import { LocalFileProvider, type ProjectConfig } from '../providers/local-file-provider';
 import { FileChangeError } from '../providers/file-provider';
+import { ONLY_IN_BROWSER, reportFailure } from '../utils/save-error';
+import { keepUnsaved, setKeptProject } from '../utils/unsaved-copy';
 import {
-  isOnDisk,
+  askAbout,
+  canAsk,
+  checkSeen,
+  dropKept,
+  hasSeen,
   isShown,
   leave,
-  markDisk,
+  nameOnPage,
   queued,
   readDisk,
+  refresh,
+  release,
+  resume,
+  resync,
   setPlace,
   shareQueue,
+  showFromDisk,
   track,
+  UnseenVersion,
+  type TrackedFile,
 } from '../utils/disk-sync';
-import { ONLY_IN_BROWSER, reportFailure } from '../utils/save-error';
-import type { FileWatchEvent } from './types';
+import type { FileEvent } from './types';
 
 /**
  * Map project config targets to playground config.
@@ -86,53 +104,133 @@ export function applyProjectConfig(
   return config;
 }
 
-/** Take over what the disk holds for a file which the server reported. */
-async function refresh(provider: LocalFileProvider, host: string, path: string): Promise<void> {
-  if (!isShown(provider)) return;
-  const disk = await readDisk(provider, path);
-  const { files, saved, addFile, setServer, deleteFile } = usePlaygroundStore.getState();
-  if (!saved || !isShown(provider)) return;
-  const isOnPage = files.some((f) => f.path === path);
-  // A change of this page comes back as an event. Text which was typed since then stays,
-  // and so does a file which the page could not write.
-  if (isOnPage && (disk === saved[path] || !Object.hasOwn(saved, path))) return;
-  if (disk === null) {
-    deleteFile(path);
-  } else {
-    addFile(path, disk);
+/** Load every source file. One which cannot be read does not hide the others. */
+async function loadProject(
+  provider: LocalFileProvider,
+  host: string,
+  isCurrent: () => boolean,
+  /** The files on the page are about to be replaced. */
+  onShow: () => void
+): Promise<void> {
+  const { server, setFiles, setServer, setEnvVars, setSaved, setLoading } =
+    usePlaygroundStore.getState();
+  const show = (files: FileState[]): void => {
+    onShow();
+    setFiles(files);
     setServer(host);
+    // Variables of another project, maybe secrets, must not stay for this one
+    if (server !== host) setEnvVars({});
+  };
+  setLoading(true);
+  try {
+    const entries = await provider.listFiles();
+    const paths = entries.map((e) => e.path).filter((path) => path.endsWith('.prs'));
+    const reads = await Promise.allSettled(paths.map((path) => provider.readFile(path)));
+    // Skip update if provider changed while requests were pending
+    if (!isCurrent()) return;
+
+    const files: FileState[] = [];
+    reads.forEach((read, i) => {
+      const path = paths[i]!;
+      if (read.status === 'fulfilled') files.push({ path, content: read.value });
+      else reportFailure(path, 'load', read.reason, 'It is not shown here.');
+    });
+    show(files);
+    setSaved(Object.fromEntries(files.map((f) => [f.path, f.content])));
+  } catch (err) {
+    console.error('Failed to load files from server:', err);
+    // Without an answer the connection fails as a whole, and the work of the user stays
+    const answered = !(err instanceof FileChangeError && err.reason === 'unreachable');
+    if (!isCurrent() || !answered) return;
+    // Whatever was on the screen is not the project
+    show([]);
+    reportFailure('the project', 'load', err, 'No file is shown.');
+  } finally {
+    if (isCurrent()) setLoading(false);
   }
-  markDisk(provider, path, disk);
 }
 
-/** Write the text of a file to the name which the disk has for it. */
-async function saveOnServer(
+/** Whether the user still has to choose what happens to the disk version. Says so then. */
+function waitsForChoice(path: string | undefined): boolean {
+  const { conflicts, setFileError } = usePlaygroundStore.getState();
+  if (path === undefined || !Object.hasOwn(conflicts, path)) return false;
+  const reason = 'Choose what to do with the disk version first.';
+  setFileError(path, `${path} was not saved. ${reason}`);
+  return true;
+}
+
+interface Place {
+  name: string;
+  /** The text which is there now, null when there is no file. */
+  disk: string | null;
+}
+
+/** The name which the disk has for the file. Null when a rename waits, which looks itself. */
+async function findPlace(
   provider: LocalFileProvider,
+  file: TrackedFile,
   path: string,
   content: string
-): Promise<void> {
-  const file = track(provider, path);
-  const { markUnsent, markSent } = usePlaygroundStore.getState();
-  const send = markUnsent(file.id);
-  let name = path;
-  try {
-    await queued(provider, file.names, async () => {
-      // A delete took the file away while the save waited
-      if (file.isDeleted) return;
-      // So did a rename which was refused
-      name = file.disk ?? file.undoneTo ?? path;
-      if (file.disk === null && isOnDisk(provider, name)) {
-        // The page could not create it, because this name belongs to another file
-        throw new FileChangeError('File already exists', 'failed', 'File already exists');
-      }
-      await provider.writeFile(name, content);
-      setPlace(provider, file, name);
-      markDisk(provider, name, content);
-      markSent(file.id, send);
-    });
-  } catch (err) {
-    reportFailure(name, 'save', err, ONLY_IN_BROWSER, provider);
+): Promise<Place | null> {
+  const name = file.disk ?? file.undoneTo ?? path;
+  const shown = nameOnPage(file) ?? name;
+  const disk = await readDisk(provider, name);
+  if (shown === name || disk === content || hasSeen(provider, file, name, disk)) {
+    return { name, disk };
   }
+  if (file.renames > 0) return null;
+  // The rename had failed, and the old name has a text of somebody else by now
+  release(file);
+  if (disk !== null) showFromDisk(provider, file, name, disk);
+  return { name: shown, disk: await readDisk(provider, shown) };
+}
+
+/** Write the text, unless the disk has a version which the user has not seen. */
+async function writeTo(
+  provider: LocalFileProvider,
+  file: TrackedFile,
+  { name, disk }: Place,
+  content: string
+): Promise<void> {
+  checkSeen(provider, file, name, disk, content);
+  await provider.writeFile(name, content);
+  setPlace(provider, file, name, content);
+}
+
+/** Save a file when it is its turn. */
+async function saveInTurn(
+  provider: LocalFileProvider,
+  file: TrackedFile,
+  path: string,
+  content: string,
+  send: number
+): Promise<void> {
+  const shown = nameOnPage(file);
+  // A delete took the file away while the save waited
+  if (file.isDeleted || (shown === undefined && isShown(provider, file))) return;
+  // A question about another server is not one about this save
+  if (canAsk(provider, file) && waitsForChoice(shown)) return;
+  let place: Place | null = null;
+  try {
+    place = await findPlace(provider, file, path, content);
+    if (!place) return;
+    await writeTo(provider, file, place, content);
+    usePlaygroundStore.getState().markSent(file.id, send);
+    dropKept(provider, [place.name, path, shown ?? path], content);
+  } catch (err) {
+    const name = place?.name ?? file.disk ?? file.undoneTo ?? path;
+    if (err instanceof UnseenVersion && name === shown && canAsk(provider, file)) {
+      askAbout(provider, file, name, err.disk, 'save');
+    } else {
+      reportFailure(name, 'save', err, ONLY_IN_BROWSER, provider);
+    }
+  }
+}
+
+function saveOnServer(provider: LocalFileProvider, path: string, content: string): Promise<void> {
+  const file = track(provider, path);
+  const send = usePlaygroundStore.getState().markUnsent(file.id);
+  return queued(provider, file.names, () => saveInTurn(provider, file, path, content, send));
 }
 
 interface UseLocalFilesResult {
@@ -142,13 +240,11 @@ interface UseLocalFilesResult {
 
 export function useLocalFiles(
   serverHost: string | null,
-  onFileEvent: (handler: (event: FileWatchEvent) => void) => void
+  onFileEvent: (handler: (event: FileEvent) => void) => void
 ): UseLocalFilesResult {
-  const setFiles = usePlaygroundStore((s) => s.setFiles);
-  const setServer = usePlaygroundStore((s) => s.setServer);
-  const setEnvVars = usePlaygroundStore((s) => s.setEnvVars);
   const setConfig = usePlaygroundStore((s) => s.setConfig);
   const setActiveFormatter = usePlaygroundStore((s) => s.setActiveFormatter);
+
   const setSaved = usePlaygroundStore((s) => s.setSaved);
 
   const providerRef = useRef<LocalFileProvider | null>(null);
@@ -156,6 +252,7 @@ export function useLocalFiles(
   const leftRef = useRef(new Map<string, LocalFileProvider>());
   // For the components, which have to render again with the new connection
   const [current, setCurrent] = useState<LocalFileProvider | null>(null);
+  const hostRef = useRef<string | null>(null);
   // Changes which the server reports wait until the files are here
   const loadedRef = useRef<Promise<void>>(Promise.resolve());
 
@@ -163,43 +260,42 @@ export function useLocalFiles(
     if (!serverHost) {
       providerRef.current = null;
       setCurrent(null);
+      usePlaygroundStore.getState().setLoading(false);
       return;
     }
 
     const provider = new LocalFileProvider(serverHost);
     const left = leftRef.current;
-    const before = left.get(serverHost);
-    if (before) shareQueue(provider, before);
+    const closeOthers = (): void => {
+      for (const old of left.values()) old.close();
+      left.clear();
+    };
     providerRef.current = provider;
-    setCurrent(provider);
     // Settings of another project, maybe with secrets, must not stay for this one
     const other = usePlaygroundStore.getState().server !== serverHost;
-    setSaved(null);
-
-    const loadFiles = async (): Promise<void> => {
-      try {
-        const entries = await provider.listFiles();
-        const prsEntries = entries.filter((e) => e.path.endsWith('.prs'));
-        const files = await Promise.all(
-          prsEntries.map(async (entry) => ({
-            path: entry.path,
-            content: await provider.readFile(entry.path),
-          }))
-        );
-        // Skip update if provider changed while requests were pending
-        if (providerRef.current !== provider) return;
-        for (const old of left.values()) old.close();
-        if (files.length > 0) {
-          setFiles(files);
-          setServer(serverHost);
-          if (other) setEnvVars({});
-        }
-        setSaved(Object.fromEntries(files.map((f) => [f.path, f.content])));
-      } catch (err) {
-        if (providerRef.current === provider) {
-          console.error('Failed to load files from server:', err);
-        }
-      }
+    setCurrent(provider);
+    // Disk versions are still known after a lost connection. Unsaved text is compared
+    // with the disk then, also when the server has a new address
+    const state = usePlaygroundStore.getState();
+    const unsaved = state.files.some((f) => selectIsUnsaved(f.path)(state));
+    const isReturn = !!state.saved && (hostRef.current === serverHost || unsaved);
+    const before = left.get(serverHost);
+    if (before && isReturn && hostRef.current === serverHost) resume(provider, before);
+    else if (before) shareQueue(provider, before);
+    hostRef.current = serverHost;
+    if (!isReturn) setSaved(null);
+    else if (state.server !== serverHost) {
+      // The files of the page belong to the new address from now on
+      closeOthers();
+      setKeptProject(undefined);
+      state.setEnvVars({});
+    }
+    // Until the files of the server are here, the page has the ones of another project
+    let isShowing = isReturn;
+    const onShow = (): void => {
+      closeOthers();
+      isShowing = true;
+      setKeptProject(provider.workspace);
     };
 
     const loadConfig = async (): Promise<void> => {
@@ -207,6 +303,7 @@ export function useLocalFiles(
         const projectConfig = await provider.fetchConfig();
         // Skip update if provider changed while requests were pending
         if (providerRef.current !== provider) return;
+        if (isShowing) setKeptProject(provider.workspace);
         // Another project gets the defaults also when the server names no config
         if (projectConfig || other) {
           const currentConfig = usePlaygroundStore.getState().config;
@@ -229,35 +326,51 @@ export function useLocalFiles(
       }
     };
 
-    loadedRef.current = loadFiles();
+    loadedRef.current = isReturn
+      ? resync(provider).catch((err) => {
+          if (providerRef.current !== provider) return;
+          reportFailure('the project', 'load', err, 'The page may not show what is on the disk.');
+        })
+      : loadProject(provider, serverHost, () => providerRef.current === provider, onShow);
     loadConfig();
 
+    // Every way out of a connection ends here
     return () => {
+      keepUnsaved();
       leave(provider);
       left.set(serverHost, provider);
+      // What was edited with the server stays out of the local copy
+      const { saved, setServer } = usePlaygroundStore.getState();
+      if (saved) setServer(serverHost);
     };
-  }, [serverHost, setFiles, setServer, setEnvVars, setConfig, setActiveFormatter, setSaved]);
+  }, [serverHost, setConfig, setActiveFormatter, setSaved]);
+
+  // A closed or reloaded page is a way out too, also after a lost connection
+  useEffect(() => {
+    window.addEventListener('pagehide', keepUnsaved);
+    return () => window.removeEventListener('pagehide', keepUnsaved);
+  }, []);
 
   useEffect(() => {
-    onFileEvent(async (event: FileWatchEvent) => {
+    onFileEvent(async (event: FileEvent) => {
       const provider = providerRef.current;
-      // Only `.prs` files are sources, as on load. The server reports the project config too.
-      if (!provider || !serverHost || !event.path.endsWith('.prs')) return;
+      if (!provider) return;
 
       await loadedRef.current;
+      if (!usePlaygroundStore.getState().saved) return;
       try {
-        await queued(provider, [event.path], () => refresh(provider, serverHost, event.path));
+        if (event.type === 'resync') await resync(provider);
+        // Only `.prs` files are sources, as on load. The server reports the config too.
+        else if (event.path.endsWith('.prs')) await refresh(provider, event.path);
       } catch (err) {
-        if (providerRef.current === provider) {
-          console.error('Failed to load files from server:', err);
-        }
+        console.error('Failed to load files from server:', err);
       }
     });
-  }, [serverHost, onFileEvent]);
+  }, [onFileEvent]);
 
   const saveFile = useCallback(async (path: string, content: string): Promise<void> => {
     const provider = providerRef.current;
-    const { saved, setFileError } = usePlaygroundStore.getState();
+    const { files, saved, setFileError } = usePlaygroundStore.getState();
 
     if (!provider) {
       // The connection was lost for good, the files still come from that server
@@ -272,6 +385,7 @@ export function useLocalFiles(
       setFileError(path, `${path} was not saved. The project is not loaded.`);
       return;
     }
+    if (!files.some((f) => f.path === path)) return;
 
     setFileError(path, null);
     await saveOnServer(provider, path, content);

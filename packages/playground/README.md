@@ -43,8 +43,9 @@ a deleted file has an Undo button. On a connected `prs serve` the change goes to
 asks first. A shared link opens and compiles its entry file.
 
 Changes of a file reach `prs serve` in the order in which you make them, also after `Disconnect`. A
-text which is not on the disk then keeps its unsaved mark, and the page asks before it replaces it
-or closes. When a change fails, a message says what is on the disk.
+text which you saved and which did not reach the disk then keeps its unsaved mark. The browser keeps
+it too and offers it at the next connection. Only when the browser cannot store it, the page asks
+before it replaces the text or closes. When a change fails, a message says what is on the disk.
 
 `?server=` and the connect field take a host name or an IP address with an optional port, such as
 `localhost:3000` or `[::1]:3000`. The page sends nothing to any other value.
