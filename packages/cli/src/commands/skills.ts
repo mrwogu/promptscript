@@ -36,6 +36,7 @@ import {
   formatSkillValidationIssues,
   hashContent,
   createGitRegistry,
+  isRealPathInside,
   normalizeGitUrl,
   type SkillValidationIssue,
   redactRepoUrl,
@@ -424,6 +425,21 @@ async function fetchAndValidateRemoteSkill(
     }
 
     const filePath = join(cloneDir, skillFilePath);
+    // A link of the clone must not lead the read to a file which is not of the repository.
+    if (existsSync(filePath) && !(await isRealPathInside(filePath, cloneDir))) {
+      return {
+        content: '',
+        integrity: '',
+        valid: false,
+        issues: [
+          {
+            severity: 'error',
+            code: 'SK000',
+            message: `File '${skillFilePath}' is not a file of the repository.`,
+          },
+        ],
+      };
+    }
     let content: string;
     try {
       content = await readFile(filePath, 'utf-8');

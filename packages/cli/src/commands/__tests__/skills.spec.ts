@@ -29,6 +29,7 @@ const {
   mockHashContent,
   mockCreateGitRegistry,
   mockCloneAtTag,
+  mockIsRealPathInside,
   mockCheckoutCommit,
   mockResolveRemoteDependency,
   mockCollectRemoteImports,
@@ -78,6 +79,7 @@ const {
   });
   const mockValidateSkillFrontmatter = vi.fn().mockReturnValue({ valid: true, issues: [] });
   const mockFormatSkillValidationIssues = vi.fn().mockReturnValue('');
+  const mockIsRealPathInside = vi.fn().mockResolvedValue(true);
   const mockHashContent = vi.fn().mockReturnValue('sha256-deadbeef');
   const mockCloneAtTag = vi.fn().mockResolvedValue(undefined);
   const mockCheckoutCommit = vi.fn().mockResolvedValue(undefined);
@@ -117,6 +119,7 @@ const {
     mockValidateSkillFrontmatter,
     mockFormatSkillValidationIssues,
     mockHashContent,
+    mockIsRealPathInside,
     mockCreateGitRegistry,
     mockCloneAtTag,
     mockCheckoutCommit,
@@ -206,6 +209,7 @@ vi.mock('@promptscript/resolver', () => ({
   formatSkillValidationIssues: mockFormatSkillValidationIssues,
   hashContent: mockHashContent,
   createGitRegistry: mockCreateGitRegistry,
+  isRealPathInside: mockIsRealPathInside,
   DEFAULT_GIT_TIMEOUT_MS: mockDefaultGitTimeoutMs,
   normalizeGitUrl: (url: string) => {
     const sshMatch = url.match(/^git@([^:]+):(.+)$/);
@@ -3852,6 +3856,25 @@ describe('skillsAddCommand frontmatter validation', () => {
     expect(mockWriteFile).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(1);
   });
+
+  it.each([false, true])(
+    'refuses a SKILL.md which is no file of the repository (skipValidation: %s)',
+    async (skipValidation) => {
+      mockIsRealPathInside.mockResolvedValueOnce(false);
+      mockExistsSync.mockImplementation((p: string) => p !== 'promptscript.lock');
+      mockReadFile.mockResolvedValue(SAMPLE_PRS_FOR_VALIDATION);
+
+      await skillsAddCommand('github.com/org/repo/skills/foo/SKILL.md', {
+        file: 'entry.prs',
+        skipValidation,
+      });
+
+      expect(mockFail).toHaveBeenCalledWith('SKILL.md failed validation');
+      expect(mockHashContent).not.toHaveBeenCalled();
+      expect(mockWriteFile).not.toHaveBeenCalled();
+      expect(process.exitCode).toBe(1);
+    }
+  );
 
   it('still fetches and hashes when --skip-validation is set', async () => {
     mockExistsSync.mockImplementation((p: string) => {
