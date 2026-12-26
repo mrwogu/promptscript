@@ -100,6 +100,40 @@ describe('GrokFormatter', () => {
     });
   });
 
+  describe('default version', () => {
+    it('should emit the same files as full when no version is set', () => {
+      const program = createTestProgram();
+
+      const result = formatter.format(program);
+
+      expect(result).toEqual(formatter.format(program, { version: 'full' }));
+    });
+
+    it('should write authored skills when no version is set', () => {
+      const program: Program = {
+        ...createTestProgram(),
+        blocks: [
+          {
+            type: 'Block',
+            name: 'skills',
+            content: {
+              type: 'ObjectContent',
+              properties: { inline: { description: 'Inline skill', content: 'Body.' } },
+              loc: createLoc(),
+            },
+            loc: createLoc(),
+          },
+        ],
+      };
+
+      const result = formatter.format(program);
+
+      expect(result.additionalFiles?.map((file) => file.path)).toContain(
+        '.claude/skills/inline/SKILL.md'
+      );
+    });
+  });
+
   describe('simple version', () => {
     it('should emit AGENTS.md as the primary file', () => {
       const result = formatter.format(createTestProgram(), { version: 'simple' });

@@ -10,7 +10,6 @@ const RULES = [{ name: 'react', file: '/repo/.cursor/rules/react.mdc' }];
 
 describe('withRuleVersions', () => {
   it('asks only Cursor for the version that writes scoped rules', () => {
-    // Grok with that version also writes CLAUDE.md, so init does not choose it
     expect(withRuleVersions(['claude', 'cursor', 'grok'])).toEqual([
       'claude',
       { cursor: { version: 'multifile' } },
@@ -45,12 +44,14 @@ describe('scopedRuleWarning', () => {
     expect(warning).toContain('cursor writes them with version: multifile.');
   });
 
-  it('names the files that Grok also writes with that version', () => {
-    const [warning] = scopedRuleWarning(RULES, '/repo', [{ name: 'grok' }]);
+  it('lists Grok only with the version simple', () => {
+    const [byDefault] = scopedRuleWarning(RULES, '/repo', [{ name: 'grok' }]);
+    const [simple] = scopedRuleWarning(RULES, '/repo', [
+      { name: 'grok', config: { version: 'simple' } },
+    ]);
 
-    expect(warning).toContain(
-      'grok writes them with version: multifile, which also writes CLAUDE.md and .claude/rules/.'
-    );
+    expect(byDefault).not.toContain('Configured targets');
+    expect(simple).toContain('Configured targets that do not write them: grok.');
   });
 
   it('lists no target when all of them write the rules', () => {

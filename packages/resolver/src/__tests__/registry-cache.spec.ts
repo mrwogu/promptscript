@@ -263,6 +263,51 @@ describe('RegistryCache', () => {
       expect(result?.fetchedAt).toBeLessThanOrEqual(after);
     });
 
+    it.each([
+      ['https://host.example/a-b/c', 'https://host.example/a/b-c'],
+      ['https://host.example/a/b%2Fc', 'https://host.example/a/b/c'],
+      ['https://host.example:8443/o/r', 'https://host.example/8443/o/r'],
+      ['https://host.example/o/R', 'https://host.example/o/r'],
+    ])('keeps the tags of %s and %s apart', async (first, second) => {
+      // Arrange
+      await cache.setTagsMeta(first, ['v9.0.0']);
+
+      // Act
+      const before = await cache.getTagsMeta(second);
+      await cache.setTagsMeta(second, ['v1.0.0']);
+
+      // Assert
+      expect(before).toBeNull();
+      expect((await cache.getTagsMeta(first))?.tags).toEqual(['v9.0.0']);
+      expect((await cache.getTagsMeta(second))?.tags).toEqual(['v1.0.0']);
+    });
+
+    it('keeps the tags of a long address with many groups', async () => {
+      // Arrange
+      const repoUrl = `https://host.example/${'group/'.repeat(60)}repo`;
+
+      // Act
+      await cache.setTagsMeta(repoUrl, ['v1.0.0']);
+
+      // Assert
+      expect((await cache.getTagsMeta(repoUrl))?.tags).toEqual(['v1.0.0']);
+    });
+
+    it('does not read a tag list under the file name of an older version', async () => {
+      // Arrange
+      await fs.mkdir(join(testBaseDir, 'meta'), { recursive: true });
+      await fs.writeFile(
+        join(testBaseDir, 'meta', 'host.example-a-b-c.json'),
+        JSON.stringify({ tags: ['v9.0.0'], fetchedAt: Date.now() })
+      );
+
+      // Act
+      const result = await cache.getTagsMeta('https://host.example/a/b-c');
+
+      // Assert
+      expect(result).toBeNull();
+    });
+
     it('overwrites existing tag meta on second call', async () => {
       // Arrange
       const repoUrl = 'https://github.com/org/repo';
