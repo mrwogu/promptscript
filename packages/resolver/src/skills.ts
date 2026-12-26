@@ -1,3 +1,4 @@
+import type { Dirent } from 'node:fs';
 import { readFile, readdir, access, lstat, realpath } from 'node:fs/promises';
 import { basename, resolve, dirname, relative, isAbsolute, sep } from 'node:path';
 import { isAlias, isCollection, isMap, isNode, isPair, isScalar, isSeq, parseDocument } from 'yaml';
@@ -1414,6 +1415,22 @@ const noopLogger: Logger = {
 };
 
 /**
+ * Every entry below a folder. Linked folders are not entered: the Node versions
+ * do not agree on that in a recursive `readdir`.
+ */
+async function readFolderTree(folder: string): Promise<Dirent[]> {
+  const found: Dirent[] = [];
+  const pending = [folder];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    for (const entry of await readdir(next, { withFileTypes: true })) {
+      found.push(entry);
+      if (entry.isDirectory()) pending.push(resolve(next, entry.name));
+    }
+  }
+  return found;
+}
+
+/**
  * Discover resource files in a skill directory (everything except SKILL.md).
  * Skips symlinks, validates paths against traversal, enforces size/count limits,
  * and rejects binary files.
@@ -1431,7 +1448,7 @@ export async function discoverSkillResources(
   // Load .skillignore rules if present
   const ignoreRules = await loadSkillIgnore(skillDir);
 
-  const entries = await readdir(skillDir, { recursive: true, withFileTypes: true });
+  const entries = await readFolderTree(skillDir);
   const resources: SkillResource[] = [];
   let totalSize = 0;
 
@@ -1492,10 +1509,13 @@ export async function discoverSkillResources(
         continue;
       }
 
-      // Verify the resolved real path is still within the skill directory
-      // This catches files inside symlinked directories
+      // The real path has to stay in the skill directory, outside Git data
       const realFullPath = await realpath(fullPath);
-      if (!isInside(realSkillDir, realFullPath) || realFullPath === realSkillDir) {
+      if (
+        !isInside(realSkillDir, realFullPath) ||
+        realFullPath === realSkillDir ||
+        relative(realSkillDir, realFullPath).split(sep).includes('.git')
+      ) {
         logger.verbose(`Skipping resource outside skill directory: ${relPath}`);
         continue;
       }

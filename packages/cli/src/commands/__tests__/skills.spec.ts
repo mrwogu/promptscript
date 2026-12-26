@@ -4590,6 +4590,7 @@ describe('skillsAddCommand local sources', () => {
     expect(mockCp).toHaveBeenCalledWith(skillDir, managedDir, {
       recursive: true,
       dereference: true,
+      filter: expect.any(Function),
     });
     expect(findPrsWrite('project.prs')).toContain('@use ./skills/my-skill');
   });
@@ -4621,6 +4622,7 @@ describe('skillsAddCommand local sources', () => {
     expect(mockCp).toHaveBeenCalledWith(skillDir, managedDir, {
       recursive: true,
       dereference: true,
+      filter: expect.any(Function),
     });
     expect(mockRm).toHaveBeenCalledWith(backupCall![1], { recursive: true, force: true });
     expect(mockRm).not.toHaveBeenCalledWith(managedDir, { recursive: true, force: true });
@@ -4769,6 +4771,7 @@ describe('skillsAddCommand local sources', () => {
     expect(mockCp).toHaveBeenCalledWith(skillDir, managedDir, {
       recursive: true,
       dereference: true,
+      filter: expect.any(Function),
     });
     expect(mockSucceed).toHaveBeenCalledWith('Skill added');
     expect(findPrsWrite('project.prs')).toContain('@use ./skills/my-skill');
@@ -4906,6 +4909,7 @@ describe('skillsAddCommand local sources', () => {
     expect(mockCp).toHaveBeenCalledWith(skillDir, resolve('.promptscript/skills/other-skill'), {
       recursive: true,
       dereference: true,
+      filter: expect.any(Function),
     });
   });
 
