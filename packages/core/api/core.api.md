@@ -3108,6 +3108,9 @@ export function isTemplateExpression(value: unknown): value is TemplateExpressio
 export function isTextContent(val: unknown): val is TextContent;
 
 // @public
+export function isToolSettingsTable(value: unknown): boolean;
+
+// @public
 export function isValidLockfile(data: unknown): data is Lockfile;
 
 // @internal
@@ -3259,6 +3262,9 @@ export interface Logger {
 }
 
 // @public
+export function malformedToolLists(config: Readonly<Record<string, Value>>): string[];
+
+// @public
 export type ManifestTarget = 'github' | 'claude' | 'cursor' | 'antigravity' | 'factory' | 'opencode' | 'gemini';
 
 // @public
@@ -3298,6 +3304,9 @@ export interface MaxExperimentWeightPolicy extends BasePolicyDefinition {
     maxWeight: number;
 }
 
+// @public
+export const MCP_TRANSPORTS: readonly string[];
+
 // @internal
 export function mergeBlockCollections(base: readonly Block[], incoming: readonly Block[], policy: BlockCollectionMergePolicy): Block[];
 
@@ -3329,6 +3338,9 @@ export function mergeSkillField(base: Value | undefined, ext: Value, loc: Source
 
 // @internal
 export function mergeSkillFields(base: Record<string, Value>, ext: Record<string, Value>, loc: SourceLocation): Record<string, Value>;
+
+// @public
+export function mergeToolLists(config: Readonly<Record<string, Value>>): Record<string, Value>;
 
 // @internal
 export function mergeValueNodeLocations(base: ValueNode | undefined, written: ValueNode | undefined, value: Value, precedence: 'base' | 'incoming', fallback: ValueNode, align?: (base: ValueNode | undefined, incoming: ValueNode | undefined, value: Value) => ValueNode | undefined): ValueNode;
@@ -3537,6 +3549,9 @@ export interface NormalizeBlockAliasOptions {
 
 // @internal
 export function normalizeLegacyHeadingEntries(blockName: string, entries: readonly BlockEntry[], syntaxVersion: string | undefined): readonly BlockEntry[];
+
+// @public
+export function normalizeMcpServerConfig(config: Readonly<Record<string, Value>>): Record<string, Value>;
 
 // @public
 export function normalizeModelName(name: string): string;
