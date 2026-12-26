@@ -42,6 +42,7 @@ import {
   TemplateClose,
   Identifier,
 } from '../lexer/tokens.js';
+import { errorMessages } from './error-messages.js';
 
 /**
  * PromptScript CST Parser.
@@ -55,6 +56,7 @@ export class PromptScriptParser extends CstParser {
       recoveryEnabled: true,
       maxLookahead: 3,
       nodeLocationTracking: 'full',
+      errorMessageProvider: errorMessages,
     });
     this.performSelfAnalysis();
   }

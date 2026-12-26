@@ -1977,7 +1977,7 @@ function extensionNodes(
     isSetApart &&
     isNodeOfType(authoredValueAtPath(mergedContent, path, joinsItems), 'MixedContent') &&
     !hasText;
-  if (isBesideList || hasNewText) {
+  if (isBesideList || hasNewText || (isSetApart && hasText)) {
     // The parser can give the entries as the field `items`, which the statement does not have
     const isFolded = beside !== incomingContent && written.type === 'ObjectValueNode';
     const incomingNode: ValueNode = isFolded
