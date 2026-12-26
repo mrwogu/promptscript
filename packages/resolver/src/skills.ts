@@ -28,6 +28,7 @@ import {
   MAX_RESOURCE_SIZE,
   MAX_TOTAL_RESOURCE_SIZE,
 } from './skill-resource-limits.js';
+import { isRepositoryTarget } from './repository-files.js';
 
 /**
  * A resource file discovered alongside a skill's SKILL.md.
@@ -1619,7 +1620,7 @@ export async function resolveSkillReferences(
         ...resourceLocation,
       });
     }
-    if (!isInside(realBasePath, realFullPath) || realBasePath === realFullPath) {
+    if (!isRepositoryTarget(realFullPath, realBasePath)) {
       throw new ResolveError(`Reference path escapes skill directory: ${normalizedRef}`, {
         ...resourceLocation,
       });
@@ -1757,7 +1758,7 @@ export async function resolveSkillScripts(
         ...resourceLocation,
       });
     }
-    if (!isInside(realBasePath, realFullPath) || realBasePath === realFullPath) {
+    if (!isRepositoryTarget(realFullPath, realBasePath)) {
       throw new ResolveError(`Script path escapes skill directory: ${normalizedScriptPath}`, {
         ...resourceLocation,
       });
