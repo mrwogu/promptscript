@@ -1398,9 +1398,12 @@ function filledBody(
 function filledDescription(
   parsed: ParsedSkillMd,
   written: Value | undefined,
-  fill: SkillFill
+  fill: SkillFill,
+  fromSkillFile = false
 ): string | undefined {
-  if (!parsed.description || (textField(written) ?? written) || fill.waits) return undefined;
+  if (!parsed.description || ((textField(written) ?? written) && !fromSkillFile) || fill.waits) {
+    return undefined;
+  }
   return filledText(parsed.description, parsed, fill);
 }
 
@@ -2819,6 +2822,31 @@ function nativeSkillFile(skill: Record<string, Value>): string | null {
   return typeof loc?.file === 'string' && basename(loc.file) === 'SKILL.md' ? loc.file : null;
 }
 
+/**
+ * The SKILL.md which gave the frontmatter of a skill, when a .prs file gives its content.
+ * The value nodes keep the file where each field was written.
+ */
+function writtenSkillFile(
+  skillName: string,
+  valueNode: (skill: string, key: string) => ValueNode | undefined
+): string | null {
+  for (const key of [
+    'description',
+    'params',
+    'inputs',
+    'outputs',
+    'references',
+    'scripts',
+    '__rawFrontmatter',
+  ]) {
+    const node = valueNode(skillName, key);
+    if (!node) continue;
+    const file = authoredFile(node);
+    if (basename(file) === 'SKILL.md') return file;
+  }
+  return null;
+}
+
 type SkillValues = Record<string, Value>;
 
 /** Whether a SKILL.md has another body than the sealed content of a skill. */
@@ -3149,7 +3177,10 @@ export async function resolveNativeSkills(
           // project) is read again from that file, so this project's arguments
           // and shared files apply. The registry does not outrank it.
           isFallback = true;
-          const other = nativeSkillFile(skillObj) ?? registryCandidate;
+          const other =
+            nativeSkillFile(skillObj) ??
+            writtenSkillFile(skillName, valueNode) ??
+            registryCandidate;
           // The copy is the last source left, unless the file writes the skill itself.
           const writesContent = skillObj['content'] !== undefined;
           if (copy && !writesContent && !(await fileExists(other))) return copy;
@@ -3229,7 +3260,15 @@ export async function resolveNativeSkills(
 
         // Use native description only as fallback when not set in .prs
         // Also interpolate description if it has template vars
-        const description = filledDescription(parsed, skillObj['description'], fill);
+        const writtenDescription = valueNode(skillName, 'description');
+        const descriptionFromSkill =
+          writtenDescription !== undefined && authoredFile(writtenDescription) === skillMdPath;
+        const description = filledDescription(
+          parsed,
+          skillObj['description'],
+          fill,
+          descriptionFromSkill
+        );
         if (description !== undefined) updatedSkill['description'] = description;
 
         if (parsed.params !== undefined && !Object.hasOwn(skillObj, 'params')) {

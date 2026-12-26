@@ -118,6 +118,26 @@ describe('parameters of a composed skill', () => {
   });
 });
 
+describe('a .prs skill which replaces the body of an imported SKILL.md', () => {
+  const SKILL_FILE = 'ext/review/SKILL.md';
+  const REVIEW_SKILL =
+    '---\nname: review\ndescription: Reviews {{language}}\nparams:\n  language:\n    type: string\n---\nBODY {{language}} end.\n';
+  const project = (language = ' language: "rs"'): string =>
+    `${META}@use ./ext/review/SKILL.md\n@skills {\n  review: {\n    content: "Mine"${language}\n  }\n}\n`;
+
+  it('should fill the description from the SKILL.md', async () => {
+    const result = await outcome({ [SKILL_FILE]: REVIEW_SKILL, 'p.prs': project() });
+
+    expect(result).toContain('Reviews rs');
+  });
+
+  it('should report a missing required parameter', async () => {
+    const result = await outcome({ [SKILL_FILE]: REVIEW_SKILL, 'p.prs': project('') });
+
+    expect(result).toContain(MISSING);
+  });
+});
+
 describe('skills of a phase file which the composition leaves out', () => {
   const PICKED = 'content: """\nGOOD\n"""';
 
