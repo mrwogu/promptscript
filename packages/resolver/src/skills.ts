@@ -3288,6 +3288,15 @@ function keptReferences(
   };
 }
 
+/** Take the resources out of the skill which come from one of the files. */
+function removeResources(skill: Record<string, Value>, files?: ReadonlySet<string>): void {
+  const resources = skill['resources'];
+  if (!files?.size || !Array.isArray(resources)) return;
+  skill['resources'] = resources.filter(
+    (resource) => !isRecord(resource) || !files.has(resource['origin'] as string)
+  );
+}
+
 /** Whether no .prs file wrote or changed a value of the skill. */
 function isOpenValue(skill: Record<string, Value>, key: string): boolean {
   return !Object.hasOwn(skill, key) || isFileValue(skill, key);
@@ -3481,11 +3490,7 @@ function fillFromFile(
   }
   for (const [key, part] of parts) filled[key] = refillParts(skill[key]!, part);
   const kept = isFinal ? keptReferences(parsed, path, filled) : undefined;
-  if (kept?.leaving.size && Array.isArray(filled['resources'])) {
-    filled['resources'] = filled['resources'].filter(
-      (resource) => !isRecord(resource) || !kept.leaving.has(String(resource['origin']))
-    );
-  }
+  removeResources(filled, kept?.leaving);
   // The raw frontmatter starts on the line after the opening delimiter
   let rawFrontmatter: FrontmatterUpdate | undefined;
   if (parsed.rawFrontmatter !== undefined) {
@@ -3513,7 +3518,7 @@ function fillFromFile(
     Object.assign(filled, withFileBody(texts, skill, replaced, sourceFile));
     // The composition counted the phases without the body of the file
     if (Array.isArray(skill['__composedFrom'])) {
-      checkComposedContentSize(textField(filled['content']) ?? '', skillName, sourceFile);
+      checkComposedContentSize(textField(filled['content'])!, skillName, sourceFile);
     }
   }
   const locations = frontmatterValueLocations(skill, filled, written, path);
