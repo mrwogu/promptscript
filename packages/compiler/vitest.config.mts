@@ -1,24 +1,12 @@
 import { defineConfig } from 'vitest/config';
+import { packageTestConfig } from '../../vitest.projects.mjs';
 
-export default defineConfig(() => ({
-  resolve: {
-    tsconfigPaths: true,
-  },
-  root: __dirname,
-  cacheDir: '../../node_modules/.vite/packages/compiler',
-  test: {
-    name: 'compiler',
-    watch: false,
-    globals: true,
-    environment: 'node',
-    include: ['{src,tests}/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],
-    reporters: ['default', 'junit'],
-    outputFile: {
-      junit: '../../coverage/packages/compiler/test-report.junit.xml',
-    },
-    coverage: {
-      reportsDirectory: '../../coverage/packages/compiler',
-      provider: 'v8' as const,
-    },
-  },
-}));
+/** Specs which run a script or a real process. On a loaded runner they can pass 5 s. */
+const INTEGRATION_SPECS = [
+  'src/__tests__/hooks-targets.smoke.spec.ts',
+  'src/__tests__/project-root-isolation.spec.ts',
+];
+
+export default defineConfig(() =>
+  packageTestConfig({ name: 'compiler', root: __dirname, integrationSpecs: INTEGRATION_SPECS })
+);
