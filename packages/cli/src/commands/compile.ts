@@ -70,7 +70,7 @@ import {
 } from '../utils/legacy-factory-hooks.js';
 import { loadBundledSkillContent } from '../utils/bundled-skill.js';
 import { formatKeptFilesHint, isPromptScriptOwnedOutput } from '../utils/output-ownership.js';
-import { finalizeOutputPlan } from '../utils/output-plan.js';
+import { finalizeOutputPlan, withoutInjectedHeader } from '../utils/output-plan.js';
 import {
   collectSkillBaseDirs,
   filterOutputsByResources,
@@ -541,13 +541,27 @@ function overwriteRefusal(files: readonly string[], unrecorded: ReadonlySet<stri
 }
 
 /**
+ * Stop the run before anything is written when a settings file of the user
+ * cannot be merged. `--force` does not change this.
+ */
+async function refuseUnmergeableSettings(
+  outputs: readonly FormatterOutput[],
+  outputRoot: string
+): Promise<void> {
+  for (const output of outputs) {
+    const existing = await readFileOrUndefined(resolve(outputRoot, output.path));
+    if (existing !== undefined) mergePromptScriptHookOutput(output.path, existing, output.content);
+  }
+}
+
+/**
  * Write output files to disk or show dry-run preview.
  * Handles overwrite protection for user files.
  */
 async function writeOutputs(
   outputs: Map<string, FormatterOutput>,
   options: CompileOptions,
-  _config: PromptScriptConfig,
+  config: PromptScriptConfig,
   services: CliServices,
   ownership: WriteOwnership = {}
 ): Promise<WriteResult> {
@@ -606,8 +620,8 @@ async function writeOutputs(
     );
   }
 
-  // Pre-flight: a text appended to a SKILL.md must not go into that file, or it
-  // is added again on each run. --force does not change this.
+  // Pre-flight: a text or phases added to a SKILL.md must not go into that file, or they
+  // are added again on each run. --force does not change this.
   const appended = new Set((ownership.appendedSources ?? []).map((path) => realpathSync(path)));
   const grown: string[] = [];
   for (const output of appended.size > 0 ? plannedOutputs : []) {
@@ -620,10 +634,12 @@ async function writeOutputs(
   if (grown.length > 0) {
     const grownList = grown.map((path) => `  - ${path}`).join('\n');
     throw new PSError(
-      `Refusing to write an appended text into the SKILL.md it was read from:\n${grownList}\n\nNo file was written. Move the whole skill folder, with its files, to .promptscript/skills/<name>.`,
+      `Refusing to write an appended text or the phases of an inline @use into the SKILL.md they were added to:\n${grownList}\n\nNo file was written. Move the whole skill folder, with its files, to .promptscript/skills/<name>.`,
       ErrorCode.INVALID_PATH
     );
   }
+
+  await refuseUnmergeableSettings(plannedOutputs, outputRoot);
 
   // Pre-flight: user-level personal files are never compiler output. A
   // global output root (for example --output "$HOME") must not clobber the
@@ -672,8 +688,11 @@ async function writeOutputs(
       const mergedHookContent =
         existingContent === undefined || existingHookOutputOwned
           ? undefined
-          : (mergePromptScriptHookOutput(output.path, existingContent, output.content) ??
-            migratedCodexContent);
+          : (mergePromptScriptHookOutput(
+              output.path,
+              withoutInjectedHeader(output.path, existingContent, config.output?.header),
+              output.content
+            ) ?? migratedCodexContent);
       if (mergedHookContent !== undefined || existingHookOutputOwned) continue;
       if (existingContent !== undefined && isOwned(output.path, existingContent)) continue;
       noteRecord(output, outputPath);
@@ -749,8 +768,11 @@ async function writeOutputs(
     const mergedHookContent =
       existingContent === undefined || existingHookOutputOwned
         ? undefined
-        : (mergePromptScriptHookOutput(output.path, existingContent, output.content) ??
-          migratedCodexContent);
+        : (mergePromptScriptHookOutput(
+            output.path,
+            withoutInjectedHeader(output.path, existingContent, config.output?.header),
+            output.content
+          ) ?? migratedCodexContent);
     const desiredContent =
       existingContent === undefined ? output.content : (mergedHookContent ?? output.content);
     if (output.path.endsWith('/SKILL.md') && existingContent !== undefined) {
@@ -1357,6 +1379,7 @@ async function compileCommandWithResult(
         outputRoot: effectiveOptions.output,
         dryRun: effectiveOptions.dryRun,
         omittedDirectories: result.outputPlan?.omittedManagedDirectories,
+        header: config.output?.header,
       });
       drift.push(...cleanupResult.removed, ...(cleanupResult.rewritten ?? []));
       for (const removedPath of cleanupResult.removed) {

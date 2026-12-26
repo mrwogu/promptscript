@@ -54,7 +54,15 @@ import type {
 } from '@promptscript/core';
 import { bodyLoc, makeObjectContent } from './ast-factory.js';
 import { hasGitSegment, isRepositoryTarget, mayReadPath } from './repository-files.js';
-import { appendedContent, hasReplacedContent, withAppendedContent } from './extended-content.js';
+import {
+  appendedContent,
+  hasReplacedContent,
+  withAddedReferences,
+  withAppendedContent,
+  hasListsOf,
+  recordListsFile,
+  withoutOwnPhases,
+} from './extended-content.js';
 import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
 import {
   limitSkillResources,
@@ -2808,6 +2816,24 @@ function writtenLoc(node: ValueNode): SourceLocation {
   return node.loc[TEXT_PARTS]?.[0]?.loc ?? node.loc;
 }
 
+/**
+ * The `references` and `scripts` of a SKILL.md for the skill. The lists of a skill which was read
+ * from this file before hold the ones of the file, with the changes of the layers above it.
+ */
+function nativeLists(
+  { references, scripts }: ParsedSkillMd,
+  file: string,
+  skill: Record<string, Value>
+): Record<string, Value> {
+  const readBefore = nativeSkillFile(skill) === file || hasListsOf(skill, file);
+  const reads = (key: string): boolean => !readBefore || skill[key] === undefined;
+  return {
+    ...(references && reads('references') && withAddedReferences(references, file, skill)),
+    ...(scripts && reads('scripts') && { scripts }),
+    ...recordListsFile(file),
+  };
+}
+
 /** The SKILL.md a skill's content was already read from, if any. */
 function nativeSkillFile(skill: Record<string, Value>): string | null {
   const content = skill['content'];
@@ -3186,8 +3212,12 @@ export async function resolveNativeSkills(
         const parsed = parseSkillMd(rawContent, skillMdPath);
         const frontmatterLocations = getSkillFrontmatterLocations(parsed);
 
+        // The phases which this file adds are no change of a sealed value. In an import they are a
+        // part of the skill, which a file of the project must not change.
+        const isImport = options?.deferSealErrors === true && !isSkillsDir;
+        const ownSkill = isImport ? skillObj : withoutOwnPhases(skillObj, sourceFile);
         // The registry is a fallback, so a param of its file must not stop a skill which seals its own
-        if (isRegistry && isOtherBody(skillObj, parsed.content, skillMdPath)) {
+        if (isRegistry && isOtherBody(ownSkill, parsed.content, skillMdPath)) {
           logger.verbose(`Ignoring SKILL.md for sealed skill '${skillName}': ${skillMdPath}`);
           if (isWrittenInPrs(skillObj)) options?.onInlineSkill?.(skillName);
           continue;
@@ -3234,12 +3264,7 @@ export async function resolveNativeSkills(
         if (parsed.outputs !== undefined && !Object.hasOwn(skillObj, 'outputs')) {
           updatedSkill['outputs'] = parsed.outputs as unknown as Value;
         }
-        if (parsed.references !== undefined) {
-          updatedSkill['references'] = parsed.references as unknown as Value;
-        }
-        if (parsed.scripts !== undefined) {
-          updatedSkill['scripts'] = parsed.scripts as unknown as Value;
-        }
+        Object.assign(updatedSkill, nativeLists(parsed, skillMdPath, skillObj));
         if (parsed.compatibility !== undefined && !Object.hasOwn(skillObj, 'compatibility')) {
           updatedSkill['compatibility'] = parsed.compatibility;
         }
@@ -3285,8 +3310,8 @@ export async function resolveNativeSkills(
             source !== null &&
             isSameText(await readSkillFile(source, logger), rawContent);
           const before = isSameFile
-            ? valuesOutside(skillObj, skillMdPath, (key) => valueNode(skillName, key))
-            : replaceValues(skillObj, skillObj['__rawFrontmatter']);
+            ? valuesOutside(ownSkill, skillMdPath, (key) => valueNode(skillName, key))
+            : replaceValues(ownSkill, skillObj['__rawFrontmatter']);
           if (!isTrusted && !isCopy) {
             [sealError] = sealedChanges(
               skillName,

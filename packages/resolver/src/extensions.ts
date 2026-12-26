@@ -52,7 +52,7 @@ import {
   isParserNode,
   recordCreatedReferenceSources,
 } from '@promptscript/core';
-import { recordContentChanges } from './extended-content.js';
+import { recordAddedReferences, recordContentChanges } from './extended-content.js';
 import { IMPORT_MARKER_PREFIX, getOriginalBlockName } from './imports.js';
 
 // ── Skill-aware merge strategy sets ──────────────────────────────────
@@ -710,7 +710,7 @@ function mergeExamples(
   return mergeFields(base, ext) ?? appendSkillList(base, ext, logger);
 }
 
-/** Keep which file added each new reference path: the path is relative to it. */
+/** Keep the new reference paths and which file added each: the path is relative to it. */
 function recordReferenceSources(
   skill: Record<string, Value>,
   before: string[],
@@ -719,6 +719,7 @@ function recordReferenceSources(
 ): void {
   const paths = added.filter((path) => !path.startsWith('!') && !before.includes(path));
   if (paths.length === 0) return;
+  Object.assign(skill, recordAddedReferences(skill, paths));
   skill['__referenceSources'] = {
     ...(skill['__referenceSources'] as Record<string, Value> | undefined),
     ...Object.fromEntries(paths.map((path) => [path, file])),

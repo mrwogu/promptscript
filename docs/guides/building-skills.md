@@ -150,12 +150,16 @@ Properties like `userInvocable`, `disableModelInvocation`, `context`, and `agent
 
 | Property                 | Type     | Default | Supported by                     |
 | ------------------------ | -------- | ------- | -------------------------------- |
-| `userInvocable`          | boolean  | `false` | Claude, Factory                  |
-| `disableModelInvocation` | boolean  | `false` | Claude, GitHub, Factory          |
+| `userInvocable`          | boolean  | `true`  | Claude, Grok, GitHub, Factory    |
+| `disableModelInvocation` | boolean  | `false` | Claude, Grok, GitHub, Factory    |
 | `context`                | string   | -       | Claude (`"fork"` or `"inherit"`) |
 | `agent`                  | string   | -       | Claude                           |
 | `model`                  | string   | -       | Claude, Grok                     |
 | `allowedTools`           | string[] | -       | Claude, Factory                  |
+
+With `userInvocable: false` only the agent can use the skill, and it is not in the `/` menu. Grok Build
+hides such a skill from the agent too, so nothing can use it there, and `prs compile` reports `PS4002`
+for the `grok` target. With `disableModelInvocation: true` only the user can start the skill.
 
 `model` takes the same values as agent `model` and is mapped through the
 [model catalog](../reference/models.md).
