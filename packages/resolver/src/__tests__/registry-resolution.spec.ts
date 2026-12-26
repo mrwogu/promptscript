@@ -2121,7 +2121,7 @@ describe('Resolver — registry marker handling', () => {
     expect(mockGit.raw).toHaveBeenCalledWith(['sparse-checkout', 'disable']);
   });
 
-  it('adds a single-segment directory import to a sparse cached cone', async () => {
+  it('does not widen a sparse cached cone for a file at the root', async () => {
     const repoUrl = 'https://github.com/org/repo';
     const cacheDir = join(testCacheDir, 'sparse-segment-registry');
     const { commit, cachePath } = await seedSparseCache(cacheDir, repoUrl, 'sparse-segment');
@@ -2135,10 +2135,9 @@ describe('Resolver — registry marker handling', () => {
       )
     );
 
-    // `standards` has no parent directory, so the segment itself is the cone.
-    expect(mockGit.raw).toHaveBeenCalledWith(['sparse-checkout', 'add', 'standards']);
-    expect(mockGit.clone).not.toHaveBeenCalled();
     // standards.prs sits at the cache root, already materialized by cone mode.
+    expect(mockGit.raw).not.toHaveBeenCalledWith(expect.arrayContaining(['add']));
+    expect(mockGit.clone).not.toHaveBeenCalled();
     expect(resolved.errors).toEqual([]);
     expect(existsSync(join(cachePath, 'standards.prs'))).toBe(true);
   });
@@ -2389,11 +2388,20 @@ describe('Resolver — registry marker handling', () => {
       },
     });
 
+    const getCachePath = vi.spyOn(RegistryCache.prototype, 'getCachePath');
+
     await resolver.resolve(prsFile);
 
+    const url = 'https://github.com/acme/prs-standards.git';
+    expect(new Set(getCachePath.mock.calls.map(([, version]) => version))).toEqual(
+      new Set(['main'])
+    );
+    getCachePath.mockRestore();
+    // The clone is made next to the folder of the version
+    const parent = dirname(new RegistryCache(cacheDir).getCachePath(url, 'main'));
     expect(mockGit.clone).toHaveBeenCalledWith(
-      'https://github.com/acme/prs-standards.git',
-      new RegistryCache(cacheDir).getCachePath('https://github.com/acme/prs-standards.git', 'main'),
+      url,
+      expect.stringContaining(join(parent, '.prs-new-')),
       ['--depth=1', '--branch=main', '--single-branch']
     );
   });

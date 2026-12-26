@@ -227,6 +227,10 @@ When you configure a Git registry, the CLI handles everything automatically:
 2. **On subsequent uses:** The cached version is used if not stale (default: 1 hour TTL)
 3. **On cache expiry:** The registry is updated with `git fetch`
 
+With a lockfile, the cached version is used whatever its age when it matches the locked commit. Otherwise the locked commit is cloned again.
+
+When the repository or the configured `ref` no longer exists, or cannot be reached, the command fails instead of using an expired copy.
+
 ```
 prs init --yes
     ↓
@@ -294,6 +298,11 @@ Registry imports also use partial sparse clones (`--depth 1 --filter=blob:none
 around the imported directory. A 73 MB monorepo where a full clone times out
 usually resolves in about a second. If the server does not support partial
 clones, PromptScript falls back to a plain shallow clone automatically.
+
+The cached copy must have every file of the imported directory. Missing files are
+fetched again before the import is read, also when the cached commit is the
+locked one. Commands that only read the cache report an error instead. Files
+outside the imported directories can be missing.
 
 ## Imports inside a Registry File
 
@@ -647,6 +656,8 @@ or `/@v2-legacy`.
 
 Beyond registry aliases, PromptScript supports Go-module-style bare URL imports. You can reference any Git repository directly by its host path - no alias required.
 
+The host may have a subdomain, as in `@use git.example.com/team/standards/security`. It cannot have a port.
+
 ### Basic URL Import
 
 ```promptscript
@@ -811,6 +822,10 @@ name. Such a lockfile now fails `prs compile` and `prs validate --strict` with
 The `dependencies` map pins each remote repository to an exact commit. The commit covers every file
 of a repository, such as the `scripts` of a skill. When the cached copy of a pinned repository has a
 changed or missing file, `prs compile` clones it again.
+
+A new clone is made next to the cached copy and takes its place when it is complete. When the
+repository cannot be reached, the command fails and the cached copy stays. Commands which run at
+the same time can use the same cache.
 
 The `references` map lists only the files of `references`. A skill that is read from the `@skills`
 folder of the default Git registry has no entries there.

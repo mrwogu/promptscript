@@ -335,9 +335,10 @@ Update them when a provider releases, deprecates, or retires a model.
 A weekly workflow drafts the mechanical part: it reads
 [OpenRouter](https://openrouter.ai)'s model list, adds new releases of
 known families to `model-profiles.ts` (id, display name, listing date,
-and the successor on the release each one displaces), and opens a pull
+`rejectsSampling` copied from the release before, and the successor on
+the release each one displaces), and opens a pull
 request with the checklist above the manual work: release and retirement
-dates, API ids, successors across families, floating aliases, and
+dates, API ids, `rejectsSampling`, successors across families, floating aliases, and
 target-specific names. A drafted release uses its id as the API id;
 OpenRouter's `canonical_slug` is its own snapshot name, so set `apiId` by
 hand only when the provider page lists a different one. The pull request merges itself when every check
@@ -374,6 +375,9 @@ local testing.
 6. Regenerate the reference page with `pnpm docs:models`.
 7. When a floating alias (`opus`, `sonnet`, `haiku`, or `fable`) moves to a new
    release, also:
+   - update the model tables of the home page
+     (`apps/docs/src/components/home.html`) and the README; a spec in
+     `scripts/` compares them with the catalog
    - search for the display name of the replaced release, such as
      `rg "Claude Sonnet 5" docs skills`, and update hand-written examples
    - run `./scripts/sync-skill.sh` if `skills/promptscript/SKILL.md` changed

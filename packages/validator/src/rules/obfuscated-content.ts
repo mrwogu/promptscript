@@ -1,8 +1,8 @@
 import { TEXT_PARTS, textPartSpans } from '@promptscript/core';
-import type { SourceLocation } from '@promptscript/core';
+import type { EqualSkillCopies, SourceLocation } from '@promptscript/core';
 import type { RuleContext, ValidationRule } from '../types.js';
 import { isExternalLocation } from '../external-content.js';
-import { uncoveredMatches } from '../import-exclusions.js';
+import { openPlace, uncoveredMatches } from '../import-exclusions.js';
 import { walkText, partLocation } from '../walker.js';
 
 /**
@@ -1275,7 +1275,16 @@ function detectAndDecodeEncodings(
 /**
  * Decode and check the encoded content of a text, and report what is found.
  */
-function checkText(ctx: RuleContext, text: string, loc: SourceLocation): void {
+function checkText(
+  ctx: RuleContext,
+  text: string,
+  loc: SourceLocation,
+  copies: readonly EqualSkillCopies[] | undefined
+): void {
+  const isExternal = (at: SourceLocation): boolean => isExternalLocation(at, ctx.config);
+  // A text of an equal definition is reported in a file which is not external, if one is
+  const placeOf = (position: number): SourceLocation =>
+    openPlace(partLocation(loc, text, position), isExternal, copies);
   // Run the sanitization pipeline
   const dataUris = findDataUris(text);
   const shortRuns = shortLineRuns(text);
@@ -1285,7 +1294,7 @@ function checkText(ctx: RuleContext, text: string, loc: SourceLocation): void {
   for (const match of encodedMatches) {
     ctx.report({
       message: `Malicious content detected in ${match.type}: ${match.issues.join(', ')}. Decoded: "${match.decoded.substring(0, 50)}${match.decoded.length > 50 ? '...' : ''}"`,
-      location: partLocation(loc, text, match.index),
+      location: placeOf(match.index),
       suggestion:
         'Encoded content is automatically decoded and checked for security patterns. Remove the malicious payload or use plain text.',
     });
@@ -1295,7 +1304,7 @@ function checkText(ctx: RuleContext, text: string, loc: SourceLocation): void {
   // Skipped for imported (registry cache / vendored) content: a project
   // cannot fix a heuristic hit in someone else's skill, and --strict
   // would turn it into a hard failure.
-  const local = uncoveredMatches(text, loc, (at) => isExternalLocation(at, ctx.config));
+  const local = uncoveredMatches(text, loc, isExternal, copies);
   if (!local || encodedMatches.length > 0) {
     return;
   }
@@ -1318,10 +1327,10 @@ function checkText(ctx: RuleContext, text: string, loc: SourceLocation): void {
           !isLegitimate(wholeGroups(run.body), run.index)
       );
 
-  if (longRun) reportLongBase64(ctx, partLocation(loc, text, positionOf(longRun)!), longRun.run);
+  if (longRun) reportLongBase64(ctx, placeOf(positionOf(longRun)!), longRun.run);
   if (shortRun) {
     const position = local(shortRun.index, shortRun.end)!;
-    reportLongBase64(ctx, partLocation(loc, text, position), shortRun.body);
+    reportLongBase64(ctx, placeOf(position), shortRun.body);
   }
 }
 
@@ -1356,20 +1365,23 @@ export const obfuscatedContent: ValidationRule = {
   validate: (ctx) => {
     walkText(
       ctx.ast,
-      (text, loc) => {
+      (text, loc, _inDefault, copies) => {
         try {
-          checkText(ctx, text, loc);
+          checkText(ctx, text, loc, copies);
         } catch (error) {
           // One text which needs too much memory or stack must not stop the validation
           if (!(error instanceof RangeError)) throw error;
           ctx.report({
             message: 'Encoded content could not be checked because the text is too long',
-            location: loc,
+            location: openPlace(loc, (at) => isExternalLocation(at, ctx.config), copies),
             suggestion: 'Split the text or remove the encoded content',
           });
         }
       },
-      { skipSkillResources: true }
+      {
+        skipSkillResources: true,
+        equalDefinitions: (ctx.config.externalRoots?.length ?? 0) > 0,
+      }
     );
   },
 };

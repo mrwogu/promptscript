@@ -100,3 +100,51 @@ describe('layer-boundary policy', () => {
     expect(result.errors).toEqual([]);
   });
 });
+
+describe('layer-boundary policy and two equal definitions of a skill', () => {
+  const skill =
+    '@meta { id: "s" syntax: "1.5.0" }\n@skills { "code-review": { description: "d" content: "c" } }\n';
+
+  async function compileMix(uses: string): Promise<string[]> {
+    const root = mkdtempSync(join(tmpdir(), 'promptscript-layer-owner-'));
+    directories.push(root);
+    const meta = '@meta { id: "m" syntax: "1.5.0" }\n';
+    const files: Record<string, string> = {
+      'registry/@core/skills.prs': skill,
+      'registry/@core/more.prs': skill,
+      'registry/@team/skills.prs': skill,
+      'registry/own/copy.prs': skill,
+      'registry/@team/mix.prs': `${meta}${uses}\n`,
+      'registry/@project/overlay.prs': `${meta}@use @team/mix\n@extend skills.code-review { content: "new" }\n`,
+      'project.prs': `${meta}@use @project/overlay\n`,
+    };
+    for (const [name, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, name)), { recursive: true });
+      writeFileSync(join(root, name), content);
+    }
+    const compiler = new Compiler({
+      resolver: { registryPath: join(root, 'registry'), projectRoot: root },
+      validator: { policies: [LAYER_POLICY] },
+      formatters: [],
+    });
+    const result = await compiler.compile(join(root, 'project.prs'));
+    return result.errors.map((error) => error.message);
+  }
+
+  it('reports the layer skip for two equal skills of one layer', async () => {
+    const errors = await compileMix('@use @core/skills\n@use @core/more');
+
+    expect(errors).toEqual([expect.stringContaining("away from '@core'")]);
+  });
+
+  it.each([
+    '@use @core/skills\n@use ../own/copy',
+    '@use ../own/copy\n@use @core/skills',
+    '@use @core/skills\n@use @team/skills',
+    '@use @team/skills\n@use @core/skills',
+  ])('does not let an equal skill take another source: %s', async (uses) => {
+    const errors = await compileMix(uses);
+
+    expect(errors).toEqual([expect.stringContaining('Duplicate skill name(s) detected')]);
+  });
+});

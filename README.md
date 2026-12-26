@@ -358,9 +358,9 @@ PromptScript writes the name each target expects:
 | Target         | Writes                         |
 | :------------- | :----------------------------- |
 | Claude Code    | `opus`                         |
-| GitHub Copilot | `Claude Opus 5.5`              |
-| Factory AI     | `claude-opus-5-5`              |
-| Cursor         | `claude-opus-5-5`              |
+| GitHub Copilot | `Claude Opus 5.6`              |
+| Factory AI     | `claude-opus-5-6`              |
+| Cursor         | `claude-opus-5-6`              |
 | Codex          | omitted, with a PS4004 warning |
 
 When a target cannot run the model, the compiler warns instead of writing a value the tool would
@@ -377,7 +377,7 @@ Encoded payloads are decoded first, so hiding an attack in hex or Base64 does no
 ```text
 $ prs validate --strict
 ✖ Validation failed
-✗ Blocked pattern detected:
+✗ PS005: Blocked pattern detected:
   ignore\s+(all\s+)?previous\s+instructions
   at project.prs:8:1
 ✗ PS012: Malicious content detected

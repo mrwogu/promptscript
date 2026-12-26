@@ -145,17 +145,24 @@ describe('statements of a registry file', () => {
       expect(printed(result)).not.toContain('changed');
     });
 
-    it('should refuse a parent of the registry file which changes it', async () => {
-      await seed(ACME, {
-        'base.prs': sealed,
-        'parent.prs': sealed.replace('kept', 'changed').replace(' sealed: ["content"]', ''),
-        'all.prs': `${META}\n@use ./base\n@inherit ./parent`,
-      });
+    it.each([
+      ['refuse', 'another repository', '@other/base', /seal/i],
+      ['accept', 'its own repository', './base', /^$/],
+    ])(
+      'should %s a parent of the registry file which changes a seal of %s',
+      async (_expected, _owner, base, expected) => {
+        await seed(OTHER, { 'base.prs': sealed });
+        await seed(ACME, {
+          'base.prs': sealed,
+          'parent.prs': sealed.replace('kept', 'changed').replace(' sealed: ["content"]', ''),
+          'all.prs': `${META}\n@use ${base}\n@inherit ./parent`,
+        });
 
-      const result = await resolve('@use @acme/all');
+        const result = await resolve('@use @acme/all');
 
-      expect(messages(result)).toMatch(/seal/i);
-    });
+        expect(messages(result)).toMatch(expected);
+      }
+    );
   });
 
   describe('with a sealed skill which has phases', () => {
@@ -193,20 +200,30 @@ describe('statements of a registry file', () => {
     ];
 
     describe.each(parents)('with a seal of %s', (_name, parent) => {
-      it.each(skillFiles)('should be like for a local file: %j', async (file, refused) => {
-        const files = Object.fromEntries(
-          Object.entries(parent).map(([name, text]) => [name, `${meta}\n${text}`])
-        );
-        await seed(ACME, { ...files, 'p.prs': phase });
-        write(project, { ...files, 'p.prs': phase, 'skills/s/SKILL.md': file });
-        const outcome = (base: string): Promise<string> =>
-          resolve(`${block('')}\n@inherit ${base}`, {}, meta).then(messages, String);
+      it.each(skillFiles)(
+        'should be like for a file of the registry folder: %j',
+        async (file, refused) => {
+          const files = Object.fromEntries(
+            Object.entries(parent).map(([name, text]) => [name, `${meta}\n${text}`])
+          );
+          const checkout = await seed(ACME, { ...files, 'p.prs': phase });
+          write(join(project, 'registry/co'), { ...files, 'p.prs': phase });
+          write(project, { 'p.prs': phase, 'skills/s/SKILL.md': file });
+          // The project adds the phase which the import has. Each sealing file is in another folder.
+          const outcome = async (base: string, path: string, folder: string): Promise<string> => {
+            const source = `${block('').replace('./p', path)}\n@inherit ${base}`;
+            const text = await resolve(source, {}, meta).then(messages, String);
+            return text.replaceAll(`${folder}/`, '');
+          };
 
-        const imported = await outcome('@acme/base');
+          const imported = await outcome('@acme/base', './p', checkout);
 
-        expect(imported).toBe(await outcome('./base'));
-        expect(imported.includes('Cannot change sealed property')).toBe(refused);
-      });
+          expect(imported).toBe(
+            await outcome('./registry/co/base', './registry/co/p', 'registry/co')
+          );
+          expect(imported.includes('Cannot change sealed property')).toBe(refused);
+        }
+      );
     });
 
     it('should compose the inline @use which an @extend of the file adds', async () => {
