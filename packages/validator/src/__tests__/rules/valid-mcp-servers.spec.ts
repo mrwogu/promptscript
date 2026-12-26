@@ -622,3 +622,28 @@ describe('PS035: literal values in headers and arguments', () => {
     expect(validate({ s: { transport: 'stdio', command: ['run'], args } })).toEqual([]);
   });
 });
+
+describe('PS035: references in env', () => {
+  const server = { transport: 'stdio', command: ['run'] };
+
+  it.each(['${API_TOKEN}', '${API_TOKEN:-none}', '$API_TOKEN', 'Bearer ${T}', '{{token}}'])(
+    'should accept %j for a key-like name',
+    (value) => {
+      expect(validate({ s: { ...server, env: { API_TOKEN: value } } })).toEqual([]);
+    }
+  );
+
+  it('should still reject a literal value', () => {
+    const messages = validate({ s: { ...server, env: { API_TOKEN: 'pa$word' } } });
+
+    expect(messages.map((m) => m.severity)).toEqual(['error']);
+  });
+
+  it.each([123, true, null, ''])('should reject %j as the name in "fromEnv"', (fromEnv) => {
+    const messages = validate({ s: { ...server, env: { TOKEN: { fromEnv } } } });
+
+    expect(messages.map((m) => m.message)).toEqual([
+      'MCP server "s": env "TOKEN": "fromEnv" must be the name of a variable',
+    ]);
+  });
+});
