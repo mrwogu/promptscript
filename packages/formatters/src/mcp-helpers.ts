@@ -1,4 +1,5 @@
 import {
+  isReferenceValue,
   MCP_TRANSPORTS,
   malformedToolLists,
   mergeToolLists,
@@ -411,7 +412,7 @@ export function toCodexHeaders(headers: Record<string, string>): {
     }
     if (variable === undefined) {
       fixed[name] = value;
-      if (ANY_REFERENCE.test(value)) textHeaders.push(name);
+      if (ANY_REFERENCE.test(value) || isReferenceValue(value)) textHeaders.push(name);
     } else {
       fromEnv[name] = variable;
     }

@@ -847,7 +847,7 @@ async function writeOutputs(
         result.unchanged.push(outputPath);
       } else if (
         existingContent !== undefined &&
-        (mergedHookContent !== undefined || isOwned(output.path, existingContent))
+        (options.force || mergedHookContent !== undefined || isOwned(output.path, existingContent))
       ) {
         ConsoleOutput.dryRun(`Would overwrite: ${outputPath}`);
         result.written.push(outputPath);

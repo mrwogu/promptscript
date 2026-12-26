@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { Program, Value } from '@promptscript/core';
+import { isReferenceValue, type Program, type Value } from '@promptscript/core';
 import { CodexFormatter } from '../formatters/codex.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
 
@@ -171,12 +171,44 @@ describe('Codex MCP servers in .codex/config.toml', () => {
     const output = format({
       local: { transport: 'stdio', command: ['run', reference] },
       remote: { url: `https://example.com/${reference}/mcp` },
-      plain: { transport: 'stdio', command: ['run', '{{ KEY }}', '$', '${}', 'a{b}'] },
+      plain: { transport: 'stdio', command: ['run', 'a {{ KEY }}', '$', '${}', 'a{b}'] },
     });
 
     expect(output.warnings?.map((w) => w.message)).toEqual([
       'MCP server "local" command has a variable reference which target "codex" does not expand. Codex sends it as text.',
       'MCP server "remote" url has a variable reference which target "codex" does not expand. Codex sends it as text.',
+    ]);
+  });
+
+  it.each([
+    '${OTHER}',
+    '${env:OTHER}',
+    '$OTHER',
+    'Bearer $OTHER',
+    'Bearer ${OTHER}',
+    '{{ other }}',
+    'Token {{ other }}',
+    '${{ secrets.OTHER }}',
+  ])('should warn about %s, which the validator takes for a reference', (value) => {
+    const output = format({
+      s: { ...STDIO, env: { KEY: value, SAME: '${SAME}', TEXT: 'costs $5' } },
+      args: { transport: 'stdio', command: ['run', value] },
+    });
+
+    expect(isReferenceValue(value)).toBe(true);
+    expect(output.warnings?.map((w) => `${w.code} ${w.message}`)).toEqual([
+      'PS4002 MCP server "s" env "KEY" has a variable reference which target "codex" does not expand. Codex sends it as text.',
+      'PS4002 MCP server "args" command has a variable reference which target "codex" does not expand. Codex sends it as text.',
+    ]);
+  });
+
+  it('should warn about a {{ name }} reference in a header', () => {
+    const output = format({
+      s: { url: 'https://example.com/mcp', headers: { 'X-Key': '{{ key }}', 'X-B': 'text' } },
+    });
+
+    expect(output.warnings?.map((w) => w.message)).toEqual([
+      'MCP server "s" header "X-Key" has a variable reference which target "codex" does not expand. Codex sends it as text.',
     ]);
   });
 

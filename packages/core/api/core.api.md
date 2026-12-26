@@ -3086,6 +3086,9 @@ export function isPromptId(value: string): boolean;
 // @public
 export function isPromptTarget(name: string): boolean;
 
+// @public
+export function isReferenceValue(value: string): boolean;
+
 // @internal
 export function isRelativePath(path: string): boolean;
 

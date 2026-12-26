@@ -2,6 +2,7 @@ import {
   CANONICAL_AGENT_FIELDS,
   getAgentFieldStatus,
   isKnownTarget,
+  isReferenceValue,
   listAgentFieldSupportTargets,
   isToolSettingsTable,
   malformedToolLists,
@@ -249,7 +250,6 @@ const BARE_REFERENCE = /^(?:\w+ |--?[\w-]+=)?\$([A-Za-z_]\w*)$/;
 
 /** `${{ secrets.NAME }}` and `${{ vars.NAME }}`. */
 const ACTIONS_REFERENCE = /\$\{\{\s*(?:secrets|vars)\.([A-Za-z_]\w*)\s*\}\}/g;
-const CODEX_ENV_REFERENCE = /\$\{|^\$[A-Z_][A-Z0-9_]*$/;
 
 const IGNORED_DISABLED_SERVER =
   'The server is written as disabled, which current Codex does not apply from an agent file. The agent gets the MCP servers of the session.';
@@ -276,9 +276,11 @@ function describeTextReferences(
     );
   const warnings = Object.entries(env)
     // The key of the same name is forwarded through env_vars
-    .filter(([key, value]) => value !== `\${${key}}` && CODEX_ENV_REFERENCE.test(value))
+    .filter(
+      ([key, value]) => value !== `\${${key}}` && (value.includes('${') || isReferenceValue(value))
+    )
     .map(([key]) => warn(`env "${key}"`, 'Use { fromEnv: "NAME" } with the name of the env key.'));
-  if (command.some((part) => BRACED_REFERENCE.test(part))) {
+  if (command.some((part) => BRACED_REFERENCE.test(part) || isReferenceValue(part))) {
     warnings.push(
       warn(
         'command',

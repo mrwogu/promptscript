@@ -362,3 +362,95 @@ describe('a configured header and the TOML outputs', () => {
     expect(content).not.toContain('Do not touch.');
   });
 });
+
+describe('prs diff follows the overwrite rule of compile', () => {
+  const MERGED = 'max_threads = 4 # set by PromptScript\nmodel = "x"\n';
+  const logged = (): string => vi.mocked(console.log).mock.calls.flat().join('\n');
+
+  async function mixedProject(output = ''): Promise<void> {
+    await enterDirectory();
+    await write(
+      'promptscript.yaml',
+      `id: t\nsyntax: '1.6.0'\ntargets:\n  - codex:\n      maxThreads: 4\n` +
+        `includePromptScriptSkill: false\noutput:\n  markers: static\n${output}`
+    );
+    await project();
+    await write(CONFIG, MERGED);
+  }
+
+  async function changes(): Promise<Record<string, string>> {
+    vi.mocked(console.log).mockClear();
+    await diffCommand({ format: 'json' });
+    const report = JSON.parse(logged()) as {
+      changes: { path: string; kind: string; ownership: string }[];
+    };
+    return Object.fromEntries(report.changes.map((c) => [c.path, `${c.kind} ${c.ownership}`]));
+  }
+
+  async function check(): Promise<{ code: unknown; text: string }> {
+    vi.mocked(console.log).mockClear();
+    vi.mocked(console.error).mockClear();
+    process.exitCode = undefined;
+    await diffCommand({ check: true, pager: false });
+    const code = process.exitCode;
+    process.exitCode = undefined;
+    return { code, text: `${logged()}\n${errors()}` };
+  }
+
+  it('keeps the merge without output.overwrite', async () => {
+    await mixedProject();
+    expect(await compile()).toBeUndefined();
+
+    expect(await changes()).toEqual({});
+    expect((await check()).code).toBeUndefined();
+    expect(await read(CONFIG)).toBe(MERGED);
+
+    await write('AGENTS.md', 'mine\n');
+    expect(await changes()).toEqual({ 'AGENTS.md': 'user-owned user' });
+    expect((await check()).text).toContain('prs compile does not overwrite 1');
+    expect(await compile()).toBe(1);
+  });
+
+  it('shows what compile replaces with output.overwrite', async () => {
+    await mixedProject('  overwrite: true\n');
+    await write('AGENTS.md', 'mine\n');
+
+    expect(await changes()).toMatchObject({
+      [CONFIG]: 'changed user',
+      'AGENTS.md': 'changed user',
+    });
+    const { code, text } = await check();
+    expect(code).toBe(1);
+    expect(text).toContain('- model = "x"');
+    expect(text).not.toContain('prs compile does not overwrite');
+
+    expect(await compile()).toBeUndefined();
+    expect(await read(CONFIG)).not.toContain('model');
+    expect(await changes()).toEqual({});
+    expect((await check()).code).toBeUndefined();
+  });
+
+  it('does not say that a file without its marker is kept with output.overwrite', async () => {
+    await mixedProject('  overwrite: true\n');
+    await compile();
+    await write('AGENTS.md', (await read('AGENTS.md')).replace(/^<!--.*-->\n+/, ''));
+
+    const { code, text } = await check();
+
+    expect(code).toBe(1);
+    expect(text).not.toContain('is not overwritten');
+  });
+
+  it.each([
+    ['--force', { force: true }, ''],
+    ['output.overwrite', {}, '  overwrite: true\n'],
+  ])('compile --dry-run says that it overwrites with %s', async (_name, options, output) => {
+    await mixedProject(output);
+
+    expect(await compile({ ...options, dryRun: true })).toBeUndefined();
+
+    expect(logged()).toMatch(/Would overwrite: .*config\.toml/);
+    expect(logged()).not.toContain('Would conflict');
+    expect(await read(CONFIG)).toBe(MERGED);
+  });
+});
