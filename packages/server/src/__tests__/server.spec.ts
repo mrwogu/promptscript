@@ -79,6 +79,34 @@ describe('createServer', () => {
     expect(res.headers['access-control-allow-origin']).toBe('https://getpromptscript.dev');
   });
 
+  it.each(['PUT', 'POST', 'DELETE'] as const)(
+    'allows %s preflight requests from the allowed origin',
+    async (method) => {
+      server = await createServer(options());
+      await server.ready();
+
+      const res = await server.inject({
+        method: 'OPTIONS',
+        url: '/api/files/.promptscript/test.prs',
+        headers: {
+          origin: 'https://getpromptscript.dev',
+          'access-control-request-method': method,
+          ...(method !== 'DELETE' && { 'access-control-request-headers': 'content-type' }),
+        },
+      });
+
+      expect(res.statusCode).toBe(204);
+      expect(res.headers['access-control-allow-origin']).toBe('https://getpromptscript.dev');
+      const allowedMethods = String(res.headers['access-control-allow-methods'] ?? '')
+        .split(',')
+        .map((m) => m.trim());
+      expect(allowedMethods).toContain(method);
+      if (method !== 'DELETE') {
+        expect(res.headers['access-control-allow-headers']).toBe('content-type');
+      }
+    }
+  );
+
   it('rejects CORS for disallowed origin', async () => {
     server = await createServer(options());
     await server.ready();
