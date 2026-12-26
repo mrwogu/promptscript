@@ -34,8 +34,9 @@ configured AI platform.
 </a>
 <!-- playground-link-end -->
 
-The name of a skill is also the name of its folder. A name which is not safe for a file path, for
-example one with `/`, `\` or `..`, is left out on every target and reported with a `PS4002` warning.
+The name of a skill is also the name of its folder. A target which writes skill files leaves out a
+skill whose name is not safe for a file path, for example one with `/`, `\` or `..`, and reports it
+with a `PS4002` warning.
 
 ## Directory Skill
 
