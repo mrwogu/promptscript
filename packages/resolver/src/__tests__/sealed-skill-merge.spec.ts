@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { ResolveError } from '@promptscript/core';
+import { blockBodyToContent, type ResolveError } from '@promptscript/core';
 import { Resolver } from '../resolver.js';
 
 const meta = (syntax: string): string => `@meta { id: "t" syntax: "${syntax}" }\n`;
@@ -26,8 +26,9 @@ describe('sealed when a skill is merged by name', () => {
       await writeFile(join(root, name), text);
     }
     const resolver = new Resolver({ registryPath: root, projectRoot: root, localPath: root });
-    const { ast, errors } = await resolver.resolve(join(root, 'project.prs'));
-    const content = ast?.blocks.find(({ name }) => name === 'skills')?.content;
+    const { canonicalAst, errors } = await resolver.resolve(join(root, 'project.prs'));
+    const block = canonicalAst?.blocks.find(({ name }) => name === 'skills');
+    const content = block && blockBodyToContent(block.body);
     const value = content && 'properties' in content ? content.properties['s'] : undefined;
     return { messages: errors.map(({ message }) => message), skill: value, errors };
   }
@@ -498,6 +499,110 @@ describe('sealed when a skill is merged by name', () => {
       expect(merged).toMatchObject({ content: 'c', agent: 'a' });
     });
 
+    describe('and an inline @use', () => {
+      const phase =
+        META + '@skills { p: { description: "p" content: "PHASE" allowedTools: ["Bash"] } }\n';
+      const block = (fields: string): string => `@skills {\n  s: { ${fields} }\n  @use ./p\n}\n`;
+      const TOOLS = `Cannot change sealed property 'allowedTools' on skill "s"${HINT}`;
+      const contentOf = (merged: unknown): string =>
+        (merged as { content: { value: string } }).content.value;
+
+      it.each([
+        ['sealed: true', 'skills/s/SKILL.md', ''],
+        ['sealed: ["content"]', 'skills/s/SKILL.md', ''],
+        ['sealed: ["allowedTools"]', 'skills/s/SKILL.md', 'allowed-tools: [Read]\n'],
+        [
+          'allowedTools: ["Read"] sealed: ["allowedTools"]',
+          'skills/s/SKILL.md',
+          'allowed-tools: [Read]\n',
+        ],
+        ['description: "d" content: "n" sealed: true', 'skills/s/SKILL.md', ''],
+        ['sealed: true', '@skills/s/SKILL.md', ''],
+      ])('should add the phases to { %s } with %s', async (fields, path, extra) => {
+        const { messages, skill: merged } = await resolveProject({
+          'p.prs': phase,
+          'project.prs': META + block(fields),
+          [path]: md('n', extra),
+        });
+
+        expect(messages).toEqual([]);
+        expect(contentOf(merged)).toMatch(/^n\n\n[^]*PHASE/);
+      });
+
+      it.each([
+        ['description: "d" content: "c" sealed: ["content"]', '', 'content'],
+        ['description: "d" allowedTools: ["Read"] sealed: ["allowedTools"]', '', 'allowedTools'],
+        ['description: "d" license: "MIT" sealed: ["license"]', 'license: ISC\n', 'license'],
+      ])('should report a file which changes { %s }', async (fields, extra, property) => {
+        const result = resolveProject({
+          'p.prs': phase,
+          'project.prs': META + block(fields),
+          'skills/s/SKILL.md': md('n', extra),
+        });
+
+        expect(await firstError(result)).toContain(
+          `Cannot change sealed property '${property}' on skill "s"${HINT}`
+        );
+      });
+
+      it.each(['content: "c" sealed: ["content"]', 'sealed: ["content"]'])(
+        'should report a file which changes the phases of an import with { %s }',
+        async (fields) => {
+          const result = resolveProject({
+            'p.prs': phase,
+            'base.prs': META + block(`description: "d" ${fields}`),
+            'project.prs': `${META}@use ./base\n`,
+            'skills/s/SKILL.md': md('n'),
+          });
+
+          expect(await firstError(result)).toContain(CONTENT + HINT);
+        }
+      );
+
+      it('should add the phases to a library file which its own .prs file seals', async () => {
+        const { messages, skill: merged } = await resolveProject({
+          'lib/skills/p.prs': phase,
+          'lib/skills/base.prs': META + block('sealed: true'),
+          'lib/skills/s/SKILL.md': md('n'),
+          'project.prs': `${META}@use ./lib/skills/base\n`,
+        });
+
+        expect(messages).toEqual([]);
+        expect(contentOf(merged)).toMatch(/^n\n\n[^]*PHASE/);
+      });
+
+      it.each([
+        ['Bash', 'allowed-tools: [Bash]\n', undefined],
+        ['no tools', '', TOOLS],
+        ['other tools', 'allowed-tools: [Read]\n', TOOLS],
+      ])(
+        'should compare the tools of a parent, which a phase above @inherit has too, with %s',
+        async (_name, extra, expected) => {
+          await resolveProject({
+            'p.prs': phase,
+            'project.prs': `${META}${block('content: "c"')}@inherit ./sub/.promptscript/project\n`,
+            'sub/.promptscript/project.prs':
+              META + skill('content: "c" allowedTools: ["Bash"] sealed: ["allowedTools"]'),
+            'skills/s/SKILL.md': md('c', extra),
+          }).then(
+            ({ messages }) => expect(messages).toEqual(expected ? [expected] : []),
+            (error: unknown) => expect((error as ResolveError).message).toBe(expected)
+          );
+        }
+      );
+
+      it('should report phases which change a sealed skill with the same file', async () => {
+        const result = resolveProject({
+          'p.prs': phase,
+          'base.prs': META + skill('description: "d" content: "n" sealed: ["content"]'),
+          'project.prs': `${META}@use ./base\n${block('')}`,
+          'skills/s/SKILL.md': md('n'),
+        });
+
+        expect(await firstError(result)).toContain(CONTENT);
+      });
+    });
+
     it('should keep the sealed content when only the registry has a file', async () => {
       const { messages, skill: merged } = await resolveProject({
         'base.prs': meta('1.7.0') + skill('description: "d" content: "c" sealed: ["content"]'),
@@ -607,13 +712,10 @@ describe('sealed when a skill is merged by name', () => {
 
     it.each([
       ['1.2.0', `@inherit ./base\n${same}`],
-      ['1.2.0', `@inherit ./base\n${other}`],
-      ['1.2.0', `@use ./base\n${other}`],
-      ['1.2.0', `@use ./base\n${only}`],
       ['1.2.0', `${same}@inherit ./base\n`],
       ['1.7.0', `@inherit ./base\n${same}`],
       ['1.7.0', `@use ./base\n${same}`],
-      ['1.7.0', `@use ./base\n${other}`],
+      ['1.2.0', '@inherit ./base\n@extend skills {\n  @use ./phase\n}\n'],
       ['1.7.0', '@inherit ./base\n@extend skills {\n  @use ./phase\n}\n'],
       [
         '1.7.0',
@@ -625,14 +727,28 @@ describe('sealed when a skill is merged by name', () => {
       expect(messages).toEqual([CONTENT, TOOLS]);
     });
 
-    it('should keep the content of an inherited skill which wins over the phases', async () => {
-      const { messages, skill: merged } = await resolveProject(
-        files('1.7.0', `${other}@inherit ./base\n`)
-      );
+    it('should report phases when the sealed skill comes after the block', async () => {
+      const { messages } = await resolveProject(files('1.7.0', `${same}@inherit ./base\n`));
 
-      expect(messages).toEqual([]);
-      expect(merged).toMatchObject({ content: 'c', allowedTools: ['a'] });
+      expect(messages).toEqual(expect.arrayContaining([CONTENT, TOOLS]));
+      expect(messages).toHaveLength(2);
     });
+
+    it.each([
+      ['1.2.0', `@inherit ./base\n${other}`],
+      ['1.2.0', `@use ./base\n${other}`],
+      ['1.2.0', `@use ./base\n${only}`],
+      ['1.7.0', `@use ./base\n${other}`],
+      ['1.7.0', `${other}@inherit ./base\n`],
+    ])(
+      'should keep a sealed skill which the block does not name: %s %s',
+      async (syntax, project) => {
+        const { messages, skill: merged } = await resolveProject(files(syntax, project));
+
+        expect(messages).toEqual([]);
+        expect(merged).toMatchObject({ content: 'c', allowedTools: ['a'] });
+      }
+    );
 
     it.each(['1.2.0', '1.7.0'])('should compose a skill in its own file: %s', async (syntax) => {
       const base =
