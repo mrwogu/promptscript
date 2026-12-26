@@ -128,7 +128,18 @@ describe('a .prs skill which replaces the body of an imported SKILL.md', () => {
   it('should fill the description from the SKILL.md', async () => {
     const result = await outcome({ [SKILL_FILE]: REVIEW_SKILL, 'p.prs': project() });
 
-    expect(result).toContain('Reviews rs');
+    const parsed = JSON.parse(result) as {
+      ast: {
+        blocks: {
+          name: string;
+          content: { properties: Record<string, { __rawFrontmatter?: string }> };
+        }[];
+      };
+    };
+    const skills = parsed.ast.blocks.find((block) => block.name === 'skills')?.content.properties;
+    expect(skills?.['review']?.['__rawFrontmatter']).toBe(
+      'name: review\ndescription: "Reviews rs"\nparams:\n  language:\n    type: string'
+    );
   });
 
   it('should report a missing required parameter', async () => {

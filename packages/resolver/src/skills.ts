@@ -2356,11 +2356,13 @@ function rawFrontmatterWithPrsValues(
   skill: Record<string, Value>,
   importedContracts: ImportedContracts,
   source: SkillValueSource,
+  resolvedDescription: string | undefined,
+  fromPrsDescription: boolean,
   logger: Logger
 ): FrontmatterUpdate {
   const values: Record<string, unknown> = {};
 
-  const prsDescription = textField(skill['description']);
+  const prsDescription = fromPrsDescription ? textField(skill['description']) : resolvedDescription;
   if (
     prsDescription?.trim() &&
     parsed.description !== undefined &&
@@ -2382,7 +2384,9 @@ function rawFrontmatterWithPrsValues(
 
   const update = setFrontmatterValues(rawFrontmatter, values);
   // A contract that SKILL.md does not have replaces nothing.
-  const replacedKeys = Object.keys(values).filter((key) => Object.hasOwn(written, key));
+  const replacedKeys = Object.keys(values).filter(
+    (key) => Object.hasOwn(written, key) && (key !== 'description' || fromPrsDescription)
+  );
   warnReplacedKeys(replacedKeys, update.text, skill, source, logger);
   return update;
 }
@@ -3298,6 +3302,8 @@ export async function resolveNativeSkills(
             skillObj,
             await readImportedContracts(skillObj, skillMdPath, skillNode(skillsBlock, skillName)),
             { skillName, skillMdPath, prsValue: (key) => valueNode(skillName, key) },
+            description,
+            !descriptionFromSkill && textField(skillObj['description']) !== undefined,
             logger
           );
           frontmatterUpdates.set(skillName, update);
