@@ -1,0 +1,718 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`messages of parse errors > reads a valid file without errors, into the same program 1`] = `
+{
+  "blocks": [
+    {
+      "canonicalBody": {
+        "entries": [
+          {
+            "loc": {
+              "column": 3,
+              "file": "valid.prs",
+              "line": 11,
+              "offset": 132,
+            },
+            "text": "You review code.",
+            "type": "TextEntry",
+          },
+        ],
+        "loc": {
+          "column": 11,
+          "file": "valid.prs",
+          "line": 9,
+          "offset": 122,
+        },
+        "shape": "text",
+        "type": "BlockBody",
+      },
+      "content": {
+        "loc": {
+          "column": 3,
+          "file": "valid.prs",
+          "line": 11,
+          "offset": 132,
+        },
+        "type": "TextContent",
+        "value": "You review code.",
+      },
+      "loc": {
+        "column": 1,
+        "file": "valid.prs",
+        "line": 9,
+        "offset": 112,
+      },
+      "name": "identity",
+      "type": "Block",
+    },
+    {
+      "canonicalBody": {
+        "entries": [
+          {
+            "loc": {
+              "column": 3,
+              "file": "valid.prs",
+              "line": 16,
+              "offset": 173,
+            },
+            "name": "code",
+            "type": "FieldEntry",
+            "value": {
+              "elements": [
+                {
+                  "loc": {
+                    "column": 10,
+                    "file": "valid.prs",
+                    "line": 16,
+                    "offset": 180,
+                  },
+                  "type": "ArrayElementNode",
+                  "value": {
+                    "loc": {
+                      "column": 10,
+                      "file": "valid.prs",
+                      "line": 16,
+                      "offset": 180,
+                    },
+                    "type": "ScalarValueNode",
+                    "value": "a",
+                  },
+                },
+                {
+                  "loc": {
+                    "column": 15,
+                    "file": "valid.prs",
+                    "line": 16,
+                    "offset": 185,
+                  },
+                  "type": "ArrayElementNode",
+                  "value": {
+                    "loc": {
+                      "column": 15,
+                      "file": "valid.prs",
+                      "line": 16,
+                      "offset": 185,
+                    },
+                    "type": "ScalarValueNode",
+                    "value": "b",
+                  },
+                },
+              ],
+              "loc": {
+                "column": 9,
+                "file": "valid.prs",
+                "line": 16,
+                "offset": 179,
+              },
+              "type": "ArrayValueNode",
+            },
+          },
+          {
+            "loc": {
+              "column": 3,
+              "file": "valid.prs",
+              "line": 17,
+              "offset": 193,
+            },
+            "name": "nested",
+            "type": "FieldEntry",
+            "value": {
+              "fields": [
+                {
+                  "loc": {
+                    "column": 13,
+                    "file": "valid.prs",
+                    "line": 17,
+                    "offset": 203,
+                  },
+                  "name": "depth",
+                  "type": "ObjectFieldNode",
+                  "value": {
+                    "loc": {
+                      "column": 20,
+                      "file": "valid.prs",
+                      "line": 17,
+                      "offset": 210,
+                    },
+                    "type": "ScalarValueNode",
+                    "value": 1,
+                  },
+                },
+                {
+                  "loc": {
+                    "column": 22,
+                    "file": "valid.prs",
+                    "line": 17,
+                    "offset": 212,
+                  },
+                  "name": "flag",
+                  "type": "ObjectFieldNode",
+                  "value": {
+                    "loc": {
+                      "column": 28,
+                      "file": "valid.prs",
+                      "line": 17,
+                      "offset": 218,
+                    },
+                    "type": "ScalarValueNode",
+                    "value": true,
+                  },
+                },
+                {
+                  "loc": {
+                    "column": 34,
+                    "file": "valid.prs",
+                    "line": 17,
+                    "offset": 224,
+                  },
+                  "name": "none",
+                  "type": "ObjectFieldNode",
+                  "value": {
+                    "loc": {
+                      "column": 40,
+                      "file": "valid.prs",
+                      "line": 17,
+                      "offset": 230,
+                    },
+                    "type": "ScalarValueNode",
+                    "value": null,
+                  },
+                },
+              ],
+              "loc": {
+                "column": 11,
+                "file": "valid.prs",
+                "line": 17,
+                "offset": 201,
+              },
+              "type": "ObjectValueNode",
+            },
+          },
+          {
+            "loc": {
+              "column": 3,
+              "file": "valid.prs",
+              "line": 18,
+              "offset": 239,
+            },
+            "name": "level",
+            "type": "FieldEntry",
+            "value": {
+              "expression": {
+                "constraints": {
+                  "max": 5,
+                  "min": 1,
+                },
+                "kind": "range",
+                "loc": {
+                  "column": 10,
+                  "file": "valid.prs",
+                  "line": 18,
+                  "offset": 246,
+                },
+                "type": "TypeExpression",
+              },
+              "loc": {
+                "column": 10,
+                "file": "valid.prs",
+                "line": 18,
+                "offset": 246,
+              },
+              "type": "TypeExpressionValueNode",
+            },
+          },
+          {
+            "loc": {
+              "column": 3,
+              "file": "valid.prs",
+              "line": 19,
+              "offset": 260,
+            },
+            "name": "kind",
+            "type": "FieldEntry",
+            "value": {
+              "expression": {
+                "constraints": {
+                  "options": [
+                    "a",
+                    "b",
+                  ],
+                },
+                "kind": "enum",
+                "loc": {
+                  "column": 9,
+                  "file": "valid.prs",
+                  "line": 19,
+                  "offset": 266,
+                },
+                "type": "TypeExpression",
+              },
+              "loc": {
+                "column": 9,
+                "file": "valid.prs",
+                "line": 19,
+                "offset": 266,
+              },
+              "type": "TypeExpressionValueNode",
+            },
+          },
+        ],
+        "loc": {
+          "column": 12,
+          "file": "valid.prs",
+          "line": 15,
+          "offset": 169,
+        },
+        "shape": "object",
+        "type": "BlockBody",
+      },
+      "content": {
+        "loc": {
+          "column": 12,
+          "file": "valid.prs",
+          "line": 15,
+          "offset": 169,
+        },
+        "properties": {
+          "code": [
+            "a",
+            "b",
+          ],
+          "kind": {
+            "constraints": {
+              "options": [
+                "a",
+                "b",
+              ],
+            },
+            "kind": "enum",
+            "loc": {
+              "column": 9,
+              "file": "valid.prs",
+              "line": 19,
+              "offset": 266,
+            },
+            "type": "TypeExpression",
+          },
+          "level": {
+            "constraints": {
+              "max": 5,
+              "min": 1,
+            },
+            "kind": "range",
+            "loc": {
+              "column": 10,
+              "file": "valid.prs",
+              "line": 18,
+              "offset": 246,
+            },
+            "type": "TypeExpression",
+          },
+          "nested": {
+            "depth": 1,
+            "flag": true,
+            "none": null,
+          },
+        },
+        "type": "ObjectContent",
+      },
+      "loc": {
+        "column": 1,
+        "file": "valid.prs",
+        "line": 15,
+        "offset": 158,
+      },
+      "name": "standards",
+      "type": "Block",
+    },
+    {
+      "canonicalBody": {
+        "entries": [
+          {
+            "loc": {
+              "column": 3,
+              "file": "valid.prs",
+              "line": 23,
+              "offset": 302,
+            },
+            "type": "ListEntry",
+            "value": {
+              "loc": {
+                "column": 5,
+                "file": "valid.prs",
+                "line": 23,
+                "offset": 304,
+              },
+              "type": "ScalarValueNode",
+              "value": "No secrets",
+            },
+          },
+        ],
+        "loc": {
+          "column": 15,
+          "file": "valid.prs",
+          "line": 22,
+          "offset": 298,
+        },
+        "shape": "array",
+        "type": "BlockBody",
+      },
+      "content": {
+        "loc": {
+          "column": 15,
+          "file": "valid.prs",
+          "line": 22,
+          "offset": 298,
+        },
+        "properties": {
+          "items": [
+            "No secrets",
+          ],
+        },
+        "type": "ObjectContent",
+      },
+      "loc": {
+        "column": 1,
+        "file": "valid.prs",
+        "line": 22,
+        "offset": 284,
+      },
+      "name": "restrictions",
+      "type": "Block",
+    },
+    {
+      "canonicalBody": {
+        "entries": [
+          {
+            "loc": {
+              "column": 3,
+              "file": "valid.prs",
+              "line": 27,
+              "offset": 332,
+            },
+            "name": "ship",
+            "type": "FieldEntry",
+            "value": {
+              "fields": [
+                {
+                  "loc": {
+                    "column": 5,
+                    "file": "valid.prs",
+                    "line": 28,
+                    "offset": 344,
+                  },
+                  "name": "description",
+                  "type": "ObjectFieldNode",
+                  "value": {
+                    "loc": {
+                      "column": 18,
+                      "file": "valid.prs",
+                      "line": 28,
+                      "offset": 357,
+                    },
+                    "type": "ScalarValueNode",
+                    "value": "Ship it",
+                  },
+                },
+                {
+                  "loc": {
+                    "column": 5,
+                    "file": "valid.prs",
+                    "line": 29,
+                    "offset": 371,
+                  },
+                  "name": "content",
+                  "type": "ObjectFieldNode",
+                  "value": {
+                    "loc": {
+                      "column": 5,
+                      "file": "valid.prs",
+                      "line": 30,
+                      "offset": 388,
+                    },
+                    "type": "TextValueNode",
+                    "value": "Run the tests.",
+                  },
+                },
+              ],
+              "loc": {
+                "column": 9,
+                "file": "valid.prs",
+                "line": 27,
+                "offset": 338,
+              },
+              "type": "ObjectValueNode",
+            },
+          },
+          {
+            "declaration": {
+              "loc": {
+                "column": 3,
+                "file": "valid.prs",
+                "line": 33,
+                "offset": 417,
+              },
+              "path": {
+                "isRelative": true,
+                "loc": {
+                  "column": 8,
+                  "file": "valid.prs",
+                  "line": 33,
+                  "offset": 422,
+                },
+                "raw": "./phase",
+                "segments": [
+                  "phase",
+                ],
+                "type": "PathReference",
+              },
+              "type": "InlineUseDeclaration",
+            },
+            "loc": {
+              "column": 3,
+              "file": "valid.prs",
+              "line": 33,
+              "offset": 417,
+            },
+            "type": "InlineUseEntry",
+          },
+        ],
+        "loc": {
+          "column": 9,
+          "file": "valid.prs",
+          "line": 26,
+          "offset": 328,
+        },
+        "shape": "object",
+        "type": "BlockBody",
+      },
+      "content": {
+        "inlineUses": [
+          {
+            "loc": {
+              "column": 3,
+              "file": "valid.prs",
+              "line": 33,
+              "offset": 417,
+            },
+            "path": {
+              "isRelative": true,
+              "loc": {
+                "column": 8,
+                "file": "valid.prs",
+                "line": 33,
+                "offset": 422,
+              },
+              "raw": "./phase",
+              "segments": [
+                "phase",
+              ],
+              "type": "PathReference",
+            },
+            "type": "InlineUseDeclaration",
+          },
+        ],
+        "loc": {
+          "column": 9,
+          "file": "valid.prs",
+          "line": 26,
+          "offset": 328,
+        },
+        "properties": {
+          "ship": {
+            "content": {
+              "loc": {
+                "column": 5,
+                "file": "valid.prs",
+                "line": 30,
+                "offset": 388,
+              },
+              "type": "TextContent",
+              "value": "Run the tests.",
+            },
+            "description": "Ship it",
+          },
+        },
+        "type": "ObjectContent",
+      },
+      "loc": {
+        "column": 1,
+        "file": "valid.prs",
+        "line": 26,
+        "offset": 320,
+      },
+      "name": "skills",
+      "type": "Block",
+    },
+  ],
+  "extends": [
+    {
+      "canonicalBody": {
+        "entries": [
+          {
+            "loc": {
+              "column": 3,
+              "file": "valid.prs",
+              "line": 37,
+              "offset": 460,
+            },
+            "type": "ListEntry",
+            "value": {
+              "loc": {
+                "column": 5,
+                "file": "valid.prs",
+                "line": 37,
+                "offset": 462,
+              },
+              "type": "ScalarValueNode",
+              "value": "c",
+            },
+          },
+        ],
+        "loc": {
+          "column": 24,
+          "file": "valid.prs",
+          "line": 36,
+          "offset": 456,
+        },
+        "shape": "array",
+        "type": "BlockBody",
+      },
+      "content": {
+        "loc": {
+          "column": 24,
+          "file": "valid.prs",
+          "line": 36,
+          "offset": 456,
+        },
+        "properties": {
+          "items": [
+            "c",
+          ],
+        },
+        "type": "ObjectContent",
+      },
+      "loc": {
+        "column": 1,
+        "file": "valid.prs",
+        "line": 36,
+        "offset": 433,
+      },
+      "targetPath": "standards.code",
+      "type": "ExtendBlock",
+    },
+  ],
+  "inherit": {
+    "loc": {
+      "column": 1,
+      "file": "valid.prs",
+      "line": 6,
+      "offset": 43,
+    },
+    "path": {
+      "isRelative": false,
+      "loc": {
+        "column": 10,
+        "file": "valid.prs",
+        "line": 6,
+        "offset": 52,
+      },
+      "namespace": "core",
+      "raw": "@core/base",
+      "segments": [
+        "base",
+      ],
+      "type": "PathReference",
+      "version": undefined,
+    },
+    "type": "InheritDeclaration",
+  },
+  "loc": {
+    "column": 1,
+    "file": "valid.prs",
+    "line": 1,
+    "offset": 0,
+  },
+  "meta": {
+    "fieldLocs": {
+      "id": {
+        "column": 3,
+        "file": "valid.prs",
+        "line": 2,
+        "offset": 10,
+      },
+      "syntax": {
+        "column": 3,
+        "file": "valid.prs",
+        "line": 3,
+        "offset": 24,
+      },
+    },
+    "fieldNodes": undefined,
+    "fields": {
+      "id": "valid",
+      "syntax": "1.5.0",
+    },
+    "loc": {
+      "column": 1,
+      "file": "valid.prs",
+      "line": 1,
+      "offset": 0,
+    },
+    "type": "MetaBlock",
+  },
+  "overrides": [],
+  "syntaxFeatures": [],
+  "type": "Program",
+  "uses": [
+    {
+      "alias": "parts",
+      "loc": {
+        "column": 1,
+        "file": "valid.prs",
+        "line": 7,
+        "offset": 63,
+      },
+      "params": [
+        {
+          "loc": {
+            "column": 14,
+            "file": "valid.prs",
+            "line": 7,
+            "offset": 76,
+          },
+          "name": "tone",
+          "type": "ParamArgument",
+          "value": "calm",
+        },
+        {
+          "loc": {
+            "column": 28,
+            "file": "valid.prs",
+            "line": 7,
+            "offset": 90,
+          },
+          "name": "retries",
+          "type": "ParamArgument",
+          "value": 2,
+        },
+      ],
+      "path": {
+        "isRelative": true,
+        "loc": {
+          "column": 6,
+          "file": "valid.prs",
+          "line": 7,
+          "offset": 68,
+        },
+        "raw": "./parts",
+        "segments": [
+          "parts",
+        ],
+        "type": "PathReference",
+      },
+      "type": "UseDeclaration",
+    },
+  ],
+}
+`;

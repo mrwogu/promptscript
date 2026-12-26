@@ -6,6 +6,7 @@ import { LBrace, Meta, RBrace, TextBlock } from './lexer/tokens.js';
 import { collectComments, type Comment } from './comments.js';
 import { acquireParser, releaseParser } from './grammar/parser-pool.js';
 import { createVisitor, type EnvProvider } from './grammar/visitor.js';
+import { describeParseErrors, visible } from './grammar/error-messages.js';
 import type { CanonicalProgram, Program } from '@promptscript/core';
 import {
   ParseError,
@@ -225,19 +226,29 @@ export function maskLongFences(source: string): string {
   return masked + source.slice(copied);
 }
 
-function toLexError(err: ILexingError, source: string, filename: string): ParseError {
-  let message = `Lexer: ${err.message}`;
-
-  // Detect ".word/" pattern — user likely meant "./" relative path prefix
-  if (err.message.includes('unexpected character: ->/<-') && err.offset != null) {
-    const before = source.slice(Math.max(0, err.offset - 60), err.offset);
-    if (/\.\w+$/.test(before)) {
-      message += ` Hint: relative paths must start with "./" or "../" (e.g., "./path/to/file")`;
-    }
+/** What is wrong at the character which the lexer cannot read. */
+function describeLexError(source: string, offset: number): string {
+  const character = source[offset]!;
+  if (character === '"') {
+    return source.slice(offset - 2, offset) === '""'
+      ? 'Missing closing """ for the text block which starts here.'
+      : 'This string is not closed.';
   }
+  const message = `Unexpected character "${visible(character)}".`;
+  // Detect ".word/" pattern — user likely meant "./" relative path prefix
+  if (character === '/' && /\.\w+$/.test(source.slice(Math.max(0, offset - 60), offset))) {
+    return `${message} Hint: relative paths must start with "./" or "../" (e.g., "./path/to/file")`;
+  }
+  return message;
+}
 
+function toLexError(err: ILexingError, source: string, filename: string): ParseError {
   // Chevrotain lexer errors always have line/column when source has content
-  return new ParseError(message, { file: filename, line: err.line!, column: err.column! });
+  return new ParseError(describeLexError(source, err.offset), {
+    file: filename,
+    line: err.line!,
+    column: err.column!,
+  });
 }
 
 function parseSource(source: string, options: ParseOptions, lexer: Lexer): CanonicalParseResult {
@@ -266,15 +277,17 @@ function parseSource(source: string, options: ParseOptions, lexer: Lexer): Canon
     cst = requestParser.program();
 
     // Errors must be drained before release because releasing resets the instance
-    for (const err of requestParser.errors) {
-      errors.push(
-        new ParseError(err.message, {
-          file: filename,
-          // Chevrotain parser tokens always have startLine/startColumn
-          line: err.token.startLine!,
-          column: err.token.startColumn!,
-        })
-      );
+    const parseAgain = (tokens: IToken[]): typeof requestParser.errors => {
+      requestParser.input = tokens;
+      requestParser.program();
+      return requestParser.errors;
+    };
+    for (const { message, line, column } of describeParseErrors(
+      requestParser.errors,
+      lexResult.tokens,
+      parseAgain
+    )) {
+      errors.push(new ParseError(message, { file: filename, line, column }));
     }
   } finally {
     releaseParser(requestParser);
