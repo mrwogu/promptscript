@@ -12,7 +12,7 @@ import {
   type SectionNameKey,
 } from '../markdown-instruction-formatter.js';
 import type { FormatOptions, FormatterOutput, FormatterWarning } from '../types.js';
-import { nameList, textField } from '../text-field.js';
+import { textField } from '../text-field.js';
 import {
   applyHookTargetOverrides,
   extractHooks,
@@ -23,6 +23,8 @@ import {
   findMcpServersBlock,
   extractMcpServers,
   serializeMcpServersToJsonString,
+  writableMcpNames,
+  MCP_ENV_REFERENCES,
 } from '../mcp-helpers.js';
 import { findPluginsBlock, extractPlugins, serializePluginsToJson } from '../plugin-helpers.js';
 import { pickTargetSettings } from '../settings-helpers.js';
@@ -187,7 +189,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
         postWork: 'Build & Test',
         restrictions: "Don'ts",
       },
-      restrictionsTransform: (s: string) => s.replace(/^Never\s+/i, "Don't "),
+      restrictionsTransform: (s: string) => s.replace(/^Never[ \t]+/i, "Don't "),
     });
   }
 
@@ -622,7 +624,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
       }
     }
 
-    if (droidConfig.mcpServers && droidConfig.mcpServers.length > 0) {
+    if (droidConfig.mcpServers) {
       const mcpArray = droidConfig.mcpServers.map((s) => this.yamlDoubleQuoted(s)).join(', ');
       lines.push(`mcpServers: [${mcpArray}]`);
     }
@@ -1086,7 +1088,9 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
       if (servers.length > 0) {
         files.push({
           path: '.factory/mcp.json',
-          content: serializeMcpServersToJsonString(servers),
+          content: serializeMcpServersToJsonString(servers, {
+            envReference: MCP_ENV_REFERENCES[this.name],
+          }),
         });
       }
     }
@@ -1163,8 +1167,10 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
    */
   private parseMcpServerNames(value: Value | undefined): string[] | undefined {
     // A plain string is not a list of servers here. A text block is.
-    const names = typeof value === 'string' ? [] : nameList(value);
-    return names.length > 0 ? names : undefined;
+    if (typeof value === 'string') return undefined;
+    // An empty list excludes every server, no list keeps all of them
+    const { names, leftOut } = writableMcpNames(value);
+    return names.length > 0 || leftOut ? names : undefined;
   }
 
   // ============================================================

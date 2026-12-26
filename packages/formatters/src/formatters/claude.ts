@@ -13,7 +13,11 @@ import {
 import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.js';
 import { textField, textList } from '../text-field.js';
 import { pickTargetSettings } from '../settings-helpers.js';
-import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
+import {
+  appendAgentCapabilityWarnings,
+  getAgentMcpCapabilityWarnings,
+  type AgentMcpServers,
+} from '../agent-capability-warnings.js';
 import { appendAgentSpawnToolWarnings, appendEmptyToolListWarnings } from '../agent-targeting.js';
 import {
   appendModelCompatibilityWarnings,
@@ -22,10 +26,22 @@ import {
 } from '../model-mapping.js';
 import {
   findMcpServersBlock,
+  type McpServerDefinition,
   extractMcpServers,
   serializeMcpServersToJsonString,
+  serializeMcpServersToYamlInline,
+  parseAgentMcpEntries,
+  type AgentMcpEntry,
+  MCP_ENV_REFERENCES,
+  CLAUDE_MIN_TIMEOUT_MS,
 } from '../mcp-helpers.js';
 import { blockFrontmatter } from '../raw-frontmatter.js';
+import {
+  claudeMcpAccess,
+  type DeniedMcpServer,
+  type DroppedMcpTools,
+  type SharedMcpName,
+} from '../claude-mcp-access.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
 import { joinValues, labelled } from '../node-text.js';
 
@@ -155,14 +171,32 @@ interface ClaudeAgentConfig {
   maxTurns?: number;
   /** Memory scope: user, project, or local */
   memory?: 'user' | 'project' | 'local';
-  /** MCP server names this agent has access to */
-  mcpServers?: string[];
+  /** MCP servers this agent has access to, by name or with an inline config */
+  mcpServers: AgentMcpEntry[];
+  /** Keys of the entries which the file does not hold */
+  omittedMcp: NonNullable<AgentMcpServers['omitted']>;
+  /** Servers whose tools are all denied although only some were limited */
+  deniedMcp: DeniedMcpServer[];
+  droppedMcp: DroppedMcpTools[];
+  /** Denied names which also match another server */
+  sharedMcp: SharedMcpName[];
   /** Whether the agent runs as a background process */
   background?: boolean;
   /** Isolation mode for the agent */
   isolation?: 'worktree';
   /** System prompt content */
   content: string;
+}
+
+/** An inline config can name the timeout as Claude does. `timeoutMs` wins. */
+function withNativeTimeout(entry: AgentMcpEntry): AgentMcpEntry {
+  const { server, nativeTimeout, otherKeys } = entry;
+  if (!server || nativeTimeout === undefined || server.timeoutMs !== undefined) return entry;
+  return {
+    ...entry,
+    server: { ...server, timeoutMs: nativeTimeout },
+    otherKeys: otherKeys.filter((key) => key !== 'timeout'),
+  };
 }
 
 /**
@@ -345,6 +379,19 @@ export class ClaudeFormatter extends BaseFormatter {
     for (const agent of agents) {
       additionalFiles.push(this.generateAgentFile(agent, options));
     }
+    const mcpWarnings = getAgentMcpCapabilityWarnings(
+      ast,
+      agents.map(({ name, mcpServers, omittedMcp, deniedMcp, droppedMcp, sharedMcp }) => ({
+        agentName: name,
+        servers: mcpServers.flatMap((entry) => entry.server ?? []),
+        omitted: omittedMcp,
+        denied: deniedMcp,
+        dropped: droppedMcp,
+        shared: sharedMcp,
+      })),
+      this.name,
+      ['headers']
+    );
 
     // Generate workflow files
     const workflows = this.extractWorkflows(ast);
@@ -402,7 +449,9 @@ export class ClaudeFormatter extends BaseFormatter {
       if (servers.length > 0) {
         additionalFiles.push({
           path: '.mcp.json',
-          content: serializeMcpServersToJsonString(servers),
+          content: serializeMcpServersToJsonString(servers, {
+            envReference: MCP_ENV_REFERENCES[this.name],
+          }),
         });
       }
     }
@@ -423,7 +472,9 @@ export class ClaudeFormatter extends BaseFormatter {
       path: this.getOutputPath(options),
       content: sections.join('\n'),
       additionalFiles: additionalFiles.length > 0 ? additionalFiles : undefined,
-      ...(configured.warnings.length > 0 ? { warnings: configured.warnings } : {}),
+      ...(configured.warnings.length + mcpWarnings.length > 0
+        ? { warnings: [...configured.warnings, ...mcpWarnings] }
+        : {}),
     };
   }
 
@@ -907,12 +958,14 @@ export class ClaudeFormatter extends BaseFormatter {
     const agents: ClaudeAgentConfig[] = [];
     const props = this.getProps(agentsBlock.content);
     const nativeNames = this.getNativeAgentNameMap(ast);
+    const mcpBlock = findMcpServersBlock(ast);
+    const servers = mcpBlock ? extractMcpServers(mcpBlock) : [];
 
     for (const [name, value] of Object.entries(props)) {
       if (value && typeof value === 'object' && !Array.isArray(value)) {
         if (!this.isSafeAgentName(name)) continue;
         const obj = value as Record<string, Value>;
-        const agent = this.parseAgentConfig(nativeNames.get(name) ?? name, obj, options);
+        const agent = this.parseAgentConfig(nativeNames.get(name) ?? name, obj, servers, options);
         if (agent) {
           agents.push(agent);
         }
@@ -928,16 +981,25 @@ export class ClaudeFormatter extends BaseFormatter {
   private parseAgentConfig(
     name: string,
     obj: Record<string, Value>,
+    servers: readonly McpServerDefinition[],
     options?: FormatOptions
   ): ClaudeAgentConfig | null {
     const description = obj['description'] ? this.descriptionText(obj['description']) : '';
     if (!description) return null; // description is required
 
+    const mcpEntries = parseAgentMcpEntries(obj['mcpServers']).map(withNativeTimeout);
+    const mcp = claudeMcpAccess(
+      mcpEntries,
+      this.parseStringArray(obj['tools']),
+      this.parseStringArray(obj['disallowedTools']),
+      servers
+    );
+
     return {
       name,
       description,
-      tools: this.parseStringArray(obj['tools']),
-      disallowedTools: this.parseStringArray(obj['disallowedTools']),
+      tools: mcp.tools,
+      disallowedTools: mcp.disallowedTools,
       model: this.claudeModel(obj['model'], options),
       permissionMode: this.parsePermissionMode(obj['permissionMode']),
       skills: this.parseStringArray(obj['skills']),
@@ -946,7 +1008,13 @@ export class ClaudeFormatter extends BaseFormatter {
           ? obj['maxTurns']
           : undefined,
       memory: this.parseMemory(obj['memory']),
-      mcpServers: this.parseStringArray(obj['mcpServers']),
+      mcpServers: mcp.servers,
+      omittedMcp: mcpEntries.flatMap((entry) =>
+        entry.otherKeys.map((field) => ({ server: entry.name, field }))
+      ),
+      deniedMcp: mcp.denied,
+      droppedMcp: mcp.dropped,
+      sharedMcp: mcp.shared,
       background: obj['background'] === true ? true : undefined,
       isolation: textField(obj['isolation']) === 'worktree' ? 'worktree' : undefined,
       content: obj['content'] ? this.valueToString(obj['content']) : '',
@@ -1025,6 +1093,23 @@ export class ClaudeFormatter extends BaseFormatter {
     lines.push(`${key}: [${quoted}]`);
   }
 
+  /** Names stay a flow list; an inline config needs a block list. */
+  private pushMcpServers(lines: string[], entries: AgentMcpEntry[]): void {
+    if (entries.every((entry) => !entry.server)) {
+      const names = entries.map((entry) => entry.name);
+      this.pushQuotedList(lines, 'mcpServers', names);
+      return;
+    }
+
+    const items = entries.map(({ name, server }) => {
+      if (!server) return `  - ${this.yamlSingleQuoted(name)}`;
+      const item = `  - ${serializeMcpServersToYamlInline([server], '    ', 'stdio').slice(4)}`;
+      const { timeoutMs = 0 } = server;
+      return timeoutMs < CLAUDE_MIN_TIMEOUT_MS ? item : `${item}\n      timeout: ${timeoutMs}`;
+    });
+    lines.push('mcpServers:', ...items);
+  }
+
   /**
    * Generate a .claude/agents/<name>.md file.
    *
@@ -1067,7 +1152,7 @@ export class ClaudeFormatter extends BaseFormatter {
       lines.push(`memory: ${config.memory}`);
     }
 
-    this.pushQuotedList(lines, 'mcpServers', config.mcpServers);
+    this.pushMcpServers(lines, config.mcpServers);
 
     if (config.background === true) {
       lines.push('background: true');
@@ -1493,7 +1578,7 @@ export class ClaudeFormatter extends BaseFormatter {
     const block = this.findBlock(ast, 'restrictions');
     if (!block) return null;
 
-    const items = this.restrictionItems(block, (text) => text.replace(/^Never\s+/i, "Don't "));
+    const items = this.restrictionItems(block, (text) => text.replace(/^Never[ \t]+/i, "Don't "));
     if (items.length === 0) return null;
     const content = renderer.renderList(items);
     return (

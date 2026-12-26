@@ -1,12 +1,17 @@
 import {
   isKnownTarget,
   isPromptTarget,
+  isToolSettingsTable,
+  malformedToolLists,
   resolveTargetVersion,
   TARGET_CAPABILITIES,
+  type KnownTarget,
   type Block,
   type Program,
   type TargetResourceCapability,
+  type Value,
 } from '@promptscript/core';
+import { extractMcpServers, findMcpServersBlock, MCP_ENV_REFERENCES } from './mcp-helpers.js';
 import type { FormatterOutput, FormatterWarning } from './types.js';
 
 /**
@@ -74,7 +79,57 @@ export function getResourceCapabilityWarnings(
     }
   }
 
-  return warnings;
+  return [
+    ...warnings,
+    ...getToolListWarnings(ast, target),
+    ...getEnvReferenceWarnings(ast, target),
+  ];
+}
+
+/** What `extractMcpServers` does not take of the tool lists of a server. */
+function getToolListWarnings(ast: Program, target: KnownTarget): FormatterWarning[] {
+  const block = findMcpServersBlock(ast);
+  if (!block) return [];
+  if (!TARGET_CAPABILITIES[target].resources.some((resource) => resource.kind === 'mcp')) return [];
+
+  const servers = 'properties' in block.content ? block.content.properties : {};
+  return Object.entries(servers).flatMap(([name, value]) => {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return [];
+    const server = value as Record<string, Value>;
+    const warn = (message: string, suggestion: string): FormatterWarning => ({
+      code: 'PS4002',
+      ruleName: 'target-compatibility',
+      message: `MCP server "${name}"${message}`,
+      suggestion,
+      location: block.loc,
+    });
+    const malformed = malformedToolLists(server).map((field) =>
+      warn(
+        ` is left out, because "${field}" is not a list of tool names.`,
+        'Write a list of tool names.'
+      )
+    );
+    if (!isToolSettingsTable(server['tools'])) return malformed;
+    const table = `: the "tools" table is not applied by target "${target}".`;
+    return [...malformed, warn(table, 'Set this in the MCP settings of the target.')];
+  });
+}
+
+/** `fromEnv` values which the MCP file of a target cannot express. */
+function getEnvReferenceWarnings(ast: Program, target: KnownTarget): FormatterWarning[] {
+  const block = findMcpServersBlock(ast);
+  if (!block || MCP_ENV_REFERENCES[target]) return [];
+  if (!TARGET_CAPABILITIES[target].resources.some((resource) => resource.kind === 'mcp')) return [];
+
+  return extractMcpServers(block).flatMap((server) =>
+    Object.keys(server.envFrom ?? {}).map((key) => ({
+      code: 'PS4002',
+      ruleName: 'target-compatibility',
+      message: `MCP server "${server.name}": env "${key}" uses "fromEnv", which the MCP file of target "${target}" cannot express. It will be omitted.`,
+      suggestion: 'Set the variable in the MCP settings of the tool.',
+      location: block.loc,
+    }))
+  );
 }
 
 /** @internal */

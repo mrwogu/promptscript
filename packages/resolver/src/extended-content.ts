@@ -4,11 +4,16 @@ import {
   isTextContent,
   joinReferenceFiles,
   joinSkillText,
+  REPLACED_TEXT_KEY,
+  SEALED_BY_KEY,
   sealedNames,
   sealedProperties,
   skillReferenceFiles,
+  skillSeals,
   TEXT_PARTS,
+  textField,
   textList,
+  textPartSpans,
 } from '@promptscript/core';
 import type {
   Block,
@@ -54,9 +59,6 @@ const ADDED_TOOLS = '__addedTools';
  * content tells this too, but an `@extend` can replace it.
  */
 const LISTS_FILE = '__listsFile';
-
-/** The key on a skill with the files which seal it, and what each of them seals. */
-const SEALED_BY = '__sealedBy';
 
 function isRecord(value: unknown): value is Record<string, Value> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -105,10 +107,113 @@ function ownAppendedText(skill: Record<string, Value>, file: string): string {
   return appended.value.slice(typeof inherited === 'string' ? inherited.length : 0);
 }
 
-/** The body of `SKILL.md` with the appended texts of the skill after it. */
-export function withAppendedContent(body: TextContent, skill: Record<string, Value>): TextContent {
-  const appended = appendedContent(skill);
-  return appended ? joinSkillText(body, appended) : body;
+/** Whether two texts are the same without the line ends and the white space around them. */
+export function isSameText(left: Value | undefined, right: Value | undefined): boolean {
+  const [a, b] = [left, right].map((value) => textField(value)?.replaceAll('\r\n', '\n').trim());
+  return a !== undefined && a === b;
+}
+
+/**
+ * What the body of a `SKILL.md` is compared with when a later layer reads the file again: the
+ * contents which the skill can have `before` the file, without the appended texts, and the
+ * appended texts which the body already has.
+ */
+interface ReplacedText {
+  readonly file: string;
+  readonly before: readonly string[];
+  readonly appended: string;
+  /** The `SKILL.md` which the skill had before the file */
+  readonly replacedFile: string | null;
+}
+
+/** The content of the skill without the appended texts. */
+function textBefore(skill: Record<string, Value>): string {
+  const text = textField(skill['content']) ?? '';
+  const appended = appendedContent(skill)?.value ?? '';
+  return (text.endsWith(appended) ? text.slice(0, text.length - appended.length) : text).trimEnd();
+}
+
+/** Whether the skill has appended texts and no other content, so a `SKILL.md` can still give it. */
+export function hasOnlyAppendedContent(skill: Record<string, Value>): boolean {
+  return appendedContent(skill) !== undefined && textBefore(skill) === '';
+}
+
+/** What a layer below recorded when it read this `SKILL.md` for the skill. */
+function replacedText(skill: Record<string, Value>, file: string): ReplacedText | undefined {
+  const content = skill['content'];
+  if (!isTextContent(content) || content.loc.file !== file) return undefined;
+  const record = skill[REPLACED_TEXT_KEY] as unknown as ReplacedText | undefined;
+  return record?.file === file ? record : { file, before: [], appended: '', replacedFile: null };
+}
+
+/** The `SKILL.md` which the skill had before a layer below read this one. */
+export function replacedSkillFile(skill: Record<string, Value>, file: string): string | null {
+  return replacedText(skill, file)?.replacedFile ?? null;
+}
+
+/**
+ * The start of the appended texts which the body of a `SKILL.md` already has. A body has them only
+ * when it is the whole text of the skill, with or without what `source` appends.
+ *
+ * @param bodies - The body with and without the values of its params
+ */
+function appendedInBody(
+  bodies: readonly string[],
+  { before, appended: known }: ReplacedText,
+  skill: Record<string, Value>,
+  source: string
+): string {
+  const appended = appendedContent(skill)?.value ?? '';
+  const own = ownAppendedText(skill, source);
+  const inherited = appended.slice(0, appended.length - own.length);
+  const isWhole = (texts: string): boolean =>
+    before.some((text) => bodies.some((body) => isSameText(`${text}\n\n${texts}`, body)));
+  const found = [appended, inherited].find((texts) => texts.trim() !== '' && isWhole(texts));
+  return found ?? (appended.startsWith(known) ? known : '');
+}
+
+/** The text without its first `length` characters and without the parts which are in them. */
+function textAfter(text: TextContent, length: number): TextContent {
+  if (length === 0) return text;
+  const parts = [...textPartSpans(text.loc[TEXT_PARTS] ?? [], text.value)]
+    .filter(({ start }) => start >= length)
+    .map(({ part }) => part);
+  const value = text.value.slice(length).replace(/^(?:[ \t]*\r?\n)+/, '');
+  return { ...text, value, loc: { ...text.loc, [TEXT_PARTS]: parts } };
+}
+
+/**
+ * The content of a skill with a `SKILL.md`: its body with the appended texts after it. The ones
+ * which the body already has are not added again.
+ *
+ * @param body - The body with the values of its params
+ * @param written - The body as the file has it
+ * @param imported - The path and the bodies of the `SKILL.md` which this one replaces
+ * @param source - The file which is resolved
+ */
+export function withFileBody(
+  { body, written }: { readonly body: TextContent; readonly written: string },
+  skill: Record<string, Value>,
+  imported: { readonly file: string | null; readonly bodies: readonly string[] },
+  source: string
+): Record<string, Value> {
+  const { file } = body.loc;
+  const { bodies, file: replacedFile } = imported;
+  // Without a text of its own the skill has only the appended ones, so a body can be just these
+  const first = {
+    file,
+    before: [...new Set([textBefore(skill), ...bodies])],
+    appended: '',
+    replacedFile,
+  };
+  const replaced = replacedText(skill, file) ?? first;
+  const appended = appendedInBody([body.value, written], replaced, skill, source);
+  const all = appendedContent(skill);
+  const rest = all && textAfter(all, appended.length);
+  return {
+    content: rest?.value ? joinSkillText(body, rest) : body,
+    [REPLACED_TEXT_KEY]: { ...replaced, before: [...replaced.before], appended },
+  };
 }
 
 /** Record the paths which an `@extend` or a composition added to the `references` of the skill. */
@@ -252,9 +357,7 @@ function recordAddedTools(
 
 /** The seals which other files than `file` have on the skill. */
 function sealsOfOthers(skill: Record<string, Value>, file: string): Value[] {
-  const seals = skill[SEALED_BY];
-  if (!Array.isArray(seals)) return [];
-  return seals.filter(isRecord).flatMap((seal) => (seal['file'] === file ? [] : [seal['sealed']!]));
+  return skillSeals(skill).flatMap((seal) => (seal.file === file ? [] : [seal.sealed]));
 }
 
 /** Whether one of the seals has the property. A name without a value can be any property. */
@@ -264,46 +367,6 @@ function hasSeal(seals: readonly Value[], property: string): boolean {
       sealedProperties(sealed).has(property) ||
       sealedNames(sealed).some((name) => name.includes('{{'))
   );
-}
-
-/**
- * Record on each skill what `file` seals and the files below it do not. A merge joins these, but
- * `sealed` does not tell which file it is from. Call this after the statements of the file.
- */
-export function recordSeals(ast: Program, file: string): Program {
-  const blocks = ast.blocks.map((block) => {
-    if (block.name !== 'skills') return block;
-    const names = Object.keys((block.content as ObjectContent).properties ?? {});
-    const content = changeSkills(block.content, names, (skill) => {
-      const sealed = skill['sealed'];
-      const seals = sealsOfOthers(skill, file);
-      if (sealed === undefined || seals.includes(true)) return skill;
-      const known = new Set(seals.flatMap((seal) => sealedNames(seal)));
-      if (sealed !== true && sealedNames(sealed).every((name) => known.has(name))) return skill;
-      const before = Array.isArray(skill[SEALED_BY]) ? skill[SEALED_BY] : [];
-      return { ...skill, [SEALED_BY]: [...before, { file, sealed }] };
-    });
-    return content === block.content ? block : { ...block, content };
-  });
-  return { ...ast, blocks };
-}
-
-/** Keep who seals a skill when an `@override` replaces the whole skill. */
-export function keepSeals(before: readonly Block[], after: Block[]): Block[] {
-  const skillsOf = (blocks: readonly Block[]): Record<string, Value> => {
-    const content = blocks.find(({ name }) => name === 'skills')?.content;
-    return (content as ObjectContent | undefined)?.properties ?? {};
-  };
-  const skills = skillsOf(before);
-  return after.map((block) => {
-    if (block.name !== 'skills') return block;
-    const content = changeSkills(block.content, Object.keys(skills), (skill, name) => {
-      const previous = skills[name];
-      const seals = isRecord(previous) ? previous[SEALED_BY] : undefined;
-      return seals === undefined ? skill : { ...skill, [SEALED_BY]: seals };
-    });
-    return content === block.content ? block : { ...block, content };
-  });
 }
 
 /**
@@ -390,7 +453,8 @@ const isContentKey = (key: string): boolean =>
     ADDED_REFERENCES,
     ADDED_TOOLS,
     LISTS_FILE,
-    SEALED_BY,
+    REPLACED_TEXT_KEY,
+    SEALED_BY_KEY,
   ].includes(key);
 
 /** The node of a skill, without the content keys among its fields. */

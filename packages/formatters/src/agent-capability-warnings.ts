@@ -3,6 +3,9 @@ import {
   getAgentFieldStatus,
   isKnownTarget,
   listAgentFieldSupportTargets,
+  isToolSettingsTable,
+  malformedToolLists,
+  plainValue,
   TARGET_CAPABILITIES,
   type CanonicalAgentField,
   type KnownTarget,
@@ -11,7 +14,18 @@ import {
   type TargetResourceCapability,
   type Value,
 } from '@promptscript/core';
-import { toCodexHeaders, type McpServerDefinition } from './mcp-helpers.js';
+import {
+  isInlineServerMap,
+  isUnreadableMcpEntry,
+  hasToolPattern,
+  limitKeys,
+  parseAgentMcpEntries,
+  toCodexHeaders,
+  type AgentMcpEntry,
+  type McpServerDefinition,
+  CLAUDE_MIN_TIMEOUT_MS,
+} from './mcp-helpers.js';
+import type { DeniedMcpServer, DroppedMcpTools, SharedMcpName } from './claude-mcp-access.js';
 import type { FormatterOutput, FormatterWarning } from './types.js';
 
 /**
@@ -174,74 +188,488 @@ export function getAgentCapabilityWarnings(
     return describeBlockOmission(agentsResource, target, version, agentsBlock.location, options);
   }
 
-  return agentsBlock.entries.flatMap((entry) =>
-    collectEntryFieldWarnings(entry, target, agentsBlock.location)
-  );
+  return agentsBlock.entries.flatMap((entry) => [
+    ...collectEntryFieldWarnings(entry, target, agentsBlock.location),
+    ...collectEntryMcpWarnings(entry, target, agentsBlock.location),
+  ]);
 }
 
 /** The MCP servers a target writes into the file of one agent. */
 export interface AgentMcpServers {
   readonly agentName: string;
   readonly servers: readonly McpServerDefinition[];
+  /** Fields of inline entries, or whole servers without a `field`, which are left out. */
+  readonly omitted?: readonly {
+    readonly server: string;
+    readonly field?: string;
+    /** A limit the file cannot hold, so the whole server is left out. */
+    readonly limit?: string;
+  }[];
+  /** Servers whose tools are all denied, although only some were limited. */
+  readonly denied?: readonly DeniedMcpServer[];
+  readonly shared?: readonly SharedMcpName[];
+  readonly dropped?: readonly DroppedMcpTools[];
 }
 
-/**
- * Report MCP server fields that the server table of an agent file cannot hold.
- * `disabled` counts only when true: the target then leaves the server out and
- * reports nothing else about it. `headers` counts for a stdio server, and for
- * Codex also for a reference which it sends as text.
- */
-export function getAgentMcpCapabilityWarnings(
-  ast: Program,
-  agents: readonly AgentMcpServers[],
-  target: string,
-  fields: readonly ('disabled' | 'disabledTools' | 'timeoutMs' | 'headers')[]
-): FormatterWarning[] {
-  const location = ast.blocks.find((block) => block.name === 'agents')?.loc;
-  const warning = (message: string, suggestion: string): FormatterWarning => ({
+function agentCompatibilityWarning(
+  message: string,
+  suggestion: string,
+  location: SourceLocation | undefined
+): FormatterWarning {
+  return {
     code: AGENT_COMPATIBILITY_CODE,
     ruleName: 'agent-compatibility',
     message,
     suggestion,
     location,
-  });
+  };
+}
 
-  const describeServer = (agentName: string, server: McpServerDefinition): FormatterWarning[] => {
-    const prefix = `Agent "${agentName}": MCP server "${server.name}"`;
-    const suggestion = 'Set this in the MCP settings of the target, or remove the field.';
-    if (server.disabled && fields.includes('disabled')) {
-      return [
-        warning(
-          `${prefix} is disabled and will be omitted, because target "${target}" cannot mark it as disabled.`,
-          suggestion
-        ),
-      ];
-    }
-    const omitted = fields
-      .filter((field) => field !== 'disabled' && server[field] !== undefined)
-      .filter((field) => field !== 'headers' || server.transport === 'stdio')
-      .map((field) =>
-        warning(
-          `${prefix} field "${field}" is not supported by target "${target}" and will be omitted.`,
-          suggestion
-        )
-      );
-    const sent = target === 'codex' && server.transport !== 'stdio' ? server.headers : undefined;
-    const textHeaders = sent ? toCodexHeaders(sent).textHeaders : [];
-    return [
-      ...omitted,
-      ...textHeaders.map((header) =>
-        warning(
-          `${prefix} header "${header}" has a variable reference which target "codex" does not expand. Codex sends it as text.`,
-          'Use "${NAME}" as the whole value, or "Bearer ${NAME}" in Authorization.'
+const MCP_SETTINGS_SUGGESTION = 'Set this in the MCP settings of the target, or remove the field.';
+
+function describeLimitLoss(
+  prefix: string,
+  target: string,
+  limit: string,
+  location: SourceLocation | undefined
+): FormatterWarning {
+  const message =
+    limit === 'disabled'
+      ? `${prefix} is disabled and will be omitted, because target "${target}" cannot mark it as disabled.`
+      : `${prefix} is left out, because target "${target}" cannot limit it with "${limit}".`;
+  const inherited =
+    target === 'github' ? ' The agent can still get the server from other MCP settings.' : '';
+  return agentCompatibilityWarning(`${message}${inherited}`, MCP_SETTINGS_SUGGESTION, location);
+}
+
+const TEXT_REFERENCE = /\$\{([A-Za-z_]\w*)(?::-[^}]*)?\}/g;
+
+/** `$NAME` as a whole value, also after a scheme such as `Bearer` or a flag. */
+const BARE_REFERENCE = /^(?:\w+ |--?[\w-]+=)?\$([A-Za-z_]\w*)$/;
+
+/** `${{ secrets.NAME }}` and `${{ vars.NAME }}`. */
+const ACTIONS_REFERENCE = /\$\{\{\s*(?:secrets|vars)\.([A-Za-z_]\w*)\s*\}\}/g;
+const CODEX_ENV_REFERENCE = /\$\{|^\$[A-Z_][A-Z0-9_]*$/;
+
+const IGNORED_DISABLED_SERVER =
+  'The server is written as disabled, which current Codex does not apply from an agent file. The agent gets the MCP servers of the session.';
+
+/** A pattern other than `*`, which disables the server without losing anything. */
+function isHiddenPattern(tools: readonly string[] | undefined): boolean {
+  return hasToolPattern(tools) && !tools?.includes('*');
+}
+
+/** What the server table of an agent file loses of one server. */
+function describeServerLoss(
+  agentName: string,
+  server: McpServerDefinition,
+  target: string,
+  fields: readonly AgentMcpField[],
+  location: SourceLocation | undefined,
+  /** What a pattern which disables the server means for this file. */
+  disabledResult: string
+): FormatterWarning[] {
+  const prefix = `Agent "${agentName}": MCP server "${server.name}"`;
+  if (server.disabled && fields.includes('disabled')) {
+    return [describeLimitLoss(prefix, target, 'disabled', location)];
+  }
+  const warn = (message: string, suggestion = MCP_SETTINGS_SUGGESTION): FormatterWarning =>
+    agentCompatibilityWarning(`${prefix} ${message}`, suggestion, location);
+  const stdio = server.transport === 'stdio';
+  const variables = Object.entries(server.envFrom ?? {});
+
+  const warnings = fields
+    .filter((field) => {
+      if (field === 'headers') return stdio && server.headers !== undefined;
+      if (field === 'env') return !stdio && (server.env !== undefined || variables.length > 0);
+      return field !== 'disabled' && server[field] !== undefined;
+    })
+    .map((field) =>
+      warn(`field "${field}" is not supported by target "${target}" and will be omitted.`)
+    );
+
+  if (target === 'codex' && isHiddenPattern(server.disabledTools)) {
+    warnings.push(
+      warn(
+        `has a pattern in "disabledTools", which target "codex" is not known to support. ${disabledResult}`,
+        'Name each tool in full.'
+      )
+    );
+  }
+  if (target === 'codex' && !stdio) {
+    const { textHeaders, repeatedHeaders } = toCodexHeaders(server.headers ?? {});
+    warnings.push(
+      ...repeatedHeaders.map((header) =>
+        warn(
+          `header "${header}" repeats "Authorization" in another case and will be omitted.`,
+          'Keep one Authorization header.'
         )
       ),
+      ...textHeaders.map((header) =>
+        warn(
+          `header "${header}" has a variable reference which target "codex" does not expand. Codex sends it as text.`,
+          'Use "${NAME}" as the whole value, or "Bearer ${NAME}" in Authorization.'
+        )
+      )
+    );
+  }
+  if (target === 'codex' && stdio) {
+    warnings.push(
+      ...Object.entries(server.env ?? {})
+        .filter(([, text]) => CODEX_ENV_REFERENCE.test(text))
+        .map(([key]) =>
+          warn(
+            `env "${key}" has a variable reference which target "codex" does not expand. Codex sends it as text.`,
+            'Use { fromEnv: "NAME" } with the name of the env key.'
+          )
+        ),
+      ...variables
+        .filter(([key, variable]) => key !== variable)
+        .map(([key]) =>
+          warn(
+            `env "${key}" reads another variable, which target "codex" cannot express. It will be omitted.`,
+            'Give the env key the name of the variable.'
+          )
+        )
+    );
+  }
+  if (target === 'github') {
+    // GitHub replaces references in every text of a server
+    const texts: (readonly [string, string | undefined])[] = [
+      ...Object.entries(server.env ?? {}).map(([key, text]) => [`env "${key}"`, text] as const),
+      ...Object.entries((stdio ? undefined : server.headers) ?? {}).map(
+        ([key, text]) => [`header "${key}"`, text] as const
+      ),
+      ...(server.command ?? []).map((text) => ['an argument', text] as const),
+      ['the url', server.url],
     ];
-  };
+    const unpassed = new Set([
+      ...variables
+        .filter(([, variable]) => !isPassedByGitHub(variable))
+        .map(([key]) => `env "${key}"`),
+      ...texts.filter(([, text]) => hasUnpassedReference(text ?? '')).map(([what]) => what),
+    ]);
+    warnings.push(
+      ...[...unpassed].map((what) =>
+        warn(
+          `${what} reads a variable which target "github" does not pass on.`,
+          'Use a variable whose name starts with "COPILOT_MCP_".'
+        )
+      )
+    );
+  }
+  const { timeoutMs } = server;
+  if (target === 'claude' && timeoutMs !== undefined && timeoutMs < CLAUDE_MIN_TIMEOUT_MS) {
+    warnings.push(
+      warn(
+        `field "timeoutMs" is below ${CLAUDE_MIN_TIMEOUT_MS}, the shortest "timeout" of target "claude", and will be omitted.`,
+        `Use ${CLAUDE_MIN_TIMEOUT_MS} or more.`
+      )
+    );
+  }
+  return warnings;
+}
 
-  return agents.flatMap(({ agentName, servers }) =>
-    servers.flatMap((server) => describeServer(agentName, server))
+function isPassedByGitHub(variable: string): boolean {
+  return variable.startsWith('COPILOT_MCP_');
+}
+
+/** Whether a text has a reference to a variable which GitHub does not pass on. */
+function hasUnpassedReference(text: string): boolean {
+  const names = [TEXT_REFERENCE, ACTIONS_REFERENCE].flatMap((pattern) =>
+    [...text.matchAll(pattern)].map(([, name]) => name!)
   );
+  const bare = BARE_REFERENCE.exec(text)?.[1];
+  return [...names, ...(bare === undefined ? [] : [bare])].some((name) => !isPassedByGitHub(name));
+}
+
+type AgentMcpField = 'disabled' | 'disabledTools' | 'timeoutMs' | 'headers' | 'env';
+
+function describeDeniedServer(
+  agentName: string,
+  { server, field, reason }: DeniedMcpServer,
+  target: string,
+  location: SourceLocation | undefined
+): FormatterWarning {
+  const prefix = `Agent "${agentName}": MCP server "${server}"`;
+  const result = 'The agent gets no tool of this server.';
+  const causes = {
+    pattern: {
+      message: `has a pattern in "${field}", which target "${target}" is not known to support.`,
+      suggestion: 'Name each tool in full.',
+    },
+    list: {
+      message: `is limited with "${field}", which target "${target}" can keep only with a "tools" list without patterns which match the server.`,
+      suggestion: 'Add such a "tools" list to the agent.',
+    },
+    empty: {
+      message: `is limited with "${field}", which leaves nothing in the "tools" list of the agent. An agent without tools may not start.`,
+      suggestion: 'Add an enabled tool to the "tools" list of the agent.',
+    },
+  };
+  const { message, suggestion } = causes[reason];
+  return agentCompatibilityWarning(`${prefix} ${message} ${result}`, suggestion, location);
+}
+
+/**
+ * Report MCP server fields that the server table of an agent file cannot hold.
+ * `disabled` counts only when true: the target then leaves the server out and
+ * reports nothing else about it. `headers` counts for a stdio server, `env`
+ * for a remote one.
+ */
+export function getAgentMcpCapabilityWarnings(
+  ast: Program,
+  agents: readonly AgentMcpServers[],
+  target: string,
+  fields: readonly AgentMcpField[]
+): FormatterWarning[] {
+  const location = ast.blocks.find((block) => block.name === 'agents')?.loc;
+
+  return agents.flatMap(({ agentName, servers, omitted = [], ...access }) => [
+    ...(access.dropped ?? []).map(({ server, tools, deniedByEntry }) => {
+      const reason = deniedByEntry
+        ? '"disabledTools" of the entry names it'
+        : 'the "tools" list of the agent or @mcpServers does not allow it';
+      return agentCompatibilityWarning(
+        `Agent "${agentName}": MCP server "${server}" does not get "${tools.join('", "')}", because ${reason}.`,
+        deniedByEntry
+          ? 'Remove the tool from one of the two lists of the entry.'
+          : 'Add the tool to the "tools" list, or remove it from the entry.',
+        location
+      );
+    }),
+    ...(access.shared ?? []).map(({ server, other, byPrefix }) =>
+      agentCompatibilityWarning(
+        `Agent "${agentName}": denying MCP server "${server}" also denies "${other}", because ${
+          byPrefix
+            ? `the tool names of "${other}" start like those of "${server}"`
+            : `target "${target}" writes both names alike in tool names`
+        }.`,
+        'Rename one of the servers.',
+        location
+      )
+    ),
+    ...(access.denied ?? []).map((server) =>
+      describeDeniedServer(agentName, server, target, location)
+    ),
+    ...servers.flatMap((server) =>
+      describeServerLoss(agentName, server, target, fields, location, IGNORED_DISABLED_SERVER)
+    ),
+    ...omitted.map(({ server, field, limit }) => {
+      const prefix = `Agent "${agentName}": MCP server "${server}"`;
+      if (limit !== undefined) return describeLimitLoss(prefix, target, limit, location);
+      if (field !== undefined) {
+        return agentCompatibilityWarning(
+          `${prefix} field "${field}" is not supported by target "${target}" and will be omitted.`,
+          MCP_SETTINGS_SUGGESTION,
+          location
+        );
+      }
+      return agentCompatibilityWarning(
+        `${prefix} has no command or url and @mcpServers does not define it, so it will be omitted.`,
+        'Add a command or url, or define the server in @mcpServers.',
+        location
+      );
+    }),
+  ]);
+}
+
+/** Targets whose agent files can take MCP servers. */
+const AGENT_MCP_TARGETS: ReadonlySet<string> = new Set([
+  'claude',
+  'codex',
+  'cursor',
+  'factory',
+  'github',
+  'grok',
+]);
+
+/** Targets whose agents keep every MCP tool, whatever their entries say. */
+const UNLIMITED_MCP_TARGETS: ReadonlySet<string> = new Set(['cursor', 'grok']);
+
+/** Targets whose agent files list only the names of MCP servers. */
+const NAMES_ONLY_MCP_TARGETS: ReadonlySet<string> = new Set(['cursor', 'factory']);
+
+function describeIgnoredLimit(
+  prefix: string,
+  target: string,
+  limit: string,
+  location: SourceLocation
+): FormatterWarning {
+  return agentCompatibilityWarning(
+    `${prefix} is limited with "${limit}", but target "${target}" cannot limit MCP tools per subagent. The agent gets every MCP tool of the session.`,
+    'Limit the server in the MCP settings of the target.',
+    location
+  );
+}
+
+/** What a file which only names servers loses of one entry. */
+function describeNamedEntryLoss(
+  prefix: string,
+  { server, limits, otherKeys }: AgentMcpEntry,
+  target: string,
+  location: SourceLocation
+): FormatterWarning[] {
+  const [limit] = limitKeys(server ?? limits);
+  if (limit !== undefined && !UNLIMITED_MCP_TARGETS.has(target)) {
+    return [describeLimitLoss(prefix, target, limit, location)];
+  }
+  const warnings =
+    limit === undefined ? [] : [describeIgnoredLimit(prefix, target, limit, location)];
+  if (!NAMES_ONLY_MCP_TARGETS.has(target)) return warnings;
+  if (server) {
+    warnings.push(
+      agentCompatibilityWarning(
+        `${prefix} has an inline config, which target "${target}" cannot write. Only its name is written.`,
+        'Define the server in @mcpServers and name it in the agent.',
+        location
+      )
+    );
+    return warnings;
+  }
+  return [
+    ...warnings,
+    ...otherKeys.map((field) =>
+      agentCompatibilityWarning(
+        `${prefix} field "${field}" is not supported by target "${target}" and will be omitted.`,
+        MCP_SETTINGS_SUGGESTION,
+        location
+      )
+    ),
+  ];
+}
+
+/** Codex does not let an agent file override the MCP servers of the session. */
+function describeSessionServers(
+  prefix: string,
+  { server, limits, otherKeys }: AgentMcpEntry,
+  location: SourceLocation
+): FormatterWarning[] {
+  const [limit] = limitKeys(server ?? limits);
+  const [changed] = otherKeys;
+  if (!server && limit === undefined && changed === undefined) return [];
+  const named = limit === undefined ? `changes "${changed}"` : `is limited with "${limit}"`;
+  const what = server ? 'has its own config' : named;
+  return [
+    agentCompatibilityWarning(
+      `${prefix} ${what}, which target "codex" does not apply from an agent file. The agent gets the MCP servers of the session.`,
+      'Configure the server in the MCP settings of the Codex session.',
+      location
+    ),
+  ];
+}
+
+function describeUnknownTransport(target: string): string {
+  if (UNLIMITED_MCP_TARGETS.has(target)) {
+    return 'its config is ignored. The agent gets every MCP tool.';
+  }
+  if (target === 'codex') return 'will be omitted. The agent gets the MCP servers of the session.';
+  if (target === 'claude') {
+    return 'will be omitted. The agent gets no tool of a server with this name.';
+  }
+  return 'will be omitted.';
+}
+
+function describeEntryLoss(
+  agentName: string,
+  entry: AgentMcpEntry,
+  target: string,
+  location: SourceLocation
+): FormatterWarning[] {
+  const prefix = `Agent "${agentName}": MCP server "${entry.name}"`;
+  if (entry.unknownTransport !== undefined) {
+    return [
+      agentCompatibilityWarning(
+        `${prefix} has the unknown transport "${entry.unknownTransport}" and ${describeUnknownTransport(target)}`,
+        'Use "stdio", "http" or "sse".',
+        location
+      ),
+    ];
+  }
+  if (target === 'codex') return describeSessionServers(prefix, entry, location);
+  if (!NAMES_ONLY_MCP_TARGETS.has(target) && !UNLIMITED_MCP_TARGETS.has(target)) return [];
+  return describeNamedEntryLoss(prefix, entry, target, location);
+}
+
+function describeUnreadableEntries(
+  agentName: string,
+  mcpServers: Value | undefined,
+  location: SourceLocation
+): FormatterWarning[] {
+  if (!isInlineServerMap(mcpServers)) return [];
+  return Object.entries(plainValue(mcpServers) as Record<string, unknown>)
+    .filter(([, config]) => isUnreadableMcpEntry(config))
+    .map(([name]) =>
+      agentCompatibilityWarning(
+        `Agent "${agentName}": MCP server "${name}" has a value which is not true, false or a config. The value is ignored.`,
+        'Use true, false or an object with the server config.',
+        location
+      )
+    );
+}
+
+/**
+ * The per-tool table of Codex, which only the own config of a Codex agent
+ * writes.
+ */
+function describeToolTables(
+  agentName: string,
+  mcpServers: Value | undefined,
+  target: string,
+  location: SourceLocation
+): FormatterWarning[] {
+  if (!isInlineServerMap(mcpServers)) return [];
+  const entries = plainValue(mcpServers) as Record<string, unknown>;
+  return Object.entries(entries).flatMap(([name, config]) => {
+    if (isUnreadableMcpEntry(config) || typeof config === 'boolean') return [];
+    const { tools, command, url } = config as Record<string, unknown>;
+    const isWritten = target === 'codex' && (command !== undefined || url !== undefined);
+    if (isWritten || !isToolSettingsTable(tools)) return [];
+    return [
+      agentCompatibilityWarning(
+        `Agent "${agentName}": MCP server "${name}": the "tools" table is not applied by target "${target}".`,
+        'Set this in the MCP settings of the target.',
+        location
+      ),
+    ];
+  });
+}
+
+/** Tool lists of agent entries which cannot be read, so the entry allows no tool. */
+function describeMalformedLists(
+  agentName: string,
+  mcpServers: Value | undefined,
+  location: SourceLocation
+): FormatterWarning[] {
+  if (!isInlineServerMap(mcpServers)) return [];
+  const entries = plainValue(mcpServers) as Record<string, unknown>;
+  return Object.entries(entries).flatMap(([name, config]) => {
+    if (isUnreadableMcpEntry(config) || typeof config === 'boolean') return [];
+    return malformedToolLists(config as Record<string, Value>).map((field) =>
+      agentCompatibilityWarning(
+        `Agent "${agentName}": MCP server "${name}": "${field}" is not a list of tool names. It is read as a limit which allows no tool.`,
+        'Write a list of tool names.',
+        location
+      )
+    );
+  });
+}
+
+function collectEntryMcpWarnings(
+  entry: AgentBlockEntry,
+  target: string,
+  location: SourceLocation
+): FormatterWarning[] {
+  if (!AGENT_MCP_TARGETS.has(target)) return [];
+  const mcpServers = entry.fields['mcpServers'];
+  return [
+    ...describeUnreadableEntries(entry.name, mcpServers, location),
+    ...describeMalformedLists(entry.name, mcpServers, location),
+    ...describeToolTables(entry.name, mcpServers, target, location),
+    ...parseAgentMcpEntries(mcpServers).flatMap((mcp) =>
+      describeEntryLoss(entry.name, mcp, target, location)
+    ),
+  ];
 }
 
 /**

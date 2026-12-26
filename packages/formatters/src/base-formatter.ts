@@ -29,6 +29,7 @@ import { applyAgentTargeting } from './agent-targeting.js';
 import { yamlDoubleQuotedScalar, yamlScalarKeptIfExact } from './yaml-scalar.js';
 import {
   createFenceTracker,
+  endsInFence,
   fenceMarker,
   type FenceLine,
   createLineTracker,
@@ -46,6 +47,7 @@ import {
 } from './code-spans.js';
 import { ConventionRenderer } from './convention-renderer.js';
 import { StandardsExtractor } from './extractors/index.js';
+import { isParagraph } from './block-start.js';
 import { bulletList, stripListMarker } from './list-item.js';
 import {
   blockText,
@@ -708,15 +710,26 @@ export abstract class BaseFormatter implements Formatter {
     const items: string[] = [];
     const { format, types, scope, example, maxSubjectLength } = git;
     const link = this.commitLink(git['reference']);
-    if (format) items.push(`Use [${this.valueToString(format)}](${link.url}) format`);
+    if (format) {
+      const text = this.valueToString(format);
+      items.push(
+        isParagraph(text)
+          ? `Use [${text}](${link.url}) format`
+          : labelled(`Use [this format](${link.url})`, text)
+      );
+    }
     if (maxSubjectLength) {
       const length = this.valueToString(maxSubjectLength);
       items.push(`Keep commit message subject line max ${length} characters`);
     }
     items.push('Format: `<type>(<scope>): <description>`');
-    if (Array.isArray(types)) items.push(`Types: \`${types.map(String).join('`, `')}\``);
+    if (Array.isArray(types)) {
+      const names = types.map(String);
+      const written = names.map((name) => (isParagraph(name) ? `\`${name}\`` : name));
+      items.push(labelled('Types', joinValues(written)));
+    }
     if (scope) items.push(labelled('Scope', this.standardsExtractor.stringify(scope)));
-    if (example) items.push(`Example: \`${this.standardsExtractor.stringify(example)}\``);
+    if (example) items.push(this.commitExample(example));
 
     const known = ['format', 'maxSubjectLength', 'scope', 'example'];
     if (Array.isArray(types)) known.push('types');
@@ -724,6 +737,15 @@ export abstract class BaseFormatter implements Formatter {
     if (format && link.linked) known.push('reference');
     this.appendGenericStandardItems(items, git, new Set(known));
     return items;
+  }
+
+  /** The example of a commit message. One with a body or a list is no inline code, but a block. */
+  private commitExample(example: Value): string {
+    const text = this.standardsExtractor.stringify(example);
+    if (isParagraph(text)) return `Example: \`${text}\``;
+    const lines = text.split('\n');
+    const isFence = fenceMarker(String(lines[0])) !== undefined && !endsInFence(lines);
+    return labelled('Example', isFence ? text : this.renderCodeFence(text));
   }
 
   /**
@@ -735,7 +757,7 @@ export abstract class BaseFormatter implements Formatter {
     if (format) items.push(labelled('Format', this.valueToString(format)));
     if (Array.isArray(types)) items.push(labelled('Types', joinValues(types.map(String))));
     if (scope) items.push(labelled('Scope', this.standardsExtractor.stringify(scope)));
-    if (example) items.push(`Example: \`${this.standardsExtractor.stringify(example)}\``);
+    if (example) items.push(this.commitExample(example));
 
     const known = ['format', 'scope', 'example'];
     if (Array.isArray(types)) known.push('types');
