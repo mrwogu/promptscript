@@ -25,6 +25,7 @@ import {
   serializeMcpServersToJsonString,
   type McpServerDefinition,
   parseAgentMcpEntries,
+  envText,
   isInlineServerMap,
   toCodexHeaders,
   hasToolPattern,
@@ -179,8 +180,9 @@ function codexEnv(env: unknown, envFrom: unknown): Record<string, unknown> {
     // `KEY: "${KEY}"` asks for the variable of the same name, which Codex can forward
     const variable =
       value === `\${${key}}` ? key : (value as { fromEnv?: unknown } | null)?.fromEnv;
-    if (variable === undefined) fixed[key] = value;
-    else variables[key] = variable;
+    const text = envText(value);
+    if (variable !== undefined) variables[key] = variable;
+    else if (text !== undefined) fixed[key] = text;
   }
   const forwarded = Object.keys(variables).filter((key) => variables[key] === key);
   return {

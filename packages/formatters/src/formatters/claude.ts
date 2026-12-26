@@ -33,6 +33,7 @@ import {
   parseAgentMcpEntries,
   type AgentMcpEntry,
   MCP_ENV_REFERENCES,
+  CLAUDE_MIN_TIMEOUT_MS,
 } from '../mcp-helpers.js';
 import {
   claudeMcpAccess,
@@ -184,6 +185,17 @@ interface ClaudeAgentConfig {
   isolation?: 'worktree';
   /** System prompt content */
   content: string;
+}
+
+/** An inline config can name the timeout as Claude does. `timeoutMs` wins. */
+function withNativeTimeout(entry: AgentMcpEntry): AgentMcpEntry {
+  const { server, nativeTimeout, otherKeys } = entry;
+  if (!server || nativeTimeout === undefined || server.timeoutMs !== undefined) return entry;
+  return {
+    ...entry,
+    server: { ...server, timeoutMs: nativeTimeout },
+    otherKeys: otherKeys.filter((key) => key !== 'timeout'),
+  };
 }
 
 /**
@@ -377,7 +389,7 @@ export class ClaudeFormatter extends BaseFormatter {
         shared: sharedMcp,
       })),
       this.name,
-      ['timeoutMs', 'headers']
+      ['headers']
     );
 
     // Generate workflow files
@@ -975,7 +987,7 @@ export class ClaudeFormatter extends BaseFormatter {
     const description = obj['description'] ? this.descriptionText(obj['description']) : '';
     if (!description) return null; // description is required
 
-    const mcpEntries = parseAgentMcpEntries(obj['mcpServers']);
+    const mcpEntries = parseAgentMcpEntries(obj['mcpServers']).map(withNativeTimeout);
     const mcp = claudeMcpAccess(
       mcpEntries,
       this.parseStringArray(obj['tools']),
@@ -1091,7 +1103,9 @@ export class ClaudeFormatter extends BaseFormatter {
 
     const items = entries.map(({ name, server }) => {
       if (!server) return `  - ${this.yamlSingleQuoted(name)}`;
-      return `  - ${serializeMcpServersToYamlInline([server], '    ', 'stdio').slice(4)}`;
+      const item = `  - ${serializeMcpServersToYamlInline([server], '    ', 'stdio').slice(4)}`;
+      const { timeoutMs = 0 } = server;
+      return timeoutMs < CLAUDE_MIN_TIMEOUT_MS ? item : `${item}\n      timeout: ${timeoutMs}`;
     });
     lines.push('mcpServers:', ...items);
   }

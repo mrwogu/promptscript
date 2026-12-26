@@ -54,12 +54,18 @@ export function findMcpServersBlock(ast: Program): Block | undefined {
   return ast.blocks.find((b) => b.name === 'mcpServers');
 }
 
+/** An env value is always text. A list, a map or `null` is none. */
+export function envText(value: unknown): string | undefined {
+  return ['string', 'number', 'boolean'].includes(typeof value) ? String(value) : undefined;
+}
+
 /** Fixed `env` values of a server and the keys which read a variable. */
 function readEnv(server: McpServerDefinition, env: Value | undefined): void {
   if (!env || typeof env !== 'object' || Array.isArray(env)) return;
   server.env = {};
   for (const [key, value] of Object.entries(env as Record<string, Value>)) {
-    if (typeof value === 'string') server.env[key] = value;
+    const text = envText(value);
+    if (text !== undefined) server.env[key] = text;
     const variable = (value as { fromEnv?: unknown } | null)?.fromEnv;
     if (typeof variable === 'string') server.envFrom = { ...server.envFrom, [key]: variable };
   }
@@ -166,9 +172,14 @@ export interface AgentMcpEntry {
   limits: McpServerLimits;
   /** Keys of the entry which `server` or `limits` do not hold. */
   otherKeys: string[];
+  /** The `timeout` of an inline config, which is the native name of Claude. */
+  nativeTimeout?: number;
   /** A transport which no target has. The entry must not be written. */
   unknownTransport?: string;
 }
+
+/** The shortest `timeout` which Claude Code documents for an MCP server. */
+export const CLAUDE_MIN_TIMEOUT_MS = 1000;
 
 /** A value of an `mcpServers` object which says nothing about its server. */
 export function isUnreadableMcpEntry(config: unknown): boolean {
@@ -265,7 +276,9 @@ function parseEntry(name: string, config: Record<string, Value>): AgentMcpEntry 
   const otherKeys = Object.keys(config).filter(
     (key) => !isKnownKey(INLINE_SERVER_KEYS, config, key)
   );
-  return { name, server, limits: {}, otherKeys, unknownTransport };
+  const { timeout } = config;
+  const nativeTimeout = typeof timeout === 'number' && timeout > 0 ? timeout : undefined;
+  return { name, server, limits: {}, otherKeys, nativeTimeout, unknownTransport };
 }
 
 /** Whether a list of tool names has a pattern, such as `get_*`. */
@@ -528,6 +541,9 @@ export function serializeMcpServersToToml(
       if (server.url) lines.push(`url = "${escapeTomlString(server.url)}"`);
       if (server.transport) lines.push(`type = "${server.transport}"`);
     }
+    // Keys after a sub table belong to that table
+    if (server.disabled !== undefined) lines.push(`disabled = ${server.disabled}`);
+    if (server.timeoutMs) lines.push(`timeout_ms = ${server.timeoutMs}`);
 
     if (server.env) {
       lines.push(`[mcp_servers.${tomlKey(server.name)}.env]`);
@@ -542,9 +558,6 @@ export function serializeMcpServersToToml(
         lines.push(`${tomlKey(k)} = "${escapeTomlString(v)}"`);
       }
     }
-
-    if (server.disabled !== undefined) lines.push(`disabled = ${server.disabled}`);
-    if (server.timeoutMs) lines.push(`timeout_ms = ${server.timeoutMs}`);
 
     lines.push('');
   }

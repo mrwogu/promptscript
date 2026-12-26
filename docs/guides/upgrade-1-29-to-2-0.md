@@ -128,6 +128,11 @@ PS035 now also checks the MCP server configs of agents, including
   `sse`, such as `type: "ws"` or `type: "remote"`.
 - An inline `url` which does not start with `http://` or `https://`, such as
   `url: "${MCP_URL}"`.
+- An `env` value which is a list or `null`, also in `@mcpServers`. A number with
+  a key-like name, such as `API_TOKEN: 12345`, is now checked like a string.
+
+PS035 also warns for a literal value in an `Authorization` or key-like header,
+and after a flag such as `--token`.
 
 The output changes too. Claude agents can now get `disallowedTools` and a
 shorter `tools` list from their MCP limits, so an agent can lose tools it had.
@@ -149,6 +154,23 @@ a Codex agent writes it.
 
 An inline server is now written into the agent file, together with the value of
 an inline header such as `Authorization`. Check that no secret is in it.
+
+Other changes in the output:
+
+- A Factory droid no longer gets a server which its entry limits. For example,
+  `gh: { enabledTools: ["read"] }` was `mcpServers: ["gh"]` and is now
+  `mcpServers: []`, with `PS4003`.
+- A GitHub agent no longer gets a server which is disabled. Its servers now have
+  `headers` and `tools`, which is `["*"]` without `enabledTools`. A `${NAME}`
+  without the `COPILOT_MCP_` prefix is reported with `PS4003`.
+- `{ fromEnv: "NAME" }` was dropped. Now the MCP files have a reference to the
+  variable, so set it before you use the server.
+- In Codex agent files and in the OpenHands file, a `command` list is now
+  `command` and `args`. Codex agent files write `headers` as `http_headers`,
+  `env_http_headers` or `bearer_token_env_var`.
+- Numbers and booleans in `env` are written as text. Before, most files left
+  them out.
+- A Claude agent gets the `timeout` of an inline server when it is 1000 or more.
 
 ## A Seal Holds for a Local Skill
 
