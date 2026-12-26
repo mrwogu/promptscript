@@ -10,6 +10,7 @@ const cliPackagePath = resolve(__dirname, '../cli/package.json');
 const cliPackage = JSON.parse(readFileSync(cliPackagePath, 'utf-8')) as { version: string };
 
 const fsShim = resolve(__dirname, '../browser-compiler/src/shims/fs.ts');
+const pathShim = resolve(__dirname, '../browser-compiler/src/shims/path.ts');
 
 export default defineConfig(({ mode }) => ({
   root: __dirname,
@@ -24,10 +25,10 @@ export default defineConfig(({ mode }) => ({
     alias: {
       // Provide browser shims for Node.js modules used by dependencies
       fs: fsShim,
-      path: 'path-browserify',
+      path: pathShim,
       // The dev server does not tree-shake, so it also loads the prefixed imports.
       // Specs read files through them.
-      ...(mode === 'test' ? {} : { 'node:fs': fsShim, 'node:path': 'path-browserify' }),
+      ...(mode === 'test' ? {} : { 'node:fs': fsShim, 'node:path': pathShim }),
     },
   },
   build: {
