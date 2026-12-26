@@ -19,7 +19,7 @@ fail() {
 
 for page in "${PAGES[@]}"; do
   url="https://${DOMAIN}${page}"
-  result="$(curl --silent --location --max-time 30 --retry 3 \
+  result="$(curl --proto '=https' --silent --location --max-time 30 --retry 3 \
     --output /dev/null --write-out '%{http_code} %{size_download}' "$url")"
   read -r status size <<<"$result"
   if [[ "$status" != 200 || "$size" == 0 ]]; then
@@ -32,7 +32,7 @@ done
 check_certificate() {
   local host="$1" name="$1 for $DOMAIN" error end
   # curl verifies the chain, the host name and the dates
-  if ! error="$(curl --silent --show-error --max-time 30 --retry 3 --output /dev/null \
+  if ! error="$(curl --proto '=https' --silent --show-error --max-time 30 --retry 3 --output /dev/null \
     --connect-to "${DOMAIN}:443:${host}:443" "https://${DOMAIN}/" 2>&1)"; then
     fail "certificate of $name: ${error%%$'\n'*}"
     return
