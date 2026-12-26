@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import type { Program, SourceLocation, Value } from '@promptscript/core';
+import type { Block, Program, SourceLocation, Value } from '@promptscript/core';
 import { GitHubFormatter, GITHUB_VERSIONS } from '../formatters/github.js';
 import { latestModel } from './latest-model.js';
 import { createAstBuilders } from './ast-builders.js';
@@ -755,6 +755,36 @@ describe('GitHubFormatter', () => {
       expect(skillFile?.content).toContain('name: commit');
       expect(skillFile?.content).toContain("description: 'Create git commits'");
       expect(skillFile?.content).toContain('disable-model-invocation: true');
+    });
+
+    it.each<[string, Record<string, Value>, string]>([
+      ['userInvocable: false', { userInvocable: false }, 'user-invocable: false\n'],
+      ['userInvocable: true', { userInvocable: true }, ''],
+      ['disableModelInvocation: false', { disableModelInvocation: false }, ''],
+      [
+        'both, so nobody can invoke it',
+        { userInvocable: false, disableModelInvocation: true },
+        'user-invocable: false\ndisable-model-invocation: true\n',
+      ],
+    ])('should write who can invoke a skill: %s', (_name, fields, expected) => {
+      const skills: Block = {
+        type: 'Block',
+        name: 'skills',
+        content: {
+          type: 'ObjectContent',
+          properties: { commit: { description: 'D', content: 'C', ...fields } },
+          loc: createLoc(),
+        },
+        loc: createLoc(),
+      };
+
+      const result = formatter.format(
+        { ...createMinimalProgram(), blocks: [skills] },
+        { version: 'full' }
+      );
+
+      const skillFile = result.additionalFiles?.find((f) => f.path.endsWith('commit/SKILL.md'));
+      expect(skillFile?.content).toContain(`---\nname: commit\ndescription: 'D'\n${expected}---\n`);
     });
 
     it('should emit argument-hint in skill frontmatter when specified', () => {

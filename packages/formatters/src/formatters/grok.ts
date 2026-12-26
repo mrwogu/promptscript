@@ -12,6 +12,7 @@ import {
   appendEmptyToolListWarnings,
   applyAgentTargeting,
 } from '../agent-targeting.js';
+import { appendSkillInvocationWarnings } from '../skill-invocation-warnings.js';
 
 /**
  * Supported Grok Build output format versions.
@@ -102,6 +103,7 @@ export class GrokFormatter extends BaseFormatter {
     if (version === 'full') {
       output = appendAgentSpawnToolWarnings(output, ast, this.name);
       output = appendEmptyToolListWarnings(output, ast, this.name);
+      output = appendSkillInvocationWarnings(output, ast, options);
     }
     return {
       ...output,
