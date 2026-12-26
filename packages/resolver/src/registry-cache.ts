@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, scryptSync } from 'node:crypto';
 import { mkdir, stat, writeFile, readFile, lstat } from 'node:fs/promises';
 import { join, resolve, relative } from 'node:path';
 import { assertSafeRepoUrl, cacheIdentity } from './git-url-utils.js';
@@ -42,6 +42,20 @@ function cacheName(repoUrl: string): string {
     ? path
     : `_nested/${createHash('sha256').update(hashed).digest('hex').slice(0, 16)}`;
   return accountKey ? `_${accountKey}/${name}` : name;
+}
+
+const tagListFiles = new Map<string, string>();
+
+/** The file name of a tag list: a key, so every repository has its own and its length is fixed. */
+function tagListFile(repoUrl: string): string {
+  const { url, accountKey = '' } = cacheIdentity(repoUrl);
+  const identity = `${accountKey} ${url}`;
+  let file = tagListFiles.get(identity);
+  if (file === undefined) {
+    file = `${scryptSync(identity, 'promptscript-tags', 16).toString('hex')}.json`;
+    tagListFiles.set(identity, file);
+  }
+  return file;
 }
 
 /**
@@ -130,8 +144,7 @@ export class RegistryCache {
   /** Get cached tag list for a repo (for semver range resolution) */
   async getTagsMeta(repoUrl: string): Promise<{ tags: string[]; fetchedAt: number } | null> {
     try {
-      const normalized = cacheName(repoUrl);
-      const metaPath = join(this.baseDir, 'meta', `${normalized.replace(/\//g, '-')}.json`);
+      const metaPath = join(this.baseDir, 'meta', tagListFile(repoUrl));
       const raw = await readFile(metaPath, 'utf-8');
       const parsed: unknown = JSON.parse(raw);
       return parsed as { tags: string[]; fetchedAt: number };
@@ -142,10 +155,9 @@ export class RegistryCache {
 
   /** Cache tag list for a repo */
   async setTagsMeta(repoUrl: string, tags: string[]): Promise<void> {
-    const normalized = cacheName(repoUrl);
     const metaDir = join(this.baseDir, 'meta');
     await mkdir(metaDir, { recursive: true });
-    const metaPath = join(metaDir, `${normalized.replace(/\//g, '-')}.json`);
+    const metaPath = join(metaDir, tagListFile(repoUrl));
     await writeFile(metaPath, JSON.stringify({ tags, fetchedAt: Date.now() }, null, 2));
   }
 }
