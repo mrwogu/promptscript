@@ -572,6 +572,69 @@ describe('buildCompilationDiff', () => {
       ])
     );
   });
+
+  it('reports the hook groups which compile would take out of the Codex config', async () => {
+    const projectRoot = await createProject();
+    await mkdir(join(projectRoot, '.codex'), { recursive: true });
+    await writeFile(
+      join(projectRoot, '.codex/config.toml'),
+      'max_threads = 8\n\n[[hooks.PreToolUse]]\n[[hooks.PreToolUse.hooks]]\n' +
+        'type = "command"\ncommand = "echo generated # promptscript-generated:owned"\n'
+    );
+
+    const report = await buildCompilationDiff({
+      projectRoot,
+      outputRoot: projectRoot,
+      entryPath: join(projectRoot, '.promptscript/project.prs'),
+      outputs: new Map([
+        [
+          'AGENTS.md',
+          {
+            ...createOutput('AGENTS.md', 'current\n', 'codex'),
+            managedOutputFiles: ['.codex/config.toml'],
+          },
+        ],
+      ]),
+      warnings: [],
+      includeContent: true,
+    });
+
+    const change = report.changes.find((entry) => entry.path === '.codex/config.toml');
+    expect(change).toMatchObject({ kind: 'changed', ownership: 'user' });
+    expect(change?.content).toContain('max_threads = 8');
+    expect(change?.content).not.toContain('echo generated');
+  });
+
+  it('plans a hook file which is only ours as compile writes it', async () => {
+    const projectRoot = await createProject();
+    const hooks = (name: string): string =>
+      JSON.stringify({
+        version: 1,
+        hooks: {
+          preToolUse: [{ type: 'command', command: `echo ${name} # promptscript-generated:owned` }],
+        },
+      });
+    await mkdir(join(projectRoot, '.github/hooks'), { recursive: true });
+    await writeFile(join(projectRoot, '.github/hooks/promptscript.json'), hooks('old'));
+
+    const report = await buildCompilationDiff({
+      projectRoot,
+      outputRoot: projectRoot,
+      entryPath: join(projectRoot, '.promptscript/project.prs'),
+      outputs: new Map([
+        [
+          '.github/hooks/promptscript.json',
+          createOutput('.github/hooks/promptscript.json', hooks('new')),
+        ],
+      ]),
+      warnings: [],
+      includeContent: true,
+    });
+
+    expect(report.changes).toEqual([
+      expect.objectContaining({ kind: 'changed', content: expect.stringContaining('echo new') }),
+    ]);
+  });
 });
 
 describe('createCompilationDiffErrorReport', () => {

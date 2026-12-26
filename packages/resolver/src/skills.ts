@@ -2285,7 +2285,7 @@ async function skillSubdirectories(dir: string): Promise<string[]> {
     return entries
       .filter((entry) => entry.isDirectory() && !SKIP_DIRS.has(entry.name))
       .map((entry) => entry.name)
-      .filter(isSafeSkillName);
+      .filter((name) => isSafeSkillName(name) && !hasGitSegment(name));
   } catch {
     return [];
   }

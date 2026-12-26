@@ -760,6 +760,24 @@ describe('ClaudeFormatter', () => {
       expect(skillFile?.content).toContain(`name: "a.'"\n`);
     });
 
+    it.each<[string, Record<string, Value>, string]>([
+      ['userInvocable: false', { userInvocable: false }, 'user-invocable: false\n'],
+      ['userInvocable: true', { userInvocable: true }, 'user-invocable: true\n'],
+      ['no userInvocable', {}, ''],
+      ['disableModelInvocation: false', { disableModelInvocation: false }, ''],
+      [
+        'both, so nobody can invoke it',
+        { userInvocable: false, disableModelInvocation: true },
+        'user-invocable: false\ndisable-model-invocation: true\n',
+      ],
+    ])('should write who can invoke a skill: %s', (_name, fields, expected) => {
+      const { skillFile } = formatCommitSkill(fields);
+
+      expect(skillFile?.content).toContain(
+        `---\nname: 'commit'\ndescription: 'Create git commits'\n${expected}---\n`
+      );
+    });
+
     it('should map the raw frontmatter model through the catalog', () => {
       const { skillFile } = formatCommitSkill({
         __rawFrontmatter:
