@@ -311,6 +311,45 @@ describe('PSLexer', () => {
     });
   });
 
+  describe('UrlPath token with a subdomain host', () => {
+    it.each([
+      'git.example.com/team/standards/security',
+      'a.b.c.example.co.uk/team/repo',
+      'git-01.3m.example.com/team/repo@^1.0.0',
+    ])('should lex %s as one token', (path) => {
+      const result = tokenize(`@use ${path}`);
+
+      expect(result.errors).toHaveLength(0);
+      expect(result.tokens.map((token) => token.tokenType)).toEqual([At, Use, UrlPath]);
+      expect(result.tokens[2]!.image).toBe(path);
+    });
+
+    it.each([
+      '1.2.3/x',
+      'v1.2.3/x',
+      'host.example.123/x',
+      'git.example.com:8443/team/repo',
+      'git..example.com',
+    ])('should not lex %s as one URL path', (text) => {
+      const [first] = tokenize(text).tokens;
+
+      expect(first?.tokenType === UrlPath && first.image === text).toBe(false);
+    });
+
+    it.each([
+      ['labels without a slash', 'a.'.repeat(20000)],
+      ['labels with digits', '1a.'.repeat(20000)],
+      ['one long label', `${'a'.repeat(60000)}.`],
+      ['hyphen labels', 'a-.'.repeat(20000)],
+    ])('should stay fast on %s', (_name, text) => {
+      const start = performance.now();
+
+      tokenize(text);
+
+      expect(performance.now() - start).toBeLessThan(5000);
+    });
+  });
+
   describe('PathReference extended versions', () => {
     it('should lex @acme/security@^1.0.0 as a PathReference', () => {
       const result = tokenize('@acme/security@^1.0.0');

@@ -641,6 +641,8 @@ or `/@v2-legacy`.
 
 Beyond registry aliases, PromptScript supports Go-module-style bare URL imports. You can reference any Git repository directly by its host path - no alias required.
 
+The host may have a subdomain, as in `@use git.example.com/team/standards/security`. It cannot have a port.
+
 ### Basic URL Import
 
 ```promptscript

@@ -389,3 +389,23 @@ describe('inline @use in block content', () => {
     });
   });
 });
+
+describe('a URL import with a subdomain host', () => {
+  it('parses in @inherit, @use and inline @use', () => {
+    const result = parse(`
+      @inherit git.example.com/team/standards/base
+      @use git.example.com/team/standards/security@1.2.0 as security
+      @skills {
+        @use git.example.com/team/standards/ops
+      }
+    `);
+
+    expect(result.errors).toHaveLength(0);
+    expect(result.ast!.inherit!.path.segments[0]).toBe('git.example.com');
+    expect(result.ast!.uses[0]!.path.version).toBe('1.2.0');
+    const content = result.ast!.blocks[0]!.content;
+    expect(content.type === 'ObjectContent' && content.inlineUses?.[0]?.path.raw).toBe(
+      'git.example.com/team/standards/ops'
+    );
+  });
+});

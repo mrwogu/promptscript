@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FileLoader } from '../loader.js';
+import { parse } from '@promptscript/parser';
+import { buildRegistryMarker, FileLoader } from '../loader.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -132,6 +133,15 @@ describe('FileLoader', () => {
   });
 
   describe('resolveRef', () => {
+    it('should take a repository from a URL import with a subdomain host', () => {
+      const loader = new FileLoader({ registryPath: '/registry', localPath: '/local' });
+      const { ast } = parse('@use git.example.com/team/standards/security@1.2.0');
+
+      expect(loader.resolveRef(ast!.uses[0]!.path, '/local/main.prs')).toBe(
+        buildRegistryMarker('https://git.example.com/team/standards', 'security', '1.2.0')
+      );
+    });
+
     it('should resolve relative paths from file location', () => {
       const loader = new FileLoader({
         registryPath: '/registry',

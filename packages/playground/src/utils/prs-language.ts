@@ -141,7 +141,10 @@ export const prsLanguageDefinition: Monaco.languages.IMonarchLanguage = {
       ],
 
       // URL paths (github.com/org/repo[/@scope/name][@version])
-      [importPath(/\b[a-zA-Z][a-zA-Z0-9-]*\.[a-zA-Z]{2,}\/[a-zA-Z0-9_./-]+/), 'string.url'],
+      [
+        importPath(/\b[a-zA-Z][a-zA-Z0-9-]*(?:\.[a-zA-Z0-9-]+)*\.[a-zA-Z]{2,}\/[a-zA-Z0-9_./-]+/),
+        'string.url',
+      ],
 
       // Relative paths
       [/(?:\.\.\/|\.\/)[a-zA-Z0-9_/.-]+/, 'string.url'],
