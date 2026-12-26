@@ -118,12 +118,14 @@ export async function replaceFolder(
   const source = join(parent, `${NEW_PREFIX}${id}`);
   const old = join(parent, `${oldPrefix(target)}${id}`);
   const before = await folderIdentity(target);
+  let isPublished = false;
   try {
     await build(source);
     for (let attempt = 0; ; attempt++) {
       if (await isReplacedByOther(target, before, isUsable)) return;
       try {
         await swap(source, target, old);
+        isPublished = true;
         return;
       } catch (error) {
         const pause = SWAP_DELAYS_MS[attempt];
@@ -132,12 +134,17 @@ export async function replaceFolder(
       } finally {
         // Without a folder at `target`, the old one is the only copy. The next attempt, or
         // the next run, needs it.
-        if (await folderIdentity(target)) await rm(old, { recursive: true, force: true });
+        // After the publish, another run can have moved the new one away for its own swap
+        if (isPublished || (await folderIdentity(target))) {
+          await rm(old, { recursive: true, force: true });
+        }
       }
     }
   } finally {
     // Fails when there is no old folder, or when it or `target` is in use
-    if (!(await folderIdentity(target))) await rename(old, target).catch(() => undefined);
+    if (!isPublished && !(await folderIdentity(target))) {
+      await rename(old, target).catch(() => undefined);
+    }
     await rm(source, { recursive: true, force: true });
   }
 }

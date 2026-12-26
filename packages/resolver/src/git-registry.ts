@@ -1013,6 +1013,7 @@ export class GitRegistry implements Registry {
   private async cloneIntoCache(ref: string, commit?: string): Promise<string> {
     const cachePath = this.cacheManager.getCachePath(this.url, ref);
     const startedAt = Date.now();
+    const cachedAt = (await this.cacheManager.get(this.url, ref))?.metadata.lastUpdated;
     const verify = (folder: string, expected: string): Promise<void> =>
       verifyGitRepositoryCheckout(folder, '.git', expected, new Set([METADATA_FILE]));
     await replaceFolder(
@@ -1028,7 +1029,11 @@ export class GitRegistry implements Registry {
         const entry = await this.cacheManager.get(this.url, ref, folder);
         if (!entry) return false;
         // Without a commit, an older copy is what this clone replaces
-        if (commit === undefined) return entry.metadata.lastUpdated >= startedAt;
+        if (commit === undefined) {
+          const { lastUpdated } = entry.metadata;
+          // A clock which went back makes the copy which was there look new
+          return lastUpdated !== cachedAt && lastUpdated >= startedAt;
+        }
         try {
           await verify(folder, commit);
           return true;

@@ -6,6 +6,8 @@ import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { GitRegistry } from '../git-registry.js';
+import { RegistryCache } from '../registry-cache.js';
+import { Resolver } from '../resolver.js';
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.invalid', ...args], {
@@ -32,6 +34,10 @@ describe('GitRegistry cache of a file:// repository', () => {
     git(repo, 'init', '-b', 'main');
     for (const tag of ['v1.0.0', 'v1.1.0']) {
       await fs.writeFile(join(repo, 'file.prs'), tag);
+      await fs.writeFile(
+        join(repo, 'standards.prs'),
+        `@meta { id: "standards" syntax: "1.0.0" }\n@context {\n  """\n  ${tag}\n  """\n}\n`
+      );
       git(repo, 'add', '.');
       git(repo, 'commit', '-m', tag);
       git(repo, 'tag', tag);
@@ -49,6 +55,35 @@ describe('GitRegistry cache of a file:// repository', () => {
 
     expect(await contentAt('v1.0.0')).toBe('v1.0.0');
     expect(await contentAt('v1.1.0')).toBe('v1.1.0');
+  });
+
+  it('clones a registry again for another locked commit', { timeout: 30_000 }, async () => {
+    const url = pathToFileURL(join(root, 'repo')).href;
+    const project = join(root, 'project.prs');
+    await fs.writeFile(project, '@meta { id: "p" syntax: "1.0.0" }\n@use @acme/standards\n');
+    const cacheDir = join(root, 'locked-resolver');
+    const resolveAt = async (tag: string): Promise<string> => {
+      const commit = git(join(root, 'repo'), 'rev-parse', tag).trim();
+      const resolver = new Resolver({
+        registryPath: root,
+        localPath: root,
+        registries: { '@acme': url },
+        cacheDir,
+        cache: false,
+        lockfile: {
+          version: 1,
+          dependencies: { [url]: { version: 'latest', commit, integrity: 'sha256-test' } },
+        },
+      });
+      const result = await resolver.resolve(project);
+      expect(result.errors).toEqual([]);
+      return JSON.stringify(result.ast);
+    };
+
+    expect(await resolveAt('v1.0.0')).toContain('v1.0.0');
+    expect(await resolveAt('v1.1.0')).toContain('v1.1.0');
+    const cached = new RegistryCache(cacheDir).getCachePath(url, 'latest');
+    expect(git(cached, 'rev-parse', 'HEAD')).toBe(git(join(root, 'repo'), 'rev-parse', 'v1.1.0'));
   });
 
   describe('when it is cloned again', { timeout: 30_000 }, () => {
@@ -71,6 +106,21 @@ describe('GitRegistry cache of a file:// repository', () => {
 
       expect(await read(folder)).toBe('v1.0.0');
       expect(await fs.readdir(join(root, 'locked'))).toHaveLength(1);
+    });
+
+    it('refreshes a copy which was cached before the clock went back', async () => {
+      const registry = createRegistry('clock');
+      const folder = await registry.cloneAtCommit(commitOf('v1.0.0'));
+      const file = join(folder, '.prs-cache-meta.json');
+      const metadata = JSON.parse(await fs.readFile(file, 'utf-8')) as Record<string, unknown>;
+      await fs.writeFile(
+        file,
+        JSON.stringify({ ...metadata, lastUpdated: Date.now() + 60 * 60 * 1000 })
+      );
+
+      await registry.refresh();
+
+      expect(await read(folder)).toBe('v1.1.0');
     });
 
     it.each(['cloneAtCommit', 'refresh', 'fetch'] as const)(

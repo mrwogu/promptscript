@@ -156,6 +156,21 @@ describe('replaceFolder', () => {
     expect(await readdir(parent)).toEqual(['v1']);
   });
 
+  it('does not put the old folder back over a run which moved the new one away', async () => {
+    await fill(target, 'old');
+    const { rename: original } =
+      await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+    vi.mocked(rename).mockImplementation(async (from, to) => {
+      await original(from, to);
+      // Another run starts its swap right after this one published
+      if (to === target) await original(target, join(parent, 'theirs'));
+    });
+
+    await replaceFolder(target, (folder) => fill(folder, 'new'), never);
+
+    expect(await readdir(parent)).toEqual(['theirs']);
+  });
+
   describe('after a run which was stopped between the renames', () => {
     const usable = (): Promise<boolean> => Promise.resolve(true);
 
