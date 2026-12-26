@@ -1245,7 +1245,12 @@ skills]` installs only generated agent and skill directories into the global
 root. Protected personal files such as `~/.factory/AGENTS.md` are never
 written, and resource-only runs skip managed cleanup.
 
-`markers` sets the comment that marks a generated Markdown file:
+`markers` sets the comment that marks a generated Markdown file. The rules files
+`.clinerules`, `.goosehints`, `.roorules` and `.cursorrules` take the same
+comment, and `.openhands/mcp_config.toml` starts with a
+`# promptscript-generated:` line. `header` is not added to a TOML file. JSON
+files have no place for a comment: with `manifest` on, compile knows them from
+the manifest.
 
 - `timestamp` (default) writes the generation time, for example
   `<!-- PromptScript 2026-11-03T10:00:00.000Z | source: ... -->`. When the

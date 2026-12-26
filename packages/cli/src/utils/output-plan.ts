@@ -59,8 +59,7 @@ function applyHeaderToOutput(output: FormatterOutput, header: string): void {
 
 /**
  * The header is free text, which Markdown holds. JSON, TOML, YAML and code files stay as the
- * formatter wrote them. Plain rules files such as `.clinerules` carry no marker, so they never
- * get the header.
+ * formatter wrote them. Plain rules files such as `.clinerules` are Markdown without an extension.
  */
 function takesFreeText(path: string): boolean {
   return ['', '.md', '.mdc', '.txt'].includes(extname(path).toLowerCase());

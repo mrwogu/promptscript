@@ -120,7 +120,7 @@ export interface BuildCompilationDiffOptions {
   staleFiles?: readonly string[];
   /** A resource-only run, which compile gives no managed cleanup */
   partial?: boolean;
-  /** The configured header, which older versions also wrote into JSON hook files */
+  /** The configured header. The planned content holds it, and older versions wrote it into JSON hook files */
   header?: string;
 }
 
@@ -461,7 +461,10 @@ export function getOutdatedChanges(report: CompilationDiffReport): CompilationDi
  * entries of a replaced source for proof of ownership.
  */
 export async function createDiffOwnershipCheck(
-  options: Pick<BuildCompilationDiffOptions, 'outputs' | 'skillSources' | 'keepsManifest'>,
+  options: Pick<
+    BuildCompilationDiffOptions,
+    'outputs' | 'skillSources' | 'keepsManifest' | 'header'
+  >,
   outputRoot: string,
   manifest: GeneratedManifest | undefined
 ): Promise<(path: string, content: string) => boolean> {
@@ -470,7 +473,8 @@ export async function createDiffOwnershipCheck(
     options.outputs,
     outputRoot,
     manifest && (await withoutReplacedSources(manifest, sources, outputRoot)),
-    options.keepsManifest
+    options.keepsManifest,
+    options.header
   );
 }
 

@@ -1,3 +1,4 @@
+import { isMarkedTomlPath } from '@promptscript/core';
 import { isHookOutputPath, isPromptScriptOwnedHookOutput } from './managed-output-cleanup.js';
 import { hasPromptBundleSchemaLine } from './prompt-bundle-ownership.js';
 
@@ -22,6 +23,8 @@ export function isPromptScriptOwnedOutput(path: string, content: string): boolea
   if (isHookOutputPath(path)) {
     return isPromptScriptOwnedHookOutput(path, content);
   }
+  // Only the first line counts: a string further down may quote a marker
+  if (isMarkedTomlPath(path)) return /^\uFEFF?# promptscript-generated: /.test(content);
   if (path.endsWith('.json') && hasPromptBundleSchemaLine(content)) return true;
   return hasPromptScriptMarker(content);
 }
