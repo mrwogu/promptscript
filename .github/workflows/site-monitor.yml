@@ -1,0 +1,28 @@
+# Checks the live docs site every day. GitHub mails a failed scheduled run
+# to the person who last changed the schedule.
+name: Site Monitor
+
+on:
+  schedule:
+    # Every day, 06:30 UTC. Scheduled workflows only run on the default branch.
+    - cron: '30 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Check the site and its certificates
+        run: |
+          if ! scripts/check-site.sh; then
+            echo "::error::The docs site or its certificate has a problem, see the FAIL lines above."
+            exit 1
+          fi

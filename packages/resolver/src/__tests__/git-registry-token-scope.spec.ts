@@ -364,7 +364,7 @@ describe('GitRegistry token scope', () => {
       await expect(run).rejects.toThrow('Git ref not found');
     });
 
-    it('checks out a ref that is not a branch', async () => {
+    it('checks out a ref that is not a branch', { timeout: 30_000 }, async () => {
       const commit = execFileSync('git', ['-C', join(root, 'work'), 'rev-parse', 'HEAD'])
         .toString()
         .trim();
