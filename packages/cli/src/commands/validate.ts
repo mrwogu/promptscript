@@ -25,6 +25,7 @@ import { openLockfile } from '../utils/lock-credentials.js';
 import { collectResolverWarnings, printResolverWarnings } from '../utils/resolver-warnings.js';
 import { maskLongFences, parse } from '@promptscript/parser';
 import { Resolver, type ResolverOptions } from '@promptscript/resolver';
+import { isValidSemver } from '@promptscript/validator';
 import { parseYaml } from '../utils/yaml.js';
 import { outputRoot, projectResolverOptions } from '../utils/project-config.js';
 import { trackSkillSources } from '../utils/skill-sources.js';
@@ -588,10 +589,20 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
   for (const filePath of files) {
     const content = readFileSync(filePath, 'utf-8');
     const parseResult = parse(content);
-    if (!parseResult.ast?.meta?.fields?.['syntax']) continue;
+    const declaredVersion = parseResult.ast?.meta?.fields?.['syntax'];
+    if (!parseResult.ast?.meta || declaredVersion === undefined) continue;
 
-    const declaredVersion = parseResult.ast.meta.fields['syntax'];
-    if (typeof declaredVersion !== 'string') continue;
+    if (typeof declaredVersion !== 'string') {
+      console.log(`Skipping: ${filePath} has a syntax version which is not a string`);
+      skippedCount++;
+      continue;
+    }
+
+    if (!isValidSemver(declaredVersion)) {
+      console.log(`Skipping: ${filePath} has an invalid syntax version "${declaredVersion}"`);
+      skippedCount++;
+      continue;
+    }
 
     const path = resolve(filePath);
     const ast = await resolveForFix(path, resolverFor(path), parseResult.ast, collected.logger);
@@ -637,10 +648,11 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
     }
   }
 
-  if (fixedCount === 0) {
-    if (skippedCount === 0) console.log('No syntax version fixes needed.');
+  if (fixedCount === 0 && skippedCount === 0) {
+    console.log('No syntax version fixes needed.');
   } else {
-    console.log(`\n${fixedCount} file(s) fixed.`);
+    if (skippedCount > 0) console.log(`\n${skippedCount} file(s) skipped.`);
+    if (fixedCount > 0) console.log(`\n${fixedCount} file(s) fixed.`);
   }
   printResolverWarnings(collected.list());
 }

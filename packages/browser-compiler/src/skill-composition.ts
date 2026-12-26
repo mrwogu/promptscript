@@ -20,6 +20,7 @@ import {
   getSkillPhaseSourceLabel,
   getSyntaxFeatureUsages,
   composeSkill,
+  composeSkills,
   phaseContextBlocks,
   ResolveError,
   skillContentParts,
@@ -53,6 +54,8 @@ export interface CompositionOptions {
   resolutionStack?: Set<string>;
   /** Current nesting depth (0-based). */
   depth?: number;
+  /** The skills which get the phases. Every skill of the block when it is not set. */
+  skillNames?: ReadonlySet<string>;
 }
 
 // ── Local helpers ──────────────────────────────────────────────────
@@ -145,11 +148,6 @@ export async function resolveSkillComposition(
 
 /**
  * Process all inline @use declarations in a @skills ObjectContent block.
- *
- * The inlineUses are at the block level (not per-skill-property), so we
- * resolve them and compose their content into every skill property in
- * the block. In practice, a @skills block with inline uses usually
- * contains a single skill definition.
  */
 async function resolveSkillsBlockComposition(
   skillsBlock: Block,
@@ -182,28 +180,10 @@ async function resolveSkillsBlockComposition(
     };
   }
 
-  // Apply phases to each skill property in the block
-  const updatedProperties: Record<string, Value> = {};
-
-  for (const [skillName, skillValue] of Object.entries(content.properties)) {
-    if (isSkillObject(skillValue)) {
-      updatedProperties[skillName] = composeSkill(
-        skillValue as Record<string, Value>,
-        phases,
-        options.currentFile,
-        { name: skillName, block: skillsBlock }
-      );
-    } else {
-      updatedProperties[skillName] = skillValue;
-    }
-  }
-
   return {
-    content: {
-      ...content,
-      properties: updatedProperties,
-      inlineUses: undefined,
-    },
+    content: composeSkills(skillsBlock, content, options.skillNames, (skill, place) =>
+      composeSkill(skill, phases, options.currentFile, place)
+    ),
     syntaxFeatures: phases.flatMap((phase) => phase.syntaxFeatures),
   };
 }
