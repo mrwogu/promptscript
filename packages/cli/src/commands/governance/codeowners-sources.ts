@@ -18,6 +18,7 @@ import {
   loadProjectLockfile,
   outputRoot,
   projectResolverOptions,
+  resolveProjectPath,
 } from '../../utils/project-config.js';
 import { resolveRegistryPath } from '../../utils/registry-resolver.js';
 import {
@@ -58,7 +59,7 @@ async function resolveProject(
   logger?: Logger
 ): Promise<ResolvedProject> {
   const { root } = repo;
-  const entry = resolve(root, config.input?.entry ?? './.promptscript/project.prs');
+  const entry = resolveProjectPath(root, config.input?.entry ?? './.promptscript/project.prs');
   if (!existsSync(entry)) {
     throw new PSError(
       `Entry file not found: ${entry}. Set input.entry in ${configPath} or run prs init.`,

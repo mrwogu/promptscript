@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { basename, relative, resolve } from 'node:path';
+import { basename, relative } from 'node:path';
 import {
   isInternalSkillKey,
   isTextContent,
@@ -16,6 +16,7 @@ import { ConsoleOutput, createSpinner } from '../output/console.js';
 import { openProject } from '../utils/open-project.js';
 import { printError, printErrors } from '../utils/located-errors.js';
 import { collectResolverWarnings, printResolverWarnings } from '../utils/resolver-warnings.js';
+import { resolveProjectRoot } from '../utils/project-config.js';
 
 /** An error of the resolver, as the JSON output has it. */
 interface Diagnostic {
@@ -113,7 +114,7 @@ export async function inspectCommand(skillName: string, options: InspectOptions)
   const spinner = isJson ? createSpinner('').stop() : createSpinner('Resolving...').start();
 
   try {
-    const projectRoot = options.cwd ? resolve(options.cwd) : process.cwd();
+    const projectRoot = resolveProjectRoot(options);
     const { resolver, entryPath } = await openProject(projectRoot, options, collected.logger);
     if (!existsSync(entryPath)) {
       spinner.stop();

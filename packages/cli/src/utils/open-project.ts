@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import type { Logger } from '@promptscript/core';
 import type { Resolver } from '@promptscript/resolver';
 import { CONFIG_FILES, loadEffectiveConfig } from '../config/loader.js';
+import { resolveProjectPath } from './project-config.js';
 import { createProjectResolver } from './project-resolver.js';
 
 interface OpenProjectOptions {
@@ -32,13 +33,13 @@ export async function openProject(
   const config = await loadEffectiveConfig(configPath);
   return {
     resolver: await createProjectResolver(config, projectRoot, logger),
-    entryPath: resolve(projectRoot, config.input?.entry ?? '.promptscript/project.prs'),
+    entryPath: resolveProjectPath(projectRoot, config.input?.entry ?? '.promptscript/project.prs'),
   };
 }
 
 /** The config of `--config`, or the one in the folder of `--cwd`. */
 function findConfig(projectRoot: string, options: OpenProjectOptions): string | undefined {
-  if (options.config) return resolve(projectRoot, options.config);
+  if (options.config) return resolveProjectPath(projectRoot, options.config);
   if (!options.cwd) return undefined;
   return CONFIG_FILES.map((file) => resolve(projectRoot, file)).find((file) => existsSync(file));
 }

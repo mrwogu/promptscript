@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { relative, resolve } from 'node:path';
+import { relative } from 'node:path';
 import {
   collectProvenance,
   isNodeOfType,
@@ -15,6 +15,7 @@ import { ConsoleOutput, createSpinner } from '../output/console.js';
 import { collectResolverWarnings, printResolverWarnings } from '../utils/resolver-warnings.js';
 import { printError, printErrors } from '../utils/located-errors.js';
 import { openProject } from '../utils/open-project.js';
+import { resolveProjectRoot } from '../utils/project-config.js';
 
 interface ExplainMatch {
   readonly entry: ProvenanceEntry;
@@ -276,7 +277,7 @@ export async function explainCommand(targetPath: string, options: ExplainOptions
   const isJson = options.format === 'json';
   const spinner = isJson ? createSpinner('').stop() : createSpinner('Resolving...').start();
   const outputOptions: PathOutputOptions = {
-    projectRoot: resolve(options.cwd ?? process.cwd()),
+    projectRoot: resolveProjectRoot(options),
     absolutePaths: options.absolutePaths === true,
   };
   const collected = collectResolverWarnings();

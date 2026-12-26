@@ -55,6 +55,7 @@ import {
   stripLockfileCredentials,
 } from '@promptscript/resolver';
 import { readImports, type ImportSpan } from '../utils/use-imports.js';
+import { resolveProjectPath } from '../utils/project-config.js';
 
 /**
  * Pattern to match remote source strings.
@@ -218,15 +219,15 @@ async function collectProjectRemoteImports(entryFile?: string): Promise<RemoteIm
   const projectRoot = process.cwd();
   const entryFiles = new Set<string>();
   if (entryFile) {
-    entryFiles.add(resolve(entryFile));
+    entryFiles.add(resolveProjectPath(projectRoot, entryFile));
   }
   if (config) {
     if (config.input?.entry) {
-      entryFiles.add(resolve(projectRoot, config.input.entry));
+      entryFiles.add(resolveProjectPath(projectRoot, config.input.entry));
     }
     for (const build of Object.values(config.builds ?? {})) {
       if (build.entry) {
-        entryFiles.add(resolve(projectRoot, build.entry));
+        entryFiles.add(resolveProjectPath(projectRoot, build.entry));
       }
     }
     const defaultEntry = resolve(projectRoot, '.promptscript/project.prs');
@@ -630,7 +631,7 @@ function validateRemoteSource(source: string): string | undefined {
 async function resolveEntryFile(fileFlag?: string): Promise<string> {
   // 1. Explicit flag
   if (fileFlag) {
-    const resolved = resolve(fileFlag);
+    const resolved = resolveProjectPath(process.cwd(), fileFlag);
     if (!existsSync(resolved)) {
       throw new Error(`File not found: ${resolved}`);
     }
@@ -643,7 +644,7 @@ async function resolveEntryFile(fileFlag?: string): Promise<string> {
     try {
       const config = await loadConfig();
       if (config.input?.entry) {
-        const entryPath = resolve(config.input.entry);
+        const entryPath = resolveProjectPath(process.cwd(), config.input.entry);
         if (existsSync(entryPath)) {
           return entryPath;
         }
