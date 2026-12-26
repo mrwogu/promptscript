@@ -123,6 +123,23 @@ describe.each(FILES)('the file of %j', (target, file) => {
   });
 });
 
+describe('a TOML file of an earlier release with a marker text in a value', () => {
+  it('is taken over', async () => {
+    const file = '.openhands/mcp_config.toml';
+    const text = '# promptscript-generated: example';
+    await createProject('openhands');
+    await project('openhands', text);
+    await compile();
+    await write(file, unmark(await read(file)));
+
+    expect(await compile()).toBeUndefined();
+
+    const content = await read(file);
+    expect(content).toMatch(/^# promptscript-generated: /);
+    expect(content).toContain(`"${text}"`);
+  });
+});
+
 describe('a configured header', () => {
   it('stays out of a TOML file', async () => {
     await createProject('openhands', 'output:\n  header: Do not touch.\n');

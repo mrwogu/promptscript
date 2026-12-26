@@ -376,9 +376,14 @@ function isFromEarlierRelease(
   header: string | undefined
 ): boolean {
   if (!planned || !(isPlainRulesPath(planned.path) || isMarkedTomlPath(planned.path))) return false;
+  const current = existing.replaceAll('\r\n', '\n');
+  // A TOML string may quote a marker, so only the line which compile added goes
+  if (isMarkedTomlPath(planned.path)) {
+    return planned.content.replace(/^# promptscript-generated: [^\n]*\n/, '') === current;
+  }
   const configured = header?.trim();
   const body = configured ? planned.content.replace(`\n\n${configured}`, '') : planned.content;
-  return stripPromptScriptMarkers(body) === existing.replaceAll('\r\n', '\n');
+  return stripPromptScriptMarkers(body) === current;
 }
 
 /**
