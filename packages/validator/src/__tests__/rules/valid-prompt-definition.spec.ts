@@ -219,7 +219,7 @@ describe('PS042: valid-prompt-definition', () => {
   });
 
   describe('sampling parameters', () => {
-    const PINNED = 'claude-sonnet-5-5';
+    const PINNED = 'claude-sonnet-5-6';
 
     it.each<[string, number]>([
       ['temperature', 0.2],

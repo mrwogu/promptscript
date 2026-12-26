@@ -1,5 +1,5 @@
 ---
-# promptscript-generated: 2026-12-25T23:18:26.140Z | source: .promptscript/project.prs | target: factory
+# promptscript-generated: 2026-12-26T06:53:18.236Z | source: .promptscript/project.prs | target: factory
 name: promptscript
 description: >-
   PromptScript language expert for reading, writing, modifying, and
@@ -1027,7 +1027,7 @@ policies:
     layers: ['@core', '@team', '@project']
     maxDistance: 1
 models:
-  supported: [opus, sonnet, gpt-5.3-codex]  # PS041 reports models outside this set
+  supported: [opus, sonnet, gpt-6.2-sol]  # PS041 reports models outside this set
   profiles:                                 # add models or override built-in profiles
     claude-opus-9:
       provider: anthropic

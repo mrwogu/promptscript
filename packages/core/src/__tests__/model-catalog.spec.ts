@@ -503,10 +503,10 @@ describe('built-in model profiles', () => {
     );
 
     expect(latest).toEqual({
-      opus: 'claude-opus-5-5',
-      sonnet: 'claude-sonnet-5-5',
+      opus: 'claude-opus-5-6',
+      sonnet: 'claude-sonnet-5-6',
       haiku: 'claude-haiku-5-5',
-      fable: 'claude-fable-5-1',
+      fable: 'claude-fable-5-2',
     });
   });
 
@@ -516,7 +516,7 @@ describe('built-in model profiles', () => {
     for (const profile of superseded) {
       expect(models.getReplacement(profile.id)?.status, profile.id).toBe('current');
     }
-    expect(models.getReplacement('claude-opus-4')?.id).toBe('claude-opus-5-5');
+    expect(models.getReplacement('claude-opus-4')?.id).toBe('claude-opus-5-6');
   });
 
   // Anthropic rejects the sampling parameters from Claude 4.7 on.
@@ -573,7 +573,13 @@ describe('built-in model profiles', () => {
   it('keep dateless ids on Cursor', () => {
     expect(mapModelToTarget('claude-sonnet-4-5', 'cursor', models).value).toBe('claude-sonnet-4-5');
     expect(mapModelToTarget('haiku', 'cursor', models).value).toBe('claude-haiku-5-5');
-    expect(mapModelToTarget('opus', 'cursor', models).value).toBe('claude-opus-5-5');
+    expect(mapModelToTarget('opus', 'cursor', models).value).toBe('claude-opus-5-6');
+  });
+
+  it('write the dotted Fable ids of Factory AI', () => {
+    expect(mapModelToTarget('fable', 'factory', models).value).toBe('claude-fable-5.2');
+    expect(mapModelToTarget('claude-fable-5-1', 'factory', models).value).toBe('claude-fable-5.1');
+    expect(mapModelToTarget('claude-fable-5', 'factory', models).value).toBe('claude-fable-5');
   });
 });
 

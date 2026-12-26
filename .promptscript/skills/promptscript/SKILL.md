@@ -1055,7 +1055,7 @@ policies:
     layers: ['@core', '@team', '@project']
     maxDistance: 1
 models:
-  supported: [opus, sonnet, gpt-5.3-codex]  # PS041 reports models outside this set
+  supported: [opus, sonnet, gpt-6.2-sol]  # PS041 reports models outside this set
   profiles:                                 # add models or override built-in profiles
     claude-opus-9:
       provider: anthropic
