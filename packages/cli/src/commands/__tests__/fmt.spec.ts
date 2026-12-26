@@ -494,14 +494,13 @@ describe('fmtCommand', () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it('reports a parse error without a location by file name only', () => {
+  it('reports a parse error at the end of the file with its place', () => {
     const file = join(dir, 'a.prs');
     writeFileSync(file, '@meta {');
 
     fmtCommand({ paths: [file] });
 
-    expect(text()).toContain('a.prs ');
-    expect(text()).not.toContain('a.prs:');
+    expect(text()).toContain('a.prs:1:8 Missing "}"');
     expect(process.exitCode).toBe(1);
   });
 

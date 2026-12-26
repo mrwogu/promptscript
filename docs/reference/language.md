@@ -2594,7 +2594,7 @@ Multiline strings (`"""..."""`) cannot be used as "loose" content inside an obje
 This will cause a parse error:
 
 ```
-Expecting token of type --> RBrace <-- but found --> '"""...
+Expected "}" but found ...
 ```
 
 **✅ Valid - assign to a key:**

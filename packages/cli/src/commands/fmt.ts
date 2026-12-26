@@ -88,8 +88,7 @@ type ParseErrors = ReturnType<typeof parseCanonical>['errors'];
 function describeParseFailure(name: string, errors: ParseErrors): string {
   const first = errors[0];
   const loc = first?.location;
-  // The parser reports -1:-1 for errors at end of input.
-  const where = loc && loc.line > 0 ? `:${loc.line}:${loc.column}` : '';
+  const where = loc ? `:${loc.line}:${loc.column}` : '';
   const message = first?.message.split('\n')[0] ?? 'Parse failed';
   return `${name}${where} ${message}`;
 }
