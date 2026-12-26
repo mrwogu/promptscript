@@ -274,4 +274,14 @@ describe('PS018: syntax-version-compat', () => {
       expect(validate(promptsAst('1.6.0'))).toHaveLength(0);
     });
   });
+
+  it('returns normally for a malformed prerelease suffix instead of throwing', () => {
+    expect(validate(makeAst('1.0.0-alpha..1', ['agents']))).toHaveLength(0);
+  });
+
+  it('treats valid build metadata as an unknown version instead of throwing', () => {
+    const messages = validate(makeAst('1.0.0+build.1'));
+    expect(messages).toHaveLength(1);
+    expect(messages[0]!.message).toContain('Unknown syntax version "1.0.0+build.1"');
+  });
 });
