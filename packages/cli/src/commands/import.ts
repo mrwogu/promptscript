@@ -9,7 +9,7 @@ import {
 } from '@promptscript/core';
 import { emitPrs, importFile, validateRoundtrip } from '@promptscript/importer';
 import type { DetectedFormat, ScoredSection } from '@promptscript/importer';
-import { loadConfig } from '../config/loader.js';
+import { findConfigFile, loadConfig } from '../config/loader.js';
 import { createSpinner, ConsoleOutput } from '../output/console.js';
 import { getEffectiveEntryPaths } from '../utils/build-profile.js';
 import { readDeclaredSyntax } from '../utils/declared-syntax.js';
@@ -52,27 +52,30 @@ export interface ImportCommandOptions {
 
 /** The entry files of the project here, or the default one. */
 async function projectEntryPaths(): Promise<string[]> {
-  try {
-    return getEffectiveEntryPaths(await loadConfig());
-  } catch {
-    return ['.promptscript/project.prs'];
-  }
+  const configFile = findConfigFile();
+  if (!configFile) return ['.promptscript/project.prs'];
+  return getEffectiveEntryPaths(await loadConfig(configFile));
 }
 
-/** Say what to do when the imported text needs a newer syntax than an entry declares. */
-async function hintEntryVersion(prsContent: string): Promise<void> {
-  if (!/^[ \t]*""""/m.test(prsContent)) return;
+/**
+ * Say what to do when the imported text needs a newer syntax than an entry declares. Read before
+ * the text is written, so that a broken config stops the import first.
+ */
+async function entryVersionHints(prsContent: string): Promise<string[]> {
+  if (!/^[ \t]*""""/m.test(prsContent)) return [];
   const needed = getMinimumVersionForFeature(SYNTAX_FEATURES.LONG_TEXT_FENCE)!;
+  const hints: string[] = [];
   for (const path of await projectEntryPaths()) {
     if (!existsSync(path)) continue;
     const syntax = readDeclaredSyntax(await readFile(path, 'utf-8'), path)?.syntax;
     if (syntax && isValidVersion(syntax) && compareVersions(syntax, needed) < 0) {
-      ConsoleOutput.info(
+      hints.push(
         `${path} declares syntax "${syntax}", and the imported text needs ${needed}. After you ` +
           'add the @use, run `prs validate --fix` and check the compiled output.'
       );
     }
   }
+  return hints;
 }
 
 function printWarnings(warnings: string[]): void {
@@ -100,10 +103,11 @@ async function importDirectoryCommand(
       reportOutputConflict(outputPath);
       return;
     }
+    const hints = await entryVersionHints(prsContent);
     await mkdir(outputDir, { recursive: true });
     await writeFile(outputPath, prsContent);
     console.log(`✔ Imported directory to ${outputPath}`);
-    await hintEntryVersion(prsContent);
+    for (const hint of hints) ConsoleOutput.info(hint);
   } catch (error) {
     ConsoleOutput.error(`Import failed: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
@@ -157,9 +161,10 @@ export async function importCommand(file: string, options: ImportCommandOptions)
       reportOutputConflict(outputPath);
       return;
     }
+    const hints = await entryVersionHints(result.prsContent);
     writeFileSync(outputPath, result.prsContent, 'utf-8');
     ConsoleOutput.success(`Written to ${outputPath}`);
-    await hintEntryVersion(result.prsContent);
+    for (const hint of hints) ConsoleOutput.info(hint);
 
     // Run roundtrip validation if requested
     if (options.validate) {

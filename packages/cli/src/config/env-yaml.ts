@@ -14,6 +14,7 @@ import {
 } from 'yaml';
 import { interpolateEnvVars } from '@promptscript/core';
 import { describeYamlError, positionAt, unresolvedAliasPlace } from '../utils/yaml.js';
+import { isTargetEntry, structuredShape } from './structured-keys.js';
 
 type EnvironmentProvider = (name: string) => string | undefined;
 
@@ -106,6 +107,69 @@ function replaceScalar(
   return undefined;
 }
 
+/** The first variable whose value goes into a scalar. */
+function variableName(node: Scalar): string | undefined {
+  if (typeof node.value !== 'string') return undefined;
+  const expression = node.value.match(SHIFTED_EXPRESSION)?.[0];
+  return expression && /[A-Za-z_]\w*/.exec(showExpressions(expression))?.[0];
+}
+
+/** The scalars which got a value of the environment, with the name of the variable. */
+type VariableNames = Map<unknown, string>;
+
+/** The keys which lead to a value, with `*` for a list item. */
+function keyPath(ancestors: readonly unknown[]): string[] {
+  const keys: string[] = [];
+  for (const node of ancestors) {
+    if (isSeq(node)) keys.push('*');
+    else if (isPair(node)) keys.push(isScalar(node.key) ? String(node.key.value) : '*');
+  }
+  return keys;
+}
+
+/** The same keys for a message. A key from the environment can be a secret. */
+function printableKey(ancestors: readonly unknown[], variables: VariableNames): string {
+  return ancestors
+    .filter(isPair)
+    .map(({ key }) => (isScalar(key) && !variables.has(key) ? String(key.value) : '*'))
+    .join('.');
+}
+
+/** What the config needs at this place, undefined when the value of a variable can be right. */
+function neededValue(path: readonly string[], key: string, value: unknown): string | undefined {
+  const shape = structuredShape(path);
+  if (shape && path.at(-1) === '*') return `An item of "${key}" needs a ${shape}`;
+  if (shape) return `"${key}" needs a ${shape}`;
+  const isName = typeof value !== 'string' || /^[\w-]+$/.test(value.trim());
+  return isTargetEntry(path) && !isName
+    ? `An item of "${key}" needs the name of one target`
+    : undefined;
+}
+
+/**
+ * A list or a map cannot come from a variable. Without this check some keys fail later with an
+ * error that does not name the variable, and others are ignored.
+ * The value can be a secret, so only the name of the variable is reported.
+ */
+function assertNotStructured(source: string, variables: VariableNames): visitorFn<Node> {
+  return (position, node, ancestors) => {
+    if (position === 'key') return;
+    const scalar = isAlias(node) ? node.resolve(ancestors[0] as Document) : node;
+    const name = variables.get(scalar);
+    if (name === undefined || !isScalar(scalar)) return;
+    if (scalar.value === null || scalar.value === '') return;
+    const key = printableKey(ancestors, variables);
+    const needed = neededValue(keyPath(ancestors), key, scalar.value);
+    if (!needed) return;
+    const place = positionAt(source, node.range?.[0] ?? 0);
+    throw new Error(
+      `${needed} here, but its value comes from the variable \${${name}} ${place}. ` +
+        'One variable is one value and cannot hold a list or a map. ' +
+        'Write the list or the map in this file and use one variable for each single value in it.'
+    );
+  };
+}
+
 /** Two keys can become equal only after the replacement, so the parser cannot see it. */
 function assertUniqueKeys(source: string): visitorFn<unknown> {
   return (_key, node) => {
@@ -155,8 +219,9 @@ function toValue(doc: Document, source: string): unknown {
  * An unquoted value keeps its YAML type after the replacement (`${PORT}` can be a number),
  * a quoted one stays a string. A value from the environment can never add keys, lists or
  * comments. A default is read as YAML.
- * @throws Error when the YAML is invalid or two keys of a mapping become equal. It gives the
- * reason and the place, and no text of the file.
+ * @throws Error when the YAML is invalid, two keys of a mapping become equal, or a variable
+ * stands where the config needs a list or a map. It gives the reason and the place, and no
+ * text of the file.
  */
 export function parseConfigYaml(
   text: string,
@@ -171,9 +236,17 @@ export function parseConfigYaml(
   if (error) throw new Error(describeYamlError(error));
   for (const warning of doc.warnings) process.emitWarning(describeYamlError(warning));
 
+  const variables: VariableNames = new Map();
   visit(doc, {
-    Scalar: (_key, node, path) => replaceScalar(doc, node, path.at(-1), environmentProvider),
+    Scalar: (_key, node, path) => {
+      const name = variableName(node);
+      const result = replaceScalar(doc, node, path.at(-1), environmentProvider);
+      if (name !== undefined) variables.set(node, name);
+      return result;
+    },
   });
+  const assertPlain = assertNotStructured(source, variables);
+  visit(doc, { Scalar: assertPlain, Alias: assertPlain });
   visit(doc, { Map: assertUniqueKeys(source) });
   warnCollectionKeys(doc, source);
   return toValue(doc, source);
