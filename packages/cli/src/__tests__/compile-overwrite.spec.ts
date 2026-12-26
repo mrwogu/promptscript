@@ -1135,6 +1135,47 @@ command = "echo old # promptscript-generated:owned"
         );
         expect(mockWriteFile).not.toHaveBeenCalled();
       });
+
+      it('should keep a foreign JSON file which appears while an earlier output is written', async () => {
+        // Outputs are written in the order of their paths
+        const earlier = '.claude/rules/first.md';
+        const earlierPath = resolve(earlier);
+        const mcpPath = resolve('.mcp.json');
+        const foreign = '{ "mcpServers": { "mine": {} } }';
+        const disk = new Map<string, string>();
+        mockCompile.mockResolvedValue({
+          success: true,
+          outputs: new Map([
+            [earlier, createMockOutput(earlier, 'new content')],
+            ['.mcp.json', createMockOutput('.mcp.json', '{ "mcpServers": {} }')],
+          ]),
+          stats: { totalTime: 100, resolveTime: 50, validateTime: 25, formatTime: 25 },
+          warnings: [],
+          errors: [],
+        });
+        mockExistsSync.mockImplementation(
+          (path: string) => path.includes('project.prs') || disk.has(path)
+        );
+        mockReadFile.mockImplementation((path: string) => Promise.resolve(disk.get(path) ?? ''));
+        mockWriteFile.mockImplementation((path: string, content: string) => {
+          disk.set(path, content);
+          // The check before the writes has passed, another program is faster than the loop
+          if (path === earlierPath) disk.set(mcpPath, foreign);
+          return Promise.resolve();
+        });
+
+        await compileCommand({}, mockServices);
+
+        expect(disk.get(earlierPath)).toBe('new content');
+        expect(disk.get(mcpPath)).toBe(foreign);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          expect.stringContaining(
+            `Cannot overwrite these files in non-interactive mode:\n  - ${mcpPath}`
+          )
+        );
+        expect(mockPrompts.select).not.toHaveBeenCalled();
+        expect(process.exitCode).toBe(1);
+      });
     });
 
     describe('with --force flag', () => {
