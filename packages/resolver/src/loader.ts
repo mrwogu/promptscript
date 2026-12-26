@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { resolve, dirname, basename, isAbsolute, relative } from 'node:path';
+import { resolve, dirname, basename, isAbsolute } from 'node:path';
 import {
   assertVersionPlace,
   ErrorCode,
@@ -187,23 +187,7 @@ export class FileLoader {
    * @returns Absolute filesystem path
    */
   resolveRef(ref: PathReference, fromFile: string): string {
-    if (ref.isRelative) {
-      const dir = dirname(fromFile);
-      // Use the raw path which preserves .. and . components
-      const rawPath =
-        ref.raw.endsWith('.prs') || ref.raw.endsWith('.md') ? ref.raw : `${ref.raw}.prs`;
-      const resolved = resolve(dir, rawPath);
-
-      // Path traversal check: resolved path must remain under the project root.
-      // Uses relative() instead of startsWith() so the check works with both
-      // forward-slash (Unix) and backslash (Windows) path separators.
-      const rel = relative(this.projectRoot, resolved);
-      if (rel.startsWith('..') || isAbsolute(rel)) {
-        throw new Error(`Path traversal outside project root is not allowed: ${ref.raw}`);
-      }
-
-      return this.assertRegistryBound(resolved, fromFile, ref.raw);
-    }
+    if (ref.isRelative) return this.resolveRelative(ref, fromFile);
 
     // Registry alias path: @alias/subpath[@version]
     // Only intercept when a registries config is provided and the alias is known
@@ -244,6 +228,22 @@ export class FileLoader {
     }
 
     return this.assertRegistryBound(this.toAbsolutePath(ref.raw), fromFile, ref.raw);
+  }
+
+  /**
+   * The path of a relative reference. A file of a registry folder which has a bound stays
+   * in it, every other file stays in the project.
+   */
+  private resolveRelative(ref: PathReference, fromFile: string): string {
+    // Use the raw path which preserves .. and . components
+    const rawPath =
+      ref.raw.endsWith('.prs') || ref.raw.endsWith('.md') ? ref.raw : `${ref.raw}.prs`;
+    const path = this.assertRegistryBound(resolve(dirname(fromFile), rawPath), fromFile, ref.raw);
+    const bounded = registryBoundOf(fromFile, this.registryPath, this.projectRoot) !== undefined;
+    if (!bounded && !isWithin(this.projectRoot, path)) {
+      throw new Error(`Path traversal outside project root is not allowed: ${ref.raw}`);
+    }
+    return path;
   }
 
   /** A file of the registry must not import a file from outside its bound. */

@@ -188,7 +188,7 @@ and the parameter. Give the value in `@skills` or with `@extend`, or add a
 `default` in `SKILL.md`. `required: false` is not read. This also applies to an
 imported or composed `SKILL.md`, including one from a third party, and to a skill
 with its own `content`. To keep that content, remove or rename the `SKILL.md`. When
-the skill seals `content`, such a `SKILL.md` is an error.
+an imported file seals `content` of the skill, such a `SKILL.md` is an error.
 A composed file gets its values from itself and from the arguments of its
 `@use`. A `{{name}}` in the `params` of a skill takes the value of the
 parameter `name` of a parameterized file.
@@ -308,6 +308,16 @@ When you use `@use`, all blocks from the imported file are merged into your file
 - **TextContent**: Concatenated (source + target), with automatic deduplication of identical content
 - **ObjectContent**: Deep merged (the imported source wins same-shape key conflicts)
 - **ArrayContent**: Unique concatenation (preserves order, removes duplicates; the number `1` and the text `"1"` are two values)
+
+A skill name that is already there is allowed only with an equal definition: the
+same fields, the same files for `references` and `scripts`, the same `into`
+folder and the same registry folder (`@name`) of the file. Texts are equal by their
+value, not by the place where they are written.
+Another definition is the error `Duplicate skill name(s) detected`. Of two equal
+definitions the first one stays, their lists are not joined, and the order of
+`@use` does not change which rules report. An imported file can be reported at an equal
+definition of the project. A block below
+the `@use` can still change the skill, from syntax `1.5.0`.
 
 For incompatible block shapes, the existing target body wins. Under syntax
 `1.5.0`, later declarations can modify the merged result, so a local block,
@@ -1073,16 +1083,16 @@ Define reusable skills that AI assistants can invoke:
 </a>
 <!-- playground-link-end -->
 
-| Property                 | Type     | Formatter       | Description                            |
-| ------------------------ | -------- | --------------- | -------------------------------------- |
-| `description`            | string   | All             | Human-readable description             |
-| `content`                | string   | All             | Detailed skill instructions            |
-| `disableModelInvocation` | boolean  | GitHub, Factory | Prevent model from auto-invoking skill |
-| `userInvocable`          | boolean  | Claude, Factory | Allow user to manually invoke skill    |
-| `context`                | string   | Claude          | Context mode: `"fork"` or `"inherit"`  |
-| `agent`                  | string   | Claude          | Agent type: `"general-purpose"`, etc.  |
-| `model`                  | string   | Claude, Grok    | Model to use while the skill is active |
-| `allowedTools`           | string[] | Claude, Factory | Tools the skill can use                |
+| Property                 | Type     | Formatter                     | Description                                                        |
+| ------------------------ | -------- | ----------------------------- | ------------------------------------------------------------------ |
+| `description`            | string   | All                           | Human-readable description                                         |
+| `content`                | string   | All                           | Detailed skill instructions                                        |
+| `disableModelInvocation` | boolean  | GitHub, Claude, Grok, Factory | Prevent model from auto-invoking skill                             |
+| `userInvocable`          | boolean  | GitHub, Claude, Grok, Factory | `false` hides the skill from the user, in Grok also from the model |
+| `context`                | string   | Claude                        | Context mode: `"fork"` or `"inherit"`                              |
+| `agent`                  | string   | Claude                        | Agent type: `"general-purpose"`, etc.                              |
+| `model`                  | string   | Claude, Grok                  | Model to use while the skill is active                             |
+| `allowedTools`           | string[] | Claude, Factory               | Tools the skill can use                                            |
 
 Skills are output differently based on the formatter:
 
@@ -1237,11 +1247,62 @@ under mapping:
   newest release, listed in [Floating Aliases](models.md#floating-aliases), and `inherit` is
   omitted
 
+An agent entry can also configure a server itself, with a `command` or a `url`.
+An entry without them names a `@mcpServers` server, and `disabled`,
+`enabledTools` (or `tools`) and `disabledTools` limit it. What a limit does
+depends on the agent file:
+
+| Target  | A limit                                                                                                   |
+| ------- | --------------------------------------------------------------------------------------------------------- |
+| Claude  | Goes to `disallowedTools` and `tools`, see below                                                          |
+| GitHub  | Narrows `tools`, or leaves the server out with `PS4003` when it cannot                                    |
+| Codex   | Is written, but Codex does not apply it. The agent gets the servers of the session, with `PS4003`         |
+| Cursor  | Has no effect, with `PS4003`. Cursor subagents inherit all tools, and the server name is listed as before |
+| Grok    | Has no effect, with `PS4003`. Grok reads the Claude agent file but does not limit MCP tools by it         |
+| Factory | Leaves the server out with `PS4003`                                                                       |
+
+Codex agent files keep the server tables for older versions. An inline server of
+a Codex agent is also reported with `PS4003`.
+
+`enabledTools`, `enabled_tools` and `tools` can all be written, also in
+`@mcpServers`. Only a tool which every list has stays, and
+PS035 warns when they have none in common. A value which is no list, such as
+`tools: "read"` or `disabledTools: "read"`, is a PS035 error and allows no
+tool. `disabledTools` and
+`disabled_tools` add up. `enabled: false` is the same as `disabled: true`.
+
+Claude Code adds `mcpServers` to what a subagent inherits, so leaving a server
+out removes nothing. A disabled server is denied with `mcp__<server>` in
+`disallowedTools`, and each disabled tool with `mcp__<server>__<tool>`.
+`enabledTools` only narrows the `tools` list of the agent. A tool of the server
+stays when your list already grants it and the `@mcpServers` server allows it. An
+agent without a `tools` list, or one which would have nothing left, is denied the
+whole server, with `PS4003`. The same holds for a `tools` list with a pattern
+which also matches other names, such as `*` or `mcp__*`, and for a pattern such
+as `get_*` in a limit. `"*"` in `disabledTools` denies the server. Your own
+`disallowedTools` stay.
+
+The value of an inline header such as `Authorization` is written into the agent
+file as it is. PS035 warns when it is a literal value and the header is
+`Authorization` or has a key-like name, such as `X-Api-Key`. It warns the same
+way for a literal value after a flag such as `--token`. Use a variable reference,
+such as `${TOKEN}`.
+
+An `env` value is always text. Numbers and booleans are written as text, and a
+list, a map other than `{ fromEnv }` or `null` is a PS035 error.
+
+A Claude agent gets the `timeout` of an inline server from `timeoutMs` or
+`timeout`, when it is 1000 or more. A lower value is left out with `PS4003`.
+
 Each inlined server keeps `url` and `headers` (`http` and `sse`), `command` and
 `args` (`stdio`), `env`, and `enabledTools`, written as `tools`. Variable
-references such as `${TOKEN}` stay as written. A server with `disabled: true` is
+references such as `${TOKEN}` stay as written. Without `enabledTools`, `tools` is
+`["*"]`, because Copilot requires it. A server with `disabled: true` is
 left out. `disabledTools`, `timeoutMs` and the `headers` of a `stdio` server are
-reported with `PS4003` and omitted.
+reported with `PS4003` and omitted. GitHub passes on only variables whose name
+starts with `COPILOT_MCP_`. A `${NAME}` without this prefix in `headers`, `env`,
+`args` or `url` is written and reported with `PS4003`, and so is a `$NAME` which
+is a whole value.
 
 <!-- output:github for="agents-example" file="agents/code-reviewer.md" -->
 
@@ -1250,7 +1311,7 @@ reported with `PS4003` and omitted.
 name: code-reviewer
 description: Reviews code for quality and best practices
 tools: ['read', 'search', 'execute']
-model: Claude Sonnet 5.5
+model: Claude Sonnet 5.6
 ---
 
 You are a senior code reviewer ensuring high standards.
@@ -1385,9 +1446,12 @@ heading which is outside code blocks, indented code and list items. A section wi
 stays with the rest of the text.
 
 A named field is written as `Label: text`. When its text has more than one line and starts with a list,
-a code fence, indented code, a heading, a table, a quote, a thematic break or an HTML block such as
-`<div>`, it starts below the label. There is a blank line between them when Markdown needs one. A text
-of one line and other tags, such as `<rules>`, stay behind the label.
+a code fence, indented code, a heading, a table, a quote, a thematic break, a link reference such as
+`[docs]: https://example.com`, a footnote or an HTML block such as `<div>`, it starts below the label.
+There is a blank line between them when Markdown needs one. A text of one line and other tags, such as
+`<rules>`, stay behind the label. A line such as `[Version]: 1.2.3` stays behind the label too, unless
+its target starts with a scheme such as `https://`, with `/`, `./` or `../`, or other text uses
+`[Version]`. With a `<` in the text, no use counts.
 
 The values of a list are joined with commas in fields such as `languages` and in nested fields. When a
 value ends with a list, a heading, a table, a quote or another such block, the next value starts below
@@ -1677,12 +1741,26 @@ Defines project-local MCP (Model Context Protocol) server configurations. Requir
 | `command`   | Yes\*    | string[] | Non-empty argument array (stdio only) |
 | `url`       | Yes\*    | string   | HTTP(S) URL (http/sse only)           |
 | `env`       | No       | object   | Non-secret environment values         |
+| `timeoutMs` | No       | number   | Timeout in ms, above 0                |
 
 `headers` must be an object with quoted strings, and `enabledTools` and `disabledTools` lists of quoted strings.
 
-Plaintext values are rejected for secret-bearing environment keys. Current target serializers emit
-string environment values only, so provide credentials through target-native runtime or secret
-management rather than `.prs` source.
+Plaintext values are rejected for secret-bearing environment keys. A reference,
+such as `"${API_TOKEN}"` or `"Bearer ${API_TOKEN}"`, is no plaintext value and
+is written as it is, when it is the whole value. A default, as in
+`"${API_TOKEN:-abc}"`, counts as plaintext. Use
+`{ fromEnv: "NAME" }` to read a variable when the server starts. PromptScript
+writes the reference form of the file and reads no environment variable:
+
+| Output                                                     | Written as    |
+| ---------------------------------------------------------- | ------------- |
+| Claude Code, Grok, Factory, Gemini CLI and Qwen Code files | `${NAME}`     |
+| `.cursor/mcp.json` and `.vscode/mcp.json`                  | `${env:NAME}` |
+| Claude and GitHub agent files                              | `${NAME}`     |
+| Codex agent files, for a variable with the env key's name  | `env_vars`    |
+
+Other outputs have no documented form. They omit the value with a warning. GitHub
+passes an agent only variables whose name starts with `COPILOT_MCP_`.
 
 `command` is a single array in source, and each target serializer splits it into
 that target's native shape. JSON hosts receive the executable in `command` and
@@ -1702,8 +1780,8 @@ the remaining entries in `args`, with `args` omitted when the command takes none
 ```
 
 VS Code is the exception to the wrapper key: `.vscode/mcp.json` nests servers
-under `servers` instead of `mcpServers`. TOML hosts keep the array form under
-`[mcp_servers.<name>]`.
+under `servers` instead of `mcpServers`. TOML hosts write `command` and `args` the
+same way under `[mcp_servers.<name>]`.
 
 **Target Support:** The `@mcpServers` block is emitted to target-native MCP config files. See [Configuration Reference](config.md#mcp-hooks-and-plugins-support) for the full list of supported targets and their output paths.
 
@@ -2115,7 +2193,7 @@ property is a compilation error. Append-strategy properties are not affected.
 The seal also holds for a local `@skills` block which has a skill with the name of an inherited or
 imported skill. The local skill can repeat a sealed value and seal more properties, but it cannot
 change a sealed property or remove a name from `sealed`. A `SKILL.md` of the project cannot change a
-sealed property which the skill has in a `.prs` file.
+property which an imported file seals. It can change what the project seals itself.
 
 ### Internal Keys
 

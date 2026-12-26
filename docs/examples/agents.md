@@ -193,13 +193,13 @@ expects through the [model catalog](../reference/models.md):
 | Any other name                       | Written unchanged, unless the target has its own spelling     |
 
 **GitHub Copilot:** Catalog models become Copilot model names, so
-`claude-sonnet-4-5` becomes `Claude Sonnet 4.5` and `sonnet` becomes the
+`claude-haiku-4-5` becomes `Claude Haiku 4.5` and `sonnet` becomes the
 newest Sonnet release. `inherit` is omitted, and `auto` becomes `Auto`.
 Other names pass through unchanged, so any name from your Copilot model
 picker works.
 
 **Claude Code:** Floating aliases and `inherit` stay as written. Pinned Claude
-releases become API ids, such as `claude-sonnet-4-5-20250929`. Models from
+releases become API ids, such as `claude-haiku-4-5-20251001`. Models from
 other providers are omitted with a `PS4004` warning.
 
 **Factory AI, Codex, and Cursor:** Catalog models become model ids. Codex runs
@@ -263,8 +263,8 @@ PromptScript automatically maps tool and model names to GitHub Copilot's format:
 | PromptScript                       | GitHub Copilot                                   |
 | ---------------------------------- | ------------------------------------------------ |
 | `sonnet`, `opus`, `haiku`, `fable` | Display name of the newest release in the family |
-| `sonnet-4.5`                       | `Claude Sonnet 4.5`                              |
-| `gpt-5.3-codex`                    | `GPT-5.3-Codex`                                  |
+| `haiku-4.5`                        | `Claude Haiku 4.5`                               |
+| `gpt-6.2-sol`                      | `GPT-6.2 Sol`                                    |
 | `inherit`                          | _(omitted)_                                      |
 
 The [Model Catalog](../reference/models.md#floating-aliases) lists the

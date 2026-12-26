@@ -1,9 +1,9 @@
 ---
-# promptscript-generated: 2026-10-18T07:17:21.833Z | source: .promptscript/project.prs | target: github
+# promptscript-generated: 2026-12-26T06:53:18.236Z | source: .promptscript/project.prs | target: github
 name: code-reviewer
 description: Reviews code for quality, security, and project conventions. Use after completing features or before commits.
 tools: ['read', 'search', 'execute']
-model: Claude Sonnet 5.5
+model: Claude Sonnet 5.6
 ---
 
 You are a senior code reviewer for the PromptScript project.

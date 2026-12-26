@@ -1,6 +1,16 @@
-import type { Program, Value, Block } from '@promptscript/core';
+import {
+  MCP_TRANSPORTS,
+  malformedToolLists,
+  mergeToolLists,
+  normalizeMcpServerConfig,
+  plainValue,
+  type Block,
+  type Program,
+  type Value,
+} from '@promptscript/core';
 import { escapeTomlString, tomlKey } from './toml.js';
 import { yamlDoubleQuotedScalar, yamlScalarKeptIfExact } from './yaml-scalar.js';
+import { nameList, textField } from './text-field.js';
 
 /**
  * MCP server transport type.
@@ -23,6 +33,8 @@ export interface McpServerDefinition {
   headers?: Record<string, string>;
   /** Environment variables for stdio transport. */
   env?: Record<string, string>;
+  /** Variables which env keys read, from `{ fromEnv: "NAME" }`. */
+  envFrom?: Record<string, string>;
   /** Whether the server is disabled. */
   disabled?: boolean;
   /** Enabled tools allowlist. */
@@ -40,6 +52,28 @@ export function findMcpServersBlock(ast: Program): Block | undefined {
   return ast.blocks.find((b) => b.name === 'mcpServers');
 }
 
+/** An env value is always text. A list, a map or `null` is none. */
+export function envText(value: unknown): string | undefined {
+  return ['string', 'number', 'boolean'].includes(typeof value) ? String(value) : undefined;
+}
+
+/** Fixed `env` values of a server and the keys which read a variable. */
+function readEnv(server: McpServerDefinition, env: Value | undefined): void {
+  if (!env || typeof env !== 'object' || Array.isArray(env)) return;
+  server.env = {};
+  for (const [key, value] of Object.entries(env as Record<string, Value>)) {
+    const text = envText(value);
+    if (text !== undefined) server.env[key] = text;
+    const variable = (value as { fromEnv?: unknown } | null)?.fromEnv;
+    if (typeof variable === 'string') server.envFrom = { ...server.envFrom, [key]: variable };
+  }
+}
+
+function commandList(command: readonly Value[], args: Value | undefined): string[] {
+  const list = [...command, ...(Array.isArray(args) ? args : [])];
+  return list.filter((part): part is string => typeof part === 'string');
+}
+
 /**
  * Extract MCP server definitions from a parsed @mcpServers block.
  */
@@ -54,7 +88,9 @@ export function extractMcpServers(mcpServersBlock: {
 
   for (const [name, value] of Object.entries(mcpServersBlock.content.properties)) {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) continue;
-    const obj = value as Record<string, Value>;
+    // No file can say "no tool" for every target, so the server is left out
+    if (malformedToolLists(value as Record<string, Value>).length > 0) continue;
+    const obj = mergeToolLists(value as Record<string, Value>);
 
     const transport = obj['transport'];
     const command = obj['command'];
@@ -77,9 +113,7 @@ export function extractMcpServers(mcpServersBlock: {
       transport: inferredTransport,
     };
 
-    if (Array.isArray(command)) {
-      server.command = command.filter((c): c is string => typeof c === 'string');
-    }
+    if (Array.isArray(command)) server.command = commandList(command, obj['args']);
 
     if (typeof url === 'string') {
       server.url = url;
@@ -93,13 +127,7 @@ export function extractMcpServers(mcpServersBlock: {
       }
     }
 
-    const env = obj['env'];
-    if (env && typeof env === 'object' && !Array.isArray(env)) {
-      server.env = {};
-      for (const [k, v] of Object.entries(env as Record<string, Value>)) {
-        if (typeof v === 'string') server.env[k] = v;
-      }
-    }
+    readEnv(server, obj['env']);
 
     const disabled = obj['disabled'];
     if (typeof disabled === 'boolean') server.disabled = disabled;
@@ -115,7 +143,8 @@ export function extractMcpServers(mcpServersBlock: {
     }
 
     const timeoutMs = obj['timeoutMs'];
-    if (typeof timeoutMs === 'number') server.timeoutMs = timeoutMs;
+    // Codex refuses a negative timeout, and no tool can use zero
+    if (typeof timeoutMs === 'number' && timeoutMs > 0) server.timeoutMs = timeoutMs;
 
     servers.push(server);
   }
@@ -123,9 +152,231 @@ export function extractMcpServers(mcpServersBlock: {
   return servers;
 }
 
+/** The fields of a server which limit what an agent may do with it. */
+export type McpServerLimits = Pick<
+  McpServerDefinition,
+  'disabled' | 'enabledTools' | 'disabledTools'
+>;
+
+/** One server of the `mcpServers` field of an agent. */
+export interface AgentMcpEntry {
+  name: string;
+  /** The config the entry has itself. Without it the entry names a server. */
+  server?: McpServerDefinition;
+  /** Limits of an entry which names a server. */
+  limits: McpServerLimits;
+  /** Keys of the entry which `server` or `limits` do not hold. */
+  otherKeys: string[];
+  /** The `timeout` of an inline config, which is the native name of Claude. */
+  nativeTimeout?: number;
+  /** A transport which no target has. The entry must not be written. */
+  unknownTransport?: string;
+}
+
+/** The shortest `timeout` which Claude Code documents for an MCP server. */
+export const CLAUDE_MIN_TIMEOUT_MS = 1000;
+
+/** A value of an `mcpServers` object which says nothing about its server. */
+export function isUnreadableMcpEntry(config: unknown): boolean {
+  if (typeof config === 'boolean') return false;
+  return typeof config !== 'object' || config === null || Array.isArray(config);
+}
+
+/** Keys of an entry which `limits` holds. */
+const LIMIT_KEYS: ReadonlySet<string> = new Set([
+  'disabled',
+  'enabledTools',
+  'tools',
+  'enabled_tools',
+  'disabledTools',
+  'disabled_tools',
+]);
+
+/** Keys of an inline server config, under PromptScript and native names. */
+const INLINE_SERVER_KEYS: ReadonlySet<string> = new Set([
+  ...LIMIT_KEYS,
+  'transport',
+  'type',
+  'command',
+  'args',
+  'url',
+  'headers',
+  'env',
+  'timeoutMs',
+]);
+
+/** `enabled` is read as `disabled` when false, and true is the default. */
+function isKnownKey(
+  keys: ReadonlySet<string>,
+  config: Record<string, Value>,
+  key: string
+): boolean {
+  return keys.has(key) || (key === 'enabled' && typeof config[key] === 'boolean');
+}
+
+/** An `mcpServers` object holds the server configs themselves, not only names. */
+export function isInlineServerMap(
+  mcpServers: Value | undefined
+): mcpServers is Record<string, Value> {
+  const isList = textField(mcpServers) !== undefined || Array.isArray(mcpServers);
+  return !isList && mcpServers !== null && typeof mcpServers === 'object';
+}
+
+/** Read the `mcpServers` field of an agent: a list of names or an object. */
+export function parseAgentMcpEntries(mcpServers: Value | undefined): AgentMcpEntry[] {
+  if (!isInlineServerMap(mcpServers)) {
+    return nameList(mcpServers).map((name) => ({ name, limits: {}, otherKeys: [] }));
+  }
+  const entries = plainValue(mcpServers) as Record<string, unknown>;
+  return Object.entries(entries).flatMap(([name, config]): AgentMcpEntry[] => {
+    if (isUnreadableMcpEntry(config)) return [];
+    if (typeof config === 'boolean') {
+      return [{ name, limits: config ? {} : { disabled: true }, otherKeys: [] }];
+    }
+    return [parseEntry(name, config as Record<string, Value>)];
+  });
+}
+
+/** A value of the wrong type as text, an object as JSON and not as `[object Object]`. */
+function describeValue(value: unknown): string {
+  return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
+function isText(value: unknown): value is string {
+  return typeof value === 'string';
+}
+
+function parseEntry(name: string, config: Record<string, Value>): AgentMcpEntry {
+  const properties = normalizeMcpServerConfig(config);
+  const { transport, enabledTools, disabledTools } = properties;
+  // Every tool is no limit
+  if (Array.isArray(enabledTools) && enabledTools.includes('*')) delete properties['enabledTools'];
+  const unknownTransport =
+    transport === undefined || MCP_TRANSPORTS.includes(transport as string)
+      ? undefined
+      : describeValue(transport);
+
+  if (config['command'] === undefined && config['url'] === undefined) {
+    const limits: McpServerLimits = {};
+    if (properties['disabled'] === true) limits.disabled = true;
+    const enabled = properties['enabledTools'];
+    if (Array.isArray(enabled)) limits.enabledTools = enabled.filter(isText);
+    if (Array.isArray(disabledTools)) limits.disabledTools = disabledTools.filter(isText);
+    const otherKeys = Object.keys(config).filter((key) => !isKnownKey(LIMIT_KEYS, config, key));
+    return { name, limits, otherKeys, unknownTransport };
+  }
+
+  const server =
+    unknownTransport === undefined
+      ? extractMcpServers({
+          content: { type: 'ObjectContent', properties: { [name]: properties } },
+        })[0]
+      : undefined;
+  const otherKeys = Object.keys(config).filter(
+    (key) => !isKnownKey(INLINE_SERVER_KEYS, config, key)
+  );
+  const { timeout } = config;
+  const nativeTimeout = typeof timeout === 'number' && timeout > 0 ? timeout : undefined;
+  return { name, server, limits: {}, otherKeys, nativeTimeout, unknownTransport };
+}
+
+/** Whether a list of tool names has a pattern, such as `get_*`. */
+export function hasToolPattern(tools: readonly string[] | undefined): boolean {
+  return tools?.some((tool) => tool.includes('*')) ?? false;
+}
+
+/** The limits which are set. */
+export function limitKeys(limits: McpServerLimits): (keyof McpServerLimits)[] {
+  const keys: (keyof McpServerLimits)[] = [];
+  if (limits.disabled) keys.push('disabled');
+  if (limits.enabledTools && !limits.enabledTools.includes('*')) keys.push('enabledTools');
+  if (limits.disabledTools?.length) keys.push('disabledTools');
+  return keys;
+}
+
+/** A top-level server with the limits of the entry which names it. */
+export function narrowServer(
+  server: McpServerDefinition,
+  limits: McpServerLimits
+): McpServerDefinition {
+  const narrowed = { ...server };
+  if (limits.disabled) narrowed.disabled = true;
+  if (limits.enabledTools) {
+    const defined = server.enabledTools;
+    narrowed.enabledTools =
+      defined && !defined.includes('*')
+        ? limits.enabledTools.filter((tool) => defined.includes(tool))
+        : limits.enabledTools;
+  }
+  if (limits.disabledTools) {
+    narrowed.disabledTools = [
+      ...new Set([...(server.disabledTools ?? []), ...limits.disabledTools]),
+    ];
+  }
+  return narrowed;
+}
+
+/**
+ * The names such a file lists, and whether it leaves any entry out. A name
+ * alone would give the agent the server without the limits of its entry.
+ */
+export function writableMcpNames(mcpServers: Value | undefined): {
+  names: string[];
+  leftOut: boolean;
+} {
+  const names = parseAgentMcpEntries(mcpServers)
+    .filter(
+      ({ server, limits, unknownTransport }) =>
+        unknownTransport === undefined && limitKeys(server ?? limits).length === 0
+    )
+    .map((entry) => entry.name);
+  return { names, leftOut: names.length < nameList(mcpServers).length };
+}
+
+/** Env of a server file, with each `fromEnv` in the reference form of the file. */
+export function mcpEnv(
+  server: McpServerDefinition,
+  reference: ((variable: string) => string) | undefined
+): Record<string, string> | undefined {
+  const references = reference
+    ? Object.entries(server.envFrom ?? {}).map(([key, variable]) => [key, reference(variable)])
+    : [];
+  if (!server.env && references.length === 0) return undefined;
+  return { ...server.env, ...(Object.fromEntries(references) as Record<string, string>) };
+}
+
+const bracedReference = (variable: string): string => `\${${variable}}`;
+const prefixedReference = (variable: string): string => `\${env:${variable}}`;
+
+/**
+ * How the MCP file of a target reads an environment variable. A target which
+ * is not here has no documented form.
+ */
+export const MCP_ENV_REFERENCES: Readonly<Record<string, (variable: string) => string>> = {
+  claude: bracedReference,
+  cursor: prefixedReference,
+  factory: bracedReference,
+  gemini: bracedReference,
+  github: prefixedReference,
+  grok: bracedReference,
+  'qwen-code': bracedReference,
+};
+
 const ENV_REFERENCE = /^\$\{([A-Za-z_]\w*)\}$/;
 const BEARER_REFERENCE = /^Bearer \$\{([A-Za-z_]\w*)\}$/;
 const ANY_REFERENCE = /\$[A-Za-z_{]/;
+
+function codexHeaderConfig(
+  fixed: Record<string, string>,
+  fromEnv: Record<string, string>,
+  bearerVariable: string | undefined
+): Record<string, unknown> {
+  const config: Record<string, unknown> = {};
+  if (Object.keys(fixed).length > 0) config['http_headers'] = fixed;
+  if (Object.keys(fromEnv).length > 0) config['env_http_headers'] = fromEnv;
+  if (bearerVariable !== undefined) config['bearer_token_env_var'] = bearerVariable;
+  return config;
+}
 
 /**
  * Header keys of a Codex server. Codex sends `http_headers` as written, so a
@@ -135,14 +386,19 @@ const ANY_REFERENCE = /\$[A-Za-z_{]/;
 export function toCodexHeaders(headers: Record<string, string>): {
   config: Record<string, unknown>;
   textHeaders: string[];
+  repeatedHeaders: string[];
 } {
   const fixed: Record<string, string> = {};
   const fromEnv: Record<string, string> = {};
   const textHeaders: string[] = [];
+  const isAuthorization = (name: string): boolean => name.toLowerCase() === 'authorization';
+  // Header names ignore case, and Codex takes one bearer token
+  const repeatedHeaders = Object.keys(headers).filter(isAuthorization).slice(1);
   let bearerVariable: string | undefined;
 
   for (const [name, value] of Object.entries(headers)) {
-    const bearer = name.toLowerCase() === 'authorization' ? BEARER_REFERENCE.exec(value) : null;
+    if (repeatedHeaders.includes(name)) continue;
+    const bearer = isAuthorization(name) ? BEARER_REFERENCE.exec(value) : null;
     const variable = ENV_REFERENCE.exec(value)?.[1];
     if (bearer) {
       bearerVariable = bearer[1];
@@ -156,11 +412,8 @@ export function toCodexHeaders(headers: Record<string, string>): {
     }
   }
 
-  const config: Record<string, unknown> = {};
-  if (Object.keys(fixed).length > 0) config['http_headers'] = fixed;
-  if (Object.keys(fromEnv).length > 0) config['env_http_headers'] = fromEnv;
-  if (bearerVariable !== undefined) config['bearer_token_env_var'] = bearerVariable;
-  return { config, textHeaders };
+  const config = codexHeaderConfig(fixed, fromEnv, bearerVariable);
+  return { config, textHeaders, repeatedHeaders };
 }
 
 /**
@@ -194,6 +447,7 @@ export function serializeMcpServersToJson(
     urlKey?: string;
     headersKey?: string;
     includeType?: boolean;
+    envReference?: (variable: string) => string;
   }
 ): Record<string, Record<string, unknown>> {
   const result: Record<string, Record<string, unknown>> = {};
@@ -222,7 +476,8 @@ export function serializeMcpServersToJson(
       if (server.headers) entry[headersKey] = server.headers;
     }
 
-    if (server.env) entry[envKey] = server.env;
+    const env = mcpEnv(server, options?.envReference);
+    if (env) entry[envKey] = env;
     if (server.disabled !== undefined) entry['disabled'] = server.disabled;
     if (server.enabledTools) entry['enabledTools'] = server.enabledTools;
     if (server.disabledTools) entry['disabledTools'] = server.disabledTools;
@@ -247,11 +502,20 @@ export function serializeMcpServersToJsonString(
     headersKey?: string;
     includeType?: boolean;
     wrapperKey?: string;
+    envReference?: (variable: string) => string;
   }
 ): string {
   const wrapperKey = options?.wrapperKey ?? 'mcpServers';
   const json = serializeMcpServersToJson(servers, options);
   return JSON.stringify({ [wrapperKey]: json }, null, 2) + '\n';
+}
+
+function pushTomlCommand(lines: string[], command: readonly string[]): void {
+  const [executable, ...args] = command;
+  if (executable !== undefined) lines.push(`command = "${escapeTomlString(executable)}"`);
+  if (args.length === 0) return;
+  const quoted = args.map((arg) => '"' + escapeTomlString(arg) + '"');
+  lines.push(`args = [${quoted.join(', ')}]`);
 }
 
 /**
@@ -271,15 +535,14 @@ export function serializeMcpServersToToml(
     lines.push(`[${tablePrefix}.${tomlKey(server.name)}]`);
 
     if (server.transport === 'stdio') {
-      if (server.command && server.command.length > 0) {
-        lines.push(
-          `command = [${server.command.map((c) => `"${escapeTomlString(c)}"`).join(', ')}]`
-        );
-      }
+      pushTomlCommand(lines, server.command ?? []);
     } else {
       if (server.url) lines.push(`url = "${escapeTomlString(server.url)}"`);
       if (server.transport) lines.push(`type = "${server.transport}"`);
     }
+    // Keys after a sub table belong to that table
+    if (server.disabled !== undefined) lines.push(`disabled = ${server.disabled}`);
+    if (server.timeoutMs) lines.push(`timeout_ms = ${server.timeoutMs}`);
 
     if (server.env) {
       lines.push(`[mcp_servers.${tomlKey(server.name)}.env]`);
@@ -294,9 +557,6 @@ export function serializeMcpServersToToml(
         lines.push(`${tomlKey(k)} = "${escapeTomlString(v)}"`);
       }
     }
-
-    if (server.disabled !== undefined) lines.push(`disabled = ${server.disabled}`);
-    if (server.timeoutMs) lines.push(`timeout_ms = ${server.timeoutMs}`);
 
     lines.push('');
   }
@@ -321,10 +581,15 @@ function serializeYamlScalar(value: string): string {
     : yamlDoubleQuotedScalar(value);
 }
 
-function pushYamlCommand(lines: string[], indent: string, command: string[] | undefined): void {
+function pushYamlCommand(
+  lines: string[],
+  indent: string,
+  type: string,
+  command: string[] | undefined
+): void {
   const [executable, ...args] = command ?? [];
   if (executable === undefined) return;
-  lines.push(`${indent}type: local`, `${indent}command: ${serializeYamlScalar(executable)}`);
+  lines.push(`${indent}type: ${type}`, `${indent}command: ${serializeYamlScalar(executable)}`);
   if (args.length === 0) return;
   lines.push(`${indent}args:`, ...args.map((arg) => `${indent}  - ${serializeYamlScalar(arg)}`));
 }
@@ -349,7 +614,8 @@ function pushYamlMap(
  */
 export function serializeMcpServersToYamlInline(
   servers: McpServerDefinition[],
-  indent = '  '
+  indent = '  ',
+  stdioType = 'local'
 ): string {
   const lines: string[] = [];
 
@@ -357,14 +623,14 @@ export function serializeMcpServersToYamlInline(
     lines.push(`${indent}${serializeYamlScalar(server.name)}:`);
 
     if (server.transport === 'stdio') {
-      pushYamlCommand(lines, `${indent}  `, server.command);
+      pushYamlCommand(lines, `${indent}  `, stdioType, server.command);
     } else {
-      lines.push(`${indent}  type: ${server.transport}`);
+      lines.push(`${indent}  type: ${serializeYamlScalar(server.transport)}`);
       if (server.url) lines.push(`${indent}  url: ${serializeYamlScalar(server.url)}`);
       pushYamlMap(lines, `${indent}  `, 'headers', server.headers);
     }
 
-    pushYamlMap(lines, `${indent}  `, 'env', server.env);
+    pushYamlMap(lines, `${indent}  `, 'env', mcpEnv(server, bracedReference));
     if (server.enabledTools) {
       const tools = server.enabledTools.map(serializeYamlScalar).join(', ');
       lines.push(`${indent}  tools: [${tools}]`);
@@ -387,6 +653,7 @@ export function generateMcpJsonFile(
     headersKey?: string;
     includeType?: boolean;
     wrapperKey?: string;
+    envReference?: (variable: string) => string;
   }
 ): { path: string; content: string } {
   return {

@@ -22,7 +22,11 @@ const browserShims = {
         new URL('../../packages/browser-compiler/src/shims/fs.ts', import.meta.url)
       );
     }
-    if (id === 'path') return this.resolve('path-browserify');
+    if (id === 'path' || id === 'node:path') {
+      return fileURLToPath(
+        new URL('../../packages/browser-compiler/src/shims/path.ts', import.meta.url)
+      );
+    }
     return null;
   },
 };
