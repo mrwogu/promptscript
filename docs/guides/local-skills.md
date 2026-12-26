@@ -188,11 +188,16 @@ PromptScript will:
 
 ## How Resolution Works
 
-When PromptScript encounters a skill name in `@skills {}`, it looks for `SKILL.md` in this order:
+When PromptScript encounters a skill name in `@skills {}`, it looks for the skill file in this order:
 
 1. **Local skills** - `.promptscript/skills/<name>/SKILL.md`
 2. **Universal directory** - `.agents/skills/<name>/SKILL.md` _(enabled by default)_
-3. **Registry** - `<registry>/@skills/<name>/SKILL.md`
+3. **Imported file** - a skill file which the project imports with `@use`, with any file name
+4. **Registry** - `<registry>/@skills/<name>/SKILL.md`
+
+The first one found gives the body and the frontmatter. A registry skill which comes after another one is not used, also not its resource files. When a `.prs` file sets its own `content` for an imported skill, that `content` is used and the rest still comes from the imported file.
+
+There is one exception. When a file which you `@inherit` declares a skill with the same name, and the `@use` of the skill file stands before that `@inherit`, the registry skill is used. To get the imported file, write its `@use` in the inherited file instead.
 
 Local skills take priority over registry skills with the same name, letting you override or customize registry-provided skills per project.
 
