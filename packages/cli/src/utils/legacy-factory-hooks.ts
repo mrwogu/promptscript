@@ -86,7 +86,11 @@ export async function prepareLegacyFactoryMigration(
   const settingsOutput = outputs.get('.factory/settings.json');
   if (settingsOutput) {
     const generated = parseJsonObject(settingsOutput.content, 'generated .factory/settings.json');
-    plan.migration.legacy = mergeGeneratedSettings(plan.migration.legacy, generated);
+    plan.migration.legacy = mergeGeneratedSettings(
+      '.factory/settings.json',
+      plan.migration.legacy,
+      generated
+    );
     settingsOutput.content = JSON.stringify(plan.migration.legacy, null, 2) + '\n';
     plan.settingsFolded = true;
   }
