@@ -3,7 +3,7 @@ name: Release Please
 on:
   push:
     branches:
-      - main
+      - 'release/1.30'
   workflow_dispatch:
 
 permissions:
@@ -22,6 +22,8 @@ jobs:
         id: release
         with:
           token: ${{ secrets.RELEASE_PAT }}
+          # Without it the action takes the default branch
+          target-branch: release/1.30
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 

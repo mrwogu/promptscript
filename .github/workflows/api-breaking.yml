@@ -2,7 +2,7 @@ name: API Breaking Check
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, 'release/1.30']
     # edited: a fixed title runs the check again with the new title
     types: [opened, synchronize, reopened, edited]
 
