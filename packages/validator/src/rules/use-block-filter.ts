@@ -78,8 +78,8 @@ export const useBlockFilter: ValidationRule = {
           ctx.report({
             message:
               paramName === 'only'
-                ? 'Empty "only" filter imports nothing — consider removing this @use'
-                : 'Empty "exclude" filter has no effect — consider removing the parameter',
+                ? 'Empty "only" filter imports nothing - consider removing this @use'
+                : 'Empty "exclude" filter has no effect - consider removing the parameter',
             location: param.loc ?? use.loc,
             severity: 'warning',
           });
@@ -118,15 +118,15 @@ export const useBlockFilter: ValidationRule = {
           ctx.report({
             message:
               paramName === 'includes'
-                ? 'Empty "includes" filter imports nothing — consider removing this @use'
-                : 'Empty "excludes" filter has no effect — consider removing the parameter',
+                ? 'Empty "includes" filter imports nothing - consider removing this @use'
+                : 'Empty "excludes" filter has no effect - consider removing the parameter',
             location: param.loc ?? use.loc,
             severity: 'warning',
           });
           continue;
         }
 
-        // No "unknown name" check for skill filters — skill names are
+        // No "unknown name" check for skill filters - skill names are
         // dynamic and only known after resolution, unlike block type names.
       }
     }

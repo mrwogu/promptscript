@@ -27,7 +27,7 @@ export const duplicateSkills: ValidationRule = {
         // Find the location of the second occurrence for better diagnostics
         const secondUse = ctx.ast.uses.filter((u) => u.alias === alias)[1];
         ctx.report({
-          message: `Duplicate skill name "${alias}" — imported ${count} times via @use`,
+          message: `Duplicate skill name "${alias}" - imported ${count} times via @use`,
           location: secondUse?.loc,
           suggestion: `Rename one of the @use aliases to avoid the conflict`,
         });
