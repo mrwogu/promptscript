@@ -1,15 +1,8 @@
-import { configDefaults, defineConfig } from 'vitest/config';
+import { defineConfig } from 'vitest/config';
+import { testProjects } from '../../vitest.projects.mjs';
 
-/**
- * Specs which run real Git or serve a repository. On a loaded runner one of them can take
- * longer than the 5 s that keeps a hanging unit spec visible, so they get their own timeout.
- * Name a new spec like that `*.integration.spec.ts` and it lands here by itself.
- *
- * `include` sits in the unit project only: with `extends: true` the root `include` would be
- * merged into this list and every spec would run twice.
- */
+/** Specs which run real Git or serve a repository. On a loaded runner they can pass 5 s. */
 const INTEGRATION_SPECS = [
-  '{src,tests}/**/*.integration.spec.ts',
   'src/__tests__/git-environment.spec.ts',
   'src/__tests__/git-registry-ref-cache.spec.ts',
   'src/__tests__/git-registry-token-scope.spec.ts',
@@ -22,9 +15,6 @@ const INTEGRATION_SPECS = [
   'src/__tests__/vendor-manifest.spec.ts',
   'src/__tests__/vendor-manifest-git-command.spec.ts',
 ];
-
-/** Long enough for a slow runner, short enough that a real hang still ends the job. */
-const INTEGRATION_TIMEOUT_MS = 60_000;
 
 export default defineConfig(() => ({
   resolve: {
@@ -45,24 +35,6 @@ export default defineConfig(() => ({
       reportsDirectory: '../../coverage/packages/resolver',
       provider: 'v8' as const,
     },
-    projects: [
-      {
-        extends: true as const,
-        test: {
-          name: 'resolver',
-          include: ['{src,tests}/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],
-          exclude: [...configDefaults.exclude, ...INTEGRATION_SPECS],
-        },
-      },
-      {
-        extends: true as const,
-        test: {
-          name: 'resolver-integration',
-          include: INTEGRATION_SPECS,
-          testTimeout: INTEGRATION_TIMEOUT_MS,
-          hookTimeout: INTEGRATION_TIMEOUT_MS,
-        },
-      },
-    ],
+    projects: testProjects('resolver', INTEGRATION_SPECS),
   },
 }));
