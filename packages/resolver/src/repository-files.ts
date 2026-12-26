@@ -1,5 +1,13 @@
-/** Which files of a skill folder may be read. */
+/** Which files of a registry checkout may be read. */
+import { ResolveError } from '@promptscript/core';
 import { isAbsolute, relative, sep } from 'node:path';
+
+/** A link which leads to a file that may not be read. */
+export class LinkRefusedError extends ResolveError {
+  constructor(path: string) {
+    super(`Path traversal detected: ${path} links outside the repository.`);
+  }
+}
 
 /** Folders which hold Git data: of a clone, and of a vendored copy. */
 const GIT_FOLDERS: ReadonlySet<string> = new Set(['.git', '.promptscript-git']);

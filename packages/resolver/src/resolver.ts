@@ -83,6 +83,7 @@ import { GitRegistry } from './git-registry.js';
 import { RegistryCache } from './registry-cache.js';
 import { hashContent, isRealPathInside } from './reference-hasher.js';
 import { discoverNativeContent } from './auto-discovery.js';
+import { LinkRefusedError } from './repository-files.js';
 import { findFallbackUrl, findRegistryEntry } from './alias-resolver.js';
 import {
   loadVendorManifest,
@@ -453,6 +454,9 @@ function addDependencyPaths(dependencies: Set<string>, paths: readonly string[])
     dependencies.add(path);
   }
 }
+
+/** Tells whether a file or folder may be read. */
+type MayRead = (path: string) => boolean | Promise<boolean>;
 
 /**
  * Resolver for PromptScript files with inheritance and import support.
@@ -1994,6 +1998,27 @@ export class Resolver {
         }
       }
 
+      // Checked here, since widening the sparse checkout can add the file.
+      if (
+        !isRoot &&
+        existsSync(resolvedFullPath) &&
+        !(await isRealPathInside(resolvedFullPath, cachePath))
+      ) {
+        errors.push(
+          new ResolveError(
+            `Path traversal detected: subpath '${subPath}' resolves outside the repository cache boundary.`
+          )
+        );
+        context.resolving.delete(marker);
+        return {
+          ast: null,
+          canonicalAst: null,
+          sources: [marker],
+          errors,
+          provenance: emptyProvenance(marker),
+        };
+      }
+
       let resolvedAST: Program | null = null;
 
       if (!isRoot && existsSync(resolvedFullPath) && isMdPath) {
@@ -2061,31 +2086,43 @@ export class Resolver {
             `No .prs found, trying directory scan and auto-discovery: ${discoverDir}`
           );
 
+          // The repository root itself is no file or folder in the repository.
+          const mayRead = async (path: string): Promise<boolean> =>
+            (isRoot && path === cachePath) || (await isRealPathInside(path, cachePath));
           dependencies.add(discoverDir);
           // Scan errors only matter when the scan produced skills: an empty
           // directory scan is the normal path into auto-discovery below.
           const scanErrors: ResolveError[] = [];
-          const dirResult = await this.tryDirectoryScan(
-            discoverDir,
-            [marker],
-            dependencies,
-            scanErrors
-          );
-          if (dirResult?.ast) {
-            resolvedAST = dirResult.ast;
-            errors.push(...scanErrors);
-          } else {
-            resolvedAST = await discoverNativeContent(discoverDir, this.logger);
+          try {
+            const dirResult = await this.tryDirectoryScan(
+              discoverDir,
+              [marker],
+              dependencies,
+              scanErrors,
+              mayRead
+            );
+            if (dirResult?.ast) {
+              resolvedAST = dirResult.ast;
+              errors.push(...scanErrors);
+            } else {
+              resolvedAST = await discoverNativeContent(discoverDir, this.logger, mayRead);
 
-            if (!resolvedAST) {
-              const where = isRoot ? '<repository root>' : `'${subPath}'`;
-              const hint = isRoot ? ` Specify a sub-path (e.g. ${repoUrl}/skills/<name>).` : '';
-              errors.push(
-                new ResolveError(
-                  `Cannot resolve registry import: no .prs file, .md file, or native content at ${where} in ${repoUrl}.${hint}`
-                )
-              );
+              if (!resolvedAST) {
+                const where = isRoot ? '<repository root>' : `'${subPath}'`;
+                // A login of the repository URL is not shown
+                const shown = repoUrl.replace(/\/\/[^/]*@/, '//');
+                const hint = isRoot ? ` Specify a sub-path (e.g. ${shown}/skills/<name>).` : '';
+                errors.push(
+                  new ResolveError(
+                    `Cannot resolve registry import: no .prs file, .md file, or native content at ${where} in ${shown}.${hint}`
+                  )
+                );
+              }
             }
+          } catch (error: unknown) {
+            if (!(error instanceof LinkRefusedError)) throw error;
+            // The folder of the cache can name the login of the URL
+            errors.push(new ResolveError(error.message.replace(cachePath + sep, '')));
           }
         }
       }
@@ -2130,7 +2167,8 @@ export class Resolver {
     dirPath: string,
     sources: string[],
     dependencies: Set<string>,
-    errors: ResolveError[]
+    errors: ResolveError[],
+    bound?: MayRead
   ): Promise<{ ast: Program | null } | null> {
     dependencies.add(dirPath);
     let stat;
@@ -2145,7 +2183,17 @@ export class Resolver {
     }
 
     this.logger.verbose(`Directory import detected: ${dirPath}`);
-    const properties = await this.scanDirectoryForSkills(dirPath, errors);
+    // Folders of the project have no bound here.
+    const mayRead: MayRead = bound ?? (() => true);
+    if (!(await mayRead(dirPath))) {
+      errors.push(
+        new ResolveError(
+          `Path traversal detected: '${basename(dirPath)}' links outside the repository.`
+        )
+      );
+      return { ast: null };
+    }
+    const properties = await this.scanDirectoryForSkills(dirPath, errors, mayRead);
 
     if (Object.keys(properties).length === 0) {
       errors.push(new ResolveError(`No skills found in directory: ${dirPath}`));
@@ -2185,10 +2233,11 @@ export class Resolver {
    */
   private async scanDirectoryForSkills(
     dir: string,
-    errors: ResolveError[]
+    errors: ResolveError[],
+    mayRead: MayRead
   ): Promise<Record<string, Value>> {
     const properties: Record<string, Value> = {};
-    const rootSkill = await this.readRootSkill(dir, errors);
+    const rootSkill = await this.readRootSkill(dir, errors, mayRead);
     if (rootSkill) {
       properties[rootSkill[0]] = rootSkill[1];
     }
@@ -2225,7 +2274,7 @@ export class Resolver {
         let foundSkill = false;
 
         try {
-          const skillContent = await readFile(skillMdPath, 'utf-8');
+          const skillContent = await this.readSkillFile(skillMdPath, mayRead);
           const skillErrors: ResolveError[] = [];
           const [skillName, skillProps] = await this.buildSkillFromMd(
             skillMdPath,
@@ -2248,7 +2297,7 @@ export class Resolver {
           // SKILL.md not found, try dirname.md fallback
           const dirnameMdPath = join(subDir, `${entry.name}.md`);
           try {
-            const fallbackContent = await readFile(dirnameMdPath, 'utf-8');
+            const fallbackContent = await this.readSkillFile(dirnameMdPath, mayRead);
             const skillErrors: ResolveError[] = [];
             const [skillName, skillProps] = await this.buildSkillFromMd(
               dirnameMdPath,
@@ -2296,20 +2345,32 @@ export class Resolver {
    */
   private async readRootSkill(
     dir: string,
-    errors: ResolveError[]
+    errors: ResolveError[],
+    mayRead: MayRead
   ): Promise<[string, Record<string, Value>] | null> {
     const skillMdPath = join(dir, 'SKILL.md');
 
     let source: string;
     try {
-      source = await readFile(skillMdPath, 'utf-8');
-    } catch {
+      source = await this.readSkillFile(skillMdPath, mayRead);
+    } catch (error: unknown) {
+      if (error instanceof ResolveError) {
+        throw error;
+      }
       return null;
     }
 
     const skill = await this.buildSkillFromMd(skillMdPath, source, basename(dir), errors);
     this.logger.debug(`Found skill "${skill[0]}" via SKILL.md in ${dir}`);
     return skill;
+  }
+
+  /** Read a skill file of a directory scan, after a check of where it leads. */
+  private async readSkillFile(path: string, mayRead: MayRead): Promise<string> {
+    if (existsSync(path) && !(await mayRead(path))) {
+      throw new LinkRefusedError(path);
+    }
+    return readFile(path, 'utf-8');
   }
 
   /**
