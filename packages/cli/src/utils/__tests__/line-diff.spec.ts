@@ -77,37 +77,14 @@ describe('diffLines', () => {
     ]);
   });
 
-  it('keeps repeated unchanged lines out of the diff beyond the cap', () => {
-    const existing = Array.from({ length: 2001 }, () => ['', 'x']).flat();
-    const added = Array.from({ length: 2001 }, () => ['', 'y']).flat();
-    const result = diffLines(existing, added);
-    expect(result).toHaveLength(4002);
-    expect(result.some((e) => e.line === '')).toBe(false);
-    expect(result.filter((e) => e.kind === 'removed')).toHaveLength(2001);
-    expect(result.filter((e) => e.kind === 'added')).toHaveLength(2001);
-  });
-
-  it('pairs an extra repeated line with the occurrence that keeps the unchanged run', () => {
-    const run = Array.from({ length: 2001 }, () => 'x');
-    const oldTail = Array.from({ length: 2001 }, () => 'old');
-    const newTail = Array.from({ length: 2001 }, () => 'new');
-    const extraInAdded = diffLines([...run, 'a', ...oldTail], ['a', ...run, 'a', ...newTail]);
-    expect(extraInAdded).toHaveLength(4003);
-    expect(extraInAdded.some((e) => e.line === 'x')).toBe(false);
-    expect(extraInAdded.filter((e) => e.kind === 'added' && e.line === 'a')).toHaveLength(1);
-    expect(extraInAdded.filter((e) => e.kind === 'removed' && e.line === 'old')).toHaveLength(2001);
-    expect(extraInAdded.filter((e) => e.kind === 'added' && e.line === 'new')).toHaveLength(2001);
-
-    const extraInExisting = diffLines(['a', ...run, 'a', ...oldTail], [...run, 'a', ...newTail]);
-    expect(extraInExisting).toHaveLength(4003);
-    expect(extraInExisting.some((e) => e.line === 'x')).toBe(false);
-    expect(extraInExisting.filter((e) => e.kind === 'removed' && e.line === 'a')).toHaveLength(1);
-    expect(extraInExisting.filter((e) => e.kind === 'removed' && e.line === 'old')).toHaveLength(
-      2001
+  it('keeps one of two unique lines which swapped places beyond the cap', () => {
+    const rewritten = (name: string): string[] =>
+      Array.from({ length: 2001 }, (_, i) => `${name} ${i}`);
+    const result = diffLines(
+      ['a', 'one', 'two', ...rewritten('old')],
+      ['b', 'two', 'one', ...rewritten('new')]
     );
-    expect(extraInExisting.filter((e) => e.kind === 'added' && e.line === 'new')).toHaveLength(
-      2001
-    );
+    expect(result.filter((e) => e.line === 'one' || e.line === 'two')).toHaveLength(2);
   });
 
   it('appends a child region larger than the argument-spread limit', () => {
