@@ -67,12 +67,12 @@ describe('GitRegistry', () => {
     vi.clearAllMocks();
     isolateGit();
 
-    // Reset mock implementations
+    // Reset mock implementations, and the results no test has used
     mockGit.init.mockResolvedValue(undefined);
     mockGit.addRemote.mockResolvedValue(undefined);
     mockGit.clone.mockResolvedValue(undefined);
-    mockGit.fetch.mockResolvedValue(undefined);
-    mockGit.checkout.mockResolvedValue(undefined);
+    mockGit.fetch.mockReset().mockResolvedValue(undefined);
+    mockGit.checkout.mockReset().mockResolvedValue(undefined);
     mockGit.reset.mockResolvedValue(undefined);
     mockGit.revparse.mockResolvedValue('abc123def456');
     mockGit.raw.mockResolvedValue('');
@@ -1100,7 +1100,7 @@ describe('GitRegistry', () => {
       expect(mockGit.clone).toHaveBeenCalledTimes(2);
     });
 
-    it('should try tag fetch when update with branch fails', async () => {
+    it('should clone again when the repository no longer has the ref', async () => {
       const registry = new GitRegistry({
         url: 'https://github.com/org/repo.git',
         cacheDir: testCacheDir,
@@ -1112,14 +1112,11 @@ describe('GitRegistry', () => {
 
       await new Promise((resolve) => setTimeout(resolve, 10));
 
-      // Branch fetch fails with ref error, tag fetch succeeds
-      mockGit.fetch
-        .mockRejectedValueOnce(new Error('Could not find remote branch'))
-        .mockResolvedValueOnce(undefined);
-      mockGit.checkout.mockResolvedValue(undefined);
+      // The copy still has the ref, but only the repository decides about it
+      mockGit.fetch.mockRejectedValueOnce(new Error("couldn't find remote ref main"));
 
       await registry.fetch('@company/security');
-      expect(mockGit.fetch).toHaveBeenCalledWith(['origin', '--tags', '--depth=1']);
+      expect(mockGit.clone).toHaveBeenCalledTimes(2);
     });
 
     it('should preserve timeout errors while refreshing a stale cache', async () => {
@@ -1132,26 +1129,6 @@ describe('GitRegistry', () => {
       await registry.fetch('@company/base');
       await new Promise((resolve) => setTimeout(resolve, 10));
       mockGit.fetch.mockRejectedValueOnce(new Error('operation timed out'));
-
-      await expect(registry.fetch('@company/security')).rejects.toMatchObject({
-        name: 'GitCloneError',
-        message: expect.stringContaining('timed out'),
-      });
-      expect(mockGit.clone).toHaveBeenCalledTimes(1);
-    });
-
-    it('should report timeout during tag fallback while refreshing a stale cache', async () => {
-      const registry = new GitRegistry({
-        url: 'https://github.com/org/repo.git',
-        cacheDir: testCacheDir,
-        cache: { enabled: true, ttl: 1 },
-      });
-
-      await registry.fetch('@company/base');
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      mockGit.fetch
-        .mockRejectedValueOnce(new Error('Could not find remote branch'))
-        .mockRejectedValueOnce(new Error('operation timed out'));
 
       await expect(registry.fetch('@company/security')).rejects.toMatchObject({
         name: 'GitCloneError',

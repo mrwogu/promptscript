@@ -57,6 +57,11 @@ The browser keeps one copy of the last edited state in `localStorage`. It comes 
 the playground without a link, or reload before the address caught up. Opening a link does not
 replace the copy, editing it does. There is no copy of a project from `prs serve`.
 
+## Completion
+
+Type `@` to get the directives. The blocks come from `BLOCK_TYPES` of core, so a new block needs a
+snippet before the package typechecks, and a spec compiles each snippet.
+
 ## Tech Stack
 
 - [React](https://react.dev/) 19
