@@ -8,9 +8,10 @@ import {
   isGeneratedByPromptScript,
   isMarkedTomlPath,
   isPlainRulesPath,
-  stripPromptScriptMarkers,
+  type PromptScriptConfig,
 } from '@promptscript/core';
 import { isCodexConfigPath, isHookOutputPath } from './managed-output-cleanup.js';
+import { withoutInsertedMarker } from './output-plan.js';
 import { isPromptScriptOwnedOutput } from './output-ownership.js';
 
 /** File name of the generated files manifest, written in the output directory. */
@@ -368,6 +369,9 @@ async function findOwnedSkillFiles(
   return new Set(owned.filter((file): file is string => file !== undefined));
 }
 
+/** Output settings which add text to a file: the marker mode and the configured header. */
+export type AddedText = Pick<NonNullable<PromptScriptConfig['output']>, 'markers' | 'header'>;
+
 /**
  * Earlier releases wrote these files without a marker. Nothing is lost when the file
  * is exactly what compile writes now without the marker and the configured header,
@@ -376,17 +380,16 @@ async function findOwnedSkillFiles(
 function isFromEarlierRelease(
   planned: FormatterOutput | undefined,
   existing: string,
-  header: string | undefined
+  added: AddedText
 ): boolean {
   if (!planned || !(isPlainRulesPath(planned.path) || isMarkedTomlPath(planned.path))) return false;
   const current = existing.replaceAll('\r\n', '\n');
+  if (added.markers === 'none') return planned.content === current;
   // A TOML string may quote a marker, so only the line which compile added goes
   if (isMarkedTomlPath(planned.path)) {
     return planned.content.replace(/^# promptscript-generated: [^\n]*\n/, '') === current;
   }
-  const configured = header?.trim();
-  const body = configured ? planned.content.replace(`\n\n${configured}`, '') : planned.content;
-  return stripPromptScriptMarkers(body) === current;
+  return (withoutInsertedMarker(planned.content, added.header) ?? planned.content) === current;
 }
 
 /**
@@ -402,19 +405,19 @@ function isFromEarlierRelease(
  * @param outputRoot - Output directory
  * @param manifest - Generated files manifest of the previous run
  * @param keepsManifest - Whether this run writes the manifest
- * @param header - Configured `output.header`, which the planned content holds
+ * @param added - Settings which added text to the planned content
  */
 export async function createOwnershipCheck(
   outputs: Map<string, FormatterOutput>,
   outputRoot: string,
   manifest: GeneratedManifest | undefined,
   keepsManifest = false,
-  header?: string
+  added: AddedText = {}
 ): Promise<(path: string, content: string) => boolean> {
   const isOwnFile = (path: string, content: string): boolean =>
     isPromptScriptOwnedOutput(path, content) ||
     isOwnedByManifest(manifest, path, content) ||
-    isFromEarlierRelease(outputs.get(path), content, header);
+    isFromEarlierRelease(outputs.get(path), content, added);
   if (keepsManifest) return isOwnFile;
   const skillResources = collectSkillResourcePaths(outputs.keys());
   const ownedSkillFiles = await findOwnedSkillFiles(

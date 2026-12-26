@@ -167,7 +167,8 @@ Other changes in the output:
   or `$NAME` without the `COPILOT_MCP_` prefix is reported with `PS4003`.
 - `{ fromEnv: "NAME" }` was dropped. Now the MCP files of Claude Code, Cursor,
   VS Code, Factory, Gemini CLI and Qwen Code have a reference to the variable, so
-  set it before you use the server. Other outputs still leave it out, see the
+  set it before you use the server. Codex files name it in `env_vars` when the key
+  has the same name. Other outputs still leave it out, see the
   [table of outputs](../reference/language.md#mcpservers).
 - In Codex agent files and in the OpenHands file, a `command` list is now
   `command` and `args`. Codex agent files write `headers` as `http_headers`,

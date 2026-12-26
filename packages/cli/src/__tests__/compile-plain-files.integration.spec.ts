@@ -123,6 +123,57 @@ describe.each(FILES)('the file of %j', (target, file) => {
   });
 });
 
+describe('an edited .cursorrules', () => {
+  const file = '.cursorrules';
+  const stamp = 'static | source: .promptscript/project.prs | target: cursor';
+
+  // Each case has text in the source which looks like something that compile adds.
+  it.each([
+    ['the header text, with markers none', 'markers: none\n  header: Header', 'Header'],
+    ['the header text', 'markers: static\n  header: Header', 'Header'],
+    ['a code marker', 'markers: static\n  header: Header', '// promptscript-generated: example'],
+    ['an HTML marker', 'markers: static', '<!-- PromptScript example -->'],
+    ['a YAML marker', 'markers: static', '# promptscript-generated: example'],
+    ['a whole marker, with markers none', 'markers: none', `<!-- PromptScript ${stamp} -->`],
+  ])('without %s of the source is refused', async (_name, output, text) => {
+    await createProject('cursor:\n      version: legacy', `output:\n  ${output}\n`);
+    await project('cursor', `Intro\n\n${text}\n\nBody`);
+    expect(await compile()).toBeUndefined();
+    const generated = await read(file);
+    // The marker of compile and the header below it, which earlier releases did not add
+    const earlier = generated.replace(
+      /<!-- PromptScript static [^\n]*do not edit -->\n\nHeader\n\n/,
+      ''
+    );
+    const at = earlier.lastIndexOf(`${text}\n\n`);
+    expect(at).toBeGreaterThan(-1);
+    const edited = earlier.slice(0, at) + earlier.slice(at + text.length + 2);
+    await write(file, edited);
+    vi.mocked(console.log).mockClear();
+
+    await diffCommand({ format: 'json' });
+    expect(vi.mocked(console.log).mock.calls.flat().join('\n')).toContain('user-owned');
+    expect(await compile()).toBe(1);
+
+    expect(await read(file)).toBe(edited);
+  });
+
+  it('is taken over when only the marker and the header of compile are missing', async () => {
+    await createProject(
+      'cursor:\n      version: legacy',
+      'output:\n  markers: static\n  header: Header\n'
+    );
+    await project('cursor', 'Intro\n\nHeader\n\n// promptscript-generated: example\n\nBody');
+    await compile();
+    const generated = await read(file);
+    await write(file, unmark(generated).replace('Header\n\n', ''));
+
+    expect(await compile()).toBeUndefined();
+
+    expect(await read(file)).toBe(generated);
+  });
+});
+
 describe('a TOML file of an earlier release with a marker text in a value', () => {
   it('is taken over', async () => {
     const file = '.openhands/mcp_config.toml';

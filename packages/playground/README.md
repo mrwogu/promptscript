@@ -56,6 +56,11 @@ a link it ignored.
 Type `@` to get the directives. The blocks come from `BLOCK_TYPES` of core, so a new block needs a
 snippet before the package typechecks, and a spec compiles each snippet.
 
+## Page Meta
+
+The agent count in `index.html` comes from the target catalog at build time. The deploy workflow
+adds `noindex` to the copy under `/playground-dev/`.
+
 ## Tech Stack
 
 - [React](https://react.dev/) 19

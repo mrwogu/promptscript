@@ -129,6 +129,9 @@ jobs:
           fi
           rm -rf gh-pages-content/playground-dev
           cp -r dist/packages/playground gh-pages-content/playground-dev
+          # The dev build is public, keep it out of search results
+          sed -i 's|<head>|<head><meta name="robots" content="noindex" />|' gh-pages-content/playground-dev/index.html
+          grep -q 'content="noindex"' gh-pages-content/playground-dev/index.html
 
       - name: Commit and push gh-pages
         working-directory: gh-pages-content

@@ -652,7 +652,7 @@ async function writeOutputs(
     outputRoot,
     ownership.manifest,
     ownership.keepsManifest,
-    config.output?.header
+    config.output
   );
   const escaping = plannedOutputs
     .flatMap((output) => [
