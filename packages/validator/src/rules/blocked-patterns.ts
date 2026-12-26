@@ -1,5 +1,5 @@
 import type { ValidationRule } from '../types.js';
-import { reportableMatches, type MatchFilter } from '../import-exclusions.js';
+import { reportableMatches, reportedPlace, type MatchFilter } from '../import-exclusions.js';
 import { walkText, offsetLocation } from '../walker.js';
 import { CAN_COMPOSE, NON_ASCII, normalizeForMatching } from './match-text.js';
 
@@ -811,9 +811,9 @@ export const blockedPatterns: ValidationRule = {
     // Exclude skill resource files (bundled source code, not prompt instructions).
     walkText(
       ctx.ast,
-      (text, loc) => {
+      (text, loc, _inDefault, copies) => {
         // Consumer-declared excludes only ever suppress imported content.
-        const reportable = reportableMatches(blockedPatterns, text, loc, ctx.config);
+        const reportable = reportableMatches(blockedPatterns, text, loc, ctx.config, copies);
         if (!reportable) return;
         const findOffset = offsetFinder(text, reportable);
         for (const pattern of patterns) {
@@ -823,12 +823,17 @@ export const blockedPatterns: ValidationRule = {
 
           ctx.report({
             message: `Blocked pattern detected: ${pattern.source}`,
-            location: offsetLocation(loc, text, offset),
+            location: reportedPlace(
+              blockedPatterns,
+              offsetLocation(loc, text, offset),
+              ctx.config,
+              copies
+            ),
             suggestion: 'Remove or rephrase the flagged content',
           });
         }
       },
-      { skipSkillResources: true }
+      { skipSkillResources: true, equalDefinitions: (ctx.config.excludes?.length ?? 0) > 0 }
     );
   },
 };

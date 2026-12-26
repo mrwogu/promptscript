@@ -151,7 +151,7 @@ All existing `@use` features work inside skill blocks:
 }
 ```
 
-Params passed to a composed phase are bound against the `params` declared in the phase's `@meta`. Declared defaults apply when an argument is omitted, and `{{name}}` is replaced in the phase's skill content, `@restrictions`, `@knowledge` and `@standards`. An unknown argument, a value of the wrong type, or a required param with no default and no argument is a compile error.
+Params passed to a composed phase are bound against the `params` declared in the phase's `@meta`. Declared defaults apply when an argument is omitted, and `{{name}}` is replaced in the phase's skill content, `@restrictions`, `@knowledge` and `@standards`. When the skill of the phase has a `SKILL.md`, its body takes only the parameters which the `SKILL.md` declares, see [Parameter Definitions](../reference/language.md#parameter-definitions). An unknown argument, a value of the wrong type, or a required param with no default and no argument is a compile error.
 
 ## Which Skills Get the Phases
 
@@ -177,7 +177,9 @@ inherited skill.
 A skill from a top-level `@use ./base` can be named only in syntax `1.5.0` or later, in a block below
 the `@use`. In other cases the two skills with one name are an error.
 
-When the text of the skill comes from a `SKILL.md`, the phases follow its body.
+When the text of the skill comes from a `SKILL.md`, the phases follow its body. A `SKILL.md` which
+replaces an imported skill can also have the whole text of that skill with its phases. Then these
+phases are not added again.
 
 An inline `@use` in a block that names no skill has no effect, and the compiler prints a warning. A
 skill that is only a text, such as `review: "Review the code"`, gets no phases and a warning too. Write

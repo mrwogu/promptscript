@@ -6,8 +6,12 @@ import {
   collectSkillResourcePaths,
   compareCodeUnits,
   isGeneratedByPromptScript,
+  isMarkedTomlPath,
+  isPlainRulesPath,
+  type PromptScriptConfig,
 } from '@promptscript/core';
-import { isHookOutputPath } from './managed-output-cleanup.js';
+import { isCodexConfigPath, isHookOutputPath } from './managed-output-cleanup.js';
+import { withoutInsertedMarker } from './output-plan.js';
 import { isPromptScriptOwnedOutput } from './output-ownership.js';
 
 /** File name of the generated files manifest, written in the output directory. */
@@ -77,7 +81,10 @@ export function hashContent(content: string | Buffer): string {
  * with entries of the user, so the existing hook ownership rules handle them.
  */
 export function isManifestTracked(output: FormatterOutput): boolean {
-  return output.merge === undefined && !isHookOutputPath(output.path);
+  // config.toml is a hook path, but it is written whole unless the run merged it
+  return (
+    output.merge === undefined && (!isHookOutputPath(output.path) || isCodexConfigPath(output.path))
+  );
 }
 
 /**
@@ -362,6 +369,29 @@ async function findOwnedSkillFiles(
   return new Set(owned.filter((file): file is string => file !== undefined));
 }
 
+/** Output settings which add text to a file: the marker mode and the configured header. */
+export type AddedText = Pick<NonNullable<PromptScriptConfig['output']>, 'markers' | 'header'>;
+
+/**
+ * Earlier releases wrote these files without a marker. Nothing is lost when the file
+ * is exactly what compile writes now without the marker and the configured header,
+ * which those releases added to marked files only.
+ */
+function isFromEarlierRelease(
+  planned: FormatterOutput | undefined,
+  existing: string,
+  added: AddedText
+): boolean {
+  if (!planned || !(isPlainRulesPath(planned.path) || isMarkedTomlPath(planned.path))) return false;
+  const current = existing.replaceAll('\r\n', '\n');
+  if (added.markers === 'none') return planned.content === current;
+  // A TOML string may quote a marker, so only the line which compile added goes
+  if (isMarkedTomlPath(planned.path)) {
+    return planned.content.replace(/^# promptscript-generated: [^\n]*\n/, '') === current;
+  }
+  return (withoutInsertedMarker(planned.content, added.header) ?? planned.content) === current;
+}
+
 /**
  * The rule that says whether compile may overwrite an existing file. `compile`
  * and `diff` share it. A file belongs to PromptScript when it has a marker or the
@@ -375,15 +405,19 @@ async function findOwnedSkillFiles(
  * @param outputRoot - Output directory
  * @param manifest - Generated files manifest of the previous run
  * @param keepsManifest - Whether this run writes the manifest
+ * @param added - Settings which added text to the planned content
  */
 export async function createOwnershipCheck(
   outputs: Map<string, FormatterOutput>,
   outputRoot: string,
   manifest: GeneratedManifest | undefined,
-  keepsManifest = false
+  keepsManifest = false,
+  added: AddedText = {}
 ): Promise<(path: string, content: string) => boolean> {
   const isOwnFile = (path: string, content: string): boolean =>
-    isPromptScriptOwnedOutput(path, content) || isOwnedByManifest(manifest, path, content);
+    isPromptScriptOwnedOutput(path, content) ||
+    isOwnedByManifest(manifest, path, content) ||
+    isFromEarlierRelease(outputs.get(path), content, added);
   if (keepsManifest) return isOwnFile;
   const skillResources = collectSkillResourcePaths(outputs.keys());
   const ownedSkillFiles = await findOwnedSkillFiles(
@@ -433,8 +467,11 @@ export async function findStaleManifestFiles(
     .filter(([path, entry]) => !plannedPaths.has(path) && isInScope(entry, scope))
     .filter(([path]) => !own.some((directory) => path.startsWith(directory)))
     .sort(([a], [b]) => compareCodeUnits(a, b));
+  // A CRLF checkout of config.toml is not an edit, the cleanup removes it
   const hashes = await Promise.all(
-    candidates.map(([path]) => hashFileOnDisk(resolve(outputRoot, path)))
+    candidates.map(([path, entry]) =>
+      hashFileOnDisk(resolve(outputRoot, path), isCodexConfigPath(path) ? entry.sha256 : undefined)
+    )
   );
   candidates.forEach(([path, entry], index) => {
     const hash = hashes[index];
@@ -484,12 +521,12 @@ function isUniversalSkillFile(path: string, { directories }: SkillSources): bool
   return path.endsWith('/SKILL.md') && directories.some((directory) => path.startsWith(directory));
 }
 
-/** Whether a file exists and carries no generation marker. */
 async function isFileOnDisk(path: string): Promise<boolean> {
   const stat = await lstat(path).catch(() => undefined);
   return stat?.isFile() === true;
 }
 
+/** Whether a file exists and carries no generation marker. */
 async function isUnmarked(path: string): Promise<boolean> {
   const content = await readFile(path, 'utf-8').catch(() => undefined);
   return content !== undefined && !isGeneratedByPromptScript(content);
@@ -600,6 +637,8 @@ export async function buildGeneratedManifest(
   const isForeign = ({ path }: FormatterOutput): boolean => {
     const file = resolve(outputRoot, path);
     if (previous?.files[path] !== undefined || written?.has(file)) return false;
+    // A config.toml which the user wrote can equal the output, listing it would remove it later
+    if (isCodexConfigPath(path) && written !== undefined) return true;
     if (ownLineEndings?.has(file)) return true;
     const skillFile = skillResources.get(path) ?? (path.endsWith('/SKILL.md') ? path : undefined);
     if (skillFile === undefined || written === undefined) return false;

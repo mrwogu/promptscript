@@ -140,7 +140,7 @@ models:
   # Models the instructions are written and tested for (PS041)
   supported:
     - opus
-    - gpt-5.3-codex
+    - gpt-6.2-sol
 
   # Custom model profiles, or overrides of built-in profiles
   # profiles:
@@ -627,7 +627,7 @@ The `@mcpServers`, `@hooks`, and `@plugins` blocks (syntax 1.4.0+) are emitted t
 | `claude`      | `.mcp.json`                      | `.claude/settings.json`           | -                       |
 | `cursor`      | `.cursor/mcp.json`               | `.cursor/hooks.json`              | `.cursor/plugins.json`  |
 | `factory`     | `.factory/mcp.json`              | `.factory/hooks.json`             | `.factory/plugins.json` |
-| `codex`       | `.codex/mcp.json`                | `.codex/hooks.json`               | `.codex/plugins.json`   |
+| `codex`       | `.codex/config.toml`             | `.codex/hooks.json`               | `.codex/plugins.json`   |
 | `grok`        | `.mcp.json` (via Claude)         | `.grok/hooks/promptscript.json`   | `.grok/plugins.json`    |
 | `github`      | `.vscode/mcp.json`               | `.github/hooks/promptscript.json` | -                       |
 | `antigravity` | `.agents/mcp_config.json`        | -                                 | -                       |
@@ -885,7 +885,7 @@ The `codex` target emits native Codex agent TOML files in addition to `AGENTS.md
 ```
 AGENTS.md                          # Root instructions
 .codex/agents/<name>.toml          # Agent definitions (TOML)
-.codex/config.toml                 # Project config (maxThreads, maxDepth, agentsFile)
+.codex/config.toml                 # Project config (maxThreads, maxDepth, agentsFile) and MCP servers
 .codex/hooks.json                  # Project hooks
 .agents/skills/<name>/SKILL.md     # Skills (interoperable path)
 ```
@@ -1071,7 +1071,7 @@ models:
   supported:
     - opus
     - claude-sonnet-5
-    - gpt-5.3-codex
+    - gpt-6.2-sol
   profiles:
     claude-opus-9:
       provider: anthropic
@@ -1112,19 +1112,19 @@ exception is a value the target spells its own way: GitHub Copilot writes
 
 #### Target model names
 
-| Target                  | Written value                                                                | `inherit` | Providers |
-| ----------------------- | ---------------------------------------------------------------------------- | --------- | --------- |
-| Claude Code, Grok Build | Floating aliases as written, other models as API id                          | Written   | Anthropic |
-| GitHub Copilot          | Display name, such as `Claude Sonnet 5` or `GPT-5.3-Codex`; `auto` is `Auto` | Omitted   | All       |
-| Factory AI              | API id                                                                       | Written   | All       |
-| Codex                   | API id                                                                       | Omitted   | OpenAI    |
-| Cursor                  | Profile id, which has no snapshot date, such as `claude-sonnet-4-5`          | Written   | All       |
+| Target                  | Written value                                                              | `inherit` | Providers |
+| ----------------------- | -------------------------------------------------------------------------- | --------- | --------- |
+| Claude Code, Grok Build | Floating aliases as written, other models as API id                        | Written   | Anthropic |
+| GitHub Copilot          | Display name, such as `Claude Sonnet 5` or `GPT-6.2 Sol`; `auto` is `Auto` | Omitted   | All       |
+| Factory AI              | API id; Claude Fable 5.1 and later with a dot, such as `claude-fable-5.2`  | Written   | All       |
+| Codex                   | API id                                                                     | Omitted   | OpenAI    |
+| Cursor                  | Profile id, which has no snapshot date, such as `claude-haiku-4-5`         | Written   | All       |
 
 The [Model Catalog](models.md#target-model-names) shows what each target
 writes for common values.
 
 For older releases the API id is a dated snapshot, such as
-`claude-sonnet-4-5-20250929`. GitHub Copilot and Factory AI map `specModel`
+`claude-haiku-4-5-20251001`. GitHub Copilot and Factory AI map `specModel`
 the same way, and Claude Code and Grok Build also map the `model` field of
 skills. A model from a provider the target cannot run is omitted from that
 target's output and reported with a PS4004 warning during compilation. So is
@@ -1229,11 +1229,15 @@ output:
 | Field       | Type     | Default     | Description                                                                                                                           |
 | ----------- | -------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `baseDir`   | string   | `.`         | Base directory for generated output                                                                                                   |
-| `header`    | string   | -           | Header added to Markdown after PromptScript metadata and frontmatter                                                                  |
+| `header`    | string   | -           | Header added to Markdown after PromptScript metadata and frontmatter, never to JSON, TOML, YAML or code                               |
 | `overwrite` | boolean  | `false`     | Overwrite conflicting user files without prompting, like `--force`                                                                    |
 | `resources` | string[] | -           | Compile only these resource kinds (`agents`, `skills`, `commands`, `mcp`, `hooks`, `plugins`, `main`); `prs compile --resources` wins |
 | `markers`   | string   | `timestamp` | Generated file marker: `timestamp`, `static` or `none`                                                                                |
 | `manifest`  | boolean  | `false`     | Write `.promptscript-generated.json` in the output directory and remove stale generated files                                         |
+
+PromptScript 1.29.1 and earlier also wrote `header` into JSON hook files, which made them
+invalid. Compile with the same `header` to repair such a file. If you changed or removed
+`header` since then, delete those lines from the file yourself or use `--force`.
 
 `resources` selects what a compile emits. A selection without `main` omits
 root instruction files, so `baseDir: '${HOME}'` with `resources: [agents,
@@ -1241,7 +1245,14 @@ skills]` installs only generated agent and skill directories into the global
 root. Protected personal files such as `~/.factory/AGENTS.md` are never
 written, and resource-only runs skip managed cleanup.
 
-`markers` sets the comment that marks a generated Markdown file:
+`markers` sets the comment that marks a generated Markdown file. The rules files
+`.clinerules`, `.goosehints`, `.roorules` and `.cursorrules` take the same
+comment, and `.openhands/mcp_config.toml` starts with a
+`# promptscript-generated:` line. `.codex/config.toml` has a second line below it
+with a hash of the content, because Codex users also edit this file: once it is
+edited, compile does not overwrite it. `header` is not added to a TOML file. JSON
+files have no place for a comment: with `manifest` on, compile knows them from
+the manifest.
 
 - `timestamp` (default) writes the generation time, for example
   `<!-- PromptScript 2026-11-03T10:00:00.000Z | source: ... -->`. When the
@@ -1273,6 +1284,16 @@ also finds stale files. Hook files that PromptScript merges with your own
 entries are not listed; managed cleanup handles them. After the manifest is
 turned on or lost, `prs compile` can ask for `--force` for a skill resource that
 differs from the new output.
+
+JSON files, such as the MCP files `.mcp.json`, `.factory/mcp.json`,
+`.gemini/mcp_config.json` and `.vscode/mcp.json`, cannot carry a marker. Prompt bundles and hook settings files are different: a bundle
+is known by its `$schema` line, and hooks are merged into a settings file. For
+other JSON files, without the manifest, `prs compile` cannot tell if it
+generated one, so it does not overwrite one whose content differs. Set
+`output.manifest: true` to let it rewrite its own files. Turned on before a
+change, it needs no `--force`: the unchanged file is recorded. For a file which
+already differs, save the edits you made to it, delete that file and run
+`prs compile`.
 
 The manifest also tells the bundled `promptscript` skill apart from a skill of
 your own. A target such as `codex` writes it into the universal directory, and
