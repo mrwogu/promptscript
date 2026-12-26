@@ -671,7 +671,7 @@ export function createOutputPlan(candidates: readonly OutputPlanCandidate[]): Ou
 export function createPathReference(path: string, loc: SourceLocation): PathReference;
 
 // @internal
-export function createPhaseComposer(resolve: PhaseComposer['compose'], errors: ResolveError[]): PhaseComposer;
+export function createPhaseComposer(resolve: PhaseComposer['compose'], errors: ResolveError[], foreignSeals?: (blocks: readonly Block[]) => readonly Block[]): PhaseComposer;
 
 // @internal
 export function createTargetCapability(target: KnownTarget, seed: TargetCapabilitySeed): TargetCapability;
@@ -758,8 +758,23 @@ export function ensureAgentProvenance(program: Program, source: string, action?:
 // @internal
 export function entriesFirst(entries: readonly Value[], field: Value | undefined): Value[];
 
+// @internal
+export function entryFile(program: Program, blockName: string, name: string): string;
+
 // @public (undocumented)
 export type EnvironmentVariableProvider = (name: string) => string | undefined;
+
+// @internal
+export const EQUAL_DEFINITIONS_KEY = "__equalDefinitions";
+
+// @internal
+export function equalCopies(skill: Value | undefined): EqualSkillCopies[];
+
+// @internal
+export interface EqualSkillCopies {
+    files: string[];
+    places: SourceLocation[];
+}
 
 // @public
 export enum ErrorCode {
@@ -1321,6 +1336,9 @@ export interface ExtendOperation extends CanonicalNode {
 // @public
 export function extractPromptDefinitions(program: ProgramInput): PromptExtraction;
 
+// @internal
+export function extractRegistry(source: string): string | null;
+
 // @public
 export type FactoryHooksFile = 'hooks.json' | 'settings.json';
 
@@ -1372,7 +1390,7 @@ export function findPositionKey(value: unknown): string | undefined;
 export function findRuntimeSlots(text: string): RuntimeSlotMatch[];
 
 // @internal
-export function findSealedFileErrors(name: string, skill: Record<string, Value>, fromFile: Record<string, Value>, file: string): ResolveError[];
+export function findSealedFileErrors(name: string, skill: Record<string, Value>, fromFile: Record<string, Value>, file: string, sealedIn: string, params?: readonly string[]): ResolveError[];
 
 // @internal
 export function findSealedMergeErrors(before: readonly Block[], after: readonly Block[], local: readonly Block[] | SkillsSource): ResolveError[];
@@ -1403,6 +1421,12 @@ export interface FormattingConfig {
 
 // @internal
 export function formatVersion(version: SemVer): string;
+
+// @internal
+export function frontmatterField(field: Record<string, Value>): Record<string, unknown>;
+
+// @internal
+export function frontmatterValue(value: unknown): unknown;
 
 // @public
 export function getAgentFieldStatus(target: KnownTarget, field: CanonicalAgentField): AgentFieldStatus;
@@ -3018,6 +3042,9 @@ export function isKnownSyntaxVersion(version: string): boolean;
 export function isKnownTarget(name: string): name is KnownTarget;
 
 // @internal
+export function isMarkedTomlPath(path: string): boolean;
+
+// @internal
 export function isMixedContentNode(node: ObjectValueNode): boolean;
 
 // @internal
@@ -3034,6 +3061,9 @@ export function isPathTokenName(name: string): boolean;
 
 // @internal
 export function isPlainObject(val: unknown): val is Record<string, unknown>;
+
+// @internal
+export function isPlainRulesPath(path: string): boolean;
 
 // @internal
 export function isPortableHookInterpreter(value: string): value is PortableHookInterpreter;
@@ -3078,6 +3108,9 @@ export function isTemplateExpression(value: unknown): value is TemplateExpressio
 export function isTextContent(val: unknown): val is TextContent;
 
 // @public
+export function isToolSettingsTable(value: unknown): boolean;
+
+// @public
 export function isValidLockfile(data: unknown): data is Lockfile;
 
 // @internal
@@ -3093,6 +3126,9 @@ export function itemsPartIndex(list: unknown): number;
 export function joinedLocation(own: SourceLocation, first: TextContent, second: TextContent): SourceLocation;
 
 // @internal
+export function joinedSeal(seals: readonly SkillSeal[]): Value | undefined;
+
+// @internal
 export function joinReferenceFiles(...all: readonly ReadonlyMap<string, string[]>[]): Map<string, string[]>;
 
 // @internal
@@ -3100,6 +3136,9 @@ export function joinSkillText(first: TextContent, second: TextContent): TextCont
 
 // @internal
 export function keepMergedReferenceSources(inherited: readonly Block[], local: readonly Block[], merged: readonly Block[]): Block[];
+
+// @internal
+export function keepSeals(before: readonly Block[], after: readonly Block[]): Block[];
 
 // @internal
 export function keepsText(existing: unknown, written: unknown): boolean;
@@ -3223,6 +3262,9 @@ export interface Logger {
 }
 
 // @public
+export function malformedToolLists(config: Readonly<Record<string, Value>>): string[];
+
+// @public
 export type ManifestTarget = 'github' | 'claude' | 'cursor' | 'antigravity' | 'factory' | 'opencode' | 'gemini';
 
 // @public
@@ -3262,6 +3304,9 @@ export interface MaxExperimentWeightPolicy extends BasePolicyDefinition {
     maxWeight: number;
 }
 
+// @public
+export const MCP_TRANSPORTS: readonly string[];
+
 // @internal
 export function mergeBlockCollections(base: readonly Block[], incoming: readonly Block[], policy: BlockCollectionMergePolicy): Block[];
 
@@ -3293,6 +3338,9 @@ export function mergeSkillField(base: Value | undefined, ext: Value, loc: Source
 
 // @internal
 export function mergeSkillFields(base: Record<string, Value>, ext: Record<string, Value>, loc: SourceLocation): Record<string, Value>;
+
+// @public
+export function mergeToolLists(config: Readonly<Record<string, Value>>): Record<string, Value>;
 
 // @internal
 export function mergeValueNodeLocations(base: ValueNode | undefined, written: ValueNode | undefined, value: Value, precedence: 'base' | 'incoming', fallback: ValueNode, align?: (base: ValueNode | undefined, incoming: ValueNode | undefined, value: Value) => ValueNode | undefined): ValueNode;
@@ -3501,6 +3549,9 @@ export interface NormalizeBlockAliasOptions {
 
 // @internal
 export function normalizeLegacyHeadingEntries(blockName: string, entries: readonly BlockEntry[], syntaxVersion: string | undefined): readonly BlockEntry[];
+
+// @public
+export function normalizeMcpServerConfig(config: Readonly<Record<string, Value>>): Record<string, Value>;
 
 // @public
 export function normalizeModelName(name: string): string;
@@ -4403,6 +4454,9 @@ export function recordCreatedReferenceSources(before: Block, after: Block, file:
 export function recordOverrideReferenceSources(before: readonly Block[], after: readonly Block[], file: string): Block[];
 
 // @internal
+export function recordSeals(ast: Program, file: string): Program;
+
+// @internal
 export function refuseUrl(url: string | URL, options: UrlRuleOptions): string | undefined;
 
 // @public
@@ -4477,6 +4531,9 @@ export function removeMargin(lines: readonly string[], margin: number, read: Lin
 
 // @internal
 export function removeTextColumns(line: string, count: number): string;
+
+// @internal
+export const REPLACED_TEXT_KEY = "__replacedText";
 
 // @internal
 export function replacedText(part: TextPart, pattern: RegExp, replace: (match: string, name: string) => string, placeOf?: (name: string) => SourceLocation | TextPart | undefined): TextPart;
@@ -4613,6 +4670,9 @@ export interface ScalarValueNode extends CanonicalNode {
     // (undocumented)
     readonly value: PrimitiveValue;
 }
+
+// @internal
+export const SEALED_BY_KEY = "__sealedBy";
 
 // @internal
 export function sealedNames(value: Value | undefined): string[];
@@ -4756,6 +4816,7 @@ export interface SkillPhaseFields {
     content?: string;
     // (undocumented)
     description?: string;
+    equalDefinitions?: EqualSkillCopies[];
     // (undocumented)
     inputs?: Record<string, Value>;
     // (undocumented)
@@ -4782,6 +4843,17 @@ export function skillReferenceFiles(skill: Readonly<Record<string, Value>>, bloc
 
 // @public
 export function skillReferenceSources(skill: object, blockFile: string, reference?: string): string[];
+
+// @internal
+export interface SkillSeal {
+    // (undocumented)
+    readonly file: string;
+    // (undocumented)
+    readonly sealed: Value;
+}
+
+// @internal
+export function skillSeals(skill: Record<string, Value>): SkillSeal[];
 
 // @internal
 export interface SkillsSource {
@@ -5489,10 +5561,19 @@ export function warnAboutReplacedShortcuts(before: Block, after: Block, loc: Sou
 export function widthOf(text: string, start?: number): number;
 
 // @internal
+export function withForeignSeals(blocks: readonly Block[], isForeign: (file: string) => boolean): Block[];
+
+// @internal
 export function withInlineUses(ast: Program, input: AddedPhases): Program;
 
 // @internal
 export function withLocalPlaces(body: BlockBody, other: BlockBody, file: string): BlockBody;
+
+// @internal
+export function withoutEqualSkills(target: Program, source: Program, merged: Program): {
+    target: Program;
+    source: Program;
+};
 
 // @internal
 export function withoutInternalSkillKeys<T extends ExtendBlock | OverrideBlock>(statement: T, path: readonly string[], logger?: Pick<Logger, 'warn'>): T | undefined;
@@ -5504,6 +5585,9 @@ export function withoutResolverData<T extends {
 
 // @internal
 export function withoutResolverKeys<T extends BlockContent>(content: T): T;
+
+// @internal
+export function withoutSeals(ast: Program): Program;
 
 // @public
 export const XML_CONVENTION: OutputConvention;

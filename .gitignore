@@ -12,6 +12,8 @@ out-tsc/
 # Generated TypeScript declarations
 packages/*/src/**/*.d.ts
 packages/*/src/**/*.d.ts.map
+# Written by hand: types of a dependency which ships none
+!packages/browser-compiler/src/shims/path-browserify.d.ts
 
 # Nx
 .nx/

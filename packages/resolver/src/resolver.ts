@@ -1,6 +1,7 @@
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { lstat, readdir, readFile, readlink, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { parse } from '@promptscript/parser';
 import {
   dropInternalSkillKeys,
@@ -35,6 +36,9 @@ import {
   getSyntaxFeatureUsages,
   INHERITANCE_MERGE_POLICY,
   findSealedMergeErrors,
+  keepSeals,
+  recordSeals,
+  withForeignSeals,
   inheritedSkills,
   keepMergedReferenceSources,
   mergeBlockCollections,
@@ -92,9 +96,7 @@ import { collectSkillResources, toSkillResourceValues } from './skill-resources.
 import { detectContentType } from './content-detector.js';
 import { fileLoc, makeBlock, makeObjectContent, makeTextContent } from './ast-factory.js';
 import {
-  keepSeals,
   recordOverriddenContent,
-  recordSeals,
   withoutContentChanges,
   withoutContentKeys,
 } from './extended-content.js';
@@ -106,17 +108,25 @@ import {
   type CompositionResolutionContext,
   type ResolvedCompositionFile,
 } from './skill-composition.js';
-import { GitRegistry } from './git-registry.js';
-import { RegistryCache } from './registry-cache.js';
+import { GitRegistry, isGitLockError, normalizeGitTimeout } from './git-registry.js';
+import {
+  CACHE_METADATA_FILE,
+  RegistryCache,
+  isRegistryCheckout,
+  writeRegistryMeta,
+} from './registry-cache.js';
+import { replaceFolder } from './checkout-swap.js';
 import { hashContent, isInsideCachePath, isRealPathInside } from './reference-hasher.js';
 import { discoverNativeContent } from './auto-discovery.js';
 import { hasGitSegment, isRepositoryTarget, LinkRefusedError } from './repository-files.js';
 import { findFallbackUrl, findRegistryEntry } from './alias-resolver.js';
 import {
+  hasFilesOfFolder,
   loadVendorManifest,
   resolveVendoredRepository,
   verifyGitRepositoryCheckout,
 } from './vendor-manifest.js';
+import { SkillOwners } from './skill-owners.js';
 import { redactRepoUrl } from './git-url-utils.js';
 import { findLockedDependency, repositoryKey, sameRepositoryUrls } from './lock-credentials.js';
 
@@ -641,6 +651,32 @@ function deferral(
   return { deferParams: later, deferTemplates: later, composed: !failed && Boolean(composition) };
 }
 
+const MAX_GIT_LOCK_PAUSE_MS = 1000;
+const MAX_WIDENINGS = 3;
+
+/** The lock file which a Git command holds, or left behind, in a checkout. */
+function findGitLock(cachePath: string): string | undefined {
+  return ['index.lock', 'info/sparse-checkout.lock']
+    .map((name) => join(cachePath, '.git', name))
+    .find((path) => existsSync(path));
+}
+
+/** Whether Git failed because of the lock file of another command, not because of missing access. */
+function isLockedByOther(cachePath: string, error: unknown): boolean {
+  if (!isGitLockError(error)) return false;
+  return /File exists/.test(String(error)) || findGitLock(cachePath) !== undefined;
+}
+
+/** Say what to do about a lock file which stays. */
+function describeGitLock(cachePath: string, error: unknown): unknown {
+  const lockFile = findGitLock(cachePath);
+  if (!lockFile) return error;
+  return new Error(
+    `another Git command keeps this checkout locked. Check that no other Git command runs, then delete this file: ${lockFile}`,
+    { cause: error }
+  );
+}
+
 /**
  * Resolver for PromptScript files with inheritance and import support.
  *
@@ -675,6 +711,11 @@ export class Resolver {
   /** Lazy per-repository Git registries (carry per-entry timeout settings). */
   private readonly gitRegistries = new Map<string, GitRegistry>();
   private readonly registryCache: RegistryCache;
+  /** The folders of each cached copy which have all their files. */
+  private readonly completeFolders = new Map<string, Set<string>>();
+  /** The cached copies whose Git lock stayed too long, so no import waits for it again. */
+  private readonly abandonedLocks = new Set<string>();
+  private readonly cacheDir: string;
 
   constructor(options: ResolverOptions) {
     this.options = options;
@@ -687,6 +728,7 @@ export class Resolver {
       '.promptscript',
       'cache'
     );
+    this.cacheDir = resolve(options.cacheDir ?? defaultCacheDir);
     this.registryCache = new RegistryCache(options.cacheDir ?? defaultCacheDir);
   }
 
@@ -718,20 +760,54 @@ export class Resolver {
    * Clone a registry repository into its cache path. Uses the per-entry
    * Git registry (so the configured timeout applies) and the fallback URL
    * from the lockfile or the registries config.
+   *
+   * @param needsFiles - Whether a copy of another command must have the files of the import. The
+   *   first clone takes a copy without them, which is widened later.
    */
   private async cloneRegistryIntoCache(
     repoUrl: string,
-    cachePath: string,
-    tag: string | undefined,
-    sparseCone: string | undefined,
-    lockEntry: Lockfile['dependencies'][string] | undefined
-  ): Promise<GitRegistry> {
+    version: string,
+    source: {
+      tag: string | undefined;
+      sparseCone: string | undefined;
+      lockEntry: Lockfile['dependencies'][string] | undefined;
+      commit: string | null;
+      /** The folder whose files the import needs, empty for all */
+      importedFolder: string;
+    },
+    needsFiles = false
+  ): Promise<void> {
+    const { tag, sparseCone, lockEntry, commit, importedFolder } = source;
+    const cachePath = this.registryCache.getCachePath(repoUrl, version);
     const gitRegistry = this.getGitRegistry(repoUrl);
     const fallbackRepoUrl =
       lockEntry?.gitUrl ??
       (this.options.registries ? findFallbackUrl(repoUrl, this.options.registries) : undefined);
-    await gitRegistry.cloneAtTag(repoUrl, tag, cachePath, fallbackRepoUrl, sparseCone);
-    return gitRegistry;
+    await replaceFolder(
+      cachePath,
+      async (folder) => {
+        await gitRegistry.cloneAtTag(repoUrl, tag, folder, fallbackRepoUrl, sparseCone);
+        if (commit) {
+          this.logger.verbose(`Checking out locked commit: ${commit}`);
+          await gitRegistry.checkoutCommit(folder, commit);
+        }
+        await writeRegistryMeta(folder, commit ?? lockEntry?.commit ?? 'unknown');
+        if (existsSync(cachePath)) {
+          // An import of a file at the root has no folder
+          const used = [...(this.completeFolders.get(cachePath) ?? [])].filter((path) =>
+            statSync(join(cachePath, path), { throwIfNoEntry: false })?.isDirectory()
+          );
+          await gitRegistry.copySparsePaths(cachePath, folder, used);
+        }
+        if (commit) await this.verifyCacheCommit(folder, commit);
+      },
+      async (folder) =>
+        (await isRegistryCheckout(folder)) &&
+        (!needsFiles || (await this.hasImportedFiles(folder, importedFolder))) &&
+        (!commit || (await this.isCacheAtCommit(folder, commit)))
+    );
+    this.completeFolders.delete(cachePath);
+    this.abandonedLocks.delete(cachePath);
   }
 
   /**
@@ -740,15 +816,141 @@ export class Resolver {
    * and missing out-of-cone files are allowed.
    */
   private async verifyCacheCommit(cachePath: string, commit: string): Promise<void> {
-    await verifyGitRepositoryCheckout(
-      cachePath,
-      '.git',
-      commit,
-      new Set(['.prs-registry-meta.json']),
-      {
-        allowPartial: true,
+    await verifyGitRepositoryCheckout(cachePath, '.git', commit, new Set([CACHE_METADATA_FILE]), {
+      allowPartial: true,
+    });
+  }
+
+  private async isCacheAtCommit(cachePath: string, commit: string): Promise<boolean> {
+    try {
+      await this.verifyCacheCommit(cachePath, commit);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Whether the cached copy has the files an import reads. A folder without Git data does not. */
+  private async hasImportedFiles(cachePath: string, folder: string): Promise<boolean> {
+    const complete = this.completeFolders.get(cachePath) ?? new Set<string>();
+    if ([...complete].some((path) => path === '' || `${folder}/`.startsWith(`${path}/`))) {
+      return true;
+    }
+    try {
+      if (!(await hasFilesOfFolder(cachePath, folder))) return false;
+      this.completeFolders.set(cachePath, complete.add(folder));
+      return true;
+    } catch (error) {
+      this.logger.debug(`Cannot list the files of ${cachePath}: ${String(error)}`);
+      return false;
+    }
+  }
+
+  /**
+   * A cached partial clone only materializes its sparse cone. When an import needs a path
+   * outside that cone (e.g. a second import from the same repository), widen the cone so the
+   * missing blobs are fetched. Root imports need the full tree, so disable sparse mode entirely.
+   */
+  private async widenSparseCheckout(
+    repoUrl: string,
+    cachePath: string,
+    imported: { subPath: string; resolvedFullPath: string; folder: string },
+    isComplete: boolean
+  ): Promise<void> {
+    const gitRegistry = this.getGitRegistry(repoUrl);
+    if (!(await gitRegistry.isSparseCheckout(cachePath))) return;
+    const { subPath, resolvedFullPath, folder } = imported;
+    const isRoot = subPath === '';
+    const directory = join(cachePath, subPath);
+    const linked =
+      !isRoot &&
+      ((await hasAbsentTarget(resolvedFullPath, cachePath)) ||
+        (await hasAbsentTarget(directory, cachePath)));
+    if (isRoot || linked || (!isComplete && folder === '')) {
+      this.logger.verbose(`Materializing full checkout: ${redactRepoUrl(repoUrl)}`);
+      await gitRegistry.disableSparseCheckout(cachePath);
+    } else if (!isComplete || (!existsSync(resolvedFullPath) && !existsSync(directory))) {
+      this.logger.verbose(`Widening sparse checkout for ${redactRepoUrl(repoUrl)}: ${subPath}`);
+      // Cone mode accepts directories only, and always has the files at the root
+      const isRootFile = folder === subPath && subPath.endsWith('.prs');
+      await gitRegistry.addSparsePaths(cachePath, isRootFile ? [] : [folder]);
+    }
+  }
+
+  /**
+   * Fetch the files which an import needs and the cached copy does not have.
+   */
+  private async completeCachedCopy(
+    repoUrl: string,
+    cachePath: string,
+    imported: { subPath: string; resolvedFullPath: string; folder: string },
+    clone: () => Promise<void>
+  ): Promise<void> {
+    let isComplete = await this.hasImportedFiles(cachePath, imported.folder);
+    // Two commands which add a folder at the same time can undo each other, so add it again
+    for (let round = 0; round < MAX_WIDENINGS; round++) {
+      await this.widenWhenUnlocked(repoUrl, cachePath, imported, isComplete);
+      if (isComplete) return;
+      isComplete = await this.hasImportedFiles(cachePath, imported.folder);
+      if (isComplete) return;
+    }
+    // A file can also be missing for another reason, and then Git does not bring it back
+    this.logger.verbose(`Registry cache lacks files of ${imported.subPath}. Re-cloning.`);
+    await clone();
+  }
+
+  /** Widen the sparse checkout. While another command changes it, wait and look again. */
+  private async widenWhenUnlocked(
+    repoUrl: string,
+    cachePath: string,
+    imported: { subPath: string; resolvedFullPath: string; folder: string },
+    wasComplete: boolean
+  ): Promise<void> {
+    let isComplete: boolean | undefined = wasComplete;
+    await this.runWhenUnlocked(repoUrl, cachePath, async () => {
+      isComplete ??= await this.hasImportedFiles(cachePath, imported.folder);
+      try {
+        await this.widenSparseCheckout(repoUrl, cachePath, imported, isComplete);
+      } catch (error) {
+        isComplete = undefined;
+        throw error;
       }
+    });
+  }
+
+  /** Change a sparse checkout. While another command changes it, wait and try again. */
+  private async runWhenUnlocked(
+    repoUrl: string,
+    cachePath: string,
+    change: () => Promise<void>
+  ): Promise<void> {
+    // As long as another command can fetch
+    const wait = normalizeGitTimeout(
+      findRegistryEntry(repoUrl, this.options.registries ?? {})?.timeout
     );
+    const lastChange = (): number | undefined =>
+      statSync(join(cachePath, '.git', 'info', 'sparse-checkout'), { throwIfNoEntry: false })
+        ?.mtimeMs;
+    let seenChange = lastChange();
+    let deadline = Date.now() + wait;
+    for (let pause = 100; ; pause = Math.min(pause * 2, MAX_GIT_LOCK_PAUSE_MS)) {
+      try {
+        await change();
+        return;
+      } catch (error) {
+        if (lastChange() !== seenChange) {
+          seenChange = lastChange();
+          deadline = Date.now() + wait;
+        }
+        if (!isLockedByOther(cachePath, error)) throw error;
+        if (this.abandonedLocks.has(cachePath) || Date.now() > deadline) {
+          this.abandonedLocks.add(cachePath);
+          throw describeGitLock(cachePath, error);
+        }
+        this.logger.debug(`Another command changes ${cachePath}, waiting ${pause} ms`);
+        await delay(pause);
+      }
+    }
   }
 
   /**
@@ -763,12 +965,8 @@ export class Resolver {
     if (!commit) return undefined;
     for (const cachePath of cachePaths) {
       if (!existsSync(join(cachePath, relativePath))) continue;
-      try {
-        await this.verifyCacheCommit(cachePath, commit);
-        return cachePath;
-      } catch {
-        // A checkout of another commit, or a changed one
-      }
+      // Else a checkout of another commit, or a changed one
+      if (await this.isCacheAtCommit(cachePath, commit)) return cachePath;
     }
     return undefined;
   }
@@ -805,11 +1003,31 @@ export class Resolver {
   /** Fetch the folders of skill references which the sparse checkouts left out. */
   private async checkOutReferences(blocks: CanonicalProgram['blocks']): Promise<void> {
     for (const [root, folders] of missingReferenceFolders(blocks, this.checkouts.keys())) {
-      const gitRegistry = this.getGitRegistry(this.checkouts.get(root)!);
-      if (await gitRegistry.isSparseCheckout(root)) {
-        await gitRegistry.addSparsePaths(root, [...folders]);
+      const repoUrl = this.checkouts.get(root)!;
+      if (await this.getGitRegistry(repoUrl).isSparseCheckout(root)) {
+        await this.addReferenceFolders(repoUrl, root, [...folders]);
       }
     }
+  }
+
+  /** Add folders to a sparse checkout, again when another command undoes it at the same time. */
+  private async addReferenceFolders(
+    repoUrl: string,
+    cachePath: string,
+    folders: readonly string[]
+  ): Promise<void> {
+    for (let round = 0; round < MAX_WIDENINGS; round++) {
+      await this.runWhenUnlocked(repoUrl, cachePath, () =>
+        this.getGitRegistry(repoUrl).addSparsePaths(cachePath, folders)
+      );
+      const complete = await Promise.all(
+        folders.map((folder) => this.hasImportedFiles(cachePath, folder))
+      );
+      if (complete.every(Boolean)) return;
+    }
+    this.logger.verbose(
+      `Registry cache of ${redactRepoUrl(repoUrl)} still lacks files of ${folders.join(', ')} after ${MAX_WIDENINGS} attempts.`
+    );
   }
 
   private async resolveWithContext(
@@ -893,6 +1111,27 @@ export class Resolver {
     return { inheritedLocalPath, localDiscoveryPath, discoveryOptions, skillDiscoveryOptions };
   }
 
+  /** Tells the files of the project which has these native skills from the files of others. */
+  private skillOwners({ localDiscoveryPath, discoveryOptions }: NativeDiscovery): SkillOwners {
+    const { vendorDir, referenceRoots } = this.options;
+    return new SkillOwners({
+      projectRoot: resolve(discoveryOptions.projectRoot ?? this.loader.getProjectRoot()),
+      localPath: resolve(localDiscoveryPath),
+      registryPath: resolve(this.loader.getRegistryPath()),
+      cacheDir: this.cacheDir,
+      ...(vendorDir ? { vendorDir: resolve(vendorDir) } : {}),
+      referenceRoots: Object.values(referenceRoots ?? {})
+        .flat()
+        .map((root) => resolve(root)),
+    });
+  }
+
+  /** The blocks with only the seals which the file must not change. */
+  private withSealsOfOthers(blocks: readonly Block[], absPath: string): Block[] {
+    const owners = this.skillOwners(this.nativeDiscovery(absPath, false, false));
+    return withForeignSeals(blocks, (file) => owners.isSealOfOther(file, absPath));
+  }
+
   /**
    * An @extend runs before the discovery of the skills on disk, so this declares the ones
    * it targets.
@@ -964,6 +1203,7 @@ export class Resolver {
     });
 
     ast = recordSeals(ast, absPath);
+    const isReadAgain = !isEntry && inheritedLocalPath === undefined;
 
     // Resolve native skill files (replace @skills content with SKILL.md files if available)
     ast = await resolveNativeSkills(
@@ -975,7 +1215,9 @@ export class Resolver {
         ...skillDiscoveryOptions,
         ...deferral(isEntry, compositionContext, errors),
         // An inherited project has its own SKILL.md files, which the entry does not read
-        deferSealErrors: errors.length > 0 || (!isEntry && inheritedLocalPath === undefined),
+        deferSealErrors: errors.length > 0 || isReadAgain,
+        isReadAgain,
+        owners: this.skillOwners(discovery),
       }
     );
 
@@ -1252,9 +1494,14 @@ export class Resolver {
     const origin = context.registryFiles.get(fromFile);
     const marker = parseRegistryMarker(target);
     if (!marker) return target;
-    const fileName = /\.(?:prs|md)$/.test(marker.path) ? marker.path : `${marker.path}.prs`;
-    // Another repository has no path on disk before it is fetched
-    if (marker.repoUrl !== origin?.repoUrl || marker.version !== origin.version) {
+    // The root of a repository has no path, so it gets the name of the repository
+    const named = marker.path || posix.basename(repositoryKey(redactRepoUrl(marker.repoUrl)));
+    const fileName = /\.(?:prs|md)$/.test(named) ? named : `${named}.prs`;
+    // Another repository has no path on disk before it is fetched, and a file of the
+    // repository can have the name which a root import gets
+    const isOwnFile =
+      marker.path !== '' && marker.repoUrl === origin?.repoUrl && marker.version === origin.version;
+    if (!isOwnFile) {
       return shownImportPath(marker, fileName, target, context.inlineRegistryImports);
     }
     const path = join(origin.root, fileName);
@@ -1413,7 +1660,8 @@ export class Resolver {
           provenanceEvents,
           { ...compositionContext, skillNames }
         ),
-      errors
+      errors,
+      (blocks) => this.withSealsOfOthers(blocks, absPath)
     );
 
     for (const operation of operations) {
@@ -1942,7 +2190,11 @@ export class Resolver {
           errors.push(
             ...findSealedMergeErrors(resolvedParent.blocks, blocks, ast.blocks),
             // The parent wins here, so it can change a skill which an earlier @use imported
-            ...findSealedMergeErrors(ast.blocks, blocks, ast.inherit)
+            ...findSealedMergeErrors(
+              this.withSealsOfOthers(ast.blocks, absPath),
+              blocks,
+              ast.inherit
+            )
           );
         } else {
           onParent?.(resolvedParent.blocks);
@@ -2318,6 +2570,16 @@ export class Resolver {
       const subPathLastSlash = subPath.lastIndexOf('/');
       const sparseCone = subPathLastSlash > 0 ? subPath.slice(0, subPathLastSlash) : undefined;
 
+      // The folder whose files this import needs. A Markdown file at the root can use any file.
+      const importedFolder = sparseCone ?? (subPath.endsWith('.md') ? '' : subPath);
+      const cloneSource = {
+        tag,
+        sparseCone,
+        lockEntry,
+        commit: lockedCommit,
+        importedFolder,
+      };
+
       let cachePath: string;
       let vendoredPath: string | null = null;
       const vendorManifest = this.options.vendorDir
@@ -2349,35 +2611,17 @@ export class Resolver {
         cachePath = this.registryCache.getCachePath(repoUrl, effectiveVersion);
 
         // If lockfile pins a specific commit, verify the cached repo matches
-        if (lockedCommit) {
-          let cacheMatchesLock = false;
-          try {
-            await this.verifyCacheCommit(cachePath, lockedCommit);
-            cacheMatchesLock = true;
-          } catch {
-            cacheMatchesLock = false;
-          }
-          if (!cacheMatchesLock) {
-            if (this.options.readOnly) {
-              throw new Error(
-                `Cached registry ${redactRepoUrl(repoUrl)}@${effectiveVersion} does not match locked commit ${lockedCommit}. ` +
-                  'Read-only resolution cannot repair the registry cache.'
-              );
-            }
-            this.logger.verbose(
-              `Registry cache does not match locked commit for ${redactRepoUrl(repoUrl)}. Re-cloning.`
+        if (lockedCommit && !(await this.isCacheAtCommit(cachePath, lockedCommit))) {
+          if (this.options.readOnly) {
+            throw new Error(
+              `Cached registry ${redactRepoUrl(repoUrl)}@${effectiveVersion} does not match locked commit ${lockedCommit}. ` +
+                'Read-only resolution cannot repair the registry cache.'
             );
-            const gitRegistry = await this.cloneRegistryIntoCache(
-              repoUrl,
-              cachePath,
-              tag,
-              sparseCone,
-              lockEntry
-            );
-            await gitRegistry.checkoutCommit(cachePath, lockedCommit);
-            await this.registryCache.set(repoUrl, effectiveVersion, lockedCommit);
-            await this.verifyCacheCommit(cachePath, lockedCommit);
           }
+          this.logger.verbose(
+            `Registry cache does not match locked commit for ${redactRepoUrl(repoUrl)}. Re-cloning.`
+          );
+          await this.cloneRegistryIntoCache(repoUrl, effectiveVersion, cloneSource);
         }
       } else {
         if (this.options.readOnly) {
@@ -2392,26 +2636,7 @@ export class Resolver {
         cachePath = this.registryCache.getCachePath(repoUrl, effectiveVersion);
 
         // Clone using GitRegistry (partial sparse clone when a cone is known)
-        const gitRegistry = await this.cloneRegistryIntoCache(
-          repoUrl,
-          cachePath,
-          tag,
-          sparseCone,
-          lockEntry
-        );
-
-        // If lockfile pins a specific commit, checkout that exact commit
-        if (lockedCommit) {
-          this.logger.verbose(`Checking out locked commit: ${lockedCommit}`);
-          await gitRegistry.checkoutCommit(cachePath, lockedCommit);
-        }
-
-        // Record in RegistryCache
-        const commitHash = lockedCommit ?? lockEntry?.commit ?? 'unknown';
-        await this.registryCache.set(repoUrl, effectiveVersion, commitHash);
-        if (lockedCommit) {
-          await this.verifyCacheCommit(cachePath, lockedCommit);
-        }
+        await this.cloneRegistryIntoCache(repoUrl, effectiveVersion, cloneSource);
       }
       dependencies.add(cachePath);
       if (!vendoredPath && !this.options.readOnly) this.checkouts.set(cachePath, repoUrl);
@@ -2450,42 +2675,24 @@ export class Resolver {
         }
       }
 
-      // A cached partial clone only materializes its sparse cone. When this
-      // import needs a path outside that cone (e.g. a second import from the
-      // same repository), widen the cone so the missing blobs are fetched.
-      // Root imports need the full tree, so disable sparse mode entirely.
-      if (
-        !this.options.readOnly &&
-        existsSync(cachePath) &&
-        existsSync(join(cachePath, '.git')) &&
-        !vendoredPath
-      ) {
-        const gitRegistry = this.getGitRegistry(repoUrl);
-        if (await gitRegistry.isSparseCheckout(cachePath)) {
-          const fileMissing = !isRoot && !existsSync(resolvedFullPath);
-          const dirMissing = !isRoot && !existsSync(join(cachePath, subPath));
-          const linked =
-            !isRoot &&
-            ((await hasAbsentTarget(resolvedFullPath, cachePath)) ||
-              (await hasAbsentTarget(join(cachePath, subPath), cachePath)));
-          if (isRoot || linked) {
-            this.logger.verbose(`Materializing full checkout: ${redactRepoUrl(repoUrl)}`);
-            await gitRegistry.disableSparseCheckout(cachePath);
-          } else if (fileMissing || dirMissing) {
-            this.logger.verbose(
-              `Widening sparse checkout for ${redactRepoUrl(repoUrl)}: ${subPath}`
+      if (!vendoredPath && existsSync(cachePath) && existsSync(join(cachePath, '.git'))) {
+        const imported = { subPath, resolvedFullPath, folder: importedFolder };
+        const incomplete = `Cached registry ${redactRepoUrl(repoUrl)}@${effectiveVersion} does not have all files of ${subPath || 'the repository'}`;
+        if (!this.options.readOnly) {
+          try {
+            await this.completeCachedCopy(repoUrl, cachePath, imported, () =>
+              this.cloneRegistryIntoCache(repoUrl, effectiveVersion, cloneSource, true)
             );
-            const paths = new Set<string>();
-            if (sparseCone) {
-              paths.add(sparseCone);
-            } else if (!isMdPath && !subPath.endsWith('.prs')) {
-              // Cone mode accepts directories only. A single-segment
-              // directory import is a directory itself; root-level files are
-              // always materialized by cone mode and need no extra path.
-              paths.add(subPath);
-            }
-            await gitRegistry.addSparsePaths(cachePath, [...paths]);
+          } catch (error) {
+            const reason = error instanceof Error ? error.message : String(error);
+            throw new Error(`${incomplete}, and they cannot be fetched: ${reason}`, {
+              cause: error,
+            });
           }
+        } else if (!(await this.hasImportedFiles(cachePath, importedFolder))) {
+          throw new Error(
+            `${incomplete}. Read-only resolution cannot repair the registry cache. Run \`prs compile\` first.`
+          );
         }
       }
 
@@ -2953,6 +3160,8 @@ export class Resolver {
    * Clear the resolution cache.
    */
   clearCache(): void {
+    this.completeFolders.clear();
+    this.abandonedLocks.clear();
     this.cache.clear();
   }
 
@@ -2962,6 +3171,8 @@ export class Resolver {
    * @param changedPaths - Files or directories that changed
    */
   invalidate(changedPaths: readonly string[]): void {
+    this.completeFolders.clear();
+    this.abandonedLocks.clear();
     if (!this.cacheEnabled || changedPaths.length === 0) return;
 
     const normalizedChanges = changedPaths.map((path) =>

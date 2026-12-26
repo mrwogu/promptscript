@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   collectSkillResourcePaths,
   isGeneratedByPromptScript,
+  isMarkedTomlPath,
+  isPlainRulesPath,
   markerStamp,
   stripFrontmatterMarkerLines,
   stripLeadingHtmlMarker,
@@ -239,5 +241,48 @@ describe('maskMarkerTimestamp', () => {
     const marker = `${yaml}${older} | source: a.prs | target: claude`;
 
     expect(maskMarkerTimestamp(`${marker}\n${marker}\n`)).toContain(`\n${marker}\n`);
+  });
+});
+
+describe('isPlainRulesPath', () => {
+  it.each([
+    '.clinerules',
+    '.goosehints',
+    '.roorules',
+    '.cursorrules',
+    'packages/a/.clinerules',
+    'C:\\project\\.cursorrules',
+  ])('accepts %j', (path) => {
+    expect(isPlainRulesPath(path)).toBe(true);
+  });
+
+  it.each([
+    'clinerules',
+    'my.clinerules',
+    '.clinerules.bak',
+    '.clinerules/rules.md',
+    '.windsurfrules',
+  ])('refuses %j', (path) => {
+    expect(isPlainRulesPath(path)).toBe(false);
+  });
+});
+
+describe('isMarkedTomlPath', () => {
+  it.each([
+    '.openhands/mcp_config.toml',
+    '/work/project/.openhands/mcp_config.toml',
+    'C:\\project\\.openhands\\mcp_config.toml',
+  ])('accepts %j', (path) => {
+    expect(isMarkedTomlPath(path)).toBe(true);
+  });
+
+  it.each([
+    'mcp_config.toml',
+    'openhands/mcp_config.toml',
+    'my.openhands/mcp_config.toml',
+    '.openhands/mcp_config.toml.bak',
+    '.openhands/config.toml',
+  ])('refuses %j', (path) => {
+    expect(isMarkedTomlPath(path)).toBe(false);
   });
 });

@@ -35,6 +35,42 @@ load the Support Refund Reply example.
 Prompt targets compile in a separate pass without environment variables. A `${VAR}` in a prompt
 stays text in the bundle, the same as with the CLI. Coding targets still get your variables.
 
+## Files
+
+Each file has its own editor model, so undo stays inside the file, and the extension picks the
+language. The file tree shows when there is more than one file. Rename and delete a file there,
+a deleted file has an Undo button. On a connected `prs serve` the change goes to disk, and delete
+asks first. A shared link opens and compiles its entry file.
+
+## Links and Local Copy
+
+The state is in the fragment of the address (`#s=`), so it is not sent to the server and a large
+project does not hit the limit of the server. Links with `?s=`, as the badges in the docs, keep
+working. `?e=<id>` opens a gallery example, for example `?e=skill-composition`, and `f=<target>`
+selects the output tab. The page says when an example id is unknown, when a link cannot be read,
+and which settings of a link it ignored.
+
+A link holds the files, the output tab, the config and the environment variables. Share
+warns when variables are in it, or when it is very long.
+
+The browser keeps one copy of the last edited state in `localStorage`. It comes back when you open
+the playground without a link, or reload before the address caught up. Opening a link does not
+replace the copy, editing it does. There is no copy of a project from `prs serve`, also after
+`Disconnect`.
+
+A link, an example and another server start from the default settings, so variables of the project
+before them do not get into the next link.
+
+## Completion
+
+Type `@` to get the directives. The blocks come from `BLOCK_TYPES` of core, so a new block needs a
+snippet before the package typechecks, and a spec compiles each snippet.
+
+## Page Meta
+
+The agent count in `index.html` comes from the target catalog at build time. The deploy workflow
+adds `noindex` to the copy under `/playground-dev/`.
+
 ## Tech Stack
 
 - [React](https://react.dev/) 19

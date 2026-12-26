@@ -8,7 +8,7 @@ description: Compose complex skills from sub-skill files in PromptScript. Each p
 Skill composition lets you build complex skills from multiple sub-skill files. Each sub-skill is a standard `.prs` file that can be independently tested, compiled, and owned by different teams.
 
 :::tip[Try it interactively]
-Open the [PromptScript Playground](https://getpromptscript.dev/playground/) and load the **Skill Composition** example from the gallery (Examples → Advanced) to experiment with the multi-file ops/triage/code-fix layout described below without leaving your browser.
+Open the [**Skill Composition** example in the PromptScript Playground](https://getpromptscript.dev/playground/?e=skill-composition) to experiment with the multi-file ops/triage/code-fix layout described below without leaving your browser.
 :::
 
 Use `@use` directives inside a `@skills` block to import sub-skills as ordered phases:
@@ -177,7 +177,9 @@ inherited skill.
 A skill from a top-level `@use ./base` can be named only in syntax `1.5.0` or later, in a block below
 the `@use`. In other cases the two skills with one name are an error.
 
-When the text of the skill comes from a `SKILL.md`, the phases follow its body.
+When the text of the skill comes from a `SKILL.md`, the phases follow its body. A `SKILL.md` which
+replaces an imported skill can also have the whole text of that skill with its phases. Then these
+phases are not added again.
 
 An inline `@use` in a block that names no skill has no effect, and the compiler prints a warning. A
 skill that is only a text, such as `review: "Review the code"`, gets no phases and a warning too. Write

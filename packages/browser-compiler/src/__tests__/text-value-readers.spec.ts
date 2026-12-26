@@ -20,22 +20,24 @@ describe('a text in an MCP server of an agent', () => {
   it.each([
     [
       'by name',
-      `@agents { a: { ${AGENT} mcpServers: { q: { url: """U""" env: { TOKEN: """T""" } } } } }`,
+      `@agents { a: { ${AGENT} mcpServers: { q: { command: """U""" env: { LEVEL: """T""" } } } } }`,
     ],
     [
       'by path',
       `@agents { a: { ${AGENT} } }
-@extend agents.a.mcpServers.q.url { """U""" }
-@extend agents.a.mcpServers.q.env.TOKEN { """T""" }`,
+@extend agents.a.mcpServers.q.command { """U""" }
+@extend agents.a.mcpServers.q.env.LEVEL { """T""" }`,
     ],
     [
       'in targets by path',
       `@agents { a: { ${AGENT} } }
-@extend agents.a.targets.codex.mcpServers.q.url { """U""" }
-@extend agents.a.targets.codex.mcpServers.q.env.TOKEN { """T""" }`,
+@extend agents.a.targets.codex.mcpServers.q.command { """U""" }
+@extend agents.a.targets.codex.mcpServers.q.env.LEVEL { """T""" }`,
     ],
   ])('should be a string: %s', async (_name, source) => {
-    expect(await outputs(source)).toContain('[mcp_servers.q]\nurl = "U"\nenv = { TOKEN = "T" }');
+    expect(await outputs(source)).toContain(
+      '[mcp_servers.q]\ncommand = "U"\nenv = { LEVEL = "T" }'
+    );
   });
 });
 

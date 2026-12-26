@@ -182,7 +182,7 @@ describe('MarkdownInstructionFormatter', () => {
 
       expect(mcpFile).toBeDefined();
       expect(mcpFile!.content).toContain('[mcp_servers.local]');
-      expect(mcpFile!.content).toContain('command = ["node", "server.mjs"]');
+      expect(mcpFile!.content).toContain('command = "node"\nargs = ["server.mjs"]');
     });
   });
 

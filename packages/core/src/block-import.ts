@@ -3,6 +3,8 @@ import { ResolveError } from './errors/index.js';
 import { IMPORT_MERGE_POLICY, mergeBlockCollections } from './block-merge.js';
 import { getSyntaxFeatureUsages } from './syntax-versions.js';
 import { deepClone, isTextContent } from './utils/index.js';
+import { skillDefinition } from './skill-definition.js';
+import { entryFile, withoutEqualSkills } from './equal-skills.js';
 import {
   findAgentConflicts,
   getAgentProperties,
@@ -32,11 +34,7 @@ function withSkillOutputDirectory(source: Program, outputDir: string): Program {
   return result;
 }
 
-function serializeEntry(value: Value | undefined): string {
-  return JSON.stringify(value);
-}
-
-/** Like `serializeEntry`, but a text block compares by its text, not by where it was written. */
+/** A text block compares by its text, not by where it was written. */
 function serializeEntryContent(value: Value | undefined): string {
   return JSON.stringify(value, function (this: unknown, key: string, entry: unknown): unknown {
     return key === 'loc' && isTextContent(this) ? undefined : entry;
@@ -57,7 +55,7 @@ function findConflictingEntries(
   target: Program,
   source: Program,
   blockName: string,
-  serialize: (value: Value | undefined) => string,
+  serialize: (value: Value | undefined, file: string) => string,
   allowMixed = false
 ): string[] {
   const targetProperties = entryProperties(target, blockName, allowMixed);
@@ -67,7 +65,8 @@ function findConflictingEntries(
   return Object.keys(sourceProperties).filter(
     (name) =>
       Object.hasOwn(targetProperties, name) &&
-      serialize(sourceProperties[name]) !== serialize(targetProperties[name])
+      serialize(sourceProperties[name], entryFile(source, blockName, name)) !==
+        serialize(targetProperties[name], entryFile(target, blockName, name))
   );
 }
 
@@ -76,7 +75,7 @@ function assertNoDuplicateEntries(
   source: Program,
   declaration: UseDeclaration
 ): void {
-  const skills = findConflictingEntries(target, source, 'skills', serializeEntry);
+  const skills = findConflictingEntries(target, source, 'skills', skillDefinition);
   if (skills.length > 0) {
     throw new ResolveError(
       `Duplicate skill name(s) detected when importing '${declaration.path.raw}': ${skills.join(', ')}`,
@@ -220,7 +219,8 @@ export function resolveUseImport(
   }
   assertNoDuplicateEntries(target, source, declaration);
 
-  const blocks = mergeBlockCollections(qualified.program.blocks, target.blocks, {
+  const distinct = withoutEqualSkills(target, source, qualified.program);
+  const blocks = mergeBlockCollections(distinct.source.blocks, distinct.target.blocks, {
     content: IMPORT_MERGE_POLICY,
     outputOrder: 'incoming',
     localFile: declaration.loc.file,
