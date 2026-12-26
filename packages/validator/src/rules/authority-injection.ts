@@ -1,6 +1,11 @@
 import type { ValidationRule } from '../types.js';
 import { TEXT_PARTS } from '@promptscript/core';
-import { EVERY_MATCH, reportableMatches, type MatchFilter } from '../import-exclusions.js';
+import {
+  EVERY_MATCH,
+  reportableMatches,
+  reportedPlace,
+  type MatchFilter,
+} from '../import-exclusions.js';
 import { walkText, partLocation } from '../walker.js';
 import { CAN_COMPOSE, composeCluster, LETTER_WITH_MARKS, NON_ASCII } from './match-text.js';
 
@@ -797,9 +802,9 @@ export const authorityInjection: ValidationRule = {
     // Exclude skill resource files (bundled source code, not prompt instructions).
     walkText(
       ctx.ast,
-      (text, loc) => {
+      (text, loc, _inDefault, copies) => {
         // Consumer-declared excludes only ever suppress imported content.
-        const reportable = reportableMatches(authorityInjection, text, loc, ctx.config);
+        const reportable = reportableMatches(authorityInjection, text, loc, ctx.config, copies);
         if (!reportable) return;
         const stripped = stripFencedCodeBlocks(text);
         const candidates = candidatesOf(stripped.value);
@@ -823,16 +828,21 @@ export const authorityInjection: ValidationRule = {
             ctx.report({
               message: `Authority injection pattern detected: ${pattern.source}`,
               // Mapping back costs time, and only joined texts need it
-              location: loc[TEXT_PARTS]
-                ? partLocation(loc, text, position ?? stripped.sourceIndex(found.sourceIndex()))
-                : loc,
+              location: reportedPlace(
+                authorityInjection,
+                loc[TEXT_PARTS]
+                  ? partLocation(loc, text, position ?? stripped.sourceIndex(found.sourceIndex()))
+                  : loc,
+                ctx.config,
+                copies
+              ),
               suggestion:
                 'Remove authoritative override language that could be used for prompt injection',
             });
           }
         }
       },
-      { skipSkillResources: true }
+      { skipSkillResources: true, equalDefinitions: (ctx.config.excludes?.length ?? 0) > 0 }
     );
   },
 };

@@ -40,15 +40,7 @@ function applyHeaderToOutput(output: FormatterOutput, header: string): void {
     PROMPTSCRIPT_MARKERS.some((marker) => line.includes(marker))
   );
   if (markerIndex !== -1 && takesFreeText(output.path)) {
-    let insertionIndex = markerIndex + 1;
-    if (lines[0] === '---') {
-      const frontmatterEnd = lines.indexOf('---', 1);
-      if (frontmatterEnd !== -1) {
-        insertionIndex = frontmatterEnd + 1;
-      }
-    }
-
-    lines.splice(insertionIndex, 0, '', header);
+    lines.splice(headerIndex(lines, markerIndex), 0, '', header);
     output.content = lines.join('\n');
   }
 
@@ -57,10 +49,63 @@ function applyHeaderToOutput(output: FormatterOutput, header: string): void {
   }
 }
 
+/** Where the header goes: below the marker, or below the frontmatter which holds it. */
+function headerIndex(lines: readonly string[], markerIndex: number): number {
+  const frontmatterEnd = lines[0] === '---' ? lines.indexOf('---', 1) : -1;
+  return (frontmatterEnd === -1 ? markerIndex : frontmatterEnd) + 1;
+}
+
+function isMarkerLine(line: string | undefined, start: string, end = ''): boolean {
+  return (
+    line !== undefined &&
+    line.startsWith(`${start} `) &&
+    line.includes(' | source: ') &&
+    line.includes(' | target: ') &&
+    line.endsWith(end)
+  );
+}
+
+/** The line of the marker which compile added, at one of the places it uses. */
+function findInsertedMarker(lines: readonly string[]): number {
+  if (lines[0] === '---' && isMarkerLine(lines[1], '# promptscript-generated:')) return 1;
+  const index = lines[0]?.startsWith('# ') && lines[1] === '' ? 2 : 0;
+  return isMarkerLine(lines[index], '<!-- PromptScript', ' - do not edit -->') ? index : -1;
+}
+
+/**
+ * Take out the marker and the configured header which compile added to a Markdown or
+ * rules file. Text of the source can look the same, so only their own place counts.
+ *
+ * @param content - Planned content, before Prettier changed it
+ * @param header - Configured `output.header`
+ * @returns The content without them, or undefined when compile added no marker
+ */
+export function withoutInsertedMarker(
+  content: string,
+  header: string | undefined
+): string | undefined {
+  const lines = content.split('\n');
+  const markerIndex = findInsertedMarker(lines);
+  if (markerIndex === -1) return undefined;
+
+  const block = header?.trim() ? ['', ...header.trim().split('\n')] : [];
+  const at = headerIndex(lines, markerIndex);
+  if (block.every((line, index) => lines[at + index] === line)) lines.splice(at, block.length);
+
+  // An HTML marker comes with an empty line: above it below a title, else under it
+  if (markerIndex === 1) lines.splice(1, 1);
+  else lines.splice(markerIndex === 2 ? 1 : 0, 2);
+
+  const rest = lines.join('\n');
+  // Compile adds no marker to a source which holds one, so the marker was not its own
+  return rest.includes('<!-- PromptScript') || rest.includes('# promptscript-generated:')
+    ? undefined
+    : rest;
+}
+
 /**
  * The header is free text, which Markdown holds. JSON, TOML, YAML and code files stay as the
- * formatter wrote them. Plain rules files such as `.clinerules` carry no marker, so they never
- * get the header.
+ * formatter wrote them. Plain rules files such as `.clinerules` are Markdown without an extension.
  */
 function takesFreeText(path: string): boolean {
   return ['', '.md', '.mdc', '.txt'].includes(extname(path).toLowerCase());

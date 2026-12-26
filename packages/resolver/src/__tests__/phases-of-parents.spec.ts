@@ -9,6 +9,7 @@ import { blockEntry } from './skill-project.js';
 type Files = Record<string, string>;
 
 const ERROR = `Cannot change sealed property 'content' on skill "s"`;
+const SEALED = 'sealed: ["content"]';
 const PARENT = 'sub/.promptscript';
 const FILE = '.promptscript/skills/s/SKILL.md';
 
@@ -58,6 +59,7 @@ describe('phases of a parent and a SKILL.md of the project', () => {
     const files: Files = {
       [`${PARENT}/p.prs`]: phase('p', 'parent phase'),
       [`${PARENT}/t.prs`]: phase('t', 'third phase'),
+      [`${PARENT}/seal.prs`]: `@inherit ./base\n${block(SEALED)}`,
       'q.prs': phase('q', 'project phase'),
       ...Object.fromEntries(parents),
       'project.prs': project,
@@ -87,7 +89,6 @@ describe('phases of a parent and a SKILL.md of the project', () => {
 
   const below = (own: string): string => `@inherit ./${PARENT}/base\n${own}`;
   const above = (own: string): string => `${own}@inherit ./${PARENT}/base\n`;
-  const SEALED = 'sealed: ["content"]';
   const orders = [
     { syntax: '1.4.0', place: below },
     { syntax: '1.4.0', place: above },
@@ -98,13 +99,29 @@ describe('phases of a parent and a SKILL.md of the project', () => {
   );
 
   it.each(cases)(
-    'should compare a phase of a parent as part of the skill: $parent, $syntax, $place.name',
+    'should accept another text when only the project seals it: $parent, $syntax, $place.name',
     async ({ parent, syntax, place }) => {
       for (const phases of [[], ['q'], ['q', 'q']]) {
         const found = await resolve(syntax, parent, place(block(SEALED, ...phases)), 'other');
 
-        expect(found, phases.join()).toContain(ERROR);
+        expect(found, phases.join()).toMatch(/^other\n\n/);
       }
+    }
+  );
+
+  it.each(
+    Object.keys(PARENTS).flatMap((parent) =>
+      ['1.4.0', '1.7.0'].map((syntax) => ({ parent, syntax }))
+    )
+  )(
+    'should compare a phase of a parent as part of the skill which a parent seals: $parent, $syntax',
+    async ({ parent, syntax }) => {
+      const project = `@inherit ./${PARENT}/seal\n`;
+      const inherited = await resolve(syntax, parent, project);
+
+      expect(inherited).toMatch(/phase$|appended$/);
+      expect(await resolve(syntax, parent, project, 'other')).toContain(ERROR);
+      expect(await resolve(syntax, parent, project, inherited)).toBe(inherited);
     }
   );
 
@@ -115,7 +132,8 @@ describe('phases of a parent and a SKILL.md of the project', () => {
 
       const found = await resolve(syntax, parent, place(block(SEALED, 'q')), inherited);
 
-      expect(found).toContain(inherited);
+      expect(found.split('\n\n## Phase')).toHaveLength(inherited.split('\n\n## Phase').length + 1);
+      expect(found.startsWith(inherited)).toBe(true);
       expect(found).toMatch(/project phase$/);
     }
   );
@@ -133,13 +151,13 @@ describe('phases of a parent and a SKILL.md of the project', () => {
     }
   );
 
-  it('should exclude each text which the project adds, and only these', async () => {
+  it('should print each text which the project adds after the one of the parent', async () => {
     const own = `@extend skills.s.content { """mine""" }\n${block(SEALED, 'q')}`;
     const inherited = await resolve('1.7.0', 'a phase', below(block('')));
 
-    expect(await resolve('1.7.0', 'a phase', below(own), 'other')).toContain(ERROR);
+    expect(await resolve('1.7.0', 'a phase', below(own), 'other')).toMatch(/^other\n\n/);
     const found = await resolve('1.7.0', 'a phase', below(own), inherited);
-    expect(found).toContain(`${inherited}\n\nmine\n\n`);
+    expect(found.startsWith(`${inherited}\n\nmine\n\n`)).toBe(true);
     expect(found).toMatch(/project phase$/);
   });
 });
