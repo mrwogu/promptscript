@@ -227,6 +227,10 @@ When you configure a Git registry, the CLI handles everything automatically:
 2. **On subsequent uses:** The cached version is used if not stale (default: 1 hour TTL)
 3. **On cache expiry:** The registry is updated with `git fetch`
 
+With a lockfile, the cached version is used whatever its age when it matches the locked commit. Otherwise the locked commit is cloned again.
+
+When the repository or the configured `ref` no longer exists, or cannot be reached, the command fails instead of using an expired copy.
+
 ```
 prs init --yes
     ↓
@@ -316,7 +320,7 @@ A `.prs` file that is imported from a Git repository resolves its own `@use`, `@
 
 - A relative path starts at the folder of the file. It cannot leave the repository, also not through a symlink.
 - Only files of the registry are read. A link to a place outside the repository, or to the Git data of the checkout, is an error when the file is needed. In a registry folder which is no Git checkout, a link cannot leave the folder. This holds for imports, folder imports, skills and their reference files. A link without a target is skipped in a folder import, with a warning.
-- A path like `@core/../../x`, which leaves the registry folder, is an error. A file of a registry folder cannot import a file of your project.
+- A path like `@core/../../x`, which leaves the registry folder, is an error. A file of a registry folder cannot read files of your project, also not through a symlink. This holds too when the folder is beside your project in one repository.
 - A registry folder inside your project which is no Git checkout follows the rules of project files: relative imports and links can reach the whole project, but cannot leave it.
 - An inline `@use` counts towards the limit of three levels, also across repositories.
 - A repository URL with `.`, `..`, an empty part or a backslash is refused.
@@ -325,6 +329,12 @@ A `.prs` file that is imported from a Git repository resolves its own `@use`, `@
 - The registry root is the `root` of a project alias of that repository which contains the importing file. Without such an alias it is the repository root.
 - `prs lock` pins the repositories that registry files import. In a project with a lockfile, an import that is not pinned is an error.
 - One repository has one version. A version which your project writes wins over the one of a registry file, see [prs lock](../reference/cli.md#prs-lock).
+
+## Imports inside a Local or Configured Registry
+
+A file of the registry folder (`registry.path`, or the configured Git registry) can use relative imports, also when the folder is outside the project. They cannot leave the registry folder. The rules for links and for a folder inside the project are the same as [above](#imports-inside-a-registry-file).
+
+An inline `@use` inside `@skills` takes the same paths as a top level `@use`, also repository URLs and registry aliases.
 
 ## Version Pinning
 
@@ -805,6 +815,10 @@ name. Such a lockfile now fails `prs compile` and `prs validate --strict` with
 The `dependencies` map pins each remote repository to an exact commit. The commit covers every file
 of a repository, such as the `scripts` of a skill. When the cached copy of a pinned repository has a
 changed or missing file, `prs compile` clones it again.
+
+A new clone is made next to the cached copy and takes its place when it is complete. When the
+repository cannot be reached, the command fails and the cached copy stays. Commands which run at
+the same time can use the same cache.
 
 The `references` map lists only the files of `references`. A skill that is read from the `@skills`
 folder of the default Git registry has no entries there.

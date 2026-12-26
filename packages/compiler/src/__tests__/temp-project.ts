@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect } from 'vitest';
@@ -11,7 +11,8 @@ const shared = new Map<string, string>();
 
 /** Write the files into a new temporary project and return its root. */
 export function createTempProject(files: Record<string, string>): string {
-  const root = mkdtempSync(join(tmpdir(), 'promptscript-compiler-spec-'));
+  // Discovery reports real paths, and macOS links the temp folder.
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'promptscript-compiler-spec-')));
   directories.push(root);
   for (const [name, content] of Object.entries(files)) {
     mkdirSync(dirname(join(root, name)), { recursive: true });

@@ -108,6 +108,23 @@ describe('useUrlState', () => {
     expect(() => act(() => vi.advanceTimersByTime(1000))).not.toThrow();
   });
 
+  it('opens the entry file of a link which has an unknown target', () => {
+    open(
+      link({
+        files: [...FILES, { path: 'service.prs', content: 'two' }],
+        entry: 'service.prs',
+        version: '1',
+        config: { targets: { gone: { enabled: true } } },
+      })
+    );
+    act(() => vi.advanceTimersByTime(1000));
+
+    const state = usePlaygroundStore.getState();
+    expect(state.entryFile).toBe('service.prs');
+    expect(state.activeFile).toBe('service.prs');
+    expect(state.notice).toContain('targets.gone');
+  });
+
   it('says when a shared link cannot be read', () => {
     open('?s=broken');
 
