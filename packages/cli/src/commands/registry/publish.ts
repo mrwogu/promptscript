@@ -1,10 +1,34 @@
 import { resolve, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { getGitCommand } from '@promptscript/resolver';
+import { absolutePathEnvironment, getGitCommand } from '@promptscript/resolver';
 import type { RegistryPublishOptions } from '../../types.js';
 import { type CliServices, createDefaultServices } from '../../services.js';
 import { createSpinner, ConsoleOutput } from '../../output/console.js';
 import { validateRegistry } from '../../utils/registry-validator.js';
+
+/** Git can set these in a hook. They name the repository of the hook instead of the registry. */
+const REPOSITORY_VARIABLES: ReadonlySet<string> = new Set([
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_COMMON_DIR',
+  'GIT_INDEX_FILE',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_PREFIX',
+  'GIT_QUARANTINE_PATH',
+]);
+
+/**
+ * The user's own environment, so that signing, hooks, credential helpers, prompts and the Git
+ * config work, with absolute PATH entries only and for the repository of the registry.
+ */
+function publishEnvironment(): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    Object.entries(absolutePathEnvironment()).filter(
+      ([name]) => !REPOSITORY_VARIABLES.has(name.toUpperCase())
+    )
+  );
+}
 
 /**
  * Publish a PromptScript registry to its remote.
@@ -53,10 +77,11 @@ export async function registryPublishCommand(
 
     // 3. Git operations (using execFileSync to prevent shell injection)
     const gitCommand = getGitCommand();
+    const env = publishEnvironment();
     const spinner = createSpinner('Publishing registry...').start();
 
     const git = (...args: string[]): string => {
-      return execFileSync(gitCommand, args, { cwd: registryPath, encoding: 'utf-8' }).trim();
+      return execFileSync(gitCommand, args, { cwd: registryPath, encoding: 'utf-8', env }).trim();
     };
 
     // Check if git repo

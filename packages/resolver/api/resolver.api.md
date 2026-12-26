@@ -37,6 +37,9 @@ import { TextPart } from '@promptscript/core';
 import { Value } from '@promptscript/core';
 
 // @public
+export function absolutePathEnvironment(environment?: Readonly<NodeJS.ProcessEnv>): NodeJS.ProcessEnv;
+
+// @public
 export function applyExtends(ast: Program, logger?: Logger): Program;
 
 export { bindParams }
@@ -714,6 +717,9 @@ export function resolveVendoredRepository(vendorDir: string, repoUrl: string, ex
 
 // @public
 export function resolveWindowsGit(pathValue: string | undefined, exists?: (path: string) => boolean): string | undefined;
+
+// @public
+export function resolveWindowsProgram(name: string, pathValue: string | undefined, exists?: (path: string) => boolean): string | undefined;
 
 // @public
 export function restoreLockfileCredentials(lockfile: Lockfile, configuredUrls: readonly string[]): Lockfile;
