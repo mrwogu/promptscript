@@ -35,7 +35,7 @@ describe('LocalFileProvider', () => {
     } as Response);
 
     const result = await provider.listFiles();
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/files');
+    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/files', expect.anything());
     expect(result).toEqual(mockFiles.files);
   });
 
@@ -46,7 +46,10 @@ describe('LocalFileProvider', () => {
     } as Response);
 
     const content = await provider.readFile('test.prs');
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/files/test.prs');
+    expect(fetch).toHaveBeenCalledWith(
+      'http://localhost:3000/api/files/test.prs',
+      expect.anything()
+    );
     expect(content).toBe('hello');
   });
 
@@ -57,7 +60,10 @@ describe('LocalFileProvider', () => {
     } as Response);
 
     await provider.readFile('src/team.prs');
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/files/src/team.prs');
+    expect(fetch).toHaveBeenCalledWith(
+      'http://localhost:3000/api/files/src/team.prs',
+      expect.anything()
+    );
   });
 
   it('readFile encodes # in path segments', async () => {
@@ -67,7 +73,10 @@ describe('LocalFileProvider', () => {
     } as Response);
 
     await provider.readFile('file#hash.prs');
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/files/file%23hash.prs');
+    expect(fetch).toHaveBeenCalledWith(
+      'http://localhost:3000/api/files/file%23hash.prs',
+      expect.anything()
+    );
   });
 
   it('readFile encodes ? in path segments', async () => {
@@ -77,7 +86,10 @@ describe('LocalFileProvider', () => {
     } as Response);
 
     await provider.readFile('file?query.prs');
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/files/file%3Fquery.prs');
+    expect(fetch).toHaveBeenCalledWith(
+      'http://localhost:3000/api/files/file%3Fquery.prs',
+      expect.anything()
+    );
   });
 
   it('readFile encodes % in path segments', async () => {
@@ -87,7 +99,10 @@ describe('LocalFileProvider', () => {
     } as Response);
 
     await provider.readFile('100%done.prs');
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/files/100%25done.prs');
+    expect(fetch).toHaveBeenCalledWith(
+      'http://localhost:3000/api/files/100%25done.prs',
+      expect.anything()
+    );
   });
 
   it('readFile encodes spaces but preserves slashes', async () => {
@@ -97,75 +112,97 @@ describe('LocalFileProvider', () => {
     } as Response);
 
     await provider.readFile('dir/sub dir/file.prs');
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/files/dir/sub%20dir/file.prs');
+    expect(fetch).toHaveBeenCalledWith(
+      'http://localhost:3000/api/files/dir/sub%20dir/file.prs',
+      expect.anything()
+    );
   });
 
   it('writeFile encodes special characters in path', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true } as Response);
 
     await provider.writeFile('file#hash.prs', 'updated');
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/files/file%23hash.prs', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content: 'updated' }),
-    });
+    expect(fetch).toHaveBeenCalledWith(
+      'http://localhost:3000/api/files/file%23hash.prs',
+      expect.objectContaining({
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: 'updated' }),
+      })
+    );
   });
 
   it('createFile encodes special characters in path', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true } as Response);
 
     await provider.createFile('new?file.prs', 'content');
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/files/new%3Ffile.prs', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content: 'content' }),
-    });
+    expect(fetch).toHaveBeenCalledWith(
+      'http://localhost:3000/api/files/new%3Ffile.prs',
+      expect.objectContaining({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: 'content' }),
+      })
+    );
   });
 
   it('deleteFile encodes special characters in path', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true } as Response);
 
     await provider.deleteFile('100%done.prs');
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/files/100%25done.prs', {
-      method: 'DELETE',
-    });
+    expect(fetch).toHaveBeenCalledWith(
+      'http://localhost:3000/api/files/100%25done.prs',
+      expect.objectContaining({
+        method: 'DELETE',
+      })
+    );
   });
 
   it('writeFile sends PUT to /api/files/*', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true } as Response);
 
     await provider.writeFile('test.prs', 'updated');
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/files/test.prs', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content: 'updated' }),
-    });
+    expect(fetch).toHaveBeenCalledWith(
+      'http://localhost:3000/api/files/test.prs',
+      expect.objectContaining({
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: 'updated' }),
+      })
+    );
   });
 
   it('createFile sends POST to /api/files/*', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true } as Response);
 
     await provider.createFile('new.prs', 'content');
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/files/new.prs', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content: 'content' }),
-    });
+    expect(fetch).toHaveBeenCalledWith(
+      'http://localhost:3000/api/files/new.prs',
+      expect.objectContaining({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: 'content' }),
+      })
+    );
   });
 
   it('deleteFile sends DELETE to /api/files/*', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true } as Response);
 
     await provider.deleteFile('test.prs');
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/files/test.prs', {
-      method: 'DELETE',
-    });
+    expect(fetch).toHaveBeenCalledWith(
+      'http://localhost:3000/api/files/test.prs',
+      expect.objectContaining({
+        method: 'DELETE',
+      })
+    );
   });
 
   it('throws on failed fetch', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({
       ok: false,
       statusText: 'Not Found',
+      json: () => Promise.resolve({}),
     } as Response);
 
     await expect(provider.readFile('nope.prs')).rejects.toThrow('Not Found');
@@ -178,7 +215,7 @@ describe('LocalFileProvider', () => {
     } as Response);
 
     const result = await provider.fetchConfig();
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/config');
+    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/config', expect.anything());
     expect(result).toEqual({ targets: ['claude'] });
   });
 

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { App } from '../App';
 import { ExampleGallery } from '../components/ExampleGallery';
+import { useKeptStore } from '../utils/unsaved-copy';
 import { usePlaygroundStore } from '../store';
 
 const compile = vi.fn();
@@ -23,7 +24,11 @@ vi.mock('../hooks/useServerConnection', () => ({
 vi.mock('../components/Editor', () => ({ Editor: () => null }));
 vi.mock('../hooks/useCompiler', () => ({ useCompiler: () => ({ compile }) }));
 vi.mock('../hooks/useUrlState', () => ({
-  useUrlState: () => ({ handleShare: share, serverParam: null, clearServerParam: vi.fn() }),
+  useUrlState: () => ({
+    handleShare: share,
+    serverParam: null,
+    clearServerParam: vi.fn(),
+  }),
   useShare: () => share,
 }));
 vi.mock('../hooks/useLocalFiles', () => ({
@@ -85,9 +90,16 @@ describe('keyboard shortcuts', () => {
   describe('with text which did not reach the disk', () => {
     beforeEach(() => {
       connection.status = 'disconnected';
+      localStorage.clear();
+      useKeptStore.setState({ kept: [], unstored: false });
       const { setFiles, fileId, markUnsent } = usePlaygroundStore.getState();
       setFiles([{ path: 'a.prs', content: 'typed' }]);
       markUnsent(fileId('a.prs'));
+      // The browser keeps the text itself, unless its storage is full
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new Error('full');
+      });
     });
 
     afterEach(() => {
@@ -96,6 +108,19 @@ describe('keyboard shortcuts', () => {
     });
 
     const leave = (): boolean => fireEvent(window, new Event('beforeunload', { cancelable: true }));
+
+    it('asks nothing when the browser keeps it', () => {
+      vi.mocked(Storage.prototype.setItem).mockRestore();
+      const ask = vi.spyOn(window, 'confirm');
+      render(<App />);
+
+      expect(leave()).toBe(true);
+      fireEvent.click(screen.getByText('Connect to local server'));
+      fireEvent.click(screen.getByText('Connect'));
+
+      expect(ask).not.toHaveBeenCalled();
+      expect(useKeptStore.getState().kept[0]).toMatchObject({ path: 'a.prs', content: 'typed' });
+    });
 
     it('asks before the page closes', () => {
       render(<App />);

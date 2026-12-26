@@ -4,6 +4,8 @@ import { Header } from './components/Header';
 import { ConnectionBar } from './components/ConnectionBar';
 import { NoticeBar } from './components/NoticeBar';
 import { FileErrorBar } from './components/FileErrorBar';
+import { DiskConflictBar } from './components/DiskConflictBar';
+import { KeptTextBar } from './components/KeptTextBar';
 import { FileTabs } from './components/FileTabs';
 import { FileTree } from './components/FileTree';
 import { Editor } from './components/Editor';
@@ -15,9 +17,10 @@ import { useCompiler } from './hooks/useCompiler';
 import { useUrlState } from './hooks/useUrlState';
 import { useServerConnection } from './hooks/useServerConnection';
 import { useLocalFiles } from './hooks/useLocalFiles';
-import { usePlaygroundStore, selectShowFileTree, selectUnsentPaths } from './store';
+import { usePlaygroundStore, selectShowFileTree } from './store';
 import { hasFlag, setFlag } from './utils/flags';
-import { mayReplaceFiles } from './utils/unsent';
+import { mayReplaceFiles } from './utils/foreign-files';
+import { keepUnsaved, keepUnsent } from './utils/unsaved-copy';
 
 function PlaygroundLayout() {
   // Initialize compiler hook
@@ -80,15 +83,16 @@ function PlaygroundLayout() {
 
   const handleConnect = useCallback(
     (host: string) => {
-      if (mayReplaceFiles()) void connect(host);
+      // After a lost connection the text here is compared with the disk, not replaced
+      if (usePlaygroundStore.getState().saved || mayReplaceFiles()) void connect(host);
     },
     [connect]
   );
 
-  // Text on its way to the disk is lost when the page goes, and there is no local copy of it
+  // Text on its way to the disk is lost with the page when the browser cannot keep it
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (selectUnsentPaths(usePlaygroundStore.getState()).length > 0) e.preventDefault();
+      if (!keepUnsent()) e.preventDefault();
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
@@ -96,6 +100,8 @@ function PlaygroundLayout() {
 
   const handleDisconnect = useCallback(() => {
     disconnect();
+    // Before the disk versions are forgotten
+    keepUnsaved();
     usePlaygroundStore.getState().setSaved(null);
     clearServerParam();
     const url = new URL(window.location.href);
@@ -166,6 +172,8 @@ function PlaygroundLayout() {
       />
       <NoticeBar />
       <FileErrorBar />
+      <DiskConflictBar />
+      <KeptTextBar />
 
       {/* Mobile overlay */}
       {showMobileBanner && (
