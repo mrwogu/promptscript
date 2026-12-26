@@ -203,10 +203,26 @@ function longestOrderedAnchors(candidates: Anchor[]): Anchor[] {
 }
 
 /**
+ * Upper bound on alignment scoring work in repeatedAnchors (alignments
+ * times matched occurrences). Past it only the head and tail regions are
+ * scored, keeping the choice linear in the region size.
+ */
+const MAX_ANCHOR_ALIGNMENT_WORK = 2_000_000;
+
+/**
  * Anchors from the least frequent line common to both sides, matching its
  * occurrences in order. Used when no line is unique to both sides: the
  * matched occurrences are unchanged, and each region between them is
  * strictly smaller than the whole, so subdivision always terminates.
+ *
+ * When one side has extra occurrences, which occurrences are paired
+ * matters: pairing the first ones can strand a long unchanged run on
+ * opposite sides of the anchor, reporting it as removed and added. So
+ * every alignment that pairs as many occurrences as possible is scored by
+ * the total length imbalance of the regions it leaves (head, between
+ * anchors, tail) -- a lower bound on the edits those regions still need --
+ * and the least imbalanced alignment wins, preferring the
+ * first-occurrence alignment on ties.
  */
 function repeatedAnchors(existing: string[], added: string[]): Anchor[] {
   const occurrences = new Map<string, { existing: number[]; added: number[] }>();
@@ -235,9 +251,42 @@ function repeatedAnchors(existing: string[], added: string[]): Anchor[] {
     return [];
   }
   const matched = Math.min(best.existing.length, best.added.length);
+  const alignments = Math.abs(best.existing.length - best.added.length) + 1;
+  const scoreInternalRegions = alignments * matched <= MAX_ANCHOR_ALIGNMENT_WORK;
+  let bestExistingStart = 0;
+  let bestAddedStart = 0;
+  let bestScore = Number.POSITIVE_INFINITY;
+  for (let alignment = 0; alignment < alignments; alignment++) {
+    const existingStart = best.existing.length > best.added.length ? alignment : 0;
+    const addedStart = best.added.length > best.existing.length ? alignment : 0;
+    let score = Math.abs((best.existing[existingStart] ?? 0) - (best.added[addedStart] ?? 0));
+    if (scoreInternalRegions) {
+      for (let i = 0; i + 1 < matched; i++) {
+        score += Math.abs(
+          (best.existing[existingStart + i + 1] ?? 0) -
+            (best.existing[existingStart + i] ?? 0) -
+            ((best.added[addedStart + i + 1] ?? 0) - (best.added[addedStart + i] ?? 0))
+        );
+      }
+    }
+    score += Math.abs(
+      existing.length -
+        1 -
+        (best.existing[existingStart + matched - 1] ?? 0) -
+        (added.length - 1 - (best.added[addedStart + matched - 1] ?? 0))
+    );
+    if (score < bestScore) {
+      bestScore = score;
+      bestExistingStart = existingStart;
+      bestAddedStart = addedStart;
+      if (bestScore === 0) {
+        break;
+      }
+    }
+  }
   return Array.from({ length: matched }, (_, i): Anchor => ({
-    existingIndex: best.existing[i] ?? 0,
-    addedIndex: best.added[i] ?? 0,
+    existingIndex: best.existing[bestExistingStart + i] ?? 0,
+    addedIndex: best.added[bestAddedStart + i] ?? 0,
   }));
 }
 

@@ -87,6 +87,29 @@ describe('diffLines', () => {
     expect(result.filter((e) => e.kind === 'added')).toHaveLength(2001);
   });
 
+  it('pairs an extra repeated line with the occurrence that keeps the unchanged run', () => {
+    const run = Array.from({ length: 2001 }, () => 'x');
+    const oldTail = Array.from({ length: 2001 }, () => 'old');
+    const newTail = Array.from({ length: 2001 }, () => 'new');
+    const extraInAdded = diffLines([...run, 'a', ...oldTail], ['a', ...run, 'a', ...newTail]);
+    expect(extraInAdded).toHaveLength(4003);
+    expect(extraInAdded.some((e) => e.line === 'x')).toBe(false);
+    expect(extraInAdded.filter((e) => e.kind === 'added' && e.line === 'a')).toHaveLength(1);
+    expect(extraInAdded.filter((e) => e.kind === 'removed' && e.line === 'old')).toHaveLength(2001);
+    expect(extraInAdded.filter((e) => e.kind === 'added' && e.line === 'new')).toHaveLength(2001);
+
+    const extraInExisting = diffLines(['a', ...run, 'a', ...oldTail], [...run, 'a', ...newTail]);
+    expect(extraInExisting).toHaveLength(4003);
+    expect(extraInExisting.some((e) => e.line === 'x')).toBe(false);
+    expect(extraInExisting.filter((e) => e.kind === 'removed' && e.line === 'a')).toHaveLength(1);
+    expect(extraInExisting.filter((e) => e.kind === 'removed' && e.line === 'old')).toHaveLength(
+      2001
+    );
+    expect(extraInExisting.filter((e) => e.kind === 'added' && e.line === 'new')).toHaveLength(
+      2001
+    );
+  });
+
   it('appends a child region larger than the argument-spread limit', () => {
     const inserted = Array.from({ length: 200_000 }, (_, i) => `inserted ${i}`);
     const result = diffLines(['anchor', 'old'], [...inserted, 'anchor', 'new']);
