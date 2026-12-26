@@ -13,6 +13,7 @@ export const SIDEBAR = [
       { label: 'Why PromptScript', slug: 'guides/vs-manual' },
       { label: 'Tutorial: Team Layers', slug: 'tutorial' },
       { label: 'Tutorial: Checkout Service', slug: 'examples/real-life-checkout-service' },
+      { label: 'VS Code Extension', slug: 'guides/vscode' },
       { label: 'Glossary', slug: 'glossary' },
       { label: 'FAQ', slug: 'guides/faq' },
     ],
