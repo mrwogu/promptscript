@@ -80,6 +80,7 @@ import {
   hasOnlyAppendedContent,
   isSameText,
   replacedSkillFile,
+  textBefore,
   withFileBody,
   hasListsOf,
   recordListsFile,
@@ -4316,10 +4317,47 @@ async function fillFromSkillFile(
     return ignoreForSeal();
   }
 
+  warnIgnoredPrsContent(skillName, skill, loaded.skill, parsed.content, path, fillOptions);
   const lost = [...recordedLostNames(skill), ...lostNames(dropped, path)];
   reportLostNames(lost, loaded.skill, fillOptions, options);
   await addSkillResources(loaded.skill, parsed, path, pass.sharedResources, logger);
   return loaded;
+}
+
+/** Warn when a SKILL.md body wins over differing content written in a `.prs` file. */
+function warnIgnoredPrsContent(
+  skillName: string,
+  skill: Record<string, Value>,
+  loaded: Record<string, Value>,
+  body: string,
+  skillMdPath: string,
+  options: SkillFillOptions
+): void {
+  if (
+    !body ||
+    hasReplacedContent(skill) ||
+    hasOnlyAppendedContent(skill) ||
+    !isWrittenInPrs(skill)
+  ) {
+    return;
+  }
+  const prsContent = textBefore(skill);
+  if (prsContent.trim() === '') return;
+  if (isSameText(prsContent, body) || isSameText(prsContent, loaded['content'])) return;
+
+  const content = skill['content'];
+  const contentFile = isTextContent(content) ? content.loc.file : undefined;
+  const node = options.prsValue('content');
+  const nodeFile = node ? authoredFile(node) : undefined;
+  const file = contentFile?.endsWith('.prs')
+    ? contentFile
+    : nodeFile?.endsWith('.prs')
+      ? nodeFile
+      : 'the .prs file';
+  options.logger.warn(
+    `Skill '${skillName}': content in ${file} differs from ${skillMdPath}. ` +
+      `Using ${skillMdPath}.`
+  );
 }
 
 /** Only the entry file warns, because a file which uses this one can still write a name. */
