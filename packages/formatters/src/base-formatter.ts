@@ -1,5 +1,4 @@
 import { posix } from 'node:path';
-import { isMap, parseDocument } from 'yaml';
 import type {
   Block,
   BlockContent,
@@ -57,6 +56,7 @@ import {
   nodeText,
 } from './node-text.js';
 import { mapParagraphs } from './paragraphs.js';
+import { blockFrontmatter } from './raw-frontmatter.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
 import { textEntries } from './text-entries.js';
 import type {
@@ -1771,34 +1771,6 @@ export abstract class BaseFormatter implements Formatter {
     name: string,
     description: string
   ): string {
-    const doc = parseDocument(rawFrontmatter, { intAsBigInt: true });
-    if (doc.errors.length === 0 && isMap(doc.contents)) {
-      const missing: [string, string][] = [];
-      if (!doc.has('name')) missing.push(['name', name]);
-      if (!doc.has('description')) missing.push(['description', description]);
-      if (missing.length === 0) return rawFrontmatter;
-      const generatedFields = missing.map(([key, value]) => `${key}: ${this.yamlString(value)}`);
-      let existing = rawFrontmatter;
-      if (doc.contents.flow) {
-        if (doc.contents.items.length === 0) {
-          if (doc.contents.range) {
-            const [start, end] = doc.contents.range;
-            const before = rawFrontmatter.slice(0, start).replace(/[ \t]+$/, '');
-            const after = rawFrontmatter.slice(end);
-            const rest = after.replace(/^[ \t]+(?=#)/, '');
-            const sep =
-              rest.length > 0 && !rest.startsWith('\n') && !rest.startsWith('\r\n') ? '\n' : '';
-            return `${before}${generatedFields.join('\n')}${sep}${rest}`;
-          }
-          existing = doc.directives.docEnd ? '...' : '';
-        } else {
-          doc.contents.flow = false;
-          existing = doc.toString({ lineWidth: 0 }).trimEnd();
-        }
-      }
-      return [...generatedFields, existing].filter((entry) => entry.length > 0).join('\n');
-    }
-
     const hasTopLevelKey = (key: string): boolean =>
       rawFrontmatter.split(/\r?\n/).some((line) => {
         if (/^[ \t]/.test(line)) return false;
@@ -1851,8 +1823,7 @@ export abstract class BaseFormatter implements Formatter {
                   executable: typeof r['executable'] === 'boolean' ? r['executable'] : undefined,
                 }))
               : undefined,
-          rawFrontmatter:
-            typeof obj['__rawFrontmatter'] === 'string' ? obj['__rawFrontmatter'] : undefined,
+          rawFrontmatter: blockFrontmatter(obj['__rawFrontmatter']),
           examples: this.extractSkillExamples(obj),
           outputDir: typeof obj['__outputDir'] === 'string' ? obj['__outputDir'] : undefined,
         });

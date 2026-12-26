@@ -14,6 +14,7 @@ import {
   type TargetModel,
   type Value,
 } from '@promptscript/core';
+import { blockFrontmatter } from './raw-frontmatter.js';
 import { textField } from './text-field.js';
 import type { FormatterOutput, FormatterWarning } from './types.js';
 
@@ -327,8 +328,7 @@ function frontmatterModelWarning(
   catalog: ReturnType<typeof getModelCatalog>
 ): FormatterWarning | undefined {
   if (entry['model'] !== undefined) return undefined;
-  const frontmatter =
-    typeof entry['__rawFrontmatter'] === 'string' ? entry['__rawFrontmatter'] : undefined;
+  const frontmatter = blockFrontmatter(entry['__rawFrontmatter']);
   const rawModel = frontmatter !== undefined ? extractRawFrontmatterModel(frontmatter) : undefined;
   return rawModel === undefined
     ? undefined

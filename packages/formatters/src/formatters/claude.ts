@@ -1,5 +1,4 @@
 import { bulletList } from '../list-item.js';
-import { isMap, isScalar, parseDocument } from 'yaml';
 import type { BlockContent, ClaudeVersion, Program, Value } from '@promptscript/core';
 import { trimText } from '../code-fences.js';
 import { splitToolList, isTextContent } from '@promptscript/core';
@@ -26,6 +25,7 @@ import {
   extractMcpServers,
   serializeMcpServersToJsonString,
 } from '../mcp-helpers.js';
+import { blockFrontmatter } from '../raw-frontmatter.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
 import { joinValues, labelled } from '../node-text.js';
 
@@ -676,8 +676,7 @@ export class ClaudeFormatter extends BaseFormatter {
                   executable: typeof r['executable'] === 'boolean' ? r['executable'] : undefined,
                 }))
               : undefined,
-          rawFrontmatter:
-            typeof obj['__rawFrontmatter'] === 'string' ? obj['__rawFrontmatter'] : undefined,
+          rawFrontmatter: blockFrontmatter(obj['__rawFrontmatter']),
           examples: this.extractSkillExamples(obj),
           outputDir: typeof obj['__outputDir'] === 'string' ? obj['__outputDir'] : undefined,
         });
@@ -703,31 +702,9 @@ export class ClaudeFormatter extends BaseFormatter {
   ): string {
     const field = findRawFrontmatterModel(rawFrontmatter);
     if (field === undefined) {
-      if (prsModel === undefined) return rawFrontmatter;
-      const doc = parseDocument(rawFrontmatter, { intAsBigInt: true });
-      if (doc.errors.length === 0) {
-        if (isMap(doc.contents) && (doc.contents.flow || doc.directives.docEnd)) {
-          doc.contents.flow = false;
-          doc.set('model', doc.createNode(prsModel));
-          return doc.toString({ lineWidth: 0 }).trimEnd();
-        }
-        const isEmptyDoc =
-          doc.contents === null || (isScalar(doc.contents) && doc.contents.value === null);
-        if (isEmptyDoc && doc.directives.docEnd) {
-          const line = `model: ${this.yamlString(prsModel)}`;
-          if (doc.contents?.range) {
-            const [start, end] = doc.contents.range;
-            const before = rawFrontmatter.slice(0, start).replace(/[ \t]+$/, '');
-            const after = rawFrontmatter.slice(end);
-            const rest = after.replace(/^[ \t]+(?=#)/, '');
-            const sep =
-              rest.length > 0 && !rest.startsWith('\n') && !rest.startsWith('\r\n') ? '\n' : '';
-            return `${before}${line}${sep}${rest}`;
-          }
-          return `${line}\n...`;
-        }
-      }
-      return `${rawFrontmatter}\nmodel: ${this.yamlString(prsModel)}`;
+      return prsModel === undefined
+        ? rawFrontmatter
+        : `${rawFrontmatter}\nmodel: ${this.yamlString(prsModel)}`;
     }
     if (field.value === undefined) return rawFrontmatter;
     const lines = rawFrontmatter.split(/\r?\n/);

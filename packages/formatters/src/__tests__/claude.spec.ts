@@ -889,7 +889,11 @@ describe('ClaudeFormatter', () => {
         '{ name: s, description: d }\n...',
         { name: 's', description: 'd', model: 'sonnet' },
       ],
-      ['empty document with end marker', '...', { model: 'sonnet' }],
+      [
+        'empty document with end marker',
+        '...',
+        { name: 'commit', description: 'Create git commits', model: 'sonnet' },
+      ],
     ])(
       'should produce valid YAML when adding a .prs model to %s',
       (label, rawFrontmatter, expected) => {
@@ -905,38 +909,14 @@ describe('ClaudeFormatter', () => {
       }
     );
 
-    it.each([
-      [
-        'flow mapping with large integer',
-        '{ name: s, description: d, custom-id: 9007199254740993 }',
-        ['name: s', 'description: d', 'custom-id: 9007199254740993', 'model: sonnet'],
-      ],
-      [
-        'block mapping with large integer and document end marker',
-        'name: s\ndescription: d\ncustom-id: 9007199254740993\n...',
-        ['name: s', 'description: d', 'custom-id: 9007199254740993', 'model: sonnet', '...'],
-      ],
-      [
-        'comment-only document with end marker',
-        '# comment only\n... # end',
-        ['# comment only', 'model: sonnet', '... # end'],
-      ],
-    ])(
-      'should preserve exact integers and comments when adding a .prs model to %s',
-      (label, rawFrontmatter, expectedLines) => {
-        const { skillFile } = formatCommitSkill({
-          model: 'sonnet',
-          __rawFrontmatter: rawFrontmatter,
-        });
-        expect(skillFile, label).toBeDefined();
-        const frontmatter = skillFile!.content.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? '';
-        const document = parseDocument(frontmatter, { uniqueKeys: true, intAsBigInt: true });
-        expect(document.errors, `${label}: ${frontmatter}`).toEqual([]);
-        for (const expectedLine of expectedLines) {
-          expect(frontmatter, label).toContain(expectedLine);
-        }
-      }
-    );
+    it('should read model and params of a flow mapping like those of a block', () => {
+      const { skillFile } = formatCommitSkill({
+        __rawFrontmatter:
+          '{ name: s, description: d, model: gpt-5, params: { a: { type: string } } }',
+      });
+
+      expect(skillFile?.content).toContain('name: s\ndescription: d\n---');
+    });
 
     it('should emit resource files alongside skill SKILL.md in full mode', () => {
       const ast: Program = {

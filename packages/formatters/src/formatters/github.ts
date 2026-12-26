@@ -1,4 +1,5 @@
 import type { GithubVersion, Program, Value } from '@promptscript/core';
+import { blockFrontmatter } from '../raw-frontmatter.js';
 import { trimText } from '../code-fences.js';
 import { isTextContent } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
@@ -696,8 +697,7 @@ export class GitHubFormatter extends BaseFormatter {
                   executable: typeof r['executable'] === 'boolean' ? r['executable'] : undefined,
                 }))
               : undefined,
-          rawFrontmatter:
-            typeof obj['__rawFrontmatter'] === 'string' ? obj['__rawFrontmatter'] : undefined,
+          rawFrontmatter: blockFrontmatter(obj['__rawFrontmatter']),
           examples: this.extractSkillExamples(obj),
           outputDir: typeof obj['__outputDir'] === 'string' ? obj['__outputDir'] : undefined,
         });
