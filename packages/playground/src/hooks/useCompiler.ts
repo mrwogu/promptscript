@@ -151,12 +151,15 @@ export function useCompiler() {
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastCompileKey = useRef<string>('');
+  const newestRun = useRef(0);
 
   const doCompile = useCallback(async () => {
     // Build compile key from files + config to detect changes
     const compileKey = JSON.stringify({ files, config, chosenEntry });
     if (compileKey === lastCompileKey.current) return;
     lastCompileKey.current = compileKey;
+    // Compiles overlap, and an older one must not overwrite the result of a newer one
+    const run = ++newestRun.current;
 
     // Build enabled formatters list with their configs
     const enabledFormatters = (
@@ -185,6 +188,7 @@ export function useCompiler() {
 
     // If no formatters enabled, don't compile
     if (enabledFormatters.length === 0) {
+      setCompiling(false);
       setCompileResult({
         success: true,
         outputs: new Map(),
@@ -199,7 +203,7 @@ export function useCompiler() {
     const entryFile = findEntryFile(files, chosenEntry);
     setCompiling(true);
     try {
-      const run = async (
+      const compilePass = async (
         formatters: typeof enabledFormatters,
         envVars: Record<string, string>
       ): Promise<CompileResult> => {
@@ -227,14 +231,15 @@ export function useCompiler() {
       const prompts = enabledFormatters.filter((f) => isPromptTarget(f.name));
       const passes =
         Object.keys(envVars).length === 0
-          ? [run(enabledFormatters, envVars)]
+          ? [compilePass(enabledFormatters, envVars)]
           : [
-              ...(coding.length > 0 ? [run(coding, envVars)] : []),
-              ...(prompts.length > 0 ? [run(prompts, {})] : []),
+              ...(coding.length > 0 ? [compilePass(coding, envVars)] : []),
+              ...(prompts.length > 0 ? [compilePass(prompts, {})] : []),
             ];
-      setCompileResult(mergeResults(await Promise.all(passes)));
+      const results = await Promise.all(passes);
+      if (run === newestRun.current) setCompileResult(mergeResults(results));
     } finally {
-      setCompiling(false);
+      if (run === newestRun.current) setCompiling(false);
     }
   }, [files, config, chosenEntry, setCompiling, setCompileResult]);
 
