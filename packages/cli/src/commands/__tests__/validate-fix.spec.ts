@@ -584,6 +584,48 @@ describe('validateCommand --fix', () => {
     }
   );
 
+  it.each([
+    '1.0',
+    '1',
+    '0',
+    'true',
+    'false',
+    'null',
+    '["1.0.0"]',
+    '{{version}}',
+    '"""\n    1.0.0\n  """',
+  ])('should skip and name a file with syntax %s', async (syntax) => {
+    mkdirSync(join(tmpDir, '.promptscript'), { recursive: true });
+    const file = join(tmpDir, '.promptscript', 'project.prs');
+    const source = `@meta {\n  id: "test"\n  syntax: ${syntax}\n}\n@agents {\n  helper: { description: "A helper" content: "Help." }\n}\n`;
+    writeFileSync(file, source);
+
+    await validateCommand({ fix: true });
+
+    expect(readFileSync(file, 'utf-8')).toBe(source);
+    expect(console.log).toHaveBeenCalledWith(
+      expect.stringMatching(/^Skipping: .*project\.prs has a syntax version which is not a string$/)
+    );
+    expect(console.log).toHaveBeenCalledWith('\n1 file(s) skipped.');
+    expect(console.log).not.toHaveBeenCalledWith('No syntax version fixes needed.');
+  });
+
+  it('should skip and name a file with an empty syntax version', async () => {
+    mkdirSync(join(tmpDir, '.promptscript'), { recursive: true });
+    const file = join(tmpDir, '.promptscript', 'project.prs');
+    const source = '@meta {\n  id: "test"\n  syntax: ""\n}\n';
+    writeFileSync(file, source);
+
+    await validateCommand({ fix: true });
+
+    expect(readFileSync(file, 'utf-8')).toBe(source);
+    expect(console.log).toHaveBeenCalledWith(
+      expect.stringMatching(/^Skipping: .*project\.prs has an invalid syntax version ""$/)
+    );
+    expect(console.log).toHaveBeenCalledWith('\n1 file(s) skipped.');
+    expect(console.log).not.toHaveBeenCalledWith('No syntax version fixes needed.');
+  });
+
   it('should fix a valid syntax version with build metadata', async () => {
     mkdirSync(join(tmpDir, '.promptscript'), { recursive: true });
     writeFileSync(

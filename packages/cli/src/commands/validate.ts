@@ -589,10 +589,14 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
   for (const filePath of files) {
     const content = readFileSync(filePath, 'utf-8');
     const parseResult = parse(content);
-    if (!parseResult.ast?.meta?.fields?.['syntax']) continue;
+    const declaredVersion = parseResult.ast?.meta?.fields?.['syntax'];
+    if (!parseResult.ast?.meta || declaredVersion === undefined) continue;
 
-    const declaredVersion = parseResult.ast.meta.fields['syntax'];
-    if (typeof declaredVersion !== 'string') continue;
+    if (typeof declaredVersion !== 'string') {
+      console.log(`Skipping: ${filePath} has a syntax version which is not a string`);
+      skippedCount++;
+      continue;
+    }
 
     if (!isValidSemver(declaredVersion)) {
       console.log(`Skipping: ${filePath} has an invalid syntax version "${declaredVersion}"`);
