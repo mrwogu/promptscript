@@ -22,7 +22,7 @@ import { buildGitEnvironment } from './git-environment.js';
 import { getGitCommand } from './git-executable.js';
 import { NULL_DEVICE, verifyGitRepositoryCheckout } from './vendor-manifest.js';
 import { readReplaceable, replaceFolder, restoreFolder } from './checkout-swap.js';
-import { GitCacheManager, METADATA_FILE } from './git-cache-manager.js';
+import { GitCacheManager, GIT_CACHE_META_FILE } from './git-cache-manager.js';
 import type { RegistryCache } from './registry-cache.js';
 import {
   isHiddenUrl,
@@ -1056,7 +1056,7 @@ export class GitRegistry implements Registry {
     const cachePath = this.cacheManager.getCachePath(this.url, ref);
     const { startedAt, cachedAt } = options.lookup ?? (await this.lookUpCache(ref));
     const verify = (folder: string, expected: string): Promise<void> =>
-      verifyGitRepositoryCheckout(folder, '.git', expected, new Set([METADATA_FILE]));
+      verifyGitRepositoryCheckout(folder, '.git', expected, new Set([GIT_CACHE_META_FILE]));
     await replaceFolder(
       cachePath,
       async (folder) => {
