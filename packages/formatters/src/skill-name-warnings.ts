@@ -30,7 +30,7 @@ export function getSkillNameWarnings(
         code: 'PS4002',
         ruleName: 'target-compatibility',
         message: `Target "${target}" does not write skill ${JSON.stringify(name)}, because its name is not safe for a file path.`,
-        suggestion: 'Rename the skill. Use letters, digits and hyphens, without "/", "\\" or "..".',
+        suggestion: String.raw`Rename the skill. Use letters, digits and hyphens, without "/", "\" or "..".`,
         location: skills.location,
       },
     ];
