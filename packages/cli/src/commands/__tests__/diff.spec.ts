@@ -1412,7 +1412,16 @@ command = "echo old # promptscript-generated:owned"
       expect(printed()).toEqual([note, '  - Body.', '  + Text.']);
     });
 
-    it('should print no note when both sides have CRLF', async () => {
+    it('should print the note when both sides have CRLF in other places', async () => {
+      const existing = page(marker(OLD)).replace('\n', '\r\n');
+      arrange(existing, undefined, crlf(page(marker(NEW))));
+
+      await diffCommand({ pager: false });
+
+      expect(printed()).toEqual([note]);
+    });
+
+    it('should print no note for another text when both sides have CRLF', async () => {
       arrange(crlf('a\nb\n'), undefined, crlf('a\nc\n'));
 
       await diffCommand({ pager: false });
