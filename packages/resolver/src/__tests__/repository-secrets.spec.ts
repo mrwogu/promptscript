@@ -143,7 +143,7 @@ describe('an address with a password, a token or a query value', () => {
 
 describe('an ordinary address', () => {
   it.each(ordinary)('keeps the folder of %s', (url, folder) => {
-    expect(folderOf(url)).toBe(join('/cache', 'repositories', folder, 'v1.0.0'));
+    expect(folderOf(url)).toBe(join('/cache', 'checkouts', folder, 'v1.0.0'));
   });
 });
 

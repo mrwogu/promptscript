@@ -406,10 +406,14 @@ Use `auth.tokenEnvVar` rather than a password in a URL. If a URL must carry one,
 use it. Messages show `***` for each value of a query.
 `promptscript.lock` and the vendor manifest do not store it, see [prs lock](cli.md#prs-lock).
 
-The registry cache is `~/.promptscript/cache/repositories`. `~/.promptscript/cache/registries`
-of an older version is not used, so repositories are fetched once more. Cache folders made by an
-older version can hold a password in their name. You can delete `~/.promptscript/cache/registries`
-and `~/.promptscript/.cache/git`.
+The registry cache is `~/.promptscript/cache/checkouts`. `~/.promptscript/cache/registries` and
+`~/.promptscript/cache/repositories` of an older version are not used, so repositories are fetched
+once more. Cache folders made by an older version can hold a password in their name. You can delete
+both, and `~/.promptscript/.cache/git`.
+
+Each version of a repository has its own folder there. The folder of a version with a `/` or a
+capital letter, such as `release/1.0`, has a key at the end of its name: `release-1.0+` and 16
+characters.
 
 A repository URL has the form `host/owner/repo`, with more levels where the host has them. Write a
 local repository as a `file://` URL.

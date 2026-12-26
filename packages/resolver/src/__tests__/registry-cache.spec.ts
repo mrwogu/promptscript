@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { promises as fs } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { RegistryCache } from '../registry-cache.js';
@@ -29,22 +29,47 @@ describe('RegistryCache', () => {
     }
   });
 
+  describe('the folder of a version', () => {
+    const folderOf = (version: string): string => {
+      const url = 'https://github.com/org/repo';
+      return relative(dirname(cache.getCachePath(url, 'main')), cache.getCachePath(url, version));
+    };
+
+    it.each(['latest', 'main', 'v1.0.0', '1.0.0-rc.1', 'a_b', 'a'.repeat(40)])(
+      'should have the name of the version: %s',
+      (version) => {
+        expect(folderOf(version)).toBe(version);
+      }
+    );
+
+    it('should differ from the folder of each other version, also without letter case', () => {
+      const versions = ['a/b', 'a-b', 'a/B', 'A/b', 'A-b', 'a%2fb', 'a+b', 'ä-b', 'a.', 'a'];
+      const long = `feature/${'x'.repeat(300)}`;
+      const folders = [...versions, long, `${long}y`].map(folderOf);
+
+      expect(new Set(folders.map((folder) => folder.toLowerCase())).size).toBe(folders.length);
+      for (const folder of folders) expect(folder).toMatch(/^[a-z0-9._+-]{1,60}$/);
+    });
+
+    it('should tell which version it is for', () => {
+      expect(folderOf('release/1.0')).toMatch(/^release-1\.0\+[0-9a-f]{16}$/);
+    });
+  });
+
   describe('getCachePath', () => {
     it('returns correct hierarchical path for https URL', () => {
       const result = cache.getCachePath('https://github.com/org/repo', 'v1.0.0');
-      expect(result).toBe(join(testBaseDir, 'repositories', 'github.com', 'org', 'repo', 'v1.0.0'));
+      expect(result).toBe(join(testBaseDir, 'checkouts', 'github.com', 'org', 'repo', 'v1.0.0'));
     });
 
     it('returns correct hierarchical path for git@ URL', () => {
       const result = cache.getCachePath('git@github.com:org/repo', 'main');
-      expect(result).toBe(join(testBaseDir, 'repositories', 'github.com', 'org', 'repo', 'main'));
+      expect(result).toBe(join(testBaseDir, 'checkouts', 'github.com', 'org', 'repo', 'main'));
     });
 
     it('returns correct hierarchical path for http URL', () => {
       const result = cache.getCachePath('http://example.com/org/repo', 'develop');
-      expect(result).toBe(
-        join(testBaseDir, 'repositories', 'example.com', 'org', 'repo', 'develop')
-      );
+      expect(result).toBe(join(testBaseDir, 'checkouts', 'example.com', 'org', 'repo', 'develop'));
     });
   });
 
@@ -62,7 +87,7 @@ describe('RegistryCache', () => {
       expect(result).not.toContain('pwsecret');
       expect(result).not.toContain('bot:');
       expect(result).not.toContain(join('bot', 'pwsecret'));
-      expect(result.startsWith(join(testBaseDir, 'repositories'))).toBe(true);
+      expect(result.startsWith(join(testBaseDir, 'checkouts'))).toBe(true);
     });
 
     it('keeps the content of one account away from a URL without it', async () => {

@@ -94,9 +94,26 @@ export async function writeRegistryMeta(folder: string, commit: string): Promise
   await writeFile(metaPath, JSON.stringify(meta, null, 2));
 }
 
+/** A name which is the same on every file system. */
+const PLAIN_VERSION = /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9_-])?$/;
+
+/**
+ * The folder name of a version. A version with `/` would lie in the folder of another one, and
+ * `Main` would be `main` on macOS and Windows, so such a version gets a name with a key. No
+ * plain version has the `+` before the key.
+ */
+function versionFolder(version: string): string {
+  if (PLAIN_VERSION.test(version)) return version;
+  const readable = version
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, '-')
+    .slice(0, 40);
+  return `${readable}+${createHash('sha256').update(version).digest('hex').slice(0, 16)}`;
+}
+
 /**
  * Hierarchical cache for registry imports.
- * Layout: <baseDir>/repositories/<host>/<owner>/<repo>/<version>/
+ * Layout: <baseDir>/checkouts/<host>/<owner>/<repo>/<folder of the version>/
  * Separate from the existing GitCacheManager flat hash cache.
  */
 export class RegistryCache {
@@ -105,8 +122,9 @@ export class RegistryCache {
   getCachePath(repoUrl: string, version: string): string {
     const normalized = cacheName(repoUrl);
     validatePathComponent(version, 'version');
-    // The folder `registries` of older versions is not read.
-    const result = join(this.baseDir, 'repositories', normalized, version);
+    // The folders `registries` and `repositories` are not read: there, a version can lie in
+    // the folder of another one.
+    const result = join(this.baseDir, 'checkouts', normalized, versionFolder(version));
     // Verify the resolved path stays within baseDir
     const rel = relative(resolve(this.baseDir), resolve(result));
     if (rel.startsWith('..')) {
