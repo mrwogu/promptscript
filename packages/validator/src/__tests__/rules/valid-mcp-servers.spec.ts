@@ -537,3 +537,88 @@ describe('PS035: a switch of a server', () => {
     ]);
   });
 });
+
+describe('PS035: env values which are not strings', () => {
+  const server = { transport: 'stdio', command: ['run'] };
+
+  it('should accept numbers and booleans', () => {
+    const env = { PORT: 8080, USE_TOKEN: true, MAX_TOKENS: 4096 };
+
+    expect(validate({ s: { ...server, env } })).toEqual([]);
+  });
+
+  it('should report lists, null and a numeric value of a key-like name', () => {
+    const env = { LIST: ['a'], NONE: null, API_TOKEN: 12345 };
+
+    const messages = validate({ s: { ...server, env } });
+
+    expect(messages.map((m) => [m.message, m.severity])).toEqual([
+      ['MCP server "s": env "LIST" must be a string', 'error'],
+      ['MCP server "s": env "NONE" must be a string', 'error'],
+      [
+        'MCP server "s": env "API_TOKEN" appears to be a secret - use { fromEnv: "VAR_NAME" } instead',
+        'error',
+      ],
+    ]);
+  });
+});
+
+describe('PS035: literal values in headers and arguments', () => {
+  const remote = { transport: 'http', url: 'https://example.com/mcp' };
+  const literal = (what: string): string =>
+    `MCP server "s": ${what} is a literal value, which is written into the output files`;
+
+  it('should warn for an Authorization or key-like header', () => {
+    const headers = { Authorization: 'Bearer abc', 'X-Api-Key': 'abc', Accept: 'text/plain' };
+
+    const messages = validate({ s: { ...remote, headers } });
+
+    expect(messages.map((m) => [m.message, m.severity])).toEqual([
+      [literal('header "Authorization"'), 'warning'],
+      [literal('header "X-Api-Key"'), 'warning'],
+    ]);
+  });
+
+  it.each(['Bearer ${TOKEN}', '${TOKEN}', 'Bearer $TOKEN', '{{token}}', ''])(
+    'should accept the reference %j',
+    (value) => {
+      expect(validate({ s: { ...remote, headers: { Authorization: value } } })).toEqual([]);
+    }
+  );
+
+  it('should warn for the value after a flag of a secret', () => {
+    const messages = validate({
+      s: {
+        transport: 'stdio',
+        command: ['run', '--token', 'abc'],
+        args: ['--api-key=a=b'],
+      },
+    });
+
+    expect(messages.map((m) => m.message)).toEqual([
+      literal('the value of argument "--token"'),
+      literal('the value of argument "--api-key"'),
+    ]);
+  });
+
+  it('should not guess about other arguments', () => {
+    const args = [
+      '--token-file',
+      'token.txt',
+      '--token',
+      '${TOKEN}',
+      '--secret',
+      '/run/secrets/a',
+      '--password',
+      '--verbose',
+      '--max-tokens',
+      '4096',
+      '--private-key=./key.pem',
+      'token',
+      'abc',
+      '--api-key',
+    ];
+
+    expect(validate({ s: { transport: 'stdio', command: ['run'], args } })).toEqual([]);
+  });
+});

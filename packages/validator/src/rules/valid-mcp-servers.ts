@@ -35,6 +35,47 @@ function isSecret(key: string, value: string): boolean {
   return SECRET_FIELD_PATTERNS.some((pattern) => pattern.test(key));
 }
 
+const AUTHORIZATION_HEADER = /^(?:proxy-)?authorization$/i;
+/** A `${NAME}`, a `$NAME` after an optional scheme, or a `{{name}}`. */
+const REFERENCE = /\$\{|\{\{|^(?:\w+ )?\$[A-Za-z_]\w*$/;
+/** A flag whose value is the secret itself, not a file or a setting of it. */
+const SECRET_FLAG = /^--[\w-]*(?:token|secret|password|api[_-]?key|private[_-]?key)$/i;
+
+function isLiteral(value: Value | undefined): value is string {
+  return typeof value === 'string' && value !== '' && !REFERENCE.test(value);
+}
+
+function literalProblem(what: string): ServerProblem {
+  return {
+    message: `${what} is a literal value, which is written into the output files`,
+    suggestion: 'Use a variable reference, such as "${NAME}".',
+    severity: 'warning',
+  };
+}
+
+function literalHeaderProblems(headers: Value | undefined): ServerProblem[] {
+  return Object.entries(asRecord(headers) ?? {})
+    .filter(
+      ([name, value]) =>
+        isLiteral(value) && (AUTHORIZATION_HEADER.test(name) || isSecret(name, value))
+    )
+    .map(([name]) => literalProblem(`header "${name}"`));
+}
+
+/** `--token value` and `--token=value`. A path names a file which holds the value. */
+function literalArgProblems(command: Value | undefined, args: Value | undefined): ServerProblem[] {
+  const list = [command, args].flatMap((part) => (Array.isArray(part) ? part : []));
+  return list.flatMap((part, index) => {
+    if (typeof part !== 'string') return [];
+    const [flag = '', ...rest] = part.split('=');
+    const value = rest.length > 0 ? rest.join('=') : list[index + 1];
+    const isValue = isLiteral(value) && !/^(?:[-/.~]|true$|false$)/.test(value);
+    return SECRET_FLAG.test(flag) && isValue
+      ? [literalProblem(`the value of argument "${flag}"`)]
+      : [];
+  });
+}
+
 /** Whether the outputs have the value as a string. They write a placeholder as `{{name}}`. */
 function isWrittenAsString(value: Value): boolean {
   return typeof value === 'string' || isTemplateExpression(value);
@@ -137,7 +178,7 @@ function urlMessages(transport: string, url: Value | undefined): string[] {
   return /^https?:\/\//.test(url) ? [] : ['url must be http(s) scheme'];
 }
 
-/** An `env` value must be a `fromEnv` reference or a string which is no secret. */
+/** An `env` value must be a `fromEnv` reference or a text which is no secret. */
 function envMessages(env: Value | undefined): string[] {
   if (env === null || typeof env !== 'object' || Array.isArray(env)) return [];
   return Object.entries(env as Record<string, Value>).flatMap(([key, value]) => {
@@ -145,7 +186,11 @@ function envMessages(env: Value | undefined): string[] {
       const reference = (value as Record<string, Value>)['fromEnv'];
       return reference === undefined ? [`env "${key}" object must have "fromEnv" reference`] : [];
     }
-    return typeof value === 'string' && isSecret(key, value)
+    if (typeof value === 'boolean') return [];
+    if (typeof value !== 'string' && typeof value !== 'number') {
+      return [`env "${key}" must be a string`];
+    }
+    return isSecret(key, String(value))
       ? [`env "${key}" appears to be a secret - use { fromEnv: "VAR_NAME" } instead`]
       : [];
   });
@@ -172,7 +217,12 @@ function serverProblems(server: Record<string, Value>): ServerProblem[] {
     ...timeoutMessages(server['timeoutMs']),
     ...argsMessages(server['args']),
   ];
-  return [...transportProblems(transport), ...messages.map((message) => ({ message }))];
+  return [
+    ...transportProblems(transport),
+    ...messages.map((message) => ({ message })),
+    ...literalHeaderProblems(server['headers']),
+    ...literalArgProblems(server['command'], server['args']),
+  ];
 }
 
 /**
@@ -199,7 +249,11 @@ function entryProblems(entry: Record<string, Value>): ServerProblem[] {
     ...envMessages(server['env']),
     ...timeoutMessages(server['timeoutMs']),
   ];
-  return [...own, ...messages.map((message) => ({ message }))];
+  return [
+    ...own,
+    ...messages.map((message) => ({ message })),
+    ...literalHeaderProblems(server['headers']),
+  ];
 }
 
 /** The `mcpServers` objects of an agent, its own and those of its targets. */
@@ -255,7 +309,10 @@ function reportEntries(
  * - `transport` must be stdio, http, or sse
  * - stdio: `command` must be a non-empty string array (no shell strings)
  * - http/sse: `url` must be a valid http(s) URL
- * - `env` values must use `fromEnv` references, not plaintext secrets
+ * - `env` values must use `fromEnv` references, not plaintext secrets, and be
+ *   text, a number or a boolean
+ * - Warns for a literal value in an `Authorization` or key-like header, and
+ *   after a flag such as `--token`
  * - `headers` values, `enabledTools` and `disabledTools` must be strings
  * - Warns when the allow lists of a server have no tool in common
  * - Rejects plaintext values in secret-bearing fields
