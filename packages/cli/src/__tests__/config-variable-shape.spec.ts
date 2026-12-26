@@ -66,6 +66,37 @@ describe('a variable where the config needs a list or a map', () => {
     );
   });
 
+  it.each(['claude', 'company.tool', 'my_tool', 'tool+2', '@acme-tool'])(
+    'accepts the target name "%s" from a variable as it does written in the file',
+    (name) => {
+      const written = parse(`targets: ["${name}"]`);
+
+      expect(parse('targets: ["${V}"]', name)).toEqual(written);
+      expect(written).toEqual({ targets: [name] });
+    }
+  );
+
+  it.each([
+    'https://example.com/tool',
+    'git@example.com:org/tool',
+    './tools/mine',
+    '../mine',
+    'tools\\mine',
+    '.hidden',
+    'claude\ngithub',
+    '[claude]',
+  ])('refuses "%s" as the name of a target without printing it', (value) => {
+    let message = '';
+    try {
+      parse('targets: ["${V}"]', value);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+
+    expect(message).toContain('needs the name of one target');
+    expect(message).not.toContain(value);
+  });
+
   it('accepts a variable for one option of a target', () => {
     expect(parse('targets: [{ claude: { version: "${V}" } }]', 'simple')).toEqual({
       targets: [{ claude: { version: 'simple' } }],

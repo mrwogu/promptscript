@@ -135,12 +135,18 @@ function printableKey(ancestors: readonly unknown[], variables: VariableNames): 
     .join('.');
 }
 
+/**
+ * A custom target can have any name, so only what is clearly something else is refused: a list
+ * or a map written as text, several lines, an address and a path.
+ */
+const TARGET_NAME = /^(?!\.)[^\s,:/\\[\]{}]+$/;
+
 /** What the config needs at this place, undefined when the value of a variable can be right. */
 function neededValue(path: readonly string[], key: string, value: unknown): string | undefined {
   const shape = structuredShape(path);
   if (shape && path.at(-1) === '*') return `An item of "${key}" needs a ${shape}`;
   if (shape) return `"${key}" needs a ${shape}`;
-  const isName = typeof value !== 'string' || /^[\w-]+$/.test(value.trim());
+  const isName = typeof value !== 'string' || TARGET_NAME.test(value.trim());
   return isTargetEntry(path) && !isName
     ? `An item of "${key}" needs the name of one target`
     : undefined;
