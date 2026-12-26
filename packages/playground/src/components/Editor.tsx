@@ -7,6 +7,7 @@ import {
   createPrsCompletionProvider,
   PRS_LANGUAGE_ID,
 } from '../utils/prs-language';
+import { setFocusTarget } from '../utils/editor-focus';
 import { languageForPath } from '../utils/file-language';
 import { modelPath } from '../utils/model-path';
 
@@ -17,6 +18,7 @@ export function Editor() {
   const monacoRef = useRef<Monaco | null>(null);
   const editorRef = useRef<MonacoEditorApi.IStandaloneCodeEditor | null>(null);
   const files = usePlaygroundStore((s) => s.files);
+  const loading = usePlaygroundStore((s) => s.loading);
 
   // Every file has its own model and undo history. Drop the models of files which are
   // gone, and of hidden files which changed elsewhere, so that no old text comes back.
@@ -36,7 +38,22 @@ export function Editor() {
     }
   }, [files]);
 
+  // A change from outside, for example a load from disk, is an undo step of its own.
+  // The store tells before the editor gets the new text.
+  useEffect(
+    () =>
+      usePlaygroundStore.subscribe((state) => {
+        const editor = editorRef.current;
+        const content = state.files.find((f) => f.path === state.activeFile)?.content;
+        if (editor && content !== editor.getModel()?.getValue()) editor.pushUndoStop();
+      }),
+    []
+  );
+
   const handleEditorWillMount = (monaco: Monaco) => {
+    // The editor mounts again after a message took its place, Monaco keeps what was set up
+    if (monacoRef.current) return;
+
     // Register PRS language before editor mounts
     registerPrsLanguage(monaco);
 
@@ -51,9 +68,20 @@ export function Editor() {
 
   const handleEditorDidMount: OnMount = (editor) => {
     editorRef.current = editor;
-    // Focus editor when mounted
-    editor.focus();
+    setFocusTarget(editor);
+    // Focus editor when mounted, but never take it from where the user is
+    if (document.activeElement === document.body) editor.focus();
   };
+
+  // Without an editor no key can change a file which the user does not see
+  const gone = !files.some((f) => f.path === activeFile);
+  if (loading || gone) {
+    let message = 'Loading the project...';
+    if (!loading) {
+      message = files.length > 0 ? `${activeFile} was deleted on the disk.` : 'No file to show.';
+    }
+    return <output className="block p-4 text-sm text-gray-400">{message}</output>;
+  }
 
   return (
     <div className="h-full">
