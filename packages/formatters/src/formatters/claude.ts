@@ -704,7 +704,7 @@ export class ClaudeFormatter extends BaseFormatter {
     const field = findRawFrontmatterModel(rawFrontmatter);
     if (field === undefined) {
       if (prsModel === undefined) return rawFrontmatter;
-      const doc = parseDocument(rawFrontmatter);
+      const doc = parseDocument(rawFrontmatter, { intAsBigInt: true });
       if (doc.errors.length === 0) {
         if (isMap(doc.contents) && (doc.contents.flow || doc.directives.docEnd)) {
           doc.contents.flow = false;
@@ -714,7 +714,17 @@ export class ClaudeFormatter extends BaseFormatter {
         const isEmptyDoc =
           doc.contents === null || (isScalar(doc.contents) && doc.contents.value === null);
         if (isEmptyDoc && doc.directives.docEnd) {
-          return `model: ${this.yamlString(prsModel)}\n...`;
+          const line = `model: ${this.yamlString(prsModel)}`;
+          if (doc.contents?.range) {
+            const [start, end] = doc.contents.range;
+            const before = rawFrontmatter.slice(0, start).replace(/[ \t]+$/, '');
+            const after = rawFrontmatter.slice(end);
+            const rest = after.replace(/^[ \t]+(?=#)/, '');
+            const sep =
+              rest.length > 0 && !rest.startsWith('\n') && !rest.startsWith('\r\n') ? '\n' : '';
+            return `${before}${line}${sep}${rest}`;
+          }
+          return `${line}\n...`;
         }
       }
       return `${rawFrontmatter}\nmodel: ${this.yamlString(prsModel)}`;

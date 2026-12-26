@@ -905,6 +905,39 @@ describe('ClaudeFormatter', () => {
       }
     );
 
+    it.each([
+      [
+        'flow mapping with large integer',
+        '{ name: s, description: d, custom-id: 9007199254740993 }',
+        ['name: s', 'description: d', 'custom-id: 9007199254740993', 'model: sonnet'],
+      ],
+      [
+        'block mapping with large integer and document end marker',
+        'name: s\ndescription: d\ncustom-id: 9007199254740993\n...',
+        ['name: s', 'description: d', 'custom-id: 9007199254740993', 'model: sonnet', '...'],
+      ],
+      [
+        'comment-only document with end marker',
+        '# comment only\n... # end',
+        ['# comment only', 'model: sonnet', '... # end'],
+      ],
+    ])(
+      'should preserve exact integers and comments when adding a .prs model to %s',
+      (label, rawFrontmatter, expectedLines) => {
+        const { skillFile } = formatCommitSkill({
+          model: 'sonnet',
+          __rawFrontmatter: rawFrontmatter,
+        });
+        expect(skillFile, label).toBeDefined();
+        const frontmatter = skillFile!.content.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? '';
+        const document = parseDocument(frontmatter, { uniqueKeys: true, intAsBigInt: true });
+        expect(document.errors, `${label}: ${frontmatter}`).toEqual([]);
+        for (const expectedLine of expectedLines) {
+          expect(frontmatter, label).toContain(expectedLine);
+        }
+      }
+    );
+
     it('should emit resource files alongside skill SKILL.md in full mode', () => {
       const ast: Program = {
         ...createMinimalProgram(),

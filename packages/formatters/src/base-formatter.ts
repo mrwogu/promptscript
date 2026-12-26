@@ -1771,7 +1771,7 @@ export abstract class BaseFormatter implements Formatter {
     name: string,
     description: string
   ): string {
-    const doc = parseDocument(rawFrontmatter);
+    const doc = parseDocument(rawFrontmatter, { intAsBigInt: true });
     if (doc.errors.length === 0 && isMap(doc.contents)) {
       const missing: [string, string][] = [];
       if (!doc.has('name')) missing.push(['name', name]);
@@ -1781,6 +1781,15 @@ export abstract class BaseFormatter implements Formatter {
       let existing = rawFrontmatter;
       if (doc.contents.flow) {
         if (doc.contents.items.length === 0) {
+          if (doc.contents.range) {
+            const [start, end] = doc.contents.range;
+            const before = rawFrontmatter.slice(0, start).replace(/[ \t]+$/, '');
+            const after = rawFrontmatter.slice(end);
+            const rest = after.replace(/^[ \t]+(?=#)/, '');
+            const sep =
+              rest.length > 0 && !rest.startsWith('\n') && !rest.startsWith('\r\n') ? '\n' : '';
+            return `${before}${generatedFields.join('\n')}${sep}${rest}`;
+          }
           existing = doc.directives.docEnd ? '...' : '';
         } else {
           doc.contents.flow = false;

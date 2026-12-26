@@ -812,6 +812,53 @@ describe('MarkdownInstructionFormatter', () => {
         expect(document.errors, `${label}: ${frontmatter}`).toEqual([]);
         expect(document.toJS(), label).toEqual(expected);
       }
+
+      const preservedCases: Array<[string, string, string[]]> = [
+        [
+          'large integer in flow mapping',
+          '{ name: s, custom-id: 9007199254740993 }',
+          ['name: s', 'description: d', 'custom-id: 9007199254740993'],
+        ],
+        [
+          'comments around empty flow mapping',
+          '# before\n{} # after\n... # end',
+          ['# before', 'name: s', 'description: d', '# after', '... # end'],
+        ],
+      ];
+
+      for (const [label, raw, expectedLines] of preservedCases) {
+        const ast: Program = {
+          ...createMinimalProgram(),
+          blocks: [
+            {
+              type: 'Block',
+              name: 'skills',
+              content: {
+                type: 'ObjectContent',
+                properties: {
+                  s: {
+                    description: 'd',
+                    content: 'Text.',
+                    __rawFrontmatter: raw,
+                  },
+                },
+                loc: createLoc(),
+              },
+              loc: createLoc(),
+            },
+          ],
+        };
+
+        const result = targetFormatter.format(ast, { version: 'full' });
+        const skillFile = result.additionalFiles?.find((f) => f.path.endsWith('s/SKILL.md'));
+        expect(skillFile, label).toBeDefined();
+        const frontmatter = skillFile!.content.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? '';
+        const document = parseDocument(frontmatter, { uniqueKeys: true, intAsBigInt: true });
+        expect(document.errors, `${label}: ${frontmatter}`).toEqual([]);
+        for (const expectedLine of expectedLines) {
+          expect(frontmatter, label).toContain(expectedLine);
+        }
+      }
     });
 
     it('should quote strings with special characters', () => {
