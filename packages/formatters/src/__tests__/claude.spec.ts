@@ -1,4 +1,5 @@
 import { describe, expect, it, beforeEach, vi, afterEach } from 'vitest';
+import { parseDocument } from 'yaml';
 import type { Block, Program, SourceLocation, Value } from '@promptscript/core';
 import { ClaudeFormatter, CLAUDE_VERSIONS } from '../formatters/claude.js';
 import type { FormatterOutput } from '../types.js';
@@ -866,6 +867,43 @@ describe('ClaudeFormatter', () => {
       expect(skillFile?.content).toContain('model: sonnet');
       expect(skillFile?.content).toContain('custom-field: kept');
     });
+
+    it.each([
+      [
+        'flow mapping',
+        '{ name: s, description: d }',
+        { name: 's', description: 'd', model: 'sonnet' },
+      ],
+      [
+        'flow mapping with existing model',
+        '{ name: s, description: d, model: gpt-5 }',
+        { name: 's', description: 'd', model: 'sonnet' },
+      ],
+      [
+        'block mapping with document end marker',
+        'name: s\ndescription: d\n...',
+        { name: 's', description: 'd', model: 'sonnet' },
+      ],
+      [
+        'flow mapping with document end marker',
+        '{ name: s, description: d }\n...',
+        { name: 's', description: 'd', model: 'sonnet' },
+      ],
+      ['empty document with end marker', '...', { model: 'sonnet' }],
+    ])(
+      'should produce valid YAML when adding a .prs model to %s',
+      (label, rawFrontmatter, expected) => {
+        const { skillFile } = formatCommitSkill({
+          model: 'sonnet',
+          __rawFrontmatter: rawFrontmatter,
+        });
+        expect(skillFile, label).toBeDefined();
+        const frontmatter = skillFile!.content.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? '';
+        const document = parseDocument(frontmatter, { uniqueKeys: true });
+        expect(document.errors, `${label}: ${frontmatter}`).toEqual([]);
+        expect(document.toJS(), label).toEqual(expected);
+      }
+    );
 
     it('should emit resource files alongside skill SKILL.md in full mode', () => {
       const ast: Program = {

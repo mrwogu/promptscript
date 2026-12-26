@@ -1,4 +1,5 @@
 import { posix } from 'node:path';
+import { isMap, parseDocument } from 'yaml';
 import type {
   Block,
   BlockContent,
@@ -1770,6 +1771,25 @@ export abstract class BaseFormatter implements Formatter {
     name: string,
     description: string
   ): string {
+    const doc = parseDocument(rawFrontmatter);
+    if (doc.errors.length === 0 && isMap(doc.contents)) {
+      const missing: [string, string][] = [];
+      if (!doc.has('name')) missing.push(['name', name]);
+      if (!doc.has('description')) missing.push(['description', description]);
+      if (missing.length === 0) return rawFrontmatter;
+      const generatedFields = missing.map(([key, value]) => `${key}: ${this.yamlString(value)}`);
+      let existing = rawFrontmatter;
+      if (doc.contents.flow) {
+        if (doc.contents.items.length === 0) {
+          existing = doc.directives.docEnd ? '...' : '';
+        } else {
+          doc.contents.flow = false;
+          existing = doc.toString({ lineWidth: 0 }).trimEnd();
+        }
+      }
+      return [...generatedFields, existing].filter((entry) => entry.length > 0).join('\n');
+    }
+
     const hasTopLevelKey = (key: string): boolean =>
       rawFrontmatter.split(/\r?\n/).some((line) => {
         if (/^[ \t]/.test(line)) return false;

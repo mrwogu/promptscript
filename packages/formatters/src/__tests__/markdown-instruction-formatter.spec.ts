@@ -1,5 +1,9 @@
 import { describe, expect, it, beforeEach } from 'vitest';
+import { parseDocument } from 'yaml';
 import { createBlockBody, type Program, type SourceLocation, type Value } from '@promptscript/core';
+import { CodexFormatter } from '../formatters/codex.js';
+import { CrushFormatter } from '../formatters/crush.js';
+import { WindsurfFormatter } from '../formatters/windsurf.js';
 import { MarkdownInstructionFormatter } from '../markdown-instruction-formatter.js';
 import type { MarkdownFormatterConfig } from '../markdown-instruction-formatter.js';
 
@@ -738,6 +742,76 @@ describe('MarkdownInstructionFormatter', () => {
       expect(skillFile?.content).toContain('description: Deploy to production');
       // Verify frontmatter delimiters wrap raw content
       expect(skillFile?.content).toMatch(/^---\n.*custom-field: preserved.*\n---/s);
+    });
+
+    it.each([
+      ['codex', () => new CodexFormatter()],
+      ['windsurf', () => new WindsurfFormatter()],
+      ['crush', () => new CrushFormatter()],
+    ])('should emit valid skill frontmatter for %s with flow mappings and ...', (_name, make) => {
+      const targetFormatter = make();
+      const cases: Array<[string, string, Record<string, string>]> = [
+        [
+          'single-line flow mapping',
+          '{ name: s, description: d }',
+          { name: 's', description: 'd' },
+        ],
+        ['flow mapping missing description', '{ name: s }', { name: 's', description: 'd' }],
+        ['empty flow mapping', '{}', { name: 's', description: 'd' }],
+        ['empty flow mapping with document end marker', '{}\n...', { name: 's', description: 'd' }],
+        [
+          'flow mapping missing name and description',
+          '{ license: MIT }',
+          { name: 's', description: 'd', license: 'MIT' },
+        ],
+        [
+          'multiline flow mapping',
+          '{\n  name: s,\n  description: d\n}',
+          { name: 's', description: 'd' },
+        ],
+        [
+          'flow mapping with document end marker',
+          '{ name: s, description: d }\n...',
+          { name: 's', description: 'd' },
+        ],
+        [
+          'block mapping missing description with document end marker',
+          'name: s\n...',
+          { name: 's', description: 'd' },
+        ],
+      ];
+
+      for (const [label, raw, expected] of cases) {
+        const ast: Program = {
+          ...createMinimalProgram(),
+          blocks: [
+            {
+              type: 'Block',
+              name: 'skills',
+              content: {
+                type: 'ObjectContent',
+                properties: {
+                  s: {
+                    description: 'd',
+                    content: 'Text.',
+                    __rawFrontmatter: raw,
+                  },
+                },
+                loc: createLoc(),
+              },
+              loc: createLoc(),
+            },
+          ],
+        };
+
+        const result = targetFormatter.format(ast, { version: 'full' });
+        const skillFile = result.additionalFiles?.find((f) => f.path.endsWith('s/SKILL.md'));
+        expect(skillFile, label).toBeDefined();
+        const frontmatter = skillFile!.content.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? '';
+        const document = parseDocument(frontmatter, { uniqueKeys: true });
+        expect(document.errors, `${label}: ${frontmatter}`).toEqual([]);
+        expect(document.toJS(), label).toEqual(expected);
+      }
     });
 
     it('should quote strings with special characters', () => {

@@ -1,4 +1,5 @@
 import { bulletList } from '../list-item.js';
+import { isMap, isScalar, parseDocument } from 'yaml';
 import type { BlockContent, ClaudeVersion, Program, Value } from '@promptscript/core';
 import { trimText } from '../code-fences.js';
 import { splitToolList, isTextContent } from '@promptscript/core';
@@ -702,9 +703,21 @@ export class ClaudeFormatter extends BaseFormatter {
   ): string {
     const field = findRawFrontmatterModel(rawFrontmatter);
     if (field === undefined) {
-      return prsModel === undefined
-        ? rawFrontmatter
-        : `${rawFrontmatter}\nmodel: ${this.yamlString(prsModel)}`;
+      if (prsModel === undefined) return rawFrontmatter;
+      const doc = parseDocument(rawFrontmatter);
+      if (doc.errors.length === 0) {
+        if (isMap(doc.contents) && (doc.contents.flow || doc.directives.docEnd)) {
+          doc.contents.flow = false;
+          doc.set('model', doc.createNode(prsModel));
+          return doc.toString({ lineWidth: 0 }).trimEnd();
+        }
+        const isEmptyDoc =
+          doc.contents === null || (isScalar(doc.contents) && doc.contents.value === null);
+        if (isEmptyDoc && doc.directives.docEnd) {
+          return `model: ${this.yamlString(prsModel)}\n...`;
+        }
+      }
+      return `${rawFrontmatter}\nmodel: ${this.yamlString(prsModel)}`;
     }
     if (field.value === undefined) return rawFrontmatter;
     const lines = rawFrontmatter.split(/\r?\n/);
