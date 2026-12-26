@@ -1,7 +1,7 @@
 # Phoenix for the OpenTelemetry example. Pinned by digest; Dependabot updates it.
 services:
   phoenix:
-    image: docker.io/arizephoenix/phoenix:version-20.26.1@sha256:623813cbf1bbd4811456bb4936f21666ae50a1fbf862cf59ea0e3ca824b6b114
+    image: docker.io/arizephoenix/phoenix:version-22.1.0@sha256:431274c2e151c0341a3bb44e2c7381a9c2115f744bd57fd9b2ecee0c58299eab
     ports:
       - '127.0.0.1:6006:6006'
     environment:
