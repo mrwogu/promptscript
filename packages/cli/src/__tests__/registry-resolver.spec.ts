@@ -34,6 +34,7 @@ const {
 const mockAssertLinks = vi.hoisted(() => vi.fn());
 
 vi.mock('@promptscript/resolver', () => ({
+  redactRepoUrl: (url: string) => url,
   normalizeGitUrl: (url: string) => url.replace(/\.git$/, ''),
   getCacheKey: (url: string, ref: string) => `${url.replace(/[^a-z0-9]/gi, '-')}-${ref}`,
   isSemverRange: (value: string) => value.startsWith('^'),

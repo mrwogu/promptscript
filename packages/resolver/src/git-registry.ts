@@ -176,7 +176,7 @@ export class GitRefNotFoundError extends Error {
     public readonly ref: string,
     public readonly url: string
   ) {
-    super(`Git ref not found: ${ref} in ${url}`);
+    super(`Git ref not found: ${ref} in ${redactRepoUrl(url)}`);
     this.name = 'GitRefNotFoundError';
   }
 }
@@ -241,7 +241,7 @@ export class GitRegistry implements Registry {
     }
 
     if (!(await this.isInRepository(filePath, repoPath))) {
-      throw new LinkRefusedError(path);
+      throw new LinkRefusedError(path, this.url);
     }
 
     // Read and return content
@@ -465,10 +465,14 @@ export class GitRegistry implements Registry {
             );
           }
         }
-        throw new GitAuthError(`Authentication failed for ${repoUrl}`, repoUrl, error);
+        throw new GitAuthError(
+          `Authentication failed for ${redactRepoUrl(repoUrl)}`,
+          repoUrl,
+          error
+        );
       }
       throw new GitCloneError(
-        `Failed to clone ${repoUrl} at ${tag ?? 'default branch'}: ${error.message}`,
+        `Failed to clone ${redactRepoUrl(repoUrl)} at ${tag ?? 'default branch'}: ${error.message}`,
         repoUrl,
         error
       );
@@ -707,10 +711,14 @@ export class GitRegistry implements Registry {
         throw new GitRefNotFoundError(ref, repoUrl);
       }
       if (this.isAuthError(error)) {
-        throw new GitAuthError(`Authentication failed for ${repoUrl}`, repoUrl, error);
+        throw new GitAuthError(
+          `Authentication failed for ${redactRepoUrl(repoUrl)}`,
+          repoUrl,
+          error
+        );
       }
       throw new GitCloneError(
-        `Failed to sparse-clone ${repoUrl} at ${ref}: ${error.message}`,
+        `Failed to sparse-clone ${redactRepoUrl(repoUrl)} at ${ref}: ${error.message}`,
         repoUrl,
         error
       );
@@ -734,13 +742,13 @@ export class GitRegistry implements Registry {
     }
     if (this.isAccessError(fbError)) {
       return new GitAuthError(
-        `Authentication failed for both ${repoUrl} and fallback ${fallbackRepoUrl}`,
+        `Authentication failed for both ${redactRepoUrl(repoUrl)} and fallback ${redactRepoUrl(fallbackRepoUrl)}`,
         fallbackRepoUrl,
         fbError
       );
     }
     return new GitCloneError(
-      `Failed to ${action} ${fallbackRepoUrl} at ${ref ?? 'default branch'}: ${fbError.message}`,
+      `Failed to ${action} ${redactRepoUrl(fallbackRepoUrl)} at ${ref ?? 'default branch'}: ${fbError.message}`,
       fallbackRepoUrl,
       fbError
     );
@@ -851,7 +859,7 @@ export class GitRegistry implements Registry {
             // If fallback also fails with auth error, throw combined message
             if (this.isAccessError(fbError)) {
               throw new GitAuthError(
-                `Authentication failed for both ${this.url} and fallback ${this.fallbackUrl}`,
+                `Authentication failed for both ${redactRepoUrl(this.url)} and fallback ${redactRepoUrl(this.fallbackUrl)}`,
                 this.fallbackUrl,
                 fbError
               );
@@ -860,7 +868,11 @@ export class GitRegistry implements Registry {
             throw fbError;
           }
         }
-        throw new GitAuthError(`Authentication failed for ${this.url}`, this.url, error);
+        throw new GitAuthError(
+          `Authentication failed for ${redactRepoUrl(this.url)}`,
+          this.url,
+          error
+        );
       }
 
       throw new GitCloneError(`Failed to clone repository: ${error.message}`, this.url, error);
@@ -1344,7 +1356,7 @@ function createGitTimeoutError(url: string, timeout: number, cause: Error): GitC
     return cause;
   }
   return new GitCloneError(
-    `Git operation timed out after ${timeout}ms while contacting ${url}. ` +
+    `Git operation timed out after ${timeout}ms while contacting ${redactRepoUrl(url)}. ` +
       `Raise the limit with the 'timeout' field on the registry entry ` +
       `or the ${GIT_TIMEOUT_ENV_VAR} environment variable.`,
     url,
@@ -1414,7 +1426,7 @@ export async function validateRemoteAccess(
     if (isGitTimeoutError(error)) {
       return {
         accessible: false,
-        error: `Timed out after ${timeout}ms while contacting ${repoUrl}. Check your network connection and VPN settings.`,
+        error: `Timed out after ${timeout}ms while contacting ${redactRepoUrl(repoUrl)}. Check your network connection and VPN settings.`,
       };
     }
 
@@ -1426,13 +1438,13 @@ export async function validateRemoteAccess(
     ) {
       return {
         accessible: false,
-        error: `Authentication failed for ${repoUrl}. If behind a firewall/VPN, configure a GitHub personal access token.`,
+        error: `Authentication failed for ${redactRepoUrl(repoUrl)}. If behind a firewall/VPN, configure a GitHub personal access token.`,
       };
     }
 
     return {
       accessible: false,
-      error: `Failed to reach ${repoUrl}: ${error.message}. Check your network connection and VPN settings.`,
+      error: `Failed to reach ${redactRepoUrl(repoUrl)}: ${redactUrl(error.message)}. Check your network connection and VPN settings.`,
     };
   }
 }

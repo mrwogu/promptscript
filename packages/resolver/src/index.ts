@@ -193,6 +193,7 @@ export {
   isRealPathInside,
 } from './reference-hasher.js';
 export { assertLinksStayInRepository } from './repository-files.js';
+export { redactMessage, redactRepoUrl } from './git-url-utils.js';
 
 // Standalone resolve function
 import type { ResolvedAST, ResolverOptions } from './resolver.js';

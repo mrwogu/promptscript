@@ -200,6 +200,7 @@ vi.mock('yaml', () => ({
 }));
 
 vi.mock('@promptscript/resolver', () => ({
+  redactRepoUrl: (url: string) => url,
   validateRemoteAccess: mockValidateRemoteAccess,
   validateSkillFrontmatter: mockValidateSkillFrontmatter,
   formatSkillValidationIssues: mockFormatSkillValidationIssues,

@@ -5,6 +5,7 @@ import { lstat, open, readFile, readdir, readlink, realpath } from 'node:fs/prom
 import { basename, dirname, join, posix, relative, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { isInsideCachePath } from './reference-hasher.js';
+import { redactRepoUrl } from './git-url-utils.js';
 
 export const VENDOR_MANIFEST_FILE = '.vendor-manifest.json';
 export const VENDOR_GIT_DIR = '.promptscript-git';
@@ -151,7 +152,7 @@ export function getVendorRepositoryRelativePath(repoUrl: string): string {
   try {
     url = new URL(candidate.replace(/^git:\/\//, 'https://'));
   } catch {
-    throw new Error(`Invalid Git repository URL: ${repoUrl}`);
+    throw new Error(`Invalid Git repository URL: ${redactRepoUrl(repoUrl)}`);
   }
   const host = url.port ? `${url.hostname}_${url.port}` : url.hostname;
   const segments = url.pathname
@@ -165,7 +166,7 @@ export function getVendorRepositoryRelativePath(repoUrl: string): string {
     segments.length < 2 ||
     segments.some((segment) => !segment || segment === '.' || segment === '..')
   ) {
-    throw new Error(`Invalid Git repository URL: ${repoUrl}`);
+    throw new Error(`Invalid Git repository URL: ${redactRepoUrl(repoUrl)}`);
   }
   return posix.join(host, ...segments);
 }
@@ -600,14 +601,16 @@ export async function resolveVendoredRepository(
   }
   const entry = manifest.dependencies[repoUrl];
   if (!entry) {
-    throw new Error(`Vendored dependency is missing from the manifest: ${repoUrl}`);
+    throw new Error(`Vendored dependency is missing from the manifest: ${redactRepoUrl(repoUrl)}`);
   }
   if (entry.version !== expectedVersion || (expectedCommit && entry.commit !== expectedCommit)) {
-    throw new Error(`Vendored dependency is out of sync with the lockfile: ${repoUrl}`);
+    throw new Error(
+      `Vendored dependency is out of sync with the lockfile: ${redactRepoUrl(repoUrl)}`
+    );
   }
   const expectedPath = getVendorRepositoryRelativePath(repoUrl);
   if (entry.path !== expectedPath) {
-    throw new Error(`Invalid vendor manifest path for ${repoUrl}`);
+    throw new Error(`Invalid vendor manifest path for ${redactRepoUrl(repoUrl)}`);
   }
   const fullPath = join(vendorDir, entry.path);
   try {
@@ -620,20 +623,26 @@ export async function resolveVendoredRepository(
       !isInsideCachePath(repositoryRealPath, vendorRealPath) ||
       repositoryRealPath === vendorRealPath
     ) {
-      throw new Error(`Vendored dependency escapes the vendor directory: ${repoUrl}`);
+      throw new Error(
+        `Vendored dependency escapes the vendor directory: ${redactRepoUrl(repoUrl)}`
+      );
     }
     if (metadata.isSymbolicLink() || !metadata.isDirectory()) {
-      throw new Error(`Vendored dependency is not a directory: ${repoUrl}`);
+      throw new Error(`Vendored dependency is not a directory: ${redactRepoUrl(repoUrl)}`);
     }
   } catch (error) {
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT') {
-      throw new Error(`Vendored dependency is missing: ${repoUrl}`, { cause: error });
+      throw new Error(`Vendored dependency is missing: ${redactRepoUrl(repoUrl)}`, {
+        cause: error,
+      });
     }
     throw error;
   }
   await verifyVendoredGitRepository(fullPath, entry.commit);
   if ((await hashVendorRepository(fullPath)) !== entry.integrity) {
-    throw new Error(`Vendored dependency contents do not match the manifest: ${repoUrl}`);
+    throw new Error(
+      `Vendored dependency contents do not match the manifest: ${redactRepoUrl(repoUrl)}`
+    );
   }
   return fullPath;
 }

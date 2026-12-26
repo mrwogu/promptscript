@@ -448,3 +448,15 @@ export function redactRepoUrl(url: string): string {
   const own = redactOwnCredentials(trimmed);
   return redactUrl(own === trimmed ? url : own);
 }
+
+/** The password or token of a URL which is part of the name of a cache folder. */
+const CACHE_FOLDER_SECRET =
+  /(registries[\\/](?:[^\\/\s'"]+[\\/])?)[^\\/\s'"]+@(?=[\w.-]+(?::\d+)?(?:[\\/'"]|$))/g;
+
+/**
+ * A message without the credentials of URLs, also the ones which the folder of a
+ * cached repository is named after.
+ */
+export function redactMessage(text: string): string {
+  return redactUrl(text).replaceAll(CACHE_FOLDER_SECRET, '$1');
+}

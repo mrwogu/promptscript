@@ -2,11 +2,13 @@
 import { ResolveError } from '@promptscript/core';
 import { readdir, realpath } from 'node:fs/promises';
 import { isAbsolute, join, relative, sep } from 'node:path';
+import { redactRepoUrl } from './git-url-utils.js';
 
 /** A link which leads to a file that may not be read. */
 export class LinkRefusedError extends ResolveError {
-  constructor(path: string) {
-    super(`Path traversal detected: ${path} links outside the repository.`);
+  constructor(path: string, registry?: string) {
+    const of = registry === undefined ? '' : ` Registry: ${redactRepoUrl(registry)}`;
+    super(`Path traversal detected: ${path} links outside the repository.${of}`);
   }
 }
 
@@ -43,7 +45,10 @@ export function isRepositoryTarget(target: string, root: string): boolean {
  * Refuse a checkout which holds a link to a file that may not be read. For readers
  * which take the whole checkout as a plain folder, so no read of theirs is checked.
  */
-export async function assertLinksStayInRepository(repository: string): Promise<void> {
+export async function assertLinksStayInRepository(
+  repository: string,
+  registry?: string
+): Promise<void> {
   const root = await realpath(repository);
   const folders = [root];
   for (let folder = folders.pop(); folder !== undefined; folder = folders.pop()) {
@@ -55,7 +60,7 @@ export async function assertLinksStayInRepository(repository: string): Promise<v
         // A link without a target gives nothing to read
         const target = await realpath(path).catch(() => undefined);
         if (target !== undefined && target !== root && !isRepositoryTarget(target, root)) {
-          throw new LinkRefusedError(relative(root, path));
+          throw new LinkRefusedError(relative(root, path), registry);
         }
       }
     }

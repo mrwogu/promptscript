@@ -38,6 +38,7 @@ import {
   createGitRegistry,
   normalizeGitUrl,
   type SkillValidationIssue,
+  redactRepoUrl,
 } from '@promptscript/resolver';
 import { readImports, type ImportSpan } from '../utils/use-imports.js';
 
@@ -435,7 +436,7 @@ async function fetchAndValidateRemoteSkill(
           {
             severity: 'error',
             code: 'SK000',
-            message: `File '${skillFilePath}' does not exist in ${repoUrl} at ${options.version}.`,
+            message: `File '${skillFilePath}' does not exist in ${redactRepoUrl(repoUrl)} at ${options.version}.`,
           },
         ],
       };

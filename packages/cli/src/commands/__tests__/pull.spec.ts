@@ -64,6 +64,7 @@ vi.mock('../../config/loader.js', () => ({
 }));
 
 vi.mock('@promptscript/resolver', () => ({
+  redactRepoUrl: (url: string) => url,
   createFileSystemRegistry: vi.fn(() => mockRegistry),
   createHttpRegistry: vi.fn(() => mockRegistry),
   createGitRegistry: vi.fn(() => mockRegistry),

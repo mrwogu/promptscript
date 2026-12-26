@@ -1,7 +1,7 @@
 import { homedir } from 'node:os';
 import { resolve, join } from 'node:path';
 import type { Lockfile, PromptScriptConfig } from '@promptscript/core';
-import { RegistryCache, Resolver } from '@promptscript/resolver';
+import { RegistryCache, Resolver, redactRepoUrl } from '@promptscript/resolver';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
 import type { RemoteImport } from './lock-scanner.js';
 import { collectRegistryReferences, type RegistryReferenceRoot } from './lock-reference-scanner.js';
@@ -57,7 +57,9 @@ export async function generateLockfileReferences(
       ([repoUrl]) => normalizeRepository(repoUrl) === normalizeRepository(repositoryUrl)
     );
     if (!dependency) {
-      throw new Error(`Cannot lock references for unpinned repository: ${repositoryUrl}`);
+      throw new Error(
+        `Cannot lock references for unpinned repository: ${redactRepoUrl(repositoryUrl)}`
+      );
     }
     rootsByKey.set(`${dependency[0]}\0${dependency[1].version}`, {
       repoUrl: dependency[0],
@@ -75,7 +77,9 @@ export async function generateLockfileReferences(
       );
     });
     if (!dependency) {
-      throw new Error(`Cannot lock references for unpinned repository: ${remoteImport.repoUrl}`);
+      throw new Error(
+        `Cannot lock references for unpinned repository: ${redactRepoUrl(remoteImport.repoUrl)}`
+      );
     }
     const version = dependency[1].version;
     const key = `${dependency[0]}\0${version}`;

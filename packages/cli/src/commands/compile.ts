@@ -21,6 +21,7 @@ import { createSpinner, ConsoleOutput, isVerbose, isDebug } from '../output/cons
 import { Compiler } from '@promptscript/compiler';
 import { isTTY } from '../output/pager.js';
 import { type CliServices, createDefaultServices } from '../services.js';
+import { redactMessage } from '@promptscript/resolver';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
 import { stripMarkers } from '../utils/markers.js';
 import { parseYaml } from '../utils/yaml.js';
@@ -1030,7 +1031,7 @@ async function compileCommandWithResult(
 
     spinner.text = 'Compiling...';
     logger.verbose(`Registry: ${registryPath}`);
-    logger.debug(`Config: ${JSON.stringify(config, null, 2)}`);
+    logger.debug(`Config: ${redactMessage(JSON.stringify(config, null, 2))}`);
 
     // Resolve Prettier options from config
     const prettierOptions = await resolvePrettierOptions(config, projectRoot);

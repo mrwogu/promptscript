@@ -59,6 +59,7 @@ vi.mock('../../config/loader.js', () => ({
 }));
 
 vi.mock('@promptscript/resolver', () => ({
+  redactRepoUrl: (url: string) => url,
   FileLoader: class {
     resolveRef(reference: { raw: string; version?: string }): string {
       if (reference.raw.startsWith('@')) {

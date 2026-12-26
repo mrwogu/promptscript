@@ -35,7 +35,7 @@ import type { Value } from '@promptscript/core';
 export function applyExtends(ast: Program, logger?: Logger): Program;
 
 // @public
-export function assertLinksStayInRepository(repository: string): Promise<void>;
+export function assertLinksStayInRepository(repository: string, registry?: string): Promise<void>;
 
 export { bindParams }
 
@@ -497,6 +497,12 @@ export function parseSkillMd(content: string, sourceFile?: string): ParsedSkillM
 
 // @public
 export function parseVersionedPath(path: string): ParsedVersionedPath;
+
+// @public
+export function redactMessage(text: string): string;
+
+// @public
+export function redactRepoUrl(url: string): string;
 
 // @public
 export interface RegistriesValidationResult {

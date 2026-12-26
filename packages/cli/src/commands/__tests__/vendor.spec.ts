@@ -126,6 +126,7 @@ vi.mock('node:fs/promises', () => ({
 }));
 
 vi.mock('@promptscript/resolver', () => ({
+  redactRepoUrl: (url: string) => url,
   GitRegistry: class {
     constructor(options: unknown) {
       mockRegistryOptions(options);

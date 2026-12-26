@@ -10,6 +10,7 @@ const { mockResolve, mockGetCachePath, mockResolveRegistryPath, mockCollectRegis
   }));
 
 vi.mock('@promptscript/resolver', () => ({
+  redactRepoUrl: (url: string) => url,
   Resolver: class {
     resolve = mockResolve;
   },
