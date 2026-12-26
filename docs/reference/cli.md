@@ -1068,6 +1068,8 @@ prs serve --read-only
 | `/api/files/*` | GET/PUT/POST/DELETE | Read, update, create, delete `.prs` and config files                 |
 | `/ws`          | WebSocket           | Real-time file change events                                         |
 
+`GET`, `PUT` and `POST` of a file answer with an `ETag` header for its content. A `PUT` or `DELETE` with that value in `If-Match` is done only while the file still has this content, else the server answers `412` and leaves the file as it is. A file which is gone answers `412` too. Without `If-Match` every write and delete is done. The check guards against changes which were made before the request. A program which writes the file at the very moment of the request can still be overwritten.
+
 :::note[Privacy]
 All compilation happens locally in your browser - no data is sent to any external server. The `prs serve` command only serves files to the playground running in your browser.
 :::

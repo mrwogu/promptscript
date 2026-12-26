@@ -1,12 +1,17 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { readFile, writeFile, unlink, stat, mkdir, lstat, realpath } from 'node:fs/promises';
+import { unlinkSync, writeFileSync } from 'node:fs';
+import { readFile, writeFile, stat, mkdir, lstat, realpath } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import fg from 'fast-glob';
 import { resolveSafePath, PathTraversalError } from '../path-guard.js';
 import { isConfigFile, isSourceFile, resolveFileGlobs } from '../source-dirs.js';
 import { configTextHoldsCredential, CREDENTIAL_ERROR } from '../credentials.js';
+import { fileTag, matchesDisk } from '../file-version.js';
 
 const MAX_BODY_SIZE = 1_048_576; // 1MB
+
+/** The answer to an `If-Match` which the file on the disk does not satisfy. */
+const CHANGED = { error: 'File changed on the disk' };
 
 interface SourcePath {
   path: string;
@@ -99,11 +104,13 @@ export function registerRoutes(app: FastifyInstance, workspace: string, readOnly
     const filePath = request.params['*'];
     const failure = { status: 404, error: 'File not found' };
     return withSource(reply, filePath, failure, async (source) => {
-      const content = await readFile(source.path, 'utf-8');
+      const bytes = await readFile(source.path);
+      const content = bytes.toString('utf-8');
       // The bytes that are checked are the bytes that are sent.
       if (source.isConfig && configTextHoldsCredential(content)) {
         return reply.status(403).send({ error: CREDENTIAL_ERROR });
       }
+      reply.header('ETag', fileTag(bytes));
       return { path: filePath, content };
     });
   });
@@ -116,7 +123,12 @@ export function registerRoutes(app: FastifyInstance, workspace: string, readOnly
       const filePath = request.params['*'];
       const failure = { status: 500, error: 'Write failed' };
       return withWritableSource(reply, filePath, failure, async (source) => {
-        await writeFile(source.path, request.body.content, 'utf-8');
+        // Nothing may be awaited between the comparison and the write
+        if (!matchesDisk(source.path, request.headers['if-match'])) {
+          return reply.status(412).send(CHANGED);
+        }
+        writeFileSync(source.path, request.body.content, 'utf-8');
+        reply.header('ETag', fileTag(request.body.content));
         return { path: filePath, status: 'updated' };
       });
     }
@@ -138,6 +150,7 @@ export function registerRoutes(app: FastifyInstance, workspace: string, readOnly
         }
         await mkdir(dirname(source.path), { recursive: true });
         await writeFile(source.path, request.body.content, 'utf-8');
+        reply.header('ETag', fileTag(request.body.content));
         return reply.status(201).send({ path: filePath, status: 'created' });
       });
     }
@@ -148,7 +161,11 @@ export function registerRoutes(app: FastifyInstance, workspace: string, readOnly
     const filePath = request.params['*'];
     const failure = { status: 404, error: 'File not found' };
     return withWritableSource(reply, filePath, failure, async (source) => {
-      await unlink(source.path);
+      // Nothing may be awaited between the comparison and the delete
+      if (!matchesDisk(source.path, request.headers['if-match'])) {
+        return reply.status(412).send(CHANGED);
+      }
+      unlinkSync(source.path);
       return { path: filePath, status: 'deleted' };
     });
   });
