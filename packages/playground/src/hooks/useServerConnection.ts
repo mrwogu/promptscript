@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import type { FileWatchEvent } from './types';
+import { TIMEOUT_MS } from '../providers/local-file-provider';
+import { parseServerAddress, serverBaseUrl } from '../utils/server-address';
+import type { FileEvent } from './types';
 
 export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';
 
@@ -15,8 +17,11 @@ interface UseServerConnectionResult {
   error: string | null;
   connect: (host: string) => Promise<void>;
   disconnect: () => void;
-  onFileEvent: (handler: (event: FileWatchEvent) => void) => void;
+  onFileEvent: (handler: (event: FileEvent) => void) => void;
 }
+
+/** A server which does not answer must not leave the page "Connecting..." forever. */
+const limit = (): RequestInit => ({ signal: AbortSignal.timeout(TIMEOUT_MS) });
 
 export function useServerConnection(): UseServerConnectionResult {
   const [status, setStatus] = useState<ConnectionStatus>('disconnected');
@@ -25,7 +30,7 @@ export function useServerConnection(): UseServerConnectionResult {
   const [error, setError] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
-  const fileEventHandlerRef = useRef<((event: FileWatchEvent) => void) | null>(null);
+  const fileEventHandlerRef = useRef<((event: FileEvent) => void) | null>(null);
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reconnectAttemptRef = useRef(0);
   const hostRef = useRef<string | null>(null);
@@ -42,17 +47,17 @@ export function useServerConnection(): UseServerConnectionResult {
   }, []);
 
   const connectWebSocket = useCallback((host: string) => {
-    const protocol = host.endsWith(':443') ? 'wss' : 'ws';
-    const ws = new WebSocket(`${protocol}://${host}/ws`);
+    const ws = new WebSocket(`${serverBaseUrl(host).replace(/^http/, 'ws')}/ws`);
 
     ws.onopen = () => {
+      if (reconnectAttemptRef.current > 0) fileEventHandlerRef.current?.({ type: 'resync' });
       setStatus('connected');
       reconnectAttemptRef.current = 0;
     };
 
     ws.onmessage = (event) => {
       try {
-        const data = JSON.parse(event.data as string) as FileWatchEvent;
+        const data = JSON.parse(event.data as string) as FileEvent;
         fileEventHandlerRef.current?.(data);
       } catch {
         // Ignore malformed messages
@@ -82,19 +87,30 @@ export function useServerConnection(): UseServerConnectionResult {
   }, []);
 
   const connect = useCallback(
-    async (host: string) => {
+    async (address: string) => {
       cleanup();
+      const host = parseServerAddress(address);
+      if (host === null) {
+        hostRef.current = null;
+        setStatus('disconnected');
+        setServerHost(null);
+        setConfig(null);
+        setError(
+          'This is not a server address. Use a host name or an IP address with an optional port, such as 127.0.0.1:3000.'
+        );
+        return;
+      }
       setStatus('connecting');
       setError(null);
       hostRef.current = host;
       setServerHost(host);
 
       try {
-        const protocol = host.endsWith(':443') ? 'https' : 'http';
-        const healthRes = await fetch(`${protocol}://${host}/api/health`);
+        const baseUrl = serverBaseUrl(host);
+        const healthRes = await fetch(`${baseUrl}/api/health`, limit());
         if (!healthRes.ok) throw new Error('Health check failed');
 
-        const configRes = await fetch(`${protocol}://${host}/api/config`);
+        const configRes = await fetch(`${baseUrl}/api/config`, limit());
         if (!configRes.ok) throw new Error('Config fetch failed');
         const serverConfig = (await configRes.json()) as ServerConfig;
         setConfig(serverConfig);
@@ -120,7 +136,7 @@ export function useServerConnection(): UseServerConnectionResult {
     setError(null);
   }, [cleanup]);
 
-  const onFileEvent = useCallback((handler: (event: FileWatchEvent) => void) => {
+  const onFileEvent = useCallback((handler: (event: FileEvent) => void) => {
     fileEventHandlerRef.current = handler;
   }, []);
 

@@ -27,6 +27,8 @@ describe('a registry checkout: reads only files of the registry', () => {
     checkout = cache.getCachePath(ACME, 'latest');
     write(checkout, { 'dir/own/SKILL.md': skill('own') });
     execFileSync('git', ['-C', checkout, 'init', '-q']);
+    const author = ['-c', 'user.name=t', '-c', 'user.email=t@example.com'];
+    execFileSync('git', ['-C', checkout, ...author, 'commit', '-q', '--allow-empty', '-m', 't']);
     await cache.set(ACME, 'latest', 'unknown');
     // Files which are no part of the registry
     write(root, { 'elsewhere.md': skill('elsewhere') + KEPT });

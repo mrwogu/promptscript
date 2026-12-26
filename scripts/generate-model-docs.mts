@@ -43,8 +43,8 @@ const PROVIDER_NAMES: Record<string, string> = {
 const EXAMPLE_REFERENCES = [
   ...Object.keys(FLOATING_MODEL_ALIASES),
   INHERIT_MODEL,
-  'claude-sonnet-4-5',
-  'gpt-5.3-codex',
+  'claude-haiku-4-5',
+  'gpt-6.2-sol',
   'gemini-3.1-pro-preview',
 ];
 

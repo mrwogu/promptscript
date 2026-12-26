@@ -547,6 +547,7 @@ describe('extractRegistry', () => {
     const { extractRegistry } = await import('../evaluator.js');
     expect(extractRegistry('@core/skills.prs')).toBe('@core');
     expect(extractRegistry('@team/overlay.prs')).toBe('@team');
+    expect(extractRegistry(String.raw`C:\cache\@core\skills.prs`)).toBe('@core');
   });
 
   it('returns the full string when there is no slash', async () => {

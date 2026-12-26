@@ -104,7 +104,7 @@ function cachedRepository(cacheDir: string, path: string): string {
 
 /** Host, owner and repository. */
 const REPOSITORY_DEPTH = 3;
-/** The folder `repositories` is above them in the cache. */
+/** The folder `checkouts` is above them in the cache. */
 const CACHED_REPOSITORY_DEPTH = REPOSITORY_DEPTH + 1;
 
 export interface OwnerRoots {
