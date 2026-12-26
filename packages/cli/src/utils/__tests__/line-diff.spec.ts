@@ -1,0 +1,50 @@
+import { describe, it, expect } from 'vitest';
+import { diffLines } from '../line-diff.js';
+
+describe('diffLines', () => {
+  it('reports only the inserted line, not every line below it', () => {
+    expect(diffLines(['a', 'b', 'c'], ['a', 'inserted', 'b', 'c'])).toEqual([
+      { kind: 'added', line: 'inserted' },
+    ]);
+  });
+
+  it('reports only the removed line, not every line below it', () => {
+    expect(diffLines(['a', 'removed', 'b', 'c'], ['a', 'b', 'c'])).toEqual([
+      { kind: 'removed', line: 'removed' },
+    ]);
+  });
+
+  it('reports a replaced line as a removal followed by an addition', () => {
+    expect(diffLines(['a', 'old', 'c'], ['a', 'new', 'c'])).toEqual([
+      { kind: 'removed', line: 'old' },
+      { kind: 'added', line: 'new' },
+    ]);
+  });
+
+  it('returns nothing for identical input', () => {
+    expect(diffLines(['a', 'b'], ['a', 'b'])).toEqual([]);
+  });
+
+  it('handles additions and removals at the edges', () => {
+    expect(diffLines(['b'], ['a', 'b', 'c'])).toEqual([
+      { kind: 'added', line: 'a' },
+      { kind: 'added', line: 'c' },
+    ]);
+    expect(diffLines(['a', 'b', 'c'], ['b'])).toEqual([
+      { kind: 'removed', line: 'a' },
+      { kind: 'removed', line: 'c' },
+    ]);
+  });
+
+  it('handles empty input', () => {
+    expect(diffLines([], ['a'])).toEqual([{ kind: 'added', line: 'a' }]);
+    expect(diffLines(['a'], [])).toEqual([{ kind: 'removed', line: 'a' }]);
+    expect(diffLines([], [])).toEqual([]);
+  });
+
+  it('keeps repeated lines matched by position in the sequence', () => {
+    expect(diffLines(['x', 'a', 'x'], ['x', 'x', 'a', 'x'])).toEqual([
+      { kind: 'added', line: 'x' },
+    ]);
+  });
+});
