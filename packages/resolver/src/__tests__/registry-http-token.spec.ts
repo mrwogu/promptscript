@@ -1,5 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { inspect } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHttpRegistry } from '../registry.js';
 
@@ -43,6 +44,81 @@ describe('the token of an HTTP registry', () => {
       retry: { maxRetries: 0, initialDelay: 0 },
       onWarning: (message) => warnings.push(message),
     });
+
+  const messageOf = (run: Promise<unknown>): Promise<string> =>
+    run.then(
+      () => 'no error',
+      // What a tool can print of an error, with its causes
+      (error: unknown) => inspect(error)
+    );
+
+  it.each(['SECRET1\nSECRET2', 'SECRET1\r\nSECRET2', '\nSECRET1', 'SECRET1\u2028SECRET2'])(
+    'is refused before a request when it cannot be sent: %j',
+    (token) => {
+      const sent = fakeFetch();
+      const create = (tokenSource?: string): string => {
+        try {
+          createHttpRegistry({
+            baseUrl: 'https://registry.example',
+            auth: { type: 'bearer', token, tokenSource },
+          });
+          return 'no error';
+        } catch (error) {
+          return inspect(error);
+        }
+      };
+
+      expect(create('MY_TOKEN')).toContain('The registry token in MY_TOKEN holds a line break');
+      expect(create()).toContain('The registry token in registry.auth.token holds');
+      expect(create('MY_TOKEN')).not.toContain('SECRET');
+      expect(sent).toEqual([]);
+    }
+  );
+
+  it('can end with a line break', async () => {
+    const sent = fakeFetch();
+
+    await createHttpRegistry({
+      baseUrl: 'https://registry.example',
+      auth: { type: 'bearer', token: `${TOKEN}\n` },
+    }).fetch('a.prs');
+
+    expect(sent[0]?.authorization).toBe(`Bearer ${TOKEN}`);
+  });
+
+  it.each([
+    ['bearer', 'SECRET1 SECRET2', 'bad value "SECRET1 SECRET2", SECRET2'],
+    ['basic', 'SECRET1:SECRET2', `bad value ${btoa('SECRET1:SECRET2')}, SECRET1, SECRET2`],
+  ] as const)('is not in the error of a request (%s)', async (type, token, text) => {
+    vi.stubGlobal('fetch', () => Promise.reject(new Error(text)));
+    const subject = createHttpRegistry({
+      baseUrl: 'https://registry.example',
+      auth: { type, token },
+      retry: { maxRetries: 0, initialDelay: 0 },
+    });
+
+    for (const run of [subject.fetch('a.prs'), subject.exists('a.prs'), subject.list('a')]) {
+      const message = await messageOf(run);
+
+      expect(message).toContain('bad value');
+      expect(message).toContain('***');
+      expect(message).not.toMatch(/SECRET\d/);
+      expect(message).not.toContain(btoa(token));
+    }
+  });
+
+  it('names the registry and the code of a network error', async () => {
+    const closed = createServer();
+    await new Promise<void>((resolve) => closed.listen(0, '127.0.0.1', resolve));
+    const { port } = closed.address() as AddressInfo;
+    await new Promise((resolve) => closed.close(resolve));
+
+    const run = createHttpRegistry({ baseUrl: `http://127.0.0.1:${port}` }).exists('a.prs');
+
+    await expect(run).rejects.toThrow(
+      `Failed to check a.prs from http://127.0.0.1:${port}: fetch failed (ECONNREFUSED)`
+    );
+  });
 
   it.each(['http', 'HTTP'])('is not sent over plain %s, and says why', async (scheme) => {
     const seen: (string | undefined)[] = [];

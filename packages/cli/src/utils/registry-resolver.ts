@@ -79,18 +79,18 @@ async function loadRegistry(url: string, load: () => Promise<unknown>): Promise<
       error instanceof GitRefNotFoundError
         ? 'Please check registry.git.ref.'
         : 'Please check your network connection and registry configuration.';
-    throw new Error(
-      `Failed to clone registry from ${redactRepoUrl(url)}: ${redactUrl(message.replaceAll(url, () => redactRepoUrl(url)))}. ` +
-        advice,
-      { cause: error }
-    );
+    const shown = redactUrl(message.replaceAll(url, () => redactRepoUrl(url)));
+    const reason = shown.endsWith('.') ? shown : `${shown}.`;
+    throw new Error(`Failed to clone registry from ${redactRepoUrl(url)}: ${reason} ${advice}`, {
+      cause: error,
+    });
   }
 }
 
 /** Clone the registry, or update an expired copy. */
 async function updateRegistry(registry: ReturnType<typeof createGitRegistry>): Promise<void> {
   try {
-    // Any file does. Unlike exists(), fetch() passes a clone error on.
+    // Any file does
     await registry.fetch('registry-manifest.yaml');
   } catch (error) {
     // A registry without a manifest is still valid
