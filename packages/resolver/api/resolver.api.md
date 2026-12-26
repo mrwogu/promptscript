@@ -34,6 +34,9 @@ import type { Value } from '@promptscript/core';
 // @public
 export function applyExtends(ast: Program, logger?: Logger): Program;
 
+// @public
+export function assertLinksStayInRepository(repository: string): Promise<void>;
+
 export { bindParams }
 
 // @internal

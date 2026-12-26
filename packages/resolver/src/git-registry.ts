@@ -19,6 +19,7 @@ import { simpleGit } from 'simple-git';
 import { FileNotFoundError, isGitTimeoutError } from '@promptscript/core';
 import type { Registry } from './registry.js';
 import { GitCacheManager } from './git-cache-manager.js';
+import { isRepositoryTarget, LinkRefusedError } from './repository-files.js';
 import type { RegistryCache } from './registry-cache.js';
 import { normalizeGitUrl, parseVersionedPath, redactRepoUrl, redactUrl } from './git-url-utils.js';
 
@@ -239,6 +240,10 @@ export class GitRegistry implements Registry {
       throw new FileNotFoundError(path);
     }
 
+    if (!(await this.isInRepository(filePath, repoPath))) {
+      throw new LinkRefusedError(path);
+    }
+
     // Read and return content
     return fs.readFile(filePath, 'utf-8');
   }
@@ -281,7 +286,7 @@ export class GitRegistry implements Registry {
       const repoPath = await this.ensureCloned(ref);
       const dirPath = this.resolveDirectoryPath(repoPath, basePath);
 
-      if (!existsSync(dirPath)) {
+      if (!existsSync(dirPath) || !(await this.isInRepository(dirPath, repoPath))) {
         return [];
       }
 
@@ -1038,6 +1043,12 @@ export class GitRegistry implements Registry {
     }
 
     return git;
+  }
+
+  /** Whether a path, after all links, is still in the repository and not in Git data. */
+  private async isInRepository(path: string, repoPath: string): Promise<boolean> {
+    const [target, root] = await Promise.all([fs.realpath(path), fs.realpath(repoPath)]);
+    return target === root || isRepositoryTarget(target, root);
   }
 
   /**

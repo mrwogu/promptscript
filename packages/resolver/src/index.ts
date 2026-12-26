@@ -192,6 +192,7 @@ export {
   isInsideCachePath,
   isRealPathInside,
 } from './reference-hasher.js';
+export { assertLinksStayInRepository } from './repository-files.js';
 
 // Standalone resolve function
 import type { ResolvedAST, ResolverOptions } from './resolver.js';

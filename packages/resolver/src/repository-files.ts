@@ -1,6 +1,7 @@
 /** Which files of a registry checkout may be read. */
 import { ResolveError } from '@promptscript/core';
-import { isAbsolute, relative, sep } from 'node:path';
+import { readdir, realpath } from 'node:fs/promises';
+import { isAbsolute, join, relative, sep } from 'node:path';
 
 /** A link which leads to a file that may not be read. */
 export class LinkRefusedError extends ResolveError {
@@ -36,4 +37,27 @@ export function isRepositoryTarget(target: string, root: string): boolean {
     !isAbsolute(relation) &&
     !hasGitSegment(relation)
   );
+}
+
+/**
+ * Refuse a checkout which holds a link to a file that may not be read. For readers
+ * which take the whole checkout as a plain folder, so no read of theirs is checked.
+ */
+export async function assertLinksStayInRepository(repository: string): Promise<void> {
+  const root = await realpath(repository);
+  const folders = [root];
+  for (let folder = folders.pop(); folder !== undefined; folder = folders.pop()) {
+    for (const entry of await readdir(folder, { withFileTypes: true })) {
+      const path = join(folder, entry.name);
+      if (entry.isDirectory()) {
+        if (!hasGitSegment(entry.name)) folders.push(path);
+      } else if (entry.isSymbolicLink()) {
+        // A link without a target gives nothing to read
+        const target = await realpath(path).catch(() => undefined);
+        if (target !== undefined && target !== root && !isRepositoryTarget(target, root)) {
+          throw new LinkRefusedError(relative(root, path));
+        }
+      }
+    }
+  }
 }

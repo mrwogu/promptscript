@@ -11,6 +11,7 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Lockfile, PromptScriptConfig } from '@promptscript/core';
 import {
   createGitRegistry,
+  assertLinksStayInRepository,
   GitCacheManager,
   loadVendorManifest,
   normalizeGitUrl,
@@ -145,6 +146,7 @@ export async function resolveRegistryPath(
 
     if (isValid) {
       if (!lockedRepository) {
+        await assertLinksStayInRepository(cachePath);
         return {
           path: await resolveRegistrySubPath(cachePath, gitConfig.path),
           isRemote: true,
@@ -153,6 +155,7 @@ export async function resolveRegistryPath(
           repositoryPath: cachePath,
         };
       }
+      let matchesLock = true;
       try {
         await verifyGitRepositoryCheckout(
           cachePath,
@@ -161,13 +164,6 @@ export async function resolveRegistryPath(
           new Set(['.prs-cache-meta.json']),
           { allowPartial: true }
         );
-        return {
-          path: await resolveRegistrySubPath(cachePath, gitConfig.path),
-          isRemote: true,
-          source: 'git',
-          repositoryUrl: lockedRepository[0],
-          repositoryPath: cachePath,
-        };
       } catch {
         if (options.readOnly) {
           throw new Error(
@@ -176,6 +172,17 @@ export async function resolveRegistryPath(
           );
         }
         await cacheManager.remove(normalizedUrl, ref);
+        matchesLock = false;
+      }
+      if (matchesLock) {
+        await assertLinksStayInRepository(cachePath);
+        return {
+          path: await resolveRegistrySubPath(cachePath, gitConfig.path),
+          isRemote: true,
+          source: 'git',
+          repositoryUrl: lockedRepository[0],
+          repositoryPath: cachePath,
+        };
       }
     }
 
@@ -231,6 +238,8 @@ export async function resolveRegistryPath(
         { allowPartial: true }
       );
     }
+
+    await assertLinksStayInRepository(cachePath);
 
     // Return the cache path
     return {

@@ -31,6 +31,8 @@ const {
 }));
 
 // Mock the resolver module - this gets hoisted
+const mockAssertLinks = vi.hoisted(() => vi.fn());
+
 vi.mock('@promptscript/resolver', () => ({
   normalizeGitUrl: (url: string) => url.replace(/\.git$/, ''),
   getCacheKey: (url: string, ref: string) => `${url.replace(/[^a-z0-9]/gi, '-')}-${ref}`,
@@ -44,6 +46,7 @@ vi.mock('@promptscript/resolver', () => ({
     touch = mockCacheManager.touch;
   },
   createGitRegistry: () => mockGitRegistry,
+  assertLinksStayInRepository: mockAssertLinks,
   loadVendorManifest: mockLoadVendorManifest,
   resolveVendoredRepository: mockResolveVendoredRepository,
   verifyGitRepositoryCheckout: mockVerifyGitRepository,
@@ -640,6 +643,20 @@ describe('utils/registry-resolver', () => {
       expect(result.source).toBe('git');
       expect(result.isRemote).toBe(true);
       expect(result.path).toBe('/home/user/.promptscript/.cache/git/test-key');
+    });
+
+    it('refuses a cached checkout with a link which leaves it', async () => {
+      mockCacheManager.isValid.mockResolvedValue(true);
+      mockAssertLinks.mockRejectedValueOnce(new Error('x links outside the repository'));
+
+      await expect(
+        resolveRegistryPath({
+          id: 'test',
+          syntax: '1.0.0',
+          targets: ['github'],
+          registry: { git: { url: 'https://github.com/org/registry.git' } },
+        })
+      ).rejects.toThrow('links outside the repository');
     });
 
     it('verifies a cached Git registry against its locked commit', async () => {
