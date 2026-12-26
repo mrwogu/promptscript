@@ -13,6 +13,7 @@ import {
   createGitRegistry,
   assertLinksStayInRepository,
   redactRepoUrl,
+  redactMessage,
   GitCacheManager,
   loadVendorManifest,
   normalizeGitUrl,
@@ -221,7 +222,7 @@ export async function resolveRegistryPath(
       const message = error instanceof Error ? error.message : String(error);
       if (!message.includes('not found') && !message.includes('FileNotFoundError')) {
         throw new Error(
-          `Failed to clone registry from ${redactRepoUrl(gitConfig.url)}: ${message}. ` +
+          `Failed to clone registry from ${redactRepoUrl(gitConfig.url)}: ${redactMessage(message, gitConfig.url)}. ` +
             `Please check your network connection and registry configuration.`,
           { cause: error }
         );

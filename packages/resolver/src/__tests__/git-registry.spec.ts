@@ -584,6 +584,7 @@ describe('GitRegistry', () => {
       );
       expect(simpleGit).toHaveBeenCalledWith(
         expect.objectContaining({
+          errors: expect.any(Function),
           allowEnvironment: ['GIT_TERMINAL_PROMPT', 'GIT_SSH_COMMAND'],
           unsafe: { allowUnsafeConfigEnvCount: false, allowUnsafeSshCommand: true },
         })
@@ -1284,6 +1285,7 @@ describe('validateRemoteAccess', () => {
     expect(result.error).toContain('https://github.com/org/repo.git');
     expect(simpleGit).toHaveBeenCalledWith({
       timeout: { block: 25, stdErr: false, stdOut: false },
+      errors: expect.any(Function),
       allowEnvironment: ['GIT_TERMINAL_PROMPT'],
     });
     expect(mockGit.env).toHaveBeenCalledWith('GIT_TERMINAL_PROMPT', '0');
@@ -1303,6 +1305,7 @@ describe('validateRemoteAccess', () => {
     expect(result.error).toContain('https://github.com/org/repo.git');
     expect(simpleGit).toHaveBeenCalledWith(expect.any(String), {
       timeout: { block: 25, stdErr: false, stdOut: false },
+      errors: expect.any(Function),
       allowEnvironment: ['GIT_TERMINAL_PROMPT'],
     });
   });
@@ -1357,6 +1360,7 @@ describe('validateRemoteAccess', () => {
     expect(result.error).toContain('Timed out after 60000ms');
     expect(simpleGit).toHaveBeenCalledWith({
       timeout: { block: 60_000, stdErr: false, stdOut: false },
+      errors: expect.any(Function),
       allowEnvironment: ['GIT_TERMINAL_PROMPT'],
     });
   });

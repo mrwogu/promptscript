@@ -21,7 +21,12 @@ import type { Registry } from './registry.js';
 import { GitCacheManager } from './git-cache-manager.js';
 import { isRepositoryTarget, LinkRefusedError } from './repository-files.js';
 import type { RegistryCache } from './registry-cache.js';
-import { normalizeGitUrl, parseVersionedPath, redactRepoUrl, redactUrl } from './git-url-utils.js';
+import {
+  normalizeGitUrl,
+  parseVersionedPath,
+  redactMessage,
+  redactRepoUrl,
+} from './git-url-utils.js';
 
 /** 24-hour TTL for cached tag lists */
 const TAGS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -126,12 +131,26 @@ export interface GitRegistryOptions {
  * error text. Each of them is removed exactly, then every other URL.
  */
 function redactAbout(message: string, ...urls: string[]): string {
-  return redactUrl(
+  return redactMessage(
     urls.reduce(
       (text, url) => (url ? text.replaceAll(url, () => redactRepoUrl(url)) : text),
       message
-    )
+    ),
+    ...urls
   );
+}
+
+/**
+ * Rewrites the text of every failed Git command, so no error which is made from it
+ * names a secret of these URLs, or of a URL which Git prints.
+ */
+function withoutSecrets(...urls: string[]): NonNullable<SimpleGitOptions['errors']> {
+  return (error, result) => {
+    if (!error) return error;
+    const text = error instanceof Error ? error.message : error.toString('utf-8');
+    const all = text || Buffer.concat([...result.stdErr, ...result.stdOut]).toString('utf-8');
+    return Buffer.from(redactMessage(all, ...urls));
+  };
 }
 
 /**
@@ -1031,6 +1050,8 @@ export class GitRegistry implements Registry {
       allowUnsafeSshCommand: Boolean(sshKeyPath),
     };
 
+    options.errors = withoutSecrets(this.url, this.transportUrl, this.fallbackUrl ?? '');
+
     const git = simpleGit(options);
 
     // Prevent interactive credential prompts from hanging indefinitely.
@@ -1344,6 +1365,7 @@ function createRemoteValidationGit(baseDir: string | undefined, timeout: number)
       stdOut: false,
     },
     allowEnvironment: ['GIT_TERMINAL_PROMPT'],
+    errors: withoutSecrets(),
   };
   const git = baseDir ? simpleGit(baseDir, options) : simpleGit(options);
   git.env('GIT_TERMINAL_PROMPT', '0');
@@ -1444,7 +1466,7 @@ export async function validateRemoteAccess(
 
     return {
       accessible: false,
-      error: `Failed to reach ${redactRepoUrl(repoUrl)}: ${redactUrl(error.message)}. Check your network connection and VPN settings.`,
+      error: `Failed to reach ${redactRepoUrl(repoUrl)}: ${redactMessage(error.message, repoUrl)}. Check your network connection and VPN settings.`,
     };
   }
 }

@@ -24,4 +24,33 @@ describe('redactMessage', () => {
   ])('should keep %s', (message) => {
     expect(redactMessage(message)).toBe(message);
   });
+
+  it.each([
+    [
+      'a quote',
+      "http://usr:pa'ss@host.invalid/o/r",
+      "registries/usr/pa'ss@host.invalid/o/r",
+      "pa'ss",
+    ],
+    [
+      'an IPv6 host',
+      'http://usr:p4ssword@[::1]/o/r',
+      'registries/usr/p4ssword@[::1]/o/r',
+      'p4ssword',
+    ],
+    ['encoding', 'https://usr:p%40ss@host.invalid/o/r', 'failed for p@ss and p%40ss', 'p@ss'],
+    [
+      'a query',
+      'https://host.invalid/o/r?sig=abc123def',
+      'unable to access sig abc123def',
+      'abc123def',
+    ],
+    ['a bare token', 'https://tok3nvalue@host.invalid/o/r', 'user tok3nvalue', 'tok3nvalue'],
+  ])('should remove a known secret with %s', (_name, url, message, secret) => {
+    expect(redactMessage(message, url)).not.toContain(secret);
+  });
+
+  it('should keep the text for a plain SSH user', () => {
+    expect(redactMessage('git failed', 'ssh://git@host.invalid/o/r')).toBe('git failed');
+  });
 });

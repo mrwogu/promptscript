@@ -499,7 +499,7 @@ export function parseSkillMd(content: string, sourceFile?: string): ParsedSkillM
 export function parseVersionedPath(path: string): ParsedVersionedPath;
 
 // @public
-export function redactMessage(text: string): string;
+export function redactMessage(text: string, ...urls: string[]): string;
 
 // @public
 export function redactRepoUrl(url: string): string;

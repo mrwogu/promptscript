@@ -1750,8 +1750,9 @@ export class Resolver {
   ): Promise<ResolvedAST> {
     // Messages of the import can name the registry URL, and the cache folder named after it
     const first = errors.length;
+    const repoUrl = parseRegistryMarker(marker)?.repoUrl ?? '';
     const redact = (found: readonly Error[]): void => {
-      for (const error of found) error.message = redactMessage(error.message);
+      for (const error of found) error.message = redactMessage(error.message, repoUrl);
     };
     try {
       const result = await this.readRegistryImport(marker, errors, context);

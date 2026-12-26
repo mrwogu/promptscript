@@ -457,6 +457,39 @@ const CACHE_FOLDER_SECRET =
  * A message without the credentials of URLs, also the ones which the folder of a
  * cached repository is named after.
  */
-export function redactMessage(text: string): string {
-  return redactUrl(text).replaceAll(CACHE_FOLDER_SECRET, '$1');
+export function redactMessage(text: string, ...urls: string[]): string {
+  const known = urls
+    .flatMap(secretsOf)
+    .sort((first, second) => second.length - first.length)
+    .reduce((result, secret) => result.replaceAll(secret, '***'), text);
+  return redactUrl(known).replaceAll(CACHE_FOLDER_SECRET, '$1');
+}
+
+/** A query parameter whose value is a secret. */
+const SECRET_NAME = /token|password|secret|key|auth|sig|pat/i;
+
+/**
+ * The password, token and secret query values of a URL, as written, decoded and encoded.
+ * A message can hold them outside of the URL, or in a form which no pattern finds.
+ */
+function secretsOf(url: string): string[] {
+  const userInfo = /^[a-z][a-z\d+.-]*:\/\/([^/?#]*)@/i.exec(url.trim())?.[1] ?? '';
+  const colon = userInfo.indexOf(':');
+  // A user name without a password is a token, except the plain SSH user
+  const password = colon < 0 ? userInfo : userInfo.slice(colon + 1);
+  const found = password === 'git' ? [] : [password];
+  for (const [, name = '', value = ''] of url.matchAll(/[?&]([^=&#]*)=([^&#]*)/g)) {
+    if (SECRET_NAME.test(name)) found.push(value);
+  }
+  return found
+    .flatMap((value) => [value, decoded(value), encodeURIComponent(value)])
+    .filter((value) => value.length > 2);
+}
+
+function decoded(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
 }
