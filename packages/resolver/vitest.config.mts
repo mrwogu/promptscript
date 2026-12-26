@@ -1,5 +1,5 @@
 import { defineConfig } from 'vitest/config';
-import { testProjects } from '../../vitest.projects.mjs';
+import { packageTestConfig } from '../../vitest.projects.mjs';
 
 /** Specs which run real Git or serve a repository. On a loaded runner they can pass 5 s. */
 const INTEGRATION_SPECS = [
@@ -16,25 +16,6 @@ const INTEGRATION_SPECS = [
   'src/__tests__/vendor-manifest-git-command.spec.ts',
 ];
 
-export default defineConfig(() => ({
-  resolve: {
-    tsconfigPaths: true,
-  },
-  root: __dirname,
-  cacheDir: '../../node_modules/.vite/packages/resolver',
-  test: {
-    name: 'resolver',
-    watch: false,
-    globals: true,
-    environment: 'node',
-    reporters: ['default', 'junit'],
-    outputFile: {
-      junit: '../../coverage/packages/resolver/test-report.junit.xml',
-    },
-    coverage: {
-      reportsDirectory: '../../coverage/packages/resolver',
-      provider: 'v8' as const,
-    },
-    projects: testProjects('resolver', INTEGRATION_SPECS),
-  },
-}));
+export default defineConfig(() =>
+  packageTestConfig({ name: 'resolver', root: __dirname, integrationSpecs: INTEGRATION_SPECS })
+);

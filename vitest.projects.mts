@@ -1,4 +1,8 @@
-import { configDefaults, type TestProjectInlineConfiguration } from 'vitest/config';
+import {
+  configDefaults,
+  type TestProjectInlineConfiguration,
+  type ViteUserConfig,
+} from 'vitest/config';
 
 const UNIT_INCLUDE = ['{src,tests}/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'];
 
@@ -39,4 +43,42 @@ export function testProjects(
       },
     },
   ];
+}
+
+export interface PackageTestOptions {
+  /** Folder name of the package under `packages/`. */
+  name: string;
+  /** `__dirname` of the package config. */
+  root: string;
+  integrationSpecs: readonly string[];
+}
+
+/** The whole vitest config of a package which writes a coverage and a JUnit report. */
+export function packageTestConfig({
+  name,
+  root,
+  integrationSpecs,
+}: PackageTestOptions): ViteUserConfig {
+  return {
+    resolve: {
+      tsconfigPaths: true,
+    },
+    root,
+    cacheDir: `../../node_modules/.vite/packages/${name}`,
+    test: {
+      name,
+      watch: false,
+      globals: true,
+      environment: 'node',
+      reporters: ['default', 'junit'],
+      outputFile: {
+        junit: `../../coverage/packages/${name}/test-report.junit.xml`,
+      },
+      coverage: {
+        reportsDirectory: `../../coverage/packages/${name}`,
+        provider: 'v8',
+      },
+      projects: testProjects(name, integrationSpecs),
+    },
+  };
 }
