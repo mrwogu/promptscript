@@ -1,5 +1,10 @@
 import { execFile, spawn, type ExecException } from 'node:child_process';
-import { DEFAULT_GIT_TIMEOUT_MS, GIT_TIMEOUT_ENV_VAR, getGitCommand } from '@promptscript/resolver';
+import {
+  DEFAULT_GIT_TIMEOUT_MS,
+  GIT_TIMEOUT_ENV_VAR,
+  absolutePathEnvironment,
+  getGitCommand,
+} from '@promptscript/resolver';
 import { PS5006_ROLLBACK_UNAVAILABLE, ReleaseError } from './errors.js';
 
 const MAX_GIT_OUTPUT_BYTES = 1024 * 1024;
@@ -28,10 +33,10 @@ function gitCommand(): string {
   }
 }
 
-/** The environment Git runs with: no prompts, no pager, no optional locks. */
+/** The environment Git runs with: absolute PATH entries, no prompts, no pager, no optional locks. */
 function gitEnvironment(): NodeJS.ProcessEnv {
   return {
-    ...process.env,
+    ...absolutePathEnvironment(),
     GIT_TERMINAL_PROMPT: '0',
     GIT_PAGER: 'cat',
     GIT_OPTIONAL_LOCKS: '0',

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 // Define mocks that will be hoisted
 const mockCacheManager = {
   getCachePath: vi.fn().mockReturnValue('/home/user/.promptscript/.cache/git/test-key'),
-  isValid: vi.fn().mockResolvedValue(false),
+  get: vi.fn().mockResolvedValue(null),
   remove: vi.fn().mockResolvedValue(undefined),
   touch: vi.fn().mockResolvedValue(undefined),
 };
@@ -15,6 +15,7 @@ const mockGitRegistry = {
   exists: vi.fn().mockResolvedValue(true),
   fetch: vi.fn().mockResolvedValue('version: "1"'),
   checkoutCommit: vi.fn().mockResolvedValue(undefined),
+  cloneAtCommit: vi.fn().mockResolvedValue('/home/user/.promptscript/.cache/git/test-key'),
 };
 const {
   mockIsRealPathInside,
@@ -33,6 +34,8 @@ const {
 // Mock the resolver module - this gets hoisted
 vi.mock('@promptscript/resolver', async (importOriginal) => ({
   normalizeGitUrl: (url: string) => url.replace(/\.git$/, ''),
+  GitRefNotFoundError: (await importOriginal<typeof import('@promptscript/resolver')>())
+    .GitRefNotFoundError,
   redactUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactUrl,
   redactRepoUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactRepoUrl,
   repositoryKey: (await importOriginal<typeof import('@promptscript/resolver')>()).repositoryKey,
@@ -44,7 +47,7 @@ vi.mock('@promptscript/resolver', async (importOriginal) => ({
   versionSatisfiesRange: mockVersionSatisfiesRange,
   GitCacheManager: class {
     getCachePath = mockCacheManager.getCachePath;
-    isValid = mockCacheManager.isValid;
+    get = mockCacheManager.get;
     remove = mockCacheManager.remove;
     touch = mockCacheManager.touch;
   },
@@ -60,7 +63,7 @@ import {
   hasRegistryConfig,
   resolveRegistryPath,
 } from '../utils/registry-resolver.js';
-import type { PromptScriptConfig } from '@promptscript/core';
+import { FileNotFoundError, type PromptScriptConfig } from '@promptscript/core';
 
 // Minimal config for testing - only the fields we care about
 type TestConfig = {
@@ -87,7 +90,8 @@ describe('utils/registry-resolver', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockCacheManager.getCachePath.mockReturnValue('/home/user/.promptscript/.cache/git/test-key');
-    mockCacheManager.isValid.mockResolvedValue(false);
+    mockCacheManager.get.mockResolvedValue(null);
+    mockGitRegistry.cloneAtCommit.mockResolvedValue('/home/user/.promptscript/.cache/git/test-key');
     mockGitRegistry.exists.mockResolvedValue(true);
     mockGitRegistry.fetch.mockResolvedValue('version: "1"');
     mockGitRegistry.checkoutCommit.mockResolvedValue(undefined);
@@ -532,7 +536,7 @@ describe('utils/registry-resolver', () => {
     });
 
     it('matches a lockfile repository through dependency gitUrl', async () => {
-      mockCacheManager.isValid.mockResolvedValue(true);
+      mockCacheManager.get.mockResolvedValue({ isStale: false });
       const commit = 'a'.repeat(40);
       const config: PromptScriptConfig = {
         id: 'test',
@@ -562,13 +566,12 @@ describe('utils/registry-resolver', () => {
         '/home/user/.promptscript/.cache/git/test-key',
         '.git',
         commit,
-        new Set(['.prs-cache-meta.json']),
-        { allowPartial: true }
+        new Set(['.prs-cache-meta.json'])
       );
     });
 
     it('accepts a locked version satisfying a configured semver range', async () => {
-      mockCacheManager.isValid.mockResolvedValue(true);
+      mockCacheManager.get.mockResolvedValue({ isStale: false });
       const config: PromptScriptConfig = {
         id: 'test',
         syntax: '1.0.0',
@@ -655,7 +658,7 @@ describe('utils/registry-resolver', () => {
     });
 
     it('should resolve git registry with valid cache', async () => {
-      mockCacheManager.isValid.mockResolvedValue(true);
+      mockCacheManager.get.mockResolvedValue({ isStale: false });
 
       const config: PromptScriptConfig = {
         id: 'test',
@@ -674,7 +677,7 @@ describe('utils/registry-resolver', () => {
     });
 
     it('verifies a cached Git registry against its locked commit', async () => {
-      mockCacheManager.isValid.mockResolvedValue(true);
+      mockCacheManager.get.mockResolvedValue({ isStale: false });
       const commit = 'a'.repeat(40);
       const config: PromptScriptConfig = {
         id: 'test',
@@ -702,17 +705,16 @@ describe('utils/registry-resolver', () => {
         '/home/user/.promptscript/.cache/git/test-key',
         '.git',
         commit,
-        new Set(['.prs-cache-meta.json']),
-        { allowPartial: true }
+        new Set(['.prs-cache-meta.json'])
       );
       expect(mockGitRegistry.fetch).not.toHaveBeenCalled();
     });
 
-    it('repairs a cached Git registry that fails locked checkout verification', async () => {
-      mockCacheManager.isValid.mockResolvedValue(true);
-      mockVerifyGitRepository
-        .mockRejectedValueOnce(new Error('Invalid cached checkout'))
-        .mockResolvedValueOnce(undefined);
+    it.each(['mismatched', 'missing'])('clones a %s cache at the locked commit', async (cache) => {
+      if (cache === 'mismatched') {
+        mockCacheManager.get.mockResolvedValue({ isStale: false });
+        mockVerifyGitRepository.mockRejectedValueOnce(new Error('Invalid cached checkout'));
+      }
       const commit = 'a'.repeat(40);
       const config: PromptScriptConfig = {
         id: 'test',
@@ -736,40 +738,47 @@ describe('utils/registry-resolver', () => {
         },
       });
 
-      expect(mockCacheManager.remove).toHaveBeenCalledWith(
-        'https://github.com/org/registry',
-        'main'
-      );
-      expect(mockGitRegistry.fetch).toHaveBeenCalledWith('registry-manifest.yaml');
-      expect(mockGitRegistry.checkoutCommit).toHaveBeenCalledWith(
-        '/home/user/.promptscript/.cache/git/test-key',
-        commit
-      );
-      expect(mockCacheManager.touch).toHaveBeenCalledWith(
-        'https://github.com/org/registry',
-        'main',
-        commit
-      );
-      expect(mockVerifyGitRepository).toHaveBeenNthCalledWith(
-        1,
+      expect(mockGitRegistry.cloneAtCommit).toHaveBeenCalledWith(commit);
+      expect(mockCacheManager.remove).not.toHaveBeenCalled();
+      expect(mockGitRegistry.fetch).not.toHaveBeenCalled();
+      expect(mockGitRegistry.checkoutCommit).not.toHaveBeenCalled();
+    });
+
+    it('uses an old cached Git registry which matches the locked commit', async () => {
+      mockCacheManager.get.mockResolvedValue({ isStale: true });
+      const commit = 'a'.repeat(40);
+      const config: PromptScriptConfig = {
+        id: 'test',
+        syntax: '1.0.0',
+        targets: ['github'],
+        registry: { git: { url: 'https://github.com/org/registry.git' } },
+      };
+
+      await resolveRegistryPath(config, {
+        lockfile: {
+          version: 1,
+          dependencies: {
+            'https://github.com/org/registry.git': {
+              version: 'main',
+              commit,
+              integrity: 'sha256-test',
+            },
+          },
+        },
+      });
+
+      expect(mockGitRegistry.cloneAtCommit).not.toHaveBeenCalled();
+      expect(mockGitRegistry.fetch).not.toHaveBeenCalled();
+      expect(mockVerifyGitRepository).toHaveBeenCalledWith(
         '/home/user/.promptscript/.cache/git/test-key',
         '.git',
         commit,
-        new Set(['.prs-cache-meta.json']),
-        { allowPartial: true }
-      );
-      expect(mockVerifyGitRepository).toHaveBeenNthCalledWith(
-        2,
-        '/home/user/.promptscript/.cache/git/test-key',
-        '.git',
-        commit,
-        new Set(['.prs-cache-meta.json']),
-        { allowPartial: true }
+        new Set(['.prs-cache-meta.json'])
       );
     });
 
     it('should clone git registry when cache is invalid', async () => {
-      mockCacheManager.isValid.mockResolvedValue(false);
+      mockCacheManager.get.mockResolvedValue(null);
 
       const config: PromptScriptConfig = {
         id: 'test',
@@ -788,7 +797,7 @@ describe('utils/registry-resolver', () => {
     });
 
     it('fails read-only resolution without touching cache or network', async () => {
-      mockCacheManager.isValid.mockResolvedValue(false);
+      mockCacheManager.get.mockResolvedValue(null);
       const config: PromptScriptConfig = {
         id: 'test',
         syntax: '1.0.0',
@@ -807,7 +816,7 @@ describe('utils/registry-resolver', () => {
     });
 
     it('fails read-only resolution instead of repairing a mismatched cache', async () => {
-      mockCacheManager.isValid.mockResolvedValue(true);
+      mockCacheManager.get.mockResolvedValue({ isStale: false });
       mockVerifyGitRepository.mockRejectedValue(new Error('Invalid cached checkout'));
       const config: PromptScriptConfig = {
         id: 'test',
@@ -837,7 +846,7 @@ describe('utils/registry-resolver', () => {
     });
 
     it('should append subpath for git registry', async () => {
-      mockCacheManager.isValid.mockResolvedValue(true);
+      mockCacheManager.get.mockResolvedValue({ isStale: false });
       mockCacheManager.getCachePath.mockReturnValue('/cache/git/registry');
 
       const config: PromptScriptConfig = {
@@ -923,7 +932,7 @@ describe('utils/registry-resolver', () => {
     });
 
     it('should prioritize git over HTTP over local', async () => {
-      mockCacheManager.isValid.mockResolvedValue(true);
+      mockCacheManager.get.mockResolvedValue({ isStale: false });
 
       const config: PromptScriptConfig = {
         id: 'test',
@@ -942,7 +951,7 @@ describe('utils/registry-resolver', () => {
     });
 
     it('should propagate clone errors that are not FileNotFoundError', async () => {
-      mockCacheManager.isValid.mockResolvedValue(false);
+      mockCacheManager.get.mockResolvedValue(null);
       mockGitRegistry.fetch.mockRejectedValue(new Error('Network timeout'));
 
       const config: PromptScriptConfig = {
@@ -959,8 +968,32 @@ describe('utils/registry-resolver', () => {
       );
     });
 
+    it.each([
+      ['a missing repository', "repository 'https://github.com/org/registry.git/' not found"],
+      ['a deleted tag', 'Git ref not found: v1.0.0'],
+    ])('should pass on the error of %s', async (_name, message) => {
+      mockCacheManager.get.mockResolvedValue({ isStale: true });
+      mockVerifyGitRepository.mockRejectedValue(new Error('Invalid cached checkout'));
+      mockGitRegistry.fetch.mockRejectedValue(new Error(message));
+      mockGitRegistry.cloneAtCommit.mockRejectedValue(new Error(message));
+      const config: PromptScriptConfig = {
+        id: 'test',
+        syntax: '1.0.0',
+        targets: ['github'],
+        registry: { git: { url: 'https://github.com/org/registry.git' } },
+      };
+      const entry = { version: 'main', commit: 'a'.repeat(40), integrity: 'sha256-test' };
+
+      for (const lockfile of [
+        undefined,
+        { version: 1 as const, dependencies: { 'https://github.com/org/registry.git': entry } },
+      ]) {
+        await expect(resolveRegistryPath(config, { lockfile })).rejects.toThrow(message);
+      }
+    });
+
     it('should not print the password of the registry URL', async () => {
-      mockCacheManager.isValid.mockResolvedValue(false);
+      mockCacheManager.get.mockResolvedValue(null);
       const url = 'https://bot:dummy-secret@git.example/org/registry.git';
       mockGitRegistry.fetch.mockRejectedValue(new Error(`Cannot reach ${url}`));
 
@@ -978,9 +1011,9 @@ describe('utils/registry-resolver', () => {
     });
 
     it('should not throw when manifest is not found (FileNotFoundError)', async () => {
-      mockCacheManager.isValid.mockResolvedValue(false);
+      mockCacheManager.get.mockResolvedValue(null);
       mockCacheManager.getCachePath.mockReturnValue('/cache/git/registry');
-      mockGitRegistry.fetch.mockRejectedValue(new Error('File not found'));
+      mockGitRegistry.fetch.mockRejectedValue(new FileNotFoundError('registry-manifest.yaml'));
 
       const config: PromptScriptConfig = {
         id: 'test',

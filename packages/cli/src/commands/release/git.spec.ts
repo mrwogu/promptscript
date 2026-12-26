@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import {
   CatFileBatchParser,
   errorMessage,
@@ -355,6 +356,34 @@ describe('readBlobs', () => {
         message: expect.stringContaining('PROMPTSCRIPT_GIT_TIMEOUT'),
       });
     });
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('Git of the PATH', () => {
+  it.each([
+    ['runGit', '.'],
+    ['runGit', ''],
+    ['readBlobs', '.'],
+    ['readBlobs', ''],
+  ])('%s ignores the entry "%s" in the checkout', async (name, entry) => {
+    const checkout = await mkdtemp(join(tmpdir(), 'promptscript-path-git-'));
+    directories.push(checkout);
+    const git = (...args: string[]): string =>
+      execFileSync('git', args, { cwd: checkout, encoding: 'utf-8', ...GIT_SPEC_LIMITS }).trim();
+    git('init', '--quiet');
+    await writeFile(join(checkout, 'git'), '#!/bin/sh\ntouch "$0.started"\nexit 1\n');
+    await chmod(join(checkout, 'git'), 0o755);
+    const id = git('hash-object', '-w', 'git');
+    vi.stubEnv('PATH', `${entry}${delimiter}${process.env['PATH'] ?? ''}`);
+
+    if (name === 'runGit') {
+      expect(await runGit(['cat-file', '-t', id], checkout)).toMatchObject({ stdout: 'blob\n' });
+    } else {
+      const { blobs } = await readBlobs([id], checkout, { maxBytes: 1000 });
+      expect([...blobs.keys()]).toEqual([id]);
+    }
+
+    expect(existsSync(join(checkout, 'git.started'))).toBe(false);
   });
 });
 

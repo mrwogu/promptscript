@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { withoutInjectedHeader } from './output-plan.js';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
@@ -119,6 +120,8 @@ export interface BuildCompilationDiffOptions {
   staleFiles?: readonly string[];
   /** A resource-only run, which compile gives no managed cleanup */
   partial?: boolean;
+  /** The configured header. The planned content holds it, and older versions wrote it into JSON hook files */
+  header?: string;
 }
 
 interface MarkerMetadata {
@@ -266,7 +269,8 @@ function outputIdentity(
  */
 export function getPlannedContent(
   output: FormatterOutput,
-  existingContent: string | undefined
+  existingContent: string | undefined,
+  header?: string
 ): { content: string; safelyWritable: boolean } {
   if (existingContent === undefined) {
     return { content: output.content, safelyWritable: true };
@@ -282,8 +286,11 @@ export function getPlannedContent(
         : mergePromptScriptCodexConfig(prunedCodexConfig.content, output.content);
   const mergedHookContent = existingHookOutputOwned
     ? undefined
-    : (mergePromptScriptHookOutput(output.path, existingContent, output.content) ??
-      migratedCodexContent);
+    : (mergePromptScriptHookOutput(
+        output.path,
+        withoutInjectedHeader(output.path, existingContent, header),
+        output.content
+      ) ?? migratedCodexContent);
 
   return {
     content: mergedHookContent ?? output.content,
@@ -454,7 +461,10 @@ export function getOutdatedChanges(report: CompilationDiffReport): CompilationDi
  * entries of a replaced source for proof of ownership.
  */
 export async function createDiffOwnershipCheck(
-  options: Pick<BuildCompilationDiffOptions, 'outputs' | 'skillSources' | 'keepsManifest'>,
+  options: Pick<
+    BuildCompilationDiffOptions,
+    'outputs' | 'skillSources' | 'keepsManifest' | 'markers' | 'header'
+  >,
   outputRoot: string,
   manifest: GeneratedManifest | undefined
 ): Promise<(path: string, content: string) => boolean> {
@@ -463,7 +473,8 @@ export async function createDiffOwnershipCheck(
     options.outputs,
     outputRoot,
     manifest && (await withoutReplacedSources(manifest, sources, outputRoot)),
-    options.keepsManifest
+    options.keepsManifest,
+    options
   );
 }
 
@@ -518,7 +529,7 @@ export async function buildCompilationDiff(
         });
       }
 
-      const planned = getPlannedContent(output, existingContent);
+      const planned = getPlannedContent(output, existingContent, options.header);
       const modeChanged = isExecutableBitDrift(output.mode, outputPath);
       const contentMatches =
         existingContent !== undefined &&
@@ -577,6 +588,7 @@ export async function buildCompilationDiff(
       outputRoot,
       dryRun: true,
       omittedDirectories: options.omittedDirectories,
+      header: options.header,
     });
     for (const removedPath of cleanup.removed) {
       // A file can disappear between the read-only cleanup scan and report.
@@ -606,8 +618,10 @@ export async function buildCompilationDiff(
         // A file can disappear between the read-only cleanup scan and report.
       }
       const prunedHooks =
-        removePromptScriptOwnedHooks(rewrittenPath, existingContent) ??
-        removePromptScriptOwnedCodexHooks(rewrittenPath, existingContent);
+        removePromptScriptOwnedHooks(
+          rewrittenPath,
+          withoutInjectedHeader(rewrittenPath, existingContent, options.header)
+        ) ?? removePromptScriptOwnedCodexHooks(rewrittenPath, existingContent);
       if (!prunedHooks || prunedHooks.empty) continue;
 
       const marker = parseMarkerMetadata(existingContent);

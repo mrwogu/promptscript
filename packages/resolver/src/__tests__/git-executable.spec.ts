@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ResolveError } from '@promptscript/core';
-import { getGitCommand, resolveWindowsGit } from '../git-executable.js';
+import { getGitCommand, resolveWindowsGit, resolveWindowsProgram } from '../git-executable.js';
 
 /** Windows paths that `statSync` reports as files; every other path is missing. */
 const installed = vi.hoisted(() => new Set<string>());
@@ -53,6 +53,32 @@ describe('resolveWindowsGit', () => {
     expect(resolveWindowsGit('.;cmd;D:\\tools', exists)).toBe('D:\\tools\\git.com');
     expect(resolveWindowsGit('.;cmd', () => true)).toBeUndefined();
     expect(resolveWindowsGit(undefined, exists)).toBeUndefined();
+  });
+});
+
+describe('resolveWindowsProgram', () => {
+  const files = new Set([
+    'less.exe',
+    'bin\\less.exe',
+    'C:\\Tools\\less.exe',
+    'C:\\Tools\\more.com',
+  ]);
+  const find = (name: string, path?: string): string | undefined =>
+    resolveWindowsProgram(name, path, (file) => files.has(file));
+
+  it.each([
+    ['less', 'C:\\Tools\\less.exe'],
+    ['less.exe', 'C:\\Tools\\less.exe'],
+    ['more', 'C:\\Tools\\more.com'],
+    ['less.cmd', undefined],
+    ['most', undefined],
+  ])('looks for %s in the absolute PATH entries', (name, expected) => {
+    expect(find(name, '.;bin;C:\\Tools')).toBe(expected);
+  });
+
+  it('finds nothing without an absolute PATH entry', () => {
+    expect(find('less', '.;bin;')).toBeUndefined();
+    expect(find('less')).toBeUndefined();
   });
 });
 

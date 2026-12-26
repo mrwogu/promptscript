@@ -139,7 +139,7 @@ keep the shared fields:
   builder: {
     description: "Build features end to end"
     tools: ["Read", "Grep", "Glob", "Create", "Edit", "Execute"]
-    model: "gpt-5.3-codex"
+    model: "gpt-6.2-sol"
     targets: {
       claude: {
         tools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"]
@@ -152,7 +152,7 @@ keep the shared fields:
 ```
 
 <!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH34NTlNeQKteACM3aClqMMrg4Kk4RmoINCwINhSQACE6qBkwGGw3agNOGSx5GbyWhWZmKDgw5AiAJXHvEDpwkABxKbQIg4ijqGZq88OAYSnsGDuIgFFxE1eQN8IYRjcHAiAF04sESMwpFB+upugBaACsFAAzHCWFJCIsWiJqOphOsKmCWowoBg3FImkSlnNVgTNiAdhJvicYGd9ocrjdvgB1TpA9nvT5Yb4DDBwHAgqktCFQ-pyVisYRYpaFKrBVVLFjsMr9ACS0RgWiwChwdkYOAwrDxYk8vGoHhNdg4cFMFCxqvyIHywIYZWojnwRFI5BgVFo+xAADcYLReqx8KkvUA" target="_blank" rel="noopener noreferrer">
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH34NTlNeQKteACM3aClqMMrg4Kk4RmoINCwINhSQACE6qBkwGGw3agNOGSx5GbyWhWZmKDgw5AiAJXHvEDpwkABxKbQIg4ijqGZq88OAYSnsGDuIgFFxE1eQN8IYRjcHAiAF04sESMwpFB+upugBaLIAJjhcigixaImo6mE6wqYJajCgGDcUia+KWc1WuM2IB2Em+JxgZ32hyuN2+AHVOkCWe9PlhvgMMHAcCDyS0IVD+nJWKxhOiloUqsElUsWOwyv0AJLRGBaLAKHB2Rg4DCsbFiTy8ageQ12DhwUwUdFK-IgfLAhhlaiOfBEUjkGBUWj7EAANxgtF6rHwqXdQA" target="_blank" rel="noopener noreferrer">
   <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
 </a>
 <!-- playground-link-end -->
@@ -240,7 +240,7 @@ below cannot drift from what formatters actually emit:
 GitHub transformation examples: `tools` maps PromptScript and Claude Code tool
 names to Copilot aliases (`Grep` and `Glob` both become `search`), and `model`
 uses Copilot model names (`sonnet` becomes the newest Sonnet release, such as
-`Claude Sonnet 5.5`). Other targets keep the `model` field name but also get
+`Claude Sonnet 5.6`). Other targets keep the `model` field name but also get
 their native model names, see [Models](#models).
 Codex transformation examples: `content` becomes `developer_instructions`,
 `reasoningEffort` becomes `model_reasoning_effort`, and `skills` becomes the
@@ -292,7 +292,7 @@ written and tested for, PS041 also reports agents pinned to other models:
 
 ```yaml
 models:
-  supported: [opus, sonnet, gpt-5.3-codex]
+  supported: [opus, sonnet, gpt-6.2-sol]
 ```
 
 The [Model Catalog](../reference/models.md) lists every built-in model, the

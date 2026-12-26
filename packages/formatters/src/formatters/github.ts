@@ -12,6 +12,11 @@ import {
   extractMcpServers,
   serializeMcpServersToJsonString,
   serializeMcpServersToYamlInline,
+  parseAgentMcpEntries,
+  isInlineServerMap,
+  narrowServer,
+  hasToolPattern,
+  MCP_ENV_REFERENCES,
 } from '../mcp-helpers.js';
 import {
   extractHooks,
@@ -23,6 +28,7 @@ import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.
 import {
   appendAgentCapabilityWarnings,
   getAgentMcpCapabilityWarnings,
+  type AgentMcpServers,
 } from '../agent-capability-warnings.js';
 import { appendModelCompatibilityWarnings, toTargetModel } from '../model-mapping.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
@@ -93,6 +99,8 @@ interface SkillConfig {
   name: string;
   /** Description */
   description: string;
+  /** Whether the user can invoke the skill */
+  userInvocable?: boolean;
   /** Whether to disable model invocation */
   disableModelInvocation?: boolean;
   /** Optional argument hint */
@@ -131,6 +139,9 @@ interface GitHubAgentConfig {
   handoffs?: GitHubHandoff[];
   /** MCP server definitions (inline in frontmatter) */
   mcpServers?: McpServerDefinition[];
+  /** MCP entries and fields which the file leaves out */
+  omittedMcp: NonNullable<AgentMcpServers['omitted']>;
+  droppedMcp: NonNullable<AgentMcpServers['dropped']>;
 }
 
 /**
@@ -179,6 +190,64 @@ const TOOL_NAME_MAPPING: Record<string, string> = {
 
 function toCopilotTool(tool: string): string {
   return Object.hasOwn(TOOL_NAME_MAPPING, tool) ? TOOL_NAME_MAPPING[tool]! : tool.toLowerCase();
+}
+
+/**
+ * The servers of one agent file. An entry which names a top-level server
+ * narrows it. The file has no list of disabled tools, so such a list is taken
+ * from `tools` or the server is left out.
+ */
+function agentMcpServers(
+  mcpServers: Value | undefined,
+  available: readonly McpServerDefinition[]
+): {
+  mcpServers: McpServerDefinition[];
+  omittedMcp: NonNullable<AgentMcpServers['omitted']>;
+  droppedMcp: NonNullable<AgentMcpServers['dropped']>;
+} {
+  const entries = parseAgentMcpEntries(mcpServers).filter((entry) => !entry.unknownTransport);
+  const named = new Map(
+    entries.filter((entry) => !entry.server).map((entry) => [entry.name, entry.limits])
+  );
+  const candidates = [
+    ...available.flatMap((server) => {
+      const limits = named.get(server.name);
+      if (!limits) return [];
+      return [{ server: narrowServer(server, limits), limited: limits.disabledTools }];
+    }),
+    ...entries.flatMap(({ server }) => (server ? [{ server, limited: server.disabledTools }] : [])),
+  ];
+  const unresolved = isInlineServerMap(mcpServers)
+    ? [...named.keys()].filter((name) => !available.some((server) => server.name === name))
+    : [];
+  const omittedMcp: { server: string; field?: string; limit?: string }[] = [
+    ...unresolved.map((server) => ({ server })),
+    ...entries.flatMap(({ name, otherKeys }) =>
+      otherKeys.map((field) => ({ server: name, field }))
+    ),
+  ];
+
+  const written = candidates.flatMap(({ server }) => {
+    const { enabledTools, disabledTools = [] } = server;
+    if (disabledTools.length === 0 || server.disabled) return [server];
+    // A pattern on either side cannot be taken from a list of names
+    const patterns = hasToolPattern(disabledTools) || hasToolPattern(enabledTools);
+    if (enabledTools && !patterns) {
+      const allowed = enabledTools.filter((tool) => !disabledTools.includes(tool));
+      return [{ ...server, enabledTools: allowed, disabledTools: undefined }];
+    }
+    omittedMcp.push({ server: server.name, limit: 'disabledTools' });
+    return [];
+  });
+  const droppedMcp = written.flatMap(({ name, enabledTools }) => {
+    const { enabledTools: own = [], disabledTools: denied = [] } = named.get(name) ?? {};
+    const lost = own.filter((tool) => !enabledTools?.includes(tool));
+    return [
+      { server: name, tools: lost.filter((tool) => !denied.includes(tool)) },
+      { server: name, tools: lost.filter((tool) => denied.includes(tool)), deniedByEntry: true },
+    ].filter(({ tools }) => tools.length > 0);
+  });
+  return { mcpServers: written, omittedMcp, droppedMcp };
 }
 
 /**
@@ -382,7 +451,12 @@ export class GitHubFormatter extends BaseFormatter {
     }
     const mcpWarnings = getAgentMcpCapabilityWarnings(
       ast,
-      customAgents.map(({ name, mcpServers = [] }) => ({ agentName: name, servers: mcpServers })),
+      customAgents.map(({ name, mcpServers = [], omittedMcp, droppedMcp }) => ({
+        agentName: name,
+        servers: mcpServers,
+        omitted: omittedMcp,
+        dropped: droppedMcp,
+      })),
       this.name,
       ['disabled', 'disabledTools', 'timeoutMs', 'headers']
     );
@@ -402,7 +476,10 @@ export class GitHubFormatter extends BaseFormatter {
       if (servers.length > 0) {
         additionalFiles.push({
           path: '.vscode/mcp.json',
-          content: serializeMcpServersToJsonString(servers, { wrapperKey: 'servers' }),
+          content: serializeMcpServersToJsonString(servers, {
+            wrapperKey: 'servers',
+            envReference: MCP_ENV_REFERENCES[this.name],
+          }),
         });
       }
     }
@@ -682,6 +759,7 @@ export class GitHubFormatter extends BaseFormatter {
         skills.push({
           name,
           description: obj['description'] ? this.descriptionText(obj['description']) : name,
+          userInvocable: obj['userInvocable'] !== false,
           disableModelInvocation: obj['disableModelInvocation'] === true,
           argumentHint: obj['argumentHint'] ? this.valueToString(obj['argumentHint']) : undefined,
           content: obj['content'] ? this.valueToString(obj['content']) : '',
@@ -719,6 +797,9 @@ export class GitHubFormatter extends BaseFormatter {
         `name: ${this.yamlPlain(config.name)}`,
         `description: ${this.yamlPreferredQuoted(config.description)}`
       );
+      if (config.userInvocable === false) {
+        lines.push('user-invocable: false');
+      }
       if (config.disableModelInvocation) {
         lines.push('disable-model-invocation: true');
       }
@@ -869,8 +950,10 @@ export class GitHubFormatter extends BaseFormatter {
       ...handoff,
       agent: this.getNativeAgentName(ast, handoff.agent),
     }));
-    const mcpServerNames = nameList(obj['mcpServers']);
-    const mcpServers = availableMcpServers.filter((server) => mcpServerNames.includes(server.name));
+    const { mcpServers, omittedMcp, droppedMcp } = agentMcpServers(
+      obj['mcpServers'],
+      availableMcpServers
+    );
     return {
       name: nativeName,
       description,
@@ -879,6 +962,8 @@ export class GitHubFormatter extends BaseFormatter {
       specModel: this.copilotModel(obj['specModel'], options),
       handoffs: handoffs.length > 0 ? handoffs : undefined,
       mcpServers: mcpServers.length > 0 ? mcpServers : undefined,
+      omittedMcp,
+      droppedMcp,
       content: obj['content'] ? this.valueToString(obj['content']) : '',
     };
   }
@@ -991,7 +1076,10 @@ export class GitHubFormatter extends BaseFormatter {
     }
 
     // Render MCP servers inline in frontmatter (GitHub Copilot format)
-    const mcpServers = config.mcpServers?.filter((server) => !server.disabled) ?? [];
+    // Copilot requires `tools` for each server
+    const mcpServers = (config.mcpServers ?? [])
+      .filter((server) => !server.disabled)
+      .map((server) => ({ ...server, enabledTools: server.enabledTools ?? ['*'] }));
     if (mcpServers.length > 0) {
       lines.push('mcp-servers:', serializeMcpServersToYamlInline(mcpServers, '  '));
     }
@@ -1482,7 +1570,7 @@ export class GitHubFormatter extends BaseFormatter {
   }
 
   private formatRestriction(text: string): string {
-    const formatted = text.replace(/^Never\s+/i, "Don't ");
+    const formatted = text.replace(/^Never[ \t]+/i, "Don't ");
 
     return formatted;
   }
