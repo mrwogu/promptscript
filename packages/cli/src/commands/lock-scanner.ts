@@ -5,6 +5,7 @@ import { parse } from '@promptscript/parser';
 import {
   detectContentType,
   FileLoader,
+  isInsideCachePath,
   parseRegistryMarker,
   redactRepoUrl,
   redactUrl,
@@ -51,6 +52,8 @@ export interface ScanOptions {
   deduplicate?: boolean;
   /** Include source file and line metadata in results */
   includeLocations?: boolean;
+  /** Files below this folder are not scanned */
+  skipFolder?: string;
 }
 
 /**
@@ -62,7 +65,8 @@ export interface ScanOptions {
  * imports (e.g. `@company/guards` when a registries config is provided).
  *
  * The scanner does NOT recurse into remote imports — only local files are
- * followed.
+ * followed. `prs lock` pins the imports of registry files while it resolves
+ * the references.
  *
  * @param entryPath - Absolute path to the entry `.prs` file
  * @param options - Scan options (localPath, registries)
@@ -113,6 +117,7 @@ export async function collectRemoteImports(
   }
 
   async function scanLocalReference(resolved: string): Promise<void> {
+    if (options.skipFolder && isInsideCachePath(resolved, options.skipFolder)) return;
     if (!resolved.endsWith('.prs') && !resolved.endsWith('.md')) {
       return;
     }

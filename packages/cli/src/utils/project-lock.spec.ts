@@ -101,11 +101,12 @@ describe('acquireProjectLock', () => {
 
   it('breaks a lock whose process is gone', async () => {
     const path = await lockPath();
-    await writeFile(path, metadata(DEAD_PID, Date.now(), 'dead'));
+    // A random UUID can hold a short word of hex letters
+    await writeFile(path, metadata(DEAD_PID, Date.now(), 'gone-process'));
 
     const lock = await acquireProjectLock(path, BUSY);
 
-    expect(await readFile(path, 'utf8')).not.toContain('dead');
+    expect(await readFile(path, 'utf8')).not.toContain('gone-process');
     await lock.release();
   });
 

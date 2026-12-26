@@ -1,3 +1,4 @@
+import { isValidVersion } from '@promptscript/core';
 import type { ValidationRule } from '../types.js';
 
 /**
@@ -7,37 +8,7 @@ import type { ValidationRule } from '../types.js';
  * @internal
  */
 export function isValidSemver(version: string): boolean {
-  if (!version) {
-    return false;
-  }
-
-  // Split into main version and prerelease/build parts
-  const parts = version.split(/[-+]/);
-  const mainVersion = parts[0];
-
-  if (!mainVersion) {
-    return false;
-  }
-
-  // Check main version format (MAJOR.MINOR.PATCH)
-  const versionParts = mainVersion.split('.');
-  if (versionParts.length !== 3) {
-    return false;
-  }
-
-  // Each part must be a non-negative integer
-  for (const part of versionParts) {
-    // Must be all digits
-    if (!/^\d+$/.test(part)) {
-      return false;
-    }
-    // No leading zeros (except for 0 itself)
-    if (part.length > 1 && part.startsWith('0')) {
-      return false;
-    }
-  }
-
-  return true;
+  return isValidVersion(version);
 }
 
 /**
