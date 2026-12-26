@@ -4,17 +4,17 @@ export interface LineDiffEntry {
 }
 
 /**
- * Line-level diff based on the longest common subsequence.
- *
- * Comparing lines by index reports every line below an inserted line as
- * changed, because all following lines shift by one. Matching lines by
- * content instead keeps unchanged lines out of the diff wherever they moved.
- *
- * Only added/removed lines are returned; unchanged lines are omitted.
+ * Upper bound on the Myers edit distance we search for. Sparse edits in a
+ * long file have a small distance and stay exact; a wholesale rewrite of a
+ * long file would need a quadratic trace, so past this bound we fall back to
+ * reporting the whole changed region as removed then added.
  */
-export function diffLines(existingLines: string[], newLines: string[]): LineDiffEntry[] {
-  // Trim the common prefix/suffix first so the LCS table only covers the
-  // region that actually changed.
+const MAX_EDIT_DISTANCE = 2000;
+
+function trimCommon(
+  existingLines: string[],
+  newLines: string[]
+): { existing: string[]; added: string[] } {
   let start = 0;
   while (
     start < existingLines.length &&
@@ -33,45 +33,98 @@ export function diffLines(existingLines: string[], newLines: string[]): LineDiff
     existingEnd--;
     newEnd--;
   }
+  return {
+    existing: existingLines.slice(start, existingEnd),
+    added: newLines.slice(start, newEnd),
+  };
+}
 
-  const existing = existingLines.slice(start, existingEnd);
-  const added = newLines.slice(start, newEnd);
-
-  // lengths[i][j] = LCS length of existing[i:] and added[j:].
-  const lengths: Uint32Array[] = Array.from(
-    { length: existing.length + 1 },
-    () => new Uint32Array(added.length + 1)
-  );
-  for (let i = existing.length - 1; i >= 0; i--) {
-    for (let j = added.length - 1; j >= 0; j--) {
-      lengths[i][j] =
-        existing[i] === added[j]
-          ? lengths[i + 1][j + 1] + 1
-          : Math.max(lengths[i + 1][j], lengths[i][j + 1]);
+/**
+ * Myers O(ND) search. Returns the V-array trace (trace[d] holds x values for
+ * k = -d..d) and the edit distance, or null when the distance exceeds
+ * MAX_EDIT_DISTANCE. Memory is O(D^2) in the edit distance D, not O(N*M) in
+ * the file sizes, so sparse edits in long files stay cheap.
+ */
+function myersTrace(
+  existing: string[],
+  added: string[]
+): { trace: Int32Array[]; distance: number } | null {
+  const max = existing.length + added.length;
+  const offset = max;
+  const v = new Int32Array(2 * max + 1);
+  v[offset + 1] = 0;
+  const trace: Int32Array[] = [];
+  for (let d = 0; d <= Math.min(max, MAX_EDIT_DISTANCE); d++) {
+    trace.push(v.slice(offset - d, offset + d + 1));
+    for (let k = -d; k <= d; k += 2) {
+      let x: number;
+      if (k === -d || (k !== d && (v[offset + k - 1] ?? 0) < (v[offset + k + 1] ?? 0))) {
+        x = v[offset + k + 1] ?? 0;
+      } else {
+        x = (v[offset + k - 1] ?? 0) + 1;
+      }
+      let y = x - k;
+      while (x < existing.length && y < added.length && existing[x] === added[y]) {
+        x++;
+        y++;
+      }
+      v[offset + k] = x;
+      if (x >= existing.length && y >= added.length) {
+        return { trace, distance: d };
+      }
     }
   }
+  return null;
+}
 
+function backtrack(
+  existing: string[],
+  added: string[],
+  trace: Int32Array[],
+  distance: number
+): LineDiffEntry[] {
   const entries: LineDiffEntry[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < existing.length && j < added.length) {
-    if (existing[i] === added[j]) {
-      i++;
-      j++;
-    } else if (lengths[i + 1][j] >= lengths[i][j + 1]) {
-      // Prefer removals first so a replaced line reads as "- old" then "+ new".
-      entries.push({ kind: 'removed', line: existing[i] });
-      i++;
+  let x = existing.length;
+  let y = added.length;
+  for (let d = distance; d > 0; d--) {
+    const v = trace[d] ?? new Int32Array(0);
+    const at = (k: number): number => v[k + d] ?? 0;
+    const k = x - y;
+    const prevK = k === -d || (k !== d && at(k - 1) < at(k + 1)) ? k + 1 : k - 1;
+    const prevX = at(prevK);
+    const prevY = prevX - prevK;
+    while (x > prevX && y > prevY) {
+      x--;
+      y--;
+    }
+    if (x === prevX) {
+      entries.push({ kind: 'added', line: added[y - 1] ?? '' });
+      y--;
     } else {
-      entries.push({ kind: 'added', line: added[j] });
-      j++;
+      entries.push({ kind: 'removed', line: existing[x - 1] ?? '' });
+      x--;
     }
   }
-  for (; i < existing.length; i++) {
-    entries.push({ kind: 'removed', line: existing[i] });
+  return entries.reverse();
+}
+
+/**
+ * Line-level diff matching lines by content.
+ *
+ * Comparing lines by index reports every line below an inserted line as
+ * changed, because all following lines shift by one. Matching lines by
+ * content instead keeps unchanged lines out of the diff wherever they moved.
+ *
+ * Only added/removed lines are returned; unchanged lines are omitted.
+ */
+export function diffLines(existingLines: string[], newLines: string[]): LineDiffEntry[] {
+  const { existing, added } = trimCommon(existingLines, newLines);
+  const result = myersTrace(existing, added);
+  if (result === null) {
+    return [
+      ...existing.map((line): LineDiffEntry => ({ kind: 'removed', line })),
+      ...added.map((line): LineDiffEntry => ({ kind: 'added', line })),
+    ];
   }
-  for (; j < added.length; j++) {
-    entries.push({ kind: 'added', line: added[j] });
-  }
-  return entries;
+  return backtrack(existing, added, result.trace, result.distance);
 }

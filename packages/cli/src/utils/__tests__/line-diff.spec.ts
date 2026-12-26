@@ -42,6 +42,18 @@ describe('diffLines', () => {
     expect(diffLines([], [])).toEqual([]);
   });
 
+  it('reports only sparse edits in a long file', () => {
+    const existing = Array.from({ length: 5000 }, (_, i) => `line ${i}`);
+    const added = [...existing];
+    added.splice(10, 0, 'inserted near the top');
+    added.splice(4990, 1, 'changed near the bottom');
+    expect(diffLines(existing, added)).toEqual([
+      { kind: 'added', line: 'inserted near the top' },
+      { kind: 'removed', line: 'line 4989' },
+      { kind: 'added', line: 'changed near the bottom' },
+    ]);
+  });
+
   it('keeps repeated lines matched by position in the sequence', () => {
     expect(diffLines(['x', 'a', 'x'], ['x', 'x', 'a', 'x'])).toEqual([
       { kind: 'added', line: 'x' },
