@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { compileCommand } from '../commands/compile.js';
 import { LogLevel, setContext } from '../output/console.js';
 
@@ -115,7 +116,7 @@ describe('compile with a settings file of the user', () => {
     const notes = (): string[] =>
       vi
         .mocked(console.log)
-        .mock.calls.map((call) => String(call[0]))
+        .mock.calls.map((call) => stripVTControlCharacters(String(call[0])))
         .filter((line) => line.includes(' of .claude/settings.json which '));
 
     afterEach(() => setContext({ logLevel: LogLevel.Normal }));
@@ -270,7 +271,7 @@ describe('compile with a settings file of the user', () => {
       await compileCommand({ cwd: directory, strict: true });
 
       expect(notes()).toHaveLength(1);
-      expect(notes()[0]).toMatch(/: A, B(?:\[31m)?, C and 2 more/);
+      expect(notes()[0]).toMatch(/: A, B\[31m, C and 2 more/);
       expect(process.exitCode).toBeUndefined();
     });
 
