@@ -82,7 +82,7 @@ function wanted(type: TokenType): string {
 export function visible(text: string): string {
   return text.replace(
     /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,
-    (character) => `\\u${character.codePointAt(0)!.toString(16).padStart(4, '0')}`
+    (character) => String.raw`\u` + character.codePointAt(0)!.toString(16).padStart(4, '0')
   );
 }
 
@@ -168,7 +168,7 @@ function missingBlockStart(tokens: readonly IToken[], at: number): string | unde
 }
 
 /** Tokens which an "@" can be glued to when both are meant as one value. */
-const WORDS = [Identifier, NumberLiteral, StringLiteral];
+const WORDS = new Set<TokenType>([Identifier, NumberLiteral, StringLiteral]);
 
 const PATHS = new Set<TokenType>([PathReference, RelativePath, UrlPath, SshPath]);
 
@@ -197,7 +197,7 @@ function describeAt(at: IToken, index: number, { tokens, open }: TokenPlaces): s
   const [before, next] = [tokens[index - 1], tokens[index + 1]];
   if (!before || next?.tokenType === Use) return undefined;
   const sameLine = before.endLine === at.startLine;
-  const glued = before.endOffset! + 1 === at.startOffset && WORDS.includes(before.tokenType);
+  const glued = before.endOffset! + 1 === at.startOffset && WORDS.has(before.tokenType);
   if (glued || (sameLine && before.tokenType === Colon)) return 'A value with "@" needs quotes.';
   const brace = open[index];
   // Only a block which starts its line shows that the one before was not closed
@@ -247,7 +247,7 @@ export interface ParseErrorText {
 /** The closers of the places where items are separated by commas. */
 const SEPARATED = [RBracket, RParen];
 
-const VALUE_STARTS = [
+const VALUE_STARTS = new Set<TokenType>([
   StringLiteral,
   NumberLiteral,
   EnvVar,
@@ -264,7 +264,7 @@ const VALUE_STARTS = [
   NumberType,
   BooleanType,
   TemplateOpen,
-];
+]);
 
 /** Whether a further item of the list or the parameters starts at `at`. */
 function startsItem(places: TokenPlaces, at: number): boolean {
@@ -273,18 +273,19 @@ function startsItem(places: TokenPlaces, at: number): boolean {
   if (!token || !open) return false;
   const named = places.tokens[at + 1]?.tokenType === Colon;
   // "name:" in a list is the next field, so there the "]" is what is missing
-  if (open.tokenType === LBracket) return !named && VALUE_STARTS.includes(token.tokenType);
+  if (open.tokenType === LBracket) return !named && VALUE_STARTS.has(token.tokenType);
   const inEnum = places.tokens[places.index.get(open)! - 1]?.tokenType === Enum;
-  return inEnum ? token.tokenType === StringLiteral : named && token.tokenType === Identifier;
+  if (inEnum) return token.tokenType === StringLiteral;
+  return named && token.tokenType === Identifier;
 }
 
 /** The place of the token where the parser missed a "," or the closer. */
 function commaPlace(error: IRecognitionException, places: TokenPlaces): number | undefined {
-  const closer = SEPARATED.find((type) =>
+  const missed = SEPARATED.some((type) =>
     error.message.startsWith(`Expected ${wanted(type)} but found`)
   );
   const at = places.index.get(error.token);
-  return closer && at && startsItem(places, at) ? at : undefined;
+  return missed && at && startsItem(places, at) ? at : undefined;
 }
 
 /** The text for a "," which is missing before the token at `at`. */
