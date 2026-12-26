@@ -8,7 +8,9 @@
  * ship weak titles ("core/src") and no meta description at all (issue #475).
  *
  * Runs as the second half of `pnpm docs:generate` (after typedoc) so the
- * tree is left in its desired state. Idempotent: a previously injected
+ * tree is left in its desired state. Every page also gets `pagefind: false`,
+ * so the site search shows the user docs and not over a thousand symbols.
+ * Idempotent: a previously injected
  * frontmatter block is stripped before the current one is written.
  *
  * Usage:
@@ -270,7 +272,7 @@ function stripFrontmatter(content: string): string {
 
 function renderFrontmatter(meta: PageMeta): string {
   // JSON.stringify output is a valid double-quoted YAML scalar
-  return `---\ntitle: ${JSON.stringify(meta.title)}\ndescription: ${JSON.stringify(meta.description)}\n---\n`;
+  return `---\ntitle: ${JSON.stringify(meta.title)}\ndescription: ${JSON.stringify(meta.description)}\npagefind: false\n---\n`;
 }
 
 const files = collectMarkdownFiles(API_ROOT).sort((a, b) => a.localeCompare(b));

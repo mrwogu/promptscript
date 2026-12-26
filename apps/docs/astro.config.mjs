@@ -90,6 +90,8 @@ export default defineConfig({
   integrations: [
     // Starlight skips its own sitemap when this one is present.
     sitemap({
+      // The API symbol pages stay reachable from their package pages.
+      filter: (page) => !/\/api-reference\/[^/]+\/src\/./.test(new URL(page).pathname),
       serialize(item) {
         const lastmod = lastModified.get(new URL(item.url).pathname);
         return lastmod ? { ...item, lastmod } : item;
