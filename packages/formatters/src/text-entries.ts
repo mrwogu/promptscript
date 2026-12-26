@@ -5,8 +5,9 @@ import {
   removeFencedColumns,
   widthOf,
 } from '@promptscript/core';
-import { createIndentCleaner, fenceMarker, type TextLine } from './code-fences.js';
+import { createIndentCleaner, fenceMarker, isListLine, type TextLine } from './code-fences.js';
 import { stripListMarker } from './list-item.js';
+import { blockText } from './node-text.js';
 
 interface SourceLine extends TextLine {
   /** Set on a line of a fence without a closer. It is an entry of its own and takes no lines. */
@@ -47,7 +48,8 @@ export function textEntries(
     if (kind === 'open') fence = { count, column: fenceColumnOf(line) };
     const columns = isInFence ? fence.count : count;
     const isCode = isInFence && kind === 'code';
-    target.lines.push(...blanks, removeFencedColumns(line, columns, fence.column, isCode));
+    for (const blank of blanks) target.lines.push(blank);
+    target.lines.push(removeFencedColumns(line, columns, fence.column, isCode));
   };
 
   const start = (line: SourceLine, head: string): TextEntry => {
@@ -67,12 +69,32 @@ export function textEntries(
     }
     const head = readLine(line.text.trim());
     // A line of text which is no entry ends the one above
-    if (line.kind === 'text' && !head) entry = undefined;
-    else if (entry && belongsTo(entry, line)) add(entry, line);
-    else entry = start(line, head);
+    const isPart = line.kind !== 'text' || head !== '';
+    if (isPart && entry && belongsTo(entry, line)) add(entry, line);
+    else entry = head ? start(line, head) : undefined;
     blanks = [];
   }
   return entries.map(({ lines }) => lines.join('\n'));
+}
+
+/**
+ * The values of a text which has one on each line. Code is no list of values, so a
+ * fence stays with the value above. A text which starts with code is one value, and
+ * so is a list with other markers than dashes when it has a fence.
+ */
+export function textValues(text: string): string[] {
+  const lines = readLines(text);
+  if (lines.find((line) => line.text)?.indented) return [blockText(text)];
+  if (lines.some((line) => line.kind !== 'text')) {
+    return lines.some(isOtherItem) ? [blockText(text)] : textEntries(text);
+  }
+  return lines.map((line) => stripListMarker(line.text.trim())).filter((line) => line.length > 0);
+}
+
+/** Whether a line is an item of a list which keeps its marker, such as `1. a`. */
+function isOtherItem({ kind, text }: SourceLine): boolean {
+  const line = text.trim();
+  return (kind === 'text' || kind === 'open') && isListLine(line) && stripListMarker(line) === line;
 }
 
 /** The lines of a text. A fence without a closer is none, so its lines are text at the margin. */

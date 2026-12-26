@@ -66,12 +66,12 @@ describe('codex agent TOML', () => {
   it('prints the text blocks of an MCP server as strings', () => {
     const output = codex({
       mcpServers: {
-        files: { url: block('https://x.y'), env: { TOKEN: block('T') }, args: [block('-y')] },
+        files: { command: block('run'), env: { TOKEN: block('T') }, args: [block('-y')] },
         named: block('text'),
       },
     });
 
-    expect(output).toContain('url = "https://x.y"');
+    expect(output).toContain('command = "run"');
     expect(output).toContain('env = { TOKEN = "T" }');
     expect(output).toContain('args = ["-y"]');
     expect(output).not.toContain('named');

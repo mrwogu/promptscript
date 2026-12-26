@@ -25,6 +25,7 @@ import {
   ResolveError,
   skillContentParts,
   skillPhaseFields,
+  type SkillPhaseFields,
   bindParams,
   interpolateAST,
   type TemplateContext,
@@ -281,6 +282,7 @@ async function resolveInlineUse(
     allowedTools: skillDef.allowedTools,
     references: skillDef.references,
     requires: skillDef.requires,
+    equalDefinitions: skillDef.equalDefinitions,
     inputs: skillDef.inputs,
     outputs: skillDef.outputs,
     contextBlocks,
@@ -299,6 +301,7 @@ interface ExtractedSkillDef {
   allowedTools: string[];
   references: string[];
   requires: string[];
+  equalDefinitions?: NonNullable<SkillPhaseFields['equalDefinitions']>;
   inputs?: Record<string, Value>;
   outputs?: Record<string, Value>;
 }

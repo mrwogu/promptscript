@@ -1,5 +1,7 @@
 import { indentWidth } from '@promptscript/core';
 import { createLineTracker, isListLine } from './code-fences.js';
+import { mapOutsideCodeSpans } from './code-spans.js';
+import { mapParagraphs } from './paragraphs.js';
 
 /** The end of a line. Markdown takes a lone carriage return for one too, but the last one ends no line. */
 export const LINE_END = /\r?\n|\r(?!$)/;
@@ -13,6 +15,16 @@ const HEADING = /^#{1,6}(?:\s|$)/;
 const THEMATIC_BREAK = /^([-*_])(?:[ \t]*\1){2,}$/;
 const HEADING_UNDERLINE = /^(?:=+|-+)$/;
 const DELIMITER_CELL = /^:?-+:?$/;
+const FOOTNOTE = /^\[\^[^\]\s]+\]:\s/;
+/** The label of a link reference, and what is behind it. */
+const LINK_REFERENCE = /^\[((?:\\.|[^[\]\\])+)\]:(.*)$/;
+const LINK_TITLE = /^(?:"[^"]*"|'[^']*'|\([^()]*\))?$/;
+/** A target which is one without a doubt: a scheme, a path or `<...>`. */
+const LINK_TARGET = /^(?:[a-z][a-z\d+.-]+:\/\/\S|mailto:\S|<[^<>]*>$|\.{0,2}\/)/i;
+/** A label in use: `[a]`, `[a][]` or the last part of `[text][a]`, but not `[a](url)` or `[a]:`. */
+const USED_LABEL = /(?<!\\)\[((?:\\.|[^[\]\\])+)\](?!\(|:|\[(?!\]))/g;
+/** The address of a link, in which brackets are no label. */
+const LINK_ADDRESS = /\]\([^()\n]*\)/g;
 /** The tags which open an HTML block of CommonMark, also below text. */
 const BLOCK_TAGS = new Set(
   (
@@ -39,6 +51,62 @@ function startsWithBlockTag(line: string): boolean {
 function opensHtml(line: string): boolean {
   if (startsWithBlockTag(line)) return true;
   return RAW_HTML.some(([open, close]) => open.test(line) && !close.test(line));
+}
+
+/** The label and the target of a line which Markdown reads as a link reference. */
+function linkReference(line: string): { label: string; target: string } | undefined {
+  const [, name = '', link = ''] = LINK_REFERENCE.exec(line) ?? [];
+  const label = name.trim();
+  const [target = ''] = /^(?:<[^<>]*>|\S+)/.exec(link.trim()) ?? [];
+  const title = link.trim().slice(target.length).trim();
+  return label && target && LINK_TITLE.test(title) ? { label, target } : undefined;
+}
+
+/** A label as Markdown compares it. */
+function labelKey(label: string): string {
+  return label.trim().replaceAll(/\s+/g, ' ').toLowerCase();
+}
+
+/** The labels which the text uses outside of code. None with HTML, where brackets are text. */
+function usedLabels(lines: readonly string[]): Set<string> {
+  const used = new Set<string>();
+  if (lines.some((line) => line.includes('<'))) return used;
+  const collect = (part: string): string => {
+    for (const [, label = ''] of part.replaceAll(LINK_ADDRESS, '](').matchAll(USED_LABEL)) {
+      used.add(labelKey(label));
+    }
+    return part;
+  };
+  mapParagraphs(lines, (paragraph) => mapOutsideCodeSpans(paragraph, collect));
+  return used;
+}
+
+/**
+ * Whether the text starts with a footnote or a link reference, which is only one below
+ * a blank line. Markdown does not show a link reference, so `[Version]: 1.2.3` is text
+ * unless its target is clearly a link or other text uses its label. One such line in the
+ * text is enough to leave all of it behind the label.
+ */
+function startsWithDefinition(lines: readonly string[]): boolean {
+  const first = String(lines[0]).trim();
+  if (FOOTNOTE.test(first)) return true;
+  if (linkReference(first) === undefined) return false;
+  const references = lines.flatMap((line) => linkReference(line.trim()) ?? []);
+  const unclear = references.filter(({ target }) => !LINK_TARGET.test(target));
+  if (unclear.length === 0) return true;
+  const labels = new Set(references.map(({ label }) => labelKey(label)));
+  // Of two with the same label, Markdown takes the first
+  if (labels.size < references.length) return false;
+  const used = usedLabels(lines.map((line) => (linkReference(line.trim()) ? '' : line)));
+  return unclear.every(({ label }) => used.has(labelKey(label)));
+}
+
+/** Whether the first line is text which Markdown would take for a link reference and not show. */
+export function isHiddenText(text: string): boolean {
+  const lines = text.split(LINE_END);
+  const [first = ''] = lines;
+  const isReference = indentWidth(first) < 4 && linkReference(first.trim()) !== undefined;
+  return isReference && !startsWithDefinition(lines);
 }
 
 /** Whether a line starts a block, also right below a line of text. */
@@ -97,10 +165,22 @@ export function ownLine(text: string): '\n' | '\n\n' | undefined {
     DASHES.test(first) ||
     EMPTY_ITEM.test(first) ||
     (isListLine(first) && LATER_NUMBER.test(first)) ||
+    startsWithDefinition(lines) ||
     startsTable(first, second);
   if (needsBlank) return '\n\n';
   if (interruptsText(first)) return '\n';
   return startsUnderlined(lines) ? '\n\n' : undefined;
+}
+
+/** Whether a text is one paragraph, so it can stand in a link or in inline code. */
+export function isParagraph(text: string): boolean {
+  const lines = text.split(LINE_END).map((line) => line.trim());
+  if (lines.length === 1) return true;
+  return (
+    ownLine(text) === undefined &&
+    lines.every((line) => line !== '' && !interruptsText(line)) &&
+    !lines.some((line, index) => startsTable(line, lines[index + 1] ?? ''))
+  );
 }
 
 /** A fence on one line. With more backticks behind it, the line is inline code. */
@@ -112,11 +192,14 @@ const LINK_DEFINITION = /^\[(?:\\.|[^\]\\])+\]:/;
 
 /**
  * A text of one line, as written on a line of its own below a block. It is no block behind
- * other text, so a mark at its start is escaped to stay text.
+ * other text, so a mark at its start is escaped to stay text. Of a text with more lines, only
+ * a line such as `[Version]: 1.2.3` is escaped, which Markdown would not show.
  */
 export function plainLine(text: string): string {
   const line = text.trim();
-  if (LINE_END.test(line)) return text;
+  // The lines below it are then a part of its paragraph, where no link reference can start
+  if (LINE_END.test(line))
+    return isHiddenText(text) ? text.replace(/^(\s*)\[/, String.raw`$1\[`) : text;
   if (ITEM_NUMBER.test(line)) return line.replace(ITEM_NUMBER, '$1\\');
   // The rest of a fence could open inline code or struck text, which ends in a later value
   if (OPEN_FENCE.test(line))
@@ -198,6 +281,9 @@ export function endsInBlock(text: string): boolean {
     /^(?:>|#{1,6}(?:\s|$))/.test(last) ||
     THEMATIC_BREAK.test(last) ||
     (paragraph.length > 1 && HEADING_UNDERLINE.test(last)) ||
+    FOOTNOTE.test(String(paragraph[0])) ||
+    (startsWithDefinition(paragraph) &&
+      paragraph.every((line) => linkReference(line) !== undefined)) ||
     endsRawHtml(lines, last) ||
     (start > 0 && LONE_TAG.test(String(paragraph[0]))) ||
     paragraph.some(
