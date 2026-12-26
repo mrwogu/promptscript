@@ -18,6 +18,8 @@
     "docs:generate:check": "typedoc && node --import @swc-node/register/esm-register scripts/add-api-frontmatter.mts && node --import @swc-node/register/esm-register scripts/add-api-frontmatter.mts --check",
     "playground:serve": "nx serve playground",
     "playground:links": "node --import @swc-node/register/esm-register scripts/add-playground-links.mts",
+    "docs:diagnostics": "node --import @swc-node/register/esm-register scripts/diagnostics.mts --write && npx prettier --write docs/reference/diagnostics.md",
+    "docs:diagnostics:check": "node --import @swc-node/register/esm-register scripts/diagnostics.mts --check",
     "docs:validate": "node --import @swc-node/register/esm-register scripts/validate-docs-examples.mts",
     "docs:validate:check": "node --import @swc-node/register/esm-register scripts/validate-docs-examples.mts --check",
     "docs:formatters": "node --import @swc-node/register/esm-register scripts/generate-formatter-docs.mts && npx prettier --write docs/reference/formatters/*.md",
