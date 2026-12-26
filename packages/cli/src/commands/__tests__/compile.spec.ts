@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { homedir } from 'node:os';
-import type { Logger, OutputPlan } from '@promptscript/core';
+import { PSError, type Logger, type OutputPlan } from '@promptscript/core';
 import type { CliServices } from '../../services.js';
 
 /**
@@ -2093,6 +2093,32 @@ describe('compile command - createCliLogger warn path', () => {
       vi.useRealTimers();
     }
   });
+
+  it('should print the code of an error in front of its message', async () => {
+    mockLoadConfig.mockResolvedValue({ targets: ['claude'] });
+    mockCompile.mockResolvedValue({
+      success: false,
+      outputs: new Map(),
+      stats: { totalTime: 10, resolveTime: 5, validateTime: 3, formatTime: 2 },
+      warnings: [],
+      errors: [{ name: 'ValidationError', code: 'PS020', message: 'Duplicate skill name "a"' }],
+    });
+
+    await compileCommand({ cwd: '/repo/promptscript' }, mockServices);
+
+    expect(mockError).toHaveBeenCalledWith('PS020: Duplicate skill name "a"');
+  });
+
+  it.each([{}, { allBuilds: true }])(
+    'should print the code of an error which stops the run with %o',
+    async (options) => {
+      mockLoadConfig.mockRejectedValue(new PSError('Bad config', 'PS3000'));
+
+      await compileCommand({ ...options, cwd: '/repo/promptscript' }, mockServices);
+
+      expect(mockError).toHaveBeenCalledWith('PS3000: Bad config');
+    }
+  );
 
   it('should apply watch filters and report rebuild failures', async () => {
     vi.useFakeTimers();

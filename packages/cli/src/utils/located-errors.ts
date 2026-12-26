@@ -2,6 +2,11 @@ import type { SourceLocation } from '@promptscript/core';
 import { ConsoleOutput } from '../output/console.js';
 import { printableWarning } from './resolver-warnings.js';
 
+const PS_CODE = /^PS\d{3,4}$/;
+
+/** The compiler sets this code on an error which has none. */
+const NO_CODE = 'PS0000';
+
 interface PrintErrorOptions {
   /** Text before the message. */
   readonly prefix?: string;
@@ -30,6 +35,14 @@ export function locationOf(error: unknown): SourceLocation | undefined {
   return isLocation(location) ? location : undefined;
 }
 
+/** The message of an error, with its code in front when it has one, as for a warning. */
+export function messageWithCode(error: unknown): string {
+  if (!isRecord(error) || typeof error['message'] !== 'string') return String(error);
+  const { code, message } = error;
+  const hasCode = typeof code === 'string' && PS_CODE.test(code) && code !== NO_CODE;
+  return hasCode ? `${code}: ${message}` : message;
+}
+
 /**
  * Print an error on stderr, and its place below it when the error has one. An
  * error which holds several errors is printed as these. A message and a path
@@ -42,9 +55,7 @@ export function printError(error: unknown, options: PrintErrorOptions = {}): voi
     return;
   }
   const { prefix = '', cleanText = String, cleanPath = cleanText } = options;
-  const message =
-    isRecord(error) && typeof error['message'] === 'string' ? error['message'] : String(error);
-  ConsoleOutput.error(printableWarning(`${prefix}${cleanText(message)}`));
+  ConsoleOutput.error(printableWarning(`${prefix}${cleanText(messageWithCode(error))}`));
 
   const location = locationOf(error);
   if (!location) return;

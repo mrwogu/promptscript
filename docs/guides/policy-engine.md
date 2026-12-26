@@ -358,15 +358,15 @@ $ prs validate
 ✖ Validation failed
 
 Errors (5):
-  ✗ [data-floor] Prompt "acme/refund-reply" has risk "medium", below "high" required for data class "pii"
+  ✗ PS030: [data-floor] Prompt "acme/refund-reply" has risk "medium", below "high" required for data class "pii"
     at .promptscript/project.prs:8:3
-  ✗ [governance-fields] Prompt "acme/refund-reply" has risk "high" but no reviewers
+  ✗ PS030: [governance-fields] Prompt "acme/refund-reply" has risk "high" but no reviewers
     at .promptscript/project.prs:8:3
-  ✗ [high-risk-models] Prompt "acme/refund-reply" uses "claude-sonnet-5-5", which is not allowed at risk "high"
+  ✗ PS030: [high-risk-models] Prompt "acme/refund-reply" uses "claude-sonnet-5-5", which is not allowed at risk "high"
     at .promptscript/project.prs:8:3
-  ✗ [payments-content] Prompt "acme/refund-reply": suspicious-urls: Insecure HTTP URL detected: http://acme.example/refunds in the system message
+  ✗ PS030: [payments-content] Prompt "acme/refund-reply": suspicious-urls: Insecure HTTP URL detected: http://acme.example/refunds in the system message
     at .promptscript/project.prs:8:3
-  ✗ [payments-content] Prompt "acme/refund-reply" contains the denied phrase "guaranteed refund" in the user message
+  ✗ PS030: [payments-content] Prompt "acme/refund-reply" contains the denied phrase "guaranteed refund" in the user message
     at .promptscript/project.prs:8:3
 
 Warnings (2):
@@ -547,7 +547,7 @@ $ prs validate
 ✖ Validation failed
 
 Errors (1):
-  ✗ [approved-registries] Skill 'code-review' was modified by registry '@team' which is not in the allowed list
+  ✗ PS030: [approved-registries] Skill 'code-review' was modified by registry '@team' which is not in the allowed list
 
 Warnings (1):
   ⚠ PS030: [protect-content] Skill 'code-review' has a protected property 'content' that was overridden by '/home/you/policy-demo/registry/@team/overlay.prs'
