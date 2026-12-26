@@ -114,6 +114,21 @@ async function importDirectoryCommand(
   }
 }
 
+async function reportRoundtrip(filepath: string): Promise<void> {
+  const spinner = createSpinner('Validating roundtrip...').start();
+  const result = await validateRoundtrip(filepath);
+
+  if (result.valid) {
+    spinner.succeed('Roundtrip validation passed');
+    return;
+  }
+  spinner.fail('Roundtrip validation failed');
+  for (const err of result.errors) {
+    ConsoleOutput.error(err);
+  }
+  process.exitCode = 1;
+}
+
 export async function importCommand(file: string, options: ImportCommandOptions): Promise<void> {
   const filepath = resolve(file);
 
@@ -166,21 +181,7 @@ export async function importCommand(file: string, options: ImportCommandOptions)
     ConsoleOutput.success(`Written to ${outputPath}`);
     for (const hint of hints) ConsoleOutput.info(hint);
 
-    // Run roundtrip validation if requested
-    if (options.validate) {
-      const valSpinner = createSpinner('Validating roundtrip...').start();
-      const valResult = await validateRoundtrip(filepath);
-
-      if (valResult.valid) {
-        valSpinner.succeed('Roundtrip validation passed');
-      } else {
-        valSpinner.fail('Roundtrip validation failed');
-        for (const err of valResult.errors) {
-          ConsoleOutput.error(err);
-        }
-        process.exitCode = 1;
-      }
-    }
+    if (options.validate) await reportRoundtrip(filepath);
   } catch (error) {
     spinner.fail('Import failed');
     ConsoleOutput.error(error instanceof Error ? error.message : String(error));
