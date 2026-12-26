@@ -106,6 +106,8 @@ PS035 now also checks the MCP server configs of agents, including
 - `tools`, `enabledTools` or `disabledTools` as a string, and `disabled` as a string.
 - An inline `command` which is an empty list or has items which are not strings.
 - An `env` value which is an object without `fromEnv`.
+- A `fromEnv` which is no variable name, such as `MY-VAR` or `a.b`, also in
+  `@mcpServers`.
 - `headers` which are not an object, or a header which is not a string.
 - `timeoutMs` as a string, and a `transport` which is not a string.
 - An inline transport other than `stdio`, `local`, `http`, `streamable-http` or
