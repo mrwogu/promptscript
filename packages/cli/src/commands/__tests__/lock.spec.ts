@@ -173,7 +173,7 @@ describe('lockCommand', () => {
       await lockCommand({ command });
 
       expect(ConsoleOutput.error).toHaveBeenCalledWith(
-        expect.stringMatching(/^Bad import of (?!.*abc)/)
+        expect.stringMatching(/^PS2000: Bad import of (?!.*abc)/)
       );
       expect(consoleError.mock.calls).toEqual([['    at /project/a.prs:3:1']]);
       expect(mockWriteFile).not.toHaveBeenCalled();
