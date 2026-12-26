@@ -36,6 +36,9 @@ import type { TextPart } from '@promptscript/core';
 import type { Value } from '@promptscript/core';
 
 // @public
+export function absolutePathEnvironment(environment?: Readonly<NodeJS.ProcessEnv>): NodeJS.ProcessEnv;
+
+// @public
 export function applyExtends(ast: Program, logger?: Logger): Program;
 
 export { bindParams }
@@ -116,6 +119,7 @@ export interface CompositionOptions {
     // Warning: (ae-forgotten-export) The symbol "ResolvedCompositionFile" needs to be exported by the entry point index.d.ts
     resolveFile: (absPath: string, context?: CompositionResolutionContext) => Promise<Program | ResolvedCompositionFile>;
     resolvePath: (ref: string, fromFile: string) => string;
+    skillNames?: ReadonlySet<string>;
 }
 
 // @public
@@ -694,6 +698,9 @@ export function resolveVendoredRepository(vendorDir: string, repoUrl: string, ex
 
 // @public
 export function resolveWindowsGit(pathValue: string | undefined, exists?: (path: string) => boolean): string | undefined;
+
+// @public
+export function resolveWindowsProgram(name: string, pathValue: string | undefined, exists?: (path: string) => boolean): string | undefined;
 
 // @public
 export function restoreLockfileCredentials(lockfile: Lockfile, configuredUrls: readonly string[]): Lockfile;

@@ -630,6 +630,9 @@ compiler reports them, usually absolute. With several files, `errors` and `warni
 results of all of them in file order.
 `--fix` cannot be combined with `--format json`: the command prints an error to stderr and exits 1.
 
+`--fix` skips a file whose `syntax` is not a string, such as `syntax: 1.0` without quotes, or not a
+version, and names it.
+
 `--fix` leaves a file unchanged, with a warning, when the new syntax version would change how its quote fences are read. If you meant a long fence, declare syntax `1.7.0` by hand and do not run `prs fmt` before, because it writes the old reading. Otherwise run `prs fmt` on the file, then fix it again.
 
 ---
@@ -1238,6 +1241,11 @@ or Git working tree.
 
 On Windows, `prs` runs Git by the absolute path found in the fully qualified entries of `PATH`, so a
 `git.exe` in the project cannot take its place. A `git.cmd` shim alone is not enough.
+
+Relative and empty `PATH` entries are ignored for every Git command of `prs`, and for the hooks
+which `git commit` and `git push` run. `prs registry publish` works on the repository of the
+registry path, also inside a Git hook of another repository. Your signing setup, hooks, credential
+helpers and Git config apply.
 
 #### prs registry list
 
@@ -1990,6 +1998,10 @@ prs lock
 # Preview changes without writing
 prs lock --dry-run
 ```
+
+`prs lock` follows inline `@use` imports in `@skills`, `@extend skills`, `@extend skills.<name>`,
+and `@override skills`. If an import points to a local file, the scanner follows that file's
+imports and pins its remote dependencies.
 
 `prs lock` fails without writing when a remote dependency cannot be resolved. Commit
 `promptscript.lock` to version control.
