@@ -3,6 +3,7 @@ import {
   authoredFields,
   mergeToolLists,
   isParserNode,
+  isReferenceValue,
   isTemplateExpression,
   isToolSettingsTable,
   MCP_TRANSPORTS,
@@ -36,26 +37,12 @@ function isSecret(key: string, value: string): boolean {
 }
 
 const AUTHORIZATION_HEADER = /^(?:proxy-)?authorization$/i;
-/**
- * A value which is a reference as a whole, also after a scheme word. A default,
- * as in `${NAME:-value}`, or any other text beside it is a literal.
- */
-const REFERENCE = new RegExp(
-  '^(?:(?:[Bb]earer|[Bb]asic|[Tt]oken) )?(?:' +
-    [
-      String.raw`\$\{(?:env:)?[A-Za-z_]\w*(?::-)?\}`,
-      String.raw`\$[A-Z_][A-Z0-9_]*`,
-      String.raw`\{\{\s*[\w.-]+\s*\}\}`,
-      String.raw`\$\{\{\s*(?:secrets|vars)\.[A-Za-z_]\w*\s*\}\}`,
-    ].join('|') +
-    ')$'
-);
 const VARIABLE_NAME = /^[A-Za-z_]\w*$/;
 /** A flag whose value is the secret itself, not a file or a setting of it. */
 const SECRET_FLAG = /^--[\w-]*(?:token|secret|password|api[_-]?key|private[_-]?key)$/i;
 
 function isLiteral(value: Value | undefined): value is string {
-  return typeof value === 'string' && value !== '' && !REFERENCE.test(value);
+  return typeof value === 'string' && value !== '' && !isReferenceValue(value);
 }
 
 function literalProblem(what: string): ServerProblem {
@@ -206,7 +193,7 @@ function envMessages(env: Value | undefined): string[] {
     if (typeof value !== 'string' && typeof value !== 'number') {
       return [`env "${key}" must be a string`];
     }
-    const isReference = typeof value === 'string' && REFERENCE.test(value);
+    const isReference = typeof value === 'string' && isReferenceValue(value);
     return !isReference && isSecret(key, String(value))
       ? [`env "${key}" appears to be a secret - use { fromEnv: "VAR_NAME" } instead`]
       : [];

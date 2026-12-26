@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { KnownTarget } from '@promptscript/core';
 import { DEFAULT_CONFIG, DEFAULT_FORMATTER, usePlaygroundStore, type FileState } from '../store';
 import { useFocusTrap } from '../hooks/useFocusTrap';
+import { mayReplaceFiles } from '../utils/unsent';
 import refundOrg from '../examples/support-refund-reply/org.prs?raw';
 import refundProject from '../examples/support-refund-reply/project.prs?raw';
 
@@ -2002,6 +2003,7 @@ export function ExampleGallery() {
   }, [setShowExamples]);
 
   const loadExample = (example: Example) => {
+    if (!mayReplaceFiles()) return;
     applyExample(example);
     setShowExamples(false);
   };

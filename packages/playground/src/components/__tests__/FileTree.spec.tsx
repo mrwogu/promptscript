@@ -162,8 +162,9 @@ describe('FileTree', () => {
     expect(selectShowFileTree(usePlaygroundStore.getState())).toBe(false);
   });
 
-  it('asks before it deletes a file of a connected server, and restores it there', () => {
+  it('asks before it deletes a file of a connected server, and restores it there', async () => {
     const provider = mockProvider();
+    usePlaygroundStore.setState({ saved: { 'lib/util.prs': 'two' } });
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
     render(<FileTree provider={provider} />);
     const remove = () =>
@@ -175,10 +176,10 @@ describe('FileTree', () => {
 
     remove();
     expect(confirm).toHaveBeenLastCalledWith('Delete lib/util.prs from disk?');
-    expect(provider.deleteFile).toHaveBeenCalledWith('lib/util.prs');
+    await vi.waitFor(() => expect(provider.deleteFile).toHaveBeenCalledWith('lib/util.prs'));
 
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(provider.createFile).toHaveBeenCalledWith('lib/util.prs', 'two');
+    await vi.waitFor(() => expect(provider.createFile).toHaveBeenCalledWith('lib/util.prs', 'two'));
   });
 
   it('does not add a file twice when the server reports it as created', () => {

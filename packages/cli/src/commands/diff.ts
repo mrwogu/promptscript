@@ -124,8 +124,13 @@ async function compareOutput(
   {
     isOwnedContent,
     header,
+    overwrite,
     ...comparison
-  }: OutputComparison & { isOwnedContent: (content: string) => boolean; header?: string }
+  }: OutputComparison & {
+    isOwnedContent: (content: string) => boolean;
+    header?: string;
+    overwrite?: boolean;
+  }
 ): Promise<boolean> {
   const outputPath = resolve(outputRoot, output.path);
   const newContent = output.content;
@@ -140,7 +145,7 @@ async function compareOutput(
   }
 
   const existingContent = await readFile(outputPath, 'utf-8');
-  const plannedContent = getPlannedContent(output, existingContent, header).content;
+  const plannedContent = getPlannedContent(output, existingContent, header, overwrite).content;
 
   const isOwned = (): boolean => isOwnedContent(existingContent);
   if (isSameOutput(output, existingContent, plannedContent, { ...comparison, isOwned })) {
@@ -182,14 +187,16 @@ function reportKeptFiles(changes: CompilationDiffChange[]): void {
  * Name the files whose only difference is the marker or marker-like text, which the report
  * cannot show. Written to stderr, so the JSON report on stdout stays as it is.
  */
-function reportMarkerDrift(paths: Set<string>): void {
+function reportMarkerDrift(paths: Set<string>, overwrite = false): void {
   if (paths.size === 0) return;
   for (const path of paths) {
     ConsoleOutput.error(`marker differs: ${path}`);
   }
+  const kept = overwrite
+    ? ''
+    : ' A file whose marker was removed is not overwritten: delete it or run prs compile --force.';
   ConsoleOutput.error(
-    `${paths.size} file(s) differ only in the marker or in marker-like text. Run prs compile. ` +
-      'A file whose marker was removed is not overwritten: delete it or run prs compile --force.'
+    `${paths.size} file(s) differ only in the marker or in marker-like text. Run prs compile.${kept}`
   );
   process.exitCode = 1;
 }
@@ -438,6 +445,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         partial,
         keepsManifest: config.output?.manifest === true || config.output?.markers === 'none',
         header: config.output?.header,
+        overwrite: config.output?.overwrite,
         projectRoot,
         outputRoot,
         entryPath,
@@ -464,7 +472,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       const stale = getOutdatedChanges(report);
       if (stale.length > 0) process.exitCode = 1;
       reportKeptFiles(stale);
-      reportMarkerDrift(markerDrift);
+      reportMarkerDrift(markerDrift, config.output?.overwrite);
       return;
     }
 
@@ -494,6 +502,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         resource: skillResources.has(output.path),
         isOwnedContent: (content) => isOwned(output.path, content),
         header: config.output?.header,
+        overwrite: config.output?.overwrite,
       });
       if (hasChanges) {
         hasDiff = true;
@@ -505,9 +514,25 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       hasDiff = true;
     }
 
-    const outdated = check ? getOutdatedChanges(await buildReport()) : [];
+    // Compile also rewrites and removes files which no target writes any more.
+    const report = await buildReport();
+    const listed = new Set(
+      [...[...outputs.values()].map((output) => output.path), ...staleFiles].map((path) =>
+        resolve(outputRoot, path)
+      )
+    );
+    for (const change of report.changes) {
+      const path = resolve(outputRoot, change.path);
+      if (listed.has(path)) continue;
+      if (change.kind === 'removed') pager.write(chalk.red(`- ${path} (removed)`));
+      else if (change.kind === 'changed') pager.write(chalk.yellow(`~ ${path} (modified)`));
+      else continue;
+      hasDiff = true;
+    }
 
-    if (!hasDiff && outdated.length === 0 && markerDrift.size === 0) {
+    const outdated = check ? getOutdatedChanges(report) : [];
+
+    if (!hasDiff && outdated.length === 0 && (!check || markerDrift.size === 0)) {
       pager.write('');
       pager.write(chalk.green('  ✓ All files are up to date'));
     }
@@ -526,7 +551,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       reportKeptFiles(outdated);
       process.exitCode = 1;
     }
-    if (check) reportMarkerDrift(markerDrift);
+    if (check) reportMarkerDrift(markerDrift, config.output?.overwrite);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (isJsonFormat) {

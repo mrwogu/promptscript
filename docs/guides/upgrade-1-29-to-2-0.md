@@ -16,8 +16,11 @@ fixes until you update them.
 | [Some lockfiles need `prs lock` once](#some-lockfiles-need-prs-lock-once)                       | your project has its own `@skills` block and imports a registry skill with `references`                        |
 | [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory)   | you keep skills, commands or agents in `.agents` or in your `universalDir`                                     |
 | [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)           | an `@extend` writes fields into a value which can only be text, such as `content` of a skill                   |
+| [Codex MCP servers move to `.codex/config.toml`](#codex-mcp-servers-move-to-codexconfigtoml)    | you have the `codex` target and `@mcpServers`, or a `.codex/config.toml` which you wrote or edited             |
 | [MCP server configs are checked more strictly](#mcp-server-configs-are-checked-more-strictly)   | an agent has its own MCP config, or a server has `args` or `timeoutMs`                                         |
 | [A seal holds for a local skill](#a-seal-holds-for-a-local-skill)                               | your project has a skill or a `SKILL.md` with the name of an inherited or imported skill with `sealed`         |
+| [A local `SKILL.md` replaces the imported one](#a-local-skillmd-replaces-the-imported-one)      | a `SKILL.md` of your project has the name of a skill which you import or inherit                               |
+| [Skill parameters also fill the frontmatter](#skill-parameters-also-fill-the-frontmatter)       | a skill file has `params`, or a `.prs` file writes the `description` of an imported skill                      |
 | [Phases go only into the skills of their block](#phases-go-only-into-the-skills-of-their-block) | an inline `@use` in `@skills` or `@extend skills` adds phases, or such a skill has a `SKILL.md`                |
 | [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)               | an import has a version behind a `/`, or your files use syntax `1.6.0` or later                                |
 | [Statements in registry files take effect](#statements-in-registry-files-take-effect)           | you import a `.prs` file from a Git repository and it has its own `@use`, `@inherit`, `@extend` or `@override` |
@@ -67,6 +70,9 @@ prs lock
 git add promptscript.lock
 ```
 
+When a `.prs` file replaces the body of an imported skill from a parameterized file, a `{{name}}` in a
+reference path of its `SKILL.md` now stays as it is written. Run `prs lock` once in such a project too.
+
 ## `prs validate` Checks the Universal Directory
 
 `prs validate` and `prs check` now read the same files as `prs compile`, with the skills, commands
@@ -94,6 +100,22 @@ Fields written into other `"""` texts were lost too. Now they are in the output,
 of the generated files.
 
 See [Extending a Text Value](../reference/language.md#extending-a-text-value) for the full list.
+
+## Codex MCP Servers Move to `.codex/config.toml`
+
+The `codex` target writes the servers of `@mcpServers` as `[mcp_servers.<name>]` tables in
+`.codex/config.toml`. Before, it wrote `.codex/mcp.json`, which Codex does not read.
+
+- **Codex now starts these servers** in a trusted project. Check the list before you compile.
+- `prs compile` removes `.codex/mcp.json` while it holds what your current `@mcpServers` gives.
+  A file with other content stays, for example when a server has `args`, which 1.29.1 did not write.
+  Codex does not read this file, so you can delete it yourself.
+- A `.codex/config.toml` which you wrote or edited is not overwritten, so `prs compile` stops.
+  This holds also for settings added below the generated header. Move your settings to
+  `~/.codex/config.toml` and delete the project file.
+- `prs compile --force` replaces the whole `.codex/config.toml`, with your own settings in it. Save
+  them first, for example in `~/.codex/config.toml`.
+- An `sse` server is left out, because Codex cannot connect to it.
 
 ## MCP Server Configs Are Checked More Strictly
 
@@ -153,7 +175,8 @@ Other changes in the output:
   or `$NAME` without the `COPILOT_MCP_` prefix is reported with `PS4003`.
 - `{ fromEnv: "NAME" }` was dropped. Now the MCP files of Claude Code, Cursor,
   VS Code, Factory, Gemini CLI and Qwen Code have a reference to the variable, so
-  set it before you use the server. Other outputs still leave it out, see the
+  set it before you use the server. Codex files name it in `env_vars` when the key
+  has the same name. Other outputs still leave it out, see the
   [table of outputs](../reference/language.md#mcpservers).
 - In Codex agent files and in the OpenHands file, a `command` list is now
   `command` and `args`. Codex agent files write `headers` as `http_headers`,
@@ -219,6 +242,104 @@ writes it. Before, its phases were missing or went into the skills of the inheri
 failed with `File not found`. Look at the diff of the generated files.
 
 See [Which Skills Get the Phases](skill-composition.md#which-skills-get-the-phases).
+
+## A Local `SKILL.md` Replaces the Imported One
+
+When a `SKILL.md` of your project has the name of an imported or inherited skill, all its frontmatter
+now comes from your file. Before, the output mixed the two files. For example with this import:
+
+```yaml
+# skills/review/SKILL.md, imported with @use
+name: review
+description: Shared review
+inputs:
+  scope: { type: string, description: What to review }
+license: MIT
+```
+
+and this file of the project:
+
+```yaml
+# .promptscript/skills/review/SKILL.md
+name: review
+description: Our review
+```
+
+| Value         | Before          | Now                        |
+| ------------- | --------------- | -------------------------- |
+| `description` | `Shared review` | `Our review`               |
+| `inputs`      | has `scope`     | no `inputs`, and a warning |
+| `license`     | dropped         | dropped                    |
+
+The warning names each input, output and allowed tool which only the imported file has:
+
+```text
+Skill 'review': .promptscript/skills/review/SKILL.md replaces skills/review/SKILL.md and does not have its inputs (scope). Add them to .promptscript/skills/review/SKILL.md to keep them.
+```
+
+Copy the values which you need to your file. An `@extend` which adds an input adds it to the inputs of
+your file. An `@override skills.review.inputs` is an error when your file has no `inputs`. Write
+`@extend skills.review { inputs: { ... } }` instead. A value which a `.prs`
+file of your project writes stays. A local file without frontmatter replaces only the body. The
+`references` and `scripts` of the imported skill stay when your file does not have them.
+
+## Skill Parameters Also Fill the Frontmatter
+
+The `params` of a skill file now fill its body and its frontmatter, also when you import the skill.
+Before, a `{{name}}` in the `description` was often still in the generated file. Three things can change
+in your project.
+
+**A missing parameter is an error in more places.** A skill file which is not named `SKILL.md`, such as
+`ext/review.md`, and an imported skill whose `content` a `.prs` file replaces were not checked before.
+Now a required parameter without a value stops the compile:
+
+```text
+Missing required skill parameter: language of skill 'review'. Give it a value in @skills or with @extend skills.review { language: "..." }, or add a default in review.md.
+```
+
+Give the value in your project, or add a `default` in the skill file:
+
+```promptscript
+@use ./ext/review.md
+@extend skills.review { language: "python" }
+```
+
+**The `description` of a `.prs` file is used.** When the skill file is not named `SKILL.md`, or a
+`.prs` file replaces the body of the imported skill, the generated file had the `description` of the
+skill file. Now it has the one of the `.prs` file, as for any other skill. This is also so for a skill
+without `params`. Remove the `description` from the `.prs` file to keep the one of the skill file.
+
+**The generated `SKILL.md` has the values in all its frontmatter.** A parameter of a parameterized file
+already filled the `description`, but `license` and `metadata` could still have the `{{name}}` in the
+generated file. In a parameterized file which you inherit or use, the body and the resource files of a
+`SKILL.md` do not take these parameters, as before.
+
+**A parameter of a phase file no longer fills the body of a `SKILL.md`.** This is for a parameterized file
+which you compose with an inline `@use`, when its skill has a `SKILL.md` in your project, in the registry
+or in an import. Before, `Vue {{name}}` in that body became `Vue py`. Now `{{name}}` stays, and from
+syntax `1.6.0` there is a warning (`PS045`). To get the value again, declare the parameter in the
+`SKILL.md`:
+
+```yaml
+params:
+  name:
+    type: string
+```
+
+and pass it in the phase file:
+
+```text
+@meta { id: "phase" syntax: "1.6.0" params: { name: string } }
+
+@skills {
+  review: { name: {{name}} }
+}
+```
+
+A `SKILL.md` of your own project is also a skill without the phase. Give its parameter a `default`, or
+the compile stops because the value is missing.
+
+See [Parameter Definitions](../reference/language.md#parameter-definitions).
 
 ## Import Paths Are Checked More Strictly
 
@@ -302,6 +423,9 @@ A file of an earlier release is taken over while it holds exactly what compile w
 the marker and your `output.header`. Run `prs compile` right after you upgrade, before you edit your `.prs` files, and commit
 the result. Where the file differs, `prs compile` stops and names it. Check the file, then run
 `prs compile --force`.
+
+An `.openhands/mcp_config.toml` with a `stdio` server always differs, because `command` is a text and
+`args` a list now. So it needs `--force` once.
 
 JSON files have no place for a marker. Turn [`output.manifest`](../reference/config.md) on to keep
 compiling over them.

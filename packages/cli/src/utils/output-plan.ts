@@ -169,6 +169,7 @@ function outputFromPlanFile(file: OutputPlanFile, provenance?: FormatterOutput):
     ...(file.managedOutputFiles !== undefined
       ? { managedOutputFiles: file.managedOutputFiles }
       : {}),
+    ...(file.retiredOutputFiles && { retiredOutputFiles: file.retiredOutputFiles }),
   };
 }
 
@@ -201,6 +202,7 @@ function mergeOutputWithPlan(
       : file.managedOutputFiles !== undefined
         ? { managedOutputFiles: file.managedOutputFiles }
         : {}),
+    ...(file.retiredOutputFiles && { retiredOutputFiles: file.retiredOutputFiles }),
   };
 }
 
