@@ -10,7 +10,7 @@ import {
   isPlainRulesPath,
   type PromptScriptConfig,
 } from '@promptscript/core';
-import { isHookOutputPath } from './managed-output-cleanup.js';
+import { isCodexConfigPath, isHookOutputPath } from './managed-output-cleanup.js';
 import { withoutInsertedMarker } from './output-plan.js';
 import { isPromptScriptOwnedOutput } from './output-ownership.js';
 
@@ -81,7 +81,10 @@ export function hashContent(content: string | Buffer): string {
  * with entries of the user, so the existing hook ownership rules handle them.
  */
 export function isManifestTracked(output: FormatterOutput): boolean {
-  return output.merge === undefined && !isHookOutputPath(output.path);
+  // config.toml is a hook path, but it is written whole unless the run merged it
+  return (
+    output.merge === undefined && (!isHookOutputPath(output.path) || isCodexConfigPath(output.path))
+  );
 }
 
 /**
@@ -464,8 +467,11 @@ export async function findStaleManifestFiles(
     .filter(([path, entry]) => !plannedPaths.has(path) && isInScope(entry, scope))
     .filter(([path]) => !own.some((directory) => path.startsWith(directory)))
     .sort(([a], [b]) => compareCodeUnits(a, b));
+  // A CRLF checkout of config.toml is not an edit, the cleanup removes it
   const hashes = await Promise.all(
-    candidates.map(([path]) => hashFileOnDisk(resolve(outputRoot, path)))
+    candidates.map(([path, entry]) =>
+      hashFileOnDisk(resolve(outputRoot, path), isCodexConfigPath(path) ? entry.sha256 : undefined)
+    )
   );
   candidates.forEach(([path, entry], index) => {
     const hash = hashes[index];
@@ -515,12 +521,12 @@ function isUniversalSkillFile(path: string, { directories }: SkillSources): bool
   return path.endsWith('/SKILL.md') && directories.some((directory) => path.startsWith(directory));
 }
 
-/** Whether a file exists and carries no generation marker. */
 async function isFileOnDisk(path: string): Promise<boolean> {
   const stat = await lstat(path).catch(() => undefined);
   return stat?.isFile() === true;
 }
 
+/** Whether a file exists and carries no generation marker. */
 async function isUnmarked(path: string): Promise<boolean> {
   const content = await readFile(path, 'utf-8').catch(() => undefined);
   return content !== undefined && !isGeneratedByPromptScript(content);
@@ -631,6 +637,8 @@ export async function buildGeneratedManifest(
   const isForeign = ({ path }: FormatterOutput): boolean => {
     const file = resolve(outputRoot, path);
     if (previous?.files[path] !== undefined || written?.has(file)) return false;
+    // A config.toml which the user wrote can equal the output, listing it would remove it later
+    if (isCodexConfigPath(path) && written !== undefined) return true;
     if (ownLineEndings?.has(file)) return true;
     const skillFile = skillResources.get(path) ?? (path.endsWith('/SKILL.md') ? path : undefined);
     if (skillFile === undefined || written === undefined) return false;

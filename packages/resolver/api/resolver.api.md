@@ -235,6 +235,7 @@ export interface FrontmatterString {
     // (undocumented)
     loc: SourceLocation;
     part?: TextPart;
+    path: readonly (string | number)[];
     // (undocumented)
     value: string;
 }
@@ -572,6 +573,9 @@ export function parseSkillMd(content: string, sourceFile?: string): ParsedSkillM
 
 // @public
 export function parseVersionedPath(path: string): ParsedVersionedPath;
+
+// @public
+export function readReplaceable<T>(locate: () => Promise<string>, read: (folder: string) => Promise<T>, mustSettle?: boolean): Promise<T>;
 
 // @public
 export function redactRepoUrl(url: string): string;
