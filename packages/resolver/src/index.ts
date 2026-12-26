@@ -38,7 +38,8 @@ export {
 } from './registry.js';
 
 // Git executable
-export { getGitCommand, resolveWindowsGit } from './git-executable.js';
+export { getGitCommand, resolveWindowsGit, resolveWindowsProgram } from './git-executable.js';
+export { absolutePathEnvironment } from './git-environment.js';
 
 // Git registry
 export {
