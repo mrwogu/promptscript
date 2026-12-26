@@ -105,3 +105,23 @@ export function normalizeMcpServerConfig(
   if (command !== undefined) server['command'] = [command, args ?? []].flat();
   return server;
 }
+
+const REFERENCE = new RegExp(
+  '^(?:(?:[Bb]earer|[Bb]asic|[Tt]oken) )?(?:' +
+    [
+      String.raw`\$\{(?:env:)?[A-Za-z_]\w*(?::-)?\}`,
+      String.raw`\$[A-Z_][A-Z0-9_]*`,
+      String.raw`\{\{\s*[\w.-]+\s*\}\}`,
+      String.raw`\$\{\{\s*(?:secrets|vars)\.[A-Za-z_]\w*\s*\}\}`,
+    ].join('|') +
+    ')$'
+);
+
+/**
+ * Whether a value of a server is a reference as a whole, also after a scheme
+ * word. A default, as in `${NAME:-value}`, or any other text beside it is a
+ * literal.
+ */
+export function isReferenceValue(value: string): boolean {
+  return REFERENCE.test(value);
+}

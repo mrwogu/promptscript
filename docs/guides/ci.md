@@ -641,8 +641,12 @@ promptscript:
 
 ### With Caching
 
-PromptScript caches Git registry clones under `~/.promptscript/.cache/` (the user home
-directory, not the project directory), so cache the home path explicitly:
+PromptScript has two cache folders in the user home directory, not in the project directory:
+
+- `~/.promptscript/.cache/git` for the registry from `registry.git` in `promptscript.yaml`
+- `~/.promptscript/cache` for repositories which `@use` and `@inherit` name by an address or an alias
+
+GitLab caches only paths inside the project, so move the home directory there:
 
 ```yaml
 stages:
@@ -656,7 +660,8 @@ promptscript:
   cache:
     key: promptscript-${CI_COMMIT_REF_SLUG}
     paths:
-      - .promptscript-home/.promptscript/.cache/
+      - .promptscript-home/.promptscript/.cache/git/
+      - .promptscript-home/.promptscript/cache/
   before_script:
     - apk add --no-cache git
     - npm install -g @promptscript/cli
@@ -1262,15 +1267,21 @@ paths:
 
 ### 4. Cache Registry
 
-For projects with remote registries, cache pulled files:
+For projects with remote registries, cache both folders with fetched repositories:
 
 ```yaml
 # GitHub Actions
 - uses: actions/cache@v4
   with:
-    path: ~/.cache/promptscript
-    key: promptscript-registry-${{ hashFiles('promptscript.yaml') }}
+    path: |
+      ~/.promptscript/.cache/git
+      ~/.promptscript/cache
+    key: promptscript-registry-${{ hashFiles('promptscript.yaml', 'promptscript.lock', '.promptscript/**/*.prs') }}
 ```
+
+A cache is saved only when its key is new, so the key has the files which name the repositories and
+their versions. An import without an exact version, such as a branch, stays at the commit in the
+restored cache. Run `prs lock` and commit the lockfile, so that it does not depend on the cache.
 
 ### 5. Fail Fast
 

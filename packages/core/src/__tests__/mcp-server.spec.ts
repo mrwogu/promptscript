@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Value } from '../types/index.js';
 import {
+  isReferenceValue,
   isToolSettingsTable,
   malformedToolLists,
   mergeToolLists,
@@ -129,4 +130,20 @@ describe('the switch of a server', () => {
 
     expect(server).toEqual({ command: ['node', 'a'] });
   });
+});
+
+describe('isReferenceValue', () => {
+  it.each(['${A}', '${env:A}', '$A', 'Bearer $A', '{{ a.b }}', '${{ secrets.A }}'])(
+    'should take %s for a reference',
+    (value) => {
+      expect(isReferenceValue(value)).toBe(true);
+    }
+  );
+
+  it.each(['', 'text', '${A:-b}', 'x${A}', 'costs $5', '{{ a b }}', '${{ github.token }}'])(
+    'should take %j for a literal',
+    (value) => {
+      expect(isReferenceValue(value)).toBe(false);
+    }
+  );
 });
