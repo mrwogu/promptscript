@@ -303,4 +303,92 @@ describe('the files of a cached copy', () => {
     expect(existsSync(join(checkout, 'skills/a/sub/extra.txt'))).toBe(true);
     expect(existsSync(join(checkout, 'skills/c/sub/extra.txt'))).toBe(false);
   });
+
+  it('should all be kept in a new clone after an import which can use any file', async () => {
+    writeFileSync(join(served, 'top.md'), skill('top'));
+    git(served, 'add', '-A');
+    git(served, 'commit', '-qm', 'top');
+    const commit = git(served, 'rev-parse', 'HEAD');
+    await cacheCopy(commit);
+    const first = await resolve(`top.md@${commit}`);
+    git(checkout, 'commit', '-q', '--allow-empty', '-m', 'other');
+
+    const second = await resolve(`skills/b/SKILL.md@${commit}`);
+
+    expect(first.errors).toBe('');
+    expect(second.errors).toBe('');
+    expect(git(checkout, 'rev-parse', 'HEAD')).toBe(commit);
+    for (const name of ['a', 'b', 'c']) {
+      expect(existsSync(join(checkout, `skills/${name}/sub/extra.txt`))).toBe(true);
+    }
+  }, 30000);
+
+  it('should come from a new clone when Git cannot read the copy', async () => {
+    await cacheCopy('latest');
+    writeFileSync(join(checkout, '.git/HEAD'), 'ref: refs/heads/gone\n');
+    writeFileSync(join(checkout, 'skills/b/SKILL.md'), skill('stale'));
+
+    const { errors, output } = await resolve('skills/b/SKILL.md');
+
+    expect(errors).toBe('');
+    expect(output).toContain('BODY-b');
+    expect(output).not.toContain('BODY-stale');
+    expect(git(checkout, 'rev-parse', 'HEAD')).toBe(git(served, 'rev-parse', 'HEAD'));
+  }, 30000);
+
+  it('should be looked up again after the cache is cleared', async () => {
+    await cacheCopy('latest', 'skills/a');
+    await resolve('skills/a/SKILL.md');
+    rmSync(join(checkout, 'skills/a/sub/extra.txt'));
+
+    resolver.clearCache();
+    const { errors } = await resolve('skills/a/SKILL.md');
+
+    expect(errors).toBe('');
+    expect(existsSync(join(checkout, 'skills/a/sub/extra.txt'))).toBe(true);
+  }, 30000);
+
+  it('should not be waited for after an error which is not about a lock', async () => {
+    await cacheCopy('latest', 'skills/a');
+    const addPaths = vi
+      .spyOn(GitRegistry.prototype, 'addSparsePaths')
+      .mockRejectedValue(new Error('fatal: unable to access the remote'));
+
+    const { errors } = await resolve('skills/b/SKILL.md');
+
+    expect(errors).toContain('cannot be fetched: fatal: unable to access the remote');
+    expect(addPaths).toHaveBeenCalledTimes(1);
+  }, 30000);
+
+  it('should not get a folder with the name of a missing file at the root', async () => {
+    await cacheCopy('latest', 'skills/a');
+
+    const { errors } = await resolve('missing.prs');
+
+    expect(errors).toContain("'missing.prs' does not exist");
+    expect(git(checkout, 'sparse-checkout', 'list')).toBe('skills/a');
+  }, 30000);
+
+  it('should be missed by a read-only import of the whole repository', async () => {
+    await cacheCopy('latest', 'skills/a');
+    const cacheDir = join(root, 'cache');
+    // Only an import by address can name the root of a repository
+    const hosted = new RegistryCache(cacheDir).getCachePath('https://github.com/x/y', 'latest');
+    mkdirSync(dirname(hosted), { recursive: true });
+    renameSync(checkout, hosted);
+    const entry = join(root, 'project.prs');
+    writeFileSync(entry, '@meta { id: "t" syntax: "1.7.0" }\n@use github.com/x/y\n');
+
+    const { errors } = await new Resolver({
+      registryPath: join(root, 'registry'),
+      localPath: root,
+      cacheDir,
+      readOnly: true,
+    }).resolve(entry);
+
+    expect(errors.map((error) => error.message).join('\n')).toContain(
+      'does not have all files of the repository. Read-only'
+    );
+    expect(existsSync(join(hosted, 'skills/b'))).toBe(false);
+  }, 30000);
 });
