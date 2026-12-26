@@ -35,6 +35,13 @@ load the Support Refund Reply example.
 Prompt targets compile in a separate pass without environment variables. A `${VAR}` in a prompt
 stays text in the bundle, the same as with the CLI. Coding targets still get your variables.
 
+## Files
+
+Each file has its own editor model, so undo stays inside the file, and the extension picks the
+language. The file tree shows when there is more than one file. Rename and delete a file there,
+a deleted file has an Undo button. On a connected `prs serve` the change goes to disk, and delete
+asks first. A shared link opens and compiles its entry file.
+
 ## Links
 
 - `?e=<id>` opens a gallery example, for example `?e=skill-composition`.

@@ -32,11 +32,13 @@ show, for example the `description` of a rule that always applies, are named in 
 
 Not every target writes `@guards`, so keep the source files. `prs import`, `prs init` and
 `prs migrate` print a warning that names each imported rule and lists the configured targets that do
-not write it. `claude`, `github` and `factory` do not write them with `version: simple`. `factory`
-writes them as skills. Cursor and Grok write them only with `version: multifile`. When `prs init`
-imports such rules, it sets this version for Cursor in the new config. It does not set it for Grok,
-because Grok then also writes `CLAUDE.md` and `.claude/rules/`, which can collide with your own
-files or with the `claude` target. `prs migrate` and `prs import` do not change a config.
+not write it. `claude`, `github`, `factory` and `grok` do not write them with `version: simple`.
+`factory` writes them as skills. Cursor writes them only with `version: multifile` or `full`. When
+`prs init` imports such rules, it sets `version: multifile` for Cursor in the new config. Grok writes
+them by default, so `prs init` sets no version for it. Grok then also writes `CLAUDE.md` and
+`.claude/rules/`. When you have your own files with these names, `prs compile` asks before it
+overwrites them, and stops in a non-interactive run. `prs migrate` and `prs import` do not change a
+config.
 
 ## Quick Start
 

@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { usePlaygroundStore } from '../store';
+import { usePlaygroundStore, selectShowFileTree } from '../store';
+import { useFileActions } from '../hooks/useFileActions';
 import type { FileProvider } from '../providers/file-provider';
 
 interface FileTabsProps {
@@ -13,8 +14,8 @@ export function FileTabs({ provider }: FileTabsProps = {}) {
   const setActiveFile = usePlaygroundStore((s) => s.setActiveFile);
   const addFile = usePlaygroundStore((s) => s.addFile);
   const closeTab = usePlaygroundStore((s) => s.closeTab);
-  const renameFile = usePlaygroundStore((s) => s.renameFile);
-  const showFileTree = usePlaygroundStore((s) => s.showFileTree);
+  const showFileTree = usePlaygroundStore(selectShowFileTree);
+  const { renameFile } = useFileActions(provider);
   const setShowFileTree = usePlaygroundStore((s) => s.setShowFileTree);
 
   const [editingFile, setEditingFile] = useState<string | null>(null);
@@ -57,29 +58,7 @@ export function FileTabs({ provider }: FileTabsProps = {}) {
   };
 
   const handleRenameSubmit = (oldPath: string) => {
-    if (editValue && editValue !== oldPath) {
-      const isYaml = editValue.endsWith('.yaml') || editValue.endsWith('.yml');
-      const newPath = isYaml
-        ? editValue
-        : editValue.endsWith('.prs')
-          ? editValue
-          : `${editValue}.prs`;
-      if (!files.some((f) => f.path === newPath)) {
-        const content = files.find((f) => f.path === oldPath)?.content ?? '';
-        renameFile(oldPath, newPath);
-        // Sync rename to disk when connected to a server
-        if (provider) {
-          void (async () => {
-            try {
-              await provider.createFile(newPath, content);
-              await provider.deleteFile(oldPath);
-            } catch (err) {
-              console.error('Failed to sync rename to server:', err);
-            }
-          })();
-        }
-      }
-    }
+    renameFile(oldPath, editValue);
     setEditingFile(null);
   };
 
@@ -89,6 +68,7 @@ export function FileTabs({ provider }: FileTabsProps = {}) {
         onClick={() => setShowFileTree(!showFileTree)}
         className={`px-2 py-2 text-gray-500 hover:text-white hover:bg-ps-surface/50 flex-shrink-0 ${showFileTree ? 'text-white bg-ps-surface/50' : ''}`}
         title="Toggle file tree"
+        aria-pressed={showFileTree}
       >
         <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
           <path d="M1 2h5l1 1h7v1H6.5L5.5 3H2v9h4v1H1V2z" />

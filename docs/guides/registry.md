@@ -320,7 +320,7 @@ A `.prs` file that is imported from a Git repository resolves its own `@use`, `@
 
 - A relative path starts at the folder of the file. It cannot leave the repository, also not through a symlink.
 - Only files of the registry are read. A link to a place outside the repository, or to the Git data of the checkout, is an error when the file is needed. In a registry folder which is no Git checkout, a link cannot leave the folder. This holds for imports, folder imports, skills and their reference files. A link without a target is skipped in a folder import, with a warning.
-- A path like `@core/../../x`, which leaves the registry folder, is an error. A file of a registry folder cannot import a file of your project.
+- A path like `@core/../../x`, which leaves the registry folder, is an error. A file of a registry folder cannot read files of your project, also not through a symlink. This holds too when the folder is beside your project in one repository.
 - A registry folder inside your project which is no Git checkout follows the rules of project files: relative imports and links can reach the whole project, but cannot leave it.
 - An inline `@use` counts towards the limit of three levels, also across repositories.
 - A repository URL with `.`, `..`, an empty part or a backslash is refused.
@@ -329,6 +329,12 @@ A `.prs` file that is imported from a Git repository resolves its own `@use`, `@
 - The registry root is the `root` of a project alias of that repository which contains the importing file. Without such an alias it is the repository root.
 - `prs lock` pins the repositories that registry files import. In a project with a lockfile, an import that is not pinned is an error.
 - One repository has one version. A version which your project writes wins over the one of a registry file, see [prs lock](../reference/cli.md#prs-lock).
+
+## Imports inside a Local or Configured Registry
+
+A file of the registry folder (`registry.path`, or the configured Git registry) can use relative imports, also when the folder is outside the project. They cannot leave the registry folder. The rules for links and for a folder inside the project are the same as [above](#imports-inside-a-registry-file).
+
+An inline `@use` inside `@skills` takes the same paths as a top level `@use`, also repository URLs and registry aliases.
 
 ## Version Pinning
 
