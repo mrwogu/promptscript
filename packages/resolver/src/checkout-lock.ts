@@ -190,7 +190,7 @@ function release(file: string): void {
 }
 
 function releaseAll(): void {
-  for (const file of [...held.keys()]) release(file);
+  for (const file of held.keys()) release(file);
 }
 
 /** Without another handler the signal ends the process, as it does without this one. */

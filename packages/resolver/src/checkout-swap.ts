@@ -142,6 +142,11 @@ function isInUse(error: unknown): boolean {
   return ['EPERM', 'EACCES', 'EBUSY'].includes((error as NodeJS.ErrnoException).code ?? '');
 }
 
+/** The error after the last try to replace a folder. */
+function lastSwapError(target: string, error: unknown): unknown {
+  return isInUse(error) ? new FolderInUseError(target, error) : error;
+}
+
 /**
  * Take back the folder which a stopped {@link replaceFolder} had moved away.
  *
@@ -203,8 +208,8 @@ export async function replaceFolder(
         return;
       } catch (error) {
         const pause = SWAP_DELAYS_MS[attempt];
-        if (pause === undefined && isInUse(error)) throw new FolderInUseError(target, error);
-        if (pause === undefined || !(await folderIdentity(source))) throw error;
+        if (pause === undefined) throw lastSwapError(target, error);
+        if (!(await folderIdentity(source))) throw error;
         await delay(pause);
       } finally {
         // Without a folder at `target`, the old one is the only copy. The next attempt, or

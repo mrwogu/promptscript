@@ -1116,18 +1116,19 @@ export class GitRegistry implements Registry {
       }
     };
     // Another run can have added it while this one waited
-    if (await isUsable(cachePath)) return cachePath;
-    await replaceFolder(
-      cachePath,
-      async (folder) => {
-        await build(folder);
-        if (commit !== undefined) await this.checkoutCommit(folder, commit);
-        const commitHash = commit ?? (await this.getCurrentCommit(folder));
-        await this.cacheManager.set(this.url, ref, commitHash, folder);
-        if (commit !== undefined) await verify(folder, commit);
-      },
-      isUsable
-    );
+    if (!(await isUsable(cachePath))) {
+      await replaceFolder(
+        cachePath,
+        async (folder) => {
+          await build(folder);
+          if (commit !== undefined) await this.checkoutCommit(folder, commit);
+          const commitHash = commit ?? (await this.getCurrentCommit(folder));
+          await this.cacheManager.set(this.url, ref, commitHash, folder);
+          if (commit !== undefined) await verify(folder, commit);
+        },
+        isUsable
+      );
+    }
     return cachePath;
   }
 

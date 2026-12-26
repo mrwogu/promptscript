@@ -861,7 +861,7 @@ export class Resolver {
   /** Whether the cached copy has the files an import reads. A folder without Git data does not. */
   private async hasImportedFiles(cachePath: string, folder: string): Promise<boolean> {
     const complete = this.completeFolders.get(cachePath) ?? new Set<string>();
-    if ([...complete].some((path) => isInFolder(folder, path))) return true;
+    if ([...complete].some((parent) => isInFolder(folder, parent))) return true;
     try {
       if (!(await hasFilesOfFolder(cachePath, folder))) return false;
       // After the look, because a change which began during it can have written half of a file
