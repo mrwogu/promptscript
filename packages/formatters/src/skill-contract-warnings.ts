@@ -67,9 +67,25 @@ const FIELD_DEFAULTS: Readonly<Record<string, unknown>> = { description: '', typ
 
 const FIELD_ATTRIBUTES = ['description', 'type', 'options', 'default'] as const;
 
-/** A `.prs` file can set an attribute as a text block. */
+/** A `.prs` file can set an attribute as a text block or an unquoted type. */
 function plainValue(value: Value | undefined): unknown {
-  return isRecord(value) && value['type'] === 'TextContent' ? value['value'] : value;
+  if (!isRecord(value)) return value;
+  if (value['type'] === 'TextContent') return value['value'];
+  // A SKILL.md contract has no range type, the resolver writes it as a number.
+  if (value['type'] === 'TypeExpression') {
+    return value['kind'] === 'range' ? 'number' : value['kind'];
+  }
+  return value;
+}
+
+/** `enum("a", "b")` sets the options through the type. */
+function declaredValue(field: Record<string, Value>, attribute: string): unknown {
+  const type = field['type'];
+  if (attribute === 'options' && field['options'] === undefined && isRecord(type)) {
+    const constraints = type['constraints'];
+    if (isRecord(constraints)) return constraints['options'];
+  }
+  return plainValue(field[attribute]);
 }
 
 /**
@@ -89,13 +105,16 @@ function isWrittenField(declared: Value | undefined, written: Value | undefined)
   if (!isRecord(written)) return false;
   if (!isRecord(declared)) return true;
   return FIELD_ATTRIBUTES.every((attribute) => {
-    const value = plainValue(declared[attribute]);
+    const value = declaredValue(declared, attribute);
     if (value === undefined) return true;
     const copied =
       attribute === 'default'
         ? [written['default'], typedDefault(written['default'], written['type'] ?? 'string')]
         : [written[attribute] ?? FIELD_DEFAULTS[attribute]];
-    return copied.some((candidate) => JSON.stringify(value) === JSON.stringify(candidate));
+    // The resolver ignores outer spaces of a description and keeps the SKILL.md text.
+    const comparable = (item: unknown): string =>
+      JSON.stringify(attribute === 'description' && typeof item === 'string' ? item.trim() : item);
+    return copied.some((candidate) => comparable(value) === comparable(candidate));
   });
 }
 

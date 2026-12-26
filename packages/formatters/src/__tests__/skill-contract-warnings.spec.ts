@@ -313,6 +313,57 @@ describe('skill contract warnings', () => {
     ]);
   });
 
+  const typeNode = (kind: string, constraints?: Record<string, Value>): Value => ({
+    type: 'TypeExpression',
+    kind,
+    ...(constraints ? { constraints } : {}),
+  });
+
+  it.each<[string, Record<string, Value>, string]>([
+    ['an unquoted type', { type: typeNode('string') }, 'type: string'],
+    [
+      'an enum',
+      { type: typeNode('enum', { options: ['a', 'b'] }) },
+      'type: enum\n    options: [a, b]',
+    ],
+    ['a range', { type: typeNode('range', { min: 1, max: 5 }) }, 'type: number'],
+    ['outer spaces in a description', { description: 'M' }, 'description: "M "'],
+  ])('accepts %s set in a .prs file', (_label, declared, written) => {
+    // Arrange
+    const ast = createProgram({
+      reporter: {
+        description: 'Reports',
+        content: 'body',
+        inputs: { m: declared },
+        __rawFrontmatter: `name: reporter\ninputs:\n  m:\n    ${written}`,
+      },
+    });
+
+    // Act
+    const warnings = getSkillContractWarnings(ast, 'claude', undefined);
+
+    // Assert
+    expect(warnings).toEqual([]);
+  });
+
+  it('warns for enum options which the SKILL.md frontmatter does not have', () => {
+    // Arrange
+    const ast = createProgram({
+      reporter: {
+        description: 'Reports',
+        content: 'body',
+        inputs: { m: { type: typeNode('enum', { options: ['a', 'b'] }) } },
+        __rawFrontmatter: 'name: reporter\ninputs:\n  m:\n    type: enum\n    options: [a]',
+      },
+    });
+
+    // Act
+    const warnings = getSkillContractWarnings(ast, 'claude', undefined);
+
+    // Assert
+    expect(warnings).toHaveLength(1);
+  });
+
   it('accepts a SKILL.md field that relies on the default type and description', () => {
     // Arrange
     const ast = createProgram({
