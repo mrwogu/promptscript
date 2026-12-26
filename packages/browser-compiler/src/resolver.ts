@@ -75,6 +75,7 @@ import {
   contentBesideEntries,
   listContentAtPath,
   listContentOverList,
+  withUniqueEntries,
   resolveUseImport,
   resolveAgentTargetPath,
   SKILL_REPLACE_PROPERTY_NAMES,
@@ -1434,10 +1435,11 @@ export class BrowserResolver {
   private mergeExtension(
     block: Block,
     path: string[],
-    ext: ExtendBlock,
+    written: ExtendBlock,
     replacementKeys: ReadonlySet<string>,
     skillContext: boolean
   ): Block {
+    const ext = path.length === 0 ? written : withUniqueEntries(written);
     if (path.length === 0) {
       const baseContent = prepareBlockContentForMerge(block.canonicalBody, block.content);
       const extensionContent = prepareBlockContentForMerge(ext.canonicalBody, ext.content);

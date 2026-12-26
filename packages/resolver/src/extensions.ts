@@ -44,6 +44,7 @@ import {
   contentBesideEntries,
   listContentAtPath,
   listContentOverList,
+  withUniqueEntries,
   authoredFields,
   mergeMixedIntoSkillValue,
   keepsText,
@@ -256,7 +257,14 @@ function mergeExtension(
     };
   }
 
-  return mergeExtensionAtPath(block, path, ext, replacementKeys, skillContext, logger);
+  return mergeExtensionAtPath(
+    block,
+    path,
+    withUniqueEntries(ext),
+    replacementKeys,
+    skillContext,
+    logger
+  );
 }
 
 /** Merge the content of an `@extend` with a path into the value at that path. */

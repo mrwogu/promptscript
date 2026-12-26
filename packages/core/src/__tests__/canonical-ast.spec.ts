@@ -4,6 +4,7 @@ import type {
   BlockBody,
   BlockContent,
   BlockEntry,
+  ExtendBlock,
   ObjectFieldNode,
   Program,
   ValueNode,
@@ -34,6 +35,7 @@ import {
   listContentAtPath,
   contentBesideEntries,
   listContentOverList,
+  withUniqueEntries,
   reconcileBlockBody,
   reconcileValueNode,
   mergeValueNodeLocations,
@@ -3425,5 +3427,38 @@ describe('the places of dash entries which a path writes', () => {
     ['no list', 'f', 2],
   ])('are not used for %s', (_name, items, line) => {
     expect(linesAfter(entries, { items: ['f'] }, items)).toEqual([line]);
+  });
+});
+
+describe('withUniqueEntries', () => {
+  const ext = (content: BlockContent): ExtendBlock => ({
+    type: 'ExtendBlock',
+    targetPath: 'standards.a',
+    content,
+    canonicalBody: blockContentToBody(content),
+    loc: LOC,
+  });
+
+  it('keeps the first of equal entries, with its place', () => {
+    const base = { type: 'ObjectContent' as const, properties: { items: ['c'] }, loc: LOC };
+    const unique = withUniqueEntries(
+      ext({ ...base, listItems: ['a', 'b', 'a', { k: 1 }, { k: 1 }] })
+    );
+
+    expect(unique.content).toEqual({ ...base, listItems: ['a', 'b', { k: 1 }] });
+    expect(blockBodyToContent(unique.canonicalBody!)).toEqual(unique.content);
+  });
+
+  it('returns an extend without equal entries as it is', () => {
+    const list = ext({ type: 'ArrayContent', elements: ['a', 'a'], loc: LOC });
+    const object = ext({
+      type: 'ObjectContent',
+      properties: {},
+      listItems: ['a', 1, '1'],
+      loc: LOC,
+    });
+
+    expect(withUniqueEntries(list)).toBe(list);
+    expect(withUniqueEntries(object)).toBe(object);
   });
 });
