@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { bulletList } from '../list-item.js';
-import { textEntries } from '../text-entries.js';
+import { textEntries, textValues } from '../text-entries.js';
 
 /** The name of each case in a file, its text and the list of its entries. */
 function readCases(file: string): (readonly [string, string, string])[] {
@@ -42,6 +42,12 @@ describe('textEntries', () => {
     expect(bulletList(textEntries(text))).toBe(expected);
   });
 
+  it('takes very many blank lines into an entry', { timeout: 60_000 }, () => {
+    const [entry] = textEntries(`- a${'\n'.repeat(150_000)}  b`);
+
+    expect(entry).toHaveLength(150_002);
+  });
+
   it('has no entry for a line which is read as none', () => {
     const readLine = (line: string): string => (line === '---' ? '' : line);
 
@@ -53,9 +59,31 @@ describe('textEntries', () => {
     ['- a\n  ---\n  b', ['a', 'b']],
     ['- ```\n---\n  a', ['```', 'a']],
     ['- a\n---\n\n    b\n    c', ['a', 'b', 'c']],
+    ['a\n---\n\n    ---\nc', ['a', 'c']],
   ])('ends the entry above at such a line in %j', (text, expected) => {
     expect(textEntries(text, (line) => (line === '---' ? '' : line.replace(/^- /, '')))).toEqual(
       expected
     );
+  });
+});
+
+describe('textValues', () => {
+  it.each([
+    ['one value on each line', '- a\n  - b\n\nc', ['a', 'b', 'c']],
+    [
+      'a fence as a part of the value above',
+      'a\n```sh\nb\n\nc\n```\nd',
+      ['a\n```sh\nb\n\nc\n```', 'd'],
+    ],
+    ['code at the start as one value', '    a\n    b\n\nc', ['    a\n    b\n\nc']],
+    ['each line of a fence without a closer', '```sh\na', ['```sh', 'a']],
+    ['a numbered list as one value on each line', '1. a\n2. b', ['1. a', '2. b']],
+    [
+      'a numbered list with a fence as one value',
+      '1. a\n2. b\n```\nc\n```',
+      ['1. a\n2. b\n```\nc\n```'],
+    ],
+  ])('reads %s', (_name, text, expected) => {
+    expect(textValues(text)).toEqual(expected);
   });
 });

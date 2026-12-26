@@ -78,7 +78,7 @@ describe('text in TOML files', () => {
     );
 
     expect(parseToml(read('.openhands/mcp_config.toml'))).toMatchObject({
-      mcp_servers: { s: { command: ['run', text], env: { KEY: text } } },
+      mcp_servers: { s: { command: 'run', args: [text], env: { KEY: text } } },
     });
   });
 });

@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
   loadProjectLockfile,
   registryReferenceRoots,
   resolveProjectConfigPath,
+  resolveProjectPath,
   resolveProjectRoot,
   resolveUniversalDir,
 } from './project-config.js';
@@ -34,6 +35,24 @@ describe('resolveProjectRoot', () => {
   it('uses --cwd when given, else the current directory', () => {
     expect(resolveProjectRoot({ cwd: 'some/dir' })).toBe(resolve('some/dir'));
     expect(resolveProjectRoot({})).toBe(process.cwd());
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('resolveProjectPath with links', () => {
+  it('rewrites a link which leads into the project and keeps the links below the root', async () => {
+    const base = await realpath(await directory());
+    const root = join(base, 'real');
+    await mkdir(join(root, 'sub'), { recursive: true });
+    await mkdir(join(base, 'outside'));
+    await symlink(root, join(base, 'link'));
+    await symlink(join(base, 'outside'), join(root, 'out'));
+    const through = (path: string): string => resolveProjectPath(root, join(base, path));
+
+    expect(resolveProjectRoot({ cwd: join(base, 'link') })).toBe(root);
+    expect(through('link')).toBe(root);
+    expect(through('link/sub/new.prs')).toBe(join(root, 'sub/new.prs'));
+    expect(through('link/out/a.prs')).toBe(join(root, 'out/a.prs'));
+    expect(through('outside/a.prs')).toBe(join(base, 'outside/a.prs'));
   });
 });
 

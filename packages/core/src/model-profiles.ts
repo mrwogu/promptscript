@@ -1,7 +1,7 @@
 /**
  * Built-in model profiles.
  *
- * Checked on 2026-10-18 against the provider model and deprecation pages,
+ * Checked on 2026-12-26 against the provider model and deprecation pages,
  * the Claude Code model configuration, and the GitHub Copilot supported
  * models list. Status and retirement dates follow the provider API; a tool
  * can stop offering a model before the provider does.
@@ -21,6 +21,7 @@ interface ReleaseFields {
   readonly retirementDate?: string;
   readonly rejectsSampling?: boolean;
   readonly pricing?: ModelPricing;
+  readonly targets?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -137,8 +138,10 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
   }),
   claude('opus', '4.5', {
     apiId: 'claude-opus-4-5-20251101',
+    status: 'deprecated',
     successor: 'claude-opus-4-6',
     releaseDate: '2025-11-24',
+    retirementDate: '2027-01-22',
     pricing: usd(5, 25),
   }),
   claude('opus', '4.6', { successor: 'claude-opus-4-7', pricing: usd(5, 25) }),
@@ -154,7 +157,17 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
     releaseDate: '2026-07-24',
     pricing: usd(5, 25),
   }),
-  claude('opus', '5.5', { rejectsSampling: true, releaseDate: '2026-09-22', pricing: usd(4, 20) }),
+  claude('opus', '5.5', {
+    successor: 'claude-opus-5-6',
+    rejectsSampling: true,
+    releaseDate: '2026-09-22',
+    pricing: usd(4, 20),
+  }),
+  claude('opus', '5.6', {
+    rejectsSampling: true,
+    releaseDate: '2026-12-21',
+    pricing: usd(4, 20, '2026-12-26'),
+  }),
   claude('sonnet', '3.5', {
     id: 'claude-3-5-sonnet',
     apiId: 'claude-3-5-sonnet-20241022',
@@ -185,7 +198,7 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
   }),
   claude('sonnet', '4.5', {
     apiId: 'claude-sonnet-4-5-20250929',
-    status: 'deprecated',
+    status: 'retired',
     successor: 'claude-sonnet-4-6',
     releaseDate: '2025-09-29',
     retirementDate: '2026-11-30',
@@ -199,9 +212,15 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
     pricing: usd(2, 10),
   }),
   claude('sonnet', '5.5', {
+    successor: 'claude-sonnet-5-6',
     rejectsSampling: true,
     releaseDate: '2026-09-28',
     pricing: usd(2, 10),
+  }),
+  claude('sonnet', '5.6', {
+    rejectsSampling: true,
+    releaseDate: '2026-12-21',
+    pricing: usd(2, 10, '2026-12-26'),
   }),
   claude('haiku', '3.5', {
     id: 'claude-3-5-haiku',
@@ -232,10 +251,19 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
     releaseDate: '2026-06-09',
     pricing: usd(10, 50),
   }),
+  // Factory AI writes the version of these two with a dot: https://docs.factory.com/models
   claude('fable', '5.1', {
+    successor: 'claude-fable-5-2',
     rejectsSampling: true,
     releaseDate: '2026-09-01',
     pricing: usd(10, 50),
+    targets: { factory: 'claude-fable-5.1' },
+  }),
+  claude('fable', '5.2', {
+    rejectsSampling: true,
+    releaseDate: '2026-11-09',
+    pricing: usd(8, 40, '2026-12-26'),
+    targets: { factory: 'claude-fable-5.2' },
   }),
   claude('mythos', '5', {
     rejectsSampling: true,
@@ -244,24 +272,34 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
     pricing: usd(10, 50),
   }),
   claude('mythos', '5.1', {
+    successor: 'claude-mythos-5-2',
     rejectsSampling: true,
     releaseDate: '2026-09-01',
     pricing: usd(10, 50),
   }),
+  claude('mythos', '5.2', {
+    rejectsSampling: true,
+    releaseDate: '2026-11-09',
+    pricing: usd(8, 40, '2026-12-26'),
+  }),
 
   // OpenAI
   openai('gpt-4o', '4o', 'gpt-4o', 'GPT-4o', {
-    successor: 'gpt-4.1',
+    status: 'deprecated',
+    successor: 'gpt-6-luna',
     releaseDate: '2024-05-13',
+    retirementDate: '2027-01-14',
     pricing: usd(2.5, 10),
   }),
   openai('gpt', '4.1', 'gpt-4.1', 'GPT-4.1', {
-    successor: 'gpt-5.5',
+    status: 'deprecated',
+    successor: 'gpt-6-luna',
     releaseDate: '2025-04-14',
+    retirementDate: '2027-01-14',
     pricing: usd(2, 8),
   }),
   openai('gpt', '5', 'gpt-5', 'GPT-5', {
-    status: 'deprecated',
+    status: 'retired',
     successor: 'gpt-5.1',
     releaseDate: '2025-08-07',
     retirementDate: '2026-12-11',
@@ -269,8 +307,9 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
   }),
   openai('gpt', '5.1', 'gpt-5.1', 'GPT-5.1', {
     status: 'deprecated',
-    successor: 'gpt-5.2',
+    successor: 'gpt-6.2-sol',
     releaseDate: '2025-11-13',
+    retirementDate: '2027-04-01',
     pricing: usd(1.25, 10),
   }),
   openai('gpt', '5.2', 'gpt-5.2', 'GPT-5.2', {
@@ -289,7 +328,7 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
     pricing: usd(5, 30),
   }),
   openai('gpt-mini', '5', 'gpt-5-mini', 'GPT-5 mini', {
-    status: 'deprecated',
+    status: 'retired',
     successor: 'gpt-5.4-mini',
     releaseDate: '2025-08-07',
     retirementDate: '2026-12-11',
@@ -301,43 +340,59 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
     pricing: usd(0.75, 4.5),
   }),
   openai('gpt-nano', '5', 'gpt-5-nano', 'GPT-5 nano', {
-    status: 'deprecated',
+    status: 'retired',
     successor: 'gpt-5.4-nano',
     releaseDate: '2025-08-07',
     retirementDate: '2026-12-11',
     pricing: usd(0.05, 0.4),
   }),
   openai('gpt-nano', '5.4', 'gpt-5.4-nano', 'GPT-5.4 nano', {
+    status: 'deprecated',
     successor: 'gpt-5.6-luna',
     releaseDate: '2026-03-17',
+    retirementDate: '2027-04-01',
     pricing: usd(0.2, 1.25),
   }),
-  openai('gpt-codex', '5', 'gpt-5-codex', 'GPT-5-Codex', { successor: 'gpt-5.1-codex' }),
+  openai('gpt-codex', '5', 'gpt-5-codex', 'GPT-5-Codex', {
+    status: 'retired',
+    successor: 'gpt-5.1-codex',
+    retirementDate: '2026-07-23',
+  }),
   // The OpenAI pricing page lists no codex release before 5.3, so the
   // 5.1 and 5.2 codex releases take the price of the OpenRouter listing.
   openai('gpt-codex', '5.1', 'gpt-5.1-codex', 'GPT-5.1-Codex', {
+    status: 'retired',
     successor: 'gpt-5.2-codex',
     releaseDate: '2025-11-13',
+    retirementDate: '2026-07-23',
     pricing: usd(1.25, 10, '2026-10-26'),
   }),
   openai('gpt-codex', '5.2', 'gpt-5.2-codex', 'GPT-5.2-Codex', {
-    status: 'deprecated',
+    status: 'retired',
     successor: 'gpt-5.3-codex',
     releaseDate: '2026-01-14',
+    retirementDate: '2026-07-23',
     pricing: usd(1.75, 14, '2026-10-26'),
   }),
   openai('gpt-codex', '5.3', 'gpt-5.3-codex', 'GPT-5.3-Codex', {
+    status: 'deprecated',
+    successor: 'gpt-6.2-sol',
     releaseDate: '2026-02-24',
+    retirementDate: '2027-04-01',
     pricing: usd(1.75, 14),
   }),
   openai('gpt-codex-max', '5.1', 'gpt-5.1-codex-max', 'GPT-5.1-Codex-Max', {
+    status: 'retired',
     successor: 'gpt-5.2-codex',
     releaseDate: '2025-12-04',
+    retirementDate: '2026-07-23',
     pricing: usd(1.25, 10, '2026-10-26'),
   }),
   openai('gpt-codex-mini', '5.1', 'gpt-5.1-codex-mini', 'GPT-5.1-Codex-Mini', {
-    successor: 'gpt-5.3-codex',
+    status: 'retired',
+    successor: 'gpt-5.6-terra',
     releaseDate: '2025-11-13',
+    retirementDate: '2026-07-23',
     pricing: usd(0.25, 2, '2026-10-26'),
   }),
   openai('gpt-sol', '5.6', 'gpt-5.6-sol', 'GPT-5.6 Sol', {
@@ -351,13 +406,22 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
     pricing: usd(2, 10),
   }),
   openai('gpt-sol', '6.1', 'gpt-6.1-sol', 'GPT-6.1 Sol', {
+    successor: 'gpt-6.2-sol',
     releaseDate: '2026-09-29',
     pricing: usd(2, 10),
   }),
+  openai('gpt-sol', '6.2', 'gpt-6.2-sol', 'GPT-6.2 Sol', {
+    releaseDate: '2026-11-17',
+    pricing: usd(2, 10, '2026-12-26'),
+  }),
   openai('gpt-terra', '5.6', 'gpt-5.6-terra', 'GPT-5.6 Terra', {
-    successor: 'gpt-6-sol',
+    successor: 'gpt-6.1-terra',
     releaseDate: '2026-07-09',
     pricing: usd(2, 12),
+  }),
+  openai('gpt-terra', '6.1', 'gpt-6.1-terra', 'GPT-6.1 Terra', {
+    releaseDate: '2026-10-26',
+    pricing: usd(1, 5, '2026-12-26'),
   }),
   openai('gpt-luna', '5.6', 'gpt-5.6-luna', 'GPT-5.6 Luna', {
     successor: 'gpt-6-luna',
@@ -369,18 +433,28 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
     pricing: usd(0.1, 0.5),
   }),
   openai('gpt-astra', '6', 'gpt-6-astra', 'GPT-6 Astra', {
+    successor: 'gpt-6.2-astra',
     releaseDate: '2026-09-03',
     pricing: usd(10, 50),
   }),
+  openai('gpt-astra', '6.2', 'gpt-6.2-astra', 'GPT-6.2 Astra', {
+    successor: 'gpt-6.3-astra',
+    releaseDate: '2026-11-17',
+    pricing: usd(8, 40, '2026-12-26'),
+  }),
+  openai('gpt-astra', '6.3', 'gpt-6.3-astra', 'GPT-6.3 Astra', {
+    releaseDate: '2026-12-11',
+    pricing: usd(8, 40, '2026-12-26'),
+  }),
   openai('o3', '3', 'o3', 'o3', {
-    status: 'deprecated',
-    successor: 'gpt-5.5',
+    status: 'retired',
+    successor: 'gpt-6.2-sol',
     releaseDate: '2025-04-16',
     retirementDate: '2026-12-11',
     pricing: usd(2, 8),
   }),
   openai('o4-mini', '4', 'o4-mini', 'o4-mini', {
-    status: 'deprecated',
+    status: 'retired',
     successor: 'gpt-5.4-mini',
     releaseDate: '2025-04-16',
     retirementDate: '2026-10-23',
@@ -389,16 +463,20 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
 
   // Google
   google('gemini-pro', '2.5', 'gemini-2.5-pro', 'Gemini 2.5 Pro', {
-    successor: 'gemini-3.1-pro-preview',
+    status: 'retired',
+    successor: 'gemini-3.8-flash',
     releaseDate: '2025-06-17',
+    retirementDate: '2026-12-01',
   }),
   google('gemini-pro', '3.1', 'gemini-3.1-pro-preview', 'Gemini 3.1 Pro', {
     aliases: ['Gemini 3.1 Pro Preview'],
     releaseDate: '2026-02-19',
   }),
   google('gemini-flash', '2.5', 'gemini-2.5-flash', 'Gemini 2.5 Flash', {
-    successor: 'gemini-3.5-flash',
+    status: 'retired',
+    successor: 'gemini-3.5-flash-lite',
     releaseDate: '2025-06-17',
+    retirementDate: '2026-12-01',
   }),
   google('gemini-flash', '3.5', 'gemini-3.5-flash', 'Gemini 3.5 Flash', {
     successor: 'gemini-3.6-flash',
@@ -427,6 +505,27 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
   }),
   google('gemini-flash-lite', '3.5', 'gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite', {
     releaseDate: '2026-07-21',
+  }),
+  google('gemini-argon', '4', 'gemini-4-argon', 'Gemini 4 Argon', {
+    status: 'retired',
+    successor: 'gemini-4-carbon',
+    releaseDate: '2026-10-13',
+    retirementDate: '2026-12-15',
+  }),
+  google('gemini-carbon', '4', 'gemini-4-carbon', 'Gemini 4 Carbon', {
+    aliases: ['Gemini Carbon'],
+    releaseDate: '2026-11-10',
+  }),
+  google('gemini-hydrogen', '4', 'gemini-4-hydrogen', 'Gemini 4 Hydrogen', {
+    aliases: ['Gemini Hydrogen'],
+    releaseDate: '2026-11-12',
+  }),
+  google('gemini-neon', '4', 'gemini-4-neon', 'Gemini 4 Neon', {
+    aliases: ['Gemini Neon'],
+    releaseDate: '2026-11-18',
+  }),
+  google('gemini-helium', '4', 'gemini-helium', 'Gemini Helium', {
+    releaseDate: '2026-12-18',
   }),
 
   // xAI

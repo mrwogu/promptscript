@@ -21,6 +21,26 @@ function validatePathComponent(component: string, label: string): void {
   }
 }
 
+/** A name which is the same on every file system. Windows keeps names such as `con` for devices. */
+const PLAIN_NAME =
+  /^(?!(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$))[a-z0-9](?:[a-z0-9._-]*[a-z0-9_-])?$/;
+
+/**
+ * The folder name of a version or of a part of an address. A version with `/` would lie in the
+ * folder of another one, and `Main` would be `main` on macOS and Windows, so such a name gets a
+ * key. No plain name has the `+` before the key.
+ */
+function folderName(name: string): string {
+  if (PLAIN_NAME.test(name)) return name;
+  const readable = name
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, '-')
+    // `aux.` is a device on Windows, whatever comes behind it.
+    .replace(/^([a-z]{3}\d?)\./, '$1-')
+    .slice(0, 40);
+  return `${readable}+${createHash('sha256').update(name).digest('hex').slice(0, 16)}`;
+}
+
 /**
  * A repository URL as a cache path. Credentials in the URL are left out, and a
  * short key for them keeps one account's entries from any other URL.
@@ -38,8 +58,9 @@ function cacheName(repoUrl: string): string {
     plain && !/^(?:_nested|file)\//i.test(path) && /^[^/]+\/[^/]+\/[^/]+\/?$/.test(path);
   // The address still tells a port from a path part.
   const hashed = plain ? path : address;
+  const [host = '', ...ownerRepo] = path.split('/').filter(Boolean);
   const name = hostOwnerRepo
-    ? path
+    ? [host.toLowerCase(), ...ownerRepo].map(folderName).join('/')
     : `_nested/${createHash('sha256').update(hashed).digest('hex').slice(0, 16)}`;
   return accountKey ? `_${accountKey}/${name}` : name;
 }
@@ -58,10 +79,13 @@ function tagListFile(repoUrl: string): string {
   return file;
 }
 
+/** The file which the cache writes into the folder of each checkout. */
+export const CACHE_METADATA_FILE = '.prs-registry-meta.json';
+
 /** Whether a folder is a complete checkout of the cache. */
 export async function isRegistryCheckout(folder: string): Promise<boolean> {
   try {
-    await stat(join(folder, '.prs-registry-meta.json'));
+    await stat(join(folder, CACHE_METADATA_FILE));
     // Without its own Git data, the folder is no checkout of the repository.
     return (await lstat(join(folder, '.git'))).isDirectory();
   } catch {
@@ -71,7 +95,7 @@ export async function isRegistryCheckout(folder: string): Promise<boolean> {
 
 /** Record the commit of a checkout in its folder. */
 export async function writeRegistryMeta(folder: string, commit: string): Promise<void> {
-  const metaPath = join(folder, '.prs-registry-meta.json');
+  const metaPath = join(folder, CACHE_METADATA_FILE);
 
   // Reject symlinks: a cloned repo could contain .prs-registry-meta.json as a
   // symlink to an arbitrary host path, causing this write to overwrite that target.
@@ -93,7 +117,7 @@ export async function writeRegistryMeta(folder: string, commit: string): Promise
 
 /**
  * Hierarchical cache for registry imports.
- * Layout: <baseDir>/repositories/<host>/<owner>/<repo>/<version>/
+ * Layout: <baseDir>/checkouts/<host>/<owner>/<repo>/<folder of the version>/
  * Separate from the existing GitCacheManager flat hash cache.
  */
 export class RegistryCache {
@@ -102,8 +126,9 @@ export class RegistryCache {
   getCachePath(repoUrl: string, version: string): string {
     const normalized = cacheName(repoUrl);
     validatePathComponent(version, 'version');
-    // The folder `registries` of older versions is not read.
-    const result = join(this.baseDir, 'repositories', normalized, version);
+    // The folders `registries` and `repositories` are not read: there, a version can lie in
+    // the folder of another one.
+    const result = join(this.baseDir, 'checkouts', normalized, folderName(version));
     // Verify the resolved path stays within baseDir
     const rel = relative(resolve(this.baseDir), resolve(result));
     if (rel.startsWith('..')) {
@@ -133,7 +158,7 @@ export class RegistryCache {
       return false;
     }
     try {
-      const metaPath = join(this.getCachePath(repoUrl, version), '.prs-registry-meta.json');
+      const metaPath = join(this.getCachePath(repoUrl, version), CACHE_METADATA_FILE);
       const raw = await readFile(metaPath, 'utf-8');
       const parsed: unknown = JSON.parse(raw);
       const meta = parsed as CacheMeta;
@@ -145,7 +170,7 @@ export class RegistryCache {
 
   async getMeta(repoUrl: string, version: string): Promise<CacheMeta | null> {
     try {
-      const metaPath = join(this.getCachePath(repoUrl, version), '.prs-registry-meta.json');
+      const metaPath = join(this.getCachePath(repoUrl, version), CACHE_METADATA_FILE);
       const raw = await readFile(metaPath, 'utf-8');
       const parsed: unknown = JSON.parse(raw);
       return parsed as CacheMeta;

@@ -283,32 +283,45 @@ ResolveError: Cannot change sealed property 'content' on skill "compliance-check
 ```
 
 The local skill can repeat a sealed value, change any other property and seal more properties. An
-`@inherit` below a `@use` is checked in the same way, because the inherited file wins there.
+`@inherit` below a `@use` is checked in the same way, because the inherited file wins there. That is for
+an imported skill. The inherited file can change a skill which your own files seal.
 
 A `SKILL.md` of your project, in `.promptscript/skills/<name>/` or in the universal directory, also
-cannot change a sealed property of a skill from a `.prs` file:
+cannot change a property which an imported file seals. The error names that file:
 
 ```
-ResolveError: Cannot change sealed property 'content' on skill "compliance-check". Write the sealed value in this SKILL.md, or remove the file.
+ResolveError: Cannot change sealed property 'content' on skill "compliance-check". It is sealed in registry/@company/security.prs. Write the sealed value in this SKILL.md, or remove the file.
 ```
+
+This is also so when the imported file seals the content of another file or of its own `SKILL.md`. A
+sealed text is compared after its `params` are filled, and only a param which the sealed skill has can
+fill it. Any other argument or default which changes the text is an error too. A folder of your project
+with the same name in another case, such as `Compliance-Check`, is checked the same way, so it is an
+error when it changes a sealed value. A `SKILL.md` which
+uses such a param in its body and does not declare it is an error as well, because nothing fills it there.
+
+Your project can change what it seals itself. A skill with `content` and `sealed` in your own `.prs`
+file takes its content from your `SKILL.md`, without an error. The files of a registry, a repository or
+another project are not your own. The same is true for files in `node_modules`, and for a folder of your
+project with its own `.git`, such as a submodule.
 
 A skill without `content` still takes it from the `SKILL.md`, with each property which the skill does not
 have. The output has the frontmatter of the `SKILL.md`, so a sealed `allowedTools`, `context` or `agent`
-must be there too. A library can also have a `SKILL.md` beside its own `.prs` file. That file is from the
-same author, so it is read as before.
-
-Write `sealed` in the file which has the sealed value. When another file between the base and your project
-adds only `sealed`, it seals what the skill has at that place, and a `SKILL.md` of your project is already
-in it.
+must be there too.
 
 A `SKILL.md` in `@skills/<name>/` of the registry is only a fallback. It is ignored when it would change a
-sealed property. When the sealed content comes from a `SKILL.md` with `params`, a later layer can still
-pass their values.
+property which an imported file seals. When the sealed content comes from a `SKILL.md` with `params`, a
+later layer can still pass their values.
 
 The phases of an [inline `@use`](skill-composition.md) follow the same rule. They stop with this error
 when the block names an inherited or imported skill that seals `content`, or seals `allowedTools` and a
 phase changes its value. A skill which
-seals its own values in the same file still gets the phases, also after the body of its `SKILL.md`.
+seals its own values in the same file still gets the phases, also after the body of its `SKILL.md`. A block
+above an `@inherit` can also add phases to a skill whose `content` only your own files seal, in syntax
+`1.5.0` or later. In `1.4.0` this is an error. A phase which adds a tool to the sealed `allowedTools`
+of an inherited or imported skill is an error in any syntax, also when your own file seals it, and your
+`SKILL.md` cannot allow it. A skill which seals its own values in the same file gets the phase with its
+tool.
 
 ### Rules
 

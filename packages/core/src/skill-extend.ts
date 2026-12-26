@@ -61,11 +61,18 @@ export function mergeWithEntries<T extends Value | undefined>(
   const isBeside = ext.listItems && written !== undefined && !Array.isArray(written);
   // Over a list the entries are appended, unless the list has an element which takes `written`
   const isInPlace = Array.isArray(items) ? itemsPartFor(items, written) >= 0 : items !== undefined;
-  if (!isBeside || !isInPlace) return merge(plainFields(ext));
+  if (!isBeside) return merge(plainFields(ext));
+  // Equal entries next to a map are one, also when the target has no `items` to take it
+  if (!isInPlace) {
+    return merge(plainFields({ ...ext, listItems: uniqueConcat([], ext.listItems!) }));
+  }
   const properties = merge(ext.properties) as Record<string, Value>;
   const merged = properties['items'];
   const part = itemsPartIndex(merged);
-  if (part < 0) return plainFields({ ...ext, properties }) as T;
+  if (part < 0) {
+    const once = uniqueConcat([], ext.listItems!);
+    return plainFields({ ...ext, listItems: once, properties }) as T;
+  }
   const list = merged as Value[];
   const before = list.slice(0, part);
   const entries = uniqueConcat(before, ext.listItems!);
