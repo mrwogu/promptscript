@@ -3,6 +3,8 @@ import {
   collectSkillResourcePaths,
   createOutputPlan,
   getSkillPhaseSourceLabel,
+  isMarkedTomlPath,
+  isPlainRulesPath,
   isPromptTarget,
   markerStamp,
   noopLogger,
@@ -207,13 +209,20 @@ function addMarkerToOutput(
     return output;
   }
 
+  // TOML takes a comment before the first key. A string further down may quote a marker.
+  if (isMarkedTomlPath(path)) {
+    return content.startsWith('# promptscript-generated: ')
+      ? output
+      : { ...output, content: `${generateYamlMarker(source, target, mode)}\n${content}` };
+  }
+
   // Skip if marker already present (check for both HTML and YAML patterns)
   if (content.includes('<!-- PromptScript') || content.includes('# promptscript-generated:')) {
     return output;
   }
 
-  // Only add to markdown files
-  if (!path.endsWith('.md') && !path.endsWith('.mdc')) {
+  // Only add to markdown and text rules files
+  if (!path.endsWith('.md') && !path.endsWith('.mdc') && !isPlainRulesPath(path)) {
     return output;
   }
 

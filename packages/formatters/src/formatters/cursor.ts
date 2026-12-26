@@ -19,11 +19,12 @@ import {
   findMcpServersBlock,
   extractMcpServers,
   serializeMcpServersToJsonString,
+  MCP_ENV_REFERENCES,
 } from '../mcp-helpers.js';
 import { findPluginsBlock, extractPlugins, serializePluginsToJson } from '../plugin-helpers.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
 import { applyAgentTargeting } from '../agent-targeting.js';
-import { stripListMarker } from '../list-item.js';
+import { textValues } from '../text-entries.js';
 
 /**
  * Supported Cursor format versions.
@@ -503,7 +504,9 @@ export class CursorFormatter extends BaseFormatter {
       if (servers.length > 0) {
         additionalFiles.push({
           path: '.cursor/mcp.json',
-          content: serializeMcpServersToJsonString(servers),
+          content: serializeMcpServersToJsonString(servers, {
+            envReference: MCP_ENV_REFERENCES[this.name],
+          }),
         });
       }
     }
@@ -869,7 +872,9 @@ ${fullText}`;
   private extractTechFromContext(content: Block['content'], items: string[]): void {
     // Try tech-stack key first
     const tech = this.getProp(content, 'tech-stack') ?? this.getProp(content, 'techStack');
-    if (tech) items.push(...this.extractListItems(tech));
+    if (tech) {
+      for (const item of this.extractListItems(tech)) items.push(item);
+    }
 
     // Also check individual fields
     const languages = this.getProp(content, 'languages');
@@ -1293,10 +1298,7 @@ ${fullText}`;
       return items;
     }
     if (typeof value === 'string') {
-      return value
-        .split('\n')
-        .map((l) => stripListMarker(l.trim()))
-        .filter((l) => l.length > 0);
+      return textValues(value);
     }
     return [this.valueToString(value)];
   }

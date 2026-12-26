@@ -326,7 +326,10 @@ describe('prs eval import', () => {
   it('refuses when Git cannot be run', async () => {
     const root = await project([line('x')]);
     const path = process.env['PATH'];
-    process.env['PATH'] = '';
+    // With an empty PATH, the system default would find Git
+    const empty = join(root, 'no-bin');
+    await mkdir(empty);
+    process.env['PATH'] = empty;
 
     let result: Result;
     try {

@@ -35,6 +35,9 @@ import {
   getSyntaxFeatureUsages,
   INHERITANCE_MERGE_POLICY,
   findSealedMergeErrors,
+  keepSeals,
+  recordSeals,
+  withForeignSeals,
   inheritedSkills,
   keepMergedReferenceSources,
   mergeBlockCollections,
@@ -92,9 +95,7 @@ import { collectSkillResources, toSkillResourceValues } from './skill-resources.
 import { detectContentType } from './content-detector.js';
 import { fileLoc, makeBlock, makeObjectContent, makeTextContent } from './ast-factory.js';
 import {
-  keepSeals,
   recordOverriddenContent,
-  recordSeals,
   withoutContentChanges,
   withoutContentKeys,
 } from './extended-content.js';
@@ -107,7 +108,13 @@ import {
   type ResolvedCompositionFile,
 } from './skill-composition.js';
 import { GitRegistry } from './git-registry.js';
-import { RegistryCache } from './registry-cache.js';
+import {
+  CACHE_METADATA_FILE,
+  RegistryCache,
+  isRegistryCheckout,
+  writeRegistryMeta,
+} from './registry-cache.js';
+import { replaceFolder } from './checkout-swap.js';
 import { hashContent, isInsideCachePath, isRealPathInside } from './reference-hasher.js';
 import { discoverNativeContent } from './auto-discovery.js';
 import { hasGitSegment, isRepositoryTarget, LinkRefusedError } from './repository-files.js';
@@ -117,6 +124,7 @@ import {
   resolveVendoredRepository,
   verifyGitRepositoryCheckout,
 } from './vendor-manifest.js';
+import { SkillOwners } from './skill-owners.js';
 import { redactRepoUrl } from './git-url-utils.js';
 import { findLockedDependency, repositoryKey, sameRepositoryUrls } from './lock-credentials.js';
 
@@ -675,6 +683,7 @@ export class Resolver {
   /** Lazy per-repository Git registries (carry per-entry timeout settings). */
   private readonly gitRegistries = new Map<string, GitRegistry>();
   private readonly registryCache: RegistryCache;
+  private readonly cacheDir: string;
 
   constructor(options: ResolverOptions) {
     this.options = options;
@@ -687,6 +696,7 @@ export class Resolver {
       '.promptscript',
       'cache'
     );
+    this.cacheDir = resolve(options.cacheDir ?? defaultCacheDir);
     this.registryCache = new RegistryCache(options.cacheDir ?? defaultCacheDir);
   }
 
@@ -721,17 +731,35 @@ export class Resolver {
    */
   private async cloneRegistryIntoCache(
     repoUrl: string,
-    cachePath: string,
-    tag: string | undefined,
-    sparseCone: string | undefined,
-    lockEntry: Lockfile['dependencies'][string] | undefined
-  ): Promise<GitRegistry> {
+    version: string,
+    source: {
+      tag: string | undefined;
+      sparseCone: string | undefined;
+      lockEntry: Lockfile['dependencies'][string] | undefined;
+      commit: string | null;
+    }
+  ): Promise<void> {
+    const { tag, sparseCone, lockEntry, commit } = source;
+    const cachePath = this.registryCache.getCachePath(repoUrl, version);
     const gitRegistry = this.getGitRegistry(repoUrl);
     const fallbackRepoUrl =
       lockEntry?.gitUrl ??
       (this.options.registries ? findFallbackUrl(repoUrl, this.options.registries) : undefined);
-    await gitRegistry.cloneAtTag(repoUrl, tag, cachePath, fallbackRepoUrl, sparseCone);
-    return gitRegistry;
+    await replaceFolder(
+      cachePath,
+      async (folder) => {
+        await gitRegistry.cloneAtTag(repoUrl, tag, folder, fallbackRepoUrl, sparseCone);
+        if (commit) {
+          this.logger.verbose(`Checking out locked commit: ${commit}`);
+          await gitRegistry.checkoutCommit(folder, commit);
+        }
+        await writeRegistryMeta(folder, commit ?? lockEntry?.commit ?? 'unknown');
+        if (commit) await this.verifyCacheCommit(folder, commit);
+      },
+      async (folder) =>
+        (await isRegistryCheckout(folder)) &&
+        (!commit || (await this.isCacheAtCommit(folder, commit)))
+    );
   }
 
   /**
@@ -740,15 +768,18 @@ export class Resolver {
    * and missing out-of-cone files are allowed.
    */
   private async verifyCacheCommit(cachePath: string, commit: string): Promise<void> {
-    await verifyGitRepositoryCheckout(
-      cachePath,
-      '.git',
-      commit,
-      new Set(['.prs-registry-meta.json']),
-      {
-        allowPartial: true,
-      }
-    );
+    await verifyGitRepositoryCheckout(cachePath, '.git', commit, new Set([CACHE_METADATA_FILE]), {
+      allowPartial: true,
+    });
+  }
+
+  private async isCacheAtCommit(cachePath: string, commit: string): Promise<boolean> {
+    try {
+      await this.verifyCacheCommit(cachePath, commit);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -763,12 +794,8 @@ export class Resolver {
     if (!commit) return undefined;
     for (const cachePath of cachePaths) {
       if (!existsSync(join(cachePath, relativePath))) continue;
-      try {
-        await this.verifyCacheCommit(cachePath, commit);
-        return cachePath;
-      } catch {
-        // A checkout of another commit, or a changed one
-      }
+      // Else a checkout of another commit, or a changed one
+      if (await this.isCacheAtCommit(cachePath, commit)) return cachePath;
     }
     return undefined;
   }
@@ -893,6 +920,27 @@ export class Resolver {
     return { inheritedLocalPath, localDiscoveryPath, discoveryOptions, skillDiscoveryOptions };
   }
 
+  /** Tells the files of the project which has these native skills from the files of others. */
+  private skillOwners({ localDiscoveryPath, discoveryOptions }: NativeDiscovery): SkillOwners {
+    const { vendorDir, referenceRoots } = this.options;
+    return new SkillOwners({
+      projectRoot: resolve(discoveryOptions.projectRoot ?? this.loader.getProjectRoot()),
+      localPath: resolve(localDiscoveryPath),
+      registryPath: resolve(this.loader.getRegistryPath()),
+      cacheDir: this.cacheDir,
+      ...(vendorDir ? { vendorDir: resolve(vendorDir) } : {}),
+      referenceRoots: Object.values(referenceRoots ?? {})
+        .flat()
+        .map((root) => resolve(root)),
+    });
+  }
+
+  /** The blocks with only the seals which the file must not change. */
+  private withSealsOfOthers(blocks: readonly Block[], absPath: string): Block[] {
+    const owners = this.skillOwners(this.nativeDiscovery(absPath, false, false));
+    return withForeignSeals(blocks, (file) => owners.isSealOfOther(file, absPath));
+  }
+
   /**
    * An @extend runs before the discovery of the skills on disk, so this declares the ones
    * it targets.
@@ -964,6 +1012,7 @@ export class Resolver {
     });
 
     ast = recordSeals(ast, absPath);
+    const isReadAgain = !isEntry && inheritedLocalPath === undefined;
 
     // Resolve native skill files (replace @skills content with SKILL.md files if available)
     ast = await resolveNativeSkills(
@@ -975,7 +1024,9 @@ export class Resolver {
         ...skillDiscoveryOptions,
         ...deferral(isEntry, compositionContext, errors),
         // An inherited project has its own SKILL.md files, which the entry does not read
-        deferSealErrors: errors.length > 0 || (!isEntry && inheritedLocalPath === undefined),
+        deferSealErrors: errors.length > 0 || isReadAgain,
+        isReadAgain,
+        owners: this.skillOwners(discovery),
       }
     );
 
@@ -1252,9 +1303,14 @@ export class Resolver {
     const origin = context.registryFiles.get(fromFile);
     const marker = parseRegistryMarker(target);
     if (!marker) return target;
-    const fileName = /\.(?:prs|md)$/.test(marker.path) ? marker.path : `${marker.path}.prs`;
-    // Another repository has no path on disk before it is fetched
-    if (marker.repoUrl !== origin?.repoUrl || marker.version !== origin.version) {
+    // The root of a repository has no path, so it gets the name of the repository
+    const named = marker.path || posix.basename(repositoryKey(redactRepoUrl(marker.repoUrl)));
+    const fileName = /\.(?:prs|md)$/.test(named) ? named : `${named}.prs`;
+    // Another repository has no path on disk before it is fetched, and a file of the
+    // repository can have the name which a root import gets
+    const isOwnFile =
+      marker.path !== '' && marker.repoUrl === origin?.repoUrl && marker.version === origin.version;
+    if (!isOwnFile) {
       return shownImportPath(marker, fileName, target, context.inlineRegistryImports);
     }
     const path = join(origin.root, fileName);
@@ -1413,7 +1469,8 @@ export class Resolver {
           provenanceEvents,
           { ...compositionContext, skillNames }
         ),
-      errors
+      errors,
+      (blocks) => this.withSealsOfOthers(blocks, absPath)
     );
 
     for (const operation of operations) {
@@ -1942,7 +1999,11 @@ export class Resolver {
           errors.push(
             ...findSealedMergeErrors(resolvedParent.blocks, blocks, ast.blocks),
             // The parent wins here, so it can change a skill which an earlier @use imported
-            ...findSealedMergeErrors(ast.blocks, blocks, ast.inherit)
+            ...findSealedMergeErrors(
+              this.withSealsOfOthers(ast.blocks, absPath),
+              blocks,
+              ast.inherit
+            )
           );
         } else {
           onParent?.(resolvedParent.blocks);
@@ -2349,35 +2410,22 @@ export class Resolver {
         cachePath = this.registryCache.getCachePath(repoUrl, effectiveVersion);
 
         // If lockfile pins a specific commit, verify the cached repo matches
-        if (lockedCommit) {
-          let cacheMatchesLock = false;
-          try {
-            await this.verifyCacheCommit(cachePath, lockedCommit);
-            cacheMatchesLock = true;
-          } catch {
-            cacheMatchesLock = false;
-          }
-          if (!cacheMatchesLock) {
-            if (this.options.readOnly) {
-              throw new Error(
-                `Cached registry ${redactRepoUrl(repoUrl)}@${effectiveVersion} does not match locked commit ${lockedCommit}. ` +
-                  'Read-only resolution cannot repair the registry cache.'
-              );
-            }
-            this.logger.verbose(
-              `Registry cache does not match locked commit for ${redactRepoUrl(repoUrl)}. Re-cloning.`
+        if (lockedCommit && !(await this.isCacheAtCommit(cachePath, lockedCommit))) {
+          if (this.options.readOnly) {
+            throw new Error(
+              `Cached registry ${redactRepoUrl(repoUrl)}@${effectiveVersion} does not match locked commit ${lockedCommit}. ` +
+                'Read-only resolution cannot repair the registry cache.'
             );
-            const gitRegistry = await this.cloneRegistryIntoCache(
-              repoUrl,
-              cachePath,
-              tag,
-              sparseCone,
-              lockEntry
-            );
-            await gitRegistry.checkoutCommit(cachePath, lockedCommit);
-            await this.registryCache.set(repoUrl, effectiveVersion, lockedCommit);
-            await this.verifyCacheCommit(cachePath, lockedCommit);
           }
+          this.logger.verbose(
+            `Registry cache does not match locked commit for ${redactRepoUrl(repoUrl)}. Re-cloning.`
+          );
+          await this.cloneRegistryIntoCache(repoUrl, effectiveVersion, {
+            tag,
+            sparseCone,
+            lockEntry,
+            commit: lockedCommit,
+          });
         }
       } else {
         if (this.options.readOnly) {
@@ -2392,26 +2440,12 @@ export class Resolver {
         cachePath = this.registryCache.getCachePath(repoUrl, effectiveVersion);
 
         // Clone using GitRegistry (partial sparse clone when a cone is known)
-        const gitRegistry = await this.cloneRegistryIntoCache(
-          repoUrl,
-          cachePath,
+        await this.cloneRegistryIntoCache(repoUrl, effectiveVersion, {
           tag,
           sparseCone,
-          lockEntry
-        );
-
-        // If lockfile pins a specific commit, checkout that exact commit
-        if (lockedCommit) {
-          this.logger.verbose(`Checking out locked commit: ${lockedCommit}`);
-          await gitRegistry.checkoutCommit(cachePath, lockedCommit);
-        }
-
-        // Record in RegistryCache
-        const commitHash = lockedCommit ?? lockEntry?.commit ?? 'unknown';
-        await this.registryCache.set(repoUrl, effectiveVersion, commitHash);
-        if (lockedCommit) {
-          await this.verifyCacheCommit(cachePath, lockedCommit);
-        }
+          lockEntry,
+          commit: lockedCommit,
+        });
       }
       dependencies.add(cachePath);
       if (!vendoredPath && !this.options.readOnly) this.checkouts.set(cachePath, repoUrl);

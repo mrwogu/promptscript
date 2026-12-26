@@ -528,7 +528,8 @@ function deeperCloser(lines: readonly string[]): number | undefined {
   return closer;
 }
 
-function endsInFence(lines: readonly string[]): boolean {
+/** Whether a fence is open at the end of the text. */
+export function endsInFence(lines: readonly string[]): boolean {
   const track = createFenceTracker();
   let kind: FenceLine = 'text';
   for (const line of lines) kind = track(line);
