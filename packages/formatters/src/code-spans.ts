@@ -5,7 +5,7 @@ import { mapParagraphs } from './paragraphs.js';
  * spans. Code spans open and close with backtick runs of the same length. An
  * escaped backtick opens none.
  */
-function mapOutsideCodeSpans(line: string, transform: (part: string) => string): string {
+export function mapOutsideCodeSpans(line: string, transform: (part: string) => string): string {
   if (!line.includes('`')) return transform(line);
   let output = '';
   let index = 0;

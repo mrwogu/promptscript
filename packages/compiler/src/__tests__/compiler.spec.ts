@@ -3764,6 +3764,68 @@ describe('addMarkerToOutput edge cases', () => {
     expect(output?.content).not.toContain('# promptscript-generated:');
     expect(output?.content).toBe('{"key": "value"}');
   });
+  it('should mark the Codex config.toml, which Codex users also write by hand', async () => {
+    const formatter: Formatter = {
+      name: 'codex',
+      outputPath: 'AGENTS.md',
+      description: 'Codex formatter',
+      defaultConvention: 'markdown',
+      format: vi.fn(() => ({
+        path: '.codex/config.toml',
+        content: 'max_threads = 4\n',
+        retiredOutputFiles: [{ path: '.codex/mcp.json', content: '{}\n' }],
+      })),
+      getSkillBasePath: () => null,
+      getSkillFileName: () => null,
+      referencesMode: () => 'none' as const,
+    };
+    mockResolve.mockResolvedValue(createResolveSuccess(createTestProgram()));
+    mockValidate.mockReturnValue(createValidationSuccess());
+    const compiler = new Compiler({
+      resolver: { registryPath: '/registry' },
+      formatters: [formatter],
+      markers: 'static',
+    });
+
+    const result = await compiler.compile('./test.prs');
+
+    const output = result.outputs.get('.codex/config.toml');
+    expect(output?.content).toMatch(
+      /^# promptscript-generated: static \| source: .* \| target: codex\n# PromptScript does not overwrite this file once edited\. content: [0-9a-f]{8}\nmax_threads = 4\n$/
+    );
+    expect(output?.retiredOutputFiles).toEqual([{ path: '.codex/mcp.json', content: '{}\n' }]);
+  });
+});
+
+describe('marker of a TOML file', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('is not added when the first line has it already', async () => {
+    const content =
+      '# promptscript-generated: static | source: a.prs | target: openhands\nkey = 1\n';
+    mockResolve.mockResolvedValue(createResolveSuccess(createTestProgram()));
+    mockValidate.mockReturnValue(createValidationSuccess());
+    const formatter: Formatter = {
+      name: 'toml-formatter',
+      outputPath: '.openhands/mcp_config.toml',
+      description: 'TOML output formatter',
+      defaultConvention: 'markdown',
+      format: vi.fn(() => ({ path: '.openhands/mcp_config.toml', content })),
+      getSkillBasePath: () => null,
+      getSkillFileName: () => null,
+      referencesMode: () => 'none' as const,
+    };
+    const compiler = new Compiler({
+      resolver: { registryPath: '/registry' },
+      formatters: [formatter],
+    });
+
+    const result = await compiler.compile('./test.prs');
+
+    expect(result.outputs.get('.openhands/mcp_config.toml')?.content).toBe(content);
+  });
 });
 
 describe('marker modes', () => {

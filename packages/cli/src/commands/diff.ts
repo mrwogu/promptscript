@@ -49,6 +49,7 @@ import { createProjectCompiler } from '../utils/project-compiler.js';
 import chalk from 'chalk';
 import { printError, printErrors } from '../utils/located-errors.js';
 import { printableWarning } from '../utils/resolver-warnings.js';
+import { diffLines } from '../utils/line-diff.js';
 
 /**
  * Configure chalk color level based on options.
@@ -123,8 +124,13 @@ async function compareOutput(
   {
     isOwnedContent,
     header,
+    overwrite,
     ...comparison
-  }: OutputComparison & { isOwnedContent: (content: string) => boolean; header?: string }
+  }: OutputComparison & {
+    isOwnedContent: (content: string) => boolean;
+    header?: string;
+    overwrite?: boolean;
+  }
 ): Promise<boolean> {
   const outputPath = resolve(outputRoot, output.path);
   const newContent = output.content;
@@ -139,7 +145,7 @@ async function compareOutput(
   }
 
   const existingContent = await readFile(outputPath, 'utf-8');
-  const plannedContent = getPlannedContent(output, existingContent, header).content;
+  const plannedContent = getPlannedContent(output, existingContent, header, overwrite).content;
 
   const isOwned = (): boolean => isOwnedContent(existingContent);
   if (isSameOutput(output, existingContent, plannedContent, { ...comparison, isOwned })) {
@@ -181,14 +187,16 @@ function reportKeptFiles(changes: CompilationDiffChange[]): void {
  * Name the files whose only difference is the marker or marker-like text, which the report
  * cannot show. Written to stderr, so the JSON report on stdout stays as it is.
  */
-function reportMarkerDrift(paths: Set<string>): void {
+function reportMarkerDrift(paths: Set<string>, overwrite = false): void {
   if (paths.size === 0) return;
   for (const path of paths) {
     ConsoleOutput.error(`marker differs: ${path}`);
   }
+  const kept = overwrite
+    ? ''
+    : ' A file whose marker was removed is not overwritten: delete it or run prs compile --force.';
   ConsoleOutput.error(
-    `${paths.size} file(s) differ only in the marker or in marker-like text. Run prs compile. ` +
-      'A file whose marker was removed is not overwritten: delete it or run prs compile --force.'
+    `${paths.size} file(s) differ only in the marker or in marker-like text. Run prs compile.${kept}`
   );
   process.exitCode = 1;
 }
@@ -436,11 +444,12 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         staleFiles,
         partial,
         keepsManifest: config.output?.manifest === true || config.output?.markers === 'none',
+        header: config.output?.header,
+        overwrite: config.output?.overwrite,
         projectRoot,
         outputRoot,
         entryPath,
         outputs: outputs,
-        header: config.output?.header,
         warnings: [
           ...result.warnings,
           ...finalized.warnings.map((message) => ({
@@ -463,7 +472,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       const stale = getOutdatedChanges(report);
       if (stale.length > 0) process.exitCode = 1;
       reportKeptFiles(stale);
-      reportMarkerDrift(markerDrift);
+      reportMarkerDrift(markerDrift, config.output?.overwrite);
       return;
     }
 
@@ -481,6 +490,8 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         outputs,
         skillSources: { read: skills.read, inline: skills.inline(), from: skills.from },
         keepsManifest: config.output?.manifest === true || config.output?.markers === 'none',
+        markers: config.output?.markers,
+        header: config.output?.header,
       },
       outputRoot,
       await readGeneratedManifest(outputRoot)
@@ -491,6 +502,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         resource: skillResources.has(output.path),
         isOwnedContent: (content) => isOwned(output.path, content),
         header: config.output?.header,
+        overwrite: config.output?.overwrite,
       });
       if (hasChanges) {
         hasDiff = true;
@@ -502,9 +514,25 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       hasDiff = true;
     }
 
-    const outdated = check ? getOutdatedChanges(await buildReport()) : [];
+    // Compile also rewrites and removes files which no target writes any more.
+    const report = await buildReport();
+    const listed = new Set(
+      [...[...outputs.values()].map((output) => output.path), ...staleFiles].map((path) =>
+        resolve(outputRoot, path)
+      )
+    );
+    for (const change of report.changes) {
+      const path = resolve(outputRoot, change.path);
+      if (listed.has(path)) continue;
+      if (change.kind === 'removed') pager.write(chalk.red(`- ${path} (removed)`));
+      else if (change.kind === 'changed') pager.write(chalk.yellow(`~ ${path} (modified)`));
+      else continue;
+      hasDiff = true;
+    }
 
-    if (!hasDiff && outdated.length === 0 && markerDrift.size === 0) {
+    const outdated = check ? getOutdatedChanges(report) : [];
+
+    if (!hasDiff && outdated.length === 0 && (!check || markerDrift.size === 0)) {
       pager.write('');
       pager.write(chalk.green('  ✓ All files are up to date'));
     }
@@ -523,7 +551,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       reportKeptFiles(outdated);
       process.exitCode = 1;
     }
-    if (check) reportMarkerDrift(markerDrift);
+    if (check) reportMarkerDrift(markerDrift, config.output?.overwrite);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (isJsonFormat) {
@@ -549,7 +577,8 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
 
 /**
  * Print a simple diff between two sets of lines.
- * This is a basic implementation - could be enhanced with a proper diff algorithm.
+ * Lines are matched by content (see diffLines), so inserting or removing a
+ * line does not report every line below it as changed.
  */
 function printSimpleDiff(
   existingLines: string[],
@@ -557,36 +586,18 @@ function printSimpleDiff(
   showFull: boolean,
   pager: Pager
 ): void {
-  const maxLines = Math.max(existingLines.length, newLines.length);
-  let changesShown = 0;
   const maxChangesToShow = showFull ? Infinity : 20;
+  const entries = diffLines(existingLines, newLines);
 
-  for (let i = 0; i < maxLines && changesShown < maxChangesToShow; i++) {
-    const existingLine = existingLines[i];
-    const newLine = newLines[i];
-
-    if (existingLine === newLine) {
-      // Lines are the same - skip unless we're in context
-      continue;
-    }
-
-    if (existingLine !== undefined && newLine === undefined) {
-      // Line was removed
-      pager.write(chalk.red(`  - ${existingLine}`));
-      changesShown++;
-    } else if (existingLine === undefined && newLine !== undefined) {
-      // Line was added
-      pager.write(chalk.green(`  + ${newLine}`));
-      changesShown++;
-    } else if (existingLine !== newLine) {
-      // Line was modified
-      pager.write(chalk.red(`  - ${existingLine}`));
-      pager.write(chalk.green(`  + ${newLine}`));
-      changesShown += 2;
+  for (const entry of entries.slice(0, maxChangesToShow)) {
+    if (entry.kind === 'removed') {
+      pager.write(chalk.red(`  - ${entry.line}`));
+    } else {
+      pager.write(chalk.green(`  + ${entry.line}`));
     }
   }
 
-  if (!showFull && changesShown >= maxChangesToShow) {
+  if (!showFull && entries.length > maxChangesToShow) {
     pager.write(chalk.gray(`  ... (more changes not shown)`));
   }
 }

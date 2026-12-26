@@ -1,4 +1,9 @@
-import { isHookOutputPath, isPromptScriptOwnedHookOutput } from './managed-output-cleanup.js';
+import { isMarkedTomlPath, isUneditedGeneratedFile } from '@promptscript/core';
+import {
+  isCodexConfigPath,
+  isHookOutputPath,
+  isPromptScriptOwnedHookOutput,
+} from './managed-output-cleanup.js';
 import { hasPromptBundleSchemaLine } from './prompt-bundle-ownership.js';
 
 /**
@@ -19,9 +24,13 @@ export function hasPromptScriptMarker(content: string): boolean {
 }
 
 export function isPromptScriptOwnedOutput(path: string, content: string): boolean {
+  // Only the header counts: hook commands in this file carry a marker too
+  if (isCodexConfigPath(path)) return isUneditedGeneratedFile(content);
   if (isHookOutputPath(path)) {
     return isPromptScriptOwnedHookOutput(path, content);
   }
+  // Only the first line counts: a string further down may quote a marker
+  if (isMarkedTomlPath(path)) return /^\uFEFF?# promptscript-generated: /.test(content);
   if (path.endsWith('.json') && hasPromptBundleSchemaLine(content)) return true;
   return hasPromptScriptMarker(content);
 }
