@@ -178,6 +178,176 @@ export function parseGitUrl(url: string): ParsedGitUrl | null {
   return null;
 }
 
+/** Whether the text holds a control character. The URL parser drops some of them. */
+function hasControlCharacter(text: string): boolean {
+  return [...text].some((character) => character < ' ' || character === '\u007f');
+}
+
+/**
+ * Whether a repository URL has a part which could move a path built from it: `.`,
+ * `..`, an empty part, a backslash or a control character, also percent-encoded.
+ */
+export function hasUnsafePathParts(url: string): boolean {
+  if (hasControlCharacter(url) || /%(?:[01][\da-f]|7f)/i.test(url)) return true;
+  const text = url.replaceAll(/%2e/gi, '.').replaceAll(/%2f/gi, '/').replaceAll(/%5c/gi, '\\');
+  if (text.includes('\\')) return true;
+  const address = /^[a-z][a-z\d+.-]*:\/\//i.test(text)
+    ? text.replace(/^[a-z][a-z\d+.-]*:\/\/\/*/i, '')
+    : text.replace(/^([^/:]+):\/?/, '$1/');
+  return address
+    .replace(/^[^/@]*@/, '')
+    .replace(/(?<!\/)\/+$/, '')
+    .split('/')
+    .some((part) => part === '' || part === '.' || part === '..');
+}
+
+/**
+ * A refused repository URL for a message. Such a value may have any form, so the URL
+ * redaction cannot be relied on: everything up to the last `@` and any query is left out.
+ *
+ * @internal
+ */
+export function shownRefusedUrl(url: string): string {
+  const at = url.lastIndexOf('@');
+  const query = url.search(/[?#]/);
+  if (query >= 0 && query < at) return '(not shown, it may hold credentials)';
+  const scheme = at < 0 ? '' : (/^[a-z][a-z\d+.-]*:\/\//i.exec(url)?.[0] ?? '');
+  return scheme + url.slice(at + 1, query < 0 ? url.length : query);
+}
+
+/** The scheme of a URL, also behind the name of a remote helper, such as `http::https://`. */
+const URL_SCHEME = /^(?:[a-z][a-z\d+.-]*::)?[a-z][a-z\d+.-]*:\/\//i;
+
+/** The schemes whose URL has a host and a port to check. */
+const CHECKED_SCHEME = /^(?:https?|ssh|git):\/\//i;
+
+/** A local path, an import name or a drive letter: no URL with a user part. */
+const LOCAL_PATH = /^(?:file:\/\/|[./\\~@]|[a-z]:[/\\])/i;
+
+/** The SSH user `git`, which is no secret. */
+const PLAIN_GIT_USER = /^(?:ssh:\/\/git@|git@[^/@:]+:)/i;
+
+/** What stands behind `:` in a host. An IPv6 address has its own colons. */
+function portOf(host: string): string | undefined {
+  const colon = host.indexOf(':', host.startsWith('[') ? host.indexOf(']') : 0);
+  return colon < 0 ? undefined : host.slice(colon + 1);
+}
+
+/** The part of a URL up to the first `/`, `?` or `#`, and what follows it. */
+function splitAuthority(rest: string): { host: string; behind: string } {
+  const end = rest.search(/[/?#]/);
+  const authority = end < 0 ? rest : rest.slice(0, end);
+  return {
+    host: authority.slice(authority.lastIndexOf('@') + 1),
+    behind: end < 0 ? '' : rest.slice(end + 1),
+  };
+}
+
+/** Whether a `//` behind the scheme, and before any query, has an `@` behind it. */
+function hasSlashesInUserPart(address: string): boolean {
+  if (LOCAL_PATH.test(address)) return false;
+  // Words before a URL, as in `-u https://host/r`, do not make its scheme a user part
+  const url = address.slice(/^[^/?#@]*\s/.exec(address)?.[0].length ?? 0);
+  const rest = url.slice(URL_SCHEME.exec(url)?.[0].length ?? 0);
+  // A `?` or `#` before the first `/` starts no query, it stands in the user part too
+  const hasPath = rest[rest.search(/[/?#]/)] === '/';
+  const mark = hasPath ? rest.search(/\/\/|[?#]/) : rest.indexOf('//');
+  return rest[mark] === '/' && rest.includes('@', mark);
+}
+
+/**
+ * A value which cannot be one URL: a `/`, `?` or `#` in its user part was not encoded, so
+ * the start of the user part stands where the host and the port do.
+ */
+function hasSplitUserPart(value: string): boolean {
+  const address = value.trim();
+  if (hasSlashesInUserPart(address)) return true;
+  const scheme = CHECKED_SCHEME.exec(address)?.[0];
+  if (!scheme) return false;
+  const rest = address.slice(scheme.length);
+  // Git ends the host at a `?` or `#`. Behind the path, they start a legal query.
+  const mark = rest.search(/[/?#]/);
+  if (mark >= 0 && rest[mark] !== '/' && rest.includes('@', mark)) return true;
+  const { host, behind } = splitAuthority(rest);
+  const port = portOf(host);
+  return Boolean(port) && !/^\d+$/.test(port ?? '') && behind.includes('@');
+}
+
+/**
+ * Whether a message has to leave a part of the URL out: an `@` in its path may be the end
+ * of a user part which was not encoded. Git gets the URL as it is.
+ */
+function mayHoldSplitUserPart(url: string): boolean {
+  if (LOCAL_PATH.test(url)) return false;
+  const scheme = /^[a-z][a-z\d+.-]*:\/\//i.exec(url)?.[0] ?? '';
+  const { host, behind } = splitAuthority(url.slice(scheme.length));
+  if (KNOWN_GIT_HOSTS.has(host.toLowerCase())) return false;
+  const oddHost = !host.includes('.') || portOf(host) !== undefined;
+  const parts = behind.split(/[/?#]/);
+  return parts.some((part, index) => {
+    const at = part.lastIndexOf('@');
+    if (at < 0 || !parts[index + 1]) return false;
+    const after = part.slice(at + 1);
+    return after !== '' && (at > 0 || oddHost || after.includes('.'));
+  });
+}
+
+/**
+ * Whether messages show this URL shortened, and leave out what Git says about it.
+ *
+ * @internal
+ */
+export function isHiddenUrl(url: string): boolean {
+  // Credentials which the redaction finds are not a reason to shorten a URL. But the message
+  // redaction can take a part of a split user part, so that is looked for before it.
+  if (hasSplitUserPart(redactOwnCredentials(url.trim()))) return true;
+  const value = stripUrlCredentials(url.trim());
+  // The redaction drops the user, so the user `git` is looked for in the URL as given
+  return !PLAIN_GIT_USER.test(url.trim()) && mayHoldSplitUserPart(value);
+}
+
+/**
+ * Refuse a URL whose user part holds a `/`, `?` or `#`. Git would take a part of it for
+ * the host and the port.
+ *
+ * @internal
+ */
+export function assertWholeUserPart(url: string): void {
+  if (hasSplitUserPart(url)) {
+    throw new Error(
+      `Invalid Git repository URL: ${shownRefusedUrl(url)}. Write "/" in a user part as %2F.`
+    );
+  }
+}
+
+/**
+ * Refuse a repository URL with unsafe path parts.
+ *
+ * @throws Error which also says how to write a local repository, when the URL is a path
+ * @internal
+ */
+export function assertSafeRepoUrl(repoUrl: string): void {
+  assertWholeUserPart(repoUrl);
+  const address = stripUrlCredentials(repoUrl);
+  // A query names no folder. In a local path, `?` is a character like any other.
+  const path = LOCAL_PATH.test(address) ? address : address.split('?', 1)[0]!;
+  if (!hasControlCharacter(address) && !hasUnsafePathParts(path)) return;
+  const shown = shownRefusedUrl(repoUrl);
+  // A `//host` value or one with user info is a URL which lacks its scheme, not a path.
+  const local = /^(?:\/(?!\/)|\.|[a-z]:[/\\])/i.test(repoUrl) && !/[@?#]/.test(repoUrl);
+  if (!local) {
+    throw new Error(`Invalid Git repository URL (path traversal): ${shown}`);
+  }
+  const localPath = shown.replaceAll('\\', '/');
+  const example = localPath.startsWith('.')
+    ? 'file://<full path>'
+    : `file:///${localPath.replace(/^\//, '')}`;
+  throw new Error(
+    `Invalid Git repository URL: ${shown}. A local repository is written as a file:// URL: ` +
+      `write ${example} instead.`
+  );
+}
+
 /**
  * Normalize a Git URL to a canonical HTTPS form.
  *
@@ -406,7 +576,7 @@ const SECRET_PARAMETER = /([?&][\w-]{0,40}(?:token|password|secret|key|auth)=)[^
 
 /** The credentials of the URL that the value starts with. */
 function redactOwnCredentials(url: string): string {
-  const scheme = /^(?:[a-z][a-z\d+.-]*::)?[a-z][a-z\d+.-]*:\/\//i.exec(url)?.[0] ?? '';
+  const scheme = URL_SCHEME.exec(url)?.[0] ?? '';
   const rest = url.slice(scheme.length);
   const end = rest.search(scheme ? /[/?#]/ : /\//);
   const authority = end < 0 ? rest : rest.slice(0, end);
@@ -442,24 +612,100 @@ function redactOwnCredentials(url: string): string {
  * into words, so the password may hold any character but `/`, `?` and `#`.
  * Anything else the value holds is treated as a message.
  */
-export function redactRepoUrl(url: string): string {
+export function stripUrlCredentials(url: string): string {
   const trimmed = url.trim();
   const own = redactOwnCredentials(trimmed);
   return redactUrl(own === trimmed ? url : own);
 }
 
 /**
+ * A URL without the values of its query, whatever their names: any of them may be a
+ * secret. A `#` starts a fragment in an HTTP URL only. A local path has no query.
+ */
+function redactQuery(url: string): string {
+  if (LOCAL_PATH.test(url)) return url;
+  const start = url.search(/^(?:https?|git):/i.test(url) ? /[?#]/ : /\?/);
+  if (start < 0) return url;
+  const query = url
+    .slice(start)
+    .replaceAll(/([?&#])([\w.-]+=(?=[^&#=]))?[^&#]+/g, (_, mark: string, name = '') => {
+      return `${mark}${name}***`;
+    });
+  return url.slice(0, start) + query;
+}
+
+/**
+ * One repository URL for a message: without its credentials and the values of its query,
+ * and shortened when an `@` in its path may end a user part. To store or compare a URL,
+ * use {@link stripUrlCredentials}.
+ */
+export function redactRepoUrl(url: string): string {
+  return isHiddenUrl(url) ? shownRefusedUrl(url.trim()) : redactQuery(stripUrlCredentials(url));
+}
+
+/** The user part of a URL with its `@`. It is empty for an SSH login name, which is no secret. */
+function secretUserPart(url: string): string {
+  const scheme = URL_SCHEME.exec(url)?.[0] ?? '';
+  const end = isHiddenUrl(url)
+    ? url.lastIndexOf('@') + 1
+    : scheme.length + url.length - redactOwnCredentials(url).length;
+  const user = url.slice(scheme.length, end);
+  return /^ssh:/i.test(scheme) && !/[:/]/.test(user) ? '' : user;
+}
+
+/** Text with its percent-encoding resolved, or as it is when that is not valid. */
+function decoded(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+/**
+ * The parts of a repository URL which a message must not hold, each with the text to show
+ * in its place. Git can write the URL in another form, for example after an `insteadOf`
+ * rule, so the parts are looked for on their own.
+ *
+ * @internal
+ */
+export function secretParts(url: string): Array<[part: string, shown: string]> {
+  const trimmed = url.trim();
+  const user = secretUserPart(trimmed);
+  const password = user.slice(user.indexOf(':') + 1);
+  const shown = redactQuery(trimmed);
+  const start = shown === trimmed ? trimmed.length : trimmed.search(/[?#]/);
+  const query = trimmed.slice(start);
+  const values = query.split(/[?&#]/).map((item) => item.replace(/^[\w.-]+=(?=[^=])/, ''));
+  const parts: Array<[string, string]> = [
+    [user, ''],
+    [password === '@' ? '' : password, ''],
+    [query, shown.slice(start)],
+    // A shorter value also stands in other words. The whole query covers it.
+    ...values.filter((value) => value.length > 3).map((value): [string, string] => [value, '***']),
+  ];
+  return parts
+    .flatMap(([part, text]): Array<[string, string]> => [
+      [part, text],
+      [decoded(part), text],
+    ])
+    .filter(([part]) => part !== '');
+}
+
+/**
  * The name a cache may use for a repository: its URL without the credentials,
  * and a key that keeps what one account fetched apart from every other URL.
  * The key is slow to compute on purpose, because the name is printed and a weak
- * password must not be easy to guess from it.
+ * password must not be easy to guess from it. The URL here holds no password, token or
+ * query value. The user name of an SSH URL can stay: it is no secret and tells accounts apart.
+ *
+ * @throws Error when the user part of the URL is not encoded
  */
 export function cacheIdentity(url: string): { url: string; accountKey?: string } {
-  const clean = redactRepoUrl(url);
-  // The user name of an SSH URL without a password is not a secret.
-  if (clean === url || /^ssh:\/\/[^/?#:@]*@[^/?#@]*(?:[/?#]|$)/i.test(url)) {
-    return { url };
-  }
+  assertWholeUserPart(url);
+  const hasSshUser = /^ssh:\/\/[^/?#:@]*@[^/?#@]*(?:[/?#]|$)/i.test(url) && !isHiddenUrl(url);
+  const clean = hasSshUser ? redactQuery(url) : redactRepoUrl(url);
+  if (clean === url) return { url };
   let accountKey = accountKeys.get(url);
   if (accountKey === undefined) {
     accountKey = `auth-${scryptSync(url, 'promptscript-cache', 6).toString('hex')}`;
