@@ -33,4 +33,21 @@ describe('a text in @restrictions', () => {
 
     expect(output).toMatch(/^- No force\.\n- No lies\.\n- No "tricks"\.$/m);
   });
+
+  it.each(Object.keys(BUILTIN_FORMATTERS))(
+    'keeps a block below a lone Never in %s',
+    async (name) => {
+      const text = '- Never\n  - force\n  - lie\n- Never\n  ```sh\n  rm\n  ```';
+
+      const output = await compile(text, name);
+
+      expect(output).toContain(text);
+    }
+  );
+
+  it.each(Object.keys(BUILTIN_FORMATTERS))('has no empty item for dashes in %s', async (name) => {
+    const output = await compile('No a.\n---\n\n    ---\nNo b.', name);
+
+    expect(output).toMatch(/^- No a\.\n- No b\.$/m);
+  });
 });
