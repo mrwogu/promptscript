@@ -3,9 +3,6 @@ import { mkdir, stat, writeFile, readFile, lstat } from 'node:fs/promises';
 import { join, resolve, relative } from 'node:path';
 import { assertSafeRepoUrl, cacheIdentity } from './git-url-utils.js';
 
-/** The file which the cache writes into the checkout of a repository. */
-export const REGISTRY_META_FILE = '.prs-registry-meta.json';
-
 interface CacheMeta {
   commit: string;
   cachedAt: number;
@@ -61,10 +58,13 @@ function tagListFile(repoUrl: string): string {
   return file;
 }
 
+/** The file which the cache writes into the folder of each checkout. */
+export const CACHE_METADATA_FILE = '.prs-registry-meta.json';
+
 /** Whether a folder is a complete checkout of the cache. */
 export async function isRegistryCheckout(folder: string): Promise<boolean> {
   try {
-    await stat(join(folder, REGISTRY_META_FILE));
+    await stat(join(folder, CACHE_METADATA_FILE));
     // Without its own Git data, the folder is no checkout of the repository.
     return (await lstat(join(folder, '.git'))).isDirectory();
   } catch {
@@ -74,7 +74,7 @@ export async function isRegistryCheckout(folder: string): Promise<boolean> {
 
 /** Record the commit of a checkout in its folder. */
 export async function writeRegistryMeta(folder: string, commit: string): Promise<void> {
-  const metaPath = join(folder, REGISTRY_META_FILE);
+  const metaPath = join(folder, CACHE_METADATA_FILE);
 
   // Reject symlinks: a cloned repo could contain .prs-registry-meta.json as a
   // symlink to an arbitrary host path, causing this write to overwrite that target.
@@ -136,7 +136,7 @@ export class RegistryCache {
       return false;
     }
     try {
-      const metaPath = join(this.getCachePath(repoUrl, version), REGISTRY_META_FILE);
+      const metaPath = join(this.getCachePath(repoUrl, version), CACHE_METADATA_FILE);
       const raw = await readFile(metaPath, 'utf-8');
       const parsed: unknown = JSON.parse(raw);
       const meta = parsed as CacheMeta;
@@ -148,7 +148,7 @@ export class RegistryCache {
 
   async getMeta(repoUrl: string, version: string): Promise<CacheMeta | null> {
     try {
-      const metaPath = join(this.getCachePath(repoUrl, version), REGISTRY_META_FILE);
+      const metaPath = join(this.getCachePath(repoUrl, version), CACHE_METADATA_FILE);
       const raw = await readFile(metaPath, 'utf-8');
       const parsed: unknown = JSON.parse(raw);
       return parsed as CacheMeta;

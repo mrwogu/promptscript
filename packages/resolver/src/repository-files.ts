@@ -6,7 +6,7 @@ import { portableRealpathSync, ResolveError } from '@promptscript/core';
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { GIT_CACHE_META_FILE } from './git-cache-manager.js';
-import { REGISTRY_META_FILE } from './registry-cache.js';
+import { CACHE_METADATA_FILE } from './registry-cache.js';
 
 /** A link which leads to a file that may not be read. */
 export class LinkRefusedError extends ResolveError {
@@ -38,7 +38,7 @@ export function hasGitSegment(path: string): boolean {
  */
 export function cacheFilesIn(directory: string): string[] {
   if (!existsSync(resolve(directory, '.git'))) return [];
-  return [REGISTRY_META_FILE, GIT_CACHE_META_FILE].map((name) => resolve(directory, name));
+  return [CACHE_METADATA_FILE, GIT_CACHE_META_FILE].map((name) => resolve(directory, name));
 }
 
 /** Whether a real path is a file or folder of the repository at a real root. */
