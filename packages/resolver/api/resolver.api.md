@@ -328,6 +328,7 @@ export class GitRegistry implements Registry {
     cloneAtCommit(commit: string): Promise<string>;
     cloneAtTag(repoUrl: string, tag: string | undefined, targetDir: string, fallbackRepoUrl?: string, sparsePath?: string): Promise<void>;
     cloneSparse(repoUrl: string, ref: string, targetDir: string, sparsePath: string, fallbackRepoUrl?: string): Promise<void>;
+    copySparsePaths(fromDir: string, toDir: string, used: readonly string[]): Promise<void>;
     disableSparseCheckout(targetDir: string): Promise<void>;
     exists(path: string): Promise<boolean>;
     fetch(path: string): Promise<string>;
@@ -572,6 +573,9 @@ export function parseSkillMd(content: string, sourceFile?: string): ParsedSkillM
 
 // @public
 export function parseVersionedPath(path: string): ParsedVersionedPath;
+
+// @public
+export function readReplaceable<T>(locate: () => Promise<string>, read: (folder: string) => Promise<T>, mustSettle?: boolean): Promise<T>;
 
 // @public
 export function redactRepoUrl(url: string): string;

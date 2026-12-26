@@ -1,18 +1,16 @@
 import { basename } from 'node:path';
-import type {
-  Program,
-  Block,
-  ObjectContent,
-  Value,
-  InlineUseDeclaration,
-  ProvenanceTrace,
-  SourceLocation,
-  ResolvedPhase,
-  SyntaxFeatureUsage,
-  TextContent,
-  TextPart,
-} from '@promptscript/core';
 import {
+  type Program,
+  type Block,
+  type ObjectContent,
+  type Value,
+  type InlineUseDeclaration,
+  type ProvenanceTrace,
+  type SourceLocation,
+  type ResolvedPhase,
+  type SyntaxFeatureUsage,
+  type TextContent,
+  type TextPart,
   blockContentToBody,
   bindParams,
   getSkillPhaseSourceLabel,
@@ -26,6 +24,7 @@ import {
   ResolveError,
   skillContentParts,
   skillPhaseFields,
+  type SkillPhaseFields,
   textList,
   skillReferenceFiles,
 } from '@promptscript/core';
@@ -340,6 +339,7 @@ async function resolveInlineUse(
     references: skillDef.references,
     ...(skillDef.referenceFiles ? { referenceFiles: skillDef.referenceFiles } : {}),
     requires: skillDef.requires,
+    equalDefinitions: skillDef.equalDefinitions,
     inputs: skillDef.inputs,
     outputs: skillDef.outputs,
     contextBlocks,
@@ -374,6 +374,7 @@ interface ExtractedSkillDef {
   references: string[];
   referenceFiles?: ReadonlyMap<string, string[]>;
   requires: string[];
+  equalDefinitions?: NonNullable<SkillPhaseFields['equalDefinitions']>;
   inputs?: Record<string, Value>;
   outputs?: Record<string, Value>;
 }

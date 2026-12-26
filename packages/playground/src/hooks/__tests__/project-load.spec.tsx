@@ -14,6 +14,7 @@ vi.mock('../../providers/local-file-provider', () => {
     listFiles = vi.fn().mockResolvedValue([{ path: 'served.prs' }]);
     readFile = vi.fn().mockResolvedValue('from disk');
     fetchConfig = fetchConfig;
+    close = vi.fn();
   }
   return { LocalFileProvider };
 });

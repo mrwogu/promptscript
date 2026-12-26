@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { usePlaygroundStore } from '../store';
 import { useFileActions } from '../hooks/useFileActions';
+import { UnsavedMark } from './UnsavedMark';
 import type { FileProvider } from '../providers/file-provider';
 import { focusOnMount } from '../utils/focus-on-mount';
 
@@ -122,6 +123,7 @@ export function FileTree({ provider }: Readonly<FileTreeProps>) {
                   }`}
                 >
                   {fileName}
+                  <UnsavedMark path={path} />
                   {entryFile === path && (
                     <span className="ml-1 text-xs text-gray-500">(entry)</span>
                   )}

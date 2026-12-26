@@ -16,6 +16,8 @@ fixes until you update them.
 | [Some lockfiles need `prs lock` once](#some-lockfiles-need-prs-lock-once)                       | your project has its own `@skills` block and imports a registry skill with `references`                        |
 | [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory)   | you keep skills, commands or agents in `.agents` or in your `universalDir`                                     |
 | [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)           | an `@extend` writes fields into a value which can only be text, such as `content` of a skill                   |
+| [Codex MCP servers move to `.codex/config.toml`](#codex-mcp-servers-move-to-codexconfigtoml)    | you have the `codex` target and `@mcpServers`, or a `.codex/config.toml` which you wrote or edited             |
+| [MCP server configs are checked more strictly](#mcp-server-configs-are-checked-more-strictly)   | an agent has its own MCP config, or a server has `args` or `timeoutMs`                                         |
 | [A seal holds for a local skill](#a-seal-holds-for-a-local-skill)                               | your project has a skill or a `SKILL.md` with the name of an inherited or imported skill with `sealed`         |
 | [A local `SKILL.md` replaces the imported one](#a-local-skillmd-replaces-the-imported-one)      | a `SKILL.md` of your project has the name of a skill which you import or inherit                               |
 | [Skill parameters also fill the frontmatter](#skill-parameters-also-fill-the-frontmatter)       | a skill file has `params`, or a `.prs` file writes the `description` of an imported skill                      |
@@ -98,6 +100,90 @@ Fields written into other `"""` texts were lost too. Now they are in the output,
 of the generated files.
 
 See [Extending a Text Value](../reference/language.md#extending-a-text-value) for the full list.
+
+## Codex MCP Servers Move to `.codex/config.toml`
+
+The `codex` target writes the servers of `@mcpServers` as `[mcp_servers.<name>]` tables in
+`.codex/config.toml`. Before, it wrote `.codex/mcp.json`, which Codex does not read.
+
+- **Codex now starts these servers** in a trusted project. Check the list before you compile.
+- `prs compile` removes `.codex/mcp.json` while it holds what your current `@mcpServers` gives.
+  A file with other content stays, for example when a server has `args`, which 1.29.1 did not write.
+  Codex does not read this file, so you can delete it yourself.
+- A `.codex/config.toml` which you wrote or edited is not overwritten, so `prs compile` stops.
+  This holds also for settings added below the generated header. Move your settings to
+  `~/.codex/config.toml` and delete the project file.
+- `prs compile --force` replaces the whole `.codex/config.toml`, with your own settings in it. Save
+  them first, for example in `~/.codex/config.toml`.
+- An `sse` server is left out, because Codex cannot connect to it.
+
+## MCP Server Configs Are Checked More Strictly
+
+PS035 now also checks the MCP server configs of agents, including
+`targets.<target>.mcpServers`. These are new errors:
+
+- `timeoutMs` of 0 or below, also in `@mcpServers`.
+- `args` which is not a list, also in `@mcpServers`.
+- A plain secret in `env`, such as `API_TOKEN: "abc"`. Use `{ fromEnv: "API_TOKEN" }`.
+- `tools`, `enabledTools` or `disabledTools` as a string, and `disabled` as a string.
+- An inline `command` which is an empty list or has items which are not strings.
+- An `env` value which is an object without `fromEnv`.
+- A `fromEnv` which is no variable name, such as `MY-VAR` or `a.b`, also in
+  `@mcpServers`.
+- `headers` which are not an object, or a header which is not a string.
+- `timeoutMs` as a string, and a `transport` which is not a string.
+- An inline transport other than `stdio`, `local`, `http`, `streamable-http` or
+  `sse`, such as `type: "ws"` or `type: "remote"`.
+- An inline `url` which does not start with `http://` or `https://`, such as
+  `url: "${MCP_URL}"`.
+- An `env` value which is a list or `null`, also in `@mcpServers`. A number with
+  a key-like name, such as `API_TOKEN: 12345`, is now checked like a string.
+
+PS035 also warns for a literal value in an `Authorization` or key-like header,
+and after a flag such as `--token`.
+
+The output changes too. Claude agents can now get `disallowedTools` and a
+shorter `tools` list from their MCP limits, so an agent can lose tools it had.
+
+`enabled_tools` and `disabled_tools` now count like `enabledTools` and
+`disabledTools`, so an output can have fewer tools than before.
+
+A GitHub agent no longer gets a server whose `disabledTools` cannot be taken
+from a list of names, for example without `enabledTools`. A warning says so.
+
+PS035 warns when the allow lists of one server (`enabledTools`,
+`enabled_tools`, `tools`) have no tool in common, because no tool is then
+allowed. A tool list which is no list, such as `tools: "read"` or
+`disabledTools: "read"`, is an error and allows no tool. The per-tool `tools` table of Codex stays valid.
+
+`enabled: false` now counts like `disabled: true`. The per-tool `tools` table
+takes only `approval_mode` and `output_token_limit`, and only the own config of
+a Codex agent writes it.
+
+Claude, GitHub and Codex agent files now have an inline server, together with
+the value of an inline header such as `Authorization`. Check that no secret is in
+it. Factory and Cursor write only the name of the server, with `PS4003`, so
+define the server in `@mcpServers` for them.
+
+Other changes in the output:
+
+- A Factory droid no longer gets a server which its entry limits. For example,
+  `gh: { enabledTools: ["read"] }` was `mcpServers: ["gh"]` and is now
+  `mcpServers: []`, with `PS4003`.
+- A GitHub agent no longer gets a server which is disabled. Its servers now have
+  `headers` and `tools`, which is `["*"]` without `enabledTools`. A `${NAME}`
+  or `$NAME` without the `COPILOT_MCP_` prefix is reported with `PS4003`.
+- `{ fromEnv: "NAME" }` was dropped. Now the MCP files of Claude Code, Cursor,
+  VS Code, Factory, Gemini CLI and Qwen Code have a reference to the variable, so
+  set it before you use the server. Codex files name it in `env_vars` when the key
+  has the same name. Other outputs still leave it out, see the
+  [table of outputs](../reference/language.md#mcpservers).
+- In Codex agent files and in the OpenHands file, a `command` list is now
+  `command` and `args`. Codex agent files write `headers` as `http_headers`,
+  `env_http_headers` or `bearer_token_env_var`.
+- Numbers and booleans in `env` are written as text. Before, most files left
+  them out.
+- A Claude agent gets the `timeout` of an inline server when it is 1000 or more.
 
 ## A Seal Holds for a Local Skill
 
@@ -332,6 +418,9 @@ A file of an earlier release is taken over while it holds exactly what compile w
 the marker and your `output.header`. Run `prs compile` right after you upgrade, before you edit your `.prs` files, and commit
 the result. Where the file differs, `prs compile` stops and names it. Check the file, then run
 `prs compile --force`.
+
+An `.openhands/mcp_config.toml` with a `stdio` server always differs, because `command` is a text and
+`args` a list now. So it needs `--force` once.
 
 JSON files have no place for a marker. Turn [`output.manifest`](../reference/config.md) on to keep
 compiling over them.

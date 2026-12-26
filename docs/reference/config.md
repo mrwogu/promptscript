@@ -140,7 +140,7 @@ models:
   # Models the instructions are written and tested for (PS041)
   supported:
     - opus
-    - gpt-5.3-codex
+    - gpt-6.2-sol
 
   # Custom model profiles, or overrides of built-in profiles
   # profiles:
@@ -627,7 +627,7 @@ The `@mcpServers`, `@hooks`, and `@plugins` blocks (syntax 1.4.0+) are emitted t
 | `claude`      | `.mcp.json`                      | `.claude/settings.json`           | -                       |
 | `cursor`      | `.cursor/mcp.json`               | `.cursor/hooks.json`              | `.cursor/plugins.json`  |
 | `factory`     | `.factory/mcp.json`              | `.factory/hooks.json`             | `.factory/plugins.json` |
-| `codex`       | `.codex/mcp.json`                | `.codex/hooks.json`               | `.codex/plugins.json`   |
+| `codex`       | `.codex/config.toml`             | `.codex/hooks.json`               | `.codex/plugins.json`   |
 | `grok`        | `.mcp.json` (via Claude)         | `.grok/hooks/promptscript.json`   | `.grok/plugins.json`    |
 | `github`      | `.vscode/mcp.json`               | `.github/hooks/promptscript.json` | -                       |
 | `antigravity` | `.agents/mcp_config.json`        | -                                 | -                       |
@@ -885,7 +885,7 @@ The `codex` target emits native Codex agent TOML files in addition to `AGENTS.md
 ```
 AGENTS.md                          # Root instructions
 .codex/agents/<name>.toml          # Agent definitions (TOML)
-.codex/config.toml                 # Project config (maxThreads, maxDepth, agentsFile)
+.codex/config.toml                 # Project config (maxThreads, maxDepth, agentsFile) and MCP servers
 .codex/hooks.json                  # Project hooks
 .agents/skills/<name>/SKILL.md     # Skills (interoperable path)
 ```
@@ -1071,7 +1071,7 @@ models:
   supported:
     - opus
     - claude-sonnet-5
-    - gpt-5.3-codex
+    - gpt-6.2-sol
   profiles:
     claude-opus-9:
       provider: anthropic
@@ -1112,19 +1112,19 @@ exception is a value the target spells its own way: GitHub Copilot writes
 
 #### Target model names
 
-| Target                  | Written value                                                                | `inherit` | Providers |
-| ----------------------- | ---------------------------------------------------------------------------- | --------- | --------- |
-| Claude Code, Grok Build | Floating aliases as written, other models as API id                          | Written   | Anthropic |
-| GitHub Copilot          | Display name, such as `Claude Sonnet 5` or `GPT-5.3-Codex`; `auto` is `Auto` | Omitted   | All       |
-| Factory AI              | API id                                                                       | Written   | All       |
-| Codex                   | API id                                                                       | Omitted   | OpenAI    |
-| Cursor                  | Profile id, which has no snapshot date, such as `claude-sonnet-4-5`          | Written   | All       |
+| Target                  | Written value                                                              | `inherit` | Providers |
+| ----------------------- | -------------------------------------------------------------------------- | --------- | --------- |
+| Claude Code, Grok Build | Floating aliases as written, other models as API id                        | Written   | Anthropic |
+| GitHub Copilot          | Display name, such as `Claude Sonnet 5` or `GPT-6.2 Sol`; `auto` is `Auto` | Omitted   | All       |
+| Factory AI              | API id; Claude Fable 5.1 and later with a dot, such as `claude-fable-5.2`  | Written   | All       |
+| Codex                   | API id                                                                     | Omitted   | OpenAI    |
+| Cursor                  | Profile id, which has no snapshot date, such as `claude-haiku-4-5`         | Written   | All       |
 
 The [Model Catalog](models.md#target-model-names) shows what each target
 writes for common values.
 
 For older releases the API id is a dated snapshot, such as
-`claude-sonnet-4-5-20250929`. GitHub Copilot and Factory AI map `specModel`
+`claude-haiku-4-5-20251001`. GitHub Copilot and Factory AI map `specModel`
 the same way, and Claude Code and Grok Build also map the `model` field of
 skills. A model from a provider the target cannot run is omitted from that
 target's output and reported with a PS4004 warning during compilation. So is
@@ -1248,7 +1248,9 @@ written, and resource-only runs skip managed cleanup.
 `markers` sets the comment that marks a generated Markdown file. The rules files
 `.clinerules`, `.goosehints`, `.roorules` and `.cursorrules` take the same
 comment, and `.openhands/mcp_config.toml` starts with a
-`# promptscript-generated:` line. `header` is not added to a TOML file. JSON
+`# promptscript-generated:` line. `.codex/config.toml` has a second line below it
+with a hash of the content, because Codex users also edit this file: once it is
+edited, compile does not overwrite it. `header` is not added to a TOML file. JSON
 files have no place for a comment: with `manifest` on, compile knows them from
 the manifest.
 
@@ -1283,9 +1285,8 @@ entries are not listed; managed cleanup handles them. After the manifest is
 turned on or lost, `prs compile` can ask for `--force` for a skill resource that
 differs from the new output.
 
-JSON files, such as the MCP files `.mcp.json`, `.codex/mcp.json`,
-`.factory/mcp.json`, `.gemini/mcp_config.json` and `.vscode/mcp.json`, cannot
-carry a marker. Prompt bundles and hook settings files are different: a bundle
+JSON files, such as the MCP files `.mcp.json`, `.factory/mcp.json`,
+`.gemini/mcp_config.json` and `.vscode/mcp.json`, cannot carry a marker. Prompt bundles and hook settings files are different: a bundle
 is known by its `$schema` line, and hooks are merged into a settings file. For
 other JSON files, without the manifest, `prs compile` cannot tell if it
 generated one, so it does not overwrite one whose content differs. Set
