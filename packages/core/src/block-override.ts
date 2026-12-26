@@ -620,16 +620,23 @@ export function findSealedFileErrors(
   name: string,
   skill: Record<string, Value>,
   fromFile: Record<string, Value>,
-  file: string
+  file: string,
+  sealedIn: string,
+  params: readonly string[] = []
 ): ResolveError[] {
   const location = { file, line: 1, column: 1 };
-  return sealedMergeMessages(name, skill, fromFile, location).map(
-    (message) =>
-      new ResolveError(
-        `${message}. Write the sealed value in this SKILL.md, or remove the file.`,
-        location
-      )
-  );
+  const variables = params.map((param) => `{{${param}}}`).join(', ');
+  return sealedMergeMessages(name, skill, fromFile, location).map((message) => {
+    // The printed text has the values, so writing it back would be refused again
+    const keep =
+      variables && message.includes("'content'")
+        ? ` The sealed text has params, so keep ${variables} and the \`params\` there.`
+        : '';
+    return new ResolveError(
+      `${message}. It is sealed in ${sealedIn}. Write the sealed value in this SKILL.md, or remove the file.${keep}`,
+      location
+    );
+  });
 }
 
 /**

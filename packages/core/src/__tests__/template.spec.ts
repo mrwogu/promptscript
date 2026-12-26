@@ -26,10 +26,17 @@ import {
   interpolateText,
   interpolateContent,
   interpolateAST,
+  REPLACED_TEXT_KEY,
   isTemplateExpression,
   type TemplateContext,
 } from '../template.js';
-import { createBlockBody, createValueNode, valueNodeToValue } from '../canonical-ast.js';
+import {
+  blockBodyToContent,
+  blockContentToBody,
+  createBlockBody,
+  createValueNode,
+  valueNodeToValue,
+} from '../canonical-ast.js';
 
 // Helper to create a location
 const loc = { file: 'test.prs', line: 1, column: 1 };
@@ -842,6 +849,43 @@ describe('template', () => {
 
         expect(() => interpolateAST(ast, ctx)).toThrow(UndefinedVariableError);
       });
+    });
+
+    it('should keep the unknown variables of the texts which a file replaced', () => {
+      const ctx: TemplateContext = {
+        params: new Map([['name', 'World']]),
+        sourceFile: 'test.prs',
+      };
+      const record = { file: '{{name}}/SKILL.md', before: ['{{name}} {{other}}'], appended: '' };
+      const content: ObjectContent = {
+        type: 'ObjectContent',
+        properties: { s: { content: '{{name}}', [REPLACED_TEXT_KEY]: record } },
+        loc,
+      };
+      const filled = {
+        s: { content: 'World', [REPLACED_TEXT_KEY]: { ...record, before: ['World {{other}}'] } },
+      };
+      const ast: Program = {
+        type: 'Program',
+        uses: [],
+        blocks: [
+          {
+            type: 'Block',
+            name: 'skills',
+            content,
+            canonicalBody: blockContentToBody(content),
+            loc,
+          },
+        ],
+        extends: [],
+        loc,
+      };
+
+      const [block] = interpolateAST(ast, ctx).blocks;
+
+      expect((block!.content as ObjectContent).properties).toEqual(filled);
+      const body = blockBodyToContent(block!.canonicalBody!) as ObjectContent;
+      expect(body.properties).toEqual(filled);
     });
   });
 

@@ -47,6 +47,13 @@ export interface TemplateContext {
 }
 
 /**
+ * The key of a skill with the texts which its `SKILL.md` replaced. Only the resolver writes it.
+ *
+ * @internal Shared with the resolver.
+ */
+export const REPLACED_TEXT_KEY = '__replacedText';
+
+/**
  * Type guard to check if a value is a TemplateExpression. A map of the author with
  * `type: "TemplateExpression"` is none.
  */
@@ -293,7 +300,12 @@ function interpolateNodeParts(node: ValueNode, ctx: TemplateContext): ValueNode 
       ? { defaultValue: interpolateCanonicalValue(item.defaultValue, ctx) }
       : {}),
   });
-  if (node.type === 'ObjectValueNode') return { ...node, fields: node.fields.map(fill) };
+  if (node.type === 'ObjectValueNode') {
+    const fields = node.fields.map((field) =>
+      field.name === REPLACED_TEXT_KEY ? field : fill(field)
+    );
+    return { ...node, fields };
+  }
   if (node.type === 'ArrayValueNode') return { ...node, elements: node.elements.map(fill) };
   const parts = node.loc[TEXT_PARTS];
   if (!parts) return placeFilledScalar(node, ctx);
@@ -357,17 +369,39 @@ function interpolateValue(value: Value, ctx: TemplateContext): Value {
   // TypeExpressions don't need interpolation
   if (isNodeOfType(value, 'TypeExpression')) return value;
 
-  // Plain object - interpolate all values
-  if (typeof value === 'object') {
-    const result: Record<string, Value> = {};
-    for (const [key, val] of Object.entries(value as Record<string, Value>)) {
-      result[key] =
-        key === '__referenceSources' ? interpolatePaths(val, ctx) : interpolateValue(val, ctx);
-    }
-    return result;
-  }
+  return typeof value === 'object' ? interpolateFields(value, ctx) : value;
+}
 
-  return value;
+/** Interpolate all values of a plain object. */
+function interpolateFields(
+  value: Record<string, Value>,
+  ctx: TemplateContext
+): Record<string, Value> {
+  const result: Record<string, Value> = {};
+  for (const [key, val] of Object.entries(value)) {
+    if (key === '__referenceSources') result[key] = interpolatePaths(val, ctx);
+    else if (key === REPLACED_TEXT_KEY) result[key] = interpolateReplaced(val, ctx);
+    else result[key] = interpolateValue(val, ctx);
+  }
+  return result;
+}
+
+/**
+ * Fill the texts which a `SKILL.md` replaced. They are not printed, so a variable without a value
+ * stays as it is. The keys with a path of the disk are no texts.
+ */
+function interpolateReplaced(record: Value, ctx: TemplateContext): Record<string, Value> {
+  const fill = (text: string): string =>
+    text.replaceAll(TEMPLATE_VARIABLE_PATTERN, (match, varName: string) =>
+      ctx.params.has(varName) ? variableText(match, varName, ctx) : match
+    );
+  const result = { ...(record as Record<string, Value>) };
+  for (const [key, value] of Object.entries(result)) {
+    if (key === 'file' || key === 'replacedFile') continue;
+    if (typeof value === 'string') result[key] = fill(value);
+    else if (Array.isArray(value)) result[key] = value.map((text) => fill(String(text)));
+  }
+  return result;
 }
 
 /**
