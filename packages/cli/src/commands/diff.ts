@@ -49,7 +49,10 @@ import { createProjectCompiler } from '../utils/project-compiler.js';
 import chalk from 'chalk';
 import { printError, printErrors } from '../utils/located-errors.js';
 import { printableWarning } from '../utils/resolver-warnings.js';
-import { diffLines } from '../utils/line-diff.js';
+import { diffLines, type LineDiffEntry } from '../utils/line-diff.js';
+
+/** Changed lines of one file which are printed without `--full`. */
+const MAX_CHANGES_TO_SHOW = 20;
 
 /**
  * Configure chalk color level based on options.
@@ -549,6 +552,23 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
 }
 
 /**
+ * Keep the first changed lines, up to MAX_CHANGES_TO_SHOW.
+ * Removed lines come before added ones, so each side gets half of the limit:
+ * a rewritten file would otherwise show only removed lines. What one side does
+ * not need goes to the other.
+ */
+function shortenDiff(entries: LineDiffEntry[]): LineDiffEntry[] {
+  const half = MAX_CHANGES_TO_SHOW / 2;
+  const removedCount = entries.filter((entry) => entry.kind === 'removed').length;
+  const addedCount = entries.length - removedCount;
+  const left = {
+    removed: Math.max(half, MAX_CHANGES_TO_SHOW - addedCount),
+    added: Math.max(half, MAX_CHANGES_TO_SHOW - removedCount),
+  };
+  return entries.filter((entry) => left[entry.kind]-- > 0);
+}
+
+/**
  * Print a simple diff between two sets of lines.
  * Lines are matched by content (see diffLines), so inserting or removing a
  * line does not report every line below it as changed.
@@ -559,10 +579,10 @@ function printSimpleDiff(
   showFull: boolean,
   pager: Pager
 ): void {
-  const maxChangesToShow = showFull ? Infinity : 20;
   const entries = diffLines(existingLines, newLines);
+  const shown = showFull ? entries : shortenDiff(entries);
 
-  for (const entry of entries.slice(0, maxChangesToShow)) {
+  for (const entry of shown) {
     if (entry.kind === 'removed') {
       pager.write(chalk.red(`  - ${entry.line}`));
     } else {
@@ -570,7 +590,7 @@ function printSimpleDiff(
     }
   }
 
-  if (!showFull && entries.length > maxChangesToShow) {
+  if (shown.length < entries.length) {
     pager.write(chalk.gray(`  ... (more changes not shown)`));
   }
 }
