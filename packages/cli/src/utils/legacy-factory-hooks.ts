@@ -5,7 +5,7 @@ import { mergeGeneratedSettings } from './managed-output-cleanup.js';
 import { unwrapFactoryHooks, wrapFactoryHooks } from './factory-hooks-shape.js';
 import type { FormatterOutput } from '@promptscript/compiler';
 import type { FactoryHooksFile, TargetConfig } from '@promptscript/core';
-import { jsonFileError } from './json-error.js';
+import { jsonFileError, parseJsonText } from './json-error.js';
 
 export interface LegacyFactoryMigrationResult {
   canonical: Record<string, unknown>;
@@ -155,7 +155,7 @@ export async function detectLegacyFactorySettingsHooks(
 
   let parsed: unknown;
   try {
-    parsed = JSON.parse(content);
+    parsed = parseJsonText(content);
   } catch {
     return undefined;
   }
@@ -561,7 +561,7 @@ function isInstalledCommandObject(value: unknown): boolean {
 
 function parseJsonObject(content: string, path: string): Record<string, unknown> {
   try {
-    const parsed: unknown = JSON.parse(content);
+    const parsed = parseJsonText(content);
     const object = getObject(parsed);
     if (!object) throw new Error('expected a JSON object');
     return object;

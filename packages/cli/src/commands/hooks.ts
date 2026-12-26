@@ -8,7 +8,7 @@ import type { ToolHookConfig } from '../hooks/tool-configs/index.js';
 import { isPromptScriptHookCommand } from '../hooks/tool-configs/claude.js';
 import { migrateLegacyFactoryHooks } from '../utils/legacy-factory-hooks.js';
 import { unwrapFactoryHooks, wrapFactoryHooks } from '../utils/factory-hooks-shape.js';
-import { jsonFileError } from '../utils/json-error.js';
+import { jsonFileError, parseJsonText } from '../utils/json-error.js';
 
 /**
  * Options for the hooks command.
@@ -57,7 +57,7 @@ export async function readSettingsFile(path: string): Promise<Record<string, unk
   }
 
   try {
-    const parsed: unknown = JSON.parse(content);
+    const parsed = parseJsonText(content);
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
       throw new Error('expected a JSON object');
     }
@@ -127,6 +127,64 @@ function countPromptScriptHooks(value: unknown): number {
   return 0;
 }
 
+/**
+ * Stop before a hooks value of the user is replaced: a tool config builds the events it
+ * manages from an object of lists, and would drop anything else found there.
+ */
+function assertMergeableHooks(
+  config: ToolHookConfig,
+  settings: Record<string, unknown>,
+  path: string
+): void {
+  const hooksOf = (value: Record<string, unknown>): unknown =>
+    (config.name === 'factory' ? wrapFactoryHooks(value) : value)['hooks'];
+  const refuse = (problem: string): never => {
+    throw new Error(
+      `Cannot change the hooks in ${path}: ${problem} in that file. ` +
+        'Fix it, then run the command again. The file was not changed.'
+    );
+  };
+
+  const hooks = hooksOf(settings);
+  if (hooks === undefined || hooks === null) return;
+  if (typeof hooks !== 'object' || hooks === null || Array.isArray(hooks)) {
+    refuse('"hooks" is not an object');
+  }
+  const managed = hooksOf(config.mergeIntoSettings({}, 'prs')) as Record<string, unknown>;
+  for (const event of Object.keys(managed)) {
+    const entries = (hooks as Record<string, unknown>)[event];
+    if (entries !== undefined && entries !== null && !Array.isArray(entries)) {
+      refuse(`"hooks.${event}" is not a list`);
+    }
+  }
+}
+
+/**
+ * Drop the events which uninstall left empty, and `hooks` when no event is left.
+ * An empty list which was in the file before stays.
+ */
+function dropEmptiedHooks(
+  config: ToolHookConfig,
+  before: Record<string, unknown>,
+  after: Record<string, unknown>
+): Record<string, unknown> {
+  const wrap = (value: Record<string, unknown>): Record<string, unknown> =>
+    config.name === 'factory' ? wrapFactoryHooks(value) : value;
+  const previous = (wrap(before)['hooks'] ?? {}) as Record<string, unknown>;
+  const wrapped = wrap(after);
+  const { hooks, ...rest } = wrapped;
+  const events = Object.entries((hooks ?? {}) as Record<string, unknown>).filter(
+    ([event, list]) => {
+      const emptied = Array.isArray(list) && list.length === 0;
+      const was = previous[event];
+      return !emptied || (Array.isArray(was) && was.length === 0);
+    }
+  );
+  // Spreading the whole object keeps `hooks` at its place in the file.
+  const pruned = events.length > 0 ? { ...wrapped, hooks: Object.fromEntries(events) } : rest;
+  return config.name === 'factory' ? unwrapFactoryHooks(pruned) : pruned;
+}
+
 /* ------------------------------------------------------------------ */
 /* Install                                                            */
 /* ------------------------------------------------------------------ */
@@ -145,6 +203,7 @@ async function installForTool(config: ToolHookConfig, prsPath: string): Promise<
   }
 
   const existing = await readSettingsFile(settingsPath);
+  assertMergeableHooks(config, existing, settingsPath);
   const merged = config.mergeIntoSettings(existing, prsPath);
 
   if (settingsUnchanged(existing, merged)) {
@@ -205,7 +264,7 @@ async function uninstallForTool(config: ToolHookConfig): Promise<void> {
   let existing: Record<string, unknown>;
   try {
     const content = await readFile(settingsPath, 'utf-8');
-    const parsed: unknown = JSON.parse(content);
+    const parsed = parseJsonText(content);
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
       throw new Error('expected a JSON object');
     }
@@ -224,6 +283,7 @@ async function uninstallForTool(config: ToolHookConfig): Promise<void> {
     ConsoleOutput.info(`${config.name}: hooks not installed`);
     return;
   }
+  assertMergeableHooks(config, existing, settingsPath);
   const cleaned = config.removeFromSettings(existing);
   if (
     settingsUnchanged(existing, cleaned) ||
@@ -232,7 +292,7 @@ async function uninstallForTool(config: ToolHookConfig): Promise<void> {
     ConsoleOutput.info(`${config.name}: hooks not installed`);
     return;
   }
-  await writeSettingsFile(settingsPath, cleaned);
+  await writeSettingsFile(settingsPath, dropEmptiedHooks(config, existing, cleaned));
   ConsoleOutput.success(`${config.name}: hooks uninstalled`);
 }
 
