@@ -1,5 +1,5 @@
 import type { ValidationRule } from '../types.js';
-import type { Value } from '@promptscript/core';
+import { isTemplateExpression, type Value } from '@promptscript/core';
 import { textOf } from './skill-fields.js';
 import { isValidSemver } from './valid-semver.js';
 
@@ -56,8 +56,16 @@ export const validPlugins: ValidationRule = {
 
       // Validate version (optional, must be semver if present)
       const version = textOf(plugin['version']);
-      if (version !== undefined && typeof version === 'string') {
-        if (!isValidSemver(version)) {
+      // A placeholder which is not filled yet can still become a version
+      if (version !== undefined && !isTemplateExpression(version)) {
+        if (typeof version !== 'string') {
+          ctx.report({
+            message: `Plugin "${pluginName}": version must be a string`,
+            location: pluginsBlock.loc,
+            suggestion: 'Quote the version (e.g. "1.0.0"), or remove the field',
+            severity: 'error',
+          });
+        } else if (!isValidSemver(version)) {
           ctx.report({
             message: `Plugin "${pluginName}": invalid version "${version}"`,
             location: pluginsBlock.loc,
