@@ -187,7 +187,8 @@ A required skill parameter which gets no value is an error which names the skill
 and the parameter. Give the value in `@skills` or with `@extend`, or add a
 `default` in `SKILL.md`. `required: false` is not read. This also applies to an
 imported or composed `SKILL.md`, including one from a third party, and to a skill
-with its own `content`. To keep that content, remove or rename the `SKILL.md`.
+with its own `content`. To keep that content, remove or rename the `SKILL.md`. When
+the skill seals `content`, such a `SKILL.md` is an error.
 A composed file gets its values from itself and from the arguments of its
 `@use`. A `{{name}}` in the `params` of a skill takes the value of the
 parameter `name` of a parameterized file.
@@ -1391,6 +1392,8 @@ of one line and other tags, such as `<rules>`, stay behind the label.
 The values of a list are joined with commas in fields such as `languages` and in nested fields. When a
 value ends with a list, a heading, a table, a quote or another such block, the next value starts below
 it, behind a blank line and without a comma. A value of one line, such as `> 5`, keeps the comma.
+Below such a block it stays text: its mark is escaped, as in `\> 5`.
+In a code fence without a closing fence, each next value is a line of the code, without a comma or an escape.
 
 In every block, a line that is indented by four columns or more after a blank line is indented code
 and stays as written, also a `#` comment in it. In `@restrictions` it moves into the
@@ -1995,6 +1998,9 @@ map or text. A list which holds a text of its own goes after a text, so that the
 order. Any other list is replaced by a map as usual, for example `items: ["a", {}]`. `items!` replaces
 the whole value. In `@skills`, which has no `!`, use `@override skills.review.metadata.items { ... }`.
 
+Dash entries without a written `items`, as in `@extend x { - "e" }`, go in front of the map when
+`x.items` is a map with fields. A text or an empty map there is replaced.
+
 Dash entries join the list also when the same statement writes more than them:
 
 - `@extend x.items { - "e" b: "B" }`: the fields go into that map or text. A `"""` text next to the
@@ -2108,7 +2114,8 @@ property is a compilation error. Append-strategy properties are not affected.
 
 The seal also holds for a local `@skills` block which has a skill with the name of an inherited or
 imported skill. The local skill can repeat a sealed value and seal more properties, but it cannot
-change a sealed property or remove a name from `sealed`.
+change a sealed property or remove a name from `sealed`. A `SKILL.md` of the project cannot change a
+sealed property which the skill has in a `.prs` file.
 
 ### Internal Keys
 

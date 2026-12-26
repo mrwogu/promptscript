@@ -11,7 +11,7 @@ import type {
   Value,
 } from './types/index.js';
 import { authoredFields, isNodeOfType, isParserNode } from './utils/content-nodes.js';
-import { listElements, objectFields } from './utils/items-list.js';
+import { isFilledMap, listElements, objectFields } from './utils/items-list.js';
 import {
   deepClone,
   itemsPartFor,
@@ -53,6 +53,11 @@ export function mergeWithEntries<T extends Value | undefined>(
 ): T {
   const items = isRecord(target) ? target['items'] : undefined;
   const written = ext.properties['items'];
+  // Entries alone go in front of a map which is there
+  if (ext.listItems && written === undefined && isFilledMap(items)) {
+    const fields = merge(ext.properties) as Record<string, Value>;
+    return { ...fields, items: [...uniqueConcat([], ext.listItems), items] } as unknown as T;
+  }
   const isBeside = ext.listItems && written !== undefined && !Array.isArray(written);
   // Over a list the entries are appended, unless the list has an element which takes `written`
   const isInPlace = Array.isArray(items) ? itemsPartFor(items, written) >= 0 : items !== undefined;
@@ -308,12 +313,12 @@ function contentAsText(content: unknown, loc: SourceLocation): TextContent | und
 
 /** Where the block writes the content of a skill. */
 function contentLocation(block: Block, name: string): SourceLocation | undefined {
-  for (const entry of block.canonicalBody?.entries ?? []) {
-    if (entry.type !== 'FieldEntry' || entry.name !== name) continue;
-    if (entry.value.type !== 'ObjectValueNode') continue;
-    return entry.value.fields.find((field) => field.name === 'content')?.value.loc;
-  }
-  return undefined;
+  // A skill or a field written twice has the value of the last one
+  const entries = [...(block.canonicalBody?.entries ?? [])].reverse();
+  const skill = entries.find((entry) => entry.type === 'FieldEntry' && entry.name === name);
+  if (skill?.type !== 'FieldEntry' || skill.value.type !== 'ObjectValueNode') return undefined;
+  const fields = [...skill.value.fields].reverse();
+  return fields.find((field) => field.name === 'content')?.value.loc;
 }
 
 /**

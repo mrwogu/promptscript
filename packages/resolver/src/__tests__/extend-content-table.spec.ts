@@ -181,7 +181,7 @@ describe('the content of a changed skill', () => {
 
     const { text } = await skill(`${DECLARED}${APPEND}@extend skills { @use ./phase }`);
 
-    expect(text).toBe('Body\n\nOne');
+    expect(text).toMatch(/^Body\n\nOne\n\n## Phase 1: phase\n[^]*Phase$/);
   });
 
   it.each([
