@@ -368,6 +368,26 @@ export const MCP_ENV_REFERENCES: Readonly<Record<string, (variable: string) => s
   'qwen-code': bracedReference,
 };
 
+type TimeoutKeys = (timeoutMs: number) => Record<string, number>;
+
+const millisecondTimeout: TimeoutKeys = (timeoutMs) => ({ timeout: timeoutMs });
+const wholeSeconds = (timeoutMs: number): number => Math.ceil(timeoutMs / 1000);
+
+/**
+ * The timeout key which the tool of a target documents for its MCP file. A
+ * target which is not here keeps `timeoutMs`.
+ */
+export const MCP_TIMEOUT_KEYS: Readonly<Record<string, TimeoutKeys>> = {
+  antigravity: (timeoutMs) => ({ timeoutSeconds: wholeSeconds(timeoutMs) }),
+  claude: (timeoutMs): Record<string, number> =>
+    timeoutMs < CLAUDE_MIN_TIMEOUT_MS ? {} : { timeout: timeoutMs },
+  factory: millisecondTimeout,
+  gemini: millisecondTimeout,
+  'qwen-code': millisecondTimeout,
+  // Roo takes 1 to 3600 seconds
+  roo: (timeoutMs) => ({ timeout: Math.min(wholeSeconds(timeoutMs), 3600) }),
+};
+
 const ENV_REFERENCE = /^\$\{([A-Za-z_]\w*)\}$/;
 const BEARER_REFERENCE = /^Bearer \$\{([A-Za-z_]\w*)\}$/;
 const ANY_REFERENCE = /\$[A-Za-z_{]/;
@@ -444,6 +464,7 @@ export function getMcpServerNames(servers: McpServerDefinition[]): string[] {
  * @param options.envKey - Key for environment variables ("env" default)
  * @param options.urlKey - Key for URL ("url" default, some tools use "serverUrl")
  * @param options.includeType - If true, include "type" field (default: true)
+ * @param options.timeoutKeys - Keys for the timeout ("timeoutMs" default)
  */
 export function serializeMcpServersToJson(
   servers: McpServerDefinition[],
@@ -454,6 +475,7 @@ export function serializeMcpServersToJson(
     headersKey?: string;
     includeType?: boolean;
     envReference?: (variable: string) => string;
+    timeoutKeys?: TimeoutKeys;
   }
 ): Record<string, Record<string, unknown>> {
   const result: Record<string, Record<string, unknown>> = {};
@@ -487,7 +509,10 @@ export function serializeMcpServersToJson(
     if (server.disabled !== undefined) entry['disabled'] = server.disabled;
     if (server.enabledTools) entry['enabledTools'] = server.enabledTools;
     if (server.disabledTools) entry['disabledTools'] = server.disabledTools;
-    if (server.timeoutMs) entry['timeoutMs'] = server.timeoutMs;
+    if (server.timeoutMs) {
+      const timeoutKeys = options?.timeoutKeys;
+      Object.assign(entry, timeoutKeys?.(server.timeoutMs) ?? { timeoutMs: server.timeoutMs });
+    }
 
     result[server.name] = entry;
   }
@@ -509,6 +534,7 @@ export function serializeMcpServersToJsonString(
     includeType?: boolean;
     wrapperKey?: string;
     envReference?: (variable: string) => string;
+    timeoutKeys?: TimeoutKeys;
   }
 ): string {
   const wrapperKey = options?.wrapperKey ?? 'mcpServers';
@@ -660,6 +686,7 @@ export function generateMcpJsonFile(
     includeType?: boolean;
     wrapperKey?: string;
     envReference?: (variable: string) => string;
+    timeoutKeys?: TimeoutKeys;
   }
 ): { path: string; content: string } {
   return {

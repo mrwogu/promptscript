@@ -3245,6 +3245,16 @@ export function listSkillReferences<T extends {
 export function listUnsupportedAgentFields(target: KnownTarget, fields: readonly string[]): CanonicalAgentField[];
 
 // @public
+export interface LocatedMessage {
+    // (undocumented)
+    location?: SourceLocation;
+    // (undocumented)
+    message: string;
+    // (undocumented)
+    ruleId: string;
+}
+
+// @public
 export interface Lockfile {
     dependencies: Record<string, LockfileDependency>;
     references?: Record<string, LockfileReference>;
@@ -5623,6 +5633,9 @@ export function withoutEqualSkills(target: Program, source: Program, merged: Pro
 
 // @internal
 export function withoutInternalSkillKeys<T extends ExtendBlock | OverrideBlock>(statement: T, path: readonly string[], logger?: Pick<Logger, 'warn'>): T | undefined;
+
+// @public
+export function withoutRepeated<T extends LocatedMessage>(messages: readonly T[]): T[];
 
 // @internal
 export function withoutResolverData<T extends {
