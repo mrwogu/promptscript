@@ -269,7 +269,9 @@ When compiled, `{{language}}` becomes `python` and `{{strictness}}` becomes `str
 
 This is the same for the body and for the text values of the frontmatter, such as `description`, `license` and `metadata`, also when the skill is imported with `@use` from a file with any name, or when a `.prs` file replaces the body of an imported skill. A value which YAML would read in another way is written in quotes. A `{{name}}` which is no parameter stays as it is written. The body of a `SKILL.md` takes only the parameters which the file declares, so a Vue or Handlebars example stays as it is, also when a parameterized `.prs` file has a parameter with that name.
 
-When a local skill and an imported skill have the same name, the local `SKILL.md` gives the body and the frontmatter. A value which only the imported file has, such as `license` or an input, is not in the result, and a dropped input, output or allowed tool gives a warning. A local `SKILL.md` without frontmatter replaces only the body. `references` and `scripts` of the imported skill stay when the local file does not have them.
+When a local `SKILL.md` has the same name as an imported skill, the local file replaces the body and frontmatter. PromptScript warns about missing fields and lists missing inputs, outputs, metadata keys and allowed tools. Copy any settings you need into the local file, including `user-invocable: false` and `disable-model-invocation: true` if the imported skill restricts who can start it.
+
+To replace only the body, leave out the frontmatter entirely. The imported `references` and `scripts` stay unless the local file supplies its own.
 
 ### Validation
 

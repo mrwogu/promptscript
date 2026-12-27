@@ -292,16 +292,16 @@ name: review
 description: Our review
 ```
 
-| Value         | Before          | Now                        |
-| ------------- | --------------- | -------------------------- |
-| `description` | `Shared review` | `Our review`               |
-| `inputs`      | has `scope`     | no `inputs`, and a warning |
-| `license`     | dropped         | dropped                    |
+| Value         | Before          | Now                         |
+| ------------- | --------------- | --------------------------- |
+| `description` | `Shared review` | `Our review`                |
+| `inputs`      | has `scope`     | no `inputs`, and a warning  |
+| `license`     | dropped         | no `license`, and a warning |
 
-The warning names each input, output and allowed tool which only the imported file has:
+The warning names each frontmatter field which only the imported file has:
 
 ```text
-Skill 'review': .promptscript/skills/review/SKILL.md replaces skills/review/SKILL.md and does not have its inputs (scope). Add them to .promptscript/skills/review/SKILL.md to keep them.
+Skill 'review': .promptscript/skills/review/SKILL.md replaces skills/review/SKILL.md and does not have its inputs (scope), license. Add them to .promptscript/skills/review/SKILL.md to keep them.
 ```
 
 Copy the values which you need to your file. An `@extend` which adds an input adds it to the inputs of
