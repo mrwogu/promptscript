@@ -1018,7 +1018,7 @@ export class GitRegistry implements Registry {
 
   /**
    * Classify an error from the fallback clone attempt shared by
-   * `cloneAtTag` and `cloneSparse`: timeout, auth, or a plain clone failure.
+   * `cloneAtTag` and `cloneSparse`: timeout, missing ref, auth, or a plain clone failure.
    */
   private classifyFallbackCloneError(
     repoUrl: string,
@@ -1030,6 +1030,9 @@ export class GitRegistry implements Registry {
     const fbError = err instanceof Error ? err : new Error(String(err));
     if (isGitTimeoutError(fbError)) {
       return createGitTimeoutError(fallbackRepoUrl, this.timeout, fbError);
+    }
+    if (ref && isRefError(fbError)) {
+      return new GitRefNotFoundError(ref, redactRepoUrl(fallbackRepoUrl));
     }
     if (this.isRefused(fbError)) {
       return new GitAuthError(

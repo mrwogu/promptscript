@@ -1025,6 +1025,25 @@ describe('GitRegistry — extended methods', () => {
       expect(mockGit.clone).toHaveBeenCalledTimes(2);
     });
 
+    it('throws GitRefNotFoundError when the fallback has no such ref', async () => {
+      const refused = new Error('Authentication failed');
+      const missing = new Error("fatal: couldn't find remote ref v9");
+      const urls = ['https://github.com/org/repo.git', 'git@github.com:org/repo.git'] as const;
+      mockGit.clone.mockRejectedValueOnce(refused).mockRejectedValueOnce(missing);
+      const tag = registry.cloneAtTag(urls[0], 'v9', join(testCacheDir, 'ref1'), urls[1]);
+      await expect(tag).rejects.toMatchObject({ name: 'GitRefNotFoundError', code: 'PS2006' });
+
+      mockGit.clone.mockRejectedValueOnce(refused).mockRejectedValueOnce(missing);
+      const sparse = registry.cloneSparse(
+        urls[0],
+        'v9',
+        join(testCacheDir, 'ref2'),
+        'src',
+        urls[1]
+      );
+      await expect(sparse).rejects.toMatchObject({ name: 'GitRefNotFoundError', code: 'PS2006' });
+    });
+
     it('throws combined GitAuthError when both sparse URLs fail with auth', async () => {
       // Arrange
       mockGit.clone

@@ -8,6 +8,7 @@ import {
   type InlineUseDeclaration,
   type ProvenanceTrace,
   type SourceLocation,
+  type ErrorCode,
   type ResolvedPhase,
   type SyntaxFeatureUsage,
   type TextContent,
@@ -265,11 +266,12 @@ async function resolveInlineUse(
   try {
     absPath = options.resolvePath(inlineUse.path.raw, options.currentFile);
   } catch (err) {
-    throw wrapResolveError(
+    const { message, code, cause } = wrapResolveError(
       err,
-      `Failed to resolve sub-skill path '${inlineUse.path.raw}': ${err instanceof Error ? err.message : String(err)}`,
-      inlineUse.loc
+      `Failed to resolve sub-skill path '${inlineUse.path.raw}': ${err instanceof Error ? err.message : String(err)}`
     );
+    // `resolvePath` gets only the text of the path, so the place in its error is made up
+    throw new ResolveError(message, inlineUse.loc, code as ErrorCode, cause);
   }
 
   // Cycle detection
