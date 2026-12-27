@@ -1335,7 +1335,7 @@ async function compileCommandWithResult(
   }
 
   const spinner = createSpinner('Loading configuration...').start();
-  const nothingToRecord = async (): Promise<void> => undefined;
+  const nothingToRecord = (): Promise<void> => Promise.resolve();
   let recordWritten = nothingToRecord;
   const logger = createCliLogger();
 

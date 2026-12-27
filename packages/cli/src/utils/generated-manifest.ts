@@ -668,14 +668,16 @@ async function ownSkillDirectories(
     .filter(([, entry]) => entry.origin === 'file')
     .map(([path]) => path);
   if (sources) {
-    listed.push(...(await findUnmarkedOrphans(manifest, sources, outputRoot)));
-    listed.push(...(await sourceKeys(sources.read, outputRoot)));
+    const orphans = await findUnmarkedOrphans(manifest, sources, outputRoot);
+    const read = await sourceKeys(sources.read, outputRoot);
     const unknown = await Promise.all(
       Object.entries(manifest.files)
         .filter(([, entry]) => entry.origin === undefined && entry.target !== 'promptscript')
         .map(async ([path]) => ((await isUnmarked(resolve(outputRoot, path))) ? path : undefined))
     );
     listed.push(
+      ...orphans,
+      ...read,
       ...unknown
         .filter((path): path is string => path !== undefined)
         .filter((path) => isUniversalSkillFile(path, sources))
