@@ -3516,8 +3516,9 @@ function fillFromFile(
     const texts = { body: filled['content'] as TextContent, written: body };
     const replaced = { file: nativeSkillFile(skill), bodies: replacedBodies };
     Object.assign(filled, withFileBody(texts, skill, replaced, sourceFile));
-    // The composition counted the phases without the body of the file
-    if (Array.isArray(skill['__composedFrom'])) {
+    // The composition counted the phases without the body of the file. A file which uses this one
+    // can replace the text, and a phase is counted again in the skill which it goes into.
+    if (isFinal && Array.isArray(skill['__composedFrom'])) {
       checkComposedContentSize(textField(filled['content'])!, skillName, sourceFile);
     }
   }

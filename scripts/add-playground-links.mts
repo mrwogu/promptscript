@@ -150,7 +150,10 @@ const IMPORT_LINE_REGEX = /^([ \t]*)@(?:inherit|use)[ \t]+(\S.*)$/;
 const INHERIT_LINE_REGEX = /^[ \t]*@inherit[ \t]/;
 
 /** An entry with no fields, such as `review: {}`, which names a skill of the parent. */
-const EMPTY_ENTRY_REGEX = /^[ \t]+([\w-]+): \{\}$/gm;
+const EMPTY_ENTRY_REGEX = /^[ \t]+([\w-]+):[ \t]*\{[ \t]*\}[ \t]*(?:#.*)?$/gm;
+
+/** A `@skills` block of several lines. Its closing brace is the first one without an indent. */
+const SKILLS_BLOCK_REGEX = /^@skills[ \t]*\{.*?^\}/gms;
 
 /**
  * Take the import target off the rest of an import line.
@@ -367,7 +370,8 @@ function stubContent(fileName: string, target: ImportTarget, skills: readonly st
  */
 function supplyUnresolvedImports(code: string): { code: string; stubs: Map<string, string> } {
   const stubs = new Map<string, string>();
-  const named = [...code.matchAll(EMPTY_ENTRY_REGEX)].map((match) => match[1]!);
+  const skillBlocks = [...code.matchAll(SKILLS_BLOCK_REGEX)].map(([block]) => block).join('\n');
+  const named = [...skillBlocks.matchAll(EMPTY_ENTRY_REGEX)].map((match) => match[1]!);
   const lines = code.split('\n').map((line) => {
     const match = IMPORT_LINE_REGEX.exec(line);
     if (match === null) {
