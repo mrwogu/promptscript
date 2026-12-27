@@ -28,8 +28,10 @@ fixes until you update them.
 | [Skill parameters also fill the frontmatter](#skill-parameters-also-fill-the-frontmatter)       | a skill file has `params`, or a `.prs` file writes the `description` of an imported skill                      |
 | [An imported skill comes before the registry](#an-imported-skill-comes-before-the-registry)     | the registry has a skill with the name of one which you import or inherit                                      |
 | [A removed reference leaves the output](#a-removed-reference-leaves-the-output)                 | an `@extend` or `@override` removes a path from `references`, or a skill with phases is very large             |
+| [Fields of a `.prs` file win over `SKILL.md`](#fields-of-a-prs-file-win-over-skillmd)           | a `SKILL.md` skill has fields in `.prs`, or `allowed-tools` for Factory, or `allowedTools` is one text         |
 | [The `references` of a skill are copied](#the-references-of-a-skill-are-copied)                 | a skill in a `.prs` file, or a phase, has `references`                                                         |
 | [Phases go only into the skills of their block](#phases-go-only-into-the-skills-of-their-block) | an inline `@use` in `@skills` or `@extend skills` adds phases, or such a skill has a `SKILL.md`                |
+| [A `@skills` block with a text](#a-skills-block-with-a-text)                                    | a `@skills` block has a free text next to its skills, in a phase file or in a file which you import            |
 | [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)               | an import has a version behind a `/`, or your files use syntax `1.6.0` or later                                |
 | [Statements in registry files take effect](#statements-in-registry-files-take-effect)           | you import a `.prs` file from a Git repository and it has its own `@use`, `@inherit`, `@extend` or `@override` |
 | [Grok writes the Claude files by default](#grok-writes-the-claude-files-by-default)             | you have the `grok` target without a `version`                                                                 |
@@ -318,6 +320,9 @@ Look at `allowed-tools` in the generated `SKILL.md`. Its tools come from these l
 To remove a tool, write `@extend skills.<name> { allowedTools: ["!Bash"] }`. Before, such an item was taken
 as the name of a tool. See [Reference Negation](skill-overlays.md#reference-negation).
 
+A skill can lose a tool too. A `"!Bash"` in a file which you inherit or use also takes `Bash` from your own
+`SKILL.md` when that file declares or imports the skill, and `prs compile` warns about it. To keep the tool, add it in an entry of your `@skills`.
+
 ### Other Changes of Phases
 
 `prs compile` stops when it would write the phases into the `SKILL.md` they were added to. This can happen
@@ -481,12 +486,83 @@ Mistakes which had no message before stop the compilation now:
 - `Reference file not found: notes.md`: the file is not next to the `.prs` file which lists it. Correct
   the path, or remove it.
 - `Skill "review" has two different files for the output path "notes.md"`: for example two phases have
-  their own `./notes.md`. Rename one of them, or put it into another folder. A `SKILL.md` which replaces
-  an imported one uses only its own files, so this is no error.
+  their own `./notes.md`. Rename one of them, or put it into another folder. For a path
+  which your `SKILL.md` and an imported one both list, your file wins, so this is no error.
 - `Skill "review" needs a file and a folder at the same output path`: for example `notes` and
   `notes/a.md`. Rename one of them.
 
 See [Declaring References](building-skills.md#declaring-references).
+
+## Fields of a `.prs` File Win over `SKILL.md`
+
+A `.prs` file can set the fields of a skill which has its own `SKILL.md`. Only `description`, `inputs`,
+`outputs` and, for Claude Code and Grok Build, `model` reached the generated skill. The other fields
+were dropped, and nothing was printed about it. Now every field of the `.prs` file is written:
+`allowedTools`, `userInvocable`, `disableModelInvocation`, `argumentHint`, `context`, `agent`, `license`,
+`compatibility` and `metadata` too. Factory still gets only
+[the fields it supports](../features/skills.md#fields-in-both-files).
+
+For example, `.promptscript/skills/review/SKILL.md` has `allowed-tools: [Read]`, and the `.prs` file has:
+
+```text
+@skills {
+  review: { allowedTools: ["Read", "Grep"] userInvocable: false }
+}
+```
+
+The generated skill was:
+
+```yaml
+name: review
+description: Review the code
+allowed-tools: [Read]
+```
+
+Now it is:
+
+```text
+name: review
+description: Review the code
+allowed-tools:
+  - "Read"
+  - "Grep"
+user-invocable: false
+```
+
+`prs compile` warns when both files have a field with different values, for example:
+
+```text
+Skill 'review': allowedTools in /repo/.promptscript/project.prs:3 differ from allowed-tools in /repo/.promptscript/skills/review/SKILL.md:4. Using the .prs allowedTools. To use the one of SKILL.md, remove it from the .prs file.
+```
+
+To keep the output of 1.29, remove the field from the `.prs` file. To keep the new output without the
+warning, remove it from the `SKILL.md` or write the same value. Look for fields without a warning too:
+a field which the `SKILL.md` does not have is added.
+
+A `SKILL.md` with `allowed-tools` now has them in the output for Factory too.
+
+`allowedTools` of a skill can now be one text too, such as `"Read, Grep"`, also for a skill without a
+`SKILL.md`. Before, it was ignored, so Claude Code and Factory now allow these tools.
+
+When both files have `references`, the ones of the `.prs` file were ignored. Now the files are
+checked and copied to the output too, so `prs validate` reports one with a file type which is not allowed. When such a `.prs` file comes from a
+registry, run `prs lock` once.
+
+See [Fields in Both Files](../features/skills.md#fields-in-both-files).
+
+## A `@skills` Block with a Text
+
+A `@skills` block with a free text next to its skills is now handled like one without the text. This
+can change a project which compiled before:
+
+- In the CLI, when a `@use` brings a skill with the name of one that is already there, and the two
+  definitions differ, the error is `Duplicate skill name(s) detected`. Equal definitions are no error.
+  Rename or remove one of the two skills. From syntax `1.5.0` a block below the `@use` can name the
+  skill without an error.
+- `includes`, `excludes` and `into` of a `@use` now apply to it, so an import can bring fewer skills or
+  write them to another folder.
+- A phase file with such a block keeps the instructions of the phase. They were lost before, so the
+  text of a composed skill can change.
 
 ## Import Paths Are Checked More Strictly
 

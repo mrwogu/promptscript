@@ -5,6 +5,7 @@ import type {
   Block,
   ExtendBlock,
   InlineUseDeclaration,
+  MixedContent,
   ObjectContent,
   Program,
   Value,
@@ -23,7 +24,7 @@ export function consumeInlineUses(ast: Program): Program {
   const blocks = ast.blocks.map((block) => {
     if (
       block.name !== 'skills' ||
-      block.content.type !== 'ObjectContent' ||
+      !('properties' in block.content) ||
       !block.content.inlineUses?.length
     ) {
       return block;
@@ -32,14 +33,34 @@ export function consumeInlineUses(ast: Program): Program {
     changed = true;
     return {
       ...block,
-      content: {
-        ...block.content,
-        inlineUses: undefined,
-      } satisfies ObjectContent,
+      content: { ...block.content, inlineUses: undefined },
     };
   });
 
   return changed ? { ...ast, blocks } : ast;
+}
+
+/**
+ * A `@skills` content, with or without a free text next to the skills.
+ *
+ * @internal Shared by the resolvers.
+ */
+export type SkillsContent = ObjectContent | MixedContent;
+
+/**
+ * The `@skills` blocks which have an inline `@use` that is not composed yet.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function blocksWithInlineUses(
+  blocks: readonly Block[]
+): (Block & { content: SkillsContent })[] {
+  return blocks.filter(
+    (block): block is Block & { content: SkillsContent } =>
+      block.name === 'skills' &&
+      'properties' in block.content &&
+      (block.content.inlineUses?.length ?? 0) > 0
+  );
 }
 
 /**
@@ -48,13 +69,7 @@ export function consumeInlineUses(ast: Program): Program {
  * @internal Shared by the resolvers.
  */
 export function hasPendingComposition(blocks: readonly Block[]): boolean {
-  return blocks.some(
-    ({ name, content }) =>
-      name === 'skills' &&
-      content.type === 'ObjectContent' &&
-      content.inlineUses !== undefined &&
-      content.inlineUses.length > 0
-  );
+  return blocksWithInlineUses(blocks).length > 0;
 }
 
 /**
@@ -74,7 +89,7 @@ export function inlineUseSkillNames(
   const names = new Set<string>();
   let hasInlineUse = false;
   for (const { name, content } of blocks) {
-    if (name !== 'skills' || content.type !== 'ObjectContent') continue;
+    if (name !== 'skills' || !('properties' in content)) continue;
     const uses = content.inlineUses ?? [];
     if (uses.length === 0) continue;
     hasInlineUse = true;
@@ -125,7 +140,7 @@ export interface AddedPhases {
 function skillTexts(blocks: readonly Block[]): Map<string, string> {
   const texts = new Map<string, string>();
   for (const { name, content } of blocks) {
-    if (name !== 'skills' || content.type !== 'ObjectContent') continue;
+    if (name !== 'skills' || !('properties' in content)) continue;
     for (const [skill, value] of Object.entries(content.properties)) {
       const text = contentText(authoredFields(value)?.['content']);
       if (text !== undefined) texts.set(skill, text);
@@ -152,7 +167,7 @@ export function addedPhases(
   composed: readonly Block[]
 ): AddedPhases | undefined {
   const [first, ...rest] = pending.flatMap(({ name, content }) =>
-    name === 'skills' && content.type === 'ObjectContent' ? (content.inlineUses ?? []) : []
+    name === 'skills' && 'properties' in content ? (content.inlineUses ?? []) : []
   );
   if (!first) return undefined;
   const before = skillTexts(pending);
@@ -192,7 +207,7 @@ export function withInlineUses(
   { inlineUses }: Pick<AddedPhases, 'inlineUses'>
 ): Program {
   const target = ast.blocks.find(
-    ({ name, content }) => name === 'skills' && content.type === 'ObjectContent'
+    ({ name, content }) => name === 'skills' && 'properties' in content
   );
   const blocks = ast.blocks.map((block) =>
     block === target
@@ -213,7 +228,7 @@ function listKey(skill: string, list: string): string {
 function skillLists(blocks: readonly Block[]): Map<string, string[]> {
   const lists = new Map<string, string[]>();
   for (const { name, content } of blocks) {
-    if (name !== 'skills' || content.type !== 'ObjectContent') continue;
+    if (name !== 'skills' || !('properties' in content)) continue;
     for (const [skill, value] of Object.entries(content.properties)) {
       for (const list of REMOVABLE_LISTS) {
         const key = listKey(skill, list);
@@ -251,7 +266,7 @@ function withoutEntries(
   skillNames: ReadonlySet<string>
 ): Program {
   const blocks = composed.blocks.map((block) => {
-    if (block.name !== 'skills' || block.content.type !== 'ObjectContent') return block;
+    if (block.name !== 'skills' || !('properties' in block.content)) return block;
     const properties = Object.entries(block.content.properties).map(([skill, value]) => [
       skill,
       skillNames.has(skill) ? withoutSkillEntries(value, skill, removed) : value,
@@ -404,7 +419,7 @@ export function splitSkillExtension(
 
 function skillValue(blocks: readonly Block[], skill: string): Value | undefined {
   for (const { name, content } of blocks) {
-    if (name !== 'skills' || content.type !== 'ObjectContent') continue;
+    if (name !== 'skills' || !('properties' in content)) continue;
     return Object.hasOwn(content.properties, skill) ? content.properties[skill] : undefined;
   }
   return undefined;

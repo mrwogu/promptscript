@@ -390,11 +390,13 @@ function isCompositionBlock(block: Program['blocks'][number]): block is Composit
 
 /** The skills with phases, each with its `__composedFrom`. */
 function composedSkills(ast: Program): [string, Value[]][] {
-  const skills = ast.blocks.find(isCompositionBlock)?.content.properties ?? {};
-  return Object.entries(skills).flatMap(([name, skill]): [string, Value[]][] => {
-    const composed = isValueRecord(skill) ? skill['__composedFrom'] : undefined;
-    return Array.isArray(composed) ? [[name, composed]] : [];
-  });
+  return ast.blocks
+    .filter(isCompositionBlock)
+    .flatMap(({ content }) => Object.entries(content.properties))
+    .flatMap(([name, skill]): [string, Value[]][] => {
+      const composed = isValueRecord(skill) ? skill['__composedFrom'] : undefined;
+      return Array.isArray(composed) ? [[name, composed]] : [];
+    });
 }
 
 function addParsedSkillMetadata(
@@ -659,10 +661,17 @@ function deferral(
   isEntry: boolean,
   composition: CompositionResolutionContext | undefined,
   errors: readonly ResolveError[]
-): { deferParams: boolean; deferTemplates: boolean; composed: boolean } {
+): Required<
+  Pick<NativeSkillOptions, 'deferParams' | 'deferTemplates' | 'deferWarnings' | 'composed'>
+> {
   const failed = errors.length > 0;
   const later = failed || !isEntry;
-  return { deferParams: later, deferTemplates: later, composed: !failed && Boolean(composition) };
+  return {
+    deferParams: later,
+    deferTemplates: later,
+    deferWarnings: !isEntry && composition === undefined,
+    composed: !failed && Boolean(composition),
+  };
 }
 
 const MAX_GIT_LOCK_PAUSE_MS = 1000;
