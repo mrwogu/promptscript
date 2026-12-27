@@ -165,13 +165,21 @@ describe('useUrlState', () => {
     edit('typed');
     markUnsent(fileId('project.prs'));
     const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const storage = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full');
+    });
+    const before = window.location.href;
 
     window.history.replaceState(null, '', `/#s=${encodeState(SHARED)}`);
     act(() => void window.dispatchEvent(new HashChangeEvent('hashchange')));
 
     expect(ask).toHaveBeenCalledTimes(1);
     expect(content()).toBe('typed');
+    // A reload keeps the project and does not open the link
+    expect(window.location.href).toBe(before);
     ask.mockRestore();
+    storage.mockRestore();
     page.unmount();
   });
 

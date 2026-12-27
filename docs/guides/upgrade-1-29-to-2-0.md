@@ -21,6 +21,7 @@ fixes until you update them.
 | [A seal holds for a local skill](#a-seal-holds-for-a-local-skill)                               | your project has a skill or a `SKILL.md` with the name of an inherited or imported skill with `sealed`         |
 | [A local `SKILL.md` replaces the imported one](#a-local-skillmd-replaces-the-imported-one)      | a `SKILL.md` of your project has the name of a skill which you import or inherit                               |
 | [Skill parameters also fill the frontmatter](#skill-parameters-also-fill-the-frontmatter)       | a skill file has `params`, or a `.prs` file writes the `description` of an imported skill                      |
+| [An imported skill comes before the registry](#an-imported-skill-comes-before-the-registry)     | the registry has a skill with the name of one which you import or inherit                                      |
 | [Phases go only into the skills of their block](#phases-go-only-into-the-skills-of-their-block) | an inline `@use` in `@skills` or `@extend skills` adds phases, or such a skill has a `SKILL.md`                |
 | [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)               | an import has a version behind a `/`, or your files use syntax `1.6.0` or later                                |
 | [Statements in registry files take effect](#statements-in-registry-files-take-effect)           | you import a `.prs` file from a Git repository and it has its own `@use`, `@inherit`, `@extend` or `@override` |
@@ -342,6 +343,28 @@ A `SKILL.md` of your own project is also a skill without the phase. Give its par
 the compile stops because the value is missing.
 
 See [Parameter Definitions](../reference/language.md#parameter-definitions).
+
+## An Imported Skill Comes before the Registry
+
+A skill file which you import with `@use` is now used before a registry skill with the same name, with
+one exception below. Before, this was only so for an imported `SKILL.md` with its own body. An imported file with
+another name, such as `ext/review.md`, got the text of the registry skill, and a `content` which a
+`.prs` file sets for an imported skill was lost.
+
+The registry skill adds no resource files in these cases. An imported file without a body gives a
+skill without a body. To use the registry skill, remove the `@use` of the other file.
+
+The exception is a skill which a file that you `@inherit` declares too, when the `@use` stands before the
+`@inherit`. Then the registry skill is used, as before:
+
+```text
+@use ./ext/review/SKILL.md
+@inherit ./base
+```
+
+Write the `@use` in `base.prs` to get the imported file.
+
+See [How Resolution Works](local-skills.md#how-resolution-works).
 
 ## Import Paths Are Checked More Strictly
 

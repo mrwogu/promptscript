@@ -90,6 +90,7 @@ import {
 } from '../utils/project-config.js';
 import { PS5008_OUTPUT_IN_RELEASE_DIRECTORY, ReleaseError } from './release/errors.js';
 import { RELEASE_DIRECTORY } from './release/layout.js';
+import { messageWithCode } from '../utils/located-errors.js';
 import { printableWarning } from '../utils/resolver-warnings.js';
 
 async function loadCompileLockfile(
@@ -175,7 +176,7 @@ function describeEmptyTargets(context: EmptyTargetsContext): string {
 
 function resolveOutputBase(projectRoot: string, output: string | undefined): string {
   if (!output) return projectRoot;
-  return isAbsolute(output) ? output : resolve(projectRoot, output);
+  return resolveProjectPath(projectRoot, output);
 }
 
 function validateWritePathSymlinks(outputPath: string, outputRoot: string): string | undefined {
@@ -358,7 +359,7 @@ async function finishLegacyFactoryMigration(
  */
 function printErrors(errors: CompileResult['errors']): void {
   for (const err of errors) {
-    ConsoleOutput.error(err.message);
+    ConsoleOutput.error(messageWithCode(err));
     if (err.location) {
       ConsoleOutput.muted(`at ${err.location.file}:${err.location.line}:${err.location.column}`);
     }
@@ -1080,8 +1081,7 @@ async function compileAllBuilds(options: CompileOptions, services: CliServices):
       }
     } catch (err) {
       failed++;
-      const msg = err instanceof Error ? err.message : String(err);
-      ConsoleOutput.error(`Build profile "${buildName}" failed: ${msg}`);
+      ConsoleOutput.error(`Build profile "${buildName}" failed: ${messageWithCode(err)}`);
     }
   }
 
@@ -1131,7 +1131,7 @@ async function compileCommandWithResult(
     try {
       return await compileAllBuilds(options, services);
     } catch (error) {
-      ConsoleOutput.error(error instanceof Error ? error.message : String(error));
+      ConsoleOutput.error(messageWithCode(error));
       process.exitCode = 1;
       return false;
     }
@@ -1271,7 +1271,9 @@ async function compileCommandWithResult(
     });
 
     const entry = buildProfile?.entry ?? config.input?.entry;
-    const entryPath = entry ? resolve(projectRoot, entry) : resolve(localPath, 'project.prs');
+    const entryPath = entry
+      ? resolveProjectPath(projectRoot, entry)
+      : resolve(localPath, 'project.prs');
 
     if (!existsSync(entryPath)) {
       spinner.fail('Entry file not found');
@@ -1602,7 +1604,7 @@ async function compileCommandWithResult(
       return false;
     }
     spinner.fail('Error');
-    ConsoleOutput.error(error instanceof Error ? error.message : String(error));
+    ConsoleOutput.error(messageWithCode(error));
     process.exitCode = 1;
     return false;
   }
@@ -1706,9 +1708,7 @@ function watchForChanges(
       try {
         await callback();
       } catch (error) {
-        ConsoleOutput.error(
-          `Watch compilation failed: ${error instanceof Error ? error.message : String(error)}`
-        );
+        ConsoleOutput.error(`Watch compilation failed: ${messageWithCode(error)}`);
         process.exitCode = 1;
       }
     } while (compilePending);

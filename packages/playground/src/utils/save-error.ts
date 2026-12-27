@@ -7,6 +7,7 @@ const REASONS: Record<ChangeFailure, (detail: string) => string> = {
   'read-only': () => 'The server runs in read-only mode.',
   refused: (detail) => `The server refused the file: ${detail}.`,
   missing: () => 'The file is not on the disk.',
+  changed: () => 'The file changed on the disk.',
   failed: (detail) => `The request failed: ${detail}.`,
 };
 
@@ -18,7 +19,7 @@ function reasonOf(error: unknown): string {
     : 'The request failed.';
 }
 
-/** Show next to the editor why a change of a file did not reach the disk. */
+/** Show next to the editor why a file was not read or changed on the disk. */
 export function reportFailure(
   path: string,
   action: string,

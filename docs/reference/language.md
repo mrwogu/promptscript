@@ -190,7 +190,8 @@ imported or composed skill file with any name, including one from a third party,
 and to a skill with its own `content`. The `SKILL.md` of a local skill replaces
 that content. To keep it, remove or rename the `SKILL.md`. When an imported file
 seals `content` of the skill, such a `SKILL.md` is an error. The `content` of an
-imported skill stays, unless the registry has a skill with the same name.
+imported skill stays, also when the registry has a skill with the same name, with
+[one exception](../guides/local-skills.md#how-resolution-works).
 A composed file gets its values from itself and from the arguments of its
 `@use`.
 
@@ -2513,6 +2514,8 @@ AST so its `.prs` printer can write them back; see the
 
 PromptScript supports Go-module-style bare URL imports in `@use` and `@inherit` declarations. A URL import references a Git repository directly by its host path — no registry alias required.
 
+The host has two or more labels, so a company server with a subdomain works too: `@use git.example.com/team/standards/security`. The host starts with a letter, ends with a label of two or more letters, and cannot have a port.
+
 ### Basic URL Import
 
 ```promptscript
@@ -2693,7 +2696,7 @@ Multiline strings (`"""..."""`) cannot be used as "loose" content inside an obje
 This will cause a parse error:
 
 ```
-Expecting token of type --> RBrace <-- but found --> '"""...
+Expected "}" but found ...
 ```
 
 **✅ Valid - assign to a key:**

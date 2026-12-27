@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { TIMEOUT_MS } from '../providers/local-file-provider';
 import { parseServerAddress, serverBaseUrl } from '../utils/server-address';
-import type { FileWatchEvent } from './types';
+import type { FileEvent } from './types';
 
 export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';
 
@@ -16,8 +17,11 @@ interface UseServerConnectionResult {
   error: string | null;
   connect: (host: string) => Promise<void>;
   disconnect: () => void;
-  onFileEvent: (handler: (event: FileWatchEvent) => void) => void;
+  onFileEvent: (handler: (event: FileEvent) => void) => void;
 }
+
+/** A server which does not answer must not leave the page "Connecting..." forever. */
+const limit = (): RequestInit => ({ signal: AbortSignal.timeout(TIMEOUT_MS) });
 
 export function useServerConnection(): UseServerConnectionResult {
   const [status, setStatus] = useState<ConnectionStatus>('disconnected');
@@ -26,7 +30,7 @@ export function useServerConnection(): UseServerConnectionResult {
   const [error, setError] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
-  const fileEventHandlerRef = useRef<((event: FileWatchEvent) => void) | null>(null);
+  const fileEventHandlerRef = useRef<((event: FileEvent) => void) | null>(null);
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reconnectAttemptRef = useRef(0);
   const hostRef = useRef<string | null>(null);
@@ -46,13 +50,14 @@ export function useServerConnection(): UseServerConnectionResult {
     const ws = new WebSocket(`${serverBaseUrl(host).replace(/^http/, 'ws')}/ws`);
 
     ws.onopen = () => {
+      if (reconnectAttemptRef.current > 0) fileEventHandlerRef.current?.({ type: 'resync' });
       setStatus('connected');
       reconnectAttemptRef.current = 0;
     };
 
     ws.onmessage = (event) => {
       try {
-        const data = JSON.parse(event.data as string) as FileWatchEvent;
+        const data = JSON.parse(event.data as string) as FileEvent;
         fileEventHandlerRef.current?.(data);
       } catch {
         // Ignore malformed messages
@@ -102,10 +107,10 @@ export function useServerConnection(): UseServerConnectionResult {
 
       try {
         const baseUrl = serverBaseUrl(host);
-        const healthRes = await fetch(`${baseUrl}/api/health`);
+        const healthRes = await fetch(`${baseUrl}/api/health`, limit());
         if (!healthRes.ok) throw new Error('Health check failed');
 
-        const configRes = await fetch(`${baseUrl}/api/config`);
+        const configRes = await fetch(`${baseUrl}/api/config`, limit());
         if (!configRes.ok) throw new Error('Config fetch failed');
         const serverConfig = (await configRes.json()) as ServerConfig;
         setConfig(serverConfig);
@@ -131,7 +136,7 @@ export function useServerConnection(): UseServerConnectionResult {
     setError(null);
   }, [cleanup]);
 
-  const onFileEvent = useCallback((handler: (event: FileWatchEvent) => void) => {
+  const onFileEvent = useCallback((handler: (event: FileEvent) => void) => {
     fileEventHandlerRef.current = handler;
   }, []);
 

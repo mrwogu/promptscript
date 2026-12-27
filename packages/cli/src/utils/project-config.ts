@@ -1,7 +1,12 @@
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { isAbsolute, resolve } from 'node:path';
-import { isValidLockfile, type Lockfile, type PromptScriptConfig } from '@promptscript/core';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import {
+  isValidLockfile,
+  portableRealpathSync,
+  type Lockfile,
+  type PromptScriptConfig,
+} from '@promptscript/core';
 import type { NativeSkillOptions, ResolverOptions } from '@promptscript/resolver';
 import type { ResolvedRegistry } from './registry-resolver.js';
 import { openLockfile } from './lock-credentials.js';
@@ -28,7 +33,7 @@ export function resolveUniversalDir(
 
 /** The directory `prs compile` writes into without `--output` and `--build`. */
 export function outputRoot(config: PromptScriptConfig | undefined, projectRoot: string): string {
-  return resolve(projectRoot, config?.output?.baseDir ?? '.');
+  return resolveProjectPath(projectRoot, config?.output?.baseDir ?? '.');
 }
 
 /** What a command knows about the project it resolves. */
@@ -104,14 +109,58 @@ export interface ProjectPathOptions {
   cwd?: string;
 }
 
-/** The project root: `--cwd` when given, else the current working directory. */
-export function resolveProjectRoot(options: Pick<ProjectPathOptions, 'cwd'>): string {
-  return options.cwd ? resolve(options.cwd) : process.cwd();
+/** The path with its links followed, or as given when there is nothing to follow. */
+function realPathOf(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
 }
 
-/** An absolute path, resolving a relative one against the project root. */
+function nativeRealPathOf(path: string): string {
+  try {
+    return portableRealpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
+function isWithin(root: string, path: string): boolean {
+  const rest = relative(root, path);
+  return rest !== '..' && !rest.startsWith(`..${sep}`) && !isAbsolute(rest);
+}
+
+/**
+ * The project root: `--cwd` when given, else the current working directory. It is a real
+ * path, as `process.cwd()` is, because readers and writers compare real paths with it.
+ */
+export function resolveProjectRoot(options: Pick<ProjectPathOptions, 'cwd'>): string {
+  return options.cwd ? realPathOf(resolve(options.cwd)) : process.cwd();
+}
+
+/**
+ * An absolute, normalized path, resolving a relative one against the project root. `..` is
+ * applied to the spelling, as `resolve` does, before any link is followed. A path which
+ * reaches the project through a link is rewritten to start at the root. Links below the
+ * root stay as written, so that they are still checked.
+ */
 export function resolveProjectPath(projectRoot: string, path: string): string {
-  return isAbsolute(path) ? path : resolve(projectRoot, path);
+  const absolute = resolve(projectRoot, path);
+  if (isWithin(projectRoot, absolute)) return absolute;
+
+  const ancestors = [absolute];
+  while (dirname(ancestors[0]!) !== ancestors[0]) ancestors.unshift(dirname(ancestors[0]!));
+  // The native call also gives the case of the names on disk, so both sides use it
+  const root = nativeRealPathOf(projectRoot);
+  // The highest one first, which leaves the most of the path as written
+  for (const ancestor of ancestors) {
+    const real = nativeRealPathOf(ancestor);
+    if (isWithin(root, real)) {
+      return join(projectRoot, relative(root, real), relative(ancestor, absolute));
+    }
+  }
+  return absolute;
 }
 
 /**
