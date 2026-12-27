@@ -1,4 +1,5 @@
 import type { ToolHookConfig } from './types.js';
+import { isPromptScriptHookCommand } from './claude.js';
 
 function getHooksSection(existing: Record<string, unknown>): Record<string, unknown> {
   const hooks = existing['hooks'];
@@ -22,7 +23,9 @@ function isPrsCursorHookEntry(entry: unknown): boolean {
   if (!Array.isArray(command)) {
     return false;
   }
-  return command.some((part: unknown) => typeof part === 'string' && part.includes('prs hook'));
+  return command.some(
+    (part: unknown) => typeof part === 'string' && isPromptScriptHookCommand(part)
+  );
 }
 
 export const cursorConfig: ToolHookConfig = {

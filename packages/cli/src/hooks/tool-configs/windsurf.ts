@@ -1,5 +1,5 @@
 import type { ToolHookConfig } from './types.js';
-import { isPrsHookEntry } from './claude.js';
+import { isPrsHookEntry, removePromptScriptHooks } from './claude.js';
 
 function getHooksSection(existing: Record<string, unknown>): Record<string, unknown> {
   const hooks = existing['hooks'];
@@ -80,8 +80,14 @@ export const windsurfConfig: ToolHookConfig = {
       ...existing,
       hooks: {
         ...hooksSection,
-        pre_write_code: preWriteCode.filter((e) => !isPrsHookEntry(e)),
-        post_write_code: postWriteCode.filter((e) => !isPrsHookEntry(e)),
+        pre_write_code: preWriteCode.flatMap((entry) => {
+          const cleaned = removePromptScriptHooks(entry);
+          return cleaned === undefined ? [] : [cleaned];
+        }),
+        post_write_code: postWriteCode.flatMap((entry) => {
+          const cleaned = removePromptScriptHooks(entry);
+          return cleaned === undefined ? [] : [cleaned];
+        }),
       },
     };
   },
