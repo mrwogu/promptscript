@@ -141,6 +141,27 @@ function isInUse(error: unknown): boolean {
   return ['EPERM', 'EACCES', 'EBUSY'].includes((error as NodeJS.ErrnoException).code ?? '');
 }
 
+/** Run something which Windows refuses while another program has the file or folder open. */
+export async function retryInUse<T>(run: () => Promise<T>): Promise<T> {
+  for (const pause of SWAP_DELAYS_MS) {
+    try {
+      return await run();
+    } catch (error) {
+      if (!isInUse(error)) throw error;
+      await delay(pause);
+    }
+  }
+  return run();
+}
+
+/**
+ * Remove a folder which is not needed any more. On Windows that fails while a program has a file
+ * of it open. This changes nothing about the result, and the next change removes the folder.
+ */
+async function discard(folder: string): Promise<void> {
+  await rm(folder, { recursive: true, force: true }).catch(() => undefined);
+}
+
 /** Move a replaced folder back when there is none at `target`. */
 async function takeBack(old: string, target: string): Promise<void> {
   if (await folderIdentity(target)) return;
@@ -221,13 +242,11 @@ export async function replaceFolder(
         // Without a folder at `target`, the old one is the only copy. The next attempt, or
         // the next run, needs it.
         // After the publish, another run can have moved the new one away for its own swap
-        if (isPublished || (await folderIdentity(target))) {
-          await rm(old, { recursive: true, force: true });
-        }
+        if (isPublished || (await folderIdentity(target))) await discard(old);
       }
     }
   } finally {
     if (!isPublished) await takeBack(old, target);
-    await rm(source, { recursive: true, force: true });
+    await discard(source);
   }
 }

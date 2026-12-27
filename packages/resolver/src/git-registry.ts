@@ -80,11 +80,13 @@ export const GIT_TIMEOUT_ENV_VAR = 'PROMPTSCRIPT_GIT_TIMEOUT';
  * Config that beats the user's own. CRLF conversion would break the hash check of
  * a clone, and another default remote name would break `fetch origin`. Hooks and
  * the fsmonitor are disabled: a relative path to either is resolved inside the
- * checkout.
+ * checkout. Without long paths Git on Windows stops at 260 characters, and the
+ * folder of the cache already takes a part of them.
  */
 const GIT_CONFIG_OVERRIDES = [
   'core.autocrlf=false',
   'core.eol=lf',
+  'core.longpaths=true',
   'clone.defaultRemoteName=origin',
   `core.hooksPath=${NULL_DEVICE}`,
   'core.fsmonitor=false',

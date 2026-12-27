@@ -86,6 +86,11 @@ export interface CacheMetadata {
 }
 
 // @internal
+export class CheckoutTakenOverError extends Error {
+    constructor(checkout: string, options?: ErrorOptions);
+}
+
+// @internal
 export interface CollectedSkillResources {
     errors: ResolveError[];
     // Warning: (ae-forgotten-export) The symbol "SkillResource" needs to be exported by the entry point index.d.ts

@@ -15,6 +15,7 @@ import {
   type PromptScriptConfig,
 } from '@promptscript/core';
 import {
+  CheckoutTakenOverError,
   createGitRegistry,
   folderIdentity,
   GitCacheManager,
@@ -90,10 +91,9 @@ async function loadRegistry(url: string, load: () => Promise<unknown>): Promise<
         : 'Please check your network connection and registry configuration.';
     const shown = redactUrl(message.replaceAll(url, () => redactRepoUrl(url)));
     const reason = shown.endsWith('.') ? shown : `${shown}.`;
-    throw wrapResolveError(
-      error,
-      `Failed to clone registry from ${redactRepoUrl(url)}: ${reason} ${advice}`
-    );
+    // This error has its own advice, and the network is fine
+    const text = error instanceof CheckoutTakenOverError ? reason : `${reason} ${advice}`;
+    throw wrapResolveError(error, `Failed to clone registry from ${redactRepoUrl(url)}: ${text}`);
   }
 }
 
