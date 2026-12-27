@@ -632,6 +632,8 @@ interface ManifestSyncResult {
   drift: string[];
   /** Stale files which compile keeps, because they were edited */
   kept: string[];
+  /** Folders of skills which are kept whole */
+  skillFolders: string[];
   incomplete: boolean;
 }
 
@@ -681,10 +683,13 @@ async function applyManifest(options: ManifestSyncOptions): Promise<ManifestSync
     const named = new Set(stale.edited.map((path) => resolve(outputRoot, path)));
     warnFilesLeftOfSkills(removal.removed, named);
   }
+  const skillFolders = stale.skillFolders ?? [];
   for (const path of stale.edited) {
     const absolutePath = resolve(outputRoot, path);
+    const isInSkill = skillFolders.some((folder) => path.startsWith(folder));
+    const reason = isInSkill ? 'it is in a skill which was changed' : 'it was edited';
     ConsoleOutput.warning(
-      `Kept stale generated file ${absolutePath}: it was edited after it was generated. Delete it by hand if it is not needed.`
+      `Kept stale generated file ${absolutePath}: ${reason} after it was generated. Delete it by hand if it is not needed.`
     );
   }
   if (removal.unresolvedSelfInvocation) {
@@ -709,6 +714,7 @@ async function applyManifest(options: ManifestSyncOptions): Promise<ManifestSync
   return {
     drift,
     kept: stale.edited.map((path) => resolve(outputRoot, path)),
+    skillFolders: skillFolders.map((folder) => resolve(outputRoot, folder)),
     incomplete: removal.unresolvedSelfInvocation === true,
   };
 }
@@ -717,6 +723,7 @@ async function applyManifest(options: ManifestSyncOptions): Promise<ManifestSync
 function reportCheck(
   drift: readonly string[],
   keptFiles: readonly string[],
+  skillFolders: readonly string[],
   { conflicts, unprovable }: WriteResult
 ): boolean {
   const outdated = new Set(drift);
@@ -739,6 +746,13 @@ function reportCheck(
     ConsoleOutput.error(
       `${kept.length} stale file(s) kept, because they were edited after they were generated. ` +
         'Delete them or move them to another place, then run prs compile.'
+    );
+  }
+  // Not for other files: a cleanup deletes a marked file which comes back without a record
+  if (skillFolders.length > 0) {
+    ConsoleOutput.error(
+      `To keep a skill where it is, move its folder away, run prs compile and move it back: ` +
+        skillFolders.join(', ')
     );
   }
   process.exitCode = 1;
@@ -1725,6 +1739,7 @@ async function compileCommandWithResult(
     // Everything --check finds out of date: files to write, files to remove.
     const drift: string[] = [...writeResult.written];
     const kept: string[] = [];
+    const skillFolders: string[] = [];
     if (legacyMigration) {
       if (writeResult.skipped.includes(legacyMigration.hooksPath)) {
         throw new Error(
@@ -1813,6 +1828,7 @@ async function compileCommandWithResult(
       recordWritten = nothingToRecord;
       drift.push(...manifestResult.drift);
       kept.push(...manifestResult.kept);
+      skillFolders.push(...manifestResult.skillFolders);
       if (manifestResult.incomplete) {
         process.exitCode = 1;
         cleanupIncomplete = true;
@@ -1820,7 +1836,7 @@ async function compileCommandWithResult(
     }
     if (check) {
       spinner.stop();
-      return reportCheck(drift, kept, writeResult);
+      return reportCheck(drift, kept, skillFolders, writeResult);
     }
     // Report the outcome only after every output and cleanup step completed,
     // so a write-phase or cleanup failure never follows a success line.

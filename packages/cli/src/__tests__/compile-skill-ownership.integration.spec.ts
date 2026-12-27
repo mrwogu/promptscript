@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
-import { rename, rm } from 'node:fs/promises';
+import { readdir, rename, rm } from 'node:fs/promises';
 import { diffCommand } from '../commands/diff.js';
 import {
   compile,
@@ -14,6 +14,8 @@ import {
 const SOURCE = '.promptscript/skills/alpha';
 const UNIVERSAL = '.agents/skills/alpha';
 const CLAUDE = '.claude/skills/alpha';
+const GEMINI = '.gemini/skills/alpha';
+const WAY_BACK = 'move its folder away, run prs compile and move it back';
 
 async function source(text = 'Text.', resource = 'Reference.'): Promise<void> {
   await write(`${SOURCE}/SKILL.md`, skillFile(text));
@@ -130,6 +132,181 @@ describe('a skill source moved over its copy', () => {
     await compile();
 
     expect(existsSync(`${UNIVERSAL}/SKILL.md`)).toBe(false);
+  });
+
+  it.each([
+    ['none', '  markers: none\n'],
+    ['static with a manifest', '  markers: static\n  manifest: true\n'],
+  ])('stays in the directory of a target, markers %s', async (_, output) => {
+    await createProject(['claude'], output);
+    await write(`${SOURCE}/data/same.txt`, 'Same.');
+    await compile();
+    expect(await read(`${CLAUDE}/data/same.txt`)).toBe('Same.');
+    await moveSource(CLAUDE);
+    const before = await kept(CLAUDE);
+
+    await compile();
+    await compile();
+
+    expect(await kept(CLAUDE)).toBe(before);
+    expect(await read(`${CLAUDE}/data/same.txt`)).toBe('Same.');
+  });
+
+  it('is no stale file any more after a compile without it', async () => {
+    await createProject(['claude']);
+    await compile();
+    await moveSource(CLAUDE);
+    const before = await kept(CLAUDE);
+    await compile();
+    const error = vi.mocked(console.error);
+    error.mockClear();
+    expect(await compile({ check: true })).toBe(1);
+    expect(error.mock.calls.join('\n')).toContain(WAY_BACK);
+
+    await rename(CLAUDE, 'aside');
+    await compile();
+    await rename('aside', CLAUDE);
+
+    expect(await compile({ check: true })).toBeUndefined();
+    await compile();
+    expect(await kept(CLAUDE)).toBe(before);
+  });
+
+  describe('with gemini, which gets the file as skill.md', () => {
+    const DATA = `${GEMINI}/data/same.txt`;
+
+    it.each([
+      ['none', '  markers: none\n'],
+      ['static with a manifest', '  markers: static\n  manifest: true\n'],
+    ])('stays whole, markers %s', async (_, output) => {
+      await createProject(['gemini'], output);
+      await write(`${SOURCE}/data/same.txt`, 'Same.');
+      await compile();
+      expect(await readdir(GEMINI)).toContain('skill.md');
+      await moveSource(GEMINI);
+      const before = await kept(GEMINI);
+
+      await compile();
+      await compile();
+
+      expect(await kept(GEMINI)).toBe(before);
+      expect(await read(DATA)).toBe('Same.');
+    });
+
+    it('stays whole next to the generated file on a case-sensitive disk', async (context) => {
+      await createProject(['gemini']);
+      if (existsSync('.PROMPTSCRIPT')) context.skip();
+      await write(`${SOURCE}/data/same.txt`, 'Same.');
+      await compile();
+      await rename(`${SOURCE}/SKILL.md`, `${GEMINI}/SKILL.md`);
+      await rm(SOURCE, { recursive: true });
+
+      await compile();
+
+      expect(await kept(GEMINI)).toContain('Text.');
+      expect(await read(DATA)).toBe('Same.');
+    });
+
+    it('is removed when nobody changed it', async () => {
+      await createProject(['gemini']);
+      await compile();
+      await rm(SOURCE, { recursive: true });
+
+      await compile();
+
+      expect(existsSync(GEMINI)).toBe(false);
+    });
+  });
+
+  it.each(['claude', 'gemini'])('stays whole in another skillBaseDir of %s', async (target) => {
+    await createProject([`${target}:\n      skillBaseDir: tools/ai`]);
+    await write(`${SOURCE}/data/same.txt`, 'Same.');
+    await compile();
+    const directory = 'tools/ai/alpha';
+    expect(existsSync(`${directory}/data/same.txt`)).toBe(true);
+    await moveSource(directory);
+    const before = await kept(directory);
+
+    await compile();
+
+    expect(await kept(directory)).toBe(before);
+    expect(await read(`${directory}/data/same.txt`)).toBe('Same.');
+  });
+
+  it.each(['.claude', '.claude/skills', '.claude/commands'])(
+    'does not keep the generated files below an own SKILL.md in %s',
+    async (folder) => {
+      await createProject(['claude']);
+      await project('@shortcuts { "/one": { prompt: true content: """One.""" } }\n');
+      await compile();
+      expect(existsSync('.claude/commands/one.md')).toBe(true);
+      await write(`${folder}/SKILL.md`, 'Mine.\n');
+      await project();
+      await rm(SOURCE, { recursive: true });
+
+      await compile();
+
+      expect(existsSync('.claude/commands/one.md')).toBe(false);
+      expect(existsSync(CLAUDE)).toBe(false);
+      expect(await read(`${folder}/SKILL.md`)).toBe('Mine.\n');
+    }
+  );
+
+  it('is not found in a folder of commands with an own skill.md', async () => {
+    await createProject(['claude']);
+    await project('@shortcuts { "/one": { prompt: true content: """One.""" } }\n');
+    await compile();
+    expect(existsSync('.claude/commands/one.md')).toBe(true);
+    await write('.claude/commands/skill.md', 'Mine.\n');
+    await project();
+
+    await compile();
+
+    expect(existsSync('.claude/commands/one.md')).toBe(false);
+    expect(await read('.claude/commands/skill.md')).toBe('Mine.\n');
+  });
+
+  it('is not offered the way back for another file, which would be deleted', async () => {
+    await createProject(['codex:\n      version: full'], '  markers: static\n  manifest: true\n');
+    await project('@agents { a: { description: "Agent" content: """Text.""" } }\n');
+    await compile();
+    const file = '.codex/agents/a.toml';
+    await write(file, `${await read(file)}# mine\n`);
+    await project();
+    const error = vi.mocked(console.error);
+    error.mockClear();
+
+    expect(await compile({ check: true })).toBe(1);
+
+    const output = error.mock.calls.join('\n');
+    expect(output).toContain('1 stale file(s) kept');
+    expect(output).not.toContain(WAY_BACK);
+  });
+
+  it('does not keep a removed resource of a skill which is still there', async () => {
+    await createProject(['claude']);
+    await write(`${SOURCE}/data/old.txt`, 'Old.');
+    await write(`${SOURCE}/data/other.txt`, 'Other.');
+    await compile();
+    await write(`${CLAUDE}/data/other.txt`, 'Mine.');
+    await rm(`${SOURCE}/data`, { recursive: true });
+
+    await compile();
+
+    expect(existsSync(`${CLAUDE}/data/old.txt`)).toBe(false);
+    expect(await read(`${CLAUDE}/data/other.txt`)).toBe('Mine.');
+  });
+
+  it('is removed with an edited resource when its SKILL.md has a marker', async () => {
+    await createProject(['claude'], '  markers: static\n  manifest: true\n');
+    await compile();
+    await write(`${CLAUDE}/references/r.md`, 'Mine.\n');
+    await rm(SOURCE, { recursive: true });
+
+    await compile();
+
+    expect(existsSync(`${CLAUDE}/SKILL.md`)).toBe(false);
+    expect(await read(`${CLAUDE}/references/r.md`)).toBe('Mine.\n');
   });
 
   it('still loses the copy of a target that was removed', async () => {
