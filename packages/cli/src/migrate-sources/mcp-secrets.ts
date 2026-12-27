@@ -202,11 +202,15 @@ function userInfo(text: string): string {
 }
 
 function hasSecretInLine(line: string): boolean {
-  const words = line.split(/[\s"']+/).filter((word) => word !== '');
+  const words = line
+    .split(/[\s"']+/)
+    .filter((word) => word !== '' && !/^(?:bearer|basic)$/i.test(word));
   return words.some((word, index) => {
     const before = words[index - 1] ?? '';
-    const isNamed = before.endsWith(':') || (FLAG.test(before) && !FLAG.test(word));
-    return isSecret(isNamed ? before : '', word) || hasSecretPair(word) || hasSecretInUrl(word);
+    // `NAME="value"` is split at the quote
+    const isNamed = /[:=]$/.test(before) || (FLAG.test(before) && !FLAG.test(word));
+    const name = isNamed ? before.replace(/[:=]$/, '') : '';
+    return isSecret(name, word) || hasSecretPair(word) || hasSecretInUrl(word);
   });
 }
 

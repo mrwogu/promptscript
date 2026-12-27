@@ -60,14 +60,21 @@ describe('SecretVariables', () => {
     'API_KEY=abc run',
     'run --token "a b"',
     'curl -H "Authorization: abc" x',
+    'curl -H "Authorization: Bearer abc" x',
+    'export GITHUB_PAT="abc"; run',
+    "run --token='abc' now",
     'psql postgres://bob:abc@db/x',
     'curl https://example.com?api_key=abc',
   ])('replaces the whole shell line %s', (line) => {
     expect(command('sh', '-c', line)[2]).toBe('${S_ARG_2}');
   });
 
-  it('leaves a shell line without a secret', () => {
-    expect(command('sh', '-c', 'npm run start -- --port 80')[2]).toBe('npm run start -- --port 80');
+  it.each([
+    'npm run start -- --port 80',
+    'curl -H "Authorization: Bearer $TOKEN" x',
+    'API_KEY="${KEY}" run --token $TOKEN',
+  ])('leaves the shell line %s, which has no literal secret', (line) => {
+    expect(command('sh', '-c', line)[2]).toBe(line);
   });
 
   it('takes numbers and switches for no secrets, unless the name is a password', () => {
