@@ -833,7 +833,7 @@ async function changedSkillFolders(
         skillFiles.map((path) => isMarked(resolve(outputRoot, path)))
       );
       if (marked.every(Boolean)) return [];
-      // A moved SKILL.md is next to or in place of the skill.md which gemini gets
+      // A moved SKILL.md is next to or in place of a skill.md of gemini
       const isOther = skillFiles.some((path) => manifest.files[path] === undefined);
       return isOther || edited.some((path) => path.startsWith(folder)) ? [folder] : [];
     })
@@ -849,7 +849,7 @@ function parentFolders(path: string): string[] {
   return names.map((_, index) => `${names.slice(0, index + 1).join('/')}/`);
 }
 
-/** Gemini gets skill.md, a second file next to SKILL.md on a case-sensitive disk. */
+/** Gemini can have a skill.md, a second file next to SKILL.md on a case-sensitive disk. */
 function hasSkillFileName(path: string): boolean {
   return posix.basename(path).toLowerCase() === 'skill.md';
 }

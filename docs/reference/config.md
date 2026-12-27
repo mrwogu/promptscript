@@ -1410,8 +1410,8 @@ When you move a source into a skill directory of a target, such as
 `.claude/skills`, `prs compile` keeps the whole skill if one of the files which it
 generated there is not the same now. For `claude`, `github` and `factory` this holds
 for each skill with a file in `references/`, because they write a line with the
-path at its top. For `gemini` it holds for each skill whose whole folder you move, because
-its generated file has the name `skill.md`. The kept files stay in the manifest, so
+path at its top. When `gemini` wrote the skill as `skill.md`, it holds for each skill
+whose whole folder you move. The kept files stay in the manifest, so
 `prs compile --check` fails. To end that, move the skill to a place outside of the skill
 directories, run `prs compile` and move it back. Do this only with a skill: an edited file
 which you move back to `.codex/agents`, `.gemini/commands` or `.factory/rules` can be

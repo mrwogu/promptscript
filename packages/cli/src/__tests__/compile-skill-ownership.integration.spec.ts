@@ -50,6 +50,19 @@ async function moveSource(target: string): Promise<void> {
   await rename(SOURCE, target);
 }
 
+/** The state after a compile which wrote the skill of gemini as skill.md. */
+async function useOldGeminiName(directory: string): Promise<void> {
+  await rename(`${directory}/${(await readdir(directory)).find(isSkillFile)}`, 'moved.md');
+  await rename('moved.md', `${directory}/skill.md`);
+  const manifest = await read('.promptscript-generated.json');
+  await write(
+    '.promptscript-generated.json',
+    manifest.replace(`${directory}/SKILL.md`, `${directory}/skill.md`)
+  );
+}
+
+const isSkillFile = (name: string): boolean => name.toLowerCase() === 'skill.md';
+
 async function kept(directory: string): Promise<string> {
   const skill = await read(`${directory}/SKILL.md`);
   return skill + (await read(`${directory}/references/r.md`));
@@ -172,7 +185,7 @@ describe('a skill source moved over its copy', () => {
     expect(await kept(CLAUDE)).toBe(before);
   });
 
-  describe('with gemini, which gets the file as skill.md', () => {
+  describe('with a skill.md from gemini', () => {
     const DATA = `${GEMINI}/data/same.txt`;
 
     it.each([
@@ -182,7 +195,7 @@ describe('a skill source moved over its copy', () => {
       await createProject(['gemini'], output);
       await write(`${SOURCE}/data/same.txt`, 'Same.');
       await compile();
-      expect(await readdir(GEMINI)).toContain('skill.md');
+      await useOldGeminiName(GEMINI);
       await moveSource(GEMINI);
       const before = await kept(GEMINI);
 
@@ -198,6 +211,7 @@ describe('a skill source moved over its copy', () => {
       if (existsSync('.PROMPTSCRIPT')) context.skip();
       await write(`${SOURCE}/data/same.txt`, 'Same.');
       await compile();
+      await useOldGeminiName(GEMINI);
       await rename(`${SOURCE}/SKILL.md`, `${GEMINI}/SKILL.md`);
       await rm(SOURCE, { recursive: true });
 
@@ -210,6 +224,7 @@ describe('a skill source moved over its copy', () => {
     it('is removed when nobody changed it', async () => {
       await createProject(['gemini']);
       await compile();
+      await useOldGeminiName(GEMINI);
       await rm(SOURCE, { recursive: true });
 
       await compile();
@@ -224,6 +239,7 @@ describe('a skill source moved over its copy', () => {
     await compile();
     const directory = 'tools/ai/alpha';
     expect(existsSync(`${directory}/data/same.txt`)).toBe(true);
+    if (target === 'gemini') await useOldGeminiName(directory);
     await moveSource(directory);
     const before = await kept(directory);
 
