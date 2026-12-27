@@ -113,9 +113,10 @@ function withoutSecrets(
     const variable = variableName(field === 'env' ? key : `${server}_${key}`);
     const scheme = SCHEME.exec(text)?.[0] ?? '';
     result[key] = `${scheme}\${${variable}}`;
+    const part = scheme ? `the part after "${scheme.trim()}"` : 'it';
     notes.push(
       `MCP server "${server}": the literal value of ${field} "${key}" was not copied. ` +
-        `Set the variable ${variable} to ${scheme ? `the part after "${scheme.trim()}"` : 'it'}.`
+        `Set the variable ${variable} to ${part}.`
     );
   }
   return result;

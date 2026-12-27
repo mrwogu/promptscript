@@ -50,8 +50,12 @@ describe('migrate a Ruler project', () => {
     process.env['HOME'] = projectDir;
     warnings = [];
     infos = [];
-    vi.spyOn(ConsoleOutput, 'warn').mockImplementation((text) => void warnings.push(text));
-    vi.spyOn(ConsoleOutput, 'info').mockImplementation((text) => void infos.push(text));
+    vi.spyOn(ConsoleOutput, 'warn').mockImplementation((text) => {
+      warnings.push(text);
+    });
+    vi.spyOn(ConsoleOutput, 'info').mockImplementation((text) => {
+      infos.push(text);
+    });
   });
 
   afterEach(async () => {
