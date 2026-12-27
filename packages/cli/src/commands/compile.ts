@@ -600,10 +600,16 @@ async function recordWrittenFiles(options: ManifestSyncOptions): Promise<void> {
   }
 }
 
+interface ManifestSyncResult {
+  /** Files which are out of date and which compile updates or removes */
+  drift: string[];
+  /** Stale files which compile keeps, because they were edited */
+  kept: string[];
+  incomplete: boolean;
+}
+
 /** {@link applyManifest}, one run at a time. A dry run changes nothing, so it needs no lock. */
-function syncGeneratedManifest(
-  options: ManifestSyncOptions
-): Promise<{ drift: string[]; incomplete: boolean }> {
+function syncGeneratedManifest(options: ManifestSyncOptions): Promise<ManifestSyncResult> {
   if (options.dryRun) return applyManifest(options);
   return withManifestLock(options.outputRoot, () => applyManifest(options));
 }
@@ -613,9 +619,7 @@ function syncGeneratedManifest(
  * then write the new manifest. In dry-run mode nothing changes and the result
  * lists what would.
  */
-async function applyManifest(
-  options: ManifestSyncOptions
-): Promise<{ drift: string[]; incomplete: boolean }> {
+async function applyManifest(options: ManifestSyncOptions): Promise<ManifestSyncResult> {
   const { outputs, skipped, outputRoot, scope, dryRun } = options;
   // Another config or build can have written its entries since this run started
   const previous = await readRecords(outputRoot, outputs, scope);
@@ -652,7 +656,6 @@ async function applyManifest(
   }
   for (const path of stale.edited) {
     const absolutePath = resolve(outputRoot, path);
-    drift.push(absolutePath);
     ConsoleOutput.warning(
       `Kept stale generated file ${absolutePath}: it was edited after it was generated. Delete it by hand if it is not needed.`
     );
@@ -676,7 +679,43 @@ async function applyManifest(
   // A dry run wrote nothing, so the disk still has the old content
   const settled = dryRun ? undefined : options.written;
   drift.push(...(await saveManifest(options, listed, covered, kept, settled)));
-  return { drift, incomplete: removal.unresolvedSelfInvocation === true };
+  return {
+    drift,
+    kept: stale.edited.map((path) => resolve(outputRoot, path)),
+    incomplete: removal.unresolvedSelfInvocation === true,
+  };
+}
+
+/** Say what `--check` found and what helps. Returns whether all files are up to date. */
+function reportCheck(
+  drift: readonly string[],
+  keptFiles: readonly string[],
+  { conflicts, unprovable }: WriteResult
+): boolean {
+  const outdated = new Set(drift);
+  // The cleanup of a managed directory removes a file with a marker, also an edited one
+  const kept = keptFiles.filter((path) => !outdated.has(path));
+  if (outdated.size === 0 && kept.length === 0) {
+    ConsoleOutput.success('Generated files are up to date');
+    return true;
+  }
+  if (outdated.size > 0) {
+    ConsoleOutput.error(
+      `${outdated.size} generated file(s) out of date. Run prs compile to update them.`
+    );
+  }
+  if (conflicts.length > 0) {
+    const json = unprovable.length > 0 ? ` ${jsonNote(unprovable)}` : '';
+    ConsoleOutput.error(`${formatKeptFilesHint(conflicts.length)}${json}`);
+  }
+  if (kept.length > 0) {
+    ConsoleOutput.error(
+      `${kept.length} stale file(s) kept, because they were edited after they were generated. ` +
+        'Delete them or move them to another place, then run prs compile.'
+    );
+  }
+  process.exitCode = 1;
+  return false;
 }
 
 /** What decides whether an existing file may be overwritten. */
@@ -1656,6 +1695,7 @@ async function compileCommandWithResult(
     );
     // Everything --check finds out of date: files to write, files to remove.
     const drift: string[] = [...writeResult.written];
+    const kept: string[] = [];
     if (legacyMigration) {
       if (writeResult.skipped.includes(legacyMigration.hooksPath)) {
         throw new Error(
@@ -1746,6 +1786,7 @@ async function compileCommandWithResult(
       const manifestResult = await syncGeneratedManifest(manifestRun());
       recordWritten = nothingToRecord;
       drift.push(...manifestResult.drift);
+      kept.push(...manifestResult.kept);
       if (manifestResult.incomplete) {
         process.exitCode = 1;
         cleanupIncomplete = true;
@@ -1753,21 +1794,7 @@ async function compileCommandWithResult(
     }
     if (check) {
       spinner.stop();
-      const outdated = new Set(drift);
-      if (outdated.size > 0) {
-        ConsoleOutput.error(
-          `${outdated.size} generated file(s) out of date. Run prs compile to update them.`
-        );
-        if (writeResult.conflicts.length > 0) {
-          const json =
-            writeResult.unprovable.length > 0 ? ` ${jsonNote(writeResult.unprovable)}` : '';
-          ConsoleOutput.error(`${formatKeptFilesHint(writeResult.conflicts.length)}${json}`);
-        }
-        process.exitCode = 1;
-        return false;
-      }
-      ConsoleOutput.success('Generated files are up to date');
-      return true;
+      return reportCheck(drift, kept, writeResult);
     }
     // Report the outcome only after every output and cleanup step completed,
     // so a write-phase or cleanup failure never follows a success line.

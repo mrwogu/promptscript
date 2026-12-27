@@ -450,6 +450,9 @@ out of date too, and `prs compile` restores it. Only the executable bit counts:
 a mode such as 775 instead of 755 comes from the umask and is accepted. Windows
 has no executable bit, so the mode is not checked there.
 
+A stale file which you edited after the last compile is kept, so the check fails until you
+delete it or move it to another place and run `prs compile`.
+
 `--resources <items>` compiles only the named resource kinds: `agents`,
 `skills`, `commands`, `mcp`, `hooks`, `plugins`, and `main`. Multiple kinds are
 comma-separated and the flag overrides `output.resources` in the config. A
@@ -929,7 +932,8 @@ executable bit.
 `unsupported` entries do not count, because a compile does not clear them. The text output then lists
 each file as `kind: path`. For `user-owned` files the command also says on stderr that `prs compile`
 keeps them and names `--force`, also with `--format json`. The JSON document is the same as without
-`--check`, only the exit code differs.
+`--check`, only the exit code differs. `prs diff --check` does not name a stale file which you edited
+and compile keeps, `prs compile --check` does.
 
 `prs diff` and `prs compile` share one comparison rule: with `output.markers: timestamp` only
 the time in the header marker is ignored, and skill resource files and the `static` and `none`

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { chmod, mkdir, readdir, rm } from 'node:fs/promises';
+import { chmod, mkdir, readdir, rename, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import {
   compile,
@@ -302,6 +302,59 @@ describe('compile with the default output settings', () => {
     const shown = await shownDiff();
 
     expect(shown).toContain('.clinerules (removed)');
+  });
+
+  describe('--check with a stale file which was edited', () => {
+    const KEPT = '1 stale file(s) kept, because they were edited after they were generated.';
+    const RUN = 'Run prs compile to update them.';
+
+    async function keepEditedFile(): Promise<void> {
+      await createProject(['claude', 'cline']);
+      expect(await compile()).toBeUndefined();
+      await write('.clinerules', 'mine\n');
+      await write('promptscript.yaml', config(['claude']));
+      expect(await compile()).toBeUndefined();
+      expect(await read('.clinerules')).toBe('mine\n');
+    }
+
+    it('says to delete or move it, which helps', async () => {
+      await keepEditedFile();
+
+      expect(await compile({ check: true })).toBe(1);
+
+      expect(errors()).toContain(KEPT);
+      expect(errors()).not.toContain(RUN);
+      await rename('.clinerules', 'notes.md');
+      expect(await compile()).toBeUndefined();
+      expect(await compile({ check: true })).toBeUndefined();
+    });
+
+    it('counts it apart from the files which compile writes', async () => {
+      await keepEditedFile();
+      await write('.promptscript/project.prs', source('two'));
+
+      expect(await compile({ check: true })).toBe(1);
+
+      expect(errors()).toContain(`1 generated file(s) out of date. ${RUN}`);
+      expect(errors()).toContain(KEPT);
+    });
+
+    it('does not count a file which compile removes for its marker', async () => {
+      const agents = '@agents { a: { description: "Agent" content: """Text.""" } }\n';
+      await createProject(['codex:\n      version: full']);
+      await write('.promptscript/project.prs', source('one') + agents);
+      expect(await compile()).toBeUndefined();
+      const file = '.codex/agents/a.toml';
+      await write(file, `${await read(file)}# mine\n`);
+      await write('.promptscript/project.prs', source('one'));
+
+      expect(await compile({ check: true })).toBe(1);
+
+      expect(errors()).toContain(RUN);
+      expect(errors()).not.toContain('stale file(s) kept');
+      expect(await compile()).toBeUndefined();
+      expect(existsSync(file)).toBe(false);
+    });
   });
 
   it('does not show them in prs diff with output.manifest: false', async () => {
