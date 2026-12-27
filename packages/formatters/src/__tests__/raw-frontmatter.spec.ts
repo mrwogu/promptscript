@@ -69,6 +69,7 @@ describe('blockFrontmatter', () => {
       'name: s\nnotes: |+\n  text',
     ],
     ['a comment line after an end marker', 'name: s\n...\n# trailing', 'name: s\n# trailing'],
+    ['only a comment before an end marker', '# note\n...', '# note'],
     [
       'YAML 1.1 scalars when dropping the directive',
       '%YAML 1.1\n--- { name: s, description: d, b1: yes, b2: off, qs: "yes", oct: 010, f: 1:30, i: 9007199254740993 }',
