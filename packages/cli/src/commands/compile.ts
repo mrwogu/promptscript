@@ -470,7 +470,8 @@ async function assertUsableManifest(outputRoot: string, force?: boolean): Promis
   }
   if (problem === 'unreadable') {
     throw new PSError(
-      `${path} cannot be opened. Check its permissions, or its records would be lost.`,
+      `${path} cannot be read. Check its permissions and that it is a file, or its records ` +
+        'would be lost.',
       ErrorCode.INVALID_PATH
     );
   }
@@ -481,6 +482,24 @@ async function assertUsableManifest(outputRoot: string, force?: boolean): Promis
         'compile refuses changed JSON files and skill resources, as it cannot tell who wrote ' +
         'them. prs compile --force writes a new one, but it also overwrites every other file ' +
         'which compile would refuse.',
+      ErrorCode.INVALID_PATH
+    );
+  }
+}
+
+/**
+ * Stop before the first output is written when the manifest cannot be written after it. The
+ * rename in {@link writeManifest} would replace a file which is read-only.
+ */
+async function assertWritableManifest(outputRoot: string): Promise<void> {
+  const path = resolve(outputRoot, GENERATED_MANIFEST_FILE);
+  if (isLink(path)) return;
+  try {
+    await access(path, constants.W_OK);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw new PSError(
+      `${path} cannot be written, so compile could not record its files. Check its permissions.`,
       ErrorCode.INVALID_PATH
     );
   }
@@ -537,8 +556,7 @@ async function writeManifest(
   }
   // A resource-only run can write no file, so the directory may not be there.
   await mkdir(outputRoot, { recursive: true });
-  // The rename below would replace a file which is read-only
-  if (existing !== undefined) await access(manifestPath, constants.W_OK);
+  await assertWritableManifest(outputRoot);
   // A compile at the same time reads it without the lock, so it must never be half written
   const mode = existing === undefined ? 0o644 : (await stat(manifestPath)).mode & 0o777;
   const isCurrent = (): boolean => readTextSync(manifestPath) === existing;
@@ -1005,6 +1023,7 @@ async function writeOutputs(
     content: string
   ): Promise<boolean> {
     const outputRoot = options.output ? resolve(options.output) : process.cwd();
+    if (ownership.keepsManifest) await assertWritableManifest(outputRoot);
     const rewritten =
       existingContent !== undefined &&
       (await rewriteHookOutputIfUnchanged(
@@ -1033,6 +1052,7 @@ async function writeOutputs(
     content: string
   ): Promise<boolean> {
     const outputRoot = options.output ? resolve(options.output) : process.cwd();
+    if (ownership.keepsManifest) await assertWritableManifest(outputRoot);
     const created = await createHookOutputSafely(outputPath, outputRoot, content, output.mode);
     if (!created) {
       const msg = `Skipped '${outputPath}' because its output path was not safe to create.`;

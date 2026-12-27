@@ -9,6 +9,7 @@ export function projectWithoutManifest(readFile: (...args: unknown[]) => unknown
       String(args[0]).endsWith('.promptscript-generated.json') ? notFound() : readFile(...args),
     realpath: (path: string): Promise<string> => Promise.resolve(path),
     lstat: notFound,
+    access: notFound,
     readdir: notFound,
   };
 }

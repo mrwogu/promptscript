@@ -297,6 +297,16 @@ describe('compile with the default output settings', () => {
     }
   );
 
+  it('stops at a directory with the name of the manifest', async () => {
+    await createProject(['claude']);
+    await write(`${MANIFEST}/keep`, '');
+
+    expect(await compile({ force: true })).toBe(1);
+
+    expect(errors()).toContain(`${MANIFEST} cannot be read`);
+    expect(existsSync('CLAUDE.md')).toBe(false);
+  });
+
   it('stops at a manifest of a newer release, also with --force', async () => {
     await createProject(['claude']);
     await write(MANIFEST, '{"version": 2}\n');
@@ -539,8 +549,11 @@ describe('compiles at the same time', () => {
 
     expect(await compile()).toBe(1);
 
-    expect(errors()).toContain('EACCES');
+    expect(errors()).toContain(`${MANIFEST} cannot be written`);
     expect(await read(MANIFEST)).toBe(before);
+    expect(await read('.mcp.json')).not.toContain('other');
+    await write('.promptscript/project.prs', source('one'));
+    expect(await compile()).toBeUndefined();
   });
 });
 
@@ -596,10 +609,15 @@ describe('a compile which fails after its first files', () => {
   it('shows the first error when the manifest cannot be written either', async () => {
     await createProject(['claude']);
     await write('CLAUDE.md/keep', '');
-    await write(`${MANIFEST}/keep`, '');
+    let running: Promise<unknown> | undefined;
 
-    expect(await compile({ force: true })).toBe(1);
+    await withManifestLock(process.cwd(), async () => {
+      running = compile({ force: true });
+      await vi.waitFor(() => expect(existsSync('.mcp.json')).toBe(true), 10_000);
+      await write(`${MANIFEST}/keep`, '');
+    });
 
+    expect(await running).toBe(1);
     expect(errors()).toContain('Some targets failed to write output');
     expect(existsSync('.mcp.json')).toBe(true);
   });

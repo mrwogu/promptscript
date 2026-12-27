@@ -1345,7 +1345,8 @@ needs `--force`.
   have no record and are refused.
 - **A compile which fails.** The files which it wrote before the error are recorded. When the manifest
   itself could not be written, the next compile can refuse a JSON file which you did not edit.
-- **A manifest without read permission.** Compile stops, also with `--force`. Fix the permissions.
+- **A manifest without the right to read or write it.** Compile stops before it changes a file, also
+  with `--force`. Fix the permissions.
 - **A newer PromptScript.** Compile stops at a manifest of a newer format. Update PromptScript.
 - **A formatter.** `prs compile` keeps a manifest whose layout changed. Add it to
   `.prettierignore` to keep one line per file.

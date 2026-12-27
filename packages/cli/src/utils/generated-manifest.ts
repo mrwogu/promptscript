@@ -261,13 +261,14 @@ export async function findManifestProblem(
   outputRoot: string
 ): Promise<ManifestProblem | undefined> {
   const path = resolve(outputRoot, GENERATED_MANIFEST_FILE);
-  const raw = await readFile(path, 'utf-8').catch(() => undefined);
-  // Not there, or there without the right to read it
-  if (raw === undefined) return (await isFileOnDisk(path)) ? 'unreadable' : undefined;
-  const problem = manifestProblem(raw);
+  const stat = await lstat(path).catch(() => undefined);
   // A link is never written over, the writer says so
-  const isLink = problem !== undefined && (await lstat(path)).isSymbolicLink();
-  return isLink ? undefined : problem;
+  if (stat === undefined || stat.isSymbolicLink()) return undefined;
+  try {
+    return manifestProblem(await readFile(path, 'utf-8'));
+  } catch {
+    return 'unreadable';
+  }
 }
 
 function manifestProblem(raw: string): ManifestProblem | undefined {
