@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import {
   chmod,
   mkdtemp,
@@ -29,6 +29,11 @@ import {
   verifyVendoredGitRepository,
   type VendorManifest,
 } from '../vendor-manifest.js';
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...actual, mkdir: vi.fn(actual.mkdir) };
+});
 
 const tempDirectories: string[] = [];
 const execFileAsync = promisify(execFile);
@@ -553,6 +558,37 @@ fi
     expect(existsSync(join(gitDir, 'refs'))).toBe(false);
 
     await expect(verifyVendoredGitRepository(repositoryDir, commit)).resolves.toBeUndefined();
+  });
+
+  it('accepts a refs folder which another run has made in between', async () => {
+    const repositoryDir = await createTempDirectory();
+    await writeFile(join(repositoryDir, 'a.md'), 'a\n');
+    const commit = await initializeVendoredGitRepository(repositoryDir);
+    const refs = join(repositoryDir, VENDOR_GIT_DIR, 'refs');
+    await writeFile(join(repositoryDir, VENDOR_GIT_DIR, 'HEAD'), `${commit}\n`);
+    await rm(refs, { recursive: true });
+    vi.mocked(mkdir).mockImplementationOnce(async () => {
+      mkdirSync(refs);
+      throw Object.assign(new Error('exists'), { code: 'EEXIST' });
+    });
+
+    await expect(verifyVendoredGitRepository(repositoryDir, commit)).resolves.toBeUndefined();
+  });
+
+  it('names the refs folder which cannot be made', async () => {
+    const repositoryDir = await createTempDirectory();
+    await writeFile(join(repositoryDir, 'a.md'), 'a\n');
+    const commit = await initializeVendoredGitRepository(repositoryDir);
+    const refs = join(repositoryDir, VENDOR_GIT_DIR, 'refs');
+    await rm(refs, { recursive: true });
+    const cause = Object.assign(new Error('denied'), { code: 'EACCES' });
+    vi.mocked(mkdir).mockRejectedValueOnce(cause);
+
+    await expect(verifyVendoredGitRepository(repositoryDir, commit)).rejects.toMatchObject({
+      message: `Cannot create the missing folder ${refs}. Run 'prs vendor sync'.`,
+      cause,
+    });
+    expect(existsSync(refs)).toBe(false);
   });
 
   it('rejects invalid retained Git metadata directories', async () => {

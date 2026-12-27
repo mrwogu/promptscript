@@ -14,8 +14,6 @@ import { serveGit } from './git-http-backend.js';
 
 const originalCwd = process.cwd();
 const originalHome = process.env['HOME'];
-/** Windows takes the home directory from it. */
-const originalProfile = process.env['USERPROFILE'];
 let output: string[] = [];
 
 /** A runner has no Git user, so the specs name one. */
@@ -92,7 +90,8 @@ export async function listen(
 export async function enterProject(prefix: string): Promise<string> {
   const project = await mkdtemp(join(tmpdir(), prefix));
   process.env['HOME'] = join(project, 'home');
-  process.env['USERPROFILE'] = join(project, 'home');
+  // Windows takes the home directory from it
+  vi.stubEnv('USERPROFILE', join(project, 'home'));
   process.chdir(project);
   await mkdir('.promptscript');
   await mkdir('home');
@@ -116,8 +115,6 @@ export async function leaveProject(project: string): Promise<void> {
   vi.unstubAllEnvs();
   process.chdir(originalCwd);
   process.env['HOME'] = originalHome;
-  if (originalProfile === undefined) delete process.env['USERPROFILE'];
-  else process.env['USERPROFILE'] = originalProfile;
   process.exitCode = undefined;
   // Windows keeps the folder until the worker of the last compile has left it
   await rm(project, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
