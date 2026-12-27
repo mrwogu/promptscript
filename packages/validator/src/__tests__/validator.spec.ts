@@ -178,6 +178,34 @@ describe('Validator', () => {
     });
   });
 
+  describe('required guards', () => {
+    it('should suggest a guard name, not a @use of the name', () => {
+      const validator = new Validator({ requiredGuards: ['security'] });
+      const loc = { file: 'test.prs', line: 1, column: 1 };
+      const ast: Program = {
+        type: 'Program',
+        uses: [],
+        blocks: [
+          {
+            type: 'Block',
+            name: 'guards',
+            content: { type: 'ObjectContent', properties: {}, loc },
+            loc,
+          },
+        ],
+        extends: [],
+        loc,
+      };
+
+      const result = validator.validate(ast);
+
+      const issue = result.all.find((message) => message.ruleId === 'PS004');
+      expect(issue?.suggestion).toBe(
+        'Add a guard named "security" to @guards, or import a file which has it'
+      );
+    });
+  });
+
   describe('updateConfig', () => {
     it('merges partial config into existing config', () => {
       const validator = new Validator({ requiredGuards: ['@core/guards/compliance'] });

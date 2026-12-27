@@ -140,8 +140,9 @@ function codexMcpServerConfig(config: object): Record<string, unknown> {
   const patterns = hasToolPattern(textNames(rest['disabledTools']));
   if (disabled === true || patterns) result['enabled'] = false;
   if (typeof timeoutMs === 'number' && timeoutMs > 0) {
-    result['startup_timeout_sec'] = timeoutMs / 1000;
-    result['tool_timeout_sec'] = timeoutMs / 1000;
+    // A key of Codex itself wins, for example one of an agent over the server
+    result['startup_timeout_sec'] ??= timeoutMs / 1000;
+    result['tool_timeout_sec'] ??= timeoutMs / 1000;
   }
   return result;
 }

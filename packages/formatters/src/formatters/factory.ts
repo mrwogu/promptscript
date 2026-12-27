@@ -25,6 +25,7 @@ import {
   serializeMcpServersToJsonString,
   writableMcpNames,
   MCP_ENV_REFERENCES,
+  MCP_TIMEOUT_KEYS,
 } from '../mcp-helpers.js';
 import { findPluginsBlock, extractPlugins, serializePluginsToJson } from '../plugin-helpers.js';
 import { pickTargetSettings } from '../settings-helpers.js';
@@ -1090,6 +1091,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
           path: '.factory/mcp.json',
           content: serializeMcpServersToJsonString(servers, {
             envReference: MCP_ENV_REFERENCES[this.name],
+            timeoutKeys: MCP_TIMEOUT_KEYS[this.name],
           }),
         });
       }
