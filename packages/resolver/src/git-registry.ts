@@ -12,6 +12,7 @@
  */
 
 import { constants, existsSync, promises as fs } from 'node:fs';
+import type { Readable } from 'node:stream';
 import { basename, join, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { SimpleGit, SimpleGitOptions } from 'simple-git';
@@ -367,6 +368,31 @@ function useAbsoluteGit(options: Partial<SimpleGitOptions>): void {
   }
   options.binary = getGitCommand();
   options.unsafe = { ...options.unsafe, allowUnsafeCustomBinary: true };
+}
+
+/** Time for Git to end by itself after it is stopped. */
+const PIPE_RELEASE_DELAY_MS = 500;
+
+/**
+ * simple-git stops Git after the time limit. A helper of Git, such as git-remote-http, can
+ * live on and hold the pipes, and then our process does not end. So let go of them.
+ */
+function releasePipesAfter(git: SimpleGit, timeout: number): void {
+  git.outputHandler?.((_command, stdout, stderr) => {
+    const pipes = [stdout, stderr] as Readable[];
+    const timer = setTimeout(
+      () => pipes.forEach((pipe) => pipe.destroy()),
+      timeout + PIPE_RELEASE_DELAY_MS
+    );
+    // The pipes keep the process alive, the timer alone must not
+    timer.unref();
+    let open = pipes.length;
+    for (const pipe of pipes) {
+      pipe.once('close', () => {
+        if (--open === 0) clearTimeout(timer);
+      });
+    }
+  });
 }
 
 /** Part of every error for a redirect that was not followed. */
@@ -1474,6 +1500,7 @@ export class GitRegistry implements Registry {
 
     const git = simpleGit(options);
     git.env(env);
+    releasePipesAfter(git, this.timeout);
 
     return git;
   }
@@ -1814,6 +1841,7 @@ function createRemoteValidationGit(baseDir: string | undefined, timeout: number)
   useAbsoluteGit(options);
   const git = baseDir ? simpleGit(baseDir, options) : simpleGit(options);
   git.env(env);
+  releasePipesAfter(git, timeout);
   return git;
 }
 
