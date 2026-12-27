@@ -77,7 +77,7 @@ describe('frontmatter findings of a skill imported from a registry', () => {
     ['an alias', '@use @o/lib as l', 'l.skills'],
     ['@inherit', '@inherit @o/lib', 'skills'],
   ])('should stay after a block-form @extend with %s', async (_form, use, target) => {
-    const extend = `@extend ${target} { lic: { compatibility: "c" } }`;
+    const extend = `@extend ${target} { lic: { trigger: "c" } }`;
 
     for (const excluded of [false, true]) {
       const hits = await scan(use, extend, excluded);
@@ -85,6 +85,19 @@ describe('frontmatter findings of a skill imported from a registry', () => {
       hits.sort((a, b) => a.localeCompare(b));
       expect(hits).toEqual(['PS005', 'PS005', 'PS011', 'PS011', 'PS012']);
     }
+  });
+
+  it('should be the ones of each file when an @extend writes into the frontmatter', async () => {
+    const extend = '@extend skills { lic: { compatibility: "c" } }';
+
+    // The text of the registry in the frontmatter is not the one of the project
+    expect((await scan('@use @o/lib', extend, false)).sort()).toEqual([
+      'PS005',
+      'PS005',
+      'PS011',
+      'PS011',
+    ]);
+    expect((await scan('@use @o/lib', extend, true)).sort()).toEqual(['PS005', 'PS011']);
   });
 
   it('should be excluded when the project does not extend the skill', async () => {

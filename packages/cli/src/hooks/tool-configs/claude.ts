@@ -77,7 +77,9 @@ export function removePromptScriptHooks(entry: unknown): unknown | undefined {
     return typeof command !== 'string' || !isPromptScriptHookCommand(command);
   });
   if (remaining.length === hooks.length) return entry;
-  if (remaining.length === 0) return undefined;
+  // A field which install does not write belongs to the user, so its group stays
+  const isOnlyOurs = Object.keys(object).every((field) => field === 'matcher' || field === 'hooks');
+  if (remaining.length === 0 && isOnlyOurs) return undefined;
   return { ...object, hooks: remaining };
 }
 
