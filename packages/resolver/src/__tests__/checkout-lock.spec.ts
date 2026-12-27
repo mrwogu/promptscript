@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -48,6 +48,9 @@ describe('the lock of a checkout', { timeout: 30_000 }, () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
+    // Back to the real functions, which restoring does not do for them
+    vi.mocked(open).mockReset();
+    vi.mocked(readFile).mockReset();
     await rm(parent, { recursive: true, force: true });
   });
 
@@ -216,6 +219,30 @@ describe('the lock of a checkout', { timeout: 30_000 }, () => {
 
     expect(await countTogether(2, TIMEOUT)).toBe(1);
     expect(await readdir(parent)).toEqual([]);
+  });
+
+  it('is given up soon when it is dead and stays refused', async () => {
+    await leaveLock(deadPid());
+    const { open: realOpen, readFile: realReadFile } =
+      await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+    let refusals = 0;
+    let isClaimed = false;
+    vi.mocked(open).mockImplementation((path, ...rest) => {
+      isClaimed ||= String(path).startsWith(`${file}-`);
+      return realOpen(path, ...rest);
+    });
+    vi.mocked(readFile).mockImplementation(((path: string, options: 'utf-8') => {
+      if (!isClaimed || path !== file) return realReadFile(path, options);
+      refusals++;
+      return Promise.reject(Object.assign(new Error('EPERM'), { code: 'EPERM' }));
+    }) as typeof readFile);
+
+    const change = vi.fn();
+    await expect(withCheckoutLock(checkout, TIMEOUT, change)).rejects.toThrow('EPERM');
+
+    expect(refusals).toBe(11);
+    expect(change).not.toHaveBeenCalled();
+    expect(await readdir(parent)).toEqual([basename(file)]);
   });
 
   it('leaves the lock of another run when its own cannot be created', async () => {
