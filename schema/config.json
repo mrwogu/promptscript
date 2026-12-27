@@ -190,14 +190,14 @@
           "items": {
             "type": "string"
           },
-          "description": "Glob patterns for files to watch (defaults to '**\\/*.prs')"
+          "description": "Glob patterns for files to watch (defaults to `.prs` files, `.promptscript/`, `.agents/`, `registry/`, the config files and `promptscript.lock`)"
         },
         "exclude": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "Glob patterns for files to ignore"
+          "description": "Glob patterns for files to ignore (defaults to `node_modules/`, `.git/`, `.promptscript/vendor/` and `.promptscript/releases/`)"
         },
         "debounce": {
           "type": "number",
