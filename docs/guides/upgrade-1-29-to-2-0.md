@@ -13,6 +13,7 @@ fixes until you update them.
 
 | Change                                                                                          | You are affected when                                                                                          |
 | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| [Compile writes a manifest of its files](#compile-writes-a-manifest-of-its-files)               | every project                                                                                                  |
 | [Registry tokens go only over https](#registry-tokens-go-only-over-https)                       | a registry URL starts with `http://` and the registry needs a token                                            |
 | [Some lockfiles need `prs lock` once](#some-lockfiles-need-prs-lock-once)                       | your project has its own `@skills` block and imports a registry skill with `references`                        |
 | [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory)   | you keep skills, commands or agents in `.agents` or in your `universalDir`                                     |
@@ -30,7 +31,7 @@ fixes until you update them.
 | [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)               | an import has a version behind a `/`, or your files use syntax `1.6.0` or later                                |
 | [Statements in registry files take effect](#statements-in-registry-files-take-effect)           | you import a `.prs` file from a Git repository and it has its own `@use`, `@inherit`, `@extend` or `@override` |
 | [Grok writes the Claude files by default](#grok-writes-the-claude-files-by-default)             | you have the `grok` target without a `version`                                                                 |
-| [More files carry a marker](#more-files-carry-a-marker)                                         | you compile for `cline`, `goose`, `roo`, `openhands` or the `legacy` version of `cursor`                       |
+| [More files carry a marker](#more-files-carry-a-marker)                                         | you compile for `cline`, `codex`, `gemini`, `goose`, `roo`, `openhands` or the `legacy` version of `cursor`    |
 
 ## Check Your Project
 
@@ -134,6 +135,16 @@ The `codex` target writes the servers of `@mcpServers` as `[mcp_servers.<name>]`
 - `prs compile --force` replaces the whole `.codex/config.toml`, with your own settings in it. Save
   them first, for example in `~/.codex/config.toml`.
 - An `sse` server is left out, because Codex cannot connect to it.
+- `maxThreads` and `maxDepth` are written under `[agents]` now. Before, they stood at the top of the
+  file, where Codex ignores them. **So these limits start to apply**, check their values.
+- `prs compile` moves the old top-level keys, also in a file with your own settings. When a key has
+  another value than your config, it stops. Then set the key to the value of your config, and compile
+  again. This holds also for a key in your own `[agents]` table.
+- In a file with your own settings the old keys do not move when the project has `@mcpServers`, or
+  when the file has `agents = {...}` or `agents.<key>` at the top. `prs compile` stops then and does
+  not change the file.
+- `agentsFile` is not written, because Codex has no setting for it. Set `output` of the `codex` target
+  to write a file such as `AGENTS.override.md`.
 
 ## MCP Server Configs Are Checked More Strictly
 
@@ -517,16 +528,38 @@ See [Output Versions](../reference/formatters/grok.md#output-versions).
 
 ## More Files Carry a Marker
 
-`.clinerules`, `.goosehints`, `.roorules`, `.cursorrules` and `.openhands/mcp_config.toml` had no
-marker. So `prs compile` refused its own file as soon as the source changed. They carry a marker now.
+`.clinerules`, `.goosehints`, `.roorules`, `.cursorrules`, `.codex/agents/*.toml`,
+`.gemini/commands/*.toml` and `.openhands/mcp_config.toml` had no marker. So `prs compile` refused
+its own file as soon as the source changed. They carry a marker now.
 
-A file of an earlier release is taken over while it holds exactly what compile writes now without
-the marker and your `output.header`. Run `prs compile` right after you upgrade, before you edit your `.prs` files, and commit
+A file of an earlier release is taken over while it holds what that release wrote for the same
+source. Run `prs compile` right after you upgrade, before you edit your `.prs` files, and commit
 the result. Where the file differs, `prs compile` stops and names it. Check the file, then run
 `prs compile --force`.
 
-An `.openhands/mcp_config.toml` with a `stdio` server always differs, because `command` is a text and
-`args` a list now. So it needs `--force` once.
+When you remove an agent or a command, its marked TOML file is removed too.
 
-JSON files have no place for a marker. Turn [`output.manifest`](../reference/config.md) on to keep
-compiling over them.
+JSON files have no place for a marker. PromptScript knows them from the manifest, see below.
+
+## Compile Writes a Manifest of Its Files
+
+`prs compile` now writes `.promptscript-generated.json` in the output directory by default. It lists
+the generated files with their hashes. With it, compile can rewrite its own JSON files, such as
+`.mcp.json`, keeps your files in a generated skill folder, and removes the files of a removed target,
+skill or agent.
+
+Commit the file with the generated files. Do not add it to `.gitignore`, unless you ignore the
+generated files too. `prs compile --check` fails while it is missing.
+
+The first compile takes over a file which holds what it writes now, or which carries the
+PromptScript marker. Without a terminal, for example in CI, it stops at any other file in the way,
+names it and writes nothing. In a terminal it asks about each one, and the files before a question
+can be written already. The file in the way is usually a JSON file or a skill resource whose source
+changed since the last compile. An MCP file is also named when a server has `args`, because 1.29.1
+did not write them. Run `prs compile` right after you upgrade, before you edit your sources. If it
+still stops, check the named files and run `prs compile --force` once.
+
+With several configs in one folder, compile every config once after the update.
+
+To keep the old behavior, set `output.manifest: false`. With `output.markers: none` compile keeps the
+manifest anyway.
