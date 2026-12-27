@@ -18,6 +18,7 @@ fixes until you update them.
 | [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)           | an `@extend` writes fields into a value which can only be text, such as `content` of a skill                   |
 | [Codex MCP servers move to `.codex/config.toml`](#codex-mcp-servers-move-to-codexconfigtoml)    | you have the `codex` target and `@mcpServers`, or a `.codex/config.toml` which you wrote or edited             |
 | [MCP server configs are checked more strictly](#mcp-server-configs-are-checked-more-strictly)   | an agent has its own MCP config, or a server has `args` or `timeoutMs`                                         |
+| [Output names of a prompt are checked](#output-names-of-a-prompt-are-checked)                   | a prompt in `@prompts` has a name in `output` with a dash, a space or a digit at the start                     |
 | [A seal holds for a local skill](#a-seal-holds-for-a-local-skill)                               | your project has a skill or a `SKILL.md` with the name of an inherited or imported skill with `sealed`         |
 | [A local `SKILL.md` replaces the imported one](#a-local-skillmd-replaces-the-imported-one)      | a `SKILL.md` of your project has the name of a skill which you import or inherit                               |
 | [Skill parameters also fill the frontmatter](#skill-parameters-also-fill-the-frontmatter)       | a skill file has `params`, or a `.prs` file writes the `description` of an imported skill                      |
@@ -194,6 +195,15 @@ Other changes in the output:
   the generated files manifest lists and you did not change is replaced without
   a question. For any other file with different content `prs compile` asks first,
   and without a terminal it needs `--force`.
+
+## Output Names of a Prompt Are Checked
+
+A name in the `output` of a prompt has only letters, digits and `_`, and does not start with a
+digit. Other names, such as `refund-amount`, are a PS042 error now. Before, the prompt compiled, but
+its bundle did not match the schema of prompt bundles.
+
+Rename the field, for example to `refund_amount`, and change the code which reads the answer of the
+model too.
 
 ## A Seal Holds for a Local Skill
 
