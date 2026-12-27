@@ -1015,6 +1015,7 @@ describe('@extend with a path into a skill, as in the CLI resolver', () => {
     { property: 'requires', written: ['test'], merged: ['lint', 'test'] },
     { property: 'scripts', written: ['b.sh'], merged: ['a.sh', 'b.sh'] },
     { property: 'allowedTools', written: ['Bash'], merged: ['Bash'] },
+    { property: 'allowedTools', written: ['!Read', 'Bash'], merged: ['Bash'] },
   ];
 
   it.each(lists)(

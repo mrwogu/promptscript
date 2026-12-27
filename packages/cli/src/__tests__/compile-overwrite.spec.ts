@@ -68,6 +68,7 @@ vi.mock('@promptscript/compiler', () => ({
 vi.mock('../config/loader.js', () => ({
   loadConfig: () => mockLoadConfig(),
   loadEffectiveConfig: () => mockLoadConfig(),
+  findConfigFile: () => null,
   CONFIG_FILES: [
     'promptscript.yaml',
     'promptscript.yml',
@@ -76,13 +77,15 @@ vi.mock('../config/loader.js', () => ({
   ],
 }));
 
+// The manifest is written with it, and the project folder does not exist
+vi.mock('../utils/write-file-atomic.js', () => ({ writeFileAtomic: vi.fn(() => true) }));
+
 // Mock fs/promises
-vi.mock('node:fs/promises', () => ({
+vi.mock('node:fs/promises', async () => ({
   writeFile: (...args: unknown[]) => mockWriteFile(...args),
   chmod: (...args: unknown[]) => mockChmod(...args),
   mkdir: (...args: unknown[]) => mockMkdir(...args),
-  readFile: (...args: unknown[]) => mockReadFile(...args),
-  readdir: vi.fn().mockResolvedValue([]),
+  ...(await import('./no-manifest-fs.js')).projectWithoutManifest(mockReadFile),
 }));
 
 // Mock prettier loader
@@ -707,44 +710,26 @@ describe('compile command - overwrite protection', () => {
       expect(mockRewriteHookOutputIfUnchanged).not.toHaveBeenCalled();
     });
 
-    it('should migrate owned Codex TOML hooks without a prompt', async () => {
-      const path = '.codex/config.toml';
-      const outputs = new Map([[path, createMockOutput(path, 'max_threads = 8\n')]]);
-      mockCompile.mockResolvedValue({
-        success: true,
-        outputs,
-        stats: {
-          totalTime: 100,
-          resolveTime: 50,
-          validateTime: 25,
-          formatTime: 25,
-        },
-        warnings: [],
-        errors: [],
-      });
-      mockExistsSync.mockReturnValue(true);
-      mockReadFile.mockResolvedValue(`max_threads = 8
-model = "gpt-5"
-
-[[hooks.PreToolUse]]
+    it.each([
+      [
+        'owned',
+        `[[hooks.PreToolUse]]
 [[hooks.PreToolUse.hooks]]
 type = "command"
 command = "echo old # promptscript-generated:owned"
-`);
-
-      await compileCommand({}, mockServices);
-
-      expect(mockPrompts.select).not.toHaveBeenCalled();
-      expect(mockWriteFile).toHaveBeenCalledWith(
-        resolve(path),
-        'max_threads = 8 # set by PromptScript\n\nmodel = "gpt-5"\n',
-        'utf-8'
-      );
-    });
-
-    it('should migrate unmarked Codex TOML hooks emitted before 1.16', async () => {
+`,
+      ],
+      [
+        'unmarked pre-1.16',
+        `[[hooks.post_tool_use]]
+id = "fmt"
+command = ["pnpm", "format"]
+matcher = "Edit"
+`,
+      ],
+    ])('should migrate %s Codex TOML hooks without a prompt', async (_name, hooks) => {
       const path = '.codex/config.toml';
-      const outputs = new Map([[path, createMockOutput(path, 'max_threads = 8\n')]]);
+      const outputs = new Map([[path, createMockOutput(path, '[agents]\nmax_threads = 8\n')]]);
       mockCompile.mockResolvedValue({
         success: true,
         outputs,
@@ -761,25 +746,21 @@ command = "echo old # promptscript-generated:owned"
       mockReadFile.mockResolvedValue(`max_threads = 8
 model = "gpt-5"
 
-[[hooks.post_tool_use]]
-id = "fmt"
-command = ["pnpm", "format"]
-matcher = "Edit"
-`);
+${hooks}`);
 
       await compileCommand({}, mockServices);
 
       expect(mockPrompts.select).not.toHaveBeenCalled();
       expect(mockWriteFile).toHaveBeenCalledWith(
         resolve(path),
-        'max_threads = 8 # set by PromptScript\n\nmodel = "gpt-5"\n',
+        'model = "gpt-5"\n\n[agents]\nmax_threads = 8 # set by PromptScript\n',
         'utf-8'
       );
     });
 
     it('should replace empty Codex config after removing owned hooks', async () => {
       const path = '.codex/config.toml';
-      const outputs = new Map([[path, createMockOutput(path, 'max_threads = 8\n')]]);
+      const outputs = new Map([[path, createMockOutput(path, '[agents]\nmax_threads = 8\n')]]);
       mockCompile.mockResolvedValue({
         success: true,
         outputs,
@@ -804,7 +785,11 @@ command = "echo old # promptscript-generated:owned"
 
       expect(process.exitCode).toBeUndefined();
       expect(mockPrompts.select).not.toHaveBeenCalled();
-      expect(mockWriteFile).toHaveBeenCalledWith(resolve(path), 'max_threads = 8\n', 'utf-8');
+      expect(mockWriteFile).toHaveBeenCalledWith(
+        resolve(path),
+        '[agents]\nmax_threads = 8\n',
+        'utf-8'
+      );
     });
   });
 
@@ -1068,6 +1053,8 @@ command = "echo old # promptscript-generated:owned"
       });
 
       it('should name only the JSON files which the advice means', async () => {
+        // The advice is for a project which turned the manifest off
+        mockLoadConfig.mockResolvedValue({ ...defaultConfig, output: { manifest: false } });
         const paths = ['.claude/settings.json', '.mcp.json'];
         mockCompile.mockResolvedValue({
           success: true,
@@ -1090,6 +1077,8 @@ command = "echo old # promptscript-generated:owned"
       });
 
       it('should ask about a JSON file without saying who did not write it', async () => {
+        // The advice is for a project which turned the manifest off
+        mockLoadConfig.mockResolvedValue({ ...defaultConfig, output: { manifest: false } });
         mockIsTTY.mockReturnValue(true);
         mockCompile.mockResolvedValue({
           success: true,
@@ -1112,6 +1101,8 @@ command = "echo old # promptscript-generated:owned"
       });
 
       it('should name the cause for a JSON file which changes during the run', async () => {
+        // The advice is for a project which turned the manifest off
+        mockLoadConfig.mockResolvedValue({ ...defaultConfig, output: { manifest: false } });
         const outputs = new Map([['.mcp.json', createMockOutput('.mcp.json', 'new')]]);
         mockCompile.mockResolvedValue({
           success: true,

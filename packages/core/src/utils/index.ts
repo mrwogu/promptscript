@@ -20,6 +20,7 @@ export * from './trim-text.js';
 export * from './plain-value.js';
 export * from './frontmatter-value.js';
 export {
+  allPlaces,
   appendText,
   findPositionKey,
   findTextPart,
@@ -28,6 +29,7 @@ export {
   type TextPiece,
   isPositionKey,
   joinedLocation,
+  joinedPlaces,
   reshapedLocation,
   replacedText,
 } from './source-location.js';

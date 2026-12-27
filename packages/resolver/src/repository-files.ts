@@ -10,8 +10,11 @@ import { CACHE_METADATA_FILE } from './registry-cache.js';
 
 /** A link which leads to a file that may not be read. */
 export class LinkRefusedError extends ResolveError {
-  constructor(path: string) {
-    super(`Path traversal detected: ${path} links outside the repository.`);
+  constructor(
+    path: string,
+    message = `Path traversal detected: ${path} links outside the repository.`
+  ) {
+    super(message);
   }
 }
 
