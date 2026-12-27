@@ -1265,71 +1265,6 @@ command = "echo old # promptscript-generated:owned"
     expect(mockWriteFile).not.toHaveBeenCalled();
   });
 
-  describe('when another compile writes the output during this run', () => {
-    const path = 'CLAUDE.md';
-    const oldContent = `# Header\n${PROMPTSCRIPT_MARKER}\n\nOld content`;
-    let realLstat: (path: string, options?: object) => unknown;
-
-    beforeEach(() => {
-      realLstat = mockLstatSync.getMockImplementation()!;
-      mockCompile.mockResolvedValue({
-        success: true,
-        outputs: new Map([[path, createMockOutput(path, 'new content')]]),
-        stats: { totalTime: 100, resolveTime: 50, validateTime: 25, formatTime: 25 },
-        warnings: [],
-        errors: [],
-      });
-    });
-
-    afterEach(() => {
-      mockLstatSync.mockImplementation(realLstat);
-    });
-
-    // The other run replaces the file and the guarded write of this run is refused.
-    const otherRunWrites = (content: string) => async (): Promise<boolean> => {
-      mockReadFile.mockResolvedValue(content);
-      mockLstatSync.mockImplementation((value: string, options?: object) =>
-        value === resolve(path)
-          ? { isFile: () => true, isSymbolicLink: () => false, mode: 0o100644 }
-          : realLstat(value, options)
-      );
-      return false;
-    };
-
-    it('should accept a new file which already holds the content', async () => {
-      mockExistsSync.mockImplementation((value: string) => value.includes('project.prs'));
-      mockCreateHookOutputSafely.mockImplementationOnce(otherRunWrites('new content'));
-
-      await compileCommand({}, mockServices);
-
-      expect(process.exitCode).not.toBe(1);
-      expect(consoleErrorSpy).not.toHaveBeenCalled();
-    });
-
-    it('should accept a rewritten file which already holds the content', async () => {
-      mockExistsSync.mockReturnValue(true);
-      mockReadFile.mockResolvedValue(oldContent);
-      mockRewriteHookOutputIfUnchanged.mockImplementationOnce(otherRunWrites('new content'));
-
-      await compileCommand({}, mockServices);
-
-      expect(process.exitCode).not.toBe(1);
-      expect(consoleErrorSpy).not.toHaveBeenCalled();
-    });
-
-    it('should report a new file which holds other content', async () => {
-      mockExistsSync.mockImplementation((value: string) => value.includes('project.prs'));
-      mockCreateHookOutputSafely.mockImplementationOnce(otherRunWrites('other content'));
-
-      await compileCommand({}, mockServices);
-
-      expect(process.exitCode).toBe(1);
-      expect(consoleErrorSpy).toHaveBeenCalledWith(
-        expect.stringContaining('its output path was not safe to create')
-      );
-    });
-  });
-
   describe('with --dry-run flag', () => {
     it('should show what would happen for new files', async () => {
       const outputs = new Map([['CLAUDE.md', createMockOutput('CLAUDE.md', 'content')]]);
@@ -2882,6 +2817,71 @@ command = "echo old # promptscript-generated:owned"
 
       await compileCommand({ cwd: '/nonexistent' }, mockServices);
       expect(process.exitCode).toBe(1);
+    });
+  });
+
+  describe('when another compile writes the output during this run', () => {
+    const path = 'CLAUDE.md';
+    const oldContent = `# Header\n${PROMPTSCRIPT_MARKER}\n\nOld content`;
+    let realLstat: (path: string, options?: object) => unknown;
+
+    beforeEach(() => {
+      realLstat = mockLstatSync.getMockImplementation()!;
+      mockCompile.mockResolvedValue({
+        success: true,
+        outputs: new Map([[path, createMockOutput(path, 'new content')]]),
+        stats: { totalTime: 100, resolveTime: 50, validateTime: 25, formatTime: 25 },
+        warnings: [],
+        errors: [],
+      });
+    });
+
+    afterEach(() => {
+      mockLstatSync.mockImplementation(realLstat);
+    });
+
+    // The other run replaces the file and the guarded write of this run is refused.
+    const otherRunWrites = (content: string) => async (): Promise<boolean> => {
+      mockReadFile.mockResolvedValue(content);
+      mockLstatSync.mockImplementation((value: string, options?: object) =>
+        value === resolve(path)
+          ? { isFile: () => true, isSymbolicLink: () => false, mode: 0o100644 }
+          : realLstat(value, options)
+      );
+      return false;
+    };
+
+    it('should accept a new file which already holds the content', async () => {
+      mockExistsSync.mockImplementation((value: string) => value.includes('project.prs'));
+      mockCreateHookOutputSafely.mockImplementationOnce(otherRunWrites('new content'));
+
+      await compileCommand({}, mockServices);
+
+      expect(process.exitCode).not.toBe(1);
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+    });
+
+    it('should accept a rewritten file which already holds the content', async () => {
+      mockExistsSync.mockReturnValue(true);
+      mockReadFile.mockResolvedValue(oldContent);
+      mockRewriteHookOutputIfUnchanged.mockImplementationOnce(otherRunWrites('new content'));
+
+      await compileCommand({}, mockServices);
+
+      expect(process.exitCode).not.toBe(1);
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+    });
+
+    it('should report a new file which holds other content', async () => {
+      mockExistsSync.mockImplementation((value: string) => value.includes('project.prs'));
+      mockCreateHookOutputSafely.mockImplementationOnce(otherRunWrites('other content'));
+
+      await compileCommand({}, mockServices);
+
+      expect(process.exitCode).toBe(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        expect.stringContaining('its output path was not safe to create')
+      );
     });
   });
 });
