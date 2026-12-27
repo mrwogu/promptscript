@@ -1,7 +1,8 @@
-import { isReferenceValue, type TargetEntry } from '@promptscript/core';
+import type { TargetEntry } from '@promptscript/core';
 import { ConsoleOutput } from '../output/console.js';
 import type { CliServices } from '../services.js';
 import type { PlannedFile } from '../utils/write-plan.js';
+import type { SecretVariables } from './mcp-secrets.js';
 
 /** What a project of another rules tool holds beside its rule files. */
 export interface ForeignProject {
@@ -41,8 +42,15 @@ export function tableOf(value: unknown): Table {
   return isTable(value) ? value : {};
 }
 
-export function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+/**
+ * Where a file is broken. The message of a parser is not used, because it can quote the source
+ * and with it a secret.
+ */
+export function errorPlace(error: unknown): string {
+  const { line, column } = tableOf(error);
+  return typeof line === 'number' && typeof column === 'number'
+    ? ` (line ${line}, column ${column})`
+    : '';
 }
 
 /** Copied names become folders and output paths. */
@@ -55,11 +63,12 @@ export interface FileList {
   links: string[];
 }
 
-/** All files below a folder, sorted, with `/` in the paths. Links are not followed. */
+/** All files below a folder, sorted, with `/` in the paths. No links and nothing of Git. */
 export async function listFiles(dir: string, services: CliServices): Promise<FileList> {
   const found: FileList = { files: [], links: [] };
   const entries = await services.fs.readdir(dir, { withFileTypes: true });
   for (const entry of entries) {
+    if (entry.name === '.git') continue;
     const path = `${dir}/${entry.name}`;
     if (entry.isSymbolicLink()) {
       found.links.push(path);
@@ -87,45 +96,15 @@ export async function copyOf(
   return { path: to, content, ...(isExecutable ? { mode: 0o755 } : {}) };
 }
 
-const SECRET_NAME = /token|secret|password|api[_-]?key|credential|private[_-]?key|authorization/i;
-const SCHEME = /^(?:bearer|basic|token) /i;
-
-function variableName(text: string): string {
-  const name = text.replaceAll(/\W+/g, '_').toUpperCase();
-  return /^\d/.test(name) ? `_${name}` : name;
-}
-
-/** Literal secrets do not go into a `.prs` file. The note names the variable, not the value. */
-function withoutSecrets(
-  server: string,
-  field: 'env' | 'headers',
-  values: Table,
-  notes: string[]
-): Record<string, string> {
-  const result: Record<string, string> = {};
-  for (const [key, value] of Object.entries(values)) {
-    const text = String(value);
-    const isSecret = SECRET_NAME.test(key) && !/^\d{0,9}$/.test(text) && !isReferenceValue(text);
-    if (!isSecret) {
-      result[key] = text;
-      continue;
-    }
-    const variable = variableName(field === 'env' ? key : `${server}_${key}`);
-    const scheme = SCHEME.exec(text)?.[0] ?? '';
-    result[key] = `${scheme}\${${variable}}`;
-    const part = scheme ? `the part after "${scheme.trim()}"` : 'it';
-    notes.push(
-      `MCP server "${server}": the literal value of ${field} "${key}" was not copied. ` +
-        `Set the variable ${variable} to ${part}.`
-    );
-  }
-  return result;
-}
-
 const SERVER_KEYS = new Set(['command', 'args', 'env', 'url', 'headers', 'type', 'enabled']);
 
 /** One server of `mcpServers` in the shape which most tools share. */
-export function toMcpServer(name: string, raw: unknown, notes: string[]): McpServer | undefined {
+export function toMcpServer(
+  name: string,
+  raw: unknown,
+  notes: string[],
+  secrets: SecretVariables
+): McpServer | undefined {
   const source = tableOf(raw);
   const { command, args, url, type } = source;
   if (!/^[\w.-]+$/.test(name)) {
@@ -141,9 +120,9 @@ export function toMcpServer(name: string, raw: unknown, notes: string[]): McpSer
     const headers = tableOf(source['headers']);
     return {
       transport: type === 'sse' ? 'sse' : 'http',
-      url,
+      url: secrets.url(name, url),
       ...(Object.keys(headers).length > 0
-        ? { headers: withoutSecrets(name, 'headers', headers, notes) }
+        ? { headers: secrets.entries(name, 'headers', headers) }
         : {}),
       ...base,
     };
@@ -156,8 +135,8 @@ export function toMcpServer(name: string, raw: unknown, notes: string[]): McpSer
   const env = tableOf(source['env']);
   return {
     transport: 'stdio',
-    command: line.map(String),
-    ...(Object.keys(env).length > 0 ? { env: withoutSecrets(name, 'env', env, notes) } : {}),
+    command: secrets.command(name, line.map(String)),
+    ...(Object.keys(env).length > 0 ? { env: secrets.entries(name, 'env', env) } : {}),
     ...base,
   };
 }

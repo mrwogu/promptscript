@@ -1,12 +1,13 @@
-import { basename, dirname } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { parse as parseToml } from 'smol-toml';
 import type { TargetEntry } from '@promptscript/core';
+import { collectSkillResources, parseSkillMd } from '@promptscript/resolver';
 import type { CliServices } from '../services.js';
 import { parseFrontmatter } from './frontmatter.js';
 import { parseJsonc } from './jsonc.js';
 import {
   copyOf,
-  errorText,
+  errorPlace,
   isSafeName,
   isTable,
   listFiles,
@@ -16,6 +17,7 @@ import {
   type McpServer,
   type Table,
 } from './foreign-project.js';
+import { SecretVariables } from './mcp-secrets.js';
 
 const RULER_DIR = '.ruler';
 const CONFIG_FILE = `${RULER_DIR}/ruler.toml`;
@@ -85,10 +87,11 @@ export async function readRulerProject(services: CliServices): Promise<ForeignPr
   if (!services.fs.existsSync(RULER_DIR)) return undefined;
   const notes: string[] = [];
   const stat = await services.fs.lstat?.(RULER_DIR);
+  if (stat?.isSymbolicLink()) return linkedProject();
   if (stat && !stat.isDirectory()) return undefined;
 
-  const config = await readConfig(services, notes);
   const { files, links } = await listFiles(RULER_DIR, services);
+  const config = await readConfig(files, services, notes);
   if (links.length > 0) {
     notes.push(`Symbolic links were not followed: ${links.join(', ')}.`);
   }
@@ -111,12 +114,29 @@ export async function readRulerProject(services: CliServices): Promise<ForeignPr
   };
 }
 
-async function readConfig(services: CliServices, notes: string[]): Promise<Table> {
-  if (!services.fs.existsSync(CONFIG_FILE)) return {};
+/** A link can lead out of the project, so nothing of it is read. */
+function linkedProject(): ForeignProject {
+  return {
+    toolName: 'Ruler',
+    ruleFiles: [],
+    isGenerated,
+    targets: [],
+    files: [],
+    mcpServers: {},
+    notes: [
+      `${RULER_DIR} is a symbolic link and was not followed. ` +
+        'Put the real folder in its place and run the command again.',
+    ],
+    nextSteps: [],
+  };
+}
+
+async function readConfig(files: string[], services: CliServices, notes: string[]): Promise<Table> {
+  if (!files.includes(CONFIG_FILE)) return {};
   try {
     return parseToml(await services.fs.readFile(CONFIG_FILE, 'utf-8'));
   } catch (error) {
-    notes.push(`${CONFIG_FILE} was not read, so its settings are missing: ${errorText(error)}`);
+    notes.push(`${CONFIG_FILE} is no valid TOML${errorPlace(error)}, so its settings are missing.`);
     return {};
   }
 }
@@ -173,7 +193,8 @@ function readTargets(config: Table, notes: string[]): TargetEntry[] {
   if (without.length > 0) {
     notes.push(`PromptScript has no target for these Ruler agents: ${without.join(', ')}.`);
   }
-  return selected.flatMap(({ id, target }): TargetEntry[] => {
+  const outputs: string[] = [];
+  const targets = selected.flatMap(({ id, target }): TargetEntry[] => {
     if (target === undefined) return [];
     const output = outputOf(agentTable(config, id));
     if (output === undefined) return [target];
@@ -181,8 +202,16 @@ function readTargets(config: Table, notes: string[]): TargetEntry[] {
       notes.push(`The output path of ${id} is outside of the project and was left out: ${output}`);
       return [target];
     }
+    outputs.push(`${target} to ${output}`);
     return [{ [target]: { output } }];
   });
+  if (outputs.length > 0) {
+    notes.push(
+      `ruler.toml has own output paths: ${outputs.join(', ')}. ` +
+        'Check that promptscript.yaml has them as the output of these targets.'
+    );
+  }
+  return targets;
 }
 
 /** The folders with a SKILL.md. One inside of another skill is a part of that skill. */
@@ -201,6 +230,16 @@ async function readSkills(
   notes: string[]
 ): Promise<ForeignProject['files']> {
   const below = files.filter((file) => file.startsWith(`${SKILLS_DIR}/`));
+  if (tableOf(config['skills'])['enabled'] === false) {
+    const names = skillFolders(below).map((folder) => basename(folder));
+    if (names.length > 0) {
+      notes.push(
+        `Skills are turned off in ruler.toml, so these were not copied: ${names.join(', ')}. ` +
+          'Copy the folder of a skill you want to .promptscript/skills.'
+      );
+    }
+    return [];
+  }
   const taken = new Map<string, string>();
   const copies: ForeignProject['files'] = [];
   const used = new Set<string>();
@@ -216,22 +255,71 @@ async function readSkills(
       continue;
     }
     taken.set(name, folder);
-    for (const file of own) {
-      const to = `.promptscript/skills/${name}/${file.slice(folder.length + 1)}`;
-      copies.push(await copyOf(file, to, services));
-    }
+    copies.push(...(await copySkill(folder, own, services, notes)));
   }
   const loose = below.filter((file) => !used.has(file));
   if (loose.length > 0) {
     notes.push(`These files belong to no skill and were left out: ${loose.join(', ')}.`);
   }
-  if (copies.length > 0 && tableOf(config['skills'])['enabled'] === false) {
-    notes.push(
-      'Skills are turned off in ruler.toml, but PromptScript writes them. ' +
-        'Remove .promptscript/skills/<name> of a skill you do not want.'
-    );
-  }
   return copies;
+}
+
+async function copySkill(
+  folder: string,
+  files: string[],
+  services: CliServices,
+  notes: string[]
+): Promise<ForeignProject['files']> {
+  const environment = files.filter(isEnvironmentFile);
+  if (environment.length > 0) {
+    notes.push(`Files with environment values were not copied: ${environment.join(', ')}.`);
+  }
+  const kept = files.filter((file) => !isEnvironmentFile(file));
+  const copies: ForeignProject['files'] = [];
+  for (const file of kept) {
+    const to = `.promptscript/skills/${basename(folder)}/${file.slice(folder.length + 1)}`;
+    copies.push(await copyOf(file, to, services));
+  }
+  await noteUnusedFiles(folder, kept, services, notes);
+  return copies;
+}
+
+/** A `.env` holds secrets, and Git may ignore it only in its old place. */
+function isEnvironmentFile(file: string): boolean {
+  return /\/\.env(?:\.(?!example$|sample$|template$)[^/]*)?$/.test(file);
+}
+
+/** The files beside a SKILL.md which a compile takes. */
+async function compiledFiles(main: string, services: CliServices): Promise<Set<string>> {
+  const text = await services.fs.readFile(main, 'utf-8');
+  try {
+    const { resources } = await collectSkillResources(
+      resolve(services.cwd, main),
+      parseSkillMd(text)
+    );
+    return new Set(resources.map(({ relativePath }) => relativePath.replaceAll('\\', '/')));
+  } catch {
+    // The compile names a SKILL.md which it cannot read
+    return new Set();
+  }
+}
+
+/** Ruler copies every file of a skill, but `prs compile` has limits and says nothing about them. */
+async function noteUnusedFiles(
+  folder: string,
+  files: string[],
+  services: CliServices,
+  notes: string[]
+): Promise<void> {
+  const main = `${folder}/SKILL.md`;
+  const used = await compiledFiles(main, services);
+  const unused = files.filter((file) => file !== main && !used.has(file.slice(folder.length + 1)));
+  if (unused.length === 0) return;
+  notes.push(
+    `Skill ${folder}: these files were copied, but prs compile does not write them, because they ` +
+      `are binary, larger than 1 MB, over the limit of a skill, or usually no part of one: ` +
+      `${unused.join(', ')}.`
+  );
 }
 
 async function readAgents(
@@ -313,12 +401,14 @@ async function readMcpServers(
 ): Promise<Record<string, McpServer>> {
   const legacy = files.includes(LEGACY_MCP_FILE) ? await readMcpJson(services, notes) : {};
   const isOff = tableOf(config['mcp'])['enabled'] === false;
+  const secrets = new SecretVariables(notes);
   const servers: Record<string, McpServer> = {};
   for (const [name, raw] of Object.entries({ ...legacy, ...tableOf(config['mcp_servers']) })) {
     const server = toMcpServer(
       name,
       isTable(raw) && isOff ? { ...raw, enabled: false } : raw,
-      notes
+      notes,
+      secrets
     );
     if (server) servers[name] = server;
   }
@@ -330,8 +420,8 @@ async function readMcpJson(services: CliServices, notes: string[]): Promise<Tabl
     const text = await services.fs.readFile(LEGACY_MCP_FILE, 'utf-8');
     const json = tableOf(parseJsonc(text));
     return tableOf(json['mcpServers'] ?? json['servers']);
-  } catch (error) {
-    notes.push(`${LEGACY_MCP_FILE} was not read, its servers are missing: ${errorText(error)}`);
+  } catch {
+    notes.push(`${LEGACY_MCP_FILE} is no valid JSON, so its servers are missing.`);
     return {};
   }
 }

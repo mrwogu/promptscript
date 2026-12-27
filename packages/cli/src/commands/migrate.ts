@@ -66,6 +66,7 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
     // Named files are all that the user wants
     const foreign = options.files?.length ? undefined : detection.foreign;
     if (candidates.length === 0 && !hasExtras(foreign)) {
+      if (foreign) printForeignNotes(foreign, 'static');
       ConsoleOutput.info('No migration candidates found. No files changed.');
       return;
     }

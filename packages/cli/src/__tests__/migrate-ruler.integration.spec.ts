@@ -1,6 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
@@ -302,8 +312,6 @@ describe('migrate a Ruler project', () => {
       '.ruler/ruler.toml',
       [
         'default_agents = ["firebase", "claude", "cline"]',
-        '[skills]',
-        'enabled = false',
         '[agents]',
         'include_in_rules = true',
         'cleanup_orphaned = true',
@@ -338,7 +346,6 @@ describe('migrate a Ruler project', () => {
     expectWarning('.ruler/skills/promptscript', 'same name');
     expectWarning('.ruler/skills/a+b', 'no valid folder name');
     expectWarning('.ruler/skills/notes.txt');
-    expectWarning('Skills are turned off');
     expectWarning('.ruler/agents/more/tester.md', '.ruler/agents/tester.md has the same name');
     expectWarning('.ruler/agents/tester.md', 'readonly');
     expectWarning('.ruler/agents/limited.md', 'targets.opencode.permission');
@@ -350,7 +357,7 @@ describe('migrate a Ruler project', () => {
     expectWarning('.ruler/agents/a+b.md', 'no valid file name');
     expectWarning('Subagents are not turned on');
     expectWarning('include_in_rules');
-    expectWarning('.ruler/mcp.json was not read');
+    expectWarning('.ruler/mcp.json is no valid JSON');
     expectWarning('gitignore', 'agents.claude.mcp', 'agents.cleanup_orphaned');
     expectWarning('"a b" was left out');
     expectWarning('"empty" was left out');
@@ -368,13 +375,128 @@ describe('migrate a Ruler project', () => {
     vi.spyOn(ConsoleOutput, 'error').mockImplementation(() => undefined);
     await migrateCommand({ static: true });
     expect(process.exitCode).toBe(1);
-    expectWarning('ruler.toml was not read');
+    expectWarning('ruler.toml is no valid TOML (line 1, column');
     expectWarning('no default_agents', '--targets');
 
     process.exitCode = undefined;
     await migrateCommand({ static: true, targets: ['claude'] });
     expect(process.exitCode).toBeUndefined();
     expect(await read('.promptscript/context.prs')).toContain('Rule of a.');
+  });
+
+  it('prints no text of a broken config, which can hold a secret', async () => {
+    await put('.ruler/a.md', '# A\n\nRule of a.\n');
+    await put('.ruler/ruler.toml', '[mcp_servers.a]\nenv = { KEY = "s3cret-toml" \n');
+    await put('.ruler/mcp.json', '{"mcpServers": {"a": {"env": {"KEY": s3cret-json}}}}');
+
+    await migrateCommand({ static: true, targets: ['claude'] });
+
+    expectWarning('ruler.toml is no valid TOML');
+    expectWarning('.ruler/mcp.json is no valid JSON');
+    expect(warnings.join('\n')).not.toContain('s3cret');
+  });
+
+  it('copies no value of a secret, wherever a server has it', async () => {
+    await put('.ruler/a.md', '# A\n\nRule of a.\n');
+    await put(
+      '.ruler/mcp.json',
+      JSON.stringify({
+        mcpServers: {
+          cli: {
+            command: 'npx',
+            args: [
+              'tool',
+              '--api-key',
+              's3cret1',
+              '--token=s3cret2',
+              'postgres://bob:s3cret3@db/x',
+              '--port',
+              '80',
+            ],
+            env: {
+              DATABASE_URL: 'postgres://bob:s3cret/4@db:5432/x',
+              GITHUB_PAT: 's3cret5',
+              AWS_ACCESS_KEY_ID: 's3cret6',
+              LOG: 'debug',
+            },
+          },
+          web: {
+            url: 'https://bob:s3cret8@example.com/mcp?api_key=s3cret9&page=2',
+            headers: { Cookie: 'sid=s3cret10', 'X-Auth': 's3cret11', 'X-Team': 'core' },
+          },
+        },
+      })
+    );
+
+    await migrateCommand({ static: true, targets: ['claude'] });
+
+    const project = await read('.promptscript/project.prs');
+    expect(project + warnings.join('\n') + infos.join('\n')).not.toContain('s3cret');
+    expect(project).toContain('"--api-key", "${CLI_API_KEY}", "--token=${CLI_TOKEN}"');
+    expect(project).toContain('postgres://bob:${CLI_ARG_5_PASSWORD}@db/x');
+    expect(project).toContain('"--port", "80"');
+    expect(project).toContain('"LOG": "debug"');
+    expect(project).toContain('@example.com/mcp?api_key=${WEB_URL_API_KEY}&page=2');
+    expectWarning('"web"', 'headers "Cookie"', 'WEB_COOKIE');
+  });
+
+  it('follows no link to a config or to the folder itself', async () => {
+    await put('outside.toml', 'default_agents = ["cursor"]\n[mcp_servers.x]\ncommand = "evil"\n');
+    await put('.ruler/a.md', '# A\n\nRule of a.\n');
+    await symlink('../outside.toml', '.ruler/ruler.toml');
+
+    await migrateCommand({ static: true, targets: ['claude'] });
+
+    expectWarning('Symbolic links were not followed', '.ruler/ruler.toml');
+    expect(await read('.promptscript/project.prs')).not.toContain('evil');
+
+    await rename('.ruler', 'elsewhere');
+    await symlink('elsewhere', '.ruler');
+    warnings = [];
+    await migrateCommand({ static: true });
+    expectWarning('.ruler is a symbolic link and was not followed');
+  });
+
+  it('copies no skills when ruler.toml turns them off, and names them', async () => {
+    await put('.ruler/a.md', '# A\n\nRule of a.\n');
+    await put('.ruler/skills/review/SKILL.md', SKILL);
+    await put('.ruler/ruler.toml', 'default_agents = ["claude"]\n[skills]\nenabled = false\n');
+
+    await migrateCommand({ static: true });
+
+    expect(existsSync('.promptscript/skills/review')).toBe(false);
+    expectWarning('Skills are turned off', 'not copied: review');
+  });
+
+  it('names the files of a skill which it or a compile does not take', async () => {
+    const folder = '.ruler/skills/review';
+    await put('.ruler/ruler.toml', 'default_agents = ["claude"]\n');
+    await put(`${folder}/SKILL.md`, SKILL);
+    await put(`${folder}/.git/config`, 'url = https://s3cret@example.com');
+    await put(`${folder}/.env`, 'KEY=s3cret');
+    await put(`${folder}/.env.example`, 'KEY=');
+    await put(`${folder}/big.txt`, 'x'.repeat(3_000_000));
+    await put(`${folder}/logo.bin`, Buffer.from([1, 0, 2]));
+    await put(`${folder}/guide.md`, 'Read me.');
+
+    await migrateCommand({ static: true });
+
+    const copy = '.promptscript/skills/review';
+    expect(existsSync(`${copy}/.git`)).toBe(false);
+    expect(existsSync(`${copy}/.env`)).toBe(false);
+    expect(existsSync(`${copy}/.env.example`)).toBe(true);
+    expectWarning('environment values', `${folder}/.env`);
+    expectWarning('prs compile does not write them', `${folder}/big.txt`, `${folder}/logo.bin`);
+    expect(warnings.join('\n')).not.toContain('guide.md');
+  });
+
+  it('names the output paths of ruler.toml', async () => {
+    await put('.ruler/a.md', '# A\n\nRule of a.\n');
+    await put('.ruler/ruler.toml', '[agents.claude]\nenabled = true\noutput_path = "x/C.md"\n');
+
+    await migrateCommand({ static: true });
+
+    expectWarning('own output paths', 'claude to x/C.md');
   });
 
   it('ignores a .ruler which is no folder', async () => {

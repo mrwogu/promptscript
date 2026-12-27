@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import { SecretVariables } from './mcp-secrets.js';
+
+function url(text: string): string {
+  return new SecretVariables([]).url('s', text);
+}
+
+function command(...parts: string[]): string[] {
+  return new SecretVariables([]).command('s', parts);
+}
+
+function env(values: Record<string, unknown>): Record<string, string> {
+  return new SecretVariables([]).entries('s', 'env', values);
+}
+
+describe('SecretVariables', () => {
+  it.each([
+    'https://example.com/mcp?page=2#top',
+    'https://example.com:8080/@scope/tool',
+    'https://user:${PASS}@example.com/?token=${TOKEN}',
+    'https://${TOKEN}@example.com',
+    'postgres://bob@db:5432/x',
+    'postgres://bob:@db/x',
+    'https://@example.com',
+  ])('leaves %s as it is', (text) => {
+    expect(url(text)).toBe(text);
+  });
+
+  it.each([
+    ['https://abc@example.com/x', 'https://${S_URL_USER}@example.com/x'],
+    ['https://abc:@example.com/x', 'https://${S_URL_USER}:@example.com/x'],
+    ['redis://bob:a:b@db', 'redis://bob:${S_URL_PASSWORD}@db'],
+    ['redis://bob:a/b?c@db/0', 'redis://bob:${S_URL_PASSWORD}@db/0'],
+    [
+      'https://example.com/#access_token=abc',
+      'https://example.com/#access_token=${S_URL_ACCESS_TOKEN}',
+    ],
+    ['https://example.com/s/ghp_abcdefghijkl/mcp', '${S_URL}'],
+  ])('replaces the secret of %s', (text, expected) => {
+    expect(url(text)).toBe(expected);
+  });
+
+  it('replaces the secrets of arguments', () => {
+    expect(command('docker', '-e', 'API_KEY=abc', '-e', 'MODE=fast')).toEqual([
+      'docker',
+      '-e',
+      'API_KEY=${S_API_KEY}',
+      '-e',
+      'MODE=fast',
+    ]);
+    expect(command('x', '--header', 'Authorization: Bearer abc')[2]).toBe(
+      'Authorization: Bearer ${S_AUTHORIZATION}'
+    );
+    expect(command('x', 'sk-abcdefghijklmnop')[1]).toBe('${S_ARG_1}');
+    expect(command('x', '--token', '--verbose')).toEqual(['x', '--token', '--verbose']);
+    expect(command('x', '--key=${KEY}')).toEqual(['x', '--key=${KEY}']);
+  });
+
+  it.each([
+    'API_KEY=abc run',
+    'run --token "a b"',
+    'curl -H "Authorization: abc" x',
+    'psql postgres://bob:abc@db/x',
+    'curl https://example.com?api_key=abc',
+  ])('replaces the whole shell line %s', (line) => {
+    expect(command('sh', '-c', line)[2]).toBe('${S_ARG_2}');
+  });
+
+  it('leaves a shell line without a secret', () => {
+    expect(command('sh', '-c', 'npm run start -- --port 80')[2]).toBe('npm run start -- --port 80');
+  });
+
+  it('takes numbers and switches for no secrets, unless the name is a password', () => {
+    const values = {
+      MAX_TOKENS: 4096,
+      USE_TOKEN: 'true',
+      AUTHOR: 'Ann',
+      TOKEN: '',
+      PASSWORD: 1234,
+    };
+
+    expect(env(values)).toEqual({
+      MAX_TOKENS: '4096',
+      USE_TOKEN: 'true',
+      AUTHOR: 'Ann',
+      TOKEN: '',
+      PASSWORD: '${PASSWORD}',
+    });
+  });
+
+  it('gives different values with one name an own variable', () => {
+    const notes: string[] = [];
+    const secrets = new SecretVariables(notes);
+
+    const taken = ['one', 'one', 'two', 'three'].map(
+      (value) => secrets.entries('s', 'env', { API_KEY: value })['API_KEY']
+    );
+
+    expect(taken).toEqual(['${API_KEY}', '${API_KEY}', '${S_API_KEY}', '${S_API_KEY_2}']);
+    expect(notes[2]).toContain('Set the variable S_API_KEY to it.');
+  });
+});

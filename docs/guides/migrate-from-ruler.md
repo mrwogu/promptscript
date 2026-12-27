@@ -47,17 +47,24 @@ covers the rule files only.
 
 Every change and everything that is left out is printed as a warning. These are the common ones:
 
-- **Secrets.** A literal value of a key such as `API_KEY` or of an `Authorization` header is not
-  copied. The `.prs` file gets a reference such as `${API_KEY}`, and the warning names the variable
-  to set.
+- **Secrets of MCP servers.** A literal secret in `env`, `headers`, `args` or `url` is not copied. The
+  `.prs` file gets a reference such as `${API_KEY}`, and the warning names the variable to set. The
+  command knows a secret by its name, for example `--token`, and by the usual forms of keys. Look
+  over `@mcpServers` before you commit it: a key without a name, such as a part of a URL path, can
+  stay.
 - **No `default_agents`.** Ruler then writes files for every agent it knows. The targets are the
   tools whose files are in the project, so check the list in `promptscript.yaml`. With no such files
   the command stops, and you name the targets with `--targets`.
 - **Agents without a target.** PromptScript has no target for AgentsMd, Firebase Studio, Firebender
   and JetBrains AI Assistant. For a plain `AGENTS.md` choose a target which writes one, for example
   `codex`.
-- **Skills and subagents which are turned off.** They are copied too, so that nothing is lost.
-  Delete the ones you do not want. MCP servers which are turned off get `enabled: false`.
+- **Skills which are turned off.** With `[skills] enabled = false` they are not copied, and the
+  warning names them.
+- **Subagents which are not turned on.** They are copied, delete the ones you do not want. MCP
+  servers which are turned off get `enabled: false`.
+- **Files of a skill.** `.env` files and `.git` folders are not copied. Binary files and files over
+  1 MB are copied, but `prs compile` does not write them, and the warning names them.
+- **Symbolic links.** They are not followed, also not `.ruler` or `ruler.toml` itself.
 - **`readonly` and OpenCode permissions of a subagent.** Use `tools` or `disallowedTools`.
 - **`timeout` of an MCP server.** Set `timeoutMs`, which is in milliseconds.
 - **`[gitignore]`, `[backup]` and merge strategies.** They have no equal in PromptScript.
