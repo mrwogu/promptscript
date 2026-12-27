@@ -58,6 +58,7 @@ export interface CompileError {
     message: string;
     name: string;
     provenance?: AgentProvenance[];
+    suggestion?: string;
 }
 
 // @public

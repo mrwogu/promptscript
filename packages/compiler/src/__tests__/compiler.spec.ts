@@ -1023,6 +1023,21 @@ describe('Compiler', () => {
       expect(result.errors[0]?.causeCode).toBe('PS1000');
     });
 
+    it('should keep the suggestion of a validation error', async () => {
+      mockResolve.mockResolvedValue(createSuccessfulResolverResult());
+      const failure = createValidationFailure();
+      failure.errors[0] = {
+        ...failure.errors[0]!,
+        suggestion: 'Remove or rephrase the flagged content',
+      } as (typeof failure.errors)[number];
+      mockValidate.mockReturnValue(failure);
+
+      const result = await createTestCompiler().compile('./test.prs');
+
+      expect(result.success).toBe(false);
+      expect(result.errors[0]?.suggestion).toBe('Remove or rephrase the flagged content');
+    });
+
     it('should leave causeCode out when the cause has no string code', async () => {
       mockResolve.mockResolvedValue({
         ast: null,

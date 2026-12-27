@@ -224,6 +224,8 @@ export interface CompileError {
   message: string;
   /** Code of the underlying error, such as the parser code behind a resolve error */
   causeCode?: string;
+  /** Suggested fix, when the validator rule that reported the error has one */
+  suggestion?: string;
   /** Source location */
   location?: {
     file?: string;
