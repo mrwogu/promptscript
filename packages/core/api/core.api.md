@@ -522,6 +522,9 @@ export interface CatalogEntry {
     targets: ManifestTarget[];
 }
 
+// @internal
+export function checkComposedContentSize(content: string, skillName: string, currentFile: string): void;
+
 // @public
 export class CircularDependencyError extends ResolveError {
     constructor(chain: string[]);
@@ -778,6 +781,9 @@ export const EQUAL_DEFINITIONS_KEY = "__equalDefinitions";
 
 // @internal
 export function equalCopies(skill: Value | undefined): EqualSkillCopies[];
+
+// @internal
+export function equalityKey(value: unknown): string;
 
 // @internal
 export interface EqualSkillCopies {
