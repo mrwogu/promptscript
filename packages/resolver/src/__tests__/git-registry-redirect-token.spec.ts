@@ -7,7 +7,7 @@ import { promises as fs } from 'node:fs';
 import { createServer as createPlainServer } from 'node:http';
 import { createServer } from 'node:https';
 import type { Server } from 'node:https';
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { IncomingMessage, Server as PlainServer, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -78,7 +78,7 @@ describe.skipIf(process.platform === 'win32')('GitRegistry, a token and a redire
   let tls: ReturnType<typeof makeTestCertificate>;
   let primary: Server;
   let primaryUrl: string;
-  const targets: Server[] = [];
+  const targets: (Server | PlainServer)[] = [];
   let targetSeen: string[] = [];
   let primarySeen: { url: string; authorization: string | undefined }[] = [];
   let redirectBase: string | undefined;
