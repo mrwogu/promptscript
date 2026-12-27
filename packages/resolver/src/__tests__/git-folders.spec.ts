@@ -65,4 +65,41 @@ describe('the folders of Git data', () => {
       expect(Object.keys((content as { properties?: object })?.properties ?? {})).toEqual(['good']);
     }
   });
+
+  describe('the files which a cache writes', () => {
+    const names = ['.prs-cache-meta.json', '.prs-registry-meta.json'];
+    const found = async (): Promise<string[]> =>
+      (await discoverSkillResources(directory)).map(({ relativePath }) => relativePath).sort();
+
+    beforeEach(async () => {
+      await mkdir(join(directory, 'docs'));
+      for (const name of names) {
+        await writeFile(join(directory, name), '{}');
+        await writeFile(join(directory, 'docs', name), '{}');
+      }
+    });
+
+    it('should not belong to a skill at the root of a checkout', async () => {
+      await mkdir(join(directory, '.git'));
+
+      expect(await found()).toEqual(names.map((name) => join('docs', name)));
+    });
+
+    it('should not belong to it when a stopped run left one unfinished', async () => {
+      await mkdir(join(directory, '.git'));
+      await writeFile(join(directory, '.prs-cache-meta.json.12.1766700000000.temporary'), '{');
+      await writeFile(join(directory, 'notes.temporary'), 'n');
+
+      expect(await found()).toEqual([
+        ...names.map((name) => join('docs', name)),
+        'notes.temporary',
+      ]);
+    });
+
+    it('should belong to it in a vendored copy, which has only committed files', async () => {
+      await mkdir(join(directory, '.promptscript-git'));
+
+      expect(await found()).toEqual([...names, ...names.map((name) => join('docs', name))]);
+    });
+  });
 });

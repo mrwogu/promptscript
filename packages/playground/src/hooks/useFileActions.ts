@@ -3,14 +3,19 @@ import { usePlaygroundStore, type DeletedFile } from '../store';
 import { FileChangeError, type FileProvider } from '../providers/file-provider';
 import { withDefaultExtension } from '../utils/file-language';
 import {
-  diskOf,
-  isOnDisk,
+  askAbout,
+  canAsk,
+  checkSeen,
+  dropKept,
   isShown,
-  markDisk,
+  markGone,
   queued,
   readDisk,
+  release,
   setPlace,
+  showFromDisk,
   track,
+  UnseenVersion,
   type TrackedFile,
 } from '../utils/disk-sync';
 import { ONLY_IN_BROWSER, reportFailure } from '../utils/save-error';
@@ -18,14 +23,6 @@ import { ONLY_IN_BROWSER, reportFailure } from '../utils/save-error';
 /** Forget the message about a file, unless the page has another project now. */
 function clearError(server: FileProvider, path: string): void {
   if (isShown(server)) usePlaygroundStore.getState().setFileError(path, null);
-}
-
-/** Show a file which is still on the disk, when its name is free on the page. */
-function showFromDisk(server: FileProvider, path: string, content: string): void {
-  const { files, activeFile, addFile, setActiveFile } = usePlaygroundStore.getState();
-  if (!isShown(server) || files.some((f) => f.path === path)) return;
-  addFile(path, content);
-  setActiveFile(activeFile);
 }
 
 async function createOnServer(
@@ -39,22 +36,26 @@ async function createOnServer(
   const { markSent } = usePlaygroundStore.getState();
   clearError(server, path);
   // The delete before this Undo did not happen, so there is nothing to restore
-  if (action === 'restore' && file.disk !== null && isOnDisk(server, file.disk)) {
-    if (diskOf(server)[file.disk] === content) markSent(file.id, send);
+  if (action === 'restore' && file.disk !== null) {
+    if (file.text === content) markSent(file.id, send);
     return;
   }
   try {
     await server.createFile(path, content);
-    setPlace(server, file, path);
-    markDisk(server, path, content);
+    setPlace(server, file, path, content);
     markSent(file.id, send);
+    dropKept(server, [path], content);
   } catch (err) {
     reportFailure(path, action, err, ONLY_IN_BROWSER, server);
   }
 }
 
 /** Delete a file. One which is gone already is fine. */
-async function removeFromDisk(server: FileProvider, path: string): Promise<void> {
+async function removeFromDisk(
+  server: FileProvider,
+  file: TrackedFile,
+  path: string
+): Promise<void> {
   try {
     await server.deleteFile(path);
   } catch (err) {
@@ -65,7 +66,7 @@ async function removeFromDisk(server: FileProvider, path: string): Promise<void>
       throw new FileChangeError(err.message, 'failed', 'the server could not remove the file');
     }
   }
-  markDisk(server, path, null);
+  markGone(server, file, path);
 }
 
 /** Take a rename back, but only of the file it was made for. Returns whether it worked. */
@@ -77,29 +78,76 @@ function undoRename(file: TrackedFile, newPath: string, target: string): boolean
   return true;
 }
 
-/** The new name could not be created. Give the file its old name back, or say what is left. */
-function renameFailed(
+interface Rename {
+  /** The name on the disk before it, null when the file was not there. */
+  readonly source: string | null;
+  readonly newPath: string;
+  readonly content: string;
+  /** The name which the file gets back when the rename fails. */
+  readonly target: string;
+}
+
+/** Give a file its old name back, and say why. Returns whether it worked. */
+function takeBack(
   server: FileProvider,
   file: TrackedFile,
-  source: string | null,
-  target: string,
-  newPath: string,
-  content: string,
+  { newPath, target }: Rename,
   err: unknown
-): void {
-  file.renameError = err;
-  const { fileIds, markUnsent } = usePlaygroundStore.getState();
-  let undone = false;
-  if (isShown(server)) {
-    // A later rename or delete of the file waits, and does what is right for it
-    const isRenamed = fileIds[newPath] !== file.id && Object.values(fileIds).includes(file.id);
-    if (file.isDeleted || isRenamed) return;
-    if (source !== null && content !== diskOf(server)[source]) markUnsent(file.id);
-    undone = undoRename(file, newPath, target);
+): boolean {
+  if (!isShown(server, file) || !undoRename(file, newPath, target)) return false;
+  if (err instanceof UnseenVersion && canAsk(server, file)) {
+    askAbout(server, file, target, err.disk, 'rename');
+  } else {
+    reportFailure(target, 'rename', err, 'The file keeps its old name.', server);
   }
+  return true;
+}
+
+/** The new name could not be created. Take the rename back, or say what is left. */
+function renameFailed(server: FileProvider, file: TrackedFile, rename: Rename, err: unknown): void {
+  const { source, content, target } = rename;
+  file.renameError = err;
+  if (isShown(server, file)) {
+    // A later rename or delete of the file waits, and does what is right for it
+    if (file.isDeleted || file.renames > 0) return;
+    if (source !== null && content !== file.text) {
+      usePlaygroundStore.getState().markUnsent(file.id);
+    }
+  }
+  if (takeBack(server, file, rename, err)) return;
   const left = source === null ? ONLY_IN_BROWSER : 'On the disk it keeps its old name.';
-  const consequence = undone ? 'The file keeps its old name.' : left;
-  reportFailure(target, 'rename', err, consequence, server);
+  reportFailure(target, 'rename', err, left, server);
+  // Another rename may have taken the old name. It was asked before, so wait for it
+  void queued(server, [target], async () => {
+    const isSame = file.disk === source && !file.isDeleted && file.renames === 0;
+    if (isSame) takeBack(server, file, rename, err);
+  });
+}
+
+/** A later rename gave the file the name which it has on the disk, so nothing is to be done. */
+function renamedBack(server: FileProvider, file: TrackedFile, path: string): void {
+  const err = file.renameError;
+  // The rename before it left this question to the last one
+  if (file.isDeleted || file.renames > 0 || !(err instanceof UnseenVersion)) return;
+  file.renameError = undefined;
+  if (canAsk(server, file)) askAbout(server, file, path, err.disk, 'rename');
+}
+
+/** The second half of a rename, after the new file is on the disk. */
+async function removeOriginal(
+  server: FileProvider,
+  file: TrackedFile,
+  source: string,
+  before: string,
+  newPath: string
+): Promise<void> {
+  try {
+    await removeFromDisk(server, file, source);
+  } catch (err) {
+    showFromDisk(server, file, source, before);
+    const consequence = `It was copied to ${newPath}, so both files are on the disk now.`;
+    reportFailure(source, 'remove', err, consequence, server);
+  }
 }
 
 /** A rename is a create and a delete. No file may be lost when only one works. */
@@ -112,30 +160,61 @@ async function renameOnServer(
   send: number
 ): Promise<void> {
   // An earlier rename may have failed, then the disk has the file under an older name
-  const source = file.disk !== null && isOnDisk(server, file.disk) ? file.disk : null;
-  const target = source ?? oldPath;
+  const source = file.disk;
+  file.renames--;
   file.undoneTo = undefined;
   clearError(server, oldPath);
-  if (source === newPath) return;
-  try {
-    await server.createFile(newPath, content);
-  } catch (err) {
-    renameFailed(server, file, source, target, newPath, content, err);
+  if (source === newPath) {
+    renamedBack(server, file, newPath);
     return;
   }
-  setPlace(server, file, newPath);
-  file.renameError = undefined;
-  markDisk(server, newPath, content);
-  usePlaygroundStore.getState().markSent(file.id, send);
-  if (source === null) return;
-
-  const before = diskOf(server)[source] ?? content;
+  let before: string | null = null;
   try {
-    await removeFromDisk(server, source);
+    if (source !== null) {
+      before = await readDisk(server, source);
+      checkSeen(server, file, source, before, content);
+    }
+    await server.createFile(newPath, content);
   } catch (err) {
-    showFromDisk(server, source, before);
-    const consequence = `It was copied to ${newPath}, so both files are on the disk now.`;
-    reportFailure(source, 'remove', err, consequence, server);
+    renameFailed(server, file, { source, newPath, content, target: source ?? oldPath }, err);
+    return;
+  }
+  setPlace(server, file, newPath, content);
+  file.renameError = undefined;
+  usePlaygroundStore.getState().markSent(file.id, send);
+  dropKept(server, [newPath], content);
+  if (source === null || before === null) return;
+  await removeOriginal(server, file, source, before, newPath);
+}
+
+/** Show the original of a renamed file. The user did not agree to lose it with the copy. */
+async function keepOriginal(
+  server: FileProvider,
+  file: TrackedFile,
+  source: string
+): Promise<void> {
+  const disk = await readDisk(server, source).catch(() => file.text);
+  release(file);
+  if (disk === null) return;
+  showFromDisk(server, file, source, disk);
+  const consequence = 'So it was not deleted and is still on the disk.';
+  reportFailure(source, 'rename', file.renameError, consequence, server);
+}
+
+/** Put the file back on the page, and say why it is still on the disk. */
+function deleteFailed(
+  server: FileProvider,
+  file: TrackedFile,
+  removed: DeletedFile,
+  err: unknown
+): void {
+  const { path } = removed.file;
+  file.isDeleted = false;
+  if (isShown(server, file)) usePlaygroundStore.getState().restoreFile(removed);
+  if (err instanceof UnseenVersion && canAsk(server, file)) {
+    askAbout(server, file, path, err.disk, 'delete');
+  } else {
+    reportFailure(path, 'delete', err, 'The file is still there.', server);
   }
 }
 
@@ -144,26 +223,25 @@ async function deleteOnServer(
   file: TrackedFile,
   removed: DeletedFile
 ): Promise<void> {
-  const { path } = removed.file;
+  const { path, content } = removed.file;
   const source = file.disk;
   clearError(server, path);
-  if (source === null || !isOnDisk(server, source)) return;
+  if (source === null) return;
   if (source !== path) {
-    if (!file.isDeleted) return;
-    // The rename to this name has failed. The user did not agree to lose the original
-    showFromDisk(server, source, diskOf(server)[source]!);
-    file.disk = null;
-    const consequence = 'So it was not deleted and is still on the disk.';
-    reportFailure(source, 'rename', file.renameError, consequence, server);
+    if (file.isDeleted) await keepOriginal(server, file, source);
     return;
   }
   try {
-    await removeFromDisk(server, path);
-    file.disk = null;
+    const disk = await readDisk(server, path);
+    if (disk === null) {
+      // One which is gone already is fine
+      markGone(server, file, path);
+      return;
+    }
+    checkSeen(server, file, path, disk, content);
+    await removeFromDisk(server, file, path);
   } catch (err) {
-    file.isDeleted = false;
-    if (isShown(server)) usePlaygroundStore.getState().restoreFile(removed);
-    reportFailure(path, 'delete', err, 'The file is still there.', server);
+    deleteFailed(server, file, removed, err);
   }
 }
 
@@ -225,12 +303,19 @@ export function useFileActions(provider?: FileProvider | null): FileActions {
       if (!file || !name || name === oldPath) return null;
       const newPath = withDefaultExtension(name);
       if (files.some((f) => f.path === newPath)) return null;
+      // A rename removes the old file, with a disk version which the user has not seen
+      const { conflicts, setFileError } = usePlaygroundStore.getState();
+      if (provider && Object.hasOwn(conflicts, oldPath)) {
+        setFileError(oldPath, `Could not rename ${oldPath}. Choose what to do with it first.`);
+        return null;
+      }
       if (provider && isNotLoaded(oldPath, 'rename')) return null;
 
       const tracked = provider ? track(provider, oldPath) : null;
       rename(oldPath, newPath);
       if (provider && tracked) {
         tracked.names.add(newPath);
+        tracked.renames++;
         // The new file also gets text which an earlier save could not write
         const send = unsent[tracked.id] ?? 0;
         void queued(provider, tracked.names, () =>

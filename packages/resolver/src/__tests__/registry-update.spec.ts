@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FolderInUseError, folderKey, LOCK_PREFIX } from '../checkout-swap.js';
-import { GitCacheManager, METADATA_FILE, type CacheMetadata } from '../git-cache-manager.js';
+import { GitCacheManager, GIT_CACHE_META_FILE, type CacheMetadata } from '../git-cache-manager.js';
 import { GitRegistry } from '../git-registry.js';
 import { verifyGitRepositoryCheckout } from '../vendor-manifest.js';
 
@@ -46,7 +46,7 @@ describe('the update of an expired registry', { timeout: 30_000 }, () => {
   }
 
   async function metadata(change: Partial<CacheMetadata> = {}): Promise<CacheMetadata> {
-    const file = join(checkout, METADATA_FILE);
+    const file = join(checkout, GIT_CACHE_META_FILE);
     const current = JSON.parse(await fs.readFile(file, 'utf-8')) as CacheMetadata;
     await fs.writeFile(file, JSON.stringify({ ...current, ...change }));
     return current;
@@ -91,7 +91,7 @@ describe('the update of an expired registry', { timeout: 30_000 }, () => {
     expect(clone).not.toHaveBeenCalled();
     expect(await identity()).not.toBe(before);
     expect(await metadata()).toMatchObject({ commitHash: commit, createdAt: 1 });
-    await verifyGitRepositoryCheckout(checkout, '.git', commit, new Set([METADATA_FILE]));
+    await verifyGitRepositoryCheckout(checkout, '.git', commit, new Set([GIT_CACHE_META_FILE]));
     expect(await fs.readdir(cacheDir)).toHaveLength(1);
   });
 
@@ -147,7 +147,7 @@ describe('the update of an expired registry', { timeout: 30_000 }, () => {
 
     expect(git(checkout, 'rev-parse', 'HEAD')).toBe(first);
     expect(await fs.readFile(join(checkout, 'one.prs'), 'utf-8')).toBe('old');
-    await verifyGitRepositoryCheckout(checkout, '.git', first, new Set([METADATA_FILE]));
+    await verifyGitRepositoryCheckout(checkout, '.git', first, new Set([GIT_CACHE_META_FILE]));
   });
 
   it('gives a reader the files of one commit, also when the swap comes in between', async () => {

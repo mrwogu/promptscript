@@ -95,6 +95,10 @@ jobs:
         if: matrix.node-version == '25.x'
         run: pnpm docs:validate:check
 
+      - name: Diagnostic Codes Drift Check
+        if: matrix.node-version == '25.x'
+        run: pnpm docs:diagnostics:check
+
       - name: Playground Links Drift Check
         if: matrix.node-version == '25.x'
         run: |

@@ -1384,6 +1384,65 @@ command = "echo old # promptscript-generated:owned"
     expect(process.exitCode).toBe(1);
   });
 
+  describe('line endings', () => {
+    const crlf = (text: string): string => text.replaceAll('\n', '\r\n');
+    /** Only the first line ends with CRLF. */
+    const mixed = (text: string): string => {
+      const [first, ...rest] = text.split('\n');
+      return `${first}\r\n${rest.join('\n')}`;
+    };
+    const note = '  (line endings differ: CRLF vs LF)';
+    /** The note and the changed lines, as the pager gets them. */
+    const printed = (): string[] =>
+      mockPagerWrite.mock.calls
+        .map(([line]) => String(line))
+        .filter((line) => /^ {2}(?:[-+] |\(line endings)/.test(line));
+
+    it.each([
+      ['CRLF', crlf(page(marker(OLD)))],
+      ['mixed line endings', mixed(page(marker(OLD)))],
+    ])('should print only the note for a file with %s', async (_name, existing) => {
+      arrange(existing, undefined, page(marker(NEW)));
+
+      await diffCommand({ pager: false });
+
+      expect(printed()).toEqual([note]);
+    });
+
+    it.each([false, true])('should print only the changed line (full: %s)', async (full) => {
+      arrange(crlf(page(marker(OLD))), undefined, page(marker(NEW)).replace('Body', 'Text'));
+
+      await diffCommand({ pager: false, full });
+
+      expect(printed()).toEqual([note, '  - Body.', '  + Text.']);
+    });
+
+    it('should print the note when both sides have CRLF in other places', async () => {
+      arrange(mixed(page(marker(OLD))), undefined, crlf(page(marker(NEW))));
+
+      await diffCommand({ pager: false });
+
+      expect(printed()).toEqual([note]);
+    });
+
+    it('should print no note for another text when both sides have CRLF', async () => {
+      arrange(crlf('a\nb\n'), undefined, crlf('a\nc\n'));
+
+      await diffCommand({ pager: false });
+
+      expect(printed()).toEqual(['  - b', '  + c']);
+    });
+
+    it('should still exit 1 with --check', async () => {
+      arrange(crlf(page(marker(OLD))), undefined, page(marker(NEW)));
+
+      await diffCommand({ pager: false, check: true });
+
+      expect(process.exitCode).toBe(1);
+      process.exitCode = undefined;
+    });
+  });
+
   describe('--check', () => {
     it('should exit 1 and name the missing file', async () => {
       arrange(undefined);

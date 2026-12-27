@@ -28,7 +28,7 @@ import {
   replaceFolder,
   restoreFolder,
 } from './checkout-swap.js';
-import { GitCacheManager, METADATA_FILE } from './git-cache-manager.js';
+import { GitCacheManager, GIT_CACHE_META_FILE } from './git-cache-manager.js';
 import type { RegistryCache } from './registry-cache.js';
 import {
   isHiddenUrl,
@@ -1096,7 +1096,7 @@ export class GitRegistry implements Registry {
     const cachePath = this.cacheManager.getCachePath(this.url, ref);
     const { startedAt, cachedAt } = options.lookup;
     const verify = (folder: string, expected: string): Promise<void> =>
-      verifyGitRepositoryCheckout(folder, '.git', expected, new Set([METADATA_FILE]));
+      verifyGitRepositoryCheckout(folder, '.git', expected, new Set([GIT_CACHE_META_FILE]));
     const isUsable = async (folder: string): Promise<boolean> => {
       const entry = await this.cacheManager.get(this.url, ref, folder);
       if (!entry) return false;
@@ -1340,7 +1340,7 @@ export class GitRegistry implements Registry {
           filter: (path) => !path.endsWith('.lock'),
         });
         // Has the time when the copy was created
-        await fs.copyFile(join(repoPath, METADATA_FILE), join(folder, METADATA_FILE));
+        await fs.copyFile(join(repoPath, GIT_CACHE_META_FILE), join(folder, GIT_CACHE_META_FILE));
         await this.createGit(folder).reset(['--hard', commit]);
       },
     });

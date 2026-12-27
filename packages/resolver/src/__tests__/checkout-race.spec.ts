@@ -7,7 +7,7 @@ import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FileNotFoundError } from '@promptscript/core';
 import { readReplaceable } from '../checkout-swap.js';
-import { GitCacheManager, METADATA_FILE, type CacheMetadata } from '../git-cache-manager.js';
+import { GitCacheManager, GIT_CACHE_META_FILE, type CacheMetadata } from '../git-cache-manager.js';
 import { GitRegistry } from '../git-registry.js';
 
 function git(cwd: string, ...args: string[]): string {
@@ -169,7 +169,7 @@ describe('a cached checkout which another run replaces', { timeout: 30_000 }, ()
       });
     };
     const writtenAt = async (folder: string, time: number): Promise<void> => {
-      const file = join(folder, METADATA_FILE);
+      const file = join(folder, GIT_CACHE_META_FILE);
       const metadata = JSON.parse(await fs.readFile(file, 'utf-8')) as CacheMetadata;
       await fs.writeFile(file, JSON.stringify({ ...metadata, lastUpdated: time }));
     };

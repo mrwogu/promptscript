@@ -15,6 +15,7 @@ vi.mock('../../providers/local-file-provider', () => {
     readFile = vi.fn().mockResolvedValue('from disk');
     fetchConfig = fetchConfig;
     close = vi.fn();
+    isClosed = false;
   }
   return { LocalFileProvider };
 });
