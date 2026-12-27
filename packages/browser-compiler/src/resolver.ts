@@ -93,6 +93,7 @@ import {
 } from '@promptscript/core';
 import { VirtualFileSystem } from './virtual-fs.js';
 import { resolveSkillComposition } from './skill-composition.js';
+import { locateMissingImport } from './unloadable-import.js';
 import type {
   TextContent,
   Block,
@@ -965,7 +966,9 @@ export class BrowserResolver {
     try {
       const parent = await this.resolve(parentPath);
       sources.push(...parent.sources);
-      errors.push(...parent.errors);
+      errors.push(
+        ...locateMissingImport(parent.errors, ast.inherit.path, parentPath, ast.inherit.loc)
+      );
       inheritedProvenance.push(
         ...prefixProvenance(parent.provenance, {
           operation: 'inherit',
@@ -1063,7 +1066,7 @@ export class BrowserResolver {
       try {
         const imported = await this.resolve(importPath);
         sources.push(...imported.sources);
-        errors.push(...imported.errors);
+        errors.push(...locateMissingImport(imported.errors, use.path, importPath, use.loc));
         inheritedProvenance.push(
           ...prefixProvenance(imported.provenance, {
             operation: 'use',
@@ -1197,9 +1200,14 @@ export class BrowserResolver {
           if (subResult.sources.length > 0) {
             sources.push(...subResult.sources);
           }
-          if (subResult.errors.length > 0) {
-            errors.push(...subResult.errors);
-          }
+          const use = inlineUses.find(
+            ({ declaration }) => this.resolveRef(declaration.path, absPath) === subPath
+          )?.declaration;
+          errors.push(
+            ...(use
+              ? locateMissingImport(subResult.errors, use.path, subPath, use.loc)
+              : subResult.errors)
+          );
           if (!subResult.ast) {
             throw new ResolveError(`Failed to resolve sub-skill: ${subPath}`);
           }
