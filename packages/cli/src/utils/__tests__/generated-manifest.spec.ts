@@ -139,6 +139,34 @@ describe('generated files manifest', () => {
     expect(recordedElsewhere(undefined, {})).toEqual([]);
   });
 
+  it('reads paths with a backslash as paths with a slash', async () => {
+    const paths = [
+      '.promptscript\\skills\\alpha\\references\\r.md',
+      '.claude\\CLAUDE.md',
+      '.claude\\old.md',
+    ];
+    // On Windows these are the files in the folders, elsewhere files with such a name
+    const root = await outputRoot(Object.fromEntries(paths.map((path) => [path, 'x'])));
+    const files = Object.fromEntries(paths.map((path) => [path, { sha256: hashContent('x') }]));
+    const sources = {
+      directories: [],
+      read: [join(await realpath(root), '.promptscript/skills/alpha/SKILL.md')],
+      inline: new Set<string>(),
+      from: new Map<string, string>(),
+      written: new Set<string>(),
+    };
+
+    const stale = await findStaleManifestFiles(
+      { version: 1, files },
+      new Set(['.claude/CLAUDE.md']),
+      root,
+      {},
+      sources
+    );
+
+    expect(stale).toEqual({ unchanged: ['.claude\\old.md'], edited: [] });
+  });
+
   it('splits stale files into unchanged and edited ones', async () => {
     const root = await outputRoot({
       'kept.md': 'kept',

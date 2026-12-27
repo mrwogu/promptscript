@@ -237,8 +237,10 @@ export async function readGeneratedManifest(
       return undefined;
     }
     const files: Record<string, GeneratedManifestEntry> = {};
+    const skills = listedSkillFolders(Object.keys(parsed['files']));
     for (const [path, value] of Object.entries(parsed['files'])) {
-      const entry = isInside(path) && !isNeverGenerated(path) ? readEntry(value) : undefined;
+      const isUsable = isInside(path) && !isNeverGenerated(path, skills);
+      const entry = isUsable ? readEntry(value) : undefined;
       if (entry) files[path] = entry;
     }
     const merged = parsed['merged'];
@@ -267,7 +269,7 @@ function readEntry(value: unknown): GeneratedManifestEntry | undefined {
  * the repository, so a path in it must not make PromptScript read elsewhere.
  */
 function isInside(path: string): boolean {
-  const normalized = posix.normalize(path.replaceAll('\\', '/'));
+  const normalized = normalizePath(path);
   return (
     !posix.isAbsolute(normalized) &&
     // A root or a drive, also without a separator as in `C:file`.
@@ -277,17 +279,28 @@ function isInside(path: string): boolean {
   );
 }
 
+/** The path with slashes and without `./`, however a manifest spells it. */
+function normalizePath(path: string): string {
+  return posix.normalize(path.replaceAll('\\', '/'));
+}
+
+/** The folders of the generated skills, which can hold copies of any file. */
+function listedSkillFolders(paths: readonly string[]): string[] {
+  return paths
+    .map((path) => foldCase(normalizePath(path)))
+    .filter((path) => path.endsWith('/skill.md') && !path.startsWith('.promptscript/'))
+    .map((path) => `${posix.dirname(path)}/`);
+}
+
 /**
  * Whether a path can only be a file of Git or a source. A manifest which lists one,
  * by hand or after a bad merge, must not make compile remove it.
  */
-function isNeverGenerated(path: string): boolean {
-  const normalized = foldCase(posix.normalize(path.replaceAll('\\', '/')));
-  return (
-    normalized.split('/').includes('.git') ||
-    normalized.endsWith('.prs') ||
-    CONFIG_FILES.includes(normalized)
-  );
+function isNeverGenerated(path: string, skillFolders: readonly string[]): boolean {
+  const normalized = foldCase(normalizePath(path));
+  if (normalized.split('/').includes('.git')) return true;
+  const isSource = normalized.endsWith('.prs') || CONFIG_FILES.includes(posix.basename(normalized));
+  return isSource && !skillFolders.some((folder) => normalized.startsWith(folder));
 }
 
 /**
@@ -659,8 +672,8 @@ export async function findStaleManifestFiles(
   const isSource = (path: string): boolean =>
     path === config || ownFolded.some((directory) => path.startsWith(directory));
   const candidates = Object.entries(manifest.files)
-    .filter(([path, entry]) => !plannedPaths.has(path) && isInScope(entry, scope))
-    .filter(([path]) => !isSource(foldCase(posix.normalize(path))))
+    .filter(([path, entry]) => !plannedPaths.has(normalizePath(path)) && isInScope(entry, scope))
+    .filter(([path]) => !isSource(foldCase(normalizePath(path))))
     .sort(([a], [b]) => compareCodeUnits(a, b));
   // A CRLF checkout of config.toml is not an edit, the cleanup removes it
   const hashes = await Promise.all(

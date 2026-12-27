@@ -516,8 +516,12 @@ describe('a manifest which lists files that are never generated', () => {
     await write('.promptscript/skills/alpha/references/r.md', 'r\n');
     await write('.git/HEAD', 'ref: refs/heads/main\n');
     await write('other.yaml', config(['claude']));
+    await write('packages/a/promptscript.yaml', config(['claude']));
+    await write('packages/a/.promptscriptrc.yml', config(['claude']));
     const kept = [
       '.git/HEAD',
+      'packages/a/promptscript.yaml',
+      'packages/a/.promptscriptrc.yml',
       '.promptscript/project.prs',
       'promptscript.yaml',
       'other.yaml',
@@ -537,6 +541,24 @@ describe('a manifest which lists files that are never generated', () => {
 
     expect(kept.filter((path) => !existsSync(path))).toEqual([]);
     expect(existsSync('old.md')).toBe(false);
+  });
+
+  it('knows a copy with the name of a source as a generated file', async () => {
+    await createProject(['claude']);
+    const folder = '.promptscript/skills/alpha';
+    const copies = ['examples/a.prs', 'examples/promptscript.yaml'];
+    await write(`${folder}/SKILL.md`, skillFile('one'));
+    await write(`${folder}/references/r.md`, 'r\n');
+    for (const path of copies) await write(`${folder}/${path}`, 'one\n');
+    expect(await compile()).toBeUndefined();
+    for (const path of copies) await write(`${folder}/${path}`, 'two\n');
+
+    await expectSettled();
+
+    for (const path of copies) expect(await read(`.claude/skills/alpha/${path}`)).toBe('two\n');
+    await rm(folder, { recursive: true });
+    expect(await compile()).toBeUndefined();
+    expect(existsSync('.claude/skills/alpha')).toBe(false);
   });
 
   it('leaves them in place when the manifest spells them in another case', async () => {
