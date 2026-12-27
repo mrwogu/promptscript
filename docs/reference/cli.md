@@ -959,6 +959,9 @@ Pull updates from registry. Supports local, HTTP, and Git registries.
 When the registry cannot be read, for example because of a network or access error, the command
 prints that error. `Not found in registry` means that the registry was read and does not have the file.
 
+The command does not write through a symlink at or below `.promptscript/.inherited`, it ends with an
+error then.
+
 ```bash
 prs pull [options]
 ```
