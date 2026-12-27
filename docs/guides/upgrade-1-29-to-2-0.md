@@ -187,6 +187,13 @@ Other changes in the output:
 - Numbers and booleans in `env` are written as text. Before, most files left
   them out.
 - A Claude agent gets the `timeout` of an inline server when it is 1000 or more.
+- `timeoutMs` of a server is now `timeout` in `.mcp.json`, `.factory/mcp.json`
+  and the Gemini CLI and Qwen Code files. It is `timeoutSeconds` for Antigravity
+  and `timeout` in seconds for Roo Code. Claude Code gets no value below 1000.
+  These files are replaced as a whole, so copy your own keys first. A file which
+  the generated files manifest lists and you did not change is replaced without
+  a question. For any other file with different content `prs compile` asks first,
+  and without a terminal it needs `--force`.
 
 ## A Seal Holds for a Local Skill
 

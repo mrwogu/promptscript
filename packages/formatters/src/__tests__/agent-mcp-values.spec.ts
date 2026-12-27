@@ -1,3 +1,4 @@
+import { parse as parseToml } from 'smol-toml';
 import { describe, expect, it } from 'vitest';
 import type { Program, Value } from '@promptscript/core';
 import { ClaudeFormatter } from '../formatters/claude.js';
@@ -156,7 +157,7 @@ describe('the timeout of an inline server in claude', () => {
 
       expect(agent).not.toContain('timeout:');
       expect(timeoutWarnings(warnings)).toEqual([
-        'Agent "worker": MCP server "s" field "timeoutMs" is below 1000, the shortest "timeout" of target "claude", and will be omitted.',
+        'Agent "worker": MCP server "s" field "timeoutMs" is below 1000, the shortest "timeout" of ".claude/agents", and will be omitted.',
       ]);
     }
   );
@@ -350,5 +351,25 @@ describe('references which a target does not expand', () => {
     expect(warnings.filter((m) => m.includes('pass on'))).toEqual([
       'Agent "worker": MCP server "s" env "A" reads a variable which target "github" does not pass on.',
     ]);
+  });
+});
+
+describe('own timeouts of a codex agent', () => {
+  const server = { command: ['run'], timeoutMs: 30_000 };
+
+  it.each([
+    [{ tool_timeout_sec: 5 }, { startup_timeout_sec: 30, tool_timeout_sec: 5 }],
+    [{ startup_timeout_sec: 7 }, { startup_timeout_sec: 7, tool_timeout_sec: 30 }],
+    [
+      { startup_timeout_sec: 7, tool_timeout_sec: 5 },
+      { startup_timeout_sec: 7, tool_timeout_sec: 5 },
+    ],
+  ])('should win over timeoutMs of the server for %j', (own, expected) => {
+    const { agent, files } = format(new CodexFormatter(), { s: own }, { s: server });
+
+    expect(parseToml(agent)).toMatchObject({ mcp_servers: { s: expected } });
+    expect(parseToml(files.get('.codex/config.toml') ?? '')).toMatchObject({
+      mcp_servers: { s: { startup_timeout_sec: 30, tool_timeout_sec: 30 } },
+    });
   });
 });
