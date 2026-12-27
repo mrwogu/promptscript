@@ -5,6 +5,7 @@ import {
   parseSkillMd,
   resolveSkillScripts,
 } from '../skills.js';
+import { realpathSync } from 'node:fs';
 import { chmod, mkdir, writeFile, rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -1171,9 +1172,13 @@ Generated skill content.
     });
 
     it.each([
-      ['a marker', '---\n# promptscript-generated: static\nname: shared\n---\n\nGenerated.\n'],
-      ['the manifest', '---\nname: shared\n---\n\nGenerated.\n'],
-    ])('should read the registry file past a copy known by %s', async (_name, content) => {
+      [
+        'a marker',
+        '---\n# promptscript-generated: static\nname: shared\n---\n\nGenerated.\n',
+        false,
+      ],
+      ['the manifest', '---\nname: shared\n---\n\nGenerated.\n', true],
+    ])('should read the registry file past a copy known by %s', async (_name, content, listed) => {
       const localPath = join(testDir, '.promptscript');
       for (const [directory, text] of [
         [join(testDir, '.agents', 'skills', 'shared'), content],
@@ -1190,7 +1195,9 @@ Generated skill content.
         localPath,
         {
           universalDir: '.agents',
-          isGeneratedCopy: (path) => path.startsWith(join(testDir, '.agents')),
+          // Universal skills are reported by their real path, and macOS links the temp folder.
+          isGeneratedCopy: (path) =>
+            listed && path.startsWith(join(realpathSync(testDir), '.agents')),
         }
       );
 

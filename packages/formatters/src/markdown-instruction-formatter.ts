@@ -15,6 +15,7 @@ import {
   findMcpServersBlock,
   extractMcpServers,
   serializeMcpServersToJsonString,
+  MCP_ENV_REFERENCES,
   serializeMcpServersToToml,
 } from './mcp-helpers.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
@@ -465,7 +466,9 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
 
     return {
       path: this.config.mcpConfigPath,
-      content: serializeMcpServersToJsonString(servers),
+      content: serializeMcpServersToJsonString(servers, {
+        envReference: MCP_ENV_REFERENCES[this.name],
+      }),
     };
   }
 

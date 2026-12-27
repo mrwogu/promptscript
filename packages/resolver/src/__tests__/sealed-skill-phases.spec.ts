@@ -47,7 +47,14 @@ describe('phases in a sealed skill with a SKILL.md', () => {
       await writeFile(join(dir, name), meta + text);
     }
     const localPath = join(dir, '.promptscript');
-    const resolver = new Resolver({ registryPath: dir, projectRoot: dir, localPath });
+    // The parents are files of a library, because a project can change its own seals
+    const referenceRoots = { library: ['root.prs', 'base.prs'].map((name) => join(dir, name)) };
+    const resolver = new Resolver({
+      registryPath: dir,
+      projectRoot: dir,
+      localPath,
+      referenceRoots,
+    });
     try {
       const { canonicalAst, errors } = await resolver.resolve(join(dir, 'project.prs'));
       return errors[0]?.message ?? blockEntry(canonicalAst ?? undefined, 'skills', 's');
@@ -141,7 +148,7 @@ describe('phases in a sealed skill with a SKILL.md', () => {
       [below, above].flatMap((place) => [LOCAL, REGISTRY].map((path) => ({ syntax, place, path })))
     )
   )(
-    'should still accept only a file which lists the tool of a phase below the seal: $syntax, $path, $place.name',
+    'should report a phase of the library below its seal, unless its own file lists the tool: $syntax, $path, $place.name',
     async ({ syntax, place, path }) => {
       const files = {
         'root.prs': '@skills { s: { description: "d" sealed: ["allowedTools"] } }\n',
@@ -154,8 +161,9 @@ describe('phases in a sealed skill with a SKILL.md', () => {
       expect(await resolve({ ...files, [path]: skillMd('n') }, syntax)).toContain(error);
       expect(await resolve({ ...files, [path]: skillMd('n', 'Bash') }, syntax)).toContain(error);
       const found = await resolve({ ...files, [path]: skillMd('n', 'Read') }, syntax);
-      expect(found).toBeTypeOf('object');
-      expect(printed(found as Record<string, Value>, NAMES.allowedTools)).toEqual(['Read']);
+      // The library is resolved without the files of the project
+      if (path === LOCAL) expect(found).toContain(error);
+      else expect(printed(found as Record<string, Value>, NAMES.allowedTools)).toEqual(['Read']);
     }
   );
 
@@ -172,6 +180,22 @@ describe('phases in a sealed skill with a SKILL.md', () => {
           phase === 'p' ? /^n\n\n[^]*PHASE/ : /^n\n\n[^]*OTHER/
         );
       }
+    }
+  );
+
+  it.each(['1.4.0', '1.7.0'])(
+    'should refuse a tool of a phase above the @inherit which an own parent seals: %s',
+    async (syntax) => {
+      const found = await resolve(
+        {
+          'own.prs':
+            '@skills { s: { description: "d" content: "c" allowedTools: ["A"] sealed: ["allowedTools"] } }\n',
+          'project.prs': `${block('description: "d"')}@inherit ./own\n`,
+        },
+        syntax
+      );
+
+      expect(found).toContain(`Cannot change sealed property 'allowedTools' on skill "s"`);
     }
   );
 
@@ -209,6 +233,17 @@ describe('phases in a sealed skill with a SKILL.md', () => {
       );
     }
   );
+
+  it('should not report a change of what the own parent of the project seals', async () => {
+    const files = {
+      'own.prs': block('description: "d" content: "c" sealed: true'),
+      'project.prs': `${block('')}@inherit ./own\n`,
+    };
+
+    for (const { file } of FILES) {
+      expect(await resolve({ ...files, [LOCAL]: file }, '1.7.0')).toBeTypeOf('object');
+    }
+  });
 
   it('should know who seals a skill which an @override writes again', async () => {
     const again = 'description: "d" content: "c" allowedTools: ["Read"] sealed: ["allowedTools"]';

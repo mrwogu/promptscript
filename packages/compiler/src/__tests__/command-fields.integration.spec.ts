@@ -78,7 +78,7 @@ describe('text in TOML files', () => {
     );
 
     expect(parseToml(read('.openhands/mcp_config.toml'))).toMatchObject({
-      mcp_servers: { s: { command: ['run', text], env: { KEY: text } } },
+      mcp_servers: { s: { command: 'run', args: [text], env: { KEY: text } } },
     });
   });
 });
@@ -296,7 +296,16 @@ describe('unquoted fields in frontmatter', () => {
   });
 });
 
-describe('MCP servers and handoffs of github files', () => {
+describe('fields of github files', () => {
+  it.each(["it's", 'it\'s "x"', 'one\ntwo'])('keeps the tool %j of a prompt file', async (tool) => {
+    const read = await compile(
+      'github',
+      `@shortcuts { "/ask": { prompt: true description: "D" tools: ["Read", ${quoted(tool)}] content: "Ask." } }`
+    );
+
+    expectFrontmatter(read('.github/prompts/ask.prompt.md'), { tools: ['read', tool] });
+  });
+
   it('keeps the values of the servers strings', async () => {
     const read = await compile(
       'github',

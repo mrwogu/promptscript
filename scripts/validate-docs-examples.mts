@@ -1077,7 +1077,10 @@ async function main(): Promise<void> {
   console.log('');
 
   // Find all markdown files
-  const files = findMarkdownFiles(docsDir);
+  // The examples of the diagnostic codes page are wrong on purpose. A spec of the
+  // cli package compiles them and expects their codes.
+  const diagnosticsPage = join(docsDir, 'reference', 'diagnostics.md');
+  const files = findMarkdownFiles(docsDir).filter((file) => file !== diagnosticsPage);
   files.push(join(rootDir, 'README.md'));
 
   const allErrors: ValidationError[] = [];
