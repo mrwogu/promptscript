@@ -51,6 +51,13 @@ async function isReplacedByOther(
   }
 }
 
+function unsettledError(folder: string, last: PromiseSettledResult<unknown>): Error {
+  return new Error(
+    `The cached repository is missing, or other commands replace it: ${folder}. Try again.`,
+    last.status === 'rejected' ? { cause: last.reason } : undefined
+  );
+}
+
 /**
  * Read from a folder which another run can replace at any time. During the swap there is no
  * folder, and after it the replaced one is deleted. So an answer, also an error, counts only
@@ -59,7 +66,7 @@ async function isReplacedByOther(
  * @param locate - Makes sure that the folder is there, and returns its path
  * @param read - Reads from the folder
  * @param mustSettle - Fail when the folder is missing or replaced at the last try too, for an
- *   answer which is wrong for another folder. Else the last answer counts.
+ *   answer or an error which is wrong for another folder. Else the last one counts.
  */
 export async function readReplaceable<T>(
   locate: () => Promise<string>,
@@ -69,22 +76,14 @@ export async function readReplaceable<T>(
   for (let attempt = 1; ; attempt++) {
     const folder = await locate();
     const before = await folderIdentity(folder);
-    const isSettled = async (): Promise<boolean> =>
-      before !== undefined && (await folderIdentity(folder)) === before;
+    const [last] = await Promise.allSettled([Promise.resolve(folder).then(read)]);
+    const isSettled = before !== undefined && (await folderIdentity(folder)) === before;
     const isLast = attempt === READ_ATTEMPTS;
-    let answer: T;
-    try {
-      answer = await read(folder);
-    } catch (error) {
-      if (isLast || (await isSettled())) throw error;
-      continue;
+    if (isSettled || (isLast && !mustSettle)) {
+      if (last.status === 'rejected') throw last.reason;
+      return last.value;
     }
-    if ((isLast && !mustSettle) || (await isSettled())) return answer;
-    if (isLast) {
-      throw new Error(
-        `The cached repository is missing, or other commands replace it: ${folder}. Try again.`
-      );
-    }
+    if (isLast) throw unsettledError(folder, last);
   }
 }
 
