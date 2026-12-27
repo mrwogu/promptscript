@@ -2560,7 +2560,7 @@ description: Project Rules
 @restrictions {
   - "Never generate harmful, illegal, or unethical content"
   - "Never pretend to have capabilities you don't have"
-  - "Always clarify when unsure rather than guessing"
+  - "Never guess when unsure, ask instead"
 }
 `,"@core/quality.prs":`@meta {
   id: "@core/quality"
