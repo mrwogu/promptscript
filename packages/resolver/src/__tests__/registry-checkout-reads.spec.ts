@@ -114,9 +114,9 @@ describe('a registry checkout: reads only files of the registry', () => {
   });
 
   it.each([
-    ['names the Git folder', '.git/notes.md'],
-    ['goes through a linked folder', 'meta/notes.md'],
-  ])('should refuse a skill reference which %s', async (_name, reference) => {
+    ['names the Git folder', '.git/notes.md', 'the .git folder is not allowed'],
+    ['goes through a linked folder', 'meta/notes.md', 'escapes skill directory'],
+  ])('should refuse a skill reference which %s', async (_name, reference, message) => {
     write(checkout, {
       'one/SKILL.md': skill('one', `references:\n  - ${reference}\n`),
       'one/.git/notes.md': KEPT,
@@ -125,7 +125,7 @@ describe('a registry checkout: reads only files of the registry', () => {
 
     const { errors, output } = await resolve('@use @acme/one/SKILL.md');
 
-    expect(errors).toContain('escapes skill directory');
+    expect(errors).toContain(message);
     expect(output).not.toContain(KEPT);
   });
 

@@ -15,6 +15,8 @@ import type {
 } from '@promptscript/core';
 import { ResolveError, SYNTAX_FEATURES } from '@promptscript/core';
 
+vi.mock('../skill-composition.js', { spy: true });
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
@@ -378,13 +380,26 @@ describe('skill composition resolver', () => {
             value: Program,
             path: string,
             sourceFiles: string[],
+            dependencies: Set<string>,
             resolveErrors: Array<Error>,
+            context: object,
             provenanceEvents: ProvenanceEvent[]
           ) => Promise<Program>;
         }
       ).resolveComposition.bind(resolver);
 
-      const result = await resolveComposition(ast, '/project/parent.prs', sources, errors, events);
+      // Only the provenance is read here, from blocks as they are built above
+      vi.mocked(resolveSkillComposition).mockImplementationOnce(async (program) => program);
+
+      const result = await resolveComposition(
+        ast,
+        '/project/parent.prs',
+        sources,
+        new Set(),
+        errors,
+        {},
+        events
+      );
 
       expect(result).toBe(ast);
       expect(errors).toEqual([]);

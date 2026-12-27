@@ -4,8 +4,11 @@ import {
   createBlockBody,
   createNativeAgentNameMap,
   createValueNode,
+  filterImportedSkills,
+  findSkills,
   resolveUseImport,
   type Block,
+  type MixedContent,
   type Program,
   type UseDeclaration,
   type Value,
@@ -13,11 +16,18 @@ import {
 
 const LOC = { file: 'import.prs', line: 1, column: 1, offset: 0 };
 
-function block(name: string, properties: Record<string, Value>): Block {
+function block(name: string, properties: Record<string, Value>, text?: string): Block {
   return {
     type: 'Block',
     name,
-    content: { type: 'ObjectContent', properties, loc: LOC },
+    content: text
+      ? {
+          type: 'MixedContent',
+          text: { type: 'TextContent', value: text, loc: LOC },
+          properties,
+          loc: LOC,
+        }
+      : { type: 'ObjectContent', properties, loc: LOC },
     loc: LOC,
   };
 }
@@ -118,6 +128,21 @@ describe('block import', () => {
     expect(() =>
       resolveUseImport(target, use(), program([block('skills', { review: { content: 'Local' } })]))
     ).not.toThrow();
+  });
+
+  it.each([
+    ['the local block', 'Notes', undefined],
+    ['the imported block', undefined, 'Notes'],
+    ['both blocks', 'Notes', 'Notes'],
+  ])('compares the skills with a text in %s', (_name, local, other) => {
+    const target = program([block('skills', { review: { content: 'Local' } }, local)]);
+    const source = (content: string): Program =>
+      program([block('skills', { review: { content } }, other)]);
+
+    expect(() => resolveUseImport(target, use(), source('Imported'))).toThrow(
+      /Duplicate skill name/
+    );
+    expect(() => resolveUseImport(target, use(), source('Local'))).not.toThrow();
   });
 
   it('rejects conflicting prompt entries but permits identical ones', () => {
@@ -429,5 +454,67 @@ describe('block import', () => {
     );
 
     expect(result.blocks).toEqual([block('standards', { testing: true })]);
+  });
+});
+
+describe('imported @skills block with a text beside its skills', () => {
+  const skills = { a: { description: 'A' }, b: { description: 'B' } };
+
+  it.each([
+    ['without a text', undefined],
+    ['with a text', 'Free note'],
+  ])('finds the skills %s', (_name, text) => {
+    const source = program([block('skills', skills, text)]);
+
+    const found = findSkills(source);
+
+    expect(found?.block).toBe(source.blocks[0]);
+    expect(found?.content.properties).toEqual(skills);
+  });
+
+  it('finds no skills without a @skills block or in a text only one', () => {
+    const textOnly: Block = {
+      type: 'Block',
+      name: 'skills',
+      content: { type: 'TextContent', value: 'Note', loc: LOC },
+      loc: LOC,
+    };
+
+    expect(findSkills(program([]))).toBeUndefined();
+    expect(findSkills(program([textOnly]))).toBeUndefined();
+  });
+
+  it.each([
+    ['includes', { includes: ['a'] }, ['a']],
+    ['excludes', { excludes: ['a'] }, ['b']],
+  ])('applies %s and keeps the text and the other blocks', (_name, filter, expected) => {
+    const source = program([block('skills', skills, 'Free note'), block('standards', {})]);
+
+    const result = filterImportedSkills(source, filter);
+
+    const content = result.blocks[0]!.content as MixedContent;
+    expect(content.type).toBe('MixedContent');
+    expect(Object.keys(content.properties)).toEqual(expected);
+    expect(content.text?.value).toBe('Free note');
+    expect(result.blocks[1]).toBe(source.blocks[1]);
+    expect(Object.keys(findSkills(source)!.content.properties)).toEqual(['a', 'b']);
+  });
+
+  it('returns the same program when the filter removes nothing', () => {
+    const source = program([block('skills', skills, 'Free note')]);
+
+    expect(filterImportedSkills(source, {})).toBe(source);
+    expect(filterImportedSkills(source, { includes: ['a', 'b'] })).toBe(source);
+  });
+
+  it('writes the output directory of `into` on each skill', () => {
+    const source = program([block('skills', skills, 'Free note')]);
+
+    const result = resolveUseImport(program([]), use({ outputDir: 'packages/one' }), source);
+
+    expect(findSkills(result)?.content.properties).toEqual({
+      a: { description: 'A', __outputDir: 'packages/one' },
+      b: { description: 'B', __outputDir: 'packages/one' },
+    });
   });
 });

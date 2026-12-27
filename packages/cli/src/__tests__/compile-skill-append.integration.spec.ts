@@ -103,9 +103,9 @@ describe('a skill with an appended text', () => {
   });
 
   it.each([
-    ['once for one SKILL.md', ['base/']],
-    ['for each of two SKILL.md files', ['base/', '']],
-  ])('warns about another description of an inherited project %s', async (_name, projects) => {
+    ['with one SKILL.md', ['base/']],
+    ['with two SKILL.md files, for the one which is used', ['base/', '']],
+  ])('warns once about another description of an inherited project %s', async (_name, projects) => {
     await createProject('claude');
     const file = (description: string): string => SOURCE.replace('Alpha skill', description);
     for (const project of projects) await write(project + LOCAL, file(`Alpha of ${project}`));
@@ -127,8 +127,7 @@ describe('a skill with an appended text', () => {
 
     const printed = [...warn.mock.calls, ...log.mock.calls].join('\n');
     const warned = [...printed.matchAll(/differs from (.+?SKILL\.md)/g)].map((match) => match[1]);
-    expect(warned).toEqual(
-      projects.map((project) => expect.stringContaining(project + LOCAL) as string)
-    );
+    const used = `${process.cwd()}/${projects.at(-1)}${LOCAL}`;
+    expect(warned).toEqual([expect.stringContaining(used)]);
   });
 });
