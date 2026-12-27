@@ -155,19 +155,19 @@ export interface TargetConfig {
 
   /**
    * Codex: maximum number of parallel agent threads.
-   * Positive integer. Maps to Codex config, never to AGENTS.md.
+   * Positive integer. Written as `[agents] max_threads` to `.codex/config.toml`.
    */
   maxThreads?: number;
 
   /**
    * Codex: maximum nesting depth for agent delegation.
-   * Positive integer. Maps to Codex config, never to AGENTS.md.
+   * Positive integer. Written as `[agents] max_depth` to `.codex/config.toml`.
    */
   maxDepth?: number;
 
   /**
-   * Codex: override the agents file name for scoped build profiles.
-   * Defaults to `AGENTS.md`. Use `AGENTS.override.md` only for scoped builds.
+   * Codex has no setting for this, so it is not written and `prs compile` warns.
+   * Set `output` to write `AGENTS.override.md`.
    */
   agentsFile?: string;
 
@@ -607,9 +607,10 @@ export interface PromptScriptConfig {
      * Write a manifest of generated files (`.promptscript-generated.json`) in
      * the output directory. The next compile removes files that are listed in
      * the old manifest but no longer generated, when they were not edited
-     * since. `prs compile --check` also reports them. Always on when
-     * `markers` is `none`.
-     * @default false
+     * since, and `prs compile --check` also reports them. Commit the file.
+     * Always on when `markers` is `none`.
+     *
+     * @default true
      */
     manifest?: boolean;
   };

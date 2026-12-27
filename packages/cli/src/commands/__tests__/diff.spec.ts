@@ -86,6 +86,8 @@ vi.mock('../../output/console.js', () => ({
 vi.mock('../../config/loader.js', () => ({
   loadConfig: mockLoadConfig,
   loadEffectiveConfig: mockLoadConfig,
+  findConfigFile: () => null,
+  CONFIG_FILES: ['promptscript.yaml'],
 }));
 
 vi.mock('../../utils/registry-resolver.js', () => ({
@@ -111,7 +113,11 @@ vi.mock('node:fs', () => ({
 }));
 
 vi.mock('node:fs/promises', () => ({
-  readFile: mockReadFile,
+  // These projects have no generated files manifest on disk
+  readFile: (...args: unknown[]) =>
+    String(args[0]).endsWith('.promptscript-generated.json')
+      ? Promise.reject(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }))
+      : mockReadFile(...args),
   lstat: mockLstat,
 }));
 
@@ -665,7 +671,9 @@ command = "echo old # promptscript-generated:owned"
       success: true,
       errors: [],
       warnings: [],
-      outputs: new Map([['codex', { path: '.codex/config.toml', content: 'max_threads = 8\n' }]]),
+      outputs: new Map([
+        ['codex', { path: '.codex/config.toml', content: '[agents]\nmax_threads = 8\n' }],
+      ]),
     });
     mockReadFile.mockResolvedValue(existingContent);
 
