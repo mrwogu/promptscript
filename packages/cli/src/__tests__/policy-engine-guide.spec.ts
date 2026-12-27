@@ -89,7 +89,7 @@ describe('the policy engine guide', () => {
       .map((line) => /^ {2}[✗⚠] (.*)$/u.exec(line)?.[1])
       .filter((line): line is string => line !== undefined);
     expect(shown).toEqual([
-      ...result.errors.map((error) => error.message),
+      ...result.errors.map((error) => `${error.code}: ${error.message}`),
       ...result.warnings.map((warning) => `${warning.ruleId}: ${warning.message}`),
     ]);
   });

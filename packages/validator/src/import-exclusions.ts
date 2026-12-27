@@ -1,12 +1,15 @@
-import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { TEXT_PARTS, textPartSpans, textPieces } from '@promptscript/core';
-import type {
-  Lockfile,
-  SourceLocation,
-  TextPart,
-  TextPiece,
-  ValidationExclude,
+import {
+  type EqualSkillCopies,
+  TEXT_PARTS,
+  textPartSpans,
+  textPieces,
+  type Lockfile,
+  type SourceLocation,
+  type TextPart,
+  type TextPiece,
+  type ValidationExclude,
 } from '@promptscript/core';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { ImportRoot, ValidatorConfig } from './types.js';
 
 /**
@@ -204,14 +207,56 @@ export function reportableMatches(
   rule: { name: string; id: string },
   text: string,
   loc: SourceLocation,
-  config: ValidatorConfig
+  config: ValidatorConfig,
+  copies?: readonly EqualSkillCopies[]
 ): MatchFilter | undefined {
-  return uncoveredMatches(text, loc, (at) => isRuleExcludedForLocation(rule, at, config));
+  return uncoveredMatches(text, loc, (at) => isRuleExcludedForLocation(rule, at, config), copies);
+}
+
+/**
+ * The places of the definitions which are equal to the one that holds a location. A file which
+ * no record lists holds no text of an equal definition, so only its own excludes apply.
+ */
+function otherPlaces(
+  loc: SourceLocation,
+  copies: readonly EqualSkillCopies[] = []
+): SourceLocation[] {
+  return copies.filter((group) => group.files.includes(loc.file)).flatMap((group) => group.places);
+}
+
+/**
+ * Where to report a match: at `loc`, or, when its file is covered, at an equal definition
+ * which is not.
+ *
+ * @internal
+ */
+export function openPlace(
+  loc: SourceLocation,
+  isCovered: (at: SourceLocation) => boolean,
+  copies: readonly EqualSkillCopies[] | undefined
+): SourceLocation {
+  if (!isCovered(loc)) return loc;
+  return otherPlaces(loc, copies).find((place) => !isCovered(place)) ?? loc;
+}
+
+/**
+ * `openPlace` for the excludes of a rule.
+ *
+ * @internal
+ */
+export function reportedPlace(
+  rule: { name: string; id: string },
+  loc: SourceLocation,
+  config: ValidatorConfig,
+  copies: readonly EqualSkillCopies[] | undefined
+): SourceLocation {
+  return openPlace(loc, (at) => isRuleExcludedForLocation(rule, at, config), copies);
 }
 
 /**
  * Which matches of a text are outside the files which `isCovered` names, or `undefined` when
- * all of the text is in them.
+ * all of the text is in them. A text of an equal definition is in them only when every file
+ * which defines it is.
  *
  * Each part of a joined text is checked against its own file. A location in a file which has
  * no part holds text of another file, so such a part is covered only when both files are.
@@ -222,26 +267,71 @@ export function reportableMatches(
 export function uncoveredMatches(
   text: string,
   loc: SourceLocation,
-  isCovered: (at: SourceLocation) => boolean
+  isInFiles: (at: SourceLocation) => boolean,
+  copies?: readonly EqualSkillCopies[]
 ): MatchFilter | undefined {
+  const isCovered = (at: SourceLocation): boolean =>
+    isInFiles(at) && otherPlaces(at, copies).every(isInFiles);
   const excluded = isCovered(loc);
   const parts = loc[TEXT_PARTS];
   if (!parts) return excluded ? undefined : EVERY_MATCH;
 
   const held = !parts.some((part) => part.loc.file === loc.file);
   const isPieceCovered = (at: SourceLocation): boolean => isCovered(at) && (!held || excluded);
-  const pieces = [...textPartSpans(parts, text)].map(({ part, start, end }) => ({
-    start,
-    end,
-    inner: placedPieces(part, start, end),
-  }));
+  // The ranges of copies are certain only while the text is made of the parts alone
+  const spans = [...textPartSpans(parts, text)];
+  let isCertain =
+    parts.some((part) => part.copies) &&
+    spans.length === parts.filter((part) => part.text.trim() !== '').length;
+  const pieces: { start: number; end: number; inner: CheckedPiece[] }[] = [];
+  for (const { part, from, start, end } of spans) {
+    isCertain &&= text.slice(from, start).trim() === '';
+    const inner = part.copies
+      ? copyPieces(part, start, end, (at) => isCertain && isCovered(at))
+      : placedPieces(part, start, end).map((piece) => ({
+          ...piece,
+          covered: isPieceCovered(piece.loc),
+        }));
+    pieces.push({ start, end, inner });
+  }
   const all = pieces.flatMap((span) => span.inner);
-  const covered = all.map((piece) => isPieceCovered(piece.loc));
-  if (!covered.includes(true)) return EVERY_MATCH;
-  if (excluded && !covered.includes(false)) return undefined;
+  const uncovered = all.filter((piece) => !piece.covered);
+  if (!excluded && uncovered.length === all.length) return EVERY_MATCH;
+  if (excluded && uncovered.length === 0) return undefined;
 
-  const uncovered = all.filter((_piece, index) => !covered[index]);
   return filterRanges(text, reportableRanges(text, pieces, uncovered, excluded), excluded);
+}
+
+interface CheckedPiece extends TextRange {
+  covered: boolean;
+}
+
+/**
+ * The pieces of a part which repeats values held elsewhere, such as the frontmatter of a skill.
+ * A repeated value is covered when the place which holds it is, because it is checked there. All
+ * other text of such a part, such as the name of a new field, is not covered.
+ */
+function copyPieces(
+  part: TextPart,
+  start: number,
+  end: number,
+  isCovered: (at: SourceLocation) => boolean
+): CheckedPiece[] {
+  const shift = start - (part.text.length - part.text.trimStart().length);
+  const pieces: CheckedPiece[] = [];
+  let position = start;
+  for (const copy of part.copies ?? []) {
+    if (!isCovered(copy.loc)) continue;
+    const from = copy.at + shift;
+    const to = from + copy.length;
+    pieces.push(
+      { start: position, end: from, covered: false },
+      { start: from, end: to, covered: true }
+    );
+    position = to;
+  }
+  pieces.push({ start: position, end, covered: false });
+  return pieces.filter((piece) => piece.start < piece.end);
 }
 
 /** The pieces of a part, at their positions in the joined text where it stands. */

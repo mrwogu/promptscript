@@ -145,17 +145,24 @@ describe('statements of a registry file', () => {
       expect(printed(result)).not.toContain('changed');
     });
 
-    it('should refuse a parent of the registry file which changes it', async () => {
-      await seed(ACME, {
-        'base.prs': sealed,
-        'parent.prs': sealed.replace('kept', 'changed').replace(' sealed: ["content"]', ''),
-        'all.prs': `${META}\n@use ./base\n@inherit ./parent`,
-      });
+    it.each([
+      ['refuse', 'another repository', '@other/base', /seal/i],
+      ['accept', 'its own repository', './base', /^$/],
+    ])(
+      'should %s a parent of the registry file which changes a seal of %s',
+      async (_expected, _owner, base, expected) => {
+        await seed(OTHER, { 'base.prs': sealed });
+        await seed(ACME, {
+          'base.prs': sealed,
+          'parent.prs': sealed.replace('kept', 'changed').replace(' sealed: ["content"]', ''),
+          'all.prs': `${META}\n@use ${base}\n@inherit ./parent`,
+        });
 
-      const result = await resolve('@use @acme/all');
+        const result = await resolve('@use @acme/all');
 
-      expect(messages(result)).toMatch(/seal/i);
-    });
+        expect(messages(result)).toMatch(expected);
+      }
+    );
   });
 
   describe('with a sealed skill which has phases', () => {
@@ -193,20 +200,30 @@ describe('statements of a registry file', () => {
     ];
 
     describe.each(parents)('with a seal of %s', (_name, parent) => {
-      it.each(skillFiles)('should be like for a local file: %j', async (file, refused) => {
-        const files = Object.fromEntries(
-          Object.entries(parent).map(([name, text]) => [name, `${meta}\n${text}`])
-        );
-        await seed(ACME, { ...files, 'p.prs': phase });
-        write(project, { ...files, 'p.prs': phase, 'skills/s/SKILL.md': file });
-        const outcome = (base: string): Promise<string> =>
-          resolve(`${block('')}\n@inherit ${base}`, {}, meta).then(messages, String);
+      it.each(skillFiles)(
+        'should be like for a file of the registry folder: %j',
+        async (file, refused) => {
+          const files = Object.fromEntries(
+            Object.entries(parent).map(([name, text]) => [name, `${meta}\n${text}`])
+          );
+          const checkout = await seed(ACME, { ...files, 'p.prs': phase });
+          write(join(project, 'registry/co'), { ...files, 'p.prs': phase });
+          write(project, { 'p.prs': phase, 'skills/s/SKILL.md': file });
+          // The project adds the phase which the import has. Each sealing file is in another folder.
+          const outcome = async (base: string, path: string, folder: string): Promise<string> => {
+            const source = `${block('').replace('./p', path)}\n@inherit ${base}`;
+            const text = await resolve(source, {}, meta).then(messages, String);
+            return text.replaceAll(`${folder}/`, '');
+          };
 
-        const imported = await outcome('@acme/base');
+          const imported = await outcome('@acme/base', './p', checkout);
 
-        expect(imported).toBe(await outcome('./base'));
-        expect(imported.includes('Cannot change sealed property')).toBe(refused);
-      });
+          expect(imported).toBe(
+            await outcome('./registry/co/base', './registry/co/p', 'registry/co')
+          );
+          expect(imported.includes('Cannot change sealed property')).toBe(refused);
+        }
+      );
     });
 
     it('should compose the inline @use which an @extend of the file adds', async () => {
@@ -584,6 +601,43 @@ describe('statements of a registry file', () => {
       expect(context(result)).toEqual(expected);
     });
 
+    it('should take the deepest alias root of the same repository', async () => {
+      await seed(ACME, {
+        'pkg/prs/react.prs': `${META}\n@use @core/base`,
+        'pkg/prs/@core/base.prs': `${META}\n@context { core: "DEEPEST" }`,
+      });
+
+      const result = await resolve('@use @deep/react', {
+        registries: {
+          '@top': { url: ACME, root: 'pkg' },
+          '@deep': { url: ACME, root: './pkg/prs' },
+          '@also': { url: ACME, root: 'pkg' },
+          '@else': { url: OTHER, root: 'pkg/prs' },
+          '@plain': OTHER,
+        },
+      });
+
+      expect(context(result)).toEqual({ core: 'DEEPEST' });
+    });
+
+    it('should be read from the repository root without any alias', async () => {
+      await seed(ACME, { 'standards.prs': `${META}\n@use @core/base`, '@core/base.prs': core });
+
+      const result = await resolve('@use github.com/acme/standards/standards', {
+        registries: undefined,
+      });
+
+      expect(context(result)).toEqual({ core: '1' });
+    });
+
+    it('should refuse a path which is no repository URL', async () => {
+      await seed(ACME, { 'standards.prs': `${META}\n@use github.com/acme` });
+
+      const result = await resolve('@use @acme/standards');
+
+      expect(messages(result)).toContain('from a registry file');
+    });
+
     it('should prefer the alias of the project', async () => {
       await seed(ACME, {
         'standards.prs': `${META}\n@use @other/base`,
@@ -692,6 +746,89 @@ describe('statements of a registry file', () => {
 
     expect(messages(result)).toContain('outside the repository');
     expect(printed(result)).not.toContain('PROJECT');
+  });
+
+  describe('an inline @use of a registry import', () => {
+    const phase = `${META}\n@skills { phase: { description: "p" content: """PHASE-BODY""" } }`;
+    const skill = (use: string): string =>
+      `@skills { s: { description: "d" content: """MAIN""" }\n@use ${use} }`;
+
+    it.each([
+      ['an alias', '@other/phase'],
+      ['a URL', 'github.com/other/rules/phase'],
+      ['a URL with a version', 'github.com/other/rules/phase@latest'],
+    ])('should read the sub-skill through %s', async (_name, use) => {
+      await seed(OTHER, { 'phase.prs': phase });
+
+      const result = await resolve(skill(use));
+
+      expect(result.errors).toEqual([]);
+      expect(printed(result)).toContain('composed-from: phase.prs');
+      expect(printed(result)).toContain('PHASE-BODY');
+    });
+
+    it('should read the root of a repository', async () => {
+      await seed(OTHER, {
+        'SKILL.md': '---\nname: rooted\ndescription: d\n---\nROOT-BODY\n',
+      });
+
+      const result = await resolve(skill('github.com/other/rules'));
+
+      expect(printed(result)).toContain('composed-from: rules.prs');
+    });
+
+    it('should tell the root of a repository from a file with its name', async () => {
+      await seed(ACME, {
+        'SKILL.md': '---\nname: rooted\ndescription: d\n---\nROOT-BODY\n',
+        'standards.prs': `${META}\n${skill('./co/w')}`,
+        'co/w.prs': `${META}\n${skill('github.com/acme/standards')}`,
+      });
+
+      const result = await resolve('@use @acme/standards');
+
+      expect(result.errors).toEqual([]);
+      expect(printed(result)).toContain('composed-from: standards.prs');
+      expect(printed(result)).toContain('ROOT-BODY');
+    });
+
+    it('should read it from a registry file', async () => {
+      await seed(ACME, { 'standards.prs': `${META}\n${skill('@other/phase')}` });
+      await seed(OTHER, { 'phase.prs': phase });
+
+      const result = await resolve('@use @acme/standards');
+
+      expect(result.errors).toEqual([]);
+      expect(printed(result)).toContain('PHASE-BODY');
+    });
+
+    it('should need the pin of the lockfile', async () => {
+      const result = await resolve(skill('@other/phase'), { readOnly: false });
+
+      expect(messages(result)).toContain('not pinned by the lockfile');
+    });
+
+    it('should fail on a cycle between registry files', async () => {
+      await seed(ACME, { 'phase.prs': `${META}\n${skill('@other/phase')}` });
+      await seed(OTHER, { 'phase.prs': `${META}\n${skill('@acme/phase')}` });
+
+      const attempt = await resolve(skill('@acme/phase')).then(messages, String);
+
+      expect(attempt).toMatch(/[Cc]ircular/);
+      expect(attempt).not.toContain('__registry__');
+    });
+
+    it('should count in the depth of the composition', async () => {
+      await seed(ACME, {
+        'one.prs': `${META}\n${skill('./two')}`,
+        'two.prs': `${META}\n${skill('./three')}`,
+        'three.prs': `${META}\n${skill('./four')}`,
+        'four.prs': phase,
+      });
+
+      const result = await resolve(skill('@acme/one'));
+
+      expect(messages(result)).toContain('depth');
+    });
   });
 
   it.each([

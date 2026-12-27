@@ -417,9 +417,11 @@ export function uniqueConcat<T>(base: readonly T[], incoming: readonly T[]): T[]
 }
 
 /**
- * Deduplicate an array while preserving order.
+ * Deduplicate an array while preserving order. The first of equal elements stays, not copied.
+ *
+ * @internal Shared by the merges, not part of the API.
  */
-function deduplicateArray<T>(arr: readonly T[]): T[] {
+export function deduplicateArray<T>(arr: readonly T[]): T[] {
   const seen = new Set<string>();
   const result: T[] = [];
 
