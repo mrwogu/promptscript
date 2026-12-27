@@ -561,7 +561,7 @@ export class CursorFormatter extends BaseFormatter {
   /**
    * Extract glob patterns from @guards block.
    *
-   * Glob patterns are categorized using the shared {@link GlobCategorizer}
+   * Glob patterns are categorized using the shared `GlobCategorizer`
    * which matches globs to `@standards` entries via extension/keyword hints.
    * Only globs that match an existing `@standards` key produce output files.
    */
