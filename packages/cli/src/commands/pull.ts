@@ -1,5 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, lstatSync } from 'node:fs';
 import { resolve, dirname, relative } from 'node:path';
 import { assertVersionPlace, splitImportVersion } from '@promptscript/core';
 import type { PullOptions } from '../types.js';
@@ -94,6 +94,7 @@ export async function pullCommand(options: PullOptions): Promise<void> {
     const content = await registry.fetch(inheritPath);
 
     // Create directory and write file
+    assertNotBehindLink(destPath, destinationRoot);
     await mkdir(dirname(destPath), { recursive: true });
     await writeFile(destPath, content, 'utf-8');
 
@@ -102,6 +103,19 @@ export async function pullCommand(options: PullOptions): Promise<void> {
   } catch (error) {
     handlePullError(error, spinner);
     process.exitCode = 1;
+  }
+}
+
+/**
+ * Stop before a write which a link would take elsewhere. A link at or below the folder of
+ * pulled files is never followed, also one without a target.
+ */
+function assertNotBehindLink(destPath: string, destinationRoot: string): void {
+  const parent = dirname(destinationRoot);
+  for (let path = destPath; path !== parent; path = dirname(path)) {
+    if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      throw new Error(`Cannot write through a link: ${path}`);
+    }
   }
 }
 
