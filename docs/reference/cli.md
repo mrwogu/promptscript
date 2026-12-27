@@ -346,6 +346,13 @@ prs hooks uninstall cursor
 Installed integrations run compilation after supported AI tool edit events and protect generated
 files from direct tool writes. Use `prs compile --watch` for changes from a general-purpose editor.
 
+Your other entries in a hooks or settings file are kept. A byte order mark is ignored. `install`
+and `uninstall` stop without a change when the file is not a JSON object, or when `hooks` is not
+an object or one of the events which they manage is not a list. A key set to `null` counts as
+absent. `uninstall` removes the events which it leaves empty, and `hooks` when no event is left.
+It also removes a group which it leaves empty. A group with a field other than `matcher` and
+`hooks` stays, with an empty `hooks` list. The file itself stays.
+
 ---
 
 ### prs compile
@@ -405,6 +412,18 @@ conflicts, so accepted earlier writes can remain when a later path is skipped.
 Use `--dry-run` to inspect the full plan. Use `--force` or
 `output.overwrite: true` only after reviewing every conflicting path.
 
+Settings and hook files such as `.claude/settings.json` are merged with what they hold.
+A byte order mark in such a file is ignored, and the merged file is written without it.
+A file which is not a JSON object, for example because of a comment or a trailing comma,
+cannot be merged. `compile`, `--dry-run` and `prs diff` say why, and `--force` replaces all
+of that file, with your own entries. A `hooks` value which is not an object stops the compile,
+also with `--force`, and no file is written. So does an `env` or `enabledPlugins` value which is
+not an object, when the config sets this key, and an event which is not a list, when the config
+has a hook for it. A key or an event set to `null` counts as absent. The top level keys of
+`.factory/hooks.json` are events, so `{"hooks": []}` there is an empty event list and not an error.
+In a Factory project without `.factory/hooks.json`, a `.factory/settings.json` which cannot be read
+stops the compile also with `--force`, because hooks may have to be moved out of it first.
+
 Before anything is written, every enabled target contributes its files to a single output plan, so
 two targets that resolve to the same path are reconciled once instead of racing on disk:
 
@@ -419,15 +438,17 @@ two targets that resolve to the same path are reconciled once instead of racing 
 - Codex reads only the first 32 KiB of its file. `codex` cuts a longer one there, so next to another
   target the whole file of that one is used, and `PS4002` says that Codex does not read all of it.
   Make the text shorter, or set `output` of `codex` to `AGENTS.override.md`, which Codex reads first.
-- A main file replaces an additional file, such as the `AGENTS.md` of `github`. An additional file or
-  the auto-injected PromptScript skill preserves the file that is already planned, so a hand-written
+- A main file replaces an additional file, such as the short `AGENTS.md` of `github` with
+  `version: full`. `PS4001` names both. Copilot loses nothing there, its text is also in
+  `.github/copilot-instructions.md`. An additional file or the auto-injected PromptScript skill preserves the file that is already planned, so a hand-written
   skill always wins over the bundled one.
 - Paths are compared case-insensitively and Unicode-normalized (NFC) on every platform, so
   `.agents/skills/Review/SKILL.md` and `.agents/skills/review/SKILL.md` collide on Linux too, and
   the plan stays identical across macOS, Windows, and Linux.
 
 `--strict` fails the run before anything is written when the main files of two targets have one path
-and different content. Targets with an identical file pass.
+and different content. Targets with an identical file pass, and so does an additional file which a main
+file replaces, for example `github` with `opencode`.
 
 When compiling the Factory target and `.factory/hooks.json` is absent,
 `prs compile` migrates unambiguous hooks from `.factory/settings.json` before

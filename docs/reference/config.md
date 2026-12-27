@@ -910,7 +910,10 @@ An existing `.claude/settings.json` keeps your own entries. The
 your rules come first, then the new ones from the config, each once. A rule which
 you remove from the config stays in the file, because PromptScript cannot tell it
 from a rule you wrote. Delete it from the file yourself. Each of these lists must
-be a list of strings, or the compile stops and writes no file.
+be a list of strings, or the compile stops and writes no file. The same holds for
+a `hooks` value which is not an object. It holds for an `env` or `enabledPlugins` value which
+is not an object when the config sets this key, and for a hook event which is not a list when
+the config has a hook for it. `null` counts as absent.
 
 **Codex Native Output:**
 
@@ -1406,9 +1409,21 @@ unchanged copy from such a source is replaced without `--force` when a registry
 or another `SKILL.md` has the skill. Before you move such a source onto its copy,
 keep another copy of it elsewhere.
 
-With `markers: none`, a source that you move into a skill directory of a target,
-such as `.claude/skills`, looks like its generated copy and can be deleted.
-Commit the moved source before the next compile, or use markers.
+When you move a source into a skill directory of a target, such as
+`.claude/skills`, `prs compile` keeps the whole skill if one of the files which it
+generated there is not the same now. Other line endings alone do not count. For `claude`, `github` and `factory` this holds
+for each skill with a file in `references/`, because they write a line with the
+path at its top. When `gemini` wrote the skill as `skill.md`, it holds for each skill
+whose whole folder you move. The kept files stay in the manifest, so
+`prs compile --check` fails. To end that, move the skill to a place outside of the skill
+directories, run `prs compile` and move it back. Do this only with a skill: an edited file
+which you move back to `.codex/agents`, `.gemini/commands` or `.factory/rules` can be
+deleted by the next compile. One case is left: with `markers: none`, a moved skill whose
+files are all the same as the generated ones is deleted. This holds for `gemini` too
+when it wrote the skill as `SKILL.md`. `prs compile` names each file as
+`Removed stale generated file`. So move the skill in one step and commit
+it in its new place before the next compile, or turn markers on and compile once
+before you move it.
 
 A skill that you wrote there by hand stays a source while no other source has
 the skill, with any marker mode: it gets no marker, and it is not removed when
@@ -1443,7 +1458,8 @@ and so is a file of yours there which a new resource has the name of. A differen
 not make a file yours: it needs no `--force`. In a project that keeps the manifest, a file without a
 marker that was not listed before keeps its line endings and stays unlisted. A file with a marker,
 like a marked `SKILL.md`, is rewritten with LF and listed. Without the manifest, a resource next to
-its `SKILL.md` is rewritten with LF too. A stale file with CRLF line endings is kept with a warning.
+its `SKILL.md` is rewritten with LF too. A stale file with CRLF line endings is removed like an
+unchanged file.
 
 The kept copy with a warning applies to `markers: none` only. With `static` or
 `timestamp` markers the copy carries a marker: the marked copy goes with its

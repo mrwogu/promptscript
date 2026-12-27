@@ -1050,6 +1050,16 @@ describe('@extend with a path into a skill, as in the CLI resolver', () => {
     }
   );
 
+  it('should remove a tool of a base until the project adds it again', async () => {
+    const removed = '@extend skills.s { allowedTools: ["!Read"] }\n';
+
+    const { allowedTools } = await skill(removed);
+    const again = await skill(`${removed}@extend skills.s { allowedTools: ["!Else", "Read"] }`);
+
+    expect(allowedTools).toEqual([]);
+    expect(again['allowedTools']).toEqual(['Read']);
+  });
+
   it('should replace named examples with a list, as without a path', async () => {
     const { examples } = await skill('@extend skills.named.examples {\n  - "two"\n}', 'named');
 

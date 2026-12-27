@@ -292,6 +292,13 @@ to the `.prs` file which lists them, also for an `@extend` and a phase. Formatte
 files alongside SKILL.md in the output directory, at the same path. A missing file is an error, and
 so are two different files with the same path in one skill.
 
+### Skills with a SKILL.md
+
+A field of a skill in a `.prs` file always wins over the frontmatter of its SKILL.md, also through
+`@extend`, `@override` and inheritance: `allowedTools` over `allowed-tools`, `userInvocable` over
+`user-invocable`, and so on. The value replaces the whole one of SKILL.md, and the compiler warns when
+the two differ. A field which SKILL.md does not have is added.
+
 ### Parameterized Skills
 
 Skills in `.promptscript/skills/<name>/SKILL.md` support template parameters via

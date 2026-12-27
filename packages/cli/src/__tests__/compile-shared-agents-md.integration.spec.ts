@@ -20,7 +20,7 @@ async function createProject(targets: string[]): Promise<void> {
   await write(
     '.promptscript/project.prs',
     '@meta { id: "t" syntax: "1.6.0" }\n@identity { """The text.""" }\n' +
-      '@restrictions { - "Never push" }\n@shortcuts { "/go": "Go" }\n'
+      '@context { """The notes.""" }\n@restrictions { - "Never push" }\n@shortcuts { "/go": "Go" }\n'
   );
 }
 
@@ -90,12 +90,31 @@ describe('targets which share AGENTS.md', () => {
     expect(output()).not.toContain('PS4001');
   });
 
-  it('does not fail --strict for the additional AGENTS.md of github', async () => {
-    await createProject(['github', 'codex']);
+  it.each([
+    ['github', 'codex'],
+    ['github', 'opencode'],
+    ['opencode', 'github'],
+  ])('uses the shared file with %s and %s, and Copilot loses nothing', async (...targets) => {
+    await createProject(['github']);
+    expect(await compile()).toBeUndefined();
+    const short = await read('AGENTS.md');
+    await setTargets(targets);
 
     expect(await compile({ strict: true })).toBeUndefined();
 
-    expect(await read('AGENTS.md')).toContain('target: codex');
+    expect(output()).toContain('PS4001');
+    const shared = await read('AGENTS.md');
+    expect(shared).not.toContain('target: github');
+    const copilot = await read('.github/copilot-instructions.md');
+    for (const text of ['The text.', 'The notes.']) {
+      expect(short).toContain(text);
+      expect(shared).toContain(text);
+      expect(copilot).toContain(text);
+    }
+    expect(short).toContain('Never push');
+    expect(shared).toContain('Never push');
+    // The file of Copilot writes a restriction as a "don't"
+    expect(copilot).toContain("Don't push");
   });
 
   it('never replaces an AGENTS.md which the user wrote', async () => {

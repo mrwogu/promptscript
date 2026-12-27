@@ -86,6 +86,10 @@ Factory AI, Grok Build, Hermes Agent, and Cursor and Antigravity with `version: 
 layout of their own. When you combine one of them with another target, one file is used and `PS4001`
 says which. See [the output plan](../reference/cli.md#prs-compile).
 
+GitHub Copilot with `version: full` writes a short `AGENTS.md` next to `.github/copilot-instructions.md`.
+With another `AGENTS.md` target the file of that target is used, and `PS4001` says so. Copilot loses
+nothing, because `.github/copilot-instructions.md` has the same text.
+
 Some tools read more than one file. Neovate, Kode and OpenHands also read `CLAUDE.md`, so with the
 `claude` target they get the same text twice.
 

@@ -49,6 +49,7 @@ import {
   isPromptScriptOwnedHookOutput,
   migrateCodexConfig,
   mergePromptScriptHookOutput,
+  unreadableMergeNote,
   removeHookOutputIfUnchanged,
   removeStaleGeneratedFiles,
   rewriteHookOutputIfUnchanged,
@@ -639,6 +640,8 @@ interface ManifestSyncResult {
   drift: string[];
   /** Stale files which compile keeps, because they were edited */
   kept: string[];
+  /** Folders of skills which are kept whole */
+  skillFolders: string[];
   incomplete: boolean;
 }
 
@@ -688,10 +691,13 @@ async function applyManifest(options: ManifestSyncOptions): Promise<ManifestSync
     const named = new Set(stale.edited.map((path) => resolve(outputRoot, path)));
     warnFilesLeftOfSkills(removal.removed, named);
   }
+  const skillFolders = stale.skillFolders ?? [];
   for (const path of stale.edited) {
     const absolutePath = resolve(outputRoot, path);
+    const isInSkill = skillFolders.some((folder) => path.startsWith(folder));
+    const reason = isInSkill ? 'it is in a skill which was changed' : 'it was edited';
     ConsoleOutput.warning(
-      `Kept stale generated file ${absolutePath}: it was edited after it was generated. Delete it by hand if it is not needed.`
+      `Kept stale generated file ${absolutePath}: ${reason} after it was generated. Delete it by hand if it is not needed.`
     );
   }
   if (removal.unresolvedSelfInvocation) {
@@ -704,6 +710,7 @@ async function applyManifest(options: ManifestSyncOptions): Promise<ManifestSync
   const removedPaths = new Set(removal.removed);
   const kept = [
     ...stale.edited,
+    ...(stale.goneSkillFiles ?? []),
     ...stale.unchanged.filter((path) => !removedPaths.has(resolve(outputRoot, path))),
   ];
   // A file the user chose to keep is theirs, so it never goes into the manifest.
@@ -716,6 +723,7 @@ async function applyManifest(options: ManifestSyncOptions): Promise<ManifestSync
   return {
     drift,
     kept: stale.edited.map((path) => resolve(outputRoot, path)),
+    skillFolders: skillFolders.map((folder) => resolve(outputRoot, folder)),
     incomplete: removal.unresolvedSelfInvocation === true,
   };
 }
@@ -724,6 +732,7 @@ async function applyManifest(options: ManifestSyncOptions): Promise<ManifestSync
 function reportCheck(
   drift: readonly string[],
   keptFiles: readonly string[],
+  skillFolders: readonly string[],
   { conflicts, unprovable }: WriteResult
 ): boolean {
   const outdated = new Set(drift);
@@ -746,6 +755,13 @@ function reportCheck(
     ConsoleOutput.error(
       `${kept.length} stale file(s) kept, because they were edited after they were generated. ` +
         'Delete them or move them to another place, then run prs compile.'
+    );
+  }
+  // Not for other files: a cleanup deletes a marked file which comes back without a record
+  if (skillFolders.length > 0) {
+    ConsoleOutput.error(
+      `To keep a skill where it is, move its folder away, run prs compile and move it back: ` +
+        skillFolders.join(', ')
     );
   }
   process.exitCode = 1;
@@ -804,13 +820,15 @@ function overwriteRefusal(
   unrecorded: ReadonlySet<string>,
   notes: ReadonlyMap<string, ReadonlySet<string>>,
   unprovable: ReadonlySet<string>,
-  edited: ReadonlySet<string>
+  edited: ReadonlySet<string>,
+  unreadable: ReadonlyMap<string, string>
 ): Error {
   const fileList = files
-    .map(
-      (file) =>
-        `  - ${file}${unrecorded.has(file) ? NO_RECORD_NOTE : ''}${edited.has(file) ? EDITED_NOTE : ''}`
-    )
+    .map((file) => {
+      const record = unrecorded.has(file) ? NO_RECORD_NOTE : '';
+      const edit = edited.has(file) ? EDITED_NOTE : '';
+      return `  - ${file}${record}${edit}${unreadable.get(file) ?? ''}`;
+    })
     .join('\n');
   const reason = files.some((file) => unrecorded.has(file))
     ? '\n\nWithout a record PromptScript cannot tell your edit from an older output. ' +
@@ -837,11 +855,15 @@ function overwriteRefusal(
  */
 async function refuseUnmergeableSettings(
   outputs: readonly FormatterOutput[],
-  outputRoot: string
+  outputRoot: string,
+  header: string | undefined
 ): Promise<void> {
   for (const output of outputs) {
     const existing = await readFileOrUndefined(resolve(outputRoot, output.path));
-    if (existing !== undefined) mergePromptScriptHookOutput(output.path, existing, output.content);
+    if (existing === undefined) continue;
+    // The same repaired text as the write merges
+    const repaired = withoutInjectedHeader(output.path, existing, header);
+    mergePromptScriptHookOutput(output.path, repaired, output.content);
   }
 }
 
@@ -909,7 +931,16 @@ async function writeOutputs(
   const unprovable = new Set<string>();
   // Listed files which have other content now
   const edited = new Set<string>();
-  const noteRecord = (output: FormatterOutput, outputPath: string): string => {
+  // Merged settings files which could not be read, with what --force does to them.
+  const unreadable = new Map<string, string>();
+  const noteRecord = (
+    output: FormatterOutput,
+    outputPath: string,
+    existing: string | undefined
+  ): string => {
+    const problem =
+      (existing === undefined ? undefined : unreadableMergeNote(output.path, existing)) ?? '';
+    if (problem) unreadable.set(outputPath, problem);
     if (ownership.grokWithoutVersion && output.target === 'grok' && output.path !== 'AGENTS.md') {
       // A Claude file which only the default version of grok writes
       addNote(outputPath, GROK_DEFAULT_NOTE);
@@ -918,9 +949,9 @@ async function writeOutputs(
     const json = output.path.endsWith('.json') && !isHookOutputPath(output.path);
     if (json && !listed && !ownership.keepsManifest) unprovable.add(outputPath);
     // Neither a skill resource nor a JSON file has a marker, only the manifest knows them
-    if (!ownership.keepsManifest || !(json || skillResources.has(output.path))) return '';
+    if (!ownership.keepsManifest || !(json || skillResources.has(output.path))) return problem;
     (listed ? edited : unrecorded).add(outputPath);
-    return listed ? EDITED_NOTE : NO_RECORD_NOTE;
+    return (listed ? EDITED_NOTE : NO_RECORD_NOTE) + problem;
   };
 
   // Pre-flight: a target `output` comes from the config file, so a checked-in
@@ -966,7 +997,7 @@ async function writeOutputs(
     );
   }
 
-  await refuseUnmergeableSettings(plannedOutputs, outputRoot);
+  await refuseUnmergeableSettings(plannedOutputs, outputRoot, config.output?.header);
 
   // Pre-flight: user-level personal files are never compiler output. A
   // global output root (for example --output "$HOME") must not clobber the
@@ -1016,12 +1047,12 @@ async function writeOutputs(
             ) ?? migratedCodexContent);
       if (mergedHookContent !== undefined || existingHookOutputOwned) continue;
       if (existingContent !== undefined && isOwned(output.path, existingContent)) continue;
-      noteRecord(output, outputPath);
+      noteRecord(output, outputPath, existingContent);
       noteReasons(outputPath, existingContent, output.content);
       preflightConflicts.push(outputPath);
     }
     if (preflightConflicts.length > 0) {
-      throw overwriteRefusal(preflightConflicts, unrecorded, notes, unprovable, edited);
+      throw overwriteRefusal(preflightConflicts, unrecorded, notes, unprovable, edited, unreadable);
     }
   }
 
@@ -1134,9 +1165,9 @@ async function writeOutputs(
         ConsoleOutput.dryRun(`Would overwrite: ${outputPath}`);
         result.written.push(outputPath);
       } else {
-        const recordNote = noteRecord(output, outputPath);
+        const conflictNote = noteRecord(output, outputPath, existingContent);
         const reason = unprovable.has(outputPath) ? CANNOT_TELL : 'not generated by PromptScript';
-        const note = recordNote || ` (${reason})`;
+        const note = conflictNote || ` (${reason})`;
         ConsoleOutput.warning(`Would conflict: ${outputPath}${note}`);
         result.written.push(outputPath);
         result.conflicts.push(outputPath);
@@ -1212,7 +1243,7 @@ async function writeOutputs(
     // Check if we're in an interactive terminal
     if (!isTTY()) {
       // Non-interactive mode - collect conflicts for error
-      noteRecord(output, outputPath);
+      noteRecord(output, outputPath, existingContent);
       noteReasons(outputPath, existingContent, output.content);
       conflicts.push(outputPath);
       continue;
@@ -1220,7 +1251,8 @@ async function writeOutputs(
 
     // Interactive mode - prompt user
     const note =
-      noteRecord(output, outputPath) + noteReasons(outputPath, existingContent, output.content);
+      noteRecord(output, outputPath, existingContent) +
+      noteReasons(outputPath, existingContent, output.content);
     const response = await promptForOverwrite(
       outputPath,
       note,
@@ -1264,7 +1296,7 @@ async function writeOutputs(
 
   // If there were conflicts in non-interactive mode, fail with error
   if (conflicts.length > 0) {
-    throw overwriteRefusal(conflicts, unrecorded, notes, unprovable, edited);
+    throw overwriteRefusal(conflicts, unrecorded, notes, unprovable, edited, unreadable);
   }
 }
 
@@ -1726,6 +1758,7 @@ async function compileCommandWithResult(
     // Everything --check finds out of date: files to write, files to remove.
     const drift: string[] = [...writeResult.written];
     const kept: string[] = [];
+    const skillFolders: string[] = [];
     if (legacyMigration) {
       if (writeResult.skipped.includes(legacyMigration.hooksPath)) {
         throw new Error(
@@ -1814,6 +1847,7 @@ async function compileCommandWithResult(
       recordWritten = nothingToRecord;
       drift.push(...manifestResult.drift);
       kept.push(...manifestResult.kept);
+      skillFolders.push(...manifestResult.skillFolders);
       if (manifestResult.incomplete) {
         process.exitCode = 1;
         cleanupIncomplete = true;
@@ -1821,7 +1855,7 @@ async function compileCommandWithResult(
     }
     if (check) {
       spinner.stop();
-      return reportCheck(drift, kept, writeResult);
+      return reportCheck(drift, kept, skillFolders, writeResult);
     }
     // Report the outcome only after every output and cleanup step completed,
     // so a write-phase or cleanup failure never follows a success line.
