@@ -165,6 +165,44 @@ describe('a skill source moved over its copy', () => {
     expect(await read(`${CLAUDE}/data/same.txt`)).toBe('Same.');
   });
 
+  it.each([
+    ['LF', '\n'],
+    ['CRLF', '\r\n'],
+  ])('is removed when all its files are the same as the generated ones, %s', async (_, end) => {
+    await createProject(['claude']);
+    await rm(`${SOURCE}/references`, { recursive: true });
+    await write(`${SOURCE}/SKILL.md`, skillFile('Text.').replace(/references:\n.*\n/, ''));
+    await write(`${SOURCE}/data/same.txt`, 'Same.\n');
+    await compile();
+    for (const name of ['SKILL.md', 'data/same.txt']) {
+      expect(await read(`${CLAUDE}/${name}`)).toBe(await read(`${SOURCE}/${name}`));
+      await write(`${SOURCE}/${name}`, (await read(`${SOURCE}/${name}`)).replaceAll('\n', end));
+    }
+    await moveSource(CLAUDE);
+
+    await compile();
+
+    expect(existsSync(CLAUDE)).toBe(false);
+  });
+
+  it('stays whole with CRLF when one file differs in more than its line endings', async () => {
+    await createProject(['claude']);
+    await write(`${SOURCE}/data/same.txt`, 'Same.\n');
+    await compile();
+    for (const name of ['SKILL.md', 'references/r.md', 'data/same.txt']) {
+      const text = await read(`${SOURCE}/${name}`);
+      await write(`${SOURCE}/${name}`, text.replaceAll('\n', '\r\n'));
+    }
+    await moveSource(CLAUDE);
+    const before = await kept(CLAUDE);
+
+    await compile();
+    await compile();
+
+    expect(await kept(CLAUDE)).toBe(before);
+    expect(await read(`${CLAUDE}/data/same.txt`)).toBe('Same.\r\n');
+  });
+
   it('is no stale file any more after a compile without it', async () => {
     await createProject(['claude']);
     await compile();

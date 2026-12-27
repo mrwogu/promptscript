@@ -22,6 +22,7 @@ import {
 } from './utils/merge.js';
 import { appendText, joinedLocation, reshapedLocation } from './utils/source-location.js';
 import { textList } from './utils/text-field.js';
+import { skillTools } from './utils/tool-list.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -217,10 +218,10 @@ export function skillListItems(value: unknown): string[] | undefined {
  * @internal Shared by the resolvers.
  */
 export function changedSkillTools(base: Value | undefined, ext: Value): string[] | undefined {
-  const items = skillListItems(ext) ?? [];
+  const items = textList(skillTools(ext));
   const removed = new Set(removedTools(items));
   if (removed.size === 0) return undefined;
-  const kept = (skillListItems(base) ?? []).filter((tool) => !removed.has(tool));
+  const kept = textList(skillTools(base)).filter((tool) => !removed.has(tool));
   return [...new Set([...kept, ...items.filter((item) => !item.startsWith('!'))])];
 }
 

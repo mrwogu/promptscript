@@ -234,6 +234,24 @@ describe('generated files manifest', () => {
     expect(stale).toEqual({ unchanged: ['old.md'], edited: ['edited.md'] });
   });
 
+  it('preserves bytes when normalizing CRLF line endings for stale files', async () => {
+    const root = await outputRoot({ 'utf8.md': 'café\r\n' });
+    await writeFile(join(root, 'invalid.md'), Buffer.from([0xff, 0x0d, 0x0a]));
+    const manifest: GeneratedManifest = {
+      version: 1,
+      files: {
+        'utf8.md': { sha256: hashContent('café\n'), target: 'claude' },
+        'invalid.md': { sha256: hashContent('\uFFFD\n'), target: 'claude' },
+      },
+    };
+
+    const stale = await findStaleManifestFiles(manifest, new Set(), root, {
+      targets: new Set(['claude']),
+    });
+
+    expect(stale).toEqual({ unchanged: ['utf8.md'], edited: ['invalid.md'] });
+  });
+
   it('builds the next manifest from disk and keeps entries of other scopes', async () => {
     const root = await outputRoot({ 'new.md': 'new content', 'edited.md': 'mine' });
     const previous: GeneratedManifest = {

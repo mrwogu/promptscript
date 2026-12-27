@@ -910,7 +910,10 @@ An existing `.claude/settings.json` keeps your own entries. The
 your rules come first, then the new ones from the config, each once. A rule which
 you remove from the config stays in the file, because PromptScript cannot tell it
 from a rule you wrote. Delete it from the file yourself. Each of these lists must
-be a list of strings, or the compile stops and writes no file.
+be a list of strings, or the compile stops and writes no file. The same holds for
+a `hooks` value which is not an object. It holds for an `env` or `enabledPlugins` value which
+is not an object when the config sets this key, and for a hook event which is not a list when
+the config has a hook for it. `null` counts as absent.
 
 **Codex Native Output:**
 
@@ -1408,7 +1411,7 @@ keep another copy of it elsewhere.
 
 When you move a source into a skill directory of a target, such as
 `.claude/skills`, `prs compile` keeps the whole skill if one of the files which it
-generated there is not the same now. For `claude`, `github` and `factory` this holds
+generated there is not the same now. Other line endings alone do not count. For `claude`, `github` and `factory` this holds
 for each skill with a file in `references/`, because they write a line with the
 path at its top. When `gemini` wrote the skill as `skill.md`, it holds for each skill
 whose whole folder you move. The kept files stay in the manifest, so
@@ -1455,7 +1458,8 @@ and so is a file of yours there which a new resource has the name of. A differen
 not make a file yours: it needs no `--force`. In a project that keeps the manifest, a file without a
 marker that was not listed before keeps its line endings and stays unlisted. A file with a marker,
 like a marked `SKILL.md`, is rewritten with LF and listed. Without the manifest, a resource next to
-its `SKILL.md` is rewritten with LF too. A stale file with CRLF line endings is kept with a warning.
+its `SKILL.md` is rewritten with LF too. A stale file with CRLF line endings is removed like an
+unchanged file.
 
 The kept copy with a warning applies to `markers: none` only. With `static` or
 `timestamp` markers the copy carries a marker: the marked copy goes with its

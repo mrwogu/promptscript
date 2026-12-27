@@ -322,6 +322,35 @@ describe('cleanupManagedOutputs', () => {
     ).toBe(false);
   });
 
+  it('should keep a group with a field of the user when its hooks go', () => {
+    const ours = { type: 'command', command: 'echo ok # promptscript-generated:test' };
+    const mine = { matcher: 'Edit', userMetadata: 'mine' };
+    const content = JSON.stringify({
+      hooks: {
+        PostToolUse: [
+          { ...mine, hooks: [ours] },
+          { matcher: 'Write', hooks: [ours] },
+        ],
+      },
+    });
+    const generated = { matcher: 'Bash', hooks: [ours] };
+    const kept = { ...mine, hooks: [] };
+
+    const merge = (existing: string): string | undefined =>
+      mergePromptScriptHookOutput(
+        '.claude/settings.json',
+        existing,
+        JSON.stringify({ hooks: { PostToolUse: [generated] } })
+      );
+    const merged = merge(content)!;
+    const removed = removePromptScriptOwnedHooks('.claude/settings.json', content);
+
+    expect(JSON.parse(merged)).toEqual({ hooks: { PostToolUse: [kept, generated] } });
+    expect(merge(merged)).toBe(merged);
+    expect(removed?.empty).toBe(false);
+    expect(JSON.parse(removed!.content)).toEqual({ hooks: { PostToolUse: [kept] } });
+  });
+
   it('should merge generated hooks without replacing user settings', () => {
     const existing = JSON.stringify({
       permissions: { allow: ['Read'] },
@@ -755,9 +784,9 @@ command = "echo owned # promptscript-generated:owned"
   });
 
   it('should reject malformed existing hook JSON and unsupported paths', () => {
-    expect(
+    expect(() =>
       mergePromptScriptHookOutput('.claude/settings.json', '{"hooks":[]}', '{}')
-    ).toBeUndefined();
+    ).toThrow('"hooks" is not an object');
     expect(removePromptScriptOwnedHooks('.unknown/hooks.json', '{}')).toBeUndefined();
     expect(
       removePromptScriptOwnedHooks('.claude/settings.json', '{"hooks":"invalid"}')

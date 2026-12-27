@@ -1,6 +1,7 @@
 import { valueNodeToValue, textField } from '@promptscript/core';
 import type { Block, SourceLocation, Value, ValueNode } from '@promptscript/core';
-import { fieldValue, skillNode, writtenLoc } from './skills.js';
+import { writtenLoc } from './skill-prs-fields.js';
+import { fieldValue, skillNode } from './skills.js';
 
 function itemText(node: ValueNode): string | undefined {
   return textField(valueNodeToValue(node));
