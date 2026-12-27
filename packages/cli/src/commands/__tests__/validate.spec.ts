@@ -229,6 +229,7 @@ describe('validateCommand', () => {
           name: 'ParseError',
           code: 'PS2000',
           message: 'Bad block',
+          suggestion: 'Fix the block',
           location: { file: '/a.prs', line: 2, column: 3, endLine: 9 },
         },
       ],
@@ -256,6 +257,7 @@ describe('validateCommand', () => {
         {
           code: 'PS2000',
           message: 'Bad block',
+          suggestion: 'Fix the block',
           location: { file: '/a.prs', line: 2, column: 3 },
         },
       ],
