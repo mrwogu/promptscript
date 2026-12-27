@@ -1385,6 +1385,7 @@ describe('validateRemoteAccess', () => {
       config: [
         'core.autocrlf=false',
         'core.eol=lf',
+        'core.longpaths=true',
         'clone.defaultRemoteName=origin',
         `core.hooksPath=${NULL_DEVICE}`,
         'core.fsmonitor=false',
@@ -1412,6 +1413,7 @@ describe('validateRemoteAccess', () => {
       config: [
         'core.autocrlf=false',
         'core.eol=lf',
+        'core.longpaths=true',
         'clone.defaultRemoteName=origin',
         `core.hooksPath=${NULL_DEVICE}`,
         'core.fsmonitor=false',
@@ -1474,6 +1476,7 @@ describe('validateRemoteAccess', () => {
       config: [
         'core.autocrlf=false',
         'core.eol=lf',
+        'core.longpaths=true',
         'clone.defaultRemoteName=origin',
         `core.hooksPath=${NULL_DEVICE}`,
         'core.fsmonitor=false',
