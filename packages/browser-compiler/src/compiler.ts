@@ -19,6 +19,7 @@ import {
   type OutputConvention,
   type PrettierMarkdownOptions,
   type ProvenanceTrace,
+  type SharedFileRank,
   withoutRepeated,
   describeOutputCollision,
 } from '@promptscript/core';
@@ -325,7 +326,7 @@ export class BrowserCompiler {
       output: FormatterOutput;
       owner: string;
       role: 'primary';
-      rank?: Formatter['sharedFileRank'];
+      rank?: SharedFileRank;
     }> = [];
     // Only the prompt targets read provenance, so the other targets never see a path.
     let safeProvenance: ProvenanceTrace | undefined;
