@@ -852,10 +852,8 @@ async function removeStaleFile(
   const fileStat = await safeLstat(absolutePath);
   if (!fileStat?.isFile() || fileStat.isSymbolicLink()) return undefined;
   const content = await readFile(absolutePath);
-  // config.toml is compared like in the cleanup above, other files byte for byte
-  const unchanged = isCodexConfigPath(file.path)
-    ? hasHash(content, file.sha256)
-    : createHash('sha256').update(content).digest('hex') === file.sha256;
+  // A CRLF checkout is not an edit, other changes keep the file
+  const unchanged = hasHash(content, file.sha256);
   if (!unchanged) return undefined;
 
   // A file below a symlinked directory stays, so a dry run must not list it.

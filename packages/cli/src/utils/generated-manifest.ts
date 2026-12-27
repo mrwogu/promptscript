@@ -778,11 +778,9 @@ export async function findStaleManifestFiles(
     .filter(([path, entry]) => !plannedPaths.has(normalizePath(path)) && isInScope(entry, scope))
     .filter(([path]) => !isSource(foldCase(normalizePath(path))))
     .sort(([a], [b]) => compareCodeUnits(a, b));
-  // A CRLF checkout of config.toml is not an edit, the cleanup removes it
+  // A CRLF checkout is not an edit, the cleanup removes it
   const hashes = await Promise.all(
-    candidates.map(([path, entry]) =>
-      hashFileOnDisk(resolve(outputRoot, path), isCodexConfigPath(path) ? entry.sha256 : undefined)
-    )
+    candidates.map(([path, entry]) => hashFileOnDisk(resolve(outputRoot, path), entry.sha256))
   );
   candidates.forEach(([path, entry], index) => {
     const hash = hashes[index];
