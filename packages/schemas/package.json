@@ -1,6 +1,6 @@
 {
   "name": "@promptscript/schemas",
-  "version": "1.29.1",
+  "version": "1.30.0",
   "private": true,
   "description": "JSON Schemas for PromptScript config and report files",
   "keywords": [
