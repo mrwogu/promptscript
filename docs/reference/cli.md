@@ -956,6 +956,9 @@ instead of fetching them.
 
 Pull updates from registry. Supports local, HTTP, and Git registries.
 
+When the registry cannot be read, for example because of a network or access error, the command
+prints that error. `Not found in registry` means that the registry was read and does not have the file.
+
 ```bash
 prs pull [options]
 ```
@@ -1094,9 +1097,9 @@ All compilation happens locally in your browser - no data is sent to any externa
 :::
 
 :::note[Security]
-The server has no authentication. Anyone who can connect to it can read your source files, and change them unless you pass `--read-only`. A `--host` other than a loopback address prints a warning.
+The server has no authentication. Anyone who can connect to it can read your source files, and change and delete them unless you pass `--read-only`. A `--host` other than a loopback address prints a warning.
 
-**CORS** limits browsers only. By default web pages from `https://getpromptscript.dev` can call the API. `--cors-origin` allows another origin instead. `--cors-origin '*'` lets every web page you open call the API, and turns off the WebSocket origin check. Clients that send no `Origin` header, such as `curl`, are always accepted.
+**CORS** limits browsers only. By default web pages from `https://getpromptscript.dev` can call the API. `--cors-origin` allows another origin instead. With `--cors-origin '*'` every web page you open can read, change and delete your source files while the server runs, and the WebSocket origin check is off. Add `--read-only` when you need `*`, then the pages can only read. Clients that send no `Origin` header, such as `curl`, are always accepted.
 
 **Host header:** to block DNS rebinding, the server answers `403` unless the request names a loopback host (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`) or the value of `--host`. When `--host` is not a loopback host, it also accepts any IP address. Other DNS names are refused, so a reverse proxy must send one of the accepted values as `Host`. The server logs each refused name once, up to 20 names.
 

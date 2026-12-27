@@ -514,6 +514,8 @@ export const CLAUDE_VERSIONS: {
 // @public
 export class ClaudeFormatter extends BaseFormatter {
     constructor(modelTarget?: 'claude' | 'grok');
+    // @internal
+    agentTimeoutWarnings(ast: Program, options?: FormatOptions): FormatterWarning[];
     // (undocumented)
     readonly defaultConvention = "markdown";
     // (undocumented)
@@ -2173,6 +2175,6 @@ export type ZencoderVersion = 'simple' | 'multifile' | 'full';
 
 // Warnings were encountered during analysis:
 //
-// src/formatters/cursor.ts:568:3 - (ae-unresolved-link) The @link reference could not be resolved: The package "@promptscript/formatters" does not have an export "GlobCategorizer"
+// src/formatters/cursor.ts:561:3 - (ae-unresolved-link) The @link reference could not be resolved: The package "@promptscript/formatters" does not have an export "GlobCategorizer"
 
 ```

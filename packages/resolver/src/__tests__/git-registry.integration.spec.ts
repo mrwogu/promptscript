@@ -90,7 +90,6 @@ describe.skipIf(!INTEGRATION_ENABLED)(
           cacheDir: join(testCacheDir, 'nonexistent-branch'),
         });
 
-        // Use fetch() since exists() catches all errors and returns false
         await expect(registry.fetch('README.md')).rejects.toThrow(GitRefNotFoundError);
       });
 
