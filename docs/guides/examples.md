@@ -192,7 +192,10 @@ Every target that writes a skill file for the skill prints its examples there, u
 `## Examples`, after the instructions. This also works for a skill which comes from a
 `SKILL.md` file and for examples added with `@extend`. An example with a blank `input`
 or `output` is skipped. All other declared examples are printed at the end of the skill
-file, also when the instructions already have an `## Examples` section of their own.
+file, also when the instructions already have an `## Examples` section of their own. There
+is one exception for the whole section as it would be printed, outside of a code block. Copies of
+it at the end of the instructions are replaced by one, and a section with other text behind it is
+not added again. So a `SKILL.md` which is its own source does not grow with each compile.
 
 Some targets write no skill files, so skill-level examples do not appear in their output:
 Aider, Amazon Q, Antigravity, Augment, Bundle, Cline, Continue, DeepAgents, Devin,
