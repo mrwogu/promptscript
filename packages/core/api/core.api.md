@@ -783,6 +783,9 @@ export const EQUAL_DEFINITIONS_KEY = "__equalDefinitions";
 export function equalCopies(skill: Value | undefined): EqualSkillCopies[];
 
 // @internal
+export function equalityKey(value: unknown): string;
+
+// @internal
 export interface EqualSkillCopies {
     files: string[];
     places: SourceLocation[];
