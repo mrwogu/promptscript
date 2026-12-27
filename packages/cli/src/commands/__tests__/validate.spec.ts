@@ -152,7 +152,7 @@ describe('validateCommand', () => {
 
     // Assert
     expect(mockCompilerOptions).toHaveBeenCalledWith(
-      expect.objectContaining({ validator: { policies, skipPolicies: undefined } })
+      expect.objectContaining({ validator: { policies, skipPolicies: undefined, targets: [] } })
     );
   });
 
@@ -172,7 +172,9 @@ describe('validateCommand', () => {
 
     // Assert
     expect(mockCompilerOptions).toHaveBeenCalledWith(
-      expect.objectContaining({ validator: { policies: undefined, skipPolicies: true } })
+      expect.objectContaining({
+        validator: { policies: undefined, skipPolicies: true, targets: [] },
+      })
     );
   });
 

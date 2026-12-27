@@ -108,6 +108,7 @@ import {
 import { describeProtectedUserFile } from '../utils/global-output-safety.js';
 import { getBuildProfile, getBuildProfiles, getSharedSettings } from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
+import { validatorTargets } from '../utils/validator-config.js';
 import {
   projectResolverOptions,
   type ProjectResolverContext,
@@ -1761,7 +1762,7 @@ async function compileCommandWithResult(
     });
     const compiler = new Compiler({
       resolver: resolverOptions,
-      validator: config.validation,
+      validator: { ...config.validation, targets: validatorTargets(parsedTargets) },
       formatters: targets,
       customConventions: config.customConventions,
       prettier: prettierOptions,
@@ -1804,6 +1805,18 @@ async function compileCommandWithResult(
       for (const collision of mainFileCollisions) {
         const { message, suggestion } = describeOutputCollision(collision);
         ConsoleOutput.error(`${message} ${suggestion}`);
+      }
+      process.exitCode = 1;
+      return false;
+    }
+
+    const targetListWarnings = options.strict
+      ? result.warnings.filter(({ ruleName }) => ruleName.includes('only-for'))
+      : [];
+    if (targetListWarnings.length > 0) {
+      spinner.fail('An onlyFor list does not fit the targets');
+      for (const { ruleId, message, suggestion } of targetListWarnings) {
+        ConsoleOutput.error([`${ruleId}: ${message}`, suggestion].filter(Boolean).join(' '));
       }
       process.exitCode = 1;
       return false;

@@ -37,6 +37,7 @@ export type {
   OutputPlanArtifactRole,
   OutputPlanCollisionResolution,
 } from '@promptscript/core';
+export { getOnlyForFileWarnings, type FormattedTarget } from './only-for-warnings.js';
 export { formatProgram, isCanonicalFormatter, isLegacyFormatter } from './formatter-adapter.js';
 
 // Structured output merge types and helpers

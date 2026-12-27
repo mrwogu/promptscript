@@ -205,6 +205,9 @@ targets:
 `excludeAgents` is applied after `includeAgents`. Both accept the source name
 (`team.reviewer`) or the native name (`team-reviewer`).
 
+To keep this next to the agent, write [`onlyFor`](../reference/language.md#entries-for-some-targets) in its
+definition.
+
 ## Field Support Matrix
 
 Every canonical `@agents` field has an explicit status per native target. The

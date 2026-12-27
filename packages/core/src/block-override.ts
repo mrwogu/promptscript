@@ -44,6 +44,7 @@ export const SKILL_REPLACE_PROPERTY_NAMES = [
   'context',
   'agent',
   'license',
+  'onlyFor',
 ] as const;
 
 const SKILL_REPLACE_PROPERTIES = new Set<string>(SKILL_REPLACE_PROPERTY_NAMES);

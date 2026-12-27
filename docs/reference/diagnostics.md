@@ -758,6 +758,24 @@ A skill has no `content` and no `SKILL.md` with a body, so targets get an empty 
 
 **Fix:** Add `content`, or a `SKILL.md` in `.promptscript/skills/review`.
 
+### PS051
+
+_Rule `valid-only-for`, error by default._
+
+An `onlyFor` list has an unknown target name, or names no target. It is a warning when the list does
+not fit the rest of the project: no configured target gets the entry, `targets` or `includeSkills`
+names a target which the list leaves out, another entry needs the entry in more targets, or the list
+comes from an import and limits an entry which your file writes without a list.
+
+```promptscript
+@meta { id: "example" syntax: "1.8.0" }
+@guards {
+  memory: { applyTo: ["**/*.md"] onlyFor: ["cluade"] content: "Keep notes short." }
+}
+```
+
+**Fix:** Correct the name, or change the list. See [Entries for Some Targets](language.md#entries-for-some-targets).
+
 ## Parsing
 
 ### PS1000
@@ -999,7 +1017,11 @@ _`OUTPUT_PATH_COLLISION`_
 
 Two targets write the same file with different content. The message says which file is used, see [`prs compile`](cli.md#prs-compile). The bundled PromptScript skill is skipped when a file is already there.
 
-**Fix:** Set `output` of one target to another path, or remove one. `grok` always writes `AGENTS.md`, so set `output` of the other target.
+The code is also used for a file which does not fit an `onlyFor` list. One target writes such a file and
+its view decides. The warning names the entry, and the target which does not get it or which reads it
+although the list leaves it out.
+
+**Fix:** Set `output` of one target to another path, or remove one. `grok` always writes `AGENTS.md`, so set `output` of the other target. For an `onlyFor` list, add the target which the warning names.
 
 ### PS4002
 

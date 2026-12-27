@@ -27,12 +27,20 @@ import {
 import {
   FormatterRegistry,
   formatProgram,
+  getOnlyForFileWarnings,
+  type FormattedTarget,
+  type FormatterWarning,
   PromptFormatError,
   type Formatter,
   type FormatterOutput,
   type FormatOptions,
 } from '@promptscript/formatters';
-import { Validator, type ValidatorConfig, type ValidationMessage } from '@promptscript/validator';
+import {
+  Validator,
+  type ValidatorConfig,
+  type ValidationMessage,
+  type ValidatorTarget,
+} from '@promptscript/validator';
 import { BrowserResolver, type ResolvedAST } from './resolver.js';
 import { VirtualFileSystem } from './virtual-fs.js';
 import { validateBrowserHookScriptResources } from './hook-script-validator.js';
@@ -161,6 +169,21 @@ interface LoadedFormatter {
   config?: TargetConfig;
 }
 
+function toValidationWarning(warning: FormatterWarning): ValidationMessage {
+  return {
+    ruleId: warning.code,
+    ruleName: warning.ruleName ?? 'target-hook-compatibility',
+    severity: 'warning',
+    message: warning.message,
+    ...(warning.suggestion ? { suggestion: warning.suggestion } : {}),
+    ...(warning.location ? { location: warning.location } : {}),
+  };
+}
+
+function validatorTargets(loaded: readonly LoadedFormatter[]): ValidatorTarget[] {
+  return loaded.map(({ formatter, config }) => ({ ...config, name: formatter.name }));
+}
+
 /**
  * Formatter class constructor type.
  */
@@ -201,6 +224,7 @@ export class BrowserCompiler {
     // Load all formatters by default if none specified
     const formatters = options.formatters ?? FormatterRegistry.listDefault();
     this.loadedFormatters = this.loadFormatters(formatters);
+    this.validator.updateConfig({ targets: validatorTargets(this.loadedFormatters) });
     this.assertPromptTargetsWithoutEnv(options.envVars);
 
     this.logger.debug(
@@ -331,6 +355,7 @@ export class BrowserCompiler {
       role: 'primary';
       rank?: SharedFileRank;
     }> = [];
+    const formattedTargets: FormattedTarget[] = [];
     // Only the prompt targets read provenance, so the other targets never see a path.
     let safeProvenance: ProvenanceTrace | undefined;
     const promptProvenance = (): ProvenanceTrace => {
@@ -356,14 +381,7 @@ export class BrowserCompiler {
         this.logger.verbose(`  → ${output.path} (${formatterTime}ms)`);
 
         for (const warning of output.warnings ?? []) {
-          formatWarnings.push({
-            ruleId: warning.code,
-            ruleName: warning.ruleName ?? 'target-hook-compatibility',
-            severity: 'warning',
-            message: warning.message,
-            ...(warning.suggestion ? { suggestion: warning.suggestion } : {}),
-            ...(warning.location ? { location: warning.location } : {}),
-          });
+          formatWarnings.push(toValidationWarning(warning));
         }
 
         planCandidates.push({
@@ -372,6 +390,7 @@ export class BrowserCompiler {
           role: 'primary',
           rank: formatter.sharedFileRank,
         });
+        formattedTargets.push({ formatter, options: formatOptions });
       } catch (err) {
         formatErrors.push({
           name: 'FormatterError',
@@ -419,6 +438,10 @@ export class BrowserCompiler {
         ...overlong,
       });
     }
+
+    formatWarnings.push(
+      ...getOnlyForFileWarnings(canonicalAst, formattedTargets, outputPlan).map(toValidationWarning)
+    );
 
     const outputOwners = outputPlan.owners;
     for (const file of outputPlan.files) {

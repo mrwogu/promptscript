@@ -61,6 +61,7 @@ import {
   skillStrategy,
   traceSkillProperty,
   withLayerTrace,
+  withoutReplacedTargetLists,
 } from '@promptscript/core';
 import {
   recordAddedReferences,
@@ -172,13 +173,14 @@ export function applyExtend(blocks: Block[], ext: ExtendBlock, logger?: Logger):
     return blocks;
   }
 
-  const target = blocks[idx];
-  if (!target) {
+  const found = blocks[idx];
+  if (!found) {
     return blocks;
   }
 
   const extension = skillContext ? withoutInternalSkillKeys(ext, deepPath, logger) : ext;
   if (!extension) return blocks;
+  const target = withoutReplacedTargetLists(found, deepPath, extension);
 
   if (skillContext) {
     assertSkillPathCanExtend(target.content, deepPath, extension);

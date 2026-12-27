@@ -2,6 +2,7 @@ import {
   deepClone,
   isCanonicalProgram,
   normalizeProgram,
+  programForTarget,
   toLegacyProgram,
   type ProgramInput,
 } from '@promptscript/core';
@@ -29,14 +30,15 @@ export function isLegacyFormatter(formatter: Formatter): formatter is LegacyForm
 }
 
 /**
- * Format a program, resolve `{{prs.*}}` path tokens for the target, and
+ * Format the entries of a program which are for this target, resolve `{{prs.*}}` path tokens for the target, and
  * report authored resource blocks, skills and skill contracts the target drops.
  */
 export function formatProgram(
   formatter: Formatter,
-  ast: ProgramInput,
+  input: ProgramInput,
   options?: FormatOptions
 ): FormatterOutput {
+  const ast = programForTarget(input, formatter.name);
   const output = resolveOutputPathTokens(runFormatter(formatter, ast, options), formatter, options);
   const program = isCanonicalProgram(ast) ? toLegacyProgram(ast) : ast;
   const withResourceWarnings = appendResourceCapabilityWarnings(

@@ -255,6 +255,9 @@ builds:
           skillBaseDir: .factory/skills
 ```
 
+To keep this next to the skill, write [`onlyFor`](../reference/language.md#entries-for-some-targets) in its
+entry in `@skills`.
+
 ## Import Skills
 
 Skills can come from local files, registries, or Git repositories:

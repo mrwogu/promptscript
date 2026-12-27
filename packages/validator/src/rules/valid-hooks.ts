@@ -3,6 +3,7 @@ import {
   isPortableHookInterpreter,
   isPortableHookScriptPath,
   isPortablePathSegment,
+  isTargetListField,
   KNOWN_TARGETS,
   type SourceLocation,
   type Value,
@@ -36,6 +37,10 @@ const HOOK_FIELDS = new Set([
   'enabled',
   'targets',
 ]);
+
+function isHookField(name: string): boolean {
+  return HOOK_FIELDS.has(name) || isTargetListField(name);
+}
 const SCRIPT_FIELDS = new Set(['path', 'interpreter', 'args']);
 const TARGET_OVERRIDE_FIELDS = new Set([
   'event',
@@ -106,7 +111,7 @@ export const validHooks: ValidationRule = {
 
       const hook = hookValue as Record<string, Value>;
       for (const field of Object.keys(hook)) {
-        if (!HOOK_FIELDS.has(field)) {
+        if (!isHookField(field)) {
           ctx.report({
             message: `Hook "${hookId}": unknown field "${field}"`,
             location: hooksBlock.loc,

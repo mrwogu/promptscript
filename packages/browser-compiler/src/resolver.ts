@@ -86,6 +86,7 @@ import {
   resolveUseImport,
   resolveAgentTargetPath,
   SKILL_REPLACE_PROPERTY_NAMES,
+  withoutReplacedTargetLists,
   assertNotSealed,
   type TemplateContext,
   authoredFields,
@@ -1402,13 +1403,14 @@ export class BrowserResolver {
       return blocks;
     }
 
-    const target = blocks[idx];
-    if (!target) {
+    const found = blocks[idx];
+    if (!found) {
       return blocks;
     }
 
     const extension = skillContext ? withoutInternalSkillKeys(ext, deepPath, this.logger) : ext;
     if (!extension) return blocks;
+    const target = withoutReplacedTargetLists(found, deepPath, extension);
 
     if (skillContext) {
       this.assertSkillPathCanExtend(target.content, deepPath, extension);

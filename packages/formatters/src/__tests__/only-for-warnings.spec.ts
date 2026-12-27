@@ -1,0 +1,99 @@
+import { createOutputPlan, type Program } from '@promptscript/core';
+import { describe, expect, it } from 'vitest';
+import { formatProgram } from '../formatter-adapter.js';
+import { getOnlyForFileWarnings, type FormattedTarget } from '../only-for-warnings.js';
+import type { Formatter } from '../types.js';
+
+const loc = { file: 'project.prs', line: 1, column: 1 };
+
+function program(onlyFor: string[]): Program {
+  return {
+    type: 'Program',
+    uses: [],
+    extends: [],
+    blocks: [
+      {
+        type: 'Block',
+        name: 'guards',
+        content: {
+          type: 'ObjectContent',
+          properties: { g: { content: 'Guard text', onlyFor }, other: { content: 'Other' } },
+          loc,
+        },
+        loc,
+      },
+    ],
+    loc,
+  };
+}
+
+/** A target which writes all guards into one file, or into a file per guard in a folder. */
+function target(name: string, path: string, fails = false): FormattedTarget {
+  const formatter: Formatter = {
+    name,
+    outputPath: path,
+    description: name,
+    defaultConvention: 'markdown',
+    format: (ast) => {
+      const content = ast.blocks[0]?.content;
+      const guards = content && 'properties' in content ? content.properties : {};
+      if (fails && 'g' in guards) throw new Error('can not write g');
+      if (!path.endsWith('/')) return { path, content: JSON.stringify(guards) };
+      const files = Object.entries(guards).map(([guard, value]) => ({
+        path: `${path}${guard}.md`,
+        content: JSON.stringify(value),
+      }));
+      return { path: `${name}.md`, content: '', additionalFiles: files };
+    },
+    getSkillBasePath: () => null,
+    getSkillFileName: () => null,
+    referencesMode: () => 'none',
+  };
+  return { formatter };
+}
+
+function messages(onlyFor: string[], targets: FormattedTarget[]): string[] {
+  const input = program(onlyFor);
+  const plan = createOutputPlan(
+    targets.map(({ formatter }) => ({
+      owner: formatter.name,
+      role: 'primary' as const,
+      output: formatProgram(formatter, input),
+    }))
+  );
+  return getOnlyForFileWarnings(input, targets, plan).map(({ message }) => message);
+}
+
+describe('getOnlyForFileWarnings', () => {
+  const [a, b] = [target('a', 'SHARED.md'), target('b', 'SHARED.md')];
+
+  it('names a target which loses the entry, and one which reads it', () => {
+    // The last target writes the file
+    expect(messages(['a'], [a, b])).toEqual([
+      `@guards "g" is for 'a', but 'b' writes 'SHARED.md' and its onlyFor leaves 'b' out. ` +
+        `So 'a' does not get it.`,
+    ]);
+    expect(messages(['b'], [a, b])).toEqual([
+      `@guards "g" is not for 'a', but 'a' reads 'SHARED.md' too, which 'b' writes with the entry.`,
+    ]);
+  });
+
+  it('warns about a file which only the named target writes in a shared folder', () => {
+    const targets = [target('a', 'rules/'), target('b', 'rules/')];
+
+    expect(messages(['a'], targets)).toEqual([
+      `@guards "g" is not for 'b', but 'b' reads 'rules/g.md' too, which 'a' writes with the entry.`,
+    ]);
+  });
+
+  it('is quiet when each target has what its list says', () => {
+    expect(messages(['a', 'b'], [a, b])).toEqual([]);
+    expect(messages(['c'], [a, b])).toEqual([]);
+    expect(messages(['a'], [a])).toEqual([]);
+    expect(messages(['a'], [a, target('b', 'OTHER.md')])).toEqual([]);
+  });
+
+  it('is quiet about a left-out target which can not write the entry', () => {
+    expect(messages(['a'], [a, target('b', 'OTHER.md', true)])).toEqual([]);
+  });
+});

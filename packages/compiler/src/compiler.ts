@@ -26,7 +26,13 @@ import {
   describeOutputCollision,
   describeOverlongOutputs,
 } from '@promptscript/core';
-import { FormatterRegistry, formatProgram } from '@promptscript/formatters';
+import {
+  FormatterRegistry,
+  formatProgram,
+  getOnlyForFileWarnings,
+  type FormattedTarget,
+  type FormatterWarning,
+} from '@promptscript/formatters';
 import {
   getVendorRepositoryRelativePath,
   RegistryCache,
@@ -40,6 +46,7 @@ import {
   Validator,
   type ValidatorConfig,
   type ValidationMessage,
+  type ValidatorTarget,
   type ImportRoot,
 } from '@promptscript/validator';
 import { minimatch } from 'minimatch';
@@ -323,6 +330,21 @@ function isPathWithin(path: string, root: string): boolean {
   );
 }
 
+function toValidationWarning(warning: FormatterWarning): ValidationMessage {
+  return {
+    ruleId: warning.code,
+    ruleName: warning.ruleName ?? 'target-hook-compatibility',
+    severity: 'warning',
+    message: warning.message,
+    ...(warning.suggestion ? { suggestion: warning.suggestion } : {}),
+    ...(warning.location ? { location: warning.location } : {}),
+  };
+}
+
+function validatorTargets(loaded: readonly LoadedFormatter[]): ValidatorTarget[] {
+  return loaded.map(({ formatter, config }) => ({ ...config, name: formatter.name }));
+}
+
 function shouldIncludeSkill(name: string, config?: TargetConfig): boolean {
   const includeSkills = config?.includeSkills;
   if (includeSkills === false) return false;
@@ -375,6 +397,9 @@ export class Compiler {
       logger: this.logger,
     });
     this.loadedFormatters = this.loadFormatters(options.formatters);
+    if (this.loadedFormatters.length > 0 && !options.validator?.targets) {
+      this.validator.updateConfig({ targets: validatorTargets(this.loadedFormatters) });
+    }
 
     this.logger.debug(`Compiler initialized with ${this.loadedFormatters.length} formatters`);
   }
@@ -848,6 +873,7 @@ export class Compiler {
     const formatErrors: CompileError[] = [];
     const formatWarnings: ValidationMessage[] = [];
     const planCandidates: OutputPlanCandidate[] = [];
+    const formattedTargets: FormattedTarget[] = [];
     const compositions = new Map<string, PromptComposition>();
     // Only the prompt targets read provenance, so the other targets never see a path.
     let safeProvenance: ProvenanceTrace | undefined;
@@ -882,14 +908,7 @@ export class Compiler {
         this.logger.verbose(`  → ${output.path} (${formatterTime}ms)`);
 
         for (const warning of output.warnings ?? []) {
-          formatWarnings.push({
-            ruleId: warning.code,
-            ruleName: warning.ruleName ?? 'target-hook-compatibility',
-            severity: 'warning',
-            message: warning.message,
-            ...(warning.suggestion ? { suggestion: warning.suggestion } : {}),
-            ...(warning.location ? { location: warning.location } : {}),
-          });
+          formatWarnings.push(toValidationWarning(warning));
         }
 
         for (const composition of output.composition ?? []) {
@@ -901,6 +920,7 @@ export class Compiler {
           role: 'primary',
           rank: formatter.sharedFileRank,
         });
+        formattedTargets.push({ formatter, options: formatOptions });
       } catch (err) {
         formatErrors.push({
           name: 'FormatterError',
@@ -980,6 +1000,12 @@ export class Compiler {
             : described.suggestion,
         });
       }
+
+      formatWarnings.push(
+        ...getOnlyForFileWarnings(canonicalAst, formattedTargets, outputPlan).map(
+          toValidationWarning
+        )
+      );
 
       for (const file of outputPlan.injected) {
         this.logger.verbose(`  → ${file.path} (auto-injected promptscript skill)`);

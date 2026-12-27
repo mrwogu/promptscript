@@ -994,7 +994,15 @@ export interface FormatOptions {
 }
 
 // @public
-export function formatProgram(formatter: Formatter, ast: ProgramInput, options?: FormatOptions): FormatterOutput;
+export function formatProgram(formatter: Formatter, input: ProgramInput, options?: FormatOptions): FormatterOutput;
+
+// @public
+export interface FormattedTarget {
+    // (undocumented)
+    formatter: Formatter;
+    // (undocumented)
+    options?: FormatOptions;
+}
 
 // @public
 export interface Formatter {
@@ -1156,6 +1164,9 @@ export function getFormatter(name: string): Formatter;
 
 // @internal (undocumented)
 export function getHookCompatibilityWarnings(hooks: HookDefinition[], target: HookTarget): FormatterWarning[];
+
+// @public
+export function getOnlyForFileWarnings(program: ProgramInput, targets: readonly FormattedTarget[], plan: OutputPlan): FormatterWarning[];
 
 // @public
 export function getOptionalSections(formatter: FormatterName): SectionSpec[];

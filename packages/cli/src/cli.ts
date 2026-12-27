@@ -152,7 +152,7 @@ program
   .option('--registry <path>', 'Registry path (overrides config)')
   .option('-c, --config <path>', 'Path to custom config file')
   .option('--force', 'Force overwrite existing files without prompts')
-  .option('--strict', 'Treat output path conflicts as errors')
+  .option('--strict', 'Fail on output path conflicts and onlyFor warnings')
   .option('--ignore-hashes', 'Skip reference integrity hash verification')
   .option('--cwd <dir>', 'Working directory (project root)')
   .action((opts) => compileCommand(opts));
@@ -174,7 +174,7 @@ program
   .option('--registry <path>', 'Registry path (overrides config)')
   .option('-c, --config <path>', 'Path to custom config file')
   .option('--force', 'Force overwrite existing files without prompts')
-  .option('--strict', 'Treat output path conflicts as errors')
+  .option('--strict', 'Fail on output path conflicts and onlyFor warnings')
   .option('--ignore-hashes', 'Skip reference integrity hash verification')
   .option('--cwd <dir>', 'Working directory (project root)')
   .action((name, opts) => compileCommand({ ...opts, build: name }));

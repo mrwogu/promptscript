@@ -38,6 +38,7 @@ export * from './skill-layers.js';
 export * from './equal-skills.js';
 export * from './file-origin.js';
 export * from './guard-requires.js';
+export * from './only-for.js';
 export * from './value-fields.js';
 export * from './provenance-files.js';
 export * from './block-merge.js';
