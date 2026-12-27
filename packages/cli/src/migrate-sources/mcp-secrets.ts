@@ -1,10 +1,12 @@
 import { isReferenceValue } from '@promptscript/core';
 
 const SECRET_NAMES = [
-  /token|secret|passw|passphrase|credential|cookie|session|signature|dsn/i,
-  /(?:api|access|private|secret)[_-]?key|auth(?!or(?!iz))/i,
+  /token(?!iz)|secret|passw|passphrase|credential|cookie|session|signature|dsn/i,
+  /(?:api|access|account|private|secret)[_-]?key|auth(?!or(?!iz))/i,
   /(?:^|[_.-])(?:pat|key|pwd|pass|jwt|sid|sig)(?:$|[_.-])/i,
 ];
+/** Names such as `--key-file`, which hold a place and no secret */
+const PLACE_NAME = /[_-](?:file|dir|path)$/i;
 /** Settings such as MAX_TOKENS, which hold a number and no secret */
 const COUNT_NAME = /tokens|max|limit|count|timeout|ttl|port|size|expir/i;
 /** Forms which the services give their own keys */
@@ -17,6 +19,8 @@ const SCHEME = /^(?:bearer|basic|token) +/i;
 const FLAG = /^--?[a-z][\w-]*$/i;
 /** `--name=value`, `NAME=value` and `Name: value` */
 const PAIR = /^(-{0,2}[a-z_][\w.-]*)(=|: ?)(.*)$/is;
+/** Longer texts are checked as a whole, because pairs are read one inside of the other */
+const MAX_PAIR_LENGTH = 2000;
 const URL_FORM = /^[a-z][\w+.-]*:\/\/\S+$/i;
 
 /** `auth-server:latest` is a container image and no name with a value. */
@@ -25,13 +29,13 @@ function isImageTag(separator: string, value: string): boolean {
 }
 
 function isSecretName(name: string): boolean {
-  return SECRET_NAMES.some((pattern) => pattern.test(name));
+  return !PLACE_NAME.test(name) && SECRET_NAMES.some((pattern) => pattern.test(name));
 }
 
 function isSecret(name: string, value: string): boolean {
   if (value === '' || isReferenceValue(value.replace(SCHEME, ''))) return false;
   if (SECRET_VALUES.some((pattern) => pattern.test(value))) return true;
-  if (/^(?:true|false)$/i.test(value)) return false;
+  if (/^(?:true|false|none)$/i.test(value)) return false;
   if (/^\d+$/.test(value) && COUNT_NAME.test(name)) return false;
   return isSecretName(name);
 }
@@ -101,6 +105,7 @@ export class SecretVariables {
 
   /** `NAME=value` with a clean value, which can be a pair or a URL again. */
   private withoutPairSecret(server: string, place: string, text: string): string | undefined {
+    if (text.length > MAX_PAIR_LENGTH) return undefined;
     const [, name = '', separator = '', value = ''] = PAIR.exec(text) ?? [];
     if (name === '' || isImageTag(separator, value)) return undefined;
     if (separator === '=' && /\s/.test(value)) return undefined;

@@ -91,18 +91,38 @@ describe('SecretVariables', () => {
     ['--header=Authorization:abc', '--header=Authorization:${S_AUTHORIZATION}'],
     ['jdbc:postgresql://h/db?password=abc', 'jdbc:postgresql://h/db?password=${S_JDBC_PASSWORD}'],
     ['Server=h;Password=abc', 'Server=${S_SERVER}'],
+    ['AccountName=a;AccountKey=abc', 'AccountName=${S_ACCOUNTNAME}'],
     ['h;Password=abc;x=1', '${S_ARG_1}'],
     ['{"apiKey":"abc"}', '${S_ARG_1}'],
   ])('replaces the secret in the argument %s', (text, expected) => {
     expect(command('x', text)[1]).toBe(expected);
   });
 
-  it.each(['ghcr.io/x/auth-mcp:latest', 'auth-mcp:1.2.0', 'C:/work', '--mode=fast', 'a:b'])(
-    'leaves the argument %s',
-    (text) => {
-      expect(command('x', text)[1]).toBe(text);
-    }
-  );
+  it.each([
+    'ghcr.io/x/auth-mcp:latest',
+    'auth-mcp:1.2.0',
+    'C:/work',
+    '--mode=fast',
+    'a:b',
+    '--auth=none',
+    '--tokenizer=cl100k',
+    'PASSWORD_FILE=/run/secrets/x',
+  ])('leaves the argument %s', (text) => {
+    expect(command('x', text)[1]).toBe(text);
+  });
+
+  it('leaves a path after a flag', () => {
+    const parts = ['x', '--key-file', '/etc/x.pem', '--secrets-dir', './s'];
+
+    expect(command(...parts)).toEqual(parts);
+  });
+
+  it('checks a very long argument as a whole', () => {
+    const pairs = 'a='.repeat(20_000);
+
+    expect(command('x', pairs)[1]).toBe(pairs);
+    expect(command('x', `${pairs};token=abc`)[1]).toBe('${S_ARG_1}');
+  });
 
   it('finds a secret inside the text of a variable', () => {
     expect(
