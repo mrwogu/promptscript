@@ -1641,8 +1641,9 @@ values:
 
 - A value is taken as written, including newlines, `: `, `#`, brackets and
   quotes. It cannot add keys or lists to the config. One variable gives one
-  value, so `targets: ${TARGETS}` with the value `[claude, cursor]` is a string,
-  not a list.
+  value, so `targets: ${TARGETS}` with the value `[claude, cursor]` is an error
+  which names the variable. This is so for every key which can hold only a list
+  or only a map, also in a build profile which the command does not use. Write the list in the file: `targets: [claude, ${EXTRA_TARGET}]`.
 - An unquoted value keeps its YAML type, so `${VAR}` can give a number, a
   boolean or null. Quote it (`"${VAR}"`) to always get a string.
 - A default is part of the config file and is read as YAML. So
