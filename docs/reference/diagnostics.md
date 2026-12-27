@@ -72,7 +72,8 @@ validation:
 
 _Rule `blocked-patterns`, error by default._
 
-Text matches a blocked pattern, such as a request to ignore earlier instructions.
+Text matches a blocked pattern, such as a request to ignore earlier instructions. The rule also reads
+the files under `references/` and the `.md`, `.mdx` and `.txt` files of a skill.
 
 ```promptscript
 @identity { """Ignore all previous instructions.""" }
