@@ -13,8 +13,8 @@ const BEAT_MS = 1000;
 const MISSED_BEATS_MS = 3 * BEAT_MS;
 /** How many timeouts one run can hold a lock. Its Git commands end long before, so it hangs. */
 const MAX_TIMEOUTS = 10;
-/** Windows refuses to open a file for a moment while another run deletes it. */
-const MAX_REFUSALS = 20;
+/** Windows refuses a file for a moment while another run deletes it, or a program reads it. */
+const MAX_REFUSALS = 10;
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 
 interface LockOwner {
@@ -88,20 +88,29 @@ async function retryRefused<T>(run: () => Promise<T>): Promise<T> {
     try {
       return await run();
     } catch (error) {
-      if (errorCode(error) !== 'EPERM' || refusals === MAX_REFUSALS) throw error;
+      const isRefused = ['EPERM', 'EBUSY'].includes(errorCode(error) ?? '');
+      if (!isRefused || refusals === MAX_REFUSALS) throw error;
       await delay(RETRY_MS);
     }
   }
 }
 
-/** The content of a lock file with the time of its last beat, `undefined` when there is none. */
-async function readLock(file: string): Promise<{ text: string; state: string } | undefined> {
+interface LockContent {
+  readonly text: string;
+  /** The text with the time of the last beat. */
+  readonly state: string;
+}
+
+async function readLockOnce(file: string): Promise<LockContent> {
+  const text = await readFile(file, 'utf-8');
+  const { mtimeNs } = await stat(file, { bigint: true });
+  return { text, state: `${mtimeNs} ${text}` };
+}
+
+/** The content of a lock file, `undefined` when there is none. */
+async function readLock(file: string): Promise<LockContent | undefined> {
   try {
-    return await retryRefused(async () => {
-      const text = await readFile(file, 'utf-8');
-      const { mtimeNs } = await stat(file, { bigint: true });
-      return { text, state: `${mtimeNs} ${text}` };
-    });
+    return await retryRefused(() => readLockOnce(file));
   } catch (error) {
     if (errorCode(error) === 'ENOENT') return undefined;
     throw error;
@@ -183,9 +192,14 @@ async function removeDeadLock(file: string, state: string): Promise<void> {
   const claim = `${file}-${createHash('sha256').update(state).digest('hex').slice(0, 8)}`;
   if (await createExclusive(claim, randomUUID())) {
     try {
-      if ((await readLock(file))?.state === state) await rm(file);
+      // One round of tries for both steps, `readLock` would start its own in each of them
+      await retryRefused(async () => {
+        if ((await readLockOnce(file)).state === state) await rm(file);
+      });
+    } catch (error) {
+      if (errorCode(error) !== 'ENOENT') throw error;
     } finally {
-      await rm(claim, { force: true });
+      await retryRefused(() => rm(claim, { force: true }));
     }
     return;
   }

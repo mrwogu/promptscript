@@ -378,6 +378,22 @@ describe('splitSkillExtension', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it('should find the skill after another block', () => {
+    const other: Block = {
+      type: 'Block',
+      name: 'standards',
+      content: { type: 'ObjectContent', properties: {}, loc: LOC },
+      loc: LOC,
+    };
+
+    const { addUses } = splitSkillExtension(using('skills.a'), 'skills.a');
+
+    expect(addUses(program([other, skills(['a'])])).blocks).toEqual([
+      other,
+      skills(['a'], [INLINE_USE]),
+    ]);
+  });
+
   it('should read the path without the import alias', () => {
     const { skillNames } = splitSkillExtension(using('base.skills.a'), 'skills.a');
 
@@ -433,6 +449,14 @@ describe('splitSkillExtension', () => {
     },
   };
 
+  it('should put the inline uses into a @skills block with a text', () => {
+    const { addUses } = splitSkillExtension(using('skills.a'), 'skills.a');
+
+    expect(addUses(program([mixedSkills])).blocks).toEqual([
+      { ...mixedSkills, content: { ...mixedSkills.content, inlineUses: [INLINE_USE] } },
+    ]);
+  });
+
   it.each<[string, Block[], string]>([
     [
       'which is only a text',
@@ -440,7 +464,6 @@ describe('splitSkillExtension', () => {
       ' on skill "a", which is only a text. Write the text in its content field.',
     ],
     ['which does not exist', [skills(['b'])], ' on skill "a".'],
-    ['next to a text of the block', [mixedSkills], ' on skill "a".'],
     ['without a @skills block', [], ' on skill "a".'],
   ])('should warn about a skill %s', (_name, blocks, message) => {
     const warn = vi.fn();

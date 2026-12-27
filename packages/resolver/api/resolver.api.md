@@ -489,6 +489,7 @@ export interface NativeSkillOptions {
     deferParams?: boolean;
     deferSealErrors?: boolean;
     deferTemplates?: boolean;
+    deferWarnings?: boolean;
     discoverUndeclared?: boolean;
     isCopyOfSource?: (skillMdPath: string, content: string) => boolean;
     isGeneratedCopy?: (skillMdPath: string, content: string) => boolean;

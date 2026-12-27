@@ -14,6 +14,7 @@ import { existsSync, promises as fs } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { ErrorCode, PSError } from '@promptscript/core';
+import { retryInUse } from './checkout-swap.js';
 import { getCacheKey } from './git-url-utils.js';
 
 /**
@@ -369,7 +370,8 @@ export class GitCacheManager {
         encoding: 'utf-8',
         flag: 'wx',
       });
-      await fs.rename(temporaryPath, metadataPath);
+      // Another run can read the old one at this moment
+      await retryInUse(() => fs.rename(temporaryPath, metadataPath));
     } finally {
       await fs.rm(temporaryPath, { force: true });
     }

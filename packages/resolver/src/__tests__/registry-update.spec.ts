@@ -5,7 +5,7 @@ import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FolderInUseError, folderKey, LOCK_PREFIX } from '../checkout-swap.js';
+import { FolderInUseError, folderIdentity, folderKey, LOCK_PREFIX } from '../checkout-swap.js';
 import { GitCacheManager, GIT_CACHE_META_FILE, type CacheMetadata } from '../git-cache-manager.js';
 import { GitRegistry } from '../git-registry.js';
 import { verifyGitRepositoryCheckout } from '../vendor-manifest.js';
@@ -53,7 +53,7 @@ describe('the update of an expired registry', { timeout: 30_000 }, () => {
     return current;
   }
   const expire = (): Promise<CacheMetadata> => metadata({ lastUpdated: 1, createdAt: 1 });
-  const identity = async (): Promise<number> => (await fs.stat(checkout)).ino;
+  const identity = (): Promise<string | undefined> => folderIdentity(checkout);
 
   beforeEach(async () => {
     root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'prs-update-')));
