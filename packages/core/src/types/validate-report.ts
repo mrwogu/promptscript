@@ -38,6 +38,8 @@ export interface ValidateErrorV1 {
   cause?: string;
   /** Error message */
   message: string;
+  /** Suggested fix, when the validator rule that reported the error has one */
+  suggestion?: string;
   /** Where the error is, when the compiler knows */
   location?: ValidateLocationV1;
 }

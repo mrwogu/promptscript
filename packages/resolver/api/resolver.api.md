@@ -898,6 +898,7 @@ export class VendorRegistry implements Registry {
 // @public (undocumented)
 export function verifyGitRepositoryCheckout(directory: string, gitDirectoryName: string, expectedCommit: string, allowedUntrackedFiles?: ReadonlySet<string>, options?: {
     allowPartial?: boolean;
+    isVendored?: boolean;
 }): Promise<void>;
 
 // @public (undocumented)

@@ -72,6 +72,10 @@
           "type": "string",
           "description": "Error message"
         },
+        "suggestion": {
+          "type": "string",
+          "description": "Suggested fix, when the validator rule that reported the error has one"
+        },
         "location": {
           "$ref": "#/definitions/ValidateLocationV1",
           "description": "Where the error is, when the compiler knows"
