@@ -1398,3 +1398,75 @@ describe('versionSatisfiesRange', () => {
     expect(versionSatisfiesRange('0.0.6', '^0.0.5')).toBe(false);
   });
 });
+
+// Git before 2.31 does not read GIT_CONFIG_COUNT
+describe('redirects turned off with -c too', () => {
+  const URL = 'https://example.com/org/repo.git';
+  const LOGIN_URL = 'https://bot:dummy-secret@example.com/org/repo.git';
+  let testCacheDir: string;
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    mockGit.listRemote.mockResolvedValue('');
+    testCacheDir = await fs.mkdtemp(join(tmpdir(), 'prs-redirect-args-'));
+  });
+
+  afterEach(async () => {
+    await fs.rm(testCacheDir, { recursive: true, force: true });
+  });
+
+  const given = (): string[] =>
+    vi
+      .mocked(simpleGit)
+      .mock.calls.flatMap((call) => (call as unknown as [{ config?: string[] }])[0].config ?? []);
+
+  const redirects = (): string[] => given().filter((entry) => /followRedirects/.test(entry));
+
+  it('does so for an address with a login, without the login', async () => {
+    await new GitRegistry({ url: LOGIN_URL, cacheDir: testCacheDir }).listTags(LOGIN_URL);
+
+    expect(redirects()).toContain('http.followRedirects=false');
+    expect(redirects()).toContain(`http.${URL}.followRedirects=false`);
+    expect(given().join(' ')).not.toContain('dummy-secret');
+  });
+
+  it('gives the variables of an address with a login to Git', async () => {
+    await new GitRegistry({ url: LOGIN_URL, cacheDir: testCacheDir }).listTags(LOGIN_URL);
+
+    expect(mockGit.env).toHaveBeenCalledWith('GIT_CONFIG_KEY_0', `http.${URL}.followRedirects`);
+    expect(mockGit.env).toHaveBeenCalledWith('GIT_CONFIG_VALUE_0', 'false');
+  });
+
+  it('turns no redirect off for a token alone, and keeps the header out', async () => {
+    const auth = { type: 'token' as const, token: 'dummy-token' };
+
+    await new GitRegistry({ url: URL, cacheDir: testCacheDir, auth }).listTags(URL);
+
+    expect(redirects()).toEqual([]);
+    expect(given().join(' ')).not.toMatch(/extraHeader|Authorization/);
+  });
+
+  it('does so for the check of the access', async () => {
+    await validateRemoteAccess(LOGIN_URL);
+
+    expect(redirects()).toContain('http.followRedirects=false');
+    expect(given().join(' ')).not.toContain('dummy-secret');
+  });
+
+  it('leaves a public address alone', async () => {
+    await new GitRegistry({ url: URL, cacheDir: testCacheDir }).listTags(URL);
+    await validateRemoteAccess(URL);
+
+    expect(vi.mocked(simpleGit)).toHaveBeenCalled();
+    expect(redirects()).toEqual([]);
+  });
+
+  it('leaves out a key which -c can not take', async () => {
+    const url = `${LOGIN_URL}?a=b`;
+
+    await validateRemoteAccess(url);
+
+    expect(redirects()).toContain('http.followRedirects=false');
+    expect(redirects().filter((entry) => entry.includes('?'))).toEqual([]);
+  });
+});
