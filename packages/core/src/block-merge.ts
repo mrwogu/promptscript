@@ -11,7 +11,7 @@ import type {
   Value,
 } from './types/index.js';
 import { deepClone, isPlainObject } from './utils/index.js';
-import { isFixedNodeField, repositionNode, uniqueConcat } from './utils/merge.js';
+import { equalityKey, isFixedNodeField, repositionNode, uniqueConcat } from './utils/merge.js';
 import { heldLocation, joinedLocation } from './utils/source-location.js';
 import {
   blockBodyToContent,
@@ -445,12 +445,12 @@ function mergeCanonicalBodies(
   const baseListKeys = new Set(
     baseBody.entries
       .filter((entry) => entry.type === 'ListEntry')
-      .map((entry) => JSON.stringify(valueNodeToValue(entry.value)))
+      .map((entry) => equalityKey(valueNodeToValue(entry.value)))
   );
   const incomingListKeys = new Set(
     incomingBody.entries
       .filter((entry) => entry.type === 'ListEntry')
-      .map((entry) => JSON.stringify(valueNodeToValue(entry.value)))
+      .map((entry) => equalityKey(valueNodeToValue(entry.value)))
   );
   const baseFieldNames = new Set(
     baseBody.entries.filter((entry) => entry.type === 'FieldEntry').map((entry) => entry.name)
@@ -531,7 +531,7 @@ function mergeCanonicalBodies(
       continue;
     }
     if (entry.type === 'ListEntry') {
-      const valueKey = JSON.stringify(valueNodeToValue(entry.value));
+      const valueKey = equalityKey(valueNodeToValue(entry.value));
       if (
         (layer === 'base' &&
           policy.valuePrecedence === 'incoming' &&
@@ -541,7 +541,7 @@ function mergeCanonicalBodies(
         continue;
       }
       const matchIndex = listValues.findIndex(
-        (value, listIndex) => !usedLists.has(listIndex) && JSON.stringify(value) === valueKey
+        (value, listIndex) => !usedLists.has(listIndex) && equalityKey(value) === valueKey
       );
       if (matchIndex >= 0) {
         usedLists.add(matchIndex);

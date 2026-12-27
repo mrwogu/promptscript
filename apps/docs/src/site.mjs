@@ -15,6 +15,7 @@ export const SIDEBAR = [
       { label: 'What Is New in 2.0', slug: 'guides/whats-new-2-0' },
       { label: 'Tutorial: Team Layers', slug: 'tutorial' },
       { label: 'Tutorial: Checkout Service', slug: 'examples/real-life-checkout-service' },
+      { label: 'VS Code Extension', slug: 'guides/vscode' },
       { label: 'Glossary', slug: 'glossary' },
       { label: 'FAQ', slug: 'guides/faq' },
     ],
