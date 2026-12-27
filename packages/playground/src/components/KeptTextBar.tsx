@@ -13,11 +13,12 @@ export function KeptTextBar() {
   const saved = usePlaygroundStore((s) => s.saved);
 
   // Without a project of a server there is nothing beside which to offer it. The text of
-  // another computer waits until that one is connected again
+  // another computer waits until that one is connected again. Text of an older version
+  // names no server, so it is offered everywhere
   const offered = saved
     ? kept.filter(
         ({ path, content, server: from }) =>
-          from === server &&
+          (from === undefined || from === server) &&
           saved[path] !== content &&
           !files.some((f) => f.path === path && f.content === content)
       )
@@ -41,7 +42,7 @@ export function KeptTextBar() {
             {text.project === project
               ? 'an earlier connection'
               : `another project, ${text.project ?? 'which is not known'}`}
-            .
+            .{text.server === undefined && ' The server of this text is not known.'}
           </span>
           <button
             onClick={() => {

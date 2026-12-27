@@ -81,7 +81,9 @@ const type = (path: string, content: string) => act(() => store().updateFile(pat
 let actions: FileActions;
 
 async function connect() {
-  const hook = renderHook(() => useLocalFiles('127.0.0.1:3000', onFileEvent));
+  const hook = renderHook(({ host }: { host: string | null }) => useLocalFiles(host, onFileEvent), {
+    initialProps: { host: '127.0.0.1:3000' as string | null },
+  });
   await settle();
   // The actions share the provider of the page, which knows the tags
   const provider = hook.result.current.provider ?? new LocalFileProvider('127.0.0.1:3000');
@@ -233,6 +235,25 @@ describe('If-Match with prs serve', () => {
     expect(errors()).toBe('');
   });
 
+  it('does not take the text of the page for the disk when it cannot read it again', async () => {
+    await connect();
+    type('a.prs', 'typed');
+    before['DELETE a.prs'] = () => {
+      disk['a.prs'] = 'theirs';
+      before['GET a.prs'] = () => {
+        throw new TypeError('fetch failed');
+      };
+    };
+
+    act(() => actions.deleteFile('a.prs'));
+    await settle();
+
+    expect(text('a.prs')).toBe('typed');
+    expect(store().saved).toHaveProperty(['a.prs'], 'one');
+    expect(store().conflicts).toEqual({});
+    expect(errors()).toContain('It could not be read again. The file is still there.');
+  });
+
   it.each(['delete', 'rename'])(
     'keeps the file when the %s cannot read it again',
     async (action) => {
@@ -327,10 +348,13 @@ describe('a connection which ends while a refused change is looked at', () => {
       hook.rerender({ host: null });
       store().setSaved(null);
     };
+    const left = hook.result.current.provider;
     before['PUT a.prs'] = () => (disk['a.prs'] = 'theirs');
 
     await save(hook, 'a.prs');
 
+    expect(left).not.toBeNull();
+    expect(hook.result.current.provider).toBeNull();
     expect(disk['a.prs']).toBe('theirs');
     expect(text('a.prs')).toBe('typed');
     expect(store().conflicts).toEqual({});

@@ -152,6 +152,24 @@ describe('kept text and another computer', () => {
     expect(offer()).toBeInTheDocument();
   });
 
+  it.each(['127.0.0.1:3000', OTHER])(
+    'offers text of an older version on %s, and says that its server is not known',
+    async (address) => {
+      // The old format has no server
+      const old = [{ path: 'a.prs', content: 'old work' }];
+      localStorage.setItem('prs-playground-unsaved', JSON.stringify(old));
+      useKeptStore.setState({ kept: old });
+      await open('/');
+
+      await connectTo(address);
+
+      expect(offer()).toBeInTheDocument();
+      expect(screen.getByText(/The server of this text is not known/)).toBeInTheDocument();
+      expect(useKeptStore.getState().kept).toEqual(old);
+      expect(localStorage.getItem('prs-playground-unsaved')).toBe(JSON.stringify(old));
+    }
+  );
+
   it('takes no unsaved text along after a lost connection', async () => {
     await open('/?server=127.0.0.1:3000');
     const { saved } = store();

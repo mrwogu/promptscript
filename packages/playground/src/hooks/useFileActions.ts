@@ -223,7 +223,8 @@ function deleteFailed(
   server: FileProvider,
   file: TrackedFile,
   removed: DeletedFile,
-  err: unknown
+  err: unknown,
+  left = 'The file is still there.'
 ): void {
   const { path } = removed.file;
   file.isDeleted = false;
@@ -231,7 +232,7 @@ function deleteFailed(
   if (err instanceof UnseenVersion && canAsk(server, file)) {
     askAbout(server, file, path, err.disk, 'delete');
   } else {
-    reportFailure(path, 'delete', err, 'The file is still there.', server);
+    reportFailure(path, 'delete', err, left, server);
   }
 }
 
@@ -263,8 +264,12 @@ async function deleteOnServer(
       return;
     }
     // Changed between the read and the delete. Gone meanwhile is what the delete wanted
-    const disk = await readDisk(server, path).catch(() => content);
-    if (disk === null) markGone(server, file, path);
+    const disk = await readDisk(server, path).catch(() => undefined);
+    // Without a read the disk text is not known, so the one which was saved last stays
+    if (disk === undefined) {
+      const left = 'It could not be read again. The file is still there.';
+      deleteFailed(server, file, removed, err, left);
+    } else if (disk === null) markGone(server, file, path);
     else deleteFailed(server, file, removed, new UnseenVersion(disk));
   }
 }
