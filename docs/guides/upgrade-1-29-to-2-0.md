@@ -30,6 +30,8 @@ fixes until you update them.
 
 ## Check Your Project
 
+Each `PS` code of this page is explained in [Diagnostic codes](../reference/diagnostics.md).
+
 Update the CLI on a branch:
 
 ```bash

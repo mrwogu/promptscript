@@ -28,7 +28,7 @@ import {
   unmarkSkillSources,
 } from '../utils/generated-manifest.js';
 import { removeStaleGeneratedFiles } from '../utils/managed-output-cleanup.js';
-import { loadProjectLockfile } from '../utils/project-config.js';
+import { loadProjectLockfile, resolveProjectPath } from '../utils/project-config.js';
 import { trackSkillSources } from '../utils/skill-sources.js';
 import { formatKeptFilesHint } from '../utils/output-ownership.js';
 import { loadBundledSkillContent } from '../utils/bundled-skill.js';
@@ -161,13 +161,19 @@ async function compareOutput(
   pager.write(chalk.yellow(`~ ${outputPath} (modified)`));
   pager.write('');
 
-  // Markers are noise in the diff, unless they are all that differs.
-  const stripped = [stripMarkers(existingContent), stripMarkers(plannedContent)] as const;
-  const [before, after] =
-    stripped[0] === stripped[1] ? [existingContent, plannedContent] : stripped;
-  const existingLines = before.split('\n');
-  const newLines = after.split('\n');
-  printSimpleDiff(existingLines, newLines, showFull, pager);
+  // Line endings are one note, not a change of every line.
+  const existingNorm = existingContent.replaceAll('\r\n', '\n');
+  const plannedNorm = plannedContent.replaceAll('\r\n', '\n');
+  const isSameText = isSameOutput(output, existingNorm, plannedNorm, comparison);
+  if (isSameText || existingContent.includes('\r\n') !== plannedContent.includes('\r\n')) {
+    pager.write(chalk.gray('  (line endings differ: CRLF vs LF)'));
+  }
+  if (!isSameText) {
+    // Markers are noise in the diff, unless they are all that differs.
+    const stripped = [stripMarkers(existingNorm), stripMarkers(plannedNorm)] as const;
+    const [before, after] = stripped[0] === stripped[1] ? [existingNorm, plannedNorm] : stripped;
+    printSimpleDiff(before.split('\n'), after.split('\n'), showFull, pager);
+  }
   pager.write('');
 
   return true;
@@ -297,7 +303,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       skillHooks: skills.hooks,
     });
 
-    const entryPath = resolve(
+    const entryPath = resolveProjectPath(
       projectRoot,
       buildProfile?.entry ?? config.input?.entry ?? './.promptscript/project.prs'
     );

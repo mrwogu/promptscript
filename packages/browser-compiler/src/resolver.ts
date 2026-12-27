@@ -75,6 +75,7 @@ import {
   contentBesideEntries,
   listContentAtPath,
   listContentOverList,
+  withUniqueEntries,
   resolveUseImport,
   resolveAgentTargetPath,
   SKILL_REPLACE_PROPERTY_NAMES,
@@ -1434,13 +1435,13 @@ export class BrowserResolver {
   private mergeExtension(
     block: Block,
     path: string[],
-    ext: ExtendBlock,
+    written: ExtendBlock,
     replacementKeys: ReadonlySet<string>,
     skillContext: boolean
   ): Block {
     if (path.length === 0) {
       const baseContent = prepareBlockContentForMerge(block.canonicalBody, block.content);
-      const extensionContent = prepareBlockContentForMerge(ext.canonicalBody, ext.content);
+      const extensionContent = prepareBlockContentForMerge(written.canonicalBody, written.content);
       const content = skillContext
         ? this.mergeSkillsBlockContent(baseContent, extensionContent)
         : this.mergeExtendContent(baseContent, extensionContent, replacementKeys);
@@ -1449,7 +1450,7 @@ export class BrowserResolver {
         content,
         canonicalBody: composeBlockBodies(
           block.canonicalBody,
-          ext.canonicalBody,
+          written.canonicalBody,
           baseContent,
           extensionContent,
           content,
@@ -1461,6 +1462,7 @@ export class BrowserResolver {
     // Never overwrite resolver-generated metadata
     if (skillContext && isResolverSkillKey(path[1] ?? '')) return block;
 
+    const ext = withUniqueEntries(written);
     // A skill's own `items` keeps the rules of the skill
     const joinsItems = !(skillContext && path[1] === 'items');
     const list =
