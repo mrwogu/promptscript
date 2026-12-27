@@ -318,7 +318,7 @@ export class GitCloneError extends PSError {
 
 // @public
 export class GitRefNotFoundError extends PSError {
-    constructor(ref: string, url: string);
+    constructor(ref: string, url: string, cause?: Error);
     // (undocumented)
     readonly ref: string;
     // (undocumented)

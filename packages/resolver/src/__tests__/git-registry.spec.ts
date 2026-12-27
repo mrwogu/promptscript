@@ -694,7 +694,10 @@ describe('GitRegistry', () => {
         cacheDir: testCacheDir,
       });
 
-      await expect(registry.fetch('@company/base')).rejects.toThrow(GitRefNotFoundError);
+      await expect(registry.fetch('@company/base')).rejects.toMatchObject({
+        name: 'GitRefNotFoundError',
+        cause: { message: 'Could not find remote branch nonexistent' },
+      });
     });
 
     it('should throw GitCloneError on general clone failure', async () => {
@@ -1030,7 +1033,10 @@ describe('GitRegistry', () => {
         cacheDir: testCacheDir,
       });
 
-      await expect(registry.fetch('@company/base')).rejects.toThrow(GitRefNotFoundError);
+      await expect(registry.fetch('@company/base')).rejects.toMatchObject({
+        name: 'GitRefNotFoundError',
+        cause: { message: 'Could not find remote branch nonexistent' },
+      });
     });
 
     it('should throw GitCloneError when fallback ref-recovery fetch fails with non-ref error', async () => {

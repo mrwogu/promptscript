@@ -292,9 +292,12 @@ export class GitAuthError extends PSError {
 export class GitRefNotFoundError extends PSError {
   constructor(
     public readonly ref: string,
-    public readonly url: string
+    public readonly url: string,
+    cause?: Error
   ) {
-    super(`Git ref not found: ${ref} in ${redactRepoUrl(url)}`, ErrorCode.GIT_REF_NOT_FOUND);
+    super(`Git ref not found: ${ref} in ${redactRepoUrl(url)}`, ErrorCode.GIT_REF_NOT_FOUND, {
+      cause: shownCause(cause, url),
+    });
     this.url = redactRepoUrl(url);
     this.name = 'GitRefNotFoundError';
   }
@@ -695,7 +698,7 @@ export class GitRegistry implements Registry {
         throw createGitTimeoutError(repoUrl, this.timeout, error);
       }
       if (tag && isRefError(error)) {
-        throw new GitRefNotFoundError(tag, repoUrl);
+        throw new GitRefNotFoundError(tag, repoUrl, error);
       }
       if (this.isAccessError(error)) {
         if (fallbackRepoUrl) {
@@ -1005,7 +1008,7 @@ export class GitRegistry implements Registry {
         }
       }
       if (isRefError(error)) {
-        throw new GitRefNotFoundError(ref, repoUrl);
+        throw new GitRefNotFoundError(ref, repoUrl, error);
       }
       if (this.isAuthError(error) || isNoRepository(error)) {
         throw accessError(repoUrl, error);
@@ -1034,7 +1037,7 @@ export class GitRegistry implements Registry {
       return createGitTimeoutError(fallbackRepoUrl, this.timeout, fbError);
     }
     if (ref && isRefError(fbError)) {
-      return new GitRefNotFoundError(ref, redactRepoUrl(fallbackRepoUrl));
+      return new GitRefNotFoundError(ref, fallbackRepoUrl, fbError);
     }
     if (this.isRefused(fbError)) {
       return new GitAuthError(
@@ -1215,7 +1218,7 @@ export class GitRegistry implements Registry {
             throw createGitTimeoutError(this.url, this.timeout, fetchError);
           }
           if (isRefError(fetchError)) {
-            throw new GitRefNotFoundError(ref, this.transportUrl);
+            throw new GitRefNotFoundError(ref, this.transportUrl, fetchError);
           }
           throw new GitCloneError(
             `Failed to clone repository: ${redactAbout(fetchError.message, this.url, this.transportUrl)}`,
@@ -1295,7 +1298,7 @@ export class GitRegistry implements Registry {
             throw createGitTimeoutError(url, this.timeout, fetchError);
           }
           if (isRefError(fetchError)) {
-            throw new GitRefNotFoundError(ref, url);
+            throw new GitRefNotFoundError(ref, url, fetchError);
           }
           throw new GitCloneError(
             `Failed to clone repository: ${redactAbout(fetchError.message, url, this.transportUrl)}`,
@@ -1333,7 +1336,7 @@ export class GitRegistry implements Registry {
       }
 
       // The copy still has a ref which was deleted in the repository, so it is not used here
-      if (isRefError(error)) throw new GitRefNotFoundError(ref, this.transportUrl);
+      if (isRefError(error)) throw new GitRefNotFoundError(ref, this.transportUrl, error);
 
       throw this.redacted(error);
     }

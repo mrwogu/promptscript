@@ -5,6 +5,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { existsSync, promises as fs } from 'node:fs';
 import { join } from 'node:path';
+import { inspect } from 'node:util';
 import { tmpdir } from 'node:os';
 import {
   GitRegistry,
@@ -192,7 +193,10 @@ describe('GitRegistry — extended methods', () => {
       // Act / Assert
       await expect(
         registry.cloneAtTag('https://github.com/org/repo.git', 'v9.9.9', join(testCacheDir, 't'))
-      ).rejects.toThrow(GitRefNotFoundError);
+      ).rejects.toMatchObject({
+        name: 'GitRefNotFoundError',
+        cause: { message: 'Could not find remote branch v9.9.9' },
+      });
     });
 
     it('throws GitCloneError on generic clone failure', async () => {
@@ -772,7 +776,10 @@ describe('GitRegistry — extended methods', () => {
           join(testCacheDir, 'sparse-t'),
           'src/'
         )
-      ).rejects.toThrow(GitRefNotFoundError);
+      ).rejects.toMatchObject({
+        name: 'GitRefNotFoundError',
+        cause: { message: "couldn't find remote ref v9.9.9" },
+      });
     });
 
     it('throws GitCloneError on generic failure', async () => {
@@ -1028,24 +1035,38 @@ describe('GitRegistry — extended methods', () => {
       expect(mockGit.clone).toHaveBeenCalledTimes(2);
     });
 
-    it('throws GitRefNotFoundError when the fallback has no such ref', async () => {
-      const refused = new Error('Authentication failed');
-      const missing = new Error("fatal: couldn't find remote ref v9");
-      const urls = ['https://github.com/org/repo.git', 'git@github.com:org/repo.git'] as const;
-      mockGit.clone.mockRejectedValueOnce(refused).mockRejectedValueOnce(missing);
-      const tag = registry.cloneAtTag(urls[0], 'v9', join(testCacheDir, 'ref1'), urls[1]);
-      await expect(tag).rejects.toMatchObject({ name: 'GitRefNotFoundError', code: 'PS2006' });
+    it.each(['cloneAtTag', 'cloneSparse'] as const)(
+      'throws GitRefNotFoundError with its cause when the fallback has no such ref: %s',
+      async (method) => {
+        const primary = 'https://github.com/org/repo.git';
+        const fallback = 'https://bot:dummy-secret@b.example/org/repo.git';
+        const target = join(testCacheDir, method);
+        const missing = Object.assign(
+          new Error(`fatal: couldn't find remote ref v9 at ${fallback}`),
+          { code: 'EGIT', task: { commands: [fallback] } }
+        );
+        mockGit.clone
+          .mockRejectedValueOnce(new Error('Authentication failed'))
+          .mockRejectedValueOnce(missing);
 
-      mockGit.clone.mockRejectedValueOnce(refused).mockRejectedValueOnce(missing);
-      const sparse = registry.cloneSparse(
-        urls[0],
-        'v9',
-        join(testCacheDir, 'ref2'),
-        'src',
-        urls[1]
-      );
-      await expect(sparse).rejects.toMatchObject({ name: 'GitRefNotFoundError', code: 'PS2006' });
-    });
+        const attempt =
+          method === 'cloneAtTag'
+            ? registry.cloneAtTag(primary, 'v9', target, fallback)
+            : registry.cloneSparse(primary, 'v9', target, 'src', fallback);
+        const error = (await attempt.catch((thrown: unknown) => thrown)) as GitRefNotFoundError;
+
+        expect(error).toMatchObject({
+          name: 'GitRefNotFoundError',
+          code: 'PS2006',
+          url: 'https://b.example/org/repo.git',
+          cause: {
+            message: "fatal: couldn't find remote ref v9 at https://b.example/org/repo.git",
+            code: 'EGIT',
+          },
+        });
+        expect(inspect(error, { depth: null })).not.toContain('dummy-secret');
+      }
+    );
 
     it('throws combined GitAuthError when both sparse URLs fail with auth', async () => {
       // Arrange
