@@ -102,7 +102,7 @@ export {
   type CacheEntry,
 } from './git-cache-manager.js';
 
-export { waitForCheckout } from './checkout-lock.js';
+export { CheckoutTakenOverError, waitForCheckout } from './checkout-lock.js';
 export { folderIdentity, readReplaceable } from './checkout-swap.js';
 
 // Registry cache (hierarchical, for semver tag resolution)

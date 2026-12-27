@@ -35,6 +35,22 @@ export class CheckoutLockedError extends Error {
   }
 }
 
+/**
+ * Another run has taken over a cached repository which this one had locked.
+ *
+ * @internal
+ */
+export class CheckoutTakenOverError extends Error {
+  constructor(checkout: string, options?: ErrorOptions) {
+    super(
+      'Another command has taken over the cached repository, because this one was stopped for too ' +
+        `long: ${checkout}. Try again.`,
+      options
+    );
+    this.name = 'CheckoutTakenOverError';
+  }
+}
+
 /** The lock is next to the checkout, because the checkout itself can be replaced. */
 function lockFileOf(checkout: string): string {
   return join(dirname(checkout), `${LOCK_PREFIX}${folderKey(checkout)}`);
@@ -219,11 +235,7 @@ export function hasLostCheckout(checkout: string): boolean {
 
 /** Call it before a new copy takes the place of the checkout. */
 export function assertCheckoutLock(checkout: string): void {
-  if (!hasLostCheckout(checkout)) return;
-  throw new Error(
-    'Another command has taken over the cached repository, because this one was stopped for too ' +
-      `long: ${checkout}. Try again.`
-  );
+  if (hasLostCheckout(checkout)) throw new CheckoutTakenOverError(checkout);
 }
 
 /** Remove the lock file, but not one which cannot be read or is of a run which took it over. */
@@ -279,6 +291,7 @@ export async function waitForCheckout(checkout: string, timeout: number): Promis
  * @param timeout - How long another run can be silent, in milliseconds
  * @param change - Must not lock the same checkout again
  * @throws CheckoutLockedError when another run holds the lock for more than ten timeouts
+ * @throws CheckoutTakenOverError when the change fails after another run has taken over the lock
  */
 export async function withCheckoutLock<T>(
   checkout: string,
@@ -306,6 +319,13 @@ export async function withCheckoutLock<T>(
   beat.unref();
   try {
     return await change();
+  } catch (error) {
+    if (error instanceof CheckoutTakenOverError) throw error;
+    // The other run removes files which this change uses, so its error can be any. After a signal
+    // this run has removed the lock itself.
+    if (held.has(file) && isLost(file))
+      throw new CheckoutTakenOverError(checkout, { cause: error });
+    throw error;
   } finally {
     clearInterval(beat);
     release(file);

@@ -121,6 +121,7 @@ import {
 } from './registry-cache.js';
 import {
   assertCheckoutLock,
+  CheckoutTakenOverError,
   hasLostCheckout,
   waitForCheckout,
   withCheckoutLock,
@@ -1059,7 +1060,9 @@ export class Resolver {
           seenChange = lastChange();
           deadline = Date.now() + wait;
         }
-        if (!isLockedByOther(cachePath, error)) throw error;
+        // The command which has taken over can keep the checkout locked for Git too
+        const reason = error instanceof CheckoutTakenOverError ? error.cause : error;
+        if (!isLockedByOther(cachePath, reason)) throw error;
         if (this.abandonedLocks.has(cachePath) || Date.now() > deadline) {
           this.abandonedLocks.add(cachePath);
           throw describeGitLock(cachePath, error);
