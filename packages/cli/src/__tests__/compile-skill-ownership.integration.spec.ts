@@ -128,8 +128,8 @@ describe('a skill source moved over its copy', () => {
     const warn = vi.mocked(console.warn);
     const log = vi.mocked(console.log);
 
-    await compile();
-    await compile();
+    expect(await compile()).toBeUndefined();
+    expect(await compile()).toBeUndefined();
 
     expect(await kept(UNIVERSAL)).toContain('Reference.');
     expect([...warn.mock.calls, ...log.mock.calls].join('\n')).toContain(`Delete ${UNIVERSAL}`);
@@ -158,8 +158,8 @@ describe('a skill source moved over its copy', () => {
     await moveSource(CLAUDE);
     const before = await kept(CLAUDE);
 
-    await compile();
-    await compile();
+    expect(await compile()).toBeUndefined();
+    expect(await compile()).toBeUndefined();
 
     expect(await kept(CLAUDE)).toBe(before);
     expect(await read(`${CLAUDE}/data/same.txt`)).toBe('Same.');
@@ -196,8 +196,8 @@ describe('a skill source moved over its copy', () => {
     await moveSource(CLAUDE);
     const before = await kept(CLAUDE);
 
-    await compile();
-    await compile();
+    expect(await compile()).toBeUndefined();
+    expect(await compile()).toBeUndefined();
 
     expect(await kept(CLAUDE)).toBe(before);
     expect(await read(`${CLAUDE}/data/same.txt`)).toBe('Same.\r\n');
@@ -208,18 +208,18 @@ describe('a skill source moved over its copy', () => {
     await compile();
     await moveSource(CLAUDE);
     const before = await kept(CLAUDE);
-    await compile();
+    expect(await compile()).toBeUndefined();
     const error = vi.mocked(console.error);
     error.mockClear();
     expect(await compile({ check: true })).toBe(1);
     expect(error.mock.calls.join('\n')).toContain(WAY_BACK);
 
     await rename(CLAUDE, 'aside');
-    await compile();
+    expect(await compile()).toBeUndefined();
     await rename('aside', CLAUDE);
 
     expect(await compile({ check: true })).toBeUndefined();
-    await compile();
+    expect(await compile()).toBeUndefined();
     expect(await kept(CLAUDE)).toBe(before);
   });
 
@@ -237,8 +237,8 @@ describe('a skill source moved over its copy', () => {
       await moveSource(GEMINI);
       const before = await kept(GEMINI);
 
-      await compile();
-      await compile();
+      expect(await compile()).toBeUndefined();
+      expect(await compile()).toBeUndefined();
 
       expect(await kept(GEMINI)).toBe(before);
       expect(await read(DATA)).toBe('Same.');
@@ -253,7 +253,7 @@ describe('a skill source moved over its copy', () => {
       await rename(`${SOURCE}/SKILL.md`, `${GEMINI}/SKILL.md`);
       await rm(SOURCE, { recursive: true });
 
-      await compile();
+      expect(await compile()).toBeUndefined();
 
       expect(await kept(GEMINI)).toContain('Text.');
       expect(await read(DATA)).toBe('Same.');
@@ -283,17 +283,17 @@ describe('a skill source moved over its copy', () => {
 
     // On a case-sensitive disk the skill.md of gemini is gone after the move
     for (const run of [1, 2, 3]) {
-      await compile();
+      expect(await compile(), `compile ${run}`).toBeUndefined();
       expect(await kept(directory), `compile ${run}`).toBe(before);
       expect(await read(`${directory}/data/same.txt`), `compile ${run}`).toBe('Same.');
     }
 
     await rename(directory, 'aside');
-    await compile();
+    expect(await compile()).toBeUndefined();
     expect(await read('.promptscript-generated.json')).not.toContain(directory);
     await rename('aside', directory);
     expect(await compile({ check: true })).toBeUndefined();
-    await compile();
+    expect(await compile()).toBeUndefined();
     expect(await kept(directory)).toBe(before);
   });
 
@@ -308,7 +308,7 @@ describe('a skill source moved over its copy', () => {
       await project();
       await rm(SOURCE, { recursive: true });
 
-      await compile();
+      expect(await compile()).toBeUndefined();
 
       expect(existsSync('.claude/commands/one.md')).toBe(false);
       expect(existsSync(CLAUDE)).toBe(false);
@@ -324,7 +324,7 @@ describe('a skill source moved over its copy', () => {
     await write('.claude/commands/skill.md', 'Mine.\n');
     await project();
 
-    await compile();
+    expect(await compile()).toBeUndefined();
 
     expect(existsSync('.claude/commands/one.md')).toBe(false);
     expect(await read('.claude/commands/skill.md')).toBe('Mine.\n');
@@ -355,7 +355,7 @@ describe('a skill source moved over its copy', () => {
     await write(`${CLAUDE}/data/other.txt`, 'Mine.');
     await rm(`${SOURCE}/data`, { recursive: true });
 
-    await compile();
+    expect(await compile()).toBeUndefined();
 
     expect(existsSync(`${CLAUDE}/data/old.txt`)).toBe(false);
     expect(await read(`${CLAUDE}/data/other.txt`)).toBe('Mine.');
@@ -367,7 +367,7 @@ describe('a skill source moved over its copy', () => {
     await write(`${CLAUDE}/references/r.md`, 'Mine.\n');
     await rm(SOURCE, { recursive: true });
 
-    await compile();
+    expect(await compile()).toBeUndefined();
 
     expect(existsSync(`${CLAUDE}/SKILL.md`)).toBe(false);
     expect(await read(`${CLAUDE}/references/r.md`)).toBe('Mine.\n');
@@ -406,7 +406,7 @@ describe('a kept copy with a resource', () => {
     warn.mockClear();
     vi.mocked(console.log).mockClear();
 
-    await compile();
+    expect(await compile()).toBeUndefined();
 
     const lines = [...warn.mock.calls, ...vi.mocked(console.log).mock.calls]
       .map((call) => call.join(' '))
