@@ -10,7 +10,7 @@ import type {
   Program,
   Block,
   BlockBody,
-  ObjectContent,
+  SkillsContent,
   Value,
   InlineUseDeclaration,
   ResolvedPhase,
@@ -30,6 +30,7 @@ import {
   skillListPlaces,
   skillPhaseFields,
   type SkillPhaseFields,
+  blocksWithInlineUses,
   bindParams,
   interpolateAST,
   type TemplateContext,
@@ -96,13 +97,7 @@ export async function resolveSkillComposition(
   const resolutionStack = options.resolutionStack ?? new Set<string>();
 
   // Quick scan: any @skills blocks with inlineUses?
-  const skillsBlocks = ast.blocks.filter(
-    (b) =>
-      b.name === 'skills' &&
-      b.content.type === 'ObjectContent' &&
-      (b.content as ObjectContent).inlineUses &&
-      (b.content as ObjectContent).inlineUses!.length > 0
-  );
+  const skillsBlocks = blocksWithInlineUses(ast.blocks);
 
   if (skillsBlocks.length === 0) {
     return ast;
@@ -116,7 +111,7 @@ export async function resolveSkillComposition(
     const idx = updatedBlocks.indexOf(skillsBlock);
     if (idx === -1) continue;
 
-    const content = skillsBlock.content as ObjectContent;
+    const content = skillsBlock.content;
     const inlineUses = content.inlineUses!;
 
     // Find the skill entry that owns these inline uses.
@@ -152,17 +147,17 @@ export async function resolveSkillComposition(
 // ── Internal helpers ───────────────────────────────────────────────
 
 /**
- * Process all inline @use declarations in a @skills ObjectContent block.
+ * Process all inline @use declarations in a @skills block, with or without a free text.
  */
 async function resolveSkillsBlockComposition(
   skillsBlock: Block,
-  content: ObjectContent,
+  content: SkillsContent,
   inlineUses: InlineUseDeclaration[],
   options: CompositionOptions,
   depth: number,
   resolutionStack: Set<string>
 ): Promise<{
-  content: ObjectContent;
+  content: SkillsContent;
   canonicalBody: BlockBody;
   syntaxFeatures: SyntaxFeatureUsage[];
 }> {
@@ -318,7 +313,7 @@ function extractSkillDefinition(ast: Program, absPath: string): ExtractedSkillDe
     .replace(/\.prs$/, '')
     .replace(/\.md$/, '');
 
-  if (!skillsBlock || skillsBlock.content.type !== 'ObjectContent') {
+  if (!skillsBlock || !('properties' in skillsBlock.content)) {
     return {
       name: fileBaseName,
       allowedTools: [],
@@ -327,7 +322,7 @@ function extractSkillDefinition(ast: Program, absPath: string): ExtractedSkillDe
     };
   }
 
-  const props = (skillsBlock.content as ObjectContent).properties;
+  const props = skillsBlock.content.properties;
   const skillNames = Object.keys(props);
 
   // Try to match by filename first, then use first entry
