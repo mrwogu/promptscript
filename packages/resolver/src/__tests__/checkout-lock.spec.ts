@@ -3,12 +3,13 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   assertCheckoutLock,
   CheckoutLockedError,
+  CheckoutTakenOverError,
   hasLostCheckout,
   waitForCheckout,
   withCheckoutLock,
@@ -17,7 +18,12 @@ import { folderKey, LOCK_PREFIX } from '../checkout-swap.js';
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
-  return { ...actual, readFile: vi.fn(actual.readFile), open: vi.fn(actual.open) };
+  return {
+    ...actual,
+    readFile: vi.fn(actual.readFile),
+    open: vi.fn(actual.open),
+    rm: vi.fn(actual.rm),
+  };
 });
 
 vi.mock('node:fs', async (importOriginal) => {
@@ -43,6 +49,9 @@ describe('the lock of a checkout', { timeout: 30_000 }, () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
+    // Back to the real functions, which restoring does not do for them
+    vi.mocked(open).mockReset();
+    vi.mocked(readFile).mockReset();
     await rm(parent, { recursive: true, force: true });
   });
 
@@ -200,15 +209,41 @@ describe('the lock of a checkout', { timeout: 30_000 }, () => {
   });
 
   it.each([
-    ['read', readFile],
-    ['made', open],
-  ])('is tried again when it cannot be %s for a moment', async (_name, refused) => {
+    ['read', readFile, 'EPERM'],
+    ['read', readFile, 'EBUSY'],
+    ['made', open, 'EPERM'],
+    ['removed', rm, 'EBUSY'],
+  ])('is tried again when it cannot be %s for a moment', async (_name, refused, code) => {
     await leaveLock(deadPid());
-    const error = Object.assign(new Error('EPERM'), { code: 'EPERM' });
+    const error = Object.assign(new Error(code), { code });
     vi.mocked<(...args: never[]) => Promise<unknown>>(refused).mockRejectedValueOnce(error);
 
     expect(await countTogether(2, TIMEOUT)).toBe(1);
     expect(await readdir(parent)).toEqual([]);
+  });
+
+  it('is given up soon when it is dead and stays refused', async () => {
+    await leaveLock(deadPid());
+    const { open: realOpen, readFile: realReadFile } =
+      await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+    let refusals = 0;
+    let isClaimed = false;
+    vi.mocked(open).mockImplementation((path, ...rest) => {
+      isClaimed ||= String(path).startsWith(`${file}-`);
+      return realOpen(path, ...rest);
+    });
+    vi.mocked(readFile).mockImplementation(((path: string, options: 'utf-8') => {
+      if (!isClaimed || path !== file) return realReadFile(path, options);
+      refusals++;
+      return Promise.reject(Object.assign(new Error('EPERM'), { code: 'EPERM' }));
+    }) as typeof readFile);
+
+    const change = vi.fn();
+    await expect(withCheckoutLock(checkout, TIMEOUT, change)).rejects.toThrow('EPERM');
+
+    expect(refusals).toBe(11);
+    expect(change).not.toHaveBeenCalled();
+    expect(await readdir(parent)).toEqual([basename(file)]);
   });
 
   it('leaves the lock of another run when its own cannot be created', async () => {
@@ -233,6 +268,32 @@ describe('the lock of a checkout', { timeout: 30_000 }, () => {
       expect(hasLostCheckout(checkout)).toBe(true);
       expect(() => assertCheckoutLock(checkout)).toThrow('was stopped for too long');
     });
+  });
+
+  it.each([
+    ['has taken it over', () => leaveLock(1)],
+    ['has removed it', () => rm(file)],
+  ])('explains the error of a change when another run %s', async (_name, takeOver) => {
+    const cause = new Error('spawn git ENOENT');
+
+    const error: unknown = await withCheckoutLock(checkout, TIMEOUT, async () => {
+      await takeOver();
+      throw cause;
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(CheckoutTakenOverError);
+    expect(String(error)).toContain('was stopped for too long');
+    expect((error as Error).cause).toBe(cause);
+  });
+
+  it('is reported as lost only once when the change has noticed it', async () => {
+    const error: unknown = await withCheckoutLock(checkout, TIMEOUT, async () => {
+      await leaveLock(1);
+      assertCheckoutLock(checkout);
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(CheckoutTakenOverError);
+    expect((error as Error).cause).toBeUndefined();
   });
 
   it('is not removed by a run which has lost it', async () => {
@@ -279,10 +340,13 @@ describe('the lock of a checkout', { timeout: 30_000 }, () => {
     const others = process.listeners('SIGHUP');
     process.removeAllListeners('SIGHUP');
 
-    await withCheckoutLock(checkout, TIMEOUT, async () => {
+    const change = withCheckoutLock(checkout, TIMEOUT, async () => {
       process.emit('SIGHUP', 'SIGHUP');
       expect(existsSync(file)).toBe(false);
+      throw new Error('aborted');
     });
+
+    await expect(change).rejects.toThrow('aborted');
 
     expect(kill).toHaveBeenCalledWith(process.pid, 'SIGHUP');
     expect(process.listenerCount('SIGHUP')).toBe(0);

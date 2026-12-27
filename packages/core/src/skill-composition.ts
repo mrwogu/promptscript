@@ -14,12 +14,14 @@ import {
 import type {
   Block,
   ComposedPhase,
+  MixedContent,
   ObjectContent,
   Program,
   ProvenanceTrace,
   SourceLocation,
   Value,
 } from './types/index.js';
+import type { SkillListPlaces } from './skill-list-places.js';
 import { joinReferenceFiles, skillReferenceFiles } from './skill-references.js';
 import type { SyntaxFeatureUsage } from './syntax-versions.js';
 import { findNodeOfType } from './utils/content-nodes.js';
@@ -45,6 +47,8 @@ export interface ResolvedPhase extends PlacedSkillPhase, Omit<SkillPhaseFields, 
   alias?: string;
   /** The files which each path in `references` is relative to. */
   referenceFiles?: ReadonlyMap<string, string[]>;
+  /** Where the items of its lists are written. */
+  listPlaces?: SkillListPlaces;
   /** Source location of the composed skill definition. */
   definitionLoc?: SourceLocation;
   /** Versioned syntax used by the resolved sub-skill. */
@@ -174,12 +178,12 @@ export function composeSkill(
  * @param compose - Adds the phases to one skill
  * @internal Shared by the resolvers.
  */
-export function composeSkills(
+export function composeSkills<T extends ObjectContent | MixedContent>(
   block: Block,
-  content: ObjectContent,
+  content: T,
   skillNames: ReadonlySet<string> | undefined,
   compose: (skill: Record<string, Value>, place: SkillPlace) => Record<string, Value>
-): ObjectContent {
+): T {
   const properties = Object.fromEntries(
     Object.entries(content.properties).map(([name, value]): [string, Value] => {
       const getsPhases = isSkill(value) && (skillNames?.has(name) ?? true);

@@ -49,7 +49,7 @@ function fieldEntry(block: Block | undefined, name: string): FieldEntry | undefi
 
 function skillFields(program: Program): Record<string, Value> | undefined {
   const content = program.blocks.find((block) => block.name === 'skills')?.content;
-  return content?.type === 'ObjectContent' ? content.properties : undefined;
+  return content && 'properties' in content ? content.properties : undefined;
 }
 
 /**

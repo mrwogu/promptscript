@@ -1,7 +1,15 @@
 import { findSealedMergeErrors } from './block-override.js';
 import type { ResolveError } from './errors/index.js';
 import type { Logger } from './logger.js';
-import type { Block, InlineUseDeclaration, ObjectContent, Program, Value } from './types/index.js';
+import type {
+  Block,
+  ExtendBlock,
+  InlineUseDeclaration,
+  MixedContent,
+  ObjectContent,
+  Program,
+  Value,
+} from './types/index.js';
 import { normalizePath } from './skill-references.js';
 import { authoredFields, isNodeOfType } from './utils/content-nodes.js';
 import { textField, textList } from './utils/text-field.js';
@@ -16,7 +24,7 @@ export function consumeInlineUses(ast: Program): Program {
   const blocks = ast.blocks.map((block) => {
     if (
       block.name !== 'skills' ||
-      block.content.type !== 'ObjectContent' ||
+      !('properties' in block.content) ||
       !block.content.inlineUses?.length
     ) {
       return block;
@@ -25,14 +33,34 @@ export function consumeInlineUses(ast: Program): Program {
     changed = true;
     return {
       ...block,
-      content: {
-        ...block.content,
-        inlineUses: undefined,
-      } satisfies ObjectContent,
+      content: { ...block.content, inlineUses: undefined },
     };
   });
 
   return changed ? { ...ast, blocks } : ast;
+}
+
+/**
+ * A `@skills` content, with or without a free text next to the skills.
+ *
+ * @internal Shared by the resolvers.
+ */
+export type SkillsContent = ObjectContent | MixedContent;
+
+/**
+ * The `@skills` blocks which have an inline `@use` that is not composed yet.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function blocksWithInlineUses(
+  blocks: readonly Block[]
+): (Block & { content: SkillsContent })[] {
+  return blocks.filter(
+    (block): block is Block & { content: SkillsContent } =>
+      block.name === 'skills' &&
+      'properties' in block.content &&
+      (block.content.inlineUses?.length ?? 0) > 0
+  );
 }
 
 /**
@@ -41,13 +69,7 @@ export function consumeInlineUses(ast: Program): Program {
  * @internal Shared by the resolvers.
  */
 export function hasPendingComposition(blocks: readonly Block[]): boolean {
-  return blocks.some(
-    ({ name, content }) =>
-      name === 'skills' &&
-      content.type === 'ObjectContent' &&
-      content.inlineUses !== undefined &&
-      content.inlineUses.length > 0
-  );
+  return blocksWithInlineUses(blocks).length > 0;
 }
 
 /**
@@ -67,7 +89,7 @@ export function inlineUseSkillNames(
   const names = new Set<string>();
   let hasInlineUse = false;
   for (const { name, content } of blocks) {
-    if (name !== 'skills' || content.type !== 'ObjectContent') continue;
+    if (name !== 'skills' || !('properties' in content)) continue;
     const uses = content.inlineUses ?? [];
     if (uses.length === 0) continue;
     hasInlineUse = true;
@@ -82,14 +104,18 @@ export function inlineUseSkillNames(
       if (authoredFields(value)) {
         names.add(skill);
       } else {
-        logger?.warn(
-          `${usesText(uses)} no effect on skill "${skill}", which is only a text. ` +
-            `Write the text in its content field.`
-        );
+        logger?.warn(textSkillWarning(uses, skill));
       }
     }
   }
   return hasInlineUse ? names : undefined;
+}
+
+function textSkillWarning(uses: readonly InlineUseDeclaration[], skill: string): string {
+  return (
+    `${usesText(uses)} no effect on skill "${skill}", which is only a text. ` +
+    `Write the text in its content field.`
+  );
 }
 
 function usesText(uses: readonly InlineUseDeclaration[]): string {
@@ -114,7 +140,7 @@ export interface AddedPhases {
 function skillTexts(blocks: readonly Block[]): Map<string, string> {
   const texts = new Map<string, string>();
   for (const { name, content } of blocks) {
-    if (name !== 'skills' || content.type !== 'ObjectContent') continue;
+    if (name !== 'skills' || !('properties' in content)) continue;
     for (const [skill, value] of Object.entries(content.properties)) {
       const text = contentText(authoredFields(value)?.['content']);
       if (text !== undefined) texts.set(skill, text);
@@ -141,7 +167,7 @@ export function addedPhases(
   composed: readonly Block[]
 ): AddedPhases | undefined {
   const [first, ...rest] = pending.flatMap(({ name, content }) =>
-    name === 'skills' && content.type === 'ObjectContent' ? (content.inlineUses ?? []) : []
+    name === 'skills' && 'properties' in content ? (content.inlineUses ?? []) : []
   );
   if (!first) return undefined;
   const before = skillTexts(pending);
@@ -176,9 +202,12 @@ export function skillsWithoutPhases(
  *
  * @internal Shared by the resolvers.
  */
-export function withInlineUses(ast: Program, { inlineUses }: AddedPhases): Program {
+export function withInlineUses(
+  ast: Program,
+  { inlineUses }: Pick<AddedPhases, 'inlineUses'>
+): Program {
   const target = ast.blocks.find(
-    ({ name, content }) => name === 'skills' && content.type === 'ObjectContent'
+    ({ name, content }) => name === 'skills' && 'properties' in content
   );
   const blocks = ast.blocks.map((block) =>
     block === target
@@ -199,7 +228,7 @@ function listKey(skill: string, list: string): string {
 function skillLists(blocks: readonly Block[]): Map<string, string[]> {
   const lists = new Map<string, string[]>();
   for (const { name, content } of blocks) {
-    if (name !== 'skills' || content.type !== 'ObjectContent') continue;
+    if (name !== 'skills' || !('properties' in content)) continue;
     for (const [skill, value] of Object.entries(content.properties)) {
       for (const list of REMOVABLE_LISTS) {
         const key = listKey(skill, list);
@@ -237,7 +266,7 @@ function withoutEntries(
   skillNames: ReadonlySet<string>
 ): Program {
   const blocks = composed.blocks.map((block) => {
-    if (block.name !== 'skills' || block.content.type !== 'ObjectContent') return block;
+    if (block.name !== 'skills' || !('properties' in block.content)) return block;
     const properties = Object.entries(block.content.properties).map(([skill, value]) => [
       skill,
       skillNames.has(skill) ? withoutSkillEntries(value, skill, removed) : value,
@@ -327,4 +356,71 @@ export function createPhaseComposer(
   }
 
   return { compose, composeAgain };
+}
+
+/**
+ * An `@extend` whose inline uses go into one skill.
+ *
+ * @internal Shared by the resolvers.
+ */
+export interface SkillExtension {
+  /** The extension, without the inline uses which {@link SkillExtension.addUses} adds. */
+  readonly extension: ExtendBlock;
+  /** Put the inline uses into the `@skills` block, when the extension is applied. */
+  readonly addUses: (ast: Program) => Program;
+  /** The skill which gets the phases, undefined for every skill of the block. */
+  readonly skillNames?: ReadonlySet<string>;
+}
+
+/**
+ * Take the inline uses out of an `@extend` with the path of a skill.
+ *
+ * @param extension - The extension as it is written
+ * @param targetPath - Its path without an import alias
+ * @param logger - Gets a warning for an inline `@use` which has no effect
+ *
+ * @internal Shared by the resolvers.
+ */
+export function splitSkillExtension(
+  extension: ExtendBlock,
+  targetPath: string,
+  logger?: Pick<Logger, 'warn'>
+): SkillExtension {
+  const unchanged = { extension, addUses: (ast: Program): Program => ast };
+  const [root, skill, ...field] = targetPath.split('.');
+  const { content } = extension;
+  if (root !== 'skills' || !skill || !('inlineUses' in content)) return unchanged;
+  const [first, ...rest] = content.inlineUses ?? [];
+  if (!first) return unchanged;
+
+  const inlineUses = [first, ...rest] as const;
+  const withoutUses = { ...extension, content: { ...content, inlineUses: undefined } };
+  if (field.length > 0) {
+    logger?.warn(
+      `${usesText(inlineUses)} no effect on "${targetPath}". Write it in @extend skills.${skill}.`
+    );
+    return { ...unchanged, extension: withoutUses };
+  }
+  return {
+    extension: withoutUses,
+    addUses: (ast) => {
+      const value = skillValue(ast.blocks, skill);
+      if (authoredFields(value)) return withInlineUses(ast, { inlineUses });
+      logger?.warn(
+        value === undefined
+          ? `${usesText(inlineUses)} no effect on skill "${skill}".`
+          : textSkillWarning(inlineUses, skill)
+      );
+      return ast;
+    },
+    skillNames: new Set([skill]),
+  };
+}
+
+function skillValue(blocks: readonly Block[], skill: string): Value | undefined {
+  for (const { name, content } of blocks) {
+    if (name !== 'skills' || !('properties' in content)) continue;
+    return Object.hasOwn(content.properties, skill) ? content.properties[skill] : undefined;
+  }
+  return undefined;
 }

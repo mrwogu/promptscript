@@ -1,6 +1,6 @@
-import type { Program, Block, ObjectContent, Value, ParamArgument } from '@promptscript/core';
+import type { Program, Block, ParamArgument } from '@promptscript/core';
 import {
-  deepClone,
+  filterImportedSkills,
   getCanonicalBlockName,
   IMPORT_MARKER_PREFIX,
   resolveUseImport,
@@ -151,56 +151,13 @@ export interface SkillFilterOptions {
 
 /**
  * Filter the @skills block within a program based on includes/excludes criteria.
- * Operates on the ObjectContent properties of the @skills block, filtering
- * individual skills by name. Other blocks are left untouched.
+ * Individual skills are filtered by name, a text beside them stays. Other blocks
+ * are left untouched.
  *
- * Returns a new Program with a deep-cloned @skills block; does not mutate the
- * input (important for cached ASTs).
+ * Does not mutate the input (important for cached ASTs).
  *
  * @internal
  */
 export function filterSkillsBlock(program: Program, options: SkillFilterOptions): Program {
-  if (!options.includes && !options.excludes) {
-    return program;
-  }
-
-  const skillsBlock = program.blocks.find((b) => b.name === 'skills');
-  if (!skillsBlock || skillsBlock.content.type !== 'ObjectContent') {
-    return program;
-  }
-
-  const props = skillsBlock.content.properties;
-  const skillNames = Object.keys(props);
-
-  let filteredNames: string[];
-  if (options.includes) {
-    const allowSet = new Set(options.includes);
-    filteredNames = skillNames.filter((name) => allowSet.has(name));
-  } else {
-    const denySet = new Set(options.excludes!);
-    filteredNames = skillNames.filter((name) => !denySet.has(name));
-  }
-
-  if (filteredNames.length === skillNames.length) {
-    return program;
-  }
-
-  const filteredProps: Record<string, Value> = {};
-  for (const name of filteredNames) {
-    filteredProps[name] = deepClone(props[name]!);
-  }
-
-  const newSkillsBlock: Block = {
-    ...deepClone(skillsBlock),
-    content: {
-      type: 'ObjectContent',
-      properties: filteredProps,
-      loc: skillsBlock.content.loc,
-    } as ObjectContent,
-  };
-
-  return {
-    ...program,
-    blocks: program.blocks.map((b) => (b === skillsBlock ? newSkillsBlock : b)),
-  };
+  return filterImportedSkills(program, options);
 }

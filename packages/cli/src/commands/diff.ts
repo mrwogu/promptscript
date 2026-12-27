@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import type { DiffOptions } from '../types.js';
 import { collectSkillResourcePaths, type Logger } from '@promptscript/core';
 import type { FormatterOutput } from '@promptscript/compiler';
-import { loadEffectiveConfig } from '../config/loader.js';
+import { loadEffectiveConfig, findConfigFile } from '../config/loader.js';
 import { createSpinner, ConsoleOutput, isVerbose, isDebug } from '../output/console.js';
 import { createPager, Pager } from '../output/pager.js';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
@@ -22,12 +22,14 @@ import {
 import { isExecutableBitDrift } from '../utils/file-mode.js';
 import {
   findStaleManifestFiles,
-  readGeneratedManifest,
+  keepsGeneratedManifest,
+  manifestProject,
+  readRecords,
   universalSkillsKeys,
   withRecordedHashes,
   unmarkSkillSources,
 } from '../utils/generated-manifest.js';
-import { removeStaleGeneratedFiles } from '../utils/managed-output-cleanup.js';
+import { removeStaleGeneratedFiles, unreadableMergeNote } from '../utils/managed-output-cleanup.js';
 import { loadProjectLockfile, resolveProjectPath } from '../utils/project-config.js';
 import { trackSkillSources } from '../utils/skill-sources.js';
 import { formatKeptFilesHint } from '../utils/output-ownership.js';
@@ -190,6 +192,23 @@ function reportKeptFiles(changes: CompilationDiffChange[]): void {
   );
   if (kept.length === 0) return;
   ConsoleOutput.error(formatKeptFilesHint(new Set(kept.map((change) => change.path)).size));
+}
+
+/**
+ * Name the merged settings files which could not be read, since `--force` would replace them
+ * as a whole. Written to stderr, so the JSON report on stdout stays as it is.
+ */
+async function reportUnreadableSettings(
+  outputs: Iterable<FormatterOutput>,
+  outputRoot: string
+): Promise<void> {
+  for (const output of outputs) {
+    const outputPath = resolve(outputRoot, output.path);
+    // A file which cannot be opened has its own warning in the report.
+    const existing = await readFile(outputPath, 'utf-8').catch(() => undefined);
+    const note = existing === undefined ? undefined : unreadableMergeNote(output.path, existing);
+    if (note) ConsoleOutput.error(`${outputPath}${note}`);
+  }
 }
 
 /**
@@ -415,19 +434,24 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     await unmarkSkillSources(outputs, skills.read, outputRoot);
 
     // Files that compile would remove because the manifest lists them and no target writes them.
-    const manifest =
-      config.output?.manifest === true || config.output?.markers === 'none'
-        ? await readGeneratedManifest(outputRoot)
-        : undefined;
-    const stale = await findStaleManifestFiles(
-      manifest,
-      new Set(outputs.keys()),
+    const keepsManifest = keepsGeneratedManifest(config.output);
+    const project = manifestProject(
       outputRoot,
-      {
-        ...(options.build ? { build: options.build } : {}),
-        ...(options.target ? { targets: new Set([options.target]) } : {}),
-        ...(partial ? { targets: new Set<string>() } : {}),
-      },
+      findConfigFile() ?? resolve(projectRoot, 'promptscript.yaml')
+    );
+    const plannedPaths = new Set(outputs.keys());
+    const scope = {
+      ...(options.build ? { build: options.build } : {}),
+      ...(options.target ? { targets: new Set([options.target]) } : {}),
+      project,
+      builds: Object.keys(config.builds ?? {}),
+    };
+    const manifest = await readRecords(outputRoot, outputs, scope);
+    const stale = await findStaleManifestFiles(
+      keepsManifest ? manifest : undefined,
+      plannedPaths,
+      outputRoot,
+      { ...scope, ...(partial ? { targets: new Set<string>() } : {}) },
       {
         directories: universalSkillsKeys(config.universalDir),
         read: skills.read,
@@ -452,7 +476,9 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         skillSources: { read: skills.read, inline: skills.inline(), from: skills.from },
         staleFiles,
         partial,
-        keepsManifest: config.output?.manifest === true || config.output?.markers === 'none',
+        keepsManifest,
+        manifest,
+        scope,
         header: config.output?.header,
         overwrite: config.output?.overwrite,
         projectRoot,
@@ -477,6 +503,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     if (isJsonFormat) {
       const report = await buildReport();
       console.log(JSON.stringify(report, null, 2));
+      await reportUnreadableSettings(outputs.values(), outputRoot);
       if (!check) return;
       const stale = getOutdatedChanges(report);
       if (stale.length > 0) process.exitCode = 1;
@@ -498,12 +525,12 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       {
         outputs,
         skillSources: { read: skills.read, inline: skills.inline(), from: skills.from },
-        keepsManifest: config.output?.manifest === true || config.output?.markers === 'none',
+        keepsManifest,
         markers: config.output?.markers,
         header: config.output?.header,
       },
       outputRoot,
-      await readGeneratedManifest(outputRoot)
+      manifest
     );
     for (const output of outputs.values()) {
       const hasChanges = await compareOutput(output, outputRoot, showFull, pager, {
@@ -548,6 +575,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
 
     // Flush output through pager
     await pager.flush();
+    await reportUnreadableSettings(outputs.values(), outputRoot);
 
     if (outdated.length > 0) {
       for (const change of outdated) {
