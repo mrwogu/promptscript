@@ -95,6 +95,14 @@ describe('examples which a body already has', () => {
     expect(again.trimEnd().endsWith(section)).toBe(true);
   });
 
+  it('should not take the lines of an outer code block for the section', () => {
+    const plain = { one: { input: 'a', output: 'b' } };
+    const written = render('', plain).trim();
+    const body = `Text.\n\n\`\`\`\`markdown\n${written.replace(/\n+/g, '\n')}\n\`\`\`\`\n\nMore.`;
+
+    expect(render(body, plain).trimEnd()).toBe(`${body}\n\n${written}`);
+  });
+
   it('should add the whole section for a part, and only once', () => {
     const first = render(withOne, { one, two });
     const second = render(first, { one, two });
@@ -196,6 +204,44 @@ describe('copies of the examples at the end of a body', () => {
 
     expect(second).toContain(`if x:\n${after}`);
     expect(render(second, example(after)).trimEnd()).toBe(second.trimEnd());
+  });
+
+  it.each([
+    ['an underscore in a word', { description: 'Use foo_bar' }, { description: 'Use foobar' }],
+    [
+      'a backslash of a path',
+      { description: String.raw`Read C:\temp` },
+      { description: 'Read C:temp' },
+    ],
+    ['a star in a word', { description: 'Run a*b' }, { description: 'Run ab' }],
+    ['emphasis', { description: 'Use *it*' }, { description: 'Use it' }],
+    ['the number of a list item', { description: '1. Run' }, { description: '2. Run' }],
+    ['the indentation of the input', { input: 'if x:\ny' }, { input: 'if x:\n    y' }],
+  ])('should add a changed example with text after the old one: %s', (_name, before, after) => {
+    const example = (fields: Record<string, Value>): Record<string, Value> => ({
+      one: { input: 'a', output: 'b', ...fields },
+    });
+    const old = `${render('Body.', example(before)).trimEnd()}\n\n## Rules\n\nStay short.`;
+
+    const first = render(old, example(after)).trimEnd();
+
+    expect(first.startsWith(old)).toBe(true);
+    expect(first.slice(old.length)).toContain(Object.values(after)[0]);
+    expect(render(first, example(after)).trimEnd()).toBe(first);
+  });
+
+  it.each([
+    ['1) Use __it__', '1. Use **it**'],
+    ['+ Use snake_case', '- Use snake_case'],
+    ['* Use 2 * 3', '- Use 2 \\* 3'],
+    ['_not closed', String.raw`\_not closed`],
+  ])('should take %j for %j, which Prettier writes', (description, written) => {
+    const example = { one: { input: 'a', output: 'b', description } };
+    const old = `${render('Body.', example).trimEnd()}\n\n## Rules\n\nStay short.`;
+    const rewritten = old.replace(description, written);
+
+    expect(rewritten).not.toBe(old);
+    expect(render(rewritten, example).trimEnd()).toBe(rewritten);
   });
 
   it('should leave a file which Prettier rewrote', () => {

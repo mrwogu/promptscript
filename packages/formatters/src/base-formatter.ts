@@ -123,32 +123,40 @@ function stripTrailingBlocks(text: string, blocks: readonly string[]): string | 
 }
 
 /**
- * A markdown text as what Prettier does not change in it: each line of a code block, and the
- * prose between them without emphasis, list markers and line breaks. A heading stands alone.
+ * Prose as what Prettier does not change in it: a list marker, an underscore of emphasis, an
+ * escape and white space are written in one way. An underscore inside of a word is text.
  */
-function looseBlocks(text: string): string[] {
+function normalizeProse(text: string): string {
+  return text
+    .trim()
+    .replace(/^[-+*](?=\s)/, '-')
+    .replace(/^(\d+)\)(?=\s)/, '$1.')
+    .replace(/\\([!-/:-@[-`{-~])/g, '$1')
+    .replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, '*')
+    .replace(/\s+/g, ' ');
+}
+
+/**
+ * The parts of a markdown text to compare: each heading, the prose between headings and code,
+ * and each line of a code block with its kind, so a fence inside of a longer one is not a fence.
+ */
+function comparableBlocks(text: string): string[] {
   const lines = text.split('\n');
   const kinds = lines.map(createFenceTracker(lines));
   const blocks: string[] = [];
   let prose: string[] = [];
   const endProse = (): void => {
-    const joined = prose
-      .join(' ')
-      .replace(/[*_\\]/g, '')
-      .replace(/\s+/g, ' ')
-      .trim();
-    if (joined) blocks.push(joined);
+    const joined = normalizeProse(prose.join(' '));
+    if (joined) blocks.push(`text:${joined}`);
     prose = [];
   };
   lines.forEach((line, index) => {
-    if (kinds[index] !== 'text') {
-      endProse();
-      blocks.push(line.trimEnd());
-      return;
-    }
-    const isHeading = /^ {0,3}#/.test(line);
-    if (isHeading) endProse();
-    prose.push(line.replace(/^\s*(?:[-+]|\d+[.)])[ \t]+/, ''));
+    const isText = kinds[index] === 'text';
+    const isHeading = isText && /^ {0,3}#/.test(line);
+    if (!isText || isHeading) endProse();
+    // Spaces at the end of a line are not kept in the file
+    if (isText) prose.push(line);
+    else blocks.push(`${kinds[index]}:${line.trimEnd()}`);
     if (isHeading) endProse();
   });
   endProse();
@@ -1657,11 +1665,11 @@ export abstract class BaseFormatter implements Formatter {
       output: flat(item.output),
     }));
     const section = this.renderSkillExamples(examples);
-    const sections = [section, this.renderSkillExamples(unindented)];
-    let own = this.withoutTrailingCopies(body, sections);
+    const copies = [section, this.renderSkillExamples(unindented)];
+    let own = this.withoutTrailingCopies(body, copies);
     if (own === undefined) {
       own = body.trimEnd();
-      if (this.hasSection(own, sections)) return own;
+      if (this.hasSection(own, section)) return own;
     }
     return own ? `${own}\n\n${section}` : section;
   }
@@ -1681,13 +1689,12 @@ export abstract class BaseFormatter implements Formatter {
    * Whether a body has a section. The match is loose outside of code blocks, because the
    * file which is read back went through Prettier.
    */
-  private hasSection(body: string, sections: string[]): boolean {
-    const found = looseBlocks(body);
-    return sections
-      .map(looseBlocks)
-      .some((wanted) =>
-        found.some((_, start) => wanted.every((block, offset) => found[start + offset] === block))
-      );
+  private hasSection(body: string, section: string): boolean {
+    const found = comparableBlocks(body);
+    const wanted = comparableBlocks(section);
+    return found.some((_, start) =>
+      wanted.every((block, offset) => found[start + offset] === block)
+    );
   }
 
   /** Base path for skills, or null if formatter has no skill support. */
