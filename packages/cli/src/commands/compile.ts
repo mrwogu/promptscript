@@ -269,6 +269,8 @@ interface WriteResult {
   created: string[];
   skipped: string[];
   unchanged: string[];
+  /** Unchanged files which this run was writing when another run got there first */
+  accepted: string[];
   /** Dry run only: files in the way that compile would not overwrite */
   conflicts: string[];
   /** Files merged with settings of the user, which PromptScript does not own */
@@ -845,6 +847,7 @@ function createWriteResult(): WriteResult {
     created: [],
     skipped: [],
     unchanged: [],
+    accepted: [],
     conflicts: [],
     merged: [],
     unprovable: [],
@@ -1052,7 +1055,10 @@ async function writeOutputs(
         output.mode
       ));
     if (!rewritten) {
-      if (await writtenByAnotherRun(output, outputPath, content)) return false;
+      if (await writtenByAnotherRun(output, outputPath, content)) {
+        result.accepted.push(outputPath);
+        return false;
+      }
       const msg =
         existingContent === undefined
           ? `Skipped '${outputPath}' because it exists but could not be read.`
@@ -1074,7 +1080,10 @@ async function writeOutputs(
     if (ownership.keepsManifest) await assertWritableManifest(outputRoot);
     const created = await createHookOutputSafely(outputPath, outputRoot, content, output.mode);
     if (!created) {
-      if (await writtenByAnotherRun(output, outputPath, content)) return false;
+      if (await writtenByAnotherRun(output, outputPath, content)) {
+        result.accepted.push(outputPath);
+        return false;
+      }
       const msg = `Skipped '${outputPath}' because its output path was not safe to create.`;
       targetErrors.push(msg);
       ConsoleOutput.error(msg);
@@ -1687,7 +1696,10 @@ async function compileCommandWithResult(
     const manifestRun = (): ManifestSyncOptions => {
       // A mode update changes no content, so it gives no ownership of the file.
       const modeOnly = new Set(writeResult.modeOnly);
-      const contentWritten = new Set(writeResult.written.filter((path) => !modeOnly.has(path)));
+      const contentWritten = new Set([
+        ...writeResult.written.filter((path) => !modeOnly.has(path)),
+        ...writeResult.accepted,
+      ]);
       return {
         // Only what this run wrote or left unchanged can be listed. A resource compile
         // plans more than it writes, and the rest can hold files of the user.

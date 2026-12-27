@@ -2850,6 +2850,7 @@ command = "echo old # promptscript-generated:owned"
 
       expect(process.exitCode).not.toBe(1);
       expect(consoleErrorSpy).not.toHaveBeenCalled();
+      expect(vi.mocked(console.log).mock.calls.flat().join('\n')).toContain(`○ ${resolve(path)}`);
     });
 
     it('should accept a rewritten file which already holds the content', async () => {
@@ -2861,6 +2862,7 @@ command = "echo old # promptscript-generated:owned"
 
       expect(process.exitCode).not.toBe(1);
       expect(consoleErrorSpy).not.toHaveBeenCalled();
+      expect(vi.mocked(console.log).mock.calls.flat().join('\n')).toContain(`○ ${resolve(path)}`);
     });
 
     it('should report a new file which holds other content', async () => {
