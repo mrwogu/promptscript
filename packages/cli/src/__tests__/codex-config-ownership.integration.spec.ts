@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { parse as parseToml } from 'smol-toml';
 import { compile, enterDirectory, read, useCompileHooks, write } from './skill-compile-harness.js';
 import { diffCommand } from '../commands/diff.js';
@@ -256,11 +257,23 @@ describe('the compile after a merge into a config.toml of the user', () => {
     expect(content).not.toContain('set by PromptScript');
   });
 
+  it('moves the limit which 1.29.1 merged at the top into [agents]', async () => {
+    const content = await merged(`max_threads = 4\n\n${USER}`);
+
+    expect(parseToml(content)).toEqual({
+      features: { web_search: true },
+      agents: { max_threads: 4 },
+    });
+    await limits(9);
+    expect(await compile()).toBeUndefined();
+    expect(await read(CONFIG)).toContain('max_threads = 9');
+  });
+
   it('does not take over a setting which the user wrote', async () => {
     await enterDirectory();
     await limits(4);
     await project();
-    const own = `max_threads = 4\n\n${USER}`;
+    const own = `[agents] # mine\nmax_threads = 4\n\n${USER}`;
     await write(CONFIG, own);
 
     expect(await compile()).toBeUndefined();
@@ -279,6 +292,43 @@ describe('the compile after a merge into a config.toml of the user', () => {
     expect(await compile()).toBe(1);
 
     expect(await read(CONFIG)).toBe(USER);
+  });
+});
+
+describe('a config.toml of 1.29.1 which held only settings', () => {
+  const yaml = (options: string): Promise<void> =>
+    write(
+      'promptscript.yaml',
+      `id: t\nsyntax: '1.6.0'\ntargets:\n  - codex:\n${options}` +
+        'includePromptScriptSkill: false\noutput:\n  markers: static\n'
+    );
+
+  it('is written again with the limits under [agents]', async () => {
+    await enterDirectory();
+    await yaml('      maxThreads: 4\n      agentsFile: A.md\n');
+    await project('one');
+    await write(CONFIG, 'max_threads = 4\nagents_file = "A.md"\n');
+
+    expect(await compile()).toBeUndefined();
+
+    expect(parseToml(await read(CONFIG))).toEqual({
+      agents: { max_threads: 4 },
+      mcp_servers: { one: { command: 'one' } },
+    });
+  });
+
+  it.each([
+    ['A.md', false],
+    ['B.md', true],
+  ])('is removed with only agentsFile when it holds the value: %s', async (written, stays) => {
+    await enterDirectory();
+    await yaml('      agentsFile: A.md\n');
+    await project();
+    await write(CONFIG, `agents_file = "${written}"\n`);
+
+    expect(await compile()).toBeUndefined();
+
+    expect(existsSync(CONFIG)).toBe(stays);
   });
 });
 
@@ -364,7 +414,7 @@ describe('a configured header and the TOML outputs', () => {
 });
 
 describe('prs diff follows the overwrite rule of compile', () => {
-  const MERGED = 'max_threads = 4 # set by PromptScript\nmodel = "x"\n';
+  const MERGED = 'model = "x"\n\n[agents]\nmax_threads = 4 # set by PromptScript\n';
   const logged = (): string => vi.mocked(console.log).mock.calls.flat().join('\n');
 
   async function mixedProject(output = ''): Promise<void> {
@@ -452,5 +502,173 @@ describe('prs diff follows the overwrite rule of compile', () => {
     expect(logged()).toMatch(/Would overwrite: .*config\.toml/);
     expect(logged()).not.toContain('Would conflict');
     expect(await read(CONFIG)).toBe(MERGED);
+  });
+});
+
+describe.each([AGENT, COMMAND])('the generated file %s', (path) => {
+  const marker = /^# promptscript-generated: .*\n/;
+
+  async function compiled(): Promise<string> {
+    await createProject('  markers: static\n', ['codex', 'gemini']);
+    await project(undefined, 'one');
+    expect(await compile()).toBeUndefined();
+    return read(path);
+  }
+
+  it('has the marker, so it is rewritten and removed', async () => {
+    expect(await compiled()).toMatch(marker);
+    await project(undefined, 'two');
+
+    expect(await compile()).toBeUndefined();
+
+    expect(await read(path)).toContain('two');
+    await write(
+      '.promptscript/project.prs',
+      '@meta { id: "t" syntax: "1.6.0" }\n' +
+        '@agents { b: { description: "d" content: """x""" } }\n' +
+        '@shortcuts { "/u": { prompt: true content: """x""" } }\n'
+    );
+    expect(await compile()).toBeUndefined();
+    expect(existsSync(path)).toBe(false);
+  });
+
+  it('is taken over when an older release wrote exactly this content', async () => {
+    const content = await compiled();
+    await write(path, content.replace(marker, ''));
+
+    expect(await compile()).toBeUndefined();
+
+    expect(await read(path)).toBe(content);
+  });
+
+  it('is removed when the last one is dropped', async () => {
+    await compiled();
+    await write('.promptscript/project.prs', '@meta { id: "t" syntax: "1.6.0" }\n');
+
+    expect(await compile()).toBeUndefined();
+
+    expect(existsSync(path)).toBe(false);
+  });
+
+  it('is removed without a file of the user next to it', async () => {
+    await compiled();
+    const own = `${dirname(path)}/mine.toml`;
+    await write(own, 'name = "mine"\n');
+    await write('.promptscript/project.prs', '@meta { id: "t" syntax: "1.6.0" }\n');
+
+    expect(await compile()).toBeUndefined();
+
+    expect(existsSync(path)).toBe(false);
+    expect(await read(own)).toBe('name = "mine"\n');
+  });
+
+  it('is not overwritten without markers when line 1 is all that differs', async () => {
+    await createProject('  markers: none\n', ['codex', 'gemini']);
+    await project(undefined, 'one');
+    expect(await compile()).toBeUndefined();
+    const content = await read(path);
+    const own = content.slice(content.indexOf('\n') + 1);
+    await write(path, own);
+
+    expect(await compile()).toBe(1);
+
+    expect(await read(path)).toBe(own);
+  });
+
+  it('is refused when it was written by hand', async () => {
+    const own = (await compiled()).replace(marker, '').replace('one', 'mine');
+    await write(path, own);
+
+    expect(await compile()).toBe(1);
+
+    expect(await read(path)).toBe(own);
+  });
+});
+
+describe.each([AGENT, COMMAND])('a configured header and %s', (file) => {
+  const header = (): Promise<void> =>
+    createProject('  markers: static\n  header: Do not touch.\n', ['codex', 'gemini']);
+
+  it('stays out of the file, which is written again after a change', async () => {
+    await header();
+    await project(undefined, 'one');
+    expect(await compile()).toBeUndefined();
+    await project(undefined, 'two');
+
+    expect(await compile()).toBeUndefined();
+
+    const content = await read(file);
+    expect(parseToml(content)).toBeDefined();
+    expect(content).toContain('two');
+    expect(content).not.toContain('Do not touch.');
+  });
+
+  it('is taken over from an earlier release, which wrote neither marker nor header', async () => {
+    await header();
+    await project();
+    await compile();
+    const marked = await read(file);
+    await write(file, marked.slice(marked.indexOf('\n') + 1));
+
+    expect(await compile()).toBeUndefined();
+
+    expect(await read(file)).toBe(marked);
+  });
+});
+
+/** Files as PromptScript 1.29.1 wrote them, and the source which gave them. */
+describe('the first compile after an upgrade from 1.29.1', () => {
+  const PROJECT = `@meta { id: "t" syntax: "1.6.0" }
+@identity { """Tester.""" }
+@shortcuts {
+  "/c": { prompt: true description: "Run c" content: """match \\d here""" }
+}
+@agents {
+  a: { description: "An agent" content: """Say "x" and
+match \\d here.""" }
+}
+@mcpServers {
+  one: { transport: "stdio" command: ["npx", "-y", "srv"] }
+  two: { transport: "stdio" command: ["solo"] }
+}
+`;
+  const OLD: Array<[string, string, string]> = [
+    [
+      'openhands',
+      '.openhands/mcp_config.toml',
+      '[mcp_servers.one]\ncommand = ["npx", "-y", "srv"]\n\n[mcp_servers.two]\ncommand = ["solo"]\n',
+    ],
+    [
+      'codex',
+      AGENT,
+      'name = "a"\ndescription = "An agent"\ndeveloper_instructions = """\nSay "x" and\nmatch \\d here."""\n',
+    ],
+    [
+      'gemini',
+      '.gemini/commands/c.toml',
+      'description = "Run c"\nprompt = """\nmatch \\d here\n"""\n',
+    ],
+  ];
+
+  async function upgrade(target: string, file: string, content: string): Promise<void> {
+    await createProject('  markers: static\n', [target]);
+    await write('.promptscript/project.prs', PROJECT);
+    await write(file, content);
+  }
+
+  it.each(OLD)('takes over the file of %s', async (target, file, content) => {
+    await upgrade(target, file, content);
+
+    expect(await compile()).toBeUndefined();
+
+    expect(await read(file)).toContain('# promptscript-generated: ');
+  });
+
+  it.each(OLD)('keeps the file of %s which the user changed', async (target, file, content) => {
+    await upgrade(target, file, `${content}# mine\n`);
+
+    expect(await compile()).toBe(1);
+
+    expect(await read(file)).toBe(`${content}# mine\n`);
   });
 });

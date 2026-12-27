@@ -103,6 +103,8 @@ export class GeminiFormatter extends MarkdownInstructionFormatter {
     const output = super.format(ast, options);
     return {
       ...output,
+      // Command files carry a marker, so cleanup removes the ones no longer written
+      managedOutputDirectories: [...(output.managedOutputDirectories ?? []), '.gemini/commands'],
       managedOutputFiles: [
         ...new Set([...(output.managedOutputFiles ?? []), '.gemini/settings.json']),
       ],

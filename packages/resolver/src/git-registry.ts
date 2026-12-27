@@ -29,6 +29,7 @@ import {
   restoreFolder,
 } from './checkout-swap.js';
 import { GitCacheManager, GIT_CACHE_META_FILE } from './git-cache-manager.js';
+import { isRepositoryTarget, LinkRefusedError } from './repository-files.js';
 import type { RegistryCache } from './registry-cache.js';
 import {
   isHiddenUrl,
@@ -472,6 +473,14 @@ export class GitRegistry implements Registry {
       async (repoPath) => {
         const filePath = this.resolveFilePath(repoPath, basePath);
         if (!(await registryPathExists(filePath))) throw new FileNotFoundError(path);
+        // Next to the read, so no other run can swap the folder in between
+        if (!(await this.isInRepository(filePath, repoPath))) {
+          throw new LinkRefusedError(
+            path,
+            `Path traversal detected: ${path} links outside the repository. ` +
+              `Registry: ${redactRepoUrl(this.url)}`
+          );
+        }
         return await fs.readFile(filePath, 'utf-8');
       },
       true
@@ -507,7 +516,12 @@ export class GitRegistry implements Registry {
     const { path: basePath, version } = parseVersionedPath(path);
     const entries = await this.readCheckout(
       version ?? this.defaultRef,
-      (repoPath) => listRegistryFolder(this.resolveDirectoryPath(repoPath, basePath)),
+      async (repoPath) => {
+        const dirPath = this.resolveDirectoryPath(repoPath, basePath);
+        const leaves =
+          (await registryPathExists(dirPath)) && !(await this.isInRepository(dirPath, repoPath));
+        return leaves ? [] : await listRegistryFolder(dirPath);
+      },
       true
     );
     return entries.map((e) => (e.isDirectory() ? `${e.name}/` : e.name));
@@ -1543,6 +1557,12 @@ export class GitRegistry implements Registry {
         'followed, so that the token stays on this URL. Set the registry URL to the address ' +
         'it redirects to.'
     );
+  }
+
+  /** Whether a path, after all links, is still in the repository and not in Git data. */
+  private async isInRepository(path: string, repoPath: string): Promise<boolean> {
+    const [target, root] = await Promise.all([fs.realpath(path), fs.realpath(repoPath)]);
+    return target === root || isRepositoryTarget(target, root);
   }
 
   /**

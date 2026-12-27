@@ -90,7 +90,7 @@ with `PS4003`. PromptScript reads no environment variable. The `headers` of a
 `stdio` server are omitted with `PS4003`.
 
 Each `@mcpServers` entry is written as a `[mcp_servers.<name>]` table in
-`.codex/config.toml`, below the top-level keys. Codex reads this file and starts
+`.codex/config.toml`, below the `[agents]` table. Codex reads this file and starts
 the servers in a trusted project. They are open to every agent. A server which
 only one agent writes inline is not added there. A value which Codex cannot hold
 is reported with `PS4002`, and a server without a command or url is left out.
@@ -110,13 +110,20 @@ next change of the servers needs you to delete the file, or `--force`. Keep your
 own settings in `~/.codex/config.toml`. `--force` and `output.overwrite` replace
 the file.
 
+The `maxThreads` and `maxDepth` options of the target are written as
+`[agents] max_threads` and `max_depth`. Codex 0.145 and later reads `max_threads`
+as `max_concurrent_threads_per_session`, and its newer agent backend ignores
+`max_depth`. Codex has no setting for `agentsFile`, so it is reported with
+`PS4002` and not written.
+
 When `prs compile` takes the old hooks of PromptScript out of a file of yours, it
-merges `maxThreads` and `maxDepth` into it. Each merged line ends with
-`# set by PromptScript`, follows the config and is removed when the config no longer
-has the limit. The first merge also takes over top-level `max_threads`, `max_depth`
-and `agents_file` without the line, where earlier releases wrote them. After it,
-lines without the mark are yours and are not changed: with another value there,
-`prs compile` does not write the file.
+merges `maxThreads` and `maxDepth` into the `[agents]` table. Each merged line ends
+with `# set by PromptScript`, follows the config and is removed when the config no
+longer has the limit. Top-level `max_threads`, `max_depth` and `agents_file`, where
+earlier releases wrote them, move there too or are removed. A single `agents_file`
+beside your settings can stay, Codex ignores it. Every other line is yours and is
+not changed: with another value in your table, `prs compile` does not write the
+file.
 
 Native MCP reference: <https://developers.openai.com/codex/mcp>
 
