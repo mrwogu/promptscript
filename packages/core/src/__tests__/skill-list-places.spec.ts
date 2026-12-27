@@ -189,6 +189,24 @@ describe('the body of a composed block', () => {
     expect(toolPlaces(body, 'text')).toBeUndefined();
   });
 
+  it('should place each tool of a list which is written as one text', () => {
+    const block = skillsBlock({ x: { allowedTools: createValueNode('A, B', at(2)) } });
+    const text = skillsBlock({ p: { allowedTools: createValueNode('B C', at(6, 'p.prs')) } });
+
+    const body = composedBody(
+      block,
+      content({ x: { allowedTools: ['A', 'B', 'C'] } }),
+      [{ listPlaces: skillListPlaces('p', text) }],
+      undefined
+    );
+
+    expect(toolPlaces(body)).toEqual([
+      ['A', [at(2)]],
+      ['B', [at(2), at(6, 'p.prs')]],
+      ['C', [at(6, 'p.prs')]],
+    ]);
+  });
+
   it('should work for a block without a canonical body', () => {
     const block = { ...own(), canonicalBody: undefined };
     const places = skillListPlaces('x', block);
