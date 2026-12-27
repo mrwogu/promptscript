@@ -10,6 +10,18 @@ import {
   type McpServerDefinition,
   type McpServerLimits,
 } from './mcp-helpers.js';
+import {
+  isGrantOfShorter,
+  isOfLonger,
+  isTakenByLonger,
+  limitAgainst,
+  longestFirst,
+  namedServers,
+  unclearTools,
+  wholePrefix,
+  type NamedServer,
+  type UnclearMcpTools,
+} from './claude-mcp-names.js';
 
 /** What a Claude subagent file says about the MCP servers of the agent. */
 export interface ClaudeMcpAccess {
@@ -23,6 +35,8 @@ export interface ClaudeMcpAccess {
   dropped: DroppedMcpTools[];
   /** Denied names which Claude Code writes like the name of another server. */
   shared: SharedMcpName[];
+  /** Tools which are lost as their names can be of two servers. */
+  unclear: UnclearMcpTools[];
 }
 
 export interface DroppedMcpTools {
@@ -49,8 +63,10 @@ export interface DeniedMcpServer {
   /**
    * `pattern`: the limit names a pattern, not only tools. `list`: there is no
    * `tools` list to narrow. `empty`: the list would have no entry left.
+   * `shorter`: `grant` in the list is for a server with a shorter name.
    */
-  reason: 'pattern' | 'list' | 'empty';
+  reason: 'pattern' | 'list' | 'empty' | 'shorter';
+  grant?: string;
 }
 
 /**
@@ -64,16 +80,23 @@ function grantOf(tool: string, server: string): 'none' | 'server' | 'broad' {
   return star >= 0 && prefix.startsWith(tool.slice(0, star)) ? 'broad' : 'none';
 }
 
+/** Whether an entry of `tools` grants tools of the server which cannot be narrowed. */
+function isBroad(tool: string, server: string, known: readonly NamedServer[]): boolean {
+  if (wholePrefix(tool) !== undefined) return isGrantOfShorter(tool, `${server}__`, known);
+  return grantOf(tool, server) === 'broad';
+}
+
 /** The limit which `tools` and `disallowedTools` cannot keep, if any. */
 function unkeptLimit(
   limits: McpServerLimits,
   allow: readonly string[] | undefined,
-  server: string
+  server: string,
+  known: readonly NamedServer[]
 ): 'enabledTools' | 'disabledTools' | undefined {
   const enabled = limitKeys(limits).includes('enabledTools') ? limits.enabledTools : undefined;
   if (hasToolPattern(limits.disabledTools)) return 'disabledTools';
   if (!enabled) return undefined;
-  const narrows = allow?.every((tool) => grantOf(tool, server) !== 'broad') ?? false;
+  const narrows = allow?.every((tool) => !isBroad(tool, server, known)) ?? false;
   return narrows && !hasToolPattern(enabled) ? undefined : 'enabledTools';
 }
 
@@ -93,14 +116,19 @@ function narrowAllowList(
   allow: readonly string[],
   server: string,
   enabled: readonly string[],
-  defined: McpServerDefinition | undefined
+  defined: McpServerDefinition | undefined,
+  known: readonly NamedServer[]
 ): string[] {
-  const others = allow.filter((tool) => grantOf(tool, server) === 'none');
+  const prefix = `${server}__`;
+  const others = allow.filter(
+    (tool) => grantOf(tool, server) !== 'server' || isOfLonger(tool, prefix, known)
+  );
   const all = allow.includes(server) || allow.includes(`${server}__*`);
   const allowed = enabled
     .filter((tool) => allowedByServer(defined, tool))
     .map((tool) => `${server}__${toolNamePart(tool)}`)
-    .filter((tool) => all || allow.includes(tool));
+    .filter((tool) => all || allow.includes(tool))
+    .filter((tool) => !isTakenByLonger(tool, prefix, known));
   return [...new Set([...others, ...allowed])];
 }
 
@@ -127,27 +155,39 @@ function effectiveLimits(
   return limits;
 }
 
+/** Why a limit cannot be kept. `grant` is an entry for a server with a shorter name. */
+function unkeptRecord(
+  server: string,
+  field: 'enabledTools' | 'disabledTools',
+  isPattern: boolean,
+  grant: string | undefined
+): DeniedMcpServer {
+  if (isPattern) return { server, field, reason: 'pattern' };
+  return grant ? { server, field, reason: 'shorter', grant } : { server, field, reason: 'list' };
+}
+
 /** Deny rules of the limits of one entry, and what is left of its server. */
 function addEntry(
   access: ClaudeMcpAccess,
   entry: AgentMcpEntry,
   deny: Map<string, string[]>,
-  defined: McpServerDefinition | undefined
+  defined: McpServerDefinition | undefined,
+  known: readonly NamedServer[]
 ): void {
   const limits = effectiveLimits(entry, defined);
   const server = `mcp__${toolNamePart(entry.name)}`;
   const enabled = limitKeys(limits).includes('enabledTools') ? limits.enabledTools : undefined;
   const disabledAll =
     limits.disabled || enabled?.length === 0 || (limits.disabledTools?.includes('*') ?? false);
-  const unkept = disabledAll ? undefined : unkeptLimit(limits, access.tools, server);
+  const unkept = disabledAll ? undefined : unkeptLimit(limits, access.tools, server, known);
   const narrowed =
     !disabledAll && !unkept && enabled && access.tools
-      ? narrowAllowList(access.tools, server, enabled, defined)
+      ? narrowAllowList(access.tools, server, enabled, defined, known)
       : undefined;
 
   if (unkept) {
-    const reason = hasToolPattern(limits[unkept]) ? 'pattern' : 'list';
-    access.denied.push({ server: entry.name, field: unkept, reason });
+    const grant = access.tools?.find((tool) => isGrantOfShorter(tool, `${server}__`, known));
+    access.denied.push(unkeptRecord(entry.name, unkept, hasToolPattern(limits[unkept]), grant));
   }
   // A `tools` list without entries is left out of the file, which grants every tool
   if (narrowed?.length === 0) {
@@ -181,17 +221,6 @@ function isDenied(tool: string, deny: ReadonlyMap<string, string[]>): boolean {
   return [...deny].some(([name, rules]) => rules.includes(tool) || isDeniedWith(name, tool, deny));
 }
 
-/** The limit of a list of limits which takes a tool of the server, if any. */
-function limitAgainst(limits: McpServerLimits, part: string): string | undefined {
-  const { disabled, enabledTools, disabledTools } = limits;
-  const isIn = (list: readonly string[]): boolean =>
-    list.some((tool) => toolNamePart(tool) === part);
-  if (disabled) return writtenLimit(limits, 'disabled');
-  if (disabledTools && (disabledTools.includes('*') || isIn(disabledTools))) return 'disabledTools';
-  if (!enabledTools || enabledTools.includes('*') || isIn(enabledTools)) return undefined;
-  return 'enabledTools';
-}
-
 /** Which limit of the entry or of the top-level server takes a tool. */
 function lossCause(
   entry: AgentMcpEntry,
@@ -216,19 +245,19 @@ function lostTools(
   allow: readonly string[],
   listed: readonly string[],
   deny: ReadonlyMap<string, string[]>,
-  names: readonly string[]
+  known: readonly NamedServer[],
+  unclear: readonly string[]
 ): string[] {
   const prefix = `mcp__${toolNamePart(entry.name)}__`;
   const kept = listed.filter((tool) => !isDenied(tool, deny));
   // A server such as `s__t` has names which also start like those of `s`
-  const longer = names
-    .map((name) => `mcp__${toolNamePart(name)}__`)
-    .filter((other) => other !== prefix && other.startsWith(prefix));
-  const isOfLonger = (tool: string): boolean =>
-    longer.some((other) => `${tool}__`.startsWith(other));
+  const isOther = (tool: string): boolean =>
+    unclear.includes(tool) ||
+    isOfLonger(tool, prefix, known) ||
+    known.some((other) => other.prefix !== prefix && other.prefix === `${tool}__`);
   const others = [...deny.keys()].filter((name) => name !== entry.name);
   const named = allow
-    .filter((tool) => tool.startsWith(prefix) && tool !== `${prefix}*` && !isOfLonger(tool))
+    .filter((tool) => tool.startsWith(prefix) && tool !== `${prefix}*` && !isOther(tool))
     .map((tool) => tool.slice(prefix.length))
     .filter((part) => !kept.includes(`${prefix}${part}`))
     // The warning about the names which both servers share says this
@@ -239,10 +268,12 @@ function lostTools(
   const enabled = limits.enabledTools ?? [];
   const unlisted = (enabled.includes('*') ? [] : enabled)
     .map(toolNamePart)
-    .filter((part) => !listed.includes(`${prefix}${part}`));
+    .filter((part) => !listed.includes(`${prefix}${part}`))
+    .filter((part) => !unclear.includes(`${prefix}${part}`));
   const lost = [...new Set([...named, ...unlisted])];
   const isLimited = limitKeys(limits).length > 0;
-  if (lost.length > 0 || isLimited || kept.some((tool) => tool.startsWith(prefix))) return lost;
+  const hasTool = kept.some((tool) => tool.startsWith(prefix) && !isOfLonger(tool, prefix, known));
+  if (lost.length > 0 || isLimited || hasTool) return lost;
   const offered = defined?.enabledTools?.filter((tool) => tool !== '*') ?? [];
   return offered.filter((tool) => limitAgainst(defined!, toolNamePart(tool)) === undefined);
 }
@@ -254,7 +285,7 @@ function reportLost(
   defined: McpServerDefinition | undefined,
   allow: readonly string[],
   deny: ReadonlyMap<string, string[]>,
-  names: readonly string[]
+  known: readonly NamedServer[]
 ): void {
   // Such a server is already reported as one which gives no tool at all
   const isReported = access.denied.some(
@@ -262,7 +293,8 @@ function reportLost(
   );
   if (isReported) return;
   const causes = new Map<string, DroppedMcpTools>();
-  for (const tool of lostTools(entry, defined, allow, access.tools ?? [], deny, names)) {
+  const unclear = access.unclear.flatMap(({ tools }) => tools);
+  for (const tool of lostTools(entry, defined, allow, access.tools ?? [], deny, known, unclear)) {
     const limit = lossCause(entry, defined, tool);
     const full = `mcp__${toolNamePart(entry.name)}__${tool}`;
     const pattern = limit
@@ -340,32 +372,45 @@ export function claudeMcpAccess(
     denied: [],
     dropped: [],
     shared: [],
+    unclear: [],
     tools,
     disallowedTools,
   };
-  const deny = new Map<string, string[]>();
-  for (const entry of entries) {
+  const known = namedServers(entries, servers);
+  const found = new Map<string, string[]>();
+  for (const entry of longestFirst(entries, known)) {
     // A server of this name can be inherited, so an entry left out denies it
     if (entry.unknownTransport !== undefined) {
-      deny.set(entry.name, [wholeServerRule(entry.name)]);
+      found.set(entry.name, [wholeServerRule(entry.name)]);
       continue;
     }
     const defined = entry.server ? undefined : servers.find((s) => s.name === entry.name);
-    addEntry(access, entry, deny, defined);
+    addEntry(access, entry, found, defined, known);
   }
-  const names = [...servers, ...entries].map((server) => server.name);
+  const order = entries.map((entry) => entry.name);
+  access.servers.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
+  const deny = new Map([...found].sort(([a], [b]) => order.indexOf(a) - order.indexOf(b)));
+  access.unclear = unclearTools(
+    known,
+    tools,
+    access.tools,
+    (tool) => isDenied(tool, deny),
+    (name) => deny.get(name)?.includes(wholeServerRule(name)) ?? false
+  );
   for (const entry of entries) {
     // Without a `tools` list the agent asks for no tool by name
     if (entry.unknownTransport !== undefined || !tools) continue;
     const defined = entry.server ? undefined : servers.find((s) => s.name === entry.name);
-    reportLost(access, entry, defined, tools, deny, names);
+    reportLost(access, entry, defined, tools, deny, known);
   }
   reportEmptied(access, entries, servers, deny);
   if (deny.size > 0) {
     const rules = [...deny.values()].flat();
     access.disallowedTools = [...new Set([...(disallowedTools ?? []), ...rules])];
-    const names = [...new Set([...servers, ...entries].map((s) => s.name))];
-    access.shared = sharedNames(deny, names);
+    access.shared = sharedNames(
+      deny,
+      known.map(({ name }) => name)
+    );
   }
   return access;
 }

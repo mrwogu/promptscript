@@ -31,6 +31,7 @@ import {
   CLAUDE_MIN_TIMEOUT_MS,
 } from './mcp-helpers.js';
 import type { DeniedMcpServer, DroppedMcpTools, SharedMcpName } from './claude-mcp-access.js';
+import type { UnclearMcpTools } from './claude-mcp-names.js';
 import type { FormatterOutput, FormatterWarning } from './types.js';
 
 /**
@@ -216,6 +217,7 @@ export interface AgentMcpServers {
   readonly denied?: readonly DeniedMcpServer[];
   readonly shared?: readonly SharedMcpName[];
   readonly dropped?: readonly DroppedMcpTools[];
+  readonly unclear?: readonly UnclearMcpTools[];
 }
 
 function agentCompatibilityWarning(
@@ -481,7 +483,7 @@ function describeDroppedTools(
 
 function describeDeniedServer(
   agentName: string,
-  { server, field, reason }: DeniedMcpServer,
+  { server, field, reason, grant }: DeniedMcpServer,
   target: string,
   location: SourceLocation | undefined
 ): FormatterWarning {
@@ -495,6 +497,10 @@ function describeDeniedServer(
     list: {
       message: `is limited with "${field}", which target "${target}" can keep only with a "tools" list without patterns which match the server.`,
       suggestion: 'Add such a "tools" list to the agent.',
+    },
+    shorter: {
+      message: `is limited with "${field}", but "${grant}" in the "tools" list of the agent also allows its other tools.`,
+      suggestion: `Name each tool in the "tools" list in place of "${grant}", or rename one of the servers.`,
     },
     empty: {
       message: `is limited with "${field}", which leaves nothing in the "tools" list of the agent. An agent without tools may not start.`,
@@ -528,6 +534,13 @@ export function getAgentMcpCapabilityWarnings(
             ? `the tool names of "${other}" start like those of "${server}"`
             : `target "${target}" writes both names alike in tool names`
         }.`,
+        'Rename one of the servers.',
+        location
+      )
+    ),
+    ...(access.unclear ?? []).map(({ server, other, limited, tools }) =>
+      agentCompatibilityWarning(
+        `Agent "${agentName}": the agent does not get "${tools.join('", "')}", because this can be a tool of MCP server "${server}" and of "${other}", and a limit of "${limited}" takes it.`,
         'Rename one of the servers.',
         location
       )

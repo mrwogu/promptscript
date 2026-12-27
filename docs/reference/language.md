@@ -1313,6 +1313,12 @@ because `.factory/mcp.json` and `.codex/config.toml` have the limits of
 A Claude agent gets `PS4003` for every tool which its `tools` list names and a
 limit takes, with the name of the limit.
 
+Claude Code joins the server and the tool with `__`, so `mcp__s__t__read` can be
+`read` of a server `s__t` or `t__read` of a server `s`. It counts as a tool of
+the server with the longest name. When a limit of `s` also names a tool such as
+`t__read`, the agent gets the tool only if both servers allow it. Else `PS4003`
+names both servers. Rename one of them.
+
 The value of an inline header such as `Authorization` is written into the agent
 file as it is. PS035 warns when it is a literal value and the header is
 `Authorization` or has a key-like name, such as `X-Api-Key`. It warns the same
