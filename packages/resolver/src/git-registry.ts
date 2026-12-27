@@ -12,6 +12,7 @@
  */
 
 import { constants, existsSync, promises as fs } from 'node:fs';
+import type { Readable } from 'node:stream';
 import { basename, join, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { SimpleGit, SimpleGitOptions } from 'simple-git';
@@ -69,6 +70,9 @@ function isKeptGitFile(gitDir: string, path: string): boolean {
 /** Default maximum wall-clock time for a Git operation. */
 export const DEFAULT_GIT_TIMEOUT_MS = 60_000;
 
+/** Node makes 1 ms of a longer timer delay, so a longer time limit is cut to this. */
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
 /**
  * Environment variable that overrides the default Git operation timeout.
  * Useful when a registry clone needs more than the default 60 seconds
@@ -115,6 +119,10 @@ function envGitTimeout(): number | undefined {
  * @internal
  */
 export function normalizeGitTimeout(timeout: number | undefined): number {
+  return Math.min(chosenGitTimeout(timeout), MAX_TIMER_DELAY_MS);
+}
+
+function chosenGitTimeout(timeout: number | undefined): number {
   if (timeout !== undefined && Number.isFinite(timeout) && timeout > 0) {
     return timeout;
   }
@@ -386,6 +394,31 @@ function useAbsoluteGit(options: Partial<SimpleGitOptions>): void {
   }
   options.binary = getGitCommand();
   options.unsafe = { ...options.unsafe, allowUnsafeCustomBinary: true };
+}
+
+/** Time for Git to end by itself after it is stopped. */
+const PIPE_RELEASE_DELAY_MS = 500;
+
+/**
+ * simple-git stops Git after the time limit. A helper of Git, such as git-remote-http, can
+ * live on and hold the pipes, and then our process does not end. So let go of them.
+ */
+function releasePipesAfter(git: SimpleGit, timeout: number): void {
+  git.outputHandler?.((_command, stdout, stderr) => {
+    const pipes = [stdout, stderr] as Readable[];
+    const timer = setTimeout(
+      () => pipes.forEach((pipe) => pipe.destroy()),
+      Math.min(timeout + PIPE_RELEASE_DELAY_MS, MAX_TIMER_DELAY_MS)
+    );
+    // The pipes keep the process alive, the timer alone must not
+    timer.unref();
+    let open = pipes.length;
+    for (const pipe of pipes) {
+      pipe.once('close', () => {
+        if (--open === 0) clearTimeout(timer);
+      });
+    }
+  });
 }
 
 /** Part of every error for a redirect that was not followed. */
@@ -1509,6 +1542,7 @@ export class GitRegistry implements Registry {
 
     const git = simpleGit(options);
     git.env(env);
+    releasePipesAfter(git, this.timeout);
 
     return git;
   }
@@ -1854,6 +1888,7 @@ function createRemoteValidationGit(baseDir: string | undefined, timeout: number)
   useAbsoluteGit(options);
   const git = baseDir ? simpleGit(baseDir, options) : simpleGit(options);
   git.env(env);
+  releasePipesAfter(git, timeout);
   return git;
 }
 
