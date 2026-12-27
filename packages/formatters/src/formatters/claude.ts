@@ -28,21 +28,22 @@ import {
 import {
   findMcpServersBlock,
   type McpServerDefinition,
+  definedMcpServers,
   extractMcpServers,
-  serializeMcpServersToJsonString,
+  serializeMcpFile,
   serializeMcpServersToYamlInline,
   parseAgentMcpEntries,
   type AgentMcpEntry,
-  MCP_ENV_REFERENCES,
-  MCP_TIMEOUT_KEYS,
   CLAUDE_MIN_TIMEOUT_MS,
 } from '../mcp-helpers.js';
+import { blockFrontmatter } from '../raw-frontmatter.js';
 import {
   claudeMcpAccess,
   type DeniedMcpServer,
   type DroppedMcpTools,
   type SharedMcpName,
 } from '../claude-mcp-access.js';
+import type { UnclearMcpTools } from '../claude-mcp-names.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
 import { joinValues, labelled } from '../node-text.js';
 
@@ -181,6 +182,8 @@ interface ClaudeAgentConfig {
   droppedMcp: DroppedMcpTools[];
   /** Denied names which also match another server */
   sharedMcp: SharedMcpName[];
+  /** Tools which are lost as their names can be of two servers */
+  unclearMcp: UnclearMcpTools[];
   /** Whether the agent runs as a background process */
   background?: boolean;
   /** Isolation mode for the agent */
@@ -395,14 +398,17 @@ export class ClaudeFormatter extends BaseFormatter {
     }
     const mcpWarnings = getAgentMcpCapabilityWarnings(
       ast,
-      agents.map(({ name, mcpServers, omittedMcp, deniedMcp, droppedMcp, sharedMcp }) => ({
-        agentName: name,
-        servers: mcpServers.flatMap((entry) => entry.server ?? []),
-        omitted: omittedMcp,
-        denied: deniedMcp,
-        dropped: droppedMcp,
-        shared: sharedMcp,
-      })),
+      agents.map(
+        ({ name, mcpServers, omittedMcp, deniedMcp, droppedMcp, sharedMcp, unclearMcp }) => ({
+          agentName: name,
+          servers: mcpServers.flatMap((entry) => entry.server ?? []),
+          omitted: omittedMcp,
+          denied: deniedMcp,
+          dropped: droppedMcp,
+          shared: sharedMcp,
+          unclear: unclearMcp,
+        })
+      ),
       this.name,
       ['headers']
     );
@@ -463,10 +469,7 @@ export class ClaudeFormatter extends BaseFormatter {
       if (servers.length > 0) {
         additionalFiles.push({
           path: '.mcp.json',
-          content: serializeMcpServersToJsonString(servers, {
-            envReference: MCP_ENV_REFERENCES[this.name],
-            timeoutKeys: MCP_TIMEOUT_KEYS[this.name],
-          }),
+          content: serializeMcpFile(this.name, servers),
         });
       }
     }
@@ -742,8 +745,7 @@ export class ClaudeFormatter extends BaseFormatter {
                   executable: typeof r['executable'] === 'boolean' ? r['executable'] : undefined,
                 }))
               : undefined,
-          rawFrontmatter:
-            typeof obj['__rawFrontmatter'] === 'string' ? obj['__rawFrontmatter'] : undefined,
+          rawFrontmatter: blockFrontmatter(obj['__rawFrontmatter']),
           examples: this.extractSkillExamples(obj),
           outputDir: typeof obj['__outputDir'] === 'string' ? obj['__outputDir'] : undefined,
         });
@@ -975,7 +977,7 @@ export class ClaudeFormatter extends BaseFormatter {
     const props = this.getProps(agentsBlock.content);
     const nativeNames = this.getNativeAgentNameMap(ast);
     const mcpBlock = findMcpServersBlock(ast);
-    const servers = mcpBlock ? extractMcpServers(mcpBlock) : [];
+    const servers = mcpBlock ? definedMcpServers(mcpBlock) : [];
 
     for (const [name, value] of Object.entries(props)) {
       if (value && typeof value === 'object' && !Array.isArray(value)) {
@@ -1031,6 +1033,7 @@ export class ClaudeFormatter extends BaseFormatter {
       deniedMcp: mcp.denied,
       droppedMcp: mcp.dropped,
       sharedMcp: mcp.shared,
+      unclearMcp: mcp.unclear,
       background: obj['background'] === true ? true : undefined,
       isolation: textField(obj['isolation']) === 'worktree' ? 'worktree' : undefined,
       content: obj['content'] ? this.valueToString(obj['content']) : '',

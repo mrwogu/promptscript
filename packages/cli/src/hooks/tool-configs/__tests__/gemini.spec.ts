@@ -191,4 +191,37 @@ describe('hooks/tool-configs/geminiConfig', () => {
     // Assert: prs entry removed; null, 42, and {hooks:'not-array'} are preserved
     expect(hooks['BeforeTool']).toHaveLength(3);
   });
+
+  it('keeps an own command next to the PromptScript command on uninstall', () => {
+    const own = { type: 'command', command: 'mine.sh' };
+    const pre = geminiConfig.generatePreEditHook('prs') as { hooks: unknown[] };
+    const post = geminiConfig.generatePostEditHook('prs') as { hooks: unknown[] };
+
+    const result = geminiConfig.removeFromSettings({
+      hooks: {
+        BeforeTool: [{ ...pre, hooks: [...pre.hooks, own] }],
+        AfterTool: [{ ...post, hooks: [own, ...post.hooks] }],
+      },
+    });
+
+    expect(result).toEqual({
+      hooks: {
+        BeforeTool: [{ ...pre, hooks: [own] }],
+        AfterTool: [{ ...post, hooks: [own] }],
+      },
+    });
+  });
+
+  it('does not take an own command that contains "prs hook" for a PromptScript hook', () => {
+    const own = { hooks: [{ type: 'command', command: '/opt/myprs hookify' }] };
+    const settings = { hooks: { BeforeTool: [own], AfterTool: [own] } };
+
+    expect(geminiConfig.removeFromSettings(settings)).toEqual(settings);
+    expect(geminiConfig.mergeIntoSettings(settings, 'prs')).toEqual({
+      hooks: {
+        BeforeTool: [own, geminiConfig.generatePreEditHook('prs')],
+        AfterTool: [own, geminiConfig.generatePostEditHook('prs')],
+      },
+    });
+  });
 });

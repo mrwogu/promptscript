@@ -1296,6 +1296,7 @@ tool. `disabledTools` and
 Claude Code adds `mcpServers` to what a subagent inherits, so leaving a server
 out removes nothing. A disabled server is denied with `mcp__<server>` in
 `disallowedTools`, and each disabled tool with `mcp__<server>__<tool>`.
+The same limits of a top-level server count for an agent which only names it.
 `enabledTools` only narrows the `tools` list of the agent. A tool of the server
 stays when your list already grants it and the `@mcpServers` server allows it. An
 agent without a `tools` list, or one which would have nothing left, is denied the
@@ -1303,6 +1304,20 @@ whole server, with `PS4003`. The same holds for a `tools` list with a pattern
 which also matches other names, such as `*` or `mcp__*`, and for a pattern such
 as `get_*` in a limit. `"*"` in `disabledTools` denies the server. Your own
 `disallowedTools` stay.
+
+GitHub narrows such a server or leaves it out. The agent files of Cursor and Grok
+do not apply the limits, which gives `PS4003`. Factory and Codex give no warning,
+because `.factory/mcp.json` and `.codex/config.toml` have the limits of
+`@mcpServers`, also for agents.
+
+A Claude agent gets `PS4003` for every tool which its `tools` list names and a
+limit takes, with the name of the limit.
+
+Claude Code joins the server and the tool with `__`, so `mcp__s__t__read` can be
+`read` of a server `s__t` or `t__read` of a server `s`. It counts as a tool of
+the server with the longest name. When a limit of `s` also names a tool such as
+`t__read`, the agent gets the tool only if both servers allow it. Else `PS4003`
+names both servers. Rename one of them.
 
 The value of an inline header such as `Authorization` is written into the agent
 file as it is. PS035 warns when it is a literal value and the header is
@@ -1936,7 +1951,8 @@ compile the entries, see [Application Prompts](../guides/application-prompts.md)
 
 The parser rejects a field named `__proto__` in any block with a located parse
 error. PS042 rejects `prototype`, `constructor` and any other name that every
-JavaScript object has. A key also cannot be `index`,
+JavaScript object has. The names in `inputs` and `output` use letters, digits and
+`_`, and start with a letter or `_`. A key also cannot be `index`,
 `readme` or a Windows device name such as `con` or `com1`, in any case. When the
 file has `@prompts`, `@meta.id` must not contain `..`, must not start or end
 with `/`, and each `/` segment uses letters, digits, `.`, `_` and `-`.

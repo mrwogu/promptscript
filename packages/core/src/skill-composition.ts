@@ -20,6 +20,7 @@ import type {
   SourceLocation,
   Value,
 } from './types/index.js';
+import type { SkillListPlaces } from './skill-list-places.js';
 import { joinReferenceFiles, skillReferenceFiles } from './skill-references.js';
 import type { SyntaxFeatureUsage } from './syntax-versions.js';
 import { findNodeOfType } from './utils/content-nodes.js';
@@ -45,6 +46,8 @@ export interface ResolvedPhase extends PlacedSkillPhase, Omit<SkillPhaseFields, 
   alias?: string;
   /** The files which each path in `references` is relative to. */
   referenceFiles?: ReadonlyMap<string, string[]>;
+  /** Where the items of its lists are written. */
+  listPlaces?: SkillListPlaces;
   /** Source location of the composed skill definition. */
   definitionLoc?: SourceLocation;
   /** Versioned syntax used by the resolved sub-skill. */
@@ -108,6 +111,25 @@ export interface SkillPlace {
 }
 
 /**
+ * Check the size of the content of a skill with phases.
+ *
+ * @throws ResolveError when the content is too large
+ * @internal Shared by the resolvers.
+ */
+export function checkComposedContentSize(
+  content: string,
+  skillName: string,
+  currentFile: string
+): void {
+  const size = new TextEncoder().encode(content).length;
+  if (size > MAX_CONTENT_SIZE) {
+    throw new ResolveError(
+      `Composed skill content exceeds size limit (${size} bytes > ${MAX_CONTENT_SIZE} bytes) for skill '${skillName}' in ${currentFile}`
+    );
+  }
+}
+
+/**
  * Compose resolved phases into a skill of a `@skills` block.
  *
  * @throws ResolveError when the composed content is too large
@@ -122,12 +144,7 @@ export function composeSkill(
   const own = skillPhaseFields(skill);
   const sections = phases.map((phase) => buildSkillPhaseSection(phase, phase.label));
   const value = [...(own.content ? [own.content] : []), ...sections].join('\n\n');
-  const size = new TextEncoder().encode(value).length;
-  if (size > MAX_CONTENT_SIZE) {
-    throw new ResolveError(
-      `Composed skill content exceeds size limit (${size} bytes > ${MAX_CONTENT_SIZE} bytes) in ${currentFile}`
-    );
-  }
+  checkComposedContentSize(value, name, currentFile);
 
   const loc = composedLocation(
     { file: currentFile, line: 1, column: 1, offset: 0 },

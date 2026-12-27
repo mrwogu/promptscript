@@ -15,12 +15,7 @@ import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.
 import { nameList, textField, textList } from '../text-field.js';
 import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
 import { appendModelCompatibilityWarnings, toTargetModel } from '../model-mapping.js';
-import {
-  findMcpServersBlock,
-  extractMcpServers,
-  serializeMcpServersToJsonString,
-  MCP_ENV_REFERENCES,
-} from '../mcp-helpers.js';
+import { findMcpServersBlock, extractMcpServers, serializeMcpFile } from '../mcp-helpers.js';
 import { findPluginsBlock, extractPlugins, serializePluginsToJson } from '../plugin-helpers.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
 import { applyAgentTargeting } from '../agent-targeting.js';
@@ -529,9 +524,7 @@ export class CursorFormatter extends BaseFormatter {
       if (servers.length > 0) {
         additionalFiles.push({
           path: '.cursor/mcp.json',
-          content: serializeMcpServersToJsonString(servers, {
-            envReference: MCP_ENV_REFERENCES[this.name],
-          }),
+          content: serializeMcpFile(this.name, servers),
         });
       }
     }
@@ -561,7 +554,7 @@ export class CursorFormatter extends BaseFormatter {
   /**
    * Extract glob patterns from @guards block.
    *
-   * Glob patterns are categorized using the shared {@link GlobCategorizer}
+   * Glob patterns are categorized using the shared `GlobCategorizer`
    * which matches globs to `@standards` entries via extension/keyword hints.
    * Only globs that match an existing `@standards` key produce output files.
    */

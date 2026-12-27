@@ -473,4 +473,22 @@ describe('a generated copy in the universal directory', () => {
 
     expect(await read(UNIVERSAL)).toContain('Newest text.');
   });
+
+  it('warns and names the SKILL.md when an edit in .prs is ignored because SKILL.md is the source', async () => {
+    await createProject('Rules:\n- one\n- two');
+    await compile();
+    await forgetOrigins();
+    await project('Rules:\n- updated');
+    const warn = vi.mocked(console.warn);
+    const log = vi.mocked(console.log);
+    warn.mockClear();
+    log.mockClear();
+
+    await compile();
+
+    expect(await read(UNIVERSAL)).toContain('- one');
+    const output = [...warn.mock.calls, ...log.mock.calls].flat().join('\n');
+    expect(output).toContain("Skill 'alpha'");
+    expect(output).toContain('SKILL.md');
+  });
 });

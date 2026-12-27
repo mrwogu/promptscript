@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import type { DiffOptions } from '../types.js';
 import { collectSkillResourcePaths, type Logger } from '@promptscript/core';
 import type { FormatterOutput } from '@promptscript/compiler';
-import { loadEffectiveConfig } from '../config/loader.js';
+import { loadEffectiveConfig, findConfigFile } from '../config/loader.js';
 import { createSpinner, ConsoleOutput, isVerbose, isDebug } from '../output/console.js';
 import { createPager, Pager } from '../output/pager.js';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
@@ -22,7 +22,9 @@ import {
 import { isExecutableBitDrift } from '../utils/file-mode.js';
 import {
   findStaleManifestFiles,
-  readGeneratedManifest,
+  keepsGeneratedManifest,
+  manifestProject,
+  readRecords,
   universalSkillsKeys,
   withRecordedHashes,
   unmarkSkillSources,
@@ -49,7 +51,10 @@ import { createProjectCompiler } from '../utils/project-compiler.js';
 import chalk from 'chalk';
 import { printError, printErrors } from '../utils/located-errors.js';
 import { printableWarning } from '../utils/resolver-warnings.js';
-import { diffLines } from '../utils/line-diff.js';
+import { diffLines, type LineDiffEntry } from '../utils/line-diff.js';
+
+/** Changed lines of one file which are printed without `--full`. */
+const MAX_CHANGES_TO_SHOW = 20;
 
 /**
  * Configure chalk color level based on options.
@@ -412,19 +417,24 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     await unmarkSkillSources(outputs, skills.read, outputRoot);
 
     // Files that compile would remove because the manifest lists them and no target writes them.
-    const manifest =
-      config.output?.manifest === true || config.output?.markers === 'none'
-        ? await readGeneratedManifest(outputRoot)
-        : undefined;
-    const stale = await findStaleManifestFiles(
-      manifest,
-      new Set(outputs.keys()),
+    const keepsManifest = keepsGeneratedManifest(config.output);
+    const project = manifestProject(
       outputRoot,
-      {
-        ...(options.build ? { build: options.build } : {}),
-        ...(options.target ? { targets: new Set([options.target]) } : {}),
-        ...(partial ? { targets: new Set<string>() } : {}),
-      },
+      findConfigFile() ?? resolve(projectRoot, 'promptscript.yaml')
+    );
+    const plannedPaths = new Set(outputs.keys());
+    const scope = {
+      ...(options.build ? { build: options.build } : {}),
+      ...(options.target ? { targets: new Set([options.target]) } : {}),
+      project,
+      builds: Object.keys(config.builds ?? {}),
+    };
+    const manifest = await readRecords(outputRoot, outputs, scope);
+    const stale = await findStaleManifestFiles(
+      keepsManifest ? manifest : undefined,
+      plannedPaths,
+      outputRoot,
+      { ...scope, ...(partial ? { targets: new Set<string>() } : {}) },
       {
         directories: universalSkillsKeys(config.universalDir),
         read: skills.read,
@@ -449,7 +459,9 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         skillSources: { read: skills.read, inline: skills.inline(), from: skills.from },
         staleFiles,
         partial,
-        keepsManifest: config.output?.manifest === true || config.output?.markers === 'none',
+        keepsManifest,
+        manifest,
+        scope,
         header: config.output?.header,
         overwrite: config.output?.overwrite,
         projectRoot,
@@ -495,12 +507,12 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       {
         outputs,
         skillSources: { read: skills.read, inline: skills.inline(), from: skills.from },
-        keepsManifest: config.output?.manifest === true || config.output?.markers === 'none',
+        keepsManifest,
         markers: config.output?.markers,
         header: config.output?.header,
       },
       outputRoot,
-      await readGeneratedManifest(outputRoot)
+      manifest
     );
     for (const output of outputs.values()) {
       const hasChanges = await compareOutput(output, outputRoot, showFull, pager, {
@@ -582,6 +594,23 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
 }
 
 /**
+ * Keep the first changed lines, up to MAX_CHANGES_TO_SHOW.
+ * Removed lines come before added ones, so each side gets half of the limit:
+ * a rewritten file would otherwise show only removed lines. What one side does
+ * not need goes to the other.
+ */
+function shortenDiff(entries: LineDiffEntry[]): LineDiffEntry[] {
+  const half = MAX_CHANGES_TO_SHOW / 2;
+  const removedCount = entries.filter((entry) => entry.kind === 'removed').length;
+  const addedCount = entries.length - removedCount;
+  const left = {
+    removed: Math.max(half, MAX_CHANGES_TO_SHOW - addedCount),
+    added: Math.max(half, MAX_CHANGES_TO_SHOW - removedCount),
+  };
+  return entries.filter((entry) => left[entry.kind]-- > 0);
+}
+
+/**
  * Print a simple diff between two sets of lines.
  * Lines are matched by content (see diffLines), so inserting or removing a
  * line does not report every line below it as changed.
@@ -592,10 +621,10 @@ function printSimpleDiff(
   showFull: boolean,
   pager: Pager
 ): void {
-  const maxChangesToShow = showFull ? Infinity : 20;
   const entries = diffLines(existingLines, newLines);
+  const shown = showFull ? entries : shortenDiff(entries);
 
-  for (const entry of entries.slice(0, maxChangesToShow)) {
+  for (const entry of shown) {
     if (entry.kind === 'removed') {
       pager.write(chalk.red(`  - ${entry.line}`));
     } else {
@@ -603,7 +632,7 @@ function printSimpleDiff(
     }
   }
 
-  if (!showFull && entries.length > maxChangesToShow) {
+  if (shown.length < entries.length) {
     pager.write(chalk.gray(`  ... (more changes not shown)`));
   }
 }

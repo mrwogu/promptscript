@@ -43,14 +43,14 @@ describe('Codex MCP servers in .codex/config.toml', () => {
     expect(output.managedOutputDirectories).toContain('.codex');
   });
 
-  it('should put the agent settings before the tables', () => {
+  it('should put the agents table before the server tables', () => {
     const output = format(
       { s: STDIO, 'my docs': { url: 'https://example.com/mcp' } },
       { targetConfig: { maxThreads: 4, agentsFile: 'AGENTS.md' } }
     );
 
     expect(file(output, '.codex/config.toml')).toBe(
-      'max_threads = 4\nagents_file = "AGENTS.md"\n\n' +
+      '[agents]\nmax_threads = 4\n\n' +
         '[mcp_servers.s]\ncommand = "npx"\nargs = ["-y", "my-server"]\n\n' +
         '[mcp_servers."my docs"]\nurl = "https://example.com/mcp"\n'
     );
@@ -125,6 +125,18 @@ describe('Codex MCP servers in .codex/config.toml', () => {
       'PS4002 MCP server "remote" field "env" is not supported by target "codex" and will be omitted.',
       'PS4002 MCP server "remote" header "X-K" has a variable reference which target "codex" does not expand. Codex sends it as text.',
     ]);
+  });
+
+  it.each([
+    { disabled: true },
+    { enabledTools: [] },
+    { disabledTools: ['*'] },
+    { enabledTools: ['a', 'b'], disabledTools: ['b', 'a'] },
+  ])('should disable a server without a tool left by %j', (limits) => {
+    const output = format({ s: { ...STDIO, ...limits } });
+
+    expect(file(output, '.codex/config.toml')).toContain('\nenabled = false\n');
+    expect(output.warnings).toBeUndefined();
   });
 
   it('should disable a server with a pattern in disabledTools and say so', () => {

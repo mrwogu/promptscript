@@ -70,3 +70,6 @@ pnpm-lock.yaml
 # Release files are compared byte for byte in CI, the lockfile is npm's
 /examples/runtime-otel/.promptscript/releases
 /examples/runtime-otel/package-lock.json
+
+# Generated files manifest of prs compile, one line per file
+.promptscript-generated.json

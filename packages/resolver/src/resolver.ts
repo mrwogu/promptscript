@@ -29,6 +29,7 @@ import {
   hasPendingComposition,
   createPhaseComposer,
   inlineUseSkillNames,
+  splitSkillExtension,
   deepClone,
   AgentConflictError,
   ensureAgentProvenance,
@@ -93,6 +94,7 @@ import {
   skillNameFromPath,
   type NativeSkillOptions,
 } from './skills.js';
+import { withReferencedFiles } from './referenced-files.js';
 import { collectSkillResources, toSkillResourceValues } from './skill-resources.js';
 import { detectContentType } from './content-detector.js';
 import { fileLoc, makeBlock, makeObjectContent, makeTextContent } from './ast-factory.js';
@@ -100,6 +102,7 @@ import {
   recordOverriddenContent,
   withoutContentChanges,
   withoutContentKeys,
+  recordOverriddenReferences,
 } from './extended-content.js';
 import { createSkillDeclarer, type SkillDeclarer } from './found-skills.js';
 import { normalizeBlockAliases } from './normalize.js';
@@ -375,7 +378,7 @@ interface CompositionRun {
   errors: ResolveError[];
   context: ResolutionContext;
   provenanceEvents: ProvenanceEvent[];
-  compositionContext?: CompositionResolutionContext;
+  compositionContext?: Pick<CompositionOptions, 'resolutionStack' | 'depth' | 'skillNames'>;
 }
 
 function isCompositionBlock(block: Program['blocks'][number]): block is CompositionBlock {
@@ -1090,13 +1093,7 @@ export class Resolver {
     entryPath: string,
     compositionContext?: CompositionResolutionContext
   ): Promise<ResolvedAST> {
-    const resolved = await this.resolveWithContext(
-      entryPath,
-      createResolutionContext(),
-      compositionContext
-    );
-    if (resolved.canonicalAst) await this.checkOutReferences(resolved.canonicalAst.blocks);
-    return resolved;
+    return this.resolveWithContext(entryPath, createResolutionContext(), compositionContext);
   }
 
   /** The checkout of the default Git registry which holds a file. */
@@ -1258,6 +1255,20 @@ export class Resolver {
     return createSkillDeclarer(found, absPath, this.logger);
   }
 
+  /** The entry file with the files of its references. */
+  private async withReferences(
+    ast: Program,
+    errors: ResolveError[],
+    dependencies: Set<string>
+  ): Promise<Program> {
+    if (this.checkouts.size > 0) await this.checkOutReferences(normalizeProgram(ast).blocks);
+    if (errors.length > 0) return ast;
+    const copied = await withReferencedFiles(ast, this.loader.getProjectRoot(), this.logger);
+    errors.push(...copied.errors);
+    addDependencyPaths(dependencies, copied.files);
+    return copied.ast;
+  }
+
   /**
    * Perform the actual resolution.
    */
@@ -1330,6 +1341,9 @@ export class Resolver {
         owners: this.skillOwners(discovery),
       }
     );
+
+    // Nothing changes the references of the entry file further, so their files are known
+    if (isEntry) ast = await this.withReferences(ast, errors, dependencies);
 
     // Auto-discover command files from local and universal directories
     ast = await resolveNativeCommands(ast, absPath, localDiscoveryPath, discoveryOptions);
@@ -1483,9 +1497,13 @@ export class Resolver {
         effectiveCompositionPath(extended.blocks, written.targetPath)
       );
       extended = { ...extended, blocks: declared.blocks };
-      const { extension } = declared;
-      if (!extension) continue;
-      const targetPath = effectiveCompositionPath(extended.blocks, extension.targetPath);
+      if (!declared.extension) continue;
+      const targetPath = effectiveCompositionPath(extended.blocks, declared.extension.targetPath);
+      const { extension, addUses, skillNames } = splitSkillExtension(
+        declared.extension,
+        targetPath,
+        this.logger
+      );
       const baseBlock = extended.blocks.find((block) => block.name === targetPath.split('.')[0]);
       extended = {
         ...extended,
@@ -1513,10 +1531,11 @@ export class Resolver {
           }
         )
       );
-      extended = await this.composeExtended(extended, extension, blocksBefore, {
+      extended = await this.composeExtended(addUses(extended), extension, blocksBefore, {
         ...imports,
         absPath,
         context,
+        compositionContext: { ...imports.compositionContext, skillNames },
       });
     }
     return {
@@ -1860,8 +1879,12 @@ export class Resolver {
             effectiveCompositionPath(result.blocks, written.targetPath)
           );
           result = { ...result, blocks: declared.blocks };
-          const { extension } = declared;
-          if (!extension) break;
+          if (!declared.extension) break;
+          const { extension, addUses, skillNames } = splitSkillExtension(
+            declared.extension,
+            effectiveCompositionPath(result.blocks, declared.extension.targetPath),
+            this.logger
+          );
           try {
             const baseBlock = result.blocks.find(
               (block) =>
@@ -1901,9 +1924,10 @@ export class Resolver {
                 }
               )
             );
+            const composed = addUses(result);
             // The composition skips a skill which is only a text, so warn about it
-            inlineUseSkillNames(result.blocks, this.logger);
-            result = await composer.compose(result);
+            if (!skillNames) inlineUseSkillNames(composed.blocks, this.logger);
+            result = await composer.compose(composed, skillNames);
             errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, extension));
           } catch (error) {
             errors.push(
@@ -1937,7 +1961,12 @@ export class Resolver {
               ...replaced,
               blocks: keepSeals(
                 result.blocks,
-                recordOverrideReferenceSources(result.blocks, replaced.blocks, absPath)
+                recordOverrideReferenceSources(
+                  result.blocks,
+                  replaced.blocks,
+                  absPath,
+                  (file, path) => existsSync(resolve(dirname(file), path))
+                )
               ),
             };
             const [overridden, ...below] = effectiveCompositionPath(
@@ -1945,7 +1974,8 @@ export class Resolver {
               override.targetPath
             ).split('.');
             if (overridden === 'skills') {
-              result = { ...result, blocks: recordOverriddenContent(result.blocks, below) };
+              const blocks = recordOverriddenContent(result.blocks, below);
+              result = { ...result, blocks: recordOverriddenReferences(blocks, below, absPath) };
             }
             if (override.replacement.type === 'BlockReplacement') {
               provenanceEvents.push(

@@ -22,13 +22,12 @@ import {
 import {
   findMcpServersBlock,
   extractMcpServers,
-  serializeMcpServersToJsonString,
+  serializeMcpFile,
   writableMcpNames,
-  MCP_ENV_REFERENCES,
-  MCP_TIMEOUT_KEYS,
 } from '../mcp-helpers.js';
 import { findPluginsBlock, extractPlugins, serializePluginsToJson } from '../plugin-helpers.js';
 import { pickTargetSettings } from '../settings-helpers.js';
+import { blockFrontmatter } from '../raw-frontmatter.js';
 import { resolveSourceSectionTitle } from '../section-title-resolver.js';
 import { toTargetModel } from '../model-mapping.js';
 import { applyAgentTargeting, appendEmptyToolListWarnings } from '../agent-targeting.js';
@@ -439,8 +438,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
                   executable: typeof r['executable'] === 'boolean' ? r['executable'] : undefined,
                 }))
               : undefined,
-          rawFrontmatter:
-            typeof obj['__rawFrontmatter'] === 'string' ? obj['__rawFrontmatter'] : undefined,
+          rawFrontmatter: blockFrontmatter(obj['__rawFrontmatter']),
           examples: this.extractSkillExamples(obj),
           outputDir: typeof obj['__outputDir'] === 'string' ? obj['__outputDir'] : undefined,
         });
@@ -1089,10 +1087,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
       if (servers.length > 0) {
         files.push({
           path: '.factory/mcp.json',
-          content: serializeMcpServersToJsonString(servers, {
-            envReference: MCP_ENV_REFERENCES[this.name],
-            timeoutKeys: MCP_TIMEOUT_KEYS[this.name],
-          }),
+          content: serializeMcpFile(this.name, servers),
         });
       }
     }

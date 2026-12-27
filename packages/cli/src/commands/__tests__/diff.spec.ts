@@ -86,6 +86,8 @@ vi.mock('../../output/console.js', () => ({
 vi.mock('../../config/loader.js', () => ({
   loadConfig: mockLoadConfig,
   loadEffectiveConfig: mockLoadConfig,
+  findConfigFile: () => null,
+  CONFIG_FILES: ['promptscript.yaml'],
 }));
 
 vi.mock('../../utils/registry-resolver.js', () => ({
@@ -111,7 +113,11 @@ vi.mock('node:fs', () => ({
 }));
 
 vi.mock('node:fs/promises', () => ({
-  readFile: mockReadFile,
+  // These projects have no generated files manifest on disk
+  readFile: (...args: unknown[]) =>
+    String(args[0]).endsWith('.promptscript-generated.json')
+      ? Promise.reject(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }))
+      : mockReadFile(...args),
   lstat: mockLstat,
 }));
 
@@ -665,7 +671,9 @@ command = "echo old # promptscript-generated:owned"
       success: true,
       errors: [],
       warnings: [],
-      outputs: new Map([['codex', { path: '.codex/config.toml', content: 'max_threads = 8\n' }]]),
+      outputs: new Map([
+        ['codex', { path: '.codex/config.toml', content: '[agents]\nmax_threads = 8\n' }],
+      ]),
     });
     mockReadFile.mockResolvedValue(existingContent);
 
@@ -1382,6 +1390,71 @@ command = "echo old # promptscript-generated:owned"
       errors: [{ code: 'PS0001', message: 'Parse failure' }],
     });
     expect(process.exitCode).toBe(1);
+  });
+
+  describe('short output', () => {
+    const numbered = (prefix: string, count: number): string[] =>
+      Array.from({ length: count }, (_, index) => `${prefix} ${index + 1}`);
+    const text = (lines: string[]): string => ['top', ...lines, 'end', ''].join('\n');
+    const removed = (lines: string[]): string[] => lines.map((line) => `  - ${line}`);
+    const added = (lines: string[]): string[] => lines.map((line) => `  + ${line}`);
+    const note = '  ... (more changes not shown)';
+    const printed = async (before: string[], after: string[], full = false): Promise<string[]> => {
+      arrange(text(before), undefined, text(after));
+      await diffCommand({ pager: false, full });
+      return mockPagerWrite.mock.calls
+        .map(([line]) => String(line))
+        .filter((line) => /^ {2}(?:[-+] |\.\.\.)/.test(line));
+    };
+
+    it('should show removed and added lines of a rewritten file', async () => {
+      const lines = await printed(numbered('old', 30), numbered('new', 30));
+
+      expect(lines).toEqual([...removed(numbered('old', 10)), ...added(numbered('new', 10)), note]);
+    });
+
+    it.each([
+      ['few added lines', 30, 2, 18, 2],
+      ['few removed lines', 2, 30, 2, 18],
+      ['only removed lines', 30, 0, 20, 0],
+      ['only added lines', 0, 30, 0, 20],
+    ])(
+      'should fill all 20 lines with %s',
+      async (_name, oldCount, newCount, shownOld, shownNew) => {
+        const lines = await printed(numbered('old', oldCount), numbered('new', newCount));
+
+        expect(lines).toEqual([
+          ...removed(numbered('old', shownOld)),
+          ...added(numbered('new', shownNew)),
+          note,
+        ]);
+      }
+    );
+
+    it('should keep the order of several small changes', async () => {
+      const keep = numbered('same', 15);
+      const pairs = (prefix: string): string[] =>
+        keep.flatMap((line, index) => [`${prefix} ${index + 1}`, line]);
+
+      const lines = await printed(pairs('old'), pairs('new'));
+
+      expect(lines).toEqual([
+        ...numbered('', 10).flatMap((number) => [`  - old${number}`, `  + new${number}`]),
+        note,
+      ]);
+    });
+
+    it('should show 20 changed lines without the note', async () => {
+      const lines = await printed(numbered('old', 15), numbered('new', 5));
+
+      expect(lines).toEqual([...removed(numbered('old', 15)), ...added(numbered('new', 5))]);
+    });
+
+    it('should show every line with --full', async () => {
+      const lines = await printed(numbered('old', 30), numbered('new', 30), true);
+
+      expect(lines).toEqual([...removed(numbered('old', 30)), ...added(numbered('new', 30))]);
+    });
   });
 
   describe('line endings', () => {
