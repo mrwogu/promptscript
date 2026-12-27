@@ -11,17 +11,23 @@
  * @packageDocumentation
  */
 
-import { existsSync, promises as fs } from 'node:fs';
-import { join } from 'node:path';
+import { constants, existsSync, promises as fs } from 'node:fs';
+import { basename, join, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { SimpleGit, SimpleGitOptions } from 'simple-git';
 import { simpleGit } from 'simple-git';
 import { FileNotFoundError, isGitTimeoutError } from '@promptscript/core';
-import type { Registry } from './registry.js';
+import { listRegistryFolder, registryPathExists, type Registry } from './registry.js';
 import { buildGitEnvironment } from './git-environment.js';
 import { getGitCommand } from './git-executable.js';
 import { NULL_DEVICE, verifyGitRepositoryCheckout } from './vendor-manifest.js';
-import { readReplaceable, replaceFolder, restoreFolder } from './checkout-swap.js';
+import { assertCheckoutLock, withCheckoutLock } from './checkout-lock.js';
+import {
+  FolderInUseError,
+  readReplaceable,
+  replaceFolder,
+  restoreFolder,
+} from './checkout-swap.js';
 import { GitCacheManager, GIT_CACHE_META_FILE } from './git-cache-manager.js';
 import type { RegistryCache } from './registry-cache.js';
 import {
@@ -41,6 +47,22 @@ const TAGS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 interface CacheLookup {
   startedAt: number;
   cachedAt: number | undefined;
+}
+
+/**
+ * A large fetch adds a pack, and only writing all data again takes old commits out of the packs.
+ * So this is not done for each update.
+ */
+const MAX_PACKS = 5;
+
+/**
+ * Whether an update takes a file of `.git` along. What a stopped Git command left behind stays
+ * out: locks, and objects and packs it was writing. So does the history, which keeps old commits.
+ */
+function isKeptGitFile(gitDir: string, path: string): boolean {
+  if (path.endsWith('.lock') || path === join(gitDir, 'logs')) return false;
+  const isObject = path.startsWith(join(gitDir, 'objects') + sep);
+  return !isObject || !/^(?:\.tmp-|tmp_)/.test(basename(path));
 }
 
 /** Default maximum wall-clock time for a Git operation. */
@@ -83,6 +105,12 @@ function envGitTimeout(): number | undefined {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
 }
 
+/**
+ * The timeout of a Git operation: the configured one, else the one of the environment, else the
+ * default.
+ *
+ * @internal
+ */
 export function normalizeGitTimeout(timeout: number | undefined): number {
   if (timeout !== undefined && Number.isFinite(timeout) && timeout > 0) {
     return timeout;
@@ -268,10 +296,21 @@ export class GitRefNotFoundError extends Error {
 }
 
 /**
+ * A message without its URLs and paths. A name or a port there can hold the words
+ * and numbers which tell the errors of Git apart.
+ */
+function withoutPaths(message: string): string {
+  return message
+    .split(/\s+/)
+    .filter((word) => !word.includes('/'))
+    .join(' ');
+}
+
+/**
  * Check if an error is a ref not found error.
  */
 function isRefError(error: Error): boolean {
-  const message = error.message.toLowerCase();
+  const message = withoutPaths(error.message.toLowerCase());
   return (
     message.includes('could not find remote branch') ||
     message.includes("couldn't find remote ref") ||
@@ -342,16 +381,10 @@ function isMissingRepository(error: unknown): boolean {
 }
 
 /**
- * Whether Git failed because of missing or wrong credentials. Words with a slash
- * are URLs and paths. They are left out, because a name or a port there can hold
- * "403" or "authentication" too.
+ * Whether Git failed because of missing or wrong credentials.
  */
 function isAuthFailure(error: Error): boolean {
-  const message = error.message
-    .toLowerCase()
-    .split(/\s+/)
-    .filter((word) => !word.includes('/'))
-    .join(' ');
+  const message = withoutPaths(error.message.toLowerCase());
   return (
     message.includes('authentication') ||
     message.includes('could not read from remote') ||
@@ -432,67 +465,50 @@ export class GitRegistry implements Registry {
     const { path: basePath, version } = parseVersionedPath(path);
     const ref = version ?? this.defaultRef;
 
-    return this.readCheckout(ref, async (repoPath) => {
-      const filePath = this.resolveFilePath(repoPath, basePath);
-      if (!existsSync(filePath)) {
-        throw new FileNotFoundError(path);
-      }
-      return await fs.readFile(filePath, 'utf-8');
-    });
+    return this.readCheckout(
+      ref,
+      async (repoPath) => {
+        const filePath = this.resolveFilePath(repoPath, basePath);
+        if (!(await registryPathExists(filePath))) throw new FileNotFoundError(path);
+        return await fs.readFile(filePath, 'utf-8');
+      },
+      true
+    );
   }
 
   /**
    * Check if a file exists in the registry.
    *
    * @param path - Path to check (may include version tag)
-   * @returns True if the file exists
+   * @returns True if the file exists, false if the repository does not have it
+   * @throws GitCloneError if cloning fails
+   * @throws GitRefNotFoundError if the ref doesn't exist
    */
   async exists(path: string): Promise<boolean> {
-    try {
-      const { path: basePath, version } = parseVersionedPath(path);
-      const ref = version ?? this.defaultRef;
-
-      return await this.readCheckout(ref, (repoPath) =>
-        Promise.resolve(existsSync(this.resolveFilePath(repoPath, basePath)))
-      );
-    } catch (err) {
-      const error = err instanceof Error ? err : new Error(String(err));
-      if (isGitTimeoutError(error)) {
-        throw createGitTimeoutError(this.url, this.timeout, error);
-      }
-      if (isRedirectError(error)) throw error;
-      return false;
-    }
+    const { path: basePath, version } = parseVersionedPath(path);
+    return this.readCheckout(
+      version ?? this.defaultRef,
+      (repoPath) => registryPathExists(this.resolveFilePath(repoPath, basePath)),
+      true
+    );
   }
 
   /**
    * List files in a directory.
    *
    * @param path - Directory path (may include version tag)
-   * @returns Array of file/directory names
+   * @returns Array of file/directory names, empty if the repository does not have the directory
+   * @throws GitCloneError if cloning fails
+   * @throws GitRefNotFoundError if the ref doesn't exist
    */
   async list(path: string): Promise<string[]> {
-    try {
-      const { path: basePath, version } = parseVersionedPath(path);
-      const ref = version ?? this.defaultRef;
-
-      return await this.readCheckout(ref, async (repoPath) => {
-        const dirPath = this.resolveDirectoryPath(repoPath, basePath);
-        if (!existsSync(dirPath)) {
-          return [];
-        }
-
-        const entries = await fs.readdir(dirPath, { withFileTypes: true });
-        return entries.map((e) => (e.isDirectory() ? `${e.name}/` : e.name));
-      });
-    } catch (err) {
-      const error = err instanceof Error ? err : new Error(String(err));
-      if (isGitTimeoutError(error)) {
-        throw createGitTimeoutError(this.url, this.timeout, error);
-      }
-      if (isRedirectError(error)) throw error;
-      return [];
-    }
+    const { path: basePath, version } = parseVersionedPath(path);
+    const entries = await this.readCheckout(
+      version ?? this.defaultRef,
+      (repoPath) => listRegistryFolder(this.resolveDirectoryPath(repoPath, basePath)),
+      true
+    );
+    return entries.map((e) => (e.isDirectory() ? `${e.name}/` : e.name));
   }
 
   /**
@@ -503,7 +519,7 @@ export class GitRegistry implements Registry {
   async refresh(ref?: string): Promise<void> {
     const targetRef = ref ?? this.defaultRef;
     assertGitRef(targetRef, this.transportUrl);
-    await this.cloneIntoCache(targetRef);
+    await this.lockCheckout(targetRef, (lookup) => this.cloneIntoCache(targetRef, { lookup }));
   }
 
   /**
@@ -515,7 +531,9 @@ export class GitRegistry implements Registry {
    */
   async cloneAtCommit(commit: string): Promise<string> {
     assertGitRef(this.defaultRef, this.transportUrl);
-    return this.cloneIntoCache(this.defaultRef, { commit });
+    return this.lockCheckout(this.defaultRef, (lookup) =>
+      this.cloneIntoCache(this.defaultRef, { commit, lookup })
+    );
   }
 
   /**
@@ -804,6 +822,22 @@ export class GitRegistry implements Registry {
   }
 
   /**
+   * The folders of a sparse checkout, without names which have special characters.
+   *
+   * @internal
+   */
+  async listSparsePaths(targetDir: string): Promise<string[]> {
+    const listed = await this.createGit(targetDir).raw([
+      '-c',
+      'core.quotePath=false',
+      'sparse-checkout',
+      'list',
+    ]);
+    // Git still quotes a name with special characters
+    return listed.split('\n').filter((line) => line !== '' && !line.startsWith('"'));
+  }
+
+  /**
    * Give a new sparse checkout the folders of the one it replaces. A folder which cannot be
    * added is fetched when an import needs it.
    *
@@ -818,15 +852,7 @@ export class GitRegistry implements Registry {
       }
       await this.addSparsePaths(toDir, used);
       if (!(await this.isSparseCheckout(fromDir))) return;
-      const listed = await this.createGit(fromDir).raw([
-        '-c',
-        'core.quotePath=false',
-        'sparse-checkout',
-        'list',
-      ]);
-      // Git still quotes a name with special characters
-      const paths = listed.split('\n').filter((line) => line !== '' && !line.startsWith('"'));
-      await this.addSparsePaths(toDir, paths);
+      await this.addSparsePaths(toDir, await this.listSparsePaths(fromDir));
     } catch {
       // The new checkout has the folder it was cloned for
     }
@@ -998,9 +1024,17 @@ export class GitRegistry implements Registry {
     );
   }
 
-  /** Read from the checkout of a ref, which another run can replace meanwhile. */
-  private readCheckout<T>(ref: string, read: (repoPath: string) => Promise<T>): Promise<T> {
-    return readReplaceable(() => this.ensureCloned(ref), read);
+  /**
+   * Read from the checkout of a ref, which another run can replace meanwhile.
+   *
+   * @param mustSettle - For a read which takes a missing checkout for a missing file
+   */
+  private readCheckout<T>(
+    ref: string,
+    read: (repoPath: string) => Promise<T>,
+    mustSettle = false
+  ): Promise<T> {
+    return readReplaceable(() => this.ensureCloned(ref), read, mustSettle);
   }
 
   private async lookUpCache(ref: string): Promise<CacheLookup> {
@@ -1009,82 +1043,105 @@ export class GitRegistry implements Registry {
     return { startedAt, cachedAt: entry?.metadata.lastUpdated };
   }
 
+  /** Change the checkout of a ref while no other run does, and look it up before. */
+  private async lockCheckout(
+    ref: string,
+    change: (lookup: CacheLookup) => Promise<string>
+  ): Promise<string> {
+    // Before the wait, so that a copy which another run adds after it is a new one
+    const lookup = await this.lookUpCache(ref);
+    return withCheckoutLock(this.cacheManager.getCachePath(this.url, ref), this.timeout, () =>
+      change(lookup)
+    );
+  }
+
   /**
    * Ensure the repository is cloned and at the correct ref.
    */
   private async ensureCloned(ref: string): Promise<string> {
     assertGitRef(ref, this.transportUrl);
-    // Before the first look, so that a copy which another run adds after it is a new one
-    const lookup = await this.lookUpCache(ref);
-    // Check if we have a valid cache
-    if (this.cacheEnabled) {
-      await restoreFolder(
-        this.cacheManager.getCachePath(this.url, ref),
-        async (folder) => (await this.cacheManager.get(this.url, ref, folder)) !== null
-      );
-      const entry = await this.cacheManager.get(this.url, ref);
-
-      if (entry && !entry.isStale) {
-        return entry.path;
-      }
-
-      // If cache exists but is stale, try to update it
-      if (entry) {
-        try {
-          await this.fetchUpdates(entry.path, ref);
-          const commitHash = await this.getCurrentCommit(entry.path);
-          await this.cacheManager.touch(this.url, ref, commitHash);
-          return entry.path;
-        } catch (err) {
-          if (err instanceof Error && isGitTimeoutError(err)) {
-            throw err;
-          }
-          // If fetch fails, try a fresh clone
-        }
-      }
+    if (!this.cacheEnabled) {
+      return this.lockCheckout(ref, (lookup) => this.cloneIntoCache(ref, { lookup }));
     }
-
-    return this.cloneIntoCache(ref, { lookup, acceptsCached: this.cacheEnabled });
+    const entry = await this.cacheManager.get(this.url, ref);
+    if (entry && !entry.isStale) return entry.path;
+    return this.lockCheckout(ref, (lookup) => this.provideCopy(ref, lookup));
   }
 
-  /** Clone next to the cached copy, which stays until the new one is complete. */
+  /** The cached copy, which is updated or cloned when it is missing or expired. */
+  private async provideCopy(ref: string, lookup: CacheLookup): Promise<string> {
+    await restoreFolder(
+      this.cacheManager.getCachePath(this.url, ref),
+      async (folder) => (await this.cacheManager.get(this.url, ref, folder)) !== null
+    );
+    // Another run can have updated it while this one waited
+    const entry = await this.cacheManager.get(this.url, ref);
+    if (entry && !entry.isStale) return entry.path;
+    if (entry) {
+      try {
+        return await this.updateCopy(entry.path, ref, lookup);
+      } catch (err) {
+        if (err instanceof FolderInUseError) throw err;
+        if (err instanceof Error && isGitTimeoutError(err)) throw err;
+        // If the update fails, try a fresh clone
+      }
+    }
+    return this.cloneIntoCache(ref, { lookup, acceptsCached: true });
+  }
+
+  /**
+   * Clone next to the cached copy, which stays until the new one is complete.
+   *
+   * @param options.build - Fills the folder of the new copy, a clone by default
+   */
   private async cloneIntoCache(
     ref: string,
-    options: { commit?: string; lookup?: CacheLookup; acceptsCached?: boolean } = {}
+    options: {
+      lookup: CacheLookup;
+      commit?: string;
+      acceptsCached?: boolean;
+      build?: (folder: string) => Promise<void>;
+    }
   ): Promise<string> {
     const { commit, acceptsCached = false } = options;
+    const build = options.build ?? ((folder: string) => this.clone(folder, ref));
     const cachePath = this.cacheManager.getCachePath(this.url, ref);
-    const { startedAt, cachedAt } = options.lookup ?? (await this.lookUpCache(ref));
+    const { startedAt, cachedAt } = options.lookup;
     const verify = (folder: string, expected: string): Promise<void> =>
       verifyGitRepositoryCheckout(folder, '.git', expected, new Set([GIT_CACHE_META_FILE]));
-    await replaceFolder(
-      cachePath,
-      async (folder) => {
-        await this.clone(folder, ref);
-        if (commit !== undefined) await this.checkoutCommit(folder, commit);
-        const commitHash = commit ?? (await this.getCurrentCommit(folder));
-        await this.cacheManager.set(this.url, ref, commitHash, folder);
-        if (commit !== undefined) await verify(folder, commit);
-      },
-      async (folder) => {
-        const entry = await this.cacheManager.get(this.url, ref, folder);
-        if (!entry) return false;
-        // Without a commit, an older copy is what this clone replaces
-        if (commit === undefined) {
-          // Another run can write the time of its copy before our look, and add the copy after
-          if (acceptsCached && !entry.isStale) return true;
-          const { lastUpdated } = entry.metadata;
-          // A clock which went back makes the copy which was there look new
-          return lastUpdated !== cachedAt && lastUpdated >= startedAt;
-        }
-        try {
-          await verify(folder, commit);
-          return true;
-        } catch {
-          return false;
-        }
+    const isUsable = async (folder: string): Promise<boolean> => {
+      const entry = await this.cacheManager.get(this.url, ref, folder);
+      if (!entry) return false;
+      // Without a commit, an older copy is what this clone replaces
+      if (commit === undefined) {
+        // Another run can write the time of its copy before our look, and add the copy after
+        if (acceptsCached && !entry.isStale) return true;
+        const { lastUpdated } = entry.metadata;
+        // A clock which went back makes the copy which was there look new
+        return lastUpdated !== cachedAt && lastUpdated >= startedAt;
       }
-    );
+      try {
+        await verify(folder, commit);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    // Another run can have added it while this one waited
+    if (!(await isUsable(cachePath))) {
+      await replaceFolder(
+        cachePath,
+        async (folder) => {
+          await build(folder);
+          if (commit !== undefined) await this.checkoutCommit(folder, commit);
+          const commitHash = commit ?? (await this.getCurrentCommit(folder));
+          await this.cacheManager.set(this.url, ref, commitHash, folder);
+          if (commit !== undefined) await verify(folder, commit);
+          assertCheckoutLock(cachePath);
+        },
+        isUsable
+      );
+    }
     return cachePath;
   }
 
@@ -1235,15 +1292,18 @@ export class GitRegistry implements Registry {
   }
 
   /**
-   * Fetch updates for an existing clone.
+   * Fetch the ref into the Git data of a cached copy. Its files and its commit stay, because
+   * other runs read them.
+   *
+   * @returns The commit of the ref
    */
-  private async fetchUpdates(repoPath: string, ref: string): Promise<void> {
+  private async fetchCommit(repoPath: string, ref: string): Promise<string> {
     const git = this.createGit(repoPath);
 
     try {
-      await git.fetch(['origin', ref, '--depth=1']);
-      await git.checkout(ref);
-      await git.reset(['--hard', `origin/${ref}`]);
+      // The Git data can be copied next, so nothing may tidy it up in the background
+      await git.fetch(['origin', ref, '--depth=1', '--no-auto-gc']);
+      return (await git.revparse(['FETCH_HEAD^{commit}'])).trim();
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
       if (isGitTimeoutError(error)) {
@@ -1255,6 +1315,77 @@ export class GitRegistry implements Registry {
 
       throw this.redacted(error);
     }
+  }
+
+  /** Whether a file of the commit was changed or deleted in a cached copy. */
+  private async hasChangedFiles(repoPath: string): Promise<boolean> {
+    const status = await this.createGit(repoPath).raw([
+      'status',
+      '--porcelain',
+      '--untracked-files=no',
+    ]);
+    return status.trim() !== '';
+  }
+
+  /**
+   * Remove the Git data of replaced commits, which each update would copy again. Only for a
+   * folder which no other run reads yet.
+   */
+  private async dropOldCommits(folder: string): Promise<void> {
+    const gitDir = join(folder, '.git');
+    const git = this.createGit(folder);
+    const objectsDir = join(gitDir, 'objects');
+    const packDir = join(objectsDir, 'pack');
+    try {
+      // Behind a link is a repository of the user
+      for (const path of [gitDir, objectsDir]) {
+        if (!(await fs.lstat(path)).isDirectory()) return;
+      }
+      const inside = await fs.readdir(objectsDir, { withFileTypes: true });
+      if (inside.some((entry) => entry.isSymbolicLink())) return;
+      // Both keep the commit which was there before
+      await fs.rm(join(gitDir, 'logs'), { recursive: true, force: true });
+      await fs.rm(join(gitDir, 'ORIG_HEAD'), { force: true });
+      await git.raw(['prune', '--expire=now']);
+      const packs = (await fs.readdir(packDir)).filter((name) => /^pack-.*\.pack$/.test(name));
+      if (packs.length > MAX_PACKS) {
+        await git.raw(['repack', '-a', '-d', '-q']);
+      }
+    } catch {
+      // The copy is right, only larger than it has to be
+    }
+  }
+
+  /**
+   * Update an expired copy. A new commit is checked out next to it, in a copy of its Git data,
+   * so that nobody reads files of two commits or half of a file.
+   */
+  private async updateCopy(repoPath: string, ref: string, lookup: CacheLookup): Promise<string> {
+    const commit = await this.fetchCommit(repoPath, ref);
+    if (
+      commit === (await this.getCurrentCommit(repoPath)) &&
+      !(await this.hasChangedFiles(repoPath))
+    ) {
+      await this.cacheManager.touch(this.url, ref, commit);
+      return repoPath;
+    }
+    return this.cloneIntoCache(ref, {
+      lookup,
+      acceptsCached: true,
+      build: async (folder) => {
+        await fs.mkdir(folder);
+        await fs.cp(join(repoPath, '.git'), join(folder, '.git'), {
+          recursive: true,
+          verbatimSymlinks: true,
+          mode: constants.COPYFILE_FICLONE,
+          filter: (path) => isKeptGitFile(join(repoPath, '.git'), path),
+        });
+        // Has the time when the copy was created
+        await fs.copyFile(join(repoPath, GIT_CACHE_META_FILE), join(folder, GIT_CACHE_META_FILE));
+        await this.createGit(folder).reset(['--hard', commit]);
+        await this.dropOldCommits(folder);
+      },
+    });
   }
 
   /**

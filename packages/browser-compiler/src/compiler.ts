@@ -19,6 +19,7 @@ import {
   type OutputConvention,
   type PrettierMarkdownOptions,
   type ProvenanceTrace,
+  withoutRepeated,
 } from '@promptscript/core';
 import {
   FormatterRegistry,
@@ -434,7 +435,7 @@ export class BrowserCompiler {
         outputOwners,
         outputPlan,
         errors: formatErrors,
-        warnings: [...validation.warnings, ...formatWarnings],
+        warnings: [...validation.warnings, ...withoutRepeated(formatWarnings)],
         stats,
       };
     }
@@ -445,7 +446,7 @@ export class BrowserCompiler {
       outputOwners,
       outputPlan,
       errors: [],
-      warnings: [...validation.warnings, ...formatWarnings],
+      warnings: [...validation.warnings, ...withoutRepeated(formatWarnings)],
       stats,
     };
   }

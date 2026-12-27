@@ -143,7 +143,7 @@ it('should report tools which github does not get from the top-level server', ()
 
   expect(output.content(AGENT_FILE)).toContain('tools: []');
   expect(output.warnings).toContain(
-    'Agent "worker": MCP server "s" does not get "write", because the "tools" list of the agent or @mcpServers does not allow it.'
+    'Agent "worker": MCP server "s" does not get "write", because of "enabledTools" in @mcpServers.'
   );
 });
 

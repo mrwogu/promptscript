@@ -22,6 +22,7 @@ import {
   type PromptComposition,
   type ProvenanceTrace,
   type PSError,
+  withoutRepeated,
 } from '@promptscript/core';
 import { FormatterRegistry, formatProgram } from '@promptscript/formatters';
 import {
@@ -339,7 +340,7 @@ function shouldIncludeSkill(name: string, config?: TargetConfig): boolean {
  * ```typescript
  * const compiler = new Compiler({
  *   resolver: { registryPath: './registry' },
- *   validator: { requiredGuards: ['@core/guards/compliance'] },
+ *   validator: { requiredGuards: ['compliance'] },
  *   formatters: [new GitHubFormatter()],
  * });
  *
@@ -1052,7 +1053,7 @@ export class Compiler {
     stats.totalTime = Date.now() - startTotal;
     this.logger.verbose(`Format completed (${stats.formatTime}ms)`);
 
-    const allWarnings = [...validation.warnings, ...formatWarnings];
+    const allWarnings = [...validation.warnings, ...withoutRepeated(formatWarnings)];
 
     if (formatErrors.length > 0) {
       return {
