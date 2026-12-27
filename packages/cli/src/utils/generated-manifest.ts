@@ -86,7 +86,7 @@ export interface ManifestScope {
 }
 
 /** Why a manifest on disk cannot be used. */
-export type ManifestProblem = 'corrupt' | 'newer';
+export type ManifestProblem = 'corrupt' | 'newer' | 'unreadable';
 
 /** Whether a run with these output settings keeps the manifest. */
 export function keepsGeneratedManifest(
@@ -262,7 +262,8 @@ export async function findManifestProblem(
 ): Promise<ManifestProblem | undefined> {
   const path = resolve(outputRoot, GENERATED_MANIFEST_FILE);
   const raw = await readFile(path, 'utf-8').catch(() => undefined);
-  if (raw === undefined) return undefined;
+  // Not there, or there without the right to read it
+  if (raw === undefined) return (await isFileOnDisk(path)) ? 'unreadable' : undefined;
   const problem = manifestProblem(raw);
   // A link is never written over, the writer says so
   const isLink = problem !== undefined && (await lstat(path)).isSymbolicLink();

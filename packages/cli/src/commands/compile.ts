@@ -468,6 +468,12 @@ async function assertUsableManifest(outputRoot: string, force?: boolean): Promis
       ErrorCode.INVALID_PATH
     );
   }
+  if (problem === 'unreadable') {
+    throw new PSError(
+      `${path} cannot be opened. Check its permissions, or its records would be lost.`,
+      ErrorCode.INVALID_PATH
+    );
+  }
   if (problem === 'corrupt' && !force) {
     throw new PSError(
       `${path} cannot be read, for example after a merge conflict. Take one side of the ` +

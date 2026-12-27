@@ -276,6 +276,27 @@ describe('compile with the default output settings', () => {
     }
   );
 
+  // Root and Windows read a file without any mode bits
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'stops at a manifest without the right to read it, also with --force',
+    async () => {
+      await createProject(['claude']);
+      expect(await compile()).toBeUndefined();
+      const before = await read(MANIFEST);
+      await write('.promptscript/project.prs', source('two'));
+      await chmod(MANIFEST, 0o000);
+
+      for (const options of [{}, { force: true }, { check: true }]) {
+        expect(await compile(options)).toBe(1);
+      }
+
+      expect(errors()).toContain('Check its permissions');
+      expect(await read('CLAUDE.md')).toContain('one');
+      await chmod(MANIFEST, 0o644);
+      expect(await read(MANIFEST)).toBe(before);
+    }
+  );
+
   it('stops at a manifest of a newer release, also with --force', async () => {
     await createProject(['claude']);
     await write(MANIFEST, '{"version": 2}\n');
