@@ -97,6 +97,26 @@ describe('a variable where the config needs a list or a map', () => {
     expect(message).not.toContain(value);
   });
 
+  it.each([
+    ['a list', 'x: &t ["${V}"]\ntargets: *t\n', 'targets'],
+    [
+      'a list in a list',
+      'x: &t ["${V}"]\ny: &u [*t]\nbuilds: { a: { targets: *t } }\n',
+      'builds.a.targets',
+    ],
+    ['a map', 'x: &m { docs: { targets: "${V}" } }\nbuilds: *m\n', 'builds.docs.targets'],
+  ])('checks %s behind an alias where it is used', (_what, text, key) => {
+    expect(() => parse(text, 'a b')).toThrow(`"${key}"`);
+  });
+
+  it('accepts a right value behind an alias, also used many times', () => {
+    const uses = Array.from({ length: 20 }, (_, index) => `  b${index}: { targets: *t }`);
+
+    expect(parse(`x: &t ["\${V}"]\nbuilds:\n${uses.join('\n')}\n`, 'claude')).toMatchObject({
+      builds: { b19: { targets: ['claude'] } },
+    });
+  });
+
   it('accepts a variable for one option of a target', () => {
     expect(parse('targets: [{ claude: { version: "${V}" } }]', 'simple')).toEqual({
       targets: [{ claude: { version: 'simple' } }],

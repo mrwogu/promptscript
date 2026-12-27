@@ -156,11 +156,25 @@ function neededValue(path: readonly string[], key: string, value: unknown): stri
  * A list or a map cannot come from a variable. Without this check some keys fail later with an
  * error that does not name the variable, and others are ignored.
  * The value can be a secret, so only the name of the variable is reported.
+ * An alias of a list or a map is checked where it is used, not only where it is written.
  */
 function assertNotStructured(source: string, variables: VariableNames): visitorFn<Node> {
-  return (position, node, ancestors) => {
+  // The places for which a list or a map was checked, so that many aliases cost one walk
+  const checked = new Map<Node, Set<string>>();
+  const assertPlain: visitorFn<Node> = (position, node, ancestors) => {
     if (position === 'key') return;
     const scalar = isAlias(node) ? node.resolve(ancestors[0] as Document) : node;
+    if (isAlias(node) && isCollection(scalar)) {
+      const place = keyPath(ancestors).join('.');
+      const places = checked.get(scalar) ?? new Set<string>();
+      // An alias inside its own list has no end
+      if (places.has(place) || ancestors.includes(scalar)) return;
+      checked.set(scalar, places.add(place));
+      const inPlace: visitorFn<Node> = (at, child, path) =>
+        assertPlain(at, child, [...ancestors, ...path]);
+      visit(scalar, { Scalar: inPlace, Alias: inPlace });
+      return;
+    }
     const name = variables.get(scalar);
     if (name === undefined || !isScalar(scalar)) return;
     if (scalar.value === null || scalar.value === '') return;
@@ -174,6 +188,7 @@ function assertNotStructured(source: string, variables: VariableNames): visitorF
         'Write the list or the map in this file and use one variable for each single value in it.'
     );
   };
+  return assertPlain;
 }
 
 /** Two keys can become equal only after the replacement, so the parser cannot see it. */
