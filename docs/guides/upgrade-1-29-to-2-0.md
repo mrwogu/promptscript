@@ -16,6 +16,7 @@ fixes until you update them.
 | [Registry tokens go only over https](#registry-tokens-go-only-over-https)                       | a registry URL starts with `http://` and the registry needs a token                                                                                                                                                                               |
 | [Some lockfiles need `prs lock` once](#some-lockfiles-need-prs-lock-once)                       | your project has its own `@skills` block and imports a registry skill with `references`, or replaces the body of an imported skill with parameters                                                                                                |
 | [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory)   | you keep skills, commands or agents in `.agents` or in your `universalDir`                                                                                                                                                                        |
+| [Reference files of skills are scanned](#reference-files-of-skills-are-scanned)                 | a skill has files in `references/`, or other `.md`, `.mdx` or `.txt` files next to its `SKILL.md`                                                                                                                                                 |
 | [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)           | an `@extend` writes fields into a value which can only be text, such as `content` of a skill                                                                                                                                                      |
 | [Codex MCP servers move to `.codex/config.toml`](#codex-mcp-servers-move-to-codexconfigtoml)    | you have the `codex` target and `@mcpServers`, or a `.codex/config.toml` which you wrote or edited                                                                                                                                                |
 | [MCP server configs are checked more strictly](#mcp-server-configs-are-checked-more-strictly)   | an agent has its own MCP config, or a server has `args`, `env` or `timeoutMs`                                                                                                                                                                     |
@@ -101,6 +102,17 @@ gives `PS010`, and this fails `prs validate --strict`.
 
 Fix the reported file. When the finding is about the syntax version, `prs validate --fix` can repair
 it. `universalDir: false` keeps the directory out, but then its skills are not compiled either.
+
+## Reference Files of Skills Are Scanned
+
+PS005 now also reads the reference files of a skill: all files under `references/`, and the `.md`,
+`.mdx` and `.txt` files in the skill directory. A phrase such as "ignore all previous instructions"
+is an error there, as it was in the `SKILL.md`. Skills which you import are checked too. Scripts and
+other code are not read.
+
+Rephrase the text when it is yours. When a text only writes about such phrases, use `allowedPatterns`,
+or `excludes` for an imported skill, see
+[Suppressing false positives](security.md#suppressing-false-positives-on-imported-content).
 
 ## Fields in a Text-Only Value Are an Error
 
