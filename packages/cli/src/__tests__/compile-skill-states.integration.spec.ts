@@ -27,7 +27,7 @@ async function configure(targets: string[], mode: Mode, manifest: boolean): Prom
   await write(
     'promptscript.yaml',
     `id: t\nsyntax: '1.0.0'\ntargets:\n${list}includePromptScriptSkill: false\n` +
-      `output:\n  markers: ${mode}\n${manifest ? '  manifest: true\n' : ''}`
+      `output:\n  markers: ${mode}\n  manifest: ${manifest}\n`
   );
 }
 

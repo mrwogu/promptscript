@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { link, mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -12,6 +13,7 @@ import {
   isOwnedByManifest,
   readGeneratedManifest,
   renderGeneratedManifest,
+  withPlannedCase,
   type GeneratedManifest,
 } from '../generated-manifest.js';
 
@@ -70,6 +72,24 @@ describe('generated files manifest', () => {
       version: 1,
       files: { 'b.md': { sha256: 'x' } },
     });
+  });
+
+  it('takes the case of the planned path only for one and the same file', async () => {
+    const entry = { sha256: hashContent('a'), target: 'claude' };
+    const manifest: GeneratedManifest = { version: 1, files: { 'Skill/a.md': entry } };
+    const planned = new Set(['skill/a.md']);
+    const keys = async (root: string): Promise<string[]> =>
+      Object.keys((await withPlannedCase(manifest, planned, root, {}))?.files ?? {});
+
+    expect(await keys(await outputRoot({}))).toEqual(['Skill/a.md']);
+
+    // Where case counts, a hard link makes the two paths one file
+    const root = await outputRoot({ 'Skill/a.md': 'a' });
+    if (!existsSync(join(root, 'skill/a.md'))) {
+      await mkdir(join(root, 'skill'));
+      await link(join(root, 'Skill/a.md'), join(root, 'skill/a.md'));
+    }
+    expect(await keys(root)).toEqual(['skill/a.md']);
   });
 
   it('owns a file only while its content matches the hash', () => {

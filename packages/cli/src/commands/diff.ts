@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import type { DiffOptions } from '../types.js';
 import { collectSkillResourcePaths, type Logger } from '@promptscript/core';
 import type { FormatterOutput } from '@promptscript/compiler';
-import { loadEffectiveConfig } from '../config/loader.js';
+import { loadEffectiveConfig, findConfigFile } from '../config/loader.js';
 import { createSpinner, ConsoleOutput, isVerbose, isDebug } from '../output/console.js';
 import { createPager, Pager } from '../output/pager.js';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
@@ -22,6 +22,10 @@ import {
 import { isExecutableBitDrift } from '../utils/file-mode.js';
 import {
   findStaleManifestFiles,
+  keepsGeneratedManifest,
+  manifestProject,
+  withClaimedEntries,
+  withPlannedCase,
   readGeneratedManifest,
   universalSkillsKeys,
   withRecordedHashes,
@@ -415,19 +419,26 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     await unmarkSkillSources(outputs, skills.read, outputRoot);
 
     // Files that compile would remove because the manifest lists them and no target writes them.
-    const manifest =
-      config.output?.manifest === true || config.output?.markers === 'none'
-        ? await readGeneratedManifest(outputRoot)
-        : undefined;
+    const keepsManifest = keepsGeneratedManifest(config.output);
+    const project = manifestProject(
+      outputRoot,
+      findConfigFile() ?? resolve(projectRoot, 'promptscript.yaml')
+    );
+    const plannedPaths = new Set(outputs.keys());
+    const scope = {
+      ...(options.build ? { build: options.build } : {}),
+      ...(options.target ? { targets: new Set([options.target]) } : {}),
+      project,
+    };
+    const recorded = keepsManifest
+      ? withClaimedEntries(await readGeneratedManifest(outputRoot), outputRoot, project)
+      : undefined;
+    const manifest = await withPlannedCase(recorded, plannedPaths, outputRoot, scope);
     const stale = await findStaleManifestFiles(
       manifest,
-      new Set(outputs.keys()),
+      plannedPaths,
       outputRoot,
-      {
-        ...(options.build ? { build: options.build } : {}),
-        ...(options.target ? { targets: new Set([options.target]) } : {}),
-        ...(partial ? { targets: new Set<string>() } : {}),
-      },
+      { ...scope, ...(partial ? { targets: new Set<string>() } : {}) },
       {
         directories: universalSkillsKeys(config.universalDir),
         read: skills.read,
@@ -452,7 +463,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         skillSources: { read: skills.read, inline: skills.inline(), from: skills.from },
         staleFiles,
         partial,
-        keepsManifest: config.output?.manifest === true || config.output?.markers === 'none',
+        keepsManifest,
         header: config.output?.header,
         overwrite: config.output?.overwrite,
         projectRoot,
@@ -498,7 +509,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       {
         outputs,
         skillSources: { read: skills.read, inline: skills.inline(), from: skills.from },
-        keepsManifest: config.output?.manifest === true || config.output?.markers === 'none',
+        keepsManifest,
         markers: config.output?.markers,
         header: config.output?.header,
       },

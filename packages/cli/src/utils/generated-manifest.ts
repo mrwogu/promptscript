@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import { isAbsolute, posix, relative, resolve, win32 } from 'node:path';
 import type { FormatterOutput } from '@promptscript/compiler';
@@ -10,6 +11,7 @@ import {
   isPlainRulesPath,
   type PromptScriptConfig,
 } from '@promptscript/core';
+import { CONFIG_FILES } from '../config/loader.js';
 import { isCodexConfigPath, isHookOutputPath } from './managed-output-cleanup.js';
 import { withoutInsertedMarker } from './output-plan.js';
 import { isPromptScriptOwnedOutput } from './output-ownership.js';
@@ -25,6 +27,11 @@ export interface GeneratedManifestEntry {
   target?: string;
   /** Build profile that generated the file */
   build?: string;
+  /**
+   * Config file of the project, relative to the output directory. Absent for the
+   * default config of that directory. Projects can share an output directory.
+   */
+  project?: string;
   /**
    * Set for a skill file in the universal directory. `file` says that it is its
    * own source. `inline` and `copy` say that it was generated from a skill written
@@ -61,6 +68,8 @@ export interface GeneratedManifest {
   version: 1;
   /** Entries by output path, relative to the output directory */
   files: Record<string, GeneratedManifestEntry>;
+  /** Records of files merged with settings of the user, by path. Kept as they are. */
+  merged?: Record<string, unknown>;
 }
 
 /** What one compile run covers: a build profile and its targets. */
@@ -69,6 +78,110 @@ export interface ManifestScope {
   build?: string;
   /** Compiled targets, undefined when all configured targets are compiled */
   targets?: ReadonlySet<string>;
+  /** Project, as in {@link GeneratedManifestEntry.project} */
+  project?: string;
+}
+
+/** Why a manifest on disk cannot be used. */
+export type ManifestProblem = 'corrupt' | 'newer';
+
+/** Whether a run with these output settings keeps the manifest. */
+export function keepsGeneratedManifest(
+  output: { manifest?: boolean; markers?: string } | undefined
+): boolean {
+  return output?.manifest !== false || output.markers === 'none';
+}
+
+/** The {@link GeneratedManifestEntry.project} of a config file. */
+export function manifestProject(outputRoot: string, configFile: string): string | undefined {
+  const key = relative(resolve(outputRoot), resolve(configFile)).replaceAll('\\', '/');
+  return CONFIG_FILES.includes(key) ? undefined : key;
+}
+
+/**
+ * Give the entries without a project to this one when the output directory has no
+ * config of its own. Earlier releases did not name the project, so its files would
+ * never count as stale.
+ */
+export function withClaimedEntries(
+  manifest: GeneratedManifest | undefined,
+  outputRoot: string,
+  project: string | undefined
+): GeneratedManifest | undefined {
+  if (!manifest || project === undefined) return manifest;
+  if (CONFIG_FILES.some((file) => existsSync(resolve(outputRoot, file)))) return manifest;
+  const files = Object.entries(manifest.files).map(
+    ([path, entry]): [string, GeneratedManifestEntry] => [path, { project, ...entry }]
+  );
+  return { ...manifest, files: Object.fromEntries(files) };
+}
+
+/**
+ * List a file under the path of this run when only the case of its path changed. On a
+ * disk which ignores case both paths are one file, and to remove the old one would
+ * remove the new one.
+ */
+export async function withPlannedCase(
+  manifest: GeneratedManifest | undefined,
+  plannedPaths: ReadonlySet<string>,
+  outputRoot: string,
+  scope: ManifestScope
+): Promise<GeneratedManifest | undefined> {
+  if (!manifest) return manifest;
+  const planned = new Map([...plannedPaths].map((path) => [foldCase(path), path]));
+  const moved: GeneratedManifest['files'] = {};
+  const kept: GeneratedManifest['files'] = {};
+  for (const [path, entry] of Object.entries(manifest.files)) {
+    const target = planned.get(foldCase(path));
+    const isMoved =
+      target !== undefined &&
+      !plannedPaths.has(path) &&
+      isInScope(entry, scope) &&
+      (await isSameFile(resolve(outputRoot, path), resolve(outputRoot, target)));
+    if (isMoved) moved[target] = entry;
+    else kept[path] = entry;
+  }
+  // An entry which has the new path already is the later one
+  return { ...manifest, files: { ...moved, ...kept } };
+}
+
+function foldCase(path: string): string {
+  return path.normalize('NFC').toLowerCase();
+}
+
+async function isSameFile(first: string, second: string): Promise<boolean> {
+  const [a, b] = await Promise.all(
+    [first, second].map((path) => lstat(path, { bigint: true }).catch(() => undefined))
+  );
+  return a !== undefined && b !== undefined && a.dev === b.dev && a.ino === b.ino;
+}
+
+/**
+ * Tell a manifest which this release cannot use from a missing one. To write
+ * over it would lose its records.
+ */
+export async function findManifestProblem(
+  outputRoot: string
+): Promise<ManifestProblem | undefined> {
+  const path = resolve(outputRoot, GENERATED_MANIFEST_FILE);
+  const raw = await readFile(path, 'utf-8').catch(() => undefined);
+  if (raw === undefined) return undefined;
+  const problem = manifestProblem(raw);
+  // A link is never written over, the writer says so
+  const isLink = problem !== undefined && (await lstat(path)).isSymbolicLink();
+  return isLink ? undefined : problem;
+}
+
+function manifestProblem(raw: string): ManifestProblem | undefined {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed)) return 'corrupt';
+    const version = parsed['version'];
+    if (typeof version === 'number' && version > 1) return 'newer';
+    return version === 1 && isRecord(parsed['files']) ? undefined : 'corrupt';
+  } catch {
+    return 'corrupt';
+  }
 }
 
 /** Hash file content the way the manifest stores it. */
@@ -107,10 +220,11 @@ export async function readGeneratedManifest(
     }
     const files: Record<string, GeneratedManifestEntry> = {};
     for (const [path, value] of Object.entries(parsed['files'])) {
-      const entry = isInside(path) ? readEntry(value) : undefined;
+      const entry = isInside(path) && !isNeverGenerated(path) ? readEntry(value) : undefined;
       if (entry) files[path] = entry;
     }
-    return { version: 1, files };
+    const merged = parsed['merged'];
+    return { version: 1, files, ...(isRecord(merged) ? { merged } : {}) };
   } catch {
     return undefined;
   }
@@ -124,6 +238,7 @@ function readEntry(value: unknown): GeneratedManifestEntry | undefined {
     sha256: value['sha256'],
     ...(typeof value['target'] === 'string' ? { target: value['target'] } : {}),
     ...(typeof value['build'] === 'string' ? { build: value['build'] } : {}),
+    ...(typeof value['project'] === 'string' ? { project: value['project'] } : {}),
     ...(isSkillOrigin(value['origin']) ? { origin: value['origin'] } : {}),
     ...(typeof source === 'string' && isInside(source) ? { source } : {}),
   };
@@ -144,25 +259,54 @@ function isInside(path: string): boolean {
   );
 }
 
-/** Render a manifest with sorted paths, so equal content gives equal bytes. */
-export function renderGeneratedManifest(files: Record<string, GeneratedManifestEntry>): string {
-  const sorted: Record<string, GeneratedManifestEntry> = {};
-  for (const path of Object.keys(files).sort(compareCodeUnits)) {
-    const entry = files[path]!;
-    sorted[path] = {
+/**
+ * Whether a path can only be a file of Git or a source. A manifest which lists one,
+ * by hand or after a bad merge, must not make compile remove it.
+ */
+function isNeverGenerated(path: string): boolean {
+  const normalized = foldCase(posix.normalize(path.replaceAll('\\', '/')));
+  return (
+    normalized.split('/').includes('.git') ||
+    normalized.endsWith('.prs') ||
+    CONFIG_FILES.includes(normalized)
+  );
+}
+
+/**
+ * Render a manifest with sorted paths, so equal content gives equal bytes. Each
+ * file has one line, which keeps the changes of two branches apart in Git.
+ */
+export function renderGeneratedManifest(
+  files: Record<string, GeneratedManifestEntry>,
+  merged: Record<string, unknown> = {}
+): string {
+  const entries: Record<string, GeneratedManifestEntry> = {};
+  for (const [path, entry] of Object.entries(files)) {
+    entries[path] = {
       sha256: entry.sha256,
       ...(entry.target !== undefined ? { target: entry.target } : {}),
       ...(entry.build !== undefined ? { build: entry.build } : {}),
+      ...(entry.project === undefined ? {} : { project: entry.project }),
       ...(entry.origin === undefined ? {} : { origin: entry.origin }),
       ...(entry.source === undefined ? {} : { source: entry.source }),
     };
   }
-  return `${JSON.stringify({ version: 1, files: sorted }, null, 2)}\n`;
+  const sections = [`  "version": 1`, renderSection('files', entries)];
+  if (Object.keys(merged).length > 0) sections.push(renderSection('merged', merged));
+  return `{\n${sections.join(',\n')}\n}\n`;
+}
+
+/** One top level object of the manifest, a line for each path. */
+function renderSection(name: string, values: Record<string, unknown>): string {
+  const lines = Object.keys(values)
+    .sort(compareCodeUnits)
+    .map((path) => `    ${JSON.stringify(path)}: ${JSON.stringify(values[path])}`);
+  return lines.length === 0 ? `  "${name}": {}` : `  "${name}": {\n${lines.join(',\n')}\n  }`;
 }
 
 /** Whether a manifest entry belongs to the files this run generates. */
 export function isInScope(entry: GeneratedManifestEntry, scope: ManifestScope): boolean {
-  if (entry.build !== scope.build) return false;
+  if (entry.build !== scope.build || entry.project !== scope.project) return false;
   if (scope.targets === undefined) return true;
   return entry.target !== undefined && scope.targets.has(entry.target);
 }
@@ -373,9 +517,26 @@ async function findOwnedSkillFiles(
 export type AddedText = Pick<NonNullable<PromptScriptConfig['output']>, 'markers' | 'header'>;
 
 /**
+ * The ways in which an earlier release wrote a TOML file, from the new text. Those releases
+ * did not escape a backslash in a multi-line string, and OpenHands had one `command` list.
+ */
+function earlierTomlRenderings(path: string, body: string): string[] {
+  if (path === '.openhands/mcp_config.toml') {
+    const joined = body.replaceAll(
+      /^command = ("[^\n]*")(?:\nargs = \[([^\n]*)\])?$/gm,
+      (_line, command: string, args?: string) =>
+        `command = [${[command, args].filter(Boolean).join(', ')}]`
+    );
+    return [body, joined];
+  }
+  const unescaped = body.replaceAll(/"""[\s\S]*?"""/g, (text) => text.replaceAll('\\\\', '\\'));
+  return [body, unescaped];
+}
+
+/**
  * Earlier releases wrote these files without a marker. Nothing is lost when the file
- * is exactly what compile writes now without the marker and the configured header,
- * which those releases added to marked files only.
+ * holds what such a release wrote for the same source, without the marker and the
+ * configured header, which those releases added to marked files only.
  */
 function isFromEarlierRelease(
   planned: FormatterOutput | undefined,
@@ -387,7 +548,8 @@ function isFromEarlierRelease(
   if (added.markers === 'none') return planned.content === current;
   // A TOML string may quote a marker, so only the line which compile added goes
   if (isMarkedTomlPath(planned.path)) {
-    return planned.content.replace(/^# promptscript-generated: [^\n]*\n/, '') === current;
+    const body = planned.content.replace(/^# promptscript-generated: [^\n]*\n/, '');
+    return earlierTomlRenderings(planned.path, body).includes(current);
   }
   return (withoutInsertedMarker(planned.content, added.header) ?? planned.content) === current;
 }
@@ -463,9 +625,14 @@ export async function findStaleManifestFiles(
   const stale: StaleManifestFiles = { unchanged: [], edited: [] };
   if (!manifest) return stale;
   const own = await ownSkillDirectories(manifest, outputRoot, sources);
+  // `B.yaml` and `b.yaml` can be one file
+  const ownFolded = own.map(foldCase);
+  const config = scope.project === undefined ? undefined : foldCase(scope.project);
+  const isSource = (path: string): boolean =>
+    path === config || ownFolded.some((directory) => path.startsWith(directory));
   const candidates = Object.entries(manifest.files)
     .filter(([path, entry]) => !plannedPaths.has(path) && isInScope(entry, scope))
-    .filter(([path]) => !own.some((directory) => path.startsWith(directory)))
+    .filter(([path]) => !isSource(foldCase(posix.normalize(path))))
     .sort(([a], [b]) => compareCodeUnits(a, b));
   // A CRLF checkout of config.toml is not an edit, the cleanup removes it
   const hashes = await Promise.all(
@@ -487,9 +654,10 @@ export async function findStaleManifestFiles(
 }
 
 /**
- * Directories of skills that are their own source. Their files stay when no
- * target writes them any more, because they are files of the user. A skill file
- * without a marker and without a recorded origin counts as one.
+ * Directories of skills that are their own source, and of each skill which this run
+ * has read. Their files stay when no target writes them any more, because they are
+ * files of the user. A skill file without a marker and without a recorded origin
+ * counts as one.
  */
 async function ownSkillDirectories(
   manifest: GeneratedManifest,
@@ -501,16 +669,16 @@ async function ownSkillDirectories(
     .map(([path]) => path);
   if (sources) {
     listed.push(...(await findUnmarkedOrphans(manifest, sources, outputRoot)));
-    const read = await sourceKeys(sources.read, outputRoot);
+    listed.push(...(await sourceKeys(sources.read, outputRoot)));
     const unknown = await Promise.all(
       Object.entries(manifest.files)
         .filter(([, entry]) => entry.origin === undefined && entry.target !== 'promptscript')
         .map(async ([path]) => ((await isUnmarked(resolve(outputRoot, path))) ? path : undefined))
     );
     listed.push(
-      ...[...read, ...unknown.filter((path): path is string => path !== undefined)].filter((path) =>
-        isUniversalSkillFile(path, sources)
-      )
+      ...unknown
+        .filter((path): path is string => path !== undefined)
+        .filter((path) => isUniversalSkillFile(path, sources))
     );
   }
   return listed.map((path) => `${posix.dirname(path)}/`);
@@ -648,6 +816,8 @@ export async function buildGeneratedManifest(
   tracked.forEach((output, index) => {
     const sha256 = hashes[index];
     if (sha256 === undefined || isForeign(output)) return;
+    // A file which another project or build writes too keeps its record, or each run would move it
+    if (isRecordedElsewhere(previous?.files[output.path], sha256, scope)) return;
     // The bundled skill of the last run can be found on disk as a skill of a target, which
     // then replaces the injected one in the plan. While its bytes are the same it stays
     // the bundled one, so the manifest is stable.
@@ -662,11 +832,22 @@ export async function buildGeneratedManifest(
       sha256,
       ...(target === undefined ? {} : { target }),
       ...(scope.build !== undefined ? { build: scope.build } : {}),
+      ...(scope.project === undefined ? {} : { project: scope.project }),
       ...(origin === undefined ? {} : { origin }),
       ...(origin === 'copy' ? copySource(sources!, output.path, root, last) : {}),
     };
   });
   return files;
+}
+
+/** Whether another project or build has the record of a file with these bytes. */
+function isRecordedElsewhere(
+  entry: GeneratedManifestEntry | undefined,
+  sha256: string,
+  scope: ManifestScope
+): boolean {
+  if (entry?.sha256 !== sha256) return false;
+  return entry.project !== scope.project || entry.build !== scope.build;
 }
 
 /** The source field of a copy: the file of this run, or the one recorded before. */

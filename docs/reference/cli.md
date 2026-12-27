@@ -428,8 +428,8 @@ and mixed ownership abort migration without a partial write.
 
 `--check` plans the compile like `--dry-run`, writes nothing and exits with
 code 1 when anything is out of date: a generated file that would be created or
-changed, an obsolete file that managed cleanup would remove, or, with
-`output.manifest`, a stale file from the manifest or the manifest itself. It
+changed, an obsolete file that managed cleanup would remove, a stale file from the
+manifest, or the manifest itself (unless `output.manifest: false`). It
 is meant for CI:
 
 ```bash
@@ -916,8 +916,8 @@ direct automation. `success: false` with `errors` means compilation or report ge
 for errors and 0 for valid reports, including reports with changes.
 
 `ownership` and the `user-owned` kind follow the overwrite rule of `prs compile`: a file is managed
-by PromptScript when it has a marker, or the generated files manifest lists it unchanged. In a
-project that does not keep a manifest, a resource next to a generated `SKILL.md` is managed too.
+by PromptScript when it has a marker, or the generated files manifest lists it unchanged. With
+`output.manifest: false`, a resource next to a generated `SKILL.md` is managed too.
 With `output.overwrite: true` compile replaces the files of the user, so they are `changed` and not
 `user-owned`. `ownership` stays `user`.
 

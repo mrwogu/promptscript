@@ -269,6 +269,10 @@ describe('isPlainRulesPath', () => {
 
 describe('isMarkedTomlPath', () => {
   it.each([
+    '.codex/agents/a.toml',
+    '.codex/agents/team/a.toml',
+    '.gemini/commands/c.toml',
+    'C:\\project\\.gemini\\commands\\c.toml',
     '.openhands/mcp_config.toml',
     '/work/project/.openhands/mcp_config.toml',
     'C:\\project\\.openhands\\mcp_config.toml',
@@ -282,6 +286,10 @@ describe('isMarkedTomlPath', () => {
     'my.openhands/mcp_config.toml',
     '.openhands/mcp_config.toml.bak',
     '.openhands/config.toml',
+    '.codex/config.toml',
+    'my.codex/agents/a.toml',
+    '.codex/agents.toml',
+    '.gemini/commands/c.toml.bak',
   ])('refuses %j', (path) => {
     expect(isMarkedTomlPath(path)).toBe(false);
   });

@@ -188,8 +188,8 @@ output:
   # Generated file marker: timestamp (default), static or none
   markers: timestamp
 
-  # Write .promptscript-generated.json and remove stale generated files
-  manifest: false
+  # Record the generated files in .promptscript-generated.json
+  manifest: true
 
 # =========================
 # Formatting Configuration
@@ -897,9 +897,9 @@ its default directory. For example, this writes Factory skills under
 
 | Option              | Targets             | Type   | Description                                                                                                                                                    |
 | ------------------- | ------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `maxThreads`        | `codex`             | number | Max parallel agent threads (positive integer, maps to .codex/config.toml)                                                                                      |
-| `maxDepth`          | `codex`             | number | Max nesting depth for agent delegation (positive integer)                                                                                                      |
-| `agentsFile`        | `codex`             | string | Override agents file name (default: AGENTS.md, scoped builds: AGENTS.override.md)                                                                              |
+| `maxThreads`        | `codex`             | number | Max parallel agent threads (positive integer, `[agents] max_threads` in .codex/config.toml)                                                                    |
+| `maxDepth`          | `codex`             | number | Max nesting depth for agent delegation (positive integer, `[agents] max_depth`)                                                                                |
+| `agentsFile`        | `codex`             | string | Not written: Codex has no setting for it, `prs compile` reports PS4002                                                                                         |
 | `agentsFrontmatter` | `codex`             | string | `experimental` - YAML frontmatter in AGENTS.md from `description` (200 characters) and `tags` of `@meta`                                                       |
 | `autoMode`          | `claude`            | string | Claude auto mode: `acceptEdits`, `plan`, `bypassPermissions` (maps to .claude/settings.json)                                                                   |
 | `settings`          | `claude`, `factory` | object | Project settings merged into `.claude/settings.json` (`model`, `permissions`, `env`, `enabledPlugins`) or `.factory/settings.json` (`model`, `enabledPlugins`) |
@@ -919,7 +919,7 @@ The `codex` target emits native Codex agent TOML files in addition to `AGENTS.md
 ```
 AGENTS.md                          # Root instructions
 .codex/agents/<name>.toml          # Agent definitions (TOML)
-.codex/config.toml                 # Project config (maxThreads, maxDepth, agentsFile) and MCP servers
+.codex/config.toml                 # Agent limits (maxThreads, maxDepth) and MCP servers
 .codex/hooks.json                  # Project hooks
 .agents/skills/<name>/SKILL.md     # Skills (interoperable path)
 ```
@@ -1032,10 +1032,10 @@ builds:
     output: packages/api
     targets:
       - codex:
-          agentsFile: AGENTS.override.md
+          output: AGENTS.override.md
 ```
 
-Output paths are validated against project root - path traversal (`..`) is rejected. Codex-only `AGENTS.override.md` is supported via the `agentsFile` option.
+Output paths are validated against project root - path traversal (`..`) is rejected. Set the `output` of the `codex` target to write `AGENTS.override.md`.
 
 **Build Profile Fields:**
 
@@ -1257,7 +1257,6 @@ output:
     - agents
     - skills
   markers: static
-  manifest: true
 ```
 
 | Field       | Type     | Default     | Description                                                                                                                           |
@@ -1267,7 +1266,7 @@ output:
 | `overwrite` | boolean  | `false`     | Overwrite conflicting user files without prompting, like `--force`                                                                    |
 | `resources` | string[] | -           | Compile only these resource kinds (`agents`, `skills`, `commands`, `mcp`, `hooks`, `plugins`, `main`); `prs compile --resources` wins |
 | `markers`   | string   | `timestamp` | Generated file marker: `timestamp`, `static` or `none`                                                                                |
-| `manifest`  | boolean  | `false`     | Write `.promptscript-generated.json` in the output directory and remove stale generated files                                         |
+| `manifest`  | boolean  | `true`      | Write `.promptscript-generated.json` in the output directory and remove stale generated files                                         |
 
 PromptScript 1.29.1 and earlier also wrote `header` into JSON hook files, which made them
 invalid. Compile with the same `header` to repair such a file. If you changed or removed
@@ -1281,12 +1280,12 @@ written, and resource-only runs skip managed cleanup.
 
 `markers` sets the comment that marks a generated Markdown file. The rules files
 `.clinerules`, `.goosehints`, `.roorules` and `.cursorrules` take the same
-comment, and `.openhands/mcp_config.toml` starts with a
-`# promptscript-generated:` line. `.codex/config.toml` has a second line below it
-with a hash of the content, because Codex users also edit this file: once it is
-edited, compile does not overwrite it. `header` is not added to a TOML file. JSON
-files have no place for a comment: with `manifest` on, compile knows them from
-the manifest.
+comment. `.codex/agents/*.toml`, `.gemini/commands/*.toml` and
+`.openhands/mcp_config.toml` start with a `# promptscript-generated:` line.
+`.codex/config.toml` has a second line below it with a hash of the content,
+because Codex users also edit this file: once it is edited, compile does not
+overwrite it. `header` is not added to a TOML file. JSON files have no
+place for a comment: compile knows them from the manifest.
 
 - `timestamp` (default) writes the generation time, for example
   `<!-- PromptScript 2026-11-03T10:00:00.000Z | source: ... -->`. When the
@@ -1295,7 +1294,8 @@ the manifest.
 - `static` writes `static` instead of the time, so two compiles of the same
   sources give byte-identical files.
 - `none` writes no marker. PromptScript then knows its files from the manifest,
-  so `none` turns `manifest` on. `header` needs a marker, so it is not added.
+  so `none` keeps the manifest even with `manifest: false`. `header` needs a
+  marker, so it is not added.
 
 The `source` in the marker is the entry path relative to the project root, with
 `/` on every OS. For an entry outside the project root, it is only the file
@@ -1307,27 +1307,51 @@ rewritten, so switching from `timestamp` replaces the old timestamps once.
 Skill resource files (everything next to a generated `SKILL.md`, like
 templates, references and scripts) never get a marker.
 
-`manifest: true` writes `.promptscript-generated.json` in the output directory.
-It lists every generated file with its SHA-256 hash, target and build profile.
-On the next compile, files that are in the manifest but no longer generated, for
-example the files of a removed skill or agent, are deleted, and directories left
-empty go too. A stale file that was edited after it was generated is kept with a
-warning. `--target` and `--build` runs only touch entries of their own target
-and build. Commit the manifest when CI runs `prs compile --check`, so the check
-also finds stale files. Hook files that PromptScript merges with your own
-entries are not listed; managed cleanup handles them. After the manifest is
-turned on or lost, `prs compile` can ask for `--force` for a skill resource that
-differs from the new output.
+`prs compile` writes `.promptscript-generated.json` in the output directory. It lists every
+generated file with its SHA-256 hash, target and build profile. On the next compile, files that are
+in the manifest but no longer generated, for example the files of a removed target, skill or agent,
+are deleted, and directories left empty go too. A stale file that was edited after it was generated
+is kept with a warning. `--target` and `--build` runs only touch entries of their own target and
+build. Hook files that PromptScript merges with your own entries are not listed; managed cleanup
+handles them. PromptScript deletes only files below the output directory.
 
-JSON files, such as the MCP files `.mcp.json`, `.factory/mcp.json`,
-`.gemini/mcp_config.json` and `.vscode/mcp.json`, cannot carry a marker. Prompt bundles and hook settings files are different: a bundle
-is known by its `$schema` line, and hooks are merged into a settings file. For
-other JSON files, without the manifest, `prs compile` cannot tell if it
-generated one, so it does not overwrite one whose content differs. Set
-`output.manifest: true` to let it rewrite its own files. Turned on before a
-change, it needs no `--force`: the unchanged file is recorded. For a file which
-already differs, save the edits you made to it, delete that file and run
-`prs compile`.
+Commit the manifest together with the generated files. Ignore it in `.gitignore` only when you
+ignore them too. Without it, `prs compile --check` fails, and a changed JSON file or skill resource
+needs `--force`.
+
+- **First compile without a manifest.** A file which holds what compile writes now, or which carries
+  the PromptScript marker, is taken over. Any other file in the way stops the run before a write.
+  The error names it. Check it, then run `prs compile --force`.
+- **A generated file which you edited.** A file with a marker is written again. A JSON file or a
+  skill resource is refused until you use `--force`, so its content must match the manifest. A
+  formatter which rewrites such a file after compile counts as an edit.
+- **Your file in a generated skill folder.** The manifest does not list it, so compile never deletes
+  it, and asks before it replaces it with a resource of the same name.
+- **Several projects in one output directory.** Each entry which does not come from the
+  config file of that directory names its own one in `project`. A compile changes only
+  the entries of its own project.
+- **A file which two builds or two configs write.** It has one entry, of the one which wrote its
+  current content first. When that one no longer generates the file, its compile removes it. Then
+  compile the others too, they write it again.
+- **Several output directories.** Each one has its own manifest.
+- **Merge conflicts.** The file has one line per generated file, sorted by path, and no timestamps.
+  Take one side, the same one for the generated files, then run `prs compile`. While the manifest
+  cannot be read, compile stops. `--force` writes a new one, but it also overwrites every other file
+  which compile would refuse. When you delete the manifest, changed JSON files and skill resources
+  have no record and are refused.
+- **A compile which fails.** The files which it wrote before the error are recorded. When the manifest
+  itself could not be written, the next compile can refuse a JSON file which you did not edit.
+- **A newer PromptScript.** Compile stops at a manifest of a newer format. Update PromptScript.
+- **A formatter.** `prs compile` keeps a manifest whose layout changed. Add it to
+  `.prettierignore` to keep one line per file.
+
+Set `output.manifest: false` to write no manifest.
+
+JSON files, such as the MCP files `.mcp.json`, `.factory/mcp.json`, `.gemini/mcp_config.json` and
+`.vscode/mcp.json`, cannot carry a marker. Prompt bundles and hook settings files are different: a
+bundle is known by its `$schema` line, and hooks are merged into a settings file. For other JSON
+files, without the manifest, `prs compile` cannot tell if it generated one, so it does not overwrite
+one whose content differs.
 
 The manifest also tells the bundled `promptscript` skill apart from a skill of
 your own. A target such as `codex` writes it into the universal directory, and
@@ -1390,22 +1414,18 @@ While a generated `SKILL.md` is unchanged, it stays a copy, whatever else is in
 its directory. A file that you add there is not copied to other targets, and
 `prs compile` never deletes it.
 
-In a project that keeps a manifest (`manifest: true` or `markers: none`), a
-resource file next to a `SKILL.md` is overwritten without `--force` only when
-the manifest lists it unchanged. So after the manifest is turned on or lost, a
-resource that differs from the new output is refused: it has no record, and it
-can be your edit or an older output. Save your edits first. One `--force` covers
-every file of that run. A later run can ask again, for example after a
-`--target` run, or with `markers: none` for a resource that no run has written
-since. A manifest left over from earlier settings does not count. In a project
-that keeps no manifest, an edited resource next to an unchanged `SKILL.md` is
-overwritten. A difference in CRLF line endings does not make a
-file yours: it needs no `--force`. In a project that keeps a manifest, a file
-without a marker that was not listed before keeps its line endings and stays
-unlisted. A file with a marker, like a marked `SKILL.md`, is rewritten with LF
-and listed. In a project that keeps no manifest, a resource next to its
-`SKILL.md` is rewritten with LF too. A stale file with CRLF line endings is kept
-with a warning.
+In a project that keeps the manifest, a resource file next to a `SKILL.md` is overwritten without
+`--force` only when the manifest lists it unchanged. So at the first compile with the manifest, or
+after it was lost, a resource that differs from the new output is refused: it has no record, and it
+can be your edit or an older output. Save your edits first. One `--force` covers every file of that
+run. A later run can ask again, for example after a `--target` run, or with `markers: none` for a
+resource that no run has written since. A manifest left over from earlier settings does not count.
+With `manifest: false`, an edited resource next to an unchanged `SKILL.md` is overwritten, and so is
+a file of yours there which a new resource has the name of. A difference in CRLF line endings does
+not make a file yours: it needs no `--force`. In a project that keeps the manifest, a file without a
+marker that was not listed before keeps its line endings and stays unlisted. A file with a marker,
+like a marked `SKILL.md`, is rewritten with LF and listed. With `manifest: false`, a resource next to
+its `SKILL.md` is rewritten with LF too. A stale file with CRLF line endings is kept with a warning.
 
 The kept copy with a warning applies to `markers: none` only. With `static` or
 `timestamp` markers the copy carries a marker: the marked copy goes with its
