@@ -42,8 +42,8 @@ const MAX_COMPOSITION_DEPTH = 3;
  * Options for skill composition resolution.
  */
 export interface CompositionOptions {
-  /** Resolve a sub-skill file through the full resolver pipeline. */
-  resolveFile: (absPath: string) => Promise<Program>;
+  /** Resolve the sub-skill file of an inline @use through the full resolver pipeline. */
+  resolveFile: (absPath: string, use: InlineUseDeclaration) => Promise<Program>;
   /** Resolve a path reference string to an absolute path. */
   resolvePath: (ref: string, fromFile: string) => string;
   /** Absolute path of the file being resolved (for cycle detection). */
@@ -233,7 +233,7 @@ async function resolveInlineUse(
 
   let subAst: Program;
   try {
-    subAst = await options.resolveFile(absPath);
+    subAst = await options.resolveFile(absPath, inlineUse);
   } catch (err) {
     throw new ResolveError(
       `Failed to resolve sub-skill '${inlineUse.path.raw}': ${err instanceof Error ? err.message : String(err)}`,
