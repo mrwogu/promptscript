@@ -268,4 +268,20 @@ describe('the entries of a list which ends with a text have their own places', (
       'standards.items[0].q base.prs:4',
     ]);
   });
+
+  it.each([
+    ['with a path', '@extend standards.items {\nj: "J"\n}', 3, 4],
+    ['of the block', '@extend standards {\nitems: {\nj: "J"\n}\n}', 4, 5],
+  ])('after an @extend %s which changes no value', async (_, extend, entry, field) => {
+    const files = {
+      'base.prs': '@standards {\nitems: [\n{ q: "Q", j: "J" }\n]\n}\n',
+      'project.prs': `@inherit ./base\n${extend}\n`,
+    };
+
+    expect(await sources(files, 'standards.items[')).toEqual([
+      `standards.items[0] project.prs:${entry}`,
+      `standards.items[0].j project.prs:${field}`,
+      'standards.items[0].q base.prs:4',
+    ]);
+  });
 });

@@ -1551,8 +1551,9 @@ function joinedListNode(
       : [...base.elements, ...writtenElements];
   const sourceOf = (item: Value): ArrayElementNode | undefined =>
     all.find((element) => isSameValue(element.value, item));
-  // An equal text stays once, so another text can be the last one. Then nothing was written into it
-  if (!isSameValue(last.value, merged) && sourceOf(merged)) {
+  // An equal text stays once, so another text can be the last one. Then nothing was written into it.
+  // A map which changes nothing still is a write, its fields have their places
+  if (isTextContent(merged) && !isSameValue(last.value, merged) && sourceOf(merged)) {
     const elements = value.map((item) => sourceOf(item) ?? elementNode(item, base.loc));
     return { type: 'ArrayValueNode', elements, loc: written.loc };
   }
