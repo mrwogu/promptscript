@@ -179,4 +179,23 @@ describe('hooks/tool-configs/cursorConfig', () => {
     // the prs hook entry is removed
     expect(hooks['beforeFileEdit']).toHaveLength(3);
   });
+
+  it('does not take an own command that contains "prs hook" for a PromptScript hook', () => {
+    const own = { command: ['bash', '-c', '/opt/myprs hookify'] };
+    const settings = { hooks: { beforeFileEdit: [own], afterFileEdit: [own] } };
+
+    expect(cursorConfig.removeFromSettings(settings)).toEqual(settings);
+
+    const merged = cursorConfig.mergeIntoSettings(settings, 'prs') as {
+      hooks: Record<string, unknown[]>;
+    };
+    expect(merged.hooks['beforeFileEdit']).toEqual([
+      own,
+      { command: ['bash', '-c', 'prs hook pre-edit'], timeout_ms: 5000 },
+    ]);
+    expect(merged.hooks['afterFileEdit']).toEqual([
+      own,
+      { command: ['bash', '-c', 'prs hook post-edit'], timeout_ms: 15000 },
+    ]);
+  });
 });
