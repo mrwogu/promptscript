@@ -181,6 +181,11 @@ When the text of the skill comes from a `SKILL.md`, the phases follow its body. 
 replaces an imported skill can also have the whole text of that skill with its phases. Then these
 phases are not added again.
 
+`prs compile` stops when it would write the phases into the `SKILL.md` they were added to. This can happen
+for a skill in `.agents/skills`, when a target such as Codex writes its skills there too. Move the whole
+skill folder to `.promptscript/skills/<name>`. When a target's `skillBaseDir` is `.promptscript/skills`,
+change it too.
+
 An inline `@use` in a block that names no skill has no effect, and the compiler prints a warning. A
 skill that is only a text, such as `review: "Review the code"`, gets no phases and a warning too. Write
 the text in its `content`.

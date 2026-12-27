@@ -276,13 +276,17 @@ ResolveError: Cannot override sealed property 'content' on skill (sealed by base
 ```
 
 The same is true for a local `@skills` block which has a skill with the name of an inherited or
-imported skill. It cannot change a sealed property and cannot remove a name from `sealed`:
+imported skill. It cannot change a sealed property. It also cannot write `sealed: false`, or a list
+where the base has `sealed: true`. Two lists are joined, so a shorter list removes nothing:
 
 ```
 ResolveError: Cannot change sealed property 'content' on skill "compliance-check"
 ```
 
-The local skill can repeat a sealed value, change any other property and seal more properties. An
+The local skill can repeat a sealed value, change any other property and seal more properties. With
+`sealed: true` it cannot add a property that can be sealed and that the inherited skill does not have,
+such as `trigger`. A name in `sealed` which is a parameter needs a value before another skill, an
+`@extend` or an `@override` changes such a property. An
 `@inherit` below a `@use` is checked in the same way, because the inherited file wins there. That is for
 an imported skill. The inherited file can change a skill which your own files seal.
 
