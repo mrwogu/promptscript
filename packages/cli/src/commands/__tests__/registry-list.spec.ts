@@ -251,7 +251,7 @@ describe('registryListCommand', () => {
     consoleSpy.mockRestore();
   });
 
-  it('should handle project config parse errors gracefully', async () => {
+  it('should fail when the project config cannot be read', async () => {
     mockLoadUserConfig.mockResolvedValue({
       version: '1',
       registries: { '@company': 'github.com/company/base' },
@@ -259,14 +259,26 @@ describe('registryListCommand', () => {
     mockFindConfigFile.mockReturnValue('promptscript.yaml');
     mockLoadConfig.mockRejectedValue(new Error('read error'));
 
-    const consoleSpy = vi.spyOn(console, 'log').mockImplementation(mockConsoleLog);
-
     await registryListCommand();
 
-    // Should still show user-level alias even if project config fails
-    const calls = consoleSpy.mock.calls.map((c) => c[0] as string);
-    expect(calls.some((line) => line.includes('@company') && line.includes('(global)'))).toBe(true);
+    expect(ConsoleOutput.error).toHaveBeenCalledWith(expect.stringContaining('read error'));
+    expect(ConsoleOutput.muted).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+  });
 
+  it('should not need the project config for the global aliases', async () => {
+    mockLoadUserConfig.mockResolvedValue({
+      version: '1',
+      registries: { '@company': 'github.com/company/base' },
+    });
+    mockFindConfigFile.mockReturnValue('promptscript.yaml');
+    mockLoadConfig.mockRejectedValue(new Error('read error'));
+    const consoleSpy = vi.spyOn(console, 'log').mockImplementation(mockConsoleLog);
+
+    await registryListCommand({ source: 'global' });
+
+    expect(consoleSpy.mock.calls.flat().join('\n')).toContain('@company');
+    expect(process.exitCode).toBeUndefined();
     consoleSpy.mockRestore();
   });
 });

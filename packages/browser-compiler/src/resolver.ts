@@ -75,6 +75,7 @@ import {
   contentBesideEntries,
   listContentAtPath,
   listContentOverList,
+  withUniqueEntries,
   resolveUseImport,
   resolveAgentTargetPath,
   SKILL_REPLACE_PROPERTY_NAMES,
@@ -92,6 +93,7 @@ import {
 } from '@promptscript/core';
 import { VirtualFileSystem } from './virtual-fs.js';
 import { resolveSkillComposition } from './skill-composition.js';
+import { locateMissingImport } from './unloadable-import.js';
 import type {
   TextContent,
   Block,
@@ -102,6 +104,7 @@ import type {
   MixedContent,
   Value,
   ExtendBlock,
+  InlineUseDeclaration,
   OverrideBlock,
   ParamArgument,
   ProvenanceEntry,
@@ -964,7 +967,15 @@ export class BrowserResolver {
     try {
       const parent = await this.resolve(parentPath);
       sources.push(...parent.sources);
-      errors.push(...parent.errors);
+      errors.push(
+        ...locateMissingImport(
+          parent.errors,
+          ast.inherit.path,
+          parentPath,
+          ast.inherit.loc,
+          this.fs
+        )
+      );
       inheritedProvenance.push(
         ...prefixProvenance(parent.provenance, {
           operation: 'inherit',
@@ -1062,7 +1073,9 @@ export class BrowserResolver {
       try {
         const imported = await this.resolve(importPath);
         sources.push(...imported.sources);
-        errors.push(...imported.errors);
+        errors.push(
+          ...locateMissingImport(imported.errors, use.path, importPath, use.loc, this.fs)
+        );
         inheritedProvenance.push(
           ...prefixProvenance(imported.provenance, {
             operation: 'use',
@@ -1191,14 +1204,14 @@ export class BrowserResolver {
 
           return this.resolveRef(pathRef, fromFile);
         },
-        resolveFile: async (subPath: string): Promise<Program> => {
+        resolveFile: async (subPath: string, use: InlineUseDeclaration): Promise<Program> => {
           const subResult = await this.resolve(subPath);
           if (subResult.sources.length > 0) {
             sources.push(...subResult.sources);
           }
-          if (subResult.errors.length > 0) {
-            errors.push(...subResult.errors);
-          }
+          errors.push(
+            ...locateMissingImport(subResult.errors, use.path, subPath, use.loc, this.fs)
+          );
           if (!subResult.ast) {
             throw new ResolveError(`Failed to resolve sub-skill: ${subPath}`);
           }
@@ -1434,13 +1447,13 @@ export class BrowserResolver {
   private mergeExtension(
     block: Block,
     path: string[],
-    ext: ExtendBlock,
+    written: ExtendBlock,
     replacementKeys: ReadonlySet<string>,
     skillContext: boolean
   ): Block {
     if (path.length === 0) {
       const baseContent = prepareBlockContentForMerge(block.canonicalBody, block.content);
-      const extensionContent = prepareBlockContentForMerge(ext.canonicalBody, ext.content);
+      const extensionContent = prepareBlockContentForMerge(written.canonicalBody, written.content);
       const content = skillContext
         ? this.mergeSkillsBlockContent(baseContent, extensionContent)
         : this.mergeExtendContent(baseContent, extensionContent, replacementKeys);
@@ -1449,7 +1462,7 @@ export class BrowserResolver {
         content,
         canonicalBody: composeBlockBodies(
           block.canonicalBody,
-          ext.canonicalBody,
+          written.canonicalBody,
           baseContent,
           extensionContent,
           content,
@@ -1461,6 +1474,7 @@ export class BrowserResolver {
     // Never overwrite resolver-generated metadata
     if (skillContext && isResolverSkillKey(path[1] ?? '')) return block;
 
+    const ext = withUniqueEntries(written);
     // A skill's own `items` keeps the rules of the skill
     const joinsItems = !(skillContext && path[1] === 'items');
     const list =

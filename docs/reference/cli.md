@@ -650,9 +650,11 @@ A path may be a file or a directory. Directories are walked for `*.prs`, skippin
 `node_modules`, `vendor` and `.cache`. That skip applies only when walking a
 directory, so naming `.promptscript/vendor` explicitly formats the vendored files. A
 file path without the `.prs` extension is skipped with a warning and is not counted,
-so `prs fmt .promptscript/*` leaves `.md` and `.sh` files alone. Symbolic links, to files or
-directories, are skipped with a warning and are not counted, whether named directly,
-found while walking or used as the default `.promptscript`. A link is never replaced by
+so `prs fmt .promptscript/*` leaves `.md` and `.sh` files alone. Symbolic links inside the
+project, to files or directories, are skipped with a warning and are not counted, whether
+named directly, found while walking or used as the default `.promptscript`. A link from
+outside the project which leads to the project or to a file in it is followed when named
+directly. Any other link from outside is skipped too. A link is never replaced by
 a regular file and never followed out of the project. Non-regular files such as named pipes are ignored when found while walking. With
 no paths, `prs fmt` formats every `.prs` file under `.promptscript`.
 
@@ -901,6 +903,9 @@ prs diff --format json --include-content
 prs diff --check
 ```
 
+For a modified file the text output shows at most 20 changed lines, taken from both the removed and
+the added ones. Use `--full` to see all of them.
+
 JSON reports use the versioned
 [diff schema](https://getpromptscript.dev/schema/diff/v1.json). Content is omitted by default;
 each output change includes a deterministic `sha256-<hex>` hash after generation markers are
@@ -950,6 +955,9 @@ instead of fetching them.
 ### prs pull
 
 Pull updates from registry. Supports local, HTTP, and Git registries.
+
+When the registry cannot be read, for example because of a network or access error, the command
+prints that error. `Not found in registry` means that the registry was read and does not have the file.
 
 ```bash
 prs pull [options]
@@ -1089,9 +1097,9 @@ All compilation happens locally in your browser - no data is sent to any externa
 :::
 
 :::note[Security]
-The server has no authentication. Anyone who can connect to it can read your source files, and change them unless you pass `--read-only`. A `--host` other than a loopback address prints a warning.
+The server has no authentication. Anyone who can connect to it can read your source files, and change and delete them unless you pass `--read-only`. A `--host` other than a loopback address prints a warning.
 
-**CORS** limits browsers only. By default web pages from `https://getpromptscript.dev` can call the API. `--cors-origin` allows another origin instead. `--cors-origin '*'` lets every web page you open call the API, and turns off the WebSocket origin check. Clients that send no `Origin` header, such as `curl`, are always accepted.
+**CORS** limits browsers only. By default web pages from `https://getpromptscript.dev` can call the API. `--cors-origin` allows another origin instead. With `--cors-origin '*'` every web page you open can read, change and delete your source files while the server runs, and the WebSocket origin check is off. Add `--read-only` when you need `*`, then the pages can only read. Clients that send no `Origin` header, such as `curl`, are always accepted.
 
 **Host header:** to block DNS rebinding, the server answers `403` unless the request names a loopback host (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`) or the value of `--host`. When `--host` is not a loopback host, it also accepts any IP address. Other DNS names are refused, so a reverse proxy must send one of the accepted values as `Host`. The server logs each refused name once, up to 20 names.
 

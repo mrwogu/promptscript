@@ -1384,6 +1384,130 @@ command = "echo old # promptscript-generated:owned"
     expect(process.exitCode).toBe(1);
   });
 
+  describe('short output', () => {
+    const numbered = (prefix: string, count: number): string[] =>
+      Array.from({ length: count }, (_, index) => `${prefix} ${index + 1}`);
+    const text = (lines: string[]): string => ['top', ...lines, 'end', ''].join('\n');
+    const removed = (lines: string[]): string[] => lines.map((line) => `  - ${line}`);
+    const added = (lines: string[]): string[] => lines.map((line) => `  + ${line}`);
+    const note = '  ... (more changes not shown)';
+    const printed = async (before: string[], after: string[], full = false): Promise<string[]> => {
+      arrange(text(before), undefined, text(after));
+      await diffCommand({ pager: false, full });
+      return mockPagerWrite.mock.calls
+        .map(([line]) => String(line))
+        .filter((line) => /^ {2}(?:[-+] |\.\.\.)/.test(line));
+    };
+
+    it('should show removed and added lines of a rewritten file', async () => {
+      const lines = await printed(numbered('old', 30), numbered('new', 30));
+
+      expect(lines).toEqual([...removed(numbered('old', 10)), ...added(numbered('new', 10)), note]);
+    });
+
+    it.each([
+      ['few added lines', 30, 2, 18, 2],
+      ['few removed lines', 2, 30, 2, 18],
+      ['only removed lines', 30, 0, 20, 0],
+      ['only added lines', 0, 30, 0, 20],
+    ])(
+      'should fill all 20 lines with %s',
+      async (_name, oldCount, newCount, shownOld, shownNew) => {
+        const lines = await printed(numbered('old', oldCount), numbered('new', newCount));
+
+        expect(lines).toEqual([
+          ...removed(numbered('old', shownOld)),
+          ...added(numbered('new', shownNew)),
+          note,
+        ]);
+      }
+    );
+
+    it('should keep the order of several small changes', async () => {
+      const keep = numbered('same', 15);
+      const pairs = (prefix: string): string[] =>
+        keep.flatMap((line, index) => [`${prefix} ${index + 1}`, line]);
+
+      const lines = await printed(pairs('old'), pairs('new'));
+
+      expect(lines).toEqual([
+        ...numbered('', 10).flatMap((number) => [`  - old${number}`, `  + new${number}`]),
+        note,
+      ]);
+    });
+
+    it('should show 20 changed lines without the note', async () => {
+      const lines = await printed(numbered('old', 15), numbered('new', 5));
+
+      expect(lines).toEqual([...removed(numbered('old', 15)), ...added(numbered('new', 5))]);
+    });
+
+    it('should show every line with --full', async () => {
+      const lines = await printed(numbered('old', 30), numbered('new', 30), true);
+
+      expect(lines).toEqual([...removed(numbered('old', 30)), ...added(numbered('new', 30))]);
+    });
+  });
+
+  describe('line endings', () => {
+    const crlf = (text: string): string => text.replaceAll('\n', '\r\n');
+    /** Only the first line ends with CRLF. */
+    const mixed = (text: string): string => {
+      const [first, ...rest] = text.split('\n');
+      return `${first}\r\n${rest.join('\n')}`;
+    };
+    const note = '  (line endings differ: CRLF vs LF)';
+    /** The note and the changed lines, as the pager gets them. */
+    const printed = (): string[] =>
+      mockPagerWrite.mock.calls
+        .map(([line]) => String(line))
+        .filter((line) => /^ {2}(?:[-+] |\(line endings)/.test(line));
+
+    it.each([
+      ['CRLF', crlf(page(marker(OLD)))],
+      ['mixed line endings', mixed(page(marker(OLD)))],
+    ])('should print only the note for a file with %s', async (_name, existing) => {
+      arrange(existing, undefined, page(marker(NEW)));
+
+      await diffCommand({ pager: false });
+
+      expect(printed()).toEqual([note]);
+    });
+
+    it.each([false, true])('should print only the changed line (full: %s)', async (full) => {
+      arrange(crlf(page(marker(OLD))), undefined, page(marker(NEW)).replace('Body', 'Text'));
+
+      await diffCommand({ pager: false, full });
+
+      expect(printed()).toEqual([note, '  - Body.', '  + Text.']);
+    });
+
+    it('should print the note when both sides have CRLF in other places', async () => {
+      arrange(mixed(page(marker(OLD))), undefined, crlf(page(marker(NEW))));
+
+      await diffCommand({ pager: false });
+
+      expect(printed()).toEqual([note]);
+    });
+
+    it('should print no note for another text when both sides have CRLF', async () => {
+      arrange(crlf('a\nb\n'), undefined, crlf('a\nc\n'));
+
+      await diffCommand({ pager: false });
+
+      expect(printed()).toEqual(['  - b', '  + c']);
+    });
+
+    it('should still exit 1 with --check', async () => {
+      arrange(crlf(page(marker(OLD))), undefined, page(marker(NEW)));
+
+      await diffCommand({ pager: false, check: true });
+
+      expect(process.exitCode).toBe(1);
+      process.exitCode = undefined;
+    });
+  });
+
   describe('--check', () => {
     it('should exit 1 and name the missing file', async () => {
       arrange(undefined);

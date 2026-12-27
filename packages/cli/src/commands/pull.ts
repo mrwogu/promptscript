@@ -150,7 +150,14 @@ async function createRegistry(
 
     return createHttpRegistry({
       baseUrl: config.registry.url,
-      auth: httpAuth && token ? { type: httpAuth.type, token } : undefined,
+      auth:
+        httpAuth && token
+          ? {
+              type: httpAuth.type,
+              token,
+              tokenSource: httpAuth.token === undefined ? httpAuth.tokenEnvVar : undefined,
+            }
+          : undefined,
       onWarning: (message) => ConsoleOutput.warning(message),
       cache: {
         enabled: config.registry.cache?.enabled ?? true,

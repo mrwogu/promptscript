@@ -96,7 +96,7 @@ See the [CI/CD guide](ci.md).
 
 ## Common Errors
 
-### `PS2001: File not found`
+### `PS2000: File not found`
 
 The `@inherit` or `@use` target cannot be resolved. Check:
 

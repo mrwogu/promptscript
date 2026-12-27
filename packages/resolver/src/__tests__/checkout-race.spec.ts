@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { promises as fs } from 'node:fs';
+import { promises as fs, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FileNotFoundError } from '@promptscript/core';
 import { readReplaceable } from '../checkout-swap.js';
-import { GitCacheManager, METADATA_FILE, type CacheMetadata } from '../git-cache-manager.js';
+import { GitCacheManager, GIT_CACHE_META_FILE, type CacheMetadata } from '../git-cache-manager.js';
 import { GitRegistry } from '../git-registry.js';
 
 function git(cwd: string, ...args: string[]): string {
@@ -19,10 +19,15 @@ function git(cwd: string, ...args: string[]): string {
   });
 }
 
+/** The name which a swap gives to the folder it replaces. */
+function oldPath(folder: string): string {
+  const key = createHash('sha256').update(basename(folder)).digest('hex').slice(0, 8);
+  return join(dirname(folder), `.prs-old-${key}-1`);
+}
+
 /** Move a folder away as a swap does, which is the moment without a folder. */
 async function moveAway(folder: string): Promise<void> {
-  const key = createHash('sha256').update(basename(folder)).digest('hex').slice(0, 8);
-  await fs.rename(folder, join(dirname(folder), `.prs-old-${key}-1`));
+  await fs.rename(folder, oldPath(folder));
 }
 
 describe('a cached checkout which another run replaces', { timeout: 30_000 }, () => {
@@ -89,6 +94,61 @@ describe('a cached checkout which another run replaces', { timeout: 30_000 }, ()
       expect(seen.located).toBe(3);
     });
 
+    const checks = [
+      ['fetch', (r: GitRegistry) => r.fetch('a/one'), 'a/one.prs'],
+      ['exists', (r: GitRegistry) => r.exists('a/one'), true],
+      ['list', (r: GitRegistry) => r.list('a'), ['one.prs']],
+    ] as const;
+
+    it.each(checks)('is an error of %s when the folder is never there', async (_name, read) => {
+      const registry = createRegistry();
+      await registry.fetch('a/one');
+      interrupt(registry, 3);
+
+      await expect(read(registry)).rejects.toThrow('or other commands replace it');
+    });
+
+    /** Let the file system refuse the first read, whose path is too long for it. */
+    const refuse = (registry: GitRegistry, onRefuse: (folder: string) => void): void => {
+      const target = registry as unknown as Record<
+        string,
+        (folder: string, path: string) => string
+      >;
+      let isFirst = true;
+      for (const name of ['resolveFilePath', 'resolveDirectoryPath']) {
+        const resolvePath = target[name]!.bind(registry);
+        target[name] = (folder, path) => {
+          if (!isFirst) return resolvePath(folder, path);
+          isFirst = false;
+          onRefuse(folder);
+          return join(folder, 'x'.repeat(5000));
+        };
+      }
+    };
+
+    it.each(checks)('is read again by %s after an error', async (_name, read, expected) => {
+      const registry = createRegistry();
+      await registry.fetch('a/one');
+      const seen = interrupt(registry, 0);
+      refuse(registry, (folder) => renameSync(folder, oldPath(folder)));
+
+      expect(await read(registry)).toEqual(expected);
+      expect(seen.located).toBe(2);
+    });
+
+    it.skipIf(process.platform === 'win32').each(checks)(
+      'gives the error of %s at once when no other run replaces it',
+      async (_name, read) => {
+        const registry = createRegistry();
+        await registry.fetch('a/one');
+        const seen = interrupt(registry, 0);
+        refuse(registry, () => undefined);
+
+        await expect(read(registry)).rejects.toThrow('ENAMETOOLONG');
+        expect(seen.located).toBe(1);
+      }
+    );
+
     it('is read again for the commit', async () => {
       const registry = createRegistry();
       await registry.fetch('a/one');
@@ -150,6 +210,20 @@ describe('a cached checkout which another run replaces', { timeout: 30_000 }, ()
 
       await expect(read).rejects.toThrow('read 3');
     });
+
+    it('does not take the last error for an answer when it must settle', async () => {
+      const folder = join(root, 'none');
+      const failure = new FileNotFoundError('a/one');
+
+      const read = readReplaceable(
+        async () => folder,
+        () => Promise.reject(failure),
+        true
+      );
+
+      await expect(read).rejects.toThrow(`or other commands replace it: ${folder}`);
+      await expect(read).rejects.toMatchObject({ cause: failure });
+    });
   });
 
   describe('after a look which found nothing usable', () => {
@@ -169,7 +243,7 @@ describe('a cached checkout which another run replaces', { timeout: 30_000 }, ()
       });
     };
     const writtenAt = async (folder: string, time: number): Promise<void> => {
-      const file = join(folder, METADATA_FILE);
+      const file = join(folder, GIT_CACHE_META_FILE);
       const metadata = JSON.parse(await fs.readFile(file, 'utf-8')) as CacheMetadata;
       await fs.writeFile(file, JSON.stringify({ ...metadata, lastUpdated: time }));
     };
@@ -189,10 +263,10 @@ describe('a cached checkout which another run replaces', { timeout: 30_000 }, ()
         await writtenAt(await cached(), Date.now() - 2 * ttl);
       }
       const registry = createRegistry(ttl);
-      // Else the stale copy is updated in its place
+      // Else the stale copy is updated without a clone
       vi.spyOn(
-        registry as unknown as { fetchUpdates(): Promise<void> },
-        'fetchUpdates'
+        registry as unknown as { updateCopy(): Promise<string> },
+        'updateCopy'
       ).mockRejectedValue(new Error('no update'));
       let published = 0;
       publishDuring(look, async () => {
