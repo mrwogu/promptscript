@@ -394,6 +394,9 @@ export function blockTextParts(input: Block): readonly TextPart[];
 // @public
 export type BlockTypeName = (typeof BLOCK_TYPES)[number];
 
+// @internal
+export const BOUND_NAMES_KEY = "__boundNames";
+
 // @public
 export interface BuildProfileConfig {
     enabled?: boolean;
@@ -694,6 +697,9 @@ export function dedentLines(lines: readonly string[]): string[];
 export function dedentText(text: string): string;
 
 // @internal
+export function deduplicateArray<T>(arr: readonly T[]): T[];
+
+// @internal
 export function deepClone<T>(value: T): T;
 
 // @internal
@@ -746,6 +752,9 @@ export function displacedProfile(candidate: ModelDriftCandidate, profiles: reado
 // @internal
 export function dropInternalSkillKeys(ast: Program, logger?: Pick<Logger, 'warn'>): Program;
 
+// @internal
+export function editGuard(body: string): string;
+
 // @public
 export function effectiveGovernance(entry: GovernanceMeta, defaults: GovernanceMeta): GovernanceMeta;
 
@@ -758,8 +767,23 @@ export function ensureAgentProvenance(program: Program, source: string, action?:
 // @internal
 export function entriesFirst(entries: readonly Value[], field: Value | undefined): Value[];
 
+// @internal
+export function entryFile(program: Program, blockName: string, name: string): string;
+
 // @public (undocumented)
 export type EnvironmentVariableProvider = (name: string) => string | undefined;
+
+// @internal
+export const EQUAL_DEFINITIONS_KEY = "__equalDefinitions";
+
+// @internal
+export function equalCopies(skill: Value | undefined): EqualSkillCopies[];
+
+// @internal
+export interface EqualSkillCopies {
+    files: string[];
+    places: SourceLocation[];
+}
 
 // @public
 export enum ErrorCode {
@@ -1321,6 +1345,9 @@ export interface ExtendOperation extends CanonicalNode {
 // @public
 export function extractPromptDefinitions(program: ProgramInput): PromptExtraction;
 
+// @internal
+export function extractRegistry(source: string): string | null;
+
 // @public
 export type FactoryHooksFile = 'hooks.json' | 'settings.json';
 
@@ -1346,6 +1373,12 @@ export interface FieldEntry extends CanonicalNode {
 
 // @public
 export type FieldsOnText = 'keep-text' | 'replace-text';
+
+// @internal
+export const FILE_PATH_KEY = "__file";
+
+// @internal
+export const FILE_VALUES_KEY = "__fileValues";
 
 // @public
 export class FileNotFoundError extends ResolveError {
@@ -3024,6 +3057,9 @@ export function isKnownSyntaxVersion(version: string): boolean;
 export function isKnownTarget(name: string): name is KnownTarget;
 
 // @internal
+export function isMarkedTomlPath(path: string): boolean;
+
+// @internal
 export function isMixedContentNode(node: ObjectValueNode): boolean;
 
 // @internal
@@ -3042,6 +3078,9 @@ export function isPathTokenName(name: string): boolean;
 export function isPlainObject(val: unknown): val is Record<string, unknown>;
 
 // @internal
+export function isPlainRulesPath(path: string): boolean;
+
+// @internal
 export function isPortableHookInterpreter(value: string): value is PortableHookInterpreter;
 
 // @internal
@@ -3058,6 +3097,9 @@ export function isPromptId(value: string): boolean;
 
 // @public
 export function isPromptTarget(name: string): boolean;
+
+// @public
+export function isReferenceValue(value: string): boolean;
 
 // @internal
 export function isRelativePath(path: string): boolean;
@@ -3082,6 +3124,12 @@ export function isTemplateExpression(value: unknown): value is TemplateExpressio
 
 // @public
 export function isTextContent(val: unknown): val is TextContent;
+
+// @public
+export function isToolSettingsTable(value: unknown): boolean;
+
+// @internal
+export function isUneditedGeneratedFile(content: string): boolean;
 
 // @public
 export function isValidLockfile(data: unknown): data is Lockfile;
@@ -3235,6 +3283,9 @@ export interface Logger {
 }
 
 // @public
+export function malformedToolLists(config: Readonly<Record<string, Value>>): string[];
+
+// @public
 export type ManifestTarget = 'github' | 'claude' | 'cursor' | 'antigravity' | 'factory' | 'opencode' | 'gemini';
 
 // @public
@@ -3274,6 +3325,9 @@ export interface MaxExperimentWeightPolicy extends BasePolicyDefinition {
     maxWeight: number;
 }
 
+// @public
+export const MCP_TRANSPORTS: readonly string[];
+
 // @internal
 export function mergeBlockCollections(base: readonly Block[], incoming: readonly Block[], policy: BlockCollectionMergePolicy): Block[];
 
@@ -3305,6 +3359,9 @@ export function mergeSkillField(base: Value | undefined, ext: Value, loc: Source
 
 // @internal
 export function mergeSkillFields(base: Record<string, Value>, ext: Record<string, Value>, loc: SourceLocation): Record<string, Value>;
+
+// @public
+export function mergeToolLists(config: Readonly<Record<string, Value>>): Record<string, Value>;
 
 // @internal
 export function mergeValueNodeLocations(base: ValueNode | undefined, written: ValueNode | undefined, value: Value, precedence: 'base' | 'incoming', fallback: ValueNode, align?: (base: ValueNode | undefined, incoming: ValueNode | undefined, value: Value) => ValueNode | undefined): ValueNode;
@@ -3515,6 +3572,9 @@ export interface NormalizeBlockAliasOptions {
 export function normalizeLegacyHeadingEntries(blockName: string, entries: readonly BlockEntry[], syntaxVersion: string | undefined): readonly BlockEntry[];
 
 // @public
+export function normalizeMcpServerConfig(config: Readonly<Record<string, Value>>): Record<string, Value>;
+
+// @public
 export function normalizeModelName(name: string): string;
 
 // @public
@@ -3593,6 +3653,9 @@ export interface OpenRouterModelEntry {
 // @internal
 export type OpenRouterPricing = Pick<ModelPricing, 'inputUsdPerMillion' | 'outputUsdPerMillion'>;
 
+// @internal
+export const OTHER_FILES_KEY = "__otherFiles";
+
 // @public
 export const OUTPUT_RESOURCE_KINDS: readonly OutputResourceKind[];
 
@@ -3606,6 +3669,7 @@ export interface OutputArtifact {
     mode?: number;
     omit?: boolean;
     path: string;
+    retiredOutputFiles?: RetiredOutputFile[];
 }
 
 // @public
@@ -4497,7 +4561,7 @@ export function removeTextColumns(line: string, count: number): string;
 export const REPLACED_TEXT_KEY = "__replacedText";
 
 // @internal
-export function replacedText(part: TextPart, pattern: RegExp, replace: (match: string, name: string) => string, placeOf?: (name: string) => SourceLocation | TextPart | undefined): TextPart;
+export function replacedText(part: TextPart, pattern: RegExp, replace: (match: string, name: string) => string, placeOf?: (name: string) => SourceLocation | TextPart | undefined, within?: readonly TextEdit[]): TextPart;
 
 // @public
 export interface ReplaceModifier extends BaseNode {
@@ -4591,6 +4655,12 @@ export function resolveTargetVersion(capability: TargetCapability, version: stri
 
 // @internal
 export function resolveUseImport(target: Program, declaration: UseDeclaration, imported: Program): Program;
+
+// @public
+export interface RetiredOutputFile {
+    content: string;
+    path: string;
+}
 
 // @public
 export const RISK_LEVELS: readonly RiskLevel[];
@@ -4777,6 +4847,7 @@ export interface SkillPhaseFields {
     content?: string;
     // (undocumented)
     description?: string;
+    equalDefinitions?: EqualSkillCopies[];
     // (undocumented)
     inputs?: Record<string, Value>;
     // (undocumented)
@@ -5138,6 +5209,7 @@ export interface TemplateContext {
     args?: readonly ParamArgument[];
     params: Map<string, Value>;
     sourceFile: string;
+    trustFileValues?: boolean;
 }
 
 // @public
@@ -5163,6 +5235,16 @@ export interface TextContent extends BaseNode {
     // (undocumented)
     readonly type: 'TextContent';
     value: string;
+}
+
+// @public
+export interface TextCopy {
+    // (undocumented)
+    readonly at: number;
+    // (undocumented)
+    readonly length: number;
+    // (undocumented)
+    readonly loc: SourceLocation;
 }
 
 // @public
@@ -5193,6 +5275,7 @@ export function textList(value: Value | undefined): string[];
 
 // @public
 export interface TextPart {
+    readonly copies?: readonly TextCopy[];
     readonly from?: {
         readonly part: TextPart;
         readonly edits: readonly TextEdit[];
@@ -5530,6 +5613,12 @@ export function withInlineUses(ast: Program, input: AddedPhases): Program;
 export function withLocalPlaces(body: BlockBody, other: BlockBody, file: string): BlockBody;
 
 // @internal
+export function withoutEqualSkills(target: Program, source: Program, merged: Program): {
+    target: Program;
+    source: Program;
+};
+
+// @internal
 export function withoutInternalSkillKeys<T extends ExtendBlock | OverrideBlock>(statement: T, path: readonly string[], logger?: Pick<Logger, 'warn'>): T | undefined;
 
 // @internal
@@ -5542,6 +5631,9 @@ export function withoutResolverKeys<T extends BlockContent>(content: T): T;
 
 // @internal
 export function withoutSeals(ast: Program): Program;
+
+// @internal
+export function withUniqueEntries(ext: ExtendBlock): ExtendBlock;
 
 // @public
 export const XML_CONVENTION: OutputConvention;

@@ -299,6 +299,11 @@ around the imported directory. A 73 MB monorepo where a full clone times out
 usually resolves in about a second. If the server does not support partial
 clones, PromptScript falls back to a plain shallow clone automatically.
 
+The cached copy must have every file of the imported directory. Missing files are
+fetched again before the import is read, also when the cached commit is the
+locked one. Commands that only read the cache report an error instead. Files
+outside the imported directories can be missing.
+
 ## Imports inside a Registry File
 
 A `.prs` file that is imported from a Git repository resolves its own `@use`, `@inherit`, `@extend` and `@override`, like a local file. Errors in these statements stop the compilation.
@@ -650,6 +655,8 @@ or `/@v2-legacy`.
 ## Go-Style URL Imports
 
 Beyond registry aliases, PromptScript supports Go-module-style bare URL imports. You can reference any Git repository directly by its host path - no alias required.
+
+The host may have a subdomain, as in `@use git.example.com/team/standards/security`. It cannot have a port.
 
 ### Basic URL Import
 

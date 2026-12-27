@@ -1110,7 +1110,7 @@ ${contextLines.join('\n')}
 }
 
 @restrictions {
-  - "Follow security best practices"
+  - "Never commit secrets or credentials"
 }
 `;
 }

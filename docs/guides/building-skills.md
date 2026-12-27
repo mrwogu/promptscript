@@ -261,6 +261,7 @@ And list available data files:
 - Path traversal attempts (`../`) are rejected
 - Auto-skipped files: `.env`, lock files (`pnpm-lock.yaml`, `yarn.lock`, `package-lock.json`), config files (`package.json`, `tsconfig.json`, `Dockerfile`), ESLint/Prettier configs, and more (45+ patterns)
 - Auto-skipped directories: `node_modules`, `.git`, the Git data of a vendored repository, `dist`, `build`, `coverage`, `test`, `__tests__`, and more (16+ patterns)
+- Auto-skipped files of the registry cache: the ones which PromptScript writes into its own copy of a repository
 
 ### .skillignore
 

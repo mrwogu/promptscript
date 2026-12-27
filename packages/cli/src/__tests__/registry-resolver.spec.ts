@@ -1,11 +1,15 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { describe, it, expect, vi, beforeEach, afterAll, afterEach } from 'vitest';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtemp, mkdir, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+// Only a folder which exists counts as a cached copy
+const CHECKOUT = mkdtempSync(join(tmpdir(), 'prs-registry-checkout-'));
+
 // Define mocks that will be hoisted
 const mockCacheManager = {
-  getCachePath: vi.fn().mockReturnValue('/home/user/.promptscript/.cache/git/test-key'),
+  getCachePath: vi.fn().mockReturnValue(CHECKOUT),
   get: vi.fn().mockResolvedValue(null),
   remove: vi.fn().mockResolvedValue(undefined),
   touch: vi.fn().mockResolvedValue(undefined),
@@ -15,7 +19,7 @@ const mockGitRegistry = {
   exists: vi.fn().mockResolvedValue(true),
   fetch: vi.fn().mockResolvedValue('version: "1"'),
   checkoutCommit: vi.fn().mockResolvedValue(undefined),
-  cloneAtCommit: vi.fn().mockResolvedValue('/home/user/.promptscript/.cache/git/test-key'),
+  cloneAtCommit: vi.fn().mockResolvedValue(CHECKOUT),
 };
 const {
   mockIsRealPathInside,
@@ -44,6 +48,8 @@ vi.mock('@promptscript/resolver', async (importOriginal) => ({
   getCacheKey: (url: string, ref: string) => `${url.replace(/[^a-z0-9]/gi, '-')}-${ref}`,
   isSemverRange: (value: string) => value.startsWith('^'),
   isRealPathInside: mockIsRealPathInside,
+  readReplaceable: (await importOriginal<typeof import('@promptscript/resolver')>())
+    .readReplaceable,
   versionSatisfiesRange: mockVersionSatisfiesRange,
   GitCacheManager: class {
     getCachePath = mockCacheManager.getCachePath;
@@ -89,9 +95,9 @@ type TestConfig = {
 describe('utils/registry-resolver', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockCacheManager.getCachePath.mockReturnValue('/home/user/.promptscript/.cache/git/test-key');
+    mockCacheManager.getCachePath.mockReturnValue(CHECKOUT);
     mockCacheManager.get.mockResolvedValue(null);
-    mockGitRegistry.cloneAtCommit.mockResolvedValue('/home/user/.promptscript/.cache/git/test-key');
+    mockGitRegistry.cloneAtCommit.mockResolvedValue(CHECKOUT);
     mockGitRegistry.exists.mockResolvedValue(true);
     mockGitRegistry.fetch.mockResolvedValue('version: "1"');
     mockGitRegistry.checkoutCommit.mockResolvedValue(undefined);
@@ -104,6 +110,10 @@ describe('utils/registry-resolver', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  afterAll(() => {
+    rmSync(CHECKOUT, { recursive: true, force: true });
   });
 
   describe('getGitCachePath', () => {
@@ -563,7 +573,7 @@ describe('utils/registry-resolver', () => {
 
       expect(result.repositoryUrl).toBe('registry-alias');
       expect(mockVerifyGitRepository).toHaveBeenCalledWith(
-        '/home/user/.promptscript/.cache/git/test-key',
+        CHECKOUT,
         '.git',
         commit,
         new Set(['.prs-cache-meta.json'])
@@ -673,7 +683,7 @@ describe('utils/registry-resolver', () => {
 
       expect(result.source).toBe('git');
       expect(result.isRemote).toBe(true);
-      expect(result.path).toBe('/home/user/.promptscript/.cache/git/test-key');
+      expect(result.path).toBe(CHECKOUT);
     });
 
     it('verifies a cached Git registry against its locked commit', async () => {
@@ -702,7 +712,7 @@ describe('utils/registry-resolver', () => {
       });
 
       expect(mockVerifyGitRepository).toHaveBeenCalledWith(
-        '/home/user/.promptscript/.cache/git/test-key',
+        CHECKOUT,
         '.git',
         commit,
         new Set(['.prs-cache-meta.json'])
@@ -770,7 +780,7 @@ describe('utils/registry-resolver', () => {
       expect(mockGitRegistry.cloneAtCommit).not.toHaveBeenCalled();
       expect(mockGitRegistry.fetch).not.toHaveBeenCalled();
       expect(mockVerifyGitRepository).toHaveBeenCalledWith(
-        '/home/user/.promptscript/.cache/git/test-key',
+        CHECKOUT,
         '.git',
         commit,
         new Set(['.prs-cache-meta.json'])
@@ -845,9 +855,86 @@ describe('utils/registry-resolver', () => {
       expect(mockCacheManager.touch).not.toHaveBeenCalled();
     });
 
+    describe('when another run moves the checkout away', () => {
+      const SUBPATH_CONFIG: PromptScriptConfig = {
+        id: 'test',
+        syntax: '1.0.0',
+        targets: ['github'],
+        registry: { git: { url: 'https://github.com/org/registry.git', path: 'configs' } },
+      };
+      const LOCKFILE = {
+        version: 1 as const,
+        dependencies: {
+          'https://github.com/org/registry.git': {
+            version: 'main',
+            commit: 'a'.repeat(40),
+            integrity: 'sha256-test',
+          },
+        },
+      };
+      let root: string;
+      let checkout: string;
+
+      beforeEach(async () => {
+        root = await mkdtemp(join(tmpdir(), 'prs-registry-swap-'));
+        checkout = join(root, 'checkout');
+        await mkdir(join(checkout, 'configs'), { recursive: true });
+        mockCacheManager.getCachePath.mockReturnValue(checkout);
+      });
+
+      afterEach(async () => {
+        await rm(root, { recursive: true });
+      });
+
+      const moveAway = (): Promise<void> => rename(checkout, `${checkout}-old`);
+      const putBack = (): Promise<void> => rename(`${checkout}-old`, checkout);
+
+      it.each([
+        ['a new clone', mockGitRegistry.fetch, null, undefined],
+        ['a copy which is not expired', mockCacheManager.get, { isStale: false }, undefined],
+        [
+          'a copy at the locked commit',
+          mockVerifyGitRepository,
+          { isStale: true },
+          { lockfile: LOCKFILE },
+        ],
+      ])('reads the copy again for %s', async (_name, step, entry, options) => {
+        mockCacheManager.get.mockResolvedValue(entry);
+        step
+          .mockImplementationOnce(async () => {
+            await moveAway();
+            return entry;
+          })
+          .mockImplementationOnce(async () => {
+            await putBack();
+            return entry;
+          });
+
+        const isThere: boolean[] = [];
+        mockIsRealPathInside.mockImplementation(async () => {
+          isThere.push(existsSync(checkout));
+          return true;
+        });
+
+        const result = await resolveRegistryPath(SUBPATH_CONFIG, options);
+
+        expect(result.path).toBe(join(checkout, 'configs'));
+        expect(isThere.at(-1)).toBe(true);
+      });
+
+      it('fails when the checkout does not come back', async () => {
+        mockCacheManager.get.mockResolvedValue({ isStale: false });
+        await moveAway();
+
+        await expect(resolveRegistryPath(SUBPATH_CONFIG)).rejects.toThrow(
+          `The cached repository is missing, or other commands replace it: ${checkout}`
+        );
+      });
+    });
+
     it('should append subpath for git registry', async () => {
       mockCacheManager.get.mockResolvedValue({ isStale: false });
-      mockCacheManager.getCachePath.mockReturnValue('/cache/git/registry');
+      mockCacheManager.getCachePath.mockReturnValue(CHECKOUT);
 
       const config: PromptScriptConfig = {
         id: 'test',
@@ -863,7 +950,7 @@ describe('utils/registry-resolver', () => {
 
       const result = await resolveRegistryPath(config);
 
-      expect(result.path).toBe(join('/cache/git/registry', 'configs'));
+      expect(result.path).toBe(join(CHECKOUT, 'configs'));
     });
 
     it('should resolve HTTP registry with fallback path', async () => {
@@ -1012,7 +1099,7 @@ describe('utils/registry-resolver', () => {
 
     it('should not throw when manifest is not found (FileNotFoundError)', async () => {
       mockCacheManager.get.mockResolvedValue(null);
-      mockCacheManager.getCachePath.mockReturnValue('/cache/git/registry');
+      mockCacheManager.getCachePath.mockReturnValue(CHECKOUT);
       mockGitRegistry.fetch.mockRejectedValue(new FileNotFoundError('registry-manifest.yaml'));
 
       const config: PromptScriptConfig = {
@@ -1027,7 +1114,7 @@ describe('utils/registry-resolver', () => {
       const result = await resolveRegistryPath(config);
 
       expect(result.source).toBe('git');
-      expect(result.path).toBe('/cache/git/registry');
+      expect(result.path).toBe(CHECKOUT);
     });
   });
 });

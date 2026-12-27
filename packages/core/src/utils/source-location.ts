@@ -1,4 +1,4 @@
-import type { SourceLocation, TextContent, TextEdit, TextPart } from '../types/index.js';
+import type { SourceLocation, TextContent, TextCopy, TextEdit, TextPart } from '../types/index.js';
 import { TEXT_PARTS } from '../types/source.js';
 
 /**
@@ -99,7 +99,8 @@ function placedEdit(
 /**
  * A part with the matches of `pattern` replaced, which remembers where each
  * replacement is so a position in it can be traced to the file. `pattern` is
- * global and captures the name.
+ * global and captures the name. With `within`, only a match in one of these
+ * ranges is replaced.
  *
  * @internal Used by the template and skill parameter interpolation.
  */
@@ -107,11 +108,15 @@ export function replacedText(
   part: TextPart,
   pattern: RegExp,
   replace: (match: string, name: string) => string,
-  placeOf?: (name: string) => SourceLocation | TextPart | undefined
+  placeOf?: (name: string) => SourceLocation | TextPart | undefined,
+  within?: readonly TextEdit[]
 ): TextPart {
   const edits: TextEdit[] = [];
   let grown = 0;
   const text = part.text.replace(pattern, (match, name: string, offset: number) => {
+    if (within && !within.some(({ at, length }) => at <= offset && offset < at + length)) {
+      return match;
+    }
     const value = replace(match, name);
     const loc = placeOf?.(name);
     // A value which is written like its variable still has its own place
@@ -125,7 +130,25 @@ export function replacedText(
     grown += value.length - match.length;
     return value;
   });
-  return edits.length === 0 ? part : { text, loc: part.loc, from: { part, edits } };
+  if (edits.length === 0) return part;
+  const copies = part.copies?.map((copy) => movedCopy(copy, edits));
+  return { text, loc: part.loc, from: { part, edits }, ...(copies && { copies }) };
+}
+
+/** The same copy in a text of which other ranges, or ranges in the copy, were replaced. */
+function movedCopy(copy: TextCopy, edits: readonly TextEdit[]): TextCopy {
+  const end = copy.at + copy.length;
+  let at = copy.at;
+  let length = copy.length;
+  let grown = 0;
+  for (const edit of edits) {
+    const change = edit.length - edit.sourceLength;
+    const start = edit.at - grown;
+    if (start < copy.at) at += change;
+    else if (start < end) length += change;
+    grown += change;
+  }
+  return { ...copy, at, length };
 }
 
 /**
