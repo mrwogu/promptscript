@@ -1026,8 +1026,13 @@ async function writeOutputs(
   async function writtenByAnotherRun(
     output: FormatterOutput,
     outputPath: string,
-    content: string
+    content: string,
+    // A run which was only updating the mode gets no ownership of the file
+    modeOnly = false
   ): Promise<boolean> {
+    const outputRoot = options.output ? resolve(options.output) : process.cwd();
+    // A folder can have become a link since this run checked the path
+    if (validateWritePathSymlinks(output.path, outputRoot) !== undefined) return false;
     if (!lstatSync(outputPath, { throwIfNoEntry: false })?.isFile()) return false;
     const current = await readFileOrUndefined(outputPath);
     if (current === undefined || !sameContent(output, current, content)) return false;
@@ -1035,7 +1040,7 @@ async function writeOutputs(
     ConsoleOutput.unchanged(outputPath);
     result.unchanged.push(outputPath);
     // The manifest takes the hash of what is on disk, which can carry another timestamp
-    result.accepted.set(outputPath, current);
+    if (!modeOnly) result.accepted.set(outputPath, current);
     return true;
   }
 
@@ -1189,7 +1194,7 @@ async function writeOutputs(
         ConsoleOutput.success(outputPath);
         result.written.push(outputPath);
         result.modeOnly.push(outputPath);
-      } else if (!(await writtenByAnotherRun(output, outputPath, existingContent))) {
+      } else if (!(await writtenByAnotherRun(output, outputPath, existingContent, true))) {
         const msg = `Skipped '${outputPath}' because it changed or became unsafe while PromptScript was updating its mode.`;
         targetErrors.push(msg);
         ConsoleOutput.error(msg);
