@@ -1,0 +1,177 @@
+import { describe, expect, it, vi } from 'vitest';
+import { existsSync } from 'node:fs';
+import { readdir, rename, rm } from 'node:fs/promises';
+import {
+  compile,
+  enterDirectory,
+  expectSettled,
+  read,
+  useCompileHooks,
+  write,
+} from './skill-compile-harness.js';
+
+const MANIFEST = '.promptscript-generated.json';
+
+useCompileHooks();
+
+async function createProject(targets: string[]): Promise<void> {
+  await enterDirectory();
+  await setTargets(targets);
+  await write(
+    '.promptscript/project.prs',
+    '@meta { id: "t" syntax: "1.6.0" }\n@identity { """The text.""" }\n' +
+      '@restrictions { - "Never push" }\n@shortcuts { "/go": "Go" }\n'
+  );
+}
+
+function setTargets(targets: string[]): Promise<void> {
+  const list = targets.map((target) => `  - ${target}\n`).join('');
+  return write(
+    'promptscript.yaml',
+    `id: t\nsyntax: '1.6.0'\ntargets:\n${list}includePromptScriptSkill: false\n`
+  );
+}
+
+const printed = (method: 'log' | 'warn' | 'error'): string =>
+  vi.mocked(console[method]).mock.calls.flat().join('\n');
+const output = (): string => printed('log') + printed('warn') + printed('error');
+
+describe('targets which share AGENTS.md', () => {
+  it('compiles targets with the same file without a warning, also with --strict', async () => {
+    await createProject(['codex', 'opencode', 'pi', 'kode', 'amp']);
+
+    expect(await compile({ strict: true })).toBeUndefined();
+
+    expect(await read('AGENTS.md')).toContain('The text.');
+    expect(output()).not.toContain('PS4001');
+    expect(output()).not.toContain('conflict');
+  });
+
+  it.each([[['codex', 'factory']], [['factory', 'codex']]])(
+    'uses the file of factory with the targets %j and names both',
+    async (targets) => {
+      await createProject(targets);
+
+      expect(await compile()).toBeUndefined();
+
+      expect(await read('AGENTS.md')).toContain('target: factory');
+      expect(output()).toContain(
+        "The file of 'factory' is used, the file of 'codex' is not written."
+      );
+      await expectSettled();
+    }
+  );
+
+  it('writes nothing with --strict when the files differ', async () => {
+    await createProject(['codex', 'factory']);
+
+    expect(await compile({ strict: true })).toBe(1);
+
+    expect(printed('error')).toContain("Set `output` of 'codex' or 'factory'");
+    expect(existsSync('AGENTS.md')).toBe(false);
+  });
+
+  it('has no conflict when one target writes to another path', async () => {
+    await createProject(['codex', '{ factory: { output: FACTORY.md } }']);
+
+    expect(await compile({ strict: true })).toBeUndefined();
+
+    expect(await read('AGENTS.md')).toContain('target: codex');
+    expect(await read('FACTORY.md')).toContain('target: factory');
+    expect(output()).not.toContain('PS4001');
+  });
+
+  it('does not fail --strict for the additional AGENTS.md of github', async () => {
+    await createProject(['github', 'codex']);
+
+    expect(await compile({ strict: true })).toBeUndefined();
+
+    expect(await read('AGENTS.md')).toContain('target: codex');
+  });
+
+  it('never replaces an AGENTS.md which the user wrote', async () => {
+    await createProject(['pi']);
+    await write('AGENTS.md', '# My rules\n');
+
+    expect(await compile()).toBe(1);
+
+    expect(await read('AGENTS.md')).toBe('# My rules\n');
+    expect(printed('error')).toContain('AGENTS.md');
+  });
+
+  it('keeps the old path with output', async () => {
+    await createProject(['{ opencode: { output: OPENCODE.md } }']);
+
+    expect(await compile()).toBeUndefined();
+
+    expect(await read('OPENCODE.md')).toContain('The text.');
+    expect(existsSync('AGENTS.md')).toBe(false);
+  });
+
+  it('removes the old file when the manifest lists it, and keeps an edited one', async () => {
+    await createProject([
+      '{ openclaw: { output: INSTRUCTIONS.md } }',
+      '{ mux: { output: .mux/rules/project.md } }',
+    ]);
+    expect(await compile()).toBeUndefined();
+    await write('INSTRUCTIONS.md', `${await read('INSTRUCTIONS.md')}\nMine.\n`);
+    await setTargets(['openclaw', 'mux']);
+
+    expect(await compile()).toBeUndefined();
+
+    expect(existsSync('.mux')).toBe(false);
+    expect(await read('INSTRUCTIONS.md')).toContain('Mine.');
+    expect(await read('AGENTS.md')).toContain('The text.');
+  });
+});
+
+it('writes one skill for openclaw and codex', async () => {
+  await createProject(['codex', 'openclaw']);
+  await write(
+    '.promptscript/skills/alpha/SKILL.md',
+    '---\nname: alpha\ndescription: Alpha\n---\n\nDo it.\n'
+  );
+
+  expect(await compile({ strict: true })).toBeUndefined();
+
+  expect(await read('.agents/skills/alpha/SKILL.md')).toContain('Do it.');
+  expect(existsSync('.openclaw')).toBe(false);
+  expect(output()).not.toContain('PS4001');
+  await expectSettled();
+});
+
+describe('the skill file of gemini', () => {
+  const folder = '.gemini/skills/alpha';
+
+  /** The state after a compile with 1.29.1, which wrote the name in lower case. */
+  async function createOldSkill(): Promise<void> {
+    await createProject(['gemini']);
+    await write(
+      '.promptscript/skills/alpha/SKILL.md',
+      '---\nname: alpha\ndescription: Alpha\n---\n\nDo it.\n'
+    );
+    expect(await compile()).toBeUndefined();
+    await rename(`${folder}/SKILL.md`, `${folder}/skill.md`);
+  }
+
+  it.each([true, false])('gets the name SKILL.md, with a manifest: %s', async (hasManifest) => {
+    await createOldSkill();
+    if (hasManifest)
+      await write(MANIFEST, (await read(MANIFEST)).replace(/SKILL\.md/g, 'skill.md'));
+    else await rm(MANIFEST);
+
+    expect(await compile()).toBeUndefined();
+
+    expect(await readdir(folder)).toContain('SKILL.md');
+    expect(await read(`${folder}/SKILL.md`)).toContain('Do it.');
+    await expectSettled();
+  });
+
+  it('keeps the old name in a dry run', async () => {
+    await createOldSkill();
+
+    await compile({ dryRun: true });
+
+    expect(await readdir(folder)).toEqual(['skill.md']);
+  });
+});

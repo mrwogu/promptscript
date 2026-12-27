@@ -744,6 +744,12 @@ export interface DefaultFeatureProfile {
 export type DefaultOutputPathMap = Readonly<Record<KnownTarget, string>> & Readonly<Record<string, string>>;
 
 // @public
+export function describeOutputCollision(collision: OutputPlanCollision): {
+    message: string;
+    suggestion: string;
+};
+
+// @public
 export function describeYamlError(error: unknown, place?: string): string;
 
 // @public
@@ -3071,6 +3077,9 @@ export function isKnownSyntaxVersion(version: string): boolean;
 // @public
 export function isKnownTarget(name: string): name is KnownTarget;
 
+// @public
+export function isMainFileCollision(collision: OutputPlanCollision): boolean;
+
 // @internal
 export function isMarkedTomlPath(path: string): boolean;
 
@@ -3739,12 +3748,14 @@ export type OutputPlanArtifactRole = 'primary' | 'resource' | 'injected';
 export interface OutputPlanCandidate {
     output: OutputArtifact;
     owner: string;
+    rank?: SharedFileRank;
     role?: OutputPlanArtifactRole;
 }
 
 // @public
 export interface OutputPlanCollision {
     existingOwner: string;
+    existingRole: OutputPlanArtifactRole;
     identical: boolean;
     incomingOwner: string;
     incomingRole: OutputPlanArtifactRole;
@@ -4818,6 +4829,9 @@ export type Severity = 'error' | 'warning' | 'info';
 
 // @internal
 export function sha256Hex(text: string): string;
+
+// @public
+export type SharedFileRank = 1 | 2 | 3;
 
 // @internal
 export const SKILL_REPLACE_PROPERTY_NAMES: readonly ["content", "description", "trigger", "userInvocable", "allowedTools", "disableModelInvocation", "context", "agent", "license"];

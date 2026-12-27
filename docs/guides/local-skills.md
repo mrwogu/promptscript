@@ -181,9 +181,9 @@ PromptScript will:
 ✓ .factory/skills/ui-ux-pro-max/SKILL.md
 ✓ .factory/skills/ui-ux-pro-max/data/colors.csv
 ✓ .factory/skills/ui-ux-pro-max/scripts/search.py
-✓ .agents/skills/ui-ux-pro-max/skill.md
-✓ .agents/skills/ui-ux-pro-max/data/colors.csv
-✓ .agents/skills/ui-ux-pro-max/scripts/search.py
+✓ .gemini/skills/ui-ux-pro-max/SKILL.md
+✓ .gemini/skills/ui-ux-pro-max/data/colors.csv
+✓ .gemini/skills/ui-ux-pro-max/scripts/search.py
 ```
 
 ## How Resolution Works

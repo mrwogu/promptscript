@@ -1419,6 +1419,34 @@ describe('Compiler', () => {
       expect(result.outputs.get('AGENTS.md')?.managedOutputFiles).toEqual(['.factory/hooks.json']);
     });
 
+    it.each([
+      ['first', 0],
+      ['last', 1],
+    ])('should use the main file with the better rank when it comes %s', async (_, index) => {
+      const formatters = [
+        createMockFormatter('codex', 'AGENTS.md'),
+        createMockFormatter('amp', 'AGENTS.md'),
+      ];
+      for (const formatter of formatters) {
+        vi.mocked(formatter.format).mockReturnValue({
+          path: 'AGENTS.md',
+          content: `# ${formatter.name}`,
+        });
+      }
+      formatters[index] = { ...formatters[index]!, sharedFileRank: 1 };
+      mockResolve.mockResolvedValue(createResolveSuccess(createTestProgram()));
+      mockValidate.mockReturnValue(createValidationSuccess());
+
+      const compiler = new Compiler({ resolver: { registryPath: '/registry' }, formatters });
+      const result = await compiler.compile('./test.prs');
+
+      const name = formatters[index]!.name;
+      expect(result.outputs.get('AGENTS.md')?.content).toContain(`# ${name}`);
+      expect(result.warnings.find((w) => w.ruleId === 'PS4001')?.message).toContain(
+        `The file of '${name}' is used`
+      );
+    });
+
     it('should not warn when formatters write identical content to one path', async () => {
       const ast = createTestProgram();
       const formatter1 = createMockFormatter('codex', 'AGENTS.md');

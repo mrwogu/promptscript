@@ -168,6 +168,8 @@ interface FactoryRuleFile {
  * @see https://docs.factory.ai/cli/configuration
  */
 export class FactoryFormatter extends MarkdownInstructionFormatter {
+  readonly sharedFileRank = 1;
+
   constructor() {
     super({
       name: 'factory',

@@ -76,6 +76,19 @@ Targets using platform-specific instruction paths with shared rendering:
 - CodeBuddy
 - GitLab Duo
 
+### Targets With the Same AGENTS.md
+
+These 23 targets write the same `AGENTS.md`, so you can combine them without a conflict: the
+AGENTS.md targets above without Hermes Agent, and Codex, OpenCode, Amp, Crush, GitLab Duo, Kode,
+Mistral Vibe, Mux, Neovate, OpenClaw, OpenHands, Pi and Pochi.
+
+Factory AI, Grok Build, Hermes Agent, and Cursor and Antigravity with `version: agents-md` have a
+layout of their own. When you combine one of them with another target, one file is used and `PS4001`
+says which. See [the output plan](../reference/cli.md#prs-compile).
+
+Some tools read more than one file. Neovate, Kode and OpenHands also read `CLAUDE.md`, so with the
+`claude` target they get the same text twice.
+
 ## Configure Targets
 
 Simple configuration:

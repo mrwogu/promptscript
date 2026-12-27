@@ -145,8 +145,7 @@ Target formatters then emit native paths such as:
 - `.opencode/skills/<name>/SKILL.md`
 - `.agents/skills/<name>/SKILL.md`
 
-Gemini full mode emits interoperable `.agents/skills/<name>/skill.md` files alongside native
-commands under `.gemini/commands/`.
+Gemini writes `.gemini/skills/<name>/SKILL.md` files alongside its commands in `.gemini/commands/`.
 
 ## Path Tokens
 

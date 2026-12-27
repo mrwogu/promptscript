@@ -100,7 +100,7 @@ support:
 .factory/skills/frontend-design/SKILL.md
 .factory/skills/frontend-design/data/colors.csv
 .factory/skills/frontend-design/scripts/search.py
-.agents/skills/frontend-design/skill.md
+.gemini/skills/frontend-design/SKILL.md
 ...
 ```
 

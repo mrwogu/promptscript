@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   createOutputPlan,
+  describeOutputCollision,
+  isMainFileCollision,
   normalizeOutputCollisionKey,
   normalizeOutputPath,
   OutputPlanPathError,
   type OutputPlanCandidate,
+  type SharedFileRank,
 } from '../output-plan.js';
 
 describe('output plan', () => {
@@ -336,5 +339,65 @@ describe('output plan', () => {
     expect(plan.outputs.get('settings.json')).toEqual(
       expect.objectContaining({ mode: 0o640, merge })
     );
+  });
+});
+
+describe('main files with one path', () => {
+  const main = (owner: string, rank?: SharedFileRank): OutputPlanCandidate => ({
+    owner,
+    output: { path: 'AGENTS.md', content: owner, managedOutputDirectories: [`.${owner}`] },
+    ...(rank ? { rank } : {}),
+  });
+  const owners = (...candidates: OutputPlanCandidate[]): string[] =>
+    createOutputPlan(candidates).files.map((file) => file.owner);
+
+  it('takes the better rank in both orders', () => {
+    expect(owners(main('whole', 1), main('usual'))).toEqual(['whole']);
+    expect(owners(main('usual'), main('whole', 1))).toEqual(['whole']);
+    expect(owners(main('part', 3), main('usual'))).toEqual(['usual']);
+    expect(owners(main('usual'), main('part', 3))).toEqual(['usual']);
+  });
+
+  it('takes the last one with the same rank', () => {
+    expect(owners(main('a', 1), main('b', 1))).toEqual(['b']);
+    expect(owners(main('a'), main('b', 2))).toEqual(['b']);
+  });
+
+  it('compares a later file with the rank of the one in use', () => {
+    expect(owners(main('usual'), main('whole', 1), main('other'))).toEqual(['whole']);
+    expect(owners(main('part', 3), main('usual'), main('small', 3))).toEqual(['usual']);
+  });
+
+  it('keeps the cleanup folders of the file which is not written', () => {
+    const [file] = createOutputPlan([main('whole', 1), main('usual')]).files;
+
+    expect(file?.managedOutputDirectories).toEqual(['.whole', '.usual']);
+  });
+
+  it('replaces a resource also with a worse rank', () => {
+    const resource: OutputPlanCandidate = {
+      owner: 'extra',
+      role: 'resource',
+      output: { path: 'AGENTS.md', content: 'extra' },
+    };
+
+    expect(owners(resource, main('part', 3))).toEqual(['part']);
+    const [collision] = createOutputPlan([resource, main('part', 3)]).collisions;
+    expect(isMainFileCollision(collision!)).toBe(false);
+    expect(describeOutputCollision(collision!).message).toContain('latter will overwrite');
+  });
+
+  it('names the used file, the other one and what to do', () => {
+    const [collision] = createOutputPlan([main('whole', 1), main('usual')]).collisions;
+
+    expect(isMainFileCollision(collision!)).toBe(true);
+    expect(describeOutputCollision(collision!)).toEqual({
+      message:
+        "Output path 'AGENTS.md' is written by both 'whole' and 'usual' with different content " +
+        "or write settings. The file of 'whole' is used, the file of 'usual' is not written.",
+      suggestion:
+        "Set `output` of 'usual' or 'whole' in promptscript.yaml to another path, " +
+        'or disable one of them.',
+    });
   });
 });

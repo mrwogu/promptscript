@@ -291,7 +291,7 @@ PromptScript ships 50 coding agent targets and two prompt targets.
 | Cursor         | `.cursor/rules/`, `.cursor/agents/`, commands, MCP and hooks     |
 | Factory AI     | `AGENTS.md`, `.factory/droids/`, skills, MCP, hooks and plugins  |
 | Codex          | `AGENTS.md`, `.codex/agents/*.toml`, skills and config           |
-| OpenCode       | `OPENCODE.md`, agents, skills and commands                       |
+| OpenCode       | `AGENTS.md`, agents, skills and commands                         |
 | Gemini CLI     | `GEMINI.md`, commands and interoperable skills                   |
 | Antigravity    | `.agent/rules/`, workflows and MCP configuration                 |
 | Grok Build     | `AGENTS.md`, agents, skills, commands and integrations           |

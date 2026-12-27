@@ -14,7 +14,14 @@ import type {
   MarkerMode,
 } from '@promptscript/core';
 import { openLockfile } from '../utils/lock-credentials.js';
-import { collectSkillResourcePaths, ErrorCode, isValidLockfile, PSError } from '@promptscript/core';
+import {
+  collectSkillResourcePaths,
+  ErrorCode,
+  isValidLockfile,
+  PSError,
+  describeOutputCollision,
+  isMainFileCollision,
+} from '@promptscript/core';
 import { codexConfigNote } from '../utils/codex-config-note.js';
 import { differsInLineEndingsOnly, isSameOutput } from '../utils/markers.js';
 import { isExecutableBitDrift } from '../utils/file-mode.js';
@@ -30,7 +37,6 @@ import { resolveRegistryPath } from '../utils/registry-resolver.js';
 import { printableConfig } from '../utils/printable-config.js';
 import { parseYaml } from '../utils/yaml.js';
 import {
-  detectOutputConflicts,
   isPathInsideDir,
   isPathInsideDirFolded,
   validateOutputPath,
@@ -67,6 +73,7 @@ import {
   manifestProject,
 } from '../utils/generated-manifest.js';
 import { withManifestLock } from '../utils/manifest-lock.js';
+import { fixSkillFileCase } from '../utils/skill-file-case.js';
 import { writeFileAtomic } from '../utils/write-file-atomic.js';
 import { trackSkillSources } from '../utils/skill-sources.js';
 import {
@@ -1246,6 +1253,8 @@ async function writeOutputs(
     ConsoleOutput.info(GROK_DEFAULT_NOTE);
   }
 
+  if (!options.dryRun) await fixSkillFileCase([...result.written, ...result.unchanged]);
+
   // If there were target-level filesystem errors, fail
   if (targetErrors.length > 0) {
     throw new Error(
@@ -1470,25 +1479,6 @@ async function compileCommandWithResult(
       return false;
     }
 
-    // Detect output path conflicts before doing any work
-    const conflicts = detectOutputConflicts(targets);
-    if (conflicts.size > 0) {
-      const lines = [...conflicts.entries()].map(
-        ([path, names]) => `  ${path} <- ${names.join(', ')}`
-      );
-      if (options.strict) {
-        spinner.fail('Output path conflict detected');
-        ConsoleOutput.error(
-          `Output path conflict detected:\n${lines.join('\n')}\n\nDisable one of the conflicting targets or assign a custom output path.`
-        );
-        process.exitCode = 1;
-        return false;
-      }
-      for (const line of lines) {
-        ConsoleOutput.warning(`Output path conflict: ${line.trim()}. Last target processed wins.`);
-      }
-    }
-
     const storedLockfile = await loadCompileLockfile(projectRoot, logger);
     const lockfile = storedLockfile && openLockfile(storedLockfile, config);
     const vendorDir = resolve(projectRoot, '.promptscript/vendor');
@@ -1569,6 +1559,17 @@ async function compileCommandWithResult(
       spinner.fail('Compilation failed');
       ConsoleOutput.newline();
       printErrors(result.errors);
+      process.exitCode = 1;
+      return false;
+    }
+
+    const mainFileCollisions = result.outputPlan?.collisions.filter(isMainFileCollision) ?? [];
+    if (options.strict && mainFileCollisions.length > 0) {
+      spinner.fail('Output path conflict detected');
+      for (const collision of mainFileCollisions) {
+        const { message, suggestion } = describeOutputCollision(collision);
+        ConsoleOutput.error(`${message} ${suggestion}`);
+      }
       process.exitCode = 1;
       return false;
     }

@@ -43,6 +43,18 @@ export interface OutputArtifact {
 export type OutputPlanArtifactRole = 'primary' | 'resource' | 'injected';
 
 /**
+ * How much of the source the main file of a target holds, when targets with different
+ * content share one path. The lower number wins.
+ *
+ * - 1: the whole content in a layout of its own
+ * - 2: the usual file, the default
+ * - 3: only a part of the content
+ */
+export type SharedFileRank = 1 | 2 | 3;
+
+const DEFAULT_SHARED_FILE_RANK: SharedFileRank = 2;
+
+/**
  * A formatter artifact submitted to the planner.
  */
 export interface OutputPlanCandidate {
@@ -52,6 +64,8 @@ export interface OutputPlanCandidate {
   owner: string;
   /** Collision precedence role. Defaults to primary. */
   role?: OutputPlanArtifactRole;
+  /** Which main file wins on a shared path. Defaults to 2. */
+  rank?: SharedFileRank;
 }
 
 /**
@@ -84,6 +98,8 @@ export interface OutputPlanCollision {
   existingOwner: string;
   /** Owner of the incoming artifact. */
   incomingOwner: string;
+  /** Role of the already selected artifact. */
+  existingRole: OutputPlanArtifactRole;
   /** Role of the incoming artifact. */
   incomingRole: OutputPlanArtifactRole;
   /** Whether write semantics are identical. */
@@ -335,73 +351,135 @@ function flattenCandidate(candidate: OutputPlanCandidate): OutputPlanFile[] {
   return files;
 }
 
+/**
+ * Whether two targets write their main file to one path with different content. Then the
+ * file of one target is not written.
+ */
+export function isMainFileCollision(collision: OutputPlanCollision): boolean {
+  return (
+    !collision.identical &&
+    collision.existingRole === 'primary' &&
+    collision.incomingRole === 'primary'
+  );
+}
+
+/** What `PS4001` says about a collision with different content. */
+export function describeOutputCollision(collision: OutputPlanCollision): {
+  message: string;
+  suggestion: string;
+} {
+  const { path, existingOwner, incomingOwner } = collision;
+  const keepsExisting = collision.resolution === 'preserve-existing';
+  const both =
+    `Output path '${path}' is written by both '${existingOwner}' and '${incomingOwner}' ` +
+    'with different content or write settings. ';
+  if (!isMainFileCollision(collision)) {
+    return {
+      message:
+        both +
+        (keepsExisting
+          ? 'The first output will be preserved.'
+          : 'The latter will overwrite the former.'),
+      suggestion: 'Configure distinct output paths for these formatters, or disable one of them.',
+    };
+  }
+  const [used, unused] = keepsExisting
+    ? [existingOwner, incomingOwner]
+    : [incomingOwner, existingOwner];
+  return {
+    message: `${both}The file of '${used}' is used, the file of '${unused}' is not written.`,
+    suggestion:
+      `Set \`output\` of '${unused}' or '${used}' in promptscript.yaml to another path, ` +
+      'or disable one of them.',
+  };
+}
+
 function comparePaths(left: OutputPlanFile, right: OutputPlanFile): number {
   if (left.path < right.path) return -1;
   return Number(left.path > right.path);
 }
 
+interface RankedFile {
+  file: OutputPlanFile;
+  rank: SharedFileRank;
+}
+
+/** Decide between the file in use and a later one with the same path. */
+function settleCollision(
+  existing: RankedFile,
+  incoming: RankedFile
+): { selected: RankedFile; resolution: OutputPlanCollision['resolution'] } {
+  const keepExisting: RankedFile = {
+    file: mergeManagedMetadata(existing.file, incoming.file),
+    rank: existing.rank,
+  };
+  if (hasIdenticalWriteSemantics(existing.file, incoming.file)) {
+    return { selected: keepExisting, resolution: 'merge-identical' };
+  }
+  if (incoming.file.role !== 'primary') {
+    return { selected: existing, resolution: 'preserve-existing' };
+  }
+  // Cleanup ownership survives in both cases so stale files from the loser
+  // remain eligible for managed cleanup.
+  if (existing.file.role === 'primary' && incoming.rank > existing.rank) {
+    return { selected: keepExisting, resolution: 'preserve-existing' };
+  }
+  return {
+    selected: { file: mergeManagedMetadata(incoming.file, existing.file), rank: incoming.rank },
+    resolution: 'replace-existing',
+  };
+}
+
+function findOmittedManagedDirectories(
+  candidates: readonly OutputPlanCandidate[]
+): OmittedManagedDirectory[] {
+  return candidates
+    .filter(({ output }) => output.omit === true)
+    .flatMap(({ owner, output }) =>
+      (normalizeManagedPaths(output).directories ?? []).map((directory) => ({
+        owner,
+        directory,
+        primaryFile: normalizeOutputPath(output.path).split('/').at(-1) ?? '',
+      }))
+    );
+}
+
 /**
  * Build a deterministic output plan from formatter artifacts.
  *
- * Primary artifacts replace conflicting earlier artifacts, matching compiler
- * target precedence. Resources and injected artifacts preserve the first
- * owner so a nested resource cannot clobber an already selected file.
+ * Between primary artifacts the better rank wins, and with the same rank the later one,
+ * matching compiler target precedence. A primary artifact replaces a resource. Resources
+ * and injected artifacts preserve the first owner so a nested resource cannot clobber an
+ * already selected file.
  */
 export function createOutputPlan(candidates: readonly OutputPlanCandidate[]): OutputPlan {
-  const selected = new Map<string, OutputPlanFile>();
+  const selected = new Map<string, RankedFile>();
   const collisions: OutputPlanCollision[] = [];
-  const omittedManagedDirectories: OmittedManagedDirectory[] = [];
 
   for (const candidate of candidates) {
-    if (candidate.output.omit === true) {
-      for (const directory of normalizeManagedPaths(candidate.output).directories ?? []) {
-        omittedManagedDirectories.push({
-          owner: candidate.owner,
-          directory,
-          primaryFile: normalizeOutputPath(candidate.output.path).split('/').at(-1) ?? '',
-        });
-      }
-    }
+    const rank = candidate.rank ?? DEFAULT_SHARED_FILE_RANK;
     for (const file of flattenCandidate(candidate)) {
       const collisionKey = normalizeOutputCollisionKey(file.path);
       const existing = selected.get(collisionKey);
       if (!existing) {
-        selected.set(collisionKey, file);
+        selected.set(collisionKey, { file, rank });
         continue;
       }
-
-      const identical = hasIdenticalWriteSemantics(existing, file);
-      if (identical) {
-        selected.set(collisionKey, mergeManagedMetadata(existing, file));
-        collisions.push({
-          path: file.path,
-          existingOwner: existing.owner,
-          incomingOwner: file.owner,
-          incomingRole: file.role,
-          identical: true,
-          resolution: 'merge-identical',
-        });
-        continue;
-      }
-
-      const replace = file.role === 'primary';
-      if (replace) {
-        // Cleanup ownership survives replacement so stale files from the loser
-        // remain eligible for managed cleanup.
-        selected.set(collisionKey, mergeManagedMetadata(file, existing));
-      }
+      const settled = settleCollision(existing, { file, rank });
+      selected.set(collisionKey, settled.selected);
       collisions.push({
         path: file.path,
-        existingOwner: existing.owner,
+        existingOwner: existing.file.owner,
         incomingOwner: file.owner,
+        existingRole: existing.file.role,
         incomingRole: file.role,
-        identical: false,
-        resolution: replace ? 'replace-existing' : 'preserve-existing',
+        identical: settled.resolution === 'merge-identical',
+        resolution: settled.resolution,
       });
     }
   }
 
-  const files = [...selected.values()].sort(comparePaths);
+  const files = [...selected.values()].map(({ file }) => file).sort(comparePaths);
   const outputs = new Map<string, OutputPlanFile>();
   const owners = new Map<string, string>();
   for (const file of files) {
@@ -435,6 +513,6 @@ export function createOutputPlan(candidates: readonly OutputPlanCandidate[]): Ou
     injected: files.filter((file) => file.role === 'injected'),
     managedOutputDirectories: managedPaths.directories,
     managedOutputFiles: managedPaths.files,
-    omittedManagedDirectories,
+    omittedManagedDirectories: findOmittedManagedDirectories(candidates),
   };
 }

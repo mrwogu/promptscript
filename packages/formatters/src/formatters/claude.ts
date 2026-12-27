@@ -326,7 +326,7 @@ export class ClaudeFormatter extends BaseFormatter {
     const sections: string[] = [];
 
     if (renderer.getConvention().name === 'markdown') {
-      sections.push('# CLAUDE.md\n');
+      sections.push(this.modelTarget === 'grok' ? '# AGENTS.md\n' : '# CLAUDE.md\n');
     }
 
     this.addCommonSections(ast, renderer, sections);

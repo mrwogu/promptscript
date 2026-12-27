@@ -176,56 +176,10 @@ describe('findConfigInDir', () => {
 // Import the real function — tests exercise the actual implementation
 import {
   detectBuildOutputCollisions,
-  detectOutputConflicts,
   isPathInsideDir,
   resolveOutputPath,
   validateOutputPath,
 } from '../utils/conflict-detector.js';
-
-describe('detectOutputConflicts', () => {
-  it('should detect factory and codex conflicting on AGENTS.md', () => {
-    const targets = [{ name: 'factory' }, { name: 'codex' }];
-    const conflicts = detectOutputConflicts(targets);
-    expect(conflicts.size).toBe(1);
-    expect(conflicts.get('AGENTS.md')).toEqual(['factory', 'codex']);
-  });
-
-  it('should detect three-way conflict on AGENTS.md', () => {
-    const targets = [{ name: 'factory' }, { name: 'codex' }, { name: 'amp' }];
-    const conflicts = detectOutputConflicts(targets);
-    expect(conflicts.get('AGENTS.md')).toEqual(['factory', 'codex', 'amp']);
-  });
-
-  it('should report no conflicts for unique paths', () => {
-    const targets = [{ name: 'claude' }, { name: 'github' }, { name: 'cursor' }];
-    const conflicts = detectOutputConflicts(targets);
-    expect(conflicts.size).toBe(0);
-  });
-
-  it('should respect custom output overrides', () => {
-    const targets = [{ name: 'factory' }, { name: 'codex', config: { output: 'CODEX-AGENTS.md' } }];
-    const conflicts = detectOutputConflicts(targets);
-    expect(conflicts.size).toBe(0);
-  });
-
-  it('should detect conflict when custom output matches another target', () => {
-    const targets = [{ name: 'claude' }, { name: 'opencode', config: { output: 'CLAUDE.md' } }];
-    const conflicts = detectOutputConflicts(targets);
-    expect(conflicts.size).toBe(1);
-    expect(conflicts.get('CLAUDE.md')).toEqual(['claude', 'opencode']);
-  });
-
-  it('should use the custom target name when no default output exists', () => {
-    const targets = [
-      { name: 'custom-target' },
-      { name: 'other-custom-target', config: { output: 'custom-target' } },
-    ];
-
-    const conflicts = detectOutputConflicts(targets);
-
-    expect(conflicts.get('custom-target')).toEqual(['custom-target', 'other-custom-target']);
-  });
-});
 
 describe('validateOutputPath', () => {
   it('should reject an absolute path outside the project root', () => {

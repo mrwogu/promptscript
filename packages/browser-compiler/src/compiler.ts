@@ -20,6 +20,7 @@ import {
   type PrettierMarkdownOptions,
   type ProvenanceTrace,
   withoutRepeated,
+  describeOutputCollision,
 } from '@promptscript/core';
 import {
   FormatterRegistry,
@@ -324,6 +325,7 @@ export class BrowserCompiler {
       output: FormatterOutput;
       owner: string;
       role: 'primary';
+      rank?: Formatter['sharedFileRank'];
     }> = [];
     // Only the prompt targets read provenance, so the other targets never see a path.
     let safeProvenance: ProvenanceTrace | undefined;
@@ -360,7 +362,12 @@ export class BrowserCompiler {
           });
         }
 
-        planCandidates.push({ output, owner: formatter.name, role: 'primary' });
+        planCandidates.push({
+          output,
+          owner: formatter.name,
+          role: 'primary',
+          rank: formatter.sharedFileRank,
+        });
       } catch (err) {
         formatErrors.push({
           name: 'FormatterError',
@@ -387,20 +394,11 @@ export class BrowserCompiler {
     }
     for (const collision of outputPlan.collisions) {
       if (collision.identical) continue;
-      const preservesExisting = collision.resolution === 'preserve-existing';
-      // Every browser candidate is a formatter primary: this compiler never
-      // injects the bundled skill, so no collision can carry that role.
       formatWarnings.push({
         ruleId: 'PS4001',
         ruleName: 'output-path-collision',
         severity: 'warning',
-        message:
-          `Output path '${collision.path}' is written by both '${collision.existingOwner}' and ` +
-          `'${collision.incomingOwner}' with different content or write settings. ` +
-          (preservesExisting
-            ? 'The first output will be preserved.'
-            : 'The latter will overwrite the former.'),
-        suggestion: 'Configure distinct output paths for these formatters, or disable one of them.',
+        ...describeOutputCollision(collision),
       });
       this.logger.warn(
         `Output path collision: '${collision.path}' is already owned by ` +
