@@ -1481,10 +1481,10 @@ export function isPromptScriptOwnedHookOutput(path: string, content: string): bo
 export function replacesHookOutput(
   output: Pick<FormatterOutput, 'path' | 'content'>,
   existingContent: string,
-  sharedFolder = false
+  isShared = false
 ): boolean {
   if (!isPromptScriptOwnedHookOutput(output.path, existingContent)) return false;
-  return !sharedFolder || parseHookOutputObject(output.path, output.content)?.['hooks'] != null;
+  return !isShared || parseHookOutputObject(output.path, output.content)?.['hooks'] != null;
 }
 
 export function isHookOutputPath(path: string): boolean {
@@ -1612,7 +1612,7 @@ export function mergePromptScriptHookOutput(
   path: string,
   existingContent: string,
   generatedContent: string,
-  sharedFolder = false
+  isShared = false
 ): string | undefined {
   if (!isHookOutputPath(path)) return undefined;
 
@@ -1635,8 +1635,8 @@ export function mergePromptScriptHookOutput(
       return undefined;
     }
     const settings = mergeGeneratedSettings(path, existing, generated);
-    // In a shared folder the hooks can be from the other build, and one of them can be a guard
-    return JSON.stringify(sharedFolder ? settings : withoutOwnedHooks(settings), null, 2) + '\n';
+    // The hooks in a shared file can be from the other build, and one of them can be a guard
+    return JSON.stringify(isShared ? settings : withoutOwnedHooks(settings), null, 2) + '\n';
   }
   if (
     isSettingsOutputPath(path) &&

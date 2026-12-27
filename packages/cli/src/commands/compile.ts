@@ -87,7 +87,7 @@ import {
   unknownResourceKindsMessage,
 } from '../utils/resource-filter.js';
 import { describeProtectedUserFile } from '../utils/global-output-safety.js';
-import { getBuildProfile, getBuildProfiles, sharesOutputFolder } from '../utils/build-profile.js';
+import { getBuildProfile, getBuildProfiles, getSharedSettings } from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
 import {
   projectResolverOptions,
@@ -776,8 +776,8 @@ interface WriteOwnership {
   appendedSources?: readonly string[];
   /** Only a grok target without a `version` writes the Claude files, see {@link isGrokWithoutVersion} */
   grokWithoutVersion?: boolean;
-  /** Another build of the config writes into the same folder */
-  sharedFolder?: boolean;
+  /** Settings files which another build of the config can write too */
+  sharedSettings?: ReadonlySet<string>;
 }
 
 const NO_RECORD_NOTE = ` (no record of it in ${GENERATED_MANIFEST_FILE})`;
@@ -1111,13 +1111,13 @@ async function writeOutputs(
         : migrateCodexConfig(output.path, existingContent, output.content);
     const mergedHookContent =
       existingContent === undefined ||
-      replacesHookOutput(output, existingContent, ownership.sharedFolder)
+      replacesHookOutput(output, existingContent, ownership.sharedSettings?.has(output.path))
         ? undefined
         : (mergePromptScriptHookOutput(
             output.path,
             withoutInjectedHeader(output.path, existingContent, config.output?.header),
             output.content,
-            ownership.sharedFolder
+            ownership.sharedSettings?.has(output.path)
           ) ?? migratedCodexContent);
     const desiredContent =
       existingContent === undefined ? output.content : (mergedHookContent ?? output.content);
@@ -1738,7 +1738,7 @@ async function compileCommandWithResult(
       keepsManifest: useManifest,
       appendedSources: skills.appended(),
       grokWithoutVersion: isGrokWithoutVersion(targets),
-      sharedFolder: sharesOutputFolder(config, options.build, options.output),
+      sharedSettings: getSharedSettings(config, options.build, options.output),
       ...(previousManifest ? { recorded: previousManifest } : {}),
       ...(previousManifest
         ? {

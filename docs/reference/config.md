@@ -919,10 +919,11 @@ The hooks which PromptScript wrote into a settings file (their command ends with
 `# promptscript-generated:<name>`) go when you remove them from `@hooks`. Your own hooks
 stay.
 
-When another build of the config, or its top-level `targets`, writes into the same folder, the
-hooks in the file can be from there. So a build with `settings` and without `@hooks` keeps them.
-Remove an old one by hand then. A build which writes no settings file at all still removes them,
-and when both have hooks, the last build decides.
+When another build of the config, or its top-level `targets`, can write the same settings file, the
+hooks in it can be from there. So a build with `settings` and without `@hooks` keeps them. Remove
+an old one by hand when no build has it any more. Two cases still lose the hooks of the other
+build: a build which has other `@hooks` replaces them, and a build which writes no settings file
+at all removes them.
 
 **Codex Native Output:**
 

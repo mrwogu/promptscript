@@ -653,9 +653,9 @@ manifest anyway.
 A hook which PromptScript wrote into a settings file such as `.claude/settings.json` stayed there
 after you removed it from `@hooks`. Now the compile removes it. Your own hooks stay.
 
-When another build of the config, or its top-level `targets`, writes into the same folder, the hook
-can be from there. Then a build with `settings` and without `@hooks` keeps it, as before. Remove an old
-hook by hand.
+When another build of the config, or its top-level `targets`, can write the same settings file, the hook
+can be from there. Then a build with `settings` and without `@hooks` keeps it, as before. Remove it by
+hand when no build has it any more.
 
 ## Variables in the Config Hold One Value
 

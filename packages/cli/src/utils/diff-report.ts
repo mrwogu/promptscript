@@ -130,8 +130,8 @@ export interface BuildCompilationDiffOptions {
   header?: string;
   /** Compile replaces files of the user, as `output.overwrite` says */
   overwrite?: boolean;
-  /** Another build of the config writes into the same folder */
-  sharedFolder?: boolean;
+  /** Settings files which another build of the config can write too */
+  sharedSettings?: ReadonlySet<string>;
 }
 
 interface MarkerMetadata {
@@ -283,7 +283,7 @@ export function getPlannedContent(
   existingContent: string | undefined,
   header?: string,
   overwrite = false,
-  sharedFolder = false
+  isShared = false
 ): { content: string; safelyWritable: boolean } {
   if (existingContent === undefined) {
     return { content: output.content, safelyWritable: true };
@@ -293,13 +293,13 @@ export function getPlannedContent(
   const migratedCodexContent = overwrite
     ? undefined
     : migrateCodexConfig(output.path, existingContent, output.content);
-  const mergedHookContent = replacesHookOutput(output, existingContent, sharedFolder)
+  const mergedHookContent = replacesHookOutput(output, existingContent, isShared)
     ? undefined
     : (mergePromptScriptHookOutput(
         output.path,
         withoutInjectedHeader(output.path, existingContent, header),
         output.content,
-        sharedFolder
+        isShared
       ) ?? migratedCodexContent);
 
   return {
@@ -545,7 +545,7 @@ export async function buildCompilationDiff(
         existingContent,
         options.header,
         options.overwrite,
-        options.sharedFolder
+        options.sharedSettings?.has(output.path)
       );
       const modeChanged = isExecutableBitDrift(output.mode, outputPath);
       const contentMatches =

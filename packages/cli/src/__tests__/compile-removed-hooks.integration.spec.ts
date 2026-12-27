@@ -97,6 +97,20 @@ describe('compile after @hooks was removed, with settings in the config', () => 
       expect(process.exitCode).toBeUndefined();
     });
 
+    it('should keep the hooks when the build which has them runs last', async () => {
+      await writeBuilds({ b: { entry: '.promptscript/none.prs' }, c: {} });
+      const before = await read();
+
+      await compileCommand({ cwd: directory, build: 'b' });
+      const afterFirst = await read();
+      await compileCommand({ cwd: directory, build: 'c' });
+      const afterSecond = await read();
+      await compileCommand({ cwd: directory, allBuilds: true });
+
+      expect([afterFirst, afterSecond, await read()]).toEqual([before, before, before]);
+      expect(process.exitCode).toBeUndefined();
+    });
+
     it('should keep the hooks of another build which has no settings', async () => {
       const { settings, ...rest } = options as { settings: object };
       const targets = [{ [target]: { version: 'full', ...rest } }];
@@ -112,8 +126,11 @@ describe('compile after @hooks was removed, with settings in the config', () => 
       expect(process.exitCode).toBeUndefined();
     });
 
-    it('should remove its hooks when the other build has its own folder', async () => {
-      await writeBuilds({ b: { output: 'other' } });
+    it.each([
+      ['has its own folder', { output: 'other' }],
+      ['writes for another tool', { targets: ['cursor'] }],
+    ])('should remove its hooks when the other build %s', async (_name, build) => {
+      await writeBuilds({ b: build });
       await writeSource(false);
 
       await compileCommand({ cwd: directory });

@@ -45,7 +45,7 @@ import {
   parseResourceSelection,
   unknownResourceKindsMessage,
 } from '../utils/resource-filter.js';
-import { getBuildProfile, sharesOutputFolder } from '../utils/build-profile.js';
+import { getBuildProfile, getSharedSettings } from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
 import { createProjectCompiler } from '../utils/project-compiler.js';
 import chalk from 'chalk';
@@ -130,13 +130,13 @@ async function compareOutput(
     isOwnedContent,
     header,
     overwrite,
-    sharedFolder,
+    isShared,
     ...comparison
   }: OutputComparison & {
     isOwnedContent: (content: string) => boolean;
     header?: string;
     overwrite?: boolean;
-    sharedFolder?: boolean;
+    isShared?: boolean;
   }
 ): Promise<boolean> {
   const outputPath = resolve(outputRoot, output.path);
@@ -157,7 +157,7 @@ async function compareOutput(
     existingContent,
     header,
     overwrite,
-    sharedFolder
+    isShared
   ).content;
 
   const isOwned = (): boolean => isOwnedContent(existingContent);
@@ -478,7 +478,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     const staleFiles = stale.unchanged.filter((path) => removable.has(resolve(outputRoot, path)));
 
     const check = options.check === true;
-    const sharedFolder = sharesOutputFolder(config, options.build);
+    const sharedSettings = getSharedSettings(config, options.build);
     const markerDrift = new Set<string>();
     const buildReport = (): Promise<CompilationDiffReport> =>
       buildCompilationDiff({
@@ -490,7 +490,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         scope,
         header: config.output?.header,
         overwrite: config.output?.overwrite,
-        sharedFolder,
+        sharedSettings,
         projectRoot,
         outputRoot,
         entryPath,
@@ -549,7 +549,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         isOwnedContent: (content) => isOwned(output.path, content),
         header: config.output?.header,
         overwrite: config.output?.overwrite,
-        sharedFolder,
+        isShared: sharedSettings.has(output.path),
       });
       if (hasChanges) {
         hasDiff = true;
