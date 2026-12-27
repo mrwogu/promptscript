@@ -968,7 +968,13 @@ export class BrowserResolver {
       const parent = await this.resolve(parentPath);
       sources.push(...parent.sources);
       errors.push(
-        ...locateMissingImport(parent.errors, ast.inherit.path, parentPath, ast.inherit.loc)
+        ...locateMissingImport(
+          parent.errors,
+          ast.inherit.path,
+          parentPath,
+          ast.inherit.loc,
+          this.fs
+        )
       );
       inheritedProvenance.push(
         ...prefixProvenance(parent.provenance, {
@@ -1067,7 +1073,9 @@ export class BrowserResolver {
       try {
         const imported = await this.resolve(importPath);
         sources.push(...imported.sources);
-        errors.push(...locateMissingImport(imported.errors, use.path, importPath, use.loc));
+        errors.push(
+          ...locateMissingImport(imported.errors, use.path, importPath, use.loc, this.fs)
+        );
         inheritedProvenance.push(
           ...prefixProvenance(imported.provenance, {
             operation: 'use',
@@ -1201,7 +1209,9 @@ export class BrowserResolver {
           if (subResult.sources.length > 0) {
             sources.push(...subResult.sources);
           }
-          errors.push(...locateMissingImport(subResult.errors, use.path, subPath, use.loc));
+          errors.push(
+            ...locateMissingImport(subResult.errors, use.path, subPath, use.loc, this.fs)
+          );
           if (!subResult.ast) {
             throw new ResolveError(`Failed to resolve sub-skill: ${subPath}`);
           }
