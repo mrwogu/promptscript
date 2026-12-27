@@ -2095,7 +2095,8 @@ describe('Resolver — registry marker handling', () => {
 
     // A subpath import outside the cone widens it in place.
     const widenDir = join(testCacheDir, 'sparse-widen');
-    mockGit.raw.mockResolvedValueOnce('true');
+    // Asked before and after it has the lock
+    mockGit.raw.mockResolvedValueOnce('true').mockResolvedValueOnce('true');
     const widened = await makeLockedSparseResolver(cacheDir, repoUrl, commit, widenDir).resolve(
       await writeProject(
         widenDir,
@@ -2110,7 +2111,8 @@ describe('Resolver — registry marker handling', () => {
 
     // A root import needs the whole tree, so sparse mode is disabled.
     const rootDir = join(testCacheDir, 'sparse-root');
-    mockGit.raw.mockResolvedValueOnce('true');
+    // Asked before and after it has the lock
+    mockGit.raw.mockResolvedValueOnce('true').mockResolvedValueOnce('true');
     await makeLockedSparseResolver(cacheDir, repoUrl, commit, rootDir).resolve(
       await writeProject(
         rootDir,
