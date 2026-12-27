@@ -348,6 +348,22 @@ function describeCodexLoss(
   return warnings;
 }
 
+/** Grok writes the agent files of Claude too, so the message names the file. */
+function describeShortTimeout(
+  prefix: string,
+  { timeoutMs = CLAUDE_MIN_TIMEOUT_MS }: McpServerDefinition,
+  location: SourceLocation | undefined
+): FormatterWarning[] {
+  if (timeoutMs >= CLAUDE_MIN_TIMEOUT_MS) return [];
+  return [
+    agentCompatibilityWarning(
+      `${prefix} field "timeoutMs" is below ${CLAUDE_MIN_TIMEOUT_MS}, the shortest "timeout" of ".claude/agents", and will be omitted.`,
+      `Use ${CLAUDE_MIN_TIMEOUT_MS} or more.`,
+      location
+    ),
+  ];
+}
+
 /** What the server table of an agent file loses of one server. */
 function describeServerLoss(
   prefix: string,
@@ -412,15 +428,7 @@ function describeServerLoss(
       )
     );
   }
-  const { timeoutMs } = server;
-  if (target === 'claude' && timeoutMs !== undefined && timeoutMs < CLAUDE_MIN_TIMEOUT_MS) {
-    warnings.push(
-      warn(
-        `field "timeoutMs" is below ${CLAUDE_MIN_TIMEOUT_MS}, the shortest "timeout" of target "claude", and will be omitted.`,
-        `Use ${CLAUDE_MIN_TIMEOUT_MS} or more.`
-      )
-    );
-  }
+  if (target === 'claude') warnings.push(...describeShortTimeout(prefix, server, location));
   return warnings;
 }
 
@@ -533,6 +541,19 @@ export function getAgentMcpCapabilityWarnings(
       );
     }),
   ]);
+}
+
+/** Timeouts of inline servers which are too short for the agent files of Claude. */
+export function getAgentTimeoutWarnings(
+  ast: Program,
+  agents: readonly AgentMcpServers[]
+): FormatterWarning[] {
+  const location = ast.blocks.find((block) => block.name === 'agents')?.loc;
+  return agents.flatMap(({ agentName, servers }) =>
+    servers.flatMap((server) =>
+      describeShortTimeout(`Agent "${agentName}": MCP server "${server.name}"`, server, location)
+    )
+  );
 }
 
 /** What the MCP file of a target loses of the servers in `@mcpServers`. */

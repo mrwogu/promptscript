@@ -901,7 +901,11 @@ function findMarkdownFiles(dir: string): string[] {
 /** Every markdown file the site publishes: docs/ minus excluded dirs, plus the root README. */
 function collectDocFiles(rootDir: string): string[] {
   const docsDir = join(rootDir, 'docs');
+  // The examples of the diagnostic codes page are wrong on purpose, and many need
+  // more than the one file which a link can carry.
+  const diagnosticsPage = join(docsDir, 'reference', 'diagnostics.md');
   const published = findMarkdownFiles(docsDir).filter((file) => {
+    if (file === diagnosticsPage) return false;
     const [topLevel] = relative(docsDir, file).split(sep);
     return !EXCLUDED_DOC_DIRS.has(topLevel);
   });

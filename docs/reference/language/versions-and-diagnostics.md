@@ -96,6 +96,8 @@ their replacement, models outside `models.supported`, and inconsistent
 
 ## Key Diagnostics
 
+Every code has an entry with an example in [Diagnostic codes](../diagnostics.md).
+
 | Diagnostic | Meaning                                                                                                | Action                                                                 |
 | ---------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
 | PS005      | Text matches a blocked pattern, such as a request to ignore earlier instructions                       | Remove or rephrase the text                                            |

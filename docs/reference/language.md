@@ -1314,7 +1314,8 @@ An `env` value is always text. Numbers and booleans are written as text, and a
 list, a map other than `{ fromEnv }` or `null` is a PS035 error.
 
 A Claude agent gets the `timeout` of an inline server from `timeoutMs` or
-`timeout`, when it is 1000 or more. A lower value is left out with `PS4003`.
+`timeout`, when it is 1000 or more. A lower value is left out with `PS4003`,
+also for Grok, which writes the same agent files.
 
 Each inlined server keeps `url` and `headers` (`http` and `sse`), `command` and
 `args` (`stdio`), `env`, and `enabledTools`, written as `tools`. Variable
@@ -1766,6 +1767,18 @@ Defines project-local MCP (Model Context Protocol) server configurations. Requir
 | `timeoutMs` | No       | number   | Timeout in ms, above 0                |
 
 `headers` must be an object with quoted strings, and `enabledTools` and `disabledTools` lists of quoted strings.
+
+`timeoutMs` is written with the key which the tool documents:
+
+| Output                                  | Written as                                |
+| --------------------------------------- | ----------------------------------------- |
+| `.mcp.json`                             | `timeout`, left out below 1000 (`PS4002`) |
+| Factory, Gemini CLI and Qwen Code files | `timeout`                                 |
+| `.agents/mcp_config.json`               | `timeoutSeconds`, in seconds, rounded up  |
+| `.roo/mcp_settings.json`                | `timeout`, in seconds from 1 to 3600      |
+| Codex files                             | `startup_timeout_sec`, `tool_timeout_sec` |
+| The OpenHands file                      | `timeout_ms`                              |
+| Other JSON files                        | `timeoutMs`                               |
 
 Plaintext values are rejected for secret-bearing environment keys. A reference,
 such as `"${API_TOKEN}"` or `"Bearer ${API_TOKEN}"`, is no plaintext value and
@@ -2514,6 +2527,8 @@ AST so its `.prs` printer can write them back; see the
 
 PromptScript supports Go-module-style bare URL imports in `@use` and `@inherit` declarations. A URL import references a Git repository directly by its host path — no registry alias required.
 
+The host has two or more labels, so a company server with a subdomain works too: `@use git.example.com/team/standards/security`. The host starts with a letter, ends with a label of two or more letters, and cannot have a port.
+
 ### Basic URL Import
 
 ```promptscript
@@ -2694,7 +2709,7 @@ Multiline strings (`"""..."""`) cannot be used as "loose" content inside an obje
 This will cause a parse error:
 
 ```
-Expecting token of type --> RBrace <-- but found --> '"""...
+Expected "}" but found ...
 ```
 
 **✅ Valid - assign to a key:**

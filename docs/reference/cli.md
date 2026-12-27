@@ -650,9 +650,11 @@ A path may be a file or a directory. Directories are walked for `*.prs`, skippin
 `node_modules`, `vendor` and `.cache`. That skip applies only when walking a
 directory, so naming `.promptscript/vendor` explicitly formats the vendored files. A
 file path without the `.prs` extension is skipped with a warning and is not counted,
-so `prs fmt .promptscript/*` leaves `.md` and `.sh` files alone. Symbolic links, to files or
-directories, are skipped with a warning and are not counted, whether named directly,
-found while walking or used as the default `.promptscript`. A link is never replaced by
+so `prs fmt .promptscript/*` leaves `.md` and `.sh` files alone. Symbolic links inside the
+project, to files or directories, are skipped with a warning and are not counted, whether
+named directly, found while walking or used as the default `.promptscript`. A link from
+outside the project which leads to the project or to a file in it is followed when named
+directly. Any other link from outside is skipped too. A link is never replaced by
 a regular file and never followed out of the project. Non-regular files such as named pipes are ignored when found while walking. With
 no paths, `prs fmt` formats every `.prs` file under `.promptscript`.
 
@@ -950,6 +952,9 @@ instead of fetching them.
 ### prs pull
 
 Pull updates from registry. Supports local, HTTP, and Git registries.
+
+When the registry cannot be read, for example because of a network or access error, the command
+prints that error. `Not found in registry` means that the registry was read and does not have the file.
 
 ```bash
 prs pull [options]
@@ -2437,15 +2442,18 @@ uses 0 and 1; see [`prs eval import`](#prs-eval-import).
 ## Errors in `.prs` Files
 
 In text output, `prs compile`, `prs validate`, `prs check`, `prs diff`, `prs lock`, `prs update`,
-`prs inspect` and `prs explain` print an error with its place, when it is known:
+`prs inspect` and `prs explain` print an error with its code and its place, when they are known:
 
 ```text
-  ✗ Cannot override sealed property 'content' on skill (sealed by base definition)
+  ✗ PS2000: Cannot override sealed property 'content' on skill (sealed by base definition)
     at /project/.promptscript/project.prs:4:18
 ```
 
 Paths are absolute, except in `prs explain` without `--absolute-paths`. Several errors are printed one
 after the other, each with its own place.
+
+The [diagnostics table](language/versions-and-diagnostics.md#key-diagnostics) says what the common codes
+mean.
 
 ## Troubleshooting
 

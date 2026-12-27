@@ -74,7 +74,12 @@ import {
   slicePart,
 } from './skill-frontmatter-fill.js';
 import { bodyLoc, makeObjectContent } from './ast-factory.js';
-import { hasGitSegment, isRepositoryTarget, mayReadPath } from './repository-files.js';
+import {
+  cacheFilesIn,
+  hasGitSegment,
+  isRepositoryTarget,
+  mayReadPath,
+} from './repository-files.js';
 import {
   appendedContent,
   hasReplacedContent,
@@ -1837,7 +1842,10 @@ export async function discoverSkillResources(
 
   // Resolve the real path of the skill directory to compare against
   const realSkillDir = await realpath(skillDir);
-  const excludedResourcePaths = new Set(excludedPaths.map((path) => resolve(path)));
+  const excludedResourcePaths = new Set([
+    ...excludedPaths.map((path) => resolve(path)),
+    ...cacheFilesIn(resolve(skillDir)),
+  ]);
 
   for (const entry of entries) {
     // Enforce aggregate count limit

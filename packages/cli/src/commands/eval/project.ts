@@ -71,7 +71,7 @@ export async function compileBundles(
   options: CompileBundlesOptions = {}
 ): Promise<PromptBundleV1[]> {
   const { root, config } = project;
-  const entry = resolve(root, config.input?.entry ?? './.promptscript/project.prs');
+  const entry = resolveProjectPath(root, config.input?.entry ?? './.promptscript/project.prs');
   if (!existsSync(entry)) {
     throw projectError(
       `Entry file not found: ${entry}. Set input.entry in the config or run prs init.`
