@@ -717,10 +717,27 @@ async function findEditedFiles(
   return files.flat();
 }
 
+const LF_BYTE = Buffer.from([0x0a]);
+
+/** Replace CRLF byte pairs (0x0D 0x0A) with LF (0x0A) without decoding bytes. */
+export function crlfToLf(content: Buffer | string): Buffer | string {
+  if (typeof content === 'string') return content.replaceAll('\r\n', '\n');
+  let start = 0;
+  let crlf = content.indexOf('\r\n', start);
+  if (crlf === -1) return content;
+  const parts: Buffer[] = [];
+  while (crlf !== -1) {
+    parts.push(content.subarray(start, crlf), LF_BYTE);
+    start = crlf + 2;
+    crlf = content.indexOf('\r\n', start);
+  }
+  parts.push(content.subarray(start));
+  return Buffer.concat(parts);
+}
+
 /** Whether content has that hash, also after a checkout with CRLF. */
 function hasHash(content: Buffer | string, sha256: string): boolean {
-  const text = content.toString();
-  return [content, text.replaceAll('\r\n', '\n')].some(
+  return [content, crlfToLf(content)].some(
     (candidate) => createHash('sha256').update(candidate).digest('hex') === sha256
   );
 }

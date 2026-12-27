@@ -11,7 +11,7 @@ import {
   type PromptScriptConfig,
 } from '@promptscript/core';
 import { CONFIG_FILES } from '../config/loader.js';
-import { isCodexConfigPath, isHookOutputPath } from './managed-output-cleanup.js';
+import { crlfToLf, isCodexConfigPath, isHookOutputPath } from './managed-output-cleanup.js';
 import { withoutInsertedMarker } from './output-plan.js';
 import { isPromptScriptOwnedOutput } from './output-ownership.js';
 
@@ -473,7 +473,7 @@ export function isOwnedByManifest(
 
 /** Whether the content has that hash once a checkout with CRLF is undone. */
 function isSameText(content: string | Buffer, sha256: string): boolean {
-  return hashContent(content.toString().replaceAll('\r\n', '\n')) === sha256;
+  return hashContent(crlfToLf(content)) === sha256;
 }
 
 /** The key of a file in the manifest of an output directory. */
