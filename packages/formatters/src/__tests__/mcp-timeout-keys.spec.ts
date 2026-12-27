@@ -13,7 +13,7 @@ import type { FormatOptions, FormatterOutput } from '../types.js';
 
 const LOC = { file: 'project.prs', line: 3, column: 1 };
 
-function program(timeoutMs: Value): Program {
+function program(timeoutMs: Value, limits: Record<string, Value> = {}): Program {
   return {
     type: 'Program',
     uses: [],
@@ -24,7 +24,7 @@ function program(timeoutMs: Value): Program {
         name: 'mcpServers',
         content: {
           type: 'ObjectContent',
-          properties: { s: { command: ['run'], timeoutMs } },
+          properties: { s: { command: ['run'], timeoutMs, ...limits } },
           loc: LOC,
         },
         loc: LOC,
@@ -60,6 +60,17 @@ describe('the timeout in an MCP file', () => {
     [new CursorFormatter(), '.cursor/mcp.json', 5000, { timeoutMs: 5000 }],
   ])('should use the key of the tool: %#', (formatter, path, timeoutMs, expected) => {
     expect(server(formatter, path, timeoutMs)).toEqual(expected);
+  });
+});
+
+it('should write the timeout next to the tool lists of the target', () => {
+  const output = new GeminiFormatter().format(program(5000, { enabledTools: ['read'] }), {
+    version: 'full',
+  });
+  const file = output.additionalFiles?.find(({ path }) => path === '.gemini/mcp_config.json');
+
+  expect(JSON.parse(file!.content)).toMatchObject({
+    mcpServers: { s: { includeTools: ['read'], timeout: 5000 } },
   });
 });
 
@@ -105,6 +116,20 @@ describe('a timeout below the minimum of claude', () => {
     expect(warnings('grok', 999, 'multifile')).toEqual(warnings('grok', 1000, 'multifile'));
     expect(warnings('grok', 1000)).toEqual([]);
   });
+
+  it.each<Record<string, Value>>([{ disabled: true }, { enabledTools: [] }])(
+    'should not be reported for a server which the file leaves out, %j',
+    (limits) => {
+      const { warnings: found = [] } = appendResourceCapabilityWarnings(
+        { path: 'CLAUDE.md', content: '' },
+        program(999, limits),
+        'claude',
+        'full'
+      );
+
+      expect(found.filter(({ message }) => message.includes('timeoutMs'))).toEqual([]);
+    }
+  );
 
   it('should not be reported for another target or a long enough timeout', () => {
     expect(warnings('factory', 999)).toEqual([]);

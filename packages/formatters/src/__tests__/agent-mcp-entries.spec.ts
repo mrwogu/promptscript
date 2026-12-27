@@ -8,6 +8,7 @@ import { FactoryFormatter } from '../formatters/factory.js';
 import { GitHubFormatter } from '../formatters/github.js';
 import { WindsurfFormatter } from '../formatters/windsurf.js';
 import {
+  definedMcpServers,
   extractMcpServers,
   narrowServer,
   parseAgentMcpEntries,
@@ -97,7 +98,7 @@ describe('an agent entry which limits a top-level server', () => {
 
     expect(agent).toContain('mcpServers: ["api", "open"]');
     expect(warnings).toEqual([
-      'Agent "worker": MCP server "api" is limited with "enabledTools", but target "cursor" cannot limit MCP tools per subagent. The agent gets every MCP tool of the session.',
+      'Agent "worker": MCP server "api" is limited with "enabledTools" in the entry and in @mcpServers, but target "cursor" cannot limit MCP tools per subagent. The agent gets every MCP tool of the session.',
       'Agent "worker": MCP server "open" is limited with "disabled", but target "cursor" cannot limit MCP tools per subagent. The agent gets every MCP tool of the session.',
     ]);
   });
@@ -212,7 +213,7 @@ describe('keys which an entry has besides a server', () => {
 
   it.each([
     [new GitHubFormatter(), 2],
-    [new ClaudeFormatter(), 1],
+    [new ClaudeFormatter(), 2],
   ])('should be reported by $name', (formatter, count) => {
     const { warnings } = format(formatter, entries);
 
@@ -360,6 +361,11 @@ describe('entries which a names file cannot hold', () => {
 
       expect(warnings).toEqual([
         'Agent "worker": MCP server "s" has a value which is not true, false or a config. The value is ignored.',
+        ...(formatter.name === 'factory'
+          ? []
+          : [
+              `Agent "worker": MCP server "api" is limited with "enabledTools" in @mcpServers, which the agent file of target "${formatter.name}" does not apply.`,
+            ]),
         `Agent "worker": MCP server "api" field "env" is not supported by target "${formatter.name}" and will be omitted.`,
         `Agent "worker": MCP server "api" field "timeoutMs" is not supported by target "${formatter.name}" and will be omitted.`,
       ]);
@@ -568,6 +574,7 @@ describe('what a claude agent gets of its tools list', () => {
 
     expect(agent).toContain("tools: ['mcp__open__read']\ndisallowedTools: ['mcp__open']\n");
     expect(warnings).toEqual([
+      'Agent "worker": MCP server "open" does not get "read", because of "enabledTools" of the entry.',
       'Agent "worker": MCP server "open" is limited with "enabledTools", which leaves nothing in the "tools" list of the agent. An agent without tools may not start. The agent gets no tool of this server.',
     ]);
   });
@@ -578,6 +585,24 @@ describe('what a claude agent gets of its tools list', () => {
     expect(warnings).toEqual([
       'Agent "worker": denying MCP server "a.b" also denies "a_b", because target "claude" writes both names alike in tool names.',
     ]);
+  });
+});
+
+describe('a tool which the deny rule of another server takes', () => {
+  it.each([
+    ['reports', 'reports__v2', 'mcp__reports__v2__read'],
+    ['a.b', 'a_b', 'mcp__a_b__read'],
+  ])('should be reported once, for the names of %s and %s', (off, other, tool) => {
+    const ast = program([off, other]);
+    const [mcp, agents] = ast.blocks.map((b) => b.content as { properties: Record<string, Value> });
+    mcp!.properties = { [off]: { url: URL, disabled: true }, [other]: { url: URL } };
+    (agents!.properties['worker'] as Record<string, Value>)['tools'] = ['Read', tool];
+
+    const output = new ClaudeFormatter().format(ast, { version: 'full' });
+
+    const about = (output.warnings ?? []).filter((w) => w.message.includes(`"${other}"`));
+    expect(about).toHaveLength(1);
+    expect(about[0]!.message).toContain(`denying MCP server "${off}" also denies "${other}"`);
   });
 });
 
@@ -594,7 +619,7 @@ describe('MCP limits which a target does not apply', () => {
 
     const messages = (output.warnings ?? []).map((warning) => warning.message);
     expect(messages.filter((message) => message.includes('MCP server'))).toEqual([
-      'Agent "worker": MCP server "api" is limited with "enabledTools", but target "grok" cannot limit MCP tools per subagent. The agent gets every MCP tool of the session.',
+      'Agent "worker": MCP server "api" is limited with "enabledTools" in the entry and in @mcpServers, but target "grok" cannot limit MCP tools per subagent. The agent gets every MCP tool of the session.',
       'Agent "worker": MCP server "open" is limited with "disabled", but target "grok" cannot limit MCP tools per subagent. The agent gets every MCP tool of the session.',
     ]);
   });
@@ -611,10 +636,16 @@ describe('MCP limits which a target does not apply', () => {
 });
 
 describe('what an agent file cannot say of an MCP entry', () => {
+  const notListed = 'the "tools" list of the agent does not allow it';
   it.each([
-    ['a tools list without it', ['Read'], {}],
-    ['a disabled top-level server', ['Read', 'mcp__s__write'], { disabled: true }],
-  ])('should report an enabled tool which claude drops for %s', (_, tools, server) => {
+    ['a tools list without it', ['Read'], {}, notListed],
+    [
+      'a top-level server which does not allow it',
+      ['Read', 'mcp__s'],
+      { enabledTools: ['read'] },
+      'of "enabledTools" in @mcpServers',
+    ],
+  ])('should report an enabled tool which claude drops for %s', (_, tools, server, cause) => {
     const ast = program({ s: { enabledTools: ['write'] } });
     const [mcp, agents] = ast.blocks.map((b) => b.content as { properties: Record<string, Value> });
     mcp!.properties = { s: { transport: 'http', url: URL, ...server } };
@@ -628,7 +659,7 @@ describe('what an agent file cannot say of an MCP entry', () => {
     const output = new ClaudeFormatter().format(ast, { version: 'full' });
 
     expect((output.warnings ?? []).map((w) => w.message)).toEqual([
-      'Agent "worker": MCP server "s" does not get "write", because the "tools" list of the agent or @mcpServers does not allow it.',
+      `Agent "worker": MCP server "s" does not get "write", because ${cause}.`,
     ]);
   });
 
@@ -649,4 +680,239 @@ describe('what an agent file cannot say of an MCP entry', () => {
       }
     }
   );
+});
+
+describe('limits of a top-level server which an agent names', () => {
+  const named = (limits: Record<string, Value>, tools?: string[]): Program => {
+    const ast = program(['s']);
+    const [mcp, agents] = ast.blocks.map((b) => b.content as { properties: Record<string, Value> });
+    mcp!.properties = { s: { transport: 'http', url: URL, ...limits } };
+    agents!.properties['worker'] = {
+      description: 'Works',
+      content: 'Work.',
+      mcpServers: ['s'],
+      ...(tools ? { tools } : {}),
+    };
+    return ast;
+  };
+  const claude = (ast: Program): string => {
+    const output = new ClaudeFormatter().format(ast, { version: 'full' });
+    return output.additionalFiles?.find((f) => f.path.endsWith('worker.md'))?.content ?? '';
+  };
+
+  it.each<[Record<string, Value>, string]>([
+    [{ disabledTools: ['delete'] }, "disallowedTools: ['mcp__s__delete']"],
+    [{ disabled: true }, "disallowedTools: ['mcp__s']"],
+    [{ enabledTools: ['read'] }, "disallowedTools: ['mcp__s']"],
+  ])('should be kept by a claude agent for %j', (limits, line) => {
+    expect(claude(named(limits))).toContain(line);
+  });
+
+  it('should narrow the tools list of a claude agent', () => {
+    const limits = { enabledTools: ['read', 'write'], disabledTools: ['write'] };
+
+    const agent = claude(named(limits, ['Read', 'mcp__s']));
+
+    expect(agent).toContain("tools: ['Read', 'mcp__s__read']");
+  });
+
+  it.each(['cursor', 'grok'])('should be reported for %s', (target) => {
+    const output = appendAgentCapabilityWarnings(
+      { path: '', content: '' },
+      named({ disabledTools: ['delete'] }),
+      target,
+      'full'
+    );
+
+    const messages = (output.warnings ?? []).filter((w) => w.message.includes('MCP server'));
+    expect(messages).toHaveLength(1);
+    expect(messages[0]!.message).toContain('is limited with "disabledTools" in @mcpServers');
+  });
+});
+
+describe('the tools of an agent and the limits of a top-level server', () => {
+  const claude = (
+    limits: Record<string, Value>,
+    tools: string[]
+  ): { agent: string; warnings: string[] } => {
+    const ast = program(['s']);
+    const [mcp, agents] = ast.blocks.map((b) => b.content as { properties: Record<string, Value> });
+    mcp!.properties = { s: { transport: 'http', url: URL, ...limits } };
+    agents!.properties['worker'] = {
+      description: 'Works',
+      content: 'Work.',
+      mcpServers: ['s'],
+      tools,
+    };
+    const formatter = new ClaudeFormatter();
+    const output = formatter.format(ast, { version: 'full' });
+    const all = appendAgentCapabilityWarnings(output, ast, 'claude', 'full').warnings ?? [];
+    return {
+      agent: output.additionalFiles?.find((f) => f.path.endsWith('worker.md'))?.content ?? '',
+      warnings: [...new Set(all.map((w) => w.message))].filter((m) => m.includes('MCP server')),
+    };
+  };
+  const lost = (tool: string, cause = 'the "tools" list of the agent does not allow it'): string =>
+    `Agent "worker": MCP server "s" does not get "${tool}", because ${cause}.`;
+
+  it('should report a tool of the agent which the server does not enable', () => {
+    const { agent, warnings } = claude({ enabledTools: ['read'] }, [
+      'mcp__s__read',
+      'mcp__s__delete',
+    ]);
+
+    expect(agent).toContain("tools: ['mcp__s__read']");
+    expect(warnings).toEqual([lost('delete', 'of "enabledTools" in @mcpServers')]);
+  });
+
+  it('should not report a tool which the agent does not name', () => {
+    const { warnings } = claude({ enabledTools: ['read', 'write'] }, ['mcp__s__read']);
+
+    expect(warnings).toEqual([]);
+  });
+
+  it('should report an agent which names the server and gets no tool of it', () => {
+    const { warnings } = claude({ enabledTools: ['read'] }, ['Read']);
+
+    expect(warnings).toEqual([lost('read')]);
+  });
+
+  it.each<[Record<string, Value>, string[], string]>([
+    [{ disabledTools: ['delete'] }, ['mcp__s__delete'], '"disabledTools"'],
+    [{ disabledTools: ['delete'] }, ['Read', 'mcp__s__delete'], '"disabledTools"'],
+    [{ enabled: false }, ['Read', 'mcp__s__delete'], '"enabled: false"'],
+    [{ disabled: true }, ['Read', 'mcp__s__delete'], '"disabled"'],
+    [{ disabledTools: ['*'] }, ['Read', 'mcp__s__delete'], '"disabledTools"'],
+    [{ enabledTools: [] }, ['Read', 'mcp__s__delete'], '"enabledTools"'],
+  ])('should report a named tool which %j takes with %j', (limits, tools, field) => {
+    const { warnings } = claude(limits, tools);
+
+    expect(warnings).toContain(lost('delete', `of ${field} in @mcpServers`));
+  });
+
+  it('should report a pattern which the enabled tools drop', () => {
+    const { warnings } = claude({ enabledTools: ['read'] }, ['mcp__s__read', 'mcp__s__wr*']);
+
+    expect(warnings).toEqual([lost('wr*', 'of "enabledTools" in @mcpServers')]);
+  });
+
+  it('should name the field which empties the list of the agent', () => {
+    const { warnings } = claude({ disabledTools: ['*'] }, ['mcp__s']);
+
+    expect(warnings).toEqual([expect.stringContaining('limited with "disabledTools", which')]);
+  });
+
+  it('should report an agent left without tools by two lists', () => {
+    const ast = program({ s: { disabledTools: ['read'] } });
+    const [mcp, agents] = ast.blocks.map((b) => b.content as { properties: Record<string, Value> });
+    mcp!.properties = { s: { transport: 'http', url: URL, enabledTools: ['read'] } };
+    agents!.properties['worker'] = {
+      description: 'Works',
+      content: 'Work.',
+      mcpServers: { s: { disabledTools: ['read'] } },
+      tools: ['mcp__s'],
+    };
+
+    const output = new ClaudeFormatter().format(ast, { version: 'full' });
+
+    expect((output.warnings ?? []).map((w) => w.message)).toEqual([
+      expect.stringContaining('limited with "disabledTools", which leaves nothing'),
+    ]);
+  });
+
+  it.each<Record<string, Value>>([
+    { enabled: false },
+    { disabledTools: ['*'] },
+    { enabledTools: [] },
+  ])('should report an agent which may not start because of %j', (limits) => {
+    const { warnings } = claude(limits, ['mcp__s']);
+
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('An agent without tools may not start.');
+  });
+
+  it('should not report an agent which has another tool left', () => {
+    const { warnings } = claude({ enabled: false }, ['Read', 'mcp__s']);
+
+    expect(warnings).toEqual([]);
+  });
+});
+
+describe('the limits of a top-level server which the MCP file of the target has', () => {
+  it.each(['codex', 'factory'])('should not be reported for an agent of %s', (target) => {
+    const ast = program(['s']);
+    (ast.blocks[0]!.content as { properties: Record<string, Value> }).properties = {
+      s: { transport: 'http', url: URL, enabled: false },
+    };
+
+    const output = appendAgentCapabilityWarnings({ path: '', content: '' }, ast, target, 'full');
+
+    expect((output.warnings ?? []).filter((w) => w.message.includes('MCP server'))).toEqual([]);
+  });
+});
+
+it.each(['cursor', 'grok'])(
+  'should name the limit of the entry and of the top-level server for %s',
+  (target) => {
+    const ast = program({ s: { disabledTools: ['a'] } });
+    (ast.blocks[0]!.content as { properties: Record<string, Value> }).properties = {
+      s: { transport: 'http', url: URL, enabled: false },
+    };
+
+    const output = appendAgentCapabilityWarnings({ path: '', content: '' }, ast, target, 'full');
+
+    const messages = (output.warnings ?? []).map((w) => w.message).join('\n');
+    expect(messages).toContain('"disabledTools"');
+    expect(messages).toContain('and "enabled: false" in @mcpServers');
+  }
+);
+
+it('should deny a top-level server with an unreadable list to an agent which names it', () => {
+  const ast = program(['s']);
+  (ast.blocks[0]!.content as { properties: Record<string, Value> }).properties = {
+    s: { transport: 'http', url: URL, tools: 'read' },
+  };
+
+  const output = new ClaudeFormatter().format(ast, { version: 'full' });
+  const agent = output.additionalFiles?.find((f) => f.path.endsWith('worker.md'));
+
+  expect(agent?.content).toContain("disallowedTools: ['mcp__s']");
+});
+
+describe('a disabled top-level server which an agent names', () => {
+  const off = [{ disabled: true }, { enabled: false }] as Record<string, Value>[];
+  const named = (limits: Record<string, Value>): Program => {
+    const ast = program(['s']);
+    (ast.blocks[0]!.content as { properties: Record<string, Value> }).properties = {
+      s: { transport: 'http', url: URL, ...limits },
+    };
+    return ast;
+  };
+
+  it.each(off)('should be denied to a claude agent for %j', (limits) => {
+    const output = new ClaudeFormatter().format(named(limits), { version: 'full' });
+    const agent = output.additionalFiles?.find((f) => f.path.endsWith('worker.md'));
+
+    expect(agent?.content).toContain("disallowedTools: ['mcp__s']");
+    expect(agent?.content).not.toContain('mcpServers:');
+  });
+
+  it.each(['cursor', 'grok'])('should be reported for %s', (target) => {
+    for (const limits of off) {
+      const output = appendAgentCapabilityWarnings(
+        { path: '', content: '' },
+        named(limits),
+        target,
+        'full'
+      );
+
+      expect((output.warnings ?? []).map((w) => w.message).join('\n')).toContain(
+        `MCP server "s" is limited with "${'enabled' in limits ? 'enabled: false' : 'disabled'}" in @mcpServers`
+      );
+    }
+  });
+});
+
+it('should find no top-level server in a block without properties', () => {
+  expect(definedMcpServers({ content: { type: 'TextContent' } })).toEqual([]);
 });

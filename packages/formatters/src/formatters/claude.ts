@@ -28,13 +28,12 @@ import {
 import {
   findMcpServersBlock,
   type McpServerDefinition,
+  definedMcpServers,
   extractMcpServers,
-  serializeMcpServersToJsonString,
+  serializeMcpFile,
   serializeMcpServersToYamlInline,
   parseAgentMcpEntries,
   type AgentMcpEntry,
-  MCP_ENV_REFERENCES,
-  MCP_TIMEOUT_KEYS,
   CLAUDE_MIN_TIMEOUT_MS,
 } from '../mcp-helpers.js';
 import {
@@ -463,10 +462,7 @@ export class ClaudeFormatter extends BaseFormatter {
       if (servers.length > 0) {
         additionalFiles.push({
           path: '.mcp.json',
-          content: serializeMcpServersToJsonString(servers, {
-            envReference: MCP_ENV_REFERENCES[this.name],
-            timeoutKeys: MCP_TIMEOUT_KEYS[this.name],
-          }),
+          content: serializeMcpFile(this.name, servers),
         });
       }
     }
@@ -975,7 +971,7 @@ export class ClaudeFormatter extends BaseFormatter {
     const props = this.getProps(agentsBlock.content);
     const nativeNames = this.getNativeAgentNameMap(ast);
     const mcpBlock = findMcpServersBlock(ast);
-    const servers = mcpBlock ? extractMcpServers(mcpBlock) : [];
+    const servers = mcpBlock ? definedMcpServers(mcpBlock) : [];
 
     for (const [name, value] of Object.entries(props)) {
       if (value && typeof value === 'object' && !Array.isArray(value)) {
