@@ -67,6 +67,7 @@ import {
   checkComposedContentSize,
 } from '@promptscript/core';
 import type { SkillOwners } from './skill-owners.js';
+import { hasLostExecutableBit } from './vendor-manifest.js';
 import { isReservedKey, reservedKeyMessage } from './reserved-keys.js';
 import {
   boundNamesReplacer,
@@ -2231,7 +2232,7 @@ export async function resolveSkillScripts(
     }
 
     // Check executable mode bits (any of user/group/other execute)
-    const executable = Boolean(stat.mode & 0o111);
+    const executable = Boolean(stat.mode & 0o111) || hasLostExecutableBit(realFullPath);
 
     const size = Buffer.byteLength(content, 'utf-8');
 

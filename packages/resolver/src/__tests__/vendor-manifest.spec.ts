@@ -1,7 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { execFile, execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { chmod, mkdtemp, mkdir, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdtemp,
+  mkdir,
+  realpath,
+  rename,
+  rm,
+  symlink,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
 import { delimiter, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
@@ -10,6 +20,7 @@ import {
   VENDOR_MANIFEST_FILE,
   getVendorRepositoryRelativePath,
   hasFilesOfFolder,
+  hasLostExecutableBit,
   hashVendorRepository,
   isValidVendorManifest,
   loadVendorManifest,
@@ -478,7 +489,7 @@ fi
   });
 
   it.skipIf(process.platform === 'win32')(
-    'rejects executable mode changes in vendored repositories',
+    'accepts a lost executable bit in vendored repositories only',
     async () => {
       const repositoryDir = await createTempDirectory();
       const scriptPath = join(repositoryDir, 'run.sh');
@@ -487,11 +498,62 @@ fi
       const commit = await initializeVendoredGitRepository(repositoryDir);
       await chmod(scriptPath, 0o644);
 
-      await expect(verifyVendoredGitRepository(repositoryDir, commit)).rejects.toThrow(
-        'executable modes do not match'
-      );
+      await expect(verifyVendoredGitRepository(repositoryDir, commit)).resolves.toBeUndefined();
+      expect(hasLostExecutableBit(await realpath(scriptPath))).toBe(true);
+      const checkout = verifyGitRepositoryCheckout(repositoryDir, VENDOR_GIT_DIR, commit);
+      await expect(checkout).rejects.toThrow('executable modes do not match');
+
+      await chmod(scriptPath, 0o755);
+      await verifyVendoredGitRepository(repositoryDir, commit);
+      expect(hasLostExecutableBit(await realpath(scriptPath))).toBe(false);
     }
   );
+
+  it.skipIf(process.platform === 'win32')('rejects an added executable bit', async () => {
+    const repositoryDir = await createTempDirectory();
+    await writeFile(join(repositoryDir, 'a.md'), 'a\n');
+    const commit = await initializeVendoredGitRepository(repositoryDir);
+    await chmod(join(repositoryDir, 'a.md'), 0o755);
+
+    await expect(verifyVendoredGitRepository(repositoryDir, commit)).rejects.toThrow(
+      'executable modes do not match'
+    );
+  });
+
+  it.each([
+    ['CRLF', 'one\ntwo\n', 'one\r\ntwo\r\n'],
+    ['LF', 'one\r\ntwo\r\n', 'one\ntwo\n'],
+  ])('names the line endings when Git has changed them to %s', async (_name, before, after) => {
+    const repositoryDir = await createTempDirectory();
+    await writeFile(join(repositoryDir, 'a.md'), before);
+    const commit = await initializeVendoredGitRepository(repositoryDir);
+    await writeFile(join(repositoryDir, 'a.md'), after);
+
+    await expect(verifyVendoredGitRepository(repositoryDir, commit)).rejects.toThrow(
+      'line endings of a.md'
+    );
+
+    await writeFile(join(repositoryDir, 'a.md'), `${after}three`);
+    await expect(verifyVendoredGitRepository(repositoryDir, commit)).rejects.toThrow(
+      /do not match commit [0-9a-f]+$/
+    );
+  });
+
+  it('makes a missing refs folder in a vendored repository only', async () => {
+    const repositoryDir = await createTempDirectory();
+    await writeFile(join(repositoryDir, 'a.md'), 'a\n');
+    const commit = await initializeVendoredGitRepository(repositoryDir);
+    const gitDir = join(repositoryDir, VENDOR_GIT_DIR);
+    await writeFile(join(gitDir, 'HEAD'), `${commit}\n`);
+    await rm(join(gitDir, 'refs'), { recursive: true });
+
+    await expect(
+      verifyGitRepositoryCheckout(repositoryDir, VENDOR_GIT_DIR, commit)
+    ).rejects.toThrow();
+    expect(existsSync(join(gitDir, 'refs'))).toBe(false);
+
+    await expect(verifyVendoredGitRepository(repositoryDir, commit)).resolves.toBeUndefined();
+  });
 
   it('rejects invalid retained Git metadata directories', async () => {
     const repositoryDir = await createTempDirectory();

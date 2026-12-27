@@ -211,6 +211,31 @@ describe('the lock of a checkout', { timeout: 30_000 }, () => {
     expect(await readdir(parent)).toEqual([]);
   });
 
+  it('leaves a lock which replaced the dead one after the claim', async () => {
+    await leaveLock(deadPid());
+    const { open: realOpen, writeFile: realWrite } =
+      await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+    const other = JSON.stringify({ id: 'other', pid: process.pid, host: hostname() });
+    let replaced = false;
+    vi.mocked(open).mockImplementation(async (path, ...rest) => {
+      const handle = await realOpen(path, ...rest);
+      if (!replaced && String(path).startsWith(`${file}-`)) {
+        await realWrite(file, other);
+        replaced = true;
+      }
+      return handle;
+    });
+    const change = vi.fn(async () => undefined);
+    const waiting = withCheckoutLock(checkout, TIMEOUT, change);
+    while (!replaced) await delay(100);
+    await delay(700);
+    expect(await readFile(file, 'utf-8').catch(() => 'gone')).toBe(other);
+    expect(change).not.toHaveBeenCalled();
+    await rm(file);
+    await waiting;
+    vi.mocked(open).mockReset();
+  });
+
   it('leaves the lock of another run when its own cannot be created', async () => {
     await leaveLock(process.pid);
     vi.mocked(open).mockRejectedValueOnce(Object.assign(new Error('too many'), { code: 'EMFILE' }));

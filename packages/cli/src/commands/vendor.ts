@@ -39,6 +39,19 @@ import { openLockfile } from '../utils/lock-credentials.js';
 /** Local vendor directory where dependencies are copied. */
 const VENDOR_DIR = '.promptscript/vendor';
 
+/** The files are compared with their commit, so no rule of the project may change them. */
+const ATTRIBUTES = '* -text -ident -filter -working-tree-encoding\n';
+
+/**
+ * Write a ref to the vendored commit. Without any the folder `refs` is empty, Git does not commit
+ * it to the project, and a clone of the project has no valid repository.
+ */
+async function keepRefsFolder(gitDir: string, commit: string): Promise<void> {
+  const folder = join(gitDir, 'refs', 'prs');
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, 'vendored'), `${commit}\n`, 'utf-8');
+}
+
 /**
  * Clone all locked dependencies into .promptscript/vendor/.
  *
@@ -112,6 +125,7 @@ export async function vendorSyncCommand(options: VendorSyncOptions): Promise<voi
           await registry.checkoutCommit(targetDir, dependency.commit);
           await registry.removeRemote(targetDir);
           await rename(join(targetDir, '.git'), join(targetDir, VENDOR_GIT_DIR));
+          await keepRefsFolder(join(targetDir, VENDOR_GIT_DIR), dependency.commit);
           await verifyVendoredGitRepository(targetDir, dependency.commit);
           integrity = await hashVendorRepository(targetDir);
           clonedPaths.set(vendorPath, integrity);
@@ -129,6 +143,7 @@ export async function vendorSyncCommand(options: VendorSyncOptions): Promise<voi
         `${JSON.stringify(manifest, null, 2)}\n`,
         'utf-8'
       );
+      await writeFile(join(stagingDir, '.gitattributes'), ATTRIBUTES, 'utf-8');
       const retainedBackup = await replaceVendorDirectory(stagingDir, vendorDir);
       if (retainedBackup) {
         ConsoleOutput.warn(`Old vendor backup could not be removed: ${retainedBackup}`);
