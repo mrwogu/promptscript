@@ -7,12 +7,7 @@ import type { FormatOptions, FormatterOutput } from '../types.js';
 import { textField } from '../text-field.js';
 import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.js';
 import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
-import {
-  findMcpServersBlock,
-  extractMcpServers,
-  serializeMcpServersToJsonString,
-  MCP_TIMEOUT_KEYS,
-} from '../mcp-helpers.js';
+import { findMcpServersBlock, extractMcpServers, serializeMcpFile } from '../mcp-helpers.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
 import { behind, blockText, joinValues, labelled } from '../node-text.js';
 
@@ -231,9 +226,7 @@ export class AntigravityFormatter extends BaseFormatter {
       if (servers.length > 0) {
         mcpOutput.push({
           path: '.agents/mcp_config.json',
-          content: serializeMcpServersToJsonString(servers, {
-            timeoutKeys: MCP_TIMEOUT_KEYS[this.name],
-          }),
+          content: serializeMcpFile(this.name, servers),
         });
       }
     }

@@ -18,15 +18,20 @@ import {
 import {
   isInlineServerMap,
   isUnreadableMcpEntry,
+  definedMcpServers,
+  findMcpServersBlock,
   hasToolPattern,
   limitKeys,
+  writtenLimit,
   parseAgentMcpEntries,
   toCodexHeaders,
   type AgentMcpEntry,
   type McpServerDefinition,
+  type McpServerLimits,
   CLAUDE_MIN_TIMEOUT_MS,
 } from './mcp-helpers.js';
 import type { DeniedMcpServer, DroppedMcpTools, SharedMcpName } from './claude-mcp-access.js';
+import type { UnclearMcpTools } from './claude-mcp-names.js';
 import type { FormatterOutput, FormatterWarning } from './types.js';
 
 /**
@@ -189,9 +194,11 @@ export function getAgentCapabilityWarnings(
     return describeBlockOmission(agentsResource, target, version, agentsBlock.location, options);
   }
 
+  const mcpBlock = findMcpServersBlock(ast);
+  const servers = mcpBlock ? definedMcpServers(mcpBlock) : [];
   return agentsBlock.entries.flatMap((entry) => [
     ...collectEntryFieldWarnings(entry, target, agentsBlock.location),
-    ...collectEntryMcpWarnings(entry, target, agentsBlock.location),
+    ...collectEntryMcpWarnings(entry, target, agentsBlock.location, servers),
   ]);
 }
 
@@ -210,6 +217,7 @@ export interface AgentMcpServers {
   readonly denied?: readonly DeniedMcpServer[];
   readonly shared?: readonly SharedMcpName[];
   readonly dropped?: readonly DroppedMcpTools[];
+  readonly unclear?: readonly UnclearMcpTools[];
 }
 
 function agentCompatibilityWarning(
@@ -447,9 +455,35 @@ function hasUnpassedReference(text: string): boolean {
 
 type AgentMcpField = 'disabled' | 'disabledTools' | 'timeoutMs' | 'headers' | 'env';
 
+function describeDroppedTools(
+  agentName: string,
+  { server, tools, deniedByEntry, limit, pattern }: DroppedMcpTools,
+  location: SourceLocation | undefined
+): FormatterWarning {
+  let reason = 'the "tools" list of the agent does not allow it';
+  let suggestion = 'Add the tool to the "tools" list, or remove it from the entry.';
+  if (pattern !== undefined) {
+    reason = `the "tools" list of the agent has it only in the pattern "${pattern}", which cannot be kept`;
+    suggestion = 'Name the tool in full in the "tools" list.';
+  }
+  if (limit !== undefined) {
+    reason = `of ${limit}`;
+    suggestion = 'Change the limit, or remove the tool from the agent.';
+  }
+  if (deniedByEntry) {
+    reason = '"disabledTools" of the entry names it';
+    suggestion = 'Remove the tool from one of the two lists of the entry.';
+  }
+  return agentCompatibilityWarning(
+    `Agent "${agentName}": MCP server "${server}" does not get "${tools.join('", "')}", because ${reason}.`,
+    suggestion,
+    location
+  );
+}
+
 function describeDeniedServer(
   agentName: string,
-  { server, field, reason }: DeniedMcpServer,
+  { server, field, reason, grant }: DeniedMcpServer,
   target: string,
   location: SourceLocation | undefined
 ): FormatterWarning {
@@ -464,9 +498,13 @@ function describeDeniedServer(
       message: `is limited with "${field}", which target "${target}" can keep only with a "tools" list without patterns which match the server.`,
       suggestion: 'Add such a "tools" list to the agent.',
     },
+    shorter: {
+      message: `is limited with "${field}", but "${grant}" in the "tools" list of the agent also allows its other tools.`,
+      suggestion: `Name each tool in the "tools" list in place of "${grant}", or rename one of the servers.`,
+    },
     empty: {
       message: `is limited with "${field}", which leaves nothing in the "tools" list of the agent. An agent without tools may not start.`,
-      suggestion: 'Add an enabled tool to the "tools" list of the agent.',
+      suggestion: 'Add a tool which is not denied to the "tools" list of the agent.',
     },
   };
   const { message, suggestion } = causes[reason];
@@ -488,18 +526,7 @@ export function getAgentMcpCapabilityWarnings(
   const location = ast.blocks.find((block) => block.name === 'agents')?.loc;
 
   return agents.flatMap(({ agentName, servers, omitted = [], ...access }) => [
-    ...(access.dropped ?? []).map(({ server, tools, deniedByEntry }) => {
-      const reason = deniedByEntry
-        ? '"disabledTools" of the entry names it'
-        : 'the "tools" list of the agent or @mcpServers does not allow it';
-      return agentCompatibilityWarning(
-        `Agent "${agentName}": MCP server "${server}" does not get "${tools.join('", "')}", because ${reason}.`,
-        deniedByEntry
-          ? 'Remove the tool from one of the two lists of the entry.'
-          : 'Add the tool to the "tools" list, or remove it from the entry.',
-        location
-      );
-    }),
+    ...(access.dropped ?? []).map((dropped) => describeDroppedTools(agentName, dropped, location)),
     ...(access.shared ?? []).map(({ server, other, byPrefix }) =>
       agentCompatibilityWarning(
         `Agent "${agentName}": denying MCP server "${server}" also denies "${other}", because ${
@@ -507,6 +534,13 @@ export function getAgentMcpCapabilityWarnings(
             ? `the tool names of "${other}" start like those of "${server}"`
             : `target "${target}" writes both names alike in tool names`
         }.`,
+        'Rename one of the servers.',
+        location
+      )
+    ),
+    ...(access.unclear ?? []).map(({ server, other, limited, tools }) =>
+      agentCompatibilityWarning(
+        `Agent "${agentName}": the agent does not get "${tools.join('", "')}", because this can be a tool of MCP server "${server}" and of "${other}", and a limit of "${limited}" takes it.`,
         'Rename one of the servers.',
         location
       )
@@ -596,12 +630,26 @@ const NAMES_ONLY_MCP_TARGETS: ReadonlySet<string> = new Set(['cursor', 'factory'
 function describeIgnoredLimit(
   prefix: string,
   target: string,
+  limits: string,
+  location: SourceLocation
+): FormatterWarning {
+  return agentCompatibilityWarning(
+    `${prefix} is limited with ${limits}, but target "${target}" cannot limit MCP tools per subagent. The agent gets every MCP tool of the session.`,
+    'Limit the server in the MCP settings of the target.',
+    location
+  );
+}
+
+/** A limit of @mcpServers for a server which an entry only names. */
+function describeDefinedLimit(
+  prefix: string,
+  target: string,
   limit: string,
   location: SourceLocation
 ): FormatterWarning {
   return agentCompatibilityWarning(
-    `${prefix} is limited with "${limit}", but target "${target}" cannot limit MCP tools per subagent. The agent gets every MCP tool of the session.`,
-    'Limit the server in the MCP settings of the target.',
+    `${prefix} is limited with "${limit}" in @mcpServers, which the agent file of target "${target}" does not apply.`,
+    'Check that the MCP settings of the target have this limit.',
     location
   );
 }
@@ -611,14 +659,21 @@ function describeNamedEntryLoss(
   prefix: string,
   { server, limits, otherKeys }: AgentMcpEntry,
   target: string,
-  location: SourceLocation
+  location: SourceLocation,
+  defined: McpServerDefinition | undefined
 ): FormatterWarning[] {
-  const [limit] = limitKeys(server ?? limits);
-  if (limit !== undefined && !UNLIMITED_MCP_TARGETS.has(target)) {
-    return [describeLimitLoss(prefix, target, limit, location)];
+  const own = writtenLimits(server ?? limits)[0];
+  if (own !== undefined && !UNLIMITED_MCP_TARGETS.has(target)) {
+    return [describeLimitLoss(prefix, target, own, location)];
   }
-  const warnings =
-    limit === undefined ? [] : [describeIgnoredLimit(prefix, target, limit, location)];
+  const top = defined && !server ? writtenLimits(defined)[0] : undefined;
+  const warnings: FormatterWarning[] = [];
+  if (own !== undefined) {
+    warnings.push(describeIgnoredLimit(prefix, target, nameLimits(own, top), location));
+  } else if (top !== undefined && target !== 'factory') {
+    // Factory applies the limits of its MCP file to droids
+    warnings.push(describeDefinedLimit(prefix, target, top, location));
+  }
   if (!NAMES_ONLY_MCP_TARGETS.has(target)) return warnings;
   if (server) {
     warnings.push(
@@ -642,13 +697,26 @@ function describeNamedEntryLoss(
   ];
 }
 
-/** Codex does not let an agent file override the MCP servers of the session. */
+function writtenLimits(limits: McpServerLimits): string[] {
+  return limitKeys(limits).map((key) => writtenLimit(limits, key));
+}
+
+/** The limit of the entry and of the top-level server, each name written once. */
+function nameLimits(own: string, top: string | undefined): string {
+  if (own === top) return `"${own}" in the entry and in @mcpServers`;
+  return top === undefined ? `"${own}"` : `"${own}" and "${top}" in @mcpServers`;
+}
+
+/**
+ * Codex does not let an agent file override the MCP servers of the session. The
+ * limits of @mcpServers are in the config of the session, so they do apply.
+ */
 function describeSessionServers(
   prefix: string,
   { server, limits, otherKeys }: AgentMcpEntry,
   location: SourceLocation
 ): FormatterWarning[] {
-  const [limit] = limitKeys(server ?? limits);
+  const [limit] = writtenLimits(server ?? limits);
   const [changed] = otherKeys;
   if (!server && limit === undefined && changed === undefined) return [];
   const named = limit === undefined ? `changes "${changed}"` : `is limited with "${limit}"`;
@@ -677,7 +745,8 @@ function describeEntryLoss(
   agentName: string,
   entry: AgentMcpEntry,
   target: string,
-  location: SourceLocation
+  location: SourceLocation,
+  defined: McpServerDefinition | undefined
 ): FormatterWarning[] {
   const prefix = `Agent "${agentName}": MCP server "${entry.name}"`;
   if (entry.unknownTransport !== undefined) {
@@ -691,7 +760,7 @@ function describeEntryLoss(
   }
   if (target === 'codex') return describeSessionServers(prefix, entry, location);
   if (!NAMES_ONLY_MCP_TARGETS.has(target) && !UNLIMITED_MCP_TARGETS.has(target)) return [];
-  return describeNamedEntryLoss(prefix, entry, target, location);
+  return describeNamedEntryLoss(prefix, entry, target, location, defined);
 }
 
 function describeUnreadableEntries(
@@ -761,7 +830,8 @@ function describeMalformedLists(
 function collectEntryMcpWarnings(
   entry: AgentBlockEntry,
   target: string,
-  location: SourceLocation
+  location: SourceLocation,
+  servers: readonly McpServerDefinition[]
 ): FormatterWarning[] {
   if (!AGENT_MCP_TARGETS.has(target)) return [];
   const mcpServers = entry.fields['mcpServers'];
@@ -770,7 +840,13 @@ function collectEntryMcpWarnings(
     ...describeMalformedLists(entry.name, mcpServers, location),
     ...describeToolTables(entry.name, mcpServers, target, location),
     ...parseAgentMcpEntries(mcpServers).flatMap((mcp) =>
-      describeEntryLoss(entry.name, mcp, target, location)
+      describeEntryLoss(
+        entry.name,
+        mcp,
+        target,
+        location,
+        servers.find((server) => server.name === mcp.name)
+      )
     ),
   ];
 }
