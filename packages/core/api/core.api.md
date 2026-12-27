@@ -5475,6 +5475,7 @@ export interface ValidateErrorV1 {
     code?: string;
     location?: ValidateLocationV1;
     message: string;
+    suggestion?: string;
 }
 
 // @public

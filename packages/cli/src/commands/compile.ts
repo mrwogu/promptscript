@@ -363,6 +363,9 @@ function printErrors(errors: CompileResult['errors']): void {
     if (err.location) {
       ConsoleOutput.muted(`at ${err.location.file}:${err.location.line}:${err.location.column}`);
     }
+    if (err.suggestion) {
+      ConsoleOutput.muted(`suggestion: ${err.suggestion}`);
+    }
   }
 }
 
