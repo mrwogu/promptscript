@@ -125,8 +125,11 @@ describe('prs hooks with a settings file of the user', () => {
     await write(path, '{}');
 
     await hooksCommand('install', tool);
+    const installed = await readFile(file(path), 'utf8');
     await hooksCommand('uninstall', tool);
 
+    expect(installed).toContain('prs hook pre-edit');
+    expect(installed).toContain('prs hook post-edit');
     expect(JSON.parse(await readFile(file(path), 'utf8'))).toEqual({});
   });
 

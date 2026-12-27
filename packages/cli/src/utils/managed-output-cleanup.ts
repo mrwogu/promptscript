@@ -2096,7 +2096,8 @@ function pruneOwnedHookEntries(entries: unknown[]): PrunedHookEntries {
       const prunedHandlers = pruneOwnedHookEntries(handlers);
       if (prunedHandlers.removed) {
         removed = true;
-        if (prunedHandlers.entries.length > 0) {
+        // A field which PromptScript does not write belongs to the user, so its group stays
+        if (prunedHandlers.entries.length > 0 || !hasOnlyGroupFields(object ?? {})) {
           remaining.push({ ...object, hooks: prunedHandlers.entries });
         }
         continue;
@@ -2307,10 +2308,12 @@ function scanHookEntry(value: unknown): HookOwnershipScan {
   const handlers = object['hooks'];
   if (!Array.isArray(handlers) || handlers.length === 0) return { found: false, valid: false };
   const nested = combineScans(handlers.map(scanHookEntry));
-  const onlyGroupFields = Object.keys(object).every(
-    (field) => field === 'matcher' || field === 'hooks'
-  );
-  return { found: nested.found, valid: nested.valid && onlyGroupFields };
+  return { found: nested.found, valid: nested.valid && hasOnlyGroupFields(object) };
+}
+
+/** Whether a group of handlers has only the fields which PromptScript writes. */
+function hasOnlyGroupFields(group: Record<string, unknown>): boolean {
+  return Object.keys(group).every((field) => field === 'matcher' || field === 'hooks');
 }
 
 function isWithin(root: string, candidate: string): boolean {

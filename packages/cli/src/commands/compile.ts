@@ -833,11 +833,15 @@ function overwriteRefusal(
  */
 async function refuseUnmergeableSettings(
   outputs: readonly FormatterOutput[],
-  outputRoot: string
+  outputRoot: string,
+  header: string | undefined
 ): Promise<void> {
   for (const output of outputs) {
     const existing = await readFileOrUndefined(resolve(outputRoot, output.path));
-    if (existing !== undefined) mergePromptScriptHookOutput(output.path, existing, output.content);
+    if (existing === undefined) continue;
+    // The same repaired text as the write merges
+    const repaired = withoutInjectedHeader(output.path, existing, header);
+    mergePromptScriptHookOutput(output.path, repaired, output.content);
   }
 }
 
@@ -971,7 +975,7 @@ async function writeOutputs(
     );
   }
 
-  await refuseUnmergeableSettings(plannedOutputs, outputRoot);
+  await refuseUnmergeableSettings(plannedOutputs, outputRoot, config.output?.header);
 
   // Pre-flight: user-level personal files are never compiler output. A
   // global output root (for example --output "$HOME") must not clobber the
