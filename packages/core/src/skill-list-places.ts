@@ -5,6 +5,7 @@ import type {
   Block,
   BlockBody,
   FieldEntry,
+  MixedContent,
   ObjectContent,
   ObjectFieldNode,
   SourceLocation,
@@ -12,6 +13,7 @@ import type {
 } from './types/index.js';
 import { joinedPlaces } from './utils/source-location.js';
 import { textList } from './utils/text-field.js';
+import { skillTools } from './utils/tool-list.js';
 
 /** The fields of a skill which are lists, and to which phases add their items. */
 const PHASE_LISTS = ['allowedTools', 'references', 'requires'] as const;
@@ -38,11 +40,19 @@ function valueOf(
   return [...fields].reverse().find((field) => field.name === name)?.value;
 }
 
+/** The items in a value. Only a list of tools can be written as one text. */
+function itemsOf(node: ValueNode, isWhole: boolean): string[] {
+  const value = valueNodeToValue(node);
+  return textList(isWhole ? skillTools(value) : [value]);
+}
+
 function itemPlaces(list: ValueNode | undefined): ItemPlaces {
   const places = new Map<string, SourceLocation[]>();
-  for (const { value } of list?.type === 'ArrayValueNode' ? list.elements : []) {
-    for (const item of textList([valueNodeToValue(value)])) {
-      places.set(item, [...(places.get(item) ?? []), value.loc]);
+  const values = list?.type === 'ArrayValueNode' ? list.elements.map(({ value }) => value) : [list];
+  for (const node of values) {
+    if (!node) continue;
+    for (const item of itemsOf(node, node === list)) {
+      places.set(item, [...(places.get(item) ?? []), node.loc]);
     }
   }
   return places;
@@ -92,7 +102,7 @@ function placedList(list: ValueNode, own: ItemPlaces, phases: readonly ItemPlace
  */
 export function composedBody(
   block: Block,
-  content: ObjectContent,
+  content: ObjectContent | MixedContent,
   phases: readonly Pick<ResolvedPhase, 'listPlaces'>[],
   skillNames: ReadonlySet<string> | undefined
 ): BlockBody {

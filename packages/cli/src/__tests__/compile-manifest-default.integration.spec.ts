@@ -109,6 +109,34 @@ describe('compile with the default output settings', () => {
     expect(await read('.mcp.json')).toBe('{}\n');
   });
 
+  it.each([
+    ['listed and edited', true, `changed after its record in ${MANIFEST}`],
+    ['not listed', false, `no record of it in ${MANIFEST}`],
+  ])('gives both reasons for a file which is %s and not parsable', async (_, listed, record) => {
+    const file = '.claude/skills/alpha/.claude/settings.json';
+    await createProject(['claude']);
+    await write('.promptscript/skills/alpha/SKILL.md', skillFile('text'));
+    await write('.promptscript/skills/alpha/references/r.md', 'r\n');
+    await write('.promptscript/skills/alpha/.claude/settings.json', '{"env":{}}\n');
+    expect(await compile()).toBeUndefined();
+    if (listed) {
+      const manifest = JSON.parse(await read(MANIFEST)) as { files: Record<string, unknown> };
+      manifest.files[file] = { sha256: '0'.repeat(64) };
+      await write(MANIFEST, JSON.stringify(manifest));
+    }
+    await write(file, '{ // mine\n');
+
+    expect(await compile()).toBe(1);
+
+    expect(errors()).toMatch(
+      new RegExp(
+        `${file} \\(${record}\\) ` +
+          '\\(could not be read as JSON: .+\\. --force replaces all of it\\)'
+      )
+    );
+    expect(await read(file)).toBe('{ // mine\n');
+  });
+
   it('keeps a file of the user in a generated skill folder', async () => {
     await createProject(['claude']);
     await write('.promptscript/skills/alpha/SKILL.md', skillFile('text'));

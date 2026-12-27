@@ -527,6 +527,22 @@ describe('the files in references of a skill in the output', () => {
       expect(copied['a.md']).toBe('own');
     });
 
+    it.each(['@inherit ./b\n', '@use ./b\n'])(
+      'should have the files which a base with the skill lists too: %s',
+      async (source) => {
+        const { copied, errors } = await compileFiles({
+          ...OWN,
+          'n.md': 'n',
+          'sub/m.md': 'm',
+          'b.prs': '@skills { s: { description: "d" references: ["n.md", "sub/m.md"] } }\n',
+          'project.prs': source,
+        });
+
+        expect(errors).toEqual([]);
+        expect(copied).toEqual({ 'a.md': 'own', 'n.md': 'n', 'sub/m.md': 'm' });
+      }
+    );
+
     it('should be an error when a .prs file lists another file for the path', async () => {
       const { errors } = await compileFiles({
         ...OWN,

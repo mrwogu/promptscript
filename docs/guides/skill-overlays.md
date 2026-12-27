@@ -52,8 +52,9 @@ The `content` an `@extend` writes in a block replaces the body of `SKILL.md`, an
 `@override` writes. A text at the content path, `@extend skills.<name>.content`, appends to the text
 the skill has, which is the body of `SKILL.md` or what an `@extend` or `@override` wrote before it.
 Each of them works the same in the same file and through `@inherit` or `@use`. A `content` in the
-declaration of a skill does not take the place of the body of `SKILL.md`. The files and the
-frontmatter beside `SKILL.md` stay.
+declaration of a skill does not take the place of the body of `SKILL.md`. The files beside `SKILL.md`
+stay. The frontmatter stays too, except the fields which a `.prs` file writes, see
+[Fields in Both Files](../features/skills.md#fields-in-both-files).
 
 Keep these limits in mind:
 
@@ -212,7 +213,11 @@ Use the `!` prefix to remove entries from a lower layer's append-strategy arrays
 `allowedTools` takes `!` too. When the list of an `@extend` has such an item, the list does not replace the
 one of the skill: `["!Bash", "Read"]` removes `Bash`, adds `Read` and keeps the other tools. The name has to
 be the same, so `"!Bash"` does not remove `Bash(git add:*)`. This works for the tools of a `SKILL.md` and of
-phases too.
+phases too. A `!` item of an inherited or used file also takes the tool from your own
+`SKILL.md`, because it takes a permission away. This is only so when that file declares or imports the
+skill, a file with only the `@extend` does not do it. You get a warning, and an entry in your `@skills`,
+such as `review: { allowedTools: ["Bash"] }`, adds the tool again. For `references` the rule is another one, see
+[Removed Files](#removed-files).
 
 ### Path Matching
 
@@ -299,13 +304,17 @@ ResolveError: Cannot override sealed property 'content' on skill (sealed by base
 ```
 
 The same is true for a local `@skills` block which has a skill with the name of an inherited or
-imported skill. It cannot change a sealed property and cannot remove a name from `sealed`:
+imported skill. It cannot change a sealed property. It also cannot write `sealed: false`, or a list
+where the base has `sealed: true`. Two lists are joined, so a shorter list removes nothing:
 
 ```
 ResolveError: Cannot change sealed property 'content' on skill "compliance-check"
 ```
 
-The local skill can repeat a sealed value, change any other property and seal more properties. An
+The local skill can repeat a sealed value, change any other property and seal more properties. With
+`sealed: true` it cannot add a property that can be sealed and that the inherited skill does not have,
+such as `trigger`. A name in `sealed` which is a parameter needs a value before another skill, an
+`@extend` or an `@override` changes such a property. An
 `@inherit` below a `@use` is checked in the same way, because the inherited file wins there. That is for
 an imported skill. The inherited file can change a skill which your own files seal.
 
