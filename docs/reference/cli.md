@@ -390,9 +390,10 @@ compiled with `--build` or `--all-builds`.
 Paths passed through `--config`, `--registry`, and `--output` are resolved relative to `--cwd` (or the current project directory). Watch mode honors the configured `watch.include`, `watch.exclude`, `watch.debounce`, and `watch.clearScreen` settings. Added, changed, and removed matching files all trigger compilation, and rebuilds are serialized.
 
 Watch mode does not follow imports. An imported file, a local skill or the configuration starts a new
-compile only when it matches `watch.include`. The [default patterns](config.md#watch) cover `.prs`
-files, `.promptscript/` and `promptscript.yaml`. When you set your own `watch.include`, add these
-files to it.
+compile only when it matches `watch.include` and no pattern of `watch.exclude`. The
+[default patterns](config.md#watch) cover `.prs` files, `.promptscript/` and `promptscript.yaml`, but
+not the vendored files in `.promptscript/vendor/`. When you set your own `watch.include`, add these
+files to it. To watch vendored files, set your own `watch.exclude` too.
 
 The `output.overwrite` setting provides the configuration equivalent of `--force`. A configured `output.header` is added to generated Markdown after PromptScript metadata (and after YAML frontmatter when present) so generated-file detection and frontmatter remain valid.
 
