@@ -1337,6 +1337,8 @@ needs `--force`.
 - **A deleted build or config.** The next compile of the same target removes its unchanged files in
   `.codex/agents`, `.gemini/commands`, `.factory/rules` and the folder of a prompt bundle, and
   `.codex/config.toml`. Its files in other folders stay, delete them by hand.
+  A config which Git ignores counts as deleted on every clone without it, so commit the config too
+  when you commit its files.
 - **Several output directories.** Each one has its own manifest.
 - **Merge conflicts.** The file has one line per generated file, sorted by path, and no timestamps.
   Take one side, the same one for the generated files, then run `prs compile`. While the manifest
