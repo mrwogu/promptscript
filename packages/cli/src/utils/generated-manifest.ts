@@ -29,7 +29,7 @@ export interface GeneratedManifestEntry {
   build?: string;
   /**
    * Config file of the project, relative to the output directory. Absent for the
-   * default config of that directory. Projects can share an output directory.
+   * `promptscript.yaml` of that directory. Projects can share an output directory.
    */
   project?: string;
   /**
@@ -92,26 +92,33 @@ export function keepsGeneratedManifest(
   return output?.manifest !== false || output.markers === 'none';
 }
 
+/** The config file whose entries do not name it. */
+const DEFAULT_PROJECT = 'promptscript.yaml';
+
 /** The {@link GeneratedManifestEntry.project} of a config file. */
 export function manifestProject(outputRoot: string, configFile: string): string | undefined {
   const key = relative(resolve(outputRoot), resolve(configFile)).replaceAll('\\', '/');
-  return CONFIG_FILES.includes(key) ? undefined : key;
+  return key === DEFAULT_PROJECT ? undefined : key;
 }
 
 /**
- * Give the entries without a project to this one when the output directory has no
- * config of its own. Earlier releases did not name the project, so its files would
- * never count as stale.
+ * Give this project the entries without a name, and those of a config file with a usual
+ * name which is gone, unless the output directory has another config file with such a name.
+ * Earlier releases did not name the project, so its files would never count as stale.
  */
 function withClaimedEntries(
   manifest: GeneratedManifest | undefined,
   outputRoot: string,
   project: string | undefined
 ): GeneratedManifest | undefined {
-  if (!manifest || project === undefined) return manifest;
-  if (CONFIG_FILES.some((file) => existsSync(resolve(outputRoot, file)))) return manifest;
+  if (!manifest) return manifest;
+  const others = CONFIG_FILES.filter((file) => file !== (project ?? DEFAULT_PROJECT));
+  if (others.some((file) => existsSync(resolve(outputRoot, file)))) return manifest;
   const files = Object.entries(manifest.files).map(
-    ([path, entry]): [string, GeneratedManifestEntry] => [path, { project, ...entry }]
+    ([path, entry]): [string, GeneratedManifestEntry] => [
+      path,
+      others.includes(entry.project ?? DEFAULT_PROJECT) ? { ...entry, project } : entry,
+    ]
   );
   return { ...manifest, files: Object.fromEntries(files) };
 }

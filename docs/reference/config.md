@@ -1328,8 +1328,8 @@ needs `--force`.
 - **Your file in a generated skill folder.** The manifest does not list it, so compile never deletes
   it, and asks before it replaces it with a resource of the same name.
 - **Several projects in one output directory.** Each entry which does not come from the
-  config file of that directory names its own one in `project`. A compile changes only
-  the entries of its own project.
+  `promptscript.yaml` of that directory names its config file in `project`. A compile changes
+  only the entries of its own project.
 - **A file which two builds or two configs write.** It has one entry, of the one which wrote its
   current content first. When that one no longer generates the file, its compile removes it. Then
   compile the others too, they write it again.

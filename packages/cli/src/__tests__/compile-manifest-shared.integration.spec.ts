@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { diffCommand } from '../commands/diff.js';
 import { compile, enterDirectory, useCompileHooks, write } from './skill-compile-harness.js';
 
@@ -79,5 +80,45 @@ describe('files which another config or build wrote into a managed directory', (
     await write('.promptscript/a.prs', source(b));
     expect(await compile()).toBeUndefined();
     expect(existsSync(file)).toBe(false);
+  });
+});
+
+describe('config files with the usual names side by side', () => {
+  it.each([
+    ['promptscript.yaml', 'promptscript.yml'],
+    ['promptscript.yml', '.promptscriptrc.yaml'],
+  ])('%s and %s keep the files of each other', async (first, second) => {
+    await enterDirectory();
+    await write('.promptscript/a.prs', source(''));
+    await write(first, settings('a', 'claude'));
+    expect(await compile()).toBeUndefined();
+    await write(second, settings('a', 'cline'));
+
+    expect(await compile({ config: second })).toBeUndefined();
+    expect(existsSync('CLAUDE.md')).toBe(true);
+    expect(await compile({ config: first })).toBeUndefined();
+
+    expect(existsSync('.clinerules')).toBe(true);
+    for (const config of [first, second]) {
+      expect(await compile({ config, check: true })).toBeUndefined();
+    }
+  });
+
+  it.each([
+    ['promptscript.yaml', 'promptscript.yml'],
+    ['promptscript.yml', 'promptscript.yaml'],
+    ['promptscript.yml', '.promptscriptrc.yml'],
+  ])('%s renamed to %s takes its files over', async (before, after) => {
+    await enterDirectory();
+    await write('.promptscript/a.prs', source(''));
+    await write(before, settings('a', 'cline'));
+    expect(await compile()).toBeUndefined();
+    await rm(before);
+    await write(after, settings('a', 'claude'));
+
+    expect(await compile()).toBeUndefined();
+
+    expect(existsSync('.clinerules')).toBe(false);
+    expect(await compile({ check: true })).toBeUndefined();
   });
 });
