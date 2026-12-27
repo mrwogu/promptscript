@@ -268,6 +268,10 @@ export interface ManagedOutputCleanupOptions {
   omittedDirectories?: readonly OmittedManagedDirectory[];
   /** Hashes of the generated files manifest, by path. A file without a header is known by them. */
   recorded?: Readonly<Record<string, { sha256: string }>>;
+  /** Files of another config, build or target in the same directory, by the manifest. They stay. */
+  recordedElsewhere?: readonly string[];
+  /** Hashes of the files which this run may remove, by path. An edited one stays. */
+  recordedHashes?: Readonly<Record<string, string>>;
   /** The configured header, which older versions also wrote into JSON hook files */
   header?: string;
 }
@@ -303,6 +307,7 @@ export async function cleanupManagedOutputs(
   ]);
   const managedFiles = collectManagedFiles(outputs, outputRoot);
   const desiredFiles = collectDesiredFiles(outputs, outputRoot);
+  addKeptFiles(desiredFiles, options.recordedElsewhere ?? [], outputRoot);
   const removed: string[] = [];
   const rewritten: string[] = [];
   const removedDirectories: string[] = [];
@@ -323,6 +328,16 @@ export async function cleanupManagedOutputs(
     edited.push(file);
     desiredFiles.add(file);
   }
+
+  const editedFiles = (await findEditedFiles(options.recordedHashes ?? {}, outputRoot)).filter(
+    (file) => !desiredFiles.has(file)
+  );
+  edited.push(
+    ...editedFiles.filter((file) =>
+      managedDirectories.some((directory) => isWithin(directory, file))
+    )
+  );
+  addKeptFiles(desiredFiles, editedFiles, outputRoot);
 
   // An index under a custom name is not found by the walk below, which knows `index.json` only.
   await Promise.all(
@@ -677,6 +692,30 @@ async function findEditedCodexConfigs(
     if (await isEditedCodexConfig(file, listed?.sha256)) edited.push(file);
   }
   return edited;
+}
+
+/** Files which this run does not write and which stay all the same. */
+function addKeptFiles(
+  desiredFiles: Set<string>,
+  paths: readonly string[],
+  outputRoot: string
+): void {
+  for (const path of paths) desiredFiles.add(resolve(outputRoot, path));
+}
+
+/** The recorded files which were changed since they were generated. */
+async function findEditedFiles(
+  recorded: Readonly<Record<string, string>>,
+  outputRoot: string
+): Promise<string[]> {
+  const files = await Promise.all(
+    Object.entries(recorded).map(async ([path, sha256]) => {
+      const file = resolve(outputRoot, path);
+      if (!(await safeLstat(file))?.isFile()) return [];
+      return hasHash(await readFile(file), sha256) ? [] : [file];
+    })
+  );
+  return files.flat();
 }
 
 /** Whether content has that hash, also after a checkout with CRLF. */
@@ -1447,13 +1486,15 @@ export function migrateCodexConfig(
   if (!isCodexConfigPath(path)) return undefined;
 
   // Earlier releases wrote the settings without a marker. Nothing is lost when
-  // each line of the file is generated again.
+  // each limit of the file is generated again, and Codex never read agents_file.
   const generated = new Set(generatedContent.split('\n'));
   const lines = existingContent.split(/\r?\n/).filter((line) => line.trim().length > 0);
   const settingsOnly =
     lines.length > 0 &&
     lines.every((line) => /^(?:max_threads|max_depth|agents_file) = /.test(line));
-  if (settingsOnly && lines.every((line) => generated.has(line))) return generatedContent;
+  if (settingsOnly && lines.every((line) => isAgentsFile(line) || generated.has(line))) {
+    return generatedContent;
+  }
   return mergeAgain(existingContent, generatedContent);
 }
 
@@ -1468,16 +1509,43 @@ function mergeAgain(existingContent: string, generatedContent: string): string |
   const existing = parseTomlTable(existingContent.replace(/\r$/, ''));
   if (!existing) return undefined;
   const marked = existingContent.split('\n').some(isMergedLine);
+  if (!marked && holdsOldLimits(existing, generatedContent)) {
+    return mergePromptScriptCodexConfig(existingContent, generatedContent);
+  }
   // Without a mark only a file which clearly is the user's: the settings alone or
-  // MCP servers can be what PromptScript wrote before, which the ownership check judges
-  const keys = Object.keys(existing);
-  if (!marked && (keys.includes('mcp_servers') || keys.every((key) => CODEX_SETTINGS.has(key)))) {
+  // MCP servers can be what PromptScript wrote before, which the ownership check judges.
+  // A file which holds just what is generated has nothing left over from the config
+  if (
+    !marked &&
+    looksGenerated(existing) &&
+    !isDeepStrictEqual(existing, parseTomlTable(generatedContent))
+  ) {
     return undefined;
   }
   const merged = mergePromptScriptCodexConfig(existingContent, generatedContent, true);
   if (merged === undefined) return undefined;
   if (isDeepStrictEqual(parseTomlTable(merged), existing)) return existingContent;
   return marked ? merged : undefined;
+}
+
+/**
+ * Whether a file has the limits of the config at the top, where 1.29.1 merged them into a
+ * file of the user without a mark. Codex ignores them there, so they can move.
+ */
+function holdsOldLimits(existing: Record<string, unknown>, generatedContent: string): boolean {
+  const limits = getJsonObject(parseTomlTable(generatedContent)?.['agents']);
+  const found = Object.keys(limits ?? {}).filter((key) => Object.hasOwn(existing, key));
+  return found.length > 0 && found.every((key) => existing[key] === limits![key]);
+}
+
+/** Whether a file without a mark can be one which compile wrote as a whole. */
+function looksGenerated(config: Record<string, unknown>): boolean {
+  if ('mcp_servers' in config) return true;
+  return Object.entries(config).every(([key, value]) => {
+    if (CODEX_SETTINGS.has(key)) return true;
+    const agents = key === 'agents' ? getJsonObject(value) : undefined;
+    return agents !== undefined && Object.keys(agents).every((name) => CODEX_SETTINGS.has(name));
+  });
 }
 
 function parseTomlTable(content: string): Record<string, unknown> | undefined {
@@ -1488,14 +1556,22 @@ function parseTomlTable(content: string): Record<string, unknown> | undefined {
   }
 }
 
-/** The top-level keys which PromptScript generates. */
+/** The limits which PromptScript generates, and what earlier releases wrote at the top. */
 const CODEX_SETTINGS: ReadonlySet<string> = new Set(['max_threads', 'max_depth', 'agents_file']);
 
 /** Marks a line which PromptScript merged into a file of the user, as hooks carry one. */
 const MERGED_MARK = ' # set by PromptScript';
 
+function isAgentsFile(line: string): boolean {
+  return settingKey(line) === 'agents_file';
+}
+
 function isMergedLine(line: string): boolean {
   return line.trimEnd().endsWith(MERGED_MARK);
+}
+
+function withoutMergedMark(line: string): string {
+  return isMergedLine(line) ? line.trimEnd().slice(0, -MERGED_MARK.length) : line;
 }
 
 function getHookOutputContract(
@@ -1665,36 +1741,44 @@ export function removeObsoleteCodexContent(
   const lines = (hooks?.content ?? content).split('\n');
   const kept = withoutMergedSettings(lines);
   if (kept.length === lines.length) return hooks;
-  const remaining = kept.join('\n').replace(/^(?:\r?\n)+/, '');
+  const remaining = withoutEmptyAgentsTable(kept)
+    .join('\n')
+    .replace(/^(?:\r?\n)+/, '');
   return { content: remaining, empty: remaining.trim().length === 0 };
 }
 
 /**
  * The lines without the settings which PromptScript merged in. The parsed file
- * must only lose the top-level key of a line, so a marked line which is part of a
- * string or of a table of the user stays.
+ * must only lose that setting, at the root or in [agents], so a marked line which
+ * is part of a string or of another table of the user stays.
  */
 function withoutMergedSettings(lines: string[]): string[] {
-  const parse = (kept: string[]): Record<string, unknown> | undefined =>
-    parseTomlTable(kept.join('\n').replace(/\r$/, ''));
   let kept = lines;
   for (let index = 0; index < kept.length;) {
-    const line = kept[index]!;
-    const key = settingKey(line);
-    if (isMergedLine(line) && CODEX_SETTINGS.has(key)) {
+    const key = settingKey(kept[index]!);
+    if (isMergedLine(kept[index]!) && CODEX_SETTINGS.has(key)) {
       const without = kept.filter((_, position) => position !== index);
-      const expected = parse(kept);
-      if (expected && Object.hasOwn(expected, key)) {
-        delete expected[key];
-        if (isDeepStrictEqual(parse(without), expected)) {
-          kept = without;
-          continue;
-        }
+      const result = parseLines(without);
+      const losesOnly = (inAgents: boolean): boolean => {
+        const expected = parseLines(kept);
+        const table = inAgents ? getJsonObject(expected?.['agents']) : expected;
+        if (!table || !Object.hasOwn(table, key)) return false;
+        delete table[key];
+        return isDeepStrictEqual(result, expected);
+      };
+      if (losesOnly(false) || losesOnly(true)) {
+        kept = without;
+        continue;
       }
     }
     index += 1;
   }
   return kept;
+}
+
+/** The parsed lines of a file, where pruned hooks can have left a lone CR at the end. */
+function parseLines(lines: string[]): Record<string, unknown> | undefined {
+  return parseTomlTable(lines.join('\n').replace(/\r$/, ''));
 }
 
 export function removePromptScriptOwnedCodexHooks(
@@ -1746,11 +1830,76 @@ export function removePromptScriptOwnedCodexHooks(
   };
 }
 
+/** What stays of a file of the user when the generated limits go into it. */
+interface CodexSplit {
+  lines: string[];
+  /** Limits of the user in [agents], by the name in the file */
+  own: Set<string>;
+  /** Comments behind the replaced lines, by the generated name */
+  comments: Map<string, string>;
+  droppedRoot: Set<string>;
+  droppedAgents: Set<string>;
+}
+
+/** The generated limits, or undefined when there is more, such as MCP servers. */
+function plannedLimits(generatedContent: string): string[] | undefined {
+  const [header, ...limits] = generatedContent
+    .split('\n')
+    .filter((line) => line.trim().length > 0 && !line.startsWith('#'));
+  const onlyLimits = limits.every((line) => /^max_(?:threads|depth) = \d+$/.test(line));
+  return header === '[agents]' && limits.length > 0 && onlyLimits ? limits : undefined;
+}
+
+/** Codex reads both names into one setting, so a table needs only one of them. */
+function generatedName(key: string, limits: ReadonlySet<string>): string {
+  const isAlias = key === 'max_concurrent_threads_per_session' && limits.has('max_threads');
+  return isAlias ? 'max_threads' : key;
+}
+
+/** Whether a line at the root (no table) or in a table is one which PromptScript wrote. */
+function isReplacedLimit(
+  line: string,
+  table: string | undefined,
+  limits: ReadonlySet<string>,
+  keepOwn: boolean
+): boolean {
+  const key = settingKey(line);
+  if (table !== undefined && table !== 'agents') return false;
+  if (isMergedLine(line) && CODEX_SETTINGS.has(key)) return true;
+  // Codex ignores the settings at the root, where earlier releases wrote them
+  return table === undefined && !keepOwn && (limits.has(key) || isAgentsFile(line));
+}
+
+function splitCodexConfig(text: string, limits: ReadonlySet<string>, keepOwn: boolean): CodexSplit {
+  const split: CodexSplit = {
+    lines: [],
+    own: new Set(),
+    comments: new Map(),
+    droppedRoot: new Set(),
+    droppedAgents: new Set(),
+  };
+  let table: string | undefined;
+  for (const line of text.split('\n')) {
+    table = tableOfHeader(line) ?? table;
+    const key = settingKey(line);
+    if (isReplacedLimit(line, table, limits, keepOwn)) {
+      const comment = trailingComment(withoutMergedMark(line));
+      if (comment) split.comments.set(generatedName(key, limits), comment);
+      (table === undefined ? split.droppedRoot : split.droppedAgents).add(key);
+      continue;
+    }
+    if (table === 'agents' && limits.has(generatedName(key, limits))) split.own.add(key);
+    split.lines.push(line);
+  }
+  return split;
+}
+
 /**
- * The settings of the user with the generated ones above them.
+ * The user's `.codex/config.toml` with the generated `[agents]` keys, or undefined
+ * when that cannot be written without changing anything else in the file.
  *
- * @param keepOwn - Keep each line without a mark, and give up when one of them
- *   holds another value than the generated setting
+ * @param keepOwn - Keep the lines without a mark at the root too. One in a table is
+ *   always kept, as no release wrote a table
  */
 export function mergePromptScriptCodexConfig(
   existingContent: string,
@@ -1758,57 +1907,92 @@ export function mergePromptScriptCodexConfig(
   keepOwn = false
 ): string | undefined {
   // The merged file holds settings of the user, so it does not take the marker
-  const generatedLines = generatedContent
-    .split('\n')
-    .filter((line) => line.trim().length > 0 && !line.startsWith('#'));
-  const generated = new Map(
-    generatedLines.map((line): [string, string] => [settingKey(line), line])
-  );
-  if (
-    generatedLines.length === 0 ||
-    generatedLines.some((line) => !CODEX_SETTINGS.has(settingKey(line)))
-  ) {
-    return undefined;
-  }
+  const limits = plannedLimits(generatedContent);
+  if (!limits) return undefined;
+  const names = new Set(limits.map(settingKey));
 
   const eol = existingContent.includes('\r\n') ? '\r\n' : '\n';
   // Taking out the old hooks can leave a lone CR at the end
   const text = existingContent.replace(/\r$/, '').replaceAll('\r\n', '\n');
-  const own = new Set<string>();
-  const comments = new Map<string, string>();
-  const dropped = new Set<string>();
-  let insideTable = false;
-  const preserved = text.split('\n').filter((line) => {
-    if (/^\s*\[/.test(line)) insideTable = true;
-    const key = insideTable ? '' : settingKey(line);
-    if (!CODEX_SETTINGS.has(key)) return true;
-    if (keepOwn && !isMergedLine(line)) {
-      own.add(key);
-      return true;
-    }
-    const unmarked = isMergedLine(line) ? line.trimEnd().slice(0, -MERGED_MARK.length) : line;
-    const comment = trailingComment(unmarked);
-    if (comment) comments.set(key, comment);
-    dropped.add(key);
-    return false;
-  });
-  const added = [...generated]
-    .filter(([key]) => !own.has(key))
-    .map(([key, line]) => `${line}${comments.get(key) ?? ''}${MERGED_MARK}`);
-  const rest = preserved.join('\n').trim();
-  const content = `${[added.join('\n'), rest].filter(Boolean).join('\n\n')}\n`;
+  const split = splitCodexConfig(text, names, keepOwn);
+  const held = new Set([...split.own].map((key) => generatedName(key, names)));
+  const added = limits
+    .filter((line) => !held.has(settingKey(line)))
+    .map((line) => `${line}${split.comments.get(settingKey(line)) ?? ''}${MERGED_MARK}`);
+
+  const lines = [...split.lines];
+  const at = lines.findIndex((line) => tableOfHeader(line) === 'agents');
+  if (at >= 0) lines.splice(at + 1, 0, ...added);
+  const appended = at < 0 && added.length > 0 ? ['[agents]', ...added].join('\n') : '';
+  const content = `${[lines.join('\n').trim(), appended].filter(Boolean).join('\n\n')}\n`;
 
   // Only the generated settings may differ, also where a line based edit goes wrong
+  const expected = expectedMerge(text, generatedContent, split);
+  return expected && isDeepStrictEqual(parseTomlTable(content), expected)
+    ? content.replaceAll('\n', eol)
+    : undefined;
+}
+
+/** The parsed file after the merge, or undefined when a limit of the user has another value. */
+function expectedMerge(
+  text: string,
+  generatedContent: string,
+  { own, droppedRoot, droppedAgents }: CodexSplit
+): Record<string, unknown> | undefined {
+  // Edited copies of parsed tables, as smol-toml gives no plain objects
   const expected = parseTomlTable(text);
-  const result = parseTomlTable(content);
-  const settings = parseTomlTable(generatedLines.join('\n'));
-  if (!expected || !result || !settings) return undefined;
-  for (const key of own) {
-    if (generated.has(key) && !isDeepStrictEqual(expected[key], settings[key])) return undefined;
+  const generated = getJsonObject(parseTomlTable(generatedContent)?.['agents']);
+  if (!expected || !generated) return undefined;
+  for (const key of droppedRoot) delete expected[key];
+  if (expected['agents'] === undefined) {
+    expected['agents'] = generated;
+    return expected;
   }
-  for (const key of dropped) delete expected[key];
-  for (const key of generated.keys()) expected[key] = settings[key];
-  return isDeepStrictEqual(result, expected) ? content.replaceAll('\n', eol) : undefined;
+  const agents = getJsonObject(expected['agents']);
+  if (!agents) return undefined;
+  for (const key of droppedAgents) delete agents[key];
+  const limits = new Set(Object.keys(generated));
+  for (const key of own) {
+    const name = generatedName(key, limits);
+    if (agents[key] !== generated[name]) return undefined;
+    delete generated[name];
+  }
+  Object.assign(agents, generated);
+  return expected;
+}
+
+/**
+ * An [agents] table without a line says nothing, and can be the one of a merge.
+ * A header with a comment is the user's, as a merge writes none.
+ */
+function withoutEmptyAgentsTable(lines: string[]): string[] {
+  const expected = parseLines(lines);
+  const agents = getJsonObject(expected?.['agents']);
+  if (!expected || !agents || Object.keys(agents).length > 0) return lines;
+  delete expected['agents'];
+  for (const [at, line] of lines.entries()) {
+    if (line.includes('#') || tableOfHeader(line) !== 'agents') continue;
+    const next = lines.findIndex((other, index) => index > at && other.trim().length > 0);
+    const before = lines.slice(0, at);
+    if (next < 0) {
+      while (before.at(-1)?.trim() === '') before.pop();
+    }
+    const without = [...before, ...(next < 0 ? [''] : lines.slice(next))];
+    // A header which is part of a string is not the table
+    if (isDeepStrictEqual(parseLines(without), expected)) return without;
+  }
+  return lines;
+}
+
+/** The name of the table which a line opens, in any spelling TOML allows for it. */
+function tableOfHeader(line: string): string | undefined {
+  if (!line.trimStart().startsWith('[')) return undefined;
+  const parsed = parseTomlTable(line.trimEnd());
+  if (!parsed) return undefined;
+  const [name, value] = Object.entries(parsed)[0]!;
+  // A dotted header opens a table below the named one
+  const isTable = typeof value === 'object' && value !== null && !Array.isArray(value);
+  return isTable && Object.keys(value).length === 0 ? name : '';
 }
 
 /**

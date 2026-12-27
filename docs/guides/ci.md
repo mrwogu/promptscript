@@ -152,8 +152,8 @@ checks on protected branches. It exits 1 when a generated file is out of date or
 
 With `builds`, run the check once per `--build <name>`.
 
-`prs diff --check` does not look at the generated files manifest (`output.manifest`). Use
-`prs compile --check` when the manifest must be current too.
+`prs diff --check` does not look at the generated files manifest itself. Use
+`prs compile --check` when `.promptscript-generated.json` must be current too.
 
 Add `--format json` for jobs that post their findings elsewhere. Reports follow the versioned
 [diff schema](https://getpromptscript.dev/schema/diff/v1.json): `changes[]` carries target, output

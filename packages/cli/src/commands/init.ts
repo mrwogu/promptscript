@@ -66,6 +66,7 @@ import {
   formatSuggestionResult,
 } from '../utils/suggestion-engine.js';
 import { redactRepoUrl } from '@promptscript/resolver';
+import { GENERATED_MANIFEST_FILE } from '../utils/generated-manifest.js';
 
 /**
  * Registry configuration - either local path or remote git.
@@ -349,6 +350,11 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
       ConsoleOutput.muted('No Prettier config found');
       ConsoleOutput.muted('  Default formatting options added to config (tabWidth: 2)');
     }
+
+    ConsoleOutput.newline();
+    ConsoleOutput.muted(
+      `prs compile records its files in ${GENERATED_MANIFEST_FILE}. Commit it with them, do not add it to .gitignore.`
+    );
 
     ConsoleOutput.newline();
     ConsoleOutput.stats('Next steps:');

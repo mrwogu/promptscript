@@ -334,7 +334,10 @@ describe('statements of a registry file', () => {
       readOnly: false,
     });
 
-    expect(result.errors).toEqual([]);
+    expect(result.errors.map(({ message }) => message)).toEqual([
+      'Reference file not found: refs/gone.md',
+      'Reference file not found: top.md',
+    ]);
     expect(existsSync(join(checkout, 'refs/r.md'))).toBe(true);
   });
 

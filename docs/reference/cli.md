@@ -395,11 +395,11 @@ compiled with `--build` or `--all-builds`.
 
 Paths passed through `--config`, `--registry`, and `--output` are resolved relative to `--cwd` (or the current project directory). Watch mode honors the configured `watch.include`, `watch.exclude`, `watch.debounce`, and `watch.clearScreen` settings. Added, changed, and removed matching files all trigger compilation, and rebuilds are serialized.
 
-Watch mode also tracks resolved dependencies - imported files, local skills, and the loaded
-configuration - even when they sit outside `watch.include`. The dependency set is refreshed after
-every rebuild: newly resolved files start being watched, and files that are no longer dependencies
-stop being watched unless `watch.include` covers them explicitly. Removing an `@use` therefore stops
-rebuilds triggered by the dropped file, and adding one starts them without a restart.
+Watch mode does not follow imports. An imported file, a local skill or the configuration starts a new
+compile only when it matches `watch.include` and no pattern of `watch.exclude`. The
+[default patterns](config.md#watch) cover `.prs` files, `.promptscript/` and `promptscript.yaml`, but
+not the vendored files in `.promptscript/vendor/`. When you set your own `watch.include`, add these
+files to it. To watch vendored files, set your own `watch.exclude` too.
 
 The `output.overwrite` setting provides the configuration equivalent of `--force`. A configured `output.header` is added to generated Markdown after PromptScript metadata (and after YAML frontmatter when present) so generated-file detection and frontmatter remain valid.
 
@@ -446,8 +446,8 @@ and mixed ownership abort migration without a partial write.
 
 `--check` plans the compile like `--dry-run`, writes nothing and exits with
 code 1 when anything is out of date: a generated file that would be created or
-changed, an obsolete file that managed cleanup would remove, or, with
-`output.manifest`, a stale file from the manifest or the manifest itself. It
+changed, an obsolete file that managed cleanup would remove, a stale file from the
+manifest, or the manifest itself when the project [keeps one](config.md#output). It
 is meant for CI:
 
 ```bash
@@ -467,6 +467,9 @@ A skill script that lost its executable bit, or a resource that gained one, is
 out of date too, and `prs compile` restores it. Only the executable bit counts:
 a mode such as 775 instead of 755 comes from the umask and is accepted. Windows
 has no executable bit, so the mode is not checked there.
+
+A stale file which you edited after the last compile is kept, so the check fails until you
+delete it or move it to another place and run `prs compile`.
 
 `--resources <items>` compiles only the named resource kinds: `agents`,
 `skills`, `commands`, `mcp`, `hooks`, `plugins`, and `main`. Multiple kinds are
@@ -935,7 +938,8 @@ for errors and 0 for valid reports, including reports with changes.
 
 `ownership` and the `user-owned` kind follow the overwrite rule of `prs compile`: a file is managed
 by PromptScript when it has a marker, or the generated files manifest lists it unchanged. In a
-project that does not keep a manifest, a resource next to a generated `SKILL.md` is managed too.
+project which keeps no manifest, a resource next to a generated `SKILL.md` is managed too.
+`output.manifest: false` turns the manifest off, but not together with `output.markers: none`.
 With `output.overwrite: true` compile replaces the files of the user, so they are `changed` and not
 `user-owned`. `ownership` stays `user`.
 
@@ -946,7 +950,8 @@ executable bit.
 `unsupported` entries do not count, because a compile does not clear them. The text output then lists
 each file as `kind: path`. For `user-owned` files the command also says on stderr that `prs compile`
 keeps them and names `--force`, also with `--format json`. The JSON document is the same as without
-`--check`, only the exit code differs.
+`--check`, only the exit code differs. `prs diff --check` does not name a stale file which you edited
+and compile keeps, `prs compile --check` does.
 
 `prs diff` and `prs compile` share one comparison rule: with `output.markers: timestamp` only
 the time in the header marker is ignored, and skill resource files and the `static` and `none`
