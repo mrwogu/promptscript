@@ -4,7 +4,7 @@ import { trimText } from '../code-fences.js';
 import { splitToolList, isTextContent } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
-import type { FormatOptions, FormatterOutput, SkillExample } from '../types.js';
+import type { FormatOptions, FormatterOutput, FormatterWarning, SkillExample } from '../types.js';
 import {
   extractHooks,
   generateClaudeHooks,
@@ -16,6 +16,7 @@ import { pickTargetSettings } from '../settings-helpers.js';
 import {
   appendAgentCapabilityWarnings,
   getAgentMcpCapabilityWarnings,
+  getAgentTimeoutWarnings,
   type AgentMcpServers,
 } from '../agent-capability-warnings.js';
 import { appendAgentSpawnToolWarnings, appendEmptyToolListWarnings } from '../agent-targeting.js';
@@ -33,6 +34,7 @@ import {
   parseAgentMcpEntries,
   type AgentMcpEntry,
   MCP_ENV_REFERENCES,
+  MCP_TIMEOUT_KEYS,
   CLAUDE_MIN_TIMEOUT_MS,
 } from '../mcp-helpers.js';
 import {
@@ -291,6 +293,19 @@ export class ClaudeFormatter extends BaseFormatter {
   }
 
   /**
+   * Timeouts which the agent files leave out, for Grok, which writes the same files.
+   *
+   * @internal
+   */
+  agentTimeoutWarnings(ast: Program, options?: FormatOptions): FormatterWarning[] {
+    const agents = this.extractAgents(ast, options).map(({ name, mcpServers }) => ({
+      agentName: name,
+      servers: mcpServers.flatMap((entry) => entry.server ?? []),
+    }));
+    return getAgentTimeoutWarnings(ast, agents);
+  }
+
+  /**
    * Resolve version string to ClaudeVersion.
    */
   private resolveVersion(version?: string): ClaudeVersion {
@@ -450,6 +465,7 @@ export class ClaudeFormatter extends BaseFormatter {
           path: '.mcp.json',
           content: serializeMcpServersToJsonString(servers, {
             envReference: MCP_ENV_REFERENCES[this.name],
+            timeoutKeys: MCP_TIMEOUT_KEYS[this.name],
           }),
         });
       }
