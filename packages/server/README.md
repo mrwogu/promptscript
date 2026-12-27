@@ -13,6 +13,7 @@ This is a **private** internal package bundled into `@promptscript/cli` via the 
 Provides a Fastify-based HTTP/WebSocket server that:
 
 - Serves `.prs` files from the local project to the playground UI
+- Refuses a write or delete with `If-Match` when the file changed (`412`)
 - Watches for file changes via chokidar and pushes updates over WebSocket
 - Supports read-only mode for safe browsing
 - Has no authentication; checks the `Host` header to block DNS rebinding

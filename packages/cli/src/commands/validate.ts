@@ -22,12 +22,13 @@ import {
   type Program,
 } from '@promptscript/core';
 import { openLockfile } from '../utils/lock-credentials.js';
+import { messageWithCode } from '../utils/located-errors.js';
 import { collectResolverWarnings, printResolverWarnings } from '../utils/resolver-warnings.js';
 import { maskLongFences, parse } from '@promptscript/parser';
 import { Resolver, type ResolverOptions } from '@promptscript/resolver';
 import { isValidSemver } from '@promptscript/validator';
 import { parseYaml } from '../utils/yaml.js';
-import { outputRoot, projectResolverOptions } from '../utils/project-config.js';
+import { outputRoot, projectResolverOptions, resolveProjectPath } from '../utils/project-config.js';
 import { trackSkillSources } from '../utils/skill-sources.js';
 import { getEffectiveEntryPaths } from '../utils/build-profile.js';
 
@@ -68,7 +69,7 @@ function printValidationErrors(errors: ValidationResult['errors']): void {
 
   console.log(`Errors (${errors.length}):`);
   for (const err of errors) {
-    ConsoleOutput.error(err.message);
+    ConsoleOutput.error(messageWithCode(err));
     if (err.location) {
       ConsoleOutput.muted(`at ${err.location.file}:${err.location.line}:${err.location.column}`);
     }
@@ -418,8 +419,8 @@ export async function validateCommand(options: ValidateOptions): Promise<void> {
 
     const entryPaths =
       options.files && options.files.length > 0
-        ? options.files.map((file) => resolve(file))
-        : [resolve(config.input?.entry ?? './.promptscript/project.prs')];
+        ? options.files.map((file) => resolveProjectPath(root, file))
+        : [resolveProjectPath(root, config.input?.entry ?? './.promptscript/project.prs')];
 
     for (const entryPath of entryPaths) {
       if (!existsSync(entryPath)) {
@@ -489,7 +490,7 @@ function handleValidationError(
     outputJsonResult(createValidateReport(false, [entry], [], resolverWarnings));
   } else {
     spinner.fail('Error');
-    ConsoleOutput.error(error.message);
+    ConsoleOutput.error(messageWithCode(error));
     printResolverWarnings(resolverWarnings);
   }
   process.exitCode = 1;
@@ -531,20 +532,25 @@ function fileResolvers(
   return (path) => (entries.has(realPath(path)) ? [entryResolver, fileResolver] : [fileResolver]);
 }
 
-/** The resolved program of a file, or the parsed one when no resolver gives one. */
+/**
+ * The resolved program of a file, or the parsed one when no resolver gives one. `unread` says
+ * why a part of the imports of the file was not read.
+ */
 async function resolveForFix(
   path: string,
   resolvers: Resolver[],
   parsed: Program,
   logger: Logger
-): Promise<Program> {
+): Promise<{ ast: Program; unread?: Error }> {
   let ast = parsed;
   let failure: Error | undefined;
+  let unread: Error | undefined;
   for (const resolver of resolvers) {
     if (ast !== parsed) break;
     try {
       const resolved = await resolver.resolve(path);
       ast = resolved.ast ?? ast;
+      unread = resolved.errors[0];
     } catch (error) {
       // Preserve direct fixes when unrelated imports cannot be resolved.
       failure ??= error as Error;
@@ -557,7 +563,7 @@ async function resolveForFix(
     const where = file ? ` (${relative(process.cwd(), file)})` : '';
     logger.warn?.(`The universal directory was not read: ${failure.message}${where}`);
   }
-  return ast;
+  return { ast, unread: unread ?? (ast === parsed ? failure : undefined) };
 }
 
 /**
@@ -566,7 +572,7 @@ async function resolveForFix(
 async function runFix(requestedFiles?: string[]): Promise<void> {
   const files =
     requestedFiles && requestedFiles.length > 0
-      ? requestedFiles.map((file) => resolve(file))
+      ? requestedFiles.map((file) => resolveProjectPath(process.cwd(), file))
       : discoverPrsFiles('.promptscript');
   let fixedCount = 0;
   let skippedCount = 0;
@@ -614,7 +620,12 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
     }
 
     const path = resolve(filePath);
-    const ast = await resolveForFix(path, resolverFor(path), parseResult.ast, collected.logger);
+    const { ast, unread } = await resolveForFix(
+      path,
+      resolverFor(path),
+      parseResult.ast,
+      collected.logger
+    );
 
     let minRequired = '1.0.0';
     for (const block of ast.blocks) {
@@ -654,6 +665,9 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
       writeFileSync(filePath, fixed, 'utf-8');
       console.log(`Fixed: ${filePath} syntax "${declaredVersion}" \u2192 "${minRequired}"`);
       fixedCount++;
+    } else if (unread) {
+      ConsoleOutput.warning(`Skipped: ${filePath} could not be checked: ${unread.message}`);
+      skippedCount++;
     }
   }
 

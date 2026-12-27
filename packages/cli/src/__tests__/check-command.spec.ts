@@ -696,7 +696,7 @@ describe('commands/check', () => {
       expect(process.exitCode).toBe(1);
       const printed = vi.mocked(console.error).mock.calls.map(([line]) => String(line));
       expect(printed.join('\n')).toMatch(
-        /Project resolution.*: Bad extension\n +at \/project\/a\.prs:3:1/
+        /Project resolution.*: PS2000: Bad extension\n +at \/project\/a\.prs:3:1/
       );
     });
 

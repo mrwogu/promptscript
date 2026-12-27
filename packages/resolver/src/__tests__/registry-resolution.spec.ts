@@ -1120,7 +1120,7 @@ describe('Resolver — registry marker handling', () => {
 
   it.each([
     ['a .prs file with a diagnostic', '@standards { loc: { line: 1 } }', 'reserved'],
-    ['a broken .prs file', 'not valid {{{', 'Expecting'],
+    ['a broken .prs file', 'not valid {{{', 'Expected'],
   ])('reports %s to every entry that imports it from the cache', async (name, body, message) => {
     // Arrange
     const tempDir = join(testCacheDir, `project-cached-${name.length}`);
