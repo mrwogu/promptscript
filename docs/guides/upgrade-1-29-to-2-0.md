@@ -188,8 +188,10 @@ Other changes in the output:
 - `timeoutMs` of a server is now `timeout` in `.mcp.json`, `.factory/mcp.json`
   and the Gemini CLI and Qwen Code files. It is `timeoutSeconds` for Antigravity
   and `timeout` in seconds for Roo Code. Claude Code gets no value below 1000.
-  These files are replaced as a whole. `prs compile` asks before it overwrites
-  them, and without a terminal it needs `--force`. Copy your own keys first.
+  These files are replaced as a whole, so copy your own keys first. A file which
+  the generated files manifest lists and you did not change is replaced without
+  a question. For any other file with different content `prs compile` asks first,
+  and without a terminal it needs `--force`.
 
 ## A Seal Holds for a Local Skill
 
