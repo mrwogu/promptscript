@@ -13,7 +13,7 @@ const BEAT_MS = 1000;
 const MISSED_BEATS_MS = 3 * BEAT_MS;
 /** How many timeouts one run can hold a lock. Its Git commands end long before, so it hangs. */
 const MAX_TIMEOUTS = 10;
-/** Windows refuses to open a file for a moment while another run deletes it. */
+/** Windows refuses a file for a moment while another run deletes it, or a program reads it. */
 const MAX_REFUSALS = 20;
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 
@@ -72,7 +72,8 @@ async function retryRefused<T>(run: () => Promise<T>): Promise<T> {
     try {
       return await run();
     } catch (error) {
-      if (errorCode(error) !== 'EPERM' || refusals === MAX_REFUSALS) throw error;
+      const isRefused = ['EPERM', 'EBUSY'].includes(errorCode(error) ?? '');
+      if (!isRefused || refusals === MAX_REFUSALS) throw error;
       await delay(RETRY_MS);
     }
   }
@@ -167,9 +168,11 @@ async function removeDeadLock(file: string, state: string): Promise<void> {
   const claim = `${file}-${createHash('sha256').update(state).digest('hex').slice(0, 8)}`;
   if (await createExclusive(claim, randomUUID())) {
     try {
-      if ((await readLock(file))?.state === state) await rm(file);
+      await retryRefused(async () => {
+        if ((await readLock(file))?.state === state) await rm(file);
+      });
     } finally {
-      await rm(claim, { force: true });
+      await retryRefused(() => rm(claim, { force: true }));
     }
     return;
   }

@@ -17,7 +17,12 @@ import { folderKey, LOCK_PREFIX } from '../checkout-swap.js';
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
-  return { ...actual, readFile: vi.fn(actual.readFile), open: vi.fn(actual.open) };
+  return {
+    ...actual,
+    readFile: vi.fn(actual.readFile),
+    open: vi.fn(actual.open),
+    rm: vi.fn(actual.rm),
+  };
 });
 
 vi.mock('node:fs', async (importOriginal) => {
@@ -200,11 +205,13 @@ describe('the lock of a checkout', { timeout: 30_000 }, () => {
   });
 
   it.each([
-    ['read', readFile],
-    ['made', open],
-  ])('is tried again when it cannot be %s for a moment', async (_name, refused) => {
+    ['read', readFile, 'EPERM'],
+    ['read', readFile, 'EBUSY'],
+    ['made', open, 'EPERM'],
+    ['removed', rm, 'EBUSY'],
+  ])('is tried again when it cannot be %s for a moment', async (_name, refused, code) => {
     await leaveLock(deadPid());
-    const error = Object.assign(new Error('EPERM'), { code: 'EPERM' });
+    const error = Object.assign(new Error(code), { code });
     vi.mocked<(...args: never[]) => Promise<unknown>>(refused).mockRejectedValueOnce(error);
 
     expect(await countTogether(2, TIMEOUT)).toBe(1);
