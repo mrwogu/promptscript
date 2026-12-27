@@ -559,14 +559,10 @@ async function recordWrittenFiles(options: ManifestSyncOptions): Promise<void> {
     await withManifestLock(outputRoot, async () => {
       const previous = await readRecords(outputRoot, outputs, scope);
       const generated = inPlace.flat();
-      const files = await buildGeneratedManifest(
-        previous,
-        generated,
-        outputRoot,
-        none,
-        [],
-        options
-      );
+      const files = await buildGeneratedManifest(previous, generated, outputRoot, none, [], {
+        ...options,
+        settled: new Set(generated.map(({ path }) => resolve(outputRoot, path))),
+      });
       await writeManifest(files, previous, options);
     });
   } catch {
@@ -650,7 +646,8 @@ async function applyManifest(
     outputRoot,
     covered,
     kept,
-    options
+    // A dry run wrote nothing, so the disk still has the old content
+    dryRun ? options : { ...options, settled: options.written }
   );
   drift.push(...(await writeManifest(files, previous, options)));
   return { drift, incomplete: removal.unresolvedSelfInvocation === true };

@@ -776,6 +776,11 @@ export interface SkillRunFacts {
    * write and that was not listed before stays out.
    */
   readonly written?: ReadonlySet<string>;
+  /**
+   * Absolute paths of the files which held the planned content when the run was done with
+   * them. A later change is an edit, so they are not hashed from the disk.
+   */
+  readonly settled?: ReadonlySet<string>;
   /** Absolute paths of the skill files that had a marker before this run */
   readonly markedBefore?: ReadonlySet<string>;
   /** Absolute paths of the files that keep their own line endings in this run */
@@ -784,7 +789,7 @@ export interface SkillRunFacts {
 
 /**
  * Build the next manifest: entries of other builds and targets stay, entries
- * of this run are the files it generated, hashed as they are on disk now, and
+ * of this run are the files it generated, hashed as the run left them, and
  * stale files that were edited stay listed until someone deletes them.
  *
  * @param previous - Previous manifest
@@ -802,7 +807,7 @@ export async function buildGeneratedManifest(
   keptStale: readonly string[],
   facts: SkillRunFacts = {}
 ): Promise<Record<string, GeneratedManifestEntry>> {
-  const { displacedSkills, sources, written, markedBefore, ownLineEndings } = facts;
+  const { displacedSkills, sources, written, settled, markedBefore, ownLineEndings } = facts;
   const files: Record<string, GeneratedManifestEntry> = {};
   const kept = new Set(keptStale);
   for (const [path, entry] of Object.entries(previous?.files ?? {})) {
@@ -812,9 +817,12 @@ export async function buildGeneratedManifest(
     (output) => isManifestTracked(output) && output.path !== GENERATED_MANIFEST_FILE
   );
   const hashes = await Promise.all(
-    tracked.map((output) =>
-      hashFileOnDisk(resolve(outputRoot, output.path), previous?.files[output.path]?.sha256)
-    )
+    tracked.map(async (output) => {
+      const file = resolve(outputRoot, output.path);
+      const last = previous?.files[output.path]?.sha256;
+      if (settled?.has(file) && (await isFileOnDisk(file))) return hashText(output.content, last);
+      return hashFileOnDisk(file, last);
+    })
   );
   const skillFiles = tracked.map(({ path }) => path).filter((path) => path.endsWith('/SKILL.md'));
   const marked = new Set<string>();
@@ -935,7 +943,11 @@ async function skillOriginRule(
 async function hashFileOnDisk(path: string, expected?: string): Promise<string | undefined> {
   const stat = await lstat(path).catch(() => undefined);
   if (!stat?.isFile()) return undefined;
-  const content = await readFile(path);
+  return hashText(await readFile(path), expected);
+}
+
+/** Hash of the content, or the expected one when only CRLF line endings differ. */
+function hashText(content: string | Buffer, expected?: string): string {
   if (expected !== undefined && isSameText(content, expected)) return expected;
   return hashContent(content);
 }

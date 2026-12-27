@@ -470,6 +470,33 @@ describe('a compile which fails after its first files', () => {
     expect(await read('.mcp.json')).toContain('third');
   });
 
+  it.each([
+    ['fails', 1],
+    ['ends', undefined],
+  ])('does not take an edit for its own content when it %s', async (_, code) => {
+    await createProject(['claude']);
+    expect(await compile()).toBeUndefined();
+    if (code === 1) {
+      await rm('CLAUDE.md');
+      await mkdir('CLAUDE.md');
+    }
+    await write('.promptscript/project.prs', source('one', 'second'));
+    let running: Promise<unknown> | undefined;
+
+    await withManifestLock(process.cwd(), async () => {
+      running = compile({ force: true });
+      await vi.waitFor(async () => expect(await read('.mcp.json')).toContain('second'), 10_000);
+      await write('.mcp.json', '{ "mine": true }\n');
+    });
+
+    expect(await running).toBe(code);
+    await rm('CLAUDE.md', { recursive: true });
+    await write('.promptscript/project.prs', source('one', 'third'));
+    expect(await compile()).toBe(1);
+    expect(errors()).toContain('.mcp.json (changed after its record');
+    expect(await read('.mcp.json')).toBe('{ "mine": true }\n');
+  });
+
   it('shows the first error when the manifest cannot be written either', async () => {
     await createProject(['claude']);
     await write('CLAUDE.md/keep', '');
