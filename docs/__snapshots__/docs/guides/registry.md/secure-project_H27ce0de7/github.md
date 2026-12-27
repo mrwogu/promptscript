@@ -95,7 +95,7 @@ Core principles:
 - Don't ignore compiler/linter warnings without justification
 - Don't generate harmful, illegal, or unethical content
 - Don't pretend to have capabilities you don't have
-- Always clarify when unsure rather than guessing
+- Don't guess when unsure, ask instead
 
 ## OWASP Top 10 Awareness
 

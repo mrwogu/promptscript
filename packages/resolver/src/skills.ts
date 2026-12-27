@@ -72,7 +72,12 @@ import {
   slicePart,
 } from './skill-frontmatter-fill.js';
 import { bodyLoc, makeObjectContent } from './ast-factory.js';
-import { hasGitSegment, isRepositoryTarget, mayReadPath } from './repository-files.js';
+import {
+  cacheFilesIn,
+  hasGitSegment,
+  isRepositoryTarget,
+  mayReadPath,
+} from './repository-files.js';
 import {
   appendedContent,
   hasReplacedContent,
@@ -1833,7 +1838,10 @@ export async function discoverSkillResources(
 
   // Resolve the real path of the skill directory to compare against
   const realSkillDir = await realpath(skillDir);
-  const excludedResourcePaths = new Set(excludedPaths.map((path) => resolve(path)));
+  const excludedResourcePaths = new Set([
+    ...excludedPaths.map((path) => resolve(path)),
+    ...cacheFilesIn(resolve(skillDir)),
+  ]);
 
   for (const entry of entries) {
     // Enforce aggregate count limit
@@ -4063,7 +4071,11 @@ async function placeOfSkillFile(
   // A skill already read from a SKILL.md (for example by an inherited
   // project) is read again from that file, so this project's arguments
   // and shared files apply. The registry does not outrank it.
-  const other = nativeSkillFile(skill) ?? registryCandidate;
+  const native = nativeSkillFile(skill);
+  // Nor does it outrank another file which the project imports.
+  const imported = recordedFile(skill);
+  if (!native && imported && imported.path !== registryCandidate) return undefined;
+  const other = native ?? registryCandidate;
   // The copy is the last source left, unless the file writes the skill itself.
   const copy = isUnwritten(skill) ? pass.folders.copies.get(skillName) : undefined;
   return place(copy && !(await fileExists(other)) ? copy : other, false);

@@ -90,15 +90,16 @@ export const Identifier = createToken({
 
 /**
  * URL-style path for Go-style direct imports.
- * Matches: domain.tld/org/repo/path[@version]
+ * Matches: host.domain.tld/org/repo/path[@version]
  * Domain detection: first segment must contain a dot.
  *
  * @internal
  */
 export const UrlPath = createToken({
   name: 'UrlPath',
+  // The lookbehind stops a new try after each label, which is slow on a long "a.a.a."
   pattern: new RegExp(
-    String.raw`[a-zA-Z][a-zA-Z0-9-]*\.[a-zA-Z]{2,}\/[a-zA-Z0-9_./-]+${AT_SUFFIX}`
+    String.raw`(?<![a-zA-Z0-9-]\.[a-zA-Z0-9-]*)[a-zA-Z][a-zA-Z0-9-]*(?:\.[a-zA-Z0-9-]+)*\.[a-zA-Z]{2,}\/[a-zA-Z0-9_./-]+${AT_SUFFIX}`
   ),
   longer_alt: Identifier,
 });

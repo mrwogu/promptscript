@@ -3,7 +3,8 @@ import { act, renderHook } from '@testing-library/react';
 import { useFileActions } from '../hooks/useFileActions';
 import { useLocalFiles } from '../hooks/useLocalFiles';
 import { selectIsUnsaved, usePlaygroundStore } from '../store';
-import { mayReplaceFiles } from '../utils/unsent';
+import { mayReplaceFiles, openForeignFiles } from '../utils/foreign-files';
+import { keepUnsaved, useKeptStore } from '../utils/unsaved-copy';
 
 const initial = usePlaygroundStore.getState();
 const onFileEvent = vi.fn();
@@ -88,6 +89,11 @@ async function connect(host = '127.0.0.1:1001') {
       });
       await settle();
     },
+    /** The server is gone for good. The files stay as they are, unlike after Disconnect. */
+    async lose() {
+      hook.rerender({ server: null });
+      await settle();
+    },
     async run(action: (actions: typeof hook.result.current) => unknown) {
       act(() => void action(hook.result.current));
       await settle();
@@ -107,6 +113,8 @@ describe('file changes which overlap', () => {
     held = [];
     holdReads = false;
     usePlaygroundStore.setState(initial, true);
+    localStorage.clear();
+    useKeptStore.setState({ kept: [], project: undefined, unstored: false });
     vi.spyOn(globalThis, 'fetch').mockImplementation(fakeFetch);
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(window, 'confirm').mockReturnValue(true);
@@ -219,10 +227,14 @@ describe('file changes which overlap', () => {
       await page.run((actions) => actions.saveFile('a.prs', 'second'));
 
       await finish('1001 PUT a.prs');
-      await finish('1001 PUT a.prs');
 
+      // The page was loaded before the first text was on the disk
+      expect(waiting()).toEqual([]);
+      expect(store().conflicts).toEqual({ 'a.prs': 'first' });
+      act(() => store().resolveConflict('a.prs', 'mine'));
+      await page.run((actions) => actions.saveFile('a.prs', 'second'));
+      await finish('1001 PUT a.prs');
       expect(disks['1001']!['a.prs']).toBe('second');
-      expect(store().saved?.['a.prs']).toBe('second');
     });
 
     it('ignores a file which was read for an event of the one before', async () => {
@@ -241,6 +253,7 @@ describe('file changes which overlap', () => {
   });
 
   describe('after Disconnect', () => {
+    const keptTexts = () => useKeptStore.getState().kept.map((kept) => kept.content);
     const isUnsaved = (path: string) => selectIsUnsaved(path)(store());
 
     async function leaveWithSaves() {
@@ -281,16 +294,28 @@ describe('file changes which overlap', () => {
       );
     });
 
-    it('asks before such a text leaves the page', async () => {
-      expect(mayReplaceFiles()).toBe(true);
+    it('keeps such a text in the browser until it is on the disk', async () => {
       await leaveWithSaves();
+
+      expect(mayReplaceFiles()).toBe(true);
+
       expect(window.confirm).not.toHaveBeenCalled();
+      expect(keptTexts()).toEqual(['second']);
+      await finish('1001 PUT a.prs');
+      await finish('1001 PUT a.prs');
+      expect(keptTexts()).toEqual([]);
+    });
+
+    it('asks before such a text leaves the page when the browser cannot keep it', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new Error('full');
+      });
+      await leaveWithSaves();
       vi.mocked(window.confirm).mockReturnValue(false);
 
       expect(mayReplaceFiles()).toBe(false);
 
-      const question = vi.mocked(window.confirm).mock.lastCall![0];
-      expect(question).toContain('Not saved on the disk of 127.0.0.1:1001: a.prs.');
       vi.mocked(window.confirm).mockClear();
       await finish('1001 PUT a.prs');
       await finish('1001 PUT a.prs');
@@ -309,6 +334,7 @@ describe('file changes which overlap', () => {
       expect(disks['1001']).toEqual({ 'b.prs': 'two', 'c.prs': 'one' });
       expect(paths()).toEqual(['c.prs', 'b.prs']);
       expect(errors()).toBe('');
+      expect(keptTexts()).toEqual([]);
     });
 
     it.each([
@@ -359,9 +385,7 @@ describe('file changes which overlap', () => {
       void actions.saveFile('b.prs', 'first');
       void actions.saveFile('b.prs', 'second');
     });
-    const { saved } = store();
-    await page.switchTo(null);
-    act(() => store().setSaved(saved));
+    await page.lose();
 
     for (const request of held.splice(0)) await request.finish(500, 'Broken');
     await finish('1001 PUT b.prs');
@@ -483,7 +507,141 @@ describe('file changes which overlap', () => {
 
     expect(waiting()).toEqual([]);
     expect(disks['1001']!['a.prs']).toBe('one');
-    expect(errors()).toContain('Could not save a.prs. The request failed: File already exists.');
+    expect(errors()).toContain('Could not save a.prs. It changed on the disk.');
+    expect(store().conflicts).toEqual({ 'a.prs': 'one' });
+    act(() => store().resolveConflict('a.prs', 'mine'));
+    await page.run((actions) => actions.saveFile('a.prs', 'typed'));
+    await finish('1001 PUT a.prs');
+    expect(disks['1001']!['a.prs']).toBe('typed');
+    // The renamed file has lost its place, so it becomes a file of its own
+    await page.run((actions) => actions.saveFile('c.prs', 'one'));
+    await finish('1001 PUT c.prs');
+    expect(disks['1001']).toEqual({ 'a.prs': 'typed', 'b.prs': 'two', 'c.prs': 'one' });
+  });
+
+  describe('with a version of the disk which the user has not seen', () => {
+    it.each(['save', 'rename', 'delete'])(
+      'does not replace it with a %s which runs after Disconnect',
+      async (action) => {
+        const page = await connect();
+        type('a.prs', 'typed');
+        holdReads = true;
+        await page.run((actions) => {
+          if (action === 'rename') return actions.renameFile('a.prs', 'c.prs');
+          if (action === 'delete') return actions.deleteFile('a.prs');
+          return actions.saveFile('a.prs', 'typed');
+        });
+        act(() => keepUnsaved());
+        await page.switchTo(null);
+        disks['1001']!['a.prs'] = 'theirs';
+
+        await finish('1001 GET a.prs');
+
+        expect(waiting()).toEqual([]);
+        expect(disks['1001']).toEqual({ 'a.prs': 'theirs', 'b.prs': 'two' });
+        expect(text('a.prs')).toBe('typed');
+        expect(store().conflicts).toEqual({});
+        expect(errors()).toContain(`Could not ${action} a.prs. The file changed on the disk.`);
+      }
+    );
+
+    it('loses no text when the old name of a failed rename is free again', async () => {
+      const page = await connect();
+      await page.run((actions) => actions.renameFile('a.prs', 'c.prs'));
+      await page.run((actions) => actions.createFile('a.prs', 'new'));
+      await finish('1001 POST c.prs', 500, 'Broken');
+      await finish('1001 POST a.prs');
+      await page.run((actions) => actions.deleteFile('a.prs'));
+      expect(paths()).toEqual(['c.prs', 'b.prs']);
+
+      // The save goes to the name on the disk, and its event adds no second file
+      type('c.prs', 'typed');
+      await page.run((actions) => actions.saveFile('c.prs', 'typed'));
+      await finish('1001 PUT a.prs');
+      await report('changed', 'a.prs');
+      expect(paths()).toEqual(['c.prs', 'b.prs']);
+
+      // Another program writes the old name, so these are two files now
+      disks['1001']!['a.prs'] = 'theirs';
+      type('c.prs', 'more');
+      await page.run((actions) => actions.saveFile('c.prs', 'more'));
+      await finish('1001 PUT c.prs');
+
+      expect(disks['1001']).toEqual({ 'a.prs': 'theirs', 'b.prs': 'two', 'c.prs': 'more' });
+      expect(text('a.prs')).toBe('theirs');
+      expect(errors()).not.toContain('Could not save');
+    });
+
+    it('shows the old name as its own file when the event for it comes first', async () => {
+      const page = await connect();
+      await page.run((actions) => actions.renameFile('a.prs', 'c.prs'));
+      await page.run((actions) => actions.createFile('a.prs', 'new'));
+      await finish('1001 POST c.prs', 500, 'Broken');
+      await finish('1001 POST a.prs');
+      await page.run((actions) => actions.deleteFile('a.prs'));
+
+      disks['1001']!['a.prs'] = 'theirs';
+      await report('changed', 'a.prs');
+
+      expect(text('a.prs')).toBe('theirs');
+      expect(text('c.prs')).toBe('one');
+      await page.run((actions) => actions.saveFile('c.prs', 'one'));
+      await finish('1001 PUT c.prs');
+      expect(disks['1001']!['a.prs']).toBe('theirs');
+    });
+
+    it('leaves the question to a rename which waits', async () => {
+      const page = await connect();
+      type('a.prs', 'typed');
+      await page.run((actions) => {
+        void actions.saveFile('a.prs', 'typed');
+        disks['1001']!['a.prs'] = 'theirs';
+        actions.renameFile('a.prs', 'c.prs');
+      });
+
+      expect(waiting()).toEqual([]);
+      expect(paths()).toEqual(['a.prs', 'b.prs']);
+      expect(store().conflicts).toEqual({ 'a.prs': 'theirs' });
+      expect(disks['1001']).toEqual({ 'a.prs': 'theirs', 'b.prs': 'two' });
+    });
+  });
+
+  it('finishes a save when an example is opened, and does not count it as seen', async () => {
+    const page = await connect();
+    await page.run((actions) => {
+      void actions.saveFile('a.prs', 'first');
+      void actions.saveFile('a.prs', 'second');
+    });
+    act(() => {
+      openForeignFiles(() => store().setFiles([{ path: 'a.prs', content: 'example' }]));
+    });
+
+    await finish('1001 PUT a.prs');
+    await finish('1001 PUT a.prs');
+    expect(disks['1001']!['a.prs']).toBe('second');
+    expect(errors()).toBe('');
+
+    await page.run((actions) => actions.saveFile('a.prs', 'example'));
+    expect(waiting()).toEqual([]);
+    expect(store().conflicts).toEqual({ 'a.prs': 'second' });
+  });
+
+  it('goes on with the same files when a lost connection comes back', async () => {
+    const page = await connect();
+    await page.run((actions) => actions.renameFile('a.prs', 'c.prs'));
+    type('c.prs', 'typed');
+    await page.lose();
+    await page.switchTo('127.0.0.1:1001');
+    await page.run((actions) => actions.saveFile('c.prs', 'typed'));
+
+    await finish('1001 POST c.prs');
+    await finish('1001 DELETE a.prs');
+    await finish('1001 PUT c.prs');
+
+    expect(disks['1001']).toEqual({ 'b.prs': 'two', 'c.prs': 'typed' });
+    expect(paths()).toEqual(['c.prs', 'b.prs']);
+    expect(store().conflicts).toEqual({});
+    expect(errors()).toBe('');
   });
 
   it('saves one after another, so the last text is the saved one', async () => {
@@ -658,10 +816,7 @@ describe('file changes which overlap', () => {
         await page.run((actions) => actions.deleteFile('a.prs'));
         await finish('1001 DELETE a.prs');
       }
-      // The files stay as they are, unlike after Disconnect
-      const { saved } = store();
-      await page.switchTo(null);
-      act(() => store().setSaved(saved));
+      await page.lose();
 
       await page.run((actions) => {
         if (action === 'create') return actions.createFile('a2.prs', 'new');
@@ -693,9 +848,7 @@ describe('file changes which overlap', () => {
 
   it('takes a delete back without a message after a lost connection', async () => {
     const page = await connect();
-    const { saved } = store();
-    await page.switchTo(null);
-    act(() => store().setSaved(saved));
+    await page.lose();
 
     await page.run((actions) => actions.deleteFile('a.prs'));
     await page.run((actions) => actions.restoreFile());
