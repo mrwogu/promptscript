@@ -339,20 +339,42 @@ describe('compile with the default output settings', () => {
       expect(errors()).toContain(KEPT);
     });
 
-    it('does not count a file which compile removes for its marker', async () => {
+    it.each([
+      ['stays when edited', (text: string): string => `${text}# mine\n`],
+      ['goes after a checkout with CRLF', (text: string): string => text.replaceAll('\n', '\r\n')],
+    ])('says what compile does with a marked file, which %s', async (result, change) => {
       const agents = '@agents { a: { description: "Agent" content: """Text.""" } }\n';
       await createProject(['codex:\n      version: full']);
       await write('.promptscript/project.prs', source('one') + agents);
       expect(await compile()).toBeUndefined();
       const file = '.codex/agents/a.toml';
-      await write(file, `${await read(file)}# mine\n`);
+      await write(file, change(await read(file)));
       await write('.promptscript/project.prs', source('one'));
+      const stays = result === 'stays when edited';
 
+      expect((await shownDiff()).includes(`${file} (removed)`)).toBe(!stays);
       expect(await compile({ check: true })).toBe(1);
 
-      expect(errors()).toContain(RUN);
-      expect(errors()).not.toContain('stale file(s) kept');
+      expect(errors()).toContain(stays ? KEPT : RUN);
+      expect(errors()).not.toContain(stays ? RUN : 'stale file(s) kept');
       expect(await compile()).toBeUndefined();
+      expect(existsSync(file)).toBe(stays);
+    });
+
+    it('removes a marked file without a record, also an edited one', async () => {
+      const agents = '@agents { a: { description: "Agent" content: """Text.""" } }\n';
+      await createProject(['codex:\n      version: full'], 'output:\n  manifest: false\n');
+      await write('.promptscript/project.prs', source('one') + agents);
+      expect(await compile()).toBeUndefined();
+      const file = '.codex/agents/a.toml';
+      await write(file, `${await read(file)}# mine\n`);
+      // Left from earlier settings, so its hash says nothing
+      await write(MANIFEST, JSON.stringify({ version: 1, files: { [file]: { sha256: 'x' } } }));
+      await write('.promptscript/project.prs', source('one'));
+
+      expect(await shownDiff()).toContain(`${file} (removed)`);
+      expect(await compile()).toBeUndefined();
+
       expect(existsSync(file)).toBe(false);
     });
   });

@@ -58,7 +58,7 @@ import {
   findStaleManifestFiles,
   GENERATED_MANIFEST_FILE,
   readRecords,
-  foreignFiles,
+  cleanupRecords,
   renderGeneratedManifest,
   type GeneratedManifest,
   type ManifestScope,
@@ -694,7 +694,7 @@ function reportCheck(
   { conflicts, unprovable }: WriteResult
 ): boolean {
   const outdated = new Set(drift);
-  // The cleanup of a managed directory removes a file with a marker, also an edited one
+  // The cleanup of a managed directory removes a file which differs only in CRLF line endings
   const kept = keptFiles.filter((path) => !outdated.has(path));
   if (outdated.size === 0 && kept.length === 0) {
     ConsoleOutput.success('Generated files are up to date');
@@ -1724,16 +1724,13 @@ async function compileCommandWithResult(
     } else {
       const plannedOutputMap = new Map(finalized.outputs);
       // Read again, another config or build can have ended since this run started
-      const foreign = foreignFiles(
-        await readRecords(effectiveOptions.output, effectiveOutputs, scope),
-        scope
-      );
+      const records = await readRecords(effectiveOptions.output, effectiveOutputs, scope);
       const cleanupResult = await cleanupManagedOutputs(plannedOutputMap, {
         outputRoot: effectiveOptions.output,
         dryRun: effectiveOptions.dryRun,
         omittedDirectories: result.outputPlan?.omittedManagedDirectories,
         recorded: previousManifest?.files,
-        ...foreign,
+        ...cleanupRecords(records, scope, useManifest),
         header: config.output?.header,
       });
       drift.push(...cleanupResult.removed, ...(cleanupResult.rewritten ?? []));
@@ -1747,7 +1744,8 @@ async function compileCommandWithResult(
       // The manifest sync below warns about the files which it lists for this config and build
       const unlisted = (cleanupResult.edited ?? []).filter((path) => {
         const key = relative(resolve(effectiveOptions.output), path).replaceAll('\\', '/');
-        return !previousManifest?.files[key] || foreign.recordedGone[key] !== undefined;
+        const entry = records?.files[key];
+        return !entry || entry.isGone;
       });
       for (const editedPath of unlisted) {
         ConsoleOutput.warning(

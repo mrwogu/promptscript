@@ -217,7 +217,7 @@ async function findNames(directory: string, name: string): Promise<string[]> {
 
 /**
  * Nobody compiles a config or build which is gone, so this run takes over the records of the
- * files which it writes. The other ones are marked, see {@link foreignFiles}. Only the
+ * files which it writes. The other ones are marked, see {@link cleanupRecords}. Only the
  * own config is known here, so a build of another one counts as there while its config is.
  */
 function withoutGoneOwners(
@@ -424,26 +424,33 @@ function coversTarget({ target }: GeneratedManifestEntry, { targets }: ManifestS
   return targets === undefined || (target !== undefined && targets.has(target));
 }
 
-/** Files of other owners, by the manifest, for the cleanup of managed directories. */
-export interface ForeignFiles {
+/** What the manifest tells the cleanup of managed directories. */
+export interface CleanupRecords {
   /** Files of another project, build or target, which stay */
   recordedElsewhere: string[];
-  /** Files of a project or build which is gone, with their hash. They stay when edited. */
-  recordedGone: Record<string, string>;
+  /** Hashes of the other files, by path. They stay when edited. */
+  recordedHashes: Record<string, string>;
 }
 
-/** Files which the manifest records for another project, build or target. */
-export function foreignFiles(
+/**
+ * Split the records for the cleanup of managed directories. A project which does not keep
+ * the manifest can have an old one, whose hashes say nothing about its own files.
+ */
+export function cleanupRecords(
   manifest: GeneratedManifest | undefined,
-  scope: ManifestScope
-): ForeignFiles {
-  const foreign: ForeignFiles = { recordedElsewhere: [], recordedGone: {} };
+  scope: ManifestScope,
+  keepsManifest = false
+): CleanupRecords {
+  const records: CleanupRecords = { recordedElsewhere: [], recordedHashes: {} };
   for (const [path, entry] of Object.entries(manifest?.files ?? {})) {
-    if (isInScope(entry, scope)) continue;
-    if (entry.isGone && coversTarget(entry, scope)) foreign.recordedGone[path] = entry.sha256;
-    else foreign.recordedElsewhere.push(path);
+    const isOwn = isInScope(entry, scope);
+    if (!isOwn && !(entry.isGone && coversTarget(entry, scope))) {
+      records.recordedElsewhere.push(path);
+    } else if (!isOwn || keepsManifest) {
+      records.recordedHashes[path] = entry.sha256;
+    }
   }
-  return foreign;
+  return records;
 }
 
 /**

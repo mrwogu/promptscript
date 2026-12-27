@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   buildGeneratedManifest,
+  cleanupRecords,
   findStaleManifestFiles,
-  foreignFiles,
   GENERATED_MANIFEST_FILE,
   hashContent,
   isInScope,
@@ -136,13 +136,19 @@ describe('generated files manifest', () => {
       'gone-target.md': { sha256: 'y', target: 'factory', project: 'c.yaml', isGone: true },
     };
 
-    const foreign = foreignFiles({ version: 1, files }, { targets: new Set(['claude']) });
+    const manifest: GeneratedManifest = { version: 1, files };
+    const scope = { targets: new Set(['claude']) };
+    const recordedElsewhere = ['target.md', 'build.md', 'project.md', 'gone-target.md'];
 
-    expect(foreign).toEqual({
-      recordedElsewhere: ['target.md', 'build.md', 'project.md', 'gone-target.md'],
-      recordedGone: { 'gone.md': 'y' },
+    expect(cleanupRecords(manifest, scope, true)).toEqual({
+      recordedElsewhere,
+      recordedHashes: { 'own.md': 'x', 'gone.md': 'y' },
     });
-    expect(foreignFiles(undefined, {})).toEqual({ recordedElsewhere: [], recordedGone: {} });
+    expect(cleanupRecords(manifest, scope)).toEqual({
+      recordedElsewhere,
+      recordedHashes: { 'gone.md': 'y' },
+    });
+    expect(cleanupRecords(undefined, {})).toEqual({ recordedElsewhere: [], recordedHashes: {} });
   });
 
   it('reads paths with a backslash as paths with a slash', async () => {
