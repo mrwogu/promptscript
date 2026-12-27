@@ -739,11 +739,11 @@ function recordReferenceSources(
   const removed = new Set(
     items.filter((item) => item.startsWith('!')).map((item) => normalizePath(item.slice(1)))
   );
-  const kept = before.filter((path) => !removed.has(normalizePath(path)));
+  const kept = new Set(before.filter((path) => !removed.has(normalizePath(path))));
   const listed = items.filter((item) => !item.startsWith('!'));
   if (listed.length === 0) return;
-  const paths = listed.filter((path) => !kept.includes(path));
-  const again = listed.filter((path) => kept.includes(path));
+  const paths = listed.filter((path) => !kept.has(path));
+  const again = listed.filter((path) => kept.has(path));
   const files = skillReferenceFiles({ ...skill, references: again }, '');
   const joined = [...files].filter(([, own]) => own.some((source) => source !== file));
   Object.assign(skill, recordAddedReferences(skill, paths));

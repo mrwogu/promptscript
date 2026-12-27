@@ -35,7 +35,7 @@ function valueOf(
   fields: readonly (FieldEntry | ObjectFieldNode)[],
   name: string
 ): ValueNode | undefined {
-  return fields.filter((field) => field.name === name).at(-1)?.value;
+  return [...fields].reverse().find((field) => field.name === name)?.value;
 }
 
 function itemPlaces(list: ValueNode | undefined): ItemPlaces {
@@ -69,7 +69,7 @@ function placedList(list: ValueNode, own: ItemPlaces, phases: readonly ItemPlace
   if (list.type !== 'ArrayValueNode') return list;
   const written = new Map<string, number>();
   const elements = list.elements.map((element): ArrayElementNode => {
-    const item = String(valueNodeToValue(element.value));
+    const item = textList([valueNodeToValue(element.value)]).join('');
     const count = written.get(item) ?? 0;
     written.set(item, count + 1);
     const added = count === 0 ? phases.flatMap((places) => places.get(item) ?? []) : [];
