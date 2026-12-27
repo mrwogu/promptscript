@@ -104,6 +104,7 @@ import type {
   MixedContent,
   Value,
   ExtendBlock,
+  InlineUseDeclaration,
   OverrideBlock,
   ParamArgument,
   ProvenanceEntry,
@@ -1195,19 +1196,12 @@ export class BrowserResolver {
 
           return this.resolveRef(pathRef, fromFile);
         },
-        resolveFile: async (subPath: string): Promise<Program> => {
+        resolveFile: async (subPath: string, use: InlineUseDeclaration): Promise<Program> => {
           const subResult = await this.resolve(subPath);
           if (subResult.sources.length > 0) {
             sources.push(...subResult.sources);
           }
-          const use = inlineUses.find(
-            ({ declaration }) => this.resolveRef(declaration.path, absPath) === subPath
-          )?.declaration;
-          errors.push(
-            ...(use
-              ? locateMissingImport(subResult.errors, use.path, subPath, use.loc)
-              : subResult.errors)
-          );
+          errors.push(...locateMissingImport(subResult.errors, use.path, subPath, use.loc));
           if (!subResult.ast) {
             throw new ResolveError(`Failed to resolve sub-skill: ${subPath}`);
           }
