@@ -58,6 +58,7 @@ import {
   findStaleManifestFiles,
   GENERATED_MANIFEST_FILE,
   readRecords,
+  recordedElsewhere,
   renderGeneratedManifest,
   type GeneratedManifest,
   type ManifestScope,
@@ -1663,6 +1664,11 @@ async function compileCommandWithResult(
         dryRun: effectiveOptions.dryRun,
         omittedDirectories: result.outputPlan?.omittedManagedDirectories,
         recorded: previousManifest?.files,
+        // Read again, another config or build can have ended since this run started
+        recordedElsewhere: recordedElsewhere(
+          await readRecords(effectiveOptions.output, effectiveOutputs, scope),
+          scope
+        ),
         header: config.output?.header,
       });
       drift.push(...cleanupResult.removed, ...(cleanupResult.rewritten ?? []));

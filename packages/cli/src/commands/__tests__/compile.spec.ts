@@ -598,6 +598,7 @@ describe('compile command - createCliLogger warn path', () => {
     expect(mockCleanupManagedOutputs).toHaveBeenCalledWith(expect.any(Map), {
       outputRoot: '/mock/project',
       dryRun: false,
+      recordedElsewhere: [],
     });
     expect(mockMuted).toHaveBeenCalledWith(`Removed obsolete generated file: ${obsoleteFile}`);
   });
@@ -614,6 +615,7 @@ describe('compile command - createCliLogger warn path', () => {
     expect(mockCleanupManagedOutputs).toHaveBeenCalledWith(expect.any(Map), {
       outputRoot: '/mock/project',
       dryRun: true,
+      recordedElsewhere: [],
     });
     expect(mockDryRun).toHaveBeenCalledWith(
       `Would remove obsolete generated file: ${obsoleteFile}`

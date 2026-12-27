@@ -12,6 +12,7 @@ import {
   isManifestTracked,
   isOwnedByManifest,
   readGeneratedManifest,
+  recordedElsewhere,
   renderGeneratedManifest,
   withPlannedCase,
   type GeneratedManifest,
@@ -122,6 +123,20 @@ describe('generated files manifest', () => {
     expect(isInScope(entry, { targets: new Set(['factory']) })).toBe(false);
     expect(isInScope(entry, { build: 'docs' })).toBe(false);
     expect(isInScope({ ...entry, build: 'docs' }, { build: 'docs' })).toBe(true);
+  });
+
+  it('names the files of other projects, builds and targets', () => {
+    const files = {
+      'own.md': { sha256: 'x', target: 'claude' },
+      'target.md': { sha256: 'x', target: 'factory' },
+      'build.md': { sha256: 'x', target: 'claude', build: 'docs' },
+      'project.md': { sha256: 'x', target: 'claude', project: 'b.yaml' },
+    };
+
+    const elsewhere = recordedElsewhere({ version: 1, files }, { targets: new Set(['claude']) });
+
+    expect(elsewhere).toEqual(['target.md', 'build.md', 'project.md']);
+    expect(recordedElsewhere(undefined, {})).toEqual([]);
   });
 
   it('splits stale files into unchanged and edited ones', async () => {

@@ -267,6 +267,8 @@ export interface ManagedOutputCleanupOptions {
   omittedDirectories?: readonly OmittedManagedDirectory[];
   /** Hashes of the generated files manifest, by path. A file without a header is known by them. */
   recorded?: Readonly<Record<string, { sha256: string }>>;
+  /** Files of another config, build or target in the same directory, by the manifest. They stay. */
+  recordedElsewhere?: readonly string[];
   /** The configured header, which older versions also wrote into JSON hook files */
   header?: string;
 }
@@ -302,6 +304,7 @@ export async function cleanupManagedOutputs(
   ]);
   const managedFiles = collectManagedFiles(outputs, outputRoot);
   const desiredFiles = collectDesiredFiles(outputs, outputRoot);
+  for (const path of options.recordedElsewhere ?? []) desiredFiles.add(resolve(outputRoot, path));
   const removed: string[] = [];
   const rewritten: string[] = [];
   const removedDirectories: string[] = [];

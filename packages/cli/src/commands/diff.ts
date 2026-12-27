@@ -460,6 +460,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         partial,
         keepsManifest,
         manifest,
+        scope,
         header: config.output?.header,
         overwrite: config.output?.overwrite,
         projectRoot,

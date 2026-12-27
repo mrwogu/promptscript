@@ -22,6 +22,8 @@ import { isSameOutput, stripMarkers } from './markers.js';
 import {
   createOwnershipCheck,
   type GeneratedManifest,
+  type ManifestScope,
+  recordedElsewhere,
   withoutReplacedSources,
   type ReadSources,
 } from './generated-manifest.js';
@@ -115,6 +117,8 @@ export interface BuildCompilationDiffOptions {
   keepsManifest?: boolean;
   /** The generated files manifest, read as compile reads it */
   manifest?: GeneratedManifest;
+  /** What this run covers, as in the manifest */
+  scope?: ManifestScope;
   /** Which sources supplied the skills */
   skillSources?: ReadSources;
   /** Files that compile would remove by the manifest, relative to the output root */
@@ -591,6 +595,7 @@ export async function buildCompilationDiff(
       dryRun: true,
       omittedDirectories: options.omittedDirectories,
       recorded: manifest?.files,
+      recordedElsewhere: recordedElsewhere(manifest, options.scope ?? {}),
       header: options.header,
     });
     for (const removedPath of cleanup.removed) {

@@ -322,6 +322,16 @@ export function isInScope(entry: GeneratedManifestEntry, scope: ManifestScope): 
   return entry.target !== undefined && scope.targets.has(entry.target);
 }
 
+/** Files which the manifest records for another project, build or target. */
+export function recordedElsewhere(
+  manifest: GeneratedManifest | undefined,
+  scope: ManifestScope
+): string[] {
+  return Object.entries(manifest?.files ?? {})
+    .filter(([, entry]) => !isInScope(entry, scope))
+    .map(([path]) => path);
+}
+
 /**
  * Whether a file on disk is still the one PromptScript wrote, by the manifest.
  *
