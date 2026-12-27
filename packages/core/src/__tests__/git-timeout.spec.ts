@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { ErrorCode, PSError } from '../errors/index.js';
 import { isGitTimeoutError } from '../git-timeout.js';
 
 describe('isGitTimeoutError', () => {
@@ -67,6 +68,16 @@ describe('isGitTimeoutError', () => {
     const error = new Error('clone failed', { cause: 'timed out' });
 
     expect(isGitTimeoutError(error)).toBe(false);
+  });
+
+  it.each([
+    ['Git ref not found: timeout in https://example.com/repo', false],
+    ['Failed to clone https://example.com/repo at timeout: early EOF', false],
+    ['Git operation timed out after 25ms while contacting https://example.com/repo.', true],
+  ])('reads a typed error by its kind: %s', (message, expected) => {
+    const error = new PSError(message, ErrorCode.GIT_CLONE_ERROR);
+
+    expect(isGitTimeoutError(error)).toBe(expected);
   });
 
   it('classifies a timeout word bounded by punctuation', () => {

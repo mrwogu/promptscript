@@ -1,3 +1,5 @@
+import { PSError } from './errors/base.js';
+
 /**
  * Classify an error as a Git operation timeout.
  *
@@ -10,6 +12,9 @@
  * @internal Used by the CLI and resolver for git handling.
  */
 export function isGitTimeoutError(error: Error): boolean {
+  // This one is classified already, and its message can name a ref such as "timeout"
+  if (error instanceof PSError) return error.message.includes('Git operation timed out after ');
+
   const errorWithCode = error as Error & { code?: unknown; cause?: unknown };
   const code = typeof errorWithCode.code === 'string' ? errorWithCode.code.toLowerCase() : '';
   const cause = errorWithCode.cause;

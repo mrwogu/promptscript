@@ -990,6 +990,10 @@ export class GitRegistry implements Registry {
       if (isGitTimeoutError(error)) {
         throw createGitTimeoutError(repoUrl, this.timeout, error);
       }
+      // Before the login: the name of the ref is in the message of Git, and can hold its words
+      if (isRefError(error)) {
+        throw new GitRefNotFoundError(ref, repoUrl, error);
+      }
       if (this.isAccessError(error) && fallbackRepoUrl) {
         try {
           await hidingGitText(fallbackRepoUrl, () =>
@@ -1006,9 +1010,6 @@ export class GitRegistry implements Registry {
             'sparse-clone'
           );
         }
-      }
-      if (isRefError(error)) {
-        throw new GitRefNotFoundError(ref, repoUrl, error);
       }
       if (this.isAuthError(error) || isNoRepository(error)) {
         throw accessError(repoUrl, error);
@@ -1232,24 +1233,9 @@ export class GitRegistry implements Registry {
       // Check if it's an auth error — try fallback URL if available
       if (this.isAccessError(error)) {
         if (this.fallbackUrl) {
-          try {
-            await this.cloneWithUrl(this.fallbackUrl, targetPath, ref, git);
-            warnFallbackUsed(this.url, this.fallbackUrl);
-            return;
-          } catch (fallbackErr) {
-            const fbError =
-              fallbackErr instanceof Error ? fallbackErr : new Error(String(fallbackErr));
-            // If fallback also fails with auth error, throw combined message
-            if (this.isRefused(fbError)) {
-              throw new GitAuthError(
-                `Authentication failed for both ${redactRepoUrl(this.url)} and fallback ${redactRepoUrl(this.fallbackUrl)}`,
-                this.fallbackUrl,
-                fbError
-              );
-            }
-            // Re-throw non-auth fallback errors as-is
-            throw fbError;
-          }
+          await this.cloneFallback(this.fallbackUrl, targetPath, ref, git);
+          warnFallbackUsed(this.url, this.fallbackUrl);
+          return;
         }
         throw accessError(this.url, error);
       }
@@ -1263,10 +1249,10 @@ export class GitRegistry implements Registry {
   }
 
   /**
-   * Clone using a specific URL (used for fallback attempts).
+   * Clone from the fallback URL after the first one refused.
    * Handles both branch-specific and fallback-to-full-clone strategies.
    */
-  private async cloneWithUrl(
+  private async cloneFallback(
     url: string,
     targetPath: string,
     ref: string,
@@ -1300,20 +1286,28 @@ export class GitRegistry implements Registry {
           if (isRefError(fetchError)) {
             throw new GitRefNotFoundError(ref, url, fetchError);
           }
-          throw new GitCloneError(
-            `Failed to clone repository: ${redactAbout(fetchError.message, url, this.transportUrl)}`,
-            url,
-            fetchError
-          );
+          throw this.fallbackError(url, fetchError);
         }
         return;
       }
-      throw new GitCloneError(
-        `Failed to clone repository: ${redactAbout(error.message, url, this.transportUrl)}`,
+      throw this.fallbackError(url, error);
+    }
+  }
+
+  /** The error when the fallback URL fails too, and not for its ref or for the time. */
+  private fallbackError(url: string, error: Error): GitAuthError | GitCloneError {
+    if (this.isRefused(error)) {
+      return new GitAuthError(
+        `Authentication failed for both ${redactRepoUrl(this.url)} and fallback ${redactRepoUrl(url)}`,
         url,
         error
       );
     }
+    return new GitCloneError(
+      `Failed to clone repository: ${redactAbout(error.message, url, this.transportUrl)}`,
+      url,
+      error
+    );
   }
 
   /**
