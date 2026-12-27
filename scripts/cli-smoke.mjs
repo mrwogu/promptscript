@@ -1,7 +1,8 @@
 /**
  * Runs the CLI from source as a user does: lock, compile, vendor and pull with a real Git
  * repository, a clone of a project with vendored files, file paths longer than 260 characters,
- * and compiles at the same time in one folder. CI runs it on Windows, where most specs with a real repository are skipped.
+ * and compiles at the same time in one folder. CI runs it on Windows, where most specs with a
+ * real repository are skipped.
  *
  * Usage: node scripts/cli-smoke.mjs
  *
