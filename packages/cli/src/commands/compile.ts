@@ -780,6 +780,22 @@ async function writeOutputs(
     }
   }
 
+  // Another compile of the same project may have written the file since this run read it.
+  // Nothing is left to do then, so the refused write is not an error.
+  async function writtenByAnotherRun(
+    output: FormatterOutput,
+    outputPath: string,
+    content: string
+  ): Promise<boolean> {
+    if (!lstatSync(outputPath, { throwIfNoEntry: false })?.isFile()) return false;
+    const current = await readFileOrUndefined(outputPath);
+    if (current === undefined || !sameContent(output, current, content)) return false;
+    if (isExecutableBitDrift(output.mode, outputPath)) return false;
+    ConsoleOutput.unchanged(outputPath);
+    result.unchanged.push(outputPath);
+    return true;
+  }
+
   async function safeOverwrite(
     output: FormatterOutput,
     outputPath: string,
@@ -797,6 +813,7 @@ async function writeOutputs(
         output.mode
       ));
     if (!rewritten) {
+      if (await writtenByAnotherRun(output, outputPath, content)) return false;
       const msg =
         existingContent === undefined
           ? `Skipped '${outputPath}' because it exists but could not be read.`
@@ -817,6 +834,7 @@ async function writeOutputs(
     const outputRoot = options.output ? resolve(options.output) : process.cwd();
     const created = await createHookOutputSafely(outputPath, outputRoot, content, output.mode);
     if (!created) {
+      if (await writtenByAnotherRun(output, outputPath, content)) return false;
       const msg = `Skipped '${outputPath}' because its output path was not safe to create.`;
       targetErrors.push(msg);
       ConsoleOutput.error(msg);
@@ -926,7 +944,7 @@ async function writeOutputs(
         ConsoleOutput.success(outputPath);
         result.written.push(outputPath);
         result.modeOnly.push(outputPath);
-      } else {
+      } else if (!(await writtenByAnotherRun(output, outputPath, existingContent))) {
         const msg = `Skipped '${outputPath}' because it changed or became unsafe while PromptScript was updating its mode.`;
         targetErrors.push(msg);
         ConsoleOutput.error(msg);
