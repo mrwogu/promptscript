@@ -6,12 +6,16 @@ import {
   type Block,
   type ExtendBlock,
   type InlineUseDeclaration,
-  type ObjectContent,
+  type MixedContent,
+  ObjectContent,
   type Program,
   type ProvenanceEvent,
   type Value,
   TEXT_PARTS,
 } from '@promptscript/core';
+import { resolveSkillComposition } from '../skill-composition.js';
+
+vi.mock('../skill-composition.js', { spy: true });
 
 describe('BrowserResolver', () => {
   describe('resolve', () => {
@@ -509,6 +513,9 @@ describe('BrowserResolver', () => {
           ) => Promise<Program>;
         }
       ).resolveComposition.bind(resolver);
+
+      // Only the provenance is read here, from blocks as they are built above
+      vi.mocked(resolveSkillComposition).mockImplementationOnce(async (program) => program);
 
       const result = await resolveComposition(ast, 'project.prs', sources, errors, events);
 
@@ -3556,6 +3563,37 @@ plain
         expect(names).toContain('gamma');
         expect(names).not.toContain('beta');
       }
+    });
+
+    it.each([
+      ['@use ./shared(includes: ["alpha"])', { alpha: undefined }],
+      ['@use ./shared(excludes: ["alpha"])', { beta: undefined }],
+      ['@use ./shared into "packages/one"', { alpha: 'packages/one', beta: 'packages/one' }],
+    ])('should apply %s to skills with a text beside them', async (use, expected) => {
+      const fs = new VirtualFileSystem({
+        'project.prs': `@meta { id: "test" syntax: "1.4.0" }\n${use}`,
+        'shared.prs': `@meta { id: "shared" syntax: "1.4.0" }
+@skills {
+  """
+  Free note
+  """
+  alpha: { description: "Alpha" }
+  beta: { description: "Beta" }
+}`,
+      });
+
+      const result = await new BrowserResolver({ fs }).resolve('project.prs');
+
+      expect(result.errors).toEqual([]);
+      const content = result.ast?.blocks.find((b) => b.name === 'skills')?.content;
+      expect(content?.type).toBe('MixedContent');
+      const { properties, text } = content as MixedContent;
+      expect(text?.value).toContain('Free note');
+      const dirs = Object.entries(properties).map(([name, skill]) => [
+        name,
+        (skill as Record<string, unknown>)['__outputDir'],
+      ]);
+      expect(Object.fromEntries(dirs)).toStrictEqual(expected);
     });
 
     it.each([

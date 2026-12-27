@@ -98,6 +98,18 @@ describe('skills of the universal directory', () => {
     expect(process.exitCode ?? 0).toBe(0);
   });
 
+  it('are shown by inspect with a sealed agent which both files have', async () => {
+    await add('.agents/skills/demo/SKILL.md', VALID.replace('---\n\n', 'agent: a.b\n---\n\n'));
+    await add(
+      '.promptscript/project.prs',
+      `${PROJECT}@skills { demo: { agent: "a.b" sealed: ["agent"] } }\n`
+    );
+
+    await inspectCommand('demo', {});
+
+    expect(output.join('\n')).toMatch(/agent.*a\.b.*\[sealed\]|agent.*\[sealed\].*a\.b/);
+  });
+
   it('do not stop --fix of the entry file when one of them is broken', async () => {
     await add('.agents/skills/demo/SKILL.md', BROKEN);
     await add('.promptscript/project.prs', `${PROJECT}@use ./base\n`);
