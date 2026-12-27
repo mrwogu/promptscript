@@ -485,6 +485,20 @@
         "next": []
       },
       "warnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@skills { a: { description: \"a\" content: \"a\" } }\n@skills { c: { description: \"c\" content: \"c\" } @use ./phase }\n",
+      "phases": { "a": [], "c": ["PHASE"] },
+      "warnings": 0,
+      "history": { "skills.c.content": ["declaration", "compose"] }
+    }
+  ],
+  "rejected": [
+    {
+      "syntax": "1.7.0",
+      "project": "@skills { a: { description: \"o\" content: \"OWN\" } @use ./phase }\n@use ./shadow\n",
+      "error": "Duplicate skill name(s) detected"
     }
   ]
 }

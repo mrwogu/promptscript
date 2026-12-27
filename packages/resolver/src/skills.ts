@@ -3978,7 +3978,7 @@ interface SealedSkillFile {
   readonly body: string | undefined;
   readonly file: string;
   /** The frontmatter as the file writes it. The one of the skill by default. */
-  readonly written?: string | undefined;
+  readonly written?: string;
   /** The params which the sealed text has */
   readonly params?: readonly string[];
 }

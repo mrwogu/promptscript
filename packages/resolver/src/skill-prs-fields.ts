@@ -72,7 +72,8 @@ function comparable(yamlKey: string, value: unknown): string {
   }
   if (isRecord(value)) {
     const entries = Object.entries(value).map(([key, item]) => [key, comparable('', item)]);
-    return JSON.stringify(entries.sort(([first], [second]) => first!.localeCompare(second!)));
+    entries.sort(([first], [second]) => first!.localeCompare(second!));
+    return JSON.stringify(entries);
   }
   return typeof value === 'string' ? value.trim() : JSON.stringify(value);
 }

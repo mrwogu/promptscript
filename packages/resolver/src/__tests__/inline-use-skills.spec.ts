@@ -3,7 +3,12 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { blockBodyToContent, noopLogger, type CanonicalProgram } from '@promptscript/core';
+import {
+  blockBodyToContent,
+  noopLogger,
+  type CanonicalProgram,
+  type ProvenanceTrace,
+} from '@promptscript/core';
 import { Resolver } from '../resolver.js';
 
 /** A project with the texts of the phases in each skill, shared with the browser resolver spec. */
@@ -12,19 +17,25 @@ interface Row {
   project: string;
   phases: Record<string, string[]>;
   warnings: number;
+  /** The operations in the history, by path. */
+  history?: Record<string, string[]>;
 }
+
+/** A project which can not be resolved, with a part of its error. */
+type Rejected = Pick<Row, 'syntax' | 'project'> & { error: string };
 
 const TABLE = JSON.parse(
   readFileSync(new URL('./fixtures/inline-use-skills.json', import.meta.url), 'utf8')
-) as { files: Record<string, string>; cases: Row[] };
+) as { files: Record<string, string>; cases: Row[]; rejected: Rejected[] };
 
 /** The texts of the phases in each skill. */
 function phasesOf(ast: CanonicalProgram | null): Record<string, string[]> {
-  const block = ast?.blocks.find(({ name }) => name === 'skills');
-  const content = block && blockBodyToContent(block.body);
-  if (!content || !('properties' in content)) return {};
+  const skills = (ast?.blocks ?? [])
+    .filter(({ name }) => name === 'skills')
+    .map(({ body }) => blockBodyToContent(body))
+    .flatMap((content) => ('properties' in content ? Object.entries(content.properties) : []));
   return Object.fromEntries(
-    Object.entries(content.properties).map(([name, skill]) => [
+    skills.map(([name, skill]) => [
       name,
       [...JSON.stringify(skill).matchAll(/PHASE|OTHER/g)].map(([text]) => text),
     ])
@@ -36,6 +47,14 @@ function textOf(ast: CanonicalProgram | null): string | undefined {
   const block = ast?.blocks.find(({ name }) => name === 'skills');
   const content = block && blockBodyToContent(block.body);
   return content && 'text' in content ? content.text?.value : undefined;
+}
+
+/** The operations in the history of each path. */
+function historyOf(trace: ProvenanceTrace, paths: string[]): Record<string, string[]> {
+  const entries = trace.entries.filter(({ path }) => paths.includes(path));
+  return Object.fromEntries(
+    entries.map(({ path, history }) => [path, history.map(({ operation }) => operation)])
+  );
 }
 
 describe('the skills which get the phases of an inline @use', () => {
@@ -50,15 +69,16 @@ describe('the skills which get the phases of an inline @use', () => {
 
   it.each(TABLE.cases)(
     'should be the ones of its block: $syntax $project',
-    async ({ syntax, project, phases, warnings }) => {
+    async ({ syntax, project, phases, warnings, history = {} }) => {
       const warn = vi.fn();
 
-      const { canonicalAst, errors } = await resolveProject(syntax, project, warn);
+      const { canonicalAst, errors, provenance } = await resolveProject(syntax, project, warn);
 
       expect(errors).toEqual([]);
       expect(phasesOf(canonicalAst)).toEqual(phases);
       expect(textOf(canonicalAst)).toBe(project.includes('Intro') ? 'Intro' : undefined);
       expect(warn).toHaveBeenCalledTimes(warnings);
+      expect(historyOf(provenance, Object.keys(history))).toEqual(history);
     }
   );
 
@@ -76,25 +96,9 @@ describe('the skills which get the phases of an inline @use', () => {
     return resolver.resolve(join(root, 'project.prs'));
   }
 
-  it('should be in the history of a skill of a second block', async () => {
-    const project = [
-      '@skills { a: { description: "a" content: "a" } }',
-      '@skills { c: { description: "c" content: "c" } @use ./phase }',
-    ].join('\n');
+  it.each(TABLE.rejected)('should be an error: $project', async ({ syntax, project, error }) => {
+    const { errors } = await resolveProject(syntax, project);
 
-    const { provenance } = await resolveProject('1.7.0', project);
-
-    const content = provenance.entries.find(({ path }) => path === 'skills.c.content');
-    expect(content?.history.map(({ operation }) => operation)).toEqual(['declaration', 'compose']);
-  });
-
-  it('should report a skill name which shadow.prs has in a block with a text', async () => {
-    const project = `@skills { a: { description: "o" content: "OWN" } @use ./phase }\n@use ./shadow\n`;
-
-    const { errors } = await resolveProject('1.7.0', project);
-
-    expect(errors.map(({ message }) => message)).toEqual([
-      expect.stringContaining('Duplicate skill name(s) detected'),
-    ]);
+    expect(errors.map(({ message }) => message)).toEqual([expect.stringContaining(error)]);
   });
 });

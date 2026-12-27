@@ -19,12 +19,15 @@ interface Table {
     warnings: number;
     /** When the CLI has a warning which the browser compiler does not have. */
     browserWarnings?: number;
+    /** The operations in the history, by path. */
+    history?: Record<string, string[]>;
   }[];
+  rejected: { syntax: string; project: string; error: string }[];
 }
 
 const TABLE = '../../../resolver/src/__tests__/fixtures/inline-use-skills.json';
 const TABLE_TEXT = readFileSync(new URL(TABLE, import.meta.url), 'utf8');
-const { files, cases } = JSON.parse(TABLE_TEXT) as Table;
+const { files, cases, rejected } = JSON.parse(TABLE_TEXT) as Table;
 
 async function resolveProject(syntax: string, project: string, warn = vi.fn()) {
   const fs = new VirtualFileSystem({
@@ -38,23 +41,29 @@ async function resolveProject(syntax: string, project: string, warn = vi.fn()) {
 
 it.each(cases)(
   'an inline @use in the browser goes into the skills of its block: $syntax $project',
-  async ({ syntax, project, phases, warnings, browserWarnings = warnings }) => {
+  async ({ syntax, project, phases, warnings, browserWarnings = warnings, history = {} }) => {
     const warn = vi.fn();
 
-    const { canonicalAst, errors } = await resolveProject(syntax, project, warn);
+    const { canonicalAst, errors, provenance } = await resolveProject(syntax, project, warn);
 
     expect(errors).toEqual([]);
-    const skills = canonicalAst!.blocks.find(({ name }) => name === 'skills')!;
-    const content = blockBodyToContent(skills.body) as ObjectContent | MixedContent;
-    const { properties } = content;
-    const text = 'text' in content ? content.text?.value : undefined;
+    const contents = canonicalAst!.blocks
+      .filter(({ name }) => name === 'skills')
+      .map(({ body }) => blockBodyToContent(body) as ObjectContent | MixedContent);
+    const [content] = contents;
+    const text = content && 'text' in content ? content.text?.value : undefined;
     expect(text).toBe(project.includes('Intro') ? 'Intro' : undefined);
-    const found = Object.entries(properties).map(([name, skill]) => [
+    const skills = contents.flatMap(({ properties }) => Object.entries(properties));
+    const found = skills.map(([name, skill]) => [
       name,
       JSON.stringify(skill).match(/PHASE|OTHER/g) ?? [],
     ]);
     expect(Object.fromEntries(found)).toEqual(phases);
     expect(warn).toHaveBeenCalledTimes(browserWarnings);
+    for (const [path, operations] of Object.entries(history)) {
+      const entry = provenance.entries.find((item) => item.path === path);
+      expect(entry?.history.map(({ operation }) => operation)).toEqual(operations);
+    }
   }
 );
 
@@ -83,24 +92,8 @@ it('prints the phases of an import once next to a SKILL.md with the whole text',
   expect(await textOf()).toEqual([whole, ...parts]);
 });
 
-it('an inline @use in the browser is in the history of a skill of a second block', async () => {
-  const project = [
-    '@skills { a: { description: "a" content: "a" } }',
-    '@skills { c: { description: "c" content: "c" } @use ./phase }',
-  ].join('\n');
+it.each(rejected)('the browser has an error for $project', async ({ syntax, project, error }) => {
+  const { errors } = await resolveProject(syntax, project);
 
-  const { provenance } = await resolveProject('1.7.0', project);
-
-  const content = provenance.entries.find(({ path }) => path === 'skills.c.content');
-  expect(content?.history.map(({ operation }) => operation)).toEqual(['declaration', 'compose']);
-});
-
-it('the browser reports a skill name which shadow.prs has in a block with a text', async () => {
-  const project = `@skills { a: { description: "o" content: "OWN" } @use ./phase }\n@use ./shadow\n`;
-
-  const { errors } = await resolveProject('1.7.0', project);
-
-  expect(errors.map(({ message }) => message)).toEqual([
-    expect.stringContaining('Duplicate skill name(s) detected'),
-  ]);
+  expect(errors).toEqual([expect.objectContaining({ message: expect.stringContaining(error) })]);
 });
