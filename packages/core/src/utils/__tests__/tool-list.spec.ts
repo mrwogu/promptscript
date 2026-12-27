@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { splitToolList, toolListItem } from '../tool-list.js';
+import type { Value } from '../../types/index.js';
+import { skillTools, splitToolList, toolListItem } from '../tool-list.js';
+
+const LOC = { file: 'a.prs', line: 1, column: 1 };
 
 describe('splitToolList', () => {
   it('should split on commas and trim items', () => {
@@ -102,5 +105,26 @@ describe('toolListItem', () => {
     '',
   ])('reads no single tool in %j', (item) => {
     expect(toolListItem(item)).toBeUndefined();
+  });
+});
+
+describe('skillTools', () => {
+  it.each<[Value | undefined, string[] | undefined]>([
+    [
+      ['Read', 'Bash(a b)'],
+      ['Read', 'Bash(a b)'],
+    ],
+    [[], []],
+    [['', 'Read', ' '], ['Read']],
+    ['Read Grep', ['Read', 'Grep']],
+    ['Read, Bash(git add:*, x (y z)) Grep', ['Read', 'Bash(git add:*, x (y z))', 'Grep']],
+    ['Read Bash(git add', ['Read', 'Bash(git', 'add']],
+    ['Read) Grep', ['Read)', 'Grep']],
+    [{ type: 'TextContent', value: '- Read\n- Grep', loc: LOC }, ['Read', 'Grep']],
+    ['  ', undefined],
+    [5, undefined],
+    [undefined, undefined],
+  ])('should read %j', (value, expected) => {
+    expect(skillTools(value)).toEqual(expected);
   });
 });

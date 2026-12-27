@@ -177,6 +177,8 @@ const RESOLVER_SKILL_METADATA = [
   '__replacedText',
   '__addedTools',
   '__phaseTools',
+  '__removedTools',
+  '__removedReferences',
   '__listsFile',
   '__sealedBy',
   EQUAL_DEFINITIONS_KEY,
