@@ -5,7 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ResolveError } from '@promptscript/core';
 import { getGitCommand } from '../git-executable.js';
-import { VENDOR_GIT_DIR, verifyVendoredGitRepository } from '../vendor-manifest.js';
+import {
+  hasFilesOfFolder,
+  VENDOR_GIT_DIR,
+  verifyGitRepositoryCheckout,
+  verifyVendoredGitRepository,
+} from '../vendor-manifest.js';
 
 vi.mock('../git-executable.js', () => ({ getGitCommand: vi.fn() }));
 
@@ -57,6 +62,34 @@ describe.skipIf(process.platform === 'win32')('vendor verification Git command',
     for (const subcommand of ['config', 'rev-parse', 'ls-tree', 'hash-object']) {
       expect(calls).toContain(subcommand);
     }
+  });
+
+  it('reads each checkout with long paths and without the network', async () => {
+    const { directory, commit } = await createVendoredRepository();
+    const wrapperDirectory = await createTempDirectory();
+    const log = join(wrapperDirectory, 'calls.log');
+    const wrapper = join(wrapperDirectory, 'resolved-git');
+    const realGit = execFileSync('which', ['git'], { encoding: 'utf-8' }).trim();
+    const value = (key: string): string => `$('${realGit}' config --get ${key})`;
+    await writeFile(
+      wrapper,
+      `#!/bin/sh\necho "${value('core.longpaths')} ${value('protocol.allow')} $*" >> '${log}'\n` +
+        `exec '${realGit}' "$@"\n`
+    );
+    await chmod(wrapper, 0o755);
+    vi.mocked(getGitCommand).mockReturnValue(wrapper);
+
+    await verifyVendoredGitRepository(directory, commit);
+    await rename(join(directory, VENDOR_GIT_DIR), join(directory, '.git'));
+    await verifyGitRepositoryCheckout(directory, '.git', commit, new Set(), { allowPartial: true });
+    await hasFilesOfFolder(directory, '');
+
+    const calls = (await readFile(log, 'utf-8')).split('\n');
+    const checkoutCalls = calls.filter((call) => call.includes('--git-dir='));
+    for (const subcommand of ['rev-parse', 'ls-tree', 'hash-object', 'ls-files']) {
+      expect(checkoutCalls.some((call) => call.includes(` ${subcommand} `))).toBe(true);
+    }
+    expect(checkoutCalls.filter((call) => !call.startsWith('true never '))).toEqual([]);
   });
 
   it('reports a missing Git as such, not as an invalid Git config', async () => {

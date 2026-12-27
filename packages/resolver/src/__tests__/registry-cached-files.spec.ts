@@ -46,7 +46,16 @@ describe('the files of a cached copy', () => {
   const git = (directory: string, ...args: string[]): string =>
     execFileSync(
       'git',
-      ['-C', directory, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args],
+      [
+        '-C',
+        directory,
+        // Else Git for Windows writes other line ends than the resolver
+        ...['core.autocrlf=false', 'user.name=t', 'user.email=t@example.com'].flatMap((value) => [
+          '-c',
+          value,
+        ]),
+        ...args,
+      ],
       { encoding: 'utf-8', stdio: 'pipe' }
     ).trim();
 
