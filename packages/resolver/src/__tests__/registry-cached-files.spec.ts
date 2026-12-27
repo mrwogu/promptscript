@@ -415,6 +415,33 @@ describe('the files of a cached copy', () => {
     expect(output).toContain('BODY-b');
   });
 
+  it('should be waited for in a folder with the name of a file at the root', async () => {
+    mkdirSync(join(served, 'react'));
+    writeFileSync(join(served, 'react.prs'), BASE);
+    writeFileSync(join(served, 'react/hooks.prs'), BASE.replace('BASE', 'HOOKS'));
+    git(served, 'add', '-A');
+    git(served, 'commit', '-qm', 'react');
+    await cacheCopy('latest', 'skills/a', 'react');
+    const file = join(checkout, 'react/hooks.prs');
+    const marker = join(checkout, '.git/prs-changing');
+    let isLocked = false;
+    const other = withCheckoutLock(checkout, 60_000, async () => {
+      writeFileSync(marker, 'skills/a\n');
+      writeFileSync(file, BASE.replace('BASE', 'HALF'));
+      isLocked = true;
+      await new Promise((done) => setTimeout(done, 500));
+      writeFileSync(file, BASE.replace('BASE', 'HOOKS'));
+      rmSync(marker);
+    });
+    await vi.waitFor(() => expect(isLocked).toBe(true));
+
+    const { errors, output } = await resolve('react/hooks');
+    await other;
+
+    expect(errors).toBe('');
+    expect(output).toContain('HOOKS');
+  });
+
   it('should be there when another command fetches all files at the same time', async () => {
     await cacheCopy('latest', 'skills/a');
     vi.spyOn(GitRegistry.prototype, 'isSparseCheckout').mockImplementationOnce(async () => {

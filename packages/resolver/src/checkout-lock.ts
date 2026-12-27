@@ -212,15 +212,15 @@ export function assertCheckoutLock(checkout: string): void {
   );
 }
 
-/** Remove the lock file, but not the one of a run which took it over. */
+/** Remove the lock file, but not one which cannot be read or is of a run which took it over. */
 function release(file: string): void {
-  const isOwn = !isLost(file);
+  const text = held.get(file);
   held.delete(file);
   if (held.size === 0) stopListening();
   try {
-    if (isOwn) rmSync(file);
+    if (readFileSync(file, 'utf-8') === text) rmSync(file);
   } catch {
-    // Someone deleted it
+    // Someone deleted it, or it cannot be read
   }
 }
 

@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,6 +18,11 @@ import { folderKey, LOCK_PREFIX } from '../checkout-swap.js';
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
   return { ...actual, readFile: vi.fn(actual.readFile), open: vi.fn(actual.open) };
+});
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  return { ...actual, readFileSync: vi.fn(actual.readFileSync) };
 });
 
 const TIMEOUT = 60_000;
@@ -234,6 +239,16 @@ describe('the lock of a checkout', { timeout: 30_000 }, () => {
     await withCheckoutLock(checkout, TIMEOUT, () => leaveLock(1));
 
     expect(await readFile(file, 'utf-8')).toContain('other');
+  });
+
+  it('is not removed when it cannot be read', async () => {
+    await withCheckoutLock(checkout, TIMEOUT, async () => {
+      vi.mocked(readFileSync).mockImplementationOnce(() => {
+        throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+      });
+    });
+
+    expect(existsSync(file)).toBe(true);
   });
 
   it('is waited for by a reader, until it is gone or dead', async () => {

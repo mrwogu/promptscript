@@ -685,12 +685,13 @@ const changeMarker = (cachePath: string): string => join(cachePath, '.git', 'prs
 
 /**
  * Whether an import is a `.prs` file at the root. It is there since the clone, and no change of
- * the folders writes it.
+ * the folders writes it. With a folder of the same name the import can use files of that one.
  */
 const isRootFile = (cachePath: string, path: string): boolean =>
   path !== '' &&
   !path.includes('/') &&
-  existsSync(join(cachePath, path.endsWith('.prs') ? path : `${path}.prs`));
+  existsSync(join(cachePath, path.endsWith('.prs') ? path : `${path}.prs`)) &&
+  !statSync(join(cachePath, path), { throwIfNoEntry: false })?.isDirectory();
 
 const isInFolder = (path: string, folder: string): boolean =>
   folder === '' || `${path}/`.startsWith(`${folder}/`);
