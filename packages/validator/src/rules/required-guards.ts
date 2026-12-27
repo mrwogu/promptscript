@@ -21,7 +21,7 @@ export const requiredGuards: ValidationRule = {
       ctx.report({
         message: `Missing @guards block. Required guards: ${requiredGuardsList.join(', ')}`,
         location: ctx.ast.loc,
-        suggestion: 'Add a @guards block with the required guard references',
+        suggestion: 'Add a @guards block with these names, or import a file which has them',
       });
       return;
     }
@@ -35,7 +35,7 @@ export const requiredGuards: ValidationRule = {
         ctx.report({
           message: `Missing required guard: "${required}"`,
           location: guardsBlock.loc ?? ctx.ast.loc,
-          suggestion: `Add @use ${required} to include the required guard`,
+          suggestion: `Add a guard named "${required}" to @guards, or import a file which has it`,
         });
       }
     }

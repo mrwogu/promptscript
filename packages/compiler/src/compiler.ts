@@ -7,6 +7,7 @@ import {
   isPlainRulesPath,
   isPromptTarget,
   markerStamp,
+  editGuard,
   noopLogger,
   normalizeProvenanceFiles,
   portableRealpathSync,
@@ -209,6 +210,12 @@ function addMarkerToOutput(
     return output;
   }
 
+  // Codex users write this file by hand too, so ownership needs a mark which an edit breaks
+  if (path === '.codex/config.toml') {
+    const marker = generateYamlMarker(source, target, mode);
+    return { ...output, content: `${marker}\n${editGuard(content)}\n${content}` };
+  }
+
   // TOML takes a comment before the first key. A string further down may quote a marker.
   if (isMarkedTomlPath(path)) {
     return content.startsWith('# promptscript-generated: ')
@@ -332,7 +339,7 @@ function shouldIncludeSkill(name: string, config?: TargetConfig): boolean {
  * ```typescript
  * const compiler = new Compiler({
  *   resolver: { registryPath: './registry' },
- *   validator: { requiredGuards: ['@core/guards/compliance'] },
+ *   validator: { requiredGuards: ['compliance'] },
  *   formatters: [new GitHubFormatter()],
  * });
  *
@@ -994,6 +1001,7 @@ export class Compiler {
             ...(file.managedOutputFiles !== undefined
               ? { managedOutputFiles: file.managedOutputFiles }
               : {}),
+            ...(file.retiredOutputFiles && { retiredOutputFiles: file.retiredOutputFiles }),
           },
           labelFor(target),
           target,
@@ -1024,6 +1032,7 @@ export class Compiler {
           ...(file.managedOutputFiles !== undefined
             ? { managedOutputFiles: file.managedOutputFiles }
             : {}),
+          ...(file.retiredOutputFiles && { retiredOutputFiles: file.retiredOutputFiles }),
         };
         outputs.set(file.path, output);
         if (file.role === 'resource') {
