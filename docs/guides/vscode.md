@@ -30,7 +30,8 @@ code --install-extension promptscript.promptscript-language
 ## Check and Compile While You Edit
 
 The extension does not check your files, and it has no completion. Use the CLI next to it. This
-compiles once, then again after each save, and prints the errors it finds:
+compiles once, then again when a file which matches the [watch settings](../reference/config.md#watch)
+changes, and prints the errors it finds:
 
 ```bash
 prs compile --watch
