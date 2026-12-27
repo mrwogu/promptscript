@@ -53,6 +53,6 @@ describe('getSharedSettings', () => {
   it('should take the folder of --output for every build', () => {
     const config = { builds: { a: {}, b: { targets: ['claude'], output: 'b' } } };
 
-    expect(shared(config, 'a', '/tmp/out')).toEqual([CLAUDE]);
+    expect(shared(config, 'a', 'out')).toEqual([CLAUDE]);
   });
 });

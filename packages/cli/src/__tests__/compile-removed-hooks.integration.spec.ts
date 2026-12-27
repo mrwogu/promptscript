@@ -20,6 +20,14 @@ async function writeSource(hooks: boolean): Promise<void> {
 
 type Settings = Record<string, unknown> & { hooks?: Record<string, unknown[]> };
 
+const messages = (): string[] =>
+  vi
+    .mocked(console.log)
+    .mock.calls.map(([line]) => String(line))
+    .filter((line) => / hooks from /.test(line))
+    .map((line) => line.trim().replace(/from .*[\\/](?=\.(?:claude|factory))/, 'from '))
+    .map((line) => line.replaceAll('\\', '/'));
+
 describe('compile after @hooks was removed, with settings in the config', () => {
   beforeEach(async () => {
     directory = await mkdtemp(join(tmpdir(), 'prs-removed-hooks-'));
@@ -112,14 +120,6 @@ describe('compile after @hooks was removed, with settings in the config', () => 
     });
 
     describe('the names of the removed hooks', () => {
-      const messages = (): string[] =>
-        vi
-          .mocked(console.log)
-          .mock.calls.map(([line]) => String(line))
-          .filter((line) => / hooks from /.test(line))
-          .map((line) => line.trim().replace(/from .*[\\/](?=\.(?:claude|factory))/, 'from '))
-          .map((line) => line.replaceAll('\\', '/'));
-
       /** What a dry run, a compile and a second compile say. */
       const compileTwice = async (options: object = {}): Promise<string[][]> => {
         const said: string[][] = [];

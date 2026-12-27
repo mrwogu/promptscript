@@ -1090,10 +1090,10 @@ async function writeOutputs(
             : `Skipped '${outputPath}' because it changed or became unsafe while PromptScript was writing it.`;
       targetErrors.push(msg);
       ConsoleOutput.error(msg);
-    } else {
-      reportDroppedHooks(outputPath, getDroppedHookNames(output.path, existingContent, content));
+      return false;
     }
-    return rewritten;
+    reportDroppedHooks(outputPath, getDroppedHookNames(output.path, existingContent, content));
+    return true;
   }
 
   async function safeCreate(

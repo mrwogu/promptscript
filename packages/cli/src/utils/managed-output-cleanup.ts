@@ -789,9 +789,11 @@ async function removeManagedFile(
     removeObsoleteCodexContent(file, content);
   if (!prunedHooks && !(await isPromptScriptGenerated(file, true))) return;
 
-  const keptContent = prunedHooks && !prunedHooks.empty ? prunedHooks.content : '';
-  const names = getDroppedHookNames(file, content, keptContent);
-  const noteHooks = (): void => {
+  // Undefined when nothing of the file stays
+  const rest = prunedHooks?.empty === false ? prunedHooks.content : undefined;
+  const noteChange = (): void => {
+    (rest === undefined ? removed : rewritten).push(file);
+    const names = getDroppedHookNames(file, content, rest ?? '');
     if (names.length > 0) removedHooks.push({ path: file, names });
   };
 
@@ -800,12 +802,7 @@ async function removeManagedFile(
   try {
     if (!(await directoryGuardsMatch(guards))) return;
     if (dryRun) {
-      if (!prunedHooks || prunedHooks.empty) {
-        removed.push(file);
-      } else {
-        rewritten.push(file);
-      }
-      noteHooks();
+      noteChange();
       return;
     }
 
@@ -813,7 +810,7 @@ async function removeManagedFile(
     const directoryStat = await safeLstat(directory);
     if (!directoryStat?.isDirectory() || directoryStat.isSymbolicLink()) return;
 
-    if (prunedHooks && !prunedHooks.empty) {
+    if (rest !== undefined) {
       const didRewrite = await guardedRewrite(
         {
           directory,
@@ -821,14 +818,11 @@ async function removeManagedFile(
           directoryStat,
           fileStat,
           expectedContent: content,
-          content: prunedHooks.content,
+          content: rest,
         },
         onUnresolvedWorker
       );
-      if (didRewrite) {
-        rewritten.push(file);
-        noteHooks();
-      }
+      if (didRewrite) noteChange();
       return;
     }
 
@@ -842,8 +836,7 @@ async function removeManagedFile(
         onUnresolvedWorker
       )
     ) {
-      removed.push(file);
-      noteHooks();
+      noteChange();
     }
   } finally {
     await closeDirectoryGuards(guards);
@@ -1499,15 +1492,16 @@ export function isPromptScriptOwnedHookOutput(path: string, content: string): bo
   }
 }
 
+function getHookNames(content: string): string[] {
+  const markers = content.matchAll(/# promptscript-generated:([A-Za-z0-9._-]+)\s*"/g);
+  return [...markers].map(([, name]) => name!);
+}
+
 /** The names in the markers of the hooks which a JSON hook file has before, but not after. */
 export function getDroppedHookNames(path: string, before: string, after: string): string[] {
   if (!getHookOutputContract(path.replaceAll('\\', '/'))) return [];
-  const namesIn = (content: string): string[] =>
-    [...content.matchAll(/# promptscript-generated:([A-Za-z0-9._-]+)\s*"/g)].map(
-      ([, name]) => name!
-    );
-  const kept = new Set(namesIn(after));
-  return [...new Set(namesIn(before))].filter((name) => !kept.has(name));
+  const kept = new Set(getHookNames(after));
+  return [...new Set(getHookNames(before))].filter((name) => !kept.has(name));
 }
 
 /**
