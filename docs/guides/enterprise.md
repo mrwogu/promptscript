@@ -801,7 +801,9 @@ In environments with no outbound internet access, use vendor mode to pre-downloa
 prs vendor sync
 
 # Commit vendor directory
-git add .promptscript/vendor promptscript.lock
+# --force takes the files which a .gitignore of a vendored repository names
+git add --force .promptscript/vendor
+git add promptscript.lock
 git commit -m "chore: vendor PromptScript dependencies"
 ```
 
@@ -816,7 +818,7 @@ In air-gapped CI:
   run: prs compile
 ```
 
-The `prs vendor check` step fails the build if the vendor directory is out of sync with the lockfile, preventing accidental use of stale dependencies.
+The `prs vendor check` step fails the build if the vendor directory is out of sync with the lockfile, preventing accidental use of stale dependencies. See [Committing the Vendor Directory](registry.md#committing-the-vendor-directory) for line endings on Windows.
 
 ### Lockfile in Enterprise CI
 
