@@ -5,6 +5,7 @@ import starlight from '@astrojs/starlight';
 import mermaid from 'astro-mermaid';
 import starlightLinksValidator from 'starlight-links-validator';
 import sitemap from '@astrojs/sitemap';
+import { checkSearchIndex } from './src/plugins/check-search-index.mjs';
 import { gitLastModified } from './src/plugins/git-lastmod.mjs';
 import { docIdFromEntry, remarkMkdocsCompat } from './src/plugins/remark-mkdocs-compat.mjs';
 import { SIDEBAR, SITE } from './src/site.mjs';
@@ -134,7 +135,6 @@ export default defineConfig({
           tag: 'meta',
           attrs: { name: 'twitter:image', content: `${SITE}/assets/images/og-image.png` },
         },
-        { tag: 'script', attrs: { src: '/init-demo.js', defer: true } },
       ],
       plugins: [
         starlightLinksValidator({
@@ -148,5 +148,6 @@ export default defineConfig({
       routeMiddleware: './src/route-middleware.ts',
       sidebar,
     }),
+    checkSearchIndex(),
   ],
 });

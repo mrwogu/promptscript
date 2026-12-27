@@ -555,6 +555,41 @@ describe('validateCommand', () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it('should print the code of an error in front of its message', async () => {
+    mockLoadConfig.mockResolvedValue({ targets: [], validation: {} });
+    mockResolveRegistryPath.mockResolvedValue({
+      path: './registry',
+      isRemote: false,
+      source: 'local',
+    });
+    mockExistsSync.mockImplementation((path) => !String(path).endsWith('promptscript.lock'));
+    mockCompile.mockResolvedValue({
+      success: false,
+      errors: [
+        { name: 'ValidationError', code: 'PS020', message: 'Duplicate skill name "a"' },
+        { name: 'Error', code: 'PS0000', message: 'Something else' },
+      ],
+      warnings: [{ ruleId: 'PS010', message: 'Insecure URL' }],
+      outputs: new Map(),
+    });
+
+    await validateCommand({});
+
+    expect(vi.mocked(ConsoleOutput.error).mock.calls).toEqual([
+      ['PS020: Duplicate skill name "a"'],
+      ['Something else'],
+    ]);
+    expect(ConsoleOutput.warning).toHaveBeenCalledWith('PS010: Insecure URL');
+  });
+
+  it('should print the code of an error which stops the run', async () => {
+    mockLoadConfig.mockRejectedValue(new PSError('Bad config', 'PS3000'));
+
+    await validateCommand({});
+
+    expect(ConsoleOutput.error).toHaveBeenCalledWith('PS3000: Bad config');
+  });
+
   it('should set exitCode on unexpected error', async () => {
     // Arrange
     mockLoadConfig.mockRejectedValue(new Error('Config not found'));

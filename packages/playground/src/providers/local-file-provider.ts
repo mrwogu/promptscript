@@ -1,4 +1,10 @@
-import type { FileProvider, FileListEntry } from './file-provider';
+import {
+  FileChangeError,
+  type ChangeFailure,
+  type FileProvider,
+  type FileListEntry,
+} from './file-provider';
+import { serverBaseUrl } from '../utils/server-address';
 
 /**
  * Encode each path segment with encodeURIComponent while preserving `/` separators.
@@ -8,60 +14,132 @@ function encodePath(path: string): string {
   return path.split('/').map(encodeURIComponent).join('/');
 }
 
+/** How long a request may take before the server counts as not reachable. */
+export const TIMEOUT_MS = 15_000;
+
+/** `fetch` and `json` reject with an Error, its name tells that the time was up. */
+const isTimeout = (error: unknown): boolean => (error as Error).name === 'TimeoutError';
+
 export class LocalFileProvider implements FileProvider {
   private baseUrl: string;
   readonly isReadOnly: boolean;
+  private closed = false;
+  /** The folder which the server serves, known after `fetchConfig`. */
+  workspace?: string;
 
-  constructor(serverHost: string, readOnly: boolean = false) {
-    const protocol = serverHost.endsWith(':443') ? 'https' : 'http';
-    this.baseUrl = `${protocol}://${serverHost}`;
+  constructor(
+    readonly host: string,
+    readOnly: boolean = false
+  ) {
+    this.baseUrl = serverBaseUrl(host);
     this.isReadOnly = readOnly;
   }
 
+  get isClosed(): boolean {
+    return this.closed;
+  }
+
+  close(): void {
+    this.closed = true;
+  }
+
   async listFiles(): Promise<FileListEntry[]> {
-    const res = await fetch(`${this.baseUrl}/api/files`);
-    if (!res.ok) throw new Error(`Failed to list files: ${res.statusText}`);
-    const data = (await res.json()) as { files: FileListEntry[] };
-    return data.files;
+    const data = await this.request('Failed to list files', '/api/files', undefined, true);
+    return (data as { files: FileListEntry[] }).files;
   }
 
   async readFile(path: string): Promise<string> {
-    const res = await fetch(`${this.baseUrl}/api/files/${encodePath(path)}`);
-    if (!res.ok) throw new Error(`Failed to read file: ${res.statusText}`);
-    const data = (await res.json()) as { content: string };
-    return data.content;
+    const route = `/api/files/${encodePath(path)}`;
+    const data = await this.request('Failed to read file', route, undefined, true);
+    return (data as { content: string }).content;
   }
 
   async writeFile(path: string, content: string): Promise<void> {
-    const res = await fetch(`${this.baseUrl}/api/files/${encodePath(path)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content }),
-    });
-    if (!res.ok) throw new Error(`Failed to write file: ${res.statusText}`);
+    await this.change('Failed to write file', path, 'PUT', content);
   }
 
   async createFile(path: string, content: string): Promise<void> {
-    const res = await fetch(`${this.baseUrl}/api/files/${encodePath(path)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content }),
-    });
-    if (!res.ok) throw new Error(`Failed to create file: ${res.statusText}`);
+    await this.change('Failed to create file', path, 'POST', content);
   }
 
   async deleteFile(path: string): Promise<void> {
-    const res = await fetch(`${this.baseUrl}/api/files/${encodePath(path)}`, {
-      method: 'DELETE',
+    await this.change('Failed to delete file', path, 'DELETE');
+  }
+
+  private async change(
+    failure: string,
+    path: string,
+    method: 'PUT' | 'POST' | 'DELETE',
+    content?: string
+  ): Promise<void> {
+    await this.request(failure, `/api/files/${encodePath(path)}`, {
+      method,
+      ...(content !== undefined && {
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content }),
+      }),
     });
-    if (!res.ok) throw new Error(`Failed to delete file: ${res.statusText}`);
+  }
+
+  /** Send one request, with its body and its time limit. */
+  private async request(
+    failure: string,
+    route: string,
+    init?: RequestInit,
+    wantsData = false
+  ): Promise<unknown> {
+    const fail = (reason: ChangeFailure, detail: string): FileChangeError =>
+      new FileChangeError(`${failure}: ${detail}`, reason, detail);
+
+    let res: Response;
+    let data: unknown = null;
+    try {
+      res = await this.send(route, init);
+      if (wantsData || !res.ok) {
+        data = await res.json().catch((err: unknown) => {
+          // A body which is not JSON leaves the status to speak
+          if (isTimeout(err) || (wantsData && res.ok)) throw err;
+          return null;
+        });
+      }
+    } catch (err) {
+      if (isTimeout(err)) throw fail('unreachable', 'no answer');
+      if (err instanceof SyntaxError) throw err;
+      // The browser gives no reason, so ask the server whether it is there at all
+      const mode = await this.fetchMode();
+      if (mode === null) throw fail('unreachable', 'no answer');
+      if (mode === 'readonly' && init) throw fail('read-only', 'Read-only mode');
+      throw fail('failed', 'the browser blocked the request');
+    }
+    if (res.ok) return data;
+
+    const detail = (data as { error?: string } | null)?.error ?? res.statusText;
+    if (res.status === 404) throw fail('missing', detail);
+    if (res.status !== 403) throw fail('failed', detail);
+    throw fail(detail === 'Read-only mode' ? 'read-only' : 'refused', detail);
+  }
+
+  private send(route: string, init?: RequestInit): Promise<Response> {
+    return fetch(`${this.baseUrl}${route}`, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  }
+
+  private async fetchMode(): Promise<string | null> {
+    try {
+      const res = await this.send('/api/config');
+      if (!res.ok) return null;
+      const data = (await res.json()) as { mode?: string };
+      return data.mode ?? 'readwrite';
+    } catch {
+      return null;
+    }
   }
 
   async fetchConfig(): Promise<ProjectConfig | null> {
     try {
-      const res = await fetch(`${this.baseUrl}/api/config`);
+      const res = await this.send('/api/config');
       if (!res.ok) return null;
-      const data = (await res.json()) as { project: ProjectConfig | null };
+      const data = (await res.json()) as { workspace?: string; project: ProjectConfig | null };
+      this.workspace = data.workspace;
       return data.project ?? null;
     } catch {
       return null;

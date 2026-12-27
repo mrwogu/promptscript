@@ -12,6 +12,7 @@ describe('FileTabs', () => {
       openTabs: ['test.prs'],
       activeFile: 'test.prs',
       showFileTree: false,
+      saved: { 'test.prs': '@identity Test' },
     });
   });
 
@@ -20,7 +21,7 @@ describe('FileTabs', () => {
     const mockDeleteFile = vi.fn().mockResolvedValue(undefined);
     const mockProvider: FileProvider = {
       listFiles: vi.fn(),
-      readFile: vi.fn(),
+      readFile: vi.fn().mockResolvedValue('@identity Test'),
       writeFile: vi.fn(),
       createFile: mockCreateFile,
       deleteFile: mockDeleteFile,
@@ -40,10 +41,10 @@ describe('FileTabs', () => {
 
     // Wait for async provider calls to complete
     await vi.waitFor(() => {
-      expect(mockCreateFile).toHaveBeenCalledWith('renamed.prs', '@identity Test');
+      expect(mockDeleteFile).toHaveBeenCalledWith('test.prs');
     });
 
-    expect(mockDeleteFile).toHaveBeenCalledWith('test.prs');
+    expect(mockCreateFile).toHaveBeenCalledWith('renamed.prs', '@identity Test');
 
     // Verify store was also updated
     const state = usePlaygroundStore.getState();
@@ -70,7 +71,7 @@ describe('FileTabs', () => {
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const mockProvider: FileProvider = {
       listFiles: vi.fn(),
-      readFile: vi.fn(),
+      readFile: vi.fn().mockResolvedValue('@identity Test'),
       writeFile: vi.fn(),
       createFile: vi.fn().mockRejectedValue(new Error('Network error')),
       deleteFile: vi.fn(),
