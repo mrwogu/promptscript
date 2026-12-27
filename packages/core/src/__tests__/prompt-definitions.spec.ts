@@ -545,6 +545,21 @@ describe('extractPromptDefinitions', () => {
         { prototype: { type: 'string' } },
         'output field name "prototype" is reserved',
       ],
+      [
+        'a field name with a dash',
+        { 'refund-amount': { type: 'number' } },
+        'output field name "refund-amount" is not allowed, use only letters, digits and underscores, starting with a letter or underscore',
+      ],
+      [
+        'a field name with a space',
+        { 'refund amount': { type: 'number' } },
+        'output field name "refund amount" is not allowed',
+      ],
+      [
+        'a field name which starts with a digit',
+        { '2nd': { type: 'number' } },
+        'output field name "2nd" is not allowed',
+      ],
     ])('reports %s', (_title, output, fragment) => {
       const messages = issuesFor({ output });
 

@@ -2861,6 +2861,19 @@ describe('the places in a joined `items` list', () => {
     expect(result).toEqual([2, 8, { q: 3 }]);
   });
 
+  it('keeps the line of each text when an equal one is not the last', () => {
+    const text = (value: string, line: number): [Value, number] => [
+      { type: 'TextContent', value, loc: at(line) } as unknown as Value,
+      line,
+    ];
+    const value = [text('c', 1)[0], text('a', 1)[0], text('b', 1)[0]];
+
+    const result = merge(list(text('a', 2)), list(text('b', 5), text('a', 6)), value);
+
+    // No source has the first text, so it takes the place of the base list
+    expect(result).toEqual([1, 6, 5]);
+  });
+
   it('leaves the list as written when the base has no such part', () => {
     const result = merge(list(['e', 2]), list(['f', 8]), ['f', { q: 'Q' }]);
 

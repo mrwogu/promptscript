@@ -79,6 +79,11 @@ for (const name of names) {
     console.error(
       `api-extractor failed for ${name}: ${result.errorCount} error(s), ${result.warningCount} warning(s), see above.`
     );
+  } else if (/^\/\/ src\/\S+:\d+:\d+ - /m.test(readReport(tempPath) ?? '')) {
+    // A warning with its source line changes the report when only the code above it moves.
+    failed = true;
+    console.error(`\nThe API report of ${name} would hold a warning with a source line number.`);
+    console.error(`  Fix the warning in the source, see it in ${relative(root, tempPath)}`);
   } else if (differs && update) {
     if (readReport(tempPath) !== readReport(reportPath)) {
       copyFileSync(tempPath, reportPath);
