@@ -641,16 +641,12 @@ async function resolveEntryFile(fileFlag?: string): Promise<string> {
   // 2. Config entry
   const configFile = findConfigFile();
   if (configFile) {
-    try {
-      const config = await loadConfig();
-      if (config.input?.entry) {
-        const entryPath = resolveProjectPath(process.cwd(), config.input.entry);
-        if (existsSync(entryPath)) {
-          return entryPath;
-        }
+    const config = await loadConfig();
+    if (config.input?.entry) {
+      const entryPath = resolveProjectPath(process.cwd(), config.input.entry);
+      if (existsSync(entryPath)) {
+        return entryPath;
       }
-    } catch {
-      // Config failed to load — fall through to directory scan
     }
   }
 

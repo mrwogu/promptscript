@@ -11,6 +11,7 @@ import {
   findMcpServersBlock,
   extractMcpServers,
   serializeMcpServersToJsonString,
+  MCP_TIMEOUT_KEYS,
 } from '../mcp-helpers.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
 import { behind, blockText, joinValues, labelled } from '../node-text.js';
@@ -230,7 +231,9 @@ export class AntigravityFormatter extends BaseFormatter {
       if (servers.length > 0) {
         mcpOutput.push({
           path: '.agents/mcp_config.json',
-          content: serializeMcpServersToJsonString(servers),
+          content: serializeMcpServersToJsonString(servers, {
+            timeoutKeys: MCP_TIMEOUT_KEYS[this.name],
+          }),
         });
       }
     }

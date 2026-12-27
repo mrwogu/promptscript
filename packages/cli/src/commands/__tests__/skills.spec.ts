@@ -391,14 +391,17 @@ describe('resolveEntryFile fallback paths', () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it('should fall through when config loading throws', async () => {
+  it('should fail when the config cannot be read, also with a single .prs file', async () => {
     mockFindConfigFile.mockReturnValue('promptscript.yaml');
     mockLoadConfig.mockRejectedValue(new Error('bad config'));
-    mockExistsSync.mockReturnValue(false);
+    mockExistsSync.mockReturnValue(true);
+    mockReaddir.mockResolvedValue(['project.prs']);
+    mockReadFile.mockResolvedValue(SAMPLE_PRS);
 
     await skillsAddCommand('github.com/org/repo/SKILL.md', {});
 
     expect(mockFail).toHaveBeenCalledWith('Failed to add skill');
+    expect(mockReaddir).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(1);
   });
 

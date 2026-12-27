@@ -259,16 +259,19 @@ describe('GitRegistry', () => {
       expect(exists).toBe(false);
     });
 
-    it('should return false on clone error', async () => {
-      mockGit.clone.mockRejectedValueOnce(new Error('Network error'));
+    it.each([
+      ['https://github.com/org/repo.git', 'Network error', GitCloneError],
+      ['https://github.com/org/repo.git', 'Authentication failed', GitAuthError],
+      ['https://github.com/org/repo.git', "couldn't find remote ref main", GitRefNotFoundError],
+      ['https://github.com/pathspec/repo.git', 'Network error', GitCloneError],
+    ])('should throw the clone error for %s: %s', async (url, message, expected) => {
+      mockGit.clone.mockRejectedValue(new Error(`${message} (${url})`));
 
-      const registry = new GitRegistry({
-        url: 'https://github.com/org/repo.git',
-        cacheDir: testCacheDir,
-      });
+      const registry = new GitRegistry({ url, cacheDir: testCacheDir });
 
-      const exists = await registry.exists('@company/base');
-      expect(exists).toBe(false);
+      const error = await registry.exists('@company/base').catch((thrown: unknown) => thrown);
+      expect(error).toBeInstanceOf(expected);
+      expect((error as Error).name).toBe(expected.name);
     });
 
     it('should rethrow typed timeout errors', async () => {
@@ -309,7 +312,7 @@ describe('GitRegistry', () => {
       expect(files).toEqual([]);
     });
 
-    it('should return empty array on error', async () => {
+    it('should throw the clone error', async () => {
       mockGit.clone.mockRejectedValueOnce(new Error('Network error'));
 
       const registry = new GitRegistry({
@@ -317,8 +320,7 @@ describe('GitRegistry', () => {
         cacheDir: testCacheDir,
       });
 
-      const files = await registry.list('@company');
-      expect(files).toEqual([]);
+      await expect(registry.list('@company')).rejects.toThrow(GitCloneError);
     });
 
     it('should rethrow typed timeout errors', async () => {
