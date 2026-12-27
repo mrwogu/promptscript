@@ -30,7 +30,10 @@ describe('phases of a skill with a SKILL.md', () => {
       name,
       `@meta { id: "t" syntax: "${syntax}" }\n${text}`,
     ]);
-    for (const [name, text] of [...all, [skillFile, SKILL]] as [string, string][]) {
+    for (const [name, text] of [...all, [skillFile, files[skillFile] ?? SKILL]] as [
+      string,
+      string,
+    ][]) {
       const path = join(root, name);
       await mkdir(dirname(path), { recursive: true });
       await writeFile(path, text);
@@ -44,7 +47,7 @@ describe('phases of a skill with a SKILL.md', () => {
 
     const { canonicalAst, errors } = await resolver.resolve(join(root, 'project.prs'));
 
-    expect(errors).toEqual([]);
+    if (errors.length > 0) throw errors[0]!;
     const block = canonicalAst?.blocks.find(({ name }) => name === 'skills');
     const content = block && blockBodyToContent(block.body);
     const skills = content?.type === 'ObjectContent' ? content.properties : {};
@@ -107,5 +110,65 @@ describe('phases of a skill with a SKILL.md', () => {
     });
 
     expect(found).toEqual(['NEW', 'PHASE-one']);
+  });
+
+  describe('the size limit', () => {
+    const large = `${SKILL}${'x'.repeat(250 * 1024)}\n`;
+    const phaseOf = (size: number): string =>
+      `@skills { one: { description: "d" content: "${'y'.repeat(size * 1024)}" } }\n`;
+
+    it('should count the body of the file and the phases', async () => {
+      const files = { 'project.prs': block(''), 'one.prs': phaseOf(20), [LOCAL]: large };
+
+      await expect(contentOf('1.7.0', LOCAL, files)).rejects.toThrow(
+        /^Composed skill content exceeds size limit \(\d+ bytes > 262144 bytes\) for skill 'disk' in .*project\.prs$/
+      );
+    });
+
+    it.each([
+      ['which has it from a file', { 'base.prs': block(''), [LOCAL]: large }, 'project.prs'],
+      [
+        'which imports it',
+        { 'base.prs': `@use ./ext/disk\n${block('')}`, 'ext/disk/SKILL.md': large },
+        'base.prs',
+      ],
+    ])('should count a skill of a parent %s', async (_name, base, file) => {
+      const files = { 'one.prs': phaseOf(20), 'project.prs': '@inherit ./base\n', ...base };
+      const skillFile = LOCAL in base ? LOCAL : 'skills/other/SKILL.md';
+
+      const message = `for skill 'disk' in ${root}/${file}`;
+      await expect(contentOf('1.7.0', skillFile, files)).rejects.toThrow(message);
+    });
+
+    it('should count a phase which has a file and phases', async () => {
+      const files = {
+        'project.prs': block(''),
+        'one.prs': '@skills {\n  one: {}\n  @use ./two\n}\n',
+        'two.prs': phaseOf(20).replace('one:', 'two:'),
+        'skills/one/SKILL.md': large.replace('name: disk', 'name: one'),
+      };
+
+      await expect(contentOf('1.7.0', LOCAL, files)).rejects.toThrow('exceeds size limit');
+    });
+
+    it('should not count a text of a parent which the project replaces', async () => {
+      const files = {
+        'base.prs': block(''),
+        'project.prs': '@inherit ./base\n@extend skills.disk { content: """NEW""" }\n',
+        'one.prs': phaseOf(20),
+        [LOCAL]: large,
+      };
+
+      expect(await contentOf('1.7.0', LOCAL, files)).toEqual(['NEW']);
+    });
+
+    it('should not count a file without phases', async () => {
+      const files = {
+        'project.prs': `@skills { disk: {} }\n@extend skills.disk.content { """MORE""" }\n`,
+        [LOCAL]: `${large}${large}`,
+      };
+
+      await expect(contentOf('1.7.0', LOCAL, files)).resolves.toBeDefined();
+    });
   });
 });
