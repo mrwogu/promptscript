@@ -9,7 +9,7 @@ import { stringify as stringifyYaml } from 'yaml';
 import { type CliServices, createDefaultServices } from '../services.js';
 import { PROMPTSCRIPT_SKILL_CONTENT } from '../generated/promptscript-skill.js';
 
-import { importMultipleFiles } from '@promptscript/importer';
+import { importMultipleFiles, type MultiImportResult } from '@promptscript/importer';
 import type { InitOptions } from '../types.js';
 import { createSpinner, ConsoleOutput, getContext, setContext } from '../output/console.js';
 import { detectProject, type ProjectInfo } from '../utils/project-detector.js';
@@ -20,6 +20,7 @@ import {
   formatDetectionResults,
   formatMigrationHint,
   hasMigrationCandidates,
+  type AIToolsDetection,
   type AIToolTarget,
   type MigrationCandidate,
 } from '../utils/ai-tools-detector.js';
@@ -32,9 +33,16 @@ import { generateMigrationPrompt } from '../utils/migration-prompt.js';
 import {
   assertSafeWritePath,
   executeWritePlan,
+  type PlannedFile,
   type PlannedWrite,
   type WritePlanResult,
 } from '../utils/write-plan.js';
+import {
+  printForeignNotes,
+  printForeignSteps,
+  withMcpServers,
+  type ForeignProject,
+} from '../migrate-sources/foreign-project.js';
 import { FormatterRegistry } from '@promptscript/formatters';
 import { findPrettierConfig } from '../prettier/loader.js';
 import { hooksCommand } from './hooks.js';
@@ -140,6 +148,8 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     const projectInfo = await detectProject(services);
     const aiToolsDetection = await detectAITools(services);
 
+    const foreign = options._migrateRulesOnly ? undefined : aiToolsDetection.foreign;
+
     let migrationMode: 'static' | 'llm' | 'skip' | 'none' = 'none';
 
     if (hasMigrationCandidates(aiToolsDetection)) {
@@ -179,11 +189,18 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
       }
     }
 
+    const isMigration = migrationMode === 'static' || migrationMode === 'llm';
+    if (foreign && isMigration) {
+      printForeignNotes(foreign, migrationMode === 'llm' ? 'llm' : 'static');
+    }
+    const taken = migrationMode === 'static' ? foreign : undefined;
+    const known = withForeignTargets(options, aiToolsDetection, taken);
+
     // Resolve configuration (interactive or from CLI args)
     const resolved = await resolveConfig(
-      options,
+      known.options,
       projectInfo,
-      aiToolsDetection,
+      known.detection,
       prettierConfigPath,
       manifest,
       services
@@ -194,19 +211,25 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     validateProjectMetadata(config);
     validateDirectives(config);
 
-    const writes: PlannedWrite[] = [
+    const writes: PlannedFile[] = [
       { path: existingConfigPath ?? 'promptscript.yaml', content: generateConfig(config) },
     ];
     let importedFiles: Map<string, string> | undefined;
     if (migrationMode === 'static') {
-      const imported = await handleStaticMigration(
-        aiToolsDetection.migrationCandidates,
+      const imported = await importProject(
+        aiToolsDetection,
         config,
+        projectInfo,
         options,
         services
       );
       importedFiles = imported.files;
-      writes[0]!.content = configForImport(config, imported.scopedRules, services.cwd);
+      writes[0]!.content = configForImport(config, imported.scopedRules, services.cwd, taken);
+      if (taken) {
+        const project = importedFiles.get('project.prs') ?? '';
+        importedFiles.set('project.prs', withMcpServers(project, taken.mcpServers));
+        writes.push(...taken.files);
+      }
       for (const [fileName, content] of importedFiles) {
         if (
           fileName.includes('/') ||
@@ -377,6 +400,7 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
       ConsoleOutput.muted('1. Review imported .promptscript/ files');
       ConsoleOutput.muted('2. Run: prs validate --strict');
       ConsoleOutput.muted('3. Run: prs compile');
+      if (taken) printForeignSteps(taken);
     } else {
       ConsoleOutput.muted('1. Edit .promptscript/project.prs to customize your AI instructions');
       ConsoleOutput.muted('2. Run: prs compile');
@@ -463,6 +487,35 @@ export async function selectMigrationStrategy(services: CliServices): Promise<'s
   });
 
   return strategy as 'static' | 'llm';
+}
+
+/** The other tool knows which targets the project has, files on disk only hint at them. */
+function withForeignTargets(
+  options: InitOptions,
+  detection: AIToolsDetection,
+  foreign: ForeignProject | undefined
+): { options: InitOptions; detection: AIToolsDetection } {
+  const targets = parseTargetEntries(foreign?.targets ?? []).map(({ name }) => name);
+  if (targets.length === 0) return { options, detection };
+  return {
+    options: options.yes && !options.targets ? { ...options, targets } : options,
+    detection: { ...detection, detected: targets },
+  };
+}
+
+/** A project of another tool can have skills and servers, but no rules. */
+async function importProject(
+  detection: AIToolsDetection,
+  config: ResolvedConfig,
+  projectInfo: ProjectInfo,
+  options: InitOptions,
+  services: CliServices
+): Promise<Pick<MultiImportResult, 'files' | 'scopedRules'>> {
+  if (detection.migrationCandidates.length > 0) {
+    return handleStaticMigration(detection.migrationCandidates, config, options, services);
+  }
+  const project = generateProjectPs(config, projectInfo);
+  return { files: new Map([['project.prs', project]]), scopedRules: [] };
 }
 
 /**
@@ -1021,8 +1074,14 @@ function getTargetSkillDir(
 }
 
 /** The new config, with the versions that write the imported scoped rules. */
-function configForImport(config: ResolvedConfig, rules: ScopedRule[], cwd: string): string {
-  const targets = rules.length > 0 ? withRuleVersions(config.targets) : config.targets;
+function configForImport(
+  config: ResolvedConfig,
+  rules: ScopedRule[],
+  cwd: string,
+  foreign?: ForeignProject
+): string {
+  const versioned = rules.length > 0 ? withRuleVersions(config.targets) : config.targets;
+  const targets = withForeignSettings(versioned, foreign);
   for (const warning of scopedRuleWarning(rules, cwd, parseTargetEntries(targets))) {
     ConsoleOutput.warn(warning);
   }
@@ -1068,6 +1127,17 @@ function withoutLogins(config: ResolvedConfig): ResolvedConfig {
     );
   }
   return result;
+}
+
+/** The targets with the settings, such as the output path, which the other tool had. */
+function withForeignSettings(targets: TargetEntry[], foreign?: ForeignProject): TargetEntry[] {
+  const settings = new Map(
+    parseTargetEntries(foreign?.targets ?? []).map(({ name, config }) => [name, config])
+  );
+  return parseTargetEntries(targets).map(({ name, config }) => {
+    const own = settings.get(name);
+    return own || config ? { [name]: { ...own, ...config } } : name;
+  });
 }
 
 /**

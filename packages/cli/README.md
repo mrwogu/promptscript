@@ -472,6 +472,9 @@ prs migrate --static
 prs migrate --llm
 ```
 
+`prs migrate` also reads a [Ruler](https://getpromptscript.dev/guides/migrate-from-ruler/) project: rules, skills,
+subagents, MCP servers, and targets.
+
 Static migration deterministically imports detected instruction files. AI-assisted migration
 generates a migration prompt and installs the PromptScript skill. Existing source instructions
 remain untouched, and existing PromptScript configuration is preserved byte-for-byte. Static

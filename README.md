@@ -520,6 +520,9 @@ prs migrate --static
 prs migrate --llm
 ```
 
+`prs migrate` also reads a [Ruler](docs/guides/migrate-from-ruler.md) project: rules, skills,
+subagents, MCP servers, and targets.
+
 Import existing Claude Code, GitHub Copilot, Cursor, AGENTS.md, and other instruction files. Review
 the generated `.prs` source, preview output with `prs compile --dry-run`, then migrate targets at
 your own pace. Migration preserves existing PromptScript configuration and source instructions;

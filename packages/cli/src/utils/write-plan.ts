@@ -7,6 +7,13 @@ export interface PlannedWrite {
   content: string;
 }
 
+/** A write which can also be a copy with its bytes and its file mode. */
+export interface PlannedFile {
+  path: string;
+  content: string | Buffer;
+  mode?: number;
+}
+
 export interface WritePlanOptions {
   dryRun?: boolean;
   force?: boolean;
@@ -31,7 +38,7 @@ function isManagedPromptScriptContent(content: string): boolean {
     );
 }
 
-function validateWrites(writes: PlannedWrite[]): void {
+function validateWrites(writes: PlannedFile[]): void {
   const seen = new Set<string>();
   for (const write of writes) {
     const normalized = write.path.replace(/\\/g, '/');
@@ -86,8 +93,26 @@ export async function assertSafeWritePath(path: string, services: CliServices): 
   }
 }
 
+/** A string is written as UTF-8, a copy as it is. */
+function writeOptions(write: PlannedFile): { encoding?: 'utf-8'; mode?: number } {
+  return {
+    ...(typeof write.content === 'string' ? { encoding: 'utf-8' as const } : {}),
+    ...(write.mode === undefined ? {} : { mode: write.mode }),
+  };
+}
+
+async function writeInPlace(write: PlannedFile, services: CliServices): Promise<void> {
+  const isText = typeof write.content === 'string' && write.mode === undefined;
+  await services.fs.writeFile(write.path, write.content, isText ? 'utf-8' : writeOptions(write));
+}
+
+function isSameContent(current: string | Buffer, next: string | Buffer): boolean {
+  if (typeof current === 'string' || typeof next === 'string') return current === next;
+  return current.equals(next);
+}
+
 export async function executeWritePlan(
-  writes: PlannedWrite[],
+  writes: PlannedFile[],
   services: CliServices,
   options: WritePlanOptions = {}
 ): Promise<WritePlanResult> {
@@ -96,12 +121,12 @@ export async function executeWritePlan(
     await assertSafeWritePath(write.path, services);
   }
 
-  const originals = new Map<string, string>();
+  const originals = new Map<string, string | Buffer>();
   const created: string[] = [];
   const updated: string[] = [];
   const unchanged: string[] = [];
   const conflicts: string[] = [];
-  const pendingWrites: PlannedWrite[] = [];
+  const pendingWrites: PlannedFile[] = [];
 
   for (const write of writes) {
     if (!services.fs.existsSync(write.path)) {
@@ -110,19 +135,23 @@ export async function executeWritePlan(
       continue;
     }
 
-    const content = await services.fs.readFile(write.path, 'utf-8');
+    const content =
+      typeof write.content === 'string'
+        ? await services.fs.readFile(write.path, 'utf-8')
+        : await services.fs.readFile(write.path);
     originals.set(write.path, content);
-    if (content === write.content) {
+    if (isSameContent(content, write.content)) {
       unchanged.push(write.path);
       continue;
     }
     updated.push(write.path);
     pendingWrites.push(write);
 
+    const text = content.toString();
     const canOverwrite =
       options.force === true ||
-      isManagedPromptScriptContent(content) ||
-      options.canOverwrite?.(write.path, content) === true;
+      isManagedPromptScriptContent(text) ||
+      options.canOverwrite?.(write.path, text) === true;
     if (!canOverwrite) {
       conflicts.push(write.path);
     }
@@ -149,10 +178,13 @@ export async function executeWritePlan(
       if (services.fs.rename) {
         const tempPath = `${write.path}.tmp-${process.pid}-${index}-${randomUUID()}`;
         tempPaths.push(tempPath);
-        await services.fs.writeFile(tempPath, write.content, { encoding: 'utf-8', flag: 'wx' });
+        await services.fs.writeFile(tempPath, write.content, {
+          ...writeOptions(write),
+          flag: 'wx',
+        });
       } else {
         committed.push(write.path);
-        await services.fs.writeFile(write.path, write.content, 'utf-8');
+        await writeInPlace(write, services);
       }
     }
 

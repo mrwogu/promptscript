@@ -306,6 +306,11 @@ The reference stays in these cases:
 
 Files that only reference each other are an error. `prs init` uses the same rules.
 
+A `.ruler/` folder is read as a whole project: rules, skills, subagents, MCP servers and the targets
+of `ruler.toml`. What has no equal is named in a warning. See
+[Migrate from Ruler](../guides/migrate-from-ruler.md). With `--files` or `--llm` only the rule files
+are used.
+
 `@identity` holds the longest identity. Paragraphs that only another identity has go to
 `@context`, so no text is lost.
 

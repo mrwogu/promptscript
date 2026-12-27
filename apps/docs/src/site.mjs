@@ -24,6 +24,7 @@ export const SIDEBAR = [
     label: 'Migrate',
     items: [
       { label: 'Import Existing Instructions', slug: 'guides/import' },
+      { label: 'Migrate from Ruler', slug: 'guides/migrate-from-ruler' },
       { label: 'Migration Guide', slug: 'guides/migration' },
       { label: 'AI-Assisted Migration', slug: 'guides/ai-migration-best-practices' },
       { label: 'Upgrade 1.15 to 1.16', slug: 'guides/upgrade-1-15-to-1-16' },
