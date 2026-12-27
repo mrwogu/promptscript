@@ -112,6 +112,7 @@ export const SIDEBAR = [
             label: 'Versions and Diagnostics',
             slug: 'reference/language/versions-and-diagnostics',
           },
+          { label: 'Diagnostic Codes', slug: 'reference/diagnostics' },
           { label: 'Block Shapes', slug: 'reference/block-shapes' },
         ],
       },
