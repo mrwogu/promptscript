@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   assertCheckoutLock,
   CheckoutLockedError,
+  CheckoutTakenOverError,
   hasLostCheckout,
   waitForCheckout,
   withCheckoutLock,
@@ -269,6 +270,32 @@ describe('the lock of a checkout', { timeout: 30_000 }, () => {
     });
   });
 
+  it.each([
+    ['has taken it over', () => leaveLock(1)],
+    ['has removed it', () => rm(file)],
+  ])('explains the error of a change when another run %s', async (_name, takeOver) => {
+    const cause = new Error('spawn git ENOENT');
+
+    const error: unknown = await withCheckoutLock(checkout, TIMEOUT, async () => {
+      await takeOver();
+      throw cause;
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(CheckoutTakenOverError);
+    expect(String(error)).toContain('was stopped for too long');
+    expect((error as Error).cause).toBe(cause);
+  });
+
+  it('is reported as lost only once when the change has noticed it', async () => {
+    const error: unknown = await withCheckoutLock(checkout, TIMEOUT, async () => {
+      await leaveLock(1);
+      assertCheckoutLock(checkout);
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(CheckoutTakenOverError);
+    expect((error as Error).cause).toBeUndefined();
+  });
+
   it('is not removed by a run which has lost it', async () => {
     await withCheckoutLock(checkout, TIMEOUT, () => leaveLock(1));
 
@@ -313,10 +340,13 @@ describe('the lock of a checkout', { timeout: 30_000 }, () => {
     const others = process.listeners('SIGHUP');
     process.removeAllListeners('SIGHUP');
 
-    await withCheckoutLock(checkout, TIMEOUT, async () => {
+    const change = withCheckoutLock(checkout, TIMEOUT, async () => {
       process.emit('SIGHUP', 'SIGHUP');
       expect(existsSync(file)).toBe(false);
+      throw new Error('aborted');
     });
+
+    await expect(change).rejects.toThrow('aborted');
 
     expect(kill).toHaveBeenCalledWith(process.pid, 'SIGHUP');
     expect(process.listenerCount('SIGHUP')).toBe(0);
