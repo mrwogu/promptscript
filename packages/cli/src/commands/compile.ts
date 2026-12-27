@@ -270,7 +270,7 @@ interface WriteResult {
   skipped: string[];
   unchanged: string[];
   /** Unchanged files which this run was writing when another run got there first */
-  accepted: string[];
+  accepted: Map<string, string>;
   /** Dry run only: files in the way that compile would not overwrite */
   conflicts: string[];
   /** Files merged with settings of the user, which PromptScript does not own */
@@ -847,7 +847,7 @@ function createWriteResult(): WriteResult {
     created: [],
     skipped: [],
     unchanged: [],
-    accepted: [],
+    accepted: new Map(),
     conflicts: [],
     merged: [],
     unprovable: [],
@@ -1034,6 +1034,8 @@ async function writeOutputs(
     if (isExecutableBitDrift(output.mode, outputPath)) return false;
     ConsoleOutput.unchanged(outputPath);
     result.unchanged.push(outputPath);
+    // The manifest takes the hash of what is on disk, which can carry another timestamp
+    result.accepted.set(outputPath, current);
     return true;
   }
 
@@ -1055,10 +1057,7 @@ async function writeOutputs(
         output.mode
       ));
     if (!rewritten) {
-      if (await writtenByAnotherRun(output, outputPath, content)) {
-        result.accepted.push(outputPath);
-        return false;
-      }
+      if (await writtenByAnotherRun(output, outputPath, content)) return false;
       const msg =
         existingContent === undefined
           ? `Skipped '${outputPath}' because it exists but could not be read.`
@@ -1080,10 +1079,7 @@ async function writeOutputs(
     if (ownership.keepsManifest) await assertWritableManifest(outputRoot);
     const created = await createHookOutputSafely(outputPath, outputRoot, content, output.mode);
     if (!created) {
-      if (await writtenByAnotherRun(output, outputPath, content)) {
-        result.accepted.push(outputPath);
-        return false;
-      }
+      if (await writtenByAnotherRun(output, outputPath, content)) return false;
       const msg = `Skipped '${outputPath}' because its output path was not safe to create.`;
       targetErrors.push(msg);
       ConsoleOutput.error(msg);
@@ -1698,12 +1694,18 @@ async function compileCommandWithResult(
       const modeOnly = new Set(writeResult.modeOnly);
       const contentWritten = new Set([
         ...writeResult.written.filter((path) => !modeOnly.has(path)),
-        ...writeResult.accepted,
+        ...writeResult.accepted.keys(),
       ]);
+      const outputs = new Map(
+        [...effectiveOutputs].map(([key, output]) => {
+          const found = writeResult.accepted.get(resolve(effectiveOptions.output, output.path));
+          return [key, found === undefined ? output : { ...output, content: found }];
+        })
+      );
       return {
         // Only what this run wrote or left unchanged can be listed. A resource compile
         // plans more than it writes, and the rest can hold files of the user.
-        outputs: effectiveOutputs,
+        outputs,
         skipped: new Set([...writeResult.skipped, ...writeResult.merged]),
         written: contentWritten,
         markedBefore: new Set(writeResult.markedBefore),

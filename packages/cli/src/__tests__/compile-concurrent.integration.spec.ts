@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { readFile, writeFile } from 'node:fs/promises';
 import { expect, it, vi } from 'vitest';
 import type * as Cleanup from '../utils/managed-output-cleanup.js';
 import {
@@ -13,16 +15,26 @@ const MANIFEST = '.promptscript-generated.json';
 const RESOURCE = '.claude/skills/alpha/references/r.md';
 
 /** While set, another run writes the resource just before this run can. */
-const otherRun = vi.hoisted(() => ({ isFirst: false }));
+const otherRun = vi.hoisted(() => ({ isFirst: false, file: 'references/r.md', stamp: '' }));
 
 vi.mock('../utils/managed-output-cleanup.js', async (importOriginal) => {
   const actual = await importOriginal<typeof Cleanup>();
-  const taken = (path: string): boolean => otherRun.isFirst && path.endsWith('references/r.md');
+  // The paths have backslashes on Windows
+  const taken = (path: string): boolean =>
+    otherRun.isFirst && path.replaceAll('\\', '/').endsWith(otherRun.file);
+  // The other run can put a different timestamp in the marker
+  const restamp = async (path: string): Promise<void> => {
+    if (!otherRun.stamp) return;
+    const text = await readFile(path, 'utf8');
+    await writeFile(path, text.replace(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/, otherRun.stamp));
+  };
   return {
     ...actual,
     createHookOutputSafely: async (...args: Parameters<typeof actual.createHookOutputSafely>) => {
       const created = await actual.createHookOutputSafely(...args);
-      return !taken(args[0]) && created;
+      if (!taken(args[0])) return created;
+      await restamp(args[0]);
+      return false;
     },
     rewriteHookOutputIfUnchanged: async (
       ...args: Parameters<typeof actual.rewriteHookOutputIfUnchanged>
@@ -36,7 +48,7 @@ vi.mock('../utils/managed-output-cleanup.js', async (importOriginal) => {
 useCompileHooks();
 
 async function createProject(): Promise<void> {
-  otherRun.isFirst = false;
+  Object.assign(otherRun, { isFirst: false, file: 'references/r.md', stamp: '' });
   await enterDirectory();
   await write(
     'promptscript.yaml',
@@ -51,7 +63,8 @@ async function createProject(): Promise<void> {
 const listed = async (): Promise<string[]> =>
   Object.keys((JSON.parse(await read(MANIFEST)) as { files: object }).files);
 
-const output = (): string => vi.mocked(console.log).mock.calls.flat().join('\n');
+const output = (): string =>
+  vi.mocked(console.log).mock.calls.flat().join('\n').replaceAll('\\', '/');
 
 it('lists a skill resource which another run created first', async () => {
   await createProject();
@@ -80,4 +93,22 @@ it('lists a skill resource which another run rewrote first', async () => {
   expect(await read(RESOURCE)).toContain('two');
   expect(await listed()).toContain(RESOURCE);
   expect(output()).toMatch(/○ .*references\/r\.md/);
+});
+
+it('records the hash of the file which another run left on disk', async () => {
+  await createProject();
+  Object.assign(otherRun, {
+    isFirst: true,
+    file: 'CLAUDE.md',
+    stamp: '2000-01-01T00:00:00.000Z',
+  });
+
+  expect(await compile()).toBeUndefined();
+
+  const found = await read('CLAUDE.md');
+  expect(found).toContain(otherRun.stamp);
+  const { files } = JSON.parse(await read(MANIFEST)) as {
+    files: Record<string, { sha256: string }>;
+  };
+  expect(files['CLAUDE.md']?.sha256).toBe(createHash('sha256').update(found).digest('hex'));
 });
