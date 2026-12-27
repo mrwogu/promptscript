@@ -223,7 +223,8 @@ export function isUneditedGeneratedFile(content: string): boolean {
 
 const PLAIN_RULES = /(?:^|\/)\.(?:clinerules|goosehints|roorules|cursorrules)$/;
 
-const MARKED_TOML = /(?:^|\/)\.openhands\/mcp_config\.toml$/;
+const MARKED_TOML =
+  /(?:^|\/)(?:(?:\.codex\/agents|\.gemini\/commands)\/.*|\.openhands\/mcp_config)\.toml$/;
 
 /**
  * Whether a path is a Markdown or text rules file without a `.md` extension,

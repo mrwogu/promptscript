@@ -2,6 +2,7 @@ import { basename } from 'node:path';
 import {
   type Program,
   type Block,
+  type BlockBody,
   type ObjectContent,
   type Value,
   type InlineUseDeclaration,
@@ -11,18 +12,19 @@ import {
   type SyntaxFeatureUsage,
   type TextContent,
   type TextPart,
-  blockContentToBody,
+  type SkillListPlaces,
   bindParams,
+  composedBody,
   getSkillPhaseSourceLabel,
   getSyntaxFeatureUsages,
   interpolateAST,
-  reconcileBlockBody,
   composeSkill,
   composeSkills,
   phaseContextBlocks,
   rejectUnfilledTemplates,
   ResolveError,
   skillContentParts,
+  skillListPlaces,
   skillPhaseFields,
   type SkillPhaseFields,
   textList,
@@ -144,10 +146,7 @@ export async function resolveSkillComposition(
     updatedBlocks[idx] = {
       ...skillsBlock,
       content: resolvedComposition.content,
-      canonicalBody: reconcileBlockBody(
-        skillsBlock.canonicalBody ?? blockContentToBody(skillsBlock.content),
-        resolvedComposition.content
-      ),
+      canonicalBody: resolvedComposition.canonicalBody,
     };
     syntaxFeatures.push(...resolvedComposition.syntaxFeatures);
   }
@@ -171,38 +170,30 @@ async function resolveSkillsBlockComposition(
   options: CompositionOptions,
   depth: number,
   resolutionStack: Set<string>
-): Promise<{ content: ObjectContent; syntaxFeatures: SyntaxFeatureUsage[] }> {
+): Promise<{
+  content: ObjectContent;
+  canonicalBody: BlockBody;
+  syntaxFeatures: SyntaxFeatureUsage[];
+}> {
   // Collect resolved phases
   const phases: ResolvedPhase[] = [];
 
   for (let i = 0; i < inlineUses.length; i++) {
     const inlineUse = inlineUses[i]!;
-    const phase = await resolveInlineUse(inlineUse, i + 1, options, depth, resolutionStack);
-    if (phase) {
-      phases.push(phase);
-    }
+    phases.push(await resolveInlineUse(inlineUse, i + 1, options, depth, resolutionStack));
   }
 
-  if (phases.length === 0) {
-    // Nothing resolved — just clear inlineUses
-    return {
-      content: {
-        ...content,
-        properties: { ...content.properties },
-        inlineUses: undefined,
-      },
-      syntaxFeatures: [],
-    };
-  }
-
+  const composed = composeSkills(skillsBlock, content, options.skillNames, (skill, place) => {
+    const added = composeSkill({}, phases, options.currentFile, place);
+    return recordPhases(skill, composeSkill(skill, phases, options.currentFile, place), {
+      content: added['content'] as TextContent,
+      references: textList(added['references']),
+      tools: textList(added['allowedTools']),
+    });
+  });
   return {
-    content: composeSkills(skillsBlock, content, options.skillNames, (skill, place) => {
-      const added = composeSkill({}, phases, options.currentFile, place);
-      return recordPhases(skill, composeSkill(skill, phases, options.currentFile, place), {
-        content: added['content'] as TextContent,
-        references: textList(added['references']),
-      });
-    }),
+    content: composed,
+    canonicalBody: composedBody(skillsBlock, composed, phases, options.skillNames),
     syntaxFeatures: phases.flatMap((phase) => phase.syntaxFeatures),
   };
 }
@@ -257,7 +248,7 @@ async function resolveInlineUse(
   options: CompositionOptions,
   depth: number,
   resolutionStack: Set<string>
-): Promise<ResolvedPhase | null> {
+): Promise<ResolvedPhase> {
   // Depth check
   if (depth >= MAX_COMPOSITION_DEPTH) {
     throw new ResolveError(
@@ -335,6 +326,7 @@ async function resolveInlineUse(
     description: skillDef.description,
     skillContent: skillDef.content,
     skillParts: skillDef.skillParts ?? [],
+    ...(skillDef.listPlaces ? { listPlaces: skillDef.listPlaces } : {}),
     allowedTools: skillDef.allowedTools,
     references: skillDef.references,
     ...(skillDef.referenceFiles ? { referenceFiles: skillDef.referenceFiles } : {}),
@@ -370,6 +362,7 @@ interface ExtractedSkillDef {
   description?: string;
   content?: string;
   skillParts?: readonly TextPart[];
+  listPlaces?: SkillListPlaces;
   allowedTools: string[];
   references: string[];
   referenceFiles?: ReadonlyMap<string, string[]>;
@@ -439,6 +432,7 @@ function extractSkillDefinition(ast: Program, absPath: string): ExtractedSkillDe
     ...skillPhaseFields(obj),
     referenceFiles: skillReferenceFiles(obj, skillsBlock.loc.file),
     skillParts: skillContentParts(obj, matchName, skillsBlock),
+    listPlaces: skillListPlaces(matchName, skillsBlock),
   };
 }
 

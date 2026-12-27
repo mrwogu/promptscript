@@ -536,6 +536,7 @@ from version control or backup if the result loses user-owned content.
 ```bash
 git add .promptscript/ promptscript.yaml
 git add .github/copilot-instructions.md CLAUDE.md .cursor/rules/project.mdc
+git add .promptscript-generated.json
 git commit -m "chore: migrate AI instructions to PromptScript"
 ```
 
@@ -548,7 +549,8 @@ target:
 printf '%s\n' \
   '.github/copilot-instructions.md' \
   'CLAUDE.md' \
-  '.cursor/rules/project.mdc' >> .gitignore
+  '.cursor/rules/project.mdc' \
+  '.promptscript-generated.json' >> .gitignore
 git rm --cached .github/copilot-instructions.md CLAUDE.md .cursor/rules/project.mdc
 git add .gitignore .promptscript/ promptscript.yaml
 git commit -m "chore: migrate AI instructions to PromptScript"
