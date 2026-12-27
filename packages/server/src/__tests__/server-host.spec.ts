@@ -225,3 +225,25 @@ describe('open bind warning', () => {
     }
   });
 });
+
+describe('CORS for If-Match', () => {
+  const headers = { host: 'localhost:3000', origin: 'https://getpromptscript.dev' };
+
+  it('allows the header and lets the page read the ETag', async () => {
+    server = await createServer(serverOptions('127.0.0.1'));
+
+    const preflight = await server.inject({
+      method: 'OPTIONS',
+      url: '/api/files/.promptscript/test.prs',
+      headers: {
+        ...headers,
+        'access-control-request-method': 'PUT',
+        'access-control-request-headers': 'content-type,if-match',
+      },
+    });
+    const read = await server.inject({ method: 'GET', url: '/api/health', headers });
+
+    expect(preflight.headers['access-control-allow-headers']).toContain('if-match');
+    expect(read.headers['access-control-expose-headers']).toBe('ETag');
+  });
+});

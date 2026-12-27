@@ -88,6 +88,7 @@ import {
   resolveNativeAgents,
   parseSkillMd,
   placeImportedSkills,
+  recordFileValues,
   rememberSkillSource,
   skillNameFromPath,
   type NativeSkillOptions,
@@ -127,6 +128,7 @@ import {
   verifyGitRepositoryCheckout,
 } from './vendor-manifest.js';
 import { SkillOwners } from './skill-owners.js';
+import { reservedKeyErrors, withoutReservedKeys } from './reserved-keys.js';
 import { redactRepoUrl } from './git-url-utils.js';
 import { findLockedDependency, repositoryKey, sameRepositoryUrls } from './lock-credentials.js';
 
@@ -387,7 +389,8 @@ function composedSkills(ast: Program): [string, Value[]][] {
 
 function addParsedSkillMetadata(
   skillProps: Record<string, Value>,
-  parsed: ReturnType<typeof parseSkillMd>
+  parsed: ReturnType<typeof parseSkillMd>,
+  file: string
 ): void {
   if (parsed.params !== undefined) skillProps['params'] = parsed.params as unknown as Value;
   if (parsed.inputs !== undefined) skillProps['inputs'] = parsed.inputs as unknown as Value;
@@ -407,6 +410,7 @@ function addParsedSkillMetadata(
   if (parsed.rawFrontmatter !== undefined) {
     skillProps['__rawFrontmatter'] = parsed.rawFrontmatter;
   }
+  recordFileValues(skillProps, file);
 }
 
 /**
@@ -1248,6 +1252,7 @@ export class Resolver {
       }
     }
 
+    ast = withoutReservedKeys(ast, isEntry);
     collectDependencyPaths(ast, dependencies);
     // Nothing merges the entry file further, so its skills do not need the content keys
     if (isEntry) ast = withoutContentKeys(ast);
@@ -2016,7 +2021,10 @@ export class Resolver {
   private parseSource(source: string, filename: string, errors: ResolveError[]): Program | null {
     const { ast, errors: parseErrors } = parse(source, { filename });
     errors.push(...parseErrors.map((error) => fromParseError(error)));
-    return ast && dropInternalSkillKeys(ast, this.logger);
+    if (!ast) return ast;
+    errors.push(...reservedKeyErrors(ast));
+    // The error is enough, so these keys get no warning
+    return dropInternalSkillKeys(withoutReservedKeys(ast, true), this.logger);
   }
 
   /**
@@ -2074,7 +2082,7 @@ export class Resolver {
     if (parsed.content) {
       skillProps['content'] = makeTextContent(parsed.content, absPath, source);
     }
-    addParsedSkillMetadata(skillProps, parsed);
+    addParsedSkillMetadata(skillProps, parsed, absPath);
     rememberSkillSource(skillProps, parsed, absPath);
 
     // Discover resource files alongside the SKILL.md and explicit reference
@@ -2161,6 +2169,7 @@ export class Resolver {
                 params,
                 sourceFile: redactRef(parentPath),
                 args: ast.inherit.params,
+                trustFileValues: true,
               };
               resolvedParent = interpolateAST(resolvedParent, ctx);
               this.logger.debug(`Interpolated ${params.size} parameter(s)`);
@@ -2286,6 +2295,7 @@ export class Resolver {
                   params,
                   sourceFile: redactRef(importPath),
                   args: remaining,
+                  trustFileValues: true,
                 };
                 resolvedImport = interpolateAST(resolvedImport, ctx);
                 this.logger.debug(`Interpolated ${params.size} parameter(s)`);
@@ -3143,7 +3153,7 @@ export class Resolver {
     if (parsed.content) {
       skillProps['content'] = makeTextContent(parsed.content, skillMdPath, source);
     }
-    addParsedSkillMetadata(skillProps, parsed);
+    addParsedSkillMetadata(skillProps, parsed, skillMdPath);
     rememberSkillSource(skillProps, parsed, skillMdPath);
     skillProps['__baseSource'] = skillMdPath;
 

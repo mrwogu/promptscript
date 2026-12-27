@@ -2,6 +2,7 @@ import {
   CANONICAL_AGENT_FIELDS,
   getAgentFieldStatus,
   isKnownTarget,
+  isReferenceValue,
   listAgentFieldSupportTargets,
   isToolSettingsTable,
   malformedToolLists,
@@ -249,7 +250,6 @@ const BARE_REFERENCE = /^(?:\w+ |--?[\w-]+=)?\$([A-Za-z_]\w*)$/;
 
 /** `${{ secrets.NAME }}` and `${{ vars.NAME }}`. */
 const ACTIONS_REFERENCE = /\$\{\{\s*(?:secrets|vars)\.([A-Za-z_]\w*)\s*\}\}/g;
-const CODEX_ENV_REFERENCE = /\$\{|^\$[A-Z_][A-Z0-9_]*$/;
 
 const IGNORED_DISABLED_SERVER =
   'The server is written as disabled, which current Codex does not apply from an agent file. The agent gets the MCP servers of the session.';
@@ -259,9 +259,98 @@ function isHiddenPattern(tools: readonly string[] | undefined): boolean {
   return hasToolPattern(tools) && !tools?.includes('*');
 }
 
+/** `${NAME}` and `${{ secrets.NAME }}` anywhere in a text. */
+const BRACED_REFERENCE = /\$\{(?:\{\s*)?[A-Za-z_]/;
+
+/** References in a stdio server, which Codex does not expand. */
+function describeTextReferences(
+  prefix: string,
+  { command = [], env = {} }: McpServerDefinition,
+  location: SourceLocation | undefined
+): FormatterWarning[] {
+  const warn = (part: string, suggestion: string): FormatterWarning =>
+    agentCompatibilityWarning(
+      `${prefix} ${part} has a variable reference which target "codex" does not expand. Codex sends it as text.`,
+      suggestion,
+      location
+    );
+  const warnings = Object.entries(env)
+    // The key of the same name is forwarded through env_vars
+    .filter(
+      ([key, value]) => value !== `\${${key}}` && (value.includes('${') || isReferenceValue(value))
+    )
+    .map(([key]) => warn(`env "${key}"`, 'Use { fromEnv: "NAME" } with the name of the env key.'));
+  if (command.some((part) => BRACED_REFERENCE.test(part) || isReferenceValue(part))) {
+    warnings.push(
+      warn(
+        'command',
+        'Pass the variable with { fromEnv: "NAME" } in env and let the server read it.'
+      )
+    );
+  }
+  return warnings;
+}
+
+/** What the server table of Codex cannot express, apart from whole fields. */
+function describeCodexLoss(
+  prefix: string,
+  server: McpServerDefinition,
+  location: SourceLocation | undefined,
+  disabledResult: string
+): FormatterWarning[] {
+  const warn = (message: string, suggestion: string): FormatterWarning =>
+    agentCompatibilityWarning(`${prefix} ${message}`, suggestion, location);
+  const warnings = isHiddenPattern(server.disabledTools)
+    ? [
+        warn(
+          `has a pattern in "disabledTools", which target "codex" is not known to support. ${disabledResult}`,
+          'Name each tool in full.'
+        ),
+      ]
+    : [];
+  if (server.transport === 'stdio') {
+    return [
+      ...warnings,
+      ...describeTextReferences(prefix, server, location),
+      ...Object.entries(server.envFrom ?? {})
+        .filter(([key, variable]) => key !== variable)
+        .map(([key]) =>
+          warn(
+            `env "${key}" reads another variable, which target "codex" cannot express. It will be omitted.`,
+            'Give the env key the name of the variable.'
+          )
+        ),
+    ];
+  }
+  const { textHeaders, repeatedHeaders } = toCodexHeaders(server.headers ?? {});
+  warnings.push(
+    ...repeatedHeaders.map((header) =>
+      warn(
+        `header "${header}" repeats "Authorization" in another case and will be omitted.`,
+        'Keep one Authorization header.'
+      )
+    ),
+    ...textHeaders.map((header) =>
+      warn(
+        `header "${header}" has a variable reference which target "codex" does not expand. Codex sends it as text.`,
+        'Use "${NAME}" as the whole value, or "Bearer ${NAME}" in Authorization.'
+      )
+    )
+  );
+  if (BRACED_REFERENCE.test(server.url ?? '')) {
+    warnings.push(
+      warn(
+        'url has a variable reference which target "codex" does not expand. Codex sends it as text.',
+        'Write the URL in full, or send the variable in a header with "${NAME}" as the whole value, which is written to env_http_headers.'
+      )
+    );
+  }
+  return warnings;
+}
+
 /** What the server table of an agent file loses of one server. */
 function describeServerLoss(
-  agentName: string,
+  prefix: string,
   server: McpServerDefinition,
   target: string,
   fields: readonly AgentMcpField[],
@@ -269,12 +358,19 @@ function describeServerLoss(
   /** What a pattern which disables the server means for this file. */
   disabledResult: string
 ): FormatterWarning[] {
-  const prefix = `Agent "${agentName}": MCP server "${server.name}"`;
   if (server.disabled && fields.includes('disabled')) {
     return [describeLimitLoss(prefix, target, 'disabled', location)];
   }
   const warn = (message: string, suggestion = MCP_SETTINGS_SUGGESTION): FormatterWarning =>
     agentCompatibilityWarning(`${prefix} ${message}`, suggestion, location);
+  if (target === 'codex' && server.transport === 'sse') {
+    return [
+      warn(
+        `uses transport "sse", which target "codex" does not support, and will be omitted.`,
+        'Use a streamable HTTP endpoint with transport "http".'
+      ),
+    ];
+  }
   const stdio = server.transport === 'stdio';
   const variables = Object.entries(server.envFrom ?? {});
 
@@ -288,50 +384,8 @@ function describeServerLoss(
       warn(`field "${field}" is not supported by target "${target}" and will be omitted.`)
     );
 
-  if (target === 'codex' && isHiddenPattern(server.disabledTools)) {
-    warnings.push(
-      warn(
-        `has a pattern in "disabledTools", which target "codex" is not known to support. ${disabledResult}`,
-        'Name each tool in full.'
-      )
-    );
-  }
-  if (target === 'codex' && !stdio) {
-    const { textHeaders, repeatedHeaders } = toCodexHeaders(server.headers ?? {});
-    warnings.push(
-      ...repeatedHeaders.map((header) =>
-        warn(
-          `header "${header}" repeats "Authorization" in another case and will be omitted.`,
-          'Keep one Authorization header.'
-        )
-      ),
-      ...textHeaders.map((header) =>
-        warn(
-          `header "${header}" has a variable reference which target "codex" does not expand. Codex sends it as text.`,
-          'Use "${NAME}" as the whole value, or "Bearer ${NAME}" in Authorization.'
-        )
-      )
-    );
-  }
-  if (target === 'codex' && stdio) {
-    warnings.push(
-      ...Object.entries(server.env ?? {})
-        .filter(([, text]) => CODEX_ENV_REFERENCE.test(text))
-        .map(([key]) =>
-          warn(
-            `env "${key}" has a variable reference which target "codex" does not expand. Codex sends it as text.`,
-            'Use { fromEnv: "NAME" } with the name of the env key.'
-          )
-        ),
-      ...variables
-        .filter(([key, variable]) => key !== variable)
-        .map(([key]) =>
-          warn(
-            `env "${key}" reads another variable, which target "codex" cannot express. It will be omitted.`,
-            'Give the env key the name of the variable.'
-          )
-        )
-    );
+  if (target === 'codex') {
+    warnings.push(...describeCodexLoss(prefix, server, location, disabledResult));
   }
   if (target === 'github') {
     // GitHub replaces references in every text of a server
@@ -453,7 +507,14 @@ export function getAgentMcpCapabilityWarnings(
       describeDeniedServer(agentName, server, target, location)
     ),
     ...servers.flatMap((server) =>
-      describeServerLoss(agentName, server, target, fields, location, IGNORED_DISABLED_SERVER)
+      describeServerLoss(
+        `Agent "${agentName}": MCP server "${server.name}"`,
+        server,
+        target,
+        fields,
+        location,
+        IGNORED_DISABLED_SERVER
+      )
     ),
     ...omitted.map(({ server, field, limit }) => {
       const prefix = `Agent "${agentName}": MCP server "${server}"`;
@@ -472,6 +533,27 @@ export function getAgentMcpCapabilityWarnings(
       );
     }),
   ]);
+}
+
+/** What the MCP file of a target loses of the servers in `@mcpServers`. */
+export function getMcpFileCapabilityWarnings(
+  servers: readonly McpServerDefinition[],
+  target: string,
+  fields: readonly AgentMcpField[],
+  location: SourceLocation | undefined
+): FormatterWarning[] {
+  return servers
+    .flatMap((server) =>
+      describeServerLoss(
+        `MCP server "${server.name}"`,
+        server,
+        target,
+        fields,
+        location,
+        'The server is disabled.'
+      )
+    )
+    .map((warning) => ({ ...warning, code: 'PS4002', ruleName: 'target-compatibility' }));
 }
 
 /** Targets whose agent files can take MCP servers. */

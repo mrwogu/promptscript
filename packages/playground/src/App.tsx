@@ -3,6 +3,9 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { Header } from './components/Header';
 import { ConnectionBar } from './components/ConnectionBar';
 import { NoticeBar } from './components/NoticeBar';
+import { FileErrorBar } from './components/FileErrorBar';
+import { DiskConflictBar } from './components/DiskConflictBar';
+import { KeptTextBar } from './components/KeptTextBar';
 import { FileTabs } from './components/FileTabs';
 import { FileTree } from './components/FileTree';
 import { Editor } from './components/Editor';
@@ -16,6 +19,8 @@ import { useServerConnection } from './hooks/useServerConnection';
 import { useLocalFiles } from './hooks/useLocalFiles';
 import { usePlaygroundStore, selectShowFileTree } from './store';
 import { hasFlag, setFlag } from './utils/flags';
+import { mayReplaceFiles } from './utils/foreign-files';
+import { keepUnsaved, canKeepUnsaved } from './utils/unsaved-copy';
 
 function PlaygroundLayout() {
   // Initialize compiler hook
@@ -24,7 +29,6 @@ function PlaygroundLayout() {
 
   const { status, serverHost, error, connect, disconnect, onFileEvent } = useServerConnection();
   const { saveFile, provider } = useLocalFiles(serverHost, onFileEvent);
-  const isLocalMode = status === 'connected';
 
   const showExamples = usePlaygroundStore((s) => s.showExamples);
   const setShowExamples = usePlaygroundStore((s) => s.setShowExamples);
@@ -77,8 +81,28 @@ function PlaygroundLayout() {
     }
   }, [serverHost, status]);
 
+  const handleConnect = useCallback(
+    (host: string) => {
+      // After a lost connection the text here is compared with the disk, not replaced
+      if (usePlaygroundStore.getState().saved || mayReplaceFiles()) void connect(host);
+    },
+    [connect]
+  );
+
+  // Unsaved text is lost with the page when the browser cannot keep it
+  useEffect(() => {
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!canKeepUnsaved()) e.preventDefault();
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, []);
+
   const handleDisconnect = useCallback(() => {
     disconnect();
+    // Before the disk versions are forgotten
+    keepUnsaved();
+    usePlaygroundStore.getState().setSaved(null);
     clearServerParam();
     const url = new URL(window.location.href);
     url.searchParams.delete('server');
@@ -89,24 +113,22 @@ function PlaygroundLayout() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key === 's' && !e.shiftKey) {
-        e.preventDefault();
-        doCompile();
-        if (isLocalMode) {
-          const state = usePlaygroundStore.getState();
-          const content = state.files.find((f) => f.path === state.activeFile)?.content;
-          if (content !== undefined) {
-            saveFile(state.activeFile, content);
-          }
-        }
-      } else if (mod && e.key === 's' && e.shiftKey) {
-        e.preventDefault();
+      // Shift and Caps Lock turn the key into "S"
+      if (!mod || e.key.toLowerCase() !== 's') return;
+      e.preventDefault();
+      if (e.shiftKey) {
         handleShare();
+        return;
       }
+      doCompile();
+      // Does nothing without a server, and reports its own failures
+      const state = usePlaygroundStore.getState();
+      const content = state.files.find((f) => f.path === state.activeFile)?.content;
+      if (content !== undefined) void saveFile(state.activeFile, content);
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [doCompile, handleShare, isLocalMode, saveFile]);
+  }, [doCompile, handleShare, saveFile]);
 
   // Resizable panel drag handling
   const handleMouseDown = useCallback(() => {
@@ -145,10 +167,13 @@ function PlaygroundLayout() {
         status={status}
         serverHost={serverHost}
         error={error}
-        onConnect={connect}
+        onConnect={handleConnect}
         onDisconnect={handleDisconnect}
       />
       <NoticeBar />
+      <FileErrorBar />
+      <DiskConflictBar />
+      <KeptTextBar />
 
       {/* Mobile overlay */}
       {showMobileBanner && (
@@ -175,7 +200,8 @@ function PlaygroundLayout() {
         {/* Editor panel */}
         <div className="flex flex-col border-r border-ps-border" style={{ width: `${leftWidth}%` }}>
           <FileTabs provider={provider} />
-          <div className="flex-1">
+          {/* min-h-0 lets the editor shrink when a message bar opens above */}
+          <div className="flex-1 min-h-0">
             <Editor />
           </div>
         </div>
