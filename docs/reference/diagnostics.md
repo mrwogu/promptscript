@@ -342,9 +342,13 @@ A file in `references` of a skill has an unsafe path or an extension which is no
   review: {
     description: "Reviews code"
     content: """Check the diff."""
-    references: ["run.exe"]
+    references: ["notes.html"]
   }
 }
+```
+
+```html title=".promptscript/notes.html"
+<p>Check the tests too.</p>
 ```
 
 **Fix:** List text files with a relative path, once each.

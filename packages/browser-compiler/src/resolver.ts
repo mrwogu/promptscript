@@ -25,6 +25,7 @@ import {
   assertEntryTexts,
   uniqueConcat,
   appendSkillList,
+  changedSkillTools,
   warnAboutLostExamples,
   warnAboutReplacedShortcuts,
   warnAboutLostExamplesAtPath,
@@ -43,6 +44,7 @@ import {
   hasPendingComposition,
   createPhaseComposer,
   inlineUseSkillNames,
+  splitSkillExtension,
   getInlineUses,
   isTextContent,
   textList,
@@ -617,8 +619,8 @@ export class BrowserResolver {
     }
     if (!sequentialOperations) {
       try {
-        ast = await this.applyExtends(ast, async (extension, extensionBlocks, extended) => {
-          provenanceEvents.push(...extensionEvents(extension, extensionBlocks, extended.blocks));
+        ast = await this.applyExtends(ast, async (extension, before, extended, skillNames) => {
+          provenanceEvents.push(...extensionEvents(extension, before, extended.blocks));
           if (!hasPendingComposition(extended.blocks)) return extended;
           // The composition skips a skill which is only a text, so warn about it
           inlineUseSkillNames(extended.blocks, this.logger);
@@ -627,9 +629,10 @@ export class BrowserResolver {
             absPath,
             sources,
             errors,
-            provenanceEvents
+            provenanceEvents,
+            skillNames
           );
-          errors.push(...findSealedMergeErrors(extensionBlocks, composed.blocks, extension));
+          errors.push(...findSealedMergeErrors(before, composed.blocks, extension));
           return composed;
         });
       } catch (err) {
@@ -796,7 +799,7 @@ export class BrowserResolver {
           break;
         }
         case 'ExtendOperation': {
-          const extension: ExtendBlock = {
+          const written: ExtendBlock = {
             type: 'ExtendBlock',
             targetPath: operation.extension.targetPath,
             content: blockBodyToContent(operation.extension.body),
@@ -813,15 +816,21 @@ export class BrowserResolver {
               : {}),
             loc: deepClone(operation.extension.loc),
           };
+          const { extension, addUses, skillNames } = splitSkillExtension(
+            written,
+            effectiveCompositionPath(result.blocks, written.targetPath),
+            this.logger
+          );
           try {
             result = {
               ...result,
               blocks: this.applyExtend(result.blocks, extension),
             };
             provenanceEvents.push(...extensionEvents(extension, result.blocks, result.blocks));
+            const composed = addUses(result);
             // The composition skips a skill which is only a text, so warn about it
-            inlineUseSkillNames(result.blocks, this.logger);
-            result = await composer.compose(result);
+            if (!skillNames) inlineUseSkillNames(composed.blocks, this.logger);
+            result = await composer.compose(composed, skillNames);
             errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, extension));
           } catch (error) {
             errors.push(
@@ -1313,15 +1322,21 @@ export class BrowserResolver {
     onExtensionApplied?: (
       extension: ExtendBlock,
       previousBlocks: readonly Block[],
-      extended: Program
+      extended: Program,
+      skillNames?: ReadonlySet<string>
     ) => Promise<Program>
   ): Promise<Program> {
     let result: Program = { ...ast, syntaxFeatures: getSyntaxFeatureUsages(ast) };
 
-    for (const ext of ast.extends) {
+    for (const written of ast.extends) {
       const { blocks } = result;
-      const extended = { ...result, blocks: this.applyExtend(blocks, ext) };
-      result = (await onExtensionApplied?.(ext, blocks, extended)) ?? extended;
+      const { extension, addUses, skillNames } = splitSkillExtension(
+        written,
+        effectiveCompositionPath(blocks, written.targetPath),
+        this.logger
+      );
+      const extended = addUses({ ...result, blocks: this.applyExtend(blocks, extension) });
+      result = (await onExtensionApplied?.(extension, blocks, extended, skillNames)) ?? extended;
     }
 
     return {
@@ -1872,7 +1887,10 @@ export class BrowserResolver {
     if (base !== undefined && keepsText(base, ext)) return base;
     if (SKILL_APPEND_PROPERTIES.has(key)) return this.mergeAppended(key, base, ext, loc);
     if (SKILL_MERGE_PROPERTIES.has(key)) return this.mergeFields(base, ext);
-    if (SKILL_REPLACE_PROPERTIES.has(key)) return deepClone(ext);
+    if (SKILL_REPLACE_PROPERTIES.has(key)) {
+      const tools = key === 'allowedTools' ? changedSkillTools(base, ext) : undefined;
+      return tools ?? deepClone(ext);
+    }
     return mergeSkillField(base, ext, loc) ?? deepClone(ext);
   }
 
