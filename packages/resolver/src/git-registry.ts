@@ -70,6 +70,9 @@ function isKeptGitFile(gitDir: string, path: string): boolean {
 /** Default maximum wall-clock time for a Git operation. */
 export const DEFAULT_GIT_TIMEOUT_MS = 60_000;
 
+/** Node makes 1 ms of a longer timer delay, so a longer time limit is cut to this. */
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
 /**
  * Environment variable that overrides the default Git operation timeout.
  * Useful when a registry clone needs more than the default 60 seconds
@@ -116,6 +119,10 @@ function envGitTimeout(): number | undefined {
  * @internal
  */
 export function normalizeGitTimeout(timeout: number | undefined): number {
+  return Math.min(chosenGitTimeout(timeout), MAX_TIMER_DELAY_MS);
+}
+
+function chosenGitTimeout(timeout: number | undefined): number {
   if (timeout !== undefined && Number.isFinite(timeout) && timeout > 0) {
     return timeout;
   }
@@ -385,7 +392,7 @@ function releasePipesAfter(git: SimpleGit, timeout: number): void {
     const pipes = [stdout, stderr] as Readable[];
     const timer = setTimeout(
       () => pipes.forEach((pipe) => pipe.destroy()),
-      timeout + PIPE_RELEASE_DELAY_MS
+      Math.min(timeout + PIPE_RELEASE_DELAY_MS, MAX_TIMER_DELAY_MS)
     );
     // The pipes keep the process alive, the timer alone must not
     timer.unref();
