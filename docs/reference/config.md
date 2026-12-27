@@ -363,6 +363,10 @@ redirect leads. A redirected HTTP URL without `.git` is tried once more with it,
 Any other redirect makes the command fail: set the address to the one the server redirects to. Other
 HTTP addresses follow redirects.
 
+To find the new address of a public repository, run
+`curl -sI "<address>/info/refs?service=git-upload-pack"` and read the `location:` line. Do not put a
+login into this command. For a private repository, open its web page.
+
 A credential helper which you write yourself, for example in CI, must check the `host` which Git asks
 for and answer only for your registry: after a redirect Git can ask it for the login of another host.
 A login which Git adds itself, from `url.<base>.insteadOf` or `.netrc`, is not covered: `prs` does
