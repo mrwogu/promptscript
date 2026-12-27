@@ -415,9 +415,11 @@ function warnOrphanedSkills(
 
 function hasOtherFiles(directory: string, named: ReadonlySet<string>): boolean {
   if (!existsSync(directory)) return false;
-  return readdirSync(directory, { recursive: true, withFileTypes: true }).some(
-    (entry) => !entry.isDirectory() && !named.has(resolve(entry.parentPath, entry.name))
-  );
+  // No recursive `readdir`: Node 26 enters linked folders there
+  return readdirSync(directory, { withFileTypes: true }).some((entry) => {
+    const path = resolve(directory, entry.name);
+    return entry.isDirectory() ? hasOtherFiles(path, named) : !named.has(path);
+  });
 }
 
 /**
