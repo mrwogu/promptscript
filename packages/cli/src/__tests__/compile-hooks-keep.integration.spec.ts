@@ -80,9 +80,9 @@ describe('compile with a hooks file of the user', () => {
         '@hooks {\n  a: { event: "pre-tool-use" command: ["echo", "hi"] }\n}\n'
     );
     process.exitCode = undefined;
-    vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    for (const method of ['log', 'error', 'warn'] as const) {
+      vi.spyOn(console, method).mockImplementation(() => undefined);
+    }
   });
 
   afterEach(async () => {

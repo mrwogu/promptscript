@@ -76,6 +76,20 @@ describe('prs hooks with a settings file of the user', () => {
     expect(await readFile(file('.claude/settings.json'), 'utf8')).toBe(before);
   });
 
+  it.each([{ hooks: null }, { hooks: { PostToolUse: null } }])(
+    'should install for factory next to settings with a null: %j',
+    async (settings) => {
+      const before = JSON.stringify(settings);
+      await write('.factory/settings.json', before);
+
+      await hooksCommand('install', 'factory');
+
+      expect(process.exitCode).toBeUndefined();
+      expect(await readFile(file('.factory/hooks.json'), 'utf8')).toContain('hook pre-edit');
+      expect(await readFile(file('.factory/settings.json'), 'utf8')).toBe(before);
+    }
+  );
+
   it('should install into and uninstall from a file with a byte order mark', async () => {
     await write('.claude/settings.json', '\uFEFF{"model":"mine"}');
 

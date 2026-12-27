@@ -163,17 +163,21 @@ export async function detectLegacyFactorySettingsHooks(
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     return undefined;
   }
-  if (!Object.prototype.hasOwnProperty.call(parsed, 'hooks')) {
+  const hooks = (parsed as Record<string, unknown>)['hooks'];
+  if (hooks === undefined || isAbsentHooks(hooks)) {
     return undefined;
   }
-  if (
-    !includeOwned &&
-    hasOnlyOwnedLegacyFactoryHooks((parsed as Record<string, unknown>)['hooks'])
-  ) {
+  if (!includeOwned && hasOnlyOwnedLegacyFactoryHooks(hooks)) {
     return undefined;
   }
 
   return settingsPath;
+}
+
+function isAbsentHooks(hooks: unknown): boolean {
+  if (hooks === null) return true;
+  const events = Object.values(getObject(hooks) ?? {});
+  return events.length > 0 && events.every((value) => value === null);
 }
 
 function hasOnlyOwnedLegacyFactoryHooks(value: unknown): boolean {
@@ -223,7 +227,7 @@ export function migrateLegacyFactoryHooks(
   options: LegacyFactoryMigrationOptions = {}
 ): LegacyFactoryMigrationResult {
   const legacyHooksValue = legacy['hooks'];
-  if (legacyHooksValue === undefined) {
+  if (legacyHooksValue === undefined || legacyHooksValue === null) {
     return { canonical, legacy, migrated: 0, duplicates: 0, ambiguous: [], changed: false };
   }
   const legacyHooks = getObject(legacyHooksValue);
@@ -238,8 +242,14 @@ export function migrateLegacyFactoryHooks(
     };
   }
 
-  const canonicalHooksValue = canonical['hooks'];
-  const canonicalHooks = canonicalHooksValue === undefined ? {} : getObject(canonicalHooksValue);
+  // A null event counts as absent, and a file which holds nothing else is left alone
+  const legacyEvents = Object.entries(legacyHooks).filter(([, value]) => value !== null);
+  if (legacyEvents.length === 0 && Object.keys(legacyHooks).length > 0) {
+    return { canonical, legacy, migrated: 0, duplicates: 0, ambiguous: [], changed: false };
+  }
+
+  const canonicalHooksValue = canonical['hooks'] ?? {};
+  const canonicalHooks = getObject(canonicalHooksValue);
   if (!canonicalHooks) {
     return {
       canonical,
@@ -251,7 +261,7 @@ export function migrateLegacyFactoryHooks(
     };
   }
   const malformedCanonicalEvents = Object.entries(canonicalHooks)
-    .filter(([, value]) => !Array.isArray(value))
+    .filter(([, value]) => value !== null && !Array.isArray(value))
     .map(([eventName]) => `canonical.hooks.${eventName}`);
   if (malformedCanonicalEvents.length > 0) {
     return {
@@ -269,7 +279,7 @@ export function migrateLegacyFactoryHooks(
   let migrated = 0;
   let duplicates = 0;
 
-  for (const [eventName, value] of Object.entries(legacyHooks)) {
+  for (const [eventName, value] of legacyEvents) {
     const nativeEvent = LEGACY_EVENT_NAMES[eventName];
     const entries = Array.isArray(value) ? value : undefined;
     if (!nativeEvent || !entries) {
