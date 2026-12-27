@@ -921,6 +921,9 @@ prs diff --format json --include-content
 prs diff --check
 ```
 
+For a modified file the text output shows at most 20 changed lines, taken from both the removed and
+the added ones. Use `--full` to see all of them.
+
 JSON reports use the versioned
 [diff schema](https://getpromptscript.dev/schema/diff/v1.json). Content is omitted by default;
 each output change includes a deterministic `sha256-<hex>` hash after generation markers are
@@ -1112,9 +1115,9 @@ All compilation happens locally in your browser - no data is sent to any externa
 :::
 
 :::note[Security]
-The server has no authentication. Anyone who can connect to it can read your source files, and change them unless you pass `--read-only`. A `--host` other than a loopback address prints a warning.
+The server has no authentication. Anyone who can connect to it can read your source files, and change and delete them unless you pass `--read-only`. A `--host` other than a loopback address prints a warning.
 
-**CORS** limits browsers only. By default web pages from `https://getpromptscript.dev` can call the API. `--cors-origin` allows another origin instead. `--cors-origin '*'` lets every web page you open call the API, and turns off the WebSocket origin check. Clients that send no `Origin` header, such as `curl`, are always accepted.
+**CORS** limits browsers only. By default web pages from `https://getpromptscript.dev` can call the API. `--cors-origin` allows another origin instead. With `--cors-origin '*'` every web page you open can read, change and delete your source files while the server runs, and the WebSocket origin check is off. Add `--read-only` when you need `*`, then the pages can only read. Clients that send no `Origin` header, such as `curl`, are always accepted.
 
 **Host header:** to block DNS rebinding, the server answers `403` unless the request names a loopback host (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`) or the value of `--host`. When `--host` is not a loopback host, it also accepts any IP address. Other DNS names are refused, so a reverse proxy must send one of the accepted values as `Host`. The server logs each refused name once, up to 20 names.
 

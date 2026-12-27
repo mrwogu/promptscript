@@ -93,6 +93,7 @@ import {
 } from '@promptscript/core';
 import { VirtualFileSystem } from './virtual-fs.js';
 import { resolveSkillComposition } from './skill-composition.js';
+import { locateMissingImport } from './unloadable-import.js';
 import type {
   TextContent,
   Block,
@@ -103,6 +104,7 @@ import type {
   MixedContent,
   Value,
   ExtendBlock,
+  InlineUseDeclaration,
   OverrideBlock,
   ParamArgument,
   ProvenanceEntry,
@@ -965,7 +967,15 @@ export class BrowserResolver {
     try {
       const parent = await this.resolve(parentPath);
       sources.push(...parent.sources);
-      errors.push(...parent.errors);
+      errors.push(
+        ...locateMissingImport(
+          parent.errors,
+          ast.inherit.path,
+          parentPath,
+          ast.inherit.loc,
+          this.fs
+        )
+      );
       inheritedProvenance.push(
         ...prefixProvenance(parent.provenance, {
           operation: 'inherit',
@@ -1063,7 +1073,9 @@ export class BrowserResolver {
       try {
         const imported = await this.resolve(importPath);
         sources.push(...imported.sources);
-        errors.push(...imported.errors);
+        errors.push(
+          ...locateMissingImport(imported.errors, use.path, importPath, use.loc, this.fs)
+        );
         inheritedProvenance.push(
           ...prefixProvenance(imported.provenance, {
             operation: 'use',
@@ -1192,14 +1204,14 @@ export class BrowserResolver {
 
           return this.resolveRef(pathRef, fromFile);
         },
-        resolveFile: async (subPath: string): Promise<Program> => {
+        resolveFile: async (subPath: string, use: InlineUseDeclaration): Promise<Program> => {
           const subResult = await this.resolve(subPath);
           if (subResult.sources.length > 0) {
             sources.push(...subResult.sources);
           }
-          if (subResult.errors.length > 0) {
-            errors.push(...subResult.errors);
-          }
+          errors.push(
+            ...locateMissingImport(subResult.errors, use.path, subPath, use.loc, this.fs)
+          );
           if (!subResult.ast) {
             throw new ResolveError(`Failed to resolve sub-skill: ${subPath}`);
           }

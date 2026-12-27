@@ -648,6 +648,35 @@ The `@mcpServers`, `@hooks`, and `@plugins` blocks (syntax 1.4.0+) are emitted t
 | `zed`         | `.zed/settings.json`             | -                                 | -                       |
 | `crush`       | `.crush/mcp.json`                | -                                 | -                       |
 
+A server is off with `disabled: true`, `enabled: false`, an empty
+`enabledTools`, `"*"` in `disabledTools`, or a `disabledTools` list which covers
+every enabled tool. Check the `tools` list of MCP servers, because an MCP server
+without tools is written as disabled where the file can say that, and is left
+out elsewhere. An `sse` server is always left out for `codex`. A server of the
+same name in your user settings is not stopped by this.
+
+| Target                   | Server which is off | Enabled tools   | Disabled tools   |
+| ------------------------ | ------------------- | --------------- | ---------------- |
+| `factory`, `antigravity` | `disabled: true`    | `enabledTools`  | `disabledTools`  |
+| `qwen-code`              | left out            | `includeTools`  | `excludeTools`   |
+| `crush`                  | `disabled: true`    | `enabled_tools` | `disabled_tools` |
+| `codex`                  | `enabled = false`   | `enabled_tools` | `disabled_tools` |
+| `gemini`                 | left out            | `includeTools`  | `excludeTools`   |
+| `roo`                    | `disabled: true`    | not written     | `disabledTools`  |
+| `windsurf`               | left out            | not written     | `disabledTools`  |
+| `cline`                  | `disabled: true`    | not written     | not written      |
+| Other targets            | left out            | not written     | not written      |
+
+A list which is not written, and a `*` pattern in `disabledTools`, give
+`PS4002`. For Claude Code, add each tool to turn off to
+`settings.permissions.deny` as `mcp__server__tool`.
+
+The docs of Windsurf do not confirm `disabledTools` for
+`.windsurf/mcp_config.json`. The list is still written, with `PS4002`.
+
+Cline, Goose and OpenHands document no project MCP file. Their files are still
+written, with `PS4002`.
+
 Hook files are emitted in `multifile` and `full` target modes. `simple` keeps
 its single-file contract and reports a compatibility warning when `@hooks` is
 present.
@@ -1350,6 +1379,14 @@ its files without `--force`. `universalDir: false` stops discovery only: the
 cleanup still keeps files that an earlier release listed without an origin in
 `.agents/skills`. It does not know a custom directory that you turn off, so keep
 that setting until one compile has written the origins.
+
+An earlier release read a `SKILL.md` without a marker back as a source, so the
+examples of a skill were added again by each compile. Now copies of the examples
+at its end are replaced by one, and no more are added when an older copy stands
+elsewhere or Prettier changed it. After you change an example in `.prs`, the new
+section is added once and the old one stays. The file stays a source: when an
+edit of the skill in `.prs` has no effect, or a field such as `allowedTools` is
+missing in a skill file, save your own edits, delete the file and compile once.
 
 While a generated `SKILL.md` is unchanged, it stays a copy, whatever else is in
 its directory. A file that you add there is not copied to other targets, and

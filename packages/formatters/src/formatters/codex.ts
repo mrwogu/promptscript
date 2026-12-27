@@ -28,6 +28,7 @@ import {
   findMcpServersBlock,
   extractMcpServers,
   serializeMcpServersToJsonString,
+  isServerOff,
   type McpServerDefinition,
   parseAgentMcpEntries,
   envText,
@@ -237,6 +238,11 @@ function mcpServerTableLines(serverName: string, config: Record<string, unknown>
   ];
 }
 
+/** A server which offers no tool is off, and Codex has a key for that. */
+function withOffState(server: McpServerDefinition): McpServerDefinition {
+  return isServerOff(server) ? { ...server, disabled: true } : server;
+}
+
 /** Project settings of Codex. Top-level keys must stand before the first table. */
 function projectConfigToml(
   settings: FormatOptions['targetConfig'],
@@ -259,7 +265,7 @@ function projectConfigToml(
   for (const server of servers) {
     // Codex connects to stdio and streamable HTTP servers only
     if (server.transport === 'sse') continue;
-    const config = codexMcpServerConfig(server);
+    const config = codexMcpServerConfig(withOffState(server));
     // Codex does not start with a table which names no transport
     if (config['command'] === undefined && config['url'] === undefined) skipped.push(server.name);
     else {
