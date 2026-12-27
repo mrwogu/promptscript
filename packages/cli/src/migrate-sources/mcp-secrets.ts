@@ -17,6 +17,12 @@ const SCHEME = /^(?:bearer|basic|token) +/i;
 const FLAG = /^--?[a-z][\w-]*$/i;
 /** `--name=value`, `NAME=value` and `Name: value` */
 const PAIR = /^(-{0,2}[a-z_][\w.-]*)(=|: ?)(.*)$/is;
+const URL_FORM = /^[a-z][\w+.-]*:\/\/\S+$/i;
+
+/** `auth-server:latest` is a container image and no name with a value. */
+function isImageTag(separator: string, value: string): boolean {
+  return separator === ':' && /^(?:latest|v?\d+(?:\.\d+)+)$/.test(value);
+}
 
 function isSecretName(name: string): boolean {
   return SECRET_NAMES.some((pattern) => pattern.test(name));
@@ -64,9 +70,10 @@ export class SecretVariables {
     return parts.map((part, index) => {
       const flag = parts[index - 1] ?? '';
       const isValue = FLAG.test(flag) && !FLAG.test(part);
-      const name = isValue ? flag : '';
-      const place = isValue ? `argument "${flag}"` : `argument ${index}`;
-      return this.argument(server, place, name, part, index);
+      if (isValue && isSecretName(flag)) {
+        return this.value(server, `argument "${flag}"`, flag, `${server}_${flag}`, part);
+      }
+      return this.value(server, `argument ${index}`, '', `${server}_arg_${index}`, part);
     });
   }
 
@@ -74,32 +81,7 @@ export class SecretVariables {
     return this.value(server, 'url', '', `${server}_url`, url);
   }
 
-  private argument(
-    server: string,
-    place: string,
-    flag: string,
-    text: string,
-    index: number
-  ): string {
-    if (flag !== '' && isSecret(flag, text)) {
-      return this.value(server, place, flag, `${server}_${flag}`, text);
-    }
-    const [, name = '', separator = '', value = ''] = PAIR.exec(text) ?? [];
-    // A quoted value in a shell line can have spaces, so there the whole line is replaced
-    const isLine = separator === '=' && /\s/.test(value);
-    if (isSecretName(name) && !isLine) {
-      const variable = `${server}_${name}`;
-      const own = `argument "${name}"`;
-      return `${name}${separator}${this.value(server, own, name, variable, value)}`;
-    }
-    const variable = `${server}_arg_${index}`;
-    if (/\s/.test(text) && hasSecretInLine(text)) {
-      return this.replace(server, place, variable, text);
-    }
-    return this.value(server, place, '', variable, text);
-  }
-
-  /** One value, of which only the secret part is replaced when it is a URL. */
+  /** One value, of which only the secret part is replaced when its form is known. */
   private value(
     server: string,
     place: string,
@@ -109,7 +91,22 @@ export class SecretVariables {
   ): string {
     const cleaned = this.withoutUrlSecrets(server, place, variable, text);
     if (cleaned !== undefined) return cleaned;
-    return isSecret(name, text) ? this.replace(server, place, variable, text) : text;
+    if (isSecret(name, text)) return this.replace(server, place, variable, text);
+    if (URL_FORM.test(text)) return text;
+    const pair = this.withoutPairSecret(server, place, text);
+    if (pair !== undefined) return pair;
+    // A quoted value can have spaces, so nothing of the line is kept
+    return hasSecretInLine(text) ? this.replace(server, place, variable, text) : text;
+  }
+
+  /** `NAME=value` with a clean value, which can be a pair or a URL again. */
+  private withoutPairSecret(server: string, place: string, text: string): string | undefined {
+    const [, name = '', separator = '', value = ''] = PAIR.exec(text) ?? [];
+    if (name === '' || isImageTag(separator, value)) return undefined;
+    if (separator === '=' && /\s/.test(value)) return undefined;
+    const own = `${place} (${name})`;
+    const cleaned = this.value(server, own, name, `${server}_${name}`, value);
+    return cleaned === value ? undefined : name + separator + cleaned;
   }
 
   /** The URL with variables for its secrets, or nothing when it is no URL with a secret. */
@@ -119,7 +116,7 @@ export class SecretVariables {
     variable: string,
     text: string
   ): string | undefined {
-    if (!/^[a-z][\w+.-]*:\/\/\S+$/i.test(text)) return undefined;
+    if (!URL_FORM.test(text)) return undefined;
     const start = text.indexOf('://') + 3;
     const user = userInfo(text.slice(start));
     const rest = text.slice(start + user.length);
@@ -205,21 +202,31 @@ function hasSecretInLine(line: string): boolean {
   const words = line
     .split(/[\s"']+/)
     .filter((word) => word !== '' && !/^(?:bearer|basic)$/i.test(word));
-  return words.some((word, index) => {
+  const isSecretWord = (word: string, index: number): boolean => {
     const before = words[index - 1] ?? '';
-    // `NAME="value"` is split at the quote
-    const isNamed = /[:=]$/.test(before) || (FLAG.test(before) && !FLAG.test(word));
-    const name = isNamed ? before.replace(/[:=]$/, '') : '';
-    return isSecret(name, word) || hasSecretPair(word) || hasSecretInUrl(word);
-  });
+    const name = FLAG.test(before) && !FLAG.test(word) ? before : '';
+    return isSecret(name, word) || hasSecretInUrl(word);
+  };
+  return hasSecretPair(line) || words.some(isSecretWord);
 }
 
-function hasSecretPair(word: string): boolean {
-  const [, name = '', , value = ''] = PAIR.exec(word) ?? [];
-  return isSecret(name, value);
+/** `name=value` or `name: value` anywhere in a text, also in JSON. */
+function hasSecretPair(text: string): boolean {
+  // Words and what is between them take turns
+  const parts = text.split(/([\s"';,&=:]+)/);
+  return parts.some((separator, index) => {
+    if (index % 2 === 0 || !/[=:]/.test(separator) || /[;,&]/.test(separator)) return false;
+    const next = parts[index + 1] ?? '';
+    const value = /^(?:bearer|basic|token)$/i.test(next) ? (parts[index + 3] ?? '') : next;
+    return !isImageTag(separator, value) && isSecret(parts[index - 1] ?? '', value);
+  });
 }
 
 /** Uses the code for a URL and drops what it notes. */
 function hasSecretInUrl(word: string): boolean {
-  return new SecretVariables([]).url('', word) !== word;
+  const end = word.indexOf('://');
+  if (end < 0) return false;
+  const before = word.slice(0, end);
+  const url = word.slice(Math.max(before.lastIndexOf('='), before.lastIndexOf(':')) + 1);
+  return new SecretVariables([]).url('', url) !== url;
 }

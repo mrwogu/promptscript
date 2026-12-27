@@ -64,6 +64,8 @@ describe('SecretVariables', () => {
     'export GITHUB_PAT="abc"; run',
     "run --token='abc' now",
     'psql postgres://bob:abc@db/x',
+    'export API_KEY="abc"; srv',
+    'DATABASE_URL=postgres://u:abc@db/x srv',
     'curl https://example.com?api_key=abc',
   ])('replaces the whole shell line %s', (line) => {
     expect(command('sh', '-c', line)[2]).toBe('${S_ARG_2}');
@@ -72,9 +74,44 @@ describe('SecretVariables', () => {
   it.each([
     'npm run start -- --port 80',
     'curl -H "Authorization: Bearer $TOKEN" x',
+    'TOKEN=; run fast',
     'API_KEY="${KEY}" run --token $TOKEN',
   ])('leaves the shell line %s, which has no literal secret', (line) => {
     expect(command('sh', '-c', line)[2]).toBe(line);
+  });
+
+  it.each([
+    ['--env=API_KEY=abc', '--env=API_KEY=${S_API_KEY}'],
+    [
+      'DATABASE_URL=postgres://u:abc@db/x',
+      'DATABASE_URL=postgres://u:${S_DATABASE_URL_PASSWORD}@db/x',
+    ],
+    ['--db-url=postgres://u:abc@db/x', '--db-url=postgres://u:${S_DB_URL_PASSWORD}@db/x'],
+    ['--url=https://h/mcp?api_key=abc', '--url=https://h/mcp?api_key=${S_URL_API_KEY}'],
+    ['--header=Authorization:abc', '--header=Authorization:${S_AUTHORIZATION}'],
+    ['jdbc:postgresql://h/db?password=abc', 'jdbc:postgresql://h/db?password=${S_JDBC_PASSWORD}'],
+    ['Server=h;Password=abc', 'Server=${S_SERVER}'],
+    ['h;Password=abc;x=1', '${S_ARG_1}'],
+    ['{"apiKey":"abc"}', '${S_ARG_1}'],
+  ])('replaces the secret in the argument %s', (text, expected) => {
+    expect(command('x', text)[1]).toBe(expected);
+  });
+
+  it.each(['ghcr.io/x/auth-mcp:latest', 'auth-mcp:1.2.0', 'C:/work', '--mode=fast', 'a:b'])(
+    'leaves the argument %s',
+    (text) => {
+      expect(command('x', text)[1]).toBe(text);
+    }
+  );
+
+  it('finds a secret inside the text of a variable', () => {
+    expect(
+      env({ PG: 'host=h password=abc', JDBC: 'jdbc:postgresql://h/db?password=abc', OPTS: '-a b' })
+    ).toEqual({
+      PG: '${PG}',
+      JDBC: 'jdbc:postgresql://h/db?password=${S_JDBC_PASSWORD}',
+      OPTS: '-a b',
+    });
   });
 
   it('takes numbers and switches for no secrets, unless the name is a password', () => {

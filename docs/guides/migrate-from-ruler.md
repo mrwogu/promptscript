@@ -49,9 +49,10 @@ Every change and everything that is left out is printed as a warning. These are 
 
 - **Secrets of MCP servers.** A literal secret in `env`, `headers`, `args` or `url` is not copied. The
   `.prs` file gets a reference such as `${API_KEY}`, and the warning names the variable to set. The
-  command knows a secret by its name, for example `--token`, and by the usual forms of keys. Look
-  over `@mcpServers` before you commit it: a key without a name, such as a part of a URL path, can
-  stay.
+  command knows a secret by its name, for example `--token` or `password=`, and by the usual forms of
+  keys. Look over `@mcpServers` before you commit it, because these stay as they are: short options
+  such as `-p <password>` and `-u admin:<password>`, a value which starts with a dash, and a key in
+  the path of a URL, as webhooks have it.
 - **No `default_agents`.** Ruler then writes files for every agent it knows. The targets are the
   tools whose files are in the project, so check the list in `promptscript.yaml`. With no such files
   the command stops, and you name the targets with `--targets`.
