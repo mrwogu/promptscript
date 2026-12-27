@@ -339,7 +339,7 @@ function shouldIncludeSkill(name: string, config?: TargetConfig): boolean {
  * ```typescript
  * const compiler = new Compiler({
  *   resolver: { registryPath: './registry' },
- *   validator: { requiredGuards: ['@core/guards/compliance'] },
+ *   validator: { requiredGuards: ['compliance'] },
  *   formatters: [new GitHubFormatter()],
  * });
  *
