@@ -392,6 +392,7 @@ export interface HttpRegistryOptions {
     auth?: {
         type: 'bearer' | 'basic';
         token: string;
+        tokenSource?: string;
     };
     baseUrl: string;
     cache?: {

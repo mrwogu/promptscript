@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import type { SimpleGit, SimpleGitOptions } from 'simple-git';
 import { simpleGit } from 'simple-git';
 import { FileNotFoundError, isGitTimeoutError } from '@promptscript/core';
-import type { Registry } from './registry.js';
+import { listRegistryFolder, registryPathExists, type Registry } from './registry.js';
 import { buildGitEnvironment } from './git-environment.js';
 import { getGitCommand } from './git-executable.js';
 import { NULL_DEVICE, verifyGitRepositoryCheckout } from './vendor-manifest.js';
@@ -280,10 +280,21 @@ export class GitRefNotFoundError extends Error {
 }
 
 /**
+ * A message without its URLs and paths. A name or a port there can hold the words
+ * and numbers which tell the errors of Git apart.
+ */
+function withoutPaths(message: string): string {
+  return message
+    .split(/\s+/)
+    .filter((word) => !word.includes('/'))
+    .join(' ');
+}
+
+/**
  * Check if an error is a ref not found error.
  */
 function isRefError(error: Error): boolean {
-  const message = error.message.toLowerCase();
+  const message = withoutPaths(error.message.toLowerCase());
   return (
     message.includes('could not find remote branch') ||
     message.includes("couldn't find remote ref") ||
@@ -354,16 +365,10 @@ function isMissingRepository(error: unknown): boolean {
 }
 
 /**
- * Whether Git failed because of missing or wrong credentials. Words with a slash
- * are URLs and paths. They are left out, because a name or a port there can hold
- * "403" or "authentication" too.
+ * Whether Git failed because of missing or wrong credentials.
  */
 function isAuthFailure(error: Error): boolean {
-  const message = error.message
-    .toLowerCase()
-    .split(/\s+/)
-    .filter((word) => !word.includes('/'))
-    .join(' ');
+  const message = withoutPaths(error.message.toLowerCase());
   return (
     message.includes('authentication') ||
     message.includes('could not read from remote') ||
@@ -444,67 +449,50 @@ export class GitRegistry implements Registry {
     const { path: basePath, version } = parseVersionedPath(path);
     const ref = version ?? this.defaultRef;
 
-    return this.readCheckout(ref, async (repoPath) => {
-      const filePath = this.resolveFilePath(repoPath, basePath);
-      if (!existsSync(filePath)) {
-        throw new FileNotFoundError(path);
-      }
-      return await fs.readFile(filePath, 'utf-8');
-    });
+    return this.readCheckout(
+      ref,
+      async (repoPath) => {
+        const filePath = this.resolveFilePath(repoPath, basePath);
+        if (!(await registryPathExists(filePath))) throw new FileNotFoundError(path);
+        return await fs.readFile(filePath, 'utf-8');
+      },
+      true
+    );
   }
 
   /**
    * Check if a file exists in the registry.
    *
    * @param path - Path to check (may include version tag)
-   * @returns True if the file exists
+   * @returns True if the file exists, false if the repository does not have it
+   * @throws GitCloneError if cloning fails
+   * @throws GitRefNotFoundError if the ref doesn't exist
    */
   async exists(path: string): Promise<boolean> {
-    try {
-      const { path: basePath, version } = parseVersionedPath(path);
-      const ref = version ?? this.defaultRef;
-
-      return await this.readCheckout(ref, (repoPath) =>
-        Promise.resolve(existsSync(this.resolveFilePath(repoPath, basePath)))
-      );
-    } catch (err) {
-      const error = err instanceof Error ? err : new Error(String(err));
-      if (isGitTimeoutError(error)) {
-        throw createGitTimeoutError(this.url, this.timeout, error);
-      }
-      if (isRedirectError(error)) throw error;
-      return false;
-    }
+    const { path: basePath, version } = parseVersionedPath(path);
+    return this.readCheckout(
+      version ?? this.defaultRef,
+      (repoPath) => registryPathExists(this.resolveFilePath(repoPath, basePath)),
+      true
+    );
   }
 
   /**
    * List files in a directory.
    *
    * @param path - Directory path (may include version tag)
-   * @returns Array of file/directory names
+   * @returns Array of file/directory names, empty if the repository does not have the directory
+   * @throws GitCloneError if cloning fails
+   * @throws GitRefNotFoundError if the ref doesn't exist
    */
   async list(path: string): Promise<string[]> {
-    try {
-      const { path: basePath, version } = parseVersionedPath(path);
-      const ref = version ?? this.defaultRef;
-
-      return await this.readCheckout(ref, async (repoPath) => {
-        const dirPath = this.resolveDirectoryPath(repoPath, basePath);
-        if (!existsSync(dirPath)) {
-          return [];
-        }
-
-        const entries = await fs.readdir(dirPath, { withFileTypes: true });
-        return entries.map((e) => (e.isDirectory() ? `${e.name}/` : e.name));
-      });
-    } catch (err) {
-      const error = err instanceof Error ? err : new Error(String(err));
-      if (isGitTimeoutError(error)) {
-        throw createGitTimeoutError(this.url, this.timeout, error);
-      }
-      if (isRedirectError(error)) throw error;
-      return [];
-    }
+    const { path: basePath, version } = parseVersionedPath(path);
+    const entries = await this.readCheckout(
+      version ?? this.defaultRef,
+      (repoPath) => listRegistryFolder(this.resolveDirectoryPath(repoPath, basePath)),
+      true
+    );
+    return entries.map((e) => (e.isDirectory() ? `${e.name}/` : e.name));
   }
 
   /**
@@ -1020,9 +1008,17 @@ export class GitRegistry implements Registry {
     );
   }
 
-  /** Read from the checkout of a ref, which another run can replace meanwhile. */
-  private readCheckout<T>(ref: string, read: (repoPath: string) => Promise<T>): Promise<T> {
-    return readReplaceable(() => this.ensureCloned(ref), read);
+  /**
+   * Read from the checkout of a ref, which another run can replace meanwhile.
+   *
+   * @param mustSettle - For a read which takes a missing checkout for a missing file
+   */
+  private readCheckout<T>(
+    ref: string,
+    read: (repoPath: string) => Promise<T>,
+    mustSettle = false
+  ): Promise<T> {
+    return readReplaceable(() => this.ensureCloned(ref), read, mustSettle);
   }
 
   private async lookUpCache(ref: string): Promise<CacheLookup> {
