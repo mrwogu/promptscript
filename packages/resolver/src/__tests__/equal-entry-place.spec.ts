@@ -197,7 +197,10 @@ describe('a value which both files have keeps the line of the local file', () =>
 
 describe('the entries of a list which ends with a text have their own places', () => {
   /** The place of each element of `standards.list`, with the file and line of its history. */
-  async function sources(files: Record<string, string>): Promise<string[]> {
+  async function sources(
+    files: Record<string, string>,
+    list = 'standards.list['
+  ): Promise<string[]> {
     const root = mkdtempSync(join(tmpdir(), 'promptscript-equal-entry-'));
     directories.push(root);
     for (const [name, content] of Object.entries(files)) {
@@ -207,7 +210,7 @@ describe('the entries of a list which ends with a text have their own places', (
     const { provenance, errors } = await resolver.resolve(join(root, 'project.prs'));
     expect(errors).toEqual([]);
     return provenance!.entries
-      .filter((entry) => entry.path.startsWith('standards.list['))
+      .filter((entry) => entry.path.startsWith(list))
       .map(({ path, source }) => `${path} ${basename(source.file)}:${source.line}`)
       .sort((a, b) => a.localeCompare(b));
   }
@@ -247,6 +250,22 @@ describe('the entries of a list which ends with a text have their own places', (
       'standards.list[0] project.prs:7',
       'standards.list[1] project.prs:4',
       'standards.list[2] project.prs:7',
+    ]);
+  });
+
+  it.each([
+    ['with a path', '@extend standards.items {\nloc: "new"\n}', 3, 4],
+    ['of the block', '@extend standards {\nitems: {\nloc: "new"\n}\n}', 4, 5],
+  ])('with a field named loc, after an @extend %s', async (_, extend, entry, field) => {
+    const files = {
+      'base.prs': '@standards {\nitems: [\n{ q: "Q", loc: "old" }\n]\n}\n',
+      'project.prs': `@inherit ./base\n${extend}\n`,
+    };
+
+    expect(await sources(files, 'standards.items[')).toEqual([
+      `standards.items[0] project.prs:${entry}`,
+      `standards.items[0].loc project.prs:${field}`,
+      'standards.items[0].q base.prs:4',
     ]);
   });
 });

@@ -1614,9 +1614,7 @@ function mergePartNode(
 }
 
 function isSameValue(node: ValueNode, value: Value): boolean {
-  const text = (item: Value): string =>
-    JSON.stringify(item, (key, field) => (key === 'loc' ? undefined : field));
-  return text(valueNodeToValue(node)) === text(value);
+  return equalityKey(valueNodeToValue(node)) === equalityKey(value);
 }
 
 /** The node which holds the fields of an author: `properties` for a text with fields. */
