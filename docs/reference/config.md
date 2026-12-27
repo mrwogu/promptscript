@@ -1228,7 +1228,7 @@ watch:
 | Field         | Type     | Default                    | Description         |
 | ------------- | -------- | -------------------------- | ------------------- |
 | `include`     | string[] | See default patterns below | Patterns to watch   |
-| `exclude`     | string[] | `[]`                       | Patterns to ignore  |
+| `exclude`     | string[] | See default patterns below | Patterns to ignore  |
 | `debounce`    | number   | `300`                      | Debounce delay (ms) |
 | `clearScreen` | boolean  | `true`                     | Clear on rebuild    |
 
@@ -1243,6 +1243,16 @@ Default include patterns:
 - `.promptscriptrc.yaml`
 - `.promptscriptrc.yml`
 - `promptscript.lock`
+
+Default exclude patterns:
+
+- `**/node_modules/**`
+- `**/.git/**`
+- `.promptscript/vendor/**`
+- `.promptscript/releases/**`
+
+Your own list replaces the default one. The patterns are relative to the project folder, and files
+outside of it are not watched.
 
 ### output
 
