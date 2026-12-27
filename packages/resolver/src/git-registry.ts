@@ -437,13 +437,15 @@ export class GitRegistry implements Registry {
     const { path: basePath, version } = parseVersionedPath(path);
     const ref = version ?? this.defaultRef;
 
-    return this.readCheckout(ref, async (repoPath) => {
-      const filePath = this.resolveFilePath(repoPath, basePath);
-      if (!existsSync(filePath)) {
-        throw new FileNotFoundError(path);
-      }
-      return await fs.readFile(filePath, 'utf-8');
-    });
+    return this.readCheckout(
+      ref,
+      async (repoPath) => {
+        const filePath = this.resolveFilePath(repoPath, basePath);
+        if (!(await registryPathExists(filePath))) throw new FileNotFoundError(path);
+        return await fs.readFile(filePath, 'utf-8');
+      },
+      true
+    );
   }
 
   /**

@@ -95,6 +95,7 @@ describe('a cached checkout which another run replaces', { timeout: 30_000 }, ()
     });
 
     const checks = [
+      ['fetch', (r: GitRegistry) => r.fetch('a/one'), 'a/one.prs'],
       ['exists', (r: GitRegistry) => r.exists('a/one'), true],
       ['list', (r: GitRegistry) => r.list('a'), ['one.prs']],
     ] as const;
@@ -208,6 +209,20 @@ describe('a cached checkout which another run replaces', { timeout: 30_000 }, ()
       );
 
       await expect(read).rejects.toThrow('read 3');
+    });
+
+    it('does not take the last error for an answer when it must settle', async () => {
+      const folder = join(root, 'none');
+      const failure = new FileNotFoundError('a/one');
+
+      const read = readReplaceable(
+        async () => folder,
+        () => Promise.reject(failure),
+        true
+      );
+
+      await expect(read).rejects.toThrow(`or other commands replace it: ${folder}`);
+      await expect(read).rejects.toMatchObject({ cause: failure });
     });
   });
 

@@ -256,6 +256,26 @@ describe('the token of an HTTP registry', () => {
     expect(asked).toEqual(['https://r.invalid/a.prs']);
   });
 
+  it.each([
+    ['address', '/r?token=s3cretvalue', 'http://[no-url'],
+    ['answer', '/r', 'http://[s3cretvalue'],
+  ])('keeps a secret of the %s out of a failed redirect', async (_name, path, location) => {
+    server = createServer((_request, response) => {
+      response.writeHead(302, { location }).end();
+    });
+    await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const plain = createHttpRegistry({
+      baseUrl: `${PLAIN}://127.0.0.1:${port}${path}`,
+      retry: { maxRetries: 0, initialDelay: 1 },
+    });
+
+    const error: unknown = await plain.fetch('a.prs').catch((reason: unknown) => reason);
+
+    expect(String(error)).toContain('Failed to fetch a.prs');
+    expect(inspect(error, { depth: null })).not.toContain('s3cretvalue');
+  });
+
   it.each([300, 304])('does not follow the Location of a %i', async (status) => {
     const asked = answersWith(status, 'https://r.invalid/b.prs');
 

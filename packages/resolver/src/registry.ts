@@ -410,11 +410,8 @@ export class HttpRegistry implements Registry {
     }
     const code = networkErrorCode(error);
     const reason = code ? `${clean} (${code})` : clean;
-    return new Error(
-      `Failed to ${action} ${path} from ${registry}: ${reason}`,
-      // The cause would hold what was taken out of the message
-      clean === message ? { cause: error } : undefined
-    );
+    // Without the cause, which can hold more than the message shows
+    return new Error(`Failed to ${action} ${path} from ${registry}: ${reason}`);
   }
 
   /**
