@@ -15,12 +15,15 @@ export interface FileProvider {
   readonly isReadOnly: boolean;
   /** The server which it talks to. */
   readonly host?: string;
+  /** The folder which the server serves, when it is known. */
+  readonly workspace?: string;
   /** The page has the files of another connection now. Changes still reach this server. */
   readonly isClosed?: boolean;
   close?(): void;
 }
 
-export type ChangeFailure = 'unreachable' | 'read-only' | 'refused' | 'missing' | 'failed';
+export type ChangeFailure =
+  'unreachable' | 'read-only' | 'refused' | 'missing' | 'changed' | 'failed';
 
 /** A read or a change of a file which the server did not do. */
 export class FileChangeError extends PSError {

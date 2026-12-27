@@ -164,6 +164,7 @@ describe('FileTree', () => {
 
   it('asks before it deletes a file of a connected server, and restores it there', async () => {
     const provider = mockProvider();
+    vi.mocked(provider.readFile).mockResolvedValue('two');
     usePlaygroundStore.setState({ saved: { 'lib/util.prs': 'two' } });
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
     render(<FileTree provider={provider} />);

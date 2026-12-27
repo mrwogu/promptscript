@@ -2527,6 +2527,8 @@ AST so its `.prs` printer can write them back; see the
 
 PromptScript supports Go-module-style bare URL imports in `@use` and `@inherit` declarations. A URL import references a Git repository directly by its host path — no registry alias required.
 
+The host has two or more labels, so a company server with a subdomain works too: `@use git.example.com/team/standards/security`. The host starts with a letter, ends with a label of two or more letters, and cannot have a port.
+
 ### Basic URL Import
 
 ```promptscript
@@ -2707,7 +2709,7 @@ Multiline strings (`"""..."""`) cannot be used as "loose" content inside an obje
 This will cause a parse error:
 
 ```
-Expecting token of type --> RBrace <-- but found --> '"""...
+Expected "}" but found ...
 ```
 
 **✅ Valid - assign to a key:**
