@@ -25,6 +25,7 @@ async function extendSteps(syntax: string, project: string): Promise<Record<stri
   const meta = `@meta { id: "p" syntax: "${syntax}" }\n`;
   writeFileSync(join(directory, 'base.prs'), meta + BASE);
   writeFileSync(join(directory, 'project.prs'), meta + project);
+  for (const name of ['a', 'b', 'c', 'd']) writeFileSync(join(directory, `${name}.md`), name);
   const resolver = new Resolver({ registryPath: directory, localPath: directory });
   const { errors, provenance } = await resolver.resolve(join(directory, 'project.prs'));
 

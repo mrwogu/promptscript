@@ -56,6 +56,9 @@ export interface ScanOptions {
   skipFolder?: string;
 }
 
+/** The path of `@skills` or of one skill, also behind an import alias. */
+const SKILLS_TARGET = /^(?:[^.]+\.)?skills(?:\.[^.]+)?$/;
+
 /**
  * Scan `.prs` files starting from an entry point, recursively follow local
  * references, and collect remote `@use`, `@inherit`, and inline skill imports.
@@ -191,10 +194,10 @@ export async function collectRemoteImports(
     const skillContents = [
       ...ast.blocks.filter((block) => block.name === 'skills').map((block) => block.content),
       ...ast.extends
-        .filter(({ targetPath }) => targetPath === 'skills' || targetPath.startsWith('skills.'))
+        .filter(({ targetPath }) => SKILLS_TARGET.test(targetPath))
         .map((extension) => extension.content),
       ...(ast.overrides ?? []).flatMap(({ targetPath, replacement }) =>
-        targetPath === 'skills' && replacement.type === 'BlockReplacement'
+        SKILLS_TARGET.test(targetPath) && replacement.type === 'BlockReplacement'
           ? [blockBodyToContent(replacement.body)]
           : []
       ),

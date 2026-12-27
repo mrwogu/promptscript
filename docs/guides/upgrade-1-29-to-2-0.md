@@ -27,6 +27,7 @@ fixes until you update them.
 | [Skill parameters also fill the frontmatter](#skill-parameters-also-fill-the-frontmatter)       | a skill file has `params`, or a `.prs` file writes the `description` of an imported skill                      |
 | [An imported skill comes before the registry](#an-imported-skill-comes-before-the-registry)     | the registry has a skill with the name of one which you import or inherit                                      |
 | [A removed reference leaves the output](#a-removed-reference-leaves-the-output)                 | an `@extend` or `@override` removes a path from `references`, or a skill with phases is very large             |
+| [The `references` of a skill are copied](#the-references-of-a-skill-are-copied)                 | a skill in a `.prs` file, or a phase, has `references`                                                         |
 | [Phases go only into the skills of their block](#phases-go-only-into-the-skills-of-their-block) | an inline `@use` in `@skills` or `@extend skills` adds phases, or such a skill has a `SKILL.md`                |
 | [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)               | an import has a version behind a `/`, or your files use syntax `1.6.0` or later                                |
 | [Statements in registry files take effect](#statements-in-registry-files-take-effect)           | you import a `.prs` file from a Git repository and it has its own `@use`, `@inherit`, `@extend` or `@override` |
@@ -294,6 +295,24 @@ The phases of a skill with a `SKILL.md` were lost, because the body of the file 
 follow the body. They are not added again when the body is the whole text of the imported skill with
 its phases.
 
+### Check the Tools of Skills with Phases
+
+A skill with a `SKILL.md` and phases now has the tools of both in `allowed-tools` of the output, the ones
+of the file first. An `allowedTools` list of a `.prs` file had no effect on such a skill, and now it has.
+So the skill can use more tools without a question than before, for example `Bash` from a phase which
+someone else wrote.
+
+Look at `allowed-tools` in the generated `SKILL.md`. Its tools come from these lists:
+
+- `allowedTools` of the skill in your `.prs` files and in the ones you inherit or use
+- `allowedTools` of each phase
+- `allowed-tools` of the `SKILL.md`
+
+To remove a tool, write `@extend skills.<name> { allowedTools: ["!Bash"] }`. Before, such an item was taken
+as the name of a tool. See [Reference Negation](skill-overlays.md#reference-negation).
+
+### Other Changes of Phases
+
 `prs compile` stops when it would write the phases into the `SKILL.md` they were added to. This can happen
 for a skill in `.agents/skills`, which is a source, when a target such as Codex writes its skills there
 too. Move the whole skill folder to `.promptscript/skills/<name>`. When a target's `skillBaseDir` is
@@ -302,6 +321,12 @@ too. Move the whole skill folder to `.promptscript/skills/<name>`. When a target
 An inline `@use` in `@extend skills` is now composed in syntax before `1.5.0` too, in the file which
 writes it. Before, its phases were missing or went into the skills of the inheriting file, or that file
 failed with `File not found`. Look at the diff of the generated files.
+
+An inline `@use` in the `@extend` of one skill, such as `@extend skills.review`, had no effect. Now its
+phases go into that skill. Remove the `@use` if you do not want them.
+
+`prs lock` now reads an inline `@use` in `@extend` and `@override` too. Run it once when a phase there
+imports from a registry.
 
 See [Which Skills Get the Phases](skill-composition.md#which-skills-get-the-phases).
 
@@ -437,6 +462,24 @@ stops the compile with `Composed skill content exceeds size limit`. Move text in
 skill lists in `references`.
 
 See [Removed Files](skill-overlays.md#removed-files).
+
+## The `references` of a Skill Are Copied
+
+The files in `references` of a skill in a `.prs` file were checked, but not copied. The same was true
+for the files of a phase. Now they are copied to the skill folder of the output, like the files of a
+`SKILL.md`. So `prs compile` writes new files. Commit them with the other output.
+
+Mistakes which had no message before stop the compilation now:
+
+- `Reference file not found: notes.md`: the file is not next to the `.prs` file which lists it. Correct
+  the path, or remove it.
+- `Skill "review" has two different files for the output path "notes.md"`: for example two phases have
+  their own `./notes.md`. Rename one of them, or put it into another folder. A `SKILL.md` which replaces
+  an imported one uses only its own files, so this is no error.
+- `Skill "review" needs a file and a folder at the same output path`: for example `notes` and
+  `notes/a.md`. Rename one of them.
+
+See [Declaring References](building-skills.md#declaring-references).
 
 ## Import Paths Are Checked More Strictly
 
