@@ -9,7 +9,12 @@ import {
   MarkdownInstructionFormatter,
   type MarkdownAgentConfig,
 } from '../markdown-instruction-formatter.js';
-import type { FormatOptions, FormatterOutput, FormatterVersionMap } from '../types.js';
+import type {
+  FormatOptions,
+  FormatterOutput,
+  FormatterVersionMap,
+  FormatterWarning,
+} from '../types.js';
 import {
   extractHooks,
   generateCodexHookConfig,
@@ -243,23 +248,56 @@ function withOffState(server: McpServerDefinition): McpServerDefinition {
   return isServerOff(server) ? { ...server, disabled: true } : server;
 }
 
-/** Project settings of Codex. Top-level keys must stand before the first table. */
+/**
+ * The `[agents]` table. Every Codex release reads `max_threads`: since 0.145 it is an
+ * alias of `max_concurrent_threads_per_session`, which older ones do not know.
+ */
+function agentsTableToml(settings: FormatOptions['targetConfig']): string | undefined {
+  const keys: string[] = [];
+  if (typeof settings?.maxThreads === 'number' && settings.maxThreads >= 1) {
+    keys.push(`max_threads = ${Math.floor(settings.maxThreads)}`);
+  }
+  if (typeof settings?.maxDepth === 'number' && settings.maxDepth >= 1) {
+    keys.push(`max_depth = ${Math.floor(settings.maxDepth)}`);
+  }
+  return keys.length > 0 ? ['[agents]', ...keys].join('\n') : undefined;
+}
+
+/** The files which earlier releases wrote, where Codex does not read them. */
+function retiredFiles(
+  settings: FormatOptions['targetConfig'],
+  servers: McpServerDefinition[]
+): NonNullable<FormatterOutput['retiredOutputFiles']> {
+  const files: NonNullable<FormatterOutput['retiredOutputFiles']> = [];
+  if (servers.length > 0) {
+    files.push({ path: '.codex/mcp.json', content: serializeMcpServersToJsonString(servers) });
+  }
+  if (settings?.agentsFile) {
+    const content = `agents_file = "${escapeTomlString(settings.agentsFile)}"\n`;
+    files.push({ path: '.codex/config.toml', content });
+  }
+  return files;
+}
+
+function agentsFileWarnings(settings: FormatOptions['targetConfig']): FormatterWarning[] {
+  if (!settings?.agentsFile) return [];
+  return [
+    {
+      code: 'PS4002',
+      ruleName: 'target-compatibility',
+      message: 'Codex has no setting for "agentsFile", so it is not written.',
+      suggestion: 'Remove "agentsFile". Set "output" of the codex target to write another file.',
+    },
+  ];
+}
+
+/** Project settings of Codex and the tables of the MCP servers. */
 function projectConfigToml(
   settings: FormatOptions['targetConfig'],
   servers: readonly McpServerDefinition[]
 ): { content: string; skipped: string[]; written: McpServerDefinition[] } {
-  const keys: string[] = [];
-  if (typeof settings?.maxThreads === 'number' && settings.maxThreads > 0) {
-    keys.push(`max_threads = ${Math.floor(settings.maxThreads)}`);
-  }
-  if (typeof settings?.maxDepth === 'number' && settings.maxDepth > 0) {
-    keys.push(`max_depth = ${Math.floor(settings.maxDepth)}`);
-  }
-  if (typeof settings?.agentsFile === 'string' && settings.agentsFile.length > 0) {
-    keys.push(`agents_file = "${escapeTomlString(settings.agentsFile)}"`);
-  }
-
-  const sections = keys.length > 0 ? [keys.join('\n')] : [];
+  const agents = agentsTableToml(settings);
+  const sections = agents ? [agents] : [];
   const skipped: string[] = [];
   const written: McpServerDefinition[] = [];
   for (const server of servers) {
@@ -601,7 +639,8 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
 
     // Collect additional files (config + agents)
     const extraFiles: FormatterOutput[] = [];
-    const managedDirs: string[] = [];
+    // Also without agents, so that the file of the last dropped one is removed
+    const managedDirs: string[] = ['.codex/agents'];
 
     // Emit project config and hooks through their dedicated native files.
     const targetConfig = options?.targetConfig;
@@ -623,12 +662,8 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
       extraFiles.push({ path: '.codex/config.toml', content: projectConfig.content });
       managedDirs.push('.codex');
     }
-    if (definedMcpServers.length > 0) {
-      // Earlier releases wrote the servers there, where Codex does not read them
-      result.retiredOutputFiles = [
-        { path: '.codex/mcp.json', content: serializeMcpServersToJsonString(definedMcpServers) },
-      ];
-    }
+    const retired = retiredFiles(targetConfig, definedMcpServers);
+    if (retired.length > 0) result.retiredOutputFiles = retired;
 
     if (Object.keys(hookConfig).length > 0) {
       extraFiles.push({
@@ -674,13 +709,11 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
           content: toml,
         });
       }
-      if (extraFiles.some((f) => f.path.startsWith('.codex/agents/'))) {
-        managedDirs.push('.codex/agents');
-      }
     }
 
     const warnings = [
       ...hookWarnings,
+      ...agentsFileWarnings(targetConfig),
       ...definedMcpServers
         .filter((server) => server.transport === 'sse')
         .map(({ name }) => ({
@@ -735,6 +768,7 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
     return {
       ...result,
       ...(warnings.length > 0 ? { warnings: [...(result.warnings ?? []), ...warnings] } : {}),
+      managedOutputDirectories: [...(result.managedOutputDirectories ?? []), ...managedDirs],
       managedOutputFiles: [
         ...new Set([
           ...(result.managedOutputFiles ?? []),

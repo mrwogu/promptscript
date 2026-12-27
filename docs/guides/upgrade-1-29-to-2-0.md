@@ -13,6 +13,7 @@ fixes until you update them.
 
 | Change                                                                                          | You are affected when                                                                                                                                                                                                                             |
 | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Compile writes a manifest of its files](#compile-writes-a-manifest-of-its-files)               | every project                                                                                                                                                                                                                                     |
 | [Registry tokens go only over https](#registry-tokens-go-only-over-https)                       | a registry URL starts with `http://` and the registry needs a token                                                                                                                                                                               |
 | [Some lockfiles need `prs lock` once](#some-lockfiles-need-prs-lock-once)                       | your project has its own `@skills` block and imports a registry skill with `references`, or replaces the body of an imported skill with parameters                                                                                                |
 | [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory)   | you keep skills, commands or agents in `.agents` or in your `universalDir`                                                                                                                                                                        |
@@ -26,11 +27,12 @@ fixes until you update them.
 | [Skill parameters also fill the frontmatter](#skill-parameters-also-fill-the-frontmatter)       | a skill file has `params`, or a `.prs` file writes the `description` of an imported skill                                                                                                                                                         |
 | [An imported skill comes before the registry](#an-imported-skill-comes-before-the-registry)     | the registry has a skill with the name of one which you import or inherit                                                                                                                                                                         |
 | [A removed reference leaves the output](#a-removed-reference-leaves-the-output)                 | an `@extend` or `@override` removes a path from `references`, or a skill with phases is very large                                                                                                                                                |
+| [The `references` of a skill are copied](#the-references-of-a-skill-are-copied)                 | a skill in a `.prs` file, or a phase, has `references`                                                                                                                                                                                            |
 | [Phases go only into the skills of their block](#phases-go-only-into-the-skills-of-their-block) | an inline `@use` in `@skills` or `@extend skills` adds phases, or such a skill has a `SKILL.md`                                                                                                                                                   |
 | [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)               | an import has a version behind a `/`, or your files use syntax `1.6.0` or later                                                                                                                                                                   |
 | [Statements in registry files take effect](#statements-in-registry-files-take-effect)           | you import a `.prs` file with a repository URL or an alias from `registries`, and it has its own `@use`, `@inherit`, `@extend` or `@override`                                                                                                     |
 | [Grok writes the Claude files by default](#grok-writes-the-claude-files-by-default)             | you have the `grok` target without a `version`                                                                                                                                                                                                    |
-| [More files carry a marker](#more-files-carry-a-marker)                                         | you compile for `cline`, `goose`, `roo`, `openhands` or the `legacy` version of `cursor`, you have commands in `.gemini/commands`, or `output.markers` is `none`                                                                                  |
+| [More files carry a marker](#more-files-carry-a-marker)                                         | you compile for `cline`, `codex`, `gemini`, `goose`, `roo`, `openhands` or the `legacy` version of `cursor`, or `output.markers` is `none`                                                                                                        |
 | [Variables in the config hold one value](#variables-in-the-config-hold-one-value)               | `promptscript.yaml` has a `${VAR}` whose value is a list or a map                                                                                                                                                                                 |
 | [Some values are checked more strictly](#some-values-are-checked-more-strictly)                 | a skill has `examples`, an agent has `tools`, `sandboxMode` or `reasoningEffort`, `@guards` have `requires`, a plugin has a `version`, `@meta` has `params`, or a target has `settings.permissions`                                               |
 | [Registries and the server check addresses](#registries-and-the-server-check-addresses)         | a registry has a `ref`, a token, a local path, or a user name in its URL, your project sets a registry URL on another host than your user config, two `builds` import two versions from one repository URL, or you use `prs serve` behind a proxy |
@@ -151,6 +153,16 @@ The `codex` target writes the servers of `@mcpServers` as `[mcp_servers.<name>]`
   in your `.prs` files. `prs compile --dry-run` shows `Would overwrite` for the file, not
   `Would conflict`. Save your settings before, or turn `output.overwrite` off.
 - An `sse` server is left out, because Codex cannot connect to it.
+- `maxThreads` and `maxDepth` are written under `[agents]` now. Before, they stood at the top of the
+  file, where Codex ignores them. **So these limits start to apply**, check their values.
+- `prs compile` moves the old top-level keys, also in a file with your own settings. When a key has
+  another value than your config, it stops. Then set the key to the value of your config, and compile
+  again. This holds also for a key in your own `[agents]` table.
+- In a file with your own settings the old keys do not move when the project has `@mcpServers`, or
+  when the file has `agents = {...}` or `agents.<key>` at the top. `prs compile` stops then and does
+  not change the file.
+- `agentsFile` is not written, because Codex has no setting for it. Set `output` of the `codex` target
+  to write a file such as `AGENTS.override.md`.
 
 ## MCP Server Configs Are Checked More Strictly
 
@@ -261,12 +273,36 @@ The phases of a skill with a `SKILL.md` were lost, because the body of the file 
 follow the body. They are not added again when the body is the whole text of the imported skill with
 its phases.
 
+### Check the Tools of Skills with Phases
+
+A skill with a `SKILL.md` and phases now has the tools of both in `allowed-tools` of the output, the ones
+of the file first. An `allowedTools` list of a `.prs` file had no effect on such a skill, and now it has.
+So the skill can use more tools without a question than before, for example `Bash` from a phase which
+someone else wrote.
+
+Look at `allowed-tools` in the generated `SKILL.md`. Its tools come from these lists:
+
+- `allowedTools` of the skill in your `.prs` files and in the ones you inherit or use
+- `allowedTools` of each phase
+- `allowed-tools` of the `SKILL.md`
+
+To remove a tool, write `@extend skills.<name> { allowedTools: ["!Bash"] }`. Before, such an item was taken
+as the name of a tool. See [Reference Negation](skill-overlays.md#reference-negation).
+
+### Other Changes of Phases
+
 `prs compile` stops when it would write the phases into the `SKILL.md` they were added to. This can happen
 for a skill in `.agents/skills`, which is a source, when a target such as Codex writes its skills there
 too. Move the whole skill folder to `.promptscript/skills/<name>`.
 
 An inline `@use` in `@extend skills` now works in syntax before `1.5.0` too. Look at the diff of the
 generated files.
+
+An inline `@use` in the `@extend` of one skill, such as `@extend skills.review`, had no effect. Now its
+phases go into that skill. Remove the `@use` if you do not want them.
+
+`prs lock` now reads an inline `@use` in `@extend` and `@override` too. Run it once when a phase there
+imports from a registry.
 
 See [Which Skills Get the Phases](skill-composition.md#which-skills-get-the-phases).
 
@@ -381,6 +417,24 @@ skill lists in `references`.
 
 See [Removed Files](skill-overlays.md#removed-files).
 
+## The `references` of a Skill Are Copied
+
+The files in `references` of a skill in a `.prs` file were checked, but not copied. The same was true
+for the files of a phase. Now they are copied to the skill folder of the output, like the files of a
+`SKILL.md`. So `prs compile` writes new files. Commit them with the other output.
+
+Mistakes which had no message before stop the compilation now:
+
+- `Reference file not found: notes.md`: the file is not next to the `.prs` file which lists it. Correct
+  the path, or remove it.
+- `Skill "review" has two different files for the output path "notes.md"`: for example two phases have
+  their own `./notes.md`. Rename one of them, or put it into another folder. A `SKILL.md` which replaces
+  an imported one uses only its own files, so this is no error.
+- `Skill "review" needs a file and a folder at the same output path`: for example `notes` and
+  `notes/a.md`. Rename one of them.
+
+See [Declaring References](building-skills.md#declaring-references).
+
 ## Import Paths Are Checked More Strictly
 
 An `@` which starts a path segment is now part of the path, so `@company/@org/base` works. Because of
@@ -477,27 +531,45 @@ See [Output Versions](../reference/formatters/grok.md#output-versions).
 
 ## More Files Carry a Marker
 
-`.clinerules`, `.goosehints`, `.roorules`, `.cursorrules` and `.openhands/mcp_config.toml` had no
-marker. So `prs compile` refused its own file as soon as the source changed. They carry a marker now.
+`.clinerules`, `.goosehints`, `.roorules`, `.cursorrules`, `.codex/agents/*.toml`,
+`.gemini/commands/*.toml` and `.openhands/mcp_config.toml` had no marker. So `prs compile` refused
+its own file as soon as the source changed. They carry a marker now.
 
-A file of an earlier release is taken over while it holds exactly what compile writes now without
-the marker and your `output.header`. Run `prs compile` right after you upgrade, before you edit your `.prs` files, and commit
+A file of an earlier release is taken over while it holds what that release wrote for the same
+source. Run `prs compile` right after you upgrade, before you edit your `.prs` files, and commit
 the result. Where the file differs, `prs compile` stops and names it. Check the file, then run
 `prs compile --force`.
 
-Two kinds of files can differ also when you changed nothing. Check them and use `--force` once:
+When you remove an agent or a command, its marked TOML file is removed too.
 
-- `.openhands/mcp_config.toml` with a `stdio` server, because `command` is now written as `command`
-  and `args`.
-- `.gemini/commands/*.toml` with a backslash in the text, such as `\d+`, because it is escaped now.
+JSON files have no place for a marker. PromptScript knows them from the manifest, see below.
 
-JSON files have no place for a marker. When `prs compile` refuses one, save your edits in the file, turn
-[`output.manifest`](../reference/config.md) on, delete the file and run `prs compile`. The manifest alone
-is not enough, because it has no record of the old file yet.
+With `markers: none`, the first compile can take its own `promptscript` skill for yours. It warns with
+`PS4001` or says that it cannot overwrite the file. When you never wrote a skill with this name, delete
+the files which it names and compile again.
 
-With `markers: none` and no `.promptscript-generated.json`, `prs compile` can take its own `promptscript`
-skill for yours. It warns with `PS4001` or says that it cannot overwrite the file. When you never wrote a
-skill with this name, delete the files which it names and compile again.
+## Compile Writes a Manifest of Its Files
+
+`prs compile` now writes `.promptscript-generated.json` in the output directory by default. It lists
+the generated files with their hashes. With it, compile can rewrite its own JSON files, such as
+`.mcp.json`, keeps your files in a generated skill folder, and removes the files of a removed target,
+skill or agent.
+
+Commit the file with the generated files. Do not add it to `.gitignore`, unless you ignore the
+generated files too. `prs compile --check` fails while it is missing.
+
+The first compile takes over a file which holds what it writes now, or which carries the
+PromptScript marker. Without a terminal, for example in CI, it stops at any other file in the way,
+names it and writes nothing. In a terminal it asks about each one, and the files before a question
+can be written already. The file in the way is usually a JSON file or a skill resource whose source
+changed since the last compile. An MCP file is also named when a server has `args`, because 1.29.1
+did not write them. Run `prs compile` right after you upgrade, before you edit your sources. If it
+still stops, check the named files and run `prs compile --force` once.
+
+With several configs in one folder, compile every config once after the update.
+
+To keep the old behavior, set `output.manifest: false`. With `output.markers: none` compile keeps the
+manifest anyway.
 
 ## Variables in the Config Hold One Value
 

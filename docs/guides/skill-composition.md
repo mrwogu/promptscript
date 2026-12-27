@@ -193,6 +193,29 @@ the text in its `content`.
 An inline `@use` in `@extend skills` adds the phases to every skill of the extended block, also to the
 ones that the `@extend` does not name.
 
+To add phases to one skill only, write the `@use` in the `@extend` of that skill:
+
+```promptscript
+@inherit @company/base
+
+@extend skills.review {
+  @use ./phases/security-check
+}
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH34IVhwYahMBXUxWRwB6ACMMOBgi3yIOT1kAa2goOApqGAA3CBhzXkCrATdW3gp6tBwW+HrWxjdKrEcAWkZyxh6ffJB8unRsPEQQfhqMOqbVqloQBhZ2TiweXgBlNzQ5HGMjkCnKvCIpHIdmoHmU5WGFF4ADlmFh7BhqOjmGAwXZxMxNloRFgIGw6GJuqw0WJeMMMFAMUcNDAKMUhCIpnEIKFwrd7o9mq08sE4AkRMk+eksrkQHESBBCKUwlhYW0CsU4CJPJjxMppsEWFIwsgIgAFKAYRgwHDMKBSaiybXiXURAC6cQ4WtK6hN5st1tt9oqToeLuo3hAHo1vmGWsqjFJbH1cV2fItVptdoddPgqogibJrDyp3Ol1w+GWqzg6xgm22ewOdZ6L3oTDYXW+Nz4-0BUGBsnktghUWhdLhvARrJRNMwWMMuOHBKJX2wRYpYd41PRonpjMwzPUrPZ-i5Mx5KRAVdaNY2WxMjcOxzlMzFiUlaUyORFvAVStYKpqicmrOrqKYzEaMB+iAGaBtmIZamGrpRp6eY+tBsFZsGjqITqEbusBsZ5gmSasOBwRpv6mZBjmcb5oWbAlmcboMF81COPgkLRKyNBtiMFRwEW+CpGcQA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
+The phases follow the content that the skill has after the `@extend`. This also works for a skill with a
+`SKILL.md`. The compiler prints a warning when the `@use` has no effect: in the path of a field, such as
+`@extend skills.review.metadata`, and for a skill that is only a text.
+
+When there is no skill with this name, the `@extend` creates one with the phases as its content. The CLI
+prints a warning.
+
 ## How Composition Works
 
 ### Phase Ordering
@@ -254,7 +277,17 @@ written.
 | `outputs`      | Last phase  | Last phase outputs become parent outputs (exit)   |
 | `trigger`      | Parent wins | Only parent defines trigger                       |
 
-A path in `references` of a phase is relative to the file of the phase.
+A path in `references` of a phase is relative to the file of the phase. The file is copied to the same
+path in the folder of the parent skill, also when the phase is a `SKILL.md`. Two phases can both list
+`./notes.md` only when the two files are the same. Otherwise compilation stops with an error which names
+both files. Rename one of them, or put it into another folder. Files of a phase which are not in its
+`references` are not copied.
+
+When the skill which gets the phases has a `SKILL.md`, the tools and the references of the file come
+first, then the ones of the phases. When a `.prs` file gives this skill `allowedTools`, they are used in
+place of the tools of the file. An entry over an inherited skill, or over one from a `@use`, adds to its list. Use
+`@extend` or `@override` to replace it. An `@extend` with a `!` item, such as `allowedTools: ["!Bash"]`,
+only removes that tool. The output has the same tools as the resolved skill.
 
 ### Context Block Extraction
 

@@ -20,15 +20,16 @@ export function skillReferenceSources(
   blockFile: string,
   reference?: string
 ): string[] {
-  const { __baseSource: base, __referenceSources: added } = skill as Record<string, unknown>;
-  if (reference !== undefined && typeof added === 'object' && added !== null) {
-    const recorded: unknown = Object.hasOwn(added, reference)
-      ? (added as Record<string, unknown>)[reference]
-      : undefined;
-    const files = fileNames(Array.isArray(recorded) ? recorded : [recorded]);
-    if (files.length > 0) return files;
-  }
-  return fileNames([base, blockFile]);
+  const recorded = reference === undefined ? [] : recordedSources(skill, reference);
+  if (recorded.length > 0) return recorded;
+  return fileNames([(skill as Record<string, unknown>)['__baseSource'], blockFile]);
+}
+
+function recordedSources(skill: object, reference: string): string[] {
+  const { __referenceSources: added } = skill as Record<string, unknown>;
+  if (typeof added !== 'object' || added === null || !Object.hasOwn(added, reference)) return [];
+  const recorded = (added as Record<string, unknown>)[reference];
+  return fileNames(Array.isArray(recorded) ? recorded : [recorded]);
 }
 
 function fileNames(values: readonly unknown[]): string[] {
@@ -62,7 +63,9 @@ function blockProperties(block: Block): SkillFields | undefined {
 }
 
 /**
- * The files which each path in `references` of the skill is relative to.
+ * The files which each path in `references` of the skill is relative to: the files which list
+ * the path, so each one can have a file of its own. The file of the block counts only for a
+ * skill without a file.
  *
  * @param skill - Skill properties
  * @param blockFile - File of the `@skills` block
@@ -74,10 +77,12 @@ export function skillReferenceFiles(
   blockFile: string
 ): Map<string, string[]> {
   return new Map(
-    textList(skill['references']).map((path) => [
-      path,
-      skillReferenceSources(skill, blockFile, path),
-    ])
+    textList(skill['references']).map((path) => {
+      const recorded = recordedSources(skill, path);
+      if (recorded.length > 0) return [path, recorded];
+      const [base] = fileNames([skill['__baseSource'], blockFile]);
+      return [path, fileNames([base])];
+    })
   );
 }
 
@@ -145,12 +150,16 @@ export function keepMergedReferenceSources(
  * `@override`. A path which the skill had keeps its files. A new path is looked up next
  * to the `@override` first, then next to the skill which it replaces.
  *
+ * @param isThere - Tells whether the path exists next to the file. The first file with one is
+ *   the only one which is recorded.
+ *
  * @internal Used by the resolver.
  */
 export function recordOverrideReferenceSources(
   before: readonly Block[],
   after: readonly Block[],
-  file: string
+  file: string,
+  isThere: (file: string, path: string) => boolean = () => false
 ): Block[] {
   return withReferenceFiles(after, (name, skill) => {
     const replaced = placedSkill(before, name);
@@ -160,8 +169,12 @@ export function recordOverrideReferenceSources(
     if (skill.fields['__baseSource'] === base && paths.every((path) => kept.has(path))) {
       return undefined;
     }
+    const files = fileNames([file, base, replaced?.blockFile]);
     return new Map(
-      paths.map((path) => [path, kept.get(path) ?? fileNames([file, base, replaced?.blockFile])])
+      paths.map((path) => {
+        const found = files.find((candidate) => isThere(candidate, path));
+        return [path, kept.get(path) ?? (found ? [found] : files)];
+      })
     );
   });
 }
