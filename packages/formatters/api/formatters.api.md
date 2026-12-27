@@ -514,6 +514,8 @@ export const CLAUDE_VERSIONS: {
 // @public
 export class ClaudeFormatter extends BaseFormatter {
     constructor(modelTarget?: 'claude' | 'grok');
+    // @internal
+    agentTimeoutWarnings(ast: Program, options?: FormatOptions): FormatterWarning[];
     // (undocumented)
     readonly defaultConvention = "markdown";
     // (undocumented)

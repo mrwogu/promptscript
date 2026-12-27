@@ -1314,7 +1314,8 @@ An `env` value is always text. Numbers and booleans are written as text, and a
 list, a map other than `{ fromEnv }` or `null` is a PS035 error.
 
 A Claude agent gets the `timeout` of an inline server from `timeoutMs` or
-`timeout`, when it is 1000 or more. A lower value is left out with `PS4003`.
+`timeout`, when it is 1000 or more. A lower value is left out with `PS4003`,
+also for Grok, which writes the same agent files.
 
 Each inlined server keeps `url` and `headers` (`http` and `sse`), `command` and
 `args` (`stdio`), `env`, and `enabledTools`, written as `tools`. Variable
@@ -1766,6 +1767,18 @@ Defines project-local MCP (Model Context Protocol) server configurations. Requir
 | `timeoutMs` | No       | number   | Timeout in ms, above 0                |
 
 `headers` must be an object with quoted strings, and `enabledTools` and `disabledTools` lists of quoted strings.
+
+`timeoutMs` is written with the key which the tool documents:
+
+| Output                                  | Written as                                |
+| --------------------------------------- | ----------------------------------------- |
+| `.mcp.json`                             | `timeout`, left out below 1000 (`PS4002`) |
+| Factory, Gemini CLI and Qwen Code files | `timeout`                                 |
+| `.agents/mcp_config.json`               | `timeoutSeconds`, in seconds, rounded up  |
+| `.roo/mcp_settings.json`                | `timeout`, in seconds from 1 to 3600      |
+| Codex files                             | `startup_timeout_sec`, `tool_timeout_sec` |
+| The OpenHands file                      | `timeout_ms`                              |
+| Other JSON files                        | `timeoutMs`                               |
 
 Plaintext values are rejected for secret-bearing environment keys. A reference,
 such as `"${API_TOKEN}"` or `"Bearer ${API_TOKEN}"`, is no plaintext value and

@@ -27,7 +27,7 @@ import { allRules } from './rules/index.js';
  * import { Validator } from '@promptscript/validator';
  *
  * const validator = new Validator({
- *   requiredGuards: ['@core/guards/compliance'],
+ *   requiredGuards: ['compliance'],
  *   rules: { 'empty-block': 'warning' },
  * });
  *
