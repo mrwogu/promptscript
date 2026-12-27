@@ -342,8 +342,9 @@ export function toolNamePart(name: string): string {
   return name.replaceAll(/[^\w-]/g, '_');
 }
 
-/** Whether a tool name has the parts of a pattern with `*`, in their order. */
+/** Whether a tool name has the parts of a pattern with `*`, in their order. A name without one must be equal. */
 export function matchesPattern(tool: string, pattern: string): boolean {
+  if (!pattern.includes('*')) return tool === pattern;
   const parts = pattern.split('*');
   const first = parts.shift() ?? '';
   const last = parts.pop() ?? '';

@@ -716,6 +716,15 @@ describe('limits of a top-level server which an agent names', () => {
     expect(agent).toContain("tools: ['Read', 'mcp__s__read']");
   });
 
+  it('should keep a tool of a claude agent whose name only starts like a disabled one', () => {
+    const limits = { enabledTools: ['get_user'], disabledTools: ['get'] };
+
+    const agent = claude(named(limits, ['Read', 'mcp__s']));
+
+    expect(agent).toContain("tools: ['Read', 'mcp__s__get_user']");
+    expect(agent).toContain("disallowedTools: ['mcp__s__get']");
+  });
+
   it.each(['cursor', 'grok'])('should be reported for %s', (target) => {
     const output = appendAgentCapabilityWarnings(
       { path: '', content: '' },

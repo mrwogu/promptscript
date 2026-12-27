@@ -139,6 +139,18 @@ describe.each(['claude', 'cursor', 'github', 'grok', 'cline', 'goose', 'openhand
   }
 );
 
+describe('a tool name without a star', () => {
+  it.each([
+    ['get', 'get', true],
+    ['get_user', 'get', false],
+    ['get_user', 'user', false],
+    ['get', '', false],
+    ['get_user', 'get*', true],
+  ])('%s matches %j: %s', (tool, pattern, expected) => {
+    expect(matchesPattern(tool, pattern)).toBe(expected);
+  });
+});
+
 describe('a tool pattern with more than one star', () => {
   it.each([
     ['get_user_by_id', true],

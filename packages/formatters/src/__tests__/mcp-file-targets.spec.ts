@@ -5,6 +5,7 @@ import { getResourceCapabilityWarnings } from '../resource-capability-warnings.j
 
 const LOC = { file: 'project.prs', line: 1, column: 1 };
 const URL = 'https://example.com/mcp';
+const SERVER = 'shop';
 
 function program(limits: Record<string, Value>): Program {
   return {
@@ -14,7 +15,11 @@ function program(limits: Record<string, Value>): Program {
       {
         type: 'Block',
         name: 'mcpServers',
-        content: { type: 'ObjectContent', properties: { s: { url: URL, ...limits } }, loc: LOC },
+        content: {
+          type: 'ObjectContent',
+          properties: { [SERVER]: { url: URL, ...limits } },
+          loc: LOC,
+        },
         loc: LOC,
       },
     ],
@@ -69,10 +74,17 @@ describe.each(TARGETS)('the MCP file of %s', (target) => {
   ])('should not give a server which is off with %j', (limits) => {
     const { file } = compile(target, limits);
 
-    const isWritten = file?.includes(URL) ?? false;
+    const isWritten = file?.includes(SERVER) ?? false;
     expect(isWritten).toBe(WRITES_OFF.includes(target));
     if (isWritten) expect(file).toMatch(/"disabled": true/);
     expect(file).not.toMatch(/\[\]/);
+  });
+
+  it('should keep a server on when a disabled tool is only the start of an enabled one', () => {
+    const { file } = compile(target, { enabledTools: ['get_user'], disabledTools: ['get'] });
+
+    expect(file).toContain(SERVER);
+    expect(file).not.toContain('"disabled": true');
   });
 
   it('should write each tool list with its key, or warn', () => {
@@ -89,7 +101,7 @@ describe.each(TARGETS)('the MCP file of %s', (target) => {
       ['disabledTools', disabled, ['drop']],
     ] as const) {
       if (key === undefined) unwritten.push(`"${field}"`);
-      else expect(JSON.parse(file!).mcpServers.s[key]).toEqual(list);
+      else expect(JSON.parse(file!).mcpServers[SERVER][key]).toEqual(list);
     }
     expect(warnings).toEqual(
       unwritten.length > 0 ? [expect.stringContaining(unwritten.join(' and '))] : []
@@ -116,9 +128,9 @@ describe('the limits in the MCP file of windsurf', () => {
 
     const { file } = compile('windsurf', limits);
 
-    expect(JSON.parse(file!).mcpServers.s).toMatchObject(limits);
+    expect(JSON.parse(file!).mcpServers[SERVER]).toMatchObject(limits);
     expect(unconfirmed(limits, 'full')).toEqual([
-      `MCP server "s": the documentation of target "windsurf" does not confirm "disabledTools" for ".windsurf/mcp_config.json", so the tools may still be on there.`,
+      `MCP server "shop": the documentation of target "windsurf" does not confirm "disabledTools" for ".windsurf/mcp_config.json", so the tools may still be on there.`,
     ]);
   });
 
