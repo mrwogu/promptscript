@@ -226,31 +226,52 @@ describe.skipIf(process.platform === 'win32')('GitRegistry, a token and a redire
     expect(after.every((seen) => seen.authorization === HEADER)).toBe(true);
   });
 
-  it('does not follow a redirect of an http URL which gets the token', async () => {
-    const target = createPlainServer((request, response) => {
-      targetSeen.push(request.url ?? '');
+  async function plainRedirect(path: string): Promise<{
+    url: string;
+    own: (string | undefined)[];
+    other: (string | undefined)[];
+  }> {
+    const own: (string | undefined)[] = [];
+    const other: (string | undefined)[] = [];
+    const elsewhere = createPlainServer((request, response) => {
+      other.push(request.headers.authorization);
       serveGit(root, request, response);
     });
-    const seen: (string | undefined)[] = [];
+    await new Promise<void>((resolve) => elsewhere.listen(0, '127.0.0.1', resolve));
+    const location = `http://127.0.0.1:${(elsewhere.address() as AddressInfo).port}`;
     const plain = createPlainServer((request, response) => {
-      seen.push(request.headers.authorization);
-      response.writeHead(302, { location: `${targetUrl}/solo.git${REFS}` });
+      own.push(request.headers.authorization);
+      response.writeHead(302, { location: `${location}/solo.git${REFS}` });
       response.end();
     });
-    await new Promise<void>((resolve) => target.listen(0, '127.0.0.1', resolve));
     await new Promise<void>((resolve) => plain.listen(0, '127.0.0.1', resolve));
-    const targetUrl = `http://127.0.0.1:${(target.address() as AddressInfo).port}`;
-    const url = `http://127.0.0.1:${(plain.address() as AddressInfo).port}/solo.git`;
+    targets.push(plain, elsewhere);
+    return { url: `http://127.0.0.1:${(plain.address() as AddressInfo).port}${path}`, own, other };
+  }
 
-    const message = await messageOf(registry(url).fetch('a.prs'));
+  // These URLs are used as written, so the token goes over http to them
+  it.each(['/solo.git', '/group/sub/repo.git'])(
+    'does not follow a redirect of an http URL which gets the token, %s',
+    async (path) => {
+      const { url, own, other } = await plainRedirect(path);
 
-    for (const server of [plain, target]) {
-      server.closeAllConnections();
-      server.close();
+      const message = await messageOf(registry(url).fetch('a.prs'));
+
+      expect(message).toContain('so that the token stays on this URL');
+      expect(own).toContain(HEADER);
+      expect(other).toEqual([]);
     }
-    expect(message).toContain('so that the token stays on this URL');
-    expect(seen).toContain(HEADER);
-    expect(targetSeen).toEqual([]);
+  );
+
+  // Git is given this token for the https form of the URL only
+  it('sends no token anywhere for an http URL of owner and repository', async () => {
+    const { url, own, other } = await plainRedirect('/group/repo.git');
+
+    await expect(registry(url).fetch('a.prs')).resolves.toBe('content');
+
+    expect(own.length).toBeGreaterThan(0);
+    expect(other.length).toBeGreaterThan(0);
+    expect([...own, ...other].filter(Boolean)).toEqual([]);
   });
 
   it('follows a redirect of a public fallback URL', async () => {
