@@ -7,6 +7,7 @@ import {
   canAsk,
   checkSeen,
   dropKept,
+  isChanged,
   isShown,
   markGone,
   queued,
@@ -46,6 +47,16 @@ async function createOnServer(
     markSent(file.id, send);
     dropKept(server, [path], content);
   } catch (err) {
+    // An Undo after a delete which failed finds the file still there, as wanted
+    if (action === 'restore' && isChanged(err)) {
+      const disk = await readDisk(server, path).catch(() => null);
+      if (disk === content) {
+        setPlace(server, file, path, content);
+        markSent(file.id, send);
+        dropKept(server, [path], content);
+        return;
+      }
+    }
     reportFailure(path, action, err, ONLY_IN_BROWSER, server);
   }
 }
@@ -144,7 +155,13 @@ async function removeOriginal(
   try {
     await removeFromDisk(server, file, source);
   } catch (err) {
-    showFromDisk(server, file, source, before);
+    // A refused delete means that the old file has another text by now
+    const left = isChanged(err) ? await readDisk(server, source).catch(() => before) : before;
+    if (left === null) {
+      markGone(server, file, source);
+      return;
+    }
+    showFromDisk(server, file, source, left);
     const consequence = `It was copied to ${newPath}, so both files are on the disk now.`;
     reportFailure(source, 'remove', err, consequence, server);
   }
@@ -241,7 +258,14 @@ async function deleteOnServer(
     checkSeen(server, file, path, disk, content);
     await removeFromDisk(server, file, path);
   } catch (err) {
-    deleteFailed(server, file, removed, err);
+    if (!isChanged(err) || err instanceof UnseenVersion) {
+      deleteFailed(server, file, removed, err);
+      return;
+    }
+    // Changed between the read and the delete. Gone meanwhile is what the delete wanted
+    const disk = await readDisk(server, path).catch(() => content);
+    if (disk === null) markGone(server, file, path);
+    else deleteFailed(server, file, removed, new UnseenVersion(disk));
   }
 }
 

@@ -360,4 +360,25 @@ describe('useServerConnection', () => {
 
     expect(MockWebSocket).toHaveBeenCalledWith('wss://example.com:443/ws');
   });
+
+  it.each([
+    ['health', 0],
+    ['config', 1],
+  ])('does not follow a redirect of the %s request', async (_, call) => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ mode: 'readwrite', workspace: '/test' }),
+    } as Response);
+    vi.stubGlobal('fetch', mockFetch);
+    vi.stubGlobal('WebSocket', function MockWebSocket() {
+      return { close: vi.fn() };
+    });
+
+    const { result } = renderHook(() => useServerConnection());
+    await act(async () => {
+      await result.current.connect('localhost:3000');
+    });
+
+    expect(mockFetch.mock.calls[call]![1]).toMatchObject({ redirect: 'error' });
+  });
 });

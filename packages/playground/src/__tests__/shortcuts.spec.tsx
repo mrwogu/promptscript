@@ -28,6 +28,7 @@ vi.mock('../hooks/useUrlState', () => ({
     handleShare: share,
     serverParam: null,
     clearServerParam: vi.fn(),
+    openWithoutServer: vi.fn(),
   }),
   useShare: () => share,
 }));
