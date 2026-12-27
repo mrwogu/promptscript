@@ -1983,7 +1983,7 @@ export async function discoverSkillResources(
         continue;
       }
 
-      resources.push({ relativePath: relPath, content, origin: fullPath });
+      resources.push({ relativePath: relPathNormalized, content, origin: fullPath });
     } catch {
       // Skip files that can't be read (permissions, I/O errors)
       logger.verbose(`Skipping unreadable resource: ${relPath}`);
@@ -4026,7 +4026,7 @@ function checkNamesInOtherCase(
 /** A file in a skills directory reads its skills from beside it, and discovers none. */
 function isInSkillsDirectory(sourceFile: string): boolean {
   const sourceDir = dirname(sourceFile);
-  return sourceDir.includes('@skills') || sourceDir.endsWith('/skills');
+  return sourceDir.includes('@skills') || basename(sourceDir) === 'skills';
 }
 
 /**
