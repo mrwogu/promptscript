@@ -256,7 +256,7 @@ function redirectExplanation(
   return Buffer.from(
     `The registry URL ${redactRepoUrl(address)} ${REDIRECT_MARKER}${status}). Redirects are not ` +
       `followed, so that the ${secret} stays on this URL. Set the registry URL to the address ` +
-      'it redirects to.'
+      'it redirects to'
   );
 }
 
