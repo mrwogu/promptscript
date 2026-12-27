@@ -1517,6 +1517,7 @@ export class Compiler {
       name: 'ValidationError',
       code: msg.ruleId,
       message: msg.message,
+      ...(msg.suggestion ? { suggestion: msg.suggestion } : {}),
       location: msg.location
         ? {
             file: msg.location.file,

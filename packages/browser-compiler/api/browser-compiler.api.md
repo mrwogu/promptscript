@@ -86,6 +86,7 @@ export interface CompileError {
     };
     message: string;
     name: string;
+    suggestion?: string;
 }
 
 // @public
