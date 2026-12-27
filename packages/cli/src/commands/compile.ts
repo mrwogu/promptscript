@@ -37,6 +37,7 @@ import {
 } from '../utils/conflict-detector.js';
 import {
   cleanupManagedOutputs,
+  getDroppedHookNames,
   createHookOutputSafely,
   isCodexConfigPath,
   isHookOutputPath,
@@ -810,6 +811,17 @@ function isGrokWithoutVersion(
   );
 }
 
+/** Name the hooks which go out of a file. One of them can be a guard, so it never goes silently. */
+function reportDroppedHooks(path: string, names: readonly string[], dryRun?: boolean): void {
+  if (names.length === 0) return;
+  const text = `hooks from ${path}: ${names.join(', ')}`;
+  if (dryRun) {
+    ConsoleOutput.dryRun(`Would remove ${text}`);
+  } else {
+    ConsoleOutput.muted(`Removed ${text}`);
+  }
+}
+
 /** The error of files that are not overwritten without --force, with the reason. */
 function overwriteRefusal(
   files: readonly string[],
@@ -1078,6 +1090,8 @@ async function writeOutputs(
             : `Skipped '${outputPath}' because it changed or became unsafe while PromptScript was writing it.`;
       targetErrors.push(msg);
       ConsoleOutput.error(msg);
+    } else {
+      reportDroppedHooks(outputPath, getDroppedHookNames(output.path, existingContent, content));
     }
     return rewritten;
   }
@@ -1159,6 +1173,8 @@ async function writeOutputs(
         (options.force || mergedHookContent !== undefined || isOwned(output.path, existingContent))
       ) {
         ConsoleOutput.dryRun(`Would overwrite: ${outputPath}`);
+        const names = getDroppedHookNames(output.path, existingContent, desiredContent);
+        reportDroppedHooks(outputPath, names, true);
         result.written.push(outputPath);
       } else {
         const conflictNote = noteRecord(output, outputPath, existingContent);
@@ -1831,6 +1847,9 @@ async function compileCommandWithResult(
         } else {
           ConsoleOutput.muted(`Rewrote mixed managed hook file: ${rewrittenPath}`);
         }
+      }
+      for (const { path, names } of cleanupResult.removedHooks ?? []) {
+        reportDroppedHooks(path, names, effectiveOptions.dryRun);
       }
       if (cleanupResult.unresolvedSelfInvocation) {
         ConsoleOutput.warn(

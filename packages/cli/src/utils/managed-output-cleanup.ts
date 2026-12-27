@@ -239,6 +239,12 @@ function requestWorkerOperation(
   });
 }
 
+/** The hooks of PromptScript which go out of one file. */
+export interface RemovedHooks {
+  path: string;
+  names: string[];
+}
+
 export interface ManagedOutputCleanupResult {
   /** Generated files which stay because the user edited them. */
   edited?: string[];
@@ -246,6 +252,8 @@ export interface ManagedOutputCleanupResult {
   removed: string[];
   /** Mixed hook files rewritten to remove PromptScript-owned entries */
   rewritten?: string[];
+  /** Hooks which went with a removed or rewritten file */
+  removedHooks?: RemovedHooks[];
   /** Managed directories pruned because they became empty */
   removedDirectories: string[];
   /**
@@ -310,6 +318,7 @@ export async function cleanupManagedOutputs(
   addKeptFiles(desiredFiles, options.recordedElsewhere ?? [], outputRoot);
   const removed: string[] = [];
   const rewritten: string[] = [];
+  const removedHooks: RemovedHooks[] = [];
   const removedDirectories: string[] = [];
   const edited: string[] = [];
   let unresolvedWorker = false;
@@ -377,8 +386,7 @@ export async function cleanupManagedOutputs(
       file,
       outputRoot,
       options.dryRun === true,
-      removed,
-      rewritten,
+      { removed, rewritten, removedHooks },
       reportUnresolvedWorker,
       options.header
     );
@@ -413,6 +421,7 @@ export async function cleanupManagedOutputs(
   return {
     removed,
     ...(rewritten.length > 0 ? { rewritten } : {}),
+    ...(removedHooks.length > 0 ? { removedHooks } : {}),
     ...(edited.length > 0 ? { edited } : {}),
     removedDirectories,
     ...(unresolvedWorker ? { unresolvedSelfInvocation: true } : {}),
@@ -758,12 +767,17 @@ async function isEditedCodexConfig(file: string, listed?: string): Promise<boole
   return CODEX_CONFIG_HEADER.test(content) && !isUneditedGeneratedFile(content);
 }
 
+interface ManagedFileChanges {
+  removed: string[];
+  rewritten: string[];
+  removedHooks: RemovedHooks[];
+}
+
 async function removeManagedFile(
   file: string,
   outputRoot: string,
   dryRun: boolean,
-  removed: string[],
-  rewritten: string[],
+  { removed, rewritten, removedHooks }: ManagedFileChanges,
   onUnresolvedWorker: () => void,
   header: string | undefined
 ): Promise<void> {
@@ -775,6 +789,12 @@ async function removeManagedFile(
     removeObsoleteCodexContent(file, content);
   if (!prunedHooks && !(await isPromptScriptGenerated(file, true))) return;
 
+  const keptContent = prunedHooks && !prunedHooks.empty ? prunedHooks.content : '';
+  const names = getDroppedHookNames(file, content, keptContent);
+  const noteHooks = (): void => {
+    if (names.length > 0) removedHooks.push({ path: file, names });
+  };
+
   const guards = await openAncestorDirectories(outputRoot, file);
   if (!guards) return;
   try {
@@ -785,6 +805,7 @@ async function removeManagedFile(
       } else {
         rewritten.push(file);
       }
+      noteHooks();
       return;
     }
 
@@ -804,7 +825,10 @@ async function removeManagedFile(
         },
         onUnresolvedWorker
       );
-      if (didRewrite) rewritten.push(file);
+      if (didRewrite) {
+        rewritten.push(file);
+        noteHooks();
+      }
       return;
     }
 
@@ -819,6 +843,7 @@ async function removeManagedFile(
       )
     ) {
       removed.push(file);
+      noteHooks();
     }
   } finally {
     await closeDirectoryGuards(guards);
@@ -1472,6 +1497,17 @@ export function isPromptScriptOwnedHookOutput(path: string, content: string): bo
   } catch {
     return false;
   }
+}
+
+/** The names in the markers of the hooks which a JSON hook file has before, but not after. */
+export function getDroppedHookNames(path: string, before: string, after: string): string[] {
+  if (!getHookOutputContract(path.replaceAll('\\', '/'))) return [];
+  const namesIn = (content: string): string[] =>
+    [...content.matchAll(/# promptscript-generated:([A-Za-z0-9._-]+)\s*"/g)].map(
+      ([, name]) => name!
+    );
+  const kept = new Set(namesIn(after));
+  return [...new Set(namesIn(before))].filter((name) => !kept.has(name));
 }
 
 /**

@@ -261,6 +261,7 @@ describe('cleanupManagedOutputs', () => {
     await expect(cleanupManagedOutputs(outputs, { outputRoot: project })).resolves.toEqual({
       removed: [],
       rewritten: [file],
+      removedHooks: [{ path: file, names: ['owned'] }],
       removedDirectories: [],
     });
     await expect(readFile(file, 'utf-8').then((value) => JSON.parse(value))).resolves.toEqual({
@@ -941,6 +942,7 @@ command = "echo owned # promptscript-generated:owned"
 
     await expect(cleanupManagedOutputs(outputs, { outputRoot: project })).resolves.toEqual({
       removed: [file],
+      removedHooks: [{ path: file, names: ['test'] }],
       removedDirectories: [],
     });
     await expect(readFile(file, 'utf-8')).rejects.toMatchObject({ code: 'ENOENT' });
@@ -966,7 +968,11 @@ command = "echo owned # promptscript-generated:owned"
 
     await expect(
       cleanupManagedOutputs(outputs, { outputRoot: project, dryRun: true })
-    ).resolves.toEqual({ removed: [file], removedDirectories: [] });
+    ).resolves.toEqual({
+      removed: [file],
+      removedHooks: [{ path: file, names: ['test'] }],
+      removedDirectories: [],
+    });
     await expect(readFile(file, 'utf-8')).resolves.toBe(content);
   });
 

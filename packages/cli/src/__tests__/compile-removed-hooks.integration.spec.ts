@@ -111,6 +111,77 @@ describe('compile after @hooks was removed, with settings in the config', () => 
       expect(process.exitCode).toBeUndefined();
     });
 
+    describe('the names of the removed hooks', () => {
+      const messages = (): string[] =>
+        vi
+          .mocked(console.log)
+          .mock.calls.map(([line]) => String(line))
+          .filter((line) => / hooks from /.test(line))
+          .map((line) => line.trim().replace(/from .*[\\/](?=\.(?:claude|factory))/, 'from '))
+          .map((line) => line.replaceAll('\\', '/'));
+
+      /** What a dry run, a compile and a second compile say. */
+      const compileTwice = async (options: object = {}): Promise<string[][]> => {
+        const said: string[][] = [];
+        for (const dryRun of [true, false, false]) {
+          vi.mocked(console.log).mockClear();
+          await compileCommand({ cwd: directory, ...options, dryRun });
+          said.push(messages());
+        }
+        expect(process.exitCode).toBeUndefined();
+        return said;
+      };
+      const saidOnce = [
+        [`[dry-run] Would remove hooks from ${path}: a`],
+        [`Removed hooks from ${path}: a`],
+        [],
+      ];
+
+      it('should be there when the hook is not in @hooks any more', async () => {
+        await writeSource(false);
+
+        expect(await compileTwice()).toEqual(saidOnce);
+      });
+
+      it('should be there when another hook replaces it', async () => {
+        await writeFile(
+          join(directory, '.promptscript', 'project.prs'),
+          sourceText(true).replace('  a: {', '  other: {')
+        );
+
+        expect(await compileTwice()).toEqual(saidOnce);
+        expect(JSON.stringify(await read())).toContain('promptscript-generated:other');
+      });
+
+      it.each([
+        ['with a key of the user', { mine: 'MINE' }],
+        ['with only hooks', {}],
+      ])('should be there when no settings file is written, %s', async (_name, own) => {
+        const { hooks } = await read();
+        await writeFile(join(directory, path), JSON.stringify({ ...own, hooks }));
+        const targets = [{ [target]: { version: 'full', ...options, settings: undefined } }];
+        await writeBuilds({ b: { entry: '.promptscript/none.prs', targets } });
+
+        expect(await compileTwice({ build: 'b' })).toEqual(saidOnce);
+      });
+
+      it('should be there when a second config removes it', async () => {
+        const config = await readFile(join(directory, 'promptscript.yaml'), 'utf8');
+        const second = JSON.parse(config) as { input: object };
+        second.input = { entry: '.promptscript/none.prs' };
+        await writeFile(join(directory, 'second.yaml'), JSON.stringify(second));
+
+        const said = await compileTwice({ config: 'second.yaml' });
+
+        expect(said).toEqual(saidOnce);
+        expect(await read()).not.toHaveProperty('hooks');
+      });
+
+      it('should not be there when the hook stays', async () => {
+        expect(await compileTwice()).toEqual([[], [], []]);
+      });
+    });
+
     it('should keep the hooks of another build which has no settings', async () => {
       const { settings, ...rest } = options as { settings: object };
       const targets = [{ [target]: { version: 'full', ...rest } }];
