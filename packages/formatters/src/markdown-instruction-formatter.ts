@@ -16,6 +16,7 @@ import {
   extractMcpServers,
   serializeMcpServersToJsonString,
   MCP_ENV_REFERENCES,
+  MCP_TIMEOUT_KEYS,
   serializeMcpServersToToml,
 } from './mcp-helpers.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
@@ -468,6 +469,7 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
       path: this.config.mcpConfigPath,
       content: serializeMcpServersToJsonString(servers, {
         envReference: MCP_ENV_REFERENCES[this.name],
+        timeoutKeys: MCP_TIMEOUT_KEYS[this.name],
       }),
     };
   }
