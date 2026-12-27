@@ -76,7 +76,11 @@ import {
   type LegacyFactoryMigrationPlan,
 } from '../utils/legacy-factory-hooks.js';
 import { loadBundledSkillContent } from '../utils/bundled-skill.js';
-import { formatKeptFilesHint, isPromptScriptOwnedOutput } from '../utils/output-ownership.js';
+import {
+  formatEditedStaleHint,
+  formatKeptFilesHint,
+  isPromptScriptOwnedOutput,
+} from '../utils/output-ownership.js';
 import { finalizeOutputPlan, withoutInjectedHeader } from '../utils/output-plan.js';
 import {
   collectSkillBaseDirs,
@@ -736,10 +740,7 @@ function reportCheck(
     ConsoleOutput.error(`${formatKeptFilesHint(conflicts.length)}${json}`);
   }
   if (kept.length > 0) {
-    ConsoleOutput.error(
-      `${kept.length} stale file(s) kept, because they were edited after they were generated. ` +
-        'Delete them or move them to another place, then run prs compile.'
-    );
+    ConsoleOutput.error(formatEditedStaleHint(kept.length));
   }
   process.exitCode = 1;
   return false;
