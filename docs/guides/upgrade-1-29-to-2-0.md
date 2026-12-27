@@ -329,6 +329,10 @@ your file. An `@override skills.review.inputs` is an error when your file has no
 file of your project writes stays. A local file without frontmatter replaces only the body. The
 `references` and `scripts` of the imported skill stay when your file does not have them.
 
+`disable-model-invocation: true` and `user-invocable: false` of the imported file stay too. Before,
+your file dropped them without a message. To open the skill again, write
+`disable-model-invocation: false` or `user-invocable: true` in your file.
+
 ## Skill Parameters Also Fill the Frontmatter
 
 The `params` of a skill file now fill its body and its frontmatter, also when you import the skill.
