@@ -36,6 +36,9 @@ compiles once, then again after each save, and prints the errors it finds:
 prs compile --watch
 ```
 
+When the first compile fails, the command ends. Fix the errors, then start it again. A later error
+does not stop it.
+
 Run `prs validate --strict` before you commit. The [CI guide](ci.md#pre-commit-hooks) has a
 pre-commit hook for it.
 
