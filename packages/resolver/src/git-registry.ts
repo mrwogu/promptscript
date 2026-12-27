@@ -212,6 +212,24 @@ function redactAbout(message: string, ...urls: string[]): string {
 }
 
 /**
+ * What went wrong, in fixed words. Each check of a Git error gives the same answer for these
+ * words as for the text of Git.
+ */
+function knownCause(error: Error): string {
+  const { message } = error;
+  if (isRefError(error)) return "couldn't find remote ref";
+  if (isNoRepository(error)) return 'this does not appear to be a git repository';
+  if (isAuthFailure(error)) return 'Authentication failed';
+  const words = REFUSED_WORDS.find((refused) => message.toLowerCase().includes(refused));
+  if (words) return words;
+  // Git says this for a 404, and it is no refused login
+  if (/(?:repository|project) .*not found/i.test(message)) return 'the repository was not found';
+  if (isPartialCloneUnsupported(error)) return 'filtering not recognized';
+  if (message.includes('mismatched algorithms')) return 'mismatched algorithms';
+  return 'Git could not reach the repository';
+}
+
+/**
  * A Git error for a URL which messages show shortened: Git can name any part of such a
  * URL, so only what went wrong stays, in words the checks of Git errors know.
  */
@@ -219,14 +237,7 @@ function withoutGitText(error: Error, url: string): Error {
   const { message } = error;
   // Neither holds text of Git: one is a time limit, the other is written here
   if (isGitTimeoutError(error) || message.includes(REDIRECT_MARKER)) return error;
-  let cause = 'Git could not reach the repository';
-  if (isRefError(error)) cause = "couldn't find remote ref";
-  else if (isAuthFailure(error) || /permission denied|invalid credentials/i.test(message)) {
-    cause = 'Authentication failed';
-  } else if (/(?:repository|project) .*not found/i.test(message) || isNoRepository(error)) {
-    cause = 'repository not found';
-  } else if (isPartialCloneUnsupported(error)) cause = 'filtering not recognized';
-  else if (message.includes('mismatched algorithms')) cause = 'mismatched algorithms';
+  const cause = knownCause(error);
   return new Error(
     `${cause} at ${redactRepoUrl(url)} (Git's message is left out, it may show a part of the address)`
   );
@@ -304,13 +315,13 @@ export class GitRefNotFoundError extends PSError {
 }
 
 /**
- * A message without its URLs and paths. A name or a port there can hold the words
+ * A message without its URLs, hosts and paths. A name or a port there can hold the words
  * and numbers which tell the errors of Git apart.
  */
 function withoutPaths(message: string): string {
   return message
     .split(/\s+/)
-    .filter((word) => !word.includes('/'))
+    .filter((word) => !/[/@]|\w\.\w/.test(word))
     .join(' ');
 }
 
@@ -401,14 +412,21 @@ function accessError(url: string, cause: Error): GitCloneError | GitAuthError {
     : new GitAuthError(`Authentication failed for ${shown}`, url, cause);
 }
 
+const LOGIN_WORDS = ['permission denied', 'invalid credentials'];
+
+/** A server also hides a private repository as one which is not found. */
+const REFUSED_WORDS = [...LOGIN_WORDS, 'repository not found', 'project not found'];
+
 /**
  * Whether Git failed because of missing or wrong credentials.
  */
 function isAuthFailure(error: Error): boolean {
+  // The name of the repository is in this message, and can hold any word
+  if (isNoRepository(error)) return false;
   const message = withoutPaths(error.message.toLowerCase());
   return (
     message.includes('authentication') ||
-    (message.includes('could not read from remote') && !isNoRepository(error)) ||
+    message.includes('could not read from remote') ||
     // A 401 without a credential helper, with GIT_TERMINAL_PROMPT=0
     message.includes('could not read username') ||
     message.includes('could not read password') ||
@@ -1608,21 +1626,14 @@ export class GitRegistry implements Registry {
    */
   private isAuthError(error: Error): boolean {
     const message = error.message.toLowerCase();
-    return (
-      isAuthFailure(error) ||
-      message.includes('permission denied') ||
-      message.includes('invalid credentials')
-    );
+    return isAuthFailure(error) || LOGIN_WORDS.some((words) => message.includes(words));
   }
 
   /** A server also hides a private repository as one which is not found. */
   private isRefused(error: Error): boolean {
+    if (isNoRepository(error)) return false;
     const message = error.message.toLowerCase();
-    return (
-      this.isAuthError(error) ||
-      message.includes('repository not found') ||
-      message.includes('project not found')
-    );
+    return isAuthFailure(error) || REFUSED_WORDS.some((words) => message.includes(words));
   }
 
   /** Whether another URL may still give the repository. */

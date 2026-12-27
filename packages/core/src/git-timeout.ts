@@ -4,42 +4,38 @@ import { PSError } from './errors/base.js';
  * Classify an error as a Git operation timeout.
  *
  * simple-git surfaces its block timeout as a plain message rather than a typed
- * error, so the message is inspected as well as `code`. URLs, ref names, and
- * branch names are stripped first: a repository or ref literally called
+ * error, so the message is inspected as well as `code`. URLs, hosts, ref names,
+ * and branch names are left out: a repository or ref literally called
  * "timeout" must not be mistaken for a timed-out operation, because callers use
  * this classification to stop retrying with other credentials.
  *
  * @internal Used by the CLI and resolver for git handling.
  */
 export function isGitTimeoutError(error: Error): boolean {
-  // This one is classified already, and its message can name a ref such as "timeout"
-  if (error instanceof PSError) return error.message.includes('Git operation timed out after ');
-
-  const errorWithCode = error as Error & { code?: unknown; cause?: unknown };
-  const code = typeof errorWithCode.code === 'string' ? errorWithCode.code.toLowerCase() : '';
-  const cause = errorWithCode.cause;
-  const causeCode =
-    cause instanceof Error &&
-    'code' in cause &&
-    typeof (cause as { code?: unknown }).code === 'string'
-      ? (cause as { code: string }).code.toLowerCase()
-      : '';
-
-  return (
-    code === 'etimedout' ||
-    containsTimeoutMessage(error.message) ||
-    (cause instanceof Error && containsTimeoutMessage(cause.message)) ||
-    causeCode === 'etimedout'
-  );
+  const cause = error.cause instanceof Error ? error.cause : undefined;
+  if (hasTimeoutCode(error) || (cause && hasTimeoutCode(cause))) return true;
+  if (hasTimeoutMessage(error)) return true;
+  // The cause of a typed error was read when the error got its type
+  return !(error instanceof PSError) && cause !== undefined && hasTimeoutMessage(cause);
 }
 
-function containsTimeoutMessage(message: string): boolean {
-  const withoutUrlsAndRefs = message
+function hasTimeoutCode(error: Error & { code?: unknown }): boolean {
+  return typeof error.code === 'string' && error.code.toLowerCase() === 'etimedout';
+}
+
+function hasTimeoutMessage(error: Error): boolean {
+  // A typed error can name a ref such as "timeout", so only the text of the time limit counts
+  if (error instanceof PSError) return error.message.includes('Git operation timed out after ');
+
+  const withoutAddressesAndRefs = error.message
     .toLowerCase()
-    .replace(/\b[a-z][a-z\d+.-]*:\/\/[^\s'"]+|git@[\w.-]+:[^\s'"]+/g, '')
+    .split(/\s+/)
+    .filter((word) => !word.includes('/') && !word.includes('@'))
+    .join(' ')
     .replace(/\b(?:remote\s+)?ref(?:erence)?\s+["']?[^\s"']+/g, '')
     .replace(/\bremote\s+branch\s+["']?[^\s"']+/g, '');
-  return /(?:^|[\s:()[\],.!?])(timeout|timed out|etimedout)(?=$|[\s:()[\],.!?])/i.test(
-    withoutUrlsAndRefs
+  // A dot inside of a word belongs to a host
+  return /(?:^|[\s:()[\],!?])(?:timeout|timed out|etimedout)(?=$|[\s:()[\],!?]|\.(?:\s|$))/.test(
+    withoutAddressesAndRefs
   );
 }
