@@ -1416,8 +1416,9 @@ whose whole folder you move. The kept files stay in the manifest, so
 directories, run `prs compile` and move it back. Do this only with a skill: an edited file
 which you move back to `.codex/agents`, `.gemini/commands` or `.factory/rules` can be
 deleted by the next compile. One case is left: with `markers: none`, a moved skill whose
-files are all the same as the generated ones is deleted. `prs compile` names each
-file as `Removed stale generated file`. So move the skill in one step and commit
+files are all the same as the generated ones is deleted. This holds for `gemini` too
+when it wrote the skill as `SKILL.md`. `prs compile` names each file as
+`Removed stale generated file`. So move the skill in one step and commit
 it in its new place before the next compile, or turn markers on and compile once
 before you move it.
 
