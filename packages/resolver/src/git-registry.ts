@@ -1190,15 +1190,17 @@ export class GitRegistry implements Registry {
       ...(baseDir ? remoteAddresses(baseDir) : []),
     ].filter((address): address is string => Boolean(address));
     // Git requests the transport URL, which can lack the ".git" of the normalized
-    // one. A token is never sent over plain http.
+    // one. `url` can stay http:// and then the token goes over http to it.
     const withToken = token
-      ? [this.url, this.transportUrl].filter((url) => /^https:\/\//i.test(url))
+      ? [this.url, this.transportUrl].filter((url) => url === this.url || /^https:\/\//i.test(url))
       : [];
     const noRedirect = noRedirectEntries(asked, withToken);
     const entries: [string, string][] = [...noRedirect];
     if (token) {
       const header = `Authorization: Basic ${Buffer.from(`${token}:`).toString('base64')}`;
-      entries.unshift([`http.${this.url}.extraHeader`, header]);
+      // And the ".git" form, for the retry after a redirect
+      const urls = [this.url, dotGitUrl(this.url)].filter((url): url is string => Boolean(url));
+      entries.unshift(...urls.map((url): [string, string] => [`http.${url}.extraHeader`, header]));
     }
 
     const allowEnvironment = ['GIT_TERMINAL_PROMPT', ...configVariableNames(entries.length)];

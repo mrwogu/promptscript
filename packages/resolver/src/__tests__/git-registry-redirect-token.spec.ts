@@ -4,6 +4,7 @@
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
+import { createServer as createPlainServer } from 'node:http';
 import { createServer } from 'node:https';
 import type { Server } from 'node:https';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -117,6 +118,7 @@ describe.skipIf(process.platform === 'win32')('GitRegistry, a token and a redire
     git('-C', 'work', '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-m', 'a');
     git('-C', 'work', 'tag', 'v1.0.0');
     git('clone', '--bare', 'work', 'group/repo.git');
+    git('clone', '--bare', 'work', 'solo.git');
     tls = makeTestCertificate(root);
     trusted.certificate = tls.path;
 
@@ -128,6 +130,11 @@ describe.skipIf(process.platform === 'win32')('GitRegistry, a token and a redire
       // Fixed targets only: nothing of the request goes into a Location header
       if (request.url === `/group/repo${REFS}`) {
         response.writeHead(301, { location: `/group/repo.git${REFS}` });
+        response.end();
+        return;
+      }
+      if (request.url === `/solo${REFS}`) {
+        response.writeHead(301, { location: `/solo.git${REFS}` });
         response.end();
         return;
       }
@@ -208,6 +215,42 @@ describe.skipIf(process.platform === 'win32')('GitRegistry, a token and a redire
     const after = primarySeen.filter(({ url }) => url.startsWith('/group/repo.git/'));
     expect(after.length).toBeGreaterThan(0);
     expect(after.every((seen) => seen.authorization === HEADER)).toBe(true);
+  });
+
+  // A URL with one part of a path is used as written
+  it('sends the token again after the .git redirect of a short URL', async () => {
+    await expect(registry(`${primaryUrl}/solo`).fetch('a.prs')).resolves.toBe('content');
+
+    const after = primarySeen.filter(({ url }) => url.startsWith('/solo.git/'));
+    expect(after.length).toBeGreaterThan(0);
+    expect(after.every((seen) => seen.authorization === HEADER)).toBe(true);
+  });
+
+  it('does not follow a redirect of an http URL which gets the token', async () => {
+    const target = createPlainServer((request, response) => {
+      targetSeen.push(request.url ?? '');
+      serveGit(root, request, response);
+    });
+    const seen: (string | undefined)[] = [];
+    const plain = createPlainServer((request, response) => {
+      seen.push(request.headers.authorization);
+      response.writeHead(302, { location: `${targetUrl}/solo.git${REFS}` });
+      response.end();
+    });
+    await new Promise<void>((resolve) => target.listen(0, '127.0.0.1', resolve));
+    await new Promise<void>((resolve) => plain.listen(0, '127.0.0.1', resolve));
+    const targetUrl = `http://127.0.0.1:${(target.address() as AddressInfo).port}`;
+    const url = `http://127.0.0.1:${(plain.address() as AddressInfo).port}/solo.git`;
+
+    const message = await messageOf(registry(url).fetch('a.prs'));
+
+    for (const server of [plain, target]) {
+      server.closeAllConnections();
+      server.close();
+    }
+    expect(message).toContain('so that the token stays on this URL');
+    expect(seen).toContain(HEADER);
+    expect(targetSeen).toEqual([]);
   });
 
   it('follows a redirect of a public fallback URL', async () => {
