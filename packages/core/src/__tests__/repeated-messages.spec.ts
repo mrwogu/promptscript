@@ -15,12 +15,21 @@ describe('withoutRepeated', () => {
     expect(kept[0]).toBe(FIRST);
   });
 
+  it('should not depend on the order of the location fields', () => {
+    const reordered = { ...FIRST, location: { column: 1, line: 1, file: 'one.prs' } };
+
+    expect(withoutRepeated([FIRST, reordered])).toEqual([FIRST]);
+  });
+
   it('should keep messages of another rule, text or place, in their order', () => {
     const messages = [
       FIRST,
       { ...FIRST, ruleId: 'PS4003' },
       { ...FIRST, message: 'Other.' },
       { ...FIRST, location: { file: 'two.prs', line: 1, column: 1 } },
+      { ...FIRST, location: { ...FIRST.location, line: 2 } },
+      { ...FIRST, location: { ...FIRST.location, column: 2 } },
+      { ...FIRST, location: { ...FIRST.location, offset: 5 } },
       { ...FIRST, location: undefined },
     ];
 

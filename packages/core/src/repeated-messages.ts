@@ -15,7 +15,10 @@ export interface LocatedMessage {
 export function withoutRepeated<T extends LocatedMessage>(messages: readonly T[]): T[] {
   const byKey = new Map<string, T>();
   for (const message of messages) {
-    const key = JSON.stringify([message.ruleId, message.message, message.location]);
+    const { ruleId, location } = message;
+    // Listed one by one, because the order of the fields of a location can differ
+    const place = location && [location.file, location.line, location.column, location.offset];
+    const key = JSON.stringify([ruleId, message.message, place]);
     if (!byKey.has(key)) byKey.set(key, message);
   }
   return [...byKey.values()];
