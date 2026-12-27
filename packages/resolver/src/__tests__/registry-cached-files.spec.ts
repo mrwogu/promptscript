@@ -1,10 +1,20 @@
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { hostname, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Logger } from '@promptscript/core';
+import { withCheckoutLock } from '../checkout-lock.js';
+import { folderKey, LOCK_PREFIX } from '../checkout-swap.js';
 import { GitRegistry } from '../git-registry.js';
 import { RegistryCache } from '../registry-cache.js';
 import { Resolver } from '../resolver.js';
@@ -40,7 +50,7 @@ describe('the files of a cached copy', () => {
       { encoding: 'utf-8', stdio: 'pipe' }
     ).trim();
 
-  const createResolver = (timeout?: number, logger?: Logger): Resolver =>
+  const createResolver = (timeout?: number, logger?: Logger, readOnly = false): Resolver =>
     new Resolver({
       registryPath: join(root, 'registry'),
       localPath: root,
@@ -48,6 +58,7 @@ describe('the files of a cached copy', () => {
       cacheDir: join(root, 'cache'),
       cache: false,
       logger,
+      readOnly,
     });
 
   const resolve = (...paths: string[]): Promise<{ errors: string; output: string }> =>
@@ -66,6 +77,19 @@ describe('the files of a cached copy', () => {
       output: JSON.stringify(result.canonicalAst),
     };
   }
+
+  const lockFile = (): string => join(dirname(checkout), `${LOCK_PREFIX}${folderKey(checkout)}`);
+
+  /** The lock of a command whose process is gone. */
+  const leaveLock = (): void =>
+    writeFileSync(
+      lockFile(),
+      JSON.stringify({
+        id: 'killed',
+        pid: spawnSync(process.execPath, ['-e', '']).pid,
+        host: hostname(),
+      })
+    );
 
   /** Put a copy with only these folders into the cache. */
   async function cacheCopy(version: string, ...folders: string[]): Promise<void> {
@@ -247,6 +271,176 @@ describe('the files of a cached copy', () => {
     expect(errors).toContain(`no other Git command runs, then delete this file: ${lockFile}`);
     expect(existsSync(lockFile)).toBe(true);
   }, 60000);
+
+  describe('after a command which was killed while it added a folder', () => {
+    beforeEach(async () => {
+      await cacheCopy('latest', 'skills/a', 'skills/b');
+      writeFileSync(join(checkout, '.git/prs-changing'), 'skills/a\n');
+      writeFileSync(join(checkout, 'skills/b/sub/extra.txt'), 'HALF');
+      leaveLock();
+    });
+
+    it('should come from a new clone', async () => {
+      const { errors } = await resolve('skills/b/SKILL.md');
+
+      expect(errors).toBe('');
+      expect(readFileSync(join(checkout, 'skills/b/sub/extra.txt'), 'utf-8')).toBe('EXTRA-b');
+      expect(existsSync(join(checkout, '.git/prs-changing'))).toBe(false);
+      expect(existsSync(lockFile())).toBe(false);
+    }, 30000);
+
+    it('should not be read by a read-only import', async () => {
+      const { errors } = await resolveWith(
+        createResolver(undefined, undefined, true),
+        'project.prs',
+        'skills/b/SKILL.md'
+      );
+
+      expect(errors).toContain('does not have all files of skills/b/SKILL.md. Read-only');
+    }, 30000);
+
+    it.each([
+      ['standards', false],
+      ['standards.prs', false],
+      ['standards', true],
+    ])('should be read at once from %s at the root (read-only: %s)', async (path, readOnly) => {
+      writeFileSync(join(checkout, 'standards.prs'), BASE);
+      renameSync(served, join(root, 'away'));
+
+      const { errors, output } = await resolveWith(
+        createResolver(undefined, undefined, readOnly),
+        'project.prs',
+        path
+      );
+
+      expect(errors).toBe('');
+      expect(output).toContain('BASE');
+    });
+
+    it.each([false, true])(
+      'should be read at once from the other folders (read-only: %s)',
+      async (readOnly) => {
+        renameSync(served, join(root, 'away'));
+        const startedAt = Date.now();
+
+        const { errors, output } = await resolveWith(
+          createResolver(undefined, undefined, readOnly),
+          'project.prs',
+          'skills/a/SKILL.md'
+        );
+
+        expect(errors).toBe('');
+        expect(output).toContain('EXTRA-a');
+        expect(Date.now() - startedAt).toBeLessThan(2500);
+      }
+    );
+  });
+
+  it('should be read at once when a killed command left its lock', async () => {
+    await cacheCopy('latest', 'skills');
+    leaveLock();
+    const startedAt = Date.now();
+
+    const { errors } = await resolve('skills/a', 'skills/b', 'skills/c/SKILL.md');
+
+    expect(errors).toBe('');
+    expect(Date.now() - startedAt).toBeLessThan(2500);
+  });
+
+  it('should not count as complete after an error in the middle', async () => {
+    await cacheCopy('latest', 'skills/a');
+    vi.spyOn(GitRegistry.prototype, 'addSparsePaths').mockImplementationOnce(async () => {
+      git(checkout, 'sparse-checkout', 'add', 'skills/b');
+      writeFileSync(join(checkout, 'skills/b/sub/extra.txt'), 'HALF');
+      throw new Error('timed out');
+    });
+
+    const failed = await resolve('skills/b/SKILL.md');
+    const { errors, output } = await resolve('skills/b/SKILL.md');
+
+    expect(failed.errors).toContain('timed out');
+    expect(errors).toBe('');
+    expect(output).toContain('EXTRA-b');
+  });
+
+  it('should not count as complete when another command has taken over', async () => {
+    await cacheCopy('latest', 'skills/a');
+    const add = GitRegistry.prototype.addSparsePaths;
+    vi.spyOn(GitRegistry.prototype, 'addSparsePaths').mockImplementationOnce(async function (
+      this: GitRegistry,
+      ...args
+    ) {
+      await add.apply(this, args);
+      writeFileSync(join(checkout, 'skills/b/sub/extra.txt'), 'HALF');
+      rmSync(lockFile());
+    });
+
+    const { errors, output } = await resolve('skills/b/SKILL.md');
+
+    expect(errors).toBe('');
+    expect(output).toContain('EXTRA-b');
+  });
+
+  it('should be fetched again when another command has replaced the copy without them', async () => {
+    await cacheCopy('latest', 'skills');
+    const before = await resolve('skills');
+    renameSync(checkout, join(root, 'old'));
+    await cacheCopy('latest', 'skills/a');
+
+    const { errors, output } = await resolve('skills');
+
+    expect(errors).toBe('');
+    expect(before.output).toContain('EXTRA-b');
+    expect(output).toContain('EXTRA-b');
+  });
+
+  it('should be read after another command has written all of them', async () => {
+    await cacheCopy('latest', 'skills/a', 'skills/b');
+    const file = join(checkout, 'skills/b/SKILL.md');
+    const marker = join(checkout, '.git/prs-changing');
+    let isLocked = false;
+    const other = withCheckoutLock(checkout, 60_000, async () => {
+      writeFileSync(marker, 'skills/a\n');
+      writeFileSync(file, '---\nname: b\n');
+      isLocked = true;
+      await new Promise((done) => setTimeout(done, 500));
+      writeFileSync(file, skill('b'));
+      rmSync(marker);
+    });
+    await vi.waitFor(() => expect(isLocked).toBe(true));
+
+    const { output } = await resolve('skills/b/SKILL.md');
+    await other;
+
+    expect(output).toContain('BODY-b');
+  });
+
+  it('should be waited for in a folder with the name of a file at the root', async () => {
+    mkdirSync(join(served, 'react'));
+    writeFileSync(join(served, 'react.prs'), BASE);
+    writeFileSync(join(served, 'react/hooks.prs'), BASE.replace('BASE', 'HOOKS'));
+    git(served, 'add', '-A');
+    git(served, 'commit', '-qm', 'react');
+    await cacheCopy('latest', 'skills/a', 'react');
+    const file = join(checkout, 'react/hooks.prs');
+    const marker = join(checkout, '.git/prs-changing');
+    let isLocked = false;
+    const other = withCheckoutLock(checkout, 60_000, async () => {
+      writeFileSync(marker, 'skills/a\n');
+      writeFileSync(file, BASE.replace('BASE', 'HALF'));
+      isLocked = true;
+      await new Promise((done) => setTimeout(done, 500));
+      writeFileSync(file, BASE.replace('BASE', 'HOOKS'));
+      rmSync(marker);
+    });
+    await vi.waitFor(() => expect(isLocked).toBe(true));
+
+    const { errors, output } = await resolve('react/hooks');
+    await other;
+
+    expect(errors).toBe('');
+    expect(output).toContain('HOOKS');
+  });
 
   it('should be there when another command fetches all files at the same time', async () => {
     await cacheCopy('latest', 'skills/a');

@@ -50,6 +50,12 @@ before it replaces the text or closes. When a change fails, a message says what 
 `?server=` and the connect field take a host name or an IP address with an optional port, such as
 `localhost:3000` or `[::1]:3000`. The page sends nothing to any other value.
 
+## Imports
+
+The browser loads only the `.prs` files of the project and the bundled `@core` files. For an
+import from Git or a registry, or of a Markdown file, the error says so and names the line. Use
+the CLI for such a project.
+
 ## Links and Local Copy
 
 The state is in the fragment of the address (`#s=`), so it is not sent to the server and a large

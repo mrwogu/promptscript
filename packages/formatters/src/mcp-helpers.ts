@@ -78,6 +78,21 @@ function commandList(command: readonly Value[], args: Value | undefined): string
 }
 
 /**
+ * The limits which `enabled: false` turned off. Kept beside the objects, as
+ * targets write every key which a server definition has.
+ */
+const OFF_BY_ENABLED = new WeakSet<McpServerLimits>();
+
+function rememberOffKey(limits: McpServerLimits, config: Record<string, Value>): void {
+  if (config['enabled'] === false) OFF_BY_ENABLED.add(limits);
+}
+
+/** Keep the written off key on a copy of some limits. */
+export function copyOffKey(from: McpServerLimits, to: McpServerLimits): void {
+  if (OFF_BY_ENABLED.has(from)) OFF_BY_ENABLED.add(to);
+}
+
+/**
  * Extract MCP server definitions from a parsed @mcpServers block.
  */
 export function extractMcpServers(mcpServersBlock: {
@@ -137,6 +152,7 @@ export function extractMcpServers(mcpServersBlock: {
 
     const disabled = obj['disabled'];
     if (typeof disabled === 'boolean') server.disabled = disabled;
+    rememberOffKey(server, value as Record<string, Value>);
 
     const enabledTools = obj['enabledTools'];
     if (Array.isArray(enabledTools)) {
@@ -156,6 +172,26 @@ export function extractMcpServers(mcpServersBlock: {
   }
 
   return servers;
+}
+
+/**
+ * The top-level servers as limits of the agents which name them. A server which
+ * no output writes, because a tool list of it cannot be read, is disabled here.
+ */
+export function definedMcpServers(block: {
+  content: { type: string; properties?: Record<string, Value> };
+}): McpServerDefinition[] {
+  const unreadable = Object.entries(block.content.properties ?? {}).filter(
+    ([, value]) =>
+      typeof value === 'object' &&
+      value !== null &&
+      !Array.isArray(value) &&
+      malformedToolLists(value as Record<string, Value>).length > 0
+  );
+  return [
+    ...extractMcpServers(block),
+    ...unreadable.map(([name]) => ({ name, transport: 'stdio' as const, disabled: true })),
+  ];
 }
 
 /** The fields of a server which limit what an agent may do with it. */
@@ -265,6 +301,7 @@ function parseEntry(name: string, config: Record<string, Value>): AgentMcpEntry 
   if (config['command'] === undefined && config['url'] === undefined) {
     const limits: McpServerLimits = {};
     if (properties['disabled'] === true) limits.disabled = true;
+    rememberOffKey(limits, config);
     const enabled = properties['enabledTools'];
     if (Array.isArray(enabled)) limits.enabledTools = enabled.filter(isText);
     if (Array.isArray(disabledTools)) limits.disabledTools = disabledTools.filter(isText);
@@ -300,13 +337,127 @@ export function limitKeys(limits: McpServerLimits): (keyof McpServerLimits)[] {
   return keys;
 }
 
+/** Claude Code puts `_` for other characters in the names of MCP tools. */
+export function toolNamePart(name: string): string {
+  return name.replaceAll(/[^\w-]/g, '_');
+}
+
+/** Whether a tool name has the parts of a pattern with `*`, in their order. A name without one must be equal. */
+export function matchesPattern(tool: string, pattern: string): boolean {
+  if (!pattern.includes('*')) return tool === pattern;
+  const parts = pattern.split('*');
+  const first = parts.shift() ?? '';
+  const last = parts.pop() ?? '';
+  if (!tool.startsWith(first) || !tool.endsWith(last)) return false;
+  let from = first.length;
+  for (const part of parts) {
+    const at = tool.indexOf(part, from);
+    if (at < 0) return false;
+    from = at + part.length;
+  }
+  return from <= tool.length - last.length;
+}
+
+/**
+ * Whether the limits of a server leave an agent no tool of it: it is disabled,
+ * or `disabledTools` covers every enabled tool.
+ */
+export function isServerOff({
+  disabled,
+  enabledTools,
+  disabledTools = [],
+}: McpServerLimits): boolean {
+  if (disabled === true || disabledTools.includes('*')) return true;
+  if (!enabledTools || enabledTools.includes('*')) return false;
+  return enabledTools.every((tool) => disabledTools.some((off) => matchesPattern(tool, off)));
+}
+
+/** The keys with which the MCP file of a target turns off or limits a server. */
+export interface McpFileKeys {
+  /** The file turns a server off with `disabled: true`. */
+  off?: true;
+  enabledTools?: string;
+  disabledTools?: string;
+  /** The docs of the target do not confirm `disabledTools` for its file. */
+  unconfirmed?: true;
+}
+
+const ALL_FILE_KEYS: McpFileKeys = {
+  off: true,
+  enabledTools: 'enabledTools',
+  disabledTools: 'disabledTools',
+};
+
+/** A target which is not here has no such key, or none that we know of. */
+export const MCP_FILE_KEYS: Readonly<Partial<Record<string, McpFileKeys>>> = {
+  antigravity: ALL_FILE_KEYS,
+  cline: { off: true },
+  crush: { off: true, enabledTools: 'enabled_tools', disabledTools: 'disabled_tools' },
+  factory: ALL_FILE_KEYS,
+  gemini: { enabledTools: 'includeTools', disabledTools: 'excludeTools' },
+  'qwen-code': { enabledTools: 'includeTools', disabledTools: 'excludeTools' },
+  roo: { off: true, disabledTools: 'disabledTools' },
+  // Documented for `.devin/mcp_config.json`, the successor with the same shape
+  windsurf: { disabledTools: 'disabledTools', unconfirmed: true },
+};
+
+/**
+ * The servers as the MCP file of a target can say them. A server which is off
+ * is written as disabled, or left out when the file cannot say that. An empty
+ * tool list is never written, because a tool can read it as all tools.
+ */
+function fitFileLimits(
+  servers: readonly McpServerDefinition[],
+  keys: McpFileKeys
+): McpServerDefinition[] {
+  return servers.flatMap((server) => {
+    const unlimited = { ...server, enabledTools: undefined, disabledTools: undefined };
+    if (isServerOff(server)) return keys.off ? [{ ...unlimited, disabled: true }] : [];
+    const { enabledTools, disabledTools } = server;
+    return [
+      {
+        ...unlimited,
+        disabled: keys.off ? server.disabled : undefined,
+        enabledTools: keys.enabledTools && !enabledTools?.includes('*') ? enabledTools : undefined,
+        disabledTools: keys.disabledTools && disabledTools?.length ? disabledTools : undefined,
+      },
+    ];
+  });
+}
+
+/** The MCP file of a target, with the keys and limits which the target reads. */
+export function serializeMcpFile(
+  target: string,
+  servers: readonly McpServerDefinition[],
+  { format = 'json', wrapperKey }: { format?: 'json' | 'toml'; wrapperKey?: string } = {}
+): string {
+  const keys = MCP_FILE_KEYS[target] ?? {};
+  const fitted = fitFileLimits(servers, keys);
+  if (format === 'toml') return serializeMcpServersToToml(fitted) || '# No MCP server is on.\n';
+  return serializeMcpServersToJsonString(fitted, {
+    envReference: MCP_ENV_REFERENCES[target],
+    timeoutKeys: MCP_TIMEOUT_KEYS[target],
+    toolKeys: keys,
+    wrapperKey,
+  });
+}
+
+/** A limit as the user wrote it, to name it in a message. */
+export function writtenLimit(limits: McpServerLimits, key: keyof McpServerLimits): string {
+  return key === 'disabled' && OFF_BY_ENABLED.has(limits) ? 'enabled: false' : key;
+}
+
 /** A top-level server with the limits of the entry which names it. */
 export function narrowServer(
   server: McpServerDefinition,
   limits: McpServerLimits
 ): McpServerDefinition {
   const narrowed = { ...server };
-  if (limits.disabled) narrowed.disabled = true;
+  copyOffKey(server, narrowed);
+  if (limits.disabled) {
+    narrowed.disabled = true;
+    copyOffKey(limits, narrowed);
+  }
   if (limits.enabledTools) {
     const defined = server.enabledTools;
     narrowed.enabledTools =
@@ -476,6 +627,7 @@ export function serializeMcpServersToJson(
     includeType?: boolean;
     envReference?: (variable: string) => string;
     timeoutKeys?: TimeoutKeys;
+    toolKeys?: McpFileKeys;
   }
 ): Record<string, Record<string, unknown>> {
   const result: Record<string, Record<string, unknown>> = {};
@@ -507,8 +659,10 @@ export function serializeMcpServersToJson(
     const env = mcpEnv(server, options?.envReference);
     if (env) entry[envKey] = env;
     if (server.disabled !== undefined) entry['disabled'] = server.disabled;
-    if (server.enabledTools) entry['enabledTools'] = server.enabledTools;
-    if (server.disabledTools) entry['disabledTools'] = server.disabledTools;
+    const enabledKey = options?.toolKeys?.enabledTools ?? 'enabledTools';
+    const disabledKey = options?.toolKeys?.disabledTools ?? 'disabledTools';
+    if (server.enabledTools) entry[enabledKey] = server.enabledTools;
+    if (server.disabledTools) entry[disabledKey] = server.disabledTools;
     if (server.timeoutMs) {
       const timeoutKeys = options?.timeoutKeys;
       Object.assign(entry, timeoutKeys?.(server.timeoutMs) ?? { timeoutMs: server.timeoutMs });
@@ -535,6 +689,7 @@ export function serializeMcpServersToJsonString(
     wrapperKey?: string;
     envReference?: (variable: string) => string;
     timeoutKeys?: TimeoutKeys;
+    toolKeys?: McpFileKeys;
   }
 ): string {
   const wrapperKey = options?.wrapperKey ?? 'mcpServers';
