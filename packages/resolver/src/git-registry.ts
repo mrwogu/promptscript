@@ -172,12 +172,23 @@ function dotGitUrl(url: string): string | undefined {
 }
 
 /**
- * The Git config which turns redirects off for the addresses with a login. This is the one
- * rule for every Git call. None of the entries holds the login.
+ * Whether Git may not follow a redirect of an address. This is the one rule for every Git call.
+ * `withToken` are the addresses which get the token of the config.
  */
-function noRedirectEntries(addresses: readonly string[]): [string, string][] {
-  const plain = addresses
-    .filter((address) => ADDRESS_LOGIN.test(address))
+function mustNotRedirect(address: string, withToken: readonly string[]): boolean {
+  return ADDRESS_LOGIN.test(address) || withToken.includes(address);
+}
+
+/**
+ * The Git config which turns redirects off for the addresses which may not follow one. None of
+ * the entries holds a login or the token.
+ */
+function noRedirectEntries(
+  addresses: readonly string[],
+  withToken: readonly string[] = []
+): [string, string][] {
+  const plain = [...addresses, ...withToken]
+    .filter((address) => mustNotRedirect(address, withToken))
     .map((address) => address.replace(ADDRESS_LOGIN, '$1'));
   const urls = new Set([...plain, ...plain.map((url) => dotGitUrl(url) ?? url)]);
   const keys = [...urls].map((url) => `http.${url}.followRedirects`);
@@ -229,7 +240,11 @@ function remoteAddresses(folder: string): string[] {
 }
 
 /** A clear error for a redirect that Git did not follow, else `undefined`. */
-function redirectExplanation(stdErr: Buffer[], addresses: readonly string[]): Buffer | undefined {
+function redirectExplanation(
+  stdErr: Buffer[],
+  addresses: readonly string[],
+  secret: 'token' | 'login'
+): Buffer | undefined {
   const text = Buffer.concat(stdErr).toString('utf-8');
   const status = /(?:returned error: |RPC failed; HTTP )(30[12378])\b/.exec(text)?.[1];
   if (!status) return undefined;
@@ -240,7 +255,7 @@ function redirectExplanation(stdErr: Buffer[], addresses: readonly string[]): Bu
     addresses.find((url) => shown.includes(`'${url.replace(ADDRESS_LOGIN, '$1')}/`)) ?? first;
   return Buffer.from(
     `The registry URL ${redactRepoUrl(address)} ${REDIRECT_MARKER}${status}). Redirects are not ` +
-      'followed, so that the login stays on this URL. Set the registry URL to the address ' +
+      `followed, so that the ${secret} stays on this URL. Set the registry URL to the address ` +
       'it redirects to.'
   );
 }
@@ -1174,7 +1189,12 @@ export class GitRegistry implements Registry {
       this.fallbackUrl,
       ...(baseDir ? remoteAddresses(baseDir) : []),
     ].filter((address): address is string => Boolean(address));
-    const noRedirect = noRedirectEntries(asked);
+    // Git requests the transport URL, which can lack the ".git" of the normalized
+    // one. A token is never sent over plain http.
+    const withToken = token
+      ? [this.url, this.transportUrl].filter((url) => /^https:\/\//i.test(url))
+      : [];
+    const noRedirect = noRedirectEntries(asked, withToken);
     const entries: [string, string][] = [...noRedirect];
     if (token) {
       const header = `Authorization: Basic ${Buffer.from(`${token}:`).toString('base64')}`;
@@ -1197,7 +1217,8 @@ export class GitRegistry implements Registry {
       options.config = configArguments(noRedirect);
       options.allowConfig = REDIRECT_CONFIG;
       options.errors = (error, result) =>
-        (error && redirectExplanation(result.stdErr, asked)) || hideSecrets(error, result);
+        (error && redirectExplanation(result.stdErr, asked, token ? 'token' : 'login')) ||
+        hideSecrets(error, result);
     }
 
     const git = simpleGit(options);
@@ -1521,7 +1542,8 @@ function createRemoteValidationGit(
     options.allowConfig = REDIRECT_CONFIG;
     options.unsafe = { allowUnsafeConfigEnvCount: true };
     options.errors = (error, result) =>
-      (error && redirectExplanation(result.stdErr, [address])) || hideSecrets(error, result);
+      (error && redirectExplanation(result.stdErr, [address], 'login')) ||
+      hideSecrets(error, result);
   }
   const git = baseDir ? simpleGit(baseDir, options) : simpleGit(options);
   git.env('GIT_TERMINAL_PROMPT', '0');

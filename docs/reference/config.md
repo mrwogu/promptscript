@@ -356,11 +356,12 @@ registry:
 | `cache.enabled`        | boolean | `true`    | Enable caching                       |
 | `cache.ttl`            | number  | `3600000` | Cache TTL in milliseconds            |
 
-When the address of a repository has a login (`https://user:password@host`, or a name alone, which
-can be a token), in `git.url`, `git.fallbackUrl` or an alias of `registries`, redirects are not
-followed: Git would send that login to wherever the redirect leads. A redirected HTTP URL without
-`.git` is tried once more with it, on the same host. Any other redirect makes the command fail: set
-the address to the one the server redirects to. An HTTP address without a login follows redirects.
+Redirects are not followed when a token of `git.auth` is used, or when the address of a repository
+has a login (`https://user:password@host`, or a name alone, which can be a token), in `git.url`,
+`git.fallbackUrl` or an alias of `registries`: Git would send the token or the login to wherever the
+redirect leads. A redirected HTTP URL without `.git` is tried once more with it, on the same host.
+Any other redirect makes the command fail: set the address to the one the server redirects to. Other
+HTTP addresses follow redirects.
 
 A credential helper which you write yourself, for example in CI, must check the `host` which Git asks
 for and answer only for your registry: after a redirect Git can ask it for the login of another host.

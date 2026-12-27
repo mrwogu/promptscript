@@ -1437,12 +1437,13 @@ describe('redirects turned off with -c too', () => {
     expect(mockGit.env).toHaveBeenCalledWith('GIT_CONFIG_VALUE_0', 'false');
   });
 
-  it('turns no redirect off for a token alone, and keeps the header out', async () => {
+  it('does so for the URL of a token, and keeps the header out', async () => {
     const auth = { type: 'token' as const, token: 'dummy-token' };
 
     await new GitRegistry({ url: URL, cacheDir: testCacheDir, auth }).listTags(URL);
 
-    expect(redirects()).toEqual([]);
+    expect(redirects()).toContain(`http.${URL}.followRedirects=false`);
+    expect(redirects()).not.toContain('http.followRedirects=false');
     expect(given().join(' ')).not.toMatch(/extraHeader|Authorization/);
   });
 
