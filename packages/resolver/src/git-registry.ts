@@ -12,7 +12,7 @@
  */
 
 import { constants, existsSync, promises as fs } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { SimpleGit, SimpleGitOptions } from 'simple-git';
 import { simpleGit } from 'simple-git';
@@ -47,6 +47,22 @@ const TAGS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 interface CacheLookup {
   startedAt: number;
   cachedAt: number | undefined;
+}
+
+/**
+ * A large fetch adds a pack, and only writing all data again takes old commits out of the packs.
+ * So this is not done for each update.
+ */
+const MAX_PACKS = 5;
+
+/**
+ * Whether an update takes a file of `.git` along. What a stopped Git command left behind stays
+ * out: locks, and objects and packs it was writing. So does the history, which keeps old commits.
+ */
+function isKeptGitFile(gitDir: string, path: string): boolean {
+  if (path.endsWith('.lock') || path === join(gitDir, 'logs')) return false;
+  const isObject = path.startsWith(join(gitDir, 'objects') + sep);
+  return !isObject || !/^(?:\.tmp-|tmp_)/.test(basename(path));
 }
 
 /** Default maximum wall-clock time for a Git operation. */
@@ -1312,6 +1328,35 @@ export class GitRegistry implements Registry {
   }
 
   /**
+   * Remove the Git data of replaced commits, which each update would copy again. Only for a
+   * folder which no other run reads yet.
+   */
+  private async dropOldCommits(folder: string): Promise<void> {
+    const gitDir = join(folder, '.git');
+    const git = this.createGit(folder);
+    const objectsDir = join(gitDir, 'objects');
+    const packDir = join(objectsDir, 'pack');
+    try {
+      // Behind a link is a repository of the user
+      for (const path of [gitDir, objectsDir]) {
+        if (!(await fs.lstat(path)).isDirectory()) return;
+      }
+      const inside = await fs.readdir(objectsDir, { withFileTypes: true });
+      if (inside.some((entry) => entry.isSymbolicLink())) return;
+      // Both keep the commit which was there before
+      await fs.rm(join(gitDir, 'logs'), { recursive: true, force: true });
+      await fs.rm(join(gitDir, 'ORIG_HEAD'), { force: true });
+      await git.raw(['prune', '--expire=now']);
+      const packs = (await fs.readdir(packDir)).filter((name) => /^pack-.*\.pack$/.test(name));
+      if (packs.length > MAX_PACKS) {
+        await git.raw(['repack', '-a', '-d', '-q']);
+      }
+    } catch {
+      // The copy is right, only larger than it has to be
+    }
+  }
+
+  /**
    * Update an expired copy. A new commit is checked out next to it, in a copy of its Git data,
    * so that nobody reads files of two commits or half of a file.
    */
@@ -1333,12 +1378,12 @@ export class GitRegistry implements Registry {
           recursive: true,
           verbatimSymlinks: true,
           mode: constants.COPYFILE_FICLONE,
-          // Left behind by a Git command which was stopped
-          filter: (path) => !path.endsWith('.lock'),
+          filter: (path) => isKeptGitFile(join(repoPath, '.git'), path),
         });
         // Has the time when the copy was created
         await fs.copyFile(join(repoPath, GIT_CACHE_META_FILE), join(folder, GIT_CACHE_META_FILE));
         await this.createGit(folder).reset(['--hard', commit]);
+        await this.dropOldCommits(folder);
       },
     });
   }

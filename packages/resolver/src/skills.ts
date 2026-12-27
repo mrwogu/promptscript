@@ -85,6 +85,7 @@ import {
   hasOnlyAppendedContent,
   isSameText,
   replacedSkillFile,
+  textBefore,
   withFileBody,
   hasListsOf,
   recordListsFile,
@@ -3549,7 +3550,10 @@ const WARNED_KEYS: ReadonlySet<string> = new Set(['inputs', 'outputs', 'allowedT
  */
 const LOST_NAMES_KEY = '__lostNames';
 
-/** The names under a key of the frontmatter of `file` which the local file `by` does not have. */
+/**
+ * The names under a key of the frontmatter of `file` which the local file `by` does not have. Under
+ * the key `content` it has no names: the body of `by` replaces the content of `file`.
+ */
 interface LostNames {
   readonly file: string;
   readonly by: string;
@@ -3585,6 +3589,11 @@ function warnLostNames(
 ): void {
   const messages = new Map<string, { by: string; file: string; values: string[] }>();
   for (const { file, by, key, names } of lost) {
+    if (key === 'content') {
+      if (hasReplacedContent(skill)) continue;
+      logger.warn(`Skill '${skillName}': content in ${file} differs from ${by}. Using ${by}.`);
+      continue;
+    }
     const present = valueNames(skill[key]);
     const missing = names.filter((name) => !present.has(name));
     if (missing.length === 0) continue;
@@ -4324,10 +4333,45 @@ async function fillFromSkillFile(
     return ignoreForSeal();
   }
 
-  const lost = [...recordedLostNames(skill), ...lostNames(dropped, path)];
+  const lost = [
+    ...recordedLostNames(skill),
+    ...ignoredPrsContent(skill, loaded.skill, parsed.content, path, fillOptions),
+    ...lostNames(dropped, path),
+  ];
   reportLostNames(lost, loaded.skill, fillOptions, options);
   await addSkillResources(loaded.skill, parsed, path, pass.sharedResources, logger);
   return loaded;
+}
+
+/** The differing content written in a `.prs` file which the body of a SKILL.md replaces. */
+function ignoredPrsContent(
+  skill: Record<string, Value>,
+  loaded: Record<string, Value>,
+  body: string,
+  skillMdPath: string,
+  options: SkillFillOptions
+): LostNames[] {
+  if (
+    !body ||
+    hasReplacedContent(skill) ||
+    hasOnlyAppendedContent(skill) ||
+    !isWrittenInPrs(skill)
+  ) {
+    return [];
+  }
+  const prsContent = textBefore(skill);
+  if (prsContent.trim() === '') return [];
+  if (isSameText(prsContent, body) || isSameText(prsContent, loaded['content'])) return [];
+
+  const content = skill['content'];
+  // An appended text has a file of its own, and it stays
+  const contentFile = isTextContent(content)
+    ? (content.loc[TEXT_PARTS]?.[0] ?? content).loc.file
+    : undefined;
+  const node = options.prsValue('content');
+  const nodeFile = node ? authoredFile(node) : undefined;
+  const file = [contentFile, nodeFile].find((f) => f?.endsWith('.prs')) ?? 'the .prs file';
+  return [{ file, by: skillMdPath, key: 'content', names: [] }];
 }
 
 /** Only the entry file warns, because a file which uses this one can still write a name. */
