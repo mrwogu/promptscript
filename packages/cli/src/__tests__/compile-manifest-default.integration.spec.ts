@@ -355,6 +355,20 @@ describe('a skill renamed only in case', () => {
     const printed = vi.mocked(console.log).mock.calls.flat().join('\n');
     expect(printed.includes('skills/Foo/run.sh')).toBe(!isOneFile);
   });
+
+  it('does not call a changed file a file of the user in prs diff', async () => {
+    await renameSkill('echo two\n');
+    vi.mocked(console.log).mockClear();
+
+    await diffCommand({ format: 'json' });
+
+    const report = JSON.parse(String(vi.mocked(console.log).mock.calls[0]?.[0])) as {
+      changes: { path: string; kind: string }[];
+    };
+    const change = report.changes.find(({ path }) => path === '.claude/skills/foo/run.sh');
+    expect(['added', 'changed']).toContain(change?.kind);
+    expect(await compile()).toBeUndefined();
+  });
 });
 
 describe('two builds which write the same file', () => {

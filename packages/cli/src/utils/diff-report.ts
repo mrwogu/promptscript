@@ -22,7 +22,6 @@ import { isSameOutput, stripMarkers } from './markers.js';
 import {
   createOwnershipCheck,
   type GeneratedManifest,
-  readGeneratedManifest,
   withoutReplacedSources,
   type ReadSources,
 } from './generated-manifest.js';
@@ -114,6 +113,8 @@ export interface BuildCompilationDiffOptions {
   onMarkerDrift?: (path: string) => void;
   /** Compile writes the generated files manifest for this project */
   keepsManifest?: boolean;
+  /** The generated files manifest, read as compile reads it */
+  manifest?: GeneratedManifest;
   /** Which sources supplied the skills */
   skillSources?: ReadSources;
   /** Files that compile would remove by the manifest, relative to the output root */
@@ -489,7 +490,7 @@ export async function buildCompilationDiff(
   const warnings = options.warnings.map((warning) => normalizeWarning(warning, projectRoot));
   const warningKeys = new Set(warnings.map(warningKey));
   const skillResources = collectSkillResourcePaths(options.outputs.keys());
-  const manifest = await readGeneratedManifest(outputRoot);
+  const { manifest } = options;
   const isOwned = await createDiffOwnershipCheck(options, outputRoot, manifest);
   let unchanged = 0;
 

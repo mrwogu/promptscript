@@ -103,7 +103,7 @@ export function manifestProject(outputRoot: string, configFile: string): string 
  * config of its own. Earlier releases did not name the project, so its files would
  * never count as stale.
  */
-export function withClaimedEntries(
+function withClaimedEntries(
   manifest: GeneratedManifest | undefined,
   outputRoot: string,
   project: string | undefined
@@ -143,6 +143,17 @@ export async function withPlannedCase(
   }
   // An entry which has the new path already is the later one
   return { ...manifest, files: { ...moved, ...kept } };
+}
+
+/** The manifest on disk, with the entries of this run under the paths which it plans. */
+export async function readRecords(
+  outputRoot: string,
+  outputs: ReadonlyMap<string, FormatterOutput>,
+  scope: ManifestScope
+): Promise<GeneratedManifest | undefined> {
+  const recorded = await readGeneratedManifest(outputRoot);
+  const claimed = withClaimedEntries(recorded, outputRoot, scope.project);
+  return withPlannedCase(claimed, new Set(outputs.keys()), outputRoot, scope);
 }
 
 function foldCase(path: string): string {

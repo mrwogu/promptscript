@@ -57,15 +57,13 @@ import {
   type SkillSources,
   findStaleManifestFiles,
   GENERATED_MANIFEST_FILE,
-  readGeneratedManifest,
+  readRecords,
   renderGeneratedManifest,
   type GeneratedManifest,
   type ManifestScope,
   findManifestProblem,
   keepsGeneratedManifest,
   manifestProject,
-  withClaimedEntries,
-  withPlannedCase,
 } from '../utils/generated-manifest.js';
 import { withManifestLock } from '../utils/manifest-lock.js';
 import { writeFileAtomic } from '../utils/write-file-atomic.js';
@@ -479,17 +477,6 @@ async function assertUsableManifest(outputRoot: string, force?: boolean): Promis
       ErrorCode.INVALID_PATH
     );
   }
-}
-
-/** The manifest on disk, with the entries of this run under the paths which it plans. */
-async function readRecords(
-  outputRoot: string,
-  outputs: ReadonlyMap<string, FormatterOutput>,
-  scope: ManifestScope
-): Promise<GeneratedManifest | undefined> {
-  const recorded = await readGeneratedManifest(outputRoot);
-  const claimed = withClaimedEntries(recorded, outputRoot, scope.project);
-  return withPlannedCase(claimed, new Set(outputs.keys()), outputRoot, scope);
 }
 
 /** The manifest of the last run, and what this run does with it. */

@@ -24,9 +24,7 @@ import {
   findStaleManifestFiles,
   keepsGeneratedManifest,
   manifestProject,
-  withClaimedEntries,
-  withPlannedCase,
-  readGeneratedManifest,
+  readRecords,
   universalSkillsKeys,
   withRecordedHashes,
   unmarkSkillSources,
@@ -430,12 +428,9 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       ...(options.target ? { targets: new Set([options.target]) } : {}),
       project,
     };
-    const recorded = keepsManifest
-      ? withClaimedEntries(await readGeneratedManifest(outputRoot), outputRoot, project)
-      : undefined;
-    const manifest = await withPlannedCase(recorded, plannedPaths, outputRoot, scope);
+    const manifest = await readRecords(outputRoot, outputs, scope);
     const stale = await findStaleManifestFiles(
-      manifest,
+      keepsManifest ? manifest : undefined,
       plannedPaths,
       outputRoot,
       { ...scope, ...(partial ? { targets: new Set<string>() } : {}) },
@@ -464,6 +459,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         staleFiles,
         partial,
         keepsManifest,
+        manifest,
         header: config.output?.header,
         overwrite: config.output?.overwrite,
         projectRoot,
@@ -514,7 +510,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         header: config.output?.header,
       },
       outputRoot,
-      await readGeneratedManifest(outputRoot)
+      manifest
     );
     for (const output of outputs.values()) {
       const hasChanges = await compareOutput(output, outputRoot, showFull, pager, {
