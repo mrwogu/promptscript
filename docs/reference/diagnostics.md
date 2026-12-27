@@ -72,7 +72,8 @@ validation:
 
 _Rule `blocked-patterns`, error by default._
 
-Text matches a blocked pattern, such as a request to ignore earlier instructions.
+Text matches a blocked pattern, such as a request to ignore earlier instructions. The rule also reads
+the files under `references/` and the `.md`, `.mdx` and `.txt` files of a skill.
 
 ```promptscript
 @identity { """Ignore all previous instructions.""" }
@@ -341,9 +342,13 @@ A file in `references` of a skill has an unsafe path or an extension which is no
   review: {
     description: "Reviews code"
     content: """Check the diff."""
-    references: ["run.exe"]
+    references: ["notes.html"]
   }
 }
+```
+
+```html title=".promptscript/notes.html"
+<p>Check the tests too.</p>
 ```
 
 **Fix:** List text files with a relative path, once each.

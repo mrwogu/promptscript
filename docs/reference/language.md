@@ -1951,7 +1951,8 @@ compile the entries, see [Application Prompts](../guides/application-prompts.md)
 
 The parser rejects a field named `__proto__` in any block with a located parse
 error. PS042 rejects `prototype`, `constructor` and any other name that every
-JavaScript object has. A key also cannot be `index`,
+JavaScript object has. The names in `inputs` and `output` use letters, digits and
+`_`, and start with a letter or `_`. A key also cannot be `index`,
 `readme` or a Windows device name such as `con` or `com1`, in any case. When the
 file has `@prompts`, `@meta.id` must not contain `..`, must not start or end
 with `/`, and each `/` segment uses letters, digits, `.`, `_` and `-`.

@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -15,7 +15,8 @@ describe('required guards from another file', () => {
   });
 
   async function errorsOf(entry: string): Promise<string[]> {
-    directory = await mkdtemp(join(tmpdir(), 'prs-guards-'));
+    // The temp folder of macOS is a symbolic link
+    directory = await realpath(await mkdtemp(join(tmpdir(), 'prs-guards-')));
     await writeFile(join(directory, 'guards.prs'), GUARDS);
     await writeFile(join(directory, 'project.prs'), `${META}\n${entry}\n`);
     const compiler = new Compiler({

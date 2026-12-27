@@ -75,6 +75,7 @@ vi.mock('@promptscript/resolver', async (importOriginal) => ({
 
 vi.mock('node:fs', () => ({
   existsSync: mockExistsSync,
+  lstatSync: () => undefined,
 }));
 
 vi.mock('node:fs/promises', () => ({

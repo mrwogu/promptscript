@@ -190,14 +190,14 @@
           "items": {
             "type": "string"
           },
-          "description": "Glob patterns for files to watch (defaults to '**\\/*.prs')"
+          "description": "Glob patterns for files to watch (defaults to `.prs` files, `.promptscript/`, `.agents/`, `registry/`, the config files and `promptscript.lock`)"
         },
         "exclude": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "Glob patterns for files to ignore"
+          "description": "Glob patterns for files to ignore (defaults to `node_modules/`, `.git/`, `.promptscript/vendor/` and `.promptscript/releases/`)"
         },
         "debounce": {
           "type": "number",
@@ -245,8 +245,8 @@
         },
         "manifest": {
           "type": "boolean",
-          "description": "Write a manifest of generated files (`.promptscript-generated.json`) in the output directory. The next compile removes files that are listed in the old manifest but no longer generated, when they were not edited since. `prs compile --check` also reports them. Always on when `markers` is `none`.",
-          "default": false
+          "description": "Write a manifest of generated files (`.promptscript-generated.json`) in the output directory. The next compile removes files that are listed in the old manifest but no longer generated, when they were not edited since, and `prs compile --check` also reports them. Commit the file. Always on when `markers` is `none`.",
+          "default": true
         }
       },
       "additionalProperties": false,
@@ -799,15 +799,15 @@
         },
         "maxThreads": {
           "type": "number",
-          "description": "Codex: maximum number of parallel agent threads. Positive integer. Maps to Codex config, never to AGENTS.md."
+          "description": "Codex: maximum number of parallel agent threads. Positive integer. Written as `[agents] max_threads` to `.codex/config.toml`."
         },
         "maxDepth": {
           "type": "number",
-          "description": "Codex: maximum nesting depth for agent delegation. Positive integer. Maps to Codex config, never to AGENTS.md."
+          "description": "Codex: maximum nesting depth for agent delegation. Positive integer. Written as `[agents] max_depth` to `.codex/config.toml`."
         },
         "agentsFile": {
           "type": "string",
-          "description": "Codex: override the agents file name for scoped build profiles. Defaults to `AGENTS.md`. Use `AGENTS.override.md` only for scoped builds."
+          "description": "Codex has no setting for this, so it is not written and `prs compile` warns. Set `output` to write `AGENTS.override.md`."
         },
         "agentsFrontmatter": {
           "type": "string",

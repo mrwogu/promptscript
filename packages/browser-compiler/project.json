@@ -35,6 +35,9 @@
         "command": "tsc -p packages/browser-compiler/tsconfig.lib.json --emitDeclarationOnly --outDir dist/declarations/browser-compiler"
       }
     },
+    "test": {
+      "inputs": ["...", "{workspaceRoot}/packages/resolver/src/__tests__/fixtures/**/*"]
+    },
     "nx-release-publish": {
       "options": {
         "packageRoot": "dist/{projectRoot}"

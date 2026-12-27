@@ -86,6 +86,7 @@ sidebar:
 - `CLAUDE.local.md` is intentionally not committed to git (private developer overrides)
 - Skills support frontmatter fields: `name`, `description`, plus newer fields like `model`, `allowedTools`, `disallowedTools`, `permissionMode`, `specModel`, `specReasoningEffort`
 - A local SKILL.md keeps its own frontmatter, except `params`: parameters are filled in at compile time, so the generated skill does not carry them (Factory drops them too)
+- The `allowed-tools` of a SKILL.md with phases of an inline `@use` also have the tools of the phases, see [Property Merging](../../guides/skill-composition.md#property-merging)
 - Skill and agent bodies are normalized for Prettier (aligned tables, a blank line between a paragraph and a list), without changing their meaning: table cells, code spans, list nesting and tight lists stay as written
 - Agent files support: `description`, `content`, `tools`, `disallowedTools`, `model`, `permissionMode`, `skills`, `maxTurns`, `memory`, `mcpServers`, `background`, `isolation`. Fields other targets own (`reasoningEffort`, `specModel`, `specReasoningEffort`, `sandboxMode`, `nicknameCandidates`, `handoffs`) are reported with `PS4003` and omitted
 - Agent and skill `model` values keep floating aliases (`opus`, `sonnet`, `haiku`, `fable`) and `inherit` as written; pinned Claude releases become API ids such as `claude-haiku-4-5-20251001`, and models from other providers are omitted with `PS4004` (see [Model Catalog](../models.md#target-model-names))
@@ -118,8 +119,8 @@ Supported keys are `model`, `permissions` (`allow`, `deny`, `ask`), `env` and
 `enabledPlugins`. PromptScript merges them into an existing
 `.claude/settings.json`. Keys it does not generate stay as they are. For object
 keys only the generated sub-keys are replaced: your `permissions.defaultMode` or
-own `env` variables survive, while a generated `permissions.allow` replaces the
-old `allow` list. A key removed from the config is not removed from the file.
+own `env` variables survive. The `allow`, `deny` and `ask` lists are joined with
+the rules which are already in the file. A key removed from the config is not removed from the file.
 
 ## Example Output
 
