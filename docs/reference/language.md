@@ -1296,6 +1296,7 @@ tool. `disabledTools` and
 Claude Code adds `mcpServers` to what a subagent inherits, so leaving a server
 out removes nothing. A disabled server is denied with `mcp__<server>` in
 `disallowedTools`, and each disabled tool with `mcp__<server>__<tool>`.
+The same limits of a top-level server count for an agent which only names it.
 `enabledTools` only narrows the `tools` list of the agent. A tool of the server
 stays when your list already grants it and the `@mcpServers` server allows it. An
 agent without a `tools` list, or one which would have nothing left, is denied the
@@ -1303,6 +1304,20 @@ whole server, with `PS4003`. The same holds for a `tools` list with a pattern
 which also matches other names, such as `*` or `mcp__*`, and for a pattern such
 as `get_*` in a limit. `"*"` in `disabledTools` denies the server. Your own
 `disallowedTools` stay.
+
+GitHub narrows such a server or leaves it out. The agent files of Cursor and Grok
+do not apply the limits, which gives `PS4003`. Factory and Codex give no warning,
+because `.factory/mcp.json` and `.codex/config.toml` have the limits of
+`@mcpServers`, also for agents.
+
+A Claude agent gets `PS4003` for every tool which its `tools` list names and a
+limit takes, with the name of the limit.
+
+Claude Code joins the server and the tool with `__`, so `mcp__s__t__read` can be
+`read` of a server `s__t` or `t__read` of a server `s`. It counts as a tool of
+the server with the longest name. When a limit of `s` also names a tool such as
+`t__read`, the agent gets the tool only if both servers allow it. Else `PS4003`
+names both servers. Rename one of them.
 
 The value of an inline header such as `Authorization` is written into the agent
 file as it is. PS035 warns when it is a literal value and the header is
@@ -1314,7 +1329,8 @@ An `env` value is always text. Numbers and booleans are written as text, and a
 list, a map other than `{ fromEnv }` or `null` is a PS035 error.
 
 A Claude agent gets the `timeout` of an inline server from `timeoutMs` or
-`timeout`, when it is 1000 or more. A lower value is left out with `PS4003`.
+`timeout`, when it is 1000 or more. A lower value is left out with `PS4003`,
+also for Grok, which writes the same agent files.
 
 Each inlined server keeps `url` and `headers` (`http` and `sse`), `command` and
 `args` (`stdio`), `env`, and `enabledTools`, written as `tools`. Variable
@@ -1766,6 +1782,18 @@ Defines project-local MCP (Model Context Protocol) server configurations. Requir
 | `timeoutMs` | No       | number   | Timeout in ms, above 0                |
 
 `headers` must be an object with quoted strings, and `enabledTools` and `disabledTools` lists of quoted strings.
+
+`timeoutMs` is written with the key which the tool documents:
+
+| Output                                  | Written as                                |
+| --------------------------------------- | ----------------------------------------- |
+| `.mcp.json`                             | `timeout`, left out below 1000 (`PS4002`) |
+| Factory, Gemini CLI and Qwen Code files | `timeout`                                 |
+| `.agents/mcp_config.json`               | `timeoutSeconds`, in seconds, rounded up  |
+| `.roo/mcp_settings.json`                | `timeout`, in seconds from 1 to 3600      |
+| Codex files                             | `startup_timeout_sec`, `tool_timeout_sec` |
+| The OpenHands file                      | `timeout_ms`                              |
+| Other JSON files                        | `timeoutMs`                               |
 
 Plaintext values are rejected for secret-bearing environment keys. A reference,
 such as `"${API_TOKEN}"` or `"Bearer ${API_TOKEN}"`, is no plaintext value and

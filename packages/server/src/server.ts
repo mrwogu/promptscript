@@ -31,7 +31,8 @@ export async function createServer(options: ServerOptions): Promise<FastifyInsta
     // The playground sends the ETag of a file back as If-Match
     exposedHeaders: ['ETag'],
     origin: options.corsOrigin,
-    methods: ['GET', 'HEAD', 'POST', 'PUT', 'DELETE'],
+    // The default leaves out PUT and DELETE, so the browser blocked every save.
+    methods: options.readOnly ? ['GET', 'HEAD'] : ['GET', 'HEAD', 'POST', 'PUT', 'DELETE'],
   });
 
   await app.register(fastifyRateLimit, { max: 1000, timeWindow: '1 minute' });
