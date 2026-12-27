@@ -209,6 +209,20 @@ Use the `!` prefix to remove entries from a lower layer's append-strategy arrays
 
 Negation uses normalized path matching — `"!./references/foo.md"` matches `"references/foo.md"`. Paths are compared after stripping `./`, resolving `../`, and collapsing `//`. A path to a parent folder stays another file: `"!../foo.md"` does not match `"foo.md"`.
 
+### Removed Files
+
+For an imported skill folder, a removed path leaves the output too: the file is not copied, and the
+`references` in the frontmatter of the generated `SKILL.md` do not list it. The same is true for a path
+which an `@override` of `references` leaves out. A file which the skill also lists in `scripts` is still
+copied. The body is not changed, so check it for links to the file.
+
+When your project has its own `SKILL.md` for the skill, only a removal in the entry file holds for its
+`references`. A file which you inherit or use cannot remove a file of your `SKILL.md`.
+
+A file which an earlier compile wrote stays on the disk. When
+[`output.manifest`](../reference/config.md#output) was already on in that compile, the next compile
+deletes it, unless it was edited.
+
 ### Unmatched Negations
 
 If a negation doesn't match any base entry, a warning is logged during compilation:

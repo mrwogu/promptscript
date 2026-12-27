@@ -88,7 +88,7 @@ export const PROMPT_SCALAR_TYPES: readonly PromptScalarType[] = [
 /** Pattern of a prompt key. The key becomes a file name. */
 export const PROMPT_KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
-/** Pattern of an input name. A slot can only name such an input. */
+/** Pattern of an input name and of an output field name. A slot can only name such an input. */
 export const PROMPT_INPUT_NAME_PATTERN = /^[A-Za-z_]\w*$/;
 
 const RESERVED_FILE_NAMES = /^(?:index|readme|con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
@@ -386,8 +386,7 @@ function readNamedMap<T>(
   raw: Raw,
   kind: 'inputs' | 'output',
   bad: Report,
-  read: (name: string, value: Raw) => T | undefined,
-  nameRule: RegExp | undefined
+  read: (name: string, value: Raw) => T | undefined
 ): Record<string, T> | undefined {
   if (raw.kind !== 'object') {
     bad(
@@ -406,11 +405,11 @@ function readNamedMap<T>(
       );
       continue;
     }
-    if (nameRule && !nameRule.test(name)) {
-      bad(
-        `${label} name "${name}" cannot be used in a slot`,
-        'Use letters, digits and underscores, starting with a letter or underscore'
-      );
+    if (!PROMPT_INPUT_NAME_PATTERN.test(name)) {
+      const rule = 'letters, digits and underscores, starting with a letter or underscore';
+      const problem =
+        kind === 'inputs' ? 'cannot be used in a slot' : `is not allowed, use only ${rule}`;
+      bad(`${label} name "${name}" ${problem}`, `Use ${rule}`);
     }
     const entry = read(name, value);
     if (entry !== undefined) result[name] = entry;
@@ -601,17 +600,9 @@ function readContracts(
   const inputsRaw = field(raw, 'inputs');
   const outputRaw = field(raw, 'output');
   const inputs =
-    inputsRaw &&
-    readNamedMap(
-      inputsRaw,
-      'inputs',
-      bad,
-      (n, v) => readInput(n, v, bad),
-      PROMPT_INPUT_NAME_PATTERN
-    );
+    inputsRaw && readNamedMap(inputsRaw, 'inputs', bad, (n, v) => readInput(n, v, bad));
   const fields =
-    outputRaw &&
-    readNamedMap(outputRaw, 'output', bad, (n, v) => readOutputField(n, v, bad), undefined);
+    outputRaw && readNamedMap(outputRaw, 'output', bad, (n, v) => readOutputField(n, v, bad));
   return { inputs: inputs ?? {}, ...(fields ? { fields } : {}) };
 }
 
