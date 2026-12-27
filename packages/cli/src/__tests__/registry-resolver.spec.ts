@@ -937,6 +937,22 @@ describe('utils/registry-resolver', () => {
         expect(result.path).toBe(join(checkout, 'configs'));
       });
 
+      it('looks at the locked commit again when it may only read', async () => {
+        mockCacheManager.get.mockResolvedValue({ isStale: false });
+        mockVerifyGitRepository.mockImplementationOnce(async () => {
+          await moveAway();
+          throw new Error('no Git data');
+        });
+        mockWaitForCheckout.mockImplementationOnce(putBack);
+
+        const result = await resolveRegistryPath(SUBPATH_CONFIG, {
+          lockfile: LOCKFILE,
+          readOnly: true,
+        });
+
+        expect(result.path).toBe(join(checkout, 'configs'));
+      });
+
       it('compares a copy which came after the look with the locked commit', async () => {
         mockCacheManager.get.mockResolvedValue({ isStale: true });
         mockVerifyGitRepository

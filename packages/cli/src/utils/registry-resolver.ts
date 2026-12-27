@@ -204,9 +204,16 @@ export async function resolveRegistryPath(
       }
       verifiedFolder = undefined;
       if (entry && lockedCommit !== undefined) {
-        const folder = await folderIdentity(cachePath);
+        let folder = await folderIdentity(cachePath);
+        let isLocked = await isAtCommit(cachePath, lockedCommit);
+        const isReplaced = folder === undefined || folder !== (await folderIdentity(cachePath));
+        if (!isLocked && isReplaced && options.readOnly) {
+          await waitForCheckout(cachePath, normalizeGitTimeout(gitConfig.timeout));
+          folder = await folderIdentity(cachePath);
+          isLocked = await isAtCommit(cachePath, lockedCommit);
+        }
         // The files of a commit do not change, so the age of the copy does not matter
-        if (await isAtCommit(cachePath, lockedCommit)) {
+        if (isLocked) {
           verifiedFolder = folder;
           return cachePath;
         }

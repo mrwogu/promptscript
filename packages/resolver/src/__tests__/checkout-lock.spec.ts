@@ -1,17 +1,23 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CheckoutLockedError, waitForCheckout, withCheckoutLock } from '../checkout-lock.js';
+import {
+  assertCheckoutLock,
+  CheckoutLockedError,
+  hasLostCheckout,
+  waitForCheckout,
+  withCheckoutLock,
+} from '../checkout-lock.js';
 import { folderKey, LOCK_PREFIX } from '../checkout-swap.js';
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
-  return { ...actual, readFile: vi.fn(actual.readFile), writeFile: vi.fn(actual.writeFile) };
+  return { ...actual, readFile: vi.fn(actual.readFile), open: vi.fn(actual.open) };
 });
 
 const TIMEOUT = 60_000;
@@ -78,7 +84,12 @@ describe('the lock of a checkout', { timeout: 30_000 }, () => {
 
   it('fails when its file cannot be written', async () => {
     const full = Object.assign(new Error('no space left'), { code: 'ENOSPC' });
-    vi.mocked(writeFile).mockRejectedValueOnce(full);
+    // The file is there already when the write fails
+    vi.mocked(open).mockImplementationOnce(async (path, flags) => {
+      const handle = await open(path, flags);
+      vi.spyOn(handle, 'writeFile').mockRejectedValue(full);
+      return handle;
+    });
     const change = vi.fn();
 
     await expect(withCheckoutLock(checkout, TIMEOUT, change)).rejects.toThrow('no space left');
@@ -185,7 +196,7 @@ describe('the lock of a checkout', { timeout: 30_000 }, () => {
 
   it.each([
     ['read', readFile],
-    ['made', writeFile],
+    ['made', open],
   ])('is tried again when it cannot be %s for a moment', async (_name, refused) => {
     await leaveLock(deadPid());
     const error = Object.assign(new Error('EPERM'), { code: 'EPERM' });
@@ -193,6 +204,30 @@ describe('the lock of a checkout', { timeout: 30_000 }, () => {
 
     expect(await countTogether(2, TIMEOUT)).toBe(1);
     expect(await readdir(parent)).toEqual([]);
+  });
+
+  it('leaves the lock of another run when its own cannot be created', async () => {
+    await leaveLock(process.pid);
+    vi.mocked(open).mockRejectedValueOnce(Object.assign(new Error('too many'), { code: 'EMFILE' }));
+
+    await expect(withCheckoutLock(checkout, TIMEOUT, vi.fn())).rejects.toThrow('too many');
+
+    expect(existsSync(file)).toBe(true);
+  });
+
+  it.each([
+    ['has taken it over', () => leaveLock(1)],
+    ['has removed it', () => rm(file)],
+  ])('is lost when another run %s', async (_name, takeOver) => {
+    await withCheckoutLock(checkout, TIMEOUT, async () => {
+      expect(hasLostCheckout(checkout)).toBe(false);
+      expect(() => assertCheckoutLock(checkout)).not.toThrow();
+
+      await takeOver();
+
+      expect(hasLostCheckout(checkout)).toBe(true);
+      expect(() => assertCheckoutLock(checkout)).toThrow('was stopped for too long');
+    });
   });
 
   it('is not removed by a run which has lost it', async () => {

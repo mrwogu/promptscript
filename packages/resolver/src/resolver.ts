@@ -116,8 +116,13 @@ import {
   isRegistryCheckout,
   writeRegistryMeta,
 } from './registry-cache.js';
-import { waitForCheckout, withCheckoutLock } from './checkout-lock.js';
-import { replaceFolder } from './checkout-swap.js';
+import {
+  assertCheckoutLock,
+  hasLostCheckout,
+  waitForCheckout,
+  withCheckoutLock,
+} from './checkout-lock.js';
+import { folderIdentity, replaceFolder } from './checkout-swap.js';
 import { hashContent, isInsideCachePath, isRealPathInside } from './reference-hasher.js';
 import { discoverNativeContent } from './auto-discovery.js';
 import { hasGitSegment, isRepositoryTarget, LinkRefusedError } from './repository-files.js';
@@ -678,11 +683,21 @@ function isLockedByOther(cachePath: string, error: unknown): boolean {
  */
 const changeMarker = (cachePath: string): string => join(cachePath, '.git', 'prs-changing');
 
+/**
+ * Whether an import is a `.prs` file at the root. It is there since the clone, and no change of
+ * the folders writes it.
+ */
+const isRootFile = (cachePath: string, path: string): boolean =>
+  path !== '' &&
+  !path.includes('/') &&
+  existsSync(join(cachePath, path.endsWith('.prs') ? path : `${path}.prs`));
+
 const isInFolder = (path: string, folder: string): boolean =>
   folder === '' || `${path}/`.startsWith(`${folder}/`);
 
 /** Whether a file of the folder can be half written. */
 function isBeingChanged(cachePath: string, folder: string): boolean {
+  if (isRootFile(cachePath, folder)) return false;
   let marker: string;
   try {
     marker = readFileSync(changeMarker(cachePath), 'utf-8');
@@ -736,8 +751,11 @@ export class Resolver {
   /** Lazy per-repository Git registries (carry per-entry timeout settings). */
   private readonly gitRegistries = new Map<string, GitRegistry>();
   private readonly registryCache: RegistryCache;
-  /** The folders of each cached copy which have all their files. */
-  private readonly completeFolders = new Map<string, Set<string>>();
+  /** The folders of each cached copy which have all their files, and which copy that was. */
+  private readonly completeFolders = new Map<
+    string,
+    { identity: string | undefined; folders: Set<string> }
+  >();
   /** The cached copies whose Git lock stayed too long, so no import waits for it again. */
   private readonly abandonedLocks = new Set<string>();
   private readonly cacheDir: string;
@@ -822,12 +840,13 @@ export class Resolver {
       await writeRegistryMeta(folder, commit ?? lockEntry?.commit ?? 'unknown');
       if (existsSync(cachePath)) {
         // An import of a file at the root has no folder
-        const used = [...(this.completeFolders.get(cachePath) ?? [])].filter((path) =>
+        const used = [...(this.completeFolders.get(cachePath)?.folders ?? [])].filter((path) =>
           statSync(join(cachePath, path), { throwIfNoEntry: false })?.isDirectory()
         );
         await gitRegistry.copySparsePaths(cachePath, folder, used);
       }
       if (commit) await this.verifyCacheCommit(folder, commit);
+      assertCheckoutLock(cachePath);
     };
     await withCheckoutLock(cachePath, this.lockTimeout(repoUrl), async () => {
       // Another command can have cloned it while this one waited
@@ -860,13 +879,16 @@ export class Resolver {
 
   /** Whether the cached copy has the files an import reads. A folder without Git data does not. */
   private async hasImportedFiles(cachePath: string, folder: string): Promise<boolean> {
-    const complete = this.completeFolders.get(cachePath) ?? new Set<string>();
+    const identity = await folderIdentity(cachePath);
+    const known = this.completeFolders.get(cachePath);
+    // Another command can have replaced the copy with one which has other folders
+    const complete = known && known.identity === identity ? known.folders : new Set<string>();
     if ([...complete].some((parent) => isInFolder(folder, parent))) return true;
     try {
       if (!(await hasFilesOfFolder(cachePath, folder))) return false;
       // After the look, because a change which began during it can have written half of a file
       if (isBeingChanged(cachePath, folder)) return false;
-      this.completeFolders.set(cachePath, complete.add(folder));
+      this.completeFolders.set(cachePath, { identity, folders: complete.add(folder) });
       return true;
     } catch (error) {
       this.logger.debug(`Cannot list the files of ${cachePath}: ${String(error)}`);
@@ -998,7 +1020,8 @@ export class Resolver {
         if (!isMarked && isGitLockError(error)) rmSync(marker, { force: true });
         throw error;
       }
-      if (!isMarked) rmSync(marker, { force: true });
+      // The marker can be the one of a command which has taken over
+      if (!isMarked && !hasLostCheckout(cachePath)) rmSync(marker, { force: true });
     });
   }
 

@@ -299,6 +299,24 @@ describe('the files of a cached copy', () => {
       expect(errors).toContain('does not have all files of skills/b/SKILL.md. Read-only');
     }, 30000);
 
+    it.each([
+      ['standards', false],
+      ['standards.prs', false],
+      ['standards', true],
+    ])('should be read at once from %s at the root (read-only: %s)', async (path, readOnly) => {
+      writeFileSync(join(checkout, 'standards.prs'), BASE);
+      renameSync(served, join(root, 'away'));
+
+      const { errors, output } = await resolveWith(
+        createResolver(undefined, undefined, readOnly),
+        'project.prs',
+        path
+      );
+
+      expect(errors).toBe('');
+      expect(output).toContain('BASE');
+    });
+
     it.each([false, true])(
       'should be read at once from the other folders (read-only: %s)',
       async (readOnly) => {
@@ -342,6 +360,37 @@ describe('the files of a cached copy', () => {
 
     expect(failed.errors).toContain('timed out');
     expect(errors).toBe('');
+    expect(output).toContain('EXTRA-b');
+  });
+
+  it('should not count as complete when another command has taken over', async () => {
+    await cacheCopy('latest', 'skills/a');
+    const add = GitRegistry.prototype.addSparsePaths;
+    vi.spyOn(GitRegistry.prototype, 'addSparsePaths').mockImplementationOnce(async function (
+      this: GitRegistry,
+      ...args
+    ) {
+      await add.apply(this, args);
+      writeFileSync(join(checkout, 'skills/b/sub/extra.txt'), 'HALF');
+      rmSync(lockFile());
+    });
+
+    const { errors, output } = await resolve('skills/b/SKILL.md');
+
+    expect(errors).toBe('');
+    expect(output).toContain('EXTRA-b');
+  });
+
+  it('should be fetched again when another command has replaced the copy without them', async () => {
+    await cacheCopy('latest', 'skills');
+    const before = await resolve('skills');
+    renameSync(checkout, join(root, 'old'));
+    await cacheCopy('latest', 'skills/a');
+
+    const { errors, output } = await resolve('skills');
+
+    expect(errors).toBe('');
+    expect(before.output).toContain('EXTRA-b');
     expect(output).toContain('EXTRA-b');
   });
 

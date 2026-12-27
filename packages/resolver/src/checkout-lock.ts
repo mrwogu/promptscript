@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
-import { mkdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { type FileHandle, mkdir, open, readFile, rm, stat, utimes } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -140,13 +140,22 @@ function watchLock(file: string, timeout: number): () => Promise<LockState> {
 }
 
 async function createExclusive(file: string, text: string): Promise<boolean> {
+  let handle: FileHandle;
   try {
-    await retryRefused(() => writeFile(file, text, { flag: 'wx' }));
-    return true;
+    handle = await retryRefused(() => open(file, 'wx'));
   } catch (error) {
     if (errorCode(error) === 'EEXIST') return false;
     throw error;
   }
+  try {
+    await handle.writeFile(text);
+  } catch (error) {
+    await handle.close();
+    await rm(file, { force: true });
+    throw error;
+  }
+  await handle.close();
+  return true;
 }
 
 /**
@@ -177,13 +186,39 @@ async function removeDeadLock(file: string, state: string): Promise<void> {
 /** The locks of this process, by file. */
 const held = new Map<string, string>();
 
+/** Whether another run has removed or replaced a lock of this process. */
+function isLost(file: string): boolean {
+  try {
+    return readFileSync(file, 'utf-8') !== held.get(file);
+  } catch (error) {
+    return errorCode(error) === 'ENOENT';
+  }
+}
+
+/**
+ * Whether another run has taken over a checkout which this process has locked. It does when this
+ * process was stopped for longer than the timeout.
+ */
+export function hasLostCheckout(checkout: string): boolean {
+  return isLost(lockFileOf(checkout));
+}
+
+/** Call it before a new copy takes the place of the checkout. */
+export function assertCheckoutLock(checkout: string): void {
+  if (!hasLostCheckout(checkout)) return;
+  throw new Error(
+    'Another command has taken over the cached repository, because this one was stopped for too ' +
+      `long: ${checkout}. Try again.`
+  );
+}
+
 /** Remove the lock file, but not the one of a run which took it over. */
 function release(file: string): void {
-  const text = held.get(file);
+  const isOwn = !isLost(file);
   held.delete(file);
   if (held.size === 0) stopListening();
   try {
-    if (readFileSync(file, 'utf-8') === text) rmSync(file);
+    if (isOwn) rmSync(file);
   } catch {
     // Someone deleted it
   }

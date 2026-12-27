@@ -21,7 +21,7 @@ import { listRegistryFolder, registryPathExists, type Registry } from './registr
 import { buildGitEnvironment } from './git-environment.js';
 import { getGitCommand } from './git-executable.js';
 import { NULL_DEVICE, verifyGitRepositoryCheckout } from './vendor-manifest.js';
-import { withCheckoutLock } from './checkout-lock.js';
+import { assertCheckoutLock, withCheckoutLock } from './checkout-lock.js';
 import {
   FolderInUseError,
   readReplaceable,
@@ -1121,6 +1121,7 @@ export class GitRegistry implements Registry {
           const commitHash = commit ?? (await this.getCurrentCommit(folder));
           await this.cacheManager.set(this.url, ref, commitHash, folder);
           if (commit !== undefined) await verify(folder, commit);
+          assertCheckoutLock(cachePath);
         },
         isUsable
       );

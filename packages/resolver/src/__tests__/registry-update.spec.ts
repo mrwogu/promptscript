@@ -182,6 +182,24 @@ describe('the update of an expired registry', { timeout: 30_000 }, () => {
     expect(update).toHaveBeenCalledTimes(1);
   });
 
+  it('does not replace the copy of a run which has taken over its lock', async () => {
+    await publish('new');
+    const registry = createRegistry();
+    const target = internals(registry);
+    const clone = target.clone.bind(registry);
+    const lock = join(cacheDir, `${LOCK_PREFIX}${folderKey(checkout)}`);
+    vi.spyOn(target, 'fetchCommit').mockRejectedValue(new Error('no update'));
+    vi.spyOn(target, 'clone').mockImplementation(async (...args: unknown[]) => {
+      await (clone as (...args: unknown[]) => Promise<void>)(...args);
+      await fs.writeFile(lock, 'other');
+    });
+
+    await expect(registry.fetch('one')).rejects.toThrow('was stopped for too long');
+
+    expect(await fs.readFile(join(checkout, 'one.prs'), 'utf-8')).toBe('old');
+    expect(await fs.readFile(lock, 'utf-8')).toBe('other');
+  });
+
   it('goes on after a run which was killed before its swap', async () => {
     await publish('new');
     const key = folderKey(checkout);
