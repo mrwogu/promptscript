@@ -3781,6 +3781,9 @@ export interface OmittedManagedDirectory {
 export const ONLY_FOR_FIELD = "onlyFor";
 
 // @public
+export const ONLY_FOR_FRONTMATTER_KEY = "only-for";
+
+// @public
 export function onlyForTargets(entry: Value | undefined): string[] | undefined;
 
 // @internal

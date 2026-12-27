@@ -112,6 +112,7 @@ frontmatter has the `.prs` value, and the rest of the frontmatter stays as it is
 | `compatibility`          | `compatibility`            |
 | `metadata`               | `metadata`                 |
 | `inputs`, `outputs`      | `inputs`, `outputs`        |
+| `onlyFor`                | `only-for`                 |
 
 - When both files have the field with different values, one warning names the file and the line of
   both. It is about the value which is used. To use the value of `SKILL.md`, remove the field from
@@ -131,6 +132,8 @@ frontmatter has the `.prs` value, and the rest of the frontmatter stays as it is
   the frontmatter, because their paths are relative to the `.prs` file.
 - When an imported `SKILL.md` has the skill too, your own `SKILL.md` replaces its frontmatter. Only
   what `.prs` files write is used next to the one of your file.
+- `only-for` is never written to an output. When your own `SKILL.md` replaces an imported one and has no
+  `only-for`, the list of the imported file stays.
 - A blank text does not count as a value, and a blank name in `allowedTools` is left out.
 - The tools of an inline `@use` are added to the ones of `SKILL.md`, see
   [Skill Composition](../guides/skill-composition.md).
@@ -256,7 +259,7 @@ builds:
 ```
 
 To keep this next to the skill, write [`onlyFor`](../reference/language.md#entries-for-some-targets) in its
-entry in `@skills`.
+entry in `@skills`, or `only-for` in the frontmatter of its `SKILL.md`.
 
 ## Import Skills
 

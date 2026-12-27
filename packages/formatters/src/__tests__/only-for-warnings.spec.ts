@@ -1,4 +1,4 @@
-import { createOutputPlan, type Program } from '@promptscript/core';
+import { createOutputPlan, type Program, type SharedFileRank } from '@promptscript/core';
 import { describe, expect, it } from 'vitest';
 import { formatProgram } from '../formatter-adapter.js';
 import { getOnlyForFileWarnings, type FormattedTarget } from '../only-for-warnings.js';
@@ -28,11 +28,17 @@ function program(onlyFor: string[]): Program {
 }
 
 /** A target which writes all guards into one file, or into a file per guard in a folder. */
-function target(name: string, path: string, fails = false): FormattedTarget {
+function target(
+  name: string,
+  path: string,
+  fails = false,
+  sharedFileRank?: SharedFileRank
+): FormattedTarget {
   const formatter: Formatter = {
     name,
     outputPath: path,
     description: name,
+    ...(sharedFileRank ? { sharedFileRank } : {}),
     defaultConvention: 'markdown',
     format: (ast) => {
       const content = ast.blocks[0]?.content;
@@ -58,6 +64,7 @@ function messages(onlyFor: string[], targets: FormattedTarget[]): string[] {
     targets.map(({ formatter }) => ({
       owner: formatter.name,
       role: 'primary' as const,
+      rank: formatter.sharedFileRank,
       output: formatProgram(formatter, input),
     }))
   );
@@ -76,6 +83,13 @@ describe('getOnlyForFileWarnings', () => {
     expect(messages(['b'], [a, b])).toEqual([
       `@guards "g" is not for 'a', but 'a' reads 'SHARED.md' too, which 'b' writes with the entry.`,
     ]);
+  });
+
+  it('names the target whose file is used when a cut file comes last', () => {
+    const cut = target('cut', 'SHARED.md', false, 4);
+
+    expect(messages(['cut'], [a, cut])).toEqual([expect.stringContaining(`but 'a' writes`)]);
+    expect(messages(['a'], [a, cut])).toEqual([expect.stringContaining(`which 'a' writes with`)]);
   });
 
   it('warns about a file which only the named target writes in a shared folder', () => {

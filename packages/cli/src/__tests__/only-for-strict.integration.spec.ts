@@ -67,6 +67,23 @@ describe('onlyFor with the config', () => {
     expect(await validate({})).toBe(1);
   });
 
+  it('stops a guard which an extended config requires', async () => {
+    await project(
+      ['claude', 'cursor'],
+      '@guards { g: { applyTo: ["a/**"] content: "G." onlyFor: ["claude"] } }',
+      'extends: ./company.yaml\n'
+    );
+    await write(
+      'company.yaml',
+      `id: company\nsyntax: '1.8.0'\ntargets: [claude]\nvalidation:\n  requiredGuards: [g]\n`
+    );
+
+    expect(await compile()).toBe(1);
+    expect(await validate({})).toBe(1);
+    // The rule is about the configured targets, not about the one of this run
+    expect(await compile({ target: 'claude' })).toBe(1);
+  });
+
   it('limits a skill which only has a SKILL.md', async () => {
     await project(['claude', 'codex'], '@skills { found: { onlyFor: ["codex"] } }');
     await write(
@@ -77,5 +94,103 @@ describe('onlyFor with the config', () => {
     expect(await compile({ strict: true })).toBeUndefined();
     expect(await read('.agents/skills/found/SKILL.md')).toContain('Found text.');
     expect(existsSync('.claude/skills/found/SKILL.md')).toBe(false);
+  });
+});
+
+describe('a skill of a registry with a sealed onlyFor', () => {
+  it.each([
+    ['another list', 'only-for: [claude]\n', 1],
+    ['no list', '', undefined],
+    ['the same name', 'only-for: codex\n', undefined],
+  ])('and an own SKILL.md with %s', async (_name, fields, code) => {
+    await project(['claude', 'codex'], '@use @co/base', 'registry:\n  path: ./registry\n');
+    await write(
+      'registry/@co/base.prs',
+      '@meta { id: "@co/base" syntax: "1.8.0" }\n' +
+        '@skills { found: { description: "F" onlyFor: ["codex"] sealed: ["onlyFor"] } }\n'
+    );
+    await write(
+      '.promptscript/skills/found/SKILL.md',
+      `---\nname: found\ndescription: F\n${fields}---\n\nOwn text.\n`
+    );
+
+    expect(await compile()).toBe(code);
+    expect(existsSync('.claude/skills/found/SKILL.md')).toBe(false);
+    expect(existsSync('.agents/skills/found/SKILL.md')).toBe(code === undefined);
+  });
+});
+
+describe('only-for in the frontmatter of a found file', () => {
+  const BASE = '.promptscript';
+  const found = (fields: string, body = 'Found text.'): string =>
+    `---\nname: found\ndescription: Found\n${fields}---\n\n${body}\n`;
+  const CLAUDE = '.claude/skills/found/SKILL.md';
+  const CODEX = '.agents/skills/found/SKILL.md';
+
+  it.each([
+    ['a flow list', 'only-for: [claude]\n'],
+    ['a block list', 'only-for:\n  - claude\n'],
+    ['a comment in a block list', 'only-for:\n# why\n  - claude\nlicense: MIT\n'],
+    ['a block list in the first column', 'only-for:\n- claude\nlicense: MIT\n'],
+    ['one name', 'license: MIT\nonly-for: claude\n'],
+  ])('limits a skill with %s and does not write the field', async (_name, fields) => {
+    await project(['claude', 'codex'], '');
+    await write(`${BASE}/skills/found/SKILL.md`, found(fields));
+
+    expect(await compile({ strict: true })).toBeUndefined();
+    const written = await read(CLAUDE);
+    expect(written).toContain('Found text.');
+    expect(written).not.toMatch(/only-for|onlyFor|- claude|# why/);
+    expect(written.includes('license: MIT')).toBe(fields.includes('MIT'));
+    expect(existsSync(CODEX)).toBe(false);
+  });
+
+  it('limits an agent and a command', async () => {
+    await project(['claude', 'opencode'], '');
+    for (const folder of ['agents', 'commands']) {
+      await write(`${BASE}/${folder}/found.md`, found('only-for: [claude]\n'));
+    }
+
+    expect(await compile({ strict: true })).toBeUndefined();
+    for (const folder of ['agents', 'commands']) {
+      expect(await read(`.claude/${folder}/found.md`)).toContain('Found text.');
+      expect(await read(`.claude/${folder}/found.md`)).not.toContain('only-for');
+      expect(existsSync(`.opencode/${folder}/found.md`)).toBe(false);
+    }
+  });
+
+  it('uses the list of the .prs file when both have one', async () => {
+    await project(['claude', 'codex'], '@skills { found: { onlyFor: ["codex"] } }');
+    await write(`${BASE}/skills/found/SKILL.md`, found('only-for: [claude]\n'));
+
+    expect(await compile()).toBeUndefined();
+    expect(existsSync(CLAUDE)).toBe(false);
+    expect(await read(CODEX)).not.toContain('only-for');
+  });
+
+  it.each([
+    ['keeps the list of a shared skill when the own file has none', '', CLAUDE, CODEX],
+    ['takes the list of the own file', 'only-for: [codex]\n', CODEX, CLAUDE],
+  ])('%s', async (_name, fields, has, hasNot) => {
+    await project(['claude', 'codex'], '@use ./shared/found/SKILL.md');
+    await write(`${BASE}/shared/found/SKILL.md`, found('only-for: [claude]\n', 'Shared text.'));
+    await write(`${BASE}/skills/found/SKILL.md`, found(fields));
+
+    expect(await compile()).toBeUndefined();
+    expect(await read(has)).toContain('Found text.');
+    expect(existsSync(hasNot)).toBe(false);
+  });
+
+  it.each([
+    ['a field without a name', 'only-for:\n'],
+    ['a wrong name', 'only-for: [cluade]\n'],
+    ['a number', 'only-for: 5\n'],
+  ])('fails for %s instead of writing it for every target', async (_name, fields) => {
+    for (const path of ['skills/found/SKILL.md', 'agents/found.md', 'commands/found.md']) {
+      await project(['claude', 'codex'], '');
+      await write(`${BASE}/${path}`, found(fields));
+
+      expect(await compile()).toBe(1);
+    }
   });
 });

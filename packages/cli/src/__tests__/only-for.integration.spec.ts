@@ -331,6 +331,14 @@ describe('a file which several targets use', () => {
     ]);
   });
 
+  it('names the owner of the file by its rank, not the last target', async () => {
+    const project = `@identity { """You.""" }\n@shortcuts { "/c": { description: "Command text" content: "Do." onlyFor: ["codex"] } }`;
+    const result = await compile({ 'project.prs': project }, { targets: ['factory', 'codex'] });
+
+    expect(result.files.get('AGENTS.md')).not.toContain('Command text');
+    expect(shared(result)).toEqual([expect.stringContaining(`but 'factory' writes 'AGENTS.md'`)]);
+  });
+
   it.each([
     ['all targets of the file are named', '["codex", "amp"]', ['codex', 'amp']],
     ['the targets use other files', '["codex"]', ['codex', 'claude']],

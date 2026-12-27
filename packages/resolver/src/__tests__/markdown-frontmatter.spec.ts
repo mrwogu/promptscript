@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   agentPropsFromFrontmatter,
   commandPropsFromFrontmatter,
+  readTargetList,
   readToolsField,
 } from '../markdown-frontmatter.js';
 import { parseMarkdownFrontmatter } from '../skills.js';
@@ -27,6 +28,31 @@ describe('readToolsField', () => {
     expect(() => readToolsField(42, 'tools', FILE)).toThrow(
       /tools must be a list of tool names or a comma separated string, found 42/
     );
+  });
+});
+
+describe('readTargetList', () => {
+  it.each([
+    ['no field', {}, undefined],
+    ['an empty field', { 'only-for': null }, []],
+    ['one name', { 'only-for': ' claude ' }, ['claude']],
+    ['names with commas', { 'only-for': 'claude, cursor' }, ['claude', 'cursor']],
+    ['a list', { 'only-for': ['claude', ''] }, ['claude']],
+  ])('should read %s', (_name, fields, expected) => {
+    expect(readTargetList(fields, FILE)).toEqual(expected);
+  });
+
+  it.each([[5], [['claude', 5]], [{ claude: true }]])('should fail on %j', (value) => {
+    expect(() => readTargetList({ 'only-for': value }, FILE)).toThrow(
+      /only-for must be a target name or a list of target names/
+    );
+  });
+
+  it('should give the list to agents and commands', () => {
+    const fields = { description: 'x', 'only-for': 'claude' };
+
+    expect(agentPropsFromFrontmatter(fields, FILE)).toHaveProperty('onlyFor', ['claude']);
+    expect(commandPropsFromFrontmatter(fields, FILE)).toHaveProperty('onlyFor', ['claude']);
   });
 });
 

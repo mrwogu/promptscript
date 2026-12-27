@@ -403,6 +403,7 @@ function addParsedSkillMetadata(
   if (parsed.allowedTools !== undefined) {
     skillProps['allowedTools'] = parsed.allowedTools as unknown as Value;
   }
+  if (parsed.onlyFor !== undefined) skillProps['onlyFor'] = parsed.onlyFor;
   if (parsed.rawFrontmatter !== undefined) {
     skillProps['__rawFrontmatter'] = parsed.rawFrontmatter;
   }

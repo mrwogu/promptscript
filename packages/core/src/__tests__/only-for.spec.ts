@@ -105,4 +105,14 @@ describe('onlyFor lists', () => {
       'b',
     ]);
   });
+
+  it('removes the field from the frontmatter of a file, and nothing else', () => {
+    const frontmatter =
+      'name: a\n"only-for":\n# why\n- claude\n- cursor\nnotes: |\n  only-for: text\ntools:\n- Read';
+    const input = program('skills', { a: { onlyFor: ['claude'], __rawFrontmatter: frontmatter } });
+
+    const text = JSON.stringify(programForTarget(input, 'claude'));
+
+    expect(text).toContain(JSON.stringify('name: a\nnotes: |\n  only-for: text\ntools:\n- Read'));
+  });
 });

@@ -2030,6 +2030,9 @@ syntax `1.8.0`. An older compiler ignores the field and writes the entry for eve
 `onlyFor` works on the entries of `@guards`, `@skills`, `@agents`, `@shortcuts`, `@commands`,
 `@mcpServers` and `@hooks`. It is not a way to hide something: the text stays in your source files.
 
+In a `SKILL.md`, agent or command file the field is `only-for` in the frontmatter. A `.prs` file wins over
+it, and it is never written to an output. A file has no `syntax`, so the version of the project counts.
+
 **Several layers.** Lists are not joined. The strongest layer which writes `onlyFor` decides, also when
 another layer writes the other fields. This is the same for `@inherit`, `@use` and `@extend`. To give an
 entry to more targets, or to all targets again, write the full list in the child. When an import limits

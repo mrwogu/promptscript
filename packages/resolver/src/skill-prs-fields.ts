@@ -22,6 +22,7 @@ export const PRS_FIELDS: ReadonlyMap<string, string> = new Map([
   ['license', 'license'],
   ['compatibility', 'compatibility'],
   ['metadata', 'metadata'],
+  ['onlyFor', 'only-for'],
 ]);
 
 const SKILL_KEYS: ReadonlyMap<string, string> = new Map(
@@ -104,6 +105,7 @@ function comparable(yamlKey: string, value: unknown): string {
     const names = new Set(skillTools(value as Value));
     return JSON.stringify([...names].sort((first, second) => first.localeCompare(second)));
   }
+  if (yamlKey === 'only-for') return JSON.stringify([value].flat());
   if (isRecord(value)) {
     const entries = Object.entries(value).map(([key, item]) => [key, comparable('', item)]);
     entries.sort(([first], [second]) => first!.localeCompare(second!));

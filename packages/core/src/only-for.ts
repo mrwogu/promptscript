@@ -160,6 +160,32 @@ function isEmptyBlock({ content }: Block): boolean {
   return !text && !content.listItems?.length && !content.inlineUses?.length;
 }
 
+/** The name of the list in the frontmatter of a skill, agent or command file. */
+export const ONLY_FOR_FRONTMATTER_KEY = 'only-for';
+
+/** Frontmatter without its `only-for` field, which no target knows. */
+function withoutListLines(frontmatter: string): string {
+  let isInList = false;
+  return frontmatter
+    .split('\n')
+    .filter((line) => {
+      if (/^["']?only-for["']?\s*:/.test(line)) isInList = true;
+      // The items of a list and a comment between them can start in the first column
+      else if (/^[^\s\-\]#]/.test(line)) isInList = false;
+      return !isInList;
+    })
+    .join('\n');
+}
+
+/** The entry as its target gets it, also without the list in the frontmatter of its file. */
+function plainEntry(entry: Value): Value {
+  const plain = withoutList(entry);
+  const fields = limitedEntryFields(plain);
+  const frontmatter = fields?.['__rawFrontmatter'];
+  if (typeof frontmatter !== 'string') return plain;
+  return withFields(plain, { ...fields, __rawFrontmatter: withoutListLines(frontmatter) });
+}
+
 function blockForTarget(block: Block, target: string): Block[] {
   const entries = entriesOf(block);
   const isLimited = entries.some(([, entry]) => onlyForTargets(entry) !== undefined);
@@ -171,7 +197,7 @@ function blockForTarget(block: Block, target: string): Block[] {
   const kept = entries
     .filter(([name]) => !leftOut.has(name))
     .map(([name, entry]): [string, Value] => {
-      const plain = withoutList(entry);
+      const plain = plainEntry(entry);
       return [name, block.name === 'guards' ? withoutLeftOutRequires(plain, leftOut) : plain];
     });
   const result = withEntries(block, kept);

@@ -206,7 +206,7 @@ targets:
 (`team.reviewer`) or the native name (`team-reviewer`).
 
 To keep this next to the agent, write [`onlyFor`](../reference/language.md#entries-for-some-targets) in its
-definition.
+definition, or `only-for` in the frontmatter of its file.
 
 ## Field Support Matrix
 
@@ -418,6 +418,8 @@ Review the module.
   are not valid YAML still load one `key: value` per line, with a warning.
   When such a file also has a block list or a folded value, the build fails
   with the YAML error.
+- `only-for` in an agent or command file names the targets which get it, see
+  [Entries for Some Targets](../reference/language.md#entries-for-some-targets).
 - Command frontmatter is not copied into the command body. `description` and
   `argument-hint` reach Claude Code and Factory commands, and `allowed-tools`
   and `model` reach Claude Code commands.

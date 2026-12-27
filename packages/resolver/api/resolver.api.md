@@ -570,6 +570,8 @@ export interface ParsedSkillMd {
     // (undocumented)
     name?: string;
     // (undocumented)
+    onlyFor?: string[];
+    // (undocumented)
     outputs?: Record<string, SkillContractField>;
     // (undocumented)
     params?: ParamDefinition[];
