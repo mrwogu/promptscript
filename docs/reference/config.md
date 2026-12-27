@@ -1446,7 +1446,8 @@ and so is a file of yours there which a new resource has the name of. A differen
 not make a file yours: it needs no `--force`. In a project that keeps the manifest, a file without a
 marker that was not listed before keeps its line endings and stays unlisted. A file with a marker,
 like a marked `SKILL.md`, is rewritten with LF and listed. Without the manifest, a resource next to
-its `SKILL.md` is rewritten with LF too. A stale file with CRLF line endings is kept with a warning.
+its `SKILL.md` is rewritten with LF too. A stale file with CRLF line endings is removed like an
+unchanged file.
 
 The kept copy with a warning applies to `markers: none` only. With `static` or
 `timestamp` markers the copy carries a marker: the marked copy goes with its

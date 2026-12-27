@@ -326,7 +326,7 @@ describe.each(['none', 'static'] as const)('a skill with markers %s', (mode) => 
     await expectSettled();
   });
 
-  it('keeps a removed skill with a warning after a checkout with CRLF', async () => {
+  it('removes a removed skill without a warning after a checkout with CRLF', async () => {
     await start(mode, ['claude']);
     const files = [`${CLAUDE}/SKILL.md`, `${CLAUDE}/references/r.md`];
     for (const path of files) await write(path, (await read(path)).replaceAll('\n', '\r\n'));
@@ -334,8 +334,8 @@ describe.each(['none', 'static'] as const)('a skill with markers %s', (mode) => 
 
     await compile();
 
-    for (const path of files) expect(existsSync(path), path).toBe(true);
+    for (const path of files) expect(existsSync(path), path).toBe(false);
     const output = [...vi.mocked(console.warn).mock.calls, ...vi.mocked(console.log).mock.calls];
-    expect(output.join('\n')).toContain('Kept stale generated file');
+    expect(output.join('\n')).not.toContain('Kept stale generated file');
   });
 });
