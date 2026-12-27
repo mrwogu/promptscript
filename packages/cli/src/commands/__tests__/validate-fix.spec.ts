@@ -224,16 +224,20 @@ describe('discoverPrsFiles', () => {
 describe('validateCommand --fix', () => {
   let tmpDir: string;
   let origCwd: string;
+  let origExitCode: typeof process.exitCode;
 
   beforeEach(() => {
     tmpDir = mkdtempSync(join(tmpdir(), 'prs-fix-'));
     origCwd = process.cwd();
     process.chdir(tmpDir);
+    origExitCode = process.exitCode;
+    process.exitCode = undefined;
     vi.spyOn(console, 'log').mockImplementation(() => {});
   });
 
   afterEach(() => {
     process.chdir(origCwd);
+    process.exitCode = origExitCode;
     rmSync(tmpDir, { recursive: true, force: true });
     vi.restoreAllMocks();
   });
@@ -241,27 +245,23 @@ describe('validateCommand --fix', () => {
   it('should reject --fix with --format json', async () => {
     const logSpy = vi.spyOn(console, 'log');
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    process.exitCode = undefined;
 
     await validateCommand({ fix: true, format: 'json' });
 
     expect(logSpy).not.toHaveBeenCalled();
     expect(errorSpy.mock.calls.join(' ')).toContain('--fix cannot be combined with --format json');
     expect(process.exitCode).toBe(1);
-    process.exitCode = undefined;
   });
 
   it('should reject an unknown --format before anything runs', async () => {
     const logSpy = vi.spyOn(console, 'log');
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    process.exitCode = undefined;
 
     await validateCommand({ format: 'xml' });
 
     expect(logSpy).not.toHaveBeenCalled();
     expect(errorSpy.mock.calls.join(' ')).toContain('Invalid output format: xml');
     expect(process.exitCode).toBe(1);
-    process.exitCode = undefined;
   });
 
   it('should fix syntax version when blocks require higher version', async () => {
@@ -696,6 +696,7 @@ describe('validateCommand --fix', () => {
     expect(output).toContain('declare syntax "1.7.0"');
     expect(output).not.toContain('No syntax version fixes needed.');
   });
+
   it('should report a broken config without a stack trace and write nothing', async () => {
     // Arrange
     const dir = join(tmpDir, '.promptscript');
@@ -710,7 +711,9 @@ describe('validateCommand --fix', () => {
 
     // Assert
     expect(process.exitCode).toBe(1);
-    expect(errors.mock.calls.join('\n')).toContain('Failed to parse promptscript.yaml');
+    const output = errors.mock.calls.join('\n');
+    expect(output).toContain('Failed to parse promptscript.yaml');
+    expect(output).not.toMatch(/^\s*at /m);
     expect(readFileSync(join(dir, 'main.prs'), 'utf-8')).toBe(source);
   });
 });
