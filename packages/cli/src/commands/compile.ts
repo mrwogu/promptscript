@@ -702,6 +702,7 @@ async function applyManifest(options: ManifestSyncOptions): Promise<ManifestSync
   const removedPaths = new Set(removal.removed);
   const kept = [
     ...stale.edited,
+    ...(stale.goneSkillFiles ?? []),
     ...stale.unchanged.filter((path) => !removedPaths.has(resolve(outputRoot, path))),
   ];
   // A file the user chose to keep is theirs, so it never goes into the manifest.

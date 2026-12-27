@@ -747,6 +747,8 @@ export interface StaleManifestFiles {
   edited: string[];
   /** Folders of the skills in `edited` which are kept whole, with a slash at the end */
   skillFolders?: string[];
+  /** Records of a skill.md which is gone from `skillFolders`: they stay in the manifest */
+  goneSkillFiles?: string[];
   /** Files of skill copies kept because the file they were generated from is gone */
   orphaned?: string[];
 }
@@ -800,6 +802,12 @@ export async function findStaleManifestFiles(
     stale.edited.some((path) => path.startsWith(folder))
   );
   if (skillFolders.length > 0) stale.skillFolders = skillFolders;
+  // Without this record the next run does not know that the folder is one of a skill
+  const gone = paths.filter(
+    (path, index) =>
+      hashes[index] === undefined && hasSkillFileName(path) && skillFolders.includes(folderOf(path))
+  );
+  if (gone.length > 0) stale.goneSkillFiles = gone;
   const orphaned = sources
     ? await findLeftOrphanFiles(manifest, sources, outputRoot, plannedPaths, scope)
     : [];

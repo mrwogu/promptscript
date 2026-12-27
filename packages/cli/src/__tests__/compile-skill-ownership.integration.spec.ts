@@ -243,10 +243,20 @@ describe('a skill source moved over its copy', () => {
     await moveSource(directory);
     const before = await kept(directory);
 
-    await compile();
+    // On a case-sensitive disk the skill.md of gemini is gone after the move
+    for (const run of [1, 2, 3]) {
+      await compile();
+      expect(await kept(directory), `compile ${run}`).toBe(before);
+      expect(await read(`${directory}/data/same.txt`), `compile ${run}`).toBe('Same.');
+    }
 
+    await rename(directory, 'aside');
+    await compile();
+    expect(await read('.promptscript-generated.json')).not.toContain(directory);
+    await rename('aside', directory);
+    expect(await compile({ check: true })).toBeUndefined();
+    await compile();
     expect(await kept(directory)).toBe(before);
-    expect(await read(`${directory}/data/same.txt`)).toBe('Same.');
   });
 
   it.each(['.claude', '.claude/skills', '.claude/commands'])(
