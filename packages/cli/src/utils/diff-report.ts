@@ -23,7 +23,7 @@ import {
   createOwnershipCheck,
   type GeneratedManifest,
   type ManifestScope,
-  recordedElsewhere,
+  foreignFiles,
   withoutReplacedSources,
   type ReadSources,
 } from './generated-manifest.js';
@@ -595,7 +595,7 @@ export async function buildCompilationDiff(
       dryRun: true,
       omittedDirectories: options.omittedDirectories,
       recorded: manifest?.files,
-      recordedElsewhere: recordedElsewhere(manifest, options.scope ?? {}),
+      ...foreignFiles(manifest, options.scope ?? {}),
       header: options.header,
     });
     for (const removedPath of cleanup.removed) {

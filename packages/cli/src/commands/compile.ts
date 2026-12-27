@@ -58,7 +58,7 @@ import {
   findStaleManifestFiles,
   GENERATED_MANIFEST_FILE,
   readRecords,
-  recordedElsewhere,
+  foreignFiles,
   renderGeneratedManifest,
   type GeneratedManifest,
   type ManifestScope,
@@ -499,6 +499,7 @@ async function openManifest(
     ...(build !== undefined ? { build } : {}),
     ...(selectedTarget !== undefined ? { targets: new Set([selectedTarget]) } : {}),
     project,
+    builds: Object.keys(config.builds ?? {}),
   };
   // An existing manifest proves ownership even when this run does not write one,
   // for example right after markers change from none.
@@ -1722,16 +1723,17 @@ async function compileCommandWithResult(
       }
     } else {
       const plannedOutputMap = new Map(finalized.outputs);
+      // Read again, another config or build can have ended since this run started
+      const foreign = foreignFiles(
+        await readRecords(effectiveOptions.output, effectiveOutputs, scope),
+        scope
+      );
       const cleanupResult = await cleanupManagedOutputs(plannedOutputMap, {
         outputRoot: effectiveOptions.output,
         dryRun: effectiveOptions.dryRun,
         omittedDirectories: result.outputPlan?.omittedManagedDirectories,
         recorded: previousManifest?.files,
-        // Read again, another config or build can have ended since this run started
-        recordedElsewhere: recordedElsewhere(
-          await readRecords(effectiveOptions.output, effectiveOutputs, scope),
-          scope
-        ),
+        ...foreign,
         header: config.output?.header,
       });
       drift.push(...cleanupResult.removed, ...(cleanupResult.rewritten ?? []));
@@ -1742,13 +1744,11 @@ async function compileCommandWithResult(
           ConsoleOutput.muted(`Removed obsolete generated file: ${removedPath}`);
         }
       }
-      // The manifest sync below warns about the files which it lists
-      const unlisted = (cleanupResult.edited ?? []).filter(
-        (path) =>
-          !previousManifest?.files[
-            relative(resolve(effectiveOptions.output), path).replaceAll('\\', '/')
-          ]
-      );
+      // The manifest sync below warns about the files which it lists for this config and build
+      const unlisted = (cleanupResult.edited ?? []).filter((path) => {
+        const key = relative(resolve(effectiveOptions.output), path).replaceAll('\\', '/');
+        return !previousManifest?.files[key] || foreign.recordedGone[key] !== undefined;
+      });
       for (const editedPath of unlisted) {
         ConsoleOutput.warning(
           `Kept ${editedPath}: it was edited after PromptScript wrote it. ` +

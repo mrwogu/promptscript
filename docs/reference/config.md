@@ -1334,6 +1334,9 @@ needs `--force`.
 - **A file which two builds or two configs write.** It has one entry, of the one which wrote its
   current content first. When that one no longer generates the file, its compile removes it. Then
   compile the others too, they write it again.
+- **A deleted build or config.** The next compile of the same target removes its unchanged files in
+  `.codex/agents`, `.gemini/commands`, `.factory/rules` and the folder of a prompt bundle, and
+  `.codex/config.toml`. Its files in other folders stay, delete them by hand.
 - **Several output directories.** Each one has its own manifest.
 - **Merge conflicts.** The file has one line per generated file, sorted by path, and no timestamps.
   Take one side, the same one for the generated files, then run `prs compile`. While the manifest

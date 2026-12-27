@@ -427,6 +427,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       ...(options.build ? { build: options.build } : {}),
       ...(options.target ? { targets: new Set([options.target]) } : {}),
       project,
+      builds: Object.keys(config.builds ?? {}),
     };
     const manifest = await readRecords(outputRoot, outputs, scope);
     const stale = await findStaleManifestFiles(

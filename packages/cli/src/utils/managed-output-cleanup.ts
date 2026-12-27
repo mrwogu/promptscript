@@ -269,6 +269,8 @@ export interface ManagedOutputCleanupOptions {
   recorded?: Readonly<Record<string, { sha256: string }>>;
   /** Files of another config, build or target in the same directory, by the manifest. They stay. */
   recordedElsewhere?: readonly string[];
+  /** Hashes of files whose config or build is gone, by path. An edited one stays. */
+  recordedGone?: Readonly<Record<string, string>>;
   /** The configured header, which older versions also wrote into JSON hook files */
   header?: string;
 }
@@ -304,7 +306,7 @@ export async function cleanupManagedOutputs(
   ]);
   const managedFiles = collectManagedFiles(outputs, outputRoot);
   const desiredFiles = collectDesiredFiles(outputs, outputRoot);
-  for (const path of options.recordedElsewhere ?? []) desiredFiles.add(resolve(outputRoot, path));
+  addForeignFiles(desiredFiles, options.recordedElsewhere ?? [], outputRoot);
   const removed: string[] = [];
   const rewritten: string[] = [];
   const removedDirectories: string[] = [];
@@ -325,6 +327,16 @@ export async function cleanupManagedOutputs(
     edited.push(file);
     desiredFiles.add(file);
   }
+
+  const editedGone = (await findEditedGoneFiles(options.recordedGone ?? {}, outputRoot)).filter(
+    (file) => !desiredFiles.has(file)
+  );
+  edited.push(
+    ...editedGone.filter((file) =>
+      managedDirectories.some((directory) => isWithin(directory, file))
+    )
+  );
+  addForeignFiles(desiredFiles, editedGone, outputRoot);
 
   // An index under a custom name is not found by the walk below, which knows `index.json` only.
   await Promise.all(
@@ -679,6 +691,30 @@ async function findEditedCodexConfigs(
     if (await isEditedCodexConfig(file, listed?.sha256)) edited.push(file);
   }
   return edited;
+}
+
+/** Files which this run does not write and which stay all the same. */
+function addForeignFiles(
+  desiredFiles: Set<string>,
+  paths: readonly string[],
+  outputRoot: string
+): void {
+  for (const path of paths) desiredFiles.add(resolve(outputRoot, path));
+}
+
+/** The files of a gone config or build which were changed since they were generated. */
+async function findEditedGoneFiles(
+  recorded: Readonly<Record<string, string>>,
+  outputRoot: string
+): Promise<string[]> {
+  const files = await Promise.all(
+    Object.entries(recorded).map(async ([path, sha256]) => {
+      const file = resolve(outputRoot, path);
+      if (!(await safeLstat(file))?.isFile()) return [];
+      return hasHash(await readFile(file), sha256) ? [] : [file];
+    })
+  );
+  return files.flat();
 }
 
 /** Whether content has that hash, also after a checkout with CRLF. */

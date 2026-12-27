@@ -522,5 +522,7 @@ also named when a server has `args`, because 1.29.1 did not write them. Run `prs
 you upgrade, before you edit your sources. If it still stops, check the named files and run
 `prs compile --force` once.
 
+With several configs in one folder, compile every config once after the update.
+
 To keep the old behavior, set `output.manifest: false`. With `output.markers: none` compile keeps the
 manifest anyway.

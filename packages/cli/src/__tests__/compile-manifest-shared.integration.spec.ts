@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { rename, rm, symlink } from 'node:fs/promises';
 import { diffCommand } from '../commands/diff.js';
-import { compile, enterDirectory, useCompileHooks, write } from './skill-compile-harness.js';
+import { compile, enterDirectory, read, useCompileHooks, write } from './skill-compile-harness.js';
 
 useCompileHooks();
 
@@ -26,16 +26,18 @@ async function createProject(target: string, a: string, b: string): Promise<void
   await write('.promptscript/b.prs', source(b));
 }
 
+const CODEX = 'codex:\n      version: full';
+
 const SHARED = [
   {
     file: '.codex/agents/agent-a.toml',
-    target: 'codex:\n      version: full',
+    target: CODEX,
     a: agent('a'),
     b: agent('b'),
   },
   {
     file: '.codex/config.toml',
-    target: 'codex:\n      version: full',
+    target: CODEX,
     a: '@mcpServers { srv: { transport: "stdio" command: ["srv"] } }',
     b: agent('b'),
   },
@@ -80,6 +82,204 @@ describe('files which another config or build wrote into a managed directory', (
     await write('.promptscript/a.prs', source(b));
     expect(await compile()).toBeUndefined();
     expect(existsSync(file)).toBe(false);
+  });
+});
+
+const removedIn = async (options: Parameters<typeof diffCommand>[0]): Promise<string[]> => {
+  vi.mocked(console.log).mockClear();
+  await diffCommand({ ...options, format: 'json' });
+  const report = JSON.parse(String(vi.mocked(console.log).mock.calls[0]?.[0])) as {
+    changes: { path: string; kind: string }[];
+  };
+  return report.changes.filter(({ kind }) => kind === 'removed').map(({ path }) => path);
+};
+
+const recordedOwners = async (): Promise<Record<string, string>> => {
+  const { files } = JSON.parse(await read('.promptscript-generated.json')) as {
+    files: Record<string, { project?: string; build?: string }>;
+  };
+  return Object.fromEntries(
+    Object.entries(files).map(([path, { project, build }]) => [path, `${project} ${build}`])
+  );
+};
+
+const printed = (): string => vi.mocked(console.log).mock.calls.flat().join('\n');
+
+describe('files of a config or build which is gone', () => {
+  const FILE = '.codex/agents/agent-b.toml';
+  const buildOf = (name: string): string => `builds:\n  ${name}:\n    entry: .promptscript/b.prs\n`;
+
+  async function compileBuild(): Promise<void> {
+    await createProject(CODEX, agent('a'), agent('b'));
+    expect(await compile()).toBeUndefined();
+    expect(await compile({ build: 'b' })).toBeUndefined();
+    expect(existsSync(FILE)).toBe(true);
+  }
+
+  it('go with their build when it has a new name', async () => {
+    await compileBuild();
+    await write('promptscript.yaml', settings('a', CODEX, buildOf('web')));
+    expect(await compile({ build: 'web' })).toBeUndefined();
+    expect((await recordedOwners())[FILE]).toBe('undefined web');
+    await write('.promptscript/b.prs', source(''));
+
+    expect(await removedIn({ build: 'web' })).toEqual([FILE]);
+    expect(await compile({ build: 'web' })).toBeUndefined();
+
+    expect(existsSync(FILE)).toBe(false);
+    expect(existsSync('.codex/agents/agent-a.toml')).toBe(true);
+    expect(await recordedOwners()).not.toHaveProperty([FILE]);
+    expect(await compile({ build: 'web', check: true })).toBeUndefined();
+  });
+
+  it('go with their config when it has a new name', async () => {
+    await createProject(CODEX, agent('a'), agent('b'));
+    expect(await compile()).toBeUndefined();
+    expect(await compile({ config: 'b.yaml' })).toBeUndefined();
+    await rename('b.yaml', 'web.yaml');
+    expect(await compile({ config: 'web.yaml' })).toBeUndefined();
+    expect((await recordedOwners())[FILE]).toBe('web.yaml undefined');
+    await write('.promptscript/b.prs', source(''));
+
+    expect(await compile({ config: 'web.yaml' })).toBeUndefined();
+
+    expect(existsSync(FILE)).toBe(false);
+    expect(existsSync('.codex/agents/agent-a.toml')).toBe(true);
+  });
+
+  it('go when the default compile wrote the same files', async () => {
+    const server = '@mcpServers { srv: { transport: "stdio" command: ["srv"] } }';
+    await createProject(CODEX, '', `${agent('b')}\n${server}`);
+    await write('promptscript.yaml', settings('b', CODEX, buildOf('b')));
+    expect(await compile({ build: 'b' })).toBeUndefined();
+    expect(await compile()).toBeUndefined();
+    expect((await recordedOwners())[FILE]).toBe('undefined b');
+    await write('promptscript.yaml', settings('b', CODEX));
+    await write('.promptscript/b.prs', source(''));
+
+    expect((await removedIn({})).sort()).toEqual([FILE, '.codex/config.toml']);
+    expect(await compile()).toBeUndefined();
+
+    expect(existsSync(FILE) || existsSync('.codex/config.toml')).toBe(false);
+    expect(Object.keys(await recordedOwners())).toEqual(['AGENTS.md']);
+    expect(await compile({ check: true })).toBeUndefined();
+  });
+
+  it.each([FILE, '.codex/config.toml'])('stay with a warning when edited: %s', async (file) => {
+    const skills = '@skills { skill-b: { description: "Skill" content: """Text.""" } }';
+    const server = '@mcpServers { srv: { transport: "stdio" command: ["srv"] } }';
+    await createProject(CODEX, agent('a'), `${agent('b')}\n${server}\n${skills}`);
+    expect(await compile({ build: 'b' })).toBeUndefined();
+    const edited = `${await read(file)}# mine\n`;
+    await write(file, edited);
+    const skill = '.agents/skills/skill-b/SKILL.md';
+    await write(skill, `${await read(skill)}mine\n`);
+    await write('promptscript.yaml', settings('a', CODEX));
+
+    expect(await removedIn({})).not.toContain(file);
+    vi.mocked(console.log).mockClear();
+    expect(await compile()).toBeUndefined();
+
+    expect(await read(file)).toBe(edited);
+    expect(await read(skill)).toContain('mine');
+    expect(printed()).toContain(`${file}: it was edited after PromptScript wrote it`);
+  });
+
+  it('leave the manifest when they were deleted by hand', async () => {
+    await compileBuild();
+    await write('promptscript.yaml', settings('a', CODEX));
+    await rm(FILE);
+
+    expect(await compile()).toBeUndefined();
+
+    expect(await recordedOwners()).not.toHaveProperty([FILE]);
+    expect(await compile({ check: true })).toBeUndefined();
+  });
+
+  it('stay while a run compiles another target', async () => {
+    await compileBuild();
+    await write(
+      'promptscript.yaml',
+      `${settings('a', CODEX)}`.replace(CODEX, `${CODEX}\n  - claude`)
+    );
+
+    expect(await compile({ target: 'claude' })).toBeUndefined();
+    expect(existsSync(FILE)).toBe(true);
+    expect(await compile({ target: 'codex' })).toBeUndefined();
+
+    expect(existsSync(FILE)).toBe(false);
+  });
+
+  it.each([
+    ['a config which cannot be read', 'b.yaml', (): Promise<void> => write('b.yaml', ': [')],
+    ['a config in another case', 'b.yaml', (): Promise<void> => rename('b.yaml', 'B.YAML')],
+    [
+      'a broken link',
+      'b.yaml',
+      async (): Promise<void> => {
+        await rm('b.yaml');
+        await symlink('missing.yaml', 'b.yaml');
+      },
+    ],
+  ])('do not count as such for %s', async (_, config, change) => {
+    await createProject(CODEX, agent('a'), agent('b'));
+    expect(await compile({ config })).toBeUndefined();
+    await change();
+
+    expect(await removedIn({})).toEqual([]);
+    expect(await compile()).toBeUndefined();
+
+    expect(existsSync(FILE)).toBe(true);
+    expect((await recordedOwners())[FILE]).toBe('b.yaml undefined');
+  });
+
+  it('do not count as such for a build of another config', async () => {
+    await createProject(CODEX, agent('a'), agent('b'));
+    await write('b.yaml', settings('a', CODEX, buildOf('other')));
+    expect(await compile({ config: 'b.yaml', build: 'other' })).toBeUndefined();
+
+    expect(await compile()).toBeUndefined();
+    expect(await compile({ build: 'b' })).toBeUndefined();
+    expect(await compile({ config: 'b.yaml' })).toBeUndefined();
+
+    expect((await recordedOwners())[FILE]).toBe('b.yaml other');
+    expect(existsSync(FILE)).toBe(true);
+  });
+
+  it('stay without a name in the manifest while another config is known', async () => {
+    await createProject(CODEX, agent('a'), agent('b'));
+    await write('c.yaml', settings('b', CODEX));
+    await rename('promptscript.yaml', 'a.yaml');
+    for (const config of ['a.yaml', 'c.yaml', 'b.yaml']) {
+      expect(await compile({ config })).toBeUndefined();
+    }
+    const manifest = JSON.parse(await read('.promptscript-generated.json')) as {
+      files: Record<string, { project?: string }>;
+    };
+    delete manifest.files['.codex/agents/agent-a.toml']!.project;
+    await write('.promptscript-generated.json', JSON.stringify(manifest));
+
+    expect(await compile({ config: 'b.yaml' })).toBeUndefined();
+    expect(existsSync('.codex/agents/agent-a.toml')).toBe(true);
+    expect(await compile({ config: 'a.yaml' })).toBeUndefined();
+
+    expect((await recordedOwners())['.codex/agents/agent-a.toml']).toBe('a.yaml undefined');
+  });
+
+  it.each([
+    ['promptscript.yaml', 'b.yaml'],
+    ['b.yaml', 'promptscript.yaml'],
+  ])('do not include those of a live one: %s, %s', async (first, second) => {
+    await createProject(CODEX, agent('a'), agent('b'));
+
+    for (const config of [first, second, first, second]) {
+      expect(await compile({ config })).toBeUndefined();
+    }
+
+    expect(existsSync('.codex/agents/agent-a.toml') && existsSync(FILE)).toBe(true);
+    const owners = await recordedOwners();
+    expect(owners['.codex/agents/agent-a.toml']).toBe('undefined undefined');
+    expect(owners[FILE]).toBe('b.yaml undefined');
   });
 });
 

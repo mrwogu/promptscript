@@ -44,6 +44,7 @@ async function createProject(): Promise<void> {
     'promptscript.yaml',
     `id: t\nsyntax: '1.6.0'\ntargets:\n  - claude\nincludePromptScriptSkill: false\n`
   );
+  await write('b.yaml', 'id: b\n');
   await write('.promptscript/project.prs', source('one'));
 }
 

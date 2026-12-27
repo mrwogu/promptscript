@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { lstat, readFile, realpath } from 'node:fs/promises';
+import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import { isAbsolute, posix, relative, resolve, win32 } from 'node:path';
 import type { FormatterOutput } from '@promptscript/compiler';
 import {
@@ -40,6 +39,8 @@ export interface GeneratedManifestEntry {
   origin?: SkillOrigin;
   /** The SKILL.md a `copy` was generated from, when it lies in the output directory */
   source?: string;
+  /** Its config or build does not exist any more. Found by {@link readRecords}, never written. */
+  isGone?: boolean;
 }
 
 /** Where the content of a skill file in the universal directory came from. */
@@ -80,6 +81,8 @@ export interface ManifestScope {
   targets?: ReadonlySet<string>;
   /** Project, as in {@link GeneratedManifestEntry.project} */
   project?: string;
+  /** Names of all build profiles of the config. Without them no build counts as gone. */
+  builds?: readonly string[];
 }
 
 /** Why a manifest on disk cannot be used. */
@@ -103,17 +106,18 @@ export function manifestProject(outputRoot: string, configFile: string): string 
 
 /**
  * Give this project the entries without a name, and those of a config file with a usual
- * name which is gone, unless the output directory has another config file with such a name.
+ * name which is gone, when no other config is known in the output directory.
  * Earlier releases did not name the project, so its files would never count as stale.
  */
 function withClaimedEntries(
-  manifest: GeneratedManifest | undefined,
-  outputRoot: string,
+  manifest: GeneratedManifest,
+  missing: ReadonlySet<string>,
   project: string | undefined
-): GeneratedManifest | undefined {
-  if (!manifest) return manifest;
-  const others = CONFIG_FILES.filter((file) => file !== (project ?? DEFAULT_PROJECT));
-  if (others.some((file) => existsSync(resolve(outputRoot, file)))) return manifest;
+): GeneratedManifest {
+  const own = project ?? DEFAULT_PROJECT;
+  const named = Object.values(manifest.files).flatMap((entry) => entry.project ?? []);
+  const others = CONFIG_FILES.filter((file) => file !== own);
+  if ([...others, ...named].some((file) => file !== own && !missing.has(file))) return manifest;
   const files = Object.entries(manifest.files).map(
     ([path, entry]): [string, GeneratedManifestEntry] => [
       path,
@@ -159,8 +163,83 @@ export async function readRecords(
   scope: ManifestScope
 ): Promise<GeneratedManifest | undefined> {
   const recorded = await readGeneratedManifest(outputRoot);
-  const claimed = withClaimedEntries(recorded, outputRoot, scope.project);
-  return withPlannedCase(claimed, new Set(outputs.keys()), outputRoot, scope);
+  if (!recorded) return undefined;
+  const missing = await missingConfigs(recorded, outputRoot);
+  const claimed = withClaimedEntries(recorded, missing, scope.project);
+  const owned = withoutGoneOwners(claimed, missing, outputs, scope);
+  return withPlannedCase(owned, new Set(outputs.keys()), outputRoot, scope);
+}
+
+/** The config files with a usual name, and those which the manifest names, which are not there. */
+async function missingConfigs(
+  manifest: GeneratedManifest,
+  outputRoot: string
+): Promise<Set<string>> {
+  const named = Object.values(manifest.files).map((entry) => entry.project ?? DEFAULT_PROJECT);
+  const configs = [...new Set([...CONFIG_FILES, ...named])];
+  const present = await Promise.all(configs.map((config) => mayExist(outputRoot, config)));
+  return new Set(configs.filter((_, index) => !present[index]));
+}
+
+/**
+ * Whether a file can be there. Only a name which is in no listing is missing for sure. A
+ * name in another case, a broken link and a directory which cannot be read are not.
+ */
+async function mayExist(root: string, path: string): Promise<boolean> {
+  // A path on another drive cannot be relative
+  if (isAbsolute(path) || win32.isAbsolute(path)) return true;
+  let found = [root];
+  try {
+    for (const segment of path.split('/')) {
+      const next = await Promise.all(found.map((directory) => findNames(directory, segment)));
+      found = next.flat();
+    }
+  } catch {
+    return true;
+  }
+  return found.length > 0;
+}
+
+/** The paths of that name in a directory, in any case. */
+async function findNames(directory: string, name: string): Promise<string[]> {
+  if (name === '..') return [resolve(directory, name)];
+  try {
+    const names = await readdir(directory);
+    return names
+      .filter((candidate) => foldCase(candidate) === foldCase(name))
+      .map((candidate) => resolve(directory, candidate));
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return [];
+    throw error;
+  }
+}
+
+/**
+ * Nobody compiles a config or build which is gone, so this run takes over the records of the
+ * files which it writes. The other ones are marked, see {@link foreignFiles}. Only the
+ * own config is known here, so a build of another one counts as there while its config is.
+ */
+function withoutGoneOwners(
+  manifest: GeneratedManifest,
+  missing: ReadonlySet<string>,
+  outputs: ReadonlyMap<string, FormatterOutput>,
+  { build, project, builds }: ManifestScope
+): GeneratedManifest {
+  const isGone = (entry: GeneratedManifestEntry): boolean =>
+    entry.project === project
+      ? entry.build !== undefined && builds?.includes(entry.build) === false
+      : missing.has(entry.project ?? DEFAULT_PROJECT);
+  const files = Object.entries(manifest.files).map(
+    ([path, entry]): [string, GeneratedManifestEntry] => {
+      if (!isGone(entry)) return [path, entry];
+      if (outputs.has(path)) return [path, { ...entry, build, project }];
+      // An entry of an earlier release has no name, it can be from any config
+      const isUnknown = entry.project === undefined && project !== undefined;
+      return [path, isUnknown ? entry : { ...entry, isGone: true }];
+    }
+  );
+  return { ...manifest, files: Object.fromEntries(files) };
 }
 
 function foldCase(path: string): string {
@@ -338,18 +417,33 @@ function renderSection(name: string, values: Record<string, unknown>): string {
 /** Whether a manifest entry belongs to the files this run generates. */
 export function isInScope(entry: GeneratedManifestEntry, scope: ManifestScope): boolean {
   if (entry.build !== scope.build || entry.project !== scope.project) return false;
-  if (scope.targets === undefined) return true;
-  return entry.target !== undefined && scope.targets.has(entry.target);
+  return coversTarget(entry, scope);
+}
+
+function coversTarget({ target }: GeneratedManifestEntry, { targets }: ManifestScope): boolean {
+  return targets === undefined || (target !== undefined && targets.has(target));
+}
+
+/** Files of other owners, by the manifest, for the cleanup of managed directories. */
+export interface ForeignFiles {
+  /** Files of another project, build or target, which stay */
+  recordedElsewhere: string[];
+  /** Files of a project or build which is gone, with their hash. They stay when edited. */
+  recordedGone: Record<string, string>;
 }
 
 /** Files which the manifest records for another project, build or target. */
-export function recordedElsewhere(
+export function foreignFiles(
   manifest: GeneratedManifest | undefined,
   scope: ManifestScope
-): string[] {
-  return Object.entries(manifest?.files ?? {})
-    .filter(([, entry]) => !isInScope(entry, scope))
-    .map(([path]) => path);
+): ForeignFiles {
+  const foreign: ForeignFiles = { recordedElsewhere: [], recordedGone: {} };
+  for (const [path, entry] of Object.entries(manifest?.files ?? {})) {
+    if (isInScope(entry, scope)) continue;
+    if (entry.isGone && coversTarget(entry, scope)) foreign.recordedGone[path] = entry.sha256;
+    else foreign.recordedElsewhere.push(path);
+  }
+  return foreign;
 }
 
 /**
@@ -824,7 +918,11 @@ export async function buildGeneratedManifest(
   const files: Record<string, GeneratedManifestEntry> = {};
   const kept = new Set(keptStale);
   for (const [path, entry] of Object.entries(previous?.files ?? {})) {
-    if (!isInScope(entry, scope) || kept.has(path)) files[path] = entry;
+    const isLeft = !isInScope(entry, scope) || kept.has(path);
+    // Nobody else drops the entry of a gone owner when its file is removed
+    if (isLeft && (!entry.isGone || (await isFileOnDisk(resolve(outputRoot, path))))) {
+      files[path] = entry;
+    }
   }
   const tracked = generated.filter(
     (output) => isManifestTracked(output) && output.path !== GENERATED_MANIFEST_FILE
