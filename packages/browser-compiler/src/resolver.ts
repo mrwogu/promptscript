@@ -12,6 +12,7 @@ import {
   type CanonicalProgram,
   type Program,
   type PathReference,
+  FileNotFoundError,
   ResolveError,
   CircularDependencyError,
   deepMerge,
@@ -90,6 +91,7 @@ import {
   splitImportVersion,
   assertVersionPlace,
   resolveGuardRequires,
+  wrapResolveError,
 } from '@promptscript/core';
 import { VirtualFileSystem } from './virtual-fs.js';
 import { resolveSkillComposition } from './skill-composition.js';
@@ -637,7 +639,8 @@ export class BrowserResolver {
           errors.push(err);
         } else {
           errors.push(
-            new ResolveError(
+            wrapResolveError(
+              err,
               `Extension resolution failed: ${err instanceof Error ? err.message : String(err)}`
             )
           );
@@ -827,7 +830,8 @@ export class BrowserResolver {
             errors.push(
               error instanceof ResolveError
                 ? error
-                : new ResolveError(
+                : wrapResolveError(
+                    error,
                     `Extension resolution failed: ${
                       error instanceof Error ? error.message : String(error)
                     }`,
@@ -880,7 +884,8 @@ export class BrowserResolver {
             errors.push(
               error instanceof ResolveError
                 ? error
-                : new ResolveError(
+                : wrapResolveError(
+                    error,
                     `Override resolution failed: ${
                       error instanceof Error ? error.message : String(error)
                     }`,
@@ -916,7 +921,7 @@ export class BrowserResolver {
     try {
       source = this.fs.read(absPath);
     } catch {
-      errors.push(new ResolveError(`File not found: ${absPath}`));
+      errors.push(new FileNotFoundError(absPath));
       return { ast: null };
     }
 
@@ -933,13 +938,13 @@ export class BrowserResolver {
 
     if (!parseResult.ast) {
       for (const e of parseResult.errors) {
-        errors.push(new ResolveError(e.message, e.location));
+        errors.push(wrapResolveError(e, e.message));
       }
       return { ast: null };
     }
 
     for (const err of parseResult.errors) {
-      errors.push(new ResolveError(err.message, err.location));
+      errors.push(wrapResolveError(err, err.message));
     }
 
     return { ast: parseResult.ast };
@@ -1009,7 +1014,11 @@ export class BrowserResolver {
             }
           } catch (err) {
             errors.push(
-              new ResolveError(err instanceof Error ? err.message : String(err), ast.inherit.loc)
+              wrapResolveError(
+                err,
+                err instanceof Error ? err.message : String(err),
+                ast.inherit.loc
+              )
             );
             return ast;
           }
@@ -1044,7 +1053,8 @@ export class BrowserResolver {
         return ast;
       }
       errors.push(
-        new ResolveError(
+        wrapResolveError(
+          err,
           `Failed to resolve parent: ${err instanceof Error ? err.message : String(err)}`
         )
       );
@@ -1116,7 +1126,7 @@ export class BrowserResolver {
               }
             } catch (err) {
               errors.push(
-                new ResolveError(err instanceof Error ? err.message : String(err), use.loc)
+                wrapResolveError(err, err instanceof Error ? err.message : String(err), use.loc)
               );
               continue;
             }
@@ -1153,7 +1163,8 @@ export class BrowserResolver {
           continue;
         }
         errors.push(
-          new ResolveError(
+          wrapResolveError(
+            err,
             `Failed to resolve import: ${err instanceof Error ? err.message : String(err)}`
           )
         );
@@ -1241,7 +1252,8 @@ export class BrowserResolver {
         errors.push(err);
       } else {
         errors.push(
-          new ResolveError(
+          wrapResolveError(
+            err,
             `Skill composition failed: ${err instanceof Error ? err.message : String(err)}`
           )
         );

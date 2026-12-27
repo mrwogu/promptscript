@@ -8,7 +8,12 @@
 import { homedir } from 'node:os';
 import { existsSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { FileNotFoundError, type Lockfile, type PromptScriptConfig } from '@promptscript/core';
+import {
+  FileNotFoundError,
+  wrapResolveError,
+  type Lockfile,
+  type PromptScriptConfig,
+} from '@promptscript/core';
 import {
   createGitRegistry,
   folderIdentity,
@@ -85,9 +90,10 @@ async function loadRegistry(url: string, load: () => Promise<unknown>): Promise<
         : 'Please check your network connection and registry configuration.';
     const shown = redactUrl(message.replaceAll(url, () => redactRepoUrl(url)));
     const reason = shown.endsWith('.') ? shown : `${shown}.`;
-    throw new Error(`Failed to clone registry from ${redactRepoUrl(url)}: ${reason} ${advice}`, {
-      cause: error,
-    });
+    throw wrapResolveError(
+      error,
+      `Failed to clone registry from ${redactRepoUrl(url)}: ${reason} ${advice}`
+    );
   }
 }
 

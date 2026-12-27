@@ -16,6 +16,7 @@ describe('an error of Git for a URL which messages show shortened', () => {
     ['fatal: repository not found', 'repository not found'],
     ['fatal: Authentication failed for url', 'Authentication failed'],
     ['Permission denied (publickey)', 'Authentication failed'],
+    ["fatal: 'repo' does not appear to be a git repository", 'repository not found'],
     ["fatal: couldn't find remote ref v9", "couldn't find remote ref"],
     ['fatal: server does not support filtering', 'filtering not recognized'],
     ['fatal: mismatched algorithms: client sha1', 'mismatched algorithms'],

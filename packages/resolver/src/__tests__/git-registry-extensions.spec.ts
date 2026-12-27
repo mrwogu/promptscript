@@ -808,6 +808,26 @@ describe('GitRegistry — extended methods', () => {
   // fallbackUrl — cloneAtTag
   // -------------------------------------------------------------------------
 
+  describe('the cause of a clone error', () => {
+    it('has the message and the code of the Git error', async () => {
+      const gitError = Object.assign(new Error('fatal: early EOF'), {
+        code: 'EPIPE',
+        task: { method: 'clone' },
+      });
+      mockGit.clone.mockRejectedValue(gitError);
+
+      const error: unknown = await registry
+        .cloneAtTag('https://github.com/org/repo.git', 'v1.0.0', join(testCacheDir, 'cause'))
+        .catch((thrown: unknown) => thrown);
+
+      expect(error).toMatchObject({
+        code: 'PS2004',
+        cause: { message: 'fatal: early EOF', code: 'EPIPE' },
+      });
+      expect(Object.keys((error as Error).cause as Error)).toEqual(['code']);
+    });
+  });
+
   describe('cloneAtTag() — fallbackUrl', () => {
     /** Assert a two-step clone failure: primary fails, fallback fails too. */
     async function expectFallbackFailure(
@@ -847,6 +867,16 @@ describe('GitRegistry — extended methods', () => {
         expect.any(String),
         ['--depth=1', '--branch=v1.0.0', '--single-branch']
       );
+    });
+
+    it('retries with fallback URL when there is no repository, which is no auth error', async () => {
+      const noRepository =
+        "fatal: '/srv/repo' does not appear to be a git repository\n" +
+        'fatal: Could not read from remote repository.';
+
+      await expectFallbackFailure(noRepository, noRepository, 'Failed to clone git@github.com');
+
+      expect(mockGit.clone).toHaveBeenCalledTimes(2);
     });
 
     it('retries with fallback URL on auth error', async () => {

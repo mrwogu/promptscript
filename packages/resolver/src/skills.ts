@@ -60,6 +60,7 @@ import {
   type TextPart,
   frontmatterField,
   frontmatterValue,
+  wrapResolveError,
 } from '@promptscript/core';
 import type { SkillOwners } from './skill-owners.js';
 import { isReservedKey, reservedKeyMessage } from './reserved-keys.js';
@@ -3895,7 +3896,7 @@ async function readSkillFile(skillMdPath: string, logger: Logger): Promise<strin
 function skillLoadError(error: unknown, skillName: string, skillMdPath: string): ResolveError {
   if (error instanceof ResolveError) return error;
   const reason = error instanceof Error ? error.message : String(error);
-  return new ResolveError(`Failed to load skill '${skillName}': ${reason}`, {
+  return wrapResolveError(error, `Failed to load skill '${skillName}': ${reason}`, {
     file: skillMdPath,
     line: 1,
     column: 1,

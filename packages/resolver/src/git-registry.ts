@@ -16,7 +16,7 @@ import { basename, join, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { SimpleGit, SimpleGitOptions } from 'simple-git';
 import { simpleGit } from 'simple-git';
-import { FileNotFoundError, isGitTimeoutError } from '@promptscript/core';
+import { ErrorCode, FileNotFoundError, PSError, isGitTimeoutError } from '@promptscript/core';
 import { listRegistryFolder, registryPathExists, type Registry } from './registry.js';
 import { buildGitEnvironment } from './git-environment.js';
 import { getGitCommand } from './git-executable.js';
@@ -220,7 +220,7 @@ function withoutGitText(error: Error, url: string): Error {
   if (isRefError(error)) cause = "couldn't find remote ref";
   else if (isAuthFailure(error) || /permission denied|invalid credentials/i.test(message)) {
     cause = 'Authentication failed';
-  } else if (/(?:repository|project) .*not found/i.test(message)) {
+  } else if (/(?:repository|project) .*not found/i.test(message) || isNoRepository(error)) {
     cause = 'repository not found';
   } else if (isPartialCloneUnsupported(error)) cause = 'filtering not recognized';
   else if (message.includes('mismatched algorithms')) cause = 'mismatched algorithms';
@@ -245,51 +245,53 @@ async function hidingGitText<T>(url: string, run: () => Promise<T>): Promise<T> 
   }
 }
 
+/** The cause of an error, with the same text as messages show. */
+function shownCause(cause: Error | undefined, url: string): Error | undefined {
+  if (cause === undefined || cause instanceof PSError) return cause;
+  const shown = new Error(redactAbout(cause.message, url));
+  const code = 'code' in cause ? cause.code : undefined;
+  return code === undefined ? shown : Object.assign(shown, { code });
+}
+
 /**
  * Git clone error.
  */
-export class GitCloneError extends Error {
-  override readonly cause?: Error;
-
+export class GitCloneError extends PSError {
   constructor(
     message: string,
     public readonly url: string,
     cause?: Error
   ) {
-    super(redactAbout(message, url), { cause });
+    super(redactAbout(message, url), ErrorCode.GIT_CLONE_ERROR, { cause: shownCause(cause, url) });
     this.url = redactRepoUrl(url);
     this.name = 'GitCloneError';
-    this.cause = cause;
   }
 }
 
 /**
  * Git authentication error.
  */
-export class GitAuthError extends Error {
-  override readonly cause?: Error;
-
+export class GitAuthError extends PSError {
   constructor(
     message: string,
     public readonly url: string,
     cause?: Error
   ) {
-    super(redactAbout(message, url), { cause });
+    super(redactAbout(message, url), ErrorCode.GIT_AUTH_ERROR, { cause: shownCause(cause, url) });
     this.url = redactRepoUrl(url);
     this.name = 'GitAuthError';
-    this.cause = cause;
   }
 }
 
 /**
  * Git ref not found error.
  */
-export class GitRefNotFoundError extends Error {
+export class GitRefNotFoundError extends PSError {
   constructor(
     public readonly ref: string,
     public readonly url: string
   ) {
-    super(`Git ref not found: ${ref} in ${redactRepoUrl(url)}`);
+    super(`Git ref not found: ${ref} in ${redactRepoUrl(url)}`, ErrorCode.GIT_REF_NOT_FOUND);
     this.url = redactRepoUrl(url);
     this.name = 'GitRefNotFoundError';
   }
@@ -380,6 +382,19 @@ function isMissingRepository(error: unknown): boolean {
   return error instanceof Error && /repository .* not found/i.test(error.message);
 }
 
+/** Git found no repository in the folder, or no folder. It then says "could not read" as well. */
+function isNoRepository(error: Error): boolean {
+  return error.message.includes('does not appear to be a git repository');
+}
+
+/** The error of a repository which Git could not find or may not read. */
+function accessError(url: string, cause: Error): GitCloneError | GitAuthError {
+  const shown = redactRepoUrl(url);
+  return isNoRepository(cause)
+    ? new GitCloneError(`No Git repository at ${shown}`, url, cause)
+    : new GitAuthError(`Authentication failed for ${shown}`, url, cause);
+}
+
 /**
  * Whether Git failed because of missing or wrong credentials.
  */
@@ -387,7 +402,7 @@ function isAuthFailure(error: Error): boolean {
   const message = withoutPaths(error.message.toLowerCase());
   return (
     message.includes('authentication') ||
-    message.includes('could not read from remote') ||
+    (message.includes('could not read from remote') && !isNoRepository(error)) ||
     // A 401 without a credential helper, with GIT_TERMINAL_PROMPT=0
     message.includes('could not read username') ||
     message.includes('could not read password') ||
@@ -684,11 +699,7 @@ export class GitRegistry implements Registry {
             );
           }
         }
-        throw new GitAuthError(
-          `Authentication failed for ${redactRepoUrl(repoUrl)}`,
-          repoUrl,
-          error
-        );
+        throw accessError(repoUrl, error);
       }
       throw new GitCloneError(
         `Failed to clone ${redactRepoUrl(repoUrl)} at ${tag ?? 'default branch'}: ${redactAbout(error.message, repoUrl)}`,
@@ -980,12 +991,8 @@ export class GitRegistry implements Registry {
       if (isRefError(error)) {
         throw new GitRefNotFoundError(ref, repoUrl);
       }
-      if (this.isAuthError(error)) {
-        throw new GitAuthError(
-          `Authentication failed for ${redactRepoUrl(repoUrl)}`,
-          repoUrl,
-          error
-        );
+      if (this.isAuthError(error) || isNoRepository(error)) {
+        throw accessError(repoUrl, error);
       }
       throw new GitCloneError(
         `Failed to sparse-clone ${redactRepoUrl(repoUrl)} at ${ref}: ${redactAbout(error.message, repoUrl)}`,
@@ -1010,7 +1017,7 @@ export class GitRegistry implements Registry {
     if (isGitTimeoutError(fbError)) {
       return createGitTimeoutError(fallbackRepoUrl, this.timeout, fbError);
     }
-    if (this.isAccessError(fbError)) {
+    if (this.isRefused(fbError)) {
       return new GitAuthError(
         `Authentication failed for both ${redactRepoUrl(repoUrl)} and fallback ${redactRepoUrl(fallbackRepoUrl)}`,
         fallbackRepoUrl,
@@ -1211,7 +1218,7 @@ export class GitRegistry implements Registry {
             const fbError =
               fallbackErr instanceof Error ? fallbackErr : new Error(String(fallbackErr));
             // If fallback also fails with auth error, throw combined message
-            if (this.isAccessError(fbError)) {
+            if (this.isRefused(fbError)) {
               throw new GitAuthError(
                 `Authentication failed for both ${redactRepoUrl(this.url)} and fallback ${redactRepoUrl(this.fallbackUrl)}`,
                 this.fallbackUrl,
@@ -1222,11 +1229,7 @@ export class GitRegistry implements Registry {
             throw fbError;
           }
         }
-        throw new GitAuthError(
-          `Authentication failed for ${redactRepoUrl(this.url)}`,
-          this.url,
-          error
-        );
+        throw accessError(this.url, error);
       }
 
       throw new GitCloneError(
@@ -1592,13 +1595,19 @@ export class GitRegistry implements Registry {
     );
   }
 
-  private isAccessError(error: Error): boolean {
+  /** A server also hides a private repository as one which is not found. */
+  private isRefused(error: Error): boolean {
     const message = error.message.toLowerCase();
     return (
       this.isAuthError(error) ||
       message.includes('repository not found') ||
       message.includes('project not found')
     );
+  }
+
+  /** Whether another URL may still give the repository. */
+  private isAccessError(error: Error): boolean {
+    return this.isRefused(error) || isNoRepository(error);
   }
 }
 

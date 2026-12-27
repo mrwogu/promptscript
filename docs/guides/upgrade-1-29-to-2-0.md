@@ -15,6 +15,7 @@ fixes until you update them.
 | [Registry tokens go only over https](#registry-tokens-go-only-over-https)                       | a registry URL starts with `http://` and the registry needs a token                                            |
 | [Some lockfiles need `prs lock` once](#some-lockfiles-need-prs-lock-once)                       | your project has its own `@skills` block and imports a registry skill with `references`                        |
 | [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory)   | you keep skills, commands or agents in `.agents` or in your `universalDir`                                     |
+| [Resolver errors have their own code](#resolver-errors-have-their-own-code)                     | a script looks for `PS2000` in the output of `prs`                                                             |
 | [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)           | an `@extend` writes fields into a value which can only be text, such as `content` of a skill                   |
 | [Codex MCP servers move to `.codex/config.toml`](#codex-mcp-servers-move-to-codexconfigtoml)    | you have the `codex` target and `@mcpServers`, or a `.codex/config.toml` which you wrote or edited             |
 | [MCP server configs are checked more strictly](#mcp-server-configs-are-checked-more-strictly)   | an agent has its own MCP config, or a server has `args` or `timeoutMs`                                         |
@@ -85,6 +86,12 @@ gives `PS010`, and this fails `prs validate --strict`.
 
 Fix the reported file. When the finding is about the syntax version, `prs validate --fix` can repair
 it. `universalDir: false` keeps the directory out, but then its skills are not compiled either.
+
+## Resolver Errors Have Their Own Code
+
+A script which looks for `PS2000` now gets the exact code: `PS1003` when an imported file has an
+import with a version behind a `/`, `PS2001` for a missing file, `PS2004` to `PS2006` for a Git
+registry, and `PS2010` to `PS2013` for the parameters of a template. A syntax error is still `PS2000`.
 
 ## Fields in a Text-Only Value Are an Error
 
