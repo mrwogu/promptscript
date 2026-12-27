@@ -45,7 +45,7 @@ import type {
 } from './types/index.js';
 import { TEXT_PARTS } from './types/source.js';
 import type { SyntaxFeatureUsage } from './syntax-versions.js';
-import { deepClone, itemsPartIndex } from './utils/index.js';
+import { deepClone, equalityKey, itemsPartIndex } from './utils/index.js';
 import { deduplicateArray } from './utils/merge.js';
 import { isFilledMap } from './utils/items-list.js';
 import { isSourceLocation } from './utils/source-location.js';
@@ -723,23 +723,20 @@ export function mergeValueNodeLocations(
   ) {
     const baseElements = [...base.elements];
     const incomingElements = [...incoming.elements];
+    const keyOf = (element: ArrayElementNode): string =>
+      equalityKey(valueNodeToValue(element.value));
+    const baseKeys = baseElements.map(keyOf);
+    const incomingKeys = incomingElements.map(keyOf);
     const usedBase = new Set<number>();
     const usedIncoming = new Set<number>();
     return deepFreeze<ArrayValueNode>({
       ...deepClone(precedence === 'incoming' ? incoming : base),
       elements: value.map((item) => {
+        const itemKey = equalityKey(item);
         const findBase = (): number =>
-          baseElements.findIndex(
-            (element, index) =>
-              !usedBase.has(index) &&
-              JSON.stringify(valueNodeToValue(element.value)) === JSON.stringify(item)
-          );
+          baseKeys.findIndex((key, index) => !usedBase.has(index) && key === itemKey);
         const findIncoming = (): number =>
-          incomingElements.findIndex(
-            (element, index) =>
-              !usedIncoming.has(index) &&
-              JSON.stringify(valueNodeToValue(element.value)) === JSON.stringify(item)
-          );
+          incomingKeys.findIndex((key, index) => !usedIncoming.has(index) && key === itemKey);
         const sourceOrder =
           precedence === 'incoming'
             ? (['incoming', 'base'] as const)
@@ -1118,12 +1115,12 @@ function withLocalElements<T extends EntryNode>(
     others
       .filter((entry) => entry.value.loc.file === file)
       .reverse()
-      .map((entry) => [JSON.stringify(valueNodeToValue(entry.value)), entry])
+      .map((entry) => [equalityKey(valueNodeToValue(entry.value)), entry])
   );
   if (local.size === 0) return [...entries];
   return entries.map((entry) => {
     if (entry.value.loc.file === file) return entry;
-    return local.get(JSON.stringify(valueNodeToValue(entry.value))) ?? entry;
+    return local.get(equalityKey(valueNodeToValue(entry.value))) ?? entry;
   });
 }
 
@@ -1522,6 +1519,11 @@ function fieldValue(node: ValueNode | undefined, name: string): ValueNode | unde
   return [...node.fields].reverse().find((field) => field.name === name)?.value;
 }
 
+/** An element for a value which no source has. */
+function elementNode(item: Value, loc: SourceLocation): ArrayElementNode {
+  return { type: 'ArrayElementNode', value: createValueNode(item, loc), loc };
+}
+
 /**
  * The nodes of a joined list after a write: the entries, then what the maps or texts of the
  * base and of the statement give, each value with its place.
@@ -1542,6 +1544,19 @@ function joinedListNode(
       ? [...written.elements]
       : [{ type: 'ArrayElementNode' as const, value: written, loc: written.loc }];
   const index = writtenElements.map(isPart).lastIndexOf(true);
+  const last = index < 0 ? basePart : writtenElements[index]!;
+  const all =
+    precedence === 'incoming'
+      ? [...writtenElements, ...base.elements]
+      : [...base.elements, ...writtenElements];
+  const sourceOf = (item: Value): ArrayElementNode | undefined =>
+    all.find((element) => isSameValue(element.value, item));
+  // An equal text stays once, so another text can be the last one. Then nothing was written into it.
+  // A map which changes nothing still is a write, its fields have their places
+  if (isTextContent(merged) && !isSameValue(last.value, merged) && sourceOf(merged)) {
+    const elements = value.map((item) => sourceOf(item) ?? elementNode(item, base.loc));
+    return { type: 'ArrayValueNode', elements, loc: written.loc };
+  }
   const part = index < 0 ? basePart : writtenElements.splice(index, 1)[0]!;
   const joined =
     index < 0 ? basePart.value : mergePartNode(basePart.value, part.value, merged, precedence);
@@ -1553,9 +1568,7 @@ function joinedListNode(
   const elements = value.map((item, position): ArrayElementNode => {
     if (position === partIndex) return { ...part, value: joined, loc: partLoc };
     const source = [...sources, basePart].find((element) => isSameValue(element.value, item));
-    return (
-      source ?? { type: 'ArrayElementNode', value: createValueNode(item, base.loc), loc: base.loc }
-    );
+    return source ?? elementNode(item, base.loc);
   });
   return { type: 'ArrayValueNode', elements, loc: written.loc };
 }
@@ -1602,9 +1615,7 @@ function mergePartNode(
 }
 
 function isSameValue(node: ValueNode, value: Value): boolean {
-  const text = (item: Value): string =>
-    JSON.stringify(item, (key, field) => (key === 'loc' ? undefined : field));
-  return text(valueNodeToValue(node)) === text(value);
+  return equalityKey(valueNodeToValue(node)) === equalityKey(value);
 }
 
 /** The node which holds the fields of an author: `properties` for a text with fields. */
@@ -1942,7 +1953,7 @@ function withRootEntries(
   );
   if (hasOwnField || !base.entries.some((entry) => entry.type === 'ListEntry')) return base;
 
-  const keyOf = (entry: ListEntry): string => JSON.stringify(valueNodeToValue(entry.value));
+  const keyOf = (entry: ListEntry): string => equalityKey(valueNodeToValue(entry.value));
   const added = new Map(
     incoming.entries
       .filter((entry): entry is ListEntry => entry.type === 'ListEntry')
