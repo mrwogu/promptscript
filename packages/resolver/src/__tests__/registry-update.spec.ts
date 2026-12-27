@@ -333,13 +333,16 @@ describe('the update of an expired registry', { timeout: 30_000 }, () => {
       expect(left).toEqual([]);
     });
 
-    it.skipIf(process.platform === 'win32').each(['.git', '.git/objects', '.git/objects/pack'])(
+    it
+      .skipIf(process.platform === 'win32')
+      .each(['.git', '.git/objects', '.git/objects/pack', '.git/objects/<of the object>'])(
       'but not behind a link at %s',
-      async (path) => {
+      async (name) => {
         await next();
         await createRegistry().fetch('one');
         // Nothing needs this object, so only the link keeps it
         const loose = git(checkout, 'hash-object', '-w', GIT_CACHE_META_FILE);
+        const path = name.replace('<of the object>', loose.slice(0, 2));
         const linked = join(root, 'linked');
         await fs.rename(join(checkout, path), linked);
         await fs.symlink(linked, join(checkout, path));

@@ -12,7 +12,7 @@
  */
 
 import { constants, existsSync, promises as fs } from 'node:fs';
-import { basename, dirname, join, sep } from 'node:path';
+import { basename, join, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { SimpleGit, SimpleGitOptions } from 'simple-git';
 import { simpleGit } from 'simple-git';
@@ -1334,12 +1334,15 @@ export class GitRegistry implements Registry {
   private async dropOldCommits(folder: string): Promise<void> {
     const gitDir = join(folder, '.git');
     const git = this.createGit(folder);
-    const packDir = join(gitDir, 'objects', 'pack');
+    const objectsDir = join(gitDir, 'objects');
+    const packDir = join(objectsDir, 'pack');
     try {
       // Behind a link is a repository of the user
-      for (const path of [gitDir, dirname(packDir), packDir]) {
+      for (const path of [gitDir, objectsDir]) {
         if (!(await fs.lstat(path)).isDirectory()) return;
       }
+      const inside = await fs.readdir(objectsDir, { withFileTypes: true });
+      if (inside.some((entry) => entry.isSymbolicLink())) return;
       // Both keep the commit which was there before
       await fs.rm(join(gitDir, 'logs'), { recursive: true, force: true });
       await fs.rm(join(gitDir, 'ORIG_HEAD'), { force: true });
