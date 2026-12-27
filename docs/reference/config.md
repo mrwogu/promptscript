@@ -1320,8 +1320,9 @@ ignore them too. Without it, `prs compile --check` fails, and a changed JSON fil
 needs `--force`.
 
 - **First compile without a manifest.** A file which holds what compile writes now, or which carries
-  the PromptScript marker, is taken over. Any other file in the way stops the run before a write.
-  The error names it. Check it, then run `prs compile --force`.
+  the PromptScript marker, is taken over. Any other file in the way stops a run without a
+  terminal before a write. The error names it. Check it, then run `prs compile --force`. In a
+  terminal compile asks about each such file.
 - **A generated file which you edited.** A file with a marker is written again. A JSON file or a
   skill resource is refused until you use `--force`, so its content must match the manifest. A
   formatter which rewrites such a file after compile counts as an edit.
@@ -1345,7 +1346,7 @@ needs `--force`.
 - **A formatter.** `prs compile` keeps a manifest whose layout changed. Add it to
   `.prettierignore` to keep one line per file.
 
-Set `output.manifest: false` to write no manifest.
+Set `output.manifest: false` to write no manifest. With `markers: none` it is written anyway.
 
 JSON files, such as the MCP files `.mcp.json`, `.factory/mcp.json`, `.gemini/mcp_config.json` and
 `.vscode/mcp.json`, cannot carry a marker. Prompt bundles and hook settings files are different: a
@@ -1420,11 +1421,11 @@ after it was lost, a resource that differs from the new output is refused: it ha
 can be your edit or an older output. Save your edits first. One `--force` covers every file of that
 run. A later run can ask again, for example after a `--target` run, or with `markers: none` for a
 resource that no run has written since. A manifest left over from earlier settings does not count.
-With `manifest: false`, an edited resource next to an unchanged `SKILL.md` is overwritten, and so is
-a file of yours there which a new resource has the name of. A difference in CRLF line endings does
+In a project without the manifest, an edited resource next to an unchanged `SKILL.md` is overwritten,
+and so is a file of yours there which a new resource has the name of. A difference in CRLF line endings does
 not make a file yours: it needs no `--force`. In a project that keeps the manifest, a file without a
 marker that was not listed before keeps its line endings and stays unlisted. A file with a marker,
-like a marked `SKILL.md`, is rewritten with LF and listed. With `manifest: false`, a resource next to
+like a marked `SKILL.md`, is rewritten with LF and listed. Without the manifest, a resource next to
 its `SKILL.md` is rewritten with LF too. A stale file with CRLF line endings is kept with a warning.
 
 The kept copy with a warning applies to `markers: none` only. With `static` or

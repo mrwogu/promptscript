@@ -515,10 +515,12 @@ Commit the file with the generated files. Do not add it to `.gitignore`, unless 
 generated files too. `prs compile --check` fails while it is missing.
 
 The first compile takes over a file which holds what it writes now, or which carries the
-PromptScript marker. It stops at any other file in the way and names it, and writes nothing. That is
-usually a JSON file or a skill resource whose source changed since the last compile. An MCP file is
+PromptScript marker. Without a terminal, for example in CI, it stops at any other file in the way,
+names it and writes nothing. In a terminal it asks about each one, and the files before a question
+can be written already. The file in the way is usually a JSON file or a skill resource whose source changed since the last compile. An MCP file is
 also named when a server has `args`, because 1.29.1 did not write them. Run `prs compile` right after
 you upgrade, before you edit your sources. If it still stops, check the named files and run
 `prs compile --force` once.
 
-To keep the old behavior, set `output.manifest: false`.
+To keep the old behavior, set `output.manifest: false`. With `output.markers: none` compile keeps the
+manifest anyway.
