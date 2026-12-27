@@ -49,6 +49,7 @@ export * from './prompt-bundle-hash.js';
 export * from './url-rules.js';
 export * from './agent-names.js';
 export * from './mcp-server.js';
+export * from './repeated-messages.js';
 export * from './inline-uses.js';
 export * from './presentation.js';
 

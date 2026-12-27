@@ -27,12 +27,14 @@ const {
   mockResolveVendoredRepository,
   mockVerifyGitRepository,
   mockVersionSatisfiesRange,
+  mockWaitForCheckout,
 } = vi.hoisted(() => ({
   mockIsRealPathInside: vi.fn().mockResolvedValue(true),
   mockLoadVendorManifest: vi.fn().mockResolvedValue(null),
   mockResolveVendoredRepository: vi.fn().mockResolvedValue('/project/.promptscript/vendor/repo'),
   mockVerifyGitRepository: vi.fn().mockResolvedValue(undefined),
   mockVersionSatisfiesRange: vi.fn().mockReturnValue(true),
+  mockWaitForCheckout: vi.fn().mockResolvedValue(undefined),
 }));
 
 // Mock the resolver module - this gets hoisted
@@ -50,6 +52,10 @@ vi.mock('@promptscript/resolver', async (importOriginal) => ({
   isRealPathInside: mockIsRealPathInside,
   readReplaceable: (await importOriginal<typeof import('@promptscript/resolver')>())
     .readReplaceable,
+  folderIdentity: (await importOriginal<typeof import('@promptscript/resolver')>()).folderIdentity,
+  normalizeGitTimeout: (await importOriginal<typeof import('@promptscript/resolver')>())
+    .normalizeGitTimeout,
+  waitForCheckout: mockWaitForCheckout,
   versionSatisfiesRange: mockVersionSatisfiesRange,
   GitCacheManager: class {
     getCachePath = mockCacheManager.getCachePath;
@@ -922,6 +928,54 @@ describe('utils/registry-resolver', () => {
         expect(isThere.at(-1)).toBe(true);
       });
 
+      it('waits for the other run when it may only read', async () => {
+        mockCacheManager.get.mockResolvedValueOnce(null).mockResolvedValue({ isStale: false });
+
+        const result = await resolveRegistryPath(SUBPATH_CONFIG, { readOnly: true });
+
+        expect(mockWaitForCheckout).toHaveBeenCalledWith(checkout, 60_000);
+        expect(result.path).toBe(join(checkout, 'configs'));
+      });
+
+      it('looks at the locked commit again when it may only read', async () => {
+        mockCacheManager.get.mockResolvedValue({ isStale: false });
+        mockVerifyGitRepository.mockImplementationOnce(async () => {
+          await moveAway();
+          throw new Error('no Git data');
+        });
+        mockWaitForCheckout.mockImplementationOnce(putBack);
+
+        const result = await resolveRegistryPath(SUBPATH_CONFIG, {
+          lockfile: LOCKFILE,
+          readOnly: true,
+        });
+
+        expect(result.path).toBe(join(checkout, 'configs'));
+      });
+
+      it('compares a copy which came after the look with the locked commit', async () => {
+        mockCacheManager.get.mockResolvedValue({ isStale: true });
+        mockVerifyGitRepository
+          .mockImplementationOnce(async () => {
+            await moveAway();
+            await mkdir(join(checkout, 'configs'), { recursive: true });
+          })
+          .mockRejectedValueOnce(new Error('another commit'));
+
+        await expect(resolveRegistryPath(SUBPATH_CONFIG, { lockfile: LOCKFILE })).rejects.toThrow(
+          'another commit'
+        );
+      });
+
+      it('compares the same copy with the locked commit once', async () => {
+        mockCacheManager.get.mockResolvedValue({ isStale: true });
+        mockVerifyGitRepository.mockClear();
+
+        await resolveRegistryPath(SUBPATH_CONFIG, { lockfile: LOCKFILE });
+
+        expect(mockVerifyGitRepository).toHaveBeenCalledTimes(1);
+      });
+
       it('fails when the checkout does not come back', async () => {
         mockCacheManager.get.mockResolvedValue({ isStale: false });
         await moveAway();
@@ -1078,6 +1132,23 @@ describe('utils/registry-resolver', () => {
         await expect(resolveRegistryPath(config, { lockfile })).rejects.toThrow(message);
       }
     });
+
+    it.each(['Use a branch, a tag or a commit hash.', 'Network timeout'])(
+      'should end the reason "%s" with one full stop',
+      async (reason) => {
+        mockCacheManager.get.mockResolvedValue(null);
+        mockGitRegistry.fetch.mockRejectedValue(new Error(reason));
+
+        const result = resolveRegistryPath({
+          id: 'test',
+          syntax: '1.0.0',
+          targets: ['github'],
+          registry: { git: { url: 'https://github.com/org/registry.git' } },
+        });
+
+        await expect(result).rejects.toThrow(/[^.]\. Please check your network connection/);
+      }
+    );
 
     it('should not print the password of the registry URL', async () => {
       mockCacheManager.get.mockResolvedValue(null);

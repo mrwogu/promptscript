@@ -11,13 +11,7 @@ import {
 } from './hook-capability-warnings.js';
 import { appendAgentCapabilityWarnings } from './agent-capability-warnings.js';
 import { appendModelCompatibilityWarnings } from './model-mapping.js';
-import {
-  findMcpServersBlock,
-  extractMcpServers,
-  serializeMcpServersToJsonString,
-  MCP_ENV_REFERENCES,
-  serializeMcpServersToToml,
-} from './mcp-helpers.js';
+import { findMcpServersBlock, extractMcpServers, serializeMcpFile } from './mcp-helpers.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
 import { joinValues, labelled } from './node-text.js';
 
@@ -456,19 +450,9 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
     const servers = extractMcpServers(mcpServersBlock);
     if (servers.length === 0) return undefined;
 
-    const format = this.config.mcpConfigFormat ?? 'json';
-    if (format === 'toml') {
-      return {
-        path: this.config.mcpConfigPath,
-        content: serializeMcpServersToToml(servers),
-      };
-    }
-
     return {
       path: this.config.mcpConfigPath,
-      content: serializeMcpServersToJsonString(servers, {
-        envReference: MCP_ENV_REFERENCES[this.name],
-      }),
+      content: serializeMcpFile(this.name, servers, { format: this.config.mcpConfigFormat }),
     };
   }
 
