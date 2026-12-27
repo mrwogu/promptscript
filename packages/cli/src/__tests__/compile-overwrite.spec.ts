@@ -78,7 +78,7 @@ vi.mock('../config/loader.js', () => ({
 }));
 
 // The manifest is written with it, and the project folder does not exist
-vi.mock('../utils/write-file-atomic.js', () => ({ writeFileAtomic: vi.fn() }));
+vi.mock('../utils/write-file-atomic.js', () => ({ writeFileAtomic: vi.fn(() => true) }));
 
 // Mock fs/promises
 vi.mock('node:fs/promises', async () => ({

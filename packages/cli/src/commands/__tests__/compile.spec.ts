@@ -122,7 +122,7 @@ vi.mock('node:os', async (importOriginal) => ({
 }));
 
 // The manifest is written with it, and the project folder does not exist
-vi.mock('../../utils/write-file-atomic.js', () => ({ writeFileAtomic: vi.fn() }));
+vi.mock('../../utils/write-file-atomic.js', () => ({ writeFileAtomic: vi.fn(() => true) }));
 
 vi.mock('../../prettier/loader.js', () => ({
   resolvePrettierOptions: vi.fn().mockResolvedValue({}),

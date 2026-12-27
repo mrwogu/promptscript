@@ -1,7 +1,7 @@
 import { dirname, basename, resolve, isAbsolute, relative } from 'node:path';
 import { homedir } from 'node:os';
 import { access, mkdir, readFile, stat } from 'node:fs/promises';
-import { constants, readdirSync, existsSync, lstatSync, realpathSync } from 'node:fs';
+import { constants, readdirSync, readFileSync, existsSync, lstatSync, realpathSync } from 'node:fs';
 import chokidar from 'chokidar';
 import { minimatch } from 'minimatch';
 import type { CompileOptions } from '../types.js';
@@ -506,15 +506,18 @@ async function openManifest(
   return { useManifest, scope, previousManifest };
 }
 
-/** Write the manifest when it changed. Returns its path when it is out of date. */
+/**
+ * Write the manifest when it changed. Returns its path when it is out of date, and
+ * undefined when another run changed it since `existing` was read.
+ */
 async function writeManifest(
   files: GeneratedManifest['files'],
   previous: GeneratedManifest | undefined,
+  existing: string | undefined,
   { outputRoot, dryRun }: ManifestSyncOptions
-): Promise<string[]> {
+): Promise<string[] | undefined> {
   const manifestPath = resolve(outputRoot, GENERATED_MANIFEST_FILE);
   const content = renderGeneratedManifest(files, previous?.merged);
-  const existing = await readFileOrUndefined(manifestPath);
   // A formatter of the project can lay the file out in another way, which is no change
   if (existing !== undefined && isSameJson(existing, content)) return [];
   if (dryRun) {
@@ -531,9 +534,42 @@ async function writeManifest(
   if (existing !== undefined) await access(manifestPath, constants.W_OK);
   // A compile at the same time reads it without the lock, so it must never be half written
   const mode = existing === undefined ? 0o644 : (await stat(manifestPath)).mode & 0o777;
-  writeFileAtomic(manifestPath, content, mode);
+  const isCurrent = (): boolean => readTextSync(manifestPath) === existing;
+  if (!writeFileAtomic(manifestPath, content, mode, isCurrent)) return undefined;
   ConsoleOutput.success(manifestPath);
   return [];
+}
+
+function readTextSync(path: string): string | undefined {
+  try {
+    return readFileSync(path, 'utf-8');
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Add the outputs of this run to the manifest on disk. A run which could not get the lock
+ * does this at the same time as another one, so it starts again when the manifest changed
+ * since it was read. Then the entries of the other run stay.
+ */
+async function saveManifest(
+  options: ManifestSyncOptions,
+  generated: readonly FormatterOutput[],
+  scope: ManifestScope,
+  kept: readonly string[],
+  settled?: ReadonlySet<string>
+): Promise<string[]> {
+  const { outputs, outputRoot } = options;
+  let drift: string[] | undefined;
+  while (drift === undefined) {
+    const existing = await readFileOrUndefined(resolve(outputRoot, GENERATED_MANIFEST_FILE));
+    const previous = await readRecords(outputRoot, outputs, options.scope);
+    const facts = { ...options, settled };
+    const files = await buildGeneratedManifest(previous, generated, outputRoot, scope, kept, facts);
+    drift = await writeManifest(files, previous, existing, options);
+  }
+  return drift;
 }
 
 /**
@@ -556,15 +592,9 @@ async function recordWrittenFiles(options: ManifestSyncOptions): Promise<void> {
         return isDone ? [output] : [];
       })
     );
-    await withManifestLock(outputRoot, async () => {
-      const previous = await readRecords(outputRoot, outputs, scope);
-      const generated = inPlace.flat();
-      const files = await buildGeneratedManifest(previous, generated, outputRoot, none, [], {
-        ...options,
-        settled: new Set(generated.map(({ path }) => resolve(outputRoot, path))),
-      });
-      await writeManifest(files, previous, options);
-    });
+    const generated = inPlace.flat();
+    const settled = new Set(generated.map(({ path }) => resolve(outputRoot, path)));
+    await withManifestLock(outputRoot, () => saveManifest(options, generated, none, [], settled));
   } catch {
     // The error which stopped the run is the one to show
   }
@@ -640,16 +670,12 @@ async function applyManifest(
     ...stale.unchanged.filter((path) => !removedPaths.has(resolve(outputRoot, path))),
   ];
   // A file the user chose to keep is theirs, so it never goes into the manifest.
-  const files = await buildGeneratedManifest(
-    previous,
-    [...outputs.values()].filter((output) => !skipped.has(resolve(outputRoot, output.path))),
-    outputRoot,
-    covered,
-    kept,
-    // A dry run wrote nothing, so the disk still has the old content
-    dryRun ? options : { ...options, settled: options.written }
+  const listed = [...outputs.values()].filter(
+    (output) => !skipped.has(resolve(outputRoot, output.path))
   );
-  drift.push(...(await writeManifest(files, previous, options)));
+  // A dry run wrote nothing, so the disk still has the old content
+  const settled = dryRun ? undefined : options.written;
+  drift.push(...(await saveManifest(options, listed, covered, kept, settled)));
   return { drift, incomplete: removal.unresolvedSelfInvocation === true };
 }
 
