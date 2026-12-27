@@ -77,9 +77,7 @@ function widenedTools(
     if (!allows(access.tools, access.disallowedTools, tool)) return false;
     if (!allows(tools, undefined, tool)) return true;
     if (!tool.startsWith('mcp__s__')) return false;
-    // The top-level server limits only what a limit of the entry adds
-    const fromServer = !limits.enabledTools || !defined || entryAllows(defined, tool);
-    return !entryAllows(limits, tool) || !fromServer;
+    return !entryAllows(limits, tool) || (defined !== undefined && !entryAllows(defined, tool));
   });
   // An empty list is left out of the file, which grants every tool
   if (access.tools?.length === 0) granted.push('every tool');

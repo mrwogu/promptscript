@@ -163,6 +163,11 @@ allowed. A tool list which is no list, such as `tools: "read"` or
 takes only `approval_mode` and `output_token_limit`, and only the own config of
 a Codex agent writes it.
 
+A Claude agent which names a top-level server now keeps its `disabled`,
+`enabledTools` and `disabledTools`. With `enabledTools` the agent needs a
+`tools` list which names the server, or it gets no tool of it. Agent files of Cursor and
+Grok cannot apply these limits and give `PS4003`.
+
 Claude, GitHub and Codex agent files now have an inline server, together with
 the value of an inline header such as `Authorization`. Check that no secret is in
 it. Factory and Cursor write only the name of the server, with `PS4003`, so
@@ -194,6 +199,18 @@ Other changes in the output:
   the generated files manifest lists and you did not change is replaced without
   a question. For any other file with different content `prs compile` asks first,
   and without a terminal it needs `--force`.
+
+Check the `tools` list of MCP servers. An MCP server without tools is now
+written as disabled, or left out of the MCP file. Gemini CLI and Qwen Code files
+have the tool lists as `includeTools` and `excludeTools` now, and Crush as
+`enabled_tools` and `disabled_tools`. Files of other tools, such as Claude Code
+and Cursor, no longer have a list which the tool does not read, and `PS4002`
+names it. An empty `disabledTools` list is no longer written, and `disabled: false`
+stays only in files of tools which have this key. Both change nothing for the
+tool, but you can see them in the diff. Windsurf keeps `disabledTools`,
+with `PS4002`, because its docs do not confirm it for `.windsurf/mcp_config.json`.
+Cline, Goose and OpenHands document no project MCP file, so they give `PS4002`
+too. See [MCP files](../reference/config.md).
 
 ## A Seal Holds for a Local Skill
 
