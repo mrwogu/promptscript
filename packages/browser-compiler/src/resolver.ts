@@ -25,6 +25,7 @@ import {
   assertEntryTexts,
   uniqueConcat,
   appendSkillList,
+  changedSkillTools,
   warnAboutLostExamples,
   warnAboutReplacedShortcuts,
   warnAboutLostExamplesAtPath,
@@ -33,6 +34,7 @@ import {
   withoutResolverKeys,
   isResolverSkillKey,
   deepClone,
+  filterImportedSkills,
   AgentConflictError,
   ensureAgentProvenance,
   findAgentConflicts,
@@ -43,6 +45,7 @@ import {
   hasPendingComposition,
   createPhaseComposer,
   inlineUseSkillNames,
+  splitSkillExtension,
   getInlineUses,
   isTextContent,
   textList,
@@ -185,58 +188,6 @@ function filterBlocksBy(
   }
   const denySet = new Set(options.exclude?.map(getCanonicalBlockName));
   return blocks.filter((b) => !denySet.has(b.name));
-}
-
-/**
- * Filter the @skills block within a program by `includes`/`excludes` lists.
- * Operates on the ObjectContent properties of the @skills block. Other blocks
- * are left untouched. Returns a new Program; does not mutate the input.
- *
- * Caller must gate on `includes || excludes` before calling.
- */
-function filterSkillsBy(
-  program: Program,
-  options: { includes?: string[]; excludes?: string[] }
-): Program {
-  const skillsBlock = program.blocks.find((b) => b.name === 'skills');
-  if (!skillsBlock || skillsBlock.content.type !== 'ObjectContent') {
-    return program;
-  }
-
-  const props = skillsBlock.content.properties;
-  const skillNames = Object.keys(props);
-
-  let filteredNames: string[];
-  if (options.includes) {
-    const allowSet = new Set(options.includes);
-    filteredNames = skillNames.filter((name) => allowSet.has(name));
-  } else {
-    const denySet = new Set(options.excludes!);
-    filteredNames = skillNames.filter((name) => !denySet.has(name));
-  }
-
-  if (filteredNames.length === skillNames.length) {
-    return program;
-  }
-
-  const filteredProps: Record<string, Value> = {};
-  for (const name of filteredNames) {
-    filteredProps[name] = deepClone(props[name]!);
-  }
-
-  const newSkillsBlock: Block = {
-    ...deepClone(skillsBlock),
-    content: {
-      type: 'ObjectContent',
-      properties: filteredProps,
-      loc: skillsBlock.content.loc,
-    } as ObjectContent,
-  };
-
-  return {
-    ...program,
-    blocks: program.blocks.map((b) => (b === skillsBlock ? newSkillsBlock : b)),
-  };
 }
 
 /**
@@ -617,8 +568,8 @@ export class BrowserResolver {
     }
     if (!sequentialOperations) {
       try {
-        ast = await this.applyExtends(ast, async (extension, extensionBlocks, extended) => {
-          provenanceEvents.push(...extensionEvents(extension, extensionBlocks, extended.blocks));
+        ast = await this.applyExtends(ast, async (extension, before, extended, skillNames) => {
+          provenanceEvents.push(...extensionEvents(extension, before, extended.blocks));
           if (!hasPendingComposition(extended.blocks)) return extended;
           // The composition skips a skill which is only a text, so warn about it
           inlineUseSkillNames(extended.blocks, this.logger);
@@ -627,9 +578,10 @@ export class BrowserResolver {
             absPath,
             sources,
             errors,
-            provenanceEvents
+            provenanceEvents,
+            skillNames
           );
-          errors.push(...findSealedMergeErrors(extensionBlocks, composed.blocks, extension));
+          errors.push(...findSealedMergeErrors(before, composed.blocks, extension));
           return composed;
         });
       } catch (err) {
@@ -796,7 +748,7 @@ export class BrowserResolver {
           break;
         }
         case 'ExtendOperation': {
-          const extension: ExtendBlock = {
+          const written: ExtendBlock = {
             type: 'ExtendBlock',
             targetPath: operation.extension.targetPath,
             content: blockBodyToContent(operation.extension.body),
@@ -813,15 +765,21 @@ export class BrowserResolver {
               : {}),
             loc: deepClone(operation.extension.loc),
           };
+          const { extension, addUses, skillNames } = splitSkillExtension(
+            written,
+            effectiveCompositionPath(result.blocks, written.targetPath),
+            this.logger
+          );
           try {
             result = {
               ...result,
               blocks: this.applyExtend(result.blocks, extension),
             };
             provenanceEvents.push(...extensionEvents(extension, result.blocks, result.blocks));
+            const composed = addUses(result);
             // The composition skips a skill which is only a text, so warn about it
-            inlineUseSkillNames(result.blocks, this.logger);
-            result = await composer.compose(result);
+            if (!skillNames) inlineUseSkillNames(composed.blocks, this.logger);
+            result = await composer.compose(composed, skillNames);
             errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, extension));
           } catch (error) {
             errors.push(
@@ -1138,7 +1096,7 @@ export class BrowserResolver {
             this.logger.debug(
               `Filtering skills: ${includes ? `includes=[${includes.join(',')}]` : `excludes=[${excludes!.join(',')}]`}`
             );
-            resolvedImport = filterSkillsBy(resolvedImport, { includes, excludes });
+            resolvedImport = filterImportedSkills(resolvedImport, { includes, excludes });
           }
 
           this.logger.debug(`Merging import${use.alias ? ` as "${use.alias}"` : ''}`);
@@ -1218,11 +1176,8 @@ export class BrowserResolver {
           return subResult.ast;
         },
       });
-      const skillsBlock = ast.blocks.find(
-        (block) => block.name === 'skills' && block.content.type === 'ObjectContent'
-      );
-      if (skillsBlock?.content.type === 'ObjectContent') {
-        for (const [skillName, skillValue] of Object.entries(skillsBlock.content.properties)) {
+      for (const { content } of ast.blocks.filter(isCompositionBlock)) {
+        for (const [skillName, skillValue] of Object.entries(content.properties)) {
           if (!isValueRecord(skillValue)) continue;
           const composed = skillValue['__composedFrom'];
           if (!Array.isArray(composed)) continue;
@@ -1313,15 +1268,21 @@ export class BrowserResolver {
     onExtensionApplied?: (
       extension: ExtendBlock,
       previousBlocks: readonly Block[],
-      extended: Program
+      extended: Program,
+      skillNames?: ReadonlySet<string>
     ) => Promise<Program>
   ): Promise<Program> {
     let result: Program = { ...ast, syntaxFeatures: getSyntaxFeatureUsages(ast) };
 
-    for (const ext of ast.extends) {
+    for (const written of ast.extends) {
       const { blocks } = result;
-      const extended = { ...result, blocks: this.applyExtend(blocks, ext) };
-      result = (await onExtensionApplied?.(ext, blocks, extended)) ?? extended;
+      const { extension, addUses, skillNames } = splitSkillExtension(
+        written,
+        effectiveCompositionPath(blocks, written.targetPath),
+        this.logger
+      );
+      const extended = addUses({ ...result, blocks: this.applyExtend(blocks, extension) });
+      result = (await onExtensionApplied?.(extension, blocks, extended, skillNames)) ?? extended;
     }
 
     return {
@@ -1872,7 +1833,10 @@ export class BrowserResolver {
     if (base !== undefined && keepsText(base, ext)) return base;
     if (SKILL_APPEND_PROPERTIES.has(key)) return this.mergeAppended(key, base, ext, loc);
     if (SKILL_MERGE_PROPERTIES.has(key)) return this.mergeFields(base, ext);
-    if (SKILL_REPLACE_PROPERTIES.has(key)) return deepClone(ext);
+    if (SKILL_REPLACE_PROPERTIES.has(key)) {
+      const tools = key === 'allowedTools' ? changedSkillTools(base, ext) : undefined;
+      return tools ?? deepClone(ext);
+    }
     return mergeSkillField(base, ext, loc) ?? deepClone(ext);
   }
 

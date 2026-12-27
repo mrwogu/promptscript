@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { existsSync, promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -122,6 +122,34 @@ describe('GitCacheManager', () => {
   });
 
   describe('touch', () => {
+    it.each([
+      ['EPERM', 1, 2],
+      ['ENOSPC', 1, 1],
+      ['EBUSY', 9, 6],
+    ])(
+      'should try %s again only while the file is in use (%i times)',
+      async (code, times, tries) => {
+        const url = 'https://github.com/org/repo.git';
+        await cacheManager.set(url, 'main', 'abc123');
+        const { rename } = fs;
+        let count = 0;
+        const spy = vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+          if (++count <= times) throw Object.assign(new Error(code), { code });
+          await rename(from, to);
+        });
+
+        const error = await cacheManager
+          .touch(url, 'main', 'def456')
+          .catch((e: Error) => e.message);
+        spy.mockRestore();
+
+        expect(error).toBe(code === 'EPERM' ? undefined : code);
+        expect(count).toBe(tries);
+        const entry = await cacheManager.get(url, 'main');
+        expect(entry?.metadata.commitHash).toBe(code === 'EPERM' ? 'def456' : 'abc123');
+      }
+    );
+
     it('should update lastUpdated timestamp', async () => {
       const url = 'https://github.com/org/repo.git';
       const ref = 'main';

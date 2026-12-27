@@ -49,6 +49,17 @@ describe('writeFileAtomic', () => {
     expect(readFileSync(file)).toEqual(bytes);
   });
 
+  it('leaves the file as it is when it may not be replaced', () => {
+    const dir = tempDir();
+    const file = join(dir, 'a.prs');
+    writeFileSync(file, 'old');
+
+    expect(writeFileAtomic(file, 'new', 0o644, () => false)).toBe(false);
+
+    expect(readFileSync(file, 'utf-8')).toBe('old');
+    expect(readdirSync(dir)).toEqual(['a.prs']);
+  });
+
   it('cleans up and rethrows when the target cannot be replaced', () => {
     const dir = tempDir();
 

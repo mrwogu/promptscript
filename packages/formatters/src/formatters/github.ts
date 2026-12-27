@@ -1,4 +1,5 @@
 import type { GithubVersion, Program, Value } from '@promptscript/core';
+import { blockFrontmatter } from '../raw-frontmatter.js';
 import { trimText } from '../code-fences.js';
 import { isTextContent } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
@@ -10,13 +11,12 @@ import type { McpServerDefinition } from '../mcp-helpers.js';
 import {
   findMcpServersBlock,
   extractMcpServers,
-  serializeMcpServersToJsonString,
+  serializeMcpFile,
   serializeMcpServersToYamlInline,
   parseAgentMcpEntries,
   isInlineServerMap,
   narrowServer,
   hasToolPattern,
-  MCP_ENV_REFERENCES,
 } from '../mcp-helpers.js';
 import {
   extractHooks,
@@ -242,8 +242,19 @@ function agentMcpServers(
   const droppedMcp = written.flatMap(({ name, enabledTools }) => {
     const { enabledTools: own = [], disabledTools: denied = [] } = named.get(name) ?? {};
     const lost = own.filter((tool) => !enabledTools?.includes(tool));
+    const off = available.find((server) => server.name === name)?.disabledTools ?? [];
+    const top = lost.filter((tool) => !denied.includes(tool));
     return [
-      { server: name, tools: lost.filter((tool) => !denied.includes(tool)) },
+      {
+        server: name,
+        tools: top.filter((tool) => off.includes(tool)),
+        limit: '"disabledTools" in @mcpServers',
+      },
+      {
+        server: name,
+        tools: top.filter((tool) => !off.includes(tool)),
+        limit: '"enabledTools" in @mcpServers',
+      },
       { server: name, tools: lost.filter((tool) => denied.includes(tool)), deniedByEntry: true },
     ].filter(({ tools }) => tools.length > 0);
   });
@@ -476,10 +487,7 @@ export class GitHubFormatter extends BaseFormatter {
       if (servers.length > 0) {
         additionalFiles.push({
           path: '.vscode/mcp.json',
-          content: serializeMcpServersToJsonString(servers, {
-            wrapperKey: 'servers',
-            envReference: MCP_ENV_REFERENCES[this.name],
-          }),
+          content: serializeMcpFile(this.name, servers, { wrapperKey: 'servers' }),
         });
       }
     }
@@ -772,8 +780,7 @@ export class GitHubFormatter extends BaseFormatter {
                   executable: typeof r['executable'] === 'boolean' ? r['executable'] : undefined,
                 }))
               : undefined,
-          rawFrontmatter:
-            typeof obj['__rawFrontmatter'] === 'string' ? obj['__rawFrontmatter'] : undefined,
+          rawFrontmatter: blockFrontmatter(obj['__rawFrontmatter']),
           examples: this.extractSkillExamples(obj),
           outputDir: typeof obj['__outputDir'] === 'string' ? obj['__outputDir'] : undefined,
         });

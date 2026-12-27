@@ -25,7 +25,7 @@ describe.skipIf(process.platform === 'win32')('a project reached through a link'
     writeFile(join(real, file), content);
   /** The manifest without its hashes, which change with the time in the markers. */
   const manifest = async (): Promise<string> =>
-    (await read('.promptscript-generated.json')).replace(/"sha256": "\w+"/g, '');
+    (await read('.promptscript-generated.json')).replace(/"sha256":"\w+"/g, '');
   const printed = (): string => output.join('\n');
   const configure = (...lines: string[]): Promise<void> =>
     write(
@@ -100,7 +100,7 @@ describe.skipIf(process.platform === 'win32')('a project reached through a link'
 
     expect(process.exitCode ?? 0, printed()).toBe(0);
     expect(await manifest()).toBe(expected);
-    expect(expected).toContain('"source": ".promptscript/skills/loc/SKILL.md"');
+    expect(expected).toContain('"source":".promptscript/skills/loc/SKILL.md"');
   });
 
   it('keeps the paths of explain relative to the project', async () => {

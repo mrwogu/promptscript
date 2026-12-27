@@ -449,15 +449,7 @@ describe('hooksCommand', () => {
 
       await hooksCommand('uninstall', 'claude', {});
 
-      const writtenJson = JSON.parse(mockWriteFile.mock.calls[0]![1] as string) as Record<
-        string,
-        unknown
-      >;
-      const hooks = writtenJson['hooks'] as Record<string, unknown>;
-      const preToolUse = hooks['PreToolUse'] as unknown[];
-      const postToolUse = hooks['PostToolUse'] as unknown[];
-      expect(preToolUse).toHaveLength(0);
-      expect(postToolUse).toHaveLength(0);
+      expect(JSON.parse(mockWriteFile.mock.calls[0]![1] as string)).toEqual({});
       expect(mockConsole.success).toHaveBeenCalledWith(expect.stringContaining('uninstall'));
     });
 

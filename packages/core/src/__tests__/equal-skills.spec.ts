@@ -82,6 +82,25 @@ describe('two equal definitions of a skill', () => {
     expect(definitionFiles(merged['b']!)).toBeUndefined();
   });
 
+  it('keeps the first one when the blocks have a text', () => {
+    const withText = (program: Program): Program => ({
+      ...program,
+      blocks: program.blocks.map((block) =>
+        block.name === 'skills'
+          ? { ...block, content: { ...block.content, type: 'MixedContent' } as Block['content'] }
+          : block
+      ),
+    });
+
+    const merged = resolveUseImport(
+      withText(skills('one.prs', { a: skill() })),
+      use(),
+      withText(skills('two.prs', { a: skill() }))
+    );
+
+    expect(definitionFiles(skillsOf(merged)['a']!)).toEqual(['two.prs']);
+  });
+
   it('records each file once', () => {
     const first = resolveUseImport(
       skills('one.prs', { a: skill() }),

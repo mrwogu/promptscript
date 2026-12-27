@@ -12,7 +12,7 @@
  */
 
 import { constants, existsSync, promises as fs } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { SimpleGit, SimpleGitOptions } from 'simple-git';
 import { simpleGit } from 'simple-git';
@@ -29,6 +29,7 @@ import {
   restoreFolder,
 } from './checkout-swap.js';
 import { GitCacheManager, GIT_CACHE_META_FILE } from './git-cache-manager.js';
+import { isRepositoryTarget, LinkRefusedError } from './repository-files.js';
 import type { RegistryCache } from './registry-cache.js';
 import {
   isHiddenUrl,
@@ -49,6 +50,22 @@ interface CacheLookup {
   cachedAt: number | undefined;
 }
 
+/**
+ * A large fetch adds a pack, and only writing all data again takes old commits out of the packs.
+ * So this is not done for each update.
+ */
+const MAX_PACKS = 5;
+
+/**
+ * Whether an update takes a file of `.git` along. What a stopped Git command left behind stays
+ * out: locks, and objects and packs it was writing. So does the history, which keeps old commits.
+ */
+function isKeptGitFile(gitDir: string, path: string): boolean {
+  if (path.endsWith('.lock') || path === join(gitDir, 'logs')) return false;
+  const isObject = path.startsWith(join(gitDir, 'objects') + sep);
+  return !isObject || !/^(?:\.tmp-|tmp_)/.test(basename(path));
+}
+
 /** Default maximum wall-clock time for a Git operation. */
 export const DEFAULT_GIT_TIMEOUT_MS = 60_000;
 
@@ -63,11 +80,13 @@ export const GIT_TIMEOUT_ENV_VAR = 'PROMPTSCRIPT_GIT_TIMEOUT';
  * Config that beats the user's own. CRLF conversion would break the hash check of
  * a clone, and another default remote name would break `fetch origin`. Hooks and
  * the fsmonitor are disabled: a relative path to either is resolved inside the
- * checkout.
+ * checkout. Without long paths Git on Windows stops at 260 characters, and the
+ * folder of the cache already takes a part of them.
  */
 const GIT_CONFIG_OVERRIDES = [
   'core.autocrlf=false',
   'core.eol=lf',
+  'core.longpaths=true',
   'clone.defaultRemoteName=origin',
   `core.hooksPath=${NULL_DEVICE}`,
   'core.fsmonitor=false',
@@ -454,6 +473,14 @@ export class GitRegistry implements Registry {
       async (repoPath) => {
         const filePath = this.resolveFilePath(repoPath, basePath);
         if (!(await registryPathExists(filePath))) throw new FileNotFoundError(path);
+        // Next to the read, so no other run can swap the folder in between
+        if (!(await this.isInRepository(filePath, repoPath))) {
+          throw new LinkRefusedError(
+            path,
+            `Path traversal detected: ${path} links outside the repository. ` +
+              `Registry: ${redactRepoUrl(this.url)}`
+          );
+        }
         return await fs.readFile(filePath, 'utf-8');
       },
       true
@@ -489,7 +516,12 @@ export class GitRegistry implements Registry {
     const { path: basePath, version } = parseVersionedPath(path);
     const entries = await this.readCheckout(
       version ?? this.defaultRef,
-      (repoPath) => listRegistryFolder(this.resolveDirectoryPath(repoPath, basePath)),
+      async (repoPath) => {
+        const dirPath = this.resolveDirectoryPath(repoPath, basePath);
+        const leaves =
+          (await registryPathExists(dirPath)) && !(await this.isInRepository(dirPath, repoPath));
+        return leaves ? [] : await listRegistryFolder(dirPath);
+      },
       true
     );
     return entries.map((e) => (e.isDirectory() ? `${e.name}/` : e.name));
@@ -1312,6 +1344,35 @@ export class GitRegistry implements Registry {
   }
 
   /**
+   * Remove the Git data of replaced commits, which each update would copy again. Only for a
+   * folder which no other run reads yet.
+   */
+  private async dropOldCommits(folder: string): Promise<void> {
+    const gitDir = join(folder, '.git');
+    const git = this.createGit(folder);
+    const objectsDir = join(gitDir, 'objects');
+    const packDir = join(objectsDir, 'pack');
+    try {
+      // Behind a link is a repository of the user
+      for (const path of [gitDir, objectsDir]) {
+        if (!(await fs.lstat(path)).isDirectory()) return;
+      }
+      const inside = await fs.readdir(objectsDir, { withFileTypes: true });
+      if (inside.some((entry) => entry.isSymbolicLink())) return;
+      // Both keep the commit which was there before
+      await fs.rm(join(gitDir, 'logs'), { recursive: true, force: true });
+      await fs.rm(join(gitDir, 'ORIG_HEAD'), { force: true });
+      await git.raw(['prune', '--expire=now']);
+      const packs = (await fs.readdir(packDir)).filter((name) => /^pack-.*\.pack$/.test(name));
+      if (packs.length > MAX_PACKS) {
+        await git.raw(['repack', '-a', '-d', '-q']);
+      }
+    } catch {
+      // The copy is right, only larger than it has to be
+    }
+  }
+
+  /**
    * Update an expired copy. A new commit is checked out next to it, in a copy of its Git data,
    * so that nobody reads files of two commits or half of a file.
    */
@@ -1333,12 +1394,12 @@ export class GitRegistry implements Registry {
           recursive: true,
           verbatimSymlinks: true,
           mode: constants.COPYFILE_FICLONE,
-          // Left behind by a Git command which was stopped
-          filter: (path) => !path.endsWith('.lock'),
+          filter: (path) => isKeptGitFile(join(repoPath, '.git'), path),
         });
         // Has the time when the copy was created
         await fs.copyFile(join(repoPath, GIT_CACHE_META_FILE), join(folder, GIT_CACHE_META_FILE));
         await this.createGit(folder).reset(['--hard', commit]);
+        await this.dropOldCommits(folder);
       },
     });
   }
@@ -1496,6 +1557,12 @@ export class GitRegistry implements Registry {
         'followed, so that the token stays on this URL. Set the registry URL to the address ' +
         'it redirects to.'
     );
+  }
+
+  /** Whether a path, after all links, is still in the repository and not in Git data. */
+  private async isInRepository(path: string, repoPath: string): Promise<boolean> {
+    const [target, root] = await Promise.all([fs.realpath(path), fs.realpath(repoPath)]);
+    return target === root || isRepositoryTarget(target, root);
   }
 
   /**

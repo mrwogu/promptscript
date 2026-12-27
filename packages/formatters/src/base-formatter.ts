@@ -58,6 +58,7 @@ import {
   nodeText,
 } from './node-text.js';
 import { mapParagraphs } from './paragraphs.js';
+import { blockFrontmatter } from './raw-frontmatter.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
 import { textEntries } from './text-entries.js';
 import type {
@@ -98,6 +99,69 @@ export function isSkillIncluded(name: string, options?: FormatOptions): boolean 
   if (includeSkills === false) return false;
   if (Array.isArray(includeSkills)) return includeSkills.includes(name);
   return true;
+}
+
+/**
+ * A text without the blocks at its end, or nothing when it ends with none of them. A block
+ * stands after a blank line, outside of a code block.
+ */
+function stripTrailingBlocks(text: string, blocks: readonly string[]): string | undefined {
+  const lines = text.split('\n');
+  const kinds = lines.map(createFenceTracker(lines));
+  let rest = text;
+  let count = lines.length;
+  for (;;) {
+    const block = blocks.find((item) => rest === item || rest.endsWith(`\n\n${item}`));
+    if (block === undefined) break;
+    const start = count - block.split('\n').length;
+    // The same text inside a code block of the body is no copy
+    if (kinds[start] !== 'text') break;
+    const head = rest.slice(0, rest.length - block.length).trimEnd();
+    count = head === '' ? 0 : head.split('\n').length;
+    rest = head;
+  }
+  return rest === text ? undefined : rest;
+}
+
+/**
+ * Prose as what Prettier does not change in it: a list marker, an underscore of emphasis, an
+ * escape and white space are written in one way. An underscore inside of a word is text.
+ */
+function normalizeProse(text: string): string {
+  return text
+    .trim()
+    .replace(/^[-+*](?=\s)/, '-')
+    .replace(/^(\d+)\)(?=\s)/, '$1.')
+    .replace(/\\([!-/:-@[-`{-~])/g, '$1')
+    .replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, '*')
+    .replace(/\s+/g, ' ');
+}
+
+/**
+ * The parts of a markdown text to compare: each heading, the prose between headings and code,
+ * and each line of a code block with its kind, so a fence inside of a longer one is not a fence.
+ */
+function comparableBlocks(text: string): string[] {
+  const lines = text.split('\n');
+  const kinds = lines.map(createFenceTracker(lines));
+  const blocks: string[] = [];
+  let prose: string[] = [];
+  const endProse = (): void => {
+    const joined = normalizeProse(prose.join(' '));
+    if (joined) blocks.push(`text:${joined}`);
+    prose = [];
+  };
+  lines.forEach((line, index) => {
+    const isText = kinds[index] === 'text';
+    const isHeading = isText && /^ {0,3}#/.test(line);
+    if (!isText || isHeading) endProse();
+    // Spaces at the end of a line are not kept in the file
+    if (isText) prose.push(line);
+    else blocks.push(`${kinds[index]}:${line.trimEnd()}`);
+    if (isHeading) endProse();
+  });
+  endProse();
+  return blocks;
 }
 
 /**
@@ -1586,12 +1650,52 @@ export abstract class BaseFormatter implements Formatter {
     return lines;
   }
 
-  /** Add the examples of a skill to the end of the body of its skill file. */
+  /**
+   * Add the examples of a skill to the end of the body of its skill file. A SKILL.md which
+   * is its own source is read back with the examples, so they must not be added again:
+   * copies at the end are replaced by one, and a section elsewhere in the body stays.
+   */
   protected withSkillExamples(body: string, examples: SkillExample[] | undefined): string {
     if (!examples?.length) return body;
 
+    // An older version could lose the indentation of an example when it read its file back
+    const flat = (text: string): string => trimRawText(text).replace(/^[ \t]+/gm, '');
+    const unindented = examples.map((item) => ({
+      ...item,
+      input: flat(item.input),
+      output: flat(item.output),
+    }));
+    const section = this.renderSkillExamples(examples);
+    const copies = [section, this.renderSkillExamples(unindented)];
+    let own = this.withoutTrailingCopies(body, copies);
+    if (own === undefined) {
+      own = body.trimEnd();
+      if (this.hasSection(own, section)) return own;
+    }
+    return own ? `${own}\n\n${section}` : section;
+  }
+
+  private renderSkillExamples(examples: SkillExample[]): string {
     const entries = examples.map((example) => this.renderExampleEntry(example).join('\n'));
-    return [...(body ? [body.trimEnd()] : []), '## Examples', ...entries].join('\n\n');
+    return ['## Examples', ...entries].join('\n\n');
+  }
+
+  /** A body without the copies of the examples at its end, or nothing when it has none. */
+  private withoutTrailingCopies(body: string, sections: string[]): string | undefined {
+    const copies = sections.flatMap((copy) => [copy, this.normalizeMarkdownForPrettier(copy)]);
+    return stripTrailingBlocks(body.replaceAll('\r\n', '\n').trimEnd(), copies);
+  }
+
+  /**
+   * Whether a body has a section. The match is loose outside of code blocks, because the
+   * file which is read back went through Prettier.
+   */
+  private hasSection(body: string, section: string): boolean {
+    const found = comparableBlocks(body);
+    const wanted = comparableBlocks(section);
+    return found.some((_, start) =>
+      wanted.every((block, offset) => found[start + offset] === block)
+    );
   }
 
   /** Base path for skills, or null if formatter has no skill support. */
@@ -1844,8 +1948,7 @@ export abstract class BaseFormatter implements Formatter {
                   executable: typeof r['executable'] === 'boolean' ? r['executable'] : undefined,
                 }))
               : undefined,
-          rawFrontmatter:
-            typeof obj['__rawFrontmatter'] === 'string' ? obj['__rawFrontmatter'] : undefined,
+          rawFrontmatter: blockFrontmatter(obj['__rawFrontmatter']),
           examples: this.extractSkillExamples(obj),
           outputDir: typeof obj['__outputDir'] === 'string' ? obj['__outputDir'] : undefined,
         });

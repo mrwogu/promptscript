@@ -103,3 +103,41 @@ export async function compilePrompt(
     .flatMap(({ messages = [] }) => messages.map((message) => message.content))
     .join('\n');
 }
+
+const COMMIT = 'a'.repeat(40);
+const SOURCE = 'https://github.com/o/r';
+
+/**
+ * The PS005 findings of `project.prs`, as `file:line`. The files under `imp` are from a repository,
+ * and can be excluded.
+ */
+export async function injectionFindings(
+  files: Record<string, string>,
+  isExcluded = false
+): Promise<string[]> {
+  const root = createTempProject(files);
+  const compiler = createProjectCompiler(root, [], {
+    ignoreHashes: true,
+    resolver: {
+      registryPath: join(root, 'registry'),
+      cacheDir: join(root, 'cache'),
+      referenceRoots: { [SOURCE]: [join(root, 'imp')] },
+      lockfile: {
+        version: 1,
+        dependencies: { [SOURCE]: { version: 'v1', commit: COMMIT, integrity: 'sha256-x' } },
+      },
+    },
+    validator: {
+      excludes: isExcluded ? [{ import: 'github.com/o/r', commit: COMMIT, rules: ['PS005'] }] : [],
+    },
+  });
+  const { errors, warnings } = await compiler.compile(join(root, 'project.prs'));
+  const found = [...errors, ...warnings]
+    .filter(
+      (message) =>
+        ('ruleId' in message && message.ruleId === 'PS005') ||
+        ('code' in message && message.code === 'PS005')
+    )
+    .map(({ location }) => `${location!.file!.slice(root.length + 1)}:${location!.line}`);
+  return [...new Set(found)].sort();
+}

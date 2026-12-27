@@ -1,10 +1,11 @@
 import { execFileSync, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { existsSync, promises as fs } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FolderInUseError, folderKey, LOCK_PREFIX } from '../checkout-swap.js';
+import { FolderInUseError, folderIdentity, folderKey, LOCK_PREFIX } from '../checkout-swap.js';
 import { GitCacheManager, GIT_CACHE_META_FILE, type CacheMetadata } from '../git-cache-manager.js';
 import { GitRegistry } from '../git-registry.js';
 import { verifyGitRepositoryCheckout } from '../vendor-manifest.js';
@@ -52,7 +53,7 @@ describe('the update of an expired registry', { timeout: 30_000 }, () => {
     return current;
   }
   const expire = (): Promise<CacheMetadata> => metadata({ lastUpdated: 1, createdAt: 1 });
-  const identity = async (): Promise<number> => (await fs.stat(checkout)).ino;
+  const identity = (): Promise<string | undefined> => folderIdentity(checkout);
 
   beforeEach(async () => {
     root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'prs-update-')));
@@ -200,6 +201,20 @@ describe('the update of an expired registry', { timeout: 30_000 }, () => {
     expect(await fs.readFile(lock, 'utf-8')).toBe('other');
   });
 
+  it('says that another run has taken over when Git fails because of that', async () => {
+    await publish('new');
+    const registry = createRegistry();
+    const target = internals(registry);
+    const lock = join(cacheDir, `${LOCK_PREFIX}${folderKey(checkout)}`);
+    vi.spyOn(target, 'fetchCommit').mockRejectedValue(new Error('no update'));
+    vi.spyOn(target, 'clone').mockImplementation(async () => {
+      await fs.writeFile(lock, 'other');
+      throw new Error('spawn git ENOENT');
+    });
+
+    await expect(registry.fetch('one')).rejects.toThrow('was stopped for too long');
+  });
+
   it('goes on after a run which was killed before its swap', async () => {
     await publish('new');
     const key = folderKey(checkout);
@@ -216,6 +231,156 @@ describe('the update of an expired registry', { timeout: 30_000 }, () => {
 
     expect(await fs.readdir(cacheDir)).toHaveLength(1);
     expect(existsSync(join(checkout, '.git/index.lock'))).toBe(false);
+  });
+
+  describe('drops the data of replaced commits', () => {
+    const UPDATES = 8;
+    const allObjects = (): string[] =>
+      git(checkout, 'cat-file', '--batch-all-objects', '--batch-check=%(objectname)').split('\n');
+    const packs = async (): Promise<string[]> =>
+      (await fs.readdir(join(checkout, '.git/objects/pack'))).filter((f) => f.endsWith('.pack'));
+    const next = (): Promise<string> => publish(randomBytes(200).toString('hex'));
+    const useCopyOf = (ref: string): void => {
+      checkout = new GitCacheManager({ cacheDir }).getCachePath(pathToFileURL(repo).href, ref);
+    };
+    // Git keeps the objects of a small fetch one by one, and the pack of a large one
+    const KINDS = [
+      ['small', '1000'],
+      ['large', '1'],
+    ] as const;
+
+    it.each(KINDS)('of a branch, for %s updates', async (_name, limit) => {
+      git(checkout, 'config', 'fetch.unpackLimit', limit);
+      const before = allObjects().length;
+      const commits: string[] = [];
+
+      for (let update = 1; update <= UPDATES; update++) {
+        commits.push(await next());
+        await expire();
+        await createRegistry().fetch('one');
+      }
+
+      // Up to five packs stay, or each update would write all of them again
+      const kept = commits.filter((commit) => allObjects().includes(commit));
+      expect(kept.length).toBeLessThanOrEqual(limit === '1' ? 5 : 1);
+      expect(kept).toContain(commits.at(-1));
+      expect((await packs()).length).toBeLessThanOrEqual(5);
+      expect(allObjects().length).toBeLessThanOrEqual((kept.length + 1) * before);
+      git(checkout, 'fsck', '--strict');
+      await verifyGitRepositoryCheckout(
+        checkout,
+        '.git',
+        commits.at(-1)!,
+        new Set([GIT_CACHE_META_FILE])
+      );
+    });
+
+    it.each(['v1', 'release/one'])('of the moved ref %s', async (ref) => {
+      const isTag = ref === 'v1';
+      const move = (): string =>
+        isTag ? git(repo, 'tag', '-fam', 'x', ref) : git(repo, 'branch', '-f', ref);
+      move();
+      await createRegistry(ref).fetch('one');
+      useCopyOf(ref);
+      const before = allObjects().length;
+      let commit = '';
+
+      for (let update = 1; update <= UPDATES; update++) {
+        commit = await next();
+        move();
+        await expire();
+        await createRegistry(ref).fetch('one');
+      }
+
+      expect(git(checkout, 'rev-parse', 'HEAD')).toBe(commit);
+      // The copy keeps its first tag
+      expect(allObjects().length).toBeLessThanOrEqual(2 * before);
+      git(checkout, 'fsck', '--strict');
+    });
+
+    it('and still gives a run with a lockfile its older commit', async () => {
+      await next();
+      await createRegistry().fetch('one');
+      await createRegistry().cloneAtCommit(first);
+      expect(git(checkout, 'rev-parse', 'HEAD')).toBe(first);
+
+      const latest = await next();
+      await expire();
+      await createRegistry().fetch('one');
+      expect(git(checkout, 'rev-parse', 'HEAD')).toBe(latest);
+      expect(allObjects()).not.toContain(first);
+
+      await createRegistry().cloneAtCommit(first);
+      await verifyGitRepositoryCheckout(checkout, '.git', first, new Set([GIT_CACHE_META_FILE]));
+      expect(await fs.readFile(join(checkout, 'one.prs'), 'utf-8')).toBe('old');
+    });
+
+    it('and still fetches only what is new', async () => {
+      await fs.writeFile(join(repo, 'large'), randomBytes(100_000));
+      for (let update = 1; update <= UPDATES; update++) {
+        await next();
+        await expire();
+        await createRegistry().fetch('one');
+      }
+      git(checkout, 'config', 'fetch.unpackLimit', '1');
+      const before = new Set(await packs());
+
+      await next();
+      await internals(createRegistry()).fetchCommit(checkout, 'main');
+
+      const added = (await packs()).filter((name) => !before.has(name));
+      expect(added).toHaveLength(1);
+      const { size } = await fs.stat(join(checkout, '.git/objects/pack', added[0]!));
+      expect(size).toBeLessThan(2_000);
+    });
+
+    it('and leaves out what a stopped Git command was writing', async () => {
+      const unfinished = ['pack/.tmp-1-pack-x.pack', 'pack/tmp_pack_x', '00/tmp_obj_x'];
+      await fs.mkdir(join(checkout, '.git/objects/00'), { recursive: true });
+      for (const name of unfinished) await fs.writeFile(join(checkout, '.git/objects', name), 'x');
+      const commit = await next();
+
+      await createRegistry().fetch('one');
+
+      expect(git(checkout, 'rev-parse', 'HEAD')).toBe(commit);
+      const left = unfinished.filter((name) => existsSync(join(checkout, '.git/objects', name)));
+      expect(left).toEqual([]);
+    });
+
+    it
+      .skipIf(process.platform === 'win32')
+      .each(['.git', '.git/objects', '.git/objects/pack', '.git/objects/<of the object>'])(
+      'but not behind a link at %s',
+      async (name) => {
+        await next();
+        await createRegistry().fetch('one');
+        // Nothing needs this object, so only the link keeps it
+        const loose = git(checkout, 'hash-object', '-w', GIT_CACHE_META_FILE);
+        const path = name.replace('<of the object>', loose.slice(0, 2));
+        const linked = join(root, 'linked');
+        await fs.rename(join(checkout, path), linked);
+        await fs.symlink(linked, join(checkout, path));
+        const commit = await next();
+        await expire();
+
+        await createRegistry().fetch('one');
+
+        expect(git(checkout, 'rev-parse', 'HEAD')).toBe(commit);
+        expect((await fs.lstat(join(checkout, path))).isSymbolicLink()).toBe(true);
+        expect(allObjects()).toContain(loose);
+      }
+    );
+
+    it('but does not fail when that is not possible', async () => {
+      const commit = await next();
+      git(checkout, 'config', 'core.repositoryFormatVersion', '1');
+      git(checkout, 'config', 'extensions.preciousObjects', 'true');
+
+      await createRegistry().fetch('one');
+
+      expect(git(checkout, 'rev-parse', 'HEAD')).toBe(commit);
+      expect(allObjects()).toContain(first);
+    });
   });
 
   it('keeps the old copy when the repository cannot be reached', async () => {

@@ -1,7 +1,8 @@
+import { parseDocument } from 'yaml';
 import { bulletList } from '../list-item.js';
 import type { BlockContent, ClaudeVersion, Program, Value } from '@promptscript/core';
 import { trimText } from '../code-fences.js';
-import { splitToolList, isTextContent } from '@promptscript/core';
+import { skillTools, splitToolList, isTextContent } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import type { FormatOptions, FormatterOutput, FormatterWarning, SkillExample } from '../types.js';
@@ -28,21 +29,22 @@ import {
 import {
   findMcpServersBlock,
   type McpServerDefinition,
+  definedMcpServers,
   extractMcpServers,
-  serializeMcpServersToJsonString,
+  serializeMcpFile,
   serializeMcpServersToYamlInline,
   parseAgentMcpEntries,
   type AgentMcpEntry,
-  MCP_ENV_REFERENCES,
-  MCP_TIMEOUT_KEYS,
   CLAUDE_MIN_TIMEOUT_MS,
 } from '../mcp-helpers.js';
+import { blockFrontmatter } from '../raw-frontmatter.js';
 import {
   claudeMcpAccess,
   type DeniedMcpServer,
   type DroppedMcpTools,
   type SharedMcpName,
 } from '../claude-mcp-access.js';
+import type { UnclearMcpTools } from '../claude-mcp-names.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
 import { joinValues, labelled } from '../node-text.js';
 
@@ -102,6 +104,8 @@ interface ClaudeSkillConfig {
   context?: 'fork' | 'inherit';
   /** Agent type */
   agent?: string;
+  /** The agent as a `.prs` file writes it, when the project has none with this name */
+  unknownAgent?: string;
   /** Allowed tools */
   allowedTools?: string[];
   /** Whether user can invoke this skill */
@@ -181,6 +185,8 @@ interface ClaudeAgentConfig {
   droppedMcp: DroppedMcpTools[];
   /** Denied names which also match another server */
   sharedMcp: SharedMcpName[];
+  /** Tools which are lost as their names can be of two servers */
+  unclearMcp: UnclearMcpTools[];
   /** Whether the agent runs as a background process */
   background?: boolean;
   /** Isolation mode for the agent */
@@ -395,14 +401,17 @@ export class ClaudeFormatter extends BaseFormatter {
     }
     const mcpWarnings = getAgentMcpCapabilityWarnings(
       ast,
-      agents.map(({ name, mcpServers, omittedMcp, deniedMcp, droppedMcp, sharedMcp }) => ({
-        agentName: name,
-        servers: mcpServers.flatMap((entry) => entry.server ?? []),
-        omitted: omittedMcp,
-        denied: deniedMcp,
-        dropped: droppedMcp,
-        shared: sharedMcp,
-      })),
+      agents.map(
+        ({ name, mcpServers, omittedMcp, deniedMcp, droppedMcp, sharedMcp, unclearMcp }) => ({
+          agentName: name,
+          servers: mcpServers.flatMap((entry) => entry.server ?? []),
+          omitted: omittedMcp,
+          denied: deniedMcp,
+          dropped: droppedMcp,
+          shared: sharedMcp,
+          unclear: unclearMcp,
+        })
+      ),
       this.name,
       ['headers']
     );
@@ -463,10 +472,7 @@ export class ClaudeFormatter extends BaseFormatter {
       if (servers.length > 0) {
         additionalFiles.push({
           path: '.mcp.json',
-          content: serializeMcpServersToJsonString(servers, {
-            envReference: MCP_ENV_REFERENCES[this.name],
-            timeoutKeys: MCP_TIMEOUT_KEYS[this.name],
-          }),
+          content: serializeMcpFile(this.name, servers),
         });
       }
     }
@@ -716,18 +722,14 @@ export class ClaudeFormatter extends BaseFormatter {
         if (!this.isSafeSkillName(name)) continue;
         const obj = value as Record<string, Value>;
         const skillContext = textField(obj['context']);
+        const agent = obj['agent'] ? this.valueToString(obj['agent']) : undefined;
         skills.push({
           name,
           description: obj['description'] ? this.descriptionText(obj['description']) : name,
           context: skillContext === 'fork' || skillContext === 'inherit' ? skillContext : undefined,
-          agent: obj['agent']
-            ? (nativeNames.get(this.valueToString(obj['agent'])) ??
-              this.valueToString(obj['agent']).replace(/\./g, '-'))
-            : undefined,
-          allowedTools:
-            obj['allowedTools'] && Array.isArray(obj['allowedTools'])
-              ? obj['allowedTools'].map((t) => this.valueToString(t))
-              : undefined,
+          agent: agent && (nativeNames.get(agent) ?? agent.replaceAll('.', '-')),
+          unknownAgent: agent && !nativeNames.has(agent) ? agent : undefined,
+          allowedTools: skillTools(obj['allowedTools']),
           userInvocable:
             typeof obj['userInvocable'] === 'boolean' ? obj['userInvocable'] : undefined,
           disableModelInvocation: obj['disableModelInvocation'] === true,
@@ -742,8 +744,7 @@ export class ClaudeFormatter extends BaseFormatter {
                   executable: typeof r['executable'] === 'boolean' ? r['executable'] : undefined,
                 }))
               : undefined,
-          rawFrontmatter:
-            typeof obj['__rawFrontmatter'] === 'string' ? obj['__rawFrontmatter'] : undefined,
+          rawFrontmatter: blockFrontmatter(obj['__rawFrontmatter']),
           examples: this.extractSkillExamples(obj),
           outputDir: typeof obj['__outputDir'] === 'string' ? obj['__outputDir'] : undefined,
         });
@@ -785,6 +786,22 @@ export class ClaudeFormatter extends BaseFormatter {
   }
 
   /**
+   * Write the native name of the agent which a `.prs` file sets, as for a skill
+   * without a SKILL.md. An agent which the project does not have stays
+   * as it is written.
+   */
+  private applyRawFrontmatterAgent(
+    rawFrontmatter: string,
+    { agent, unknownAgent }: ClaudeSkillConfig
+  ): string {
+    if (!agent) return rawFrontmatter;
+    const written = parseDocument(rawFrontmatter).get('agent');
+    if (written === agent || (unknownAgent && written === unknownAgent)) return rawFrontmatter;
+    const others = this.removeRawFrontmatterKeys(rawFrontmatter, new Set(['agent']));
+    return `${others}\nagent: ${this.yamlPlain(agent)}`;
+  }
+
+  /**
    * Generate a .claude/skills/<name>/SKILL.md file.
    */
   private generateClaudeSkillFile(
@@ -800,7 +817,8 @@ export class ClaudeFormatter extends BaseFormatter {
         config.rawFrontmatter,
         PROMPTSCRIPT_ONLY_SKILL_KEYS
       );
-      lines.push(this.applyRawFrontmatterModel(frontmatter, config.model, options));
+      const withModel = this.applyRawFrontmatterModel(frontmatter, config.model, options);
+      lines.push(this.applyRawFrontmatterAgent(withModel, config));
     } else {
       const name = this.yamlSingleQuoted(config.name);
       lines.push(`name: ${name}`, `description: ${this.yamlPreferredQuoted(config.description)}`);
@@ -975,7 +993,7 @@ export class ClaudeFormatter extends BaseFormatter {
     const props = this.getProps(agentsBlock.content);
     const nativeNames = this.getNativeAgentNameMap(ast);
     const mcpBlock = findMcpServersBlock(ast);
-    const servers = mcpBlock ? extractMcpServers(mcpBlock) : [];
+    const servers = mcpBlock ? definedMcpServers(mcpBlock) : [];
 
     for (const [name, value] of Object.entries(props)) {
       if (value && typeof value === 'object' && !Array.isArray(value)) {
@@ -1031,6 +1049,7 @@ export class ClaudeFormatter extends BaseFormatter {
       deniedMcp: mcp.denied,
       droppedMcp: mcp.dropped,
       sharedMcp: mcp.shared,
+      unclearMcp: mcp.unclear,
       background: obj['background'] === true ? true : undefined,
       isolation: textField(obj['isolation']) === 'worktree' ? 'worktree' : undefined,
       content: obj['content'] ? this.valueToString(obj['content']) : '',

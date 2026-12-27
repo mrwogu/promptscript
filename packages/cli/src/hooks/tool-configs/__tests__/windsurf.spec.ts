@@ -161,4 +161,24 @@ describe('hooks/tool-configs/windsurfConfig', () => {
     const typed = result as Record<string, unknown>;
     expect(typed['theme']).toBe('dark');
   });
+
+  it('keeps an own command next to the PromptScript command on uninstall', () => {
+    const own = { type: 'command', command: 'mine.sh' };
+    const pre = windsurfConfig.generatePreEditHook('prs') as { hooks: unknown[] };
+    const post = windsurfConfig.generatePostEditHook('prs') as { hooks: unknown[] };
+
+    const result = windsurfConfig.removeFromSettings({
+      hooks: {
+        pre_write_code: [{ ...pre, hooks: [...pre.hooks, own] }],
+        post_write_code: [{ ...post, hooks: [own, ...post.hooks] }],
+      },
+    });
+
+    expect(result).toEqual({
+      hooks: {
+        pre_write_code: [{ ...pre, hooks: [own] }],
+        post_write_code: [{ ...post, hooks: [own] }],
+      },
+    });
+  });
 });

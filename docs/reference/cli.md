@@ -346,6 +346,13 @@ prs hooks uninstall cursor
 Installed integrations run compilation after supported AI tool edit events and protect generated
 files from direct tool writes. Use `prs compile --watch` for changes from a general-purpose editor.
 
+Your other entries in a hooks or settings file are kept. A byte order mark is ignored. `install`
+and `uninstall` stop without a change when the file is not a JSON object, or when `hooks` is not
+an object or one of the events which they manage is not a list. A key set to `null` counts as
+absent. `uninstall` removes the events which it leaves empty, and `hooks` when no event is left.
+It also removes a group which it leaves empty. A group with a field other than `matcher` and
+`hooks` stays, with an empty `hooks` list. The file itself stays.
+
 ---
 
 ### prs compile
@@ -389,11 +396,11 @@ compiled with `--build` or `--all-builds`.
 
 Paths passed through `--config`, `--registry`, and `--output` are resolved relative to `--cwd` (or the current project directory). Watch mode honors the configured `watch.include`, `watch.exclude`, `watch.debounce`, and `watch.clearScreen` settings. Added, changed, and removed matching files all trigger compilation, and rebuilds are serialized.
 
-Watch mode also tracks resolved dependencies - imported files, local skills, and the loaded
-configuration - even when they sit outside `watch.include`. The dependency set is refreshed after
-every rebuild: newly resolved files start being watched, and files that are no longer dependencies
-stop being watched unless `watch.include` covers them explicitly. Removing an `@use` therefore stops
-rebuilds triggered by the dropped file, and adding one starts them without a restart.
+Watch mode does not follow imports. An imported file, a local skill or the configuration starts a new
+compile only when it matches `watch.include` and no pattern of `watch.exclude`. The
+[default patterns](config.md#watch) cover `.prs` files, `.promptscript/` and `promptscript.yaml`, but
+not the vendored files in `.promptscript/vendor/`. When you set your own `watch.include`, add these
+files to it. To watch vendored files, set your own `watch.exclude` too.
 
 The `output.overwrite` setting provides the configuration equivalent of `--force`. A configured `output.header` is added to generated Markdown after PromptScript metadata (and after YAML frontmatter when present) so generated-file detection and frontmatter remain valid.
 
@@ -404,6 +411,18 @@ partially updated. Interactive mode processes outputs in order and prompts on
 conflicts, so accepted earlier writes can remain when a later path is skipped.
 Use `--dry-run` to inspect the full plan. Use `--force` or
 `output.overwrite: true` only after reviewing every conflicting path.
+
+Settings and hook files such as `.claude/settings.json` are merged with what they hold.
+A byte order mark in such a file is ignored, and the merged file is written without it.
+A file which is not a JSON object, for example because of a comment or a trailing comma,
+cannot be merged. `compile`, `--dry-run` and `prs diff` say why, and `--force` replaces all
+of that file, with your own entries. A `hooks` value which is not an object stops the compile,
+also with `--force`, and no file is written. So does an `env` or `enabledPlugins` value which is
+not an object, when the config sets this key, and an event which is not a list, when the config
+has a hook for it. A key or an event set to `null` counts as absent. The top level keys of
+`.factory/hooks.json` are events, so `{"hooks": []}` there is an empty event list and not an error.
+In a Factory project without `.factory/hooks.json`, a `.factory/settings.json` which cannot be read
+stops the compile also with `--force`, because hooks may have to be moved out of it first.
 
 Before anything is written, every enabled target contributes its files to a single output plan, so
 two targets that resolve to the same path are reconciled once instead of racing on disk:
@@ -428,8 +447,8 @@ and mixed ownership abort migration without a partial write.
 
 `--check` plans the compile like `--dry-run`, writes nothing and exits with
 code 1 when anything is out of date: a generated file that would be created or
-changed, an obsolete file that managed cleanup would remove, or, with
-`output.manifest`, a stale file from the manifest or the manifest itself. It
+changed, an obsolete file that managed cleanup would remove, a stale file from the
+manifest, or the manifest itself when the project [keeps one](config.md#output). It
 is meant for CI:
 
 ```bash
@@ -449,6 +468,9 @@ A skill script that lost its executable bit, or a resource that gained one, is
 out of date too, and `prs compile` restores it. Only the executable bit counts:
 a mode such as 775 instead of 755 comes from the umask and is accepted. Windows
 has no executable bit, so the mode is not checked there.
+
+A stale file which you edited after the last compile is kept, so the check fails until you
+delete it or move it to another place and run `prs compile`.
 
 `--resources <items>` compiles only the named resource kinds: `agents`,
 `skills`, `commands`, `mcp`, `hooks`, `plugins`, and `main`. Multiple kinds are
@@ -903,6 +925,9 @@ prs diff --format json --include-content
 prs diff --check
 ```
 
+For a modified file the text output shows at most 20 changed lines, taken from both the removed and
+the added ones. Use `--full` to see all of them.
+
 JSON reports use the versioned
 [diff schema](https://getpromptscript.dev/schema/diff/v1.json). Content is omitted by default;
 each output change includes a deterministic `sha256-<hex>` hash after generation markers are
@@ -914,7 +939,8 @@ for errors and 0 for valid reports, including reports with changes.
 
 `ownership` and the `user-owned` kind follow the overwrite rule of `prs compile`: a file is managed
 by PromptScript when it has a marker, or the generated files manifest lists it unchanged. In a
-project that does not keep a manifest, a resource next to a generated `SKILL.md` is managed too.
+project which keeps no manifest, a resource next to a generated `SKILL.md` is managed too.
+`output.manifest: false` turns the manifest off, but not together with `output.markers: none`.
 With `output.overwrite: true` compile replaces the files of the user, so they are `changed` and not
 `user-owned`. `ownership` stays `user`.
 
@@ -925,7 +951,8 @@ executable bit.
 `unsupported` entries do not count, because a compile does not clear them. The text output then lists
 each file as `kind: path`. For `user-owned` files the command also says on stderr that `prs compile`
 keeps them and names `--force`, also with `--format json`. The JSON document is the same as without
-`--check`, only the exit code differs.
+`--check`, only the exit code differs. `prs diff --check` does not name a stale file which you edited
+and compile keeps, `prs compile --check` does.
 
 `prs diff` and `prs compile` share one comparison rule: with `output.markers: timestamp` only
 the time in the header marker is ignored, and skill resource files and the `static` and `none`
@@ -955,6 +982,9 @@ Pull updates from registry. Supports local, HTTP, and Git registries.
 
 When the registry cannot be read, for example because of a network or access error, the command
 prints that error. `Not found in registry` means that the registry was read and does not have the file.
+
+The command does not write through a symlink at or below `.promptscript/.inherited`, it ends with an
+error then.
 
 ```bash
 prs pull [options]
@@ -2143,7 +2173,7 @@ A source is treated as local when it starts with `./`, `../`, `~`, or an absolut
 
 - The SKILL.md frontmatter is validated with the same rules as remote skills.
 - Without `--copy`, the skill is referenced where it lies and nothing is moved. The source must be inside the project root (relative `@use` imports cannot escape it), and the computed path must only use characters the language allows. Sources outside the root or with characters like spaces must use `--copy`.
-- With `--copy`, the directory is copied into `.promptscript/skills/<name>/` (following symlinks) and referenced there. Use `--force` to replace an existing skill with the same name.
+- With `--copy`, the directory is copied into `.promptscript/skills/<name>/` (following symlinks, without Git data such as `.git`) and referenced there. Use `--force` to replace an existing skill with the same name.
 - Local skills get no `promptscript.lock` entry: there is no commit to pin, and compile only requires lock entries for remote imports.
 
 **Validation:**
@@ -2452,8 +2482,7 @@ In text output, `prs compile`, `prs validate`, `prs check`, `prs diff`, `prs loc
 Paths are absolute, except in `prs explain` without `--absolute-paths`. Several errors are printed one
 after the other, each with its own place.
 
-The [diagnostics table](language/versions-and-diagnostics.md#key-diagnostics) says what the common codes
-mean.
+[Diagnostic codes](diagnostics.md) says what each code means.
 
 ## Troubleshooting
 
