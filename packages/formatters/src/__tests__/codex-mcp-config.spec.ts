@@ -127,6 +127,18 @@ describe('Codex MCP servers in .codex/config.toml', () => {
     ]);
   });
 
+  it.each([
+    { disabled: true },
+    { enabledTools: [] },
+    { disabledTools: ['*'] },
+    { enabledTools: ['a', 'b'], disabledTools: ['b', 'a'] },
+  ])('should disable a server without a tool left by %j', (limits) => {
+    const output = format({ s: { ...STDIO, ...limits } });
+
+    expect(file(output, '.codex/config.toml')).toContain('\nenabled = false\n');
+    expect(output.warnings).toBeUndefined();
+  });
+
   it('should disable a server with a pattern in disabledTools and say so', () => {
     const output = format({ s: { ...STDIO, disabledTools: ['get_*'] } });
 

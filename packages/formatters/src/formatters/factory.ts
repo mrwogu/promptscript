@@ -22,9 +22,8 @@ import {
 import {
   findMcpServersBlock,
   extractMcpServers,
-  serializeMcpServersToJsonString,
+  serializeMcpFile,
   writableMcpNames,
-  MCP_ENV_REFERENCES,
 } from '../mcp-helpers.js';
 import { findPluginsBlock, extractPlugins, serializePluginsToJson } from '../plugin-helpers.js';
 import { pickTargetSettings } from '../settings-helpers.js';
@@ -1088,9 +1087,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
       if (servers.length > 0) {
         files.push({
           path: '.factory/mcp.json',
-          content: serializeMcpServersToJsonString(servers, {
-            envReference: MCP_ENV_REFERENCES[this.name],
-          }),
+          content: serializeMcpFile(this.name, servers),
         });
       }
     }

@@ -40,12 +40,8 @@ export async function registryListCommand(options: RegistryListOptions = {}): Pr
     // Collect project-level aliases
     let projectAliases: Record<string, string> = {};
     const configFile = findConfigFile();
-    if (configFile) {
-      try {
-        projectAliases = aliasUrls((await loadConfig(configFile)).registries);
-      } catch {
-        // Ignore parse errors — project config is optional
-      }
+    if (configFile && source !== 'global') {
+      projectAliases = aliasUrls((await loadConfig(configFile)).registries);
     }
 
     // Merge: project overrides user, user overrides system

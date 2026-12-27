@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { replaceFolder, restoreFolder } from '../checkout-swap.js';
+import { folderKey, replaceFolder, restoreFolder } from '../checkout-swap.js';
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const original = await importOriginal<typeof import('node:fs/promises')>();
@@ -148,7 +148,7 @@ describe('replaceFolder', () => {
 
     const startedAt = Date.now();
     await expect(replaceFolder(target, (folder) => fill(folder, 'new'), never)).rejects.toThrow(
-      'EBUSY'
+      `because another program uses it: ${target}`
     );
 
     expect(Date.now() - startedAt).toBeGreaterThan(900);
@@ -204,6 +204,23 @@ describe('replaceFolder', () => {
       expect(await restoreFolder(target, usable)).toBe(true);
       expect(await readdir(parent)).toEqual(['v1']);
     });
+  });
+
+  it('removes at once what a stopped run left behind for the same folder', async () => {
+    const key = folderKey(target);
+    const old = `.prs-old-${key}-1`;
+    await fill(join(parent, `.prs-new-${key}-1`), 'left');
+    await fill(join(parent, old), 'left');
+
+    await expect(
+      replaceFolder(target, () => Promise.reject(new Error('no build')), never)
+    ).rejects.toThrow('no build');
+    // The only copy
+    expect(await readdir(parent)).toEqual([old]);
+
+    await replaceFolder(target, (folder) => fill(folder, 'new'), never);
+    await replaceFolder(target, (folder) => fill(folder, 'newer'), never);
+    expect(await readdir(parent)).toEqual(['v1']);
   });
 
   it('removes what a stopped run left behind a day ago', async () => {
