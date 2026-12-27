@@ -35,7 +35,7 @@ fixes until you update them.
 | [More files carry a marker](#more-files-carry-a-marker)                                         | you compile for `cline`, `codex`, `gemini`, `goose`, `roo`, `openhands` or the `legacy` version of `cursor`, or `output.markers` is `none`                                                                                                        |
 | [Variables in the config hold one value](#variables-in-the-config-hold-one-value)               | `promptscript.yaml` has a `${VAR}` whose value is a list or a map                                                                                                                                                                                 |
 | [Some values are checked more strictly](#some-values-are-checked-more-strictly)                 | a skill has `examples`, an agent has `tools`, `sandboxMode` or `reasoningEffort`, `@guards` have `requires`, a plugin has a `version`, `@meta` has `params`, or a target has `settings.permissions`                                               |
-| [Registries and the server check addresses](#registries-and-the-server-check-addresses)         | a registry has a `ref`, a token, a local path, or a user name in its URL, your project sets a registry URL on another host than your user config, two `builds` import two versions from one repository URL, or you use `prs serve` behind a proxy |
+| [Registries and the server check addresses](#registries-and-the-server-check-addresses)         | a registry has a `ref`, a token, a local path, or a user name in its URL, your project sets a registry URL on another host than your user config, two `builds` need different versions of a repository URL, or you use `prs serve` behind a proxy |
 | [Model aliases give newer models](#model-aliases-give-newer-models)                             | an agent has `model: opus`, `sonnet` or `fable`, or names an older model                                                                                                                                                                          |
 
 ## Check Your Project
@@ -636,10 +636,12 @@ The blocked patterns also match text in other forms of the same letters, such as
   `registry.git.auth` of the user config is not used. Set `auth` next to the URL.
 - A local path in `registries`, such as `/srv/git/standards`, is refused. Write
   `file:///srv/git/standards`.
-- `prs lock` now reads the entries in `builds` too, and writes one version for each repository URL. When
-  two builds import different versions from the same URL, it stops with `No remote version of ... matches`
-  and names both files. Use one version for this URL in all builds. Two forms of the URL, such as HTTPS
-  and SSH, keep a version each. Without a lockfile each build still gets its own version.
+- `prs lock` now reads the entries in `builds` too, and writes one version for each repository URL. Requests
+  which fit together share it, for example `^1.0.0` and `1.2.0`. When two builds ask for versions which
+  cannot share one, for example `1.0.0` and `2.0.0`, it stops and names both files. For imports in your own
+  files the error is `No remote version of ... matches`, or `Conflicting versions requested` when one of
+  them is a branch. Write versions which fit together. Two forms of the URL, such as HTTPS and SSH, keep a
+  version each. Without a lockfile each build still gets its own version.
 - When a registry URL in your config has a user name or a password, update `prs` on all machines
   together. An older version does not find the pin in the new lockfile. Do not run `prs lock` with it.
 - `prs serve` answers `403` to a DNS name which is not `localhost` or the value of `--host`. A proxy must
