@@ -9,7 +9,9 @@
     "other.prs": "@meta { id: \"t\" syntax: \"SYNTAX\" }\n@skills { other: { description: \"o\" content: \"OTHER\" } }\n",
     "two.prs": "@meta { id: \"t\" syntax: \"SYNTAX\" }\n@skills { base: { description: \"b\" content: \"b\" } next: { description: \"n\" content: \"n\" } }\n",
     "text.prs": "@meta { id: \"t\" syntax: \"SYNTAX\" }\n@skills { base: \"b\" next: { description: \"n\" content: \"n\" } }\n",
-    "lib/one.prs": "@meta { id: \"t\" syntax: \"SYNTAX\" }\n@inherit ../two\n@extend skills.base {\n  @use ./inner\n}\n"
+    "lib/one.prs": "@meta { id: \"t\" syntax: \"SYNTAX\" }\n@inherit ../two\n@extend skills.base {\n  @use ./inner\n}\n",
+    "noted.prs": "@meta { id: \"t\" syntax: \"SYNTAX\" }\n@skills {\n  \"\"\"Notes\"\"\"\n  noted: { description: \"n\" content: \"PHASE\" }\n}\n",
+    "shadow.prs": "@meta { id: \"t\" syntax: \"SYNTAX\" }\n@skills {\n  \"\"\"Notes\"\"\"\n  a: { description: \"s\" content: \"s\" }\n}\n"
   },
   "cases": [
     {
@@ -416,6 +418,73 @@
       },
       "warnings": 1,
       "browserWarnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@skills {\n  own: { description: \"o\" content: \"o\" }\n  @use ./noted\n}\n",
+      "phases": {
+        "own": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.2.0",
+      "project": "@skills {\n  \"\"\"Intro\"\"\"\n  own: { description: \"o\" content: \"o\" }\n  @use ./phase\n}\n",
+      "phases": {
+        "own": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@skills {\n  \"\"\"Intro\"\"\"\n  own: { description: \"o\" content: \"o\" }\n  @use ./phase\n}\n",
+      "phases": {
+        "own": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@skills {\n  \"\"\"Intro\"\"\"\n  own: { description: \"o\" content: \"o\" }\n  @use ./phase\n}\n@inherit ./base\n",
+      "phases": {
+        "own": ["PHASE"],
+        "base": []
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.2.0",
+      "project": "@skills {\n  \"\"\"Intro\"\"\"\n  own: { description: \"o\" content: \"o\" }\n}\n@extend skills {\n  @use ./phase\n}\n",
+      "phases": {
+        "own": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@skills {\n  \"\"\"Intro\"\"\"\n  own: { description: \"o\" content: \"o\" }\n}\n@extend skills {\n  @use ./phase\n}\n",
+      "phases": {
+        "own": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.2.0",
+      "project": "@skills {\n  \"\"\"Intro\"\"\"\n  own: { description: \"o\" content: \"o\" }\n  next: { description: \"n\" content: \"n\" }\n}\n@extend skills.own {\n  @use ./phase\n}\n",
+      "phases": {
+        "own": ["PHASE"],
+        "next": []
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@skills {\n  \"\"\"Intro\"\"\"\n  own: { description: \"o\" content: \"o\" }\n  next: { description: \"n\" content: \"n\" }\n}\n@extend skills.own {\n  @use ./phase\n}\n",
+      "phases": {
+        "own": ["PHASE"],
+        "next": []
+      },
+      "warnings": 0
     }
   ]
 }

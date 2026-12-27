@@ -392,6 +392,11 @@ export interface BlockShapeContract {
 }
 
 // @internal
+export function blocksWithInlineUses(blocks: readonly Block[]): (Block & {
+    content: SkillsContent;
+})[];
+
+// @internal
 export function blockTextParts(input: Block): readonly TextPart[];
 
 // @public
@@ -599,7 +604,7 @@ export type ComposableBlock = 'identity' | 'context' | 'knowledge' | 'standards'
 export function composeBlockBodies(baseBody: BlockBody | undefined, incomingBody: BlockBody | undefined, baseContent: BlockContent, incomingContent: BlockContent, mergedContent: BlockContent, blockName?: string): BlockBody;
 
 // @internal
-export function composedBody(block: Block, content: ObjectContent, phases: readonly Pick<ResolvedPhase, 'listPlaces'>[], skillNames: ReadonlySet<string> | undefined): BlockBody;
+export function composedBody(block: Block, content: ObjectContent | MixedContent, phases: readonly Pick<ResolvedPhase, 'listPlaces'>[], skillNames: ReadonlySet<string> | undefined): BlockBody;
 
 // @internal
 export function composedLocation(own: SourceLocation, skillParts: readonly TextPart[], phases: readonly PlacedSkillPhase[]): SourceLocation;
@@ -621,7 +626,7 @@ export interface ComposedPhase {
 export function composeSkill(skill: Record<string, Value>, phases: readonly ResolvedPhase[], currentFile: string, input: SkillPlace): Record<string, Value>;
 
 // @internal
-export function composeSkills(block: Block, content: ObjectContent, skillNames: ReadonlySet<string> | undefined, compose: (skill: Record<string, Value>, place: SkillPlace) => Record<string, Value>): ObjectContent;
+export function composeSkills<T extends ObjectContent | MixedContent>(block: Block, content: T, skillNames: ReadonlySet<string> | undefined, compose: (skill: Record<string, Value>, place: SkillPlace) => Record<string, Value>): T;
 
 // @internal
 export function consumeInlineUses(ast: Program): Program;
@@ -1402,6 +1407,12 @@ export class FileNotFoundError extends ResolveError {
 }
 
 // @internal
+export function filterImportedSkills(program: Program, filter: {
+    includes?: readonly string[];
+    excludes?: readonly string[];
+}): Program;
+
+// @internal
 export function findAgentConflicts(target: Program, source: Program, sourceImportPath: string, importLocation?: SourceLocation): AgentConflict[];
 
 // @internal
@@ -1424,6 +1435,21 @@ export function findSealedFileErrors(name: string, skill: Record<string, Value>,
 
 // @internal
 export function findSealedMergeErrors(before: readonly Block[], after: readonly Block[], local: readonly Block[] | SkillsSource): ResolveError[];
+
+// @internal
+export function findSkills<T extends {
+    readonly name: string;
+    readonly content: {
+        readonly type: string;
+    };
+}>(program: {
+    readonly blocks: readonly T[];
+}): {
+    block: T;
+    content: Extract<T['content'], {
+        readonly type: 'ObjectContent' | 'MixedContent';
+    }>;
+} | undefined;
 
 // @internal
 export function findTextPart(parts: readonly TextPart[], value: string, index: number): {
@@ -4931,6 +4957,9 @@ export function skillReferenceFiles(skill: Readonly<Record<string, Value>>, bloc
 export function skillReferenceSources(skill: object, blockFile: string, reference?: string): string[];
 
 // @internal
+export type SkillsContent = ObjectContent | MixedContent;
+
+// @internal
 export interface SkillSeal {
     // (undocumented)
     readonly file: string;
@@ -4951,6 +4980,9 @@ export interface SkillsSource {
 
 // @internal
 export function skillsWithoutPhases(input: AddedPhases, before: readonly Block[], after: readonly Block[]): ReadonlySet<string>;
+
+// @internal
+export function skillTools(value: Value | undefined): string[] | undefined;
 
 // @public
 export interface SourceAttribution {

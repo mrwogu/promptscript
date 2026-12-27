@@ -121,6 +121,24 @@ describe('the place of an item which a phase adds to a list', () => {
     });
   });
 
+  it.each([
+    ['an imported .prs file', { 'imp/y.prs': skill(tools('Read')) }, './imp/y'],
+    [
+      'an imported SKILL.md',
+      { 'imp/y/SKILL.md': skillMd('allowed-tools: [Read]') },
+      './imp/y/SKILL.md',
+    ],
+  ])('should be in the phase whose tools are one text: %s', async (_name, files, path) => {
+    const all = {
+      ...files,
+      'project.prs': file(`@use ${path}\n${EXTEND}`),
+      'ph.prs': phase('ph', `allowedTools: "Read, Bash(${PHRASE})"`),
+    };
+
+    expect(await findings(all)).toEqual(['ph.prs:6']);
+    expect(await findings(all, true)).toEqual(['ph.prs:6']);
+  });
+
   it('should be in the phase of another repository', async () => {
     const all = {
       'project.prs': skill(tools('Read'), '  @use ./imp/ph'),

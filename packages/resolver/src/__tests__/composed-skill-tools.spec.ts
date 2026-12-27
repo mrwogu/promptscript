@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import {
   blockBodyToContent,
@@ -57,11 +57,12 @@ describe.each(['1.2.0', '1.7.0'])('phases and the lists of a SKILL.md, syntax %s
   ): Promise<{
     skill: Record<string, Value>;
     tools: string | undefined;
+    warnings: string[];
     places: (text: string) => string[];
   }> => {
     const sources = Object.entries({ ...PHASES, ...files }).map(([name, text]) => [
       name,
-      `@meta { id: "t" syntax: "${syntax}" }\n${text}`,
+      name.endsWith('.prs') ? `@meta { id: "t" syntax: "${syntax}" }\n${text}` : text,
     ]);
     const skillFiles = [
       [`${folder}/SKILL.md`, `---\n${head}---\n\nBody\n`],
@@ -73,18 +74,17 @@ describe.each(['1.2.0', '1.7.0'])('phases and the lists of a SKILL.md, syntax %s
       await mkdir(dirname(path), { recursive: true });
       await writeFile(path, text);
     }
-    const warn = vi.fn();
+    const warnings: string[] = [];
     const resolver = new Resolver({
       registryPath: join(root, 'registry'),
       projectRoot: root,
       localPath: root,
-      logger: { ...noopLogger, warn },
+      logger: { ...noopLogger, warn: (message) => warnings.push(message) },
     });
 
     const { canonicalAst, errors } = await resolver.resolve(join(root, 'project.prs'));
 
     expect(errors).toEqual([]);
-    expect(warn).not.toHaveBeenCalled();
     const block = canonicalAst?.blocks.find(({ name }) => name === 'skills');
     const content = block && blockBodyToContent(block.body);
     const skills = content?.type === 'ObjectContent' ? content.properties : {};
@@ -96,7 +96,7 @@ describe.each(['1.2.0', '1.7.0'])('phases and the lists of a SKILL.md, syntax %s
       (loc?.[TEXT_PARTS] ?? [])
         .filter((part) => part.text.includes(text))
         .map((part) => part.loc.file.slice(root.length + 1));
-    return { skill, tools: tools?.[1]?.replaceAll(/[-\s"]+/g, ' ').trim(), places };
+    return { skill, tools: tools?.[1]?.replaceAll(/[-\s"]+/g, ' ').trim(), places, warnings };
   };
 
   it.each<[string, Record<string, string>, string[]]>([
@@ -171,15 +171,27 @@ describe.each(['1.2.0', '1.7.0'])('phases and the lists of a SKILL.md, syntax %s
       ['Read', 'T1'],
     ],
     [
+      'an entry over a parent with another tool',
+      {
+        ...WITH_PHASE,
+        'project.prs': '@inherit ./base\n@skills { disk: { allowedTools: ["New"] } }\n',
+      },
+      ['Read', 'T1', 'New'],
+    ],
+    [
       'an extend of another field',
       { 'project.prs': `${block('', 'one')}@extend skills.disk { license: "MIT" }\n` },
       ['Read', 'T1'],
     ],
   ])('should join the tools: %s', async (_name, files, expected) => {
-    const { skill, tools } = await skillOf(files);
+    const { skill, tools, warnings } = await skillOf(files);
 
     expect(skill['allowedTools']).toEqual(expected);
     expect(tools).toBe(expected.join(' '));
+    // Tools of a .prs file which are not the ones of SKILL.md are reported
+    const isReplaced = !expected.includes('Read') || expected.includes('New');
+    expect(warnings).toHaveLength(isReplaced ? 1 : 0);
+    if (isReplaced) expect(warnings[0]).toContain("Skill 'disk': allowedTools in ");
   });
 
   it.each([
@@ -198,20 +210,49 @@ describe.each(['1.2.0', '1.7.0'])('phases and the lists of a SKILL.md, syntax %s
     expect(places('T1')).toEqual(['one.prs']);
   });
 
+  it.each<[string, string, string, boolean, string?]>([
+    ['own tools which differ', 'allowedTools: ["Read", "B"]', 'one', true],
+    ['a tool of its own and a phase with the one of the file', 'allowedTools: ["B"]', 'read', true],
+    ['own tools which are the same', 'allowedTools: ["Read"]', 'one', false],
+    ['an own tool which a phase has too', 'allowedTools: ["Read", "T1"]', 'one', true],
+    [
+      'a tool of the file which only a phase has too',
+      'allowedTools: ["Read"]',
+      'one',
+      true,
+      'allowed-tools: [Read, T1]\n',
+    ],
+    ['no own tools', '', 'one', false],
+    ['no own tools and a phase with the one of the file', '', 'read', false],
+  ])('should compare only the tools of the skill itself: %s', async (...row) => {
+    const [, tools, phase, isReported, frontmatter] = row;
+    const files = {
+      'read.prs': '@skills { read: { description: "r" content: "r" allowedTools: ["Read"] } }\n',
+      'project.prs': `@skills {\n  disk: {\n    ${tools}\n  }\n  @use ./${phase}\n}\n`,
+    };
+
+    const { warnings } = await skillOf(files, frontmatter);
+
+    expect(warnings).toHaveLength(isReported ? 1 : 0);
+    if (isReported) expect(warnings[0]).toContain('project.prs:4');
+  });
+
   it('should write the tools of phases when the file has none', async () => {
-    const { skill, tools } = await skillOf({ 'project.prs': block('', 'one') }, '');
+    const { skill, tools, warnings } = await skillOf({ 'project.prs': block('', 'one') }, '');
 
     expect(skill['allowedTools']).toEqual(['T1']);
     expect(tools).toBe('T1');
+    expect(warnings).toEqual([]);
   });
 
   it.each([
-    ['a phase with tools', 'one', ['Read', 'T1']],
-    ['a phase without tools', 'plain', ['Read']],
-  ])('should keep the tools of the file when the .prs value is no list: %s', async (...row) => {
-    const [, phase, expected] = row;
-
-    const { skill } = await skillOf({ 'project.prs': block('allowedTools: "Own"', phase) });
+    ['no tools, a phase with tools', '5', 'one', ['Read', 'T1']],
+    ['no tools, a phase without tools', '5', 'plain', ['Read']],
+    ['a text, a phase with tools', '"Own"', 'one', ['Own', 'T1']],
+    ['a text, a phase without tools', '"Own"', 'plain', ['Own']],
+    ['a text block', '"""Own Bash(a b), Two"""', 'one', ['Own', 'Bash(a b)', 'Two', 'T1']],
+  ])('should read allowedTools which are no list: %s', async (_name, value, phase, expected) => {
+    const { skill } = await skillOf({ 'project.prs': block(`allowedTools: ${value}`, phase) });
 
     const raw = parse(String(skill['__rawFrontmatter'])) as Record<string, unknown>;
     expect(raw['allowed-tools']).toEqual(expected);
@@ -269,6 +310,11 @@ describe.each(['1.2.0', '1.7.0'])('phases and the lists of a SKILL.md, syntax %s
     `@extend skills.disk { allowedTools: ${JSON.stringify(tools)} }\n`;
 
   it.each<[string, Record<string, string>, string[]]>([
+    [
+      'in a parent',
+      { 'base.prs': block('', 'one') + remove('!Read'), 'project.prs': '@inherit ./base\n' },
+      ['T1'],
+    ],
     ['the tool of the file', { 'project.prs': block('', 'one') + remove('!Read') }, ['T1']],
     ['the tool of the phase', { 'project.prs': block('', 'one') + remove('!T1') }, ['Read']],
     ['and adds one', { 'project.prs': block('', 'one') + remove('!Read', 'New') }, ['T1', 'New']],
@@ -286,11 +332,6 @@ describe.each(['1.2.0', '1.7.0'])('phases and the lists of a SKILL.md, syntax %s
     [
       'of a parent',
       { ...WITH_PHASE, 'project.prs': `@inherit ./base\n${remove('!Read')}` },
-      ['T1'],
-    ],
-    [
-      'in a parent',
-      { 'base.prs': block('', 'one') + remove('!Read'), 'project.prs': '@inherit ./base\n' },
       ['T1'],
     ],
     [
@@ -325,16 +366,56 @@ describe.each(['1.2.0', '1.7.0'])('phases and the lists of a SKILL.md, syntax %s
     expect(skill).not.toHaveProperty('__removedTools');
   });
 
+  describe.each([
+    ['imports the skill', '@use ./imported/disk\n'],
+    ['declares the skill', '@skills { disk: { description: "d" } }\n'],
+    ['adds a phase', block('', 'plain')],
+  ])('a base which removes a tool of an own file and %s', (_name, source) => {
+    const OWN = WITH_TOOLS.replace('- Read', '- Read\n  - Own');
+    const base = {
+      'imported/disk/SKILL.md': '---\nname: disk\nallowed-tools: [Read]\n---\n\nImported\n',
+      'base.prs': source + remove('!Read'),
+    };
+
+    it.each<[string, string, string[]]>([
+      ['@inherit', '@inherit ./base\n', ['Own']],
+      ['@use', '@use ./base\n', ['Own']],
+      ['a removal of the project', `@inherit ./base\n${remove('!Own')}`, []],
+    ])('should win and be reported: %s', async (_way, project, expected) => {
+      const { skill, tools, warnings } = await skillOf({ ...base, 'project.prs': project }, OWN);
+
+      expect(skill['allowedTools']).toEqual(expected);
+      expect(tools ?? '').toBe(expected.join(' '));
+      // The project cannot get the tool back with its SKILL.md, so no warning asks for it there
+      expect(warnings).toEqual([expect.stringContaining('.prs:')]);
+      expect(warnings[0]).toContain('differ from allowed-tools in');
+    });
+
+    it.each([
+      ['an entry', '@skills { disk: { allowedTools: ["Read"] } }\n'],
+      ['an @extend', remove('!Else', 'Read')],
+    ])('should be undone by the project with %s', async (_way, change) => {
+      const files = { ...base, 'project.prs': `@inherit ./base\n${change}` };
+
+      const { skill, warnings } = await skillOf(files, OWN);
+
+      expect([...(skill['allowedTools'] as string[])].sort()).toEqual(['Own', 'Read']);
+      expect(warnings).toEqual([]);
+    });
+  });
+
   it('should join the references', async () => {
-    const { skill } = await skillOf({ 'project.prs': block('', 'one') });
+    const { skill, warnings } = await skillOf({ 'project.prs': block('', 'one') });
 
     expect(skill['references']).toEqual(['own.md', './1.md']);
+    expect(warnings).toEqual([]);
   });
 
   it('should leave the frontmatter of a skill without phases', async () => {
-    const { skill, tools } = await skillOf({ 'project.prs': '@skills { disk: {} }\n' });
+    const { skill, tools, warnings } = await skillOf({ 'project.prs': '@skills { disk: {} }\n' });
 
     expect(skill['allowedTools']).toEqual(['Read']);
     expect(tools).toBe('Read');
+    expect(warnings).toEqual([]);
   });
 });

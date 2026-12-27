@@ -22,13 +22,20 @@ const TABLE = JSON.parse(
 function phasesOf(ast: CanonicalProgram | null): Record<string, string[]> {
   const block = ast?.blocks.find(({ name }) => name === 'skills');
   const content = block && blockBodyToContent(block.body);
-  if (content?.type !== 'ObjectContent') return {};
+  if (!content || !('properties' in content)) return {};
   return Object.fromEntries(
     Object.entries(content.properties).map(([name, skill]) => [
       name,
       [...JSON.stringify(skill).matchAll(/PHASE|OTHER/g)].map(([text]) => text),
     ])
   );
+}
+
+/** The free text beside the skills. */
+function textOf(ast: CanonicalProgram | null): string | undefined {
+  const block = ast?.blocks.find(({ name }) => name === 'skills');
+  const content = block && blockBodyToContent(block.body);
+  return content && 'text' in content ? content.text?.value : undefined;
 }
 
 describe('the skills which get the phases of an inline @use', () => {
@@ -44,24 +51,50 @@ describe('the skills which get the phases of an inline @use', () => {
   it.each(TABLE.cases)(
     'should be the ones of its block: $syntax $project',
     async ({ syntax, project, phases, warnings }) => {
-      const meta = `@meta { id: "t" syntax: "${syntax}" }\n`;
-      await writeFile(join(root, 'project.prs'), meta + project);
-      for (const [name, text] of Object.entries(TABLE.files)) {
-        await writeFile(join(root, name), text.replace('SYNTAX', syntax));
-      }
       const warn = vi.fn();
-      const resolver = new Resolver({
-        registryPath: root,
-        projectRoot: root,
-        localPath: root,
-        logger: { ...noopLogger, warn },
-      });
 
-      const { canonicalAst, errors } = await resolver.resolve(join(root, 'project.prs'));
+      const { canonicalAst, errors } = await resolveProject(syntax, project, warn);
 
       expect(errors).toEqual([]);
       expect(phasesOf(canonicalAst)).toEqual(phases);
+      expect(textOf(canonicalAst)).toBe(project.includes('Intro') ? 'Intro' : undefined);
       expect(warn).toHaveBeenCalledTimes(warnings);
     }
   );
+
+  async function resolveProject(syntax: string, project: string, warn = vi.fn()) {
+    await writeFile(join(root, 'project.prs'), `@meta { id: "t" syntax: "${syntax}" }\n${project}`);
+    for (const [name, text] of Object.entries(TABLE.files)) {
+      await writeFile(join(root, name), text.replace('SYNTAX', syntax));
+    }
+    const resolver = new Resolver({
+      registryPath: root,
+      projectRoot: root,
+      localPath: root,
+      logger: { ...noopLogger, warn },
+    });
+    return resolver.resolve(join(root, 'project.prs'));
+  }
+
+  it('should be in the history of a skill of a second block', async () => {
+    const project = [
+      '@skills { a: { description: "a" content: "a" } }',
+      '@skills { c: { description: "c" content: "c" } @use ./phase }',
+    ].join('\n');
+
+    const { provenance } = await resolveProject('1.7.0', project);
+
+    const content = provenance.entries.find(({ path }) => path === 'skills.c.content');
+    expect(content?.history.map(({ operation }) => operation)).toEqual(['declaration', 'compose']);
+  });
+
+  it('should report a skill name which shadow.prs has in a block with a text', async () => {
+    const project = `@skills { a: { description: "o" content: "OWN" } @use ./phase }\n@use ./shadow\n`;
+
+    const { errors } = await resolveProject('1.7.0', project);
+
+    expect(errors.map(({ message }) => message)).toEqual([
+      expect.stringContaining('Duplicate skill name(s) detected'),
+    ]);
+  });
 });
