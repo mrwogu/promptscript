@@ -7,10 +7,11 @@ import {
   readFileSync,
   statSync,
 } from 'node:fs';
-import { extname, join, relative, resolve } from 'node:path';
+import { extname, join, relative } from 'node:path';
 import { parseCanonical, printProgram, programKey } from '@promptscript/parser';
 import type { FmtOptions } from '../types.js';
 import { ConsoleOutput } from '../output/console.js';
+import { resolveProjectPath } from '../utils/project-config.js';
 import { writeFileAtomic } from '../utils/write-file-atomic.js';
 
 /** Directories holding third-party sources that must never be rewritten. */
@@ -63,7 +64,7 @@ function isSymbolicLink(path: string): boolean {
 function collectFiles(paths: string[], failures: string[]): string[] {
   const files = new Set<string>();
   for (const input of paths) {
-    const target = resolve(input);
+    const target = resolveProjectPath(process.cwd(), input);
     if (isSymbolicLink(target)) {
       // A linked path can lead outside the project, so it is never followed.
       ConsoleOutput.warning(`Skipped ${input}: symbolic link`);
@@ -88,8 +89,7 @@ type ParseErrors = ReturnType<typeof parseCanonical>['errors'];
 function describeParseFailure(name: string, errors: ParseErrors): string {
   const first = errors[0];
   const loc = first?.location;
-  // The parser reports -1:-1 for errors at end of input.
-  const where = loc && loc.line > 0 ? `:${loc.line}:${loc.column}` : '';
+  const where = loc ? `:${loc.line}:${loc.column}` : '';
   const message = first?.message.split('\n')[0] ?? 'Parse failed';
   return `${name}${where} ${message}`;
 }

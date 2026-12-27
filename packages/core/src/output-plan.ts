@@ -1,6 +1,14 @@
 import type { StructuredMergePlan } from './structured-output.js';
 import { ErrorCode, PSError } from './errors/base.js';
 
+/** A file which an earlier release wrote in place of an artifact. */
+export interface RetiredOutputFile {
+  /** Relative path. */
+  path: string;
+  /** What that release would write now. A file with other content is not ours to remove. */
+  content: string;
+}
+
 /**
  * Formatter output shape understood by the shared output planner.
  *
@@ -22,6 +30,8 @@ export interface OutputArtifact {
   managedOutputDirectories?: string[];
   /** Relative files managed by this artifact. */
   managedOutputFiles?: string[];
+  /** Files which cleanup removes while they still hold the given content. */
+  retiredOutputFiles?: RetiredOutputFile[];
   /**
    * Plan nothing for this artifact. A formatter sets it when it has no file to write,
    * for example a prompt target in a program without prompts.
@@ -271,8 +281,11 @@ function mergeManagedMetadata(existing: OutputPlanFile, candidate: OutputPlanFil
     ...new Set([...(existing.managedOutputFiles ?? []), ...(candidate.managedOutputFiles ?? [])]),
   ];
 
+  const retired = [...(existing.retiredOutputFiles ?? []), ...(candidate.retiredOutputFiles ?? [])];
+
   return {
     ...existing,
+    ...(retired.length > 0 ? { retiredOutputFiles: retired } : {}),
     managedOutputDirectories: directories.length > 0 ? directories : undefined,
     managedOutputFiles: files.length > 0 ? files : undefined,
   };
@@ -294,6 +307,7 @@ function toPlanFile(
     ...(output.merge !== undefined ? { merge: output.merge } : {}),
     ...(managed.directories !== undefined ? { managedOutputDirectories: managed.directories } : {}),
     ...(managed.files !== undefined ? { managedOutputFiles: managed.files } : {}),
+    ...(output.retiredOutputFiles && { retiredOutputFiles: output.retiredOutputFiles }),
     owner,
     role,
     ...(resourceOf !== undefined ? { resourceOf } : {}),

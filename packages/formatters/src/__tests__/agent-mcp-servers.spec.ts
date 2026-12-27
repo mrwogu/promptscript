@@ -61,9 +61,12 @@ function file(output: FormatterOutput, path: string): string {
 }
 
 function mcpWarnings(output: FormatterOutput): string[] {
-  return (output.warnings ?? [])
-    .map((warning) => warning.message)
-    .filter((message) => message.includes('MCP server'));
+  return (
+    (output.warnings ?? [])
+      .map((warning) => warning.message)
+      // What the file of @mcpServers loses is tested in codex-mcp-config.spec.ts
+      .filter((message) => message.startsWith('Agent ') && message.includes('MCP server'))
+  );
 }
 
 describe('MCP servers of an agent', () => {
