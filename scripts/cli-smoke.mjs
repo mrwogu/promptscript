@@ -57,7 +57,11 @@ function check(name, isOk) {
 }
 
 function git(cwd, ...args) {
-  return execFileSync('git', args, { cwd, env, encoding: 'utf-8', stdio: 'pipe' }).trim();
+  return execFileSync(
+    'git', // NOSONAR - test repositories only, PATH lookup is how git is found
+    args,
+    { cwd, env, encoding: 'utf-8', stdio: 'pipe' }
+  ).trim();
 }
 
 function run(cwd, args) {
