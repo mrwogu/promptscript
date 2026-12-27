@@ -14,7 +14,16 @@ const SECRET_VALUES = [
   /\b(?:gh[a-z]_|github_pat_|glpat-|npm_|sk-|xox[a-z]-|pk_live_|sk_live_)[\w-]{10,}/,
   /\b(?:AKIA|ASIA|AIza)[\w-]{12,}/,
   /\beyJ[\w-]{10,}/,
+  // Webhook addresses, where the path is the key
+  /\bhooks\.slack(?:-gov)?\.com\/(?:services|workflows|triggers)\/\w/i,
+  /\bdiscord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/[\w-]/i,
+  /\bapi\.telegram\.org\/bot\d+:[\w-]/i,
+  /\bwebhook\.office\.com\/webhookb2\/\w/i,
 ];
+/** What a shell fills in: `$name`, `${name`, `$1`, `$?` and the end of `${name:-}` */
+const SHELL_VALUE = /^(?:\$\{?\w+\}?|\$[@*#?!-]|[-=?+]?\})\)*$/;
+/** The start of a command in `$(...)` or backticks. Other text after them can be a password. */
+const SHELL_COMMAND = /^(?:\$\(|`)(?:<?[a-z._~/][a-z0-9._~/-]*)?[)`]*$/;
 const SCHEME = /^(?:bearer|basic|token) +/i;
 const FLAG = /^--?[a-z][\w-]*$/i;
 /** `--name=value`, `NAME=value` and `Name: value` */
@@ -203,27 +212,63 @@ function userInfo(text: string): string {
   return isPort ? '' : text.slice(0, text.lastIndexOf('@') + 1);
 }
 
+interface LinePart {
+  text: string;
+  /** What is between this part and the one before */
+  separator: string;
+  /** Whether the shell fills in the part, so it is no literal */
+  isFilled: boolean;
+}
+
+/** The parts of a shell line. A shell fills in nothing right after a single quote. */
+function partsOf(line: string, separators: RegExp): LinePart[] {
+  const parts: LinePart[] = [];
+  let quote = '';
+  let separator = '';
+  for (const [index, text] of line.split(separators).entries()) {
+    if (index % 2 === 0) {
+      const isLiteral = quote === "'" && separator.includes("'");
+      const isFilled = !isLiteral && (SHELL_VALUE.test(text) || SHELL_COMMAND.test(text));
+      parts.push({ text, separator, isFilled });
+      continue;
+    }
+    separator = text;
+    quote = quoteAfter(text, quote);
+  }
+  return parts;
+}
+
+/** The quote which is open after the text, or nothing. */
+function quoteAfter(text: string, before: string): string {
+  let quote = before;
+  for (const char of text.replaceAll(/[^"']/g, '')) {
+    if (quote === '') quote = char;
+    else if (quote === char) quote = '';
+  }
+  return quote;
+}
+
+/** Whether a shell line has a literal secret. A reference such as `$TOKEN` is none. */
 function hasSecretInLine(line: string): boolean {
-  const words = line
-    .split(/[\s"']+/)
-    .filter((word) => word !== '' && !/^(?:bearer|basic)$/i.test(word));
-  const isSecretWord = (word: string, index: number): boolean => {
-    const before = words[index - 1] ?? '';
-    const name = FLAG.test(before) && !FLAG.test(word) ? before : '';
-    return isSecret(name, word) || hasSecretInUrl(word);
+  const words = partsOf(line, /([\s"']+)/).filter(
+    ({ text }) => text !== '' && !/^(?:bearer|basic)$/i.test(text)
+  );
+  const isSecretWord = ({ text, isFilled }: LinePart, index: number): boolean => {
+    const before = words[index - 1]?.text ?? '';
+    const isNamed = !isFilled && FLAG.test(before) && !FLAG.test(text);
+    return isSecret(isNamed ? before : '', text) || hasSecretInUrl(text);
   };
   return hasSecretPair(line) || words.some(isSecretWord);
 }
 
 /** `name=value` or `name: value` anywhere in a text, also in JSON. */
-function hasSecretPair(text: string): boolean {
-  // Words and what is between them take turns
-  const parts = text.split(/([\s"';,&=:]+)/);
-  return parts.some((separator, index) => {
-    if (index % 2 === 0 || !/[=:]/.test(separator) || /[;,&]/.test(separator)) return false;
-    const next = parts[index + 1] ?? '';
-    const value = /^(?:bearer|basic|token)$/i.test(next) ? (parts[index + 3] ?? '') : next;
-    return !isImageTag(separator, value) && isSecret(parts[index - 1] ?? '', value);
+function hasSecretPair(line: string): boolean {
+  const parts = partsOf(line, /([\s"';,&=:]+)/);
+  return parts.some(({ text, separator }, index) => {
+    if (!/[=:]/.test(separator) || /[;,&]/.test(separator)) return false;
+    const value = /^(?:bearer|basic|token)$/i.test(text) ? parts[index + 1] : parts[index];
+    if (!value || value.isFilled || isImageTag(separator, value.text)) return false;
+    return isSecret(parts[index - 1]?.text ?? '', value.text);
   });
 }
 

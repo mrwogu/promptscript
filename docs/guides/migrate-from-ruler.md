@@ -52,7 +52,7 @@ Every change and everything that is left out is printed as a warning. These are 
   command knows a secret by its name, for example `--token` or `password=`, and by the usual forms of
   keys. Look over `@mcpServers` before you commit it, because these stay as they are: short options
   such as `-p <password>` and `-u admin:<password>`, a value which starts with a dash, and a key in
-  the path of a URL, as webhooks have it.
+  the path of a URL. The webhook addresses of Slack, Discord, Teams and Telegram are known.
 - **No `default_agents`.** Ruler then writes files for every agent it knows. The targets are the
   tools whose files are in the project, so check the list in `promptscript.yaml`. With no such files
   the command stops, and you name the targets with `--targets`.

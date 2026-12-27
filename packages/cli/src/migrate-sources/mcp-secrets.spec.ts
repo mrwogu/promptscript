@@ -22,6 +22,8 @@ describe('SecretVariables', () => {
     'postgres://bob@db:5432/x',
     'postgres://bob:@db/x',
     'https://@example.com',
+    'https://hooks.slack.com/services/${SLACK_PATH}',
+    'https://api.telegram.org/bot${BOT}/getMe',
   ])('leaves %s as it is', (text) => {
     expect(url(text)).toBe(text);
   });
@@ -36,6 +38,11 @@ describe('SecretVariables', () => {
       'https://example.com/#access_token=${S_URL_ACCESS_TOKEN}',
     ],
     ['https://example.com/s/ghp_abcdefghijkl/mcp', '${S_URL}'],
+    ['https://hooks.slack.com/services/T0/B0/abc', '${S_URL}'],
+    ['https://discord.com/api/webhooks/12/abc', '${S_URL}'],
+    ['https://discordapp.com/api/v10/webhooks/12/abc', '${S_URL}'],
+    ['https://api.telegram.org/bot12:abc/sendMessage', '${S_URL}'],
+    ['https://x.webhook.office.com/webhookb2/abc', '${S_URL}'],
   ])('replaces the secret of %s', (text, expected) => {
     expect(url(text)).toBe(expected);
   });
@@ -67,6 +74,19 @@ describe('SecretVariables', () => {
     'export API_KEY="abc"; srv',
     'DATABASE_URL=postgres://u:abc@db/x srv',
     'curl https://example.com?api_key=abc',
+    'curl -d "$TEXT" https://hooks.slack.com/services/T0/B0/abc',
+    'TOKEN="${TOKEN:-abc}" run',
+    "API_KEY='$!Zk8qLm2Xv9' run",
+    "API_KEY='$(Zk8qLm2Xv9' run",
+    "API_KEY='$(abc)' run",
+    "API_KEY='`abc' run",
+    "API_KEY='$ecret' run",
+    'API_KEY="$!Zk8qLm2Xv9" run',
+    'API_KEY=$(Zk8qLm2Xv9 run',
+    "run --password '$!Zk8qLm2Xv9'",
+    "run --password '$(abc)'",
+    `curl -d '{"password": "$!Zk8qLm2Xv9"}' x`,
+    'X=$(curl -H "Authorization: Bearer abc" x)',
   ])('replaces the whole shell line %s', (line) => {
     expect(command('sh', '-c', line)[2]).toBe('${S_ARG_2}');
   });
@@ -76,6 +96,21 @@ describe('SecretVariables', () => {
     'curl -H "Authorization: Bearer $TOKEN" x',
     'TOKEN=; run fast',
     'API_KEY="${KEY}" run --token $TOKEN',
+    'export GITHUB_TOKEN=$(gh auth token); ./guard.sh',
+    'session_id=$(echo "$INPUT" | jq -r .session_id)',
+    'export TOKEN=`gh auth token`',
+    'run --token "$(cat file)" --password $1',
+    'token="${TOKEN:-}"; login "$token"',
+    `curl -d '{"token": "'"$token"'"}' x`,
+    `curl -d '{"token": "'$(cat file)'"}' x`,
+    'TOKEN=$(<file) SESSION=$? run',
+    'TOKEN=$(python3 get_token.py) run',
+    'TOKEN="$(base64 -w0 key.pem)" run',
+    'SESSION=$(sha256sum x) run',
+    'run --token $(oauth2l fetch)',
+    'TOKEN="$("$HOME/bin/token")" run',
+    'curl "$URL" -H "Authorization: Bearer $(gh auth token)"',
+    'curl https://hooks.slack.com/services/$SLACK_PATH',
   ])('leaves the shell line %s, which has no literal secret', (line) => {
     expect(command('sh', '-c', line)[2]).toBe(line);
   });
