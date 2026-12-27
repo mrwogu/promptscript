@@ -831,10 +831,11 @@ async function usedInOtherCase(
   const inUse = [...plannedPaths, ...Object.keys(manifest.files).filter((path) => !old.has(path))];
   const byName = new Map(inUse.map((path) => [foldCase(path), path]));
   const isUsed = await Promise.all(
-    stale.map((path) => {
+    stale.map(async (path) => {
       const other = byName.get(foldCase(path));
       return (
-        other !== undefined && isSameFile(resolve(outputRoot, path), resolve(outputRoot, other))
+        other !== undefined &&
+        (await isSameFile(resolve(outputRoot, path), resolve(outputRoot, other)))
       );
     })
   );

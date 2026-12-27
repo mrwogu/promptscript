@@ -470,7 +470,7 @@ function mergeIdentical(existing: RankedFile, incoming: RankedFile): RankedFile 
   if (existing.file.role !== 'primary') {
     return { file: { ...file, role: 'primary', resourceOf: undefined }, rank: incoming.rank };
   }
-  return { file, rank: existing.rank < incoming.rank ? existing.rank : incoming.rank };
+  return { file, rank: Math.min(existing.rank, incoming.rank) as SharedFileRank };
 }
 
 /** Decide between the file in use and a later one with the same path. */
