@@ -37,8 +37,8 @@ changes, and prints the errors it finds:
 prs compile --watch
 ```
 
-When the first compile fails, the command ends. Fix the errors, then start it again. A later error
-does not stop it.
+When the first compile fails, the command normally ends. Fix the errors, and start it again if it
+ended. A later error does not stop it.
 
 Run `prs validate --strict` before you commit. The [CI guide](ci.md#pre-commit-hooks) has a
 pre-commit hook for it.
