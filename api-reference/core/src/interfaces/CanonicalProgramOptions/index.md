@@ -6,7 +6,7 @@
 
 # Interface: CanonicalProgramOptions
 
-Defined in: [core/src/canonical-ast.ts:60](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/canonical-ast.ts#L60)
+Defined in: [core/src/canonical-ast.ts:60](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/canonical-ast.ts#L60)
 
 ## Properties
 
@@ -14,7 +14,7 @@ Defined in: [core/src/canonical-ast.ts:60](https://github.com/mrwogu/promptscrip
 
 > `readonly` `optional` **agentProvenance?**: readonly `object`[]
 
-Defined in: [core/src/canonical-ast.ts:63](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/canonical-ast.ts#L63)
+Defined in: [core/src/canonical-ast.ts:63](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/canonical-ast.ts#L63)
 
 ***
 
@@ -22,7 +22,7 @@ Defined in: [core/src/canonical-ast.ts:63](https://github.com/mrwogu/promptscrip
 
 > `readonly` **loc**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
 
-Defined in: [core/src/canonical-ast.ts:65](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/canonical-ast.ts#L65)
+Defined in: [core/src/canonical-ast.ts:65](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/canonical-ast.ts#L65)
 
 ***
 
@@ -30,7 +30,18 @@ Defined in: [core/src/canonical-ast.ts:65](https://github.com/mrwogu/promptscrip
 
 > `readonly` `optional` **meta?**: `object`
 
-Defined in: [core/src/canonical-ast.ts:61](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/canonical-ast.ts#L61)
+Defined in: [core/src/canonical-ast.ts:61](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/canonical-ast.ts#L61)
+
+#### fieldLocs?
+
+> `readonly` `optional` **fieldLocs?**: `object`
+
+Source position of each field key, including `params`. Set by the parser and used by the
+printer. Not updated by inheritance merges, so read it only on a freshly parsed program.
+
+##### Index Signature
+
+\[`key`: `string`\]: `object`
 
 #### fields
 
@@ -90,7 +101,7 @@ Node type discriminator
 
 > `readonly` **operations**: readonly [`ProgramOperation`](https://getpromptscript.dev/api-reference/core/src/type-aliases/ProgramOperation/index.md)[]
 
-Defined in: [core/src/canonical-ast.ts:62](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/canonical-ast.ts#L62)
+Defined in: [core/src/canonical-ast.ts:62](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/canonical-ast.ts#L62)
 
 ***
 
@@ -98,4 +109,4 @@ Defined in: [core/src/canonical-ast.ts:62](https://github.com/mrwogu/promptscrip
 
 > `readonly` `optional` **syntaxFeatures?**: readonly `object`[]
 
-Defined in: [core/src/canonical-ast.ts:64](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/canonical-ast.ts#L64)
+Defined in: [core/src/canonical-ast.ts:64](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/canonical-ast.ts#L64)

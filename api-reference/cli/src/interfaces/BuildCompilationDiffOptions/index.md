@@ -6,7 +6,7 @@
 
 # Interface: BuildCompilationDiffOptions
 
-Defined in: [cli/src/utils/diff-report.ts:89](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/cli/src/utils/diff-report.ts#L89)
+Defined in: [cli/src/utils/diff-report.ts:90](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/cli/src/utils/diff-report.ts#L90)
 
 ## Properties
 
@@ -14,7 +14,17 @@ Defined in: [cli/src/utils/diff-report.ts:89](https://github.com/mrwogu/promptsc
 
 > **entryPath**: `string`
 
-Defined in: [cli/src/utils/diff-report.ts:92](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/cli/src/utils/diff-report.ts#L92)
+Defined in: [cli/src/utils/diff-report.ts:93](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/cli/src/utils/diff-report.ts#L93)
+
+***
+
+### header?
+
+> `optional` **header?**: `string`
+
+Defined in: [cli/src/utils/diff-report.ts:102](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/cli/src/utils/diff-report.ts#L102)
+
+The configured header, which older versions also wrote into JSON hook files
 
 ***
 
@@ -22,7 +32,7 @@ Defined in: [cli/src/utils/diff-report.ts:92](https://github.com/mrwogu/promptsc
 
 > `optional` **includeContent?**: `boolean`
 
-Defined in: [cli/src/utils/diff-report.ts:95](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/cli/src/utils/diff-report.ts#L95)
+Defined in: [cli/src/utils/diff-report.ts:96](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/cli/src/utils/diff-report.ts#L96)
 
 ***
 
@@ -30,9 +40,29 @@ Defined in: [cli/src/utils/diff-report.ts:95](https://github.com/mrwogu/promptsc
 
 > `optional` **omittedDirectories?**: readonly [`OmittedManagedDirectory`](https://getpromptscript.dev/api-reference/core/src/interfaces/OmittedManagedDirectory/index.md)[]
 
-Defined in: [cli/src/utils/diff-report.ts:97](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/cli/src/utils/diff-report.ts#L97)
+Defined in: [cli/src/utils/diff-report.ts:98](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/cli/src/utils/diff-report.ts#L98)
 
 Directories of omitted outputs, from the compiler plan, so removed files are reported
+
+***
+
+### onMarkerDrift?
+
+> `optional` **onMarkerDrift?**: (`path`) => `void`
+
+Defined in: [cli/src/utils/diff-report.ts:100](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/cli/src/utils/diff-report.ts#L100)
+
+Called for an unchanged file that differs in its marker or in marker-like text
+
+#### Parameters
+
+##### path
+
+`string`
+
+#### Returns
+
+`void`
 
 ***
 
@@ -40,7 +70,7 @@ Directories of omitted outputs, from the compiler plan, so removed files are rep
 
 > **outputRoot**: `string`
 
-Defined in: [cli/src/utils/diff-report.ts:91](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/cli/src/utils/diff-report.ts#L91)
+Defined in: [cli/src/utils/diff-report.ts:92](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/cli/src/utils/diff-report.ts#L92)
 
 ***
 
@@ -48,7 +78,7 @@ Defined in: [cli/src/utils/diff-report.ts:91](https://github.com/mrwogu/promptsc
 
 > **outputs**: `Map`\<`string`, [`FormatterOutput`](https://getpromptscript.dev/api-reference/compiler/src/interfaces/FormatterOutput/index.md)\>
 
-Defined in: [cli/src/utils/diff-report.ts:93](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/cli/src/utils/diff-report.ts#L93)
+Defined in: [cli/src/utils/diff-report.ts:94](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/cli/src/utils/diff-report.ts#L94)
 
 ***
 
@@ -56,7 +86,7 @@ Defined in: [cli/src/utils/diff-report.ts:93](https://github.com/mrwogu/promptsc
 
 > **projectRoot**: `string`
 
-Defined in: [cli/src/utils/diff-report.ts:90](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/cli/src/utils/diff-report.ts#L90)
+Defined in: [cli/src/utils/diff-report.ts:91](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/cli/src/utils/diff-report.ts#L91)
 
 ***
 
@@ -64,4 +94,4 @@ Defined in: [cli/src/utils/diff-report.ts:90](https://github.com/mrwogu/promptsc
 
 > **warnings**: [`ValidationMessage`](https://getpromptscript.dev/api-reference/validator/src/interfaces/ValidationMessage/index.md)[]
 
-Defined in: [cli/src/utils/diff-report.ts:94](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/cli/src/utils/diff-report.ts#L94)
+Defined in: [cli/src/utils/diff-report.ts:95](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/cli/src/utils/diff-report.ts#L95)

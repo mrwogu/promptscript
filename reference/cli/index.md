@@ -279,6 +279,25 @@ For an initialized project:
 - Existing instruction files remain unchanged.
 - No hooks are installed.
 
+Static import does not copy the same rules twice. A line that holds only an `@path` reference to
+another imported file, such as `@AGENTS.md` in `CLAUDE.md`, is left out, because that file is
+imported on its own. A file that holds only such references and headings is skipped. Heading text
+is not imported, so a warning names each heading of a skipped file, except one that only repeats the file name.
+
+The reference stays in these cases:
+
+- The file is not part of the import.
+- The reference is inside a sentence, frontmatter, a code block, a raw HTML block such as `<pre>` or
+  an HTML comment.
+- The target holds only headings.
+- The target is an instructions file that becomes `@guards`, because guards load only for
+  matching paths.
+
+Files that only reference each other are an error. `prs init` uses the same rules.
+
+`@identity` holds the longest identity. Paragraphs that only another identity has go to
+`@context`, so no text is lost.
+
 No detected candidates means success with zero writes. An empty interactive selection cancels
 successfully with zero writes. Unknown `--files`, unreadable inputs, or conflicting outputs fail
 before any project file is changed. Human-readable output uses stderr. Explicit `--llm` writes the
@@ -297,6 +316,9 @@ prs upgrade [--dry-run]
 
 Use `--dry-run` to preview changes without writing files. Each normal file
 write uses atomic replacement and preserves file permissions.
+
+When a file moves to `1.6.0` or later from an older version, the summary also says that PS045 now
+warns about `{{name}}` left in text.
 
 ### prs hooks
 
@@ -577,6 +599,8 @@ compiler reports them, usually absolute. With several files, `errors` and `warni
 results of all of them in file order.
 `--fix` cannot be combined with `--format json`: the command prints an error to stderr and exits 1.
 
+`--fix` leaves a file unchanged, with a warning, when the new syntax version would change how its quote fences are read. If you meant a long fence, declare syntax `1.7.0` by hand and do not run `prs fmt` before, because it writes the old reading. Otherwise run `prs fmt` on the file, then fix it again.
+
 ---
 
 ### prs fmt
@@ -638,8 +662,9 @@ The printer keeps comments and declaration order.
 - A blank line between entries is kept. Several in a row become one. Blank lines at
   the start or end of a block, object, array or file are dropped.
 - Arrays that do not fit in 100 characters print one element per line.
-- Blank lines inside `@meta` and inside `@use` and `@inherit` parameter lists are dropped.
-- Comments inside `@meta` move before its closing brace.
+- Comments and blank lines inside `@meta` stay in place. A comment inside an array, object
+  or enum value of a `@meta` field moves after that field, and blank lines there are dropped.
+- Blank lines inside `@use` and `@inherit` parameter lists are dropped.
 - Comments inside `@use` and `@inherit` parameter lists move to their own line.
 
 **Exit Codes:**
@@ -765,7 +790,7 @@ Each entry reports `kind` as `block`, `field`, `value`, `list`, `text`, or `inli
 | `target`    | Resolved target of the operation, such as the extended block or the imported file           |
 | `reference` | Reference as written in the source, such as `./context` or `@company/platform`              |
 | `alias`     | Namespace alias from `@use <reference> as <alias>`                                          |
-| `chain`     | Import links traversed to reach the source, outermost first                                 |
+| `chain`     | Import links to reach the source, outermost first. One path when a file has several         |
 | `trace`     | Nested provenance of a composed value, such as a skill body pulled in by a composition step |
 
 `prs explain` exits with status 0 when the path resolves and diagnostics are
@@ -784,17 +809,18 @@ prs diff [options]
 
 **Options:**
 
-| Option                  | Description                       |
-| ----------------------- | --------------------------------- |
-| `-b, --build <name>`    | Show diff for named build profile |
-| `-t, --target <target>` | Show diff for specific target     |
-| `--format <format>`     | Output format (`text`, `json`)    |
-| `-a, --all`             | Show diff for all targets         |
-| `--full`                | Show full diff without truncation |
-| `--include-content`     | Include canonical content in JSON |
-| `--no-pager`            | Disable pager output              |
-| `--color`               | Force colored output              |
-| `--no-color`            | Disable colored output            |
+| Option                  | Description                               |
+| ----------------------- | ----------------------------------------- |
+| `-b, --build <name>`    | Show diff for named build profile         |
+| `-t, --target <target>` | Show diff for specific target             |
+| `--format <format>`     | Output format (`text`, `json`)            |
+| `-a, --all`             | Show diff for all targets                 |
+| `--full`                | Show full diff without truncation         |
+| `--include-content`     | Include canonical content in JSON         |
+| `--check`               | Exit 1 if a generated file is out of date |
+| `--no-pager`            | Disable pager output                      |
+| `--color`               | Force colored output                      |
+| `--no-color`            | Disable colored output                    |
 
 **Examples:**
 
@@ -813,6 +839,9 @@ prs diff --format json
 
 # Include canonical generated content in the report
 prs diff --format json --include-content
+
+# Fail a CI job when a generated file is out of date
+prs diff --check
 ```
 
 JSON reports use the versioned
@@ -821,8 +850,22 @@ each output change includes a deterministic `sha256-<hex>` hash after generation
 removed. Change entries include target, output path, source provenance, change kind, ownership,
 and target compatibility warnings. `unsupported` repeats unsupported entries from `changes` for
 direct automation. `success: false` with `errors` means compilation or report generation failed;
-`success: true` with `hasChanges: true` is a valid diff report. The command exits 1 for errors and
-0 for valid reports, including reports with changes.
+`success: true` with `hasChanges: true` is a valid diff report. Without `--check` the command exits 1
+for errors and 0 for valid reports, including reports with changes.
+
+With `--check` the command also exits 1 when a generated file is out of date: a file is missing,
+differs (content or mode), should be removed, or is in the way and is not managed by PromptScript.
+`unsupported` entries do not count, because a compile does not clear them. The text output then lists
+each file as `kind: path`. The JSON document is the same as without `--check`, only the exit code
+differs.
+
+`--check` ignores only the time in the generation marker. It compares every other byte, so it also
+fails for a changed marker source or target and for text that only looks like a marker. The command
+names such a file as `marker differs: path` on stderr, also with `--format json`. The common case is
+a renamed entry file, which changes the marker source. Run `prs compile`. If the file is still
+listed, delete it and compile again. When `output.markers` is `timestamp`, `prs diff` without
+`--check` and `prs compile` treat such a file as unchanged. `prs compile --check` ignores marker-like text when `output.markers` is
+`timestamp`, compares the bytes when it is `static` or `none`, and also checks `output.manifest`.
 
 Generated output paths use `builds.<name>.output` for `--build`, with `output.baseDir` as the
 fallback. The JSON report uses the same formatter output, configured header, and Prettier
@@ -951,13 +994,13 @@ prs serve --read-only
 
 **API endpoints** (used by the playground):
 
-| Endpoint       | Method              | Description                                               |
-| -------------- | ------------------- | --------------------------------------------------------- |
-| `/api/health`  | GET                 | Health check                                              |
-| `/api/config`  | GET                 | Server config and project settings from promptscript.yaml |
-| `/api/files`   | GET                 | List `.prs` and config files                              |
-| `/api/files/*` | GET/PUT/POST/DELETE | Read, update, create, delete `.prs` and config files      |
-| `/ws`          | WebSocket           | Real-time file change events                              |
+| Endpoint       | Method              | Description                                                          |
+| -------------- | ------------------- | -------------------------------------------------------------------- |
+| `/api/health`  | GET                 | Health check                                                         |
+| `/api/config`  | GET                 | Server config, and `targets` and `formatting` from promptscript.yaml |
+| `/api/files`   | GET                 | List `.prs` and config files                                         |
+| `/api/files/*` | GET/PUT/POST/DELETE | Read, update, create, delete `.prs` and config files                 |
+| `/ws`          | WebSocket           | Real-time file change events                                         |
 
 :::note[Privacy]
 All compilation happens locally in your browser - no data is sent to any external server. The `prs serve` command only serves files to the playground running in your browser.
@@ -965,6 +1008,8 @@ All compilation happens locally in your browser - no data is sent to any externa
 
 :::note[Security]
 The server only accepts requests from `https://getpromptscript.dev` by default (CORS). Use `--cors-origin` to allow other origins. Use `--read-only` to prevent file modifications. The file routes reach only the files the listing shows: `.prs` files in the source directory and `promptscript.yaml` / `promptscript.yml`. Other workspace files, such as `.env`, return 403, and so does a symlink that points outside the source files.
+
+**Credentials:** the file routes answer `403` for `promptscript.yaml` or `promptscript.yml` while that file holds a token or a password as plain text: a literal value under a `token` key, a password in a URL, or a user name alone in a URL. An SSH user name such as `git@host` is fine, and so is a user name which is also the first path segment, as in the Azure DevOps clone URL `https://org@dev.azure.com/org/project/_git/repo`. This covers reading, writing and deleting. Set the token with `tokenEnvVar` to open the file in the playground; `${VAR}` placeholders are fine too, but a literal default such as `${VAR:-secret}` is not. A file that is not valid YAML is refused when it has a `token` key or such a URL. `/api/config` sends only `targets` and `formatting` of the project config, and leaves out one of them when it holds such a value. Comments are checked too: a commented-out `token:` with a one-word value, or a URL with a credential, locks the file the same way.
 :::
 
 ---
@@ -1946,7 +1991,7 @@ A source is treated as local when it starts with `./`, `../`, `~`, or an absolut
 
 - The SKILL.md frontmatter is validated with the same rules as remote skills.
 - Without `--copy`, the skill is referenced where it lies and nothing is moved. The source must be inside the project root (relative `@use` imports cannot escape it), and the computed path must only use characters the language allows. Sources outside the root or with characters like spaces must use `--copy`.
-- With `--copy`, the directory is copied into `.promptscript/skills/<name>/` (following symlinks) and referenced there. Use `--force` to replace an existing skill with the same name.
+- With `--copy`, the directory is copied into `.promptscript/skills/<name>/` (following symlinks, without Git data such as `.git`) and referenced there. Use `--force` to replace an existing skill with the same name.
 - Local skills get no `promptscript.lock` entry: there is no commit to pin, and compile only requires lock entries for remote imports.
 
 **Validation:**
@@ -1966,7 +2011,7 @@ Plain `http://` sources are rejected to prevent MITM. Use `https://`, `git@`, or
 For SSH input, the lockfile retains the SSH clone URL so later skill updates do not require HTTPS access.
 `--skip-validation` skips only SKILL.md frontmatter checks. Remote access, cloning, commit pinning, file existence checks, and integrity hashing still run.
 The `.prs` file and lockfile are written transactionally from the command user's perspective. If the lockfile write fails after the `.prs` file changes, the original contents are restored when the lockfile still contains the command's update. Concurrent lockfile changes are left untouched and reported as rollback conflicts. If restoration also fails, the error reports the rollback failure.
-Concurrent runs are serialized through a `.promptscript-skills-add.lock` file in the project root. A second run fails fast instead of interleaving writes. A lock is reclaimed when its owning process is gone or when it is older than 30 minutes, so a recycled process ID cannot block the command permanently. Add `.promptscript-skills-add.lock` to `.gitignore`.
+Concurrent runs are serialized through a `.promptscript-skills-add.lock` file in the project root. A second run fails fast instead of interleaving writes. A lock is reclaimed when its owning process is gone or when it is older than 30 minutes, so a recycled process ID cannot block the command permanently. While a stale lock is reclaimed, `.promptscript-skills-add.lock.break` exists, and a crash at that moment can leave it behind. Add `.promptscript-skills-add.lock*` to `.gitignore`.
 
 **Examples:**
 

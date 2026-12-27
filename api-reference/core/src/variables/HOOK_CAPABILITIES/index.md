@@ -8,7 +8,7 @@
 
 > `const` **HOOK\_CAPABILITIES**: `object`
 
-Defined in: [core/src/hook-capabilities.ts:66](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/hook-capabilities.ts#L66)
+Defined in: [core/src/hook-capabilities.ts:67](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/hook-capabilities.ts#L67)
 
 Audited lifecycle-hook capabilities for every built-in formatter target.
 
@@ -316,7 +316,7 @@ custom agent, which would change target behavior beyond hook installation.
 
 #### claude.events
 
-> `readonly` **events**: readonly \[`"pre-terminal-command"`, `"pre-tool-use"`, `"post-tool-use"`, `"session-start"`, `"setup"`, `"subagent-start"`, `"notification"`, `"stop"`\] = `PORTABLE_EVENTS`
+> `readonly` **events**: readonly \[`"pre-terminal-command"`, `"pre-tool-use"`, `"post-tool-use"`, `"session-start"`, `"setup"`, `"user-prompt-submit"`, `"subagent-start"`, `"notification"`, `"stop"`\] = `PORTABLE_EVENTS`
 
 #### claude.fallback
 
@@ -456,7 +456,7 @@ custom agent, which would change target behavior beyond hook installation.
 
 #### codex.events
 
-> `readonly` **events**: readonly \[`"pre-terminal-command"`, `"pre-tool-use"`, `"post-tool-use"`, `"session-start"`, `"setup"`, `"subagent-start"`, `"stop"`\]
+> `readonly` **events**: readonly \[`"pre-terminal-command"`, `"pre-tool-use"`, `"post-tool-use"`, `"session-start"`, `"setup"`, `"user-prompt-submit"`, `"subagent-start"`, `"stop"`\]
 
 #### codex.fallback
 
@@ -676,7 +676,7 @@ custom agent, which would change target behavior beyond hook installation.
 
 #### cursor.events
 
-> `readonly` **events**: readonly \[`"pre-terminal-command"`, `"pre-tool-use"`, `"post-tool-use"`, `"session-start"`, `"setup"`, `"subagent-start"`, `"stop"`\]
+> `readonly` **events**: readonly \[`"pre-terminal-command"`, `"pre-tool-use"`, `"post-tool-use"`, `"session-start"`, `"setup"`, `"user-prompt-submit"`, `"subagent-start"`, `"stop"`\]
 
 #### cursor.fallback
 
@@ -816,7 +816,7 @@ custom agent, which would change target behavior beyond hook installation.
 
 #### factory.events
 
-> `readonly` **events**: readonly \[`"pre-terminal-command"`, `"pre-tool-use"`, `"post-tool-use"`, `"session-start"`, `"setup"`, `"notification"`, `"stop"`\]
+> `readonly` **events**: readonly \[`"pre-terminal-command"`, `"pre-tool-use"`, `"post-tool-use"`, `"session-start"`, `"setup"`, `"user-prompt-submit"`, `"notification"`, `"stop"`\]
 
 #### factory.fallback
 
@@ -916,7 +916,7 @@ custom agent, which would change target behavior beyond hook installation.
 
 #### gemini.events
 
-> `readonly` **events**: readonly \[`"pre-terminal-command"`, `"pre-tool-use"`, `"post-tool-use"`, `"session-start"`, `"setup"`, `"stop"`\]
+> `readonly` **events**: readonly \[`"pre-terminal-command"`, `"pre-tool-use"`, `"post-tool-use"`, `"session-start"`, `"setup"`, `"user-prompt-submit"`, `"stop"`\]
 
 #### gemini.fallback
 
@@ -976,7 +976,7 @@ custom agent, which would change target behavior beyond hook installation.
 
 #### github.events
 
-> `readonly` **events**: readonly \[`"pre-tool-use"`, `"post-tool-use"`, `"session-start"`, `"setup"`, `"subagent-start"`, `"notification"`, `"stop"`\] = `PORTABLE_LIFECYCLE_EVENTS`
+> `readonly` **events**: readonly \[`"pre-tool-use"`, `"post-tool-use"`, `"session-start"`, `"setup"`, `"user-prompt-submit"`, `"subagent-start"`, `"notification"`, `"stop"`\] = `PORTABLE_LIFECYCLE_EVENTS`
 
 #### github.fallback
 
@@ -1116,7 +1116,7 @@ custom agent, which would change target behavior beyond hook installation.
 
 #### grok.events
 
-> `readonly` **events**: readonly \[`"pre-tool-use"`, `"post-tool-use"`, `"session-start"`, `"setup"`, `"subagent-start"`, `"notification"`, `"stop"`\] = `PORTABLE_LIFECYCLE_EVENTS`
+> `readonly` **events**: readonly \[`"pre-tool-use"`, `"post-tool-use"`, `"session-start"`, `"setup"`, `"user-prompt-submit"`, `"subagent-start"`, `"notification"`, `"stop"`\] = `PORTABLE_LIFECYCLE_EVENTS`
 
 #### grok.fallback
 

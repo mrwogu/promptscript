@@ -8,7 +8,7 @@
 
 > **createFileWatcher**(`workspace`, `watchPaths`, `onEvent`): `FSWatcher`
 
-Defined in: [server/src/watcher.ts:17](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/server/src/watcher.ts#L17)
+Defined in: [server/src/watcher.ts:17](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/server/src/watcher.ts#L17)
 
 ## Parameters
 

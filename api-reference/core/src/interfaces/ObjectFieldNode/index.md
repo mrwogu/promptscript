@@ -6,7 +6,7 @@
 
 # Interface: ObjectFieldNode
 
-Defined in: [core/src/types/ast.ts:553](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/types/ast.ts#L553)
+Defined in: [core/src/types/ast.ts:558](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L558)
 
 Canonical object field with its own source location.
 
@@ -16,11 +16,19 @@ Canonical object field with its own source location.
 
 ## Properties
 
+### defaultValue?
+
+> `readonly` `optional` **defaultValue?**: [`ValueNode`](https://getpromptscript.dev/api-reference/core/src/type-aliases/ValueNode/index.md)
+
+Defined in: [core/src/types/ast.ts:563](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L563)
+
+***
+
 ### loc
 
 > `readonly` **loc**: `object`
 
-Defined in: [core/src/types/ast.ts:499](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/types/ast.ts#L499)
+Defined in: [core/src/types/ast.ts:504](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L504)
 
 #### column
 
@@ -56,7 +64,15 @@ Byte offset from start of file
 
 > `readonly` **name**: `string`
 
-Defined in: [core/src/types/ast.ts:555](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/types/ast.ts#L555)
+Defined in: [core/src/types/ast.ts:560](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L560)
+
+***
+
+### optional?
+
+> `readonly` `optional` **optional?**: `boolean`
+
+Defined in: [core/src/types/ast.ts:562](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L562)
 
 ***
 
@@ -64,7 +80,7 @@ Defined in: [core/src/types/ast.ts:555](https://github.com/mrwogu/promptscript/b
 
 > `readonly` **type**: `"ObjectFieldNode"`
 
-Defined in: [core/src/types/ast.ts:554](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/types/ast.ts#L554)
+Defined in: [core/src/types/ast.ts:559](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L559)
 
 #### Overrides
 
@@ -76,4 +92,4 @@ Defined in: [core/src/types/ast.ts:554](https://github.com/mrwogu/promptscript/b
 
 > `readonly` **value**: [`ValueNode`](https://getpromptscript.dev/api-reference/core/src/type-aliases/ValueNode/index.md)
 
-Defined in: [core/src/types/ast.ts:556](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/types/ast.ts#L556)
+Defined in: [core/src/types/ast.ts:561](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L561)

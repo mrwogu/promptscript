@@ -6,7 +6,7 @@
 
 # Interface: CanonicalParseResult
 
-Defined in: [parser/src/parse.ts:55](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/parser/src/parse.ts#L55)
+Defined in: [parser/src/parse.ts:65](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/parser/src/parse.ts#L65)
 
 Result of parsing PromptScript into the immutable canonical AST.
 
@@ -16,7 +16,7 @@ Result of parsing PromptScript into the immutable canonical AST.
 
 > **ast**: [`CanonicalProgram`](https://getpromptscript.dev/api-reference/core/src/interfaces/CanonicalProgram/index.md) \| `null`
 
-Defined in: [parser/src/parse.ts:57](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/parser/src/parse.ts#L57)
+Defined in: [parser/src/parse.ts:67](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/parser/src/parse.ts#L67)
 
 The canonical AST, or null if parsing failed with tolerant=false.
 
@@ -26,7 +26,7 @@ The canonical AST, or null if parsing failed with tolerant=false.
 
 > **comments**: readonly [`Comment`](https://getpromptscript.dev/api-reference/parser/src/interfaces/Comment/index.md)[]
 
-Defined in: [parser/src/parse.ts:61](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/parser/src/parse.ts#L61)
+Defined in: [parser/src/parse.ts:71](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/parser/src/parse.ts#L71)
 
 Comments in source order. They are not part of the AST.
 
@@ -36,6 +36,6 @@ Comments in source order. They are not part of the AST.
 
 > **errors**: [`ParseError`](https://getpromptscript.dev/api-reference/core/src/classes/ParseError/index.md)[]
 
-Defined in: [parser/src/parse.ts:59](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/parser/src/parse.ts#L59)
+Defined in: [parser/src/parse.ts:69](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/parser/src/parse.ts#L69)
 
 List of errors encountered during parsing.

@@ -6,7 +6,7 @@
 
 # Interface: VendorManifest
 
-Defined in: [resolver/src/vendor-manifest.ts:24](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/resolver/src/vendor-manifest.ts#L24)
+Defined in: [resolver/src/vendor-manifest.ts:25](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/vendor-manifest.ts#L25)
 
 ## Properties
 
@@ -14,7 +14,7 @@ Defined in: [resolver/src/vendor-manifest.ts:24](https://github.com/mrwogu/promp
 
 > **dependencies**: `Record`\<`string`, [`VendorManifestEntry`](https://getpromptscript.dev/api-reference/resolver/src/interfaces/VendorManifestEntry/index.md)\>
 
-Defined in: [resolver/src/vendor-manifest.ts:26](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/resolver/src/vendor-manifest.ts#L26)
+Defined in: [resolver/src/vendor-manifest.ts:27](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/vendor-manifest.ts#L27)
 
 ***
 
@@ -22,4 +22,4 @@ Defined in: [resolver/src/vendor-manifest.ts:26](https://github.com/mrwogu/promp
 
 > **version**: `1`
 
-Defined in: [resolver/src/vendor-manifest.ts:25](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/resolver/src/vendor-manifest.ts#L25)
+Defined in: [resolver/src/vendor-manifest.ts:26](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/vendor-manifest.ts#L26)

@@ -6,7 +6,7 @@
 
 # Interface: ReplaceModifier
 
-Defined in: [core/src/types/ast.ts:392](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/types/ast.ts#L392)
+Defined in: [core/src/types/ast.ts:397](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L397)
 
 Explicit replacement modifier on a regular block field within @extend.
 
@@ -28,7 +28,7 @@ Explicit replacement modifier on a regular block field within @extend.
 
 > **loc**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
 
-Defined in: [core/src/types/ast.ts:16](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/types/ast.ts#L16)
+Defined in: [core/src/types/ast.ts:16](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L16)
 
 Source location
 
@@ -42,7 +42,7 @@ Source location
 
 > **property**: `string`
 
-Defined in: [core/src/types/ast.ts:395](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/types/ast.ts#L395)
+Defined in: [core/src/types/ast.ts:400](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L400)
 
 Property whose prior value is replaced
 
@@ -52,7 +52,7 @@ Property whose prior value is replaced
 
 > `readonly` **type**: `"ReplaceModifier"`
 
-Defined in: [core/src/types/ast.ts:393](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/types/ast.ts#L393)
+Defined in: [core/src/types/ast.ts:398](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L398)
 
 Node type discriminator
 

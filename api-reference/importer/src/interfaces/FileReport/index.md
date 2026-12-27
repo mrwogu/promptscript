@@ -6,7 +6,7 @@
 
 # Interface: FileReport
 
-Defined in: [importer/src/multi-importer.ts:8](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/importer/src/multi-importer.ts#L8)
+Defined in: [importer/src/multi-importer.ts:10](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/importer/src/multi-importer.ts#L10)
 
 ## Properties
 
@@ -14,7 +14,17 @@ Defined in: [importer/src/multi-importer.ts:8](https://github.com/mrwogu/prompts
 
 > **confidence**: `number`
 
-Defined in: [importer/src/multi-importer.ts:11](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/importer/src/multi-importer.ts#L11)
+Defined in: [importer/src/multi-importer.ts:13](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/importer/src/multi-importer.ts#L13)
+
+***
+
+### empty?
+
+> `optional` **empty?**: `boolean`
+
+Defined in: [importer/src/multi-importer.ts:20](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/importer/src/multi-importer.ts#L20)
+
+Set when the file has frontmatter and no text, so there is nothing to import.
 
 ***
 
@@ -22,7 +32,18 @@ Defined in: [importer/src/multi-importer.ts:11](https://github.com/mrwogu/prompt
 
 > **file**: `string`
 
-Defined in: [importer/src/multi-importer.ts:9](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/importer/src/multi-importer.ts#L9)
+Defined in: [importer/src/multi-importer.ts:11](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/importer/src/multi-importer.ts#L11)
+
+***
+
+### pointsTo?
+
+> `optional` **pointsTo?**: `string`[]
+
+Defined in: [importer/src/multi-importer.ts:18](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/importer/src/multi-importer.ts#L18)
+
+Set when the file only references other files of the same import (`@AGENTS.md`), so it
+has no sections of its own. Holds the paths of those files.
 
 ***
 
@@ -30,4 +51,4 @@ Defined in: [importer/src/multi-importer.ts:9](https://github.com/mrwogu/prompts
 
 > **sectionCount**: `number`
 
-Defined in: [importer/src/multi-importer.ts:10](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/importer/src/multi-importer.ts#L10)
+Defined in: [importer/src/multi-importer.ts:12](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/importer/src/multi-importer.ts#L12)

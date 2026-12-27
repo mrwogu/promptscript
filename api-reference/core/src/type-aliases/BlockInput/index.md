@@ -8,6 +8,6 @@
 
 > **BlockInput** = [`Block`](https://getpromptscript.dev/api-reference/core/src/interfaces/Block/index.md) \| [`CanonicalBlock`](https://getpromptscript.dev/api-reference/core/src/interfaces/CanonicalBlock/index.md)
 
-Defined in: [core/src/types/ast.ts:754](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/types/ast.ts#L754)
+Defined in: [core/src/types/ast.ts:761](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L761)
 
 Public block input accepted during the legacy-to-canonical transition.

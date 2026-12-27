@@ -8,7 +8,7 @@
 
 > **readLabels**(`file`, `path`, `context`): `Promise`\<[`ReadLabels`](https://getpromptscript.dev/api-reference/eval/src/interfaces/ReadLabels/index.md)\>
 
-Defined in: [eval/src/labels.ts:225](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/eval/src/labels.ts#L225)
+Defined in: [eval/src/labels.ts:225](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/eval/src/labels.ts#L225)
 
 Read human labels of judge assertions from a JSONL, CSV or YAML file, by the
 extension of the path as written. Each label has an `id` (the dataset row),

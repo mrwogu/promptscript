@@ -8,7 +8,7 @@
 
 > **OutputResourceKind** = `"main"` \| `"skills"` \| `"agents"` \| `"commands"` \| `"hooks"` \| `"mcp"` \| `"plugins"`
 
-Defined in: [core/src/output-resources.ts:20](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/output-resources.ts#L20)
+Defined in: [core/src/output-resources.ts:20](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/output-resources.ts#L20)
 
 Resource kinds a compile run can select.
 

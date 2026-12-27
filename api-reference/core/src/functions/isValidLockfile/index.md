@@ -8,7 +8,7 @@
 
 > **isValidLockfile**(`data`): `data is Lockfile`
 
-Defined in: [core/src/types/lockfile.ts:53](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/types/lockfile.ts#L53)
+Defined in: [core/src/types/lockfile.ts:53](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/lockfile.ts#L53)
 
 Type guard: validates parsed lockfile has correct version and shape
 

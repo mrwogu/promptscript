@@ -6,7 +6,7 @@
 
 # Interface: BlockBody
 
-Defined in: [core/src/types/ast.ts:634](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/types/ast.ts#L634)
+Defined in: [core/src/types/ast.ts:641](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L641)
 
 Uniform canonical body shared by every block type.
 
@@ -20,7 +20,7 @@ Uniform canonical body shared by every block type.
 
 > `readonly` **entries**: readonly [`BlockEntry`](https://getpromptscript.dev/api-reference/core/src/type-aliases/BlockEntry/index.md)[]
 
-Defined in: [core/src/types/ast.ts:637](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/types/ast.ts#L637)
+Defined in: [core/src/types/ast.ts:644](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L644)
 
 ***
 
@@ -28,7 +28,7 @@ Defined in: [core/src/types/ast.ts:637](https://github.com/mrwogu/promptscript/b
 
 > `readonly` `optional` **legacyProjection?**: `"TextContent"` \| `"ObjectContent"` \| `"ArrayContent"` \| `"MixedContent"`
 
-Defined in: [core/src/types/ast.ts:639](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/types/ast.ts#L639)
+Defined in: [core/src/types/ast.ts:646](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L646)
 
 Original legacy projection, retained across immutable updates
 
@@ -38,7 +38,7 @@ Original legacy projection, retained across immutable updates
 
 > `readonly` `optional` **legacyText?**: `object`
 
-Defined in: [core/src/types/ast.ts:641](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/types/ast.ts#L641)
+Defined in: [core/src/types/ast.ts:648](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L648)
 
 Exact resolved text projection when entries retain multiple source fragments
 
@@ -90,7 +90,7 @@ Text value (without delimiters)
 
 > `readonly` **loc**: `object`
 
-Defined in: [core/src/types/ast.ts:499](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/types/ast.ts#L499)
+Defined in: [core/src/types/ast.ts:504](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L504)
 
 #### column
 
@@ -126,7 +126,7 @@ Byte offset from start of file
 
 > `readonly` **shape**: `"object"` \| `"text"` \| `"array"` \| `"mixed"`
 
-Defined in: [core/src/types/ast.ts:636](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/types/ast.ts#L636)
+Defined in: [core/src/types/ast.ts:643](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L643)
 
 ***
 
@@ -134,7 +134,7 @@ Defined in: [core/src/types/ast.ts:636](https://github.com/mrwogu/promptscript/b
 
 > `readonly` **type**: `"BlockBody"`
 
-Defined in: [core/src/types/ast.ts:635](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/types/ast.ts#L635)
+Defined in: [core/src/types/ast.ts:642](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L642)
 
 #### Overrides
 

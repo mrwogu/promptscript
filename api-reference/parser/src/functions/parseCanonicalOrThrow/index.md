@@ -8,7 +8,7 @@
 
 > **parseCanonicalOrThrow**(`source`, `options?`): [`CanonicalProgram`](https://getpromptscript.dev/api-reference/core/src/interfaces/CanonicalProgram/index.md)
 
-Defined in: [parser/src/parse.ts:205](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/parser/src/parse.ts#L205)
+Defined in: [parser/src/parse.ts:335](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/parser/src/parse.ts#L335)
 
 Parse PromptScript source code into the canonical AST, throwing on error.
 

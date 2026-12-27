@@ -8,6 +8,6 @@
 
 > `const` **LATEST\_SYNTAX\_VERSION**: `"1.6.0"` = `'1.6.0'`
 
-Defined in: [core/src/syntax-versions.ts:201](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/syntax-versions.ts#L201)
+Defined in: [core/src/syntax-versions.ts:208](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/syntax-versions.ts#L208)
 
-Latest known syntax version.
+Syntax version that new files declare and `prs upgrade` writes.

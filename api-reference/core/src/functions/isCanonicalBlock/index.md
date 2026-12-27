@@ -8,7 +8,7 @@
 
 > **isCanonicalBlock**(`block`): `block is CanonicalBlock`
 
-Defined in: [core/src/canonical-ast.ts:1456](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/canonical-ast.ts#L1456)
+Defined in: [core/src/canonical-ast.ts:1447](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/canonical-ast.ts#L1447)
 
 ## Parameters
 

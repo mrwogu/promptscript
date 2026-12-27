@@ -8,7 +8,7 @@
 
 > **createMockProvider**(`script`): [`MockProvider`](https://getpromptscript.dev/api-reference/eval/src/type-aliases/MockProvider/index.md)
 
-Defined in: [eval/src/provider.ts:100](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/eval/src/provider.ts#L100)
+Defined in: [eval/src/provider.ts:100](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/eval/src/provider.ts#L100)
 
 Create a provider for tests that answers from a table keyed by case id or
 from a function, with scripted usage and latency, and records every call.

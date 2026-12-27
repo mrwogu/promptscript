@@ -8,7 +8,7 @@
 
 > **parseOrThrow**(`source`, `options?`): [`Program`](https://getpromptscript.dev/api-reference/core/src/interfaces/Program/index.md)
 
-Defined in: [parser/src/parse.ts:231](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/parser/src/parse.ts#L231)
+Defined in: [parser/src/parse.ts:361](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/parser/src/parse.ts#L361)
 
 Parse PromptScript source code into an AST, throwing on error.
 

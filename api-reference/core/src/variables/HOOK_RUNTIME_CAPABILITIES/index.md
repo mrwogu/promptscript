@@ -8,7 +8,7 @@
 
 > `const` **HOOK\_RUNTIME\_CAPABILITIES**: `object`
 
-Defined in: [core/src/hook-capabilities.ts:345](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/hook-capabilities.ts#L345)
+Defined in: [core/src/hook-capabilities.ts:351](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/hook-capabilities.ts#L351)
 
 ## Type Declaration
 
@@ -310,7 +310,7 @@ Defined in: [core/src/hook-capabilities.ts:345](https://github.com/mrwogu/prompt
 
 #### claude.events
 
-> `readonly` **events**: readonly \[`"pre-terminal-command"`, `"pre-tool-use"`, `"post-tool-use"`, `"session-start"`, `"setup"`, `"subagent-start"`, `"notification"`, `"stop"`\] = `PORTABLE_EVENTS`
+> `readonly` **events**: readonly \[`"pre-terminal-command"`, `"pre-tool-use"`, `"post-tool-use"`, `"session-start"`, `"setup"`, `"user-prompt-submit"`, `"subagent-start"`, `"notification"`, `"stop"`\] = `PORTABLE_EVENTS`
 
 #### claude.fallback
 
@@ -450,7 +450,7 @@ Defined in: [core/src/hook-capabilities.ts:345](https://github.com/mrwogu/prompt
 
 #### codex.events
 
-> `readonly` **events**: readonly \[`"pre-terminal-command"`, `"pre-tool-use"`, `"post-tool-use"`, `"session-start"`, `"setup"`, `"subagent-start"`, `"stop"`\]
+> `readonly` **events**: readonly \[`"pre-terminal-command"`, `"pre-tool-use"`, `"post-tool-use"`, `"session-start"`, `"setup"`, `"user-prompt-submit"`, `"subagent-start"`, `"stop"`\]
 
 #### codex.fallback
 
@@ -670,7 +670,7 @@ Defined in: [core/src/hook-capabilities.ts:345](https://github.com/mrwogu/prompt
 
 #### cursor.events
 
-> `readonly` **events**: readonly \[`"pre-terminal-command"`, `"pre-tool-use"`, `"post-tool-use"`, `"session-start"`, `"setup"`, `"subagent-start"`, `"stop"`\]
+> `readonly` **events**: readonly \[`"pre-terminal-command"`, `"pre-tool-use"`, `"post-tool-use"`, `"session-start"`, `"setup"`, `"user-prompt-submit"`, `"subagent-start"`, `"stop"`\]
 
 #### cursor.fallback
 
@@ -810,7 +810,7 @@ Defined in: [core/src/hook-capabilities.ts:345](https://github.com/mrwogu/prompt
 
 #### factory.events
 
-> `readonly` **events**: readonly \[`"pre-terminal-command"`, `"pre-tool-use"`, `"post-tool-use"`, `"session-start"`, `"setup"`, `"notification"`, `"stop"`\]
+> `readonly` **events**: readonly \[`"pre-terminal-command"`, `"pre-tool-use"`, `"post-tool-use"`, `"session-start"`, `"setup"`, `"user-prompt-submit"`, `"notification"`, `"stop"`\]
 
 #### factory.fallback
 
@@ -910,7 +910,7 @@ Defined in: [core/src/hook-capabilities.ts:345](https://github.com/mrwogu/prompt
 
 #### gemini.events
 
-> `readonly` **events**: readonly \[`"pre-terminal-command"`, `"pre-tool-use"`, `"post-tool-use"`, `"session-start"`, `"setup"`, `"stop"`\]
+> `readonly` **events**: readonly \[`"pre-terminal-command"`, `"pre-tool-use"`, `"post-tool-use"`, `"session-start"`, `"setup"`, `"user-prompt-submit"`, `"stop"`\]
 
 #### gemini.fallback
 
@@ -970,7 +970,7 @@ Defined in: [core/src/hook-capabilities.ts:345](https://github.com/mrwogu/prompt
 
 #### github.events
 
-> `readonly` **events**: readonly \[`"pre-tool-use"`, `"post-tool-use"`, `"session-start"`, `"setup"`, `"subagent-start"`, `"notification"`, `"stop"`\] = `PORTABLE_LIFECYCLE_EVENTS`
+> `readonly` **events**: readonly \[`"pre-tool-use"`, `"post-tool-use"`, `"session-start"`, `"setup"`, `"user-prompt-submit"`, `"subagent-start"`, `"notification"`, `"stop"`\] = `PORTABLE_LIFECYCLE_EVENTS`
 
 #### github.fallback
 
@@ -1110,7 +1110,7 @@ Defined in: [core/src/hook-capabilities.ts:345](https://github.com/mrwogu/prompt
 
 #### grok.events
 
-> `readonly` **events**: readonly \[`"pre-tool-use"`, `"post-tool-use"`, `"session-start"`, `"setup"`, `"subagent-start"`, `"notification"`, `"stop"`\] = `PORTABLE_LIFECYCLE_EVENTS`
+> `readonly` **events**: readonly \[`"pre-tool-use"`, `"post-tool-use"`, `"session-start"`, `"setup"`, `"user-prompt-submit"`, `"subagent-start"`, `"notification"`, `"stop"`\] = `PORTABLE_LIFECYCLE_EVENTS`
 
 #### grok.fallback
 

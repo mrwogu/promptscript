@@ -8,7 +8,7 @@
 
 > **run**(`args?`): `Promise`\<`void`\>
 
-Defined in: [cli/src/cli.ts:422](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/cli/src/cli.ts#L422)
+Defined in: [cli/src/cli.ts:423](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/cli/src/cli.ts#L423)
 
 Run the CLI.
 

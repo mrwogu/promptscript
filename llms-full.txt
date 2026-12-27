@@ -2068,19 +2068,34 @@ The `prs import` command converts existing AI instruction files into PromptScrip
 
 ## Supported Formats
 
-| Source Format    | File                               |
-| :--------------- | :--------------------------------- |
-| Claude Code      | `CLAUDE.md`                        |
-| GitHub Copilot   | `.github/copilot-instructions.md`  |
-| Cursor           | `.cursorrules`, `.cursor/rules.md` |
-| Generic Markdown | Any `.md` file                     |
+| Source Format    | File                                        |
+| :--------------- | :------------------------------------------ |
+| Claude Code      | `CLAUDE.md`                                 |
+| GitHub Copilot   | `.github/copilot-instructions.md`           |
+| Cursor           | `.cursorrules`, `.cursor/rules.md`, `*.mdc` |
+| Generic Markdown | Any `.md` file                              |
 
-Modern Cursor `.cursor/rules/*.mdc` files are not auto-detected. Import one with
-`--format cursor`, then manually map its frontmatter globs to named `@guards` entries:
+## Cursor Rule Files
 
-```bash
-prs import .cursor/rules/project.mdc --format cursor
-```
+The frontmatter of a `.cursor/rules/*.mdc` file sets its scope and is never imported as text.
+
+| Frontmatter                  | Result                                                 |
+| :--------------------------- | :----------------------------------------------------- |
+| `alwaysApply: true`          | Global text, mapped like any other instruction file    |
+| `globs`                      | A `@guards` entry with these globs and the description |
+| No `globs`, not always apply | A `@guards` entry with `applyTo: ["**"]` and a warning |
+
+Cursor loads a rule with only a `description` when the agent asks for it. PromptScript has no such
+scope, so the rule applies to every file and the warning says so. Keys that the result does not
+show, for example the `description` of a rule that always applies, are named in a warning.
+
+Not every target writes `@guards`, so keep the source files. `prs import`, `prs init` and
+`prs migrate` print a warning that names each imported rule and lists the configured targets that do
+not write it. `claude`, `github` and `factory` do not write them with `version: simple`. `factory`
+writes them as skills. Cursor and Grok write them only with `version: multifile`. When `prs init`
+imports such rules, it sets this version for Cursor in the new config. It does not set it for Grok,
+because Grok then also writes `CLAUDE.md` and `.claude/rules/`, which can collide with your own
+files or with the `claude` target. `prs migrate` and `prs import` do not change a config.
 
 ## Quick Start
 
@@ -2102,9 +2117,97 @@ prs import CLAUDE.md --output ./my-project
 
 1. **Detect Format** - Automatically identifies the source format from the filename
 2. **Parse Sections** - Extracts markdown headings and content blocks
-3. **Classify** - Heuristically maps sections to PromptScript blocks (`@identity`, `@standards`, `@restrictions`, `@knowledge`, `@context`)
+3. **Classify** - Heuristically maps sections to PromptScript blocks (`@identity`, `@restrictions`, `@knowledge`, `@context`, `@guards`)
 4. **Score** - Assigns a confidence score (0-100%) to each classification
 5. **Emit** - Generates `.prs` output with `# REVIEW:` comments on low-confidence sections
+
+## Heading Text
+
+A heading can carry the instruction itself, so it is imported. The text blocks `@identity`,
+`@context` and `@knowledge` keep it as a heading line above the section, at its original level.
+A first level heading that only repeats the file name, such as `# CLAUDE.md`, is left out.
+Up to three spaces before the `#` are allowed. With four spaces the line is code, and an indented
+heading inside a list item stays in that item. A byte order mark before the first heading is
+skipped.
+
+A section goes to one block together with its subsections, so no subsection leaves its parent. The
+import classifies it by its own heading. First and second level headings start a section, and
+deeper headings belong to the section above. A single `#` heading at the top is the title of the
+file, so its `##` sections are classified on their own. In a file without `##` headings, the
+shallowest level starts a section. In a file with several `#` headings, each `#` section keeps its
+`##` headings.
+
+A list cannot hold a heading. So only a section headed `Don'ts`, `Restrictions` or `Forbidden`
+that has no subsections becomes `@restrictions`, and the compiled file shows the title of that
+block. Every other section with a list, including `Rules` or `Code Style`, stays in `@context` with
+its heading. The import of markdown files does not create `@standards`.
+
+A title above a section is not repeated when the section goes to `@knowledge` or `@restrictions`.
+
+A text that two files have is written once. It is compared together with all the headings above it,
+so text never moves under another heading. The same goes for a lead line, the paragraph directly
+above a list, a code block, a table or a quote, such as `Do not:`. When only a part of a list is
+new, its lead line is written again above that part. An item that is under `Do:` in one file and
+under `Do not:` in another one is kept in both places. A list item and the indented text below it
+are compared as one text, so when they differ the item is written again. A code block directly after
+an item belongs to it too, even without an indent. Indented code is one text too, together with the
+blank lines inside it. In `@restrictions`, items without a lead line come first, also the items
+after a divider (`---`), because a list has no divider. In `@context`, text without a heading comes
+first, and there the lists without a lead line come before the others. A section that starts deeper
+than the section before it goes up to that level, together with its subsections, so the other
+section does not take it in. A title stands only above the sections of its own file, or of a file
+with the same title. Other sections after it go up to the first level.
+
+A file that only references other imported files (`@AGENTS.md`) is skipped, and its headings are
+named in a warning. A Cursor rule with `alwaysApply: true` and no text is skipped too.
+
+## Emitted Shapes
+
+`@restrictions` becomes a list of strings and `@standards` becomes a `code` list, which are the
+shapes `prs validate --strict` expects. Other rules still apply to the text itself. For example,
+a literal `{{name}}` in imported text is reported as an unresolved parameter (PS045).
+
+Bullets and prose paragraphs start items. Nested bullets, tables, code blocks, HTML comments and
+further paragraphs stay in their item. Soft-wrapped lines are joined, ordered items keep their
+numbers, thematic breaks are dropped and empty sections are not written.
+
+When several files have an identity, `prs init` and `prs migrate` keep the longest one in
+`@identity`. Paragraphs that only the other ones have go to `@context`, and a `# REVIEW:` comment
+names the file.
+
+`@identity`, `@context` and `@knowledge` are text blocks. Text that holds `"""` is written there in
+a [longer fence](https://getpromptscript.dev/reference/language/index.md#text-that-holds-triple-quotes), so it stays the same. That
+file and `project.prs` then declare syntax `1.7.0`. A heading that starts the text of such a block
+stays in the text, so the compiled output is the same as without the quotes.
+
+`prs migrate` updates the version of an existing entry from `1.5.0` on. When the entry declares an
+older version or none, or does not parse, it writes nothing and stops: raising
+the version can change the compiled output. Raise it yourself, check the output with
+`prs compile --dry-run` and run `prs migrate` again. It only prints a warning when the entry holds
+four quotes in a row, because they could then be read another way. `prs import` leaves the entry as
+it is and says to run `prs validate --fix` when its version is older. `@restrictions`,
+`@standards` and `@guards` keep such text in a string.
+
+A `*.instructions.md` file, or a file in `.github/instructions/` with `applyTo`, becomes a
+`@guards` entry. `applyTo` can be a string or a list of strings. Commas separate globs in one string.
+Line breaks separate globs only in a `|` block. A `>` block and a value continued on the next line
+join the lines with a space, and the command warns about a space inside a glob. The guard description is the `description` of the frontmatter, or the first
+`#` heading.
+
+A `*.instructions.md` file without a usable `applyTo` gets `applyTo: ["**"]` under a `# REVIEW:`
+comment. This is the same for `prs import` of a file or a directory, `prs init` and `prs migrate`,
+and each of them prints a warning with the file.
+
+Other frontmatter keys, for example `excludeAgent`, are not imported. The command prints a warning
+with the file and the key. It also warns about an empty `applyTo` list item and about frontmatter
+that is not valid YAML.
+
+YAML reads a leading `*` as an alias and a leading `!` as a tag. The importer also reads such a
+glob without quotes, as in `applyTo: **/*.ts` or `- !src/legacy/**`, under `applyTo`, `globs` and
+`paths`. Quote it inside an inline `[...]` list. A `description` with a colon followed by a space is read without quotes too.
+
+`prs import <directory>` writes all `*.instructions.md` files of the directory into one `@guards`
+block.
 
 ## Confidence Scoring
 
@@ -5212,6 +5315,7 @@ override emits no hook.
 | `post-tool-use`        | Run after a tool invocation          |
 | `session-start`        | Initialize an agent session          |
 | `setup`                | Run setup behavior at session start  |
+| `user-prompt-submit`   | React to a message from the user     |
 | `subagent-start`       | Prepare delegated agent work         |
 | `notification`         | React to target notifications        |
 | `stop`                 | Run final checks when an agent stops |
@@ -5441,7 +5545,8 @@ know the check was skipped. Codex, Cursor, Gemini CLI, and Grok Build keep `1`
 for `post-tool-use`.
 
 All other events exit `1` as shown above. On `stop` exit 2 would keep the agent
-running instead of stopping, so it stays `1` there too.
+running instead of stopping, and on `user-prompt-submit` it would block the
+user prompt, so both stay `1`.
 
 The same guards apply to a `command` array when it declares `cwd`. A command
 without `cwd` remains target-native and does not perform an unnecessary root
@@ -5463,66 +5568,116 @@ silently incomplete Windows command.
 
 All 50 coding agent targets have an explicit lifecycle-hook classification. The two prompt
 targets write no hooks. `All`
-means all eight portable events; `watch` means `prs compile --watch`.
+means all nine portable events; `watch` means `prs compile --watch`.
 
-| Target         | Status       | Config path                         | Portable events                                  | Command format                 | Timeout       | Project root               | Fallback                  |
-| -------------- | ------------ | ----------------------------------- | ------------------------------------------------ | ------------------------------ | ------------- | -------------------------- | ------------------------- |
-| `github`       | Native       | `.github/hooks/promptscript.json`   | All except terminal                              | JSON with Bash and PowerShell  | seconds       | Native `cwd`               | Use `multifile` or `full` |
-| `claude`       | Native       | `.claude/settings.json`             | All                                              | Nested command hooks           | seconds       | Environment                | Use `full`                |
-| `cursor`       | Native       | `.cursor/hooks.json`                | Terminal/tool, session/setup, subagent, stop     | Versioned JSON commands        | seconds       | Git root                   | Use `full`                |
-| `antigravity`  | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `factory`      | Native       | `.factory/hooks.json`               | Terminal/tool, session/setup, notification, stop | Nested command hooks           | seconds       | Environment                | Use `multifile` or `full` |
-| `opencode`     | Native       | `.opencode/plugins/promptscript.ts` | Pre and post tool use                            | Generated TypeScript plugin    | milliseconds  | Plugin context             | Use `multifile` or `full` |
-| `gemini`       | Native       | `.gemini/settings.json`             | Terminal/tool, session/setup, stop               | Nested command hooks           | milliseconds  | Environment                | Use `multifile` or `full` |
-| `windsurf`     | Native       | `.windsurf/hooks.json`              | Terminal/tool, stop                              | Unix and PowerShell entries    | -             | Native `working_directory` | Use `multifile` or `full` |
-| `cline`        | Plugin-only  | -                                   | -                                                | SDK plugin                     | -             | -                          | Plugin or watch           |
-| `roo`          | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `codex`        | Native       | `.codex/hooks.json`                 | Terminal/tool, session/setup, subagent, stop     | JSON Unix and Windows commands | seconds       | Git root                   | Use `multifile` or `full` |
-| `continue`     | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `augment`      | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `goose`        | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `kilo`         | Plugin-only  | -                                   | -                                                | CLI plugin                     | -             | -                          | Plugin or watch           |
-| `amp`          | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `trae`         | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `junie`        | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `kiro`         | Agent-scoped | `.kiro/agents/*.json`               | Custom-agent events                              | Agent hook object              | target-native | Agent workspace            | Custom agent or watch     |
-| `cortex`       | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `crush`        | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `command-code` | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `kode`         | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `mcpjam`       | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `mistral-vibe` | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `mux`          | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `openhands`    | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `pi`           | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `qoder`        | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `qwen-code`    | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `zencoder`     | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `neovate`      | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `pochi`        | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `adal`         | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `iflow`        | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `openclaw`     | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `codebuddy`    | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `gitlab-duo`   | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `aider`        | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `amazon-q`     | Agent-scoped | Custom agent file                   | Custom-agent events                              | Agent hook object              | target-native | Agent workspace            | Custom agent or watch     |
-| `warp`         | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `zed`          | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `jules`        | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `devin`        | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `grok`         | Native       | `.grok/hooks/promptscript.json`     | All except terminal                              | Nested command hooks           | seconds       | Environment                | Use `full`                |
-| `kimi`         | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `mimo`         | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `deep-agents`  | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `forgecode`    | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `hermes`       | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
+| Target         | Status       | Config path                         | Portable events                                                 | Command format                 | Timeout       | Project root               | Fallback                  |
+| -------------- | ------------ | ----------------------------------- | --------------------------------------------------------------- | ------------------------------ | ------------- | -------------------------- | ------------------------- |
+| `github`       | Native       | `.github/hooks/promptscript.json`   | All except terminal                                             | JSON with Bash and PowerShell  | seconds       | Native `cwd`               | Use `multifile` or `full` |
+| `claude`       | Native       | `.claude/settings.json`             | All                                                             | Nested command hooks           | seconds       | Environment                | Use `full`                |
+| `cursor`       | Native       | `.cursor/hooks.json`                | Terminal/tool, session/setup, prompt submit, subagent, stop     | Versioned JSON commands        | seconds       | Git root                   | Use `full`                |
+| `antigravity`  | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `factory`      | Native       | `.factory/hooks.json`               | Terminal/tool, session/setup, prompt submit, notification, stop | Nested command hooks           | seconds       | Environment                | Use `multifile` or `full` |
+| `opencode`     | Native       | `.opencode/plugins/promptscript.ts` | Pre and post tool use                                           | Generated TypeScript plugin    | milliseconds  | Plugin context             | Use `multifile` or `full` |
+| `gemini`       | Native       | `.gemini/settings.json`             | Terminal/tool, session/setup, prompt submit, stop               | Nested command hooks           | milliseconds  | Environment                | Use `multifile` or `full` |
+| `windsurf`     | Native       | `.windsurf/hooks.json`              | Terminal/tool, stop                                             | Unix and PowerShell entries    | -             | Native `working_directory` | Use `multifile` or `full` |
+| `cline`        | Plugin-only  | -                                   | -                                                               | SDK plugin                     | -             | -                          | Plugin or watch           |
+| `roo`          | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `codex`        | Native       | `.codex/hooks.json`                 | Terminal/tool, session/setup, prompt submit, subagent, stop     | JSON Unix and Windows commands | seconds       | Git root                   | Use `multifile` or `full` |
+| `continue`     | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `augment`      | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `goose`        | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `kilo`         | Plugin-only  | -                                   | -                                                               | CLI plugin                     | -             | -                          | Plugin or watch           |
+| `amp`          | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `trae`         | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `junie`        | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `kiro`         | Agent-scoped | `.kiro/agents/*.json`               | Custom-agent events                                             | Agent hook object              | target-native | Agent workspace            | Custom agent or watch     |
+| `cortex`       | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `crush`        | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `command-code` | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `kode`         | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `mcpjam`       | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `mistral-vibe` | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `mux`          | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `openhands`    | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `pi`           | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `qoder`        | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `qwen-code`    | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `zencoder`     | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `neovate`      | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `pochi`        | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `adal`         | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `iflow`        | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `openclaw`     | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `codebuddy`    | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `gitlab-duo`   | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `aider`        | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `amazon-q`     | Agent-scoped | Custom agent file                   | Custom-agent events                                             | Agent hook object              | target-native | Agent workspace            | Custom agent or watch     |
+| `warp`         | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `zed`          | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `jules`        | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `devin`        | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `grok`         | Native       | `.grok/hooks/promptscript.json`     | All except terminal                                             | Nested command hooks           | seconds       | Environment                | Use `full`                |
+| `kimi`         | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `mimo`         | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `deep-agents`  | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `forgecode`    | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `hermes`       | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
 
 Plugin-only and custom-agent APIs are not emitted as universal project hooks
 because they require runtime plugin code or selecting a non-default agent.
 Every non-native target and every unsupported output mode reports `PS4002` with
 the target-specific fallback. PromptScript never silently omits an enabled
 `@hooks` block.
+
+### User prompt hooks
+
+`user-prompt-submit` runs each time the user sends a message. A common use is to
+repeat the current goal so that the agent does not lose it in a long session:
+
+```promptscript
+@hooks {
+  remind: {
+    event: "user-prompt-submit"
+    script: {
+      path: ".promptscript/scripts/remind.mjs"
+      interpreter: "node"
+    }
+  }
+}
+```
+
+What happens with the hook output differs between hosts:
+
+| Target         | Native event          | Output reaches the model   |
+| -------------- | --------------------- | -------------------------- |
+| Claude Code    | `UserPromptSubmit`    | Yes, plain stdout          |
+| Factory Droid  | `UserPromptSubmit`    | Yes, plain stdout          |
+| Codex          | `UserPromptSubmit`    | Yes, plain stdout          |
+| Gemini CLI     | `BeforeAgent`         | Only as JSON (`PS4002`)    |
+| GitHub Copilot | `userPromptSubmitted` | No (`PS4002`)              |
+| Cursor         | `beforeSubmitPrompt`  | No (`PS4002`)              |
+| VS Code Agent  | `UserPromptSubmit`    | No (`PS4002`)              |
+| Grok Build     | `UserPromptSubmit`    | Not documented (`PS4002`)  |
+| Windsurf       | -                     | Hook is omitted (`PS4002`) |
+| OpenCode       | -                     | Hook is omitted (`PS4002`) |
+
+Where the output does not reach the model, PromptScript still emits the hook, so
+you can use it for logging or other side effects. A hook command that itself
+exits 2 blocks the prompt. Gemini CLI reads only one JSON object from stdout, and
+plain text is not passed to the model:
+
+```json
+{
+  "hookSpecificOutput": {
+    "additionalContext": "Current goal: finish the release notes."
+  }
+}
+```
+
+A target override can replace the script for Gemini CLI. Matchers have no effect
+on this event, and PromptScript reports `PS4002` when one is set. Cursor compares
+the matcher with the event name, so the Cursor output always uses `.*`. The Grok
+output has no matcher.
 
 ### Terminal command semantics
 
@@ -5730,7 +5885,7 @@ Hand-written formatters model platform-specific capabilities:
 - Gemini CLI
 - OpenCode
 - Antigravity
-- Grok
+- Grok Build
 
 ### AGENTS.md Targets
 
@@ -5742,8 +5897,8 @@ Targets using the shared AGENTS.md instruction contract:
 - Zed
 - Jules
 - Devin
-- Kimi
-- Mimo
+- Kimi CLI
+- MiMo Code
 - Deep Agents
 - ForgeCode
 - Hermes Agent
@@ -5763,7 +5918,7 @@ Targets using platform-specific instruction paths with shared rendering:
 - Trae
 - Junie
 - Kiro CLI
-- Cortex
+- Cortex Code
 - Crush
 - Command Code
 - Kode
@@ -5777,8 +5932,8 @@ Targets using platform-specific instruction paths with shared rendering:
 - Zencoder
 - Neovate
 - Pochi
-- Adal
-- iFlow
+- AdaL
+- iFlow CLI
 - OpenClaw
 - CodeBuddy
 - GitLab Duo
@@ -6719,7 +6874,9 @@ new promotion under the promote rules.
 
 Promote, split, build and rollback take a project lock, `.promptscript-release.lock`. Another release
 command that holds it fails with `PS5007`. A stale lock is broken after its process is gone or after
-30 minutes. Dry runs take no lock. Add the lock file to `.gitignore`.
+30 minutes. Dry runs take no lock. While a stale lock is broken, `.promptscript-release.lock.break`
+exists, and a crash at that moment can leave it behind. Add `.promptscript-release.lock*` to
+`.gitignore`.
 
 ## Approvals
 
@@ -16008,6 +16165,7 @@ flowchart LR
 | `prs check`                         | Check config and dependencies                 | 0=healthy, 1=issues                                                                              |
 | `prs diff --all`                    | Show uncommitted changes                      | 0=shown, 1=error                                                                                 |
 | `prs diff --format json`            | Machine-readable diff report                  | 0=report produced, 1=error                                                                       |
+| `prs diff --check`                  | Fail on out of date generated files           | 0=up to date, 1=out of date or error                                                             |
 | `prs release status --check-models` | Check the models of labelled prompts          | 0=ok, 1=`PS5011` or any other release error (a missing or corrupt bundle)                        |
 | `prs eval run --label <env>`        | Run eval suites on what an environment serves | 0=passed, 1=failed, regression, budget or error, 2=warnings (with `--strict`)                    |
 | `prs eval run`                      | Replay eval suites from the committed cache   | 0=passed, 1=failed, regression or error (a cache miss is `PS6402`), 2=warnings (with `--strict`) |
@@ -16104,26 +16262,17 @@ jobs:
 
 ### Drift Check Without Writing Files
 
-`prs diff --format json` reports the same drift without touching the working tree, which suits
-required checks on protected branches and jobs that post their findings elsewhere:
+`prs diff --check` finds the same drift without touching the working tree, which suits required
+checks on protected branches. It exits 1 when a generated file is out of date or the compile fails:
 
 ```yaml
 - name: Check for drift
-  run: |
-    prs diff --all --format json > diff.json
-    if [ "$(jq -r '.success' diff.json)" != "true" ]; then
-      jq -r '.errors[].message' diff.json
-      exit 1
-    fi
-    if [ "$(jq -r '.hasChanges' diff.json)" = "true" ]; then
-      echo "::error::Compiled files are out of sync with source."
-      jq -r '.changes[] | "\(.kind) \(.path) (\(.target))"' diff.json
-      exit 1
-    fi
+  run: prs diff --check
 ```
 
-The command exits 0 for any valid report, including one with changes, so the job decides what counts
-as a failure. Reports follow the versioned
+With `builds`, run the check once per `--build <name>`.
+
+Add `--format json` for jobs that post their findings elsewhere. Reports follow the versioned
 [diff schema](https://getpromptscript.dev/schema/diff/v1.json): `changes[]` carries target, output
 path, change kind, ownership, and a `sha256-<hex>` content hash, `unsupported[]` repeats entries
 that the target cannot represent, and `--include-content` adds the generated content itself.
@@ -17897,25 +18046,25 @@ Hand-crafted output logic for agents with unique file formats, skills, agents, a
 | [Kilo Code](https://getpromptscript.dev/reference/formatters/kilo/index.md)            | Tier 2 | `.kilocode/rules/project.md`      | Yes    | No     | No    | No       |
 | [Kiro CLI](https://getpromptscript.dev/reference/formatters/kiro/index.md)             | Tier 2 | `.kiro/steering/project.md`       | Yes    | No     | No    | No       |
 | [Trae](https://getpromptscript.dev/reference/formatters/trae/index.md)                 | Tier 2 | `.trae/rules/project_rules.md`    | Yes    | No     | No    | No       |
-| [Adal](https://getpromptscript.dev/reference/formatters/adal/index.md)                 | Tier 3 | `.adal/rules/project.md`          | Yes    | No     | No    | No       |
+| [AdaL](https://getpromptscript.dev/reference/formatters/adal/index.md)                 | Tier 3 | `.adal/rules/project.md`          | Yes    | No     | No    | No       |
 | [Aider](https://getpromptscript.dev/reference/formatters/aider/index.md)               | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
 | [Amazon Q](https://getpromptscript.dev/reference/formatters/amazon-q/index.md)         | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
 | [CodeBuddy](https://getpromptscript.dev/reference/formatters/codebuddy/index.md)       | Tier 3 | `.codebuddy/rules/project.md`     | Yes    | No     | No    | No       |
 | [Command Code](https://getpromptscript.dev/reference/formatters/command-code/index.md) | Tier 3 | `.commandcode/rules/project.md`   | Yes    | No     | No    | Yes      |
-| [Cortex](https://getpromptscript.dev/reference/formatters/cortex/index.md)             | Tier 3 | `.cortex/rules/project.md`        | Yes    | No     | No    | No       |
+| [Cortex Code](https://getpromptscript.dev/reference/formatters/cortex/index.md)        | Tier 3 | `.cortex/rules/project.md`        | Yes    | No     | No    | No       |
 | [Crush](https://getpromptscript.dev/reference/formatters/crush/index.md)               | Tier 3 | `AGENTS.md`                       | Yes    | No     | No    | No       |
 | [Deep Agents](https://getpromptscript.dev/reference/formatters/deep-agents/index.md)   | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
 | [Devin](https://getpromptscript.dev/reference/formatters/devin/index.md)               | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
 | [ForgeCode](https://getpromptscript.dev/reference/formatters/forgecode/index.md)       | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
 | [GitLab Duo](https://getpromptscript.dev/reference/formatters/gitlab-duo/index.md)     | Tier 3 | `AGENTS.md`                       | Yes    | No     | No    | No       |
-| [Grok](https://getpromptscript.dev/reference/formatters/grok/index.md)                 | Tier 3 | `AGENTS.md`                       | Yes    | Yes    | No    | Yes      |
+| [Grok Build](https://getpromptscript.dev/reference/formatters/grok/index.md)           | Tier 3 | `AGENTS.md`                       | Yes    | Yes    | No    | Yes      |
 | [Hermes Agent](https://getpromptscript.dev/reference/formatters/hermes/index.md)       | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
-| [iFlow](https://getpromptscript.dev/reference/formatters/iflow/index.md)               | Tier 3 | `.iflow/rules/project.md`         | Yes    | No     | No    | No       |
+| [iFlow CLI](https://getpromptscript.dev/reference/formatters/iflow/index.md)           | Tier 3 | `.iflow/rules/project.md`         | Yes    | No     | No    | No       |
 | [Jules](https://getpromptscript.dev/reference/formatters/jules/index.md)               | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
-| [Kimi](https://getpromptscript.dev/reference/formatters/kimi/index.md)                 | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
+| [Kimi CLI](https://getpromptscript.dev/reference/formatters/kimi/index.md)             | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
 | [Kode](https://getpromptscript.dev/reference/formatters/kode/index.md)                 | Tier 3 | `.kode/rules/project.md`          | Yes    | No     | No    | No       |
 | [MCPJam](https://getpromptscript.dev/reference/formatters/mcpjam/index.md)             | Tier 3 | `.mcpjam/rules/project.md`        | Yes    | No     | No    | No       |
-| [Mimo](https://getpromptscript.dev/reference/formatters/mimo/index.md)                 | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
+| [MiMo Code](https://getpromptscript.dev/reference/formatters/mimo/index.md)            | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
 | [Mistral Vibe](https://getpromptscript.dev/reference/formatters/mistral-vibe/index.md) | Tier 3 | `.vibe/rules/project.md`          | Yes    | No     | No    | No       |
 | [Mux](https://getpromptscript.dev/reference/formatters/mux/index.md)                   | Tier 3 | `.mux/rules/project.md`           | No     | No     | No    | No       |
 | [Neovate](https://getpromptscript.dev/reference/formatters/neovate/index.md)           | Tier 3 | `.neovate/rules/project.md`       | No     | No     | No    | No       |
@@ -18893,11 +19042,11 @@ project-root/
 
 ---
 
-# Adal Formatter
+# AdaL Formatter
 
 <!-- Auto-generated by `pnpm docs:formatters`. Do not edit manually. -->
 
-PromptScript compiles your `.prs` sources to native Adal configuration. The main output is `.adal/rules/project.md`. It is not enabled by default, add it to `targets` to use it.
+PromptScript compiles your `.prs` sources to native AdaL configuration. The main output is `.adal/rules/project.md`. It is not enabled by default, add it to `targets` to use it.
 
 ## Enable the Target
 
@@ -19642,11 +19791,11 @@ targets:
 
 ## MCP and Hooks
 
-| Block         | Support                                                                                                     |
-| ------------- | ----------------------------------------------------------------------------------------------------------- |
-| `@mcpServers` | `.codex/mcp.json` (json)                                                                                    |
-| `@hooks`      | `.codex/hooks.json` in `multifile`, `full`                                                                  |
-| Hook events   | `pre-terminal-command`, `pre-tool-use`, `post-tool-use`, `session-start`, `setup`, `subagent-start`, `stop` |
+| Block         | Support                                                                                                                           |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `@mcpServers` | `.codex/mcp.json` (json)                                                                                                          |
+| `@hooks`      | `.codex/hooks.json` in `multifile`, `full`                                                                                        |
+| Hook events   | `pre-terminal-command`, `pre-tool-use`, `post-tool-use`, `session-start`, `setup`, `user-prompt-submit`, `subagent-start`, `stop` |
 
 Native hook reference: <https://developers.openai.com/codex/hooks>
 
@@ -19894,11 +20043,11 @@ Native hook reference: <https://promptscript.dev/docs/guides/hooks/>
 
 ---
 
-# Cortex Formatter
+# Cortex Code Formatter
 
 <!-- Auto-generated by `pnpm docs:formatters`. Do not edit manually. -->
 
-PromptScript compiles your `.prs` sources to native Cortex configuration. The main output is `.cortex/rules/project.md`. It is not enabled by default, add it to `targets` to use it.
+PromptScript compiles your `.prs` sources to native Cortex Code configuration. The main output is `.cortex/rules/project.md`. It is not enabled by default, add it to `targets` to use it.
 
 ## Enable the Target
 
@@ -20588,11 +20737,11 @@ Native hook reference: <https://promptscript.dev/docs/guides/hooks/>
 
 ---
 
-# Grok Formatter
+# Grok Build Formatter
 
 <!-- Auto-generated by `pnpm docs:formatters`. Do not edit manually. -->
 
-PromptScript compiles your `.prs` sources to native Grok configuration. The main output is `AGENTS.md`. It is not enabled by default, add it to `targets` to use it.
+PromptScript compiles your `.prs` sources to native Grok Build configuration. The main output is `AGENTS.md`. It is not enabled by default, add it to `targets` to use it.
 
 ## Enable the Target
 
@@ -20643,11 +20792,11 @@ targets:
 
 ## MCP and Hooks
 
-| Block         | Support                                                                                             |
-| ------------- | --------------------------------------------------------------------------------------------------- |
-| `@mcpServers` | `.mcp.json` (json)                                                                                  |
-| `@hooks`      | `.grok/hooks/promptscript.json` in `full`                                                           |
-| Hook events   | `pre-tool-use`, `post-tool-use`, `session-start`, `setup`, `subagent-start`, `notification`, `stop` |
+| Block         | Support                                                                                                                   |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `@mcpServers` | `.mcp.json` (json)                                                                                                        |
+| `@hooks`      | `.grok/hooks/promptscript.json` in `full`                                                                                 |
+| Hook events   | `pre-tool-use`, `post-tool-use`, `session-start`, `setup`, `user-prompt-submit`, `subagent-start`, `notification`, `stop` |
 
 Native hook reference: <https://docs.x.ai/build/features/hooks>
 
@@ -20793,11 +20942,11 @@ Native hook reference: <https://promptscript.dev/docs/guides/hooks/>
 
 ---
 
-# iFlow Formatter
+# iFlow CLI Formatter
 
 <!-- Auto-generated by `pnpm docs:formatters`. Do not edit manually. -->
 
-PromptScript compiles your `.prs` sources to native iFlow configuration. The main output is `.iflow/rules/project.md`. It is not enabled by default, add it to `targets` to use it.
+PromptScript compiles your `.prs` sources to native iFlow CLI configuration. The main output is `.iflow/rules/project.md`. It is not enabled by default, add it to `targets` to use it.
 
 ## Enable the Target
 
@@ -21192,11 +21341,11 @@ Native hook reference: <https://kilo.ai/docs/automate/extending/plugins>
 
 ---
 
-# Kimi Formatter
+# Kimi CLI Formatter
 
 <!-- Auto-generated by `pnpm docs:formatters`. Do not edit manually. -->
 
-PromptScript compiles your `.prs` sources to native Kimi configuration. The main output is `AGENTS.md`. It is not enabled by default, add it to `targets` to use it.
+PromptScript compiles your `.prs` sources to native Kimi CLI configuration. The main output is `AGENTS.md`. It is not enabled by default, add it to `targets` to use it.
 
 ## Enable the Target
 
@@ -21590,11 +21739,11 @@ Native hook reference: <https://promptscript.dev/docs/guides/hooks/>
 
 ---
 
-# Mimo Formatter
+# MiMo Code Formatter
 
 <!-- Auto-generated by `pnpm docs:formatters`. Do not edit manually. -->
 
-PromptScript compiles your `.prs` sources to native Mimo configuration. The main output is `AGENTS.md`. It is not enabled by default, add it to `targets` to use it.
+PromptScript compiles your `.prs` sources to native MiMo Code configuration. The main output is `AGENTS.md`. It is not enabled by default, add it to `targets` to use it.
 
 ## Enable the Target
 
@@ -23305,6 +23454,8 @@ above explain decisions and show resolved results step by step.
 
 ## File Structure
 
+Files are UTF-8. A byte order mark at the start is ignored.
+
 A PromptScript file (`.prs`) consists of:
 
 ```promptscript
@@ -23462,6 +23613,7 @@ The `syntax` field in `@meta` declares which version of the PromptScript languag
 | `1.4.0` | Stable  | All 1.3.0 features + `@hooks`, `@mcpServers`, `@plugins`                                                                                                       |
 | `1.5.0` | Stable  | All 1.4.0 features + `@header` section titles, `@override` replacement, declaration order, unquoted `${VAR}` values                                            |
 | `1.6.0` | Current | All 1.5.0 features + validated `@prompts` entries with typed inputs and runtime slots; coding agent targets skip them, `bundle` and `prompt-text` compile them |
+| `1.7.0` | Opt-in  | All 1.6.0 features + [long text fences](#text-that-holds-triple-quotes) for text that holds `"""`                                                              |
 
 :::note[Block Availability]
 `@workflows` emits workflow files such as `.claude/workflows/<name>.md`.
@@ -23481,7 +23633,7 @@ The `syntax` field in `@meta` declares which version of the PromptScript languag
 | `@plugins`    | `1.4.0`                    |
 
 All other built-in blocks are available from `1.0.0`.
-Regular block field replacement with `field!: value` requires syntax `1.3.0`. Generated section title overrides with `@header`, atomic target replacement with `@override`, and unquoted `${VAR}` values require syntax `1.5.0`.
+Regular block field replacement with `field!: value` requires syntax `1.3.0`. Generated section title overrides with `@header`, atomic target replacement with `@override`, and unquoted `${VAR}` values require syntax `1.5.0`. [Long text fences](#text-that-holds-triple-quotes) require syntax `1.7.0`.
 
 ### Validation (PS018, PS019)
 
@@ -23499,9 +23651,9 @@ prs validate --fix          # Fix syntax versions in .prs files
 prs upgrade                 # Upgrade all .prs files to the latest syntax version
 ```
 
-`prs validate --fix` rewrites the `syntax: "..."` line in each `@meta` block to the minimum version required by resolved blocks and syntax features. It follows inheritance, imports, and skill composition.
+`prs validate --fix` rewrites the `syntax: "..."` line in each `@meta` block to the minimum version required by resolved blocks and syntax features. It follows inheritance, imports, and skill composition. It skips a file without a `syntax` field. It also leaves a file as it is, with a warning, when the new version would change how its quote fences are read. If you meant a long fence, declare syntax `1.7.0` by hand and do not run `prs fmt` before, because it writes the old reading. Otherwise run `prs fmt` on that file, then fix it again.
 
-`prs upgrade` upgrades all files to the latest known syntax version regardless of what blocks they use.
+`prs upgrade` upgrades all files to the current syntax version, `1.6.0`, regardless of what blocks they use. `1.7.0` is opt-in: declare it yourself in files that use a long text fence. `prs validate --fix` cannot do it for a file without `syntax`, or for a file that is also valid with only `"""` blocks.
 
 ## @inherit Declaration
 
@@ -24723,16 +24875,17 @@ target's native event system and configuration format.
 
 Portable events:
 
-| Event                  | Description                       |
-| ---------------------- | --------------------------------- |
-| `pre-terminal-command` | Fires before a terminal command   |
-| `pre-tool-use`         | Fires before a tool invocation    |
-| `post-tool-use`        | Fires after a tool invocation     |
-| `session-start`        | Fires when a session begins       |
-| `setup`                | Alias for `session-start`         |
-| `subagent-start`       | Fires when a subagent is launched |
-| `notification`         | Fires on notification events      |
-| `stop`                 | Fires when the agent stops        |
+| Event                  | Description                         |
+| ---------------------- | ----------------------------------- |
+| `pre-terminal-command` | Fires before a terminal command     |
+| `pre-tool-use`         | Fires before a tool invocation      |
+| `post-tool-use`        | Fires after a tool invocation       |
+| `session-start`        | Fires when a session begins         |
+| `setup`                | Alias for `session-start`           |
+| `user-prompt-submit`   | Fires when the user sends a message |
+| `subagent-start`       | Fires when a subagent is launched   |
+| `notification`         | Fires on notification events        |
+| `stop`                 | Fires when the agent stops          |
 
 Each hook entry is an object with:
 
@@ -24779,6 +24932,9 @@ the command working directory.
 `Edit|Write`. GitHub emits it only for `preToolUse`, `postToolUse`, `subagentStart`, and
 `notification`. A matcher written for one target can match nothing on another, so review generated
 hook files per target.
+
+A matcher has no effect on `user-prompt-submit`. Its output does not reach the model on every
+target, see [User prompt hooks](https://getpromptscript.dev/features/automation/index.md#user-prompt-hooks).
 
 Target overrides use the target name as the key:
 
@@ -25249,6 +25405,53 @@ Multi-line strings:
 
 Both forms are semantically equivalent - choose based on readability.
 :::
+
+#### Text That Holds Triple Quotes
+
+A `"""` block ends at the next `"""`, so its text cannot hold one. For such
+text, open the block with a long fence: four or more quotes at the end of a
+line. Close it with a line that starts with the same number of quotes. All
+quotes inside a line are text, including `"""` and shorter runs.
+
+````promptscript
+@meta { id: "docstrings" syntax: "1.7.0" }
+
+@context {
+  """"
+  Write a docstring for every function:
+
+  ```python
+  def add(a, b):
+      """Add two numbers."""
+  ```
+  """"
+}
+````
+
+Use four quotes. If the text holds four, use five. If it holds five, use seven.
+
+Rules:
+
+- Only spaces or tabs may follow the opening quotes on their line.
+- The closing quotes are the first thing on their line, after optional spaces or
+  tabs. Punctuation such as `,` or `}` may follow, as after `"""`.
+- A text line that starts with the same number of quotes closes the block, even
+  when it is indented or has text after it. Take a longer fence for such text.
+- The text is dedented like a `"""` block.
+- A run whose length is a multiple of three, such as `""""""`, is read as empty
+  `"""` blocks, not as a fence.
+- Some files are valid both with long fences and with only `"""` blocks. Such a
+  file is read with long fences when `@meta` declares syntax `1.7.0` or higher.
+  With an older or no `syntax` it keeps the `"""` meaning, so files written
+  before long fences do not change. Declare `1.7.0` to be sure how a fence is
+  read: a declared file that does not parse with long fences reports the error.
+  The reading follows `syntax` as written, so `"${V}"` never selects long fences.
+- `prs fmt` writes a long fence only for text that holds `"""`. It reads the
+  result back, takes a longer fence if needed, and leaves the file as it is when
+  no fence gives the same meaning.
+
+Long fences need syntax `1.7.0`. Compiler releases from before this syntax
+version cannot read them.
 
 #### Example: Mixed Usage
 
@@ -26054,6 +26257,9 @@ one canonical body shape.
 </a>
 <!-- playground-link-end -->
 
+Text that holds `"""` needs a
+[long text fence](https://getpromptscript.dev/reference/language/index.md#text-that-holds-triple-quotes).
+
 An array used as a property value does not make its parent block an array body.
 `@standards` above remains an object body.
 
@@ -26447,9 +26653,15 @@ organization version.
 | `1.4.0` | Hooks, MCP servers, and plugins                                                                                                                               |
 | `1.5.0` | Contextual section headers, atomic `@override`, declaration-order operations, unquoted `${VAR}` values                                                        |
 | `1.6.0` | Prompt definitions: validated `@prompts` entries with typed inputs and runtime slots; coding agent targets skip them, `bundle` and `prompt-text` compile them |
+| `1.7.0` | Long text fences: a text block opened by four or more quotes can hold `"""`                                                                                   |
 
 Use the minimum required version for reusable published fragments. Use current
 syntax for new project entry files.
+
+The current syntax, which `prs init` writes and `prs upgrade` upgrades to, is
+`1.6.0`. `1.7.0` is opt-in and only needed for
+[long text fences](https://getpromptscript.dev/reference/language/index.md#text-that-holds-triple-quotes). Compiler
+releases from before `1.7.0` cannot read them.
 
 Operation semantics follow the complete reachable composition graph. An
 inherited, imported, inline-composed, or extension-carried source declaring
@@ -26478,7 +26690,8 @@ prs compile --dry-run
 failure aborts the complete plan. Each file then uses atomic replacement and
 preserves permissions. Multi-file upgrade is not transactional: a write-time
 failure in a later file does not roll back files already replaced. Symlinks are
-skipped. Run upgrades on a clean version-control branch.
+skipped. Run upgrades on a clean version-control branch. The summary names PS045 when a file crosses
+`1.6.0`.
 
 ## Prompt Definitions
 
@@ -27165,6 +27378,25 @@ For an initialized project:
 - Existing instruction files remain unchanged.
 - No hooks are installed.
 
+Static import does not copy the same rules twice. A line that holds only an `@path` reference to
+another imported file, such as `@AGENTS.md` in `CLAUDE.md`, is left out, because that file is
+imported on its own. A file that holds only such references and headings is skipped. Heading text
+is not imported, so a warning names each heading of a skipped file, except one that only repeats the file name.
+
+The reference stays in these cases:
+
+- The file is not part of the import.
+- The reference is inside a sentence, frontmatter, a code block, a raw HTML block such as `<pre>` or
+  an HTML comment.
+- The target holds only headings.
+- The target is an instructions file that becomes `@guards`, because guards load only for
+  matching paths.
+
+Files that only reference each other are an error. `prs init` uses the same rules.
+
+`@identity` holds the longest identity. Paragraphs that only another identity has go to
+`@context`, so no text is lost.
+
 No detected candidates means success with zero writes. An empty interactive selection cancels
 successfully with zero writes. Unknown `--files`, unreadable inputs, or conflicting outputs fail
 before any project file is changed. Human-readable output uses stderr. Explicit `--llm` writes the
@@ -27183,6 +27415,9 @@ prs upgrade [--dry-run]
 
 Use `--dry-run` to preview changes without writing files. Each normal file
 write uses atomic replacement and preserves file permissions.
+
+When a file moves to `1.6.0` or later from an older version, the summary also says that PS045 now
+warns about `{{name}}` left in text.
 
 ### prs hooks
 
@@ -27463,6 +27698,8 @@ compiler reports them, usually absolute. With several files, `errors` and `warni
 results of all of them in file order.
 `--fix` cannot be combined with `--format json`: the command prints an error to stderr and exits 1.
 
+`--fix` leaves a file unchanged, with a warning, when the new syntax version would change how its quote fences are read. If you meant a long fence, declare syntax `1.7.0` by hand and do not run `prs fmt` before, because it writes the old reading. Otherwise run `prs fmt` on the file, then fix it again.
+
 ---
 
 ### prs fmt
@@ -27524,8 +27761,9 @@ The printer keeps comments and declaration order.
 - A blank line between entries is kept. Several in a row become one. Blank lines at
   the start or end of a block, object, array or file are dropped.
 - Arrays that do not fit in 100 characters print one element per line.
-- Blank lines inside `@meta` and inside `@use` and `@inherit` parameter lists are dropped.
-- Comments inside `@meta` move before its closing brace.
+- Comments and blank lines inside `@meta` stay in place. A comment inside an array, object
+  or enum value of a `@meta` field moves after that field, and blank lines there are dropped.
+- Blank lines inside `@use` and `@inherit` parameter lists are dropped.
 - Comments inside `@use` and `@inherit` parameter lists move to their own line.
 
 **Exit Codes:**
@@ -27651,7 +27889,7 @@ Each entry reports `kind` as `block`, `field`, `value`, `list`, `text`, or `inli
 | `target`    | Resolved target of the operation, such as the extended block or the imported file           |
 | `reference` | Reference as written in the source, such as `./context` or `@company/platform`              |
 | `alias`     | Namespace alias from `@use <reference> as <alias>`                                          |
-| `chain`     | Import links traversed to reach the source, outermost first                                 |
+| `chain`     | Import links to reach the source, outermost first. One path when a file has several         |
 | `trace`     | Nested provenance of a composed value, such as a skill body pulled in by a composition step |
 
 `prs explain` exits with status 0 when the path resolves and diagnostics are
@@ -27670,17 +27908,18 @@ prs diff [options]
 
 **Options:**
 
-| Option                  | Description                       |
-| ----------------------- | --------------------------------- |
-| `-b, --build <name>`    | Show diff for named build profile |
-| `-t, --target <target>` | Show diff for specific target     |
-| `--format <format>`     | Output format (`text`, `json`)    |
-| `-a, --all`             | Show diff for all targets         |
-| `--full`                | Show full diff without truncation |
-| `--include-content`     | Include canonical content in JSON |
-| `--no-pager`            | Disable pager output              |
-| `--color`               | Force colored output              |
-| `--no-color`            | Disable colored output            |
+| Option                  | Description                               |
+| ----------------------- | ----------------------------------------- |
+| `-b, --build <name>`    | Show diff for named build profile         |
+| `-t, --target <target>` | Show diff for specific target             |
+| `--format <format>`     | Output format (`text`, `json`)            |
+| `-a, --all`             | Show diff for all targets                 |
+| `--full`                | Show full diff without truncation         |
+| `--include-content`     | Include canonical content in JSON         |
+| `--check`               | Exit 1 if a generated file is out of date |
+| `--no-pager`            | Disable pager output                      |
+| `--color`               | Force colored output                      |
+| `--no-color`            | Disable colored output                    |
 
 **Examples:**
 
@@ -27699,6 +27938,9 @@ prs diff --format json
 
 # Include canonical generated content in the report
 prs diff --format json --include-content
+
+# Fail a CI job when a generated file is out of date
+prs diff --check
 ```
 
 JSON reports use the versioned
@@ -27707,8 +27949,22 @@ each output change includes a deterministic `sha256-<hex>` hash after generation
 removed. Change entries include target, output path, source provenance, change kind, ownership,
 and target compatibility warnings. `unsupported` repeats unsupported entries from `changes` for
 direct automation. `success: false` with `errors` means compilation or report generation failed;
-`success: true` with `hasChanges: true` is a valid diff report. The command exits 1 for errors and
-0 for valid reports, including reports with changes.
+`success: true` with `hasChanges: true` is a valid diff report. Without `--check` the command exits 1
+for errors and 0 for valid reports, including reports with changes.
+
+With `--check` the command also exits 1 when a generated file is out of date: a file is missing,
+differs (content or mode), should be removed, or is in the way and is not managed by PromptScript.
+`unsupported` entries do not count, because a compile does not clear them. The text output then lists
+each file as `kind: path`. The JSON document is the same as without `--check`, only the exit code
+differs.
+
+`--check` ignores only the time in the generation marker. It compares every other byte, so it also
+fails for a changed marker source or target and for text that only looks like a marker. The command
+names such a file as `marker differs: path` on stderr, also with `--format json`. The common case is
+a renamed entry file, which changes the marker source. Run `prs compile`. If the file is still
+listed, delete it and compile again. When `output.markers` is `timestamp`, `prs diff` without
+`--check` and `prs compile` treat such a file as unchanged. `prs compile --check` ignores marker-like text when `output.markers` is
+`timestamp`, compares the bytes when it is `static` or `none`, and also checks `output.manifest`.
 
 Generated output paths use `builds.<name>.output` for `--build`, with `output.baseDir` as the
 fallback. The JSON report uses the same formatter output, configured header, and Prettier
@@ -27837,13 +28093,13 @@ prs serve --read-only
 
 **API endpoints** (used by the playground):
 
-| Endpoint       | Method              | Description                                               |
-| -------------- | ------------------- | --------------------------------------------------------- |
-| `/api/health`  | GET                 | Health check                                              |
-| `/api/config`  | GET                 | Server config and project settings from promptscript.yaml |
-| `/api/files`   | GET                 | List `.prs` and config files                              |
-| `/api/files/*` | GET/PUT/POST/DELETE | Read, update, create, delete `.prs` and config files      |
-| `/ws`          | WebSocket           | Real-time file change events                              |
+| Endpoint       | Method              | Description                                                          |
+| -------------- | ------------------- | -------------------------------------------------------------------- |
+| `/api/health`  | GET                 | Health check                                                         |
+| `/api/config`  | GET                 | Server config, and `targets` and `formatting` from promptscript.yaml |
+| `/api/files`   | GET                 | List `.prs` and config files                                         |
+| `/api/files/*` | GET/PUT/POST/DELETE | Read, update, create, delete `.prs` and config files                 |
+| `/ws`          | WebSocket           | Real-time file change events                                         |
 
 :::note[Privacy]
 All compilation happens locally in your browser - no data is sent to any external server. The `prs serve` command only serves files to the playground running in your browser.
@@ -27851,6 +28107,8 @@ All compilation happens locally in your browser - no data is sent to any externa
 
 :::note[Security]
 The server only accepts requests from `https://getpromptscript.dev` by default (CORS). Use `--cors-origin` to allow other origins. Use `--read-only` to prevent file modifications. The file routes reach only the files the listing shows: `.prs` files in the source directory and `promptscript.yaml` / `promptscript.yml`. Other workspace files, such as `.env`, return 403, and so does a symlink that points outside the source files.
+
+**Credentials:** the file routes answer `403` for `promptscript.yaml` or `promptscript.yml` while that file holds a token or a password as plain text: a literal value under a `token` key, a password in a URL, or a user name alone in a URL. An SSH user name such as `git@host` is fine, and so is a user name which is also the first path segment, as in the Azure DevOps clone URL `https://org@dev.azure.com/org/project/_git/repo`. This covers reading, writing and deleting. Set the token with `tokenEnvVar` to open the file in the playground; `${VAR}` placeholders are fine too, but a literal default such as `${VAR:-secret}` is not. A file that is not valid YAML is refused when it has a `token` key or such a URL. `/api/config` sends only `targets` and `formatting` of the project config, and leaves out one of them when it holds such a value. Comments are checked too: a commented-out `token:` with a one-word value, or a URL with a credential, locks the file the same way.
 :::
 
 ---
@@ -28832,7 +29090,7 @@ A source is treated as local when it starts with `./`, `../`, `~`, or an absolut
 
 - The SKILL.md frontmatter is validated with the same rules as remote skills.
 - Without `--copy`, the skill is referenced where it lies and nothing is moved. The source must be inside the project root (relative `@use` imports cannot escape it), and the computed path must only use characters the language allows. Sources outside the root or with characters like spaces must use `--copy`.
-- With `--copy`, the directory is copied into `.promptscript/skills/<name>/` (following symlinks) and referenced there. Use `--force` to replace an existing skill with the same name.
+- With `--copy`, the directory is copied into `.promptscript/skills/<name>/` (following symlinks, without Git data such as `.git`) and referenced there. Use `--force` to replace an existing skill with the same name.
 - Local skills get no `promptscript.lock` entry: there is no commit to pin, and compile only requires lock entries for remote imports.
 
 **Validation:**
@@ -28852,7 +29110,7 @@ Plain `http://` sources are rejected to prevent MITM. Use `https://`, `git@`, or
 For SSH input, the lockfile retains the SSH clone URL so later skill updates do not require HTTPS access.
 `--skip-validation` skips only SKILL.md frontmatter checks. Remote access, cloning, commit pinning, file existence checks, and integrity hashing still run.
 The `.prs` file and lockfile are written transactionally from the command user's perspective. If the lockfile write fails after the `.prs` file changes, the original contents are restored when the lockfile still contains the command's update. Concurrent lockfile changes are left untouched and reported as rollback conflicts. If restoration also fails, the error reports the rollback failure.
-Concurrent runs are serialized through a `.promptscript-skills-add.lock` file in the project root. A second run fails fast instead of interleaving writes. A lock is reclaimed when its owning process is gone or when it is older than 30 minutes, so a recycled process ID cannot block the command permanently. Add `.promptscript-skills-add.lock` to `.gitignore`.
+Concurrent runs are serialized through a `.promptscript-skills-add.lock` file in the project root. A second run fails fast instead of interleaving writes. A lock is reclaimed when its owning process is gone or when it is older than 30 minutes, so a recycled process ID cannot block the command permanently. While a stale lock is reclaimed, `.promptscript-skills-add.lock.break` exists, and a crash at that moment can leave it behind. Add `.promptscript-skills-add.lock*` to `.gitignore`.
 
 **Examples:**
 
@@ -29259,7 +29517,7 @@ Eval reports and comparisons written by older CLI versions have only `$schema`. 
 
 | Command                                                       | 0                                           | 1                                                                                              | Other                                                   |
 | ------------------------------------------------------------- | ------------------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `prs diff`                                                    | Report written, also when it has changes    | `success: false`: a compile or report error                                                    | -                                                       |
+| `prs diff`                                                    | Report written, also when it has changes    | `success: false`, or `--check` and a generated file is out of date                             | -                                                       |
 | `prs release build`, `promote`, `rollback`, `split`, `status` | `success: true`, also a no-op or a dry run  | `success: false`, also a failed gate of `status --base`                                        | -                                                       |
 | `prs approve`                                                 | Record written or listed                    | Any other error                                                                                | 2: the record exists already (`PS5105`)                 |
 | `prs audit log`                                               | Log read                                    | Error                                                                                          | -                                                       |
@@ -30751,11 +31009,15 @@ output:
 | Field       | Type     | Default     | Description                                                                                                                           |
 | ----------- | -------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `baseDir`   | string   | `.`         | Base directory for generated output                                                                                                   |
-| `header`    | string   | -           | Header added to Markdown after PromptScript metadata and frontmatter                                                                  |
+| `header`    | string   | -           | Header added to Markdown after PromptScript metadata and frontmatter, never to JSON, TOML, YAML or code                               |
 | `overwrite` | boolean  | `false`     | Overwrite conflicting user files without prompting, like `--force`                                                                    |
 | `resources` | string[] | -           | Compile only these resource kinds (`agents`, `skills`, `commands`, `mcp`, `hooks`, `plugins`, `main`); `prs compile --resources` wins |
 | `markers`   | string   | `timestamp` | Generated file marker: `timestamp`, `static` or `none`                                                                                |
 | `manifest`  | boolean  | `false`     | Write `.promptscript-generated.json` in the output directory and remove stale generated files                                         |
+
+PromptScript 1.29.1 and earlier also wrote `header` into JSON hook files, which made them
+invalid. Compile with the same `header` to repair such a file. If you changed or removed
+`header` since then, delete those lines from the file yourself or use `--force`.
 
 `resources` selects what a compile emits. A selection without `main` omits
 root instruction files, so `baseDir: '${HOME}'` with `resources: [agents,
@@ -30773,6 +31035,10 @@ written, and resource-only runs skip managed cleanup.
   sources give byte-identical files.
 - `none` writes no marker. PromptScript then knows its files from the manifest,
   so `none` turns `manifest` on. `header` needs a marker, so it is not added.
+
+The `source` in the marker is the entry path relative to the current directory.
+For an entry outside it, the path is relative to the project root, or only the
+file name.
 
 With `static` or `none`, a file whose content differs only in the marker is
 rewritten, so switching from `timestamp` replaces the old timestamps once.

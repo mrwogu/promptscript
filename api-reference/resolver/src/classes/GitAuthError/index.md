@@ -6,7 +6,7 @@
 
 # Class: GitAuthError
 
-Defined in: [resolver/src/git-registry.ts:143](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/resolver/src/git-registry.ts#L143)
+Defined in: [resolver/src/git-registry.ts:176](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L176)
 
 Git authentication error.
 
@@ -20,7 +20,7 @@ Git authentication error.
 
 > **new GitAuthError**(`message`, `url`, `cause?`): `GitAuthError`
 
-Defined in: [resolver/src/git-registry.ts:146](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/resolver/src/git-registry.ts#L146)
+Defined in: [resolver/src/git-registry.ts:179](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L179)
 
 #### Parameters
 
@@ -50,7 +50,7 @@ Defined in: [resolver/src/git-registry.ts:146](https://github.com/mrwogu/prompts
 
 > `readonly` `optional` **cause?**: `Error`
 
-Defined in: [resolver/src/git-registry.ts:144](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/resolver/src/git-registry.ts#L144)
+Defined in: [resolver/src/git-registry.ts:177](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L177)
 
 #### Overrides
 
@@ -62,4 +62,4 @@ Defined in: [resolver/src/git-registry.ts:144](https://github.com/mrwogu/prompts
 
 > `readonly` **url**: `string`
 
-Defined in: [resolver/src/git-registry.ts:148](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/resolver/src/git-registry.ts#L148)
+Defined in: [resolver/src/git-registry.ts:181](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L181)

@@ -8,7 +8,7 @@
 
 > **EnvProvider** = (`name`) => `string` \| `undefined`
 
-Defined in: [parser/src/grammar/visitor.ts:265](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/parser/src/grammar/visitor.ts#L265)
+Defined in: [parser/src/grammar/visitor.ts:266](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/parser/src/grammar/visitor.ts#L266)
 
 Function type for providing environment variable values.
 Returns the value for the given variable name, or undefined if not set.

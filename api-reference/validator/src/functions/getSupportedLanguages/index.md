@@ -8,7 +8,7 @@
 
 > **getSupportedLanguages**(): [`SupportedLanguage`](https://getpromptscript.dev/api-reference/validator/src/type-aliases/SupportedLanguage/index.md)[]
 
-Defined in: [validator/src/presets.ts:395](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/validator/src/presets.ts#L395)
+Defined in: [validator/src/presets.ts:395](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/validator/src/presets.ts#L395)
 
 List all supported languages for prompt injection detection.
 

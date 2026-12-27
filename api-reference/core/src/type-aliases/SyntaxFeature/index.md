@@ -8,4 +8,4 @@
 
 > **SyntaxFeature** = *typeof* [`SYNTAX_FEATURES`](https://getpromptscript.dev/api-reference/core/src/variables/SYNTAX_FEATURES/index.md)\[keyof *typeof* [`SYNTAX_FEATURES`](https://getpromptscript.dev/api-reference/core/src/variables/SYNTAX_FEATURES/index.md)\]
 
-Defined in: [core/src/syntax-versions.ts:16](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/syntax-versions.ts#L16)
+Defined in: [core/src/syntax-versions.ts:17](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/syntax-versions.ts#L17)

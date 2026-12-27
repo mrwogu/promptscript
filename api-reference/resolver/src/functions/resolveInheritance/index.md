@@ -8,7 +8,7 @@
 
 > **resolveInheritance**(`parent`, `child`): [`Program`](https://getpromptscript.dev/api-reference/core/src/interfaces/Program/index.md)
 
-Defined in: [resolver/src/inheritance.ts:26](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/resolver/src/inheritance.ts#L26)
+Defined in: [resolver/src/inheritance.ts:26](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/inheritance.ts#L26)
 
 Resolve inheritance by merging a parent program into a child program.
 

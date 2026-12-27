@@ -35,6 +35,7 @@ Handles the lexical analysis and parsing of `.prs` files into the Abstract Synta
 
 - [createParser](https://getpromptscript.dev/api-reference/parser/src/functions/createParser/index.md)
 - [createVisitor](https://getpromptscript.dev/api-reference/parser/src/functions/createVisitor/index.md)
+- [maskLongFences](https://getpromptscript.dev/api-reference/parser/src/functions/maskLongFences/index.md)
 - [parse](https://getpromptscript.dev/api-reference/parser/src/functions/parse/index.md)
 - [parseCanonical](https://getpromptscript.dev/api-reference/parser/src/functions/parseCanonical/index.md)
 - [parseCanonicalFile](https://getpromptscript.dev/api-reference/parser/src/functions/parseCanonicalFile/index.md)
@@ -46,4 +47,5 @@ Handles the lexical analysis and parsing of `.prs` files into the Abstract Synta
 - [parseFileOrThrow](https://getpromptscript.dev/api-reference/parser/src/functions/parseFileOrThrow/index.md)
 - [parseOrThrow](https://getpromptscript.dev/api-reference/parser/src/functions/parseOrThrow/index.md)
 - [printProgram](https://getpromptscript.dev/api-reference/parser/src/functions/printProgram/index.md)
+- [programKey](https://getpromptscript.dev/api-reference/parser/src/functions/programKey/index.md)
 - [tokenize](https://getpromptscript.dev/api-reference/parser/src/functions/tokenize/index.md)

@@ -8,7 +8,7 @@
 
 > **promptPolicySubjects**(`program`): [`PolicySubject`](https://getpromptscript.dev/api-reference/core/src/interfaces/PolicySubject/index.md)[]
 
-Defined in: [validator/src/policy/prompt-evaluator.ts:288](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/validator/src/policy/prompt-evaluator.ts#L288)
+Defined in: [validator/src/policy/prompt-evaluator.ts:288](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/validator/src/policy/prompt-evaluator.ts#L288)
 
 The `@prompts` entries of a resolved program as policy subjects: effective
 governance with the `@meta` defaults, and the entry's own `system` and `user`

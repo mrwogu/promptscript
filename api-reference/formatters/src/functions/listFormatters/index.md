@@ -8,7 +8,7 @@
 
 > **listFormatters**(): `string`[]
 
-Defined in: [formatters/src/standalone.ts:176](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/formatters/src/standalone.ts#L176)
+Defined in: [formatters/src/standalone.ts:176](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/standalone.ts#L176)
 
 List all registered formatter names.
 

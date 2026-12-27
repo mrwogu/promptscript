@@ -8,7 +8,7 @@
 
 > **isApprovalRecordV1**(`value`): `value is ApprovalRecordV1`
 
-Defined in: [core/src/types/approval.ts:166](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/types/approval.ts#L166)
+Defined in: [core/src/types/approval.ts:166](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/approval.ts#L166)
 
 Type guard for an approval record: exact keys, every field pattern and the `maxWeight` range of the schema.
 Use [parseApprovalRecord](https://getpromptscript.dev/api-reference/core/src/functions/parseApprovalRecord/index.md) on file content, it also checks the exact bytes.

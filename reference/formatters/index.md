@@ -50,25 +50,25 @@ Hand-crafted output logic for agents with unique file formats, skills, agents, a
 | [Kilo Code](https://getpromptscript.dev/reference/formatters/kilo/index.md)            | Tier 2 | `.kilocode/rules/project.md`      | Yes    | No     | No    | No       |
 | [Kiro CLI](https://getpromptscript.dev/reference/formatters/kiro/index.md)             | Tier 2 | `.kiro/steering/project.md`       | Yes    | No     | No    | No       |
 | [Trae](https://getpromptscript.dev/reference/formatters/trae/index.md)                 | Tier 2 | `.trae/rules/project_rules.md`    | Yes    | No     | No    | No       |
-| [Adal](https://getpromptscript.dev/reference/formatters/adal/index.md)                 | Tier 3 | `.adal/rules/project.md`          | Yes    | No     | No    | No       |
+| [AdaL](https://getpromptscript.dev/reference/formatters/adal/index.md)                 | Tier 3 | `.adal/rules/project.md`          | Yes    | No     | No    | No       |
 | [Aider](https://getpromptscript.dev/reference/formatters/aider/index.md)               | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
 | [Amazon Q](https://getpromptscript.dev/reference/formatters/amazon-q/index.md)         | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
 | [CodeBuddy](https://getpromptscript.dev/reference/formatters/codebuddy/index.md)       | Tier 3 | `.codebuddy/rules/project.md`     | Yes    | No     | No    | No       |
 | [Command Code](https://getpromptscript.dev/reference/formatters/command-code/index.md) | Tier 3 | `.commandcode/rules/project.md`   | Yes    | No     | No    | Yes      |
-| [Cortex](https://getpromptscript.dev/reference/formatters/cortex/index.md)             | Tier 3 | `.cortex/rules/project.md`        | Yes    | No     | No    | No       |
+| [Cortex Code](https://getpromptscript.dev/reference/formatters/cortex/index.md)        | Tier 3 | `.cortex/rules/project.md`        | Yes    | No     | No    | No       |
 | [Crush](https://getpromptscript.dev/reference/formatters/crush/index.md)               | Tier 3 | `AGENTS.md`                       | Yes    | No     | No    | No       |
 | [Deep Agents](https://getpromptscript.dev/reference/formatters/deep-agents/index.md)   | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
 | [Devin](https://getpromptscript.dev/reference/formatters/devin/index.md)               | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
 | [ForgeCode](https://getpromptscript.dev/reference/formatters/forgecode/index.md)       | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
 | [GitLab Duo](https://getpromptscript.dev/reference/formatters/gitlab-duo/index.md)     | Tier 3 | `AGENTS.md`                       | Yes    | No     | No    | No       |
-| [Grok](https://getpromptscript.dev/reference/formatters/grok/index.md)                 | Tier 3 | `AGENTS.md`                       | Yes    | Yes    | No    | Yes      |
+| [Grok Build](https://getpromptscript.dev/reference/formatters/grok/index.md)           | Tier 3 | `AGENTS.md`                       | Yes    | Yes    | No    | Yes      |
 | [Hermes Agent](https://getpromptscript.dev/reference/formatters/hermes/index.md)       | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
-| [iFlow](https://getpromptscript.dev/reference/formatters/iflow/index.md)               | Tier 3 | `.iflow/rules/project.md`         | Yes    | No     | No    | No       |
+| [iFlow CLI](https://getpromptscript.dev/reference/formatters/iflow/index.md)           | Tier 3 | `.iflow/rules/project.md`         | Yes    | No     | No    | No       |
 | [Jules](https://getpromptscript.dev/reference/formatters/jules/index.md)               | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
-| [Kimi](https://getpromptscript.dev/reference/formatters/kimi/index.md)                 | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
+| [Kimi CLI](https://getpromptscript.dev/reference/formatters/kimi/index.md)             | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
 | [Kode](https://getpromptscript.dev/reference/formatters/kode/index.md)                 | Tier 3 | `.kode/rules/project.md`          | Yes    | No     | No    | No       |
 | [MCPJam](https://getpromptscript.dev/reference/formatters/mcpjam/index.md)             | Tier 3 | `.mcpjam/rules/project.md`        | Yes    | No     | No    | No       |
-| [Mimo](https://getpromptscript.dev/reference/formatters/mimo/index.md)                 | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
+| [MiMo Code](https://getpromptscript.dev/reference/formatters/mimo/index.md)            | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
 | [Mistral Vibe](https://getpromptscript.dev/reference/formatters/mistral-vibe/index.md) | Tier 3 | `.vibe/rules/project.md`          | Yes    | No     | No    | No       |
 | [Mux](https://getpromptscript.dev/reference/formatters/mux/index.md)                   | Tier 3 | `.mux/rules/project.md`           | No     | No     | No    | No       |
 | [Neovate](https://getpromptscript.dev/reference/formatters/neovate/index.md)           | Tier 3 | `.neovate/rules/project.md`       | No     | No     | No    | No       |

@@ -6,7 +6,11 @@
 
 # Interface: ModularEmitOptions
 
-Defined in: [importer/src/emitter.ts:100](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/importer/src/emitter.ts#L100)
+Defined in: [importer/src/emitter.ts:248](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/importer/src/emitter.ts#L248)
+
+## Extends
+
+- [`EmitOptions`](https://getpromptscript.dev/api-reference/importer/src/interfaces/EmitOptions/index.md)
 
 ## Properties
 
@@ -14,7 +18,11 @@ Defined in: [importer/src/emitter.ts:100](https://github.com/mrwogu/promptscript
 
 > **projectName**: `string`
 
-Defined in: [importer/src/emitter.ts:101](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/importer/src/emitter.ts#L101)
+Defined in: [importer/src/emitter.ts:8](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/importer/src/emitter.ts#L8)
+
+#### Inherited from
+
+[`EmitOptions`](https://getpromptscript.dev/api-reference/importer/src/interfaces/EmitOptions/index.md).[`projectName`](https://getpromptscript.dev/api-reference/importer/src/interfaces/EmitOptions/index.md#projectname)
 
 ***
 
@@ -22,4 +30,4 @@ Defined in: [importer/src/emitter.ts:101](https://github.com/mrwogu/promptscript
 
 > `optional` **syntaxVersion?**: `string`
 
-Defined in: [importer/src/emitter.ts:102](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/importer/src/emitter.ts#L102)
+Defined in: [importer/src/emitter.ts:249](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/importer/src/emitter.ts#L249)

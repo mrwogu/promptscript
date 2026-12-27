@@ -8,7 +8,7 @@
 
 > **cleanValue**\<`T`\>(`value`): `T`
 
-Defined in: [eval/src/sanitize.ts:22](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/eval/src/sanitize.ts#L22)
+Defined in: [eval/src/sanitize.ts:22](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/eval/src/sanitize.ts#L22)
 
 [cleanText](https://getpromptscript.dev/api-reference/eval/src/functions/cleanText/index.md) on every string of a JSON-like value; object keys stay.
 

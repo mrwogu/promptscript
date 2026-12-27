@@ -8,7 +8,7 @@
 
 > `const` **SYNTAX\_FEATURES**: `object`
 
-Defined in: [core/src/syntax-versions.ts:7](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/syntax-versions.ts#L7)
+Defined in: [core/src/syntax-versions.ts:7](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/syntax-versions.ts#L7)
 
 Syntax features that are versioned independently from block availability.
 
@@ -21,6 +21,10 @@ Syntax features that are versioned independently from block availability.
 ### EXPLICIT\_OVERRIDE
 
 > `readonly` **EXPLICIT\_OVERRIDE**: `"explicit-override"` = `'explicit-override'`
+
+### LONG\_TEXT\_FENCE
+
+> `readonly` **LONG\_TEXT\_FENCE**: `"long-text-fence"` = `'long-text-fence'`
 
 ### ORDERED\_OPERATIONS
 

@@ -8,7 +8,7 @@
 
 > **isInsideCachePath**(`filePath`, `cachePath`): `boolean`
 
-Defined in: [resolver/src/reference-hasher.ts:29](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/resolver/src/reference-hasher.ts#L29)
+Defined in: [resolver/src/reference-hasher.ts:30](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/reference-hasher.ts#L30)
 
 Verify that a resolved file path is contained within the cache directory.
 Prevents path traversal attacks via symlinks or `../` in reference paths.

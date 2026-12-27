@@ -8,7 +8,7 @@
 
 > **mergeSections**(`sections`): [`MergeResult`](https://getpromptscript.dev/api-reference/importer/src/interfaces/MergeResult/index.md)
 
-Defined in: [importer/src/merger.ts:21](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/importer/src/merger.ts#L21)
+Defined in: [importer/src/merger.ts:40](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/importer/src/merger.ts#L40)
 
 ## Parameters
 

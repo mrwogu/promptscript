@@ -72,6 +72,7 @@ to produce a fully resolved AST.
 ## Functions
 
 - [applyExtends](https://getpromptscript.dev/api-reference/resolver/src/functions/applyExtends/index.md)
+- [assertLinksStayInRepository](https://getpromptscript.dev/api-reference/resolver/src/functions/assertLinksStayInRepository/index.md)
 - [buildAuthenticatedUrl](https://getpromptscript.dev/api-reference/resolver/src/functions/buildAuthenticatedUrl/index.md)
 - [buildReferenceKey](https://getpromptscript.dev/api-reference/resolver/src/functions/buildReferenceKey/index.md)
 - [createCompositeRegistry](https://getpromptscript.dev/api-reference/resolver/src/functions/createCompositeRegistry/index.md)
@@ -100,6 +101,8 @@ to produce a fully resolved AST.
 - [parseGitUrl](https://getpromptscript.dev/api-reference/resolver/src/functions/parseGitUrl/index.md)
 - [parseRegistryMarker](https://getpromptscript.dev/api-reference/resolver/src/functions/parseRegistryMarker/index.md)
 - [parseVersionedPath](https://getpromptscript.dev/api-reference/resolver/src/functions/parseVersionedPath/index.md)
+- [redactMessage](https://getpromptscript.dev/api-reference/resolver/src/functions/redactMessage/index.md)
+- [redactRepoUrl](https://getpromptscript.dev/api-reference/resolver/src/functions/redactRepoUrl/index.md)
 - [resolve](https://getpromptscript.dev/api-reference/resolver/src/functions/resolve/index.md)
 - [resolveGuardRequires](https://getpromptscript.dev/api-reference/resolver/src/functions/resolveGuardRequires/index.md)
 - [resolveInheritance](https://getpromptscript.dev/api-reference/resolver/src/functions/resolveInheritance/index.md)

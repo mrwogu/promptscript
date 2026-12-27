@@ -6,7 +6,7 @@
 
 # Interface: CanonicalNode
 
-Defined in: [core/src/types/ast.ts:497](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/types/ast.ts#L497)
+Defined in: [core/src/types/ast.ts:502](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L502)
 
 Base interface for immutable canonical AST nodes.
 
@@ -42,7 +42,7 @@ Base interface for immutable canonical AST nodes.
 
 > `readonly` **loc**: `object`
 
-Defined in: [core/src/types/ast.ts:499](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/types/ast.ts#L499)
+Defined in: [core/src/types/ast.ts:504](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L504)
 
 #### column
 
@@ -74,4 +74,4 @@ Byte offset from start of file
 
 > `readonly` **type**: `string`
 
-Defined in: [core/src/types/ast.ts:498](https://github.com/mrwogu/promptscript/blob/49aa50f943865b985366c4eda6e95c5a31ef39a6/packages/core/src/types/ast.ts#L498)
+Defined in: [core/src/types/ast.ts:503](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L503)
