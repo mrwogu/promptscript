@@ -1474,6 +1474,19 @@ export function isPromptScriptOwnedHookOutput(path: string, content: string): bo
   }
 }
 
+/**
+ * Whether a compile replaces the hook file instead of merging it: PromptScript wrote all of it,
+ * and no hook of another build gets lost.
+ */
+export function replacesHookOutput(
+  output: Pick<FormatterOutput, 'path' | 'content'>,
+  existingContent: string,
+  sharedFolder = false
+): boolean {
+  if (!isPromptScriptOwnedHookOutput(output.path, existingContent)) return false;
+  return !sharedFolder || parseHookOutputObject(output.path, output.content)?.['hooks'] != null;
+}
+
 export function isHookOutputPath(path: string): boolean {
   const normalized = path.replaceAll('\\', '/');
   return getHookOutputContract(normalized) !== undefined || isCodexConfigPath(normalized);
@@ -1598,7 +1611,8 @@ function getHookOutputContract(
 export function mergePromptScriptHookOutput(
   path: string,
   existingContent: string,
-  generatedContent: string
+  generatedContent: string,
+  sharedFolder = false
 ): string | undefined {
   if (!isHookOutputPath(path)) return undefined;
 
@@ -1620,7 +1634,9 @@ export function mergePromptScriptHookOutput(
     ) {
       return undefined;
     }
-    return JSON.stringify(mergeGeneratedSettings(path, existing, generated), null, 2) + '\n';
+    const settings = mergeGeneratedSettings(path, existing, generated);
+    // In a shared folder the hooks can be from the other build, and one of them can be a guard
+    return JSON.stringify(sharedFolder ? settings : withoutOwnedHooks(settings), null, 2) + '\n';
   }
   if (
     isSettingsOutputPath(path) &&
@@ -1639,6 +1655,41 @@ export function mergePromptScriptHookOutput(
       2
     ) + '\n'
   );
+}
+
+/**
+ * A settings file without the hooks of PromptScript, for a config which has none any more.
+ * What the user added stays, and `hooks` goes only when the removal left it empty.
+ */
+function withoutOwnedHooks(settings: Record<string, unknown>): Record<string, unknown> {
+  const hooks = getJsonObject(settings['hooks']);
+  if (!hooks) return settings;
+  const pruned = pruneOwnedHookEvents(hooks);
+  if (!pruned.removed) return settings;
+
+  const result: Record<string, unknown> = { ...settings, hooks: pruned.events };
+  if (Object.keys(pruned.events).length === 0) delete result['hooks'];
+  return result;
+}
+
+/** An event map without the hooks of PromptScript, and without the events they leave empty. */
+function pruneOwnedHookEvents(hooks: Record<string, unknown>): {
+  events: Record<string, unknown>;
+  removed: boolean;
+} {
+  let removed = false;
+  const events: Record<string, unknown> = {};
+  for (const [event, entries] of Object.entries(hooks)) {
+    if (!Array.isArray(entries)) {
+      events[event] = entries;
+      continue;
+    }
+    const pruned = pruneOwnedHookEntries(entries);
+    if (pruned.removed) removed = true;
+    // A list which was empty before is not one which the removal emptied.
+    if (pruned.entries.length > 0 || entries.length === 0) events[event] = pruned.entries;
+  }
+  return { events, removed };
 }
 
 const SETTINGS_OUTPUT_SUFFIXES = ['.claude/settings.json', '.factory/settings.json'];
@@ -2039,18 +2090,7 @@ export function removePromptScriptOwnedHooks(
   const hooks = parsed ? getJsonObject(parsed['hooks']) : undefined;
   if (!parsed || !hooks) return undefined;
 
-  let removed = false;
-  const remainingHooks: Record<string, unknown> = {};
-  for (const [event, entries] of Object.entries(hooks)) {
-    if (!Array.isArray(entries)) {
-      remainingHooks[event] = entries;
-      continue;
-    }
-    const pruned = pruneOwnedHookEntries(entries);
-    if (pruned.removed) removed = true;
-    const remaining = pruned.entries;
-    if (remaining.length > 0) remainingHooks[event] = remaining;
-  }
+  const { events: remainingHooks, removed } = pruneOwnedHookEvents(hooks);
   if (!removed) return undefined;
 
   const remainingTopLevel = Object.keys(parsed).filter(

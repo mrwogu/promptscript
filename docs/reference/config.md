@@ -915,6 +915,15 @@ a `hooks` value which is not an object. It holds for an `env` or `enabledPlugins
 is not an object when the config sets this key, and for a hook event which is not a list when
 the config has a hook for it. `null` counts as absent.
 
+The hooks which PromptScript wrote into a settings file (their command ends with
+`# promptscript-generated:<name>`) go when you remove them from `@hooks`. Your own hooks
+stay.
+
+When another build of the config, or its top-level `targets`, writes into the same folder, the
+hooks in the file can be from there. So a build with `settings` and without `@hooks` keeps them.
+Remove an old one by hand then. A build which writes no settings file at all still removes them,
+and when both have hooks, the last build decides.
+
 **Codex Native Output:**
 
 The `codex` target emits native Codex agent TOML files in addition to `AGENTS.md`:

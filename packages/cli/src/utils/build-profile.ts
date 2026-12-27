@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import type { BuildProfileConfig, PromptScriptConfig } from '@promptscript/core';
 
 function isBuildProfile(value: unknown): value is BuildProfileConfig {
@@ -38,6 +39,27 @@ export function getBuildProfile(
   }
 
   return builds[buildName]!;
+}
+
+/**
+ * Whether another build of the config, or its top-level targets, writes into the folder of this
+ * build. A file there can hold what the other one wrote.
+ *
+ * @param output - The folder of `--output`, which every build writes into
+ */
+export function sharesOutputFolder(
+  config: PromptScriptConfig,
+  buildName: string | undefined,
+  output?: string
+): boolean {
+  const folderOf = (profile?: BuildProfileConfig): string =>
+    resolve(output ?? profile?.output ?? config.output?.baseDir ?? '.');
+  const own = folderOf(getBuildProfile(config, buildName));
+  const others = Object.entries(getBuildProfiles(config))
+    .filter(([name]) => name !== buildName)
+    .map(([, profile]) => folderOf(profile));
+  if (buildName !== undefined && config.targets?.length) others.push(folderOf());
+  return others.includes(own);
 }
 
 export function getEffectiveEntryPaths(config: PromptScriptConfig): string[] {

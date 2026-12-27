@@ -45,7 +45,7 @@ import {
   parseResourceSelection,
   unknownResourceKindsMessage,
 } from '../utils/resource-filter.js';
-import { getBuildProfile } from '../utils/build-profile.js';
+import { getBuildProfile, sharesOutputFolder } from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
 import { createProjectCompiler } from '../utils/project-compiler.js';
 import chalk from 'chalk';
@@ -130,11 +130,13 @@ async function compareOutput(
     isOwnedContent,
     header,
     overwrite,
+    sharedFolder,
     ...comparison
   }: OutputComparison & {
     isOwnedContent: (content: string) => boolean;
     header?: string;
     overwrite?: boolean;
+    sharedFolder?: boolean;
   }
 ): Promise<boolean> {
   const outputPath = resolve(outputRoot, output.path);
@@ -150,7 +152,13 @@ async function compareOutput(
   }
 
   const existingContent = await readFile(outputPath, 'utf-8');
-  const plannedContent = getPlannedContent(output, existingContent, header, overwrite).content;
+  const plannedContent = getPlannedContent(
+    output,
+    existingContent,
+    header,
+    overwrite,
+    sharedFolder
+  ).content;
 
   const isOwned = (): boolean => isOwnedContent(existingContent);
   if (isSameOutput(output, existingContent, plannedContent, { ...comparison, isOwned })) {
@@ -470,6 +478,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     const staleFiles = stale.unchanged.filter((path) => removable.has(resolve(outputRoot, path)));
 
     const check = options.check === true;
+    const sharedFolder = sharesOutputFolder(config, options.build);
     const markerDrift = new Set<string>();
     const buildReport = (): Promise<CompilationDiffReport> =>
       buildCompilationDiff({
@@ -481,6 +490,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         scope,
         header: config.output?.header,
         overwrite: config.output?.overwrite,
+        sharedFolder,
         projectRoot,
         outputRoot,
         entryPath,
@@ -539,6 +549,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         isOwnedContent: (content) => isOwned(output.path, content),
         header: config.output?.header,
         overwrite: config.output?.overwrite,
+        sharedFolder,
       });
       if (hasChanges) {
         hasDiff = true;

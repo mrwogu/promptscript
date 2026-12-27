@@ -43,6 +43,7 @@ import {
   isPromptScriptOwnedHookOutput,
   migrateCodexConfig,
   mergePromptScriptHookOutput,
+  replacesHookOutput,
   unreadableMergeNote,
   removeHookOutputIfUnchanged,
   removeStaleGeneratedFiles,
@@ -86,7 +87,7 @@ import {
   unknownResourceKindsMessage,
 } from '../utils/resource-filter.js';
 import { describeProtectedUserFile } from '../utils/global-output-safety.js';
-import { getBuildProfile, getBuildProfiles } from '../utils/build-profile.js';
+import { getBuildProfile, getBuildProfiles, sharesOutputFolder } from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
 import {
   projectResolverOptions,
@@ -775,6 +776,8 @@ interface WriteOwnership {
   appendedSources?: readonly string[];
   /** Only a grok target without a `version` writes the Claude files, see {@link isGrokWithoutVersion} */
   grokWithoutVersion?: boolean;
+  /** Another build of the config writes into the same folder */
+  sharedFolder?: boolean;
 }
 
 const NO_RECORD_NOTE = ` (no record of it in ${GENERATED_MANIFEST_FILE})`;
@@ -1101,20 +1104,20 @@ async function writeOutputs(
     // Check if file exists
     const fileExists = existsSync(outputPath);
     const existingContent = fileExists ? await readFileOrUndefined(outputPath) : undefined;
-    const existingHookOutputOwned =
-      existingContent !== undefined && isPromptScriptOwnedHookOutput(output.path, existingContent);
     // Force replaces the whole file, with the settings of the user in it
     const migratedCodexContent =
       existingContent === undefined || options.force
         ? undefined
         : migrateCodexConfig(output.path, existingContent, output.content);
     const mergedHookContent =
-      existingContent === undefined || existingHookOutputOwned
+      existingContent === undefined ||
+      replacesHookOutput(output, existingContent, ownership.sharedFolder)
         ? undefined
         : (mergePromptScriptHookOutput(
             output.path,
             withoutInjectedHeader(output.path, existingContent, config.output?.header),
-            output.content
+            output.content,
+            ownership.sharedFolder
           ) ?? migratedCodexContent);
     const desiredContent =
       existingContent === undefined ? output.content : (mergedHookContent ?? output.content);
@@ -1735,6 +1738,7 @@ async function compileCommandWithResult(
       keepsManifest: useManifest,
       appendedSources: skills.appended(),
       grokWithoutVersion: isGrokWithoutVersion(targets),
+      sharedFolder: sharesOutputFolder(config, options.build, options.output),
       ...(previousManifest ? { recorded: previousManifest } : {}),
       ...(previousManifest
         ? {
