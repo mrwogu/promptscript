@@ -350,7 +350,8 @@ Your other entries in a hooks or settings file are kept. A byte order mark is ig
 and `uninstall` stop without a change when the file is not a JSON object, or when `hooks` is not
 an object or one of the events which they manage is not a list. A key set to `null` counts as
 absent. `uninstall` removes the events which it leaves empty, and `hooks` when no event is left.
-The file itself stays.
+It also removes a group which it leaves empty. A group with a field other than `matcher` and
+`hooks` stays, with an empty `hooks` list. The file itself stays.
 
 ---
 

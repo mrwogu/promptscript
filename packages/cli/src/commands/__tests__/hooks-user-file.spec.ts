@@ -145,6 +145,30 @@ describe('prs hooks with a settings file of the user', () => {
     });
   });
 
+  it.each([
+    ['claude', '.claude/settings.json', 'PreToolUse', ''],
+    ['claude', '.claude/settings.json', 'PreToolUse', '\uFEFF'],
+    ['factory', '.factory/hooks.json', 'PreToolUse', ''],
+    ['copilot', '.github/hooks/promptscript-vscode.json', 'PreToolUse', ''],
+    ['gemini', '.gemini/settings.json', 'BeforeTool', ''],
+    ['windsurf', '.windsurf/hooks.json', 'pre_write_code', ''],
+  ])(
+    'should keep a group with an own field on uninstall: %s %s %s %j',
+    async (tool, path, event, mark) => {
+      const own = { matcher: 'x', userMetadata: 'mine' };
+      const settings = (hooks: unknown[]): object => {
+        const events = { [event]: [{ ...own, hooks }] };
+        return tool === 'factory' ? events : { hooks: events };
+      };
+      await write(path, mark + JSON.stringify(settings(PRS_HOOK.hooks)));
+
+      await hooksCommand('uninstall', tool);
+
+      expect(process.exitCode).toBeUndefined();
+      expect(JSON.parse(await readFile(file(path), 'utf8'))).toEqual(settings([]));
+    }
+  );
+
   it('should give back the same text after install and uninstall', async () => {
     const hook = { hooks: [{ type: 'command', command: 'mine.sh' }] };
     const before = `${JSON.stringify(
