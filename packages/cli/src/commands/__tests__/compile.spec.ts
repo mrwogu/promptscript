@@ -1,5 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { homedir } from 'node:os';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PSError, type Logger, type OutputPlan } from '@promptscript/core';
 import type { CliServices } from '../../services.js';
 
@@ -101,16 +103,26 @@ vi.mock('@promptscript/compiler', () => ({
 vi.mock('../../config/loader.js', () => ({
   loadConfig: (...args: unknown[]) => mockLoadConfig(...args),
   loadEffectiveConfig: (...args: unknown[]) => mockLoadConfig(...args),
+  findConfigFile: () => null,
   CONFIG_FILES: ['promptscript.yaml'],
 }));
 
-vi.mock('node:fs/promises', () => ({
+vi.mock('node:fs/promises', async () => ({
   writeFile: (...args: unknown[]) => mockWriteFile(...args),
   chmod: (...args: unknown[]) => mockChmod(...args),
   mkdir: (...args: unknown[]) => mockMkdir(...args),
-  readFile: (...args: unknown[]) => mockReadFile(...args),
-  readdir: vi.fn().mockResolvedValue([]),
+  ...(await import('../../__tests__/no-manifest-fs.js')).projectWithoutManifest(mockReadFile),
 }));
+
+// A worker thread cannot change HOME for homedir()
+const home = vi.hoisted(() => ({ path: '/mock/home' }));
+vi.mock('node:os', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('node:os')>()),
+  homedir: () => home.path,
+}));
+
+// The manifest is written with it, and the project folder does not exist
+vi.mock('../../utils/write-file-atomic.js', () => ({ writeFileAtomic: vi.fn(() => true) }));
 
 vi.mock('../../prettier/loader.js', () => ({
   resolvePrettierOptions: vi.fn().mockResolvedValue({}),
@@ -259,8 +271,18 @@ function createOwnedPlan(entries: readonly { path: string; owner: string }[]): O
 
 describe('compile command - createCliLogger warn path', () => {
   let mockServices: CliServices;
+  // A write which no mock catches must not reach the real home or the repository
+  let sandbox: string;
+
+  afterEach(() => {
+    vi.mocked(process.cwd).mockRestore();
+    rmSync(sandbox, { recursive: true, force: true });
+  });
 
   beforeEach(() => {
+    sandbox = mkdtempSync(join(tmpdir(), 'promptscript-compile-'));
+    home.path = sandbox;
+    vi.spyOn(process, 'cwd').mockReturnValue(sandbox);
     vi.clearAllMocks();
     capturedLogger = undefined;
     capturedCompilerOptions = undefined;
@@ -576,6 +598,8 @@ describe('compile command - createCliLogger warn path', () => {
     expect(mockCleanupManagedOutputs).toHaveBeenCalledWith(expect.any(Map), {
       outputRoot: '/mock/project',
       dryRun: false,
+      recordedElsewhere: [],
+      recordedHashes: {},
     });
     expect(mockMuted).toHaveBeenCalledWith(`Removed obsolete generated file: ${obsoleteFile}`);
   });
@@ -592,6 +616,8 @@ describe('compile command - createCliLogger warn path', () => {
     expect(mockCleanupManagedOutputs).toHaveBeenCalledWith(expect.any(Map), {
       outputRoot: '/mock/project',
       dryRun: true,
+      recordedElsewhere: [],
+      recordedHashes: {},
     });
     expect(mockDryRun).toHaveBeenCalledWith(
       `Would remove obsolete generated file: ${obsoleteFile}`

@@ -68,6 +68,9 @@ export interface AgentProvenance {
 }
 
 // @internal
+export function allPlaces(loc: SourceLocation): readonly SourceLocation[];
+
+// @internal
 export function appendSkillContent(target: Block, merged: BlockContent, path: readonly string[], ext: ExtendBlock): BlockContent;
 
 // @internal
@@ -523,6 +526,9 @@ export interface CatalogEntry {
 }
 
 // @internal
+export function changedSkillTools(base: Value | undefined, ext: Value): string[] | undefined;
+
+// @internal
 export function checkComposedContentSize(content: string, skillName: string, currentFile: string): void;
 
 // @public
@@ -591,6 +597,9 @@ export type ComposableBlock = 'identity' | 'context' | 'knowledge' | 'standards'
 
 // @internal
 export function composeBlockBodies(baseBody: BlockBody | undefined, incomingBody: BlockBody | undefined, baseContent: BlockContent, incomingContent: BlockContent, mergedContent: BlockContent, blockName?: string): BlockBody;
+
+// @internal
+export function composedBody(block: Block, content: ObjectContent, phases: readonly Pick<ResolvedPhase, 'listPlaces'>[], skillNames: ReadonlySet<string> | undefined): BlockBody;
 
 // @internal
 export function composedLocation(own: SourceLocation, skillParts: readonly TextPart[], phases: readonly PlacedSkillPhase[]): SourceLocation;
@@ -3153,6 +3162,9 @@ export function itemsPartIndex(list: unknown): number;
 export function joinedLocation(own: SourceLocation, first: TextContent, second: TextContent): SourceLocation;
 
 // @internal
+export function joinedPlaces(first: SourceLocation, others: readonly SourceLocation[]): SourceLocation;
+
+// @internal
 export function joinedSeal(seals: readonly SkillSeal[]): Value | undefined;
 
 // @internal
@@ -3671,6 +3683,9 @@ export type OpenRouterPricing = Pick<ModelPricing, 'inputUsdPerMillion' | 'outpu
 
 // @internal
 export const OTHER_FILES_KEY = "__otherFiles";
+
+// @public
+export const OTHER_PLACES: unique symbol;
 
 // @public
 export const OUTPUT_RESOURCE_KINDS: readonly OutputResourceKind[];
@@ -4492,7 +4507,7 @@ export function reconcileValueNode(node: ValueNode, value: Value): ValueNode;
 export function recordCreatedReferenceSources(before: Block, after: Block, file: string): Block;
 
 // @internal
-export function recordOverrideReferenceSources(before: readonly Block[], after: readonly Block[], file: string): Block[];
+export function recordOverrideReferenceSources(before: readonly Block[], after: readonly Block[], file: string, isThere?: (file: string, path: string) => boolean): Block[];
 
 // @internal
 export function recordSeals(ast: Program, file: string): Program;
@@ -4563,6 +4578,9 @@ export function removeCodeColumns(line: string, count: number): string;
 
 // @internal
 export function removeColumns(line: string, count: number): string;
+
+// @internal
+export function removedTools(items: readonly string[]): string[];
 
 // @internal
 export function removeFencedColumns(line: string, count: number, column: number, isCode?: boolean): string;
@@ -4643,6 +4661,7 @@ export interface ResolvedPhase extends PlacedSkillPhase, Omit<SkillPhaseFields, 
     alias?: string;
     definitionLoc?: SourceLocation;
     label: string;
+    listPlaces?: SkillListPlaces;
     provenance?: ProvenanceTrace;
     referenceFiles?: ReadonlyMap<string, string[]>;
     source: string;
@@ -4834,7 +4853,27 @@ export interface SkillDefinition {
 }
 
 // @internal
+export interface SkillExtension {
+    readonly addUses: (ast: Program) => Program;
+    readonly extension: ExtendBlock;
+    readonly skillNames?: ReadonlySet<string>;
+}
+
+// @internal
 export function skillListItems(value: unknown): string[] | undefined;
+
+// @internal
+export interface SkillListPlaces {
+    // (undocumented)
+    readonly allowedTools: ReadonlyMap<string, readonly SourceLocation[]>;
+    // (undocumented)
+    readonly references: ReadonlyMap<string, readonly SourceLocation[]>;
+    // (undocumented)
+    readonly requires: ReadonlyMap<string, readonly SourceLocation[]>;
+}
+
+// @internal
+export function skillListPlaces(name: string, input: Block): SkillListPlaces;
 
 // @public
 export interface SkillPathConfig {
@@ -4922,6 +4961,7 @@ export interface SourceAttribution {
 
 // @public
 export interface SourceLocation {
+    [OTHER_PLACES]?: readonly SourceLocation[];
     [TEXT_PARTS]?: readonly TextPart[];
     column: number;
     file: string;
@@ -4939,6 +4979,9 @@ export interface SourceRange {
 
 // @internal
 export function splitImportVersion(reference: string): VersionedImport;
+
+// @internal
+export function splitSkillExtension(extension: ExtendBlock, targetPath: string, logger?: Pick<Logger, 'warn'>): SkillExtension;
 
 // @internal
 export function splitTextFields<T>(written: Record<string, T>): {
@@ -5623,7 +5666,7 @@ export function widthOf(text: string, start?: number): number;
 export function withForeignSeals(blocks: readonly Block[], isForeign: (file: string) => boolean): Block[];
 
 // @internal
-export function withInlineUses(ast: Program, input: AddedPhases): Program;
+export function withInlineUses(ast: Program, input: Pick<AddedPhases, 'inlineUses'>): Program;
 
 // @internal
 export function withLocalPlaces(body: BlockBody, other: BlockBody, file: string): BlockBody;

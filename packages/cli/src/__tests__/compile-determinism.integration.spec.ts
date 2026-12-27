@@ -345,8 +345,8 @@ describe('stale generated files', () => {
     expect(outputText()).toContain('it is a symbolic link');
   });
 
-  it('leaves stale files alone without the manifest option', async () => {
-    const directory = await project('');
+  it('leaves stale files alone with output.manifest: false', async () => {
+    const directory = await project('output:\n  manifest: false\n');
     await compile(directory);
 
     await setSource(directory, [], []);

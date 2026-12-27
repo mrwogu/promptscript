@@ -1,7 +1,7 @@
 import { dirname, basename, resolve, isAbsolute, relative } from 'node:path';
 import { homedir } from 'node:os';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { readdirSync, existsSync, lstatSync, realpathSync } from 'node:fs';
+import { access, mkdir, readFile, stat } from 'node:fs/promises';
+import { constants, readdirSync, readFileSync, existsSync, lstatSync, realpathSync } from 'node:fs';
 import chokidar from 'chokidar';
 import { minimatch } from 'minimatch';
 import type { CompileOptions } from '../types.js';
@@ -20,7 +20,7 @@ import { differsInLineEndingsOnly, isSameOutput } from '../utils/markers.js';
 import { isExecutableBitDrift } from '../utils/file-mode.js';
 
 import type { CompileResult, FormatterOutput } from '@promptscript/compiler';
-import { loadEffectiveConfig } from '../config/loader.js';
+import { findConfigFile, loadEffectiveConfig } from '../config/loader.js';
 import { resolvePrettierOptions } from '../prettier/loader.js';
 import { createSpinner, ConsoleOutput, isVerbose, isDebug } from '../output/console.js';
 import { Compiler } from '@promptscript/compiler';
@@ -57,11 +57,17 @@ import {
   type SkillSources,
   findStaleManifestFiles,
   GENERATED_MANIFEST_FILE,
-  readGeneratedManifest,
+  readRecords,
+  cleanupRecords,
   renderGeneratedManifest,
   type GeneratedManifest,
   type ManifestScope,
+  findManifestProblem,
+  keepsGeneratedManifest,
+  manifestProject,
 } from '../utils/generated-manifest.js';
+import { withManifestLock } from '../utils/manifest-lock.js';
+import { writeFileAtomic } from '../utils/write-file-atomic.js';
 import { trackSkillSources } from '../utils/skill-sources.js';
 import {
   detectLegacyFactorySettingsHooks,
@@ -367,7 +373,6 @@ function printErrors(errors: CompileResult['errors']): void {
 }
 
 interface ManifestSyncOptions {
-  previous: GeneratedManifest | undefined;
   outputs: Map<string, FormatterOutput>;
   /** Absolute paths this run wrote */
   written: ReadonlySet<string>;
@@ -414,9 +419,11 @@ function warnOrphanedSkills(
 
 function hasOtherFiles(directory: string, named: ReadonlySet<string>): boolean {
   if (!existsSync(directory)) return false;
-  return readdirSync(directory, { recursive: true, withFileTypes: true }).some(
-    (entry) => !entry.isDirectory() && !named.has(resolve(entry.parentPath, entry.name))
-  );
+  // No recursive `readdir`: Node 26 enters linked folders there
+  return readdirSync(directory, { withFileTypes: true }).some((entry) => {
+    const path = resolve(directory, entry.name);
+    return entry.isDirectory() ? hasOtherFiles(path, named) : !named.has(path);
+  });
 }
 
 /**
@@ -436,15 +443,213 @@ function warnFilesLeftOfSkills(removed: readonly string[], named: ReadonlySet<st
   }
 }
 
+function isLink(path: string): boolean {
+  try {
+    return lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether two texts hold the same JSON, however it is laid out. */
+function isSameJson(existing: string, content: string): boolean {
+  try {
+    return JSON.stringify(JSON.parse(existing)) === JSON.stringify(JSON.parse(content));
+  } catch {
+    return false;
+  }
+}
+
+/** Stop before a manifest which this release cannot read is written over. */
+async function assertUsableManifest(outputRoot: string, force?: boolean): Promise<void> {
+  const problem = await findManifestProblem(outputRoot);
+  const path = resolve(outputRoot, GENERATED_MANIFEST_FILE);
+  if (problem === 'newer') {
+    throw new PSError(
+      `${path} was written by a newer version of PromptScript. Update PromptScript.`,
+      ErrorCode.INVALID_PATH
+    );
+  }
+  if (problem === 'unreadable') {
+    throw new PSError(
+      `${path} cannot be read. Check its permissions and that it is a file, or its records ` +
+        'would be lost.',
+      ErrorCode.INVALID_PATH
+    );
+  }
+  if (problem === 'corrupt' && !force) {
+    throw new PSError(
+      `${path} cannot be read, for example after a merge conflict. Take one side of the ` +
+        'conflict, the same one for the generated files, then run prs compile. Without this file ' +
+        'compile refuses changed JSON files and skill resources, as it cannot tell who wrote ' +
+        'them. prs compile --force writes a new one, but it also overwrites every other file ' +
+        'which compile would refuse.',
+      ErrorCode.INVALID_PATH
+    );
+  }
+}
+
+/**
+ * Stop before the first output is written when the manifest cannot be written after it. The
+ * rename in {@link writeManifest} would replace a file which is read-only.
+ */
+async function assertWritableManifest(outputRoot: string): Promise<void> {
+  const path = resolve(outputRoot, GENERATED_MANIFEST_FILE);
+  if (isLink(path)) return;
+  try {
+    await access(path, constants.W_OK);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw new PSError(
+      `${path} cannot be written, so compile could not record its files. Check its permissions.`,
+      ErrorCode.INVALID_PATH
+    );
+  }
+}
+
+/** The manifest of the last run, and what this run does with it. */
+async function openManifest(
+  config: PromptScriptConfig,
+  { output, force, build }: { output: string; force?: boolean; build?: string },
+  configFile: string,
+  outputs: Map<string, FormatterOutput>,
+  selectedTarget?: string
+): Promise<{
+  useManifest: boolean;
+  scope: ManifestScope;
+  previousManifest?: GeneratedManifest;
+}> {
+  const useManifest = keepsGeneratedManifest(config.output);
+  if (useManifest) await assertUsableManifest(output, force);
+  const project = manifestProject(output, configFile);
+  const scope: ManifestScope = {
+    ...(build !== undefined ? { build } : {}),
+    ...(selectedTarget !== undefined ? { targets: new Set([selectedTarget]) } : {}),
+    project,
+    builds: Object.keys(config.builds ?? {}),
+  };
+  // An existing manifest proves ownership even when this run does not write one,
+  // for example right after markers change from none.
+  const previousManifest = await readRecords(output, outputs, scope);
+  return { useManifest, scope, previousManifest };
+}
+
+/**
+ * Write the manifest when it changed. Returns its path when it is out of date, and
+ * undefined when another run changed it since `existing` was read.
+ */
+async function writeManifest(
+  files: GeneratedManifest['files'],
+  previous: GeneratedManifest | undefined,
+  existing: string | undefined,
+  { outputRoot, dryRun }: ManifestSyncOptions
+): Promise<string[] | undefined> {
+  const manifestPath = resolve(outputRoot, GENERATED_MANIFEST_FILE);
+  const content = renderGeneratedManifest(files, previous?.merged);
+  // A formatter of the project can lay the file out in another way, which is no change
+  if (existing !== undefined && isSameJson(existing, content)) return [];
+  if (dryRun) {
+    ConsoleOutput.dryRun(`Would write: ${manifestPath}`);
+    return [manifestPath];
+  }
+  if (isLink(manifestPath)) {
+    ConsoleOutput.warning(`Skipped ${manifestPath}: it is a symbolic link.`);
+    return [];
+  }
+  // A resource-only run can write no file, so the directory may not be there.
+  await mkdir(outputRoot, { recursive: true });
+  await assertWritableManifest(outputRoot);
+  // A compile at the same time reads it without the lock, so it must never be half written
+  const mode = existing === undefined ? 0o644 : (await stat(manifestPath)).mode & 0o777;
+  const isCurrent = (): boolean => readTextSync(manifestPath) === existing;
+  if (!writeFileAtomic(manifestPath, content, mode, isCurrent)) return undefined;
+  ConsoleOutput.success(manifestPath);
+  return [];
+}
+
+function readTextSync(path: string): string | undefined {
+  try {
+    return readFileSync(path, 'utf-8');
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Add the outputs of this run to the manifest on disk. A run which could not get the lock
+ * does this at the same time as another one, so it starts again when the manifest changed
+ * since it was read. Then the entries of the other run stay.
+ */
+async function saveManifest(
+  options: ManifestSyncOptions,
+  generated: readonly FormatterOutput[],
+  scope: ManifestScope,
+  kept: readonly string[],
+  settled?: ReadonlySet<string>
+): Promise<string[]> {
+  const { outputs, outputRoot } = options;
+  let drift: string[] | undefined;
+  while (drift === undefined) {
+    const existing = await readFileOrUndefined(resolve(outputRoot, GENERATED_MANIFEST_FILE));
+    const previous = await readRecords(outputRoot, outputs, options.scope);
+    const facts = { ...options, settled };
+    const files = await buildGeneratedManifest(previous, generated, outputRoot, scope, kept, facts);
+    drift = await writeManifest(files, previous, existing, options);
+  }
+  return drift;
+}
+
+/**
+ * Record the files which a failed run wrote. Without it the next run would take
+ * them for files which the user edited.
+ */
+async function recordWrittenFiles(options: ManifestSyncOptions): Promise<void> {
+  const { outputs, skipped, written, outputRoot, scope, dryRun } = options;
+  if (dryRun || written.size === 0) return;
+  // No target is in the scope, so every other entry stays
+  const none = { ...scope, targets: new Set<string>() };
+  try {
+    // Another compile at the same time can have written the other files
+    const inPlace = await Promise.all(
+      [...outputs.values()].map(async (output) => {
+        const path = resolve(outputRoot, output.path);
+        const isDone =
+          !skipped.has(path) &&
+          (written.has(path) || (await readFileOrUndefined(path)) === output.content);
+        return isDone ? [output] : [];
+      })
+    );
+    const generated = inPlace.flat();
+    const settled = new Set(generated.map(({ path }) => resolve(outputRoot, path)));
+    await withManifestLock(outputRoot, () => saveManifest(options, generated, none, [], settled));
+  } catch {
+    // The error which stopped the run is the one to show
+  }
+}
+
+interface ManifestSyncResult {
+  /** Files which are out of date and which compile updates or removes */
+  drift: string[];
+  /** Stale files which compile keeps, because they were edited */
+  kept: string[];
+  incomplete: boolean;
+}
+
+/** {@link applyManifest}, one run at a time. A dry run changes nothing, so it needs no lock. */
+function syncGeneratedManifest(options: ManifestSyncOptions): Promise<ManifestSyncResult> {
+  if (options.dryRun) return applyManifest(options);
+  return withManifestLock(options.outputRoot, () => applyManifest(options));
+}
+
 /**
  * Remove generated files the manifest lists but this run no longer produces,
  * then write the new manifest. In dry-run mode nothing changes and the result
  * lists what would.
  */
-async function syncGeneratedManifest(
-  options: ManifestSyncOptions
-): Promise<{ drift: string[]; incomplete: boolean }> {
-  const { previous, outputs, skipped, outputRoot, scope, dryRun } = options;
+async function applyManifest(options: ManifestSyncOptions): Promise<ManifestSyncResult> {
+  const { outputs, skipped, outputRoot, scope, dryRun } = options;
+  // Another config or build can have written its entries since this run started
+  const previous = await readRecords(outputRoot, outputs, scope);
   const drift: string[] = [];
   // No target is in the scope of a partial run, so it keeps every entry it did not write.
   const covered = options.partial ? { ...scope, targets: new Set<string>() } : scope;
@@ -478,7 +683,6 @@ async function syncGeneratedManifest(
   }
   for (const path of stale.edited) {
     const absolutePath = resolve(outputRoot, path);
-    drift.push(absolutePath);
     ConsoleOutput.warning(
       `Kept stale generated file ${absolutePath}: it was edited after it was generated. Delete it by hand if it is not needed.`
     );
@@ -496,31 +700,49 @@ async function syncGeneratedManifest(
     ...stale.unchanged.filter((path) => !removedPaths.has(resolve(outputRoot, path))),
   ];
   // A file the user chose to keep is theirs, so it never goes into the manifest.
-  const files = await buildGeneratedManifest(
-    previous,
-    [...outputs.values()].filter((output) => !skipped.has(resolve(outputRoot, output.path))),
-    outputRoot,
-    covered,
-    kept,
-    options
+  const listed = [...outputs.values()].filter(
+    (output) => !skipped.has(resolve(outputRoot, output.path))
   );
-  const manifestPath = resolve(outputRoot, GENERATED_MANIFEST_FILE);
-  const content = renderGeneratedManifest(files);
-  const existing = await readFileOrUndefined(manifestPath);
-  if (existing !== content) {
-    if (dryRun) {
-      drift.push(manifestPath);
-      ConsoleOutput.dryRun(`Would write: ${manifestPath}`);
-    } else if (lstatSync(manifestPath, { throwIfNoEntry: false })?.isSymbolicLink()) {
-      ConsoleOutput.warning(`Skipped ${manifestPath}: it is a symbolic link.`);
-    } else {
-      // A resource-only run can write no file, so the directory may not be there.
-      await mkdir(outputRoot, { recursive: true });
-      await writeFile(manifestPath, content, 'utf-8');
-      ConsoleOutput.success(manifestPath);
-    }
+  // A dry run wrote nothing, so the disk still has the old content
+  const settled = dryRun ? undefined : options.written;
+  drift.push(...(await saveManifest(options, listed, covered, kept, settled)));
+  return {
+    drift,
+    kept: stale.edited.map((path) => resolve(outputRoot, path)),
+    incomplete: removal.unresolvedSelfInvocation === true,
+  };
+}
+
+/** Say what `--check` found and what helps. Returns whether all files are up to date. */
+function reportCheck(
+  drift: readonly string[],
+  keptFiles: readonly string[],
+  { conflicts, unprovable }: WriteResult
+): boolean {
+  const outdated = new Set(drift);
+  // The cleanup of a managed directory removes a file which differs only in CRLF line endings
+  const kept = keptFiles.filter((path) => !outdated.has(path));
+  if (outdated.size === 0 && kept.length === 0) {
+    ConsoleOutput.success('Generated files are up to date');
+    return true;
   }
-  return { drift, incomplete: removal.unresolvedSelfInvocation === true };
+  if (outdated.size > 0) {
+    ConsoleOutput.error(
+      `${outdated.size} generated file(s) out of date. Run prs compile to update them.`
+    );
+  }
+  if (conflicts.length > 0) {
+    const json = unprovable.length > 0 ? ` ${jsonNote(unprovable)}` : '';
+    ConsoleOutput.error(`${formatKeptFilesHint(conflicts.length)}${json}`);
+  }
+  if (kept.length > 0) {
+    ConsoleOutput.error(
+      `${kept.length} stale file(s) kept, because they were edited after they were generated. ` +
+        'Delete them or move them to another place, then run prs compile.'
+    );
+  }
+  process.exitCode = 1;
+  return false;
 }
 
 /** What decides whether an existing file may be overwritten. */
@@ -540,13 +762,14 @@ interface WriteOwnership {
 }
 
 const NO_RECORD_NOTE = ` (no record of it in ${GENERATED_MANIFEST_FILE})`;
+const EDITED_NOTE = ` (changed after its record in ${GENERATED_MANIFEST_FILE})`;
 
 /** Why JSON files without a record are not overwritten, and the way out. */
 function jsonNote(files: readonly string[]): string {
   return (
-    'JSON files cannot carry a marker, so without `output.manifest: true` PromptScript cannot ' +
+    'JSON files cannot carry a marker, so with `output.manifest: false` PromptScript cannot ' +
     `tell if it generated: ${files.join(', ')}. For each one it did, save the edits you made ` +
-    'to it, set `output.manifest: true`, delete it and run prs compile.'
+    'to it, remove `output.manifest: false`, delete it and run prs compile.'
   );
 }
 
@@ -573,22 +796,29 @@ function overwriteRefusal(
   files: readonly string[],
   unrecorded: ReadonlySet<string>,
   notes: ReadonlyMap<string, ReadonlySet<string>>,
-  unprovable: ReadonlySet<string>
+  unprovable: ReadonlySet<string>,
+  edited: ReadonlySet<string>
 ): Error {
   const fileList = files
-    .map((file) => `  - ${file}${unrecorded.has(file) ? NO_RECORD_NOTE : ''}`)
+    .map(
+      (file) =>
+        `  - ${file}${unrecorded.has(file) ? NO_RECORD_NOTE : ''}${edited.has(file) ? EDITED_NOTE : ''}`
+    )
     .join('\n');
   const reason = files.some((file) => unrecorded.has(file))
     ? '\n\nWithout a record PromptScript cannot tell your edit from an older output. ' +
-      'This happens after the manifest was turned on or lost. Save your edits first.'
+      'This happens at the first compile with the manifest, or after it was lost. Save your edits first.'
     : '';
   // One reason can hold for several files, and one file can have several reasons
   const reasons = new Set(files.flatMap((file) => [...(notes.get(file) ?? [])]));
   const why = [...reasons].map((note) => `\n\n${note}`).join('');
   const named = files.filter((file) => unprovable.has(file));
   const json = named.length > 0 ? `\n\n${jsonNote(named)}` : '';
-  // An unprovable file may well be our own output, so the heading must not deny it
-  const what = named.length > 0 ? 'these files' : 'files not generated by PromptScript';
+  // A file without a record may well be our own output, so the heading must not deny it
+  const maybeOwn = files.some(
+    (file) => unprovable.has(file) || unrecorded.has(file) || edited.has(file)
+  );
+  const what = maybeOwn ? 'these files' : 'files not generated by PromptScript';
   return new Error(
     `Cannot overwrite ${what} in non-interactive mode:\n${fileList}${reason}${why}${json}\n\nUse --force to overwrite these files.`
   );
@@ -608,18 +838,8 @@ async function refuseUnmergeableSettings(
   }
 }
 
-/**
- * Write output files to disk or show dry-run preview.
- * Handles overwrite protection for user files.
- */
-async function writeOutputs(
-  outputs: Map<string, FormatterOutput>,
-  options: CompileOptions,
-  config: PromptScriptConfig,
-  services: CliServices,
-  ownership: WriteOwnership = {}
-): Promise<WriteResult> {
-  const result: WriteResult = {
+function createWriteResult(): WriteResult {
+  return {
     written: [],
     modeOnly: [],
     created: [],
@@ -631,6 +851,22 @@ async function writeOutputs(
     markedBefore: [],
     ownLineEndings: [],
   };
+}
+
+/**
+ * Write output files to disk or show dry-run preview.
+ * Handles overwrite protection for user files.
+ *
+ * @param result - Filled while the files are written, so it is right after an error too
+ */
+async function writeOutputs(
+  outputs: Map<string, FormatterOutput>,
+  options: CompileOptions,
+  config: PromptScriptConfig,
+  services: CliServices,
+  ownership: WriteOwnership,
+  result: WriteResult
+): Promise<void> {
   let overwriteAll = false;
   const conflicts: string[] = [];
   const targetErrors: string[] = [];
@@ -664,6 +900,8 @@ async function writeOutputs(
   };
   // JSON files without a record. Hook files never get one, they hold settings of the user.
   const unprovable = new Set<string>();
+  // Listed files which have other content now
+  const edited = new Set<string>();
   const noteRecord = (output: FormatterOutput, outputPath: string): string => {
     if (ownership.grokWithoutVersion && output.target === 'grok' && output.path !== 'AGENTS.md') {
       // A Claude file which only the default version of grok writes
@@ -673,9 +911,9 @@ async function writeOutputs(
     const json = output.path.endsWith('.json') && !isHookOutputPath(output.path);
     if (json && !listed && !ownership.keepsManifest) unprovable.add(outputPath);
     // Neither a skill resource nor a JSON file has a marker, only the manifest knows them
-    if (!ownership.keepsManifest || listed || !(json || skillResources.has(output.path))) return '';
-    unrecorded.add(outputPath);
-    return NO_RECORD_NOTE;
+    if (!ownership.keepsManifest || !(json || skillResources.has(output.path))) return '';
+    (listed ? edited : unrecorded).add(outputPath);
+    return listed ? EDITED_NOTE : NO_RECORD_NOTE;
   };
 
   // Pre-flight: a target `output` comes from the config file, so a checked-in
@@ -776,7 +1014,7 @@ async function writeOutputs(
       preflightConflicts.push(outputPath);
     }
     if (preflightConflicts.length > 0) {
-      throw overwriteRefusal(preflightConflicts, unrecorded, notes, unprovable);
+      throw overwriteRefusal(preflightConflicts, unrecorded, notes, unprovable, edited);
     }
   }
 
@@ -787,6 +1025,7 @@ async function writeOutputs(
     content: string
   ): Promise<boolean> {
     const outputRoot = options.output ? resolve(options.output) : process.cwd();
+    if (ownership.keepsManifest) await assertWritableManifest(outputRoot);
     const rewritten =
       existingContent !== undefined &&
       (await rewriteHookOutputIfUnchanged(
@@ -815,6 +1054,7 @@ async function writeOutputs(
     content: string
   ): Promise<boolean> {
     const outputRoot = options.output ? resolve(options.output) : process.cwd();
+    if (ownership.keepsManifest) await assertWritableManifest(outputRoot);
     const created = await createHookOutputSafely(outputPath, outputRoot, content, output.mode);
     if (!created) {
       const msg = `Skipped '${outputPath}' because its output path was not safe to create.`;
@@ -1015,10 +1255,8 @@ async function writeOutputs(
 
   // If there were conflicts in non-interactive mode, fail with error
   if (conflicts.length > 0) {
-    throw overwriteRefusal(conflicts, unrecorded, notes, unprovable);
+    throw overwriteRefusal(conflicts, unrecorded, notes, unprovable, edited);
   }
-
-  return result;
 }
 
 /**
@@ -1176,6 +1414,8 @@ async function compileCommandWithResult(
   }
 
   const spinner = createSpinner('Loading configuration...').start();
+  const nothingToRecord = (): Promise<void> => Promise.resolve();
+  let recordWritten = nothingToRecord;
   const logger = createCliLogger();
 
   try {
@@ -1417,12 +1657,48 @@ async function compileCommandWithResult(
     }
     const markerMode = config.output?.markers ?? 'timestamp';
     skills.warnKept();
-    const useManifest = config.output?.manifest === true || markerMode === 'none';
     await unmarkSkillSources(effectiveOutputs, skills.read, effectiveOptions.output);
-    // An existing manifest proves ownership even when this run does not write one,
-    // for example right after markers change from none.
-    const previousManifest = await readGeneratedManifest(effectiveOptions.output);
-    const writeResult = await writeOutputs(effectiveOutputs, effectiveOptions, config, services, {
+    const { useManifest, scope, previousManifest } = await openManifest(
+      config,
+      effectiveOptions,
+      configPath ?? findConfigFile() ?? configFile,
+      effectiveOutputs,
+      selectedTarget
+    );
+    const writeResult = createWriteResult();
+    const manifestRun = (): ManifestSyncOptions => {
+      // A mode update changes no content, so it gives no ownership of the file.
+      const modeOnly = new Set(writeResult.modeOnly);
+      const contentWritten = new Set(writeResult.written.filter((path) => !modeOnly.has(path)));
+      return {
+        // Only what this run wrote or left unchanged can be listed. A resource compile
+        // plans more than it writes, and the rest can hold files of the user.
+        outputs: effectiveOutputs,
+        skipped: new Set([...writeResult.skipped, ...writeResult.merged]),
+        written: contentWritten,
+        markedBefore: new Set(writeResult.markedBefore),
+        ownLineEndings: new Set(writeResult.ownLineEndings),
+        projectRoot,
+        displacedSkills: new Set(
+          result.outputPlan?.collisions
+            .filter((collision) => collision.incomingRole === 'injected')
+            .map((collision) => collision.path)
+        ),
+        outputRoot: effectiveOptions.output,
+        scope,
+        dryRun: effectiveOptions.dryRun,
+        partial: resourceKinds.size > 0,
+        sources: {
+          directories: universalSkillsKeys(config.universalDir),
+          read: skills.read,
+          inline: skills.inline(),
+          from: skills.from,
+          written: contentWritten,
+        },
+      };
+    };
+    if (useManifest) recordWritten = () => recordWrittenFiles(manifestRun());
+    const ownership: WriteOwnership = {
       markers: markerMode,
       keepsManifest: useManifest,
       appendedSources: skills.appended(),
@@ -1437,9 +1713,18 @@ async function compileCommandWithResult(
             ),
           }
         : {}),
-    });
+    };
+    await writeOutputs(
+      effectiveOutputs,
+      effectiveOptions,
+      config,
+      services,
+      ownership,
+      writeResult
+    );
     // Everything --check finds out of date: files to write, files to remove.
     const drift: string[] = [...writeResult.written];
+    const kept: string[] = [];
     if (legacyMigration) {
       if (writeResult.skipped.includes(legacyMigration.hooksPath)) {
         throw new Error(
@@ -1466,11 +1751,14 @@ async function compileCommandWithResult(
       }
     } else {
       const plannedOutputMap = new Map(finalized.outputs);
+      // Read again, another config or build can have ended since this run started
+      const records = await readRecords(effectiveOptions.output, effectiveOutputs, scope);
       const cleanupResult = await cleanupManagedOutputs(plannedOutputMap, {
         outputRoot: effectiveOptions.output,
         dryRun: effectiveOptions.dryRun,
         omittedDirectories: result.outputPlan?.omittedManagedDirectories,
         recorded: previousManifest?.files,
+        ...cleanupRecords(records, scope, useManifest),
         header: config.output?.header,
       });
       drift.push(...cleanupResult.removed, ...(cleanupResult.rewritten ?? []));
@@ -1481,13 +1769,12 @@ async function compileCommandWithResult(
           ConsoleOutput.muted(`Removed obsolete generated file: ${removedPath}`);
         }
       }
-      // The manifest sync below warns about the files which it lists
-      const unlisted = (cleanupResult.edited ?? []).filter(
-        (path) =>
-          !previousManifest?.files[
-            relative(resolve(effectiveOptions.output), path).replaceAll('\\', '/')
-          ]
-      );
+      // The manifest sync below warns about the files which it lists for this config and build
+      const unlisted = (cleanupResult.edited ?? []).filter((path) => {
+        const key = relative(resolve(effectiveOptions.output), path).replaceAll('\\', '/');
+        const entry = records?.files[key];
+        return !entry || entry.isGone;
+      });
       for (const editedPath of unlisted) {
         ConsoleOutput.warning(
           `Kept ${editedPath}: it was edited after PromptScript wrote it. ` +
@@ -1522,40 +1809,10 @@ async function compileCommandWithResult(
       }
     }
     if (useManifest) {
-      // A mode update changes no content, so it gives no ownership of the file.
-      const modeOnly = new Set(writeResult.modeOnly);
-      const contentWritten = new Set(writeResult.written.filter((path) => !modeOnly.has(path)));
-      const manifestResult = await syncGeneratedManifest({
-        previous: previousManifest,
-        // Only what this run wrote or left unchanged can be listed. A resource compile
-        // plans more than it writes, and the rest can hold files of the user.
-        outputs: effectiveOutputs,
-        skipped: new Set([...writeResult.skipped, ...writeResult.merged]),
-        written: contentWritten,
-        markedBefore: new Set(writeResult.markedBefore),
-        ownLineEndings: new Set(writeResult.ownLineEndings),
-        projectRoot,
-        displacedSkills: new Set(
-          result.outputPlan?.collisions
-            .filter((collision) => collision.incomingRole === 'injected')
-            .map((collision) => collision.path)
-        ),
-        outputRoot: effectiveOptions.output,
-        scope: {
-          ...(options.build !== undefined ? { build: options.build } : {}),
-          ...(selectedTarget !== undefined ? { targets: new Set([selectedTarget]) } : {}),
-        },
-        dryRun: effectiveOptions.dryRun,
-        partial: resourceKinds.size > 0,
-        sources: {
-          directories: universalSkillsKeys(config.universalDir),
-          read: skills.read,
-          inline: skills.inline(),
-          from: skills.from,
-          written: contentWritten,
-        },
-      });
+      const manifestResult = await syncGeneratedManifest(manifestRun());
+      recordWritten = nothingToRecord;
       drift.push(...manifestResult.drift);
+      kept.push(...manifestResult.kept);
       if (manifestResult.incomplete) {
         process.exitCode = 1;
         cleanupIncomplete = true;
@@ -1563,21 +1820,7 @@ async function compileCommandWithResult(
     }
     if (check) {
       spinner.stop();
-      const outdated = new Set(drift);
-      if (outdated.size > 0) {
-        ConsoleOutput.error(
-          `${outdated.size} generated file(s) out of date. Run prs compile to update them.`
-        );
-        if (writeResult.conflicts.length > 0) {
-          const json =
-            writeResult.unprovable.length > 0 ? ` ${jsonNote(writeResult.unprovable)}` : '';
-          ConsoleOutput.error(`${formatKeptFilesHint(writeResult.conflicts.length)}${json}`);
-        }
-        process.exitCode = 1;
-        return false;
-      }
-      ConsoleOutput.success('Generated files are up to date');
-      return true;
+      return reportCheck(drift, kept, writeResult);
     }
     // Report the outcome only after every output and cleanup step completed,
     // so a write-phase or cleanup failure never follows a success line.
@@ -1635,6 +1878,7 @@ async function compileCommandWithResult(
     }
     return !cleanupIncomplete;
   } catch (error) {
+    await recordWritten();
     if (error instanceof Error && error.name === 'ExitPromptError') {
       // User cancelled with Ctrl+C during prompt
       spinner.stop();
