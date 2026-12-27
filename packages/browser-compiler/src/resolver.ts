@@ -894,13 +894,6 @@ export class BrowserResolver {
 
     const parseResult = parse(source, parseOptions);
 
-    if (!parseResult.ast) {
-      for (const e of parseResult.errors) {
-        errors.push(wrapResolveError(e, e.message));
-      }
-      return { ast: null };
-    }
-
     for (const err of parseResult.errors) {
       errors.push(wrapResolveError(err, err.message));
     }
