@@ -137,7 +137,7 @@ interface ReplacedText {
 }
 
 /** The content of the skill without the appended texts. */
-function textBefore(skill: Record<string, Value>): string {
+export function textBefore(skill: Record<string, Value>): string {
   const text = textField(skill['content']) ?? '';
   const appended = appendedContent(skill)?.value ?? '';
   return (text.endsWith(appended) ? text.slice(0, text.length - appended.length) : text).trimEnd();

@@ -224,16 +224,20 @@ describe('discoverPrsFiles', () => {
 describe('validateCommand --fix', () => {
   let tmpDir: string;
   let origCwd: string;
+  let origExitCode: typeof process.exitCode;
 
   beforeEach(() => {
     tmpDir = mkdtempSync(join(tmpdir(), 'prs-fix-'));
     origCwd = process.cwd();
     process.chdir(tmpDir);
+    origExitCode = process.exitCode;
+    process.exitCode = undefined;
     vi.spyOn(console, 'log').mockImplementation(() => {});
   });
 
   afterEach(() => {
     process.chdir(origCwd);
+    process.exitCode = origExitCode;
     rmSync(tmpDir, { recursive: true, force: true });
     vi.restoreAllMocks();
   });
@@ -241,27 +245,23 @@ describe('validateCommand --fix', () => {
   it('should reject --fix with --format json', async () => {
     const logSpy = vi.spyOn(console, 'log');
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    process.exitCode = undefined;
 
     await validateCommand({ fix: true, format: 'json' });
 
     expect(logSpy).not.toHaveBeenCalled();
     expect(errorSpy.mock.calls.join(' ')).toContain('--fix cannot be combined with --format json');
     expect(process.exitCode).toBe(1);
-    process.exitCode = undefined;
   });
 
   it('should reject an unknown --format before anything runs', async () => {
     const logSpy = vi.spyOn(console, 'log');
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    process.exitCode = undefined;
 
     await validateCommand({ format: 'xml' });
 
     expect(logSpy).not.toHaveBeenCalled();
     expect(errorSpy.mock.calls.join(' ')).toContain('Invalid output format: xml');
     expect(process.exitCode).toBe(1);
-    process.exitCode = undefined;
   });
 
   it('should fix syntax version when blocks require higher version', async () => {
@@ -652,10 +652,15 @@ describe('validateCommand --fix', () => {
     expect(console.log).not.toHaveBeenCalledWith(expect.stringContaining('Skipping'));
   });
 
-  it('should reject an invalid lockfile before fixing files', async () => {
+  it('should report an invalid lockfile before fixing files', async () => {
     writeFileSync(join(tmpDir, 'promptscript.lock'), 'version: 1');
 
-    await expect(validateCommand({ fix: true })).rejects.toThrow('Invalid lockfile');
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await validateCommand({ fix: true });
+
+    expect(process.exitCode).toBe(1);
+    expect(errors.mock.calls.join('\n')).toContain('Invalid lockfile');
   });
 
   it('should load a valid lockfile when no files need fixes', async () => {
@@ -690,5 +695,25 @@ describe('validateCommand --fix', () => {
     expect(output).toContain('quote fences');
     expect(output).toContain('declare syntax "1.7.0"');
     expect(output).not.toContain('No syntax version fixes needed.');
+  });
+
+  it('should report a broken config without a stack trace and write nothing', async () => {
+    // Arrange
+    const dir = join(tmpDir, '.promptscript');
+    mkdirSync(dir, { recursive: true });
+    const source = '@meta {\n  id: "main"\n  syntax: "1.0.0"\n}\n@agents {\n}\n';
+    writeFileSync(join(dir, 'main.prs'), source);
+    writeFileSync(join(tmpDir, 'promptscript.yaml'), 'id: p\n  bad: [unclosed\n');
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    // Act
+    await validateCommand({ fix: true });
+
+    // Assert
+    expect(process.exitCode).toBe(1);
+    const output = errors.mock.calls.join('\n');
+    expect(output).toContain('Failed to parse promptscript.yaml');
+    expect(output).not.toMatch(/^\s*at /m);
+    expect(readFileSync(join(dir, 'main.prs'), 'utf-8')).toBe(source);
   });
 });
