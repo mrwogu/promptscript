@@ -11,9 +11,9 @@ import {
   removedTools,
   sealedNames,
   sealedProperties,
-  skillListItems,
   skillReferenceFiles,
   skillSeals,
+  skillTools,
   TEXT_PARTS,
   textField,
   textList,
@@ -250,19 +250,21 @@ export function recordAddedReferences(
 
 /**
  * The fields for the `references` of a `SKILL.md` which is read for the first time, with the
- * added paths of the skill after them.
+ * paths of the `.prs` files and the added ones of the skill after them.
  *
  * @param file - The path of the `SKILL.md`
+ * @param prs - The paths which `.prs` files write, and the file of the `@skills` block
  */
 export function withAddedReferences(
   references: readonly string[],
   file: string,
-  skill: Record<string, Value>
+  skill: Record<string, Value>,
+  prs: { readonly paths: readonly string[]; readonly blockFile: string }
 ): Record<string, Value> {
-  const current = textList(skill['references']);
-  const added = textList(skill[ADDED_REFERENCES]).filter((path) => current.includes(path));
+  const known = new Set([...textList(skill[ADDED_REFERENCES]), ...prs.paths]);
+  const added = textList(skill['references']).filter((path) => known.has(path));
   const own = new Map(references.map((path) => [path, [file]]));
-  const files = skillReferenceFiles({ ...skill, references: added }, '');
+  const files = skillReferenceFiles({ ...skill, references: added }, prs.blockFile);
   return {
     references: [...new Set([...references, ...added])],
     __referenceSources: Object.fromEntries(joinReferenceFiles(own, files)),
@@ -410,7 +412,7 @@ export function recordWrittenTools(
   skill: Record<string, Value>,
   written: Value
 ): Record<string, Value> {
-  const items = skillListItems(written) ?? [];
+  const items = textList(skillTools(written));
   const removed = removedTools(items);
   if (removed.length === 0) return { [PHASE_TOOLS]: null, [REMOVED_TOOLS]: null };
   if (hasOwnTools(skill) && !phaseTools(skill)) return {};
@@ -421,7 +423,7 @@ export function recordWrittenTools(
 }
 
 /** The tools which an `@extend` removed from the ones of the skill. */
-function removedNames(skill: Record<string, Value>): string[] {
+export function removedNames(skill: Record<string, Value>): string[] {
   return textList(skill[REMOVED_TOOLS]);
 }
 
@@ -466,8 +468,8 @@ export function recordContentChanges(
 
 /** Whether the tools of a skill are not only the ones which a skill file gave. */
 function hasOwnTools(skill: Record<string, Value>): boolean {
-  // A value which is no list gives no tools, and the ones of a file are read again with it
-  return Array.isArray(skill['allowedTools']) && !hasToolsOfFile(skill);
+  // A value which is no list of tools gives none, and the ones of a file are read again with it
+  return skillTools(skill['allowedTools']) !== undefined && !hasToolsOfFile(skill);
 }
 
 /** Whether the tools are the ones which a skill file gave. */
@@ -505,12 +507,23 @@ function recordAddedTools(
   composed: Record<string, Value>,
   file: string
 ): Record<string, Value> {
-  const own = textList(skill['allowedTools']);
+  const own = skillTools(skill['allowedTools']) ?? [];
   const added = textList(composed['allowedTools']).filter((tool) => !own.includes(tool));
   if (added.length === 0) return composed;
   const files = isRecord(skill[ADDED_TOOLS]) ? skill[ADDED_TOOLS] : {};
   const tools = [...new Set([...textList(files[file]), ...added])];
   return { ...composed, [ADDED_TOOLS]: { ...files, [file]: tools } };
+}
+
+/**
+ * The tools which `.prs` files write for a skill, without the ones which only phases gave.
+ * Undefined when the skill has no tools of its own.
+ */
+export function toolsWithoutPhases(skill: Record<string, Value>): string[] | undefined {
+  const tools = phaseTools(skill) ? undefined : skillTools(skill['allowedTools']);
+  const files = isRecord(skill[ADDED_TOOLS]) ? Object.values(skill[ADDED_TOOLS]) : [];
+  const added = new Set(files.flatMap((names) => textList(names)));
+  return tools?.filter((tool) => !added.has(tool));
 }
 
 /** The seals which other files than `file` have on the skill. */

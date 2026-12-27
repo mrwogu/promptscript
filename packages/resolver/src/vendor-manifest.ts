@@ -296,9 +296,12 @@ function openCheckout(directory: string, gitDir: string, commit: string): GitChe
       ...absolutePathEnvironment({ PATH: process.env['PATH'] }),
       GIT_CONFIG_GLOBAL: NULL_DEVICE,
       GIT_CONFIG_NOSYSTEM: '1',
-      GIT_CONFIG_COUNT: '1',
+      GIT_CONFIG_COUNT: '2',
       GIT_CONFIG_KEY_0: 'protocol.allow',
       GIT_CONFIG_VALUE_0: 'never',
+      // The clone was made with it, and it is not in the config of the clone
+      GIT_CONFIG_KEY_1: 'core.longpaths',
+      GIT_CONFIG_VALUE_1: 'true',
       GIT_NO_LAZY_FETCH: '1',
       GIT_NO_REPLACE_OBJECTS: '1',
       // The name of a folder can look like a pattern

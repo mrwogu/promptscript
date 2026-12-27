@@ -14,6 +14,7 @@ import {
 import type {
   Block,
   ComposedPhase,
+  MixedContent,
   ObjectContent,
   Program,
   ProvenanceTrace,
@@ -177,12 +178,12 @@ export function composeSkill(
  * @param compose - Adds the phases to one skill
  * @internal Shared by the resolvers.
  */
-export function composeSkills(
+export function composeSkills<T extends ObjectContent | MixedContent>(
   block: Block,
-  content: ObjectContent,
+  content: T,
   skillNames: ReadonlySet<string> | undefined,
   compose: (skill: Record<string, Value>, place: SkillPlace) => Record<string, Value>
-): ObjectContent {
+): T {
   const properties = Object.fromEntries(
     Object.entries(content.properties).map(([name, value]): [string, Value] => {
       const getsPhases = isSkill(value) && (skillNames?.has(name) ?? true);
