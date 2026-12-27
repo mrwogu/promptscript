@@ -1141,6 +1141,18 @@ describe('GitRegistry', () => {
       await expect(attempt).rejects.toMatchObject({ code, url: FALLBACK, cause: { message } });
     });
 
+    it('gives the error of the fetch of the ref when it is only a text', async () => {
+      mockMissingRef('v9', 'remote: Repository not found.');
+      mockGit.fetch.mockReset().mockRejectedValue('early EOF');
+
+      const attempt = registryFor('v9', FALLBACK).fetch('@company/base');
+
+      await expect(attempt).rejects.toMatchObject({
+        code: 'PS2004',
+        message: 'Failed to clone repository: early EOF',
+      });
+    });
+
     it.each(CASES)('still gives the error of a refused login: %s %s', async (method, ref) => {
       mockGit.clone.mockRejectedValue(new Error('fatal: Authentication failed'));
 

@@ -1267,35 +1267,33 @@ export class GitRegistry implements Registry {
       await hidingGitText(url, () =>
         git.clone(url, targetPath, ['--depth=1', `--branch=${ref}`, '--single-branch'])
       );
+      return;
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
-      if (isGitTimeoutError(error)) {
-        throw createGitTimeoutError(url, this.timeout, error);
+      if (isGitTimeoutError(error) || !isRefError(error)) {
+        throw this.fallbackError(url, ref, error);
       }
-      if (isRefError(error)) {
-        try {
-          await hidingGitText(url, () => git.clone(url, targetPath, ['--depth=1']));
-          const repoGit = this.createGit(targetPath);
-          await repoGit.fetch(['origin', ref, '--depth=1']);
-          await repoGit.checkout(ref);
-        } catch (fetchErr) {
-          const fetchError = fetchErr instanceof Error ? fetchErr : new Error(String(fetchErr));
-          if (isGitTimeoutError(fetchError)) {
-            throw createGitTimeoutError(url, this.timeout, fetchError);
-          }
-          if (isRefError(fetchError)) {
-            throw new GitRefNotFoundError(ref, url, fetchError);
-          }
-          throw this.fallbackError(url, fetchError);
-        }
-        return;
-      }
-      throw this.fallbackError(url, error);
+    }
+
+    // Try cloning without branch specification and checkout afterward
+    try {
+      await hidingGitText(url, () => git.clone(url, targetPath, ['--depth=1']));
+      const repoGit = this.createGit(targetPath);
+      await repoGit.fetch(['origin', ref, '--depth=1']);
+      await repoGit.checkout(ref);
+    } catch (err) {
+      throw this.fallbackError(url, ref, err instanceof Error ? err : new Error(String(err)));
     }
   }
 
-  /** The error when the fallback URL fails too, and not for its ref or for the time. */
-  private fallbackError(url: string, error: Error): GitAuthError | GitCloneError {
+  /** The error when the fallback URL fails too: timeout, missing ref, auth, or a plain failure. */
+  private fallbackError(url: string, ref: string, error: Error): Error {
+    if (isGitTimeoutError(error)) {
+      return createGitTimeoutError(url, this.timeout, error);
+    }
+    if (isRefError(error)) {
+      return new GitRefNotFoundError(ref, url, error);
+    }
     if (this.isRefused(error)) {
       return new GitAuthError(
         `Authentication failed for both ${redactRepoUrl(this.url)} and fallback ${redactRepoUrl(url)}`,
