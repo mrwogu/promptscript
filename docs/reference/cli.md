@@ -2455,8 +2455,7 @@ In text output, `prs compile`, `prs validate`, `prs check`, `prs diff`, `prs loc
 Paths are absolute, except in `prs explain` without `--absolute-paths`. Several errors are printed one
 after the other, each with its own place.
 
-The [diagnostics table](language/versions-and-diagnostics.md#key-diagnostics) says what the common codes
-mean.
+[Diagnostic codes](diagnostics.md) says what each code means.
 
 ## Troubleshooting
 

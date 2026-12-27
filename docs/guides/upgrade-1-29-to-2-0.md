@@ -6,6 +6,7 @@ description: Breaking changes in PromptScript 2.0 which can stop a project which
 # Upgrade 1.29 to 2.0
 
 2.0 has a few breaking changes. They are all fixes, so most projects need no change in their files.
+[What Is New in 2.0](whats-new-2-0.md) shows what you get.
 
 A version range such as `^1.29.0` and the Docker tag `1` stay on 1.x. They do not get 2.0 or later
 fixes until you update them.
