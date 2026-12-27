@@ -103,6 +103,7 @@
   margin-top: 0;
 }
 .home-code-window pre {
+  overflow-x: auto;
   line-height: 1.4;
 }
 
