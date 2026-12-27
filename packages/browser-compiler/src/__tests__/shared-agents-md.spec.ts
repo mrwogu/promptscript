@@ -95,6 +95,61 @@ describe('targets which share one AGENTS.md', () => {
     expect(collisions(result)[0]).toContain(`The file of '${used}' is used`);
   });
 
+  it.each([[['hermes', 'codex']], [['codex', 'hermes']]])(
+    'keeps the file which %j share when a file with less content comes last',
+    async (names) => {
+      const result = await new BrowserCompiler({
+        fs: new VirtualFileSystem({
+          'project.prs': '@meta { id: "a" syntax: "1.6.0" }\n@identity { """Only this.""" }\n',
+        }),
+        formatters: [
+          ...names.map((name) => ({ name, config: { version: 'simple' } })),
+          { name: 'cursor', config: { version: 'agents-md' } },
+        ],
+      }).compile('project.prs');
+
+      expect(collisions(result)).toHaveLength(1);
+      expect(result.outputOwners?.get('AGENTS.md')).toBe(names[0]);
+    }
+  );
+
+  it('names the file which is written when three targets differ', async () => {
+    const result = await new BrowserCompiler({
+      fs: new VirtualFileSystem({ 'project.prs': SOURCE }),
+      formatters: ['codex', { name: 'antigravity', config: { version: 'agents-md' } }, 'factory'],
+    }).compile('project.prs');
+
+    expect(result.outputOwners?.get('AGENTS.md')).toBe('factory');
+    for (const message of collisions(result)) {
+      expect(message).toContain("The file of 'factory' is used");
+    }
+  });
+
+  it.each(['simple', 'multifile', 'full'])(
+    'uses the whole text next to codex %s, and warns that codex does not read it',
+    async (version) => {
+      const files = new VirtualFileSystem({
+        'project.prs': `@meta { id: "a" syntax: "1.6.0" }\n@identity { """${'A'.repeat(40_000)}""" }\n`,
+      });
+      for (const targets of [
+        ['codex', 'kode'],
+        ['kode', 'codex'],
+        ['codex', 'hermes'],
+        ['hermes', 'codex'],
+      ]) {
+        const result = await new BrowserCompiler({
+          fs: files,
+          formatters: targets.map((name) => ({ name, config: { version } })),
+        }).compile('project.prs');
+
+        expect(result.outputs.get('AGENTS.md')?.content).toContain('A'.repeat(40_000));
+        const warnings = result.warnings.filter(({ ruleId }) => ruleId === 'PS4002');
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0]?.message).toContain("'codex' reads only the first 32768 bytes");
+      }
+    }
+  );
+
   it('gives the AGENTS.md of grok its own title', async () => {
     const result = await compile(['grok'], 'simple');
 

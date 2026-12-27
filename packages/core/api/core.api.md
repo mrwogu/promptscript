@@ -750,6 +750,12 @@ export function describeOutputCollision(collision: OutputPlanCollision): {
 };
 
 // @public
+export function describeOverlongOutput(output: OverlongOutput): {
+    message: string;
+    suggestion: string;
+};
+
+// @public
 export function describeYamlError(error: unknown, place?: string): string;
 
 // @public
@@ -3705,10 +3711,12 @@ export interface OutputArtifact {
     content: string;
     managedOutputDirectories?: string[];
     managedOutputFiles?: string[];
+    maxBytes?: number;
     merge?: StructuredMergePlan;
     mode?: number;
     omit?: boolean;
     path: string;
+    rank?: SharedFileRank;
     retiredOutputFiles?: RetiredOutputFile[];
 }
 
@@ -3737,6 +3745,7 @@ export interface OutputPlan {
     managedPaths: OutputPlanManagedPaths;
     omittedManagedDirectories?: OmittedManagedDirectory[];
     outputs: Map<string, OutputPlanFile>;
+    overlong?: OverlongOutput[];
     owners: Map<string, string>;
     resources: OutputPlanFile[];
 }
@@ -3761,13 +3770,14 @@ export interface OutputPlanCollision {
     incomingRole: OutputPlanArtifactRole;
     path: string;
     resolution: OutputPlanCollisionResolution;
+    usedOwner?: string;
 }
 
 // @public
 export type OutputPlanCollisionResolution = 'preserve-existing' | 'replace-existing' | 'merge-identical';
 
 // @public
-export interface OutputPlanFile extends Omit<OutputArtifact, 'additionalFiles'> {
+export interface OutputPlanFile extends Omit<OutputArtifact, 'additionalFiles' | 'rank' | 'maxBytes'> {
     originalPath: string;
     owner: string;
     path: string;
@@ -3789,6 +3799,15 @@ export class OutputPlanPathError extends PSError {
 
 // @public
 export type OutputResourceKind = 'main' | 'skills' | 'agents' | 'commands' | 'hooks' | 'mcp' | 'plugins';
+
+// @public
+export interface OverlongOutput {
+    bytes: number;
+    maxBytes: number;
+    path: string;
+    target: string;
+    usedOwner: string;
+}
 
 // @public
 export interface OverrideBlock extends BaseNode {
@@ -4831,7 +4850,7 @@ export type Severity = 'error' | 'warning' | 'info';
 export function sha256Hex(text: string): string;
 
 // @public
-export type SharedFileRank = 1 | 2 | 3;
+export type SharedFileRank = 1 | 2 | 3 | 4;
 
 // @internal
 export const SKILL_REPLACE_PROPERTY_NAMES: readonly ["content", "description", "trigger", "userInvocable", "allowedTools", "disableModelInvocation", "context", "agent", "license"];

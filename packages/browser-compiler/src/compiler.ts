@@ -22,6 +22,7 @@ import {
   type SharedFileRank,
   withoutRepeated,
   describeOutputCollision,
+  describeOverlongOutput,
 } from '@promptscript/core';
 import {
   FormatterRegistry,
@@ -406,6 +407,15 @@ export class BrowserCompiler {
           `'${collision.existingOwner}', ${collision.resolution === 'replace-existing' ? 'replaced' : 'preserved'} ` +
           `for '${collision.incomingOwner}'.`
       );
+    }
+
+    for (const overlong of outputPlan.overlong ?? []) {
+      formatWarnings.push({
+        ruleId: 'PS4002',
+        ruleName: 'target-compatibility',
+        severity: 'warning',
+        ...describeOverlongOutput(overlong),
+      });
     }
 
     const outputOwners = outputPlan.owners;

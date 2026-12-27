@@ -1447,6 +1447,26 @@ describe('Compiler', () => {
       );
     });
 
+    it('should warn when the used main file is longer than a target reads', async () => {
+      const limited = createMockFormatter('codex', 'AGENTS.md');
+      const long = createMockFormatter('amp', 'AGENTS.md');
+      vi.mocked(limited.format).mockReturnValue({ path: 'AGENTS.md', content: 'a', maxBytes: 4 });
+      vi.mocked(long.format).mockReturnValue({ path: 'AGENTS.md', content: 'a long text' });
+      mockResolve.mockResolvedValue(createResolveSuccess(createTestProgram()));
+      mockValidate.mockReturnValue(createValidationSuccess());
+
+      const compiler = new Compiler({
+        resolver: { registryPath: '/registry' },
+        formatters: [limited, long],
+      });
+      const result = await compiler.compile('./test.prs');
+
+      expect(result.warnings.find((w) => w.ruleId === 'PS4002')?.message).toBe(
+        "'codex' reads only the first 4 bytes of 'AGENTS.md'. " +
+          "The file of 'amp' is used, and it has 11 bytes."
+      );
+    });
+
     it('should not warn when formatters write identical content to one path', async () => {
       const ast = createTestProgram();
       const formatter1 = createMockFormatter('codex', 'AGENTS.md');

@@ -24,6 +24,7 @@ import {
   type PSError,
   withoutRepeated,
   describeOutputCollision,
+  describeOverlongOutput,
 } from '@promptscript/core';
 import { FormatterRegistry, formatProgram } from '@promptscript/formatters';
 import {
@@ -975,6 +976,15 @@ export class Compiler {
           suggestion: skippedInjectedSkill
             ? 'The user-defined skill takes precedence. To use the bundled skill, remove the custom one or rename it.'
             : described.suggestion,
+        });
+      }
+
+      for (const overlong of outputPlan.overlong ?? []) {
+        formatWarnings.push({
+          ruleId: 'PS4002',
+          ruleName: 'target-compatibility',
+          severity: 'warning',
+          ...describeOverlongOutput(overlong),
         });
       }
 

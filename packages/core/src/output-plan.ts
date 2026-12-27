@@ -37,6 +37,10 @@ export interface OutputArtifact {
    * for example a prompt target in a program without prompts.
    */
   omit?: boolean;
+  /** Rank of this main file, when it is not the one of its target. */
+  rank?: SharedFileRank;
+  /** The tool of the target reads only so many bytes of this file. */
+  maxBytes?: number;
 }
 
 /** Role an artifact plays in collision resolution. */
@@ -49,8 +53,9 @@ export type OutputPlanArtifactRole = 'primary' | 'resource' | 'injected';
  * - 1: the whole content in a layout of its own
  * - 2: the usual file, the default
  * - 3: only a part of the content
+ * - 4: a file which was cut because the tool reads no more, so its text can end anywhere
  */
-export type SharedFileRank = 1 | 2 | 3;
+export type SharedFileRank = 1 | 2 | 3 | 4;
 
 const DEFAULT_SHARED_FILE_RANK: SharedFileRank = 2;
 
@@ -71,7 +76,10 @@ export interface OutputPlanCandidate {
 /**
  * One normalized file in an output plan.
  */
-export interface OutputPlanFile extends Omit<OutputArtifact, 'additionalFiles'> {
+export interface OutputPlanFile extends Omit<
+  OutputArtifact,
+  'additionalFiles' | 'rank' | 'maxBytes'
+> {
   /** Normalized project-relative path. */
   path: string;
   /** Original formatter path before normalization. */
@@ -102,10 +110,26 @@ export interface OutputPlanCollision {
   existingRole: OutputPlanArtifactRole;
   /** Role of the incoming artifact. */
   incomingRole: OutputPlanArtifactRole;
+  /** Owner of the file which is in the plan at the end, it can be a third one. */
+  usedOwner?: string;
   /** Whether write semantics are identical. */
   identical: boolean;
   /** Deterministic resolution applied by the planner. */
   resolution: OutputPlanCollisionResolution;
+}
+
+/** A file in the plan which is longer than a target of that path reads. */
+export interface OverlongOutput {
+  /** Normalized path. */
+  path: string;
+  /** Target which reads only a part of the file. */
+  target: string;
+  /** Owner of the file in the plan. */
+  usedOwner: string;
+  /** Size of the file. */
+  bytes: number;
+  /** How much the target reads. */
+  maxBytes: number;
 }
 
 /** Managed paths captured by an output plan. */
@@ -142,6 +166,8 @@ export interface OutputPlan {
   owners: Map<string, string>;
   /** All collisions, in candidate traversal order. */
   collisions: OutputPlanCollision[];
+  /** Files which are longer than one of their targets reads. */
+  overlong?: OverlongOutput[];
   /** Managed paths declared by selected files. */
   managedPaths: OutputPlanManagedPaths;
   /** Selected nested resources. */
@@ -363,6 +389,9 @@ export function isMainFileCollision(collision: OutputPlanCollision): boolean {
   );
 }
 
+/** Targets which write their main file to a fixed path, `output` does not move it. */
+const FIXED_PATH_TARGETS: ReadonlySet<string> = new Set(['grok']);
+
 /** What `PS4001` says about a collision with different content. */
 export function describeOutputCollision(collision: OutputPlanCollision): {
   message: string;
@@ -370,27 +399,54 @@ export function describeOutputCollision(collision: OutputPlanCollision): {
 } {
   const { path, existingOwner, incomingOwner } = collision;
   const keepsExisting = collision.resolution === 'preserve-existing';
+  const [kept, dropped] = keepsExisting
+    ? [existingOwner, incomingOwner]
+    : [incomingOwner, existingOwner];
+  // A later target can have replaced the file which won between these two
+  const used = collision.usedOwner ?? kept;
   const both =
     `Output path '${path}' is written by both '${existingOwner}' and '${incomingOwner}' ` +
     'with different content or write settings. ';
   if (!isMainFileCollision(collision)) {
+    const result = keepsExisting
+      ? 'The first output will be preserved.'
+      : 'The latter will overwrite the former.';
     return {
-      message:
-        both +
-        (keepsExisting
-          ? 'The first output will be preserved.'
-          : 'The latter will overwrite the former.'),
+      message: both + (used === kept ? result : `The file of '${used}' is used.`),
       suggestion: 'Configure distinct output paths for these formatters, or disable one of them.',
     };
   }
-  const [used, unused] = keepsExisting
-    ? [existingOwner, incomingOwner]
-    : [incomingOwner, existingOwner];
+  const unused =
+    used === kept
+      ? `the file of '${dropped}' is not written.`
+      : `the files of '${existingOwner}' and '${incomingOwner}' are not written.`;
+  const movable = [dropped, kept]
+    .filter((owner) => !FIXED_PATH_TARGETS.has(owner))
+    .map((owner) => `'${owner}'`)
+    .join(' or ');
   return {
-    message: `${both}The file of '${used}' is used, the file of '${unused}' is not written.`,
+    message: `${both}The file of '${used}' is used, ${unused}`,
     suggestion:
-      `Set \`output\` of '${unused}' or '${used}' in promptscript.yaml to another path, ` +
-      'or disable one of them.',
+      `Set \`output\` of ${movable} ` +
+      'in promptscript.yaml to another path, or disable one of them.',
+  };
+}
+
+/** What `PS4002` says about a file which is longer than a target reads. */
+export function describeOverlongOutput(output: OverlongOutput): {
+  message: string;
+  suggestion: string;
+} {
+  const { path, target, usedOwner, bytes, maxBytes } = output;
+  return {
+    message:
+      `'${target}' reads only the first ${maxBytes} bytes of '${path}'. ` +
+      `The file of '${usedOwner}' is used, and it has ${bytes} bytes.`,
+    suggestion:
+      target === usedOwner
+        ? 'Make the instructions shorter.'
+        : `Make the instructions shorter, or set \`output\` of '${target}' in promptscript.yaml ` +
+          'to another file which that tool reads.',
   };
 }
 
@@ -404,17 +460,26 @@ interface RankedFile {
   rank: SharedFileRank;
 }
 
+/**
+ * Two equal files stay the one of the first owner. It is a main file when one of the two is,
+ * with the better rank of the main files.
+ */
+function mergeIdentical(existing: RankedFile, incoming: RankedFile): RankedFile {
+  const file = mergeManagedMetadata(existing.file, incoming.file);
+  if (incoming.file.role !== 'primary') return { file, rank: existing.rank };
+  if (existing.file.role !== 'primary') {
+    return { file: { ...file, role: 'primary', resourceOf: undefined }, rank: incoming.rank };
+  }
+  return { file, rank: existing.rank < incoming.rank ? existing.rank : incoming.rank };
+}
+
 /** Decide between the file in use and a later one with the same path. */
 function settleCollision(
   existing: RankedFile,
   incoming: RankedFile
 ): { selected: RankedFile; resolution: OutputPlanCollision['resolution'] } {
-  const keepExisting: RankedFile = {
-    file: mergeManagedMetadata(existing.file, incoming.file),
-    rank: existing.rank,
-  };
   if (hasIdenticalWriteSemantics(existing.file, incoming.file)) {
-    return { selected: keepExisting, resolution: 'merge-identical' };
+    return { selected: mergeIdentical(existing, incoming), resolution: 'merge-identical' };
   }
   if (incoming.file.role !== 'primary') {
     return { selected: existing, resolution: 'preserve-existing' };
@@ -422,7 +487,8 @@ function settleCollision(
   // Cleanup ownership survives in both cases so stale files from the loser
   // remain eligible for managed cleanup.
   if (existing.file.role === 'primary' && incoming.rank > existing.rank) {
-    return { selected: keepExisting, resolution: 'preserve-existing' };
+    const file = mergeManagedMetadata(existing.file, incoming.file);
+    return { selected: { file, rank: existing.rank }, resolution: 'preserve-existing' };
   }
   return {
     selected: { file: mergeManagedMetadata(incoming.file, existing.file), rank: incoming.rank },
@@ -444,6 +510,20 @@ function findOmittedManagedDirectories(
     );
 }
 
+function findOverlongOutputs(
+  candidates: readonly OutputPlanCandidate[],
+  selected: ReadonlyMap<string, RankedFile>
+): OverlongOutput[] {
+  return candidates.flatMap(({ owner, output }) => {
+    const { maxBytes } = output;
+    const file = selected.get(normalizeOutputCollisionKey(output.path))?.file;
+    if (maxBytes === undefined || !file) return [];
+    const bytes = new TextEncoder().encode(file.content).length;
+    if (bytes <= maxBytes) return [];
+    return [{ path: file.path, target: owner, usedOwner: file.owner, bytes, maxBytes }];
+  });
+}
+
 /**
  * Build a deterministic output plan from formatter artifacts.
  *
@@ -457,7 +537,7 @@ export function createOutputPlan(candidates: readonly OutputPlanCandidate[]): Ou
   const collisions: OutputPlanCollision[] = [];
 
   for (const candidate of candidates) {
-    const rank = candidate.rank ?? DEFAULT_SHARED_FILE_RANK;
+    const rank = candidate.output.rank ?? candidate.rank ?? DEFAULT_SHARED_FILE_RANK;
     for (const file of flattenCandidate(candidate)) {
       const collisionKey = normalizeOutputCollisionKey(file.path);
       const existing = selected.get(collisionKey);
@@ -479,6 +559,11 @@ export function createOutputPlan(candidates: readonly OutputPlanCandidate[]): Ou
     }
   }
 
+  for (const collision of collisions) {
+    collision.usedOwner = selected.get(normalizeOutputCollisionKey(collision.path))?.file.owner;
+  }
+
+  const overlong = findOverlongOutputs(candidates, selected);
   const files = [...selected.values()].map(({ file }) => file).sort(comparePaths);
   const outputs = new Map<string, OutputPlanFile>();
   const owners = new Map<string, string>();
@@ -508,6 +593,7 @@ export function createOutputPlan(candidates: readonly OutputPlanCandidate[]): Ou
     outputs,
     owners,
     collisions,
+    ...(overlong.length > 0 ? { overlong } : {}),
     managedPaths,
     resources: files.filter((file) => file.role === 'resource'),
     injected: files.filter((file) => file.role === 'injected'),

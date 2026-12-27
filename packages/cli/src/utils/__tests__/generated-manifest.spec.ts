@@ -94,6 +94,25 @@ describe('generated files manifest', () => {
     expect(await keys(root)).toEqual(['skill/a.md']);
   });
 
+  it('removes no file which another build lists under a name in another case', async () => {
+    const sha256 = hashContent('a');
+    const manifest: GeneratedManifest = {
+      version: 1,
+      files: { 'Skill/a.md': { sha256, build: 'docs' }, 'skill/a.md': { sha256 } },
+    };
+    const stale = async (root: string): Promise<string[]> =>
+      (await findStaleManifestFiles(manifest, new Set(), root, { build: 'docs' })).unchanged;
+
+    // Where case counts, a hard link makes the two paths one file
+    const root = await outputRoot({ 'Skill/a.md': 'a' });
+    if (!existsSync(join(root, 'skill/a.md'))) {
+      expect(await stale(root)).toEqual(['Skill/a.md']);
+      await mkdir(join(root, 'skill'));
+      await link(join(root, 'Skill/a.md'), join(root, 'skill/a.md'));
+    }
+    expect(await stale(root)).toEqual([]);
+  });
+
   it('owns a file only while its content matches the hash', () => {
     const manifest: GeneratedManifest = {
       version: 1,

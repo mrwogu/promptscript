@@ -71,6 +71,15 @@ describe('targets which share AGENTS.md', () => {
     expect(existsSync('AGENTS.md')).toBe(false);
   });
 
+  it('names the used file with --strict and three targets', async () => {
+    await createProject(['codex', '{ antigravity: { version: agents-md } }', 'factory']);
+
+    expect(await compile({ strict: true })).toBe(1);
+
+    expect(printed('error')).toContain("The file of 'factory' is used");
+    expect(printed('error')).not.toContain("The file of 'antigravity' is used");
+  });
+
   it('has no conflict when one target writes to another path', async () => {
     await createProject(['codex', '{ factory: { output: FACTORY.md } }']);
 
@@ -162,9 +171,29 @@ describe('the skill file of gemini', () => {
 
     expect(await compile()).toBeUndefined();
 
-    expect(await readdir(folder)).toContain('SKILL.md');
+    // Where case counts, the old file goes only when the manifest lists it
+    const isOldGone = hasManifest || !existsSync(`${folder}/skill.md`);
+    if (isOldGone) expect(await readdir(folder)).toEqual(['SKILL.md']);
     expect(await read(`${folder}/SKILL.md`)).toContain('Do it.');
     await expectSettled();
+  });
+
+  it('stays when another build which wrote the old name no longer has the skill', async () => {
+    await createOldSkill();
+    const config = await read('promptscript.yaml');
+    const builds = 'builds:\n  docs:\n    entry: .promptscript/docs.prs\n    targets: [gemini]\n';
+    await write('promptscript.yaml', `${config}${builds}`);
+    await write('.promptscript/docs.prs', '@meta { id: "d" syntax: "1.6.0" }\n');
+    const manifest = JSON.parse(await read(MANIFEST)) as { files: Record<string, object> };
+    const entry = manifest.files[`${folder}/SKILL.md`];
+    manifest.files = { [`${folder}/skill.md`]: { ...entry, build: 'docs' } };
+    await write(MANIFEST, JSON.stringify(manifest));
+
+    expect(await compile()).toBeUndefined();
+    await rm('.promptscript/skills', { recursive: true });
+    expect(await compile({ build: 'docs' })).toBeUndefined();
+
+    expect(await read(`${folder}/SKILL.md`)).toContain('Do it.');
   });
 
   it('keeps the old name in a dry run', async () => {

@@ -1,5 +1,5 @@
 ---
-# promptscript-generated: 2026-12-27T04:37:15.648Z | source: .promptscript/project.prs | target: factory
+# promptscript-generated: 2026-12-27T18:33:50.901Z | source: .promptscript/project.prs | target: factory
 name: promptscript
 description: >-
   PromptScript language expert for reading, writing, modifying, and
@@ -1327,8 +1327,8 @@ reconciled in one output plan before anything is written. Identical content merg
 AGENTS.md targets write the same file. Differing content reports `PS4001`: `factory` and `grok` win
 over the shared file in any order, between equal ones the last target wins, and a resource or the
 auto-injected PromptScript skill keeps the file already planned. Set `output` of one target to keep
-both files. `--strict` fails when two main files differ. Paths are compared
-case-insensitively and NFC-normalized on every platform.
+both files, but not of `grok`: it always writes `AGENTS.md`, so move the other one. `--strict` fails
+when two main files differ. Paths are compared case-insensitively and NFC-normalized on every platform.
 
 ### Formatter Documentation
 

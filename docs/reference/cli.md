@@ -410,11 +410,15 @@ two targets that resolve to the same path are reconciled once instead of racing 
 
 - Identical content and write settings are merged silently and reported only under `--debug`.
 - Differing content reports `PS4001`, which names both targets and the file. Set `output` of one of
-  them to another path to keep both files.
+  them to another path to keep both files. `grok` always writes `AGENTS.md`, so next to it set `output`
+  of the other target.
 - Between the main files of two targets, a file with the whole content in a layout of its own wins
   (`factory`, `grok`, and `antigravity` with `version: agents-md`). Then comes the file which most
   targets share, and last a file with less content (`hermes`, and `cursor` with
   `version: agents-md`). Between two of the same kind the last one in `targets` wins.
+- Codex reads only the first 32 KiB of its file. `codex` cuts a longer one there, so next to another
+  target the whole file of that one is used, and `PS4002` says that Codex does not read all of it.
+  Make the text shorter, or set `output` of `codex` to `AGENTS.override.md`, which Codex reads first.
 - A main file replaces an additional file, such as the `AGENTS.md` of `github`. An additional file or
   the auto-injected PromptScript skill preserves the file that is already planned, so a hand-written
   skill always wins over the bundled one.

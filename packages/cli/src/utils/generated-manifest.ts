@@ -774,10 +774,15 @@ export async function findStaleManifestFiles(
   const config = scope.project === undefined ? undefined : foldCase(scope.project);
   const isSource = (path: string): boolean =>
     path === config || ownFolded.some((directory) => path.startsWith(directory));
-  const candidates = Object.entries(manifest.files)
-    .filter(([path, entry]) => !plannedPaths.has(normalizePath(path)) && isInScope(entry, scope))
-    .filter(([path]) => !isSource(foldCase(normalizePath(path))))
-    .sort(([a], [b]) => compareCodeUnits(a, b));
+  const isOld = ([path, entry]: [string, GeneratedManifestEntry]): boolean =>
+    !plannedPaths.has(normalizePath(path)) && isInScope(entry, scope);
+  const listed = Object.entries(manifest.files).filter(
+    (item) => isOld(item) && !isSource(foldCase(normalizePath(item[0])))
+  );
+  const inUse = Object.entries(manifest.files).filter((item) => !isOld(item));
+  const candidates = (
+    await withoutUsedFiles(listed, [...plannedPaths, ...inUse.map(([path]) => path)], outputRoot)
+  ).sort(([a], [b]) => compareCodeUnits(a, b));
   // A CRLF checkout of config.toml is not an edit, the cleanup removes it
   const hashes = await Promise.all(
     candidates.map(([path, entry]) =>
@@ -795,6 +800,27 @@ export async function findStaleManifestFiles(
     : [];
   if (orphaned.length > 0) stale.orphaned = orphaned;
   return stale;
+}
+
+/**
+ * Leave out the entries whose file is there under a used path in another case. Another build
+ * can have written the new name, and on a disk which ignores case both names are one file.
+ */
+async function withoutUsedFiles(
+  entries: readonly [string, GeneratedManifestEntry][],
+  usedPaths: readonly string[],
+  outputRoot: string
+): Promise<[string, GeneratedManifestEntry][]> {
+  const used = new Map(usedPaths.map((path) => [foldCase(path), path]));
+  const isUsed = await Promise.all(
+    entries.map(([path]) => {
+      const other = used.get(foldCase(path));
+      return (
+        other !== undefined && isSameFile(resolve(outputRoot, path), resolve(outputRoot, other))
+      );
+    })
+  );
+  return entries.filter((_, index) => !isUsed[index]);
 }
 
 /**

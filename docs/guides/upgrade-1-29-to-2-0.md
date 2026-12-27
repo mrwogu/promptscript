@@ -591,14 +591,16 @@ These targets wrote their instructions into a file which the tool does not read.
 | `kode`         | `.kode/rules/project.md`      | `AGENTS.md` |
 
 The tools never read the old files. `prs compile` removes them only when you had
-`output.manifest: true` in 1.29 and did not edit them. Otherwise delete them by hand. Leave out a file
-which you wrote yourself, a generated one has a PromptScript marker:
+`output.manifest: true` in 1.29 and did not edit them. Otherwise delete them by hand, but look into
+each file first. Without a PromptScript marker you wrote it yourself. With a marker it can still have
+your own edits, the marker stays when you change the text. `git log -p` shows them:
 
 ```bash
-rm -f OPENCODE.md INSTRUCTIONS.md .pi/rules/project.md .vibe/rules/project.md \
-  .openhands/rules/project.md .mux/rules/project.md .neovate/rules/project.md \
-  .pochi/rules/project.md .kode/rules/project.md
+git status --short OPENCODE.md
+git log -p -- OPENCODE.md
 ```
+
+Move what is yours into a `.prs` file, and then delete the old file.
 
 When you have an `AGENTS.md` which you wrote yourself, `prs compile` asks before it overwrites it. In
 a non-interactive run, such as CI, it stops with
@@ -620,8 +622,10 @@ The `openclaw` target wrote skills to `.openclaw/skills` of the project. OpenCla
 `.agents/skills` of its workspace, so it did not find them. Now they go to `.agents/skills`, a folder
 which other targets, such as `codex`, use too.
 
-Delete `.openclaw/skills` by hand, unless you had `output.manifest: true` in 1.29. For another folder
-set `skillBaseDir` of the target.
+With `output.manifest: true` in 1.29 `prs compile` removes the old files which you did not edit.
+Otherwise delete them by hand. Look into `.openclaw/skills` first: the folder can have skills which
+you wrote yourself, own files next to a generated `SKILL.md`, and edits in it. Keep these. For another
+folder set `skillBaseDir` of the target.
 
 ## Gemini Skills Are `SKILL.md`
 
@@ -636,7 +640,9 @@ repository. Rename each file for Git too:
 git mv .gemini/skills/review/skill.md .gemini/skills/review/SKILL.md
 ```
 
-On Linux delete the old `skill.md` by hand, unless you had `output.manifest: true` in 1.29.
+On Linux both files are there then. With `output.manifest: true` in 1.29 `prs compile` removes a
+`skill.md` which you did not edit. Otherwise compare the two files, move your own edits into the source
+of the skill, and then delete `skill.md`.
 
 ## Shared `AGENTS.md` With a Fixed Winner
 
@@ -654,7 +660,13 @@ target in the config won. Now the order does not matter:
 
 So with `factory` before `codex` you get the file of `factory` now. Only between two targets of the
 same line the last one wins. `PS4001` names both targets, and `prs compile --strict` stops. This is new for `factory` or `grok` together with one of the nine targets.
-To have both files, set `output` of one target.
+To have both files, set `output` of one target. `grok` always writes `AGENTS.md`, so next to it set
+`output` of the other target.
+
+Codex reads only the first 32 KiB of `AGENTS.md`. `prs compile` still cuts the file of `codex` there.
+Next to another target of the shared file the whole text is used now, in any order, and `PS4002` says
+that Codex does not read all of it. Make the text shorter, or set `output` of `codex` to
+`AGENTS.override.md`, which Codex reads first.
 
 ## More Files Carry a Marker
 
