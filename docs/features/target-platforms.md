@@ -39,6 +39,17 @@ Targets using the shared AGENTS.md instruction contract:
 - MiMo Code
 - Deep Agents
 - ForgeCode
+- Amp
+- Crush
+- Kode
+- Mistral Vibe
+- Mux
+- OpenHands
+- Pi
+- Neovate
+- Pochi
+- OpenClaw
+- GitLab Duo
 - Hermes Agent
 
 ### Markdown Instruction Targets
@@ -52,36 +63,25 @@ Targets using platform-specific instruction paths with shared rendering:
 - Augment
 - Goose
 - Kilo Code
-- Amp
 - Trae
 - Junie
 - Kiro CLI
 - Cortex Code
-- Crush
 - Command Code
-- Kode
 - MCPJam
-- Mistral Vibe
-- Mux
-- OpenHands
-- Pi
 - Qoder
 - Qwen Code
 - Zencoder
-- Neovate
-- Pochi
 - AdaL
 - iFlow CLI
-- OpenClaw
 - CodeBuddy
-- GitLab Duo
 
 ### Targets With the Same AGENTS.md
 
 These 23 targets write the same `AGENTS.md`, so you can combine them without a conflict: the
-AGENTS.md targets above without Hermes Agent, and Codex, OpenCode, Amp, Crush, GitLab Duo, Kode,
-Mistral Vibe, Mux, Neovate, OpenClaw, OpenHands, Pi and Pochi. An option which changes the file of one
-target, such as `convention` or `agentsFrontmatter` of `codex`, makes it different, and `PS4001` comes.
+AGENTS.md targets above without Hermes Agent, and Codex and OpenCode. An option which changes the
+file of one target, such as `convention` or `agentsFrontmatter` of `codex`, makes it different, and
+`PS4001` comes.
 
 Factory AI, Grok Build, Hermes Agent, and Cursor and Antigravity with `version: agents-md` have a
 layout of their own. When you combine one of them with another target, one file is used and `PS4001`

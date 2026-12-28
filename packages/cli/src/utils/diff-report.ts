@@ -15,6 +15,7 @@ import {
   isPromptScriptOwnedHookOutput,
   migrateCodexConfig,
   mergePromptScriptHookOutput,
+  replacesHookOutput,
   removeObsoleteCodexContent,
   removePromptScriptOwnedHooks,
 } from './managed-output-cleanup.js';
@@ -129,6 +130,8 @@ export interface BuildCompilationDiffOptions {
   header?: string;
   /** Compile replaces files of the user, as `output.overwrite` says */
   overwrite?: boolean;
+  /** Settings files which another build of the config can write too */
+  sharedSettings?: ReadonlySet<string>;
 }
 
 interface MarkerMetadata {
@@ -279,7 +282,8 @@ export function getPlannedContent(
   output: FormatterOutput,
   existingContent: string | undefined,
   header?: string,
-  overwrite = false
+  overwrite = false,
+  isShared = false
 ): { content: string; safelyWritable: boolean } {
   if (existingContent === undefined) {
     return { content: output.content, safelyWritable: true };
@@ -289,12 +293,13 @@ export function getPlannedContent(
   const migratedCodexContent = overwrite
     ? undefined
     : migrateCodexConfig(output.path, existingContent, output.content);
-  const mergedHookContent = existingHookOutputOwned
+  const mergedHookContent = replacesHookOutput(output, existingContent, isShared)
     ? undefined
     : (mergePromptScriptHookOutput(
         output.path,
         withoutInjectedHeader(output.path, existingContent, header),
-        output.content
+        output.content,
+        isShared
       ) ?? migratedCodexContent);
 
   return {
@@ -535,7 +540,13 @@ export async function buildCompilationDiff(
         });
       }
 
-      const planned = getPlannedContent(output, existingContent, options.header, options.overwrite);
+      const planned = getPlannedContent(
+        output,
+        existingContent,
+        options.header,
+        options.overwrite,
+        options.sharedSettings?.has(output.path)
+      );
       const modeChanged = isExecutableBitDrift(output.mode, outputPath);
       const contentMatches =
         existingContent !== undefined &&

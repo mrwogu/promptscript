@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
 import { rename, rm, symlink } from 'node:fs/promises';
+import { join } from 'node:path';
 import { diffCommand } from '../commands/diff.js';
 import { compile, enterDirectory, read, useCompileHooks, write } from './skill-compile-harness.js';
 
@@ -189,7 +190,7 @@ describe('files of a config or build which is gone', () => {
 
     expect(await read(file)).toBe(edited);
     expect(await read(skill)).toContain('mine');
-    expect(printed()).toContain(`${file}: it was edited after PromptScript wrote it`);
+    expect(printed()).toContain(`${join(file)}: it was edited after PromptScript wrote it`);
   });
 
   it('leave the manifest when they were deleted by hand', async () => {

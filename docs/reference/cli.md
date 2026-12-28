@@ -437,8 +437,9 @@ two targets that resolve to the same path are reconciled once instead of racing 
   `version: agents-md`). Between two of the same kind the last one in `targets` wins.
 - Codex reads only the first 32 KiB of its file. With `version: multifile` and `full` the `codex` target
   cuts a longer one there, with `simple` it does not. Next to another target the whole file of that one
-  is used, and `PS4002` says that Codex does not read all of it. Make the text shorter. Another `output`
-  of `codex` only ends the collision, Codex does not read the rest there either.
+  is used, and `PS4002` says that Codex does not read all of it. It can come with `codex` alone too.
+  Make the text shorter. Another `output` of `codex` only ends the collision, Codex does not read the
+  rest there either.
 - A main file replaces an additional file, such as the short `AGENTS.md` of `github` with
   `version: full`. `PS4001` names both. Copilot loses nothing there, its text is also in
   `.github/copilot-instructions.md`. An additional file or the auto-injected PromptScript skill
@@ -968,8 +969,9 @@ executable bit.
 `unsupported` entries do not count, because a compile does not clear them. The text output then lists
 each file as `kind: path`. For `user-owned` files the command also says on stderr that `prs compile`
 keeps them and names `--force`, also with `--format json`. The JSON document is the same as without
-`--check`, only the exit code differs. `prs diff --check` does not name a stale file which you edited
-and compile keeps, `prs compile --check` does.
+`--check`, only the exit code differs. A stale file which you edited and compile keeps is not a change
+of a compile, so it is not in the report. The command names it as `stale, edited: path` on stderr and
+exits 1, as `prs compile --check` does. Delete the file or move it to another place.
 
 `prs diff` and `prs compile` share one comparison rule: with `output.markers: timestamp` only
 the time in the header marker is ignored, and skill resource files and the `static` and `none`

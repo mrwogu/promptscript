@@ -909,11 +909,26 @@ An existing `.claude/settings.json` keeps your own entries. The
 `permissions.allow`, `ask`, `deny` and `additionalDirectories` lists are joined:
 your rules come first, then the new ones from the config, each once. A rule which
 you remove from the config stays in the file, because PromptScript cannot tell it
-from a rule you wrote. Delete it from the file yourself. Each of these lists must
-be a list of strings, or the compile stops and writes no file. The same holds for
+from a rule you wrote. Delete it from the file yourself. When the config has
+`permissions`, `prs compile` names the `allow` rules which are only in the file.
+Each of these lists must be a list of strings, or the compile stops and writes no
+file. The same holds for
 a `hooks` value which is not an object. It holds for an `env` or `enabledPlugins` value which
 is not an object when the config sets this key, and for a hook event which is not a list when
 the config has a hook for it. `null` counts as absent.
+
+The hooks which PromptScript wrote into a settings file (their command ends with
+`# promptscript-generated:<name>`) go when you remove them from `@hooks`. Your own hooks
+stay. Compile names the hooks which it takes out of a file: `Removed hooks from <file>: <names>`.
+
+When another build of the config, or its top-level `targets`, can write the same settings file, the
+hooks in it can be from there. So a build with `settings` and without `@hooks` keeps them. Remove
+an old one by hand when no build has it any more. Two cases still lose the hooks of the other
+build: a build which has other `@hooks` replaces them, and a build which writes no settings file
+at all removes them.
+
+Compile does not see a second config file, or another project, which writes the same settings file.
+Its hooks go too then. Use one config with `builds`, or give each config its own folder.
 
 **Codex Native Output:**
 
@@ -1364,7 +1379,8 @@ needs `--force`.
 - **A compile which fails.** The files which it wrote before the error are recorded. When the manifest
   itself could not be written, the next compile can refuse a JSON file which you did not edit.
 - **A manifest without the right to read or write it.** Compile stops before it changes a file, also
-  with `--force`. Fix the permissions.
+  with `--force`. Fix the permissions. With `--all-builds` and several output directories, the
+  other builds are still compiled.
 - **A newer PromptScript.** Compile stops at a manifest of a newer format. Update PromptScript.
 - **A formatter.** `prs compile` keeps a manifest whose layout changed. Add it to
   `.prettierignore` to keep one line per file.
@@ -1381,7 +1397,7 @@ The manifest also tells the bundled `promptscript` skill apart from a skill of
 your own. A target such as `codex` writes it into the universal directory, and
 without a marker only the manifest shows that the file is a generated copy.
 The manifest can list that copy under the target name instead, for example after
-a second compile with PromptScript 1.29.1 or older, after a compile with
+a second compile with PromptScript 1.30.0 or older, after a compile with
 `--resources skills`, or when the manifest was deleted. Such a copy counts as
 your own skill. If the bundled skill stays on the old text, delete the
 `promptscript` directory in the universal skills directory (by default

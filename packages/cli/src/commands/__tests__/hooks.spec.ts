@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 /* ------------------------------------------------------------------ */
@@ -106,7 +107,7 @@ describe('hooksCommand', () => {
 
       // Should have written .claude/settings.json
       expect(mockWriteFile).toHaveBeenCalledWith(
-        expect.stringContaining('.claude/settings.json'),
+        expect.stringContaining(join('.claude', 'settings.json')),
         expect.any(String),
         'utf-8'
       );
@@ -119,7 +120,7 @@ describe('hooksCommand', () => {
 
       expect(mockMkdir).toHaveBeenCalled();
       expect(mockWriteFile).toHaveBeenCalledWith(
-        expect.stringContaining('.cursor/hooks.json'),
+        expect.stringContaining(join('.cursor', 'hooks.json')),
         expect.any(String),
         'utf-8'
       );
@@ -188,7 +189,7 @@ describe('hooksCommand', () => {
 
       expect(mockMkdir).toHaveBeenCalled();
       expect(mockWriteFile).toHaveBeenCalledWith(
-        expect.stringContaining('.claude/settings.json'),
+        expect.stringContaining(join('.claude', 'settings.json')),
         expect.any(String),
         'utf-8'
       );
@@ -243,7 +244,7 @@ describe('hooksCommand', () => {
 
     it('migrates legacy Factory hooks before installing canonical hooks', async () => {
       const files = new Map<string, string>();
-      const legacyPath = `${process.cwd()}/.factory/settings.json`;
+      const legacyPath = join(process.cwd(), '.factory', 'settings.json');
       files.set(
         legacyPath,
         JSON.stringify({
@@ -272,10 +273,9 @@ describe('hooksCommand', () => {
 
       await hooksCommand('install', 'factory', {});
 
-      const canonical = JSON.parse(files.get(`${process.cwd()}/.factory/hooks.json`)!) as Record<
-        string,
-        unknown[]
-      >;
+      const canonical = JSON.parse(
+        files.get(join(process.cwd(), '.factory', 'hooks.json'))!
+      ) as Record<string, unknown[]>;
       expect(canonical['PreToolUse']).toHaveLength(2);
       expect(canonical).not.toHaveProperty('hooks');
       expect(JSON.parse(files.get(legacyPath)!)).toEqual({
@@ -284,7 +284,7 @@ describe('hooksCommand', () => {
     });
 
     it('ignores legacy Factory settings without a hooks section', async () => {
-      const legacyPath = `${process.cwd()}/.factory/settings.json`;
+      const legacyPath = join(process.cwd(), '.factory', 'settings.json');
       mockExistsSync.mockImplementation((p: string) => p === legacyPath);
       mockReadFile.mockResolvedValue(JSON.stringify({ permissions: { allow: ['Bash'] } }));
 
@@ -292,14 +292,14 @@ describe('hooksCommand', () => {
 
       expect(mockConsole.error).not.toHaveBeenCalled();
       expect(mockWriteFile).toHaveBeenCalledWith(
-        expect.stringContaining('.factory/hooks.json'),
+        expect.stringContaining(join('.factory', 'hooks.json')),
         expect.any(String),
         'utf-8'
       );
     });
 
     it('refuses ambiguous legacy Factory hooks during installation', async () => {
-      const legacyPath = `${process.cwd()}/.factory/settings.json`;
+      const legacyPath = join(process.cwd(), '.factory', 'settings.json');
       mockExistsSync.mockImplementation((p: string) => p === legacyPath);
       mockReadFile.mockResolvedValue(
         JSON.stringify({
@@ -319,7 +319,7 @@ describe('hooksCommand', () => {
 
     it('migrates legacy Factory hooks before uninstalling them', async () => {
       const files = new Map<string, string>();
-      const legacyPath = `${process.cwd()}/.factory/settings.json`;
+      const legacyPath = join(process.cwd(), '.factory', 'settings.json');
       files.set(
         legacyPath,
         JSON.stringify({
@@ -348,7 +348,7 @@ describe('hooksCommand', () => {
       await hooksCommand('uninstall', 'factory', {});
 
       expect(JSON.parse(files.get(legacyPath)!)).toEqual({});
-      expect(files.has(`${process.cwd()}/.factory/hooks.json`)).toBe(true);
+      expect(files.has(join(process.cwd(), '.factory', 'hooks.json'))).toBe(true);
     });
 
     it('errors when no tools detected and no tool specified', async () => {

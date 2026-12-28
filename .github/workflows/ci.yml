@@ -1025,6 +1025,66 @@ jobs:
           test -f .github/copilot-instructions.md
           echo "Docker smoke test passed"
 
+  # The parts which depend on the system: files in use, long paths, path separators
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      # The fixtures need LF. The specs run with the Git settings of the runner again.
+      - name: Check out with LF
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The default folder has a short name with ~1, and the specs compare whole paths
+      - name: Restore the Git settings and set the temporary folder
+        run: |
+          git config --global --unset core.autocrlf
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          version: 10
+
+      - name: Use Node.js 22.x
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22.x
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Test the registry cache
+        working-directory: packages/resolver
+        run: >-
+          pnpm exec vitest run
+          checkout-lock checkout-swap checkout-race registry-update registry-cached-files
+          git-cache-manager git-registry
+
+      - name: Test the generated files
+        if: ${{ !cancelled() }}
+        working-directory: packages/cli
+        run: >-
+          pnpm exec vitest run
+          registry-resolver manifest-race manifest-shared generated-manifest manifest-lock
+          write-file-atomic diagnostics-page commands/__tests__/hooks.spec
+
+      - name: Test the vendor folder
+        if: ${{ !cancelled() }}
+        working-directory: packages/cli
+        run: pnpm exec vitest run vendor-after-clone vendored-skill-files
+
+      - name: Run the CLI with a real repository
+        if: ${{ !cancelled() }}
+        run: node scripts/cli-smoke.mjs
+
   # SonarCloud posts its own gate check, but the default quality gate treats
   # new code smells (e.g. S8786 regex findings) as non-blocking. This job
   # enforces the stricter project policy: the PR must carry zero open
