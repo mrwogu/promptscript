@@ -126,7 +126,7 @@ describe('a skill with an appended text', () => {
     await compile();
 
     const printed = [...warn.mock.calls, ...log.mock.calls].join('\n');
-    const warned = [...printed.matchAll(/differs from (\S+SKILL\.md)/g)].map((match) => match[1]);
+    const warned = [...printed.matchAll(/differs from (.+?SKILL\.md)/g)].map((match) => match[1]);
     const used = `${process.cwd()}/${projects.at(-1)}${LOCAL}`;
     expect(warned).toEqual([expect.stringContaining(used)]);
   });

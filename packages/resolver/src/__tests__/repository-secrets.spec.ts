@@ -208,12 +208,11 @@ describe('an error about an address which Git cannot reach', () => {
 });
 
 describe('an error of Git which names the address in another form', () => {
-  const home = process.env['HOME'];
   let folder = '';
 
   beforeEach(async () => {
     folder = await mkdtemp(join(tmpdir(), 'prs-rewritten-'));
-    process.env['HOME'] = folder;
+    vi.stubEnv('GIT_CONFIG_GLOBAL', join(folder, '.gitconfig'));
     // Nothing listens on this port, so Git fails at once and repeats the rewritten address.
     await writeFile(
       join(folder, '.gitconfig'),
@@ -222,7 +221,7 @@ describe('an error of Git which names the address in another form', () => {
   });
 
   afterEach(async () => {
-    process.env['HOME'] = home;
+    vi.unstubAllEnvs();
     await rm(folder, { recursive: true, force: true });
   });
 
