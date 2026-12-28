@@ -905,11 +905,79 @@ describe('skills declared in .prs and found in .promptscript/skills', () => {
       await writeImport(`${ours}\nuser-invocable: false\ndisable-model-invocation: true`);
       await writeSkill('review', ours);
 
-      const { errors } = await resolveProject({ 'project.prs': META('project') + use });
+      const { errors, skills } = await resolveProject({ 'project.prs': META('project') + use });
 
       expect(errors).toEqual([]);
+      expect(skills['review']?.['__rawFrontmatter']).toBe(ours);
       expect(warnings).toEqual([
         expect.stringContaining('does not have its user-invocable, disable-model-invocation. Add'),
+      ]);
+    });
+
+    it('should warn for dropped explicit false flags and silence them when restored in .prs', async () => {
+      await writeImport(
+        [
+          ours,
+          'user-invocable: false',
+          'disable-model-invocation: false',
+          'custom-flag: false',
+        ].join('\n')
+      );
+      await writeSkill('review', ours);
+
+      const { errors } = await resolveProject({
+        'project.prs':
+          META('project') +
+          use +
+          '@skills { review: { userInvocable: false disableModelInvocation: false } }\n',
+      });
+
+      expect(errors).toEqual([]);
+      expect(warnings).toEqual([expect.stringContaining('does not have its custom-flag. Add')]);
+    });
+
+    it('should account for metadata restored in .prs and ignore empty metadata mappings', async () => {
+      await writeImport(`${ours}\nmetadata: { owner: platform, team: core }`);
+      await writeSkill('review', ours);
+
+      const { errors } = await resolveProject({
+        'project.prs':
+          META('project') + use + '@skills { review: { metadata: { owner: "app" } } }\n',
+      });
+
+      expect(errors).toEqual([]);
+      expect(warnings).toEqual([expect.stringContaining('does not have its metadata (team). Add')]);
+
+      warnings.length = 0;
+      await writeImport(`${ours}\nmetadata: {}`);
+      const emptyResult = await resolveProject({ 'project.prs': META('project') + use });
+      expect(emptyResult.errors).toEqual([]);
+      expect(warnings).toEqual([]);
+    });
+
+    it('should skip intentionally removed tools and recognize string allowedTools in .prs', async () => {
+      await writeImport(`${ours}\nlicense: MIT\nallowed-tools: [Read, Grep, Edit]`);
+      await writeSkill('review', ours);
+
+      const removedResult = await resolveProject({
+        'project.prs':
+          META('project') + use + '@extend skills.review { allowedTools: ["!Grep"] }\n',
+      });
+
+      expect(removedResult.errors).toEqual([]);
+      expect(warnings).toEqual([
+        expect.stringContaining('does not have its license, allowed-tools (Read, Edit). Add'),
+      ]);
+
+      warnings.length = 0;
+      const stringResult = await resolveProject({
+        'project.prs':
+          META('project') + use + '@skills { review: { allowedTools: "Read, Edit" } }\n',
+      });
+
+      expect(stringResult.errors).toEqual([]);
+      expect(warnings).toEqual([
+        expect.stringContaining('does not have its license, allowed-tools (Grep). Add'),
       ]);
     });
 
