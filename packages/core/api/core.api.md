@@ -5762,6 +5762,9 @@ export function withoutSeals(ast: Program): Program;
 export function withUniqueEntries(ext: ExtendBlock): ExtendBlock;
 
 // @public
+export function wrapResolveError(error: unknown, message: string, location?: SourceLocation): ResolveError;
+
+// @public
 export const XML_CONVENTION: OutputConvention;
 
 ```

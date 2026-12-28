@@ -18,6 +18,7 @@ fixes until you update them.
 | [Some lockfiles need `prs lock` once](#some-lockfiles-need-prs-lock-once)                       | your project has its own `@skills` block and imports a registry skill with `references`, or replaces the body of an imported skill with parameters                                                                                                |
 | [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory)   | you keep skills, commands or agents in `.agents` or in your `universalDir`                                                                                                                                                                        |
 | [Reference files of skills are scanned](#reference-files-of-skills-are-scanned)                 | a skill has files in `references/`, or other `.md`, `.mdx` or `.txt` files next to its `SKILL.md`                                                                                                                                                 |
+| [Resolver errors have their own code](#resolver-errors-have-their-own-code)                     | a script looks for `PS2000` in the output of `prs`                                                                                                                                                                                                |
 | [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)           | an `@extend` writes fields into a value which can only be text, such as `content` of a skill                                                                                                                                                      |
 | [Codex MCP servers move to `.codex/config.toml`](#codex-mcp-servers-move-to-codexconfigtoml)    | you have the `codex` target and `@mcpServers`, or a `.codex/config.toml` which you wrote or edited                                                                                                                                                |
 | [MCP server configs are checked more strictly](#mcp-server-configs-are-checked-more-strictly)   | an agent has its own MCP config, or a server has `args`, `env` or `timeoutMs`                                                                                                                                                                     |
@@ -121,6 +122,12 @@ is an error there, as it was in the `SKILL.md`. Skills which you import are chec
 Rephrase the text when it is yours. When a text only writes about such phrases, use `allowedPatterns`,
 or `excludes` for an imported skill, see
 [Suppressing false positives](security.md#suppressing-false-positives-on-imported-content).
+
+## Resolver Errors Have Their Own Code
+
+A script which looks for `PS2000` now gets the exact code: `PS1003` when an imported file has an
+import with a version behind a `/`, `PS2001` for a missing file, `PS2004` to `PS2006` for a Git
+registry, and `PS2010` to `PS2013` for the parameters of a template. A syntax error is still `PS2000`.
 
 ## Fields in a Text-Only Value Are an Error
 

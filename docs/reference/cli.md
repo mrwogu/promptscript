@@ -656,10 +656,14 @@ with the counts. With `--strict`, a warning sets `success` to `false`, and it st
 Warnings of the resolver are strings in `resolverWarnings`. The field is absent when there are none,
 and they are not in `warningCount`.
 An error has a `code` when it is a PromptScript error (`PS` and three or four digits). The code is
-absent when the run stops before the compile with another error, such as a missing entry file or a
-registry clone failure. A parse error carries the resolve code `PS2000`, and the parser code, such
-as `PS1000`, is in the optional `cause` field of the error. `cause` is absent on errors that do not
-wrap another PromptScript error. A location has `file`, `line`, `column` and, on some warnings,
+absent when the run stops before the compile with another error, such as a missing entry file.
+An error of the resolver says what went wrong: `PS1003` for an import with its version behind a `/`,
+`PS2001` for a missing file, `PS2004` when a repository cannot be cloned, `PS2005` for a failed login,
+`PS2006` for an unknown version, and `PS2010` to `PS2013` for the parameters of a template. An error
+that wraps another PromptScript error keeps its code, and the optional `cause` field has that code
+too. A parse error is different: it carries the resolve code `PS2000`, and `cause` has the parser
+code, such as `PS1000`. `cause` is absent on errors that do not wrap another PromptScript error.
+A location has `file`, `line`, `column` and, on some warnings,
 `offset`. A parse error without a position reports `-1` for `line` and `column`. Paths are as the
 compiler reports them, usually absolute. With several files, `errors` and `warnings` hold the
 results of all of them in file order.
