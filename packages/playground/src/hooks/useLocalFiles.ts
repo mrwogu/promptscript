@@ -10,13 +10,15 @@ import {
 import { LocalFileProvider, type ProjectConfig } from '../providers/local-file-provider';
 import { FileChangeError } from '../providers/file-provider';
 import { ONLY_IN_BROWSER, reportFailure } from '../utils/save-error';
-import { keepUnsaved, setKeptProject } from '../utils/unsaved-copy';
+import { computerOf } from '../utils/server-address';
+import { keepUnsaved, setKeptOrigin } from '../utils/unsaved-copy';
 import {
   askAbout,
   canAsk,
   checkSeen,
   dropKept,
   hasSeen,
+  isChanged,
   isShown,
   leave,
   nameOnPage,
@@ -141,10 +143,15 @@ async function loadProject(
     console.error('Failed to load files from server:', err);
     // Without an answer the connection fails as a whole, and the work of the user stays
     const answered = !(err instanceof FileChangeError && err.reason === 'unreachable');
-    if (!isCurrent() || !answered) return;
+    if (!isCurrent()) return;
     // Whatever was on the screen is not the project
-    show([]);
-    reportFailure('the project', 'load', err, 'No file is shown.');
+    if (answered) show([]);
+    reportFailure(
+      'the project',
+      'load',
+      err,
+      answered ? 'No file is shown.' : 'Nothing is loaded.'
+    );
   } finally {
     if (isCurrent()) setLoading(false);
   }
@@ -193,7 +200,14 @@ async function writeTo(
   content: string
 ): Promise<void> {
   checkSeen(provider, file, name, disk, content);
-  await provider.writeFile(name, content);
+  try {
+    // A create cannot replace a file which appeared since the read
+    if (disk === null) await provider.createFile(name, content);
+    else await provider.writeFile(name, content);
+  } catch (err) {
+    if (!isChanged(err)) throw err;
+    throw new UnseenVersion(await readDisk(provider, name));
+  }
   setPlace(provider, file, name, content);
 }
 
@@ -275,10 +289,13 @@ export function useLocalFiles(
     const other = usePlaygroundStore.getState().server !== serverHost;
     setCurrent(provider);
     // Disk versions are still known after a lost connection. Unsaved text is compared
-    // with the disk then, also when the server has a new address
+    // with the disk then, also when the server has a new port
     const state = usePlaygroundStore.getState();
     const unsaved = state.files.some((f) => selectIsUnsaved(f.path)(state));
-    const isReturn = !!state.saved && (hostRef.current === serverHost || unsaved);
+    const isSameComputer =
+      hostRef.current !== null && computerOf(hostRef.current) === computerOf(serverHost);
+    const isReturn =
+      !!state.saved && (hostRef.current === serverHost || (unsaved && isSameComputer));
     const before = left.get(serverHost);
     if (before && isReturn && hostRef.current === serverHost) resume(provider, before);
     else if (before) shareQueue(provider, before);
@@ -287,7 +304,7 @@ export function useLocalFiles(
     else if (state.server !== serverHost) {
       // The files of the page belong to the new address from now on
       closeOthers();
-      setKeptProject(undefined);
+      setKeptOrigin(serverHost);
       state.setEnvVars({});
     }
     // Until the files of the server are here, the page has the ones of another project
@@ -295,7 +312,7 @@ export function useLocalFiles(
     const onShow = (): void => {
       closeOthers();
       isShowing = true;
-      setKeptProject(provider.workspace);
+      setKeptOrigin(serverHost, provider.workspace);
     };
 
     const loadConfig = async (): Promise<void> => {
@@ -303,7 +320,7 @@ export function useLocalFiles(
         const projectConfig = await provider.fetchConfig();
         // Skip update if provider changed while requests were pending
         if (providerRef.current !== provider) return;
-        if (isShowing) setKeptProject(provider.workspace);
+        if (isShowing) setKeptOrigin(serverHost, provider.workspace);
         // Another project gets the defaults also when the server names no config
         if (projectConfig || other) {
           const currentConfig = usePlaygroundStore.getState().config;

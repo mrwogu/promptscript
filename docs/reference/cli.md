@@ -1141,6 +1141,8 @@ All compilation happens locally in your browser - no data is sent to any externa
 :::
 
 :::note[Security]
+A playground link with an address other than `localhost`, `127.0.0.1` or `[::1]` asks once before it connects to that computer. An address which you type in the playground needs no question. Text which the browser keeps is offered only for the computer it came from.
+
 The server has no authentication. Anyone who can connect to it can read your source files, and change and delete them unless you pass `--read-only`. A `--host` other than a loopback address prints a warning.
 
 **CORS** limits browsers only. By default web pages from `https://getpromptscript.dev` can call the API. `--cors-origin` allows another origin instead. With `--cors-origin '*'` every web page you open can read, change and delete your source files while the server runs, and the WebSocket origin check is off. Add `--read-only` when you need `*`, then the pages can only read. Clients that send no `Origin` header, such as `curl`, are always accepted.

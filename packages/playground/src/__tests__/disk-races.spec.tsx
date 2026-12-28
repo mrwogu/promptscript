@@ -60,7 +60,7 @@ function refuseStorage() {
 
 beforeEach(() => {
   localStorage.clear();
-  useKeptStore.setState({ kept: [], project: undefined, unstored: false });
+  useKeptStore.setState({ kept: [], project: undefined, server: undefined, unstored: false });
   resetFakeServer();
 });
 
@@ -157,7 +157,7 @@ describe('text which only the page still has', () => {
   it('is kept when a kept text takes its place', async () => {
     await waitForChoice();
 
-    act(() => openKept({ path: 'a.prs', content: 'work' }));
+    act(() => openKept({ path: 'a.prs', content: 'work', server: 'localhost' }));
 
     expect(text('a.prs')).toBe('work');
     expect(kept()).toEqual(['a.prs: one']);
@@ -177,13 +177,33 @@ describe('text which only the page still has', () => {
     expect(window.confirm).not.toHaveBeenCalled();
   });
 
+  it('is safe when the disk has it after all, and the page says nothing then', async () => {
+    const { hook, land } = await typeBack();
+    refuseStorage();
+    await disconnect(hook);
+    server.refused['PUT a.prs'] = 500;
+    await land();
+    expect(canKeepUnsaved()).toBe(false);
+
+    await goTo(hook, '127.0.0.1:3000');
+    render(<KeptTextBar />);
+
+    expect(screen.queryByText(/could not store/)).toBeNull();
+    expect(canKeepUnsaved()).toBe(true);
+    // Until the disk gets another text
+    server.disk['a.prs'] = 'theirs';
+    await act(() => report({ type: 'file:changed', path: 'a.prs' }));
+    expect(screen.getByText(/could not store/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Discard the kept text/ })).toBeInTheDocument();
+  });
+
   it('is safe again once nothing is left which the browser refused', async () => {
     await connect();
     type('a.prs', 'work');
     refuseStorage();
     act(() => keepUnsaved());
     type('a.prs', 'one');
-    act(() => discardKept({ path: 'a.prs', content: 'work' }));
+    act(() => discardKept({ path: 'a.prs', content: 'work', server: 'localhost' }));
 
     expect(canKeepUnsaved()).toBe(true);
   });
@@ -196,7 +216,7 @@ describe('Discard of a text which another tab has discarded', () => {
     act(() => keepUnsaved());
     localStorage.setItem(KEY, '[]');
 
-    act(() => discardKept({ path: 'a.prs', content: 'work' }));
+    act(() => discardKept({ path: 'a.prs', content: 'work', server: 'localhost' }));
 
     expect(useKeptStore.getState().kept).toEqual([]);
     expect(kept()).toEqual([]);
@@ -357,7 +377,9 @@ describe('the project of a kept text', () => {
     type('a.prs', 'work');
     await disconnect(hook);
 
-    expect(useKeptStore.getState().kept).toEqual([{ path: 'a.prs', content: 'work' }]);
+    expect(useKeptStore.getState().kept).toEqual([
+      { path: 'a.prs', content: 'work', server: 'localhost' },
+    ]);
   });
 
   it('stays the old one while the files of the next server are on their way', async () => {
@@ -373,6 +395,23 @@ describe('the project of a kept text', () => {
     await goTo(hook, OTHER);
 
     expect(useKeptStore.getState().project).toBe('/work/first');
+  });
+
+  it('stays with its own computer while the files of another one are on their way', async () => {
+    const hook = await connect();
+    type('a.prs', 'work');
+    hold('PUT a.prs');
+    start(() => hook.result.current.saveFile('a.prs', 'work'));
+    await settle();
+    act(() => store().setSaved(null));
+    await goTo(hook, null);
+    localStorage.clear();
+    hold('LIST');
+
+    await goTo(hook, '192.168.1.20:3000');
+    act(() => keepUnsaved());
+
+    expect(useKeptStore.getState().kept.map((one) => one.server)).toEqual(['localhost']);
   });
 
   it('is known when the files come after the config', async () => {
