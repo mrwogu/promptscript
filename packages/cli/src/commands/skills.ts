@@ -10,6 +10,7 @@ import {
   stat,
   cp,
   mkdir,
+  realpath,
 } from 'node:fs/promises';
 import { resolve, join, basename, dirname, relative, isAbsolute, sep } from 'node:path';
 import { existsSync } from 'node:fs';
@@ -55,6 +56,7 @@ import {
   stripLockfileCredentials,
 } from '@promptscript/resolver';
 import { readImports, type ImportSpan } from '../utils/use-imports.js';
+import { resolveProjectPath } from '../utils/project-config.js';
 
 /**
  * Pattern to match remote source strings.
@@ -218,15 +220,15 @@ async function collectProjectRemoteImports(entryFile?: string): Promise<RemoteIm
   const projectRoot = process.cwd();
   const entryFiles = new Set<string>();
   if (entryFile) {
-    entryFiles.add(resolve(entryFile));
+    entryFiles.add(resolveProjectPath(projectRoot, entryFile));
   }
   if (config) {
     if (config.input?.entry) {
-      entryFiles.add(resolve(projectRoot, config.input.entry));
+      entryFiles.add(resolveProjectPath(projectRoot, config.input.entry));
     }
     for (const build of Object.values(config.builds ?? {})) {
       if (build.entry) {
-        entryFiles.add(resolve(projectRoot, build.entry));
+        entryFiles.add(resolveProjectPath(projectRoot, build.entry));
       }
     }
     const defaultEntry = resolve(projectRoot, '.promptscript/project.prs');
@@ -477,8 +479,12 @@ async function fetchAndValidateRemoteSkill(
     const remoteSkillDir = dirname(diagnosticPath);
     // Issues without a location (e.g. SK051 for a missing reference) embed the
     // tmp clone path in the message text, so rewrite it to the remote path.
+    // On Windows the message may use either separator, so match both.
+    const cloneSkillDir = dirname(filePath);
     const issues = result.issues.map((issue) => {
-      const message = issue.message.replaceAll(dirname(filePath), remoteSkillDir);
+      const message = issue.message
+        .replaceAll(cloneSkillDir, remoteSkillDir)
+        .replaceAll(cloneSkillDir.replaceAll('\\', '/'), remoteSkillDir);
       if (issue.location) {
         return { ...issue, message, location: { ...issue.location, file: diagnosticPath } };
       }
@@ -630,7 +636,7 @@ function validateRemoteSource(source: string): string | undefined {
 async function resolveEntryFile(fileFlag?: string): Promise<string> {
   // 1. Explicit flag
   if (fileFlag) {
-    const resolved = resolve(fileFlag);
+    const resolved = resolveProjectPath(process.cwd(), fileFlag);
     if (!existsSync(resolved)) {
       throw new Error(`File not found: ${resolved}`);
     }
@@ -640,16 +646,12 @@ async function resolveEntryFile(fileFlag?: string): Promise<string> {
   // 2. Config entry
   const configFile = findConfigFile();
   if (configFile) {
-    try {
-      const config = await loadConfig();
-      if (config.input?.entry) {
-        const entryPath = resolve(config.input.entry);
-        if (existsSync(entryPath)) {
-          return entryPath;
-        }
+    const config = await loadConfig();
+    if (config.input?.entry) {
+      const entryPath = resolveProjectPath(process.cwd(), config.input.entry);
+      if (existsSync(entryPath)) {
+        return entryPath;
       }
-    } catch {
-      // Config failed to load — fall through to directory scan
     }
   }
 
@@ -1229,6 +1231,25 @@ interface LocalSkillCommitPlan {
   managedDir: string;
 }
 
+/** Copy a skill folder with the content of its links, but without Git data. */
+async function copySkillDir(source: string, target: string): Promise<void> {
+  await cp(source, target, {
+    recursive: true,
+    dereference: true,
+    filter: async (path) => {
+      const [root, real] = await Promise.all([realpath(source), realpath(path)]);
+      // Both, since a folder of Git data can itself be a link to another name
+      return ![relative(root, real), relative(source, path)].some((below) =>
+        below.split(sep).some(isGitDataName)
+      );
+    },
+  });
+}
+
+function isGitDataName(name: string): boolean {
+  return ['.git', '.promptscript-git'].includes(name.toLowerCase());
+}
+
 /**
  * Write a local skill add as one user-visible transaction: install the copy
  * (moving any replaced directory aside first), then write the entry file. On
@@ -1249,7 +1270,7 @@ async function commitLocalSkillAdd(plan: LocalSkillCommitPlan, spinner: Ora): Pr
         await rename(plan.managedDir, replacedBackupDir);
       }
       copyStarted = true;
-      await cp(plan.skillDir, plan.managedDir, { recursive: true, dereference: true });
+      await copySkillDir(plan.skillDir, plan.managedDir);
     }
     await assertFileUnchanged(plan.entryFile, plan.originalEntryContent);
     await writeFileAtomically(plan.entryFile, plan.updatedEntryContent);

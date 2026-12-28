@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { link, mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   buildGeneratedManifest,
+  cleanupRecords,
   findStaleManifestFiles,
   GENERATED_MANIFEST_FILE,
   hashContent,
@@ -11,7 +13,9 @@ import {
   isManifestTracked,
   isOwnedByManifest,
   readGeneratedManifest,
+  readRecords,
   renderGeneratedManifest,
+  withPlannedCase,
   type GeneratedManifest,
 } from '../generated-manifest.js';
 
@@ -72,6 +76,98 @@ describe('generated files manifest', () => {
     });
   });
 
+  it('takes the case of the planned path only for one and the same file', async () => {
+    const entry = { sha256: hashContent('a'), target: 'claude' };
+    const manifest: GeneratedManifest = { version: 1, files: { 'Skill/a.md': entry } };
+    const planned = new Set(['skill/a.md']);
+    const keys = async (root: string): Promise<string[]> =>
+      Object.keys((await withPlannedCase(manifest, planned, root, {}))?.files ?? {});
+
+    expect(await keys(await outputRoot({}))).toEqual(['Skill/a.md']);
+
+    // Where case counts, a hard link makes the two paths one file
+    const root = await outputRoot({ 'Skill/a.md': 'a' });
+    if (!existsSync(join(root, 'skill/a.md'))) {
+      await mkdir(join(root, 'skill'));
+      await link(join(root, 'Skill/a.md'), join(root, 'skill/a.md'));
+    }
+    expect(await keys(root)).toEqual(['skill/a.md']);
+  });
+
+  it('reads and writes the other users of a file, without broken ones', async () => {
+    const other = { target: 'claude', build: 'b' };
+    const root = await outputRoot({
+      [GENERATED_MANIFEST_FILE]: JSON.stringify({
+        version: 1,
+        files: {
+          'a.md': { sha256: 'x', target: 'claude', also: [other, null, 'b', { build: 3 }] },
+          'b.md': { sha256: 'x', target: 'claude', also: 'b' },
+          'c.md': { sha256: 'x', target: 'claude', also: [{ project: ['c.yaml'] }] },
+        },
+      }),
+    });
+
+    const manifest = await readGeneratedManifest(root);
+
+    expect(manifest?.files).toEqual({
+      'a.md': { sha256: 'x', target: 'claude', also: [other] },
+      'b.md': { sha256: 'x', target: 'claude' },
+      'c.md': { sha256: 'x', target: 'claude' },
+    });
+    expect(renderGeneratedManifest(manifest!.files)).toContain(
+      '"a.md": {"sha256":"x","target":"claude","also":[{"target":"claude","build":"b"}]}'
+    );
+  });
+
+  it('removes no file which another build lists under a name in another case', async () => {
+    const sha256 = hashContent('a');
+    const manifest: GeneratedManifest = {
+      version: 1,
+      files: { 'Skill/a.md': { sha256, build: 'docs' }, 'skill/a.md': { sha256 } },
+    };
+    const stale = async (root: string): Promise<string[]> =>
+      (await findStaleManifestFiles(manifest, new Set(), root, { build: 'docs' })).unchanged;
+
+    // Where case counts, a hard link makes the two paths one file
+    const root = await outputRoot({ 'Skill/a.md': 'a' });
+    if (!existsSync(join(root, 'skill/a.md'))) {
+      expect(await stale(root)).toEqual(['Skill/a.md']);
+      await mkdir(join(root, 'skill'));
+      await link(join(root, 'Skill/a.md'), join(root, 'skill/a.md'));
+    }
+    expect(await stale(root)).toEqual([]);
+  });
+
+  it('keeps a skill whole which was changed under the name of another build', async () => {
+    const folder = '.gemini/skills/a';
+    const sha256 = hashContent('old');
+    const manifest: GeneratedManifest = {
+      version: 1,
+      files: {
+        [`${folder}/SKILL.md`]: { sha256 },
+        [`${folder}/skill.md`]: { sha256, build: 'docs' },
+        [`${folder}/references/r.md`]: { sha256, build: 'docs' },
+      },
+    };
+    const root = await outputRoot({
+      [`${folder}/SKILL.md`]: 'mine',
+      [`${folder}/references/r.md`]: 'old',
+    });
+    if (!existsSync(join(root, folder, 'skill.md'))) {
+      await link(join(root, folder, 'SKILL.md'), join(root, folder, 'skill.md'));
+    }
+
+    const stale = await findStaleManifestFiles(manifest, new Set(), root, { build: 'docs' });
+
+    // The record of skill.md stays, so the next run keeps the folder too
+    expect(stale).toEqual({
+      unchanged: [],
+      edited: [`${folder}/references/r.md`],
+      skillFolders: [`${folder}/`],
+      goneSkillFiles: [`${folder}/skill.md`],
+    });
+  });
+
   it('owns a file only while its content matches the hash', () => {
     const manifest: GeneratedManifest = {
       version: 1,
@@ -104,6 +200,89 @@ describe('generated files manifest', () => {
     expect(isInScope({ ...entry, build: 'docs' }, { build: 'docs' })).toBe(true);
   });
 
+  it('names the files of other projects, builds and targets', () => {
+    const files = {
+      'own.md': { sha256: 'x', target: 'claude' },
+      'target.md': { sha256: 'x', target: 'factory' },
+      'build.md': { sha256: 'x', target: 'claude', build: 'docs' },
+      'project.md': { sha256: 'x', target: 'claude', project: 'b.yaml' },
+      'gone.md': { sha256: 'y', target: 'claude', project: 'c.yaml', isGone: true },
+      'gone-target.md': { sha256: 'y', target: 'factory', project: 'c.yaml', isGone: true },
+    };
+
+    const manifest: GeneratedManifest = { version: 1, files };
+    const scope = { targets: new Set(['claude']) };
+    const recordedElsewhere = ['target.md', 'build.md', 'project.md', 'gone-target.md'];
+
+    expect(cleanupRecords(manifest, scope, true)).toEqual({
+      recordedElsewhere,
+      recordedHashes: { 'own.md': 'x', 'gone.md': 'y' },
+    });
+    expect(cleanupRecords(manifest, scope)).toEqual({
+      recordedElsewhere,
+      recordedHashes: { 'gone.md': 'y' },
+    });
+    expect(cleanupRecords(undefined, {})).toEqual({ recordedElsewhere: [], recordedHashes: {} });
+  });
+
+  it('reads paths with a backslash as paths with a slash', async () => {
+    const paths = [
+      '.promptscript\\skills\\alpha\\references\\r.md',
+      '.claude\\CLAUDE.md',
+      '.claude\\old.md',
+    ];
+    // On Windows these are the files in the folders, elsewhere files with such a name
+    const root = await outputRoot(Object.fromEntries(paths.map((path) => [path, 'x'])));
+    const files = Object.fromEntries(paths.map((path) => [path, { sha256: hashContent('x') }]));
+    const sources = {
+      directories: [],
+      read: [join(await realpath(root), '.promptscript/skills/alpha/SKILL.md')],
+      inline: new Set<string>(),
+      from: new Map<string, string>(),
+      written: new Set<string>(),
+    };
+
+    const stale = await findStaleManifestFiles(
+      { version: 1, files },
+      new Set(['.claude/CLAUDE.md']),
+      root,
+      {},
+      sources
+    );
+
+    expect(stale).toEqual({ unchanged: ['.claude\\old.md'], edited: [] });
+  });
+
+  it('takes a config for gone only when no folder can have it', async () => {
+    const owners = [
+      'gone/b.yaml',
+      '../gone-b.yaml',
+      'sub/b.yaml',
+      'sub/gone.yaml',
+      'sub/b.yaml/c.yaml',
+    ];
+    const unsure = ['D:/x/b.yaml', '/x/b.yaml', 'loop/b.yaml', 'sub/../SUB/B.yaml'];
+    const files = Object.fromEntries(
+      [...owners, ...unsure].map((project, index) => [`${index}.md`, { sha256: 'x', project }])
+    );
+    const root = await outputRoot({
+      'sub/b.yaml': '',
+      [GENERATED_MANIFEST_FILE]: renderGeneratedManifest(files),
+    });
+    // A link to itself cannot be read, with any rights
+    await symlink('loop', join(root, 'loop'));
+
+    const records = await readRecords(root, new Map(), {});
+
+    const gone = Object.values(records?.files ?? {}).filter((entry) => entry.isGone);
+    expect(gone.map((entry) => entry.project)).toEqual([
+      'gone/b.yaml',
+      '../gone-b.yaml',
+      'sub/gone.yaml',
+      'sub/b.yaml/c.yaml',
+    ]);
+  });
+
   it('splits stale files into unchanged and edited ones', async () => {
     const root = await outputRoot({
       'kept.md': 'kept',
@@ -127,6 +306,24 @@ describe('generated files manifest', () => {
     });
 
     expect(stale).toEqual({ unchanged: ['old.md'], edited: ['edited.md'] });
+  });
+
+  it('preserves bytes when normalizing CRLF line endings for stale files', async () => {
+    const root = await outputRoot({ 'utf8.md': 'café\r\n' });
+    await writeFile(join(root, 'invalid.md'), Buffer.from([0xff, 0x0d, 0x0a]));
+    const manifest: GeneratedManifest = {
+      version: 1,
+      files: {
+        'utf8.md': { sha256: hashContent('café\n'), target: 'claude' },
+        'invalid.md': { sha256: hashContent('\uFFFD\n'), target: 'claude' },
+      },
+    };
+
+    const stale = await findStaleManifestFiles(manifest, new Set(), root, {
+      targets: new Set(['claude']),
+    });
+
+    expect(stale).toEqual({ unchanged: ['utf8.md'], edited: ['invalid.md'] });
   });
 
   it('builds the next manifest from disk and keeps entries of other scopes', async () => {

@@ -3,13 +3,18 @@
  * uses these rules, so they can not differ.
  */
 import { portableRealpathSync, ResolveError } from '@promptscript/core';
-import { existsSync, lstatSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { isGitCacheFile } from './git-cache-manager.js';
+import { CACHE_METADATA_FILE } from './registry-cache.js';
 
 /** A link which leads to a file that may not be read. */
 export class LinkRefusedError extends ResolveError {
-  constructor(path: string) {
-    super(`Path traversal detected: ${path} links outside the repository.`);
+  constructor(
+    path: string,
+    message = `Path traversal detected: ${path} links outside the repository.`
+  ) {
+    super(message);
   }
 }
 
@@ -28,6 +33,17 @@ function isGitFolder(name: string): boolean {
 /** Whether a relative path goes through, or names, a folder or file of Git. */
 export function hasGitSegment(path: string): boolean {
   return path.split(/[\\/]/).some(isGitFolder);
+}
+
+/**
+ * The paths of the files which a cache writes into the root of a checkout. A file with such a
+ * name in another folder, or in a vendored copy, is one of the repository.
+ */
+export function cacheFilesIn(directory: string): string[] {
+  if (!existsSync(resolve(directory, '.git'))) return [];
+  return readdirSync(directory)
+    .filter((name) => name === CACHE_METADATA_FILE || isGitCacheFile(name))
+    .map((name) => resolve(directory, name));
 }
 
 /** Whether a real path is a file or folder of the repository at a real root. */

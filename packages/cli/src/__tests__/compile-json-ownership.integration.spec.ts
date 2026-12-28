@@ -6,7 +6,7 @@ function configure(target: string, manifest = false): Promise<void> {
   return write(
     'promptscript.yaml',
     `id: t\nsyntax: '1.6.0'\ntargets:\n  - ${target}\nincludePromptScriptSkill: false\n` +
-      `output:\n  markers: static\n${manifest ? '  manifest: true\n' : ''}`
+      `output:\n  markers: static\n  manifest: ${manifest}\n`
   );
 }
 
@@ -31,7 +31,6 @@ useCompileHooks();
 
 describe.each([
   ['claude', '.mcp.json'],
-  ['codex', '.codex/mcp.json'],
   ['factory', '.factory/mcp.json'],
   ['gemini', '.gemini/mcp_config.json'],
   ['github', '.vscode/mcp.json'],
@@ -41,7 +40,7 @@ describe.each([
 
     expect(await compile()).toBe(1);
     expect(errors()).toContain('JSON files cannot carry a marker');
-    expect(errors()).toContain('`output.manifest: true`');
+    expect(errors()).toContain('`output.manifest: false`');
 
     await configure(target, true);
     await rm(file);
@@ -87,7 +86,7 @@ describe('compile --check over an own JSON file without a record', () => {
 
     const last = String(vi.mocked(console.error).mock.calls.at(-1)?.join(' '));
     expect(last).toContain('.mcp.json');
-    expect(last).toContain('`output.manifest: true`');
+    expect(last).toContain('`output.manifest: false`');
   });
 });
 

@@ -12,6 +12,7 @@ export * from './sha256.js';
 export * from './runtime-slots.js';
 export * from './path-tokens.js';
 export * from './tool-list.js';
+export * from './source-registry.js';
 export * from './dedent-text.js';
 export * from './indent-columns.js';
 export * from './text-field.js';
@@ -19,6 +20,7 @@ export * from './trim-text.js';
 export * from './plain-value.js';
 export * from './frontmatter-value.js';
 export {
+  allPlaces,
   appendText,
   findPositionKey,
   findTextPart,
@@ -27,6 +29,7 @@ export {
   type TextPiece,
   isPositionKey,
   joinedLocation,
+  joinedPlaces,
   reshapedLocation,
   replacedText,
 } from './source-location.js';

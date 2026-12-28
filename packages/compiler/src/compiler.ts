@@ -3,8 +3,11 @@ import {
   collectSkillResourcePaths,
   createOutputPlan,
   getSkillPhaseSourceLabel,
+  isMarkedTomlPath,
+  isPlainRulesPath,
   isPromptTarget,
   markerStamp,
+  editGuard,
   noopLogger,
   normalizeProvenanceFiles,
   portableRealpathSync,
@@ -19,6 +22,9 @@ import {
   type PromptComposition,
   type ProvenanceTrace,
   type PSError,
+  withoutRepeated,
+  describeOutputCollision,
+  describeOverlongOutputs,
 } from '@promptscript/core';
 import { FormatterRegistry, formatProgram } from '@promptscript/formatters';
 import {
@@ -207,13 +213,26 @@ function addMarkerToOutput(
     return output;
   }
 
+  // Codex users write this file by hand too, so ownership needs a mark which an edit breaks
+  if (path === '.codex/config.toml') {
+    const marker = generateYamlMarker(source, target, mode);
+    return { ...output, content: `${marker}\n${editGuard(content)}\n${content}` };
+  }
+
+  // TOML takes a comment before the first key. A string further down may quote a marker.
+  if (isMarkedTomlPath(path)) {
+    return content.startsWith('# promptscript-generated: ')
+      ? output
+      : { ...output, content: `${generateYamlMarker(source, target, mode)}\n${content}` };
+  }
+
   // Skip if marker already present (check for both HTML and YAML patterns)
   if (content.includes('<!-- PromptScript') || content.includes('# promptscript-generated:')) {
     return output;
   }
 
-  // Only add to markdown files
-  if (!path.endsWith('.md') && !path.endsWith('.mdc')) {
+  // Only add to markdown and text rules files
+  if (!path.endsWith('.md') && !path.endsWith('.mdc') && !isPlainRulesPath(path)) {
     return output;
   }
 
@@ -323,7 +342,7 @@ function shouldIncludeSkill(name: string, config?: TargetConfig): boolean {
  * ```typescript
  * const compiler = new Compiler({
  *   resolver: { registryPath: './registry' },
- *   validator: { requiredGuards: ['@core/guards/compliance'] },
+ *   validator: { requiredGuards: ['compliance'] },
  *   formatters: [new GitHubFormatter()],
  * });
  *
@@ -874,7 +893,12 @@ export class Compiler {
         for (const composition of output.composition ?? []) {
           compositions.set(composition.prompt, composition);
         }
-        planCandidates.push({ output, owner: formatter.name, role: 'primary' });
+        planCandidates.push({
+          output,
+          owner: formatter.name,
+          role: 'primary',
+          rank: formatter.sharedFileRank,
+        });
       } catch (err) {
         formatErrors.push({
           name: 'FormatterError',
@@ -938,8 +962,9 @@ export class Compiler {
           continue;
         }
 
-        const preservesExisting = collision.resolution === 'preserve-existing';
-        const skippedInjectedSkill = collision.incomingRole === 'injected' && preservesExisting;
+        // An injected skill never replaces a planned file
+        const skippedInjectedSkill = collision.incomingRole === 'injected';
+        const described = describeOutputCollision(collision);
         formatWarnings.push({
           ruleId: 'PS4001',
           ruleName: 'output-path-collision',
@@ -947,14 +972,10 @@ export class Compiler {
           message: skippedInjectedSkill
             ? `Output path '${collision.path}' is already written by '${collision.existingOwner}'. ` +
               `Skipping auto-injected PromptScript skill for '${collision.incomingOwner}'.`
-            : `Output path '${collision.path}' is written by both '${collision.existingOwner}' and ` +
-              `'${collision.incomingOwner}' with different content or write settings. ` +
-              (preservesExisting
-                ? 'The first output will be preserved.'
-                : 'The latter will overwrite the former.'),
+            : described.message,
           suggestion: skippedInjectedSkill
             ? 'The user-defined skill takes precedence. To use the bundled skill, remove the custom one or rename it.'
-            : 'Configure distinct output paths for these formatters, or disable one of them.',
+            : described.suggestion,
         });
       }
 
@@ -985,6 +1006,7 @@ export class Compiler {
             ...(file.managedOutputFiles !== undefined
               ? { managedOutputFiles: file.managedOutputFiles }
               : {}),
+            ...(file.retiredOutputFiles && { retiredOutputFiles: file.retiredOutputFiles }),
           },
           labelFor(target),
           target,
@@ -1001,6 +1023,15 @@ export class Compiler {
         injected: markedFiles.filter((file) => file.role === 'injected'),
       };
 
+      for (const overlong of describeOverlongOutputs(outputPlan)) {
+        formatWarnings.push({
+          ruleId: 'PS4002',
+          ruleName: 'target-compatibility',
+          severity: 'warning',
+          ...overlong,
+        });
+      }
+
       for (const file of markedFiles) {
         const output: FormatterOutput = {
           path: file.path,
@@ -1015,6 +1046,7 @@ export class Compiler {
           ...(file.managedOutputFiles !== undefined
             ? { managedOutputFiles: file.managedOutputFiles }
             : {}),
+          ...(file.retiredOutputFiles && { retiredOutputFiles: file.retiredOutputFiles }),
         };
         outputs.set(file.path, output);
         if (file.role === 'resource') {
@@ -1034,7 +1066,7 @@ export class Compiler {
     stats.totalTime = Date.now() - startTotal;
     this.logger.verbose(`Format completed (${stats.formatTime}ms)`);
 
-    const allWarnings = [...validation.warnings, ...formatWarnings];
+    const allWarnings = [...validation.warnings, ...withoutRepeated(formatWarnings)];
 
     if (formatErrors.length > 0) {
       return {
@@ -1498,6 +1530,7 @@ export class Compiler {
       name: 'ValidationError',
       code: msg.ruleId,
       message: msg.message,
+      ...(msg.suggestion ? { suggestion: msg.suggestion } : {}),
       location: msg.location
         ? {
             file: msg.location.file,

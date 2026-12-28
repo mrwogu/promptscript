@@ -15,12 +15,12 @@ import type { CheckOptions } from '../types.js';
 import { findConfigFile, loadEffectiveConfig, CONFIG_FILES } from '../config/loader.js';
 import { createSpinner, ConsoleOutput, isVerbose } from '../output/console.js';
 import { getEffectiveEntryPaths } from '../utils/build-profile.js';
-import { locationOf, printError } from '../utils/located-errors.js';
+import { locationOf, messageWithCode, printError } from '../utils/located-errors.js';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
 import { collectResolverWarnings, printResolverWarnings } from '../utils/resolver-warnings.js';
 import { isTargetConfig } from '../utils/target-config.js';
 import { buildValidatorConfig } from '../utils/validator-config.js';
-import { outputRoot, projectResolverOptions } from '../utils/project-config.js';
+import { outputRoot, projectResolverOptions, resolveProjectPath } from '../utils/project-config.js';
 import { trackSkillSources } from '../utils/skill-sources.js';
 
 /**
@@ -429,14 +429,14 @@ export async function checkCommand(_options: CheckOptions): Promise<void> {
               ? 'Project resolution'
               : `Project resolution (${entry})`;
           try {
-            const result = await compiler.compile(resolve(entry));
+            const result = await compiler.compile(resolveProjectPath(root, entry));
 
             if (result.errors.length > 0) {
               results.push(
                 ...result.errors.map((error): CheckResult => ({
                   name,
                   status: 'error',
-                  message: error.message,
+                  message: messageWithCode(error),
                   location: locationOf(error),
                 }))
               );
@@ -459,7 +459,7 @@ export async function checkCommand(_options: CheckOptions): Promise<void> {
             results.push({
               name,
               status: 'error',
-              message: error instanceof Error ? error.message : 'Unknown resolution error',
+              message: error instanceof Error ? messageWithCode(error) : 'Unknown resolution error',
               location: locationOf(error),
             });
             hasErrors = true;
@@ -469,7 +469,7 @@ export async function checkCommand(_options: CheckOptions): Promise<void> {
         results.push({
           name: 'Project resolution',
           status: 'error',
-          message: error instanceof Error ? error.message : 'Unknown resolution error',
+          message: error instanceof Error ? messageWithCode(error) : 'Unknown resolution error',
           location: locationOf(error),
         });
         hasErrors = true;
@@ -502,7 +502,7 @@ export async function checkCommand(_options: CheckOptions): Promise<void> {
     }
   } catch (error) {
     spinner.fail('Health check failed');
-    const message = error instanceof Error ? error.message : 'Unknown error';
+    const message = error instanceof Error ? messageWithCode(error) : 'Unknown error';
     ConsoleOutput.error(message);
     process.exitCode = 1;
   }

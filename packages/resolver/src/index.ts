@@ -54,6 +54,7 @@ export {
   GitRefNotFoundError,
   DEFAULT_GIT_TIMEOUT_MS,
   GIT_TIMEOUT_ENV_VAR,
+  normalizeGitTimeout,
   type GitRegistryOptions,
   type GitAuthOptions,
   type RemoteValidation,
@@ -100,6 +101,9 @@ export {
   type CacheMetadata,
   type CacheEntry,
 } from './git-cache-manager.js';
+
+export { CheckoutTakenOverError, waitForCheckout } from './checkout-lock.js';
+export { folderIdentity, readReplaceable } from './checkout-swap.js';
 
 // Registry cache (hierarchical, for semver tag resolution)
 export { RegistryCache } from './registry-cache.js';

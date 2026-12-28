@@ -391,14 +391,17 @@ describe('resolveEntryFile fallback paths', () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it('should fall through when config loading throws', async () => {
+  it('should fail when the config cannot be read, also with a single .prs file', async () => {
     mockFindConfigFile.mockReturnValue('promptscript.yaml');
     mockLoadConfig.mockRejectedValue(new Error('bad config'));
-    mockExistsSync.mockReturnValue(false);
+    mockExistsSync.mockReturnValue(true);
+    mockReaddir.mockResolvedValue(['project.prs']);
+    mockReadFile.mockResolvedValue(SAMPLE_PRS);
 
     await skillsAddCommand('github.com/org/repo/SKILL.md', {});
 
     expect(mockFail).toHaveBeenCalledWith('Failed to add skill');
+    expect(mockReaddir).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(1);
   });
 
@@ -4276,6 +4279,32 @@ describe('skillsUpdateCommand frontmatter re-validation', () => {
     ]);
   });
 
+  it('rewrites a Windows tmp clone path written with forward slashes', async () => {
+    arrangeLock();
+    mockMkdtemp.mockResolvedValue('C:\\Temp\\prs-skill-validate-xyz');
+    mockValidateSkillFrontmatter.mockReturnValue({
+      valid: false,
+      issues: [
+        {
+          severity: 'error',
+          code: 'SK051',
+          field: 'references',
+          message:
+            'Reference "refs/x.md" listed in frontmatter does not exist (looked for C:/Temp/prs-skill-validate-xyz/skills/foo/refs/x.md).',
+        },
+      ],
+    });
+    mockFormatSkillValidationIssues.mockReturnValue('✗ SK051');
+
+    await skillsUpdateCommand(undefined, {});
+
+    expect(mockFormatSkillValidationIssues).toHaveBeenCalledWith([
+      expect.objectContaining({
+        message: expect.stringContaining('(looked for github.com/org/repo/skills/foo/refs/x.md).'),
+      }),
+    ]);
+  });
+
   it('updates shared-repository skills atomically', async () => {
     const lockContent = JSON.stringify({
       version: 1,
@@ -4765,6 +4794,7 @@ describe('skillsAddCommand local sources', () => {
     expect(mockCp).toHaveBeenCalledWith(skillDir, managedDir, {
       recursive: true,
       dereference: true,
+      filter: expect.any(Function),
     });
     expect(findPrsWrite('project.prs')).toContain('@use ./skills/my-skill');
   });
@@ -4796,6 +4826,7 @@ describe('skillsAddCommand local sources', () => {
     expect(mockCp).toHaveBeenCalledWith(skillDir, managedDir, {
       recursive: true,
       dereference: true,
+      filter: expect.any(Function),
     });
     expect(mockRm).toHaveBeenCalledWith(backupCall![1], { recursive: true, force: true });
     expect(mockRm).not.toHaveBeenCalledWith(managedDir, { recursive: true, force: true });
@@ -4944,6 +4975,7 @@ describe('skillsAddCommand local sources', () => {
     expect(mockCp).toHaveBeenCalledWith(skillDir, managedDir, {
       recursive: true,
       dereference: true,
+      filter: expect.any(Function),
     });
     expect(mockSucceed).toHaveBeenCalledWith('Skill added');
     expect(findPrsWrite('project.prs')).toContain('@use ./skills/my-skill');
@@ -5081,6 +5113,7 @@ describe('skillsAddCommand local sources', () => {
     expect(mockCp).toHaveBeenCalledWith(skillDir, resolve('.promptscript/skills/other-skill'), {
       recursive: true,
       dereference: true,
+      filter: expect.any(Function),
     });
   });
 

@@ -1,7 +1,9 @@
+import type { Program, SourceLocation } from '@promptscript/core';
 import type { ValidationRule } from '../types.js';
-import { reportableMatches, type MatchFilter } from '../import-exclusions.js';
-import { walkText, offsetLocation } from '../walker.js';
+import { reportableMatches, reportedPlace, type MatchFilter } from '../import-exclusions.js';
+import { walkText, offsetLocation, type TextCallback } from '../walker.js';
 import { CAN_COMPOSE, NON_ASCII, normalizeForMatching } from './match-text.js';
+import { skillObjects } from './skill-fields.js';
 
 /**
  * Default blocked patterns that indicate prompt injection attempts.
@@ -784,6 +786,51 @@ function firstUnnegatedMatch(pattern: RegExp, text: string, accept: MatchFilter)
   return -1;
 }
 
+/** Whether an agent reads a file of a skill as text. Some targets print it too. Code is not one. */
+function isReferenceFile(path: string): boolean {
+  return `/${path}`.includes('/references/') || /\.(?:md|mdx|txt)$/i.test(path);
+}
+
+interface ReferenceText {
+  /** How a message names the file */
+  name: string;
+  text: string;
+  loc: SourceLocation;
+}
+
+/** The reference texts of all skills with their place. A file of two skills is there once. */
+function referenceTexts(ast: Program): ReferenceText[] {
+  const seen = new Set<string>();
+  return skillObjects(ast).flatMap(({ skillName, skill, loc }) => {
+    const resources: unknown[] = Array.isArray(skill['resources']) ? skill['resources'] : [];
+    return resources.flatMap((resource) => {
+      const { relativePath, content, origin } = (resource ?? {}) as Record<string, unknown>;
+      if (typeof relativePath !== 'string' || typeof content !== 'string') return [];
+      // On Windows the resolver gives a path with backslashes
+      const path = relativePath.replaceAll('\\', '/');
+      if (!isReferenceFile(path)) return [];
+      const name = `"${path}" of the skill "${skillName}"`;
+      if (typeof origin !== 'string') return [{ name, text: content, loc }];
+      const key = `${origin}\n${content}`;
+      if (seen.has(key)) return [];
+      seen.add(key);
+      return [{ name, text: content, loc: { file: origin, line: 1, column: 1, offset: 0 } }];
+    });
+  });
+}
+
+/**
+ * The author of the project often cannot edit the file of an imported skill, so the message
+ * says how to allow the text.
+ */
+function referenceMessage(name: string, line: number, pattern: RegExp): string {
+  return (
+    `Line ${line} of ${name} has a text which looks like a prompt injection. Rephrase it, or ` +
+    'allow it with validation.allowedPatterns, or with validation.excludes for an imported ' +
+    `skill. Blocked pattern detected: ${pattern.source}`
+  );
+}
+
 /**
  * PS005: Content must not contain blocked patterns
  */
@@ -807,28 +854,42 @@ export const blockedPatterns: ValidationRule = {
       ),
     ].filter((p) => !allowedSources.has(p.source));
 
-    // Walk all text content and check against patterns.
-    // Exclude skill resource files (bundled source code, not prompt instructions).
-    walkText(
-      ctx.ast,
-      (text, loc) => {
-        // Consumer-declared excludes only ever suppress imported content.
-        const reportable = reportableMatches(blockedPatterns, text, loc, ctx.config);
-        if (!reportable) return;
-        const findOffset = offsetFinder(text, reportable);
-        for (const pattern of patterns) {
-          // One report per pattern per text block
-          const offset = findOffset(pattern);
-          if (offset === -1) continue;
+    const scan = (
+      text: string,
+      loc: SourceLocation,
+      copies?: Parameters<TextCallback>[3],
+      name?: string
+    ): void => {
+      // Consumer-declared excludes only ever suppress imported content.
+      const reportable = reportableMatches(blockedPatterns, text, loc, ctx.config, copies);
+      if (!reportable) return;
+      const findOffset = offsetFinder(text, reportable);
+      for (const pattern of patterns) {
+        // One report per pattern per text block
+        const offset = findOffset(pattern);
+        if (offset === -1) continue;
 
-          ctx.report({
-            message: `Blocked pattern detected: ${pattern.source}`,
-            location: offsetLocation(loc, text, offset),
-            suggestion: 'Remove or rephrase the flagged content',
-          });
-        }
-      },
-      { skipSkillResources: true }
-    );
+        ctx.report({
+          message:
+            name === undefined
+              ? `Blocked pattern detected: ${pattern.source}`
+              : referenceMessage(name, text.slice(0, offset).split('\n').length, pattern),
+          location: reportedPlace(
+            blockedPatterns,
+            offsetLocation(loc, text, offset),
+            ctx.config,
+            copies
+          ),
+          suggestion: 'Remove or rephrase the flagged content',
+        });
+      }
+    };
+
+    // Skill resources are scanned from their files below, without the bundled source code
+    walkText(ctx.ast, (text, loc, _inDefault, copies) => scan(text, loc, copies), {
+      skipSkillResources: true,
+      equalDefinitions: (ctx.config.excludes?.length ?? 0) > 0,
+    });
+    for (const { name, text, loc } of referenceTexts(ctx.ast)) scan(text, loc, undefined, name);
   },
 };

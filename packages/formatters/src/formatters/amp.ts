@@ -6,7 +6,7 @@ export const { Formatter: AmpFormatter, VERSIONS: AMP_VERSIONS } = createSimpleM
   name: 'amp',
   outputPath: 'AGENTS.md',
   description: 'Amp instructions (Markdown)',
-  mainFileHeader: '# AGENTS.md',
+  mainFileHeader: '',
   dotDir: '.agents',
   hasAgents: true,
 });

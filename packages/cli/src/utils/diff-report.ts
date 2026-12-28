@@ -13,16 +13,18 @@ import { isExecutableBitDrift } from './file-mode.js';
 import {
   cleanupManagedOutputs,
   isPromptScriptOwnedHookOutput,
-  mergePromptScriptCodexConfig,
+  migrateCodexConfig,
   mergePromptScriptHookOutput,
-  removePromptScriptOwnedCodexHooks,
+  replacesHookOutput,
+  removeObsoleteCodexContent,
   removePromptScriptOwnedHooks,
 } from './managed-output-cleanup.js';
 import { isSameOutput, stripMarkers } from './markers.js';
 import {
   createOwnershipCheck,
   type GeneratedManifest,
-  readGeneratedManifest,
+  type ManifestScope,
+  cleanupRecords,
   withoutReplacedSources,
   type ReadSources,
 } from './generated-manifest.js';
@@ -114,14 +116,22 @@ export interface BuildCompilationDiffOptions {
   onMarkerDrift?: (path: string) => void;
   /** Compile writes the generated files manifest for this project */
   keepsManifest?: boolean;
+  /** The generated files manifest, read as compile reads it */
+  manifest?: GeneratedManifest;
+  /** What this run covers, as in the manifest */
+  scope?: ManifestScope;
   /** Which sources supplied the skills */
   skillSources?: ReadSources;
   /** Files that compile would remove by the manifest, relative to the output root */
   staleFiles?: readonly string[];
   /** A resource-only run, which compile gives no managed cleanup */
   partial?: boolean;
-  /** The configured header, which older versions also wrote into JSON hook files */
+  /** The configured header. The planned content holds it, and older versions wrote it into JSON hook files */
   header?: string;
+  /** Compile replaces files of the user, as `output.overwrite` says */
+  overwrite?: boolean;
+  /** Settings files which another build of the config can write too */
+  sharedSettings?: ReadonlySet<string>;
 }
 
 interface MarkerMetadata {
@@ -265,36 +275,37 @@ function outputIdentity(
  *
  * Hook and Codex settings outputs can preserve user-owned configuration while
  * still being safely updated by `prs compile`. Diff must compare that merged
- * candidate, not the formatter's generated fragment.
+ * candidate, not the formatter's generated fragment. With `output.overwrite`
+ * compile replaces every file, a Codex config without the merge.
  */
 export function getPlannedContent(
   output: FormatterOutput,
   existingContent: string | undefined,
-  header?: string
+  header?: string,
+  overwrite = false,
+  isShared = false
 ): { content: string; safelyWritable: boolean } {
   if (existingContent === undefined) {
     return { content: output.content, safelyWritable: true };
   }
 
   const existingHookOutputOwned = isPromptScriptOwnedHookOutput(output.path, existingContent);
-  const prunedCodexConfig = removePromptScriptOwnedCodexHooks(output.path, existingContent);
-  const migratedCodexContent =
-    prunedCodexConfig === undefined
-      ? undefined
-      : prunedCodexConfig.empty
-        ? output.content
-        : mergePromptScriptCodexConfig(prunedCodexConfig.content, output.content);
-  const mergedHookContent = existingHookOutputOwned
+  const migratedCodexContent = overwrite
+    ? undefined
+    : migrateCodexConfig(output.path, existingContent, output.content);
+  const mergedHookContent = replacesHookOutput(output, existingContent, isShared)
     ? undefined
     : (mergePromptScriptHookOutput(
         output.path,
         withoutInjectedHeader(output.path, existingContent, header),
-        output.content
+        output.content,
+        isShared
       ) ?? migratedCodexContent);
 
   return {
     content: mergedHookContent ?? output.content,
     safelyWritable:
+      overwrite ||
       existingHookOutputOwned ||
       mergedHookContent !== undefined ||
       isPromptScriptOwnedOutput(output.path, existingContent),
@@ -461,7 +472,10 @@ export function getOutdatedChanges(report: CompilationDiffReport): CompilationDi
  * entries of a replaced source for proof of ownership.
  */
 export async function createDiffOwnershipCheck(
-  options: Pick<BuildCompilationDiffOptions, 'outputs' | 'skillSources' | 'keepsManifest'>,
+  options: Pick<
+    BuildCompilationDiffOptions,
+    'outputs' | 'skillSources' | 'keepsManifest' | 'markers' | 'header'
+  >,
   outputRoot: string,
   manifest: GeneratedManifest | undefined
 ): Promise<(path: string, content: string) => boolean> {
@@ -470,7 +484,8 @@ export async function createDiffOwnershipCheck(
     options.outputs,
     outputRoot,
     manifest && (await withoutReplacedSources(manifest, sources, outputRoot)),
-    options.keepsManifest
+    options.keepsManifest,
+    options
   );
 }
 
@@ -484,7 +499,7 @@ export async function buildCompilationDiff(
   const warnings = options.warnings.map((warning) => normalizeWarning(warning, projectRoot));
   const warningKeys = new Set(warnings.map(warningKey));
   const skillResources = collectSkillResourcePaths(options.outputs.keys());
-  const manifest = await readGeneratedManifest(outputRoot);
+  const { manifest } = options;
   const isOwned = await createDiffOwnershipCheck(options, outputRoot, manifest);
   let unchanged = 0;
 
@@ -525,7 +540,13 @@ export async function buildCompilationDiff(
         });
       }
 
-      const planned = getPlannedContent(output, existingContent, options.header);
+      const planned = getPlannedContent(
+        output,
+        existingContent,
+        options.header,
+        options.overwrite,
+        options.sharedSettings?.has(output.path)
+      );
       const modeChanged = isExecutableBitDrift(output.mode, outputPath);
       const contentMatches =
         existingContent !== undefined &&
@@ -584,6 +605,8 @@ export async function buildCompilationDiff(
       outputRoot,
       dryRun: true,
       omittedDirectories: options.omittedDirectories,
+      recorded: manifest?.files,
+      ...cleanupRecords(manifest, options.scope ?? {}, options.keepsManifest),
       header: options.header,
     });
     for (const removedPath of cleanup.removed) {
@@ -617,7 +640,7 @@ export async function buildCompilationDiff(
         removePromptScriptOwnedHooks(
           rewrittenPath,
           withoutInjectedHeader(rewrittenPath, existingContent, options.header)
-        ) ?? removePromptScriptOwnedCodexHooks(rewrittenPath, existingContent);
+        ) ?? removeObsoleteCodexContent(rewrittenPath, existingContent);
       if (!prunedHooks || prunedHooks.empty) continue;
 
       const marker = parseMarkerMetadata(existingContent);

@@ -9,25 +9,32 @@
 import type {
   Program,
   Block,
-  ObjectContent,
+  BlockBody,
+  SkillsContent,
   Value,
   InlineUseDeclaration,
   ResolvedPhase,
   SyntaxFeatureUsage,
   TextPart,
+  SkillListPlaces,
 } from '@promptscript/core';
 import {
   getSkillPhaseSourceLabel,
   getSyntaxFeatureUsages,
+  composedBody,
   composeSkill,
   composeSkills,
   phaseContextBlocks,
   ResolveError,
   skillContentParts,
+  skillListPlaces,
   skillPhaseFields,
+  type SkillPhaseFields,
+  blocksWithInlineUses,
   bindParams,
   interpolateAST,
   type TemplateContext,
+  wrapResolveError,
 } from '@promptscript/core';
 
 // ── Configuration constants ────────────────────────────────────────
@@ -41,8 +48,8 @@ const MAX_COMPOSITION_DEPTH = 3;
  * Options for skill composition resolution.
  */
 export interface CompositionOptions {
-  /** Resolve a sub-skill file through the full resolver pipeline. */
-  resolveFile: (absPath: string) => Promise<Program>;
+  /** Resolve the sub-skill file of an inline @use through the full resolver pipeline. */
+  resolveFile: (absPath: string, use: InlineUseDeclaration) => Promise<Program>;
   /** Resolve a path reference string to an absolute path. */
   resolvePath: (ref: string, fromFile: string) => string;
   /** Absolute path of the file being resolved (for cycle detection). */
@@ -91,13 +98,7 @@ export async function resolveSkillComposition(
   const resolutionStack = options.resolutionStack ?? new Set<string>();
 
   // Quick scan: any @skills blocks with inlineUses?
-  const skillsBlocks = ast.blocks.filter(
-    (b) =>
-      b.name === 'skills' &&
-      b.content.type === 'ObjectContent' &&
-      (b.content as ObjectContent).inlineUses &&
-      (b.content as ObjectContent).inlineUses!.length > 0
-  );
+  const skillsBlocks = blocksWithInlineUses(ast.blocks);
 
   if (skillsBlocks.length === 0) {
     return ast;
@@ -111,7 +112,7 @@ export async function resolveSkillComposition(
     const idx = updatedBlocks.indexOf(skillsBlock);
     if (idx === -1) continue;
 
-    const content = skillsBlock.content as ObjectContent;
+    const content = skillsBlock.content;
     const inlineUses = content.inlineUses!;
 
     // Find the skill entry that owns these inline uses.
@@ -132,6 +133,7 @@ export async function resolveSkillComposition(
     updatedBlocks[idx] = {
       ...skillsBlock,
       content: resolvedComposition.content,
+      canonicalBody: resolvedComposition.canonicalBody,
     };
     syntaxFeatures.push(...resolvedComposition.syntaxFeatures);
   }
@@ -146,43 +148,34 @@ export async function resolveSkillComposition(
 // ── Internal helpers ───────────────────────────────────────────────
 
 /**
- * Process all inline @use declarations in a @skills ObjectContent block.
+ * Process all inline @use declarations in a @skills block, with or without a free text.
  */
 async function resolveSkillsBlockComposition(
   skillsBlock: Block,
-  content: ObjectContent,
+  content: SkillsContent,
   inlineUses: InlineUseDeclaration[],
   options: CompositionOptions,
   depth: number,
   resolutionStack: Set<string>
-): Promise<{ content: ObjectContent; syntaxFeatures: SyntaxFeatureUsage[] }> {
+): Promise<{
+  content: SkillsContent;
+  canonicalBody: BlockBody;
+  syntaxFeatures: SyntaxFeatureUsage[];
+}> {
   // Collect resolved phases
   const phases: ResolvedPhase[] = [];
 
   for (let i = 0; i < inlineUses.length; i++) {
     const inlineUse = inlineUses[i]!;
-    const phase = await resolveInlineUse(inlineUse, i + 1, options, depth, resolutionStack);
-    if (phase) {
-      phases.push(phase);
-    }
+    phases.push(await resolveInlineUse(inlineUse, i + 1, options, depth, resolutionStack));
   }
 
-  if (phases.length === 0) {
-    // Nothing resolved — just clear inlineUses
-    return {
-      content: {
-        ...content,
-        properties: { ...content.properties },
-        inlineUses: undefined,
-      },
-      syntaxFeatures: [],
-    };
-  }
-
+  const composed = composeSkills(skillsBlock, content, options.skillNames, (skill, place) =>
+    composeSkill(skill, phases, options.currentFile, place)
+  );
   return {
-    content: composeSkills(skillsBlock, content, options.skillNames, (skill, place) =>
-      composeSkill(skill, phases, options.currentFile, place)
-    ),
+    content: composed,
+    canonicalBody: composedBody(skillsBlock, composed, phases, options.skillNames),
     syntaxFeatures: phases.flatMap((phase) => phase.syntaxFeatures),
   };
 }
@@ -196,7 +189,7 @@ async function resolveInlineUse(
   options: CompositionOptions,
   depth: number,
   resolutionStack: Set<string>
-): Promise<ResolvedPhase | null> {
+): Promise<ResolvedPhase> {
   // Depth check
   if (depth >= MAX_COMPOSITION_DEPTH) {
     throw new ResolveError(
@@ -211,7 +204,8 @@ async function resolveInlineUse(
   try {
     absPath = options.resolvePath(inlineUse.path.raw, options.currentFile);
   } catch (err) {
-    throw new ResolveError(
+    throw wrapResolveError(
+      err,
       `Failed to resolve sub-skill path '${inlineUse.path.raw}': ${err instanceof Error ? err.message : String(err)}`,
       inlineUse.loc
     );
@@ -232,9 +226,10 @@ async function resolveInlineUse(
 
   let subAst: Program;
   try {
-    subAst = await options.resolveFile(absPath);
+    subAst = await options.resolveFile(absPath, inlineUse);
   } catch (err) {
-    throw new ResolveError(
+    throw wrapResolveError(
+      err,
       `Failed to resolve sub-skill '${inlineUse.path.raw}': ${err instanceof Error ? err.message : String(err)}`,
       inlineUse.loc
     );
@@ -252,7 +247,8 @@ async function resolveInlineUse(
         subAst = interpolateAST(subAst, ctx);
       }
     } catch (err) {
-      throw new ResolveError(
+      throw wrapResolveError(
+        err,
         `Failed to bind params for sub-skill '${inlineUse.path.raw}': ${err instanceof Error ? err.message : String(err)}`,
         inlineUse.loc
       );
@@ -278,9 +274,11 @@ async function resolveInlineUse(
     description: skillDef.description,
     skillContent: skillDef.content,
     skillParts: skillDef.skillParts ?? [],
+    ...(skillDef.listPlaces ? { listPlaces: skillDef.listPlaces } : {}),
     allowedTools: skillDef.allowedTools,
     references: skillDef.references,
     requires: skillDef.requires,
+    equalDefinitions: skillDef.equalDefinitions,
     inputs: skillDef.inputs,
     outputs: skillDef.outputs,
     contextBlocks,
@@ -296,9 +294,11 @@ interface ExtractedSkillDef {
   description?: string;
   content?: string;
   skillParts?: readonly TextPart[];
+  listPlaces?: SkillListPlaces;
   allowedTools: string[];
   references: string[];
   requires: string[];
+  equalDefinitions?: NonNullable<SkillPhaseFields['equalDefinitions']>;
   inputs?: Record<string, Value>;
   outputs?: Record<string, Value>;
 }
@@ -317,7 +317,7 @@ function extractSkillDefinition(ast: Program, absPath: string): ExtractedSkillDe
     .replace(/\.prs$/, '')
     .replace(/\.md$/, '');
 
-  if (!skillsBlock || skillsBlock.content.type !== 'ObjectContent') {
+  if (!skillsBlock || !('properties' in skillsBlock.content)) {
     return {
       name: fileBaseName,
       allowedTools: [],
@@ -326,7 +326,7 @@ function extractSkillDefinition(ast: Program, absPath: string): ExtractedSkillDe
     };
   }
 
-  const props = (skillsBlock.content as ObjectContent).properties;
+  const props = skillsBlock.content.properties;
   const skillNames = Object.keys(props);
 
   // Try to match by filename first, then use first entry
@@ -356,6 +356,7 @@ function extractSkillDefinition(ast: Program, absPath: string): ExtractedSkillDe
     name: matchName,
     ...skillPhaseFields(obj),
     skillParts: skillContentParts(obj, matchName, skillsBlock),
+    listPlaces: skillListPlaces(matchName, skillsBlock),
   };
 }
 

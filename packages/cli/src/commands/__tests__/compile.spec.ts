@@ -1,6 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { homedir } from 'node:os';
-import type { Logger, OutputPlan } from '@promptscript/core';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PSError, type Logger, type OutputPlan } from '@promptscript/core';
 import type { CliServices } from '../../services.js';
 
 /**
@@ -101,16 +103,26 @@ vi.mock('@promptscript/compiler', () => ({
 vi.mock('../../config/loader.js', () => ({
   loadConfig: (...args: unknown[]) => mockLoadConfig(...args),
   loadEffectiveConfig: (...args: unknown[]) => mockLoadConfig(...args),
+  findConfigFile: () => null,
   CONFIG_FILES: ['promptscript.yaml'],
 }));
 
-vi.mock('node:fs/promises', () => ({
+vi.mock('node:fs/promises', async () => ({
   writeFile: (...args: unknown[]) => mockWriteFile(...args),
   chmod: (...args: unknown[]) => mockChmod(...args),
   mkdir: (...args: unknown[]) => mockMkdir(...args),
-  readFile: (...args: unknown[]) => mockReadFile(...args),
-  readdir: vi.fn().mockResolvedValue([]),
+  ...(await import('../../__tests__/no-manifest-fs.js')).projectWithoutManifest(mockReadFile),
 }));
+
+// A worker thread cannot change HOME for homedir()
+const home = vi.hoisted(() => ({ path: '/mock/home' }));
+vi.mock('node:os', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('node:os')>()),
+  homedir: () => home.path,
+}));
+
+// The manifest is written with it, and the project folder does not exist
+vi.mock('../../utils/write-file-atomic.js', () => ({ writeFileAtomic: vi.fn(() => true) }));
 
 vi.mock('../../prettier/loader.js', () => ({
   resolvePrettierOptions: vi.fn().mockResolvedValue({}),
@@ -259,8 +271,18 @@ function createOwnedPlan(entries: readonly { path: string; owner: string }[]): O
 
 describe('compile command - createCliLogger warn path', () => {
   let mockServices: CliServices;
+  // A write which no mock catches must not reach the real home or the repository
+  let sandbox: string;
+
+  afterEach(() => {
+    vi.mocked(process.cwd).mockRestore();
+    rmSync(sandbox, { recursive: true, force: true });
+  });
 
   beforeEach(() => {
+    sandbox = mkdtempSync(join(tmpdir(), 'promptscript-compile-'));
+    home.path = sandbox;
+    vi.spyOn(process, 'cwd').mockReturnValue(sandbox);
     vi.clearAllMocks();
     capturedLogger = undefined;
     capturedCompilerOptions = undefined;
@@ -576,6 +598,8 @@ describe('compile command - createCliLogger warn path', () => {
     expect(mockCleanupManagedOutputs).toHaveBeenCalledWith(expect.any(Map), {
       outputRoot: '/mock/project',
       dryRun: false,
+      recordedElsewhere: [],
+      recordedHashes: {},
     });
     expect(mockMuted).toHaveBeenCalledWith(`Removed obsolete generated file: ${obsoleteFile}`);
   });
@@ -592,6 +616,8 @@ describe('compile command - createCliLogger warn path', () => {
     expect(mockCleanupManagedOutputs).toHaveBeenCalledWith(expect.any(Map), {
       outputRoot: '/mock/project',
       dryRun: true,
+      recordedElsewhere: [],
+      recordedHashes: {},
     });
     expect(mockDryRun).toHaveBeenCalledWith(
       `Would remove obsolete generated file: ${obsoleteFile}`
@@ -1924,32 +1950,6 @@ describe('compile command - createCliLogger warn path', () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it('should warn for non-strict target output conflicts', async () => {
-    mockLoadConfig.mockResolvedValue({
-      targets: [{ claude: { output: 'shared.md' } }, { github: { output: 'shared.md' } }],
-    });
-
-    await compileCommand({}, mockServices);
-
-    expect(mockWarning).toHaveBeenCalledWith(
-      'Output path conflict: shared.md <- claude, github. Last target processed wins.'
-    );
-  });
-
-  it('should reject strict target output conflicts', async () => {
-    mockLoadConfig.mockResolvedValue({
-      targets: [{ claude: { output: 'shared.md' } }, { github: { output: 'shared.md' } }],
-    });
-
-    await compileCommand({ strict: true }, mockServices);
-
-    expect(mockCompile).not.toHaveBeenCalled();
-    expect(mockError).toHaveBeenCalledWith(
-      expect.stringContaining('Output path conflict detected')
-    );
-    expect(process.exitCode).toBe(1);
-  });
-
   it('should warn when no build profiles found with --all-builds', async () => {
     mockLoadConfig.mockResolvedValue({
       targets: { claude: {} },
@@ -2093,6 +2093,32 @@ describe('compile command - createCliLogger warn path', () => {
       vi.useRealTimers();
     }
   });
+
+  it('should print the code of an error in front of its message', async () => {
+    mockLoadConfig.mockResolvedValue({ targets: ['claude'] });
+    mockCompile.mockResolvedValue({
+      success: false,
+      outputs: new Map(),
+      stats: { totalTime: 10, resolveTime: 5, validateTime: 3, formatTime: 2 },
+      warnings: [],
+      errors: [{ name: 'ValidationError', code: 'PS020', message: 'Duplicate skill name "a"' }],
+    });
+
+    await compileCommand({ cwd: '/repo/promptscript' }, mockServices);
+
+    expect(mockError).toHaveBeenCalledWith('PS020: Duplicate skill name "a"');
+  });
+
+  it.each([{}, { allBuilds: true }])(
+    'should print the code of an error which stops the run with %o',
+    async (options) => {
+      mockLoadConfig.mockRejectedValue(new PSError('Bad config', 'PS3000'));
+
+      await compileCommand({ ...options, cwd: '/repo/promptscript' }, mockServices);
+
+      expect(mockError).toHaveBeenCalledWith('PS3000: Bad config');
+    }
+  );
 
   it('should apply watch filters and report rebuild failures', async () => {
     vi.useFakeTimers();

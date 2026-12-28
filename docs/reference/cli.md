@@ -346,6 +346,13 @@ prs hooks uninstall cursor
 Installed integrations run compilation after supported AI tool edit events and protect generated
 files from direct tool writes. Use `prs compile --watch` for changes from a general-purpose editor.
 
+Your other entries in a hooks or settings file are kept. A byte order mark is ignored. `install`
+and `uninstall` stop without a change when the file is not a JSON object, or when `hooks` is not
+an object or one of the events which they manage is not a list. A key set to `null` counts as
+absent. `uninstall` removes the events which it leaves empty, and `hooks` when no event is left.
+It also removes a group which it leaves empty. A group with a field other than `matcher` and
+`hooks` stays, with an empty `hooks` list. The file itself stays.
+
 ---
 
 ### prs compile
@@ -389,11 +396,11 @@ compiled with `--build` or `--all-builds`.
 
 Paths passed through `--config`, `--registry`, and `--output` are resolved relative to `--cwd` (or the current project directory). Watch mode honors the configured `watch.include`, `watch.exclude`, `watch.debounce`, and `watch.clearScreen` settings. Added, changed, and removed matching files all trigger compilation, and rebuilds are serialized.
 
-Watch mode also tracks resolved dependencies - imported files, local skills, and the loaded
-configuration - even when they sit outside `watch.include`. The dependency set is refreshed after
-every rebuild: newly resolved files start being watched, and files that are no longer dependencies
-stop being watched unless `watch.include` covers them explicitly. Removing an `@use` therefore stops
-rebuilds triggered by the dropped file, and adding one starts them without a restart.
+Watch mode does not follow imports. An imported file, a local skill or the configuration starts a new
+compile only when it matches `watch.include` and no pattern of `watch.exclude`. The
+[default patterns](config.md#watch) cover `.prs` files, `.promptscript/` and `promptscript.yaml`, but
+not the vendored files in `.promptscript/vendor/`. When you set your own `watch.include`, add these
+files to it. To watch vendored files, set your own `watch.exclude` too.
 
 The `output.overwrite` setting provides the configuration equivalent of `--force`. A configured `output.header` is added to generated Markdown after PromptScript metadata (and after YAML frontmatter when present) so generated-file detection and frontmatter remain valid.
 
@@ -405,19 +412,44 @@ conflicts, so accepted earlier writes can remain when a later path is skipped.
 Use `--dry-run` to inspect the full plan. Use `--force` or
 `output.overwrite: true` only after reviewing every conflicting path.
 
+Settings and hook files such as `.claude/settings.json` are merged with what they hold.
+A byte order mark in such a file is ignored, and the merged file is written without it.
+A file which is not a JSON object, for example because of a comment or a trailing comma,
+cannot be merged. `compile`, `--dry-run` and `prs diff` say why, and `--force` replaces all
+of that file, with your own entries. A `hooks` value which is not an object stops the compile,
+also with `--force`, and no file is written. So does an `env` or `enabledPlugins` value which is
+not an object, when the config sets this key, and an event which is not a list, when the config
+has a hook for it. A key or an event set to `null` counts as absent. The top level keys of
+`.factory/hooks.json` are events, so `{"hooks": []}` there is an empty event list and not an error.
+In a Factory project without `.factory/hooks.json`, a `.factory/settings.json` which cannot be read
+stops the compile also with `--force`, because hooks may have to be moved out of it first.
+
 Before anything is written, every enabled target contributes its files to a single output plan, so
 two targets that resolve to the same path are reconciled once instead of racing on disk:
 
 - Identical content and write settings are merged silently and reported only under `--debug`.
-- Differing content reports `PS4001`. A formatter output replaces an earlier one; a resource or the
-  auto-injected PromptScript skill preserves the file that is already planned, so a hand-written
-  skill always wins over the bundled one.
+- Differing content reports `PS4001`, which names both targets and the file. Set `output` of one of
+  them to another path to keep both files. `grok` always writes `AGENTS.md`, so next to it set `output`
+  of the other target.
+- Between the main files of two targets, a file with the whole content in a layout of its own wins
+  (`factory`, `grok`, and `antigravity` with `version: agents-md`). Then comes the file which most
+  targets share, and last a file with less content (`hermes`, and `cursor` with
+  `version: agents-md`). Between two of the same kind the last one in `targets` wins.
+- Codex reads only the first 32 KiB of its file. With `version: multifile` and `full` the `codex` target
+  cuts a longer one there, with `simple` it does not. Next to another target the whole file of that one
+  is used, and `PS4002` says that Codex does not read all of it. Make the text shorter. Another `output`
+  of `codex` only ends the collision, Codex does not read the rest there either.
+- A main file replaces an additional file, such as the short `AGENTS.md` of `github` with
+  `version: full`. `PS4001` names both. Copilot loses nothing there, its text is also in
+  `.github/copilot-instructions.md`. An additional file or the auto-injected PromptScript skill
+  preserves the file that is already planned, so a hand-written skill always wins over the bundled one.
 - Paths are compared case-insensitively and Unicode-normalized (NFC) on every platform, so
   `.agents/skills/Review/SKILL.md` and `.agents/skills/review/SKILL.md` collide on Linux too, and
   the plan stays identical across macOS, Windows, and Linux.
 
-`--strict` is a separate and earlier check: it fails the run when two configured targets declare the
-same main output path, before any compilation happens.
+`--strict` fails the run before anything is written when the main files of two targets have one path
+and different content. Targets with an identical file pass, and so does an additional file which a main
+file replaces, for example `github` with `opencode`.
 
 When compiling the Factory target and `.factory/hooks.json` is absent,
 `prs compile` migrates unambiguous hooks from `.factory/settings.json` before
@@ -428,8 +460,8 @@ and mixed ownership abort migration without a partial write.
 
 `--check` plans the compile like `--dry-run`, writes nothing and exits with
 code 1 when anything is out of date: a generated file that would be created or
-changed, an obsolete file that managed cleanup would remove, or, with
-`output.manifest`, a stale file from the manifest or the manifest itself. It
+changed, an obsolete file that managed cleanup would remove, a stale file from the
+manifest, or the manifest itself when the project [keeps one](config.md#output). It
 is meant for CI:
 
 ```bash
@@ -449,6 +481,9 @@ A skill script that lost its executable bit, or a resource that gained one, is
 out of date too, and `prs compile` restores it. Only the executable bit counts:
 a mode such as 775 instead of 755 comes from the umask and is accepted. Windows
 has no executable bit, so the mode is not checked there.
+
+A stale file which you edited after the last compile is kept, so the check fails until you
+delete it or move it to another place and run `prs compile`.
 
 `--resources <items>` compiles only the named resource kinds: `agents`,
 `skills`, `commands`, `mcp`, `hooks`, `plugins`, and `main`. Multiple kinds are
@@ -516,7 +551,7 @@ Instead of running `prs compile --watch` in a terminal, you can let your AI tool
 | `claude`      | `CLAUDE.md`                       | Claude Code        |
 | `cursor`      | `.cursor/rules/project.mdc`       | Cursor (modern)    |
 | `antigravity` | `.agent/rules/project.md`         | Google Antigravity |
-| `opencode`    | `OPENCODE.md`                     | OpenCode           |
+| `opencode`    | `AGENTS.md`                       | OpenCode           |
 | `gemini`      | `GEMINI.md`                       | Gemini CLI         |
 | `factory`     | `AGENTS.md`                       | Factory AI         |
 
@@ -621,10 +656,14 @@ with the counts. With `--strict`, a warning sets `success` to `false`, and it st
 Warnings of the resolver are strings in `resolverWarnings`. The field is absent when there are none,
 and they are not in `warningCount`.
 An error has a `code` when it is a PromptScript error (`PS` and three or four digits). The code is
-absent when the run stops before the compile with another error, such as a missing entry file or a
-registry clone failure. A parse error carries the resolve code `PS2000`, and the parser code, such
-as `PS1000`, is in the optional `cause` field of the error. `cause` is absent on errors that do not
-wrap another PromptScript error. A location has `file`, `line`, `column` and, on some warnings,
+absent when the run stops before the compile with another error, such as a missing entry file.
+An error of the resolver says what went wrong: `PS1003` for an import with its version behind a `/`,
+`PS2001` for a missing file, `PS2004` when a repository cannot be cloned, `PS2005` for a failed login,
+`PS2006` for an unknown version, and `PS2010` to `PS2013` for the parameters of a template. An error
+that wraps another PromptScript error keeps its code, and the optional `cause` field has that code
+too. A parse error is different: it carries the resolve code `PS2000`, and `cause` has the parser
+code, such as `PS1000`. `cause` is absent on errors that do not wrap another PromptScript error.
+A location has `file`, `line`, `column` and, on some warnings,
 `offset`. A parse error without a position reports `-1` for `line` and `column`. Paths are as the
 compiler reports them, usually absolute. With several files, `errors` and `warnings` hold the
 results of all of them in file order.
@@ -650,9 +689,11 @@ A path may be a file or a directory. Directories are walked for `*.prs`, skippin
 `node_modules`, `vendor` and `.cache`. That skip applies only when walking a
 directory, so naming `.promptscript/vendor` explicitly formats the vendored files. A
 file path without the `.prs` extension is skipped with a warning and is not counted,
-so `prs fmt .promptscript/*` leaves `.md` and `.sh` files alone. Symbolic links, to files or
-directories, are skipped with a warning and are not counted, whether named directly,
-found while walking or used as the default `.promptscript`. A link is never replaced by
+so `prs fmt .promptscript/*` leaves `.md` and `.sh` files alone. Symbolic links inside the
+project, to files or directories, are skipped with a warning and are not counted, whether
+named directly, found while walking or used as the default `.promptscript`. A link from
+outside the project which leads to the project or to a file in it is followed when named
+directly. Any other link from outside is skipped too. A link is never replaced by
 a regular file and never followed out of the project. Non-regular files such as named pipes are ignored when found while walking. With
 no paths, `prs fmt` formats every `.prs` file under `.promptscript`.
 
@@ -876,6 +917,9 @@ prs diff [options]
 | `--color`               | Force colored output                      |
 | `--no-color`            | Disable colored output                    |
 
+The diff also lists a file which `prs compile` would remove or rewrite although no
+target writes it any more.
+
 **Examples:**
 
 ```bash
@@ -898,6 +942,9 @@ prs diff --format json --include-content
 prs diff --check
 ```
 
+For a modified file the text output shows at most 20 changed lines, taken from both the removed and
+the added ones. Use `--full` to see all of them.
+
 JSON reports use the versioned
 [diff schema](https://getpromptscript.dev/schema/diff/v1.json). Content is omitted by default;
 each output change includes a deterministic `sha256-<hex>` hash after generation markers are
@@ -909,7 +956,10 @@ for errors and 0 for valid reports, including reports with changes.
 
 `ownership` and the `user-owned` kind follow the overwrite rule of `prs compile`: a file is managed
 by PromptScript when it has a marker, or the generated files manifest lists it unchanged. In a
-project that does not keep a manifest, a resource next to a generated `SKILL.md` is managed too.
+project which keeps no manifest, a resource next to a generated `SKILL.md` is managed too.
+`output.manifest: false` turns the manifest off, but not together with `output.markers: none`.
+With `output.overwrite: true` compile replaces the files of the user, so they are `changed` and not
+`user-owned`. `ownership` stays `user`.
 
 With `--check` the command also exits 1 when a generated file is out of date: a file is missing,
 differs (content or executable bit), should be removed, or is in the way and is not managed by
@@ -918,7 +968,8 @@ executable bit.
 `unsupported` entries do not count, because a compile does not clear them. The text output then lists
 each file as `kind: path`. For `user-owned` files the command also says on stderr that `prs compile`
 keeps them and names `--force`, also with `--format json`. The JSON document is the same as without
-`--check`, only the exit code differs.
+`--check`, only the exit code differs. `prs diff --check` does not name a stale file which you edited
+and compile keeps, `prs compile --check` does.
 
 `prs diff` and `prs compile` share one comparison rule: with `output.markers: timestamp` only
 the time in the header marker is ignored, and skill resource files and the `static` and `none`
@@ -945,6 +996,12 @@ instead of fetching them.
 ### prs pull
 
 Pull updates from registry. Supports local, HTTP, and Git registries.
+
+When the registry cannot be read, for example because of a network or access error, the command
+prints that error. `Not found in registry` means that the registry was read and does not have the file.
+
+The command does not write through a symlink at or below `.promptscript/.inherited`, it ends with an
+error then.
 
 ```bash
 prs pull [options]
@@ -1053,10 +1110,19 @@ prs serve --read-only
 1. Run `prs serve` in your project directory
 2. The CLI prints a playground URL: `https://getpromptscript.dev/playground/?server=127.0.0.1:3000`
 3. Open the URL - the playground loads your local `.prs` files
-4. Edit in the playground or your editor - changes sync both ways via WebSocket
-5. The playground reads your `promptscript.yaml` and applies your project configuration (enabled targets, formatting settings)
+4. Edit in the playground and press Cmd+S or Ctrl+S to write the file to the disk. Rename and delete change the disk at once
+5. Edit in your editor - the playground loads the file again when it changes on the disk. A file with unsaved text is not replaced, you choose between your text and the disk
+6. The playground reads your `promptscript.yaml` and applies your project configuration (enabled targets, formatting settings)
+
+A file with text which is not on the disk is marked in the file tree and in its tab. When a save, create, rename or delete fails, the playground says why (server not reachable, read-only mode, refused file, other error). A rename writes the new file first and then removes the old one, so when only the first step works you have both files.
+
+When a file with unsaved text changes on the disk, "Keep mine" keeps your text, and the next save writes it over the disk version. "Load from disk" takes the disk version, and Cmd+Z or Ctrl+Z in the editor brings your text back. Until you choose, the file is not saved. When such a file is deleted or renamed on the disk, your text stays in the playground. After a lost connection the same rules apply to all files.
+
+The playground reads a file again before it saves, renames or deletes it. When the disk has a text which you have not seen, or the file is gone, nothing is written and you choose. Nothing is changed on the disk until the project is loaded. A file which cannot be loaded is named in a message, and the other files are shown. When the open file is deleted on the disk and has no unsaved text, the editor says so. A shared link or an example which is opened while connected asks first when you have unsaved text, and a save of it asks before it writes over a file of the project. However a connection ends - Disconnect, a lost connection, another address or a closed page - the browser keeps the unsaved text at once, and the next connection offers to open it. A request which gets no answer in 15 seconds is given up, the page says that the server is not reachable and the text stays unsaved.
 
 **File discovery:** The server scans only the source directory (`.promptscript/` by default, or the directory from `input.entry` in your `promptscript.yaml`) and config files - not the entire repository.
+
+**Order of changes:** The playground sends the changes of a file one after another. The changes which still wait at Disconnect are finished, and the browser keeps the unsaved text.
 
 **API endpoints** (used by the playground):
 
@@ -1068,14 +1134,18 @@ prs serve --read-only
 | `/api/files/*` | GET/PUT/POST/DELETE | Read, update, create, delete `.prs` and config files                 |
 | `/ws`          | WebSocket           | Real-time file change events                                         |
 
+`GET`, `PUT` and `POST` of a file answer with an `ETag` header for its content. A `PUT` or `DELETE` with that value in `If-Match` is done only while the file still has this content, else the server answers `412` and leaves the file as it is. A file which is gone answers `412` too. Without `If-Match` every write and delete is done. A `404` means that there is no such file. When the file is there but the server cannot read or delete it, the answer is `500`. The check guards against changes which were made before the request. A program which writes the file at the very moment of the request can still be overwritten.
+
 :::note[Privacy]
 All compilation happens locally in your browser - no data is sent to any external server. The `prs serve` command only serves files to the playground running in your browser.
 :::
 
 :::note[Security]
-The server has no authentication. Anyone who can connect to it can read your source files, and change them unless you pass `--read-only`. A `--host` other than a loopback address prints a warning.
+A playground link with an address other than `localhost`, `127.0.0.1` or `[::1]` asks once before it connects to that computer. An address which you type in the playground needs no question. Text which the browser keeps is offered only for the computer it came from.
 
-**CORS** limits browsers only. By default web pages from `https://getpromptscript.dev` can call the API. `--cors-origin` allows another origin instead. `--cors-origin '*'` lets every web page you open call the API, and turns off the WebSocket origin check. Clients that send no `Origin` header, such as `curl`, are always accepted.
+The server has no authentication. Anyone who can connect to it can read your source files, and change and delete them unless you pass `--read-only`. A `--host` other than a loopback address prints a warning.
+
+**CORS** limits browsers only. By default web pages from `https://getpromptscript.dev` can call the API. `--cors-origin` allows another origin instead. With `--cors-origin '*'` every web page you open can read, change and delete your source files while the server runs, and the WebSocket origin check is off. Add `--read-only` when you need `*`, then the pages can only read. Clients that send no `Origin` header, such as `curl`, are always accepted.
 
 **Host header:** to block DNS rebinding, the server answers `403` unless the request names a loopback host (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`) or the value of `--host`. When `--host` is not a loopback host, it also accepts any IP address. Other DNS names are refused, so a reverse proxy must send one of the accepted values as `Host`. The server logs each refused name once, up to 20 names.
 
@@ -2122,7 +2192,7 @@ A source is treated as local when it starts with `./`, `../`, `~`, or an absolut
 
 - The SKILL.md frontmatter is validated with the same rules as remote skills.
 - Without `--copy`, the skill is referenced where it lies and nothing is moved. The source must be inside the project root (relative `@use` imports cannot escape it), and the computed path must only use characters the language allows. Sources outside the root or with characters like spaces must use `--copy`.
-- With `--copy`, the directory is copied into `.promptscript/skills/<name>/` (following symlinks) and referenced there. Use `--force` to replace an existing skill with the same name.
+- With `--copy`, the directory is copied into `.promptscript/skills/<name>/` (following symlinks, without Git data such as `.git`) and referenced there. Use `--force` to replace an existing skill with the same name.
 - Local skills get no `promptscript.lock` entry: there is no commit to pin, and compile only requires lock entries for remote imports.
 
 **Validation:**
@@ -2286,6 +2356,8 @@ Sync fails if any locked commit cannot be downloaded. After syncing, compilation
 A `file://` registry without a host is stored under `file/<name>-<hash>`. Its lockfile key is an
 absolute path, so the vendored copy is only used where that same URL is configured.
 
+Commit the directory with `git add --force .promptscript/vendor`, see [Committing the Vendor Directory](../guides/registry.md#committing-the-vendor-directory). Sync also writes a `.gitattributes` there, so that Git does not change line endings.
+
 Tracked symbolic links must resolve to tracked regular files inside the same repository and outside retained Git metadata. Broken, external, directory, and retargeted symbolic links fail verification.
 
 Vendor commands reject a symbolic link or filesystem escape in the `.promptscript/` parent before reading, replacing, or cleaning vendor content.
@@ -2421,15 +2493,17 @@ uses 0 and 1; see [`prs eval import`](#prs-eval-import).
 ## Errors in `.prs` Files
 
 In text output, `prs compile`, `prs validate`, `prs check`, `prs diff`, `prs lock`, `prs update`,
-`prs inspect` and `prs explain` print an error with its place, when it is known:
+`prs inspect` and `prs explain` print an error with its code and its place, when they are known:
 
 ```text
-  ✗ Cannot override sealed property 'content' on skill (sealed by base definition)
+  ✗ PS2000: Cannot override sealed property 'content' on skill (sealed by base definition)
     at /project/.promptscript/project.prs:4:18
 ```
 
 Paths are absolute, except in `prs explain` without `--absolute-paths`. Several errors are printed one
 after the other, each with its own place.
+
+[Diagnostic codes](diagnostics.md) says what each code means.
 
 ## Troubleshooting
 

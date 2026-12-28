@@ -12,6 +12,7 @@ import {
   type CanonicalProgram,
   type Program,
   type PathReference,
+  FileNotFoundError,
   ResolveError,
   CircularDependencyError,
   deepMerge,
@@ -25,6 +26,7 @@ import {
   assertEntryTexts,
   uniqueConcat,
   appendSkillList,
+  changedSkillTools,
   warnAboutLostExamples,
   warnAboutReplacedShortcuts,
   warnAboutLostExamplesAtPath,
@@ -33,6 +35,7 @@ import {
   withoutResolverKeys,
   isResolverSkillKey,
   deepClone,
+  filterImportedSkills,
   AgentConflictError,
   ensureAgentProvenance,
   findAgentConflicts,
@@ -43,6 +46,7 @@ import {
   hasPendingComposition,
   createPhaseComposer,
   inlineUseSkillNames,
+  splitSkillExtension,
   getInlineUses,
   isTextContent,
   textList,
@@ -75,6 +79,7 @@ import {
   contentBesideEntries,
   listContentAtPath,
   listContentOverList,
+  withUniqueEntries,
   resolveUseImport,
   resolveAgentTargetPath,
   SKILL_REPLACE_PROPERTY_NAMES,
@@ -89,9 +94,11 @@ import {
   splitImportVersion,
   assertVersionPlace,
   resolveGuardRequires,
+  wrapResolveError,
 } from '@promptscript/core';
 import { VirtualFileSystem } from './virtual-fs.js';
 import { resolveSkillComposition } from './skill-composition.js';
+import { locateMissingImport } from './unloadable-import.js';
 import type {
   TextContent,
   Block,
@@ -102,6 +109,7 @@ import type {
   MixedContent,
   Value,
   ExtendBlock,
+  InlineUseDeclaration,
   OverrideBlock,
   ParamArgument,
   ProvenanceEntry,
@@ -182,58 +190,6 @@ function filterBlocksBy(
   }
   const denySet = new Set(options.exclude?.map(getCanonicalBlockName));
   return blocks.filter((b) => !denySet.has(b.name));
-}
-
-/**
- * Filter the @skills block within a program by `includes`/`excludes` lists.
- * Operates on the ObjectContent properties of the @skills block. Other blocks
- * are left untouched. Returns a new Program; does not mutate the input.
- *
- * Caller must gate on `includes || excludes` before calling.
- */
-function filterSkillsBy(
-  program: Program,
-  options: { includes?: string[]; excludes?: string[] }
-): Program {
-  const skillsBlock = program.blocks.find((b) => b.name === 'skills');
-  if (!skillsBlock || skillsBlock.content.type !== 'ObjectContent') {
-    return program;
-  }
-
-  const props = skillsBlock.content.properties;
-  const skillNames = Object.keys(props);
-
-  let filteredNames: string[];
-  if (options.includes) {
-    const allowSet = new Set(options.includes);
-    filteredNames = skillNames.filter((name) => allowSet.has(name));
-  } else {
-    const denySet = new Set(options.excludes!);
-    filteredNames = skillNames.filter((name) => !denySet.has(name));
-  }
-
-  if (filteredNames.length === skillNames.length) {
-    return program;
-  }
-
-  const filteredProps: Record<string, Value> = {};
-  for (const name of filteredNames) {
-    filteredProps[name] = deepClone(props[name]!);
-  }
-
-  const newSkillsBlock: Block = {
-    ...deepClone(skillsBlock),
-    content: {
-      type: 'ObjectContent',
-      properties: filteredProps,
-      loc: skillsBlock.content.loc,
-    } as ObjectContent,
-  };
-
-  return {
-    ...program,
-    blocks: program.blocks.map((b) => (b === skillsBlock ? newSkillsBlock : b)),
-  };
 }
 
 /**
@@ -614,8 +570,8 @@ export class BrowserResolver {
     }
     if (!sequentialOperations) {
       try {
-        ast = await this.applyExtends(ast, async (extension, extensionBlocks, extended) => {
-          provenanceEvents.push(...extensionEvents(extension, extensionBlocks, extended.blocks));
+        ast = await this.applyExtends(ast, async (extension, before, extended, skillNames) => {
+          provenanceEvents.push(...extensionEvents(extension, before, extended.blocks));
           if (!hasPendingComposition(extended.blocks)) return extended;
           // The composition skips a skill which is only a text, so warn about it
           inlineUseSkillNames(extended.blocks, this.logger);
@@ -624,9 +580,10 @@ export class BrowserResolver {
             absPath,
             sources,
             errors,
-            provenanceEvents
+            provenanceEvents,
+            skillNames
           );
-          errors.push(...findSealedMergeErrors(extensionBlocks, composed.blocks, extension));
+          errors.push(...findSealedMergeErrors(before, composed.blocks, extension));
           return composed;
         });
       } catch (err) {
@@ -634,7 +591,8 @@ export class BrowserResolver {
           errors.push(err);
         } else {
           errors.push(
-            new ResolveError(
+            wrapResolveError(
+              err,
               `Extension resolution failed: ${err instanceof Error ? err.message : String(err)}`
             )
           );
@@ -793,7 +751,7 @@ export class BrowserResolver {
           break;
         }
         case 'ExtendOperation': {
-          const extension: ExtendBlock = {
+          const written: ExtendBlock = {
             type: 'ExtendBlock',
             targetPath: operation.extension.targetPath,
             content: blockBodyToContent(operation.extension.body),
@@ -810,21 +768,28 @@ export class BrowserResolver {
               : {}),
             loc: deepClone(operation.extension.loc),
           };
+          const { extension, addUses, skillNames } = splitSkillExtension(
+            written,
+            effectiveCompositionPath(result.blocks, written.targetPath),
+            this.logger
+          );
           try {
             result = {
               ...result,
               blocks: this.applyExtend(result.blocks, extension),
             };
             provenanceEvents.push(...extensionEvents(extension, result.blocks, result.blocks));
+            const composed = addUses(result);
             // The composition skips a skill which is only a text, so warn about it
-            inlineUseSkillNames(result.blocks, this.logger);
-            result = await composer.compose(result);
+            if (!skillNames) inlineUseSkillNames(composed.blocks, this.logger);
+            result = await composer.compose(composed, skillNames);
             errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, extension));
           } catch (error) {
             errors.push(
               error instanceof ResolveError
                 ? error
-                : new ResolveError(
+                : wrapResolveError(
+                    error,
                     `Extension resolution failed: ${
                       error instanceof Error ? error.message : String(error)
                     }`,
@@ -877,7 +842,8 @@ export class BrowserResolver {
             errors.push(
               error instanceof ResolveError
                 ? error
-                : new ResolveError(
+                : wrapResolveError(
+                    error,
                     `Override resolution failed: ${
                       error instanceof Error ? error.message : String(error)
                     }`,
@@ -913,7 +879,7 @@ export class BrowserResolver {
     try {
       source = this.fs.read(absPath);
     } catch {
-      errors.push(new ResolveError(`File not found: ${absPath}`));
+      errors.push(new FileNotFoundError(absPath));
       return { ast: null };
     }
 
@@ -928,15 +894,8 @@ export class BrowserResolver {
 
     const parseResult = parse(source, parseOptions);
 
-    if (!parseResult.ast) {
-      for (const e of parseResult.errors) {
-        errors.push(new ResolveError(e.message, e.location));
-      }
-      return { ast: null };
-    }
-
     for (const err of parseResult.errors) {
-      errors.push(new ResolveError(err.message, err.location));
+      errors.push(wrapResolveError(err, err.message));
     }
 
     return { ast: parseResult.ast };
@@ -964,7 +923,15 @@ export class BrowserResolver {
     try {
       const parent = await this.resolve(parentPath);
       sources.push(...parent.sources);
-      errors.push(...parent.errors);
+      errors.push(
+        ...locateMissingImport(
+          parent.errors,
+          ast.inherit.path,
+          parentPath,
+          ast.inherit.loc,
+          this.fs
+        )
+      );
       inheritedProvenance.push(
         ...prefixProvenance(parent.provenance, {
           operation: 'inherit',
@@ -998,7 +965,11 @@ export class BrowserResolver {
             }
           } catch (err) {
             errors.push(
-              new ResolveError(err instanceof Error ? err.message : String(err), ast.inherit.loc)
+              wrapResolveError(
+                err,
+                err instanceof Error ? err.message : String(err),
+                ast.inherit.loc
+              )
             );
             return ast;
           }
@@ -1033,7 +1004,8 @@ export class BrowserResolver {
         return ast;
       }
       errors.push(
-        new ResolveError(
+        wrapResolveError(
+          err,
           `Failed to resolve parent: ${err instanceof Error ? err.message : String(err)}`
         )
       );
@@ -1062,7 +1034,9 @@ export class BrowserResolver {
       try {
         const imported = await this.resolve(importPath);
         sources.push(...imported.sources);
-        errors.push(...imported.errors);
+        errors.push(
+          ...locateMissingImport(imported.errors, use.path, importPath, use.loc, this.fs)
+        );
         inheritedProvenance.push(
           ...prefixProvenance(imported.provenance, {
             operation: 'use',
@@ -1103,7 +1077,7 @@ export class BrowserResolver {
               }
             } catch (err) {
               errors.push(
-                new ResolveError(err instanceof Error ? err.message : String(err), use.loc)
+                wrapResolveError(err, err instanceof Error ? err.message : String(err), use.loc)
               );
               continue;
             }
@@ -1125,7 +1099,7 @@ export class BrowserResolver {
             this.logger.debug(
               `Filtering skills: ${includes ? `includes=[${includes.join(',')}]` : `excludes=[${excludes!.join(',')}]`}`
             );
-            resolvedImport = filterSkillsBy(resolvedImport, { includes, excludes });
+            resolvedImport = filterImportedSkills(resolvedImport, { includes, excludes });
           }
 
           this.logger.debug(`Merging import${use.alias ? ` as "${use.alias}"` : ''}`);
@@ -1140,7 +1114,8 @@ export class BrowserResolver {
           continue;
         }
         errors.push(
-          new ResolveError(
+          wrapResolveError(
+            err,
             `Failed to resolve import: ${err instanceof Error ? err.message : String(err)}`
           )
         );
@@ -1191,25 +1166,22 @@ export class BrowserResolver {
 
           return this.resolveRef(pathRef, fromFile);
         },
-        resolveFile: async (subPath: string): Promise<Program> => {
+        resolveFile: async (subPath: string, use: InlineUseDeclaration): Promise<Program> => {
           const subResult = await this.resolve(subPath);
           if (subResult.sources.length > 0) {
             sources.push(...subResult.sources);
           }
-          if (subResult.errors.length > 0) {
-            errors.push(...subResult.errors);
-          }
+          errors.push(
+            ...locateMissingImport(subResult.errors, use.path, subPath, use.loc, this.fs)
+          );
           if (!subResult.ast) {
             throw new ResolveError(`Failed to resolve sub-skill: ${subPath}`);
           }
           return subResult.ast;
         },
       });
-      const skillsBlock = ast.blocks.find(
-        (block) => block.name === 'skills' && block.content.type === 'ObjectContent'
-      );
-      if (skillsBlock?.content.type === 'ObjectContent') {
-        for (const [skillName, skillValue] of Object.entries(skillsBlock.content.properties)) {
+      for (const { content } of ast.blocks.filter(isCompositionBlock)) {
+        for (const [skillName, skillValue] of Object.entries(content.properties)) {
           if (!isValueRecord(skillValue)) continue;
           const composed = skillValue['__composedFrom'];
           if (!Array.isArray(composed)) continue;
@@ -1228,7 +1200,8 @@ export class BrowserResolver {
         errors.push(err);
       } else {
         errors.push(
-          new ResolveError(
+          wrapResolveError(
+            err,
             `Skill composition failed: ${err instanceof Error ? err.message : String(err)}`
           )
         );
@@ -1300,15 +1273,21 @@ export class BrowserResolver {
     onExtensionApplied?: (
       extension: ExtendBlock,
       previousBlocks: readonly Block[],
-      extended: Program
+      extended: Program,
+      skillNames?: ReadonlySet<string>
     ) => Promise<Program>
   ): Promise<Program> {
     let result: Program = { ...ast, syntaxFeatures: getSyntaxFeatureUsages(ast) };
 
-    for (const ext of ast.extends) {
+    for (const written of ast.extends) {
       const { blocks } = result;
-      const extended = { ...result, blocks: this.applyExtend(blocks, ext) };
-      result = (await onExtensionApplied?.(ext, blocks, extended)) ?? extended;
+      const { extension, addUses, skillNames } = splitSkillExtension(
+        written,
+        effectiveCompositionPath(blocks, written.targetPath),
+        this.logger
+      );
+      const extended = addUses({ ...result, blocks: this.applyExtend(blocks, extension) });
+      result = (await onExtensionApplied?.(extension, blocks, extended, skillNames)) ?? extended;
     }
 
     return {
@@ -1434,13 +1413,13 @@ export class BrowserResolver {
   private mergeExtension(
     block: Block,
     path: string[],
-    ext: ExtendBlock,
+    written: ExtendBlock,
     replacementKeys: ReadonlySet<string>,
     skillContext: boolean
   ): Block {
     if (path.length === 0) {
       const baseContent = prepareBlockContentForMerge(block.canonicalBody, block.content);
-      const extensionContent = prepareBlockContentForMerge(ext.canonicalBody, ext.content);
+      const extensionContent = prepareBlockContentForMerge(written.canonicalBody, written.content);
       const content = skillContext
         ? this.mergeSkillsBlockContent(baseContent, extensionContent)
         : this.mergeExtendContent(baseContent, extensionContent, replacementKeys);
@@ -1449,7 +1428,7 @@ export class BrowserResolver {
         content,
         canonicalBody: composeBlockBodies(
           block.canonicalBody,
-          ext.canonicalBody,
+          written.canonicalBody,
           baseContent,
           extensionContent,
           content,
@@ -1461,6 +1440,7 @@ export class BrowserResolver {
     // Never overwrite resolver-generated metadata
     if (skillContext && isResolverSkillKey(path[1] ?? '')) return block;
 
+    const ext = withUniqueEntries(written);
     // A skill's own `items` keeps the rules of the skill
     const joinsItems = !(skillContext && path[1] === 'items');
     const list =
@@ -1858,7 +1838,10 @@ export class BrowserResolver {
     if (base !== undefined && keepsText(base, ext)) return base;
     if (SKILL_APPEND_PROPERTIES.has(key)) return this.mergeAppended(key, base, ext, loc);
     if (SKILL_MERGE_PROPERTIES.has(key)) return this.mergeFields(base, ext);
-    if (SKILL_REPLACE_PROPERTIES.has(key)) return deepClone(ext);
+    if (SKILL_REPLACE_PROPERTIES.has(key)) {
+      const tools = key === 'allowedTools' ? changedSkillTools(base, ext) : undefined;
+      return tools ?? deepClone(ext);
+    }
     return mergeSkillField(base, ext, loc) ?? deepClone(ext);
   }
 

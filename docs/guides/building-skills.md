@@ -117,18 +117,33 @@ You can also declare references in your `.prs` file using the `references` prope
   architecture-review: {
     description: "Review architecture decisions"
     references: [
-      ./references/architecture.md
-      ./references/modules.md
+      "./references/architecture.md"
+      "./references/modules.md"
     ]
   }
 }
 ```
 
+These paths are relative to the `.prs` file which lists them. The files are copied like the ones of a
+`SKILL.md`, to the same path in the skill folder of the output: `./references/modules.md` becomes
+`references/modules.md` next to the generated `SKILL.md`. This also works for an imported skill, for an
+`@extend` and for a [phase](skill-composition.md#property-merging).
+
+Compilation stops with an error when:
+
+- a listed file does not exist
+- the path is a symbolic link, or leads out of the folder of the file which lists it
+- a file is larger than 1 MB, or the files of the skill are more than 100 or larger than 10 MB together
+- two different files have the same path in the output. Rename one of them, or put it into another folder
+- one file needs the path of another one as a folder, such as `notes` and `notes/a.md`
+
+The error names the file which lists the path, and in a `.prs` file also the line.
+
 The validator checks that referenced files use allowed extensions (PS025) and don't contain sensitive content (PS026).
 
 ## Behavior Properties (in .prs)
 
-Properties like `userInvocable`, `disableModelInvocation`, `context`, and `agent` control how AI agents handle the skill. These are set in your `.prs` file. `allowedTools` can be set in `.prs`; native `SKILL.md` files use the Agent Skills `allowed-tools` frontmatter field:
+Properties like `userInvocable`, `disableModelInvocation`, `context`, and `agent` control how AI agents handle the skill. These are set in your `.prs` file. `allowedTools` can be set in `.prs`; native `SKILL.md` files use the Agent Skills `allowed-tools` frontmatter field. When both files set a field, [the `.prs` value wins](../features/skills.md#fields-in-both-files):
 
 ```promptscript
 @skills {
@@ -261,6 +276,7 @@ And list available data files:
 - Path traversal attempts (`../`) are rejected
 - Auto-skipped files: `.env`, lock files (`pnpm-lock.yaml`, `yarn.lock`, `package-lock.json`), config files (`package.json`, `tsconfig.json`, `Dockerfile`), ESLint/Prettier configs, and more (45+ patterns)
 - Auto-skipped directories: `node_modules`, `.git`, the Git data of a vendored repository, `dist`, `build`, `coverage`, `test`, `__tests__`, and more (16+ patterns)
+- Auto-skipped files of the registry cache: the ones which PromptScript writes into its own copy of a repository
 
 ### .skillignore
 

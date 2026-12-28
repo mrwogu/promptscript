@@ -225,7 +225,8 @@ When you configure a Git registry, the CLI handles everything automatically:
 
 1. **On first use:** The registry is cloned to `~/.promptscript/.cache/git/<hash>/`
 2. **On subsequent uses:** The cached version is used if not stale (default: 1 hour TTL)
-3. **On cache expiry:** The registry is updated with `git fetch`
+3. **On cache expiry:** The registry is updated with `git fetch`. A new commit is checked out next
+   to the cached copy and then takes its place
 
 With a lockfile, the cached version is used whatever its age when it matches the locked commit. Otherwise the locked commit is cloned again.
 
@@ -298,6 +299,11 @@ Registry imports also use partial sparse clones (`--depth 1 --filter=blob:none
 around the imported directory. A 73 MB monorepo where a full clone times out
 usually resolves in about a second. If the server does not support partial
 clones, PromptScript falls back to a plain shallow clone automatically.
+
+The cached copy must have every file of the imported directory. Missing files are
+fetched again before the import is read, also when the cached commit is the
+locked one. Commands that only read the cache report an error instead. Files
+outside the imported directories can be missing.
 
 ## Imports inside a Registry File
 
@@ -651,6 +657,8 @@ or `/@v2-legacy`.
 
 Beyond registry aliases, PromptScript supports Go-module-style bare URL imports. You can reference any Git repository directly by its host path - no alias required.
 
+The host may have a subdomain, as in `@use git.example.com/team/standards/security`. It cannot have a port.
+
 ### Basic URL Import
 
 ```promptscript
@@ -820,6 +828,13 @@ A new clone is made next to the cached copy and takes its place when it is compl
 repository cannot be reached, the command fails and the cached copy stays. Commands which run at
 the same time can use the same cache.
 
+Only one command at a time changes a cached copy, the others wait for it. For that time there is a
+file `.prs-lock-<key>` next to the copy. A command which only needs files that are there already does
+not wait. When a command was killed, the next one which changes the copy removes its lock after some
+seconds. For the lock of another computer or container which shares the cache folder it takes as long
+as the Git timeout. When a command keeps the lock for more than ten Git timeouts, the others stop
+with an error which names the file.
+
 The `references` map lists only the files of `references`. A skill that is read from the `@skills`
 folder of the default Git registry has no entries there.
 
@@ -906,6 +921,7 @@ Vendor commands reject a symbolic link or filesystem escape in the `.promptscrip
     │           └── skills/
     │               └── tdd-workflow/
     │                   └── SKILL.md
+    ├── .gitattributes
     └── .vendor-manifest.json
 ```
 
@@ -920,7 +936,21 @@ Vendor commands reject a symbolic link or filesystem escape in the `.promptscrip
   run: prs compile
 ```
 
-Commit the vendor directory to your repository for fully self-contained, network-free builds. Regenerating it requires network access to the locked repositories.
+### Committing the Vendor Directory
+
+Commit the vendor directory to your repository for fully self-contained, network-free builds:
+
+```bash
+git add --force .promptscript/vendor
+git add promptscript.lock
+```
+
+`--force` is there because a `.gitignore` in a vendored repository also works in your project, and `git add` would leave out the files it names. Regenerating the directory requires network access to the locked repositories.
+
+Every vendored file is compared with its commit, so Git must not change it:
+
+- **Line endings** - `prs vendor sync` writes `.promptscript/vendor/.gitattributes`, which turns the conversion of line endings off, and also the `ident`, `filter` and `working-tree-encoding` rules of your project. A vendor directory from an older version does not have it, so run `prs vendor sync` and commit again if your team uses Windows. If a vendored repository has its own `.gitattributes` with `text=auto`, that file wins, and a clone with `core.autocrlf` is refused with a message about line endings. `prs vendor sync` restores the files.
+- **Executable bit** - Git on Windows does not commit it. A vendored file which has lost the bit is accepted, and a script which the skill lists in `scripts` gets the bit from the locked commit in the compiled output. An added bit is refused.
 
 ---
 

@@ -1,0 +1,288 @@
+---
+title: What Is New in 2.0
+description: What you get when you update PromptScript from 1.29 to 2.0, with short examples of the new features and the most useful fixes.
+---
+
+# What Is New in 2.0
+
+2.0 keeps your text as you wrote it, shows shorter diffs, and adds a hook, a text block for triple
+quotes and new model checks. This page shows what you get. The
+[upgrade guide](upgrade-1-29-to-2-0.md) lists what can break and how to update.
+
+## Your Text Stays as You Wrote It
+
+A text block in `@standards` can hold paragraphs, lists, tables and code:
+
+````promptscript
+@meta { id: "shop" syntax: "1.6.0" }
+
+@identity { """You work on the shop API.""" }
+
+@standards {
+  errors: """
+    Return early:
+
+    ```ts
+    if (!user) {
+      return notFound();
+    }
+    ```
+  """
+}
+````
+
+In `CLAUDE.md` it is one entry, with the code inside:
+
+````markdown
+## Code Style
+
+- Return early:
+
+  ```ts
+  if (!user) {
+    return notFound();
+  }
+  ```
+````
+
+1.29 printed internal lines such as `- type: TextContent` around this text. Many smaller cases of
+the same kind are fixed too, for example indented code in `@knowledge`, which lost its indentation.
+
+## Errors You Can Read
+
+A missing `}` at the end of a file gave this in 1.29:
+
+```text
+✗ Expecting token of type --> RBrace <-- but found --> '' <--
+  at .promptscript/project.prs:-1:-1
+```
+
+Now the error says what is missing, where, and has its code in front:
+
+```text
+✗ PS2000: Missing "}" for the "{" on line 6. The file ends inside the block.
+  at .promptscript/project.prs:7:27
+```
+
+One missing comma is one error now, before it could be three. The page
+[Diagnostic Codes](../reference/diagnostics.md) says for each code what it means and what to do.
+
+## Skill Examples Are in the Skill File
+
+`examples` of a skill were checked, but most skill files did not have them. Now each target that
+writes a skill file prints them after the instructions:
+
+```promptscript
+@meta { id: "shop" syntax: "1.6.0" }
+
+@skills {
+  commit: {
+    description: "Write a commit message"
+    content: "One line, imperative mood."
+    examples: {
+      fix: {
+        input: "Repaired the login redirect"
+        output: "fix(auth): keep the redirect after login"
+      }
+    }
+  }
+}
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMEEQAJokEAdEHBzM0MwXACe7DIUkyAjBQBsFAAxKAvlNbnucANbQocYecGCWJEhCyTgT54LHxGagg0LAg2LRAAdSCOQSFXdyxBPjg4DABzGBkfZxZ2Tk9pEAB5VhhBKAgyulEyGGpsCAA3cpJmZjEKbNZfQSJScngvHN9ITUce3t8qtABXQpkAJRhMCGoYMUFccqhmdKrBdbE1mEYsbqnfZnm5hfAIQgAKDHmcAEpJaxgVrZxyo5OZziYA41AqeyqFymZkmzhhcPMJhAJgAugwCtQVPh+mRKDR6CAWrQwqx8NpkUA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
+See [Examples Inside @skills](examples.md#examples-inside-skills).
+
+## Shorter Diffs and a Check for CI
+
+`prs diff` compares lines by their text. One new rule at the top of a list is one line now, before
+it was the whole list:
+
+```text
+~ CLAUDE.md (modified)
+
+  + - Write tests first
+```
+
+With `--check` it exits with 1 when a generated file is out of date, and changes no file:
+
+```bash
+prs diff --check
+```
+
+The [CI guide](ci.md) shows it in a job.
+
+## Your Permission Rules Stay
+
+When `promptscript.yaml` has `settings` for Claude Code, the `allow`, `ask` and `deny` rules which
+are already in `.claude/settings.json` are kept, and the ones from the config are added:
+
+```yaml
+targets:
+  - claude:
+      settings:
+        permissions:
+          allow: ['Bash(npm test)']
+```
+
+A file which already allows `Bash(git status)` has both rules after the compile. 1.29 replaced the
+list.
+
+## MCP Servers With Limits and Timeouts
+
+`enabledTools`, `disabledTools`, `disabled` and `timeoutMs` of a server in `@mcpServers` were copied
+into each MCP file with these names, and many tools do not know them. Now each file has the names
+which its tool reads:
+
+```promptscript
+@meta { id: "shop" syntax: "1.6.0" }
+
+@mcpServers {
+  github: {
+    transport: "http"
+    url: "https://mcp.example.com/github"
+    enabledTools: ["search", "read_file"]
+    timeoutMs: 20000
+  }
+}
+
+@agents {
+  reviewer: {
+    description: "Reviews pull requests"
+    tools: ["Read", "mcp__github"]
+    mcpServers: ["github"]
+    content: "Review the diff."
+  }
+}
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMEEQAJokEAdEHBzM0MwXACe7DIUkyAjBQBsFAAxKAvlNbnejNAGUY1AG724w84MEBzCLgCuAI0lgN3dBLGoMVjg0ZmosLRAcLCxFEGD3H2ooeMTkuEQAenySawoiUnIYChYSfK9fPxk0wU4MP1gxABVmZig8wWQZOBgMakYcGTppEGphsQB9SFgZAF0mrAg+Zh8sAFk+gCZDI+NWdzNWc8sMD04sFyDTwRmHCBgAd3tAprF4RmoINDrNjxABKMBe7xcaB8UCgTxgAEcfPA7o1Hu4sN1epIBiAwRgxBMpsU0HM5nUcP4Vk0SXZHM4cTIKVSQKt0YIWOxbqDwa83qEcDBBGIIGAwBQ0WdzCYQCZlgxbtQVPgymRKDR6CAnLQIGx8NpZUA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
+The servers of Codex are in `.codex/config.toml` now. 1.29 wrote `.codex/mcp.json`, which Codex does
+not read:
+
+```toml
+[mcp_servers.github]
+url = "https://mcp.example.com/github"
+enabled_tools = ["search", "read_file"]
+startup_timeout_sec = 20
+tool_timeout_sec = 20
+```
+
+A Claude agent which names the server gets only its enabled tools. 1.29 gave it all of them:
+
+```yaml
+tools: ['Read', 'mcp__github__search', 'mcp__github__read_file']
+```
+
+When the file of a tool has no place for a limit, `prs compile` warns and says what to do. See
+[@mcpServers](../reference/language.md#mcpservers).
+
+## A Hook for Each User Message
+
+The event `user-prompt-submit` runs a command each time the user sends a message. Use it to remind
+the agent of the current goal in a long session:
+
+```promptscript
+@meta { id: "shop" syntax: "1.6.0" }
+
+@identity { """You work on the shop API.""" }
+
+@hooks {
+  remind: {
+    event: "user-prompt-submit"
+    command: ["cat", ".promptscript/goal.txt"]
+  }
+}
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMEEQAJokEAdEHBzM0MwXACe7DIUkyAjBQBsFAAxKAvlNbnu4zlghYVw6SBkyAmswCuggO7NqAa0E2QVwYZXk0QQBBAAUASQoXZxBBMwtWbnlmfzhhc0FBahgSCFYJPNYCgpgANxstEA84GGoAWhpmMixWuA8AIxKsF0qqlhISDDLJZBlGbBk6JypqTrQsOEZqCDWAegBzZgwoCixCIZAAXXzU8xMQEwuGG2oVfCJSchhl+hA62gg2PhtPcgA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
+Claude Code, Factory and Codex give the output to the model. The table in
+[User prompt hooks](../features/automation.md#user-prompt-hooks) shows the other tools.
+
+## Current Models, and a Check of Their Options
+
+The catalog has the current Claude, GPT and Gemini models. Short names point to the new releases, so
+`model: "opus"` is written as `Claude Opus 5.6` for GitHub Copilot.
+
+`prs validate` warns when a prompt sets an option which its model rejects:
+
+```text
+PS042: Prompt "reply": claude-opus-5-6 rejects temperature
+```
+
+It also names models which are deprecated or retired. See the
+[model catalog](../reference/models.md).
+
+## Text With Triple Quotes
+
+A text with `"""` in it, such as a Python docstring, goes into a block with four quotes. It needs
+syntax `1.7.0`:
+
+````promptscript
+@meta { id: "docstrings" syntax: "1.7.0" }
+
+@skills {
+  docstrings: {
+    description: "Write Python docstrings"
+    content: """"
+      Every public function has a docstring:
+
+      ```python
+      def area(r: float) -> float:
+          """Return the area of a circle."""
+          return 3.14 * r**2
+      ```
+    """"
+  }
+}
+````
+
+See [Text That Holds Triple Quotes](../reference/language.md#text-that-holds-triple-quotes).
+
+## A Better Playground
+
+The [playground](https://getpromptscript.dev/playground/) runs the compiler in your browser:
+
+- The output is grouped by target. When two targets write the same file, it tells which one wins.
+- You can rename and delete files, and undo a delete.
+- Completion knows all blocks of the language and writes a small example for each.
+- **Share** puts your project behind the `#` of the link, so it is not sent to the server. Large
+  projects work too, and old links still open.
+- Your last edit comes back when you open the page again.
+- With `prs serve`, a failed save, rename or delete tells you which file and why.
+- When a file changes on the disk while you have unsaved text in it, the playground keeps your text
+  and asks which version to use.
+
+## Also New
+
+- `prs import` keeps the headings of the imported file. See [Heading Text](import.md#heading-text).
+- `prs pull` prints the real error when a registry cannot be read, for example a refused login. 1.29
+  said `Not found in registry`.
+- `prs validate` names the real line of a finding inside a text block.
+- `prs fmt` keeps comments in `@meta` where they are, and reads files with a byte order mark.
+- `@extend` can change a skill which is only a `SKILL.md` file in your project. See
+  [Skills Found on Disk](skill-overlays.md#skills-found-on-disk).
+- A warning tells you when a target leaves out the `inputs` and `outputs` of a skill. See
+  [Skill Contracts](skill-contracts.md#target-support).
+
+All changes are in the
+[changelog](https://github.com/mrwogu/promptscript/blob/main/CHANGELOG.md).
+
+## Update
+
+Follow the [upgrade guide](upgrade-1-29-to-2-0.md). It starts with a check which shows if one of the
+breaking changes affects your project.

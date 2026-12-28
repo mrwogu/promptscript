@@ -23,6 +23,7 @@ import { ParamDefinition } from '@promptscript/core';
 import type { PathReference } from '@promptscript/core';
 import { Program } from '@promptscript/core';
 import { ProvenanceTrace } from '@promptscript/core';
+import { PSError } from '@promptscript/core';
 import { RegistriesConfig } from '@promptscript/core';
 import type { RegistryAliasEntry } from '@promptscript/core';
 import { ResolveError } from '@promptscript/core';
@@ -82,6 +83,11 @@ export interface CacheMetadata {
     ref: string;
     url: string;
     version: 1;
+}
+
+// @internal
+export class CheckoutTakenOverError extends Error {
+    constructor(checkout: string, options?: ErrorOptions);
 }
 
 // @internal
@@ -226,6 +232,9 @@ export function findLockedReference(lockfile: Lockfile, repoUrl: string, relativ
 // @internal
 export function findRegistryEntry(repoUrl: string, registries: RegistriesConfig): RegistryAliasEntry | undefined;
 
+// @internal
+export function folderIdentity(path: string): Promise<string | undefined>;
+
 // @public
 export function formatSkillValidationIssues(issues: readonly SkillValidationIssue[]): string;
 
@@ -235,6 +244,7 @@ export interface FrontmatterString {
     // (undocumented)
     loc: SourceLocation;
     part?: TextPart;
+    path: readonly (string | number)[];
     // (undocumented)
     value: string;
 }
@@ -264,10 +274,8 @@ export function getWebUrl(url: string): string;
 export const GIT_TIMEOUT_ENV_VAR = "PROMPTSCRIPT_GIT_TIMEOUT";
 
 // @public
-export class GitAuthError extends Error {
+export class GitAuthError extends PSError {
     constructor(message: string, url: string, cause?: Error);
-    // (undocumented)
-    readonly cause?: Error;
     // (undocumented)
     readonly url: string;
 }
@@ -302,17 +310,15 @@ export interface GitCacheManagerOptions {
 }
 
 // @public
-export class GitCloneError extends Error {
+export class GitCloneError extends PSError {
     constructor(message: string, url: string, cause?: Error);
-    // (undocumented)
-    readonly cause?: Error;
     // (undocumented)
     readonly url: string;
 }
 
 // @public
-export class GitRefNotFoundError extends Error {
-    constructor(ref: string, url: string);
+export class GitRefNotFoundError extends PSError {
+    constructor(ref: string, url: string, cause?: Error);
     // (undocumented)
     readonly ref: string;
     // (undocumented)
@@ -327,12 +333,15 @@ export class GitRegistry implements Registry {
     cloneAtCommit(commit: string): Promise<string>;
     cloneAtTag(repoUrl: string, tag: string | undefined, targetDir: string, fallbackRepoUrl?: string, sparsePath?: string): Promise<void>;
     cloneSparse(repoUrl: string, ref: string, targetDir: string, sparsePath: string, fallbackRepoUrl?: string): Promise<void>;
+    copySparsePaths(fromDir: string, toDir: string, used: readonly string[]): Promise<void>;
     disableSparseCheckout(targetDir: string): Promise<void>;
     exists(path: string): Promise<boolean>;
     fetch(path: string): Promise<string>;
     getCommitHash(ref?: string): Promise<string>;
     isSparseCheckout(targetDir: string): Promise<boolean>;
     list(path: string): Promise<string[]>;
+    // @internal
+    listSparsePaths(targetDir: string): Promise<string[]>;
     listTags(repoUrl: string, cache?: RegistryCache): Promise<string[]>;
     refresh(ref?: string): Promise<void>;
     removeRemote(targetDir: string): Promise<void>;
@@ -385,6 +394,7 @@ export interface HttpRegistryOptions {
     auth?: {
         type: 'bearer' | 'basic';
         token: string;
+        tokenSource?: string;
     };
     baseUrl: string;
     cache?: {
@@ -476,6 +486,7 @@ export interface NativeSkillOptions {
     deferParams?: boolean;
     deferSealErrors?: boolean;
     deferTemplates?: boolean;
+    deferWarnings?: boolean;
     discoverUndeclared?: boolean;
     isCopyOfSource?: (skillMdPath: string, content: string) => boolean;
     isGeneratedCopy?: (skillMdPath: string, content: string) => boolean;
@@ -491,6 +502,9 @@ export interface NativeSkillOptions {
 }
 
 export { normalizeBlockAliases }
+
+// @internal
+export function normalizeGitTimeout(timeout: number | undefined): number;
 
 // @public
 export function normalizeGitUrl(url: string): string;
@@ -571,6 +585,9 @@ export function parseSkillMd(content: string, sourceFile?: string): ParsedSkillM
 
 // @public
 export function parseVersionedPath(path: string): ParsedVersionedPath;
+
+// @public
+export function readReplaceable<T>(locate: () => Promise<string>, read: (folder: string) => Promise<T>, mustSettle?: boolean): Promise<T>;
 
 // @public
 export function redactRepoUrl(url: string): string;
@@ -878,6 +895,7 @@ export class VendorRegistry implements Registry {
 // @public (undocumented)
 export function verifyGitRepositoryCheckout(directory: string, gitDirectoryName: string, expectedCommit: string, allowedUntrackedFiles?: ReadonlySet<string>, options?: {
     allowPartial?: boolean;
+    isVendored?: boolean;
 }): Promise<void>;
 
 // @public (undocumented)
@@ -888,6 +906,9 @@ export function versionSatisfiesRange(version: string, range: string): boolean;
 
 // @internal
 export const VIRTUAL_LOC: SourceLocation;
+
+// @internal
+export function waitForCheckout(checkout: string, timeout: number): Promise<void>;
 
 // @public
 export function warnFallbackUsed(url: string, fallbackUrl: string): void;

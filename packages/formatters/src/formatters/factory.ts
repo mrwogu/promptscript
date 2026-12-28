@@ -1,5 +1,5 @@
 import { blockText, joinValues, labelled } from '../node-text.js';
-import { splitToolList, isTextContent, isParserNode } from '@promptscript/core';
+import { skillTools, splitToolList, isTextContent, isParserNode } from '@promptscript/core';
 import type { FactoryHooksFile, Program, Value } from '@promptscript/core';
 import { posix } from 'node:path';
 import { isMap, isNode, isScalar, parseDocument } from 'yaml';
@@ -12,7 +12,7 @@ import {
   type SectionNameKey,
 } from '../markdown-instruction-formatter.js';
 import type { FormatOptions, FormatterOutput, FormatterWarning } from '../types.js';
-import { nameList, textField } from '../text-field.js';
+import { textField } from '../text-field.js';
 import {
   applyHookTargetOverrides,
   extractHooks,
@@ -22,10 +22,12 @@ import {
 import {
   findMcpServersBlock,
   extractMcpServers,
-  serializeMcpServersToJsonString,
+  serializeMcpFile,
+  writableMcpNames,
 } from '../mcp-helpers.js';
 import { findPluginsBlock, extractPlugins, serializePluginsToJson } from '../plugin-helpers.js';
 import { pickTargetSettings } from '../settings-helpers.js';
+import { blockFrontmatter } from '../raw-frontmatter.js';
 import { resolveSourceSectionTitle } from '../section-title-resolver.js';
 import { toTargetModel } from '../model-mapping.js';
 import { applyAgentTargeting, appendEmptyToolListWarnings } from '../agent-targeting.js';
@@ -166,6 +168,8 @@ interface FactoryRuleFile {
  * @see https://docs.factory.ai/cli/configuration
  */
 export class FactoryFormatter extends MarkdownInstructionFormatter {
+  readonly sharedFileRank = 1;
+
   constructor() {
     super({
       name: 'factory',
@@ -186,7 +190,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
         postWork: 'Build & Test',
         restrictions: "Don'ts",
       },
-      restrictionsTransform: (s: string) => s.replace(/^Never\s+/i, "Don't "),
+      restrictionsTransform: (s: string) => s.replace(/^Never[ \t]+/i, "Don't "),
     });
   }
 
@@ -424,10 +428,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
           userInvocable: obj['userInvocable'] !== false,
           disableModelInvocation: obj['disableModelInvocation'] === true,
           content: obj['content'] ? this.valueToString(obj['content']) : '',
-          allowedTools:
-            obj['allowedTools'] && Array.isArray(obj['allowedTools'])
-              ? obj['allowedTools'].map((t) => this.valueToString(t))
-              : undefined,
+          allowedTools: skillTools(obj['allowedTools']),
           resources:
             obj['resources'] && Array.isArray(obj['resources'])
               ? (obj['resources'] as Array<Record<string, Value>>).map((r) => ({
@@ -436,8 +437,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
                   executable: typeof r['executable'] === 'boolean' ? r['executable'] : undefined,
                 }))
               : undefined,
-          rawFrontmatter:
-            typeof obj['__rawFrontmatter'] === 'string' ? obj['__rawFrontmatter'] : undefined,
+          rawFrontmatter: blockFrontmatter(obj['__rawFrontmatter']),
           examples: this.extractSkillExamples(obj),
           outputDir: typeof obj['__outputDir'] === 'string' ? obj['__outputDir'] : undefined,
         });
@@ -445,6 +445,11 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
     }
 
     return skills;
+  }
+
+  private allowedToolsLines({ allowedTools = [] }: FactorySkillConfig): string[] {
+    const tools = allowedTools.map((tool) => this.yamlDoubleQuoted(tool)).join(', ');
+    return tools === '' ? [] : [`allowed-tools: [${tools}]`];
   }
 
   protected override generateSkillFile(
@@ -466,11 +471,14 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
           filteredFrontmatter.join('\n'),
           skillName,
           factoryConfig.description
-        )
+        ),
+        ...this.allowedToolsLines(factoryConfig)
       );
     } else {
-      lines.push(`name: ${this.yamlString(skillName)}`);
-      lines.push(`description: ${this.yamlString(factoryConfig.description)}`);
+      lines.push(
+        `name: ${this.yamlString(skillName)}`,
+        `description: ${this.yamlString(factoryConfig.description)}`
+      );
       if (factoryConfig.argumentHint) {
         lines.push(`argument-hint: ${this.yamlString(factoryConfig.argumentHint)}`);
       }
@@ -485,12 +493,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
         lines.push('disable-model-invocation: true');
       }
 
-      if (factoryConfig.allowedTools && factoryConfig.allowedTools.length > 0) {
-        const toolsArray = factoryConfig.allowedTools
-          .map((t) => this.yamlDoubleQuoted(t))
-          .join(', ');
-        lines.push(`allowed-tools: [${toolsArray}]`);
-      }
+      lines.push(...this.allowedToolsLines(factoryConfig));
     }
 
     lines.push('---');
@@ -622,7 +625,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
       }
     }
 
-    if (droidConfig.mcpServers && droidConfig.mcpServers.length > 0) {
+    if (droidConfig.mcpServers) {
       const mcpArray = droidConfig.mcpServers.map((s) => this.yamlDoubleQuoted(s)).join(', ');
       lines.push(`mcpServers: [${mcpArray}]`);
     }
@@ -1086,7 +1089,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
       if (servers.length > 0) {
         files.push({
           path: '.factory/mcp.json',
-          content: serializeMcpServersToJsonString(servers),
+          content: serializeMcpFile(this.name, servers),
         });
       }
     }
@@ -1163,8 +1166,10 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
    */
   private parseMcpServerNames(value: Value | undefined): string[] | undefined {
     // A plain string is not a list of servers here. A text block is.
-    const names = typeof value === 'string' ? [] : nameList(value);
-    return names.length > 0 ? names : undefined;
+    if (typeof value === 'string') return undefined;
+    // An empty list excludes every server, no list keeps all of them
+    const { names, leftOut } = writableMcpNames(value);
+    return names.length > 0 || leftOut ? names : undefined;
   }
 
   // ============================================================
@@ -1216,8 +1221,9 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
   /**
    * Filter raw YAML frontmatter to only include fields that Factory AI
    * recognizes in skill SKILL.md files. Strips unsupported fields like
-   * `license`, `metadata`, `compatibility`, `allowed-tools`, and comments,
-   * which cause Factory to fail to load the skill.
+   * `license`, `metadata`, `compatibility`, and comments, which cause Factory
+   * to fail to load the skill. The `allowed-tools` of a skill are written from
+   * its merged tools, as for a skill without a SKILL.md.
    *
    * The frontmatter is parsed as YAML and each kept key is copied from the
    * source text as it is, so quoting and folded lines do not change.

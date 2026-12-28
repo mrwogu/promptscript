@@ -178,7 +178,7 @@ const TARGET_DEFINITION_BASE = {
     name: 'gemini',
     outputPath: DEFAULT_OUTPUT_PATHS['gemini'],
     family: 'base',
-    skillPath: { basePath: '.gemini/skills', fileName: 'skill.md' },
+    skillPath: { basePath: '.gemini/skills', fileName: 'SKILL.md' },
     features: {
       defaultEnabled: false,
       defaultVersion: 'full',
@@ -558,7 +558,7 @@ const TARGET_DEFINITION_BASE = {
     name: 'openclaw',
     outputPath: DEFAULT_OUTPUT_PATHS['openclaw'],
     family: 'simple',
-    skillPath: { basePath: '.openclaw/skills', fileName: 'SKILL.md' },
+    skillPath: { basePath: '.agents/skills', fileName: 'SKILL.md' },
     features: {
       defaultEnabled: false,
       defaultVersion: 'full',

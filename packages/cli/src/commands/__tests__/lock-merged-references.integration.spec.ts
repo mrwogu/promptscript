@@ -106,11 +106,34 @@ describe('the files of reference paths after a merge or an @override', () => {
     expect(asked).toEqual(['refs/base.md']);
   });
 
+  it.each(['@use ./imp/base\n@use ./imp/same\n', '@use ./imp/same\n@use ./imp/base\n'])(
+    'should ask for the hash of the file of two equal skills: %s',
+    async (uses) => {
+      const { locked, asked } = await lockedAndAsked(`${NEW}${uses}`, {
+        'imp/same.prs': `${NEW}${BASE}`,
+      });
+
+      expect(locked).toEqual(['refs/base.md']);
+      expect(asked).toEqual(['refs/base.md']);
+    }
+  );
+
   it.each([LOCAL, OWN])('should ask for the hash of a file of a skill folder: %s', async (own) => {
     const { locked, asked } = await lockedAndAsked(`${NEW}@use ./imp/s\n${own}`);
 
     expect(locked).toEqual(['s/refs/base.md']);
     expect(asked).toEqual(['s/refs/base.md']);
+  });
+
+  it('should ask for the hash of a path next to a SKILL.md of the project', async () => {
+    const { locked, asked } = await lockedAndAsked(`${NEW}@inherit ./imp/base\n`, {
+      '.promptscript/skills/s/SKILL.md':
+        '---\nname: s\ndescription: d\nreferences:\n  - mine.md\n---\nBody\n',
+      '.promptscript/skills/s/mine.md': 'mine',
+    });
+
+    expect(locked).toEqual(['refs/base.md']);
+    expect(asked).toEqual(['refs/base.md']);
   });
 
   it.each([
@@ -221,6 +244,46 @@ describe('the files of reference paths after a merge or an @override', () => {
 
       expect(locked).toEqual(['p.md']);
       expect(asked).toEqual(['p.md']);
+    }
+  );
+
+  it.each([
+    ['is removed', '', []],
+    [
+      'is removed and added again',
+      '@extend skills.s { references: ["refs/base.md"] }\n',
+      ['s/refs/base.md'],
+    ],
+    [
+      'is removed and added again with another spelling',
+      '@extend skills.s { references: ["./refs/base.md"] }\n',
+      ['s/refs/base.md'],
+    ],
+    [
+      'is removed and comes back with an @override',
+      '@override skills.s.references { ["./refs/base.md"] }\n',
+      ['s/refs/base.md'],
+    ],
+    [
+      'is removed and comes back with another content',
+      '@extend skills.s { content: "New" }\n@extend skills.s { references: ["./refs/base.md"] }\n',
+      ['s/refs/base.md'],
+    ],
+    [
+      'is removed and comes back with a phase',
+      '@extend skills {\n  @use ./back\n}\n',
+      ['s/refs/base.md'],
+    ],
+  ])(
+    'should ask for the hash of a file of a skill folder which %s',
+    async (_name, extend, expected) => {
+      const { locked, asked } = await lockedAndAsked(`${NEW}@inherit ./mid\n${extend}`, {
+        'mid.prs': `${NEW}@use ./imp/s\n@extend skills.s { references: ["!refs/base.md"] }\n`,
+        'back.prs': `${NEW}@skills { ph: { description: "d" content: "c" references: ["./refs/base.md"] } }\n`,
+      });
+
+      expect(locked).toEqual(expected);
+      expect(asked).toEqual(expected);
     }
   );
 

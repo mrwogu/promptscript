@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
-import { basename, relative, resolve } from 'node:path';
+import { basename, relative } from 'node:path';
 import {
+  findSkills,
   isInternalSkillKey,
   isTextContent,
   sealedNames,
@@ -16,6 +17,7 @@ import { ConsoleOutput, createSpinner } from '../output/console.js';
 import { openProject } from '../utils/open-project.js';
 import { printError, printErrors } from '../utils/located-errors.js';
 import { collectResolverWarnings, printResolverWarnings } from '../utils/resolver-warnings.js';
+import { resolveProjectRoot } from '../utils/project-config.js';
 
 /** An error of the resolver, as the JSON output has it. */
 interface Diagnostic {
@@ -57,15 +59,15 @@ function showSkill(
   provenance: ProvenanceTrace,
   diagnostics: readonly Diagnostic[]
 ): boolean {
-  // Find @skills block
-  const skillsBlock = ast.blocks.find((b) => b.name === 'skills');
-  if (!skillsBlock || skillsBlock.content.type !== 'ObjectContent') {
+  const skills = findSkills(ast);
+  if (!skills) {
     ConsoleOutput.error('No @skills block in resolved output');
     process.exitCode = 1;
     return false;
   }
 
-  const content = skillsBlock.content as ObjectContent;
+  const skillsBlock = skills.block;
+  const content = skills.content as ObjectContent;
   const availableSkills = Object.keys(content.properties);
 
   // Find the target skill
@@ -113,7 +115,7 @@ export async function inspectCommand(skillName: string, options: InspectOptions)
   const spinner = isJson ? createSpinner('').stop() : createSpinner('Resolving...').start();
 
   try {
-    const projectRoot = options.cwd ? resolve(options.cwd) : process.cwd();
+    const projectRoot = resolveProjectRoot(options);
     const { resolver, entryPath } = await openProject(projectRoot, options, collected.logger);
     if (!existsSync(entryPath)) {
       spinner.stop();

@@ -3,6 +3,8 @@ import { ResolveError } from './errors/index.js';
 import { IMPORT_MERGE_POLICY, mergeBlockCollections } from './block-merge.js';
 import { getSyntaxFeatureUsages } from './syntax-versions.js';
 import { deepClone, isTextContent } from './utils/index.js';
+import { skillDefinition } from './skill-definition.js';
+import { entryFile, withoutEqualSkills } from './equal-skills.js';
 import {
   findAgentConflicts,
   getAgentProperties,
@@ -15,28 +17,83 @@ import { AgentConflictError } from './errors/resolve.js';
 /** @internal Used by the resolver for @use imports. */
 export const IMPORT_MARKER_PREFIX = '__import__';
 
+/**
+ * The `@skills` block of a program and its skills. A text beside the skills
+ * changes the content type of the block, not the skills which it has.
+ *
+ * @internal Shared by the resolvers and the CLI.
+ */
+export function findSkills<
+  T extends { readonly name: string; readonly content: { readonly type: string } },
+>(program: {
+  readonly blocks: readonly T[];
+}):
+  | {
+      block: T;
+      content: Extract<T['content'], { readonly type: 'ObjectContent' | 'MixedContent' }>;
+    }
+  | undefined {
+  const block = program.blocks.find((candidate) => candidate.name === 'skills');
+  const type = block?.content.type;
+  if (!block || (type !== 'ObjectContent' && type !== 'MixedContent')) return undefined;
+  return {
+    block,
+    content: block.content as Extract<
+      T['content'],
+      { readonly type: 'ObjectContent' | 'MixedContent' }
+    >,
+  };
+}
+
+/**
+ * Apply the `includes` or `excludes` list of a `@use` to the imported skills.
+ * The input is not changed, because it can be a cached program.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function filterImportedSkills(
+  program: Program,
+  filter: { includes?: readonly string[]; excludes?: readonly string[] }
+): Program {
+  const { includes, excludes } = filter;
+  const skills = findSkills(program);
+  if ((!includes && !excludes) || !skills) return program;
+
+  const entries = Object.entries(skills.content.properties);
+  const listed = new Set(includes ?? excludes);
+  const kept = entries.filter(([name]) => listed.has(name) === Boolean(includes));
+  if (kept.length === entries.length) return program;
+
+  const block: Block = {
+    ...deepClone(skills.block),
+    content: {
+      ...deepClone(skills.content),
+      properties: Object.fromEntries(deepClone(kept)),
+    },
+  };
+  return {
+    ...program,
+    blocks: program.blocks.map((candidate) => (candidate === skills.block ? block : candidate)),
+  };
+}
+
 function withSkillOutputDirectory(source: Program, outputDir: string): Program {
   const result = deepClone(source);
-  const skillsBlock = result.blocks.find((block) => block.name === 'skills');
-  if (skillsBlock?.content.type !== 'ObjectContent') return result;
+  const skills = findSkills(result);
+  if (!skills) return result;
 
-  for (const [name, value] of Object.entries(skillsBlock.content.properties)) {
+  const { properties } = skills.content;
+  for (const [name, value] of Object.entries(properties)) {
     if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
       (value as Record<string, Value>)['__outputDir'] = outputDir;
     } else {
-      skillsBlock.content.properties[name] = {
-        __outputDir: outputDir,
-      } as unknown as Value;
+      properties[name] = { __outputDir: outputDir };
     }
   }
   return result;
 }
 
-function serializeEntry(value: Value | undefined): string {
-  return JSON.stringify(value);
-}
-
-/** Like `serializeEntry`, but a text block compares by its text, not by where it was written. */
+/** A text block compares by its text, not by where it was written. */
 function serializeEntryContent(value: Value | undefined): string {
   return JSON.stringify(value, function (this: unknown, key: string, entry: unknown): unknown {
     return key === 'loc' && isTextContent(this) ? undefined : entry;
@@ -57,7 +114,7 @@ function findConflictingEntries(
   target: Program,
   source: Program,
   blockName: string,
-  serialize: (value: Value | undefined) => string,
+  serialize: (value: Value | undefined, file: string) => string,
   allowMixed = false
 ): string[] {
   const targetProperties = entryProperties(target, blockName, allowMixed);
@@ -67,7 +124,8 @@ function findConflictingEntries(
   return Object.keys(sourceProperties).filter(
     (name) =>
       Object.hasOwn(targetProperties, name) &&
-      serialize(sourceProperties[name]) !== serialize(targetProperties[name])
+      serialize(sourceProperties[name], entryFile(source, blockName, name)) !==
+        serialize(targetProperties[name], entryFile(target, blockName, name))
   );
 }
 
@@ -76,7 +134,7 @@ function assertNoDuplicateEntries(
   source: Program,
   declaration: UseDeclaration
 ): void {
-  const skills = findConflictingEntries(target, source, 'skills', serializeEntry);
+  const skills = findConflictingEntries(target, source, 'skills', skillDefinition, true);
   if (skills.length > 0) {
     throw new ResolveError(
       `Duplicate skill name(s) detected when importing '${declaration.path.raw}': ${skills.join(', ')}`,
@@ -220,7 +278,8 @@ export function resolveUseImport(
   }
   assertNoDuplicateEntries(target, source, declaration);
 
-  const blocks = mergeBlockCollections(qualified.program.blocks, target.blocks, {
+  const distinct = withoutEqualSkills(target, source, qualified.program);
+  const blocks = mergeBlockCollections(distinct.source.blocks, distinct.target.blocks, {
     content: IMPORT_MERGE_POLICY,
     outputOrder: 'incoming',
     localFile: declaration.loc.file,

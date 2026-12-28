@@ -113,7 +113,7 @@ describe('commands/inspect', () => {
     );
 
     const { inspectCommand } = await import('../commands/inspect.js');
-    await inspectCommand('code-review', {} as InspectOptions);
+    await inspectCommand('code-review', {});
 
     expect(process.exitCode).toBeUndefined();
     expect(console.log).toHaveBeenCalled();
@@ -146,6 +146,23 @@ describe('commands/inspect', () => {
       expect(output).not.toContain('__');
     }
   );
+
+  it('should show a skill of a @skills block with a text', async () => {
+    const result = makeResolvedAst({ 'code-review': { description: 'Review code' } });
+    const [block] = result.canonicalAst.blocks;
+    Object.assign(block!.content, {
+      type: 'MixedContent',
+      text: { type: 'TextContent', value: 'Free note', loc: LOC },
+    });
+    mockResolve.mockResolvedValue(result);
+
+    const { inspectCommand } = await import('../commands/inspect.js');
+    await inspectCommand('code-review', {} as InspectOptions);
+
+    expect(process.exitCode).toBeUndefined();
+    const output = vi.mocked(console.log).mock.calls.join('\n');
+    expect(output).toContain('Skill: code-review');
+  });
 
   it('should take a map with the field type for a map', async () => {
     const text = { type: 'TextContent', value: 'one\ntwo', loc: LOC };
@@ -483,7 +500,7 @@ describe('commands/inspect', () => {
     );
 
     const { inspectCommand } = await import('../commands/inspect.js');
-    await inspectCommand('code-review', {} as InspectOptions);
+    await inspectCommand('code-review', {});
 
     expect(process.exitCode).toBeUndefined();
     const output = (console.log as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0]).join('\n');

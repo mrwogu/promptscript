@@ -26,6 +26,7 @@ const BASE = `${META}@skills {
   locked: { description: "d" allowedTools: ["Read"] sealed: ["allowedTools"] }
 }
 `;
+const REFERENCES = { 'a.md': 'a', 'b.md': 'b', 'c.md': 'c' };
 const SKILL_MD =
   '---\nname: y\ndescription: d\ninputs:\n  one:\n    description: File\n---\nBODY\n';
 
@@ -36,7 +37,7 @@ describe('@extend with a path into a skill: lists and contracts', () => {
     statements: string,
     files: Record<string, string> = { 'base.prs': BASE }
   ): ReturnType<typeof project.resolve> =>
-    project.resolve({ ...files, 'project.prs': `${META}${statements}\n` });
+    project.resolve({ ...REFERENCES, ...files, 'project.prs': `${META}${statements}\n` });
 
   async function skill(extend: string, name = 's'): Promise<Record<string, Value>> {
     const { ast, errors } = await run(`@inherit ./base\n${extend}`);

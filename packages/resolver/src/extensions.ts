@@ -22,6 +22,7 @@ import {
   assertEntryTexts,
   uniqueConcat,
   appendSkillList,
+  changedSkillTools,
   skillListItems,
   warnAboutLostExamples,
   warnAboutReplacedShortcuts,
@@ -44,15 +45,23 @@ import {
   contentBesideEntries,
   listContentAtPath,
   listContentOverList,
+  withUniqueEntries,
   authoredFields,
   mergeMixedIntoSkillValue,
   keepsText,
   keepStringAtPath,
   isNodeOfType,
   isParserNode,
+  normalizePath,
   recordCreatedReferenceSources,
+  skillReferenceFiles,
 } from '@promptscript/core';
-import { recordAddedReferences, recordContentChanges } from './extended-content.js';
+import {
+  recordAddedReferences,
+  recordContentChanges,
+  recordRemovedReferences,
+  recordWrittenTools,
+} from './extended-content.js';
 import { IMPORT_MARKER_PREFIX, getOriginalBlockName } from './imports.js';
 
 // ── Skill-aware merge strategy sets ──────────────────────────────────
@@ -256,7 +265,14 @@ function mergeExtension(
     };
   }
 
-  return mergeExtensionAtPath(block, path, ext, replacementKeys, skillContext, logger);
+  return mergeExtensionAtPath(
+    block,
+    path,
+    withUniqueEntries(ext),
+    replacementKeys,
+    skillContext,
+    logger
+  );
 }
 
 /** Merge the content of an `@extend` with a path into the value at that path. */
@@ -710,18 +726,31 @@ function mergeExamples(
   return mergeFields(base, ext) ?? appendSkillList(base, ext, logger);
 }
 
-/** Keep the new reference paths and which file added each: the path is relative to it. */
+/**
+ * Keep the new reference paths and which file added each: the path is relative to it. A path which
+ * the skill already has gets the file as one more, unless the same list removes it first.
+ */
 function recordReferenceSources(
   skill: Record<string, Value>,
   before: string[],
-  added: string[],
+  items: string[],
   file: string
 ): void {
-  const paths = added.filter((path) => !path.startsWith('!') && !before.includes(path));
-  if (paths.length === 0) return;
+  const removed = new Set(
+    items.filter((item) => item.startsWith('!')).map((item) => normalizePath(item.slice(1)))
+  );
+  const kept = new Set(before.filter((path) => !removed.has(normalizePath(path))));
+  const listed = items.filter((item) => !item.startsWith('!'));
+  if (listed.length === 0) return;
+  const paths = listed.filter((path) => !kept.has(path));
+  const again = listed.filter((path) => kept.has(path));
+  const files = skillReferenceFiles({ ...skill, references: again }, '');
+  const joined = [...files].filter(([, own]) => own.some((source) => source !== file));
   Object.assign(skill, recordAddedReferences(skill, paths));
+  if (paths.length + joined.length === 0) return;
   skill['__referenceSources'] = {
     ...(skill['__referenceSources'] as Record<string, Value> | undefined),
+    ...Object.fromEntries(joined.map(([path, own]) => [path, [...new Set([...own, file])]])),
     ...Object.fromEntries(paths.map((path) => [path, file])),
   };
 }
@@ -804,10 +833,14 @@ function mergeSkillValue(
     // Block overrides of sealed replace-strategy properties
     assertNotSealed(sealed, key, ext.loc);
     const baseVal = base[key];
+    if (key === 'allowedTools') Object.assign(base, recordWrittenTools(base, extVal));
     base[key] = mergeSkillProperty(key, baseVal, extVal, ext.loc, logger);
     if (key === 'references' && source) {
       const before = skillListItems(baseVal) ?? [];
-      recordReferenceSources(base, before, skillListItems(extVal) ?? [], source);
+      const items = skillListItems(extVal) ?? [];
+      const removed = items.filter((item) => item.startsWith('!')).map((item) => item.slice(1));
+      Object.assign(base, recordRemovedReferences(base, removed, source));
+      recordReferenceSources(base, before, items, source);
     }
     trace.push({ property: key, source, ...skillStrategy(key) });
   }
@@ -861,6 +894,8 @@ function mergeSkillProperty(
         : appendSkillList(base, ext, logger);
   } else if (SKILL_MERGE_PROPERTIES.has(key)) {
     merged = mergeFields(base, ext);
+  } else if (key === 'allowedTools') {
+    merged = changedSkillTools(base, ext);
   } else if (!SKILL_REPLACE_PROPERTIES.has(key)) {
     merged = mergeSkillField(base, ext, loc);
   }

@@ -99,8 +99,9 @@ const ordinary: Array<[string, string]> = [
   ['file:///srv/repo.git', '_nested/bf1a20dac3d6fddd'],
   ['file:///srv/c#/repo', '_nested/ceb8709225012ccc'],
   ['h.test/o/r', 'h.test/o/r'],
-  ['https://h.test/@scope/x', 'h.test/@scope/x'],
-  ['https://h.test/o/r@v1', 'h.test/o/r@v1'],
+  ['git@h.test:@scope/x', 'h.test/-scope+68858fe4015a2ab7/x'],
+  ['https://h.test/@scope/x', 'h.test/-scope+68858fe4015a2ab7/x'],
+  ['https://h.test/o/r@v1', 'h.test/o/r-v1+2e3ed2f7401ea6f6'],
 ];
 
 const cache = new RegistryCache('/cache');
@@ -143,7 +144,7 @@ describe('an address with a password, a token or a query value', () => {
 
 describe('an ordinary address', () => {
   it.each(ordinary)('keeps the folder of %s', (url, folder) => {
-    expect(folderOf(url)).toBe(join('/cache', 'repositories', folder, 'v1.0.0'));
+    expect(folderOf(url)).toBe(join('/cache', 'checkouts', folder, 'v1.0.0'));
   });
 });
 
@@ -207,12 +208,11 @@ describe('an error about an address which Git cannot reach', () => {
 });
 
 describe('an error of Git which names the address in another form', () => {
-  const home = process.env['HOME'];
   let folder = '';
 
   beforeEach(async () => {
     folder = await mkdtemp(join(tmpdir(), 'prs-rewritten-'));
-    process.env['HOME'] = folder;
+    vi.stubEnv('GIT_CONFIG_GLOBAL', join(folder, '.gitconfig'));
     // Nothing listens on this port, so Git fails at once and repeats the rewritten address.
     await writeFile(
       join(folder, '.gitconfig'),
@@ -221,7 +221,7 @@ describe('an error of Git which names the address in another form', () => {
   });
 
   afterEach(async () => {
-    process.env['HOME'] = home;
+    vi.unstubAllEnvs();
     await rm(folder, { recursive: true, force: true });
   });
 

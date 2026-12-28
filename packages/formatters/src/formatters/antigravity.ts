@@ -7,11 +7,7 @@ import type { FormatOptions, FormatterOutput } from '../types.js';
 import { textField } from '../text-field.js';
 import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.js';
 import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
-import {
-  findMcpServersBlock,
-  extractMcpServers,
-  serializeMcpServersToJsonString,
-} from '../mcp-helpers.js';
+import { findMcpServersBlock, extractMcpServers, serializeMcpFile } from '../mcp-helpers.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
 import { behind, blockText, joinValues, labelled } from '../node-text.js';
 
@@ -89,6 +85,7 @@ export class AntigravityFormatter extends BaseFormatter {
   readonly outputPath = '.agent/rules/project.md';
   readonly description = 'Google Antigravity rules (Markdown)';
   readonly defaultConvention = 'markdown';
+  readonly sharedFileRank = 1;
 
   /**
    * Get supported versions for this formatter.
@@ -230,7 +227,7 @@ export class AntigravityFormatter extends BaseFormatter {
       if (servers.length > 0) {
         mcpOutput.push({
           path: '.agents/mcp_config.json',
-          content: serializeMcpServersToJsonString(servers),
+          content: serializeMcpFile(this.name, servers),
         });
       }
     }
@@ -1016,6 +1013,6 @@ ${this.markdownList(items)}`;
    * Format restriction text (convert "Never X" to "Don't X").
    */
   private formatRestriction(text: string): string {
-    return text.replace(/^Never\s+/i, "Don't ");
+    return text.replace(/^Never[ \t]+/i, "Don't ");
   }
 }

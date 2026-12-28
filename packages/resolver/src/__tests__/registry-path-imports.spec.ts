@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Program } from '@promptscript/core';
 import { Resolver } from '../resolver.js';
+import { isTempInRepository } from './temp-repository.js';
 
 const META = '@meta { id: "t" syntax: "1.6.0" }';
 const SECRET = `${META}\n@context { secret: "OUTSIDE" }`;
@@ -73,7 +74,7 @@ describe('relative imports of a file of the registry folder', () => {
     expect(output).not.toContain('OUTSIDE');
   });
 
-  it.each([
+  it.skipIf(isTempInRepository()).each([
     ['a file', './link', 'link.prs', 'secret.prs', 'not a file of the registry'],
     ['a folder', './folder/secret', 'folder', '.', 'not a file of the registry'],
     ['a directory import', './dir', 'dir', 'outside', 'File not found'],
@@ -87,7 +88,7 @@ describe('relative imports of a file of the registry folder', () => {
     expect(output).not.toContain('OUTSIDE');
   });
 
-  it.each([
+  it.skipIf(isTempInRepository()).each([
     ['of the folder', 'skills/SKILL.md'],
     ['of a folder in it', 'skills/linked/SKILL.md'],
     ['named like its folder', 'skills/linked/linked.md'],

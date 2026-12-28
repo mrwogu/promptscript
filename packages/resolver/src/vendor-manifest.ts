@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
-import { constants } from 'node:fs';
-import { lstat, open, readFile, readdir, readlink, realpath } from 'node:fs/promises';
+import { constants, existsSync, lstatSync } from 'node:fs';
+import { lstat, mkdir, open, readFile, readdir, readlink, realpath } from 'node:fs/promises';
 import { basename, dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { getGitCommand } from './git-executable.js';
@@ -284,14 +284,83 @@ interface GitCheckout {
   readonly env: NodeJS.ProcessEnv;
 }
 
+/** What a Git call needs to read a checkout, without the config of the user and the network. */
+function openCheckout(directory: string, gitDir: string, commit: string): GitCheckout {
+  return {
+    directory,
+    gitDir,
+    commit,
+    // Absolute, because Git reads them relative to the folder of `-C`
+    args: [`--git-dir=${resolve(gitDir)}`, `--work-tree=${resolve(directory)}`],
+    env: {
+      ...absolutePathEnvironment({ PATH: process.env['PATH'] }),
+      GIT_CONFIG_GLOBAL: NULL_DEVICE,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_COUNT: '2',
+      GIT_CONFIG_KEY_0: 'protocol.allow',
+      GIT_CONFIG_VALUE_0: 'never',
+      // The clone was made with it, and it is not in the config of the clone
+      GIT_CONFIG_KEY_1: 'core.longpaths',
+      GIT_CONFIG_VALUE_1: 'true',
+      GIT_NO_LAZY_FETCH: '1',
+      GIT_NO_REPLACE_OBJECTS: '1',
+      // The name of a folder can look like a pattern
+      GIT_LITERAL_PATHSPECS: '1',
+    },
+  };
+}
+
 interface WorktreeFiles {
   readonly regular: string[];
   /** The text of each symbolic link. */
   readonly symlinks: Map<string, Buffer>;
+  /** Real paths of the files which are executable in the commit, but not on disk. */
+  readonly lostExecutables: string[];
 }
 
-function contentMismatch(commit: string): Error {
-  return new Error(`Vendored repository contents do not match commit ${commit}`);
+/** The `lostExecutables` of each vendored repository which this process has verified. */
+const lostExecutables = new Map<string, ReadonlySet<string>>();
+
+/**
+ * Whether the commit of a vendored repository has the executable bit for a file which lacks it
+ * on disk. A project that was committed on Windows loses it.
+ *
+ * @param realFilePath - Real path of a file in a repository which was verified before
+ * @internal
+ */
+export function hasLostExecutableBit(realFilePath: string): boolean {
+  return [...lostExecutables.values()].some((files) => files.has(realFilePath));
+}
+
+function contentMismatch(commit: string, reason = ''): Error {
+  return new Error(`Vendored repository contents do not match commit ${commit}${reason}`);
+}
+
+/** Whether a file has the content of a blob, apart from its line endings. */
+async function hasOtherLineEndings(filePath: string, objectId?: string): Promise<boolean> {
+  // As bytes, one character for each
+  const lf = (await readFile(filePath, 'latin1')).replaceAll('\r\n', '\n');
+  return [lf, lf.replaceAll('\n', '\r\n')].some(
+    (content) => hashGitBlob(Buffer.from(content, 'latin1')) === objectId
+  );
+}
+
+/**
+ * Git commits no empty folder, and without `refs` it does not take the folder for a repository.
+ * It is empty when the vendored version is a tag.
+ */
+async function restoreRefsFolder(gitDir: string): Promise<void> {
+  const refs = join(gitDir, 'refs');
+  if (existsSync(refs)) return;
+  try {
+    await mkdir(refs);
+  } catch (error) {
+    // Another run was faster
+    if (existsSync(refs)) return;
+    throw new Error(`Cannot create the missing folder ${refs}. Run 'prs vendor sync'.`, {
+      cause: error,
+    });
+  }
 }
 
 async function rejectMetadataSymlinks(currentDirectory: string): Promise<void> {
@@ -404,7 +473,7 @@ function parseTreeRecord(row: string): [path: string, file: TrackedGitFile] {
  */
 async function readRecords(
   stream: AsyncIterable<Buffer>,
-  onRecord: (row: string) => void
+  onRecord: (row: Buffer) => void
 ): Promise<number> {
   let pendingRecord = Buffer.alloc(0);
   for await (const chunk of stream) {
@@ -413,7 +482,7 @@ async function readRecords(
     let separator = output.indexOf(0, recordStart);
     while (separator >= 0) {
       if (separator > recordStart) {
-        onRecord(output.toString('utf8', recordStart, separator));
+        onRecord(output.subarray(recordStart, separator));
       }
       recordStart = separator + 1;
       separator = output.indexOf(0, recordStart);
@@ -447,12 +516,23 @@ async function readErrorOutput(stream: AsyncIterable<Buffer>): Promise<string> {
   return (isTruncated ? `${text}\n[stderr truncated]` : text).trim();
 }
 
-/** The files of the commit. */
-async function readTrackedFiles(checkout: GitCheckout): Promise<Map<string, TrackedGitFile>> {
-  const trackedFiles = new Map<string, TrackedGitFile>();
+/** Call `onRecord` with each `ls-tree` record of the commit, or of one folder in it. */
+async function readTree(
+  checkout: GitCheckout,
+  onRecord: (row: Buffer) => void,
+  folder?: string
+): Promise<void> {
   const treeProcess = spawn(
     getGitCommand(),
-    [...checkout.args, 'ls-tree', '-r', '-z', checkout.commit],
+    [
+      ...checkout.args,
+      'ls-tree',
+      '-r',
+      '-z',
+      '--full-tree',
+      checkout.commit,
+      ...(folder ? ['--', `${folder}/`] : []),
+    ],
     {
       env: checkout.env,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -473,9 +553,7 @@ async function readTrackedFiles(checkout: GitCheckout): Promise<Map<string, Trac
   let unterminated = 0;
   let stdoutError: Error | null = null;
   try {
-    unterminated = await readRecords(treeProcess.stdout as AsyncIterable<Buffer>, (row) => {
-      trackedFiles.set(...parseTreeRecord(row));
-    });
+    unterminated = await readRecords(treeProcess.stdout as AsyncIterable<Buffer>, onRecord);
   } catch (error) {
     stdoutError = error instanceof Error ? error : new Error(String(error), { cause: error });
     treeProcess.kill();
@@ -493,6 +571,14 @@ async function readTrackedFiles(checkout: GitCheckout): Promise<Map<string, Trac
   if (unterminated > 0) {
     throw new Error('Git ls-tree output ended with an unterminated record');
   }
+}
+
+/** The files of the commit. */
+async function readTrackedFiles(checkout: GitCheckout): Promise<Map<string, TrackedGitFile>> {
+  const trackedFiles = new Map<string, TrackedGitFile>();
+  await readTree(checkout, (row) => {
+    trackedFiles.set(...parseTreeRecord(row.toString('utf8')));
+  });
   return trackedFiles;
 }
 
@@ -500,9 +586,10 @@ async function readTrackedFiles(checkout: GitCheckout): Promise<Map<string, Trac
 async function collectWorktreeFiles(
   { directory, gitDir, commit }: GitCheckout,
   trackedFiles: ReadonlyMap<string, TrackedGitFile>,
-  allowedUntrackedFiles: ReadonlySet<string>
+  allowedUntrackedFiles: ReadonlySet<string>,
+  isVendored: boolean
 ): Promise<WorktreeFiles> {
-  const files: WorktreeFiles = { regular: [], symlinks: new Map() };
+  const files: WorktreeFiles = { regular: [], symlinks: new Map(), lostExecutables: [] };
   const [repositoryRoot, gitMetadataRoot] = await Promise.all([
     realpath(directory),
     realpath(gitDir),
@@ -531,11 +618,16 @@ async function collectWorktreeFiles(
     if (tracked?.symbolicLink) {
       throw new Error(`Vendored repository symbolic links do not match commit ${commit}`);
     }
-    if (tracked && process.platform !== 'win32') {
-      const metadata = await lstat(entryPath);
-      if (Boolean(metadata.mode & 0o111) !== tracked.executable) {
+    // Windows has no executable bit on disk
+    const isExecutable =
+      tracked !== undefined &&
+      process.platform !== 'win32' &&
+      Boolean((await lstat(entryPath)).mode & 0o111);
+    if (tracked && isExecutable !== tracked.executable) {
+      if (isExecutable || (!isVendored && process.platform !== 'win32')) {
         throw new Error(`Vendored repository executable modes do not match commit ${commit}`);
       }
+      files.lostExecutables.push(join(repositoryRoot, ...relativePath.split('/')));
     }
     files.regular.push(relativePath);
   }
@@ -574,11 +666,37 @@ async function hasDeletedFiles({ directory, args, env }: GitCheckout): Promise<b
   return deleted.stdout !== '';
 }
 
+/**
+ * Whether a checkout has every file which its commit has in a folder. The files are looked up
+ * on disk: the index can say that a file is left out on purpose, and it can be missing.
+ *
+ * @param folder - Path from the root of the repository, empty for all files
+ * @internal
+ */
+export async function hasFilesOfFolder(directory: string, folder: string): Promise<boolean> {
+  const root = Buffer.from(`${directory}/`);
+  let isComplete = true;
+  await readTree(
+    openCheckout(directory, join(directory, '.git'), 'HEAD'),
+    (row) => {
+      // Files of a submodule are not in the commit
+      if (!isComplete || row.toString('latin1', 0, 7) === '160000 ') return;
+      // As bytes, because a name does not have to be UTF-8
+      const path = Buffer.concat([root, row.subarray(row.indexOf('\t') + 1)]);
+      // Synchronous, because a folder can have thousands of files
+      isComplete = lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+    },
+    folder
+  );
+  return isComplete;
+}
+
 /** Compare the contents of the files with the object ids of the commit. */
 async function verifyFileContents(
   { directory, commit, args, env }: GitCheckout,
   trackedFiles: ReadonlyMap<string, TrackedGitFile>,
-  { regular, symlinks }: WorktreeFiles
+  { regular, symlinks }: WorktreeFiles,
+  isVendored: boolean
 ): Promise<void> {
   const batchSize = 100;
   for (let index = 0; index < regular.length; index += batchSize) {
@@ -590,12 +708,21 @@ async function verifyFileContents(
       { env }
     );
     const objectIds = objects.stdout.trim().split(/\r?\n/);
-    if (
-      objectIds.length !== paths.length ||
-      paths.some((path, offset) => objectIds[offset] !== trackedFiles.get(path)?.objectId)
-    ) {
-      throw contentMismatch(commit);
-    }
+    if (objectIds.length !== paths.length) throw contentMismatch(commit);
+    const changed = paths.find(
+      (path, offset) => objectIds[offset] !== trackedFiles.get(path)?.objectId
+    );
+    if (changed === undefined) continue;
+    const isConverted =
+      isVendored &&
+      (await hasOtherLineEndings(join(directory, changed), trackedFiles.get(changed)?.objectId));
+    throw contentMismatch(
+      commit,
+      isConverted
+        ? `: Git has changed the line endings of ${changed}, because of core.autocrlf or a ` +
+            `.gitattributes in the vendored repository. Run 'prs vendor sync' to restore them.`
+        : ''
+    );
   }
   for (const [path, linkTarget] of symlinks) {
     // Git stores symlink target text as a blob, so no object database read is needed.
@@ -610,9 +737,10 @@ export async function verifyGitRepositoryCheckout(
   gitDirectoryName: string,
   expectedCommit: string,
   allowedUntrackedFiles: ReadonlySet<string> = new Set(),
-  options: { allowPartial?: boolean } = {}
+  options: { allowPartial?: boolean; isVendored?: boolean } = {}
 ): Promise<void> {
   const allowPartial = options.allowPartial === true;
+  const isVendored = options.isVendored === true;
   const gitDir = join(directory, gitDirectoryName);
   const gitMetadata = await lstat(gitDir);
   if (!gitMetadata.isDirectory() || gitMetadata.isSymbolicLink()) {
@@ -631,24 +759,9 @@ export async function verifyGitRepositoryCheckout(
     'objects/info/http-alternates',
     'Git HTTP alternates are not allowed in vendor metadata'
   );
+  if (isVendored) await restoreRefsFolder(gitDir);
 
-  const checkout: GitCheckout = {
-    directory,
-    gitDir,
-    commit: expectedCommit,
-    // Absolute, because Git reads them relative to the folder of `-C`
-    args: [`--git-dir=${resolve(gitDir)}`, `--work-tree=${resolve(directory)}`],
-    env: {
-      ...absolutePathEnvironment({ PATH: process.env['PATH'] }),
-      GIT_CONFIG_GLOBAL: NULL_DEVICE,
-      GIT_CONFIG_NOSYSTEM: '1',
-      GIT_CONFIG_COUNT: '1',
-      GIT_CONFIG_KEY_0: 'protocol.allow',
-      GIT_CONFIG_VALUE_0: 'never',
-      GIT_NO_LAZY_FETCH: '1',
-      GIT_NO_REPLACE_OBJECTS: '1',
-    },
-  };
+  const checkout = openCheckout(directory, gitDir, expectedCommit);
   const head = await execFileAsync(getGitCommand(), [...checkout.args, 'rev-parse', 'HEAD'], {
     env: checkout.env,
   });
@@ -657,7 +770,12 @@ export async function verifyGitRepositoryCheckout(
   }
 
   const trackedFiles = await readTrackedFiles(checkout);
-  const files = await collectWorktreeFiles(checkout, trackedFiles, allowedUntrackedFiles);
+  const files = await collectWorktreeFiles(
+    checkout,
+    trackedFiles,
+    allowedUntrackedFiles,
+    isVendored
+  );
   if (files.regular.some((path) => !trackedFiles.has(path))) {
     throw contentMismatch(expectedCommit);
   }
@@ -667,14 +785,17 @@ export async function verifyGitRepositoryCheckout(
   if (isIncomplete) {
     throw contentMismatch(expectedCommit);
   }
-  await verifyFileContents(checkout, trackedFiles, files);
+  await verifyFileContents(checkout, trackedFiles, files, isVendored);
+  if (isVendored) lostExecutables.set(await realpath(directory), new Set(files.lostExecutables));
 }
 
 export async function verifyVendoredGitRepository(
   directory: string,
   expectedCommit: string
 ): Promise<void> {
-  await verifyGitRepositoryCheckout(directory, VENDOR_GIT_DIR, expectedCommit);
+  await verifyGitRepositoryCheckout(directory, VENDOR_GIT_DIR, expectedCommit, undefined, {
+    isVendored: true,
+  });
 }
 
 export async function loadVendorManifest(vendorDir: string): Promise<VendorManifest | null> {

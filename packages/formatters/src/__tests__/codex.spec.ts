@@ -249,7 +249,7 @@ describe('CodexFormatter', () => {
         (f) => f.path === '.codex/config.toml'
       );
       expect(configFile).toBeDefined();
-      expect(configFile!.content).toContain('max_threads = 8');
+      expect(configFile!.content).toBe('[agents]\nmax_threads = 8\n');
     });
 
     it('should emit .codex/config.toml when maxDepth is set', () => {
@@ -261,10 +261,10 @@ describe('CodexFormatter', () => {
         (f) => f.path === '.codex/config.toml'
       );
       expect(configFile).toBeDefined();
-      expect(configFile!.content).toContain('max_depth = 2');
+      expect(configFile!.content).toBe('[agents]\nmax_depth = 2\n');
     });
 
-    it('should emit .codex/config.toml when agentsFile is set', () => {
+    it('should warn that Codex has no setting for agentsFile', () => {
       const result = formatter.format(createProgramWithAgent(), {
         version: 'multifile',
         targetConfig: { agentsFile: 'AGENTS.override.md' },
@@ -272,8 +272,23 @@ describe('CodexFormatter', () => {
       const configFile = (result.additionalFiles ?? []).find(
         (f) => f.path === '.codex/config.toml'
       );
-      expect(configFile).toBeDefined();
-      expect(configFile!.content).toContain('agents_file = "AGENTS.override.md"');
+      expect(configFile).toBeUndefined();
+      expect(result.retiredOutputFiles).toEqual([
+        { path: '.codex/config.toml', content: 'agents_file = "AGENTS.override.md"\n' },
+      ]);
+      expect(result.warnings?.map((w) => `${w.code} ${w.message}`)).toEqual([
+        'PS4002 Codex has no setting for "agentsFile", so it is not written.',
+      ]);
+    });
+
+    it.each([{ maxThreads: 0.5 }, { maxDepth: 0 }])('should not write the limit %j', (limits) => {
+      const result = formatter.format(createProgramWithAgent(), {
+        version: 'multifile',
+        targetConfig: limits,
+      });
+
+      const paths = (result.additionalFiles ?? []).map((f) => f.path);
+      expect(paths).not.toContain('.codex/config.toml');
     });
 
     it('should not emit config.toml when no project config options are set', () => {
@@ -455,12 +470,12 @@ describe('CodexFormatter', () => {
 
       const result = formatter.format(program, { version: 'multifile' });
       const additional = result.additionalFiles ?? [];
-      const mcpFile = additional.find((f) => f.path === '.codex/mcp.json');
+      const mcpFile = additional.find((f) => f.path === '.codex/config.toml');
       const pluginsFile = additional.find((f) => f.path === '.codex/plugins.json');
       const workerFile = additional.find((f) => f.path === '.codex/agents/worker.toml');
 
       expect(mcpFile).toBeDefined();
-      expect(mcpFile!.content).toContain('"url": "https://example.com/mcp"');
+      expect(mcpFile!.content).toContain('url = "https://example.com/mcp"');
       expect(pluginsFile).toBeDefined();
       expect(pluginsFile!.content).toContain('"audit"');
       expect(workerFile).toBeDefined();
@@ -505,7 +520,7 @@ describe('CodexFormatter', () => {
       );
       expect(agentToml).toBeDefined();
       expect(agentToml!.content).toContain('[mcp_servers.fs]');
-      expect(agentToml!.content).toContain('command = ["node", "fs.mjs"]');
+      expect(agentToml!.content).toContain('command = "node"\nargs = ["fs.mjs"]');
     });
 
     it('should resolve agent mcpServers names against the @mcpServers block', () => {
@@ -551,7 +566,7 @@ describe('CodexFormatter', () => {
       );
       expect(agentToml).toBeDefined();
       expect(agentToml!.content).toContain('[mcp_servers.fs]');
-      expect(agentToml!.content).toContain('command = ["node", "fs.mjs"]');
+      expect(agentToml!.content).toContain('command = "node"\nargs = ["fs.mjs"]');
       // A name without a top-level definition is omitted, not faked.
       expect(agentToml!.content).not.toContain('mcp_servers.ghost');
     });
@@ -798,6 +813,9 @@ describe('CodexFormatter', () => {
       const result = formatter.format(program, { version: 'multifile' });
       // Content should be truncated to 32 KiB
       expect(result.content.length).toBeLessThanOrEqual(32768);
+      // The whole file of another target wins over the cut one
+      expect(result.rank).toBe(4);
+      expect(result.maxBytes).toBe(32768);
     });
 
     it('should emit dedicated hooks.json when @hooks block present', () => {

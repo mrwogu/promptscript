@@ -1023,6 +1023,21 @@ describe('Compiler', () => {
       expect(result.errors[0]?.causeCode).toBe('PS1000');
     });
 
+    it('should keep the suggestion of a validation error', async () => {
+      mockResolve.mockResolvedValue(createSuccessfulResolverResult());
+      const failure = createValidationFailure();
+      failure.errors[0] = {
+        ...failure.errors[0]!,
+        suggestion: 'Remove or rephrase the flagged content',
+      } as (typeof failure.errors)[number];
+      mockValidate.mockReturnValue(failure);
+
+      const result = await createTestCompiler().compile('./test.prs');
+
+      expect(result.success).toBe(false);
+      expect(result.errors[0]?.suggestion).toBe('Remove or rephrase the flagged content');
+    });
+
     it('should leave causeCode out when the cause has no string code', async () => {
       mockResolve.mockResolvedValue({
         ast: null,
@@ -1418,6 +1433,74 @@ describe('Compiler', () => {
       expect(result.outputs.get('AGENTS.md')?.managedOutputDirectories).toEqual(['.factory/rules']);
       expect(result.outputs.get('AGENTS.md')?.managedOutputFiles).toEqual(['.factory/hooks.json']);
     });
+
+    it.each([
+      ['first', 0],
+      ['last', 1],
+    ])('should use the main file with the better rank when it comes %s', async (_, index) => {
+      const formatters = [
+        createMockFormatter('codex', 'AGENTS.md'),
+        createMockFormatter('amp', 'AGENTS.md'),
+      ];
+      for (const formatter of formatters) {
+        vi.mocked(formatter.format).mockReturnValue({
+          path: 'AGENTS.md',
+          content: `# ${formatter.name}`,
+        });
+      }
+      formatters[index] = { ...formatters[index]!, sharedFileRank: 1 };
+      mockResolve.mockResolvedValue(createResolveSuccess(createTestProgram()));
+      mockValidate.mockReturnValue(createValidationSuccess());
+
+      const compiler = new Compiler({ resolver: { registryPath: '/registry' }, formatters });
+      const result = await compiler.compile('./test.prs');
+
+      const name = formatters[index]!.name;
+      expect(result.outputs.get('AGENTS.md')?.content).toContain(`# ${name}`);
+      expect(result.warnings.find((w) => w.ruleId === 'PS4001')?.message).toContain(
+        `The file of '${name}' is used`
+      );
+    });
+
+    it.each([
+      ['none', 0, false],
+      ['none', 1, true],
+      ['static', 0, true],
+    ] as const)(
+      'should count the marker for the read limit with markers %s and %i bytes over it',
+      async (markers, over, isOverlong) => {
+        const limited = createMockFormatter('codex', 'AGENTS.md');
+        const long = createMockFormatter('amp', 'AGENTS.md');
+        const content = 'a'.repeat(100 + over);
+        vi.mocked(limited.format).mockReturnValue({
+          path: 'AGENTS.md',
+          content: 'a',
+          maxBytes: 100,
+        });
+        vi.mocked(long.format).mockReturnValue({ path: 'AGENTS.md', content });
+        mockResolve.mockResolvedValue(createResolveSuccess(createTestProgram()));
+        mockValidate.mockReturnValue(createValidationSuccess());
+
+        const compiler = new Compiler({
+          resolver: { registryPath: '/registry' },
+          formatters: [limited, long],
+          markers,
+        });
+        const result = await compiler.compile('./test.prs');
+
+        const written = Buffer.byteLength(result.outputs.get('AGENTS.md')?.content ?? '');
+        const messages = result.warnings.filter((w) => w.ruleId === 'PS4002').map((w) => w.message);
+        expect(messages).toEqual(
+          isOverlong
+            ? [
+                "'codex' reads only the first 100 bytes of 'AGENTS.md'. " +
+                  `The file of 'amp' is used, and it has ${written} bytes.`,
+              ]
+            : []
+        );
+        expect(written > 100).toBe(isOverlong);
+      }
+    );
 
     it('should not warn when formatters write identical content to one path', async () => {
       const ast = createTestProgram();
@@ -3763,6 +3846,68 @@ describe('addMarkerToOutput edge cases', () => {
     expect(output?.content).not.toContain('<!-- PromptScript');
     expect(output?.content).not.toContain('# promptscript-generated:');
     expect(output?.content).toBe('{"key": "value"}');
+  });
+  it('should mark the Codex config.toml, which Codex users also write by hand', async () => {
+    const formatter: Formatter = {
+      name: 'codex',
+      outputPath: 'AGENTS.md',
+      description: 'Codex formatter',
+      defaultConvention: 'markdown',
+      format: vi.fn(() => ({
+        path: '.codex/config.toml',
+        content: 'max_threads = 4\n',
+        retiredOutputFiles: [{ path: '.codex/mcp.json', content: '{}\n' }],
+      })),
+      getSkillBasePath: () => null,
+      getSkillFileName: () => null,
+      referencesMode: () => 'none' as const,
+    };
+    mockResolve.mockResolvedValue(createResolveSuccess(createTestProgram()));
+    mockValidate.mockReturnValue(createValidationSuccess());
+    const compiler = new Compiler({
+      resolver: { registryPath: '/registry' },
+      formatters: [formatter],
+      markers: 'static',
+    });
+
+    const result = await compiler.compile('./test.prs');
+
+    const output = result.outputs.get('.codex/config.toml');
+    expect(output?.content).toMatch(
+      /^# promptscript-generated: static \| source: .* \| target: codex\n# PromptScript does not overwrite this file once edited\. content: [0-9a-f]{8}\nmax_threads = 4\n$/
+    );
+    expect(output?.retiredOutputFiles).toEqual([{ path: '.codex/mcp.json', content: '{}\n' }]);
+  });
+});
+
+describe('marker of a TOML file', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('is not added when the first line has it already', async () => {
+    const content =
+      '# promptscript-generated: static | source: a.prs | target: openhands\nkey = 1\n';
+    mockResolve.mockResolvedValue(createResolveSuccess(createTestProgram()));
+    mockValidate.mockReturnValue(createValidationSuccess());
+    const formatter: Formatter = {
+      name: 'toml-formatter',
+      outputPath: '.openhands/mcp_config.toml',
+      description: 'TOML output formatter',
+      defaultConvention: 'markdown',
+      format: vi.fn(() => ({ path: '.openhands/mcp_config.toml', content })),
+      getSkillBasePath: () => null,
+      getSkillFileName: () => null,
+      referencesMode: () => 'none' as const,
+    };
+    const compiler = new Compiler({
+      resolver: { registryPath: '/registry' },
+      formatters: [formatter],
+    });
+
+    const result = await compiler.compile('./test.prs');
+
+    expect(result.outputs.get('.openhands/mcp_config.toml')?.content).toBe(content);
   });
 });
 

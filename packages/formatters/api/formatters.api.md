@@ -32,6 +32,7 @@ import { PromptBundleV1 } from '@promptscript/core';
 import type { PromptComposition } from '@promptscript/core';
 import type { ProvenanceTrace } from '@promptscript/core';
 import { PSError } from '@promptscript/core';
+import type { SharedFileRank } from '@promptscript/core';
 import { SourceLocation } from '@promptscript/core';
 import { StructuredMergeOperation } from '@promptscript/core';
 import { StructuredMergePlan } from '@promptscript/core';
@@ -129,6 +130,8 @@ export class AntigravityFormatter extends BaseFormatter {
     readonly outputPath = ".agent/rules/project.md";
     // (undocumented)
     referencesMode(): 'directory' | 'inline' | 'none';
+    // (undocumented)
+    readonly sharedFileRank = 1;
 }
 
 // @public
@@ -514,6 +517,8 @@ export const CLAUDE_VERSIONS: {
 // @public
 export class ClaudeFormatter extends BaseFormatter {
     constructor(modelTarget?: 'claude' | 'grok');
+    // @internal
+    agentTimeoutWarnings(ast: Program, options?: FormatOptions): FormatterWarning[];
     // (undocumented)
     readonly defaultConvention = "markdown";
     // (undocumented)
@@ -742,6 +747,7 @@ export class CursorFormatter extends BaseFormatter {
     readonly outputPath: ".cursor/rules/project.mdc";
     // (undocumented)
     referencesMode(): 'directory' | 'inline' | 'none';
+    readonly sharedFileRank = 3;
 }
 
 // @public (undocumented)
@@ -891,6 +897,8 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
     static getSupportedVersions(): typeof FACTORY_VERSIONS;
     // (undocumented)
     referencesMode(): 'directory' | 'inline' | 'none';
+    // (undocumented)
+    readonly sharedFileRank = 1;
     transformInjectedSkillContent(content: string): string;
 }
 
@@ -998,6 +1006,7 @@ export interface Formatter {
     readonly name: string;
     readonly outputPath: string;
     referencesMode(): 'directory' | 'inline' | 'none';
+    readonly sharedFileRank?: SharedFileRank;
     transformInjectedSkillContent?(content: string): string;
 }
 
@@ -1065,7 +1074,7 @@ export const GEMINI_VERSIONS: {
     };
     readonly multifile: {
         readonly name: "multifile";
-        readonly description: "GEMINI.md + .gemini/commands/<name>.toml + .gemini/skills/<name>/skill.md";
+        readonly description: "GEMINI.md + .gemini/commands/<name>.toml + .gemini/skills/<name>/SKILL.md";
         readonly outputPath: "GEMINI.md";
     };
     readonly full: {
@@ -1273,6 +1282,8 @@ export class GrokFormatter extends BaseFormatter {
     readonly outputPath = "AGENTS.md";
     // (undocumented)
     referencesMode(): 'directory' | 'inline' | 'none';
+    // (undocumented)
+    readonly sharedFileRank = 1;
 }
 
 // @public
@@ -1966,6 +1977,7 @@ export interface SimpleFormatterOptions {
     mcpConfigPath?: string;
     name: string;
     outputPath: string;
+    sharedFileRank?: SharedFileRank;
     skillFileName?: string;
     skillsDir?: string;
     skillsInMultifile?: boolean;
@@ -2170,9 +2182,5 @@ export class ZencoderFormatter extends MarkdownInstructionFormatter {
 
 // @public (undocumented)
 export type ZencoderVersion = 'simple' | 'multifile' | 'full';
-
-// Warnings were encountered during analysis:
-//
-// src/formatters/cursor.ts:540:3 - (ae-unresolved-link) The @link reference could not be resolved: The package "@promptscript/formatters" does not have an export "GlobCategorizer"
 
 ```

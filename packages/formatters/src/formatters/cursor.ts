@@ -15,15 +15,15 @@ import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.
 import { nameList, textField, textList } from '../text-field.js';
 import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
 import { appendModelCompatibilityWarnings, toTargetModel } from '../model-mapping.js';
-import {
-  findMcpServersBlock,
-  extractMcpServers,
-  serializeMcpServersToJsonString,
-} from '../mcp-helpers.js';
+import { findMcpServersBlock, extractMcpServers, serializeMcpFile } from '../mcp-helpers.js';
 import { findPluginsBlock, extractPlugins, serializePluginsToJson } from '../plugin-helpers.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
 import { applyAgentTargeting } from '../agent-targeting.js';
-import { stripListMarker } from '../list-item.js';
+import { textValues } from '../text-entries.js';
+
+function isObjectValue(value: Value | undefined): value is Record<string, Value> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
 
 /**
  * Supported Cursor format versions.
@@ -152,6 +152,8 @@ export class CursorFormatter extends BaseFormatter {
   readonly outputPath = CURSOR_VERSIONS.modern.outputPath;
   readonly description = 'Cursor rules (MDC with frontmatter)';
   readonly defaultConvention = 'markdown';
+  /** Some entries of `@standards` and the project name are not in it */
+  readonly sharedFileRank = 3;
 
   /**
    * Get supported versions for this formatter.
@@ -276,41 +278,58 @@ export class CursorFormatter extends BaseFormatter {
    * Generate inline references section from @skills block.
    * Finds all skills with resources in a references/ subdirectory and
    * appends them as a ## References section.
+   *
+   * @param writesSkills - The version writes skill files, so a skill it skips gives no references
    */
-  private inlineSkillReferences(ast: Program, options?: FormatOptions): string {
-    const skillsBlock = this.findBlock(ast, 'skills');
-    if (!skillsBlock) return '';
-
-    const props = this.getProps(skillsBlock.content);
-    const sections: string[] = [];
-    const emittedResources = new Set<string>();
-
-    for (const [skillName, value] of Object.entries(props)) {
-      if (!this.shouldIncludeSkill(skillName, options)) continue;
-      if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
-      const obj = value as Record<string, Value>;
-      const resources = obj['resources'];
-      if (!resources || !Array.isArray(resources)) continue;
-
-      for (const r of resources) {
-        if (!r || typeof r !== 'object' || Array.isArray(r)) continue;
-        const res = r as Record<string, Value>;
-        const relativePath = res['relativePath'] ? this.valueToString(res['relativePath']) : '';
-        const content = res['content'] ? this.valueToString(res['content']) : '';
-        const normalizedPath = this.normalizeResourcePath(relativePath);
-        if (!normalizedPath || !normalizedPath.split('/').includes('references')) continue;
-
-        const resourceKey = `${skillName}:${normalizedPath}`;
-        if (emittedResources.has(resourceKey)) continue;
-        emittedResources.add(resourceKey);
-
-        const fileName = normalizedPath.split('/').pop() ?? normalizedPath;
-        sections.push(`### ${fileName} (from ${skillName})\n\n${content}`);
-      }
-    }
+  private inlineSkillReferences(
+    ast: Program,
+    options?: FormatOptions,
+    writesSkills = false
+  ): string {
+    const sections = this.getReferenceSkills(ast, options, writesSkills).flatMap(
+      ([skillName, skill]) => this.renderSkillReferences(skillName, skill['resources'])
+    );
 
     if (sections.length === 0) return '';
     return '\n\n## References\n\n' + sections.join('\n\n---\n\n');
+  }
+
+  /** The skills whose references go into the main file. */
+  private getReferenceSkills(
+    ast: Program,
+    options: FormatOptions | undefined,
+    writesSkills: boolean
+  ): [string, Record<string, Value>][] {
+    const skillsBlock = this.findBlock(ast, 'skills');
+    if (!skillsBlock) return [];
+
+    return Object.entries(this.getProps(skillsBlock.content)).filter(
+      (entry): entry is [string, Record<string, Value>] => {
+        const [skillName, value] = entry;
+        if (writesSkills && !this.isSafeSkillName(skillName)) return false;
+        return this.shouldIncludeSkill(skillName, options) && isObjectValue(value);
+      }
+    );
+  }
+
+  /** One section for each file in a references/ folder, the first one when a path is there twice. */
+  private renderSkillReferences(skillName: string, resources: Value | undefined): string[] {
+    if (!Array.isArray(resources)) return [];
+
+    const sections = new Map<string, string>();
+    for (const resource of resources) {
+      if (!isObjectValue(resource)) continue;
+      const relativePath = resource['relativePath']
+        ? this.valueToString(resource['relativePath'])
+        : '';
+      const path = this.normalizeResourcePath(relativePath);
+      const segments = path?.split('/') ?? [];
+      if (!path || !segments.includes('references') || sections.has(path)) continue;
+
+      const content = resource['content'] ? this.valueToString(resource['content']) : '';
+      sections.set(path, `### ${segments.at(-1)} (from ${skillName})\n\n${content}`);
+    }
+    return [...sections.values()];
   }
 
   /**
@@ -383,7 +402,11 @@ export class CursorFormatter extends BaseFormatter {
    * Format for multifile Cursor with glob-based targeting.
    * Generates separate .mdc files for different glob patterns.
    */
-  private formatMultifile(ast: Program, options?: FormatOptions): FormatterOutput {
+  private formatMultifile(
+    ast: Program,
+    options?: FormatOptions,
+    writesSkills = false
+  ): FormatterOutput {
     const additionalFiles: FormatterOutput[] = [];
 
     // Extract globs from @guards block
@@ -408,7 +431,7 @@ export class CursorFormatter extends BaseFormatter {
     mainSections.push(this.frontmatter(ast));
     this.addCommonSections(ast, mainSections);
 
-    const inlineRefs = this.inlineSkillReferences(ast, options);
+    const inlineRefs = this.inlineSkillReferences(ast, options, writesSkills);
 
     return {
       path: options?.outputPath ?? CURSOR_VERSIONS.modern.outputPath,
@@ -422,7 +445,7 @@ export class CursorFormatter extends BaseFormatter {
    * Emits .agents/skills/<name>/SKILL.md and .cursor/agents/<name>.md.
    */
   private formatFull(ast: Program, options?: FormatOptions): FormatterOutput {
-    const result = this.formatMultifile(ast, options);
+    const result = this.formatMultifile(ast, options, true);
     const additionalFiles = [...(result.additionalFiles ?? [])];
 
     // Generate native skill files (.agents/skills/<name>/SKILL.md)
@@ -503,7 +526,7 @@ export class CursorFormatter extends BaseFormatter {
       if (servers.length > 0) {
         additionalFiles.push({
           path: '.cursor/mcp.json',
-          content: serializeMcpServersToJsonString(servers),
+          content: serializeMcpFile(this.name, servers),
         });
       }
     }
@@ -533,7 +556,7 @@ export class CursorFormatter extends BaseFormatter {
   /**
    * Extract glob patterns from @guards block.
    *
-   * Glob patterns are categorized using the shared {@link GlobCategorizer}
+   * Glob patterns are categorized using the shared `GlobCategorizer`
    * which matches globs to `@standards` entries via extension/keyword hints.
    * Only globs that match an existing `@standards` key produce output files.
    */
@@ -869,7 +892,9 @@ ${fullText}`;
   private extractTechFromContext(content: Block['content'], items: string[]): void {
     // Try tech-stack key first
     const tech = this.getProp(content, 'tech-stack') ?? this.getProp(content, 'techStack');
-    if (tech) items.push(...this.extractListItems(tech));
+    if (tech) {
+      for (const item of this.extractListItems(tech)) items.push(item);
+    }
 
     // Also check individual fields
     const languages = this.getProp(content, 'languages');
@@ -1293,10 +1318,7 @@ ${fullText}`;
       return items;
     }
     if (typeof value === 'string') {
-      return value
-        .split('\n')
-        .map((l) => stripListMarker(l.trim()))
-        .filter((l) => l.length > 0);
+      return textValues(value);
     }
     return [this.valueToString(value)];
   }

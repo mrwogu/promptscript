@@ -57,7 +57,7 @@ export async function createRepository(prefix: string): Promise<string> {
   git('init', '--quiet', '--initial-branch=main', 'work');
   git('init', '--quiet', '--bare', '--initial-branch=main', 'org/repo.git');
   // Served with and without ".git", as hosting services do
-  await symlink('repo.git', join(served, 'org/repo'));
+  await symlink('repo.git', join(served, 'org/repo'), 'dir');
   return served;
 }
 
@@ -90,6 +90,8 @@ export async function listen(
 export async function enterProject(prefix: string): Promise<string> {
   const project = await mkdtemp(join(tmpdir(), prefix));
   process.env['HOME'] = join(project, 'home');
+  // Windows takes the home directory from it
+  vi.stubEnv('USERPROFILE', join(project, 'home'));
   process.chdir(project);
   await mkdir('.promptscript');
   await mkdir('home');
@@ -114,7 +116,8 @@ export async function leaveProject(project: string): Promise<void> {
   process.chdir(originalCwd);
   process.env['HOME'] = originalHome;
   process.exitCode = undefined;
-  await rm(project, { recursive: true, force: true });
+  // Windows keeps the folder until the worker of the last compile has left it
+  await rm(project, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
 
 /** Git takes the local server for every one of the URL prefixes. */

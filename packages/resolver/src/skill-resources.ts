@@ -1,5 +1,5 @@
 import { dirname } from 'node:path';
-import { ResolveError } from '@promptscript/core';
+import { ResolveError, wrapResolveError } from '@promptscript/core';
 import type { Logger, Value } from '@promptscript/core';
 import {
   discoverSkillResources,
@@ -131,5 +131,5 @@ export function toSkillResourceValues(resources: readonly SkillResource[]): Valu
 
 function toResolveError(err: unknown): ResolveError {
   if (err instanceof ResolveError) return err;
-  return new ResolveError(err instanceof Error ? err.message : String(err));
+  return wrapResolveError(err, err instanceof Error ? err.message : String(err));
 }

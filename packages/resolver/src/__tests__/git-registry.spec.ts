@@ -259,16 +259,19 @@ describe('GitRegistry', () => {
       expect(exists).toBe(false);
     });
 
-    it('should return false on clone error', async () => {
-      mockGit.clone.mockRejectedValueOnce(new Error('Network error'));
+    it.each([
+      ['https://github.com/org/repo.git', 'Network error', GitCloneError],
+      ['https://github.com/org/repo.git', 'Authentication failed', GitAuthError],
+      ['https://github.com/org/repo.git', "couldn't find remote ref main", GitRefNotFoundError],
+      ['https://github.com/pathspec/repo.git', 'Network error', GitCloneError],
+    ])('should throw the clone error for %s: %s', async (url, message, expected) => {
+      mockGit.clone.mockRejectedValue(new Error(`${message} (${url})`));
 
-      const registry = new GitRegistry({
-        url: 'https://github.com/org/repo.git',
-        cacheDir: testCacheDir,
-      });
+      const registry = new GitRegistry({ url, cacheDir: testCacheDir });
 
-      const exists = await registry.exists('@company/base');
-      expect(exists).toBe(false);
+      const error = await registry.exists('@company/base').catch((thrown: unknown) => thrown);
+      expect(error).toBeInstanceOf(expected);
+      expect((error as Error).name).toBe(expected.name);
     });
 
     it('should rethrow typed timeout errors', async () => {
@@ -309,7 +312,7 @@ describe('GitRegistry', () => {
       expect(files).toEqual([]);
     });
 
-    it('should return empty array on error', async () => {
+    it('should throw the clone error', async () => {
       mockGit.clone.mockRejectedValueOnce(new Error('Network error'));
 
       const registry = new GitRegistry({
@@ -317,8 +320,7 @@ describe('GitRegistry', () => {
         cacheDir: testCacheDir,
       });
 
-      const files = await registry.list('@company');
-      expect(files).toEqual([]);
+      await expect(registry.list('@company')).rejects.toThrow(GitCloneError);
     });
 
     it('should rethrow typed timeout errors', async () => {
@@ -692,7 +694,10 @@ describe('GitRegistry', () => {
         cacheDir: testCacheDir,
       });
 
-      await expect(registry.fetch('@company/base')).rejects.toThrow(GitRefNotFoundError);
+      await expect(registry.fetch('@company/base')).rejects.toMatchObject({
+        name: 'GitRefNotFoundError',
+        cause: { message: 'Could not find remote branch nonexistent' },
+      });
     });
 
     it('should throw GitCloneError on general clone failure', async () => {
@@ -1028,7 +1033,10 @@ describe('GitRegistry', () => {
         cacheDir: testCacheDir,
       });
 
-      await expect(registry.fetch('@company/base')).rejects.toThrow(GitRefNotFoundError);
+      await expect(registry.fetch('@company/base')).rejects.toMatchObject({
+        name: 'GitRefNotFoundError',
+        cause: { message: 'Could not find remote branch nonexistent' },
+      });
     });
 
     it('should throw GitCloneError when fallback ref-recovery fetch fails with non-ref error', async () => {
@@ -1049,6 +1057,113 @@ describe('GitRegistry', () => {
       });
 
       await expect(registry.fetch('@company/base')).rejects.toThrow(GitCloneError);
+    });
+  });
+
+  describe('a ref whose name has a word of another error', () => {
+    const PRIMARY = 'https://github.com/org/repo.git';
+    const FALLBACK = 'git@github.com:org/repo.git';
+    const REFS = ['fix-authentication', 'timeout-403', 'timeout', 'repository', 'v9'];
+
+    const calls = {
+      cloneAtTag: (registry: GitRegistry, ref: string, fallback?: string): Promise<unknown> =>
+        registry.cloneAtTag(PRIMARY, ref, join(testCacheDir, 'tag'), fallback),
+      cloneSparse: (registry: GitRegistry, ref: string, fallback?: string): Promise<unknown> =>
+        registry.cloneSparse(PRIMARY, ref, join(testCacheDir, 'sparse'), 'src', fallback),
+      fetch: (registry: GitRegistry): Promise<unknown> => registry.fetch('@company/base'),
+    };
+    const METHODS = Object.keys(calls) as (keyof typeof calls)[];
+    const CASES = METHODS.flatMap((method) => REFS.map((ref) => [method, ref] as const));
+
+    const registryFor = (ref: string, fallbackUrl?: string): GitRegistry =>
+      new GitRegistry({
+        url: PRIMARY,
+        ref,
+        cacheDir: testCacheDir,
+        cache: { enabled: true, ttl: 1 },
+        ...(fallbackUrl ? { fallbackUrl } : {}),
+      });
+
+    /** Git as it answers when the ref is not there, and `refused` for the first URL. */
+    const mockMissingRef = (ref: string, refused?: string): void => {
+      mockGit.clone.mockImplementation(async (url: string, _path: string, options: string[]) => {
+        if (refused && url === PRIMARY) throw new Error(refused);
+        if (options.some((option) => option.startsWith('--branch='))) {
+          throw new Error(
+            `warning: Could not find remote branch ${ref} to clone.\n` +
+              `fatal: Remote branch ${ref} not found in upstream origin`
+          );
+        }
+      });
+      mockGit.fetch.mockRejectedValue(new Error(`fatal: couldn't find remote ref ${ref}`));
+    };
+
+    it.each(CASES)('is a missing ref on the first URL: %s %s', async (method, ref) => {
+      mockMissingRef(ref);
+
+      const attempt = calls[method](registryFor(ref, FALLBACK), ref, FALLBACK);
+
+      await expect(attempt).rejects.toMatchObject({ code: 'PS2006', ref, url: PRIMARY });
+      expect(mockGit.clone.mock.calls.every(([url]) => url === PRIMARY)).toBe(true);
+    });
+
+    it.each(CASES)('is a missing ref on the fallback: %s %s', async (method, ref) => {
+      mockMissingRef(ref, 'remote: Repository not found.');
+
+      const attempt = calls[method](registryFor(ref, FALLBACK), ref, FALLBACK);
+
+      await expect(attempt).rejects.toMatchObject({ code: 'PS2006', ref, url: FALLBACK });
+    });
+
+    it.each(REFS)('is a missing ref when a cached copy is updated: %s', async (ref) => {
+      const registry = registryFor(ref);
+      await registry.fetch('@company/base');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      mockGit.clone.mockClear();
+      mockMissingRef(ref);
+
+      await expect(registry.fetch('@company/base')).rejects.toMatchObject({ code: 'PS2006', ref });
+
+      // The failed update is followed by a new clone, for every name
+      expect(mockGit.clone).toHaveBeenCalled();
+    });
+
+    it.each([
+      ['fatal: Authentication failed', 'PS2005'],
+      ['fatal: early EOF', 'PS2004'],
+    ])('gives the error of the fetch of the ref from the fallback: %s', async (message, code) => {
+      const ref = 'fix-authentication';
+      mockMissingRef(ref, 'remote: Repository not found.');
+      mockGit.fetch.mockReset().mockRejectedValue(new Error(message));
+
+      const attempt = registryFor(ref, FALLBACK).fetch('@company/base');
+
+      await expect(attempt).rejects.toMatchObject({ code, url: FALLBACK, cause: { message } });
+    });
+
+    it('gives the error of the fetch of the ref when it is only a text', async () => {
+      mockMissingRef('v9', 'remote: Repository not found.');
+      mockGit.fetch.mockReset().mockRejectedValue('early EOF');
+
+      const attempt = registryFor('v9', FALLBACK).fetch('@company/base');
+
+      await expect(attempt).rejects.toMatchObject({
+        code: 'PS2004',
+        message: 'Failed to clone repository: early EOF',
+      });
+    });
+
+    it.each(CASES)('still gives the error of a refused login: %s %s', async (method, ref) => {
+      mockGit.clone.mockRejectedValue(new Error('fatal: Authentication failed'));
+
+      for (const fallback of [undefined, FALLBACK]) {
+        const attempt = calls[method](registryFor(ref, fallback), ref, fallback);
+
+        await expect(attempt).rejects.toMatchObject({
+          code: 'PS2005',
+          cause: { message: 'fatal: Authentication failed' },
+        });
+      }
     });
   });
 
@@ -1383,6 +1498,7 @@ describe('validateRemoteAccess', () => {
       config: [
         'core.autocrlf=false',
         'core.eol=lf',
+        'core.longpaths=true',
         'clone.defaultRemoteName=origin',
         `core.hooksPath=${NULL_DEVICE}`,
         'core.fsmonitor=false',
@@ -1410,6 +1526,7 @@ describe('validateRemoteAccess', () => {
       config: [
         'core.autocrlf=false',
         'core.eol=lf',
+        'core.longpaths=true',
         'clone.defaultRemoteName=origin',
         `core.hooksPath=${NULL_DEVICE}`,
         'core.fsmonitor=false',
@@ -1472,6 +1589,7 @@ describe('validateRemoteAccess', () => {
       config: [
         'core.autocrlf=false',
         'core.eol=lf',
+        'core.longpaths=true',
         'clone.defaultRemoteName=origin',
         `core.hooksPath=${NULL_DEVICE}`,
         'core.fsmonitor=false',

@@ -6,8 +6,17 @@ import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { compileCommand } from '../commands/compile.js';
 import { LogLevel, setContext } from '../output/console.js';
+import { diffCommand } from '../commands/diff.js';
 
 let directory: string;
+
+/** Everything the command printed. */
+function printed(): string {
+  return [console.log, console.warn, console.error]
+    .flatMap((log) => vi.mocked(log).mock.calls)
+    .map((call) => call.join(' '))
+    .join('\n');
+}
 
 async function writeConfig(config: object): Promise<void> {
   await writeFile(
@@ -46,6 +55,7 @@ describe('compile with a settings file of the user', () => {
     process.exitCode = undefined;
     vi.spyOn(console, 'log').mockImplementation(() => undefined);
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   });
 
   afterEach(async () => {
@@ -110,6 +120,16 @@ describe('compile with a settings file of the user', () => {
 
     expect(process.exitCode).toBeUndefined();
     expect(await readSettings()).toEqual({ permissions: expected });
+  });
+
+  it('should take an empty list of the file as no rules with --force', async () => {
+    await writeProject({ deny: ['WebFetch'] });
+    await writeSettings({ permissions: { deny: null } });
+
+    await compileCommand({ cwd: directory, force: true });
+
+    expect(process.exitCode).toBeUndefined();
+    expect(await readSettings()).toEqual({ permissions: { deny: ['WebFetch'] } });
   });
 
   describe('note about allow rules which are only in the file', () => {
@@ -206,6 +226,30 @@ describe('compile with a settings file of the user', () => {
 
       expect(notes()).toHaveLength(count);
       for (const note of notes()) expect(note).toMatch(/Kept 1 allow rule of .*: Mine$/);
+    });
+
+    it('should compile when a build which does not run has a broken target list', async () => {
+      await writeSettings({ permissions: { allow: ['Read', 'Mine'] } });
+      await writeConfig({ targets: [claude(['Read'])], builds: { x: { targets: 'codex' } } });
+
+      await compileCommand({ cwd: directory });
+
+      expect(process.exitCode).toBeUndefined();
+      expect(notes()).toHaveLength(1);
+      expect(notes()[0]).toMatch(/Kept 1 allow rule of .*: Mine$/);
+      expect(existsSync(join(directory, 'CLAUDE.md'))).toBe(true);
+    });
+
+    it('should name a rule without the credentials of its URL', async () => {
+      await writeSettings({
+        permissions: { allow: ['Bash(git clone https://me:hunter2@example.com/repo.git)'] },
+      });
+      await writeProject({ allow: ['Read'] });
+
+      await compileCommand({ cwd: directory });
+
+      expect(notes()[0]).toMatch(/: Bash\(git clone https:\/\/example\.com\/repo\.git\)$/);
+      expect(printed()).not.toContain('hunter2');
     });
 
     it('should know the rules of each Claude target', async () => {
@@ -305,5 +349,70 @@ describe('compile with a settings file of the user', () => {
     expect(process.exitCode).toBe(1);
     expect(await readFile(settingsPath(), 'utf8')).toBe(before);
     expect(existsSync(join(directory, 'CLAUDE.md'))).toBe(false);
+  });
+
+  it.each(['hooks', 'env', 'enabledPlugins'])(
+    'should name the key "%s" of the file when it is not an object',
+    async (key) => {
+      await writeFile(
+        join(directory, 'promptscript.yaml'),
+        JSON.stringify({
+          id: 'settings-merge',
+          syntax: '1.0.0',
+          targets: [{ claude: { settings: { env: { A: '1' }, enabledPlugins: { 'a@b': true } } } }],
+        })
+      );
+      const before = await writeSettings({ [key]: 'text' });
+
+      await compileCommand({ cwd: directory, force: true });
+
+      expect(process.exitCode).toBe(1);
+      expect(printed()).toContain(`"${key}" is not an object`);
+      expect(await readFile(settingsPath(), 'utf8')).toBe(before);
+      expect(existsSync(join(directory, 'CLAUDE.md'))).toBe(false);
+    }
+  );
+
+  it('should merge a file with a byte order mark and write it without one', async () => {
+    await writeProject({ deny: ['WebFetch'] });
+    await writeFile(settingsPath(), '\uFEFF{"permissions":{"deny":["Read"]}}');
+
+    await compileCommand({ cwd: directory });
+
+    expect(process.exitCode).toBeUndefined();
+    expect(await readFile(settingsPath(), 'utf8')).toMatch(/^\{/);
+    expect(await readSettings()).toEqual({ permissions: { deny: ['Read', 'WebFetch'] } });
+  });
+
+  it.each([
+    ['compile', {}],
+    ['a dry run', { dryRun: true }],
+  ])('should say on %s why the file could not be read, without its text', async (_, options) => {
+    await writeProject({ deny: ['WebFetch'] });
+    const before = '{ // SECRET\n "permissions": {} }';
+    await writeFile(settingsPath(), before);
+
+    await compileCommand({ cwd: directory, ...options });
+
+    expect(printed()).toContain('could not be read as JSON: syntax error');
+    expect(printed()).toContain('--force replaces all of it');
+    expect(printed()).not.toContain('SECRET');
+    expect(await readFile(settingsPath(), 'utf8')).toBe(before);
+  });
+
+  it('should say the same for prs diff', async () => {
+    await writeProject({ deny: ['WebFetch'] });
+    await writeFile(settingsPath(), '["x"]');
+
+    // `prs diff` reads the project of the working folder.
+    const before = process.cwd();
+    process.chdir(directory);
+    try {
+      await diffCommand({ pager: false, format: 'json' });
+    } finally {
+      process.chdir(before);
+    }
+
+    expect(printed()).toContain('(it does not hold a JSON object. --force replaces all of it)');
   });
 });
