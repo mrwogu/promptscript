@@ -1,6 +1,7 @@
 import { selectIsUnsaved, usePlaygroundStore } from '../store';
 import { FileChangeError, type FileProvider } from '../providers/file-provider';
 import { reportFailure } from './save-error';
+import { computerOf } from './server-address';
 import { discardKept } from './unsaved-copy';
 
 /** A file of the page and where the disk has it. It stays the same file through renames. */
@@ -216,6 +217,13 @@ export function askAbout(
   setFileError(path, `Could not ${action} ${path}. It ${what}.`);
 }
 
+/** Whether the server refused a change because the disk has another text by now. */
+export function isChanged(error: unknown): boolean {
+  return (
+    error instanceof FileChangeError && (error.reason === 'changed' || error.reason === 'exists')
+  );
+}
+
 /** Add a file of the disk. It must not take the editor away from what the user does. */
 function addInBackground(path: string, content: string): void {
   const state = usePlaygroundStore.getState();
@@ -330,6 +338,7 @@ export async function resync(provider: FileProvider): Promise<void> {
 
 /** The text is on the disk, so the browser does not have to keep it. */
 export function dropKept(provider: FileProvider, paths: string[], content: string): void {
-  const { workspace: project } = provider;
-  for (const path of new Set(paths)) discardKept({ path, content, project });
+  const { workspace: project, host } = provider;
+  const server = host && computerOf(host);
+  for (const path of new Set(paths)) discardKept({ path, content, project, server });
 }

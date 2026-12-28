@@ -64,6 +64,7 @@ import {
   isContentNode,
   resolveGuardRequires,
   splitImportVersion,
+  wrapResolveError,
 } from '@promptscript/core';
 import { missingReferenceFolders } from './reference-checkout.js';
 import {
@@ -1942,7 +1943,8 @@ export class Resolver {
             errors.push(
               error instanceof ResolveError
                 ? error
-                : new ResolveError(
+                : wrapResolveError(
+                    error,
                     `Extension resolution failed: ${
                       error instanceof Error ? error.message : String(error)
                     }`,
@@ -2014,7 +2016,8 @@ export class Resolver {
             errors.push(
               error instanceof ResolveError
                 ? error
-                : new ResolveError(
+                : wrapResolveError(
+                    error,
                     `Override resolution failed: ${
                       error instanceof Error ? error.message : String(error)
                     }`,
@@ -2119,7 +2122,7 @@ export class Resolver {
             return dirResult;
           }
         }
-        errors.push(new ResolveError(err.message));
+        errors.push(err);
         return { ast: null };
       }
       if (err instanceof ResolveError) {
@@ -2203,7 +2206,8 @@ export class Resolver {
       errors.push(
         error instanceof ResolveError
           ? error
-          : new ResolveError(
+          : wrapResolveError(
+              error,
               `Skill frontmatter parsing failed: ${
                 error instanceof Error ? error.message : String(error)
               }`,
@@ -2321,7 +2325,11 @@ export class Resolver {
             }
           } catch (err) {
             errors.push(
-              new ResolveError(err instanceof Error ? err.message : String(err), ast.inherit.loc)
+              wrapResolveError(
+                err,
+                err instanceof Error ? err.message : String(err),
+                ast.inherit.loc
+              )
             );
             return ast;
           }
@@ -2364,9 +2372,9 @@ export class Resolver {
         return ast;
       }
       errors.push(
-        new ResolveError(
-          `Failed to resolve parent: ${err instanceof Error ? err.message : String(err)}`,
-          err instanceof ResolveError ? err.location : undefined
+        wrapResolveError(
+          err,
+          `Failed to resolve parent: ${err instanceof Error ? err.message : String(err)}`
         )
       );
     }
@@ -2447,7 +2455,7 @@ export class Resolver {
               }
             } catch (err) {
               errors.push(
-                new ResolveError(err instanceof Error ? err.message : String(err), use.loc)
+                wrapResolveError(err, err instanceof Error ? err.message : String(err), use.loc)
               );
               continue;
             }
@@ -2502,9 +2510,9 @@ export class Resolver {
           continue;
         }
         errors.push(
-          new ResolveError(
-            `Failed to resolve import: ${err instanceof Error ? err.message : String(err)}`,
-            err instanceof ResolveError ? err.location : undefined
+          wrapResolveError(
+            err,
+            `Failed to resolve import: ${err instanceof Error ? err.message : String(err)}`
           )
         );
       }
@@ -2617,7 +2625,8 @@ export class Resolver {
         errors.push(err);
       } else {
         errors.push(
-          new ResolveError(
+          wrapResolveError(
+            err,
             `Skill composition failed: ${err instanceof Error ? err.message : String(err)}`
           )
         );

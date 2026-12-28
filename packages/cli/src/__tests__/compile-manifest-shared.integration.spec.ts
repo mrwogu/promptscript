@@ -96,11 +96,18 @@ const removedIn = async (options: Parameters<typeof diffCommand>[0]): Promise<st
 };
 
 const recordedOwners = async (): Promise<Record<string, string>> => {
+  interface User {
+    project?: string;
+    build?: string;
+  }
   const { files } = JSON.parse(await read('.promptscript-generated.json')) as {
-    files: Record<string, { project?: string; build?: string }>;
+    files: Record<string, User & { also?: User[] }>;
   };
   return Object.fromEntries(
-    Object.entries(files).map(([path, { project, build }]) => [path, `${project} ${build}`])
+    Object.entries(files).map(([path, entry]) => [
+      path,
+      [entry, ...(entry.also ?? [])].map((user) => `${user.project} ${user.build}`).join(', '),
+    ])
   );
 };
 
@@ -154,7 +161,7 @@ describe('files of a config or build which is gone', () => {
     await write('promptscript.yaml', settings('b', CODEX, buildOf('b')));
     expect(await compile({ build: 'b' })).toBeUndefined();
     expect(await compile()).toBeUndefined();
-    expect((await recordedOwners())[FILE]).toBe('undefined b');
+    expect((await recordedOwners())[FILE]).toBe('undefined undefined, undefined b');
     await write('promptscript.yaml', settings('b', CODEX));
     await write('.promptscript/b.prs', source(''));
 
@@ -243,7 +250,7 @@ describe('files of a config or build which is gone', () => {
     expect(await compile({ build: 'b' })).toBeUndefined();
     expect(await compile({ config: 'b.yaml' })).toBeUndefined();
 
-    expect((await recordedOwners())[FILE]).toBe('b.yaml other');
+    expect((await recordedOwners())[FILE]).toBe('undefined b, b.yaml other');
     expect(existsSync(FILE)).toBe(true);
   });
 

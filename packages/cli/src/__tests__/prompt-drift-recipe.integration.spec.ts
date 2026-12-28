@@ -375,7 +375,7 @@ describe.skipIf(process.platform === 'win32')(
       const shim = join(home, 'bin', 'prs');
       writeFileSync(
         shim,
-        `#!/bin/sh\nexec node --no-warnings --import ${pathToFileURL(preload).href} --import ${register} ${cli} "$@"\n`
+        `#!/bin/sh\nexec node --no-warnings --import ${pathToFileURL(preload).href} --import ${register} "${cli}" "$@"\n`
       );
       chmodSync(shim, 0o755);
       env = {

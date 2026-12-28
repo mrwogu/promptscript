@@ -262,7 +262,7 @@ The server has no authentication. A plain `-p 3000:3000`, which `docker-compose.
 
 The server answers `403` to DNS names other than `localhost`, including a Compose service name. Connect by `localhost` or an IP address. See the [Security note](../reference/cli.md#prs-serve).
 
-Then open: `https://getpromptscript.dev/playground/?server=localhost:3000`
+Then open: `https://getpromptscript.dev/playground/?server=localhost:3000`. A link with the address of another computer asks before it connects.
 
 The playground will load your local `.prs` files and sync changes in real time. See [`prs serve`](../reference/cli.md#prs-serve) for all options.
 
@@ -374,7 +374,7 @@ docker run --rm -it --entrypoint sh ghcr.io/mrwogu/promptscript:latest
 
 | Property          | Value                        |
 | ----------------- | ---------------------------- |
-| Base image        | `node:25-alpine`             |
+| Base image        | `node:24-alpine`             |
 | Working directory | `/workspace`                 |
 | User              | `node` (UID 1000)            |
 | Entrypoint        | `node /app/bin/prs.js`       |
@@ -382,7 +382,7 @@ docker run --rm -it --entrypoint sh ghcr.io/mrwogu/promptscript:latest
 
 The image includes:
 
-- Node.js 25 runtime
+- Node.js 24 runtime
 - Git (required for `prs pull`)
 - PromptScript CLI with production dependencies
 

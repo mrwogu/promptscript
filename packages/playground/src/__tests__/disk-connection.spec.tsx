@@ -4,7 +4,7 @@ import { Editor } from '../components/Editor';
 import { KeptTextBar } from '../components/KeptTextBar';
 import { LocalFileProvider } from '../providers/local-file-provider';
 import { setFocusTarget } from '../utils/editor-focus';
-import { discardKept, keepUnsaved, useKeptStore } from '../utils/unsaved-copy';
+import { discardKept, keepUnsaved, useKeptStore, type KeptText } from '../utils/unsaved-copy';
 import {
   connect,
   errors,
@@ -49,7 +49,10 @@ afterEach(() => {
 });
 
 const OTHER = '127.0.0.1:4000';
-const kept = () => JSON.parse(localStorage.getItem(KEY) ?? '[]') as unknown[];
+const kept = () =>
+  (JSON.parse(localStorage.getItem(KEY) ?? '[]') as KeptText[]).map(
+    ({ server: _, ...text }) => text
+  );
 const conflicts = () => Object.keys(store().conflicts);
 type Hook = Awaited<ReturnType<typeof connect>>;
 
@@ -457,7 +460,7 @@ describe('text kept beside a connection', () => {
       { path: 'a.prs', content: 'tab B' },
     ]);
 
-    act(() => discardKept({ path: 'a.prs', content: 'tab A' }));
+    act(() => discardKept({ path: 'a.prs', content: 'tab A', server: 'localhost' }));
 
     expect(kept()).toEqual([{ path: 'a.prs', content: 'tab B' }]);
   });

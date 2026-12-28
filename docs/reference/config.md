@@ -569,7 +569,7 @@ PromptScript ships 50 coding agent targets and two prompt targets. See
 | `cursor`       | `.cursor/rules/project.mdc`       | `markdown`         | modern / multifile / legacy / agents-md / full |
 | `antigravity`  | `.agent/rules/project.md`         | `markdown`         | simple / frontmatter / agents-md               |
 | `factory`      | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
-| `opencode`     | `OPENCODE.md`                     | `markdown`         | simple / multifile / full                      |
+| `opencode`     | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
 | `gemini`       | `GEMINI.md`                       | `markdown`         | simple / multifile / full                      |
 | `codex`        | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
 | `grok`         | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
@@ -587,20 +587,20 @@ PromptScript ships 50 coding agent targets and two prompt targets. See
 | `cortex`       | `.cortex/rules/project.md`        | `markdown`         | simple / multifile / full                      |
 | `crush`        | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
 | `command-code` | `.commandcode/rules/project.md`   | `markdown`         | simple / multifile / full                      |
-| `kode`         | `.kode/rules/project.md`          | `markdown`         | simple / multifile / full                      |
+| `kode`         | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
 | `mcpjam`       | `.mcpjam/rules/project.md`        | `markdown`         | simple / multifile / full                      |
-| `mistral-vibe` | `.vibe/rules/project.md`          | `markdown`         | simple / multifile / full                      |
-| `mux`          | `.mux/rules/project.md`           | `markdown`         | simple / multifile / full                      |
-| `openhands`    | `.openhands/rules/project.md`     | `markdown`         | simple / multifile / full                      |
-| `pi`           | `.pi/rules/project.md`            | `markdown`         | simple / multifile / full                      |
+| `mistral-vibe` | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
+| `mux`          | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
+| `openhands`    | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
+| `pi`           | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
 | `qoder`        | `.qoder/rules/project.md`         | `markdown`         | simple / multifile / full                      |
 | `qwen-code`    | `.qwen/rules/project.md`          | `markdown`         | simple / multifile / full                      |
 | `zencoder`     | `.zencoder/rules/project.md`      | `markdown`         | simple / multifile / full                      |
-| `neovate`      | `.neovate/rules/project.md`       | `markdown`         | simple / multifile / full                      |
-| `pochi`        | `.pochi/rules/project.md`         | `markdown`         | simple / multifile / full                      |
+| `neovate`      | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
+| `pochi`        | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
 | `adal`         | `.adal/rules/project.md`          | `markdown`         | simple / multifile / full                      |
 | `iflow`        | `.iflow/rules/project.md`         | `markdown`         | simple / multifile / full                      |
-| `openclaw`     | `INSTRUCTIONS.md`                 | `markdown`         | simple / multifile / full                      |
+| `openclaw`     | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
 | `codebuddy`    | `.codebuddy/rules/project.md`     | `markdown`         | simple / multifile / full                      |
 | `gitlab-duo`   | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
 | `aider`        | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
@@ -762,7 +762,7 @@ targets:
 
   # OpenCode versions
   - opencode:
-      version: simple # Single OPENCODE.md
+      version: simple # Single AGENTS.md
   - opencode:
       version: multifile # Main + commands
   - opencode:
@@ -811,7 +811,7 @@ error.
 
 | Version     | Output Files                                                                  |
 | ----------- | ----------------------------------------------------------------------------- |
-| `simple`    | `OPENCODE.md` (single file)                                                   |
+| `simple`    | `AGENTS.md` (single file)                                                     |
 | `multifile` | Main + `.opencode/commands/<name>.md`                                         |
 | `full`      | Multifile + `.opencode/skills/<name>/SKILL.md` + `.opencode/agents/<name>.md` |
 
@@ -820,7 +820,7 @@ error.
 | Version     | Output Files                                                             |
 | ----------- | ------------------------------------------------------------------------ |
 | `simple`    | `GEMINI.md` (single file)                                                |
-| `multifile` | Main + `.gemini/commands/<name>.toml` + `.agents/skills/<name>/skill.md` |
+| `multifile` | Main + `.gemini/commands/<name>.toml` + `.gemini/skills/<name>/SKILL.md` |
 | `full`      | Same as multifile (Gemini CLI has no agent concept)                      |
 
 **Target Options:**
@@ -909,11 +909,26 @@ An existing `.claude/settings.json` keeps your own entries. The
 `permissions.allow`, `ask`, `deny` and `additionalDirectories` lists are joined:
 your rules come first, then the new ones from the config, each once. A rule which
 you remove from the config stays in the file, because PromptScript cannot tell it
-from a rule you wrote. Delete it from the file yourself. Each of these lists must
-be a list of strings, or the compile stops and writes no file. The same holds for
+from a rule you wrote. Delete it from the file yourself. When the config has
+`permissions`, `prs compile` names the `allow` rules which are only in the file.
+Each of these lists must be a list of strings, or the compile stops and writes no
+file. The same holds for
 a `hooks` value which is not an object. It holds for an `env` or `enabledPlugins` value which
 is not an object when the config sets this key, and for a hook event which is not a list when
 the config has a hook for it. `null` counts as absent.
+
+The hooks which PromptScript wrote into a settings file (their command ends with
+`# promptscript-generated:<name>`) go when you remove them from `@hooks`. Your own hooks
+stay. Compile names the hooks which it takes out of a file: `Removed hooks from <file>: <names>`.
+
+When another build of the config, or its top-level `targets`, can write the same settings file, the
+hooks in it can be from there. So a build with `settings` and without `@hooks` keeps them. Remove
+an old one by hand when no build has it any more. Two cases still lose the hooks of the other
+build: a build which has other `@hooks` replaces them, and a build which writes no settings file
+at all removes them.
+
+Compile does not see a second config file, or another project, which writes the same settings file.
+Its hooks go too then. Use one config with `builds`, or give each config its own folder.
 
 **Codex Native Output:**
 
@@ -1344,9 +1359,12 @@ needs `--force`.
 - **Several projects in one output directory.** Each entry which does not come from the
   `promptscript.yaml` of that directory names its config file in `project`. A compile changes
   only the entries of its own project.
-- **A file which two builds or two configs write.** It has one entry, of the one which wrote its
-  current content first. When that one no longer generates the file, its compile removes it. Then
-  compile the others too, they write it again.
+- **A file which two builds or two configs write.** Its entry names one of them, and the others in
+  the list `also`. The file stays until none of them generates it any more. It can hold the content
+  of a build which no longer generates it, until you compile one of the others. PromptScript knows a
+  build only after its first compile with the manifest, so compile every build and every config once.
+  A plain `prs compile` counts like a build, so it keeps such a file until you run it again. A run
+  with `--resources` never gives a file up.
 - **A deleted build or config.** The next compile of the same target removes its unchanged files in
   `.codex/agents`, `.gemini/commands`, `.factory/rules` and the folder of a prompt bundle, and
   `.codex/config.toml`. Its files in other folders stay, delete them by hand.
@@ -1361,7 +1379,8 @@ needs `--force`.
 - **A compile which fails.** The files which it wrote before the error are recorded. When the manifest
   itself could not be written, the next compile can refuse a JSON file which you did not edit.
 - **A manifest without the right to read or write it.** Compile stops before it changes a file, also
-  with `--force`. Fix the permissions.
+  with `--force`. Fix the permissions. With `--all-builds` and several output directories, the
+  other builds are still compiled.
 - **A newer PromptScript.** Compile stops at a manifest of a newer format. Update PromptScript.
 - **A formatter.** `prs compile` keeps a manifest whose layout changed. Add it to
   `.prettierignore` to keep one line per file.
@@ -1378,7 +1397,7 @@ The manifest also tells the bundled `promptscript` skill apart from a skill of
 your own. A target such as `codex` writes it into the universal directory, and
 without a marker only the manifest shows that the file is a generated copy.
 The manifest can list that copy under the target name instead, for example after
-a second compile with PromptScript 1.29.1 or older, after a compile with
+a second compile with PromptScript 1.30.0 or older, after a compile with
 `--resources skills`, or when the manifest was deleted. Such a copy counts as
 your own skill. If the bundled skill stays on the old text, delete the
 `promptscript` directory in the universal skills directory (by default

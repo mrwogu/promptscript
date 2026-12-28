@@ -65,6 +65,7 @@ import {
   textList,
   normalizePath,
   checkComposedContentSize,
+  wrapResolveError,
 } from '@promptscript/core';
 import type { SkillOwners } from './skill-owners.js';
 import { hasLostExecutableBit } from './vendor-manifest.js';
@@ -2539,7 +2540,13 @@ function rawFrontmatterWithPrsValues(
     isOfFile: (key) => isFileValue(skill, key),
     params: (parsed.params ?? []).map(({ name }) => name),
   });
-  const changed = { ...values, ...fields, ...source.changedLists };
+  const flags = keptFlags(skill, written);
+  const changed = {
+    ...flags,
+    ...values,
+    ...fields,
+    ...source.changedLists,
+  };
   const update = { ...setFrontmatterValues(rawFrontmatter, changed), files };
 
   // Phases only add tools, so the ones which .prs files write are compared
@@ -2557,7 +2564,47 @@ function rawFrontmatterWithPrsValues(
   const replacedKeys = Object.keys(replaced).filter((key) => Object.hasOwn(written, key));
   const current = { ...frontmatterValues(update.text), ...replaced };
   warnReplacedKeys(replacedKeys, written, current, parsed, source, logger);
+  const imported = Object.entries(flags).filter(([key]) => !Object.hasOwn(fields, key));
+  warnEmptyFlags(Object.fromEntries(imported), written, parsed, source, logger);
   return update;
+}
+
+/** The flags which make a skill less open. They stay when another SKILL.md takes its place. */
+const KEPT_FLAGS: Readonly<Record<string, boolean>> = {
+  'disable-model-invocation': true,
+  'user-invocable': false,
+};
+
+/** The flags which the replaced frontmatter of a skill has, and which have no value in the new one. */
+function keptFlags(
+  skill: Record<string, Value>,
+  written: Record<string, unknown>
+): Record<string, boolean> {
+  const replaced = frontmatterValues(skill['__rawFrontmatter']);
+  return Object.fromEntries(
+    Object.entries(KEPT_FLAGS).filter(
+      ([key, value]) => replaced[key] === value && (written[key] ?? '') === ''
+    )
+  );
+}
+
+/** Warns about a flag which the file names without a value, when the imported skill gives it. */
+function warnEmptyFlags(
+  flags: Record<string, boolean>,
+  written: Record<string, unknown>,
+  parsed: ParsedSkillMd,
+  source: SkillValueSource,
+  logger: Logger
+): void {
+  const lines = getSkillFrontmatterLocations(parsed)?.fields;
+  for (const [key, value] of Object.entries(flags)) {
+    if (!Object.hasOwn(written, key)) continue;
+    logger.warn(
+      `Skill '${source.skillName}': ${key} in ` +
+        `${withLine(source.skillMdPath, lines?.get(key)?.line)} has no value. ` +
+        `Using ${key}: ${value} from the imported skill.`
+    );
+  }
 }
 
 /** Whether a base removed a tool of the file. Then no .prs file has a list of its own. */
@@ -4139,7 +4186,7 @@ async function readSkillFile(skillMdPath: string, logger: Logger): Promise<strin
 function skillLoadError(error: unknown, skillName: string, skillMdPath: string): ResolveError {
   if (error instanceof ResolveError) return error;
   const reason = error instanceof Error ? error.message : String(error);
-  return new ResolveError(`Failed to load skill '${skillName}': ${reason}`, {
+  return wrapResolveError(error, `Failed to load skill '${skillName}': ${reason}`, {
     file: skillMdPath,
     line: 1,
     column: 1,

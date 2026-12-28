@@ -428,15 +428,29 @@ Before anything is written, every enabled target contributes its files to a sing
 two targets that resolve to the same path are reconciled once instead of racing on disk:
 
 - Identical content and write settings are merged silently and reported only under `--debug`.
-- Differing content reports `PS4001`. A formatter output replaces an earlier one; a resource or the
-  auto-injected PromptScript skill preserves the file that is already planned, so a hand-written
-  skill always wins over the bundled one.
+- Differing content reports `PS4001`, which names both targets and the file. Set `output` of one of
+  them to another path to keep both files. `grok` always writes `AGENTS.md`, so next to it set `output`
+  of the other target.
+- Between the main files of two targets, a file with the whole content in a layout of its own wins
+  (`factory`, `grok`, and `antigravity` with `version: agents-md`). Then comes the file which most
+  targets share, and last a file with less content (`hermes`, and `cursor` with
+  `version: agents-md`). Between two of the same kind the last one in `targets` wins.
+- Codex reads only the first 32 KiB of its file. With `version: multifile` and `full` the `codex` target
+  cuts a longer one there, with `simple` it does not. Next to another target the whole file of that one
+  is used, and `PS4002` says that Codex does not read all of it. It can come with `codex` alone too.
+  Make the text shorter. Another `output` of `codex` only ends the collision, Codex does not read the
+  rest there either.
+- A main file replaces an additional file, such as the short `AGENTS.md` of `github` with
+  `version: full`. `PS4001` names both. Copilot loses nothing there, its text is also in
+  `.github/copilot-instructions.md`. An additional file or the auto-injected PromptScript skill
+  preserves the file that is already planned, so a hand-written skill always wins over the bundled one.
 - Paths are compared case-insensitively and Unicode-normalized (NFC) on every platform, so
   `.agents/skills/Review/SKILL.md` and `.agents/skills/review/SKILL.md` collide on Linux too, and
   the plan stays identical across macOS, Windows, and Linux.
 
-`--strict` is a separate and earlier check: it fails the run when two configured targets declare the
-same main output path, before any compilation happens.
+`--strict` fails the run before anything is written when the main files of two targets have one path
+and different content. Targets with an identical file pass, and so does an additional file which a main
+file replaces, for example `github` with `opencode`.
 
 When compiling the Factory target and `.factory/hooks.json` is absent,
 `prs compile` migrates unambiguous hooks from `.factory/settings.json` before
@@ -538,7 +552,7 @@ Instead of running `prs compile --watch` in a terminal, you can let your AI tool
 | `claude`      | `CLAUDE.md`                       | Claude Code        |
 | `cursor`      | `.cursor/rules/project.mdc`       | Cursor (modern)    |
 | `antigravity` | `.agent/rules/project.md`         | Google Antigravity |
-| `opencode`    | `OPENCODE.md`                     | OpenCode           |
+| `opencode`    | `AGENTS.md`                       | OpenCode           |
 | `gemini`      | `GEMINI.md`                       | Gemini CLI         |
 | `factory`     | `AGENTS.md`                       | Factory AI         |
 
@@ -643,10 +657,14 @@ with the counts. With `--strict`, a warning sets `success` to `false`, and it st
 Warnings of the resolver are strings in `resolverWarnings`. The field is absent when there are none,
 and they are not in `warningCount`.
 An error has a `code` when it is a PromptScript error (`PS` and three or four digits). The code is
-absent when the run stops before the compile with another error, such as a missing entry file or a
-registry clone failure. A parse error carries the resolve code `PS2000`, and the parser code, such
-as `PS1000`, is in the optional `cause` field of the error. `cause` is absent on errors that do not
-wrap another PromptScript error. A location has `file`, `line`, `column` and, on some warnings,
+absent when the run stops before the compile with another error, such as a missing entry file.
+An error of the resolver says what went wrong: `PS1003` for an import with its version behind a `/`,
+`PS2001` for a missing file, `PS2004` when a repository cannot be cloned, `PS2005` for a failed login,
+`PS2006` for an unknown version, and `PS2010` to `PS2013` for the parameters of a template. An error
+that wraps another PromptScript error keeps its code, and the optional `cause` field has that code
+too. A parse error is different: it carries the resolve code `PS2000`, and `cause` has the parser
+code, such as `PS1000`. `cause` is absent on errors that do not wrap another PromptScript error.
+A location has `file`, `line`, `column` and, on some warnings,
 `offset`. A parse error without a position reports `-1` for `line` and `column`. Paths are as the
 compiler reports them, usually absolute. With several files, `errors` and `warnings` hold the
 results of all of them in file order.
@@ -951,8 +969,9 @@ executable bit.
 `unsupported` entries do not count, because a compile does not clear them. The text output then lists
 each file as `kind: path`. For `user-owned` files the command also says on stderr that `prs compile`
 keeps them and names `--force`, also with `--format json`. The JSON document is the same as without
-`--check`, only the exit code differs. `prs diff --check` does not name a stale file which you edited
-and compile keeps, `prs compile --check` does.
+`--check`, only the exit code differs. A stale file which you edited and compile keeps is not a change
+of a compile, so it is not in the report. The command names it as `stale, edited: path` on stderr and
+exits 1, as `prs compile --check` does. Delete the file or move it to another place.
 
 `prs diff` and `prs compile` share one comparison rule: with `output.markers: timestamp` only
 the time in the header marker is ignored, and skill resource files and the `static` and `none`
@@ -1124,6 +1143,8 @@ All compilation happens locally in your browser - no data is sent to any externa
 :::
 
 :::note[Security]
+A playground link with an address other than `localhost`, `127.0.0.1` or `[::1]` asks once before it connects to that computer. An address which you type in the playground needs no question. Text which the browser keeps is offered only for the computer it came from.
+
 The server has no authentication. Anyone who can connect to it can read your source files, and change and delete them unless you pass `--read-only`. A `--host` other than a loopback address prints a warning.
 
 **CORS** limits browsers only. By default web pages from `https://getpromptscript.dev` can call the API. `--cors-origin` allows another origin instead. With `--cors-origin '*'` every web page you open can read, change and delete your source files while the server runs, and the WebSocket origin check is off. Add `--read-only` when you need `*`, then the pages can only read. Clients that send no `Origin` header, such as `curl`, are always accepted.

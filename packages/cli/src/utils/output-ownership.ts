@@ -42,3 +42,11 @@ export function formatKeptFilesHint(count: number): string {
     'marked as generated: delete them or run prs compile --force.'
   );
 }
+
+/** What `compile --check` and `diff --check` say about stale files compile keeps. */
+export function formatEditedStaleHint(count: number): string {
+  return (
+    `${count} stale file(s) kept, because they were edited after they were generated. ` +
+    'Delete them or move them to another place, then run prs compile.'
+  );
+}

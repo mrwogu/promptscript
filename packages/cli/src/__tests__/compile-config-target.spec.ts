@@ -119,9 +119,7 @@ vi.mock('../utils/registry-resolver.js', () => ({
   resolveRegistryPath: vi.fn().mockResolvedValue({ path: '/fake/registry', isRemote: false }),
 }));
 
-vi.mock('../utils/conflict-detector.js', () => ({
-  detectOutputConflicts: vi.fn().mockReturnValue(new Map()),
-}));
+vi.mock('../utils/conflict-detector.js', () => ({}));
 
 vi.mock('../utils/markers.js', () => ({
   stripMarkers: (s: string) => s,

@@ -14,6 +14,7 @@ import type {
   PromptComposition,
   ProvenanceTrace,
   SourceLocation,
+  SharedFileRank,
 } from '@promptscript/core';
 import type { ResolverOptions } from '@promptscript/resolver';
 import type { ValidatorConfig, ValidationMessage } from '@promptscript/validator';
@@ -83,6 +84,8 @@ export interface Formatter {
   readonly outputPath: string;
   /** Human-readable description */
   readonly description: string;
+  /** Which file wins when targets with different content share one path. Default 2. */
+  readonly sharedFileRank?: SharedFileRank;
   /** Default convention for this formatter */
   readonly defaultConvention: string;
   /** Format the AST to target format */

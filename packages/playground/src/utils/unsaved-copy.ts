@@ -1,5 +1,11 @@
 import { create } from 'zustand';
-import { selectIsOnlyHere, usePlaygroundStore, type FileState } from '../store';
+import {
+  selectIsOnlyHere,
+  usePlaygroundStore,
+  type FileState,
+  type PlaygroundState,
+} from '../store';
+import { computerOf } from './server-address';
 
 /**
  * Text which was not on the disk when a connection ended. It has its own place in the
@@ -10,10 +16,14 @@ const KEY = 'prs-playground-unsaved';
 export interface KeptText extends FileState {
   /** The folder of the project which the server named, when it did. */
   project?: string;
+  /** The computer of the server. Only there the text is offered again. */
+  server?: string;
 }
 
 interface KeptState {
   kept: KeptText[];
+  /** The computer of the connection. */
+  server?: string;
   /** The project of the connection. */
   project?: string;
   /** The browser did not store the last change of the list. */
@@ -21,7 +31,7 @@ interface KeptState {
 }
 
 const isSame = (a: KeptText, b: KeptText): boolean =>
-  a.path === b.path && a.content === b.content && a.project === b.project;
+  a.path === b.path && a.content === b.content && a.project === b.project && a.server === b.server;
 
 /** The list as the browser has it now, `null` when it cannot be read. */
 function load(): KeptText[] | null {
@@ -73,14 +83,20 @@ function add(texts: KeptText[]): void {
   if (fresh.length > 0 || useKeptStore.getState().unstored) store([...kept, ...fresh]);
 }
 
-/** A text of the page as it is kept, with the project which it belongs to. */
+/** A text of the page as it is kept, with the server and the project which it belongs to. */
 function ofProject({ path, content }: FileState): KeptText {
-  const { project } = useKeptStore.getState();
-  return { path, content, ...(project !== undefined && { project }) };
+  const { project, server } = useKeptStore.getState();
+  return {
+    path,
+    content,
+    ...(project !== undefined && { project }),
+    ...(server !== undefined && { server }),
+  };
 }
 
-export function setKeptProject(project: string | undefined): void {
-  useKeptStore.setState({ project });
+/** What is kept from now on belongs to this server, and to the project when it is known. */
+export function setKeptOrigin(host: string, project?: string): void {
+  useKeptStore.setState({ server: computerOf(host), project });
 }
 
 /** Copy every text which only the page may have. */
@@ -95,12 +111,21 @@ export function keepText(path: string): void {
   if (file) add([ofProject(file)]);
 }
 
+/** Whether a text of the list is neither stored by the browser nor on the disk. */
+export function hasUnstored(list: KeptState, state: PlaygroundState): boolean {
+  const isOnDisk = ({ path, content, server, project }: KeptText): boolean =>
+    server === list.server &&
+    project === list.project &&
+    state.saved?.[path] === content &&
+    !selectIsOnlyHere(path)(state);
+  return list.unstored && !list.kept.every(isOnDisk);
+}
+
 /** Keep the text which only the page may have. False when the browser cannot store it. */
 export function canKeepUnsaved(): boolean {
   keepUnsaved();
   // Also text of files which are not on the page any more
-  const { kept, unstored } = useKeptStore.getState();
-  return !unstored || kept.length === 0;
+  return !hasUnstored(useKeptStore.getState(), usePlaygroundStore.getState());
 }
 
 export function discardKept(text: KeptText): void {

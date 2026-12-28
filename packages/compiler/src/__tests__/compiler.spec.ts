@@ -1434,6 +1434,74 @@ describe('Compiler', () => {
       expect(result.outputs.get('AGENTS.md')?.managedOutputFiles).toEqual(['.factory/hooks.json']);
     });
 
+    it.each([
+      ['first', 0],
+      ['last', 1],
+    ])('should use the main file with the better rank when it comes %s', async (_, index) => {
+      const formatters = [
+        createMockFormatter('codex', 'AGENTS.md'),
+        createMockFormatter('amp', 'AGENTS.md'),
+      ];
+      for (const formatter of formatters) {
+        vi.mocked(formatter.format).mockReturnValue({
+          path: 'AGENTS.md',
+          content: `# ${formatter.name}`,
+        });
+      }
+      formatters[index] = { ...formatters[index]!, sharedFileRank: 1 };
+      mockResolve.mockResolvedValue(createResolveSuccess(createTestProgram()));
+      mockValidate.mockReturnValue(createValidationSuccess());
+
+      const compiler = new Compiler({ resolver: { registryPath: '/registry' }, formatters });
+      const result = await compiler.compile('./test.prs');
+
+      const name = formatters[index]!.name;
+      expect(result.outputs.get('AGENTS.md')?.content).toContain(`# ${name}`);
+      expect(result.warnings.find((w) => w.ruleId === 'PS4001')?.message).toContain(
+        `The file of '${name}' is used`
+      );
+    });
+
+    it.each([
+      ['none', 0, false],
+      ['none', 1, true],
+      ['static', 0, true],
+    ] as const)(
+      'should count the marker for the read limit with markers %s and %i bytes over it',
+      async (markers, over, isOverlong) => {
+        const limited = createMockFormatter('codex', 'AGENTS.md');
+        const long = createMockFormatter('amp', 'AGENTS.md');
+        const content = 'a'.repeat(100 + over);
+        vi.mocked(limited.format).mockReturnValue({
+          path: 'AGENTS.md',
+          content: 'a',
+          maxBytes: 100,
+        });
+        vi.mocked(long.format).mockReturnValue({ path: 'AGENTS.md', content });
+        mockResolve.mockResolvedValue(createResolveSuccess(createTestProgram()));
+        mockValidate.mockReturnValue(createValidationSuccess());
+
+        const compiler = new Compiler({
+          resolver: { registryPath: '/registry' },
+          formatters: [limited, long],
+          markers,
+        });
+        const result = await compiler.compile('./test.prs');
+
+        const written = Buffer.byteLength(result.outputs.get('AGENTS.md')?.content ?? '');
+        const messages = result.warnings.filter((w) => w.ruleId === 'PS4002').map((w) => w.message);
+        expect(messages).toEqual(
+          isOverlong
+            ? [
+                "'codex' reads only the first 100 bytes of 'AGENTS.md'. " +
+                  `The file of 'amp' is used, and it has ${written} bytes.`,
+              ]
+            : []
+        );
+        expect(written > 100).toBe(isOverlong);
+      }
+    );
+
     it('should not warn when formatters write identical content to one path', async () => {
       const ast = createTestProgram();
       const formatter1 = createMockFormatter('codex', 'AGENTS.md');

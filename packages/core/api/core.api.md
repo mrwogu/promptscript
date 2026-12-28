@@ -749,6 +749,18 @@ export interface DefaultFeatureProfile {
 export type DefaultOutputPathMap = Readonly<Record<KnownTarget, string>> & Readonly<Record<string, string>>;
 
 // @public
+export function describeOutputCollision(collision: OutputPlanCollision): {
+    message: string;
+    suggestion: string;
+};
+
+// @public
+export function describeOverlongOutputs(input: Pick<OutputPlan, 'files' | 'readLimits'>): {
+    message: string;
+    suggestion: string;
+}[];
+
+// @public
 export function describeYamlError(error: unknown, place?: string): string;
 
 // @public
@@ -3097,6 +3109,9 @@ export function isKnownSyntaxVersion(version: string): boolean;
 // @public
 export function isKnownTarget(name: string): name is KnownTarget;
 
+// @public
+export function isMainFileCollision(collision: OutputPlanCollision): boolean;
+
 // @internal
 export function isMarkedTomlPath(path: string): boolean;
 
@@ -3722,10 +3737,12 @@ export interface OutputArtifact {
     content: string;
     managedOutputDirectories?: string[];
     managedOutputFiles?: string[];
+    maxBytes?: number;
     merge?: StructuredMergePlan;
     mode?: number;
     omit?: boolean;
     path: string;
+    rank?: SharedFileRank;
     retiredOutputFiles?: RetiredOutputFile[];
 }
 
@@ -3755,6 +3772,7 @@ export interface OutputPlan {
     omittedManagedDirectories?: OmittedManagedDirectory[];
     outputs: Map<string, OutputPlanFile>;
     owners: Map<string, string>;
+    readLimits?: OutputReadLimit[];
     resources: OutputPlanFile[];
 }
 
@@ -3765,24 +3783,27 @@ export type OutputPlanArtifactRole = 'primary' | 'resource' | 'injected';
 export interface OutputPlanCandidate {
     output: OutputArtifact;
     owner: string;
+    rank?: SharedFileRank;
     role?: OutputPlanArtifactRole;
 }
 
 // @public
 export interface OutputPlanCollision {
     existingOwner: string;
+    existingRole: OutputPlanArtifactRole;
     identical: boolean;
     incomingOwner: string;
     incomingRole: OutputPlanArtifactRole;
     path: string;
     resolution: OutputPlanCollisionResolution;
+    usedOwner?: string;
 }
 
 // @public
 export type OutputPlanCollisionResolution = 'preserve-existing' | 'replace-existing' | 'merge-identical';
 
 // @public
-export interface OutputPlanFile extends Omit<OutputArtifact, 'additionalFiles'> {
+export interface OutputPlanFile extends Omit<OutputArtifact, 'additionalFiles' | 'rank' | 'maxBytes'> {
     originalPath: string;
     owner: string;
     path: string;
@@ -3800,6 +3821,13 @@ export interface OutputPlanManagedPaths {
 export class OutputPlanPathError extends PSError {
     constructor(path: string);
     readonly path: string;
+}
+
+// @public
+export interface OutputReadLimit {
+    maxBytes: number;
+    path: string;
+    target: string;
 }
 
 // @public
@@ -4845,6 +4873,9 @@ export type Severity = 'error' | 'warning' | 'info';
 // @internal
 export function sha256Hex(text: string): string;
 
+// @public
+export type SharedFileRank = 1 | 2 | 3 | 4;
+
 // @internal
 export const SKILL_REPLACE_PROPERTY_NAMES: readonly ["content", "description", "trigger", "userInvocable", "allowedTools", "disableModelInvocation", "context", "agent", "license"];
 
@@ -5729,6 +5760,9 @@ export function withoutSeals(ast: Program): Program;
 
 // @internal
 export function withUniqueEntries(ext: ExtendBlock): ExtendBlock;
+
+// @public
+export function wrapResolveError(error: unknown, message: string, location?: SourceLocation): ResolveError;
 
 // @public
 export const XML_CONVENTION: OutputConvention;

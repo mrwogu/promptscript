@@ -29,6 +29,7 @@ import type { Program } from '@promptscript/core';
 import type { PromptComposition } from '@promptscript/core';
 import type { ProvenanceTrace } from '@promptscript/core';
 import type { ResolverOptions } from '@promptscript/resolver';
+import type { SharedFileRank } from '@promptscript/core';
 import type { SourceLocation } from '@promptscript/core';
 import type { ValidationMessage } from '@promptscript/validator';
 import { ValidatorConfig } from '@promptscript/validator';
@@ -150,6 +151,7 @@ export interface Formatter {
     readonly name: string;
     readonly outputPath: string;
     referencesMode(): 'directory' | 'inline' | 'none';
+    readonly sharedFileRank?: SharedFileRank;
     transformInjectedSkillContent?(content: string): string;
 }
 
