@@ -7,6 +7,7 @@ import {
   canAsk,
   checkSeen,
   dropKept,
+  isChanged,
   isShown,
   markGone,
   queued,
@@ -46,6 +47,16 @@ async function createOnServer(
     markSent(file.id, send);
     dropKept(server, [path], content);
   } catch (err) {
+    // An Undo after a delete which failed finds the file still there, as wanted
+    if (action === 'restore' && isChanged(err)) {
+      const disk = await readDisk(server, path).catch(() => null);
+      if (disk === content) {
+        setPlace(server, file, path, content);
+        markSent(file.id, send);
+        dropKept(server, [path], content);
+        return;
+      }
+    }
     reportFailure(path, action, err, ONLY_IN_BROWSER, server);
   }
 }
@@ -144,7 +155,19 @@ async function removeOriginal(
   try {
     await removeFromDisk(server, file, source);
   } catch (err) {
-    showFromDisk(server, file, source, before);
+    // A refused delete means that the old file has another text by now
+    const left = isChanged(err) ? await readDisk(server, source).catch(() => undefined) : before;
+    // The text from before is not the one of the disk any more, so it is not shown as that
+    if (left === undefined) {
+      const consequence = `It could not be read again. Its copy is at ${newPath}.`;
+      reportFailure(source, 'remove', err, consequence, server);
+      return;
+    }
+    if (left === null) {
+      markGone(server, file, source);
+      return;
+    }
+    showFromDisk(server, file, source, left);
     const consequence = `It was copied to ${newPath}, so both files are on the disk now.`;
     reportFailure(source, 'remove', err, consequence, server);
   }
@@ -193,11 +216,18 @@ async function keepOriginal(
   file: TrackedFile,
   source: string
 ): Promise<void> {
-  const disk = await readDisk(server, source).catch(() => file.text);
+  const known = file.text!;
+  const disk = await readDisk(server, source).catch(() => undefined);
   release(file);
   if (disk === null) return;
-  showFromDisk(server, file, source, disk);
-  const consequence = 'So it was not deleted and is still on the disk.';
+  // The text which was seen last may be the only copy, so the file comes back with it
+  showFromDisk(server, file, source, disk ?? known);
+  let consequence = 'So it was not deleted and is still on the disk.';
+  if (disk === undefined) {
+    // Nothing is known of the disk, so it is not marked as saved and the next save looks
+    if (isShown(server, file)) usePlaygroundStore.getState().markSaved(source, null);
+    consequence = 'So it was not deleted. It could not be read again.';
+  }
   reportFailure(source, 'rename', file.renameError, consequence, server);
 }
 
@@ -206,7 +236,8 @@ function deleteFailed(
   server: FileProvider,
   file: TrackedFile,
   removed: DeletedFile,
-  err: unknown
+  err: unknown,
+  left = 'The file is still there.'
 ): void {
   const { path } = removed.file;
   file.isDeleted = false;
@@ -214,7 +245,7 @@ function deleteFailed(
   if (err instanceof UnseenVersion && canAsk(server, file)) {
     askAbout(server, file, path, err.disk, 'delete');
   } else {
-    reportFailure(path, 'delete', err, 'The file is still there.', server);
+    reportFailure(path, 'delete', err, left, server);
   }
 }
 
@@ -241,7 +272,18 @@ async function deleteOnServer(
     checkSeen(server, file, path, disk, content);
     await removeFromDisk(server, file, path);
   } catch (err) {
-    deleteFailed(server, file, removed, err);
+    if (!isChanged(err) || err instanceof UnseenVersion) {
+      deleteFailed(server, file, removed, err);
+      return;
+    }
+    // Changed between the read and the delete. Gone meanwhile is what the delete wanted
+    const disk = await readDisk(server, path).catch(() => undefined);
+    // Without a read the disk text is not known, so the one which was saved last stays
+    if (disk === undefined) {
+      const left = 'It could not be read again. The file is still there.';
+      deleteFailed(server, file, removed, err, left);
+    } else if (disk === null) markGone(server, file, path);
+    else deleteFailed(server, file, removed, new UnseenVersion(disk));
   }
 }
 

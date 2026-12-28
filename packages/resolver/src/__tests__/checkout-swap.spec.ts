@@ -6,7 +6,7 @@ import { folderKey, replaceFolder, restoreFolder } from '../checkout-swap.js';
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const original = await importOriginal<typeof import('node:fs/promises')>();
-  return { ...original, rename: vi.fn(original.rename) };
+  return { ...original, rename: vi.fn(original.rename), rm: vi.fn(original.rm) };
 });
 
 const never = (): Promise<boolean> => Promise.resolve(false);
@@ -154,6 +154,27 @@ describe('replaceFolder', () => {
     expect(Date.now() - startedAt).toBeGreaterThan(900);
     expect(await content()).toBe('old');
     expect(await readdir(parent)).toEqual(['v1']);
+  });
+
+  it('is done when the replaced folder cannot be removed', async () => {
+    await fill(target, 'old');
+    vi.mocked(rm).mockRejectedValueOnce(Object.assign(new Error('EBUSY'), { code: 'EBUSY' }));
+
+    await replaceFolder(target, (folder) => fill(folder, 'new'), never);
+
+    expect(await content()).toBe('new');
+    expect(await readdir(parent)).toEqual([expect.stringMatching(/^\.prs-old-/), 'v1']);
+
+    await replaceFolder(target, (folder) => fill(folder, 'newer'), never);
+    expect(await readdir(parent)).toEqual(['v1']);
+  });
+
+  it('gives the error of the build when the new folder cannot be removed', async () => {
+    vi.mocked(rm).mockRejectedValueOnce(Object.assign(new Error('EBUSY'), { code: 'EBUSY' }));
+
+    await expect(
+      replaceFolder(target, () => Promise.reject(new Error('timed out')), never)
+    ).rejects.toThrow('timed out');
   });
 
   it('does not put the old folder back over a run which moved the new one away', async () => {

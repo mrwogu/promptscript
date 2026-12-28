@@ -17,6 +17,7 @@ import {
   type TextPart,
   EQUAL_DEFINITIONS_KEY,
   TEXT_PARTS,
+  allPlaces,
   blockBodyToContent,
   findTextPart,
   isPositionKey,
@@ -175,6 +176,9 @@ const RESOLVER_SKILL_METADATA = [
   '__inheritedContent',
   '__replacedText',
   '__addedTools',
+  '__phaseTools',
+  '__removedTools',
+  '__removedReferences',
   '__listsFile',
   '__sealedBy',
   EQUAL_DEFINITIONS_KEY,
@@ -475,7 +479,7 @@ function walkValue(
 ): void {
   const valueLoc = node?.loc ?? loc;
   if (typeof value === 'string') {
-    callback(value, valueLoc);
+    for (const place of allPlaces(valueLoc)) callback(value, place);
   } else if (Array.isArray(value)) {
     walkArrayElements(
       value,

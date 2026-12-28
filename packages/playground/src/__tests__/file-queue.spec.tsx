@@ -515,7 +515,7 @@ describe('file changes which overlap', () => {
     expect(disks['1001']!['a.prs']).toBe('typed');
     // The renamed file has lost its place, so it becomes a file of its own
     await page.run((actions) => actions.saveFile('c.prs', 'one'));
-    await finish('1001 PUT c.prs');
+    await finish('1001 POST c.prs');
     expect(disks['1001']).toEqual({ 'a.prs': 'typed', 'b.prs': 'two', 'c.prs': 'one' });
   });
 
@@ -565,7 +565,7 @@ describe('file changes which overlap', () => {
       disks['1001']!['a.prs'] = 'theirs';
       type('c.prs', 'more');
       await page.run((actions) => actions.saveFile('c.prs', 'more'));
-      await finish('1001 PUT c.prs');
+      await finish('1001 POST c.prs');
 
       expect(disks['1001']).toEqual({ 'a.prs': 'theirs', 'b.prs': 'two', 'c.prs': 'more' });
       expect(text('a.prs')).toBe('theirs');
@@ -586,7 +586,7 @@ describe('file changes which overlap', () => {
       expect(text('a.prs')).toBe('theirs');
       expect(text('c.prs')).toBe('one');
       await page.run((actions) => actions.saveFile('c.prs', 'one'));
-      await finish('1001 PUT c.prs');
+      await finish('1001 POST c.prs');
       expect(disks['1001']!['a.prs']).toBe('theirs');
     });
 
@@ -723,7 +723,7 @@ describe('file changes which overlap', () => {
     expect(text('c.prs')).toBe('one');
     expect(errors()).toBe('');
     await finish('1001 POST a.prs');
-    expect(errors()).toContain('File already exists');
+    expect(errors()).toContain('A file of this name is on the disk already.');
     expect(disks['1001']!['a.prs']).toBe('one');
   });
 

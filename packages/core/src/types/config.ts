@@ -565,9 +565,15 @@ export interface PromptScriptConfig {
    * Settings for `prs compile --watch`.
    */
   watch?: {
-    /** Glob patterns for files to watch (defaults to '**\/*.prs') */
+    /**
+     * Glob patterns for files to watch (defaults to `.prs` files, `.promptscript/`,
+     * `.agents/`, `registry/`, the config files and `promptscript.lock`)
+     */
     include?: string[];
-    /** Glob patterns for files to ignore */
+    /**
+     * Glob patterns for files to ignore (defaults to `node_modules/`, `.git/`,
+     * `.promptscript/vendor/` and `.promptscript/releases/`)
+     */
     exclude?: string[];
     /** Debounce time in milliseconds before recompiling */
     debounce?: number;

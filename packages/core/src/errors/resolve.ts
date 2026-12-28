@@ -1,5 +1,6 @@
 import type { SourceLocation } from '../types/source.js';
 import { PSError, ErrorCode } from './base.js';
+import { ParseError } from './parse.js';
 import type { AgentConflict } from '../agent-names.js';
 import type { AgentProvenance } from '../types/ast.js';
 
@@ -16,6 +17,35 @@ export class ResolveError extends PSError {
     super(message, code, { location, cause });
     this.name = 'ResolveError';
   }
+}
+
+function isErrorCode(code: string): code is ErrorCode {
+  return Object.values<string>(ErrorCode).includes(code);
+}
+
+/**
+ * A resolve error with a message of its own for an error from below. It keeps the code of that
+ * error, its location when it has one, and the error itself as the cause. A parse error is
+ * PS2000 here, and its own code is in the cause.
+ *
+ * @param location - Used when the error has no location
+ */
+export function wrapResolveError(
+  error: unknown,
+  message: string,
+  location?: SourceLocation
+): ResolveError {
+  const cause = error instanceof Error ? error : undefined;
+  if (!(cause instanceof PSError)) {
+    return new ResolveError(message, location, ErrorCode.RESOLVE_ERROR, cause);
+  }
+  const { code } = cause;
+  return new ResolveError(
+    message,
+    cause.location ?? location,
+    !(cause instanceof ParseError) && isErrorCode(code) ? code : ErrorCode.RESOLVE_ERROR,
+    cause
+  );
 }
 
 /**

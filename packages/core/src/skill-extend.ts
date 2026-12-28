@@ -22,6 +22,7 @@ import {
 } from './utils/merge.js';
 import { appendText, joinedLocation, reshapedLocation } from './utils/source-location.js';
 import { textList } from './utils/text-field.js';
+import { skillTools } from './utils/tool-list.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -207,6 +208,30 @@ export function mergeMixedIntoSkillValue(
 export function skillListItems(value: unknown): string[] | undefined {
   const elements = listElements(value);
   return elements && textList(elements as Value[]);
+}
+
+/**
+ * The tools of a skill after an `@extend` whose list has an item with `!` in front. Such an item
+ * removes the tool with the same name, and the other items are added.
+ *
+ * @returns undefined when no item has a `!`, so the list replaces the one of the skill
+ * @internal Shared by the resolvers.
+ */
+export function changedSkillTools(base: Value | undefined, ext: Value): string[] | undefined {
+  const items = textList(skillTools(ext));
+  const removed = new Set(removedTools(items));
+  if (removed.size === 0) return undefined;
+  const kept = textList(skillTools(base)).filter((tool) => !removed.has(tool));
+  return [...new Set([...kept, ...items.filter((item) => !item.startsWith('!'))])];
+}
+
+/**
+ * The names of the tools which a list removes with a `!` in front.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function removedTools(items: readonly string[]): string[] {
+  return items.filter((item) => item.startsWith('!')).map((item) => item.slice(1).trim());
 }
 
 /**

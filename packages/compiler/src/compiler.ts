@@ -23,6 +23,8 @@ import {
   type ProvenanceTrace,
   type PSError,
   withoutRepeated,
+  describeOutputCollision,
+  describeOverlongOutputs,
 } from '@promptscript/core';
 import { FormatterRegistry, formatProgram } from '@promptscript/formatters';
 import {
@@ -891,7 +893,12 @@ export class Compiler {
         for (const composition of output.composition ?? []) {
           compositions.set(composition.prompt, composition);
         }
-        planCandidates.push({ output, owner: formatter.name, role: 'primary' });
+        planCandidates.push({
+          output,
+          owner: formatter.name,
+          role: 'primary',
+          rank: formatter.sharedFileRank,
+        });
       } catch (err) {
         formatErrors.push({
           name: 'FormatterError',
@@ -955,8 +962,9 @@ export class Compiler {
           continue;
         }
 
-        const preservesExisting = collision.resolution === 'preserve-existing';
-        const skippedInjectedSkill = collision.incomingRole === 'injected' && preservesExisting;
+        // An injected skill never replaces a planned file
+        const skippedInjectedSkill = collision.incomingRole === 'injected';
+        const described = describeOutputCollision(collision);
         formatWarnings.push({
           ruleId: 'PS4001',
           ruleName: 'output-path-collision',
@@ -964,14 +972,10 @@ export class Compiler {
           message: skippedInjectedSkill
             ? `Output path '${collision.path}' is already written by '${collision.existingOwner}'. ` +
               `Skipping auto-injected PromptScript skill for '${collision.incomingOwner}'.`
-            : `Output path '${collision.path}' is written by both '${collision.existingOwner}' and ` +
-              `'${collision.incomingOwner}' with different content or write settings. ` +
-              (preservesExisting
-                ? 'The first output will be preserved.'
-                : 'The latter will overwrite the former.'),
+            : described.message,
           suggestion: skippedInjectedSkill
             ? 'The user-defined skill takes precedence. To use the bundled skill, remove the custom one or rename it.'
-            : 'Configure distinct output paths for these formatters, or disable one of them.',
+            : described.suggestion,
         });
       }
 
@@ -1018,6 +1022,15 @@ export class Compiler {
         resources: markedFiles.filter((file) => file.role === 'resource'),
         injected: markedFiles.filter((file) => file.role === 'injected'),
       };
+
+      for (const overlong of describeOverlongOutputs(outputPlan)) {
+        formatWarnings.push({
+          ruleId: 'PS4002',
+          ruleName: 'target-compatibility',
+          severity: 'warning',
+          ...overlong,
+        });
+      }
 
       for (const file of markedFiles) {
         const output: FormatterOutput = {
@@ -1517,6 +1530,7 @@ export class Compiler {
       name: 'ValidationError',
       code: msg.ruleId,
       message: msg.message,
+      ...(msg.suggestion ? { suggestion: msg.suggestion } : {}),
       location: msg.location
         ? {
             file: msg.location.file,

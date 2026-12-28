@@ -606,6 +606,24 @@ describe('Issue 4: colliding formatter output paths', () => {
     ]);
   });
 
+  it('should use the file with the better rank, as the CLI does', async () => {
+    const compiler = new BrowserCompiler({
+      fs: new VirtualFileSystem({
+        'project.prs': `@meta { id: "rank" syntax: "1.0.0" }
+@identity { """Test.""" }`,
+      }),
+      formatters: [
+        { ...createStubFormatter('formatter-a', 'OUTPUT.md', 'Content A'), sharedFileRank: 1 },
+        createStubFormatter('formatter-b', 'OUTPUT.md', 'Content B'),
+      ],
+    });
+
+    const result = await compiler.compile('project.prs');
+
+    expect(result.outputs.get('OUTPUT.md')?.content).toContain('Content A');
+    expect(result.warnings[0]?.message).toContain("The file of 'formatter-a' is used");
+  });
+
   it('should track which formatter owns each path in the result', async () => {
     const fs = new VirtualFileSystem({
       'project.prs': `@meta { id: "collision-track" syntax: "1.0.0" }
@@ -1015,6 +1033,7 @@ describe('@extend with a path into a skill, as in the CLI resolver', () => {
     { property: 'requires', written: ['test'], merged: ['lint', 'test'] },
     { property: 'scripts', written: ['b.sh'], merged: ['a.sh', 'b.sh'] },
     { property: 'allowedTools', written: ['Bash'], merged: ['Bash'] },
+    { property: 'allowedTools', written: ['!Read', 'Bash'], merged: ['Bash'] },
   ];
 
   it.each(lists)(
@@ -1030,6 +1049,16 @@ describe('@extend with a path into a skill, as in the CLI resolver', () => {
       );
     }
   );
+
+  it('should remove a tool of a base until the project adds it again', async () => {
+    const removed = '@extend skills.s { allowedTools: ["!Read"] }\n';
+
+    const { allowedTools } = await skill(removed);
+    const again = await skill(`${removed}@extend skills.s { allowedTools: ["!Else", "Read"] }`);
+
+    expect(allowedTools).toEqual([]);
+    expect(again['allowedTools']).toEqual(['Read']);
+  });
 
   it('should replace named examples with a list, as without a path', async () => {
     const { examples } = await skill('@extend skills.named.examples {\n  - "two"\n}', 'named');

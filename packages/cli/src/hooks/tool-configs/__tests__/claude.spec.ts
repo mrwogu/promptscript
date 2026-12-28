@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { claudeConfig, isPrsHookEntry, removePromptScriptHooks } from '../claude.js';
+import {
+  callsPromptScriptHook,
+  claudeConfig,
+  isPrsHookEntry,
+  removePromptScriptHooks,
+} from '../claude.js';
 
 describe('hooks/tool-configs/claudeConfig', () => {
   // --- metadata ---
@@ -258,4 +263,25 @@ describe('isPrsHookEntry', () => {
     expect(removePromptScriptHooks({ command: 'prs hook pre-edit' })).toBeUndefined();
     expect(removePromptScriptHooks({ command: 'echo user' })).toEqual({ command: 'echo user' });
   });
+});
+
+describe('callsPromptScriptHook', () => {
+  // `-p node` must have one reading only, or the time doubles with each repeat
+  it('returns fast for a long run of options', () => {
+    expect(callsPromptScriptHook('-p node '.repeat(1000) + 'x')).toBe(false);
+  });
+
+  it('returns fast for a long run of spaces', () => {
+    const start = performance.now();
+
+    expect(callsPromptScriptHook(' '.repeat(50_000) + 'x')).toBe(false);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it.each(['(prs hook pre-edit)', ' ( prs hook pre-edit )', '  prs hook pre-edit'])(
+    'finds the call in "%s"',
+    (command) => {
+      expect(callsPromptScriptHook(command)).toBe(true);
+    }
+  );
 });

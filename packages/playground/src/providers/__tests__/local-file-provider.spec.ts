@@ -6,7 +6,7 @@ function answer(response: Partial<Response>): void {
 }
 
 function answerJson(body: unknown): void {
-  answer({ ok: true, json: () => Promise.resolve(body) });
+  answer({ ok: true, headers: new Headers(), json: () => Promise.resolve(body) });
 }
 
 describe('LocalFileProvider', () => {
@@ -137,5 +137,23 @@ describe('LocalFileProvider', () => {
 
     const result = await provider.fetchConfig();
     expect(result).toBeNull();
+  });
+
+  it('does not follow redirects of the server', async () => {
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      headers: new Headers(),
+      json: () => Promise.resolve({ files: [], project: null }),
+    } as Response);
+
+    await provider.listFiles();
+    await provider.writeFile('a.prs', 'text');
+    await provider.fetchConfig();
+
+    expect(request.mock.calls.map(([, init]) => init?.redirect)).toEqual([
+      'error',
+      'error',
+      'error',
+    ]);
   });
 });
