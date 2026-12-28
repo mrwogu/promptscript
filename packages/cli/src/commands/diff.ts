@@ -32,7 +32,7 @@ import {
 import { removeStaleGeneratedFiles, unreadableMergeNote } from '../utils/managed-output-cleanup.js';
 import { loadProjectLockfile, resolveProjectPath } from '../utils/project-config.js';
 import { trackSkillSources } from '../utils/skill-sources.js';
-import { formatKeptFilesHint } from '../utils/output-ownership.js';
+import { formatEditedStaleHint, formatKeptFilesHint } from '../utils/output-ownership.js';
 import { loadBundledSkillContent } from '../utils/bundled-skill.js';
 import {
   getFactoryHooksFile,
@@ -234,6 +234,19 @@ function reportMarkerDrift(paths: Set<string>, overwrite = false): void {
   ConsoleOutput.error(
     `${paths.size} file(s) differ only in the marker or in marker-like text. Run prs compile.${kept}`
   );
+  process.exitCode = 1;
+}
+
+/**
+ * Name the stale files which compile keeps, because they were edited. Compile does not change
+ * them, so they are not in the report. Written to stderr like {@link reportMarkerDrift}.
+ */
+function reportEditedStaleFiles(paths: readonly string[]): void {
+  if (paths.length === 0) return;
+  for (const path of paths) {
+    ConsoleOutput.error(`stale, edited: ${path}`);
+  }
+  ConsoleOutput.error(formatEditedStaleHint(paths.length));
   process.exitCode = 1;
 }
 
@@ -478,6 +491,14 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     const removable = new Set(removed);
     const staleFiles = stale.unchanged.filter((path) => removable.has(resolve(outputRoot, path)));
 
+    // The cleanup of a managed directory removes a file which differs only in CRLF line endings
+    const findKeptStale = (report: CompilationDiffReport): string[] => {
+      const changed = new Set(report.changes.map((change) => resolve(outputRoot, change.path)));
+      return stale.edited
+        .map((path) => resolve(outputRoot, path))
+        .filter((path) => !changed.has(path));
+    };
+
     const check = options.check === true;
     const sharedSettings = getSharedSettings(config, options.build);
     const markerDrift = new Set<string>();
@@ -516,9 +537,10 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       console.log(JSON.stringify(report, null, 2));
       await reportUnreadableSettings(outputs.values(), outputRoot);
       if (!check) return;
-      const stale = getOutdatedChanges(report);
-      if (stale.length > 0) process.exitCode = 1;
-      reportKeptFiles(stale);
+      const outdated = getOutdatedChanges(report);
+      if (outdated.length > 0) process.exitCode = 1;
+      reportKeptFiles(outdated);
+      reportEditedStaleFiles(findKeptStale(report));
       reportMarkerDrift(markerDrift, config.output?.overwrite);
       return;
     }
@@ -579,8 +601,14 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     }
 
     const outdated = check ? getOutdatedChanges(report) : [];
+    const keptStale = check ? findKeptStale(report) : [];
 
-    if (!hasDiff && outdated.length === 0 && (!check || markerDrift.size === 0)) {
+    if (
+      !hasDiff &&
+      outdated.length === 0 &&
+      keptStale.length === 0 &&
+      (!check || markerDrift.size === 0)
+    ) {
       pager.write('');
       pager.write(chalk.green('  ✓ All files are up to date'));
     }
@@ -600,6 +628,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       reportKeptFiles(outdated);
       process.exitCode = 1;
     }
+    reportEditedStaleFiles(keptStale);
     if (check) reportMarkerDrift(markerDrift, config.output?.overwrite);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
