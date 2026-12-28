@@ -62,6 +62,7 @@ export class GrokFormatter extends BaseFormatter {
   readonly outputPath = 'AGENTS.md';
   readonly description = 'Grok Build instructions (AGENTS.md + Claude delegation)';
   readonly defaultConvention = 'markdown';
+  readonly sharedFileRank = 1;
 
   private claudeFormatter = new ClaudeFormatter('grok');
 

@@ -1,5 +1,5 @@
 import type { ToolHookConfig } from './types.js';
-import { isPrsHookEntry, removePromptScriptHooks } from './claude.js';
+import { removePromptScriptHooks, runsPromptScriptHook } from './claude.js';
 
 function getHooksSection(existing: Record<string, unknown>): Record<string, unknown> {
   const hooks = existing['hooks'];
@@ -51,11 +51,11 @@ export const geminiConfig: ToolHookConfig = {
     const beforeTool = getHookArray(hooksSection, 'BeforeTool');
     const afterTool = getHookArray(hooksSection, 'AfterTool');
 
-    const newBeforeTool = beforeTool.some(isPrsHookEntry)
+    const newBeforeTool = beforeTool.some(runsPromptScriptHook)
       ? beforeTool
       : [...beforeTool, this.generatePreEditHook(prsPath)];
 
-    const newAfterTool = afterTool.some(isPrsHookEntry)
+    const newAfterTool = afterTool.some(runsPromptScriptHook)
       ? afterTool
       : [...afterTool, this.generatePostEditHook(prsPath)];
 

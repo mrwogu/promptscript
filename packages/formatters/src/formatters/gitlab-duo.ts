@@ -16,7 +16,7 @@ export const { Formatter: GitlabDuoFormatter, VERSIONS: GITLAB_DUO_VERSIONS } =
     name: 'gitlab-duo',
     outputPath: 'AGENTS.md',
     description: 'GitLab Duo instructions (Markdown)',
-    mainFileHeader: '# AGENTS.md',
+    mainFileHeader: '',
     dotDir: '.gitlab-duo',
     hasSkills: true,
     skillsInMultifile: false,

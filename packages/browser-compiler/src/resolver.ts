@@ -12,6 +12,7 @@ import {
   type CanonicalProgram,
   type Program,
   type PathReference,
+  FileNotFoundError,
   ResolveError,
   CircularDependencyError,
   deepMerge,
@@ -34,6 +35,7 @@ import {
   withoutResolverKeys,
   isResolverSkillKey,
   deepClone,
+  filterImportedSkills,
   AgentConflictError,
   ensureAgentProvenance,
   findAgentConflicts,
@@ -92,6 +94,7 @@ import {
   splitImportVersion,
   assertVersionPlace,
   resolveGuardRequires,
+  wrapResolveError,
 } from '@promptscript/core';
 import { VirtualFileSystem } from './virtual-fs.js';
 import { resolveSkillComposition } from './skill-composition.js';
@@ -187,58 +190,6 @@ function filterBlocksBy(
   }
   const denySet = new Set(options.exclude?.map(getCanonicalBlockName));
   return blocks.filter((b) => !denySet.has(b.name));
-}
-
-/**
- * Filter the @skills block within a program by `includes`/`excludes` lists.
- * Operates on the ObjectContent properties of the @skills block. Other blocks
- * are left untouched. Returns a new Program; does not mutate the input.
- *
- * Caller must gate on `includes || excludes` before calling.
- */
-function filterSkillsBy(
-  program: Program,
-  options: { includes?: string[]; excludes?: string[] }
-): Program {
-  const skillsBlock = program.blocks.find((b) => b.name === 'skills');
-  if (!skillsBlock || skillsBlock.content.type !== 'ObjectContent') {
-    return program;
-  }
-
-  const props = skillsBlock.content.properties;
-  const skillNames = Object.keys(props);
-
-  let filteredNames: string[];
-  if (options.includes) {
-    const allowSet = new Set(options.includes);
-    filteredNames = skillNames.filter((name) => allowSet.has(name));
-  } else {
-    const denySet = new Set(options.excludes!);
-    filteredNames = skillNames.filter((name) => !denySet.has(name));
-  }
-
-  if (filteredNames.length === skillNames.length) {
-    return program;
-  }
-
-  const filteredProps: Record<string, Value> = {};
-  for (const name of filteredNames) {
-    filteredProps[name] = deepClone(props[name]!);
-  }
-
-  const newSkillsBlock: Block = {
-    ...deepClone(skillsBlock),
-    content: {
-      type: 'ObjectContent',
-      properties: filteredProps,
-      loc: skillsBlock.content.loc,
-    } as ObjectContent,
-  };
-
-  return {
-    ...program,
-    blocks: program.blocks.map((b) => (b === skillsBlock ? newSkillsBlock : b)),
-  };
 }
 
 /**
@@ -640,7 +591,8 @@ export class BrowserResolver {
           errors.push(err);
         } else {
           errors.push(
-            new ResolveError(
+            wrapResolveError(
+              err,
               `Extension resolution failed: ${err instanceof Error ? err.message : String(err)}`
             )
           );
@@ -836,7 +788,8 @@ export class BrowserResolver {
             errors.push(
               error instanceof ResolveError
                 ? error
-                : new ResolveError(
+                : wrapResolveError(
+                    error,
                     `Extension resolution failed: ${
                       error instanceof Error ? error.message : String(error)
                     }`,
@@ -889,7 +842,8 @@ export class BrowserResolver {
             errors.push(
               error instanceof ResolveError
                 ? error
-                : new ResolveError(
+                : wrapResolveError(
+                    error,
                     `Override resolution failed: ${
                       error instanceof Error ? error.message : String(error)
                     }`,
@@ -925,7 +879,7 @@ export class BrowserResolver {
     try {
       source = this.fs.read(absPath);
     } catch {
-      errors.push(new ResolveError(`File not found: ${absPath}`));
+      errors.push(new FileNotFoundError(absPath));
       return { ast: null };
     }
 
@@ -940,15 +894,8 @@ export class BrowserResolver {
 
     const parseResult = parse(source, parseOptions);
 
-    if (!parseResult.ast) {
-      for (const e of parseResult.errors) {
-        errors.push(new ResolveError(e.message, e.location));
-      }
-      return { ast: null };
-    }
-
     for (const err of parseResult.errors) {
-      errors.push(new ResolveError(err.message, err.location));
+      errors.push(wrapResolveError(err, err.message));
     }
 
     return { ast: parseResult.ast };
@@ -1018,7 +965,11 @@ export class BrowserResolver {
             }
           } catch (err) {
             errors.push(
-              new ResolveError(err instanceof Error ? err.message : String(err), ast.inherit.loc)
+              wrapResolveError(
+                err,
+                err instanceof Error ? err.message : String(err),
+                ast.inherit.loc
+              )
             );
             return ast;
           }
@@ -1053,7 +1004,8 @@ export class BrowserResolver {
         return ast;
       }
       errors.push(
-        new ResolveError(
+        wrapResolveError(
+          err,
           `Failed to resolve parent: ${err instanceof Error ? err.message : String(err)}`
         )
       );
@@ -1125,7 +1077,7 @@ export class BrowserResolver {
               }
             } catch (err) {
               errors.push(
-                new ResolveError(err instanceof Error ? err.message : String(err), use.loc)
+                wrapResolveError(err, err instanceof Error ? err.message : String(err), use.loc)
               );
               continue;
             }
@@ -1147,7 +1099,7 @@ export class BrowserResolver {
             this.logger.debug(
               `Filtering skills: ${includes ? `includes=[${includes.join(',')}]` : `excludes=[${excludes!.join(',')}]`}`
             );
-            resolvedImport = filterSkillsBy(resolvedImport, { includes, excludes });
+            resolvedImport = filterImportedSkills(resolvedImport, { includes, excludes });
           }
 
           this.logger.debug(`Merging import${use.alias ? ` as "${use.alias}"` : ''}`);
@@ -1162,7 +1114,8 @@ export class BrowserResolver {
           continue;
         }
         errors.push(
-          new ResolveError(
+          wrapResolveError(
+            err,
             `Failed to resolve import: ${err instanceof Error ? err.message : String(err)}`
           )
         );
@@ -1227,11 +1180,8 @@ export class BrowserResolver {
           return subResult.ast;
         },
       });
-      const skillsBlock = ast.blocks.find(
-        (block) => block.name === 'skills' && block.content.type === 'ObjectContent'
-      );
-      if (skillsBlock?.content.type === 'ObjectContent') {
-        for (const [skillName, skillValue] of Object.entries(skillsBlock.content.properties)) {
+      for (const { content } of ast.blocks.filter(isCompositionBlock)) {
+        for (const [skillName, skillValue] of Object.entries(content.properties)) {
           if (!isValueRecord(skillValue)) continue;
           const composed = skillValue['__composedFrom'];
           if (!Array.isArray(composed)) continue;
@@ -1250,7 +1200,8 @@ export class BrowserResolver {
         errors.push(err);
       } else {
         errors.push(
-          new ResolveError(
+          wrapResolveError(
+            err,
             `Skill composition failed: ${err instanceof Error ? err.message : String(err)}`
           )
         );
