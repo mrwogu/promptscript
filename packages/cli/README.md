@@ -530,8 +530,9 @@ $ prs validate --strict
 | PS014 | Bidi controls and marks, zero-width and tag characters, homoglyphs                                        |
 | PS010 | Plain HTTP links, link shorteners, and credentials in URLs                                                |
 
-`--strict` turns warnings into errors. Run `prs validate --strict` in CI so a poisoned skill fails
-the build, not the agent. See the
+`--strict` turns validation warnings into errors. Run `prs validate --strict` in CI so a poisoned
+skill fails the build, not the agent. Warnings about imports and overlays are printed, but do not fail
+it. See the
 [security guide](https://getpromptscript.dev/guides/security/).
 
 `prs validate --format json` prints one versioned report, see
@@ -547,7 +548,7 @@ the build, not the agent. See the
 | `prs compile --watch`                                   | Recompile when source changes                             |
 | `prs build <name>`                                      | Compile one named build profile                           |
 | `prs compile --all-builds`                              | Compile every named profile                               |
-| `prs validate --strict`                                 | Validate source, references, policies, and capabilities   |
+| `prs validate --strict`                                 | Validate source, references and policies                  |
 | `prs validate --fix`                                    | Upgrade outdated syntax declarations when possible        |
 | `prs fmt [paths...]`                                    | Rewrite `.prs` files in canonical form (`--check` for CI) |
 | `prs check`                                             | Check config, entries, lockfile, registry, and imports    |

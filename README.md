@@ -409,8 +409,8 @@ $ prs validate --strict
 | PS014 | Bidi controls and marks, zero-width and tag characters, homoglyphs                                        |
 | PS010 | Plain HTTP links, link shorteners, and credentials in URLs                                                |
 
-`--strict` turns warnings into errors. Run it in CI so a poisoned skill fails the build, not the
-agent. See
+`--strict` turns validation warnings into errors. Run it in CI so a poisoned skill fails the build, not
+the agent. Warnings about imports and overlays are printed, but do not fail it. See
 the [security guide](https://getpromptscript.dev/guides/security/).
 
 ## Built-In Targets
