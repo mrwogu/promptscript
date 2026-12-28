@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterAll, afterEach } from 'vites
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { mkdtemp, mkdir, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 // Only a folder which exists counts as a cached copy
 const CHECKOUT = mkdtempSync(join(tmpdir(), 'prs-registry-checkout-'));
@@ -283,7 +283,7 @@ describe('utils/registry-resolver', () => {
       });
 
       expect(result).toEqual({
-        path: join('/project/.promptscript/vendor/repo', 'configs'),
+        path: resolve('/project/.promptscript/vendor/repo', 'configs'),
         isRemote: false,
         source: 'git',
         repositoryUrl: 'https://github.com/org/registry.git',
