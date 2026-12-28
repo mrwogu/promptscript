@@ -22,6 +22,8 @@ export interface OutputArtifact {
   content: string;
   /** Optional Unix file mode. */
   mode?: number;
+  /** Executable mode differences are informational when checking this output. */
+  modeAdvisory?: boolean;
   /** Optional structured merge instructions. */
   merge?: StructuredMergePlan;
   /** Nested resources emitted with this artifact. */
@@ -304,6 +306,7 @@ function hasIdenticalWriteSemantics(existing: OutputPlanFile, candidate: OutputP
   return (
     existing.content === candidate.content &&
     existing.mode === candidate.mode &&
+    existing.modeAdvisory === candidate.modeAdvisory &&
     valuesEqual(existing.merge, candidate.merge)
   );
 }
@@ -342,6 +345,7 @@ function toPlanFile(
     originalPath: output.path,
     content: output.content,
     ...(output.mode !== undefined ? { mode: output.mode } : {}),
+    ...(output.modeAdvisory ? { modeAdvisory: true } : {}),
     ...(output.merge !== undefined ? { merge: output.merge } : {}),
     ...(managed.directories !== undefined ? { managedOutputDirectories: managed.directories } : {}),
     ...(managed.files !== undefined ? { managedOutputFiles: managed.files } : {}),

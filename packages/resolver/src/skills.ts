@@ -130,6 +130,8 @@ export interface SkillResource {
   origin?: string;
   /** Whether the source file had executable mode bits set */
   executable?: boolean;
+  /** Mode is advisory for resources not explicitly listed as scripts. */
+  modeAdvisory?: boolean;
 }
 
 /**
@@ -1979,6 +1981,7 @@ export async function discoverSkillResources(
         content,
         origin: fullPath,
         executable: Boolean(fileStat.mode & 0o111) || hasLostExecutableBit(realFullPath),
+        modeAdvisory: true,
       });
     } catch {
       // Skip files that can't be read (permissions, I/O errors)
@@ -2107,7 +2110,13 @@ export async function resolveSkillReferences(
       logger?.verbose(`Empty reference file: ${normalizedRef}`);
     }
 
-    resources.push({ relativePath: normalizedRef, content, origin: fullPath });
+    resources.push({
+      relativePath: normalizedRef,
+      content,
+      origin: fullPath,
+      executable: Boolean(referenceStat.mode & 0o111) || hasLostExecutableBit(realFullPath),
+      modeAdvisory: true,
+    });
   }
 
   // Deduplicate by basename - last occurrence wins (higher layer override)
@@ -4489,13 +4498,17 @@ function readResourceValues(values: Value | undefined): SkillResource[] {
   if (!Array.isArray(values)) return resources;
   for (const value of values) {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) continue;
-    const { relativePath, content, origin, executable } = value as Record<string, Value>;
+    const { relativePath, content, origin, executable, modeAdvisory } = value as Record<
+      string,
+      Value
+    >;
     if (typeof relativePath !== 'string' || typeof content !== 'string') continue;
     resources.push({
       relativePath,
       content,
       ...(typeof origin === 'string' ? { origin } : {}),
       ...(typeof executable === 'boolean' ? { executable } : {}),
+      ...(modeAdvisory === true ? { modeAdvisory } : {}),
     });
   }
   return resources;
@@ -4543,10 +4556,9 @@ async function addSkillResources(
   for (const resource of [
     ...readResourceValues(updatedSkill['resources']),
     ...(await discoverSkillResources(skillDir, logger, [skillMdPath])),
-    ...sharedResources.map(({ relativePath, content, origin }) => ({
-      relativePath: `@shared/${relativePath}`,
-      content,
-      ...(origin ? { origin } : {}),
+    ...sharedResources.map((resource) => ({
+      ...resource,
+      relativePath: `@shared/${resource.relativePath}`,
     })),
     ...(await listedResources(parsed, skillDir, locations, logger, kept)),
   ]) {
@@ -4564,6 +4576,7 @@ async function addSkillResources(
     content: resource.content,
     ...(resource.origin ? { origin: resource.origin } : {}),
     ...(resource.executable !== undefined ? { executable: resource.executable } : {}),
+    ...(resource.modeAdvisory ? { modeAdvisory: true } : {}),
   }));
 }
 

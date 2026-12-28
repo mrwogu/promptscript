@@ -803,6 +803,7 @@ class SkillOwners {
 interface SkillResource {
     content: string;
     executable?: boolean;
+    modeAdvisory?: boolean;
     origin?: string;
     relativePath: string;
 }

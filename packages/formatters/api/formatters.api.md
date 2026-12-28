@@ -256,6 +256,7 @@ export abstract class BaseFormatter implements Formatter {
         relativePath: string;
         content: string;
         executable?: boolean;
+        modeAdvisory?: boolean;
     }> | undefined, targetDir: string): FormatterOutput[];
     protected sectionBody(section: string, header: string, format: (text: string) => string): string;
     protected shiftContextHeadings(text: string): string;
@@ -1612,6 +1613,7 @@ export interface MarkdownSkillConfig {
         content: string;
         origin?: string;
         executable?: boolean;
+        modeAdvisory?: boolean;
     }>;
 }
 
@@ -2032,6 +2034,7 @@ interface SkillFileConfig {
         content: string;
         origin?: string;
         executable?: boolean;
+        modeAdvisory?: boolean;
     }>;
 }
 

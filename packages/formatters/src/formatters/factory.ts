@@ -435,6 +435,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
                   relativePath: r['relativePath'] as string,
                   content: r['content'] as string,
                   executable: typeof r['executable'] === 'boolean' ? r['executable'] : undefined,
+                  ...(r['modeAdvisory'] === true ? { modeAdvisory: true } : {}),
                 }))
               : undefined,
           rawFrontmatter: blockFrontmatter(obj['__rawFrontmatter']),

@@ -999,6 +999,7 @@ export class Compiler {
             path: file.path,
             content: file.content,
             ...(file.mode !== undefined ? { mode: file.mode } : {}),
+            ...(file.modeAdvisory ? { modeAdvisory: true } : {}),
             ...(file.merge !== undefined ? { merge: file.merge } : {}),
             ...(file.managedOutputDirectories !== undefined
               ? { managedOutputDirectories: file.managedOutputDirectories }
@@ -1039,6 +1040,7 @@ export class Compiler {
           source: file.role === 'injected' ? sourceLabel : labelFor(file.owner),
           target: file.role === 'injected' ? 'promptscript' : file.owner,
           ...(file.mode !== undefined ? { mode: file.mode } : {}),
+          ...(file.modeAdvisory ? { modeAdvisory: true } : {}),
           ...(file.merge !== undefined ? { merge: file.merge } : {}),
           ...(file.managedOutputDirectories !== undefined
             ? { managedOutputDirectories: file.managedOutputDirectories }

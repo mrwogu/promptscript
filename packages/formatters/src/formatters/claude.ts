@@ -119,7 +119,12 @@ interface ClaudeSkillConfig {
   /** Skill content/instructions */
   content: string;
   /** Resource files to copy alongside SKILL.md */
-  resources?: Array<{ relativePath: string; content: string; executable?: boolean }>;
+  resources?: Array<{
+    relativePath: string;
+    content: string;
+    executable?: boolean;
+    modeAdvisory?: boolean;
+  }>;
   /** Raw frontmatter from source SKILL.md for pass-through */
   rawFrontmatter?: string;
   /** Optional relative output directory underneath .claude/ */
@@ -742,6 +747,7 @@ export class ClaudeFormatter extends BaseFormatter {
                   relativePath: r['relativePath'] as string,
                   content: r['content'] as string,
                   executable: typeof r['executable'] === 'boolean' ? r['executable'] : undefined,
+                  ...(r['modeAdvisory'] === true ? { modeAdvisory: true } : {}),
                 }))
               : undefined,
           rawFrontmatter: blockFrontmatter(obj['__rawFrontmatter']),

@@ -481,7 +481,9 @@ all files with `output.markers: static` or `none` are compared byte for byte.
 A skill script that lost its executable bit, or a resource that gained one, is
 out of date too, and `prs compile` restores it. Only the executable bit counts:
 a mode such as 775 instead of 755 comes from the umask and is accepted. Windows
-has no executable bit, so the mode is not checked there.
+has no executable bit, so the mode is not checked there. For resources not
+listed in `scripts:`, compile copies the executable bit when present but never
+removes it; compile checks and diffs report mode differences without failing.
 
 A stale file which you edited after the last compile is kept, so the check fails until you
 delete it or move it to another place and run `prs compile`.

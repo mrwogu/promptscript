@@ -165,7 +165,7 @@ async function compareOutput(
     if (isExecutableBitDrift(output.mode, outputPath)) {
       pager.write(chalk.yellow(`~ ${outputPath} (executable bit differs)`));
       pager.write('');
-      return true;
+      return !output.modeAdvisory;
     }
     pager.write(chalk.gray(`  ${outputPath} (no changes)`));
     return false;

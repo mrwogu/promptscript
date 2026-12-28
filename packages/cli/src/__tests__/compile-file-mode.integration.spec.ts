@@ -10,7 +10,7 @@ const originalCwd = process.cwd();
 let output: string[] = [];
 
 /** A compiled project with one executable skill script. */
-async function createProject(listed = true): Promise<string> {
+async function createProject(listed: boolean | 'references' = true): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), 'promptscript-file-mode-'));
   directories.push(directory);
   const skill = join(directory, '.promptscript/skills/alpha');
@@ -26,7 +26,11 @@ async function createProject(listed = true): Promise<string> {
   await writeFile(
     join(skill, 'SKILL.md'),
     '---\nname: alpha\ndescription: Alpha\n' +
-      (listed ? 'scripts:\n  - scripts/run.sh\n' : '') +
+      (listed === 'references'
+        ? 'references:\n  - scripts/run.sh\n'
+        : listed
+          ? 'scripts:\n  - scripts/run.sh\n'
+          : '') +
       '---\n\nDo alpha.\n'
   );
   await writeFile(join(skill, 'scripts/run.sh'), '#!/bin/sh\necho hi\n');
@@ -90,25 +94,52 @@ describe.skipIf(process.platform === 'win32')('executable bit of generated files
     expect((await diffCheck()).code).toBeUndefined();
   });
 
-  it('preserves and checks the executable bit of an unlisted skill script', async () => {
-    const script = await createProject(false);
+  it.each([false, 'references'] as const)('handles advisory skill mode (%s)', async (listed) => {
+    const script = await createProject(listed);
     expect((await stat(script)).mode & 0o111).not.toBe(0);
     expect((await compileCheck()).code).toBeUndefined();
     expect((await diffCheck()).code).toBeUndefined();
 
     await chmod(script, 0o644);
-    expect((await compileCheck()).code).toBe(1);
-    expect((await diffCheck()).code).toBe(1);
+    expect((await compileCheck()).text).toContain('Executable bit differs (advisory)');
+    expect((await diffCheck()).text).toContain('executable bit differs');
+    const jsonDiff = await run(() => diffCommand({ check: true, format: 'json' }));
+    expect(jsonDiff.code).toBeUndefined();
+    expect(jsonDiff.text).toContain('Executable bit differs (advisory)');
+    expect((await compileCheck()).code).toBeUndefined();
+    expect((await diffCheck()).code).toBeUndefined();
     await run(() => compileCommand({}));
     expect((await stat(script)).mode & 0o111).not.toBe(0);
 
     await chmod(join(process.cwd(), '.promptscript/skills/alpha/scripts/run.sh'), 0o644);
-    expect((await compileCheck()).code).toBe(1);
-    expect((await diffCheck()).code).toBe(1);
-    await run(() => compileCommand({}));
-    expect((await stat(script)).mode & 0o111).toBe(0);
     expect((await compileCheck()).code).toBeUndefined();
     expect((await diffCheck()).code).toBeUndefined();
+    await run(() => compileCommand({}));
+    expect((await stat(script)).mode & 0o111).not.toBe(0);
+    expect((await compileCheck()).code).toBeUndefined();
+    expect((await diffCheck()).code).toBeUndefined();
+  });
+
+  it('preserves shared resource mode and keeps mode differences advisory', async () => {
+    await createProject();
+    const shared = join(process.cwd(), '.promptscript/shared');
+    await mkdir(shared);
+    const source = join(shared, 'run.sh');
+    await writeFile(source, '#!/bin/sh\necho shared\n');
+    await chmod(source, 0o755);
+    await run(() => compileCommand({}));
+    const script = join(process.cwd(), '.claude/skills/alpha/@shared/run.sh');
+    expect((await stat(script)).mode & 0o111).not.toBe(0);
+    await chmod(script, 0o644);
+    expect((await compileCheck()).code).toBeUndefined();
+    expect((await diffCheck()).code).toBeUndefined();
+    await run(() => compileCommand({}));
+    expect((await stat(script)).mode & 0o111).not.toBe(0);
+    await chmod(source, 0o644);
+    await writeFile(source, '#!/bin/sh\necho changed\n');
+    await run(() => compileCommand({}));
+    expect((await stat(script)).mode & 0o111).not.toBe(0);
+    expect((await compileCheck()).code).toBeUndefined();
   });
 
   it('accepts other permission bits and leaves the file alone', async () => {

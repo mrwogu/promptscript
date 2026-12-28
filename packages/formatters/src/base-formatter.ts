@@ -1543,7 +1543,14 @@ export abstract class BaseFormatter implements Formatter {
    * Filter resource files to only include safe canonical paths.
    */
   protected sanitizeResourceFiles(
-    resources: Array<{ relativePath: string; content: string; executable?: boolean }> | undefined,
+    resources:
+      | Array<{
+          relativePath: string;
+          content: string;
+          executable?: boolean;
+          modeAdvisory?: boolean;
+        }>
+      | undefined,
     targetDir: string
   ): FormatterOutput[] {
     if (!resources || resources.length === 0) return [];
@@ -1560,6 +1567,7 @@ export abstract class BaseFormatter implements Formatter {
         path: outputPath,
         content: resource.content,
         mode: resource.executable === undefined ? undefined : resource.executable ? 0o755 : 0o644,
+        ...(resource.modeAdvisory ? { modeAdvisory: true } : {}),
       });
     }
 
@@ -1946,6 +1954,7 @@ export abstract class BaseFormatter implements Formatter {
                   relativePath: r['relativePath'] as string,
                   content: r['content'] as string,
                   executable: typeof r['executable'] === 'boolean' ? r['executable'] : undefined,
+                  ...(r['modeAdvisory'] === true ? { modeAdvisory: true } : {}),
                 }))
               : undefined,
           rawFrontmatter: blockFrontmatter(obj['__rawFrontmatter']),
