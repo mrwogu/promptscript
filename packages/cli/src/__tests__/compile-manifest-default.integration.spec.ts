@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { chmod, mkdir, readdir, rename, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   compile,
   enterDirectory,
@@ -43,6 +44,19 @@ async function shownDiff(): Promise<string> {
   const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
   await diffCommand({ pager: false });
   return [...vi.mocked(console.log).mock.calls, ...output.mock.calls].flat().join('\n');
+}
+
+async function checkDiff(format?: 'json'): Promise<{ exitCode: unknown; output: string }> {
+  vi.mocked(console.log).mockClear();
+  vi.mocked(console.error).mockClear();
+  process.exitCode = undefined;
+  const written = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+  written.mockClear();
+  await diffCommand({ check: true, pager: false, ...(format ? { format } : {}) });
+  const exitCode = process.exitCode;
+  process.exitCode = undefined;
+  const output = [...vi.mocked(console.log).mock.calls, ...written.mock.calls].flat().join('\n');
+  return { exitCode, output };
 }
 
 describe('compile with the default output settings', () => {
@@ -399,6 +413,41 @@ describe('compile with the default output settings', () => {
       expect(await compile({ check: true })).toBeUndefined();
     });
 
+    it('fails prs diff --check too, until the file is gone (#1409)', async () => {
+      await keepEditedFile();
+
+      const { exitCode, output } = await checkDiff();
+
+      expect(exitCode).toBe(1);
+      expect(output).not.toContain('All files are up to date');
+      expect(errors()).toContain(`stale, edited: ${resolve('.clinerules')}`);
+      expect(errors()).toContain(KEPT);
+      expect(errors()).not.toContain(RUN);
+      await rm('.clinerules');
+      expect(await compile()).toBeUndefined();
+      expect((await checkDiff()).exitCode).toBeUndefined();
+    });
+
+    it('names it on stderr with --format json and leaves the report as it is', async () => {
+      await keepEditedFile();
+
+      const { exitCode, output } = await checkDiff('json');
+
+      expect(exitCode).toBe(1);
+      expect(JSON.parse(output)).toMatchObject({ success: true, hasChanges: false });
+      expect(errors()).toContain(`stale, edited: ${resolve('.clinerules')}`);
+      expect(errors()).toContain(KEPT);
+    });
+
+    it('does not fail prs diff without --check', async () => {
+      await keepEditedFile();
+
+      expect(await shownDiff()).toContain('All files are up to date');
+
+      expect(process.exitCode).toBeUndefined();
+      expect(errors()).not.toContain(KEPT);
+    });
+
     it('counts it apart from the files which compile writes', async () => {
       await keepEditedFile();
       await write('.promptscript/project.prs', source('two'));
@@ -423,6 +472,10 @@ describe('compile with the default output settings', () => {
       const stays = result === 'stays when edited';
 
       expect((await shownDiff()).includes(`${file} (removed)`)).toBe(!stays);
+      expect((await checkDiff()).exitCode).toBe(1);
+      expect(errors()).toContain(stays ? KEPT : RUN);
+      expect(errors()).not.toContain(stays ? RUN : 'stale file(s) kept');
+      vi.mocked(console.error).mockClear();
       expect(await compile({ check: true })).toBe(1);
 
       expect(errors()).toContain(stays ? KEPT : RUN);

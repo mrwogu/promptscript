@@ -43,6 +43,7 @@ A version range such as `^1.29.0` or `^1.30.0` and the Docker tag `1` stay on 1.
 | [Gemini skills are `SKILL.md`](#gemini-skills-are-skillmd)                                      | you have the `gemini` target and skills                                                                                                                                                                                                           |
 | [Shared `AGENTS.md` with a fixed winner](#shared-agentsmd-with-a-fixed-winner)                  | two of your targets write `AGENTS.md` with different content                                                                                                                                                                                      |
 | [More files carry a marker](#more-files-carry-a-marker)                                         | you compile for `cline`, `codex`, `gemini`, `goose`, `roo`, `openhands` or the `legacy` version of `cursor`, or `output.markers` is `none`                                                                                                        |
+| [Removed hooks leave settings files](#removed-hooks-leave-settings-files)                       | the `claude` or `factory` target has `settings` and `@hooks`                                                                                                                                                                                      |
 | [Variables in the config hold one value](#variables-in-the-config-hold-one-value)               | `promptscript.yaml` has a `${VAR}` whose value is a list or a map                                                                                                                                                                                 |
 | [Some values are checked more strictly](#some-values-are-checked-more-strictly)                 | a skill has `examples`, an agent has `tools`, `sandboxMode` or `reasoningEffort`, `@guards` have `requires`, a plugin has a `version`, `@meta` has `params`, or a target has `settings.permissions`                                               |
 | [Registries and the server check addresses](#registries-and-the-server-check-addresses)         | a registry has a `ref`, a token, a local path, or a user name in its URL, your project sets a registry URL on another host than your user config, two `builds` need different versions of a repository URL, or you use `prs serve` behind a proxy |
@@ -780,6 +781,17 @@ With several configs or builds in one folder, compile every config and every bui
 
 To keep the old behavior, set `output.manifest: false`. With `output.markers: none` compile keeps the
 manifest anyway.
+
+## Removed Hooks Leave Settings Files
+
+A hook which PromptScript wrote into a settings file such as `.claude/settings.json` stayed there
+after you removed it from `@hooks`. Now the compile removes it and says its name. Your own hooks stay.
+A second config file which writes the same settings file loses its hooks too, so use one config with
+`builds`, or give each config its own folder.
+
+When another build of the config, or its top-level `targets`, can write the same settings file, the hook
+can be from there. Then a build with `settings` and without `@hooks` keeps it, as before. Remove it by
+hand when no build has it any more.
 
 ## Variables in the Config Hold One Value
 

@@ -20,7 +20,7 @@ import { resolveRegistryPath } from '../utils/registry-resolver.js';
 import { collectResolverWarnings, printResolverWarnings } from '../utils/resolver-warnings.js';
 import { isTargetConfig } from '../utils/target-config.js';
 import { buildValidatorConfig } from '../utils/validator-config.js';
-import { outputRoot, projectResolverOptions } from '../utils/project-config.js';
+import { outputRoot, projectResolverOptions, resolveProjectPath } from '../utils/project-config.js';
 import { trackSkillSources } from '../utils/skill-sources.js';
 
 /**
@@ -429,7 +429,7 @@ export async function checkCommand(_options: CheckOptions): Promise<void> {
               ? 'Project resolution'
               : `Project resolution (${entry})`;
           try {
-            const result = await compiler.compile(resolve(entry));
+            const result = await compiler.compile(resolveProjectPath(root, entry));
 
             if (result.errors.length > 0) {
               results.push(

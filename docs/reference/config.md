@@ -909,11 +909,26 @@ An existing `.claude/settings.json` keeps your own entries. The
 `permissions.allow`, `ask`, `deny` and `additionalDirectories` lists are joined:
 your rules come first, then the new ones from the config, each once. A rule which
 you remove from the config stays in the file, because PromptScript cannot tell it
-from a rule you wrote. Delete it from the file yourself. Each of these lists must
-be a list of strings, or the compile stops and writes no file. The same holds for
+from a rule you wrote. Delete it from the file yourself. When the config has
+`permissions`, `prs compile` names the `allow` rules which are only in the file.
+Each of these lists must be a list of strings, or the compile stops and writes no
+file. The same holds for
 a `hooks` value which is not an object. It holds for an `env` or `enabledPlugins` value which
 is not an object when the config sets this key, and for a hook event which is not a list when
 the config has a hook for it. `null` counts as absent.
+
+The hooks which PromptScript wrote into a settings file (their command ends with
+`# promptscript-generated:<name>`) go when you remove them from `@hooks`. Your own hooks
+stay. Compile names the hooks which it takes out of a file: `Removed hooks from <file>: <names>`.
+
+When another build of the config, or its top-level `targets`, can write the same settings file, the
+hooks in it can be from there. So a build with `settings` and without `@hooks` keeps them. Remove
+an old one by hand when no build has it any more. Two cases still lose the hooks of the other
+build: a build which has other `@hooks` replaces them, and a build which writes no settings file
+at all removes them.
+
+Compile does not see a second config file, or another project, which writes the same settings file.
+Its hooks go too then. Use one config with `builds`, or give each config its own folder.
 
 **Codex Native Output:**
 

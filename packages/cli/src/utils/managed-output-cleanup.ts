@@ -239,6 +239,12 @@ function requestWorkerOperation(
   });
 }
 
+/** The hooks of PromptScript which go out of one file. */
+export interface RemovedHooks {
+  path: string;
+  names: string[];
+}
+
 export interface ManagedOutputCleanupResult {
   /** Generated files which stay because the user edited them. */
   edited?: string[];
@@ -246,6 +252,8 @@ export interface ManagedOutputCleanupResult {
   removed: string[];
   /** Mixed hook files rewritten to remove PromptScript-owned entries */
   rewritten?: string[];
+  /** Hooks which went with a removed or rewritten file */
+  removedHooks?: RemovedHooks[];
   /** Managed directories pruned because they became empty */
   removedDirectories: string[];
   /**
@@ -310,6 +318,7 @@ export async function cleanupManagedOutputs(
   addKeptFiles(desiredFiles, options.recordedElsewhere ?? [], outputRoot);
   const removed: string[] = [];
   const rewritten: string[] = [];
+  const removedHooks: RemovedHooks[] = [];
   const removedDirectories: string[] = [];
   const edited: string[] = [];
   let unresolvedWorker = false;
@@ -377,8 +386,7 @@ export async function cleanupManagedOutputs(
       file,
       outputRoot,
       options.dryRun === true,
-      removed,
-      rewritten,
+      { removed, rewritten, removedHooks },
       reportUnresolvedWorker,
       options.header
     );
@@ -413,6 +421,7 @@ export async function cleanupManagedOutputs(
   return {
     removed,
     ...(rewritten.length > 0 ? { rewritten } : {}),
+    ...(removedHooks.length > 0 ? { removedHooks } : {}),
     ...(edited.length > 0 ? { edited } : {}),
     removedDirectories,
     ...(unresolvedWorker ? { unresolvedSelfInvocation: true } : {}),
@@ -763,12 +772,17 @@ async function isEditedCodexConfig(file: string, listed?: string): Promise<boole
   return CODEX_CONFIG_HEADER.test(content) && !isUneditedGeneratedFile(content);
 }
 
+interface ManagedFileChanges {
+  removed: string[];
+  rewritten: string[];
+  removedHooks: RemovedHooks[];
+}
+
 async function removeManagedFile(
   file: string,
   outputRoot: string,
   dryRun: boolean,
-  removed: string[],
-  rewritten: string[],
+  { removed, rewritten, removedHooks }: ManagedFileChanges,
   onUnresolvedWorker: () => void,
   header: string | undefined
 ): Promise<void> {
@@ -780,16 +794,20 @@ async function removeManagedFile(
     removeObsoleteCodexContent(file, content);
   if (!prunedHooks && !(await isPromptScriptGenerated(file, true))) return;
 
+  // Undefined when nothing of the file stays
+  const rest = prunedHooks?.empty === false ? prunedHooks.content : undefined;
+  const noteChange = (): void => {
+    (rest === undefined ? removed : rewritten).push(file);
+    const names = getDroppedHookNames(file, content, rest ?? '');
+    if (names.length > 0) removedHooks.push({ path: file, names });
+  };
+
   const guards = await openAncestorDirectories(outputRoot, file);
   if (!guards) return;
   try {
     if (!(await directoryGuardsMatch(guards))) return;
     if (dryRun) {
-      if (!prunedHooks || prunedHooks.empty) {
-        removed.push(file);
-      } else {
-        rewritten.push(file);
-      }
+      noteChange();
       return;
     }
 
@@ -797,7 +815,7 @@ async function removeManagedFile(
     const directoryStat = await safeLstat(directory);
     if (!directoryStat?.isDirectory() || directoryStat.isSymbolicLink()) return;
 
-    if (prunedHooks && !prunedHooks.empty) {
+    if (rest !== undefined) {
       const didRewrite = await guardedRewrite(
         {
           directory,
@@ -805,11 +823,11 @@ async function removeManagedFile(
           directoryStat,
           fileStat,
           expectedContent: content,
-          content: prunedHooks.content,
+          content: rest,
         },
         onUnresolvedWorker
       );
-      if (didRewrite) rewritten.push(file);
+      if (didRewrite) noteChange();
       return;
     }
 
@@ -823,7 +841,7 @@ async function removeManagedFile(
         onUnresolvedWorker
       )
     ) {
-      removed.push(file);
+      noteChange();
     }
   } finally {
     await closeDirectoryGuards(guards);
@@ -1479,6 +1497,31 @@ export function isPromptScriptOwnedHookOutput(path: string, content: string): bo
   }
 }
 
+function getHookNames(content: string): string[] {
+  const markers = content.matchAll(/# promptscript-generated:([A-Za-z0-9._-]+)\s*"/g);
+  return [...markers].map(([, name]) => name!);
+}
+
+/** The names in the markers of the hooks which a JSON hook file has before, but not after. */
+export function getDroppedHookNames(path: string, before: string, after: string): string[] {
+  if (!getHookOutputContract(path.replaceAll('\\', '/'))) return [];
+  const kept = new Set(getHookNames(after));
+  return [...new Set(getHookNames(before))].filter((name) => !kept.has(name));
+}
+
+/**
+ * Whether a compile replaces the hook file instead of merging it: PromptScript wrote all of it,
+ * and no hook of another build gets lost.
+ */
+export function replacesHookOutput(
+  output: Pick<FormatterOutput, 'path' | 'content'>,
+  existingContent: string,
+  isShared = false
+): boolean {
+  if (!isPromptScriptOwnedHookOutput(output.path, existingContent)) return false;
+  return !isShared || parseHookOutputObject(output.path, output.content)?.['hooks'] != null;
+}
+
 export function isHookOutputPath(path: string): boolean {
   const normalized = path.replaceAll('\\', '/');
   return getHookOutputContract(normalized) !== undefined || isCodexConfigPath(normalized);
@@ -1603,7 +1646,8 @@ function getHookOutputContract(
 export function mergePromptScriptHookOutput(
   path: string,
   existingContent: string,
-  generatedContent: string
+  generatedContent: string,
+  isShared = false
 ): string | undefined {
   if (!isHookOutputPath(path)) return undefined;
 
@@ -1625,7 +1669,9 @@ export function mergePromptScriptHookOutput(
     ) {
       return undefined;
     }
-    return JSON.stringify(mergeGeneratedSettings(path, existing, generated), null, 2) + '\n';
+    const settings = mergeGeneratedSettings(path, existing, generated);
+    // The hooks in a shared file can be from the other build, and one of them can be a guard
+    return JSON.stringify(isShared ? settings : withoutOwnedHooks(settings), null, 2) + '\n';
   }
   if (
     isSettingsOutputPath(path) &&
@@ -1644,6 +1690,41 @@ export function mergePromptScriptHookOutput(
       2
     ) + '\n'
   );
+}
+
+/**
+ * A settings file without the hooks of PromptScript, for a config which has none any more.
+ * What the user added stays, and `hooks` goes only when the removal left it empty.
+ */
+function withoutOwnedHooks(settings: Record<string, unknown>): Record<string, unknown> {
+  const hooks = getJsonObject(settings['hooks']);
+  if (!hooks) return settings;
+  const pruned = pruneOwnedHookEvents(hooks);
+  if (!pruned.removed) return settings;
+
+  const result: Record<string, unknown> = { ...settings, hooks: pruned.events };
+  if (Object.keys(pruned.events).length === 0) delete result['hooks'];
+  return result;
+}
+
+/** An event map without the hooks of PromptScript, and without the events they leave empty. */
+function pruneOwnedHookEvents(hooks: Record<string, unknown>): {
+  events: Record<string, unknown>;
+  removed: boolean;
+} {
+  let removed = false;
+  const events: Record<string, unknown> = {};
+  for (const [event, entries] of Object.entries(hooks)) {
+    if (!Array.isArray(entries)) {
+      events[event] = entries;
+      continue;
+    }
+    const pruned = pruneOwnedHookEntries(entries);
+    if (pruned.removed) removed = true;
+    // A list which was empty before is not one which the removal emptied.
+    if (pruned.entries.length > 0 || entries.length === 0) events[event] = pruned.entries;
+  }
+  return { events, removed };
 }
 
 const SETTINGS_OUTPUT_SUFFIXES = ['.claude/settings.json', '.factory/settings.json'];
@@ -1713,13 +1794,23 @@ function mergePermissions(
   for (const list of PERMISSION_LISTS) {
     const rules = added[list];
     const kept = own[list];
-    if (!Array.isArray(rules) || kept === undefined) continue;
+    if (!Array.isArray(rules) || kept === undefined || kept === null) continue;
     if (!Array.isArray(kept) || !kept.every((rule) => typeof rule === 'string')) {
       throw unmergeable(path, `"permissions.${list}" is not a list of strings`);
     }
     merged[list] = [...new Set([...kept, ...rules])];
   }
   return merged;
+}
+
+/** The `allow` rules of a settings file which are not in `configured`, each once. */
+export function findKeptAllowRules(content: string, configured: readonly string[]): string[] {
+  const permissions = getJsonObject(parseJsonObject(content)?.['permissions']);
+  if (!Array.isArray(permissions?.['allow'])) return [];
+  const rules = permissions['allow'].filter(
+    (rule): rule is string => typeof rule === 'string' && !configured.includes(rule)
+  );
+  return [...new Set(rules)];
 }
 
 function unmergeable(path: string, problem: string): PSError {
@@ -2044,18 +2135,7 @@ export function removePromptScriptOwnedHooks(
   const hooks = parsed ? getJsonObject(parsed['hooks']) : undefined;
   if (!parsed || !hooks) return undefined;
 
-  let removed = false;
-  const remainingHooks: Record<string, unknown> = {};
-  for (const [event, entries] of Object.entries(hooks)) {
-    if (!Array.isArray(entries)) {
-      remainingHooks[event] = entries;
-      continue;
-    }
-    const pruned = pruneOwnedHookEntries(entries);
-    if (pruned.removed) removed = true;
-    const remaining = pruned.entries;
-    if (remaining.length > 0) remainingHooks[event] = remaining;
-  }
+  const { events: remainingHooks, removed } = pruneOwnedHookEvents(hooks);
   if (!removed) return undefined;
 
   const remainingTopLevel = Object.keys(parsed).filter(

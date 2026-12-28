@@ -15,6 +15,7 @@ import type {
 } from '@promptscript/core';
 import { openLockfile } from '../utils/lock-credentials.js';
 import {
+  classifyOutputResource,
   collectSkillResourcePaths,
   ErrorCode,
   isValidLockfile,
@@ -43,12 +44,15 @@ import {
 } from '../utils/conflict-detector.js';
 import {
   cleanupManagedOutputs,
+  getDroppedHookNames,
   createHookOutputSafely,
   isCodexConfigPath,
   isHookOutputPath,
   isPromptScriptOwnedHookOutput,
   migrateCodexConfig,
+  findKeptAllowRules,
   mergePromptScriptHookOutput,
+  replacesHookOutput,
   unreadableMergeNote,
   removeHookOutputIfUnchanged,
   removeStaleGeneratedFiles,
@@ -84,7 +88,11 @@ import {
   type LegacyFactoryMigrationPlan,
 } from '../utils/legacy-factory-hooks.js';
 import { loadBundledSkillContent } from '../utils/bundled-skill.js';
-import { formatKeptFilesHint, isPromptScriptOwnedOutput } from '../utils/output-ownership.js';
+import {
+  formatEditedStaleHint,
+  formatKeptFilesHint,
+  isPromptScriptOwnedOutput,
+} from '../utils/output-ownership.js';
 import { finalizeOutputPlan, withoutInjectedHeader } from '../utils/output-plan.js';
 import {
   collectSkillBaseDirs,
@@ -93,7 +101,7 @@ import {
   unknownResourceKindsMessage,
 } from '../utils/resource-filter.js';
 import { describeProtectedUserFile } from '../utils/global-output-safety.js';
-import { getBuildProfile, getBuildProfiles } from '../utils/build-profile.js';
+import { getBuildProfile, getBuildProfiles, getSharedSettings } from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
 import {
   projectResolverOptions,
@@ -103,6 +111,8 @@ import {
   resolveProjectRoot,
 } from '../utils/project-config.js';
 import { PS5008_OUTPUT_IN_RELEASE_DIRECTORY, ReleaseError } from './release/errors.js';
+import { redactUrl } from '@promptscript/resolver';
+import { stripControlCharacters } from './release/git.js';
 import { RELEASE_DIRECTORY } from './release/layout.js';
 import { messageWithCode } from '../utils/located-errors.js';
 import { printableWarning } from '../utils/resolver-warnings.js';
@@ -756,10 +766,7 @@ function reportCheck(
     ConsoleOutput.error(`${formatKeptFilesHint(conflicts.length)}${json}`);
   }
   if (kept.length > 0) {
-    ConsoleOutput.error(
-      `${kept.length} stale file(s) kept, because they were edited after they were generated. ` +
-        'Delete them or move them to another place, then run prs compile.'
-    );
+    ConsoleOutput.error(formatEditedStaleHint(kept.length));
   }
   // Not for other files: a cleanup deletes a marked file which comes back without a record
   if (skillFolders.length > 0) {
@@ -786,6 +793,8 @@ interface WriteOwnership {
   appendedSources?: readonly string[];
   /** Only a grok target without a `version` writes the Claude files, see {@link isGrokWithoutVersion} */
   grokWithoutVersion?: boolean;
+  /** Settings files which another build of the config can write too */
+  sharedSettings?: ReadonlySet<string>;
 }
 
 const NO_RECORD_NOTE = ` (no record of it in ${GENERATED_MANIFEST_FILE})`;
@@ -816,6 +825,17 @@ function isGrokWithoutVersion(
     targets.some(({ name, config }) => name === 'grok' && config?.version === undefined) &&
     !targets.some(({ name }) => name === 'claude')
   );
+}
+
+/** Name the hooks which go out of a file. One of them can be a guard, so it never goes silently. */
+function reportDroppedHooks(path: string, names: readonly string[], dryRun?: boolean): void {
+  if (names.length === 0) return;
+  const text = `hooks from ${path}: ${names.join(', ')}`;
+  if (dryRun) {
+    ConsoleOutput.dryRun(`Would remove ${text}`);
+  } else {
+    ConsoleOutput.muted(`Removed ${text}`);
+  }
 }
 
 /** The error of files that are not overwritten without --force, with the reason. */
@@ -869,6 +889,65 @@ async function refuseUnmergeableSettings(
     const repaired = withoutInjectedHeader(output.path, existing, header);
     mergePromptScriptHookOutput(output.path, repaired, output.content);
   }
+}
+
+const CLAUDE_SETTINGS_PATH = '.claude/settings.json';
+
+type CompileTarget = { name: string; config?: TargetConfig };
+
+/** Whether a target writes `permissions` to the Claude settings file. Only its full version does. */
+function writesPermissions({ name, config }: CompileTarget): boolean {
+  return (
+    name === 'claude' &&
+    config?.version !== 'simple' &&
+    config?.version !== 'multifile' &&
+    config?.settings?.permissions !== undefined
+  );
+}
+
+/** The targets of a list, none for a list which cannot be read. */
+function readableTargets(targets: unknown): CompileTarget[] {
+  try {
+    return parseTargetEntries(targets);
+  } catch {
+    // The error belongs to a build which does not run now
+    return [];
+  }
+}
+
+/** The `allow` rules of each Claude target of the config, also of builds which do not run now. */
+function configuredAllowRules(config: PromptScriptConfig): string[] {
+  const builds = Object.values(config.builds ?? {}).map((build) => build.targets);
+  return [config.targets, ...builds]
+    .flatMap(readableTargets)
+    .filter(({ name }) => name === 'claude')
+    .flatMap((target) => target.config?.settings?.permissions?.allow ?? []);
+}
+
+/**
+ * Name the `allow` rules of a settings file which the config does not have. A rule
+ * which was taken out of the config is still given, and compile cannot tell it
+ * from a rule of the user.
+ */
+async function noteKeptAllowRules(
+  configured: readonly string[],
+  outputRoot: string,
+  configName: string
+): Promise<void> {
+  const existing = await readFileOrUndefined(resolve(outputRoot, CLAUDE_SETTINGS_PATH));
+  if (existing === undefined) return;
+  const rules = findKeptAllowRules(existing, configured);
+  if (rules.length === 0) return;
+  // A rule can hold a URL with credentials, and the note goes into CI logs
+  const names = rules
+    .slice(0, 3)
+    .map((rule) => redactUrl(stripControlCharacters(rule)))
+    .join(', ');
+  const more = rules.length > 3 ? ` and ${rules.length - 3} more` : '';
+  const kept = rules.length === 1 ? '1 allow rule' : `${rules.length} allow rules`;
+  ConsoleOutput.info(
+    `Kept ${kept} of ${CLAUDE_SETTINGS_PATH} which ${rules.length === 1 ? 'is' : 'are'} not in ${configName}: ${names}${more}`
+  );
 }
 
 function createWriteResult(): WriteResult {
@@ -1086,8 +1165,10 @@ async function writeOutputs(
             : `Skipped '${outputPath}' because it changed or became unsafe while PromptScript was writing it.`;
       targetErrors.push(msg);
       ConsoleOutput.error(msg);
+      return false;
     }
-    return rewritten;
+    reportDroppedHooks(outputPath, getDroppedHookNames(output.path, existingContent, content));
+    return true;
   }
 
   async function safeCreate(
@@ -1112,20 +1193,20 @@ async function writeOutputs(
     // Check if file exists
     const fileExists = existsSync(outputPath);
     const existingContent = fileExists ? await readFileOrUndefined(outputPath) : undefined;
-    const existingHookOutputOwned =
-      existingContent !== undefined && isPromptScriptOwnedHookOutput(output.path, existingContent);
     // Force replaces the whole file, with the settings of the user in it
     const migratedCodexContent =
       existingContent === undefined || options.force
         ? undefined
         : migrateCodexConfig(output.path, existingContent, output.content);
     const mergedHookContent =
-      existingContent === undefined || existingHookOutputOwned
+      existingContent === undefined ||
+      replacesHookOutput(output, existingContent, ownership.sharedSettings?.has(output.path))
         ? undefined
         : (mergePromptScriptHookOutput(
             output.path,
             withoutInjectedHeader(output.path, existingContent, config.output?.header),
-            output.content
+            output.content,
+            ownership.sharedSettings?.has(output.path)
           ) ?? migratedCodexContent);
     const desiredContent =
       existingContent === undefined ? output.content : (mergedHookContent ?? output.content);
@@ -1167,6 +1248,8 @@ async function writeOutputs(
         (options.force || mergedHookContent !== undefined || isOwned(output.path, existingContent))
       ) {
         ConsoleOutput.dryRun(`Would overwrite: ${outputPath}`);
+        const names = getDroppedHookNames(output.path, existingContent, desiredContent);
+        reportDroppedHooks(outputPath, names, true);
         result.written.push(outputPath);
       } else {
         const conflictNote = noteRecord(output, outputPath, existingContent);
@@ -1740,6 +1823,7 @@ async function compileCommandWithResult(
       keepsManifest: useManifest,
       appendedSources: skills.appended(),
       grokWithoutVersion: isGrokWithoutVersion(targets),
+      sharedSettings: getSharedSettings(config, options.build, options.output),
       ...(previousManifest ? { recorded: previousManifest } : {}),
       ...(previousManifest
         ? {
@@ -1759,6 +1843,16 @@ async function compileCommandWithResult(
       ownership,
       writeResult
     );
+    const isSettingsSelected =
+      resourceKinds.size === 0 ||
+      resourceKinds.has(classifyOutputResource('claude', CLAUDE_SETTINGS_PATH));
+    if (isSettingsSelected && targets.some(writesPermissions)) {
+      await noteKeptAllowRules(
+        configuredAllowRules(config),
+        effectiveOptions.output ?? process.cwd(),
+        basename(configFile)
+      );
+    }
     // Everything --check finds out of date: files to write, files to remove.
     const drift: string[] = [...writeResult.written];
     const kept: string[] = [];
@@ -1832,6 +1926,9 @@ async function compileCommandWithResult(
         } else {
           ConsoleOutput.muted(`Rewrote mixed managed hook file: ${rewrittenPath}`);
         }
+      }
+      for (const { path, names } of cleanupResult.removedHooks ?? []) {
+        reportDroppedHooks(path, names, effectiveOptions.dryRun);
       }
       if (cleanupResult.unresolvedSelfInvocation) {
         ConsoleOutput.warn(

@@ -120,7 +120,10 @@ Supported keys are `model`, `permissions` (`allow`, `deny`, `ask`), `env` and
 `.claude/settings.json`. Keys it does not generate stay as they are. For object
 keys only the generated sub-keys are replaced: your `permissions.defaultMode` or
 own `env` variables survive. The `allow`, `deny` and `ask` lists are joined with
-the rules which are already in the file. A key removed from the config is not removed from the file.
+the rules which are already in the file. A key or a rule removed from the config is
+not removed from the file. `prs compile` names the `allow` rules which are only in
+the file. When you remove the whole `permissions` key, the rules stay in the file
+and compile does not name them. Remove them there by hand.
 
 ## Example Output
 
