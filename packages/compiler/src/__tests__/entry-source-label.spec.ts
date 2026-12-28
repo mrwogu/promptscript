@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, parse, relative } from 'node:path';
 import { Compiler } from '../compiler.js';
@@ -24,6 +32,18 @@ function createEntry(path: string): { root: string; entry: string } {
     '@meta { id: "label" syntax: "1.2.0" }\n@identity { """You are a tester.""" }\n'
   );
   return { root, entry };
+}
+
+// Own search, so that an error in the compiler does not skip the test
+function isTempInProject(): boolean {
+  let folder = realpathSync(tmpdir());
+  while (
+    !['.promptscript', '.git', 'package.json'].some((name) => existsSync(join(folder, name)))
+  ) {
+    if (folder === dirname(folder)) return false;
+    folder = dirname(folder);
+  }
+  return true;
 }
 
 async function compile(
@@ -57,13 +77,17 @@ describe('entry source label in generated headers', () => {
     expectLabel(result, '.promptscript/project.prs', root);
   });
 
-  it('names an entry of an unmarked directory outside cwd by its file name', async () => {
-    const { root, entry } = createEntry('project.prs');
+  // Below a project the directory is not unmarked
+  it.skipIf(isTempInProject())(
+    'names an entry of an unmarked directory outside cwd by its file name',
+    async () => {
+      const { root, entry } = createEntry('project.prs');
 
-    const result = await compile(entry);
+      const result = await compile(entry);
 
-    expectLabel(result, 'project.prs', root);
-  });
+      expectLabel(result, 'project.prs', root);
+    }
+  );
 
   it('names an entry from the configured project root', async () => {
     const { root, entry } = createEntry('prompts/project.prs');

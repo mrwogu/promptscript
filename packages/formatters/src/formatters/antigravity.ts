@@ -85,6 +85,7 @@ export class AntigravityFormatter extends BaseFormatter {
   readonly outputPath = '.agent/rules/project.md';
   readonly description = 'Google Antigravity rules (Markdown)';
   readonly defaultConvention = 'markdown';
+  readonly sharedFileRank = 1;
 
   /**
    * Get supported versions for this formatter.

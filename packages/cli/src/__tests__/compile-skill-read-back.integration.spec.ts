@@ -367,6 +367,8 @@ describe('a generated copy in the universal directory', () => {
   it('keeps the manifest stable over repeated, target and build runs', async () => {
     await createProject('Text.');
     await compile();
+    // The build writes CLAUDE.md too, so its first compile adds it to the entry
+    await compile({ build: 'docs' });
     const first = await manifest();
 
     for (const options of [{}, { target: 'claude' }, { target: 'codex' }, {}]) {

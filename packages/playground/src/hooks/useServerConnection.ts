@@ -21,7 +21,11 @@ interface UseServerConnectionResult {
 }
 
 /** A server which does not answer must not leave the page "Connecting..." forever. */
-const limit = (): RequestInit => ({ signal: AbortSignal.timeout(TIMEOUT_MS) });
+const limit = (): RequestInit => ({
+  signal: AbortSignal.timeout(TIMEOUT_MS),
+  // prs serve never redirects
+  redirect: 'error',
+});
 
 export function useServerConnection(): UseServerConnectionResult {
   const [status, setStatus] = useState<ConnectionStatus>('disconnected');

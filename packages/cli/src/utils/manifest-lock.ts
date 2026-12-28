@@ -19,7 +19,8 @@ async function lockPathOf(outputRoot: string): Promise<string> {
 /**
  * Wait for the lock. Without one after all, for example in a temporary folder which
  * cannot be written, the run goes on, as a compile must not fail because of a lock. The
- * manifest is compared again right before it is replaced, so the change of another run stays.
+ * manifest is compared again right before it is replaced. Only a change between these two
+ * calls can still be lost. The next compile records its unchanged files again.
  */
 async function acquire(path: string, maxWait: number): Promise<ProjectLock | undefined> {
   const end = performance.now() + maxWait;

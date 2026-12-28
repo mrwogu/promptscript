@@ -65,8 +65,10 @@ import {
   textList,
   normalizePath,
   checkComposedContentSize,
+  wrapResolveError,
 } from '@promptscript/core';
 import type { SkillOwners } from './skill-owners.js';
+import { hasLostExecutableBit } from './vendor-manifest.js';
 import { isReservedKey, reservedKeyMessage } from './reserved-keys.js';
 import {
   changedPrsFields,
@@ -2220,7 +2222,7 @@ export async function resolveSkillScripts(
     }
 
     // Check executable mode bits (any of user/group/other execute)
-    const executable = Boolean(stat.mode & 0o111);
+    const executable = Boolean(stat.mode & 0o111) || hasLostExecutableBit(realFullPath);
 
     const size = Buffer.byteLength(content, 'utf-8');
 
@@ -4184,7 +4186,7 @@ async function readSkillFile(skillMdPath: string, logger: Logger): Promise<strin
 function skillLoadError(error: unknown, skillName: string, skillMdPath: string): ResolveError {
   if (error instanceof ResolveError) return error;
   const reason = error instanceof Error ? error.message : String(error);
-  return new ResolveError(`Failed to load skill '${skillName}': ${reason}`, {
+  return wrapResolveError(error, `Failed to load skill '${skillName}': ${reason}`, {
     file: skillMdPath,
     line: 1,
     column: 1,

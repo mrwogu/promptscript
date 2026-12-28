@@ -34,6 +34,7 @@ import {
   bindParams,
   interpolateAST,
   type TemplateContext,
+  wrapResolveError,
 } from '@promptscript/core';
 
 // ── Configuration constants ────────────────────────────────────────
@@ -203,7 +204,8 @@ async function resolveInlineUse(
   try {
     absPath = options.resolvePath(inlineUse.path.raw, options.currentFile);
   } catch (err) {
-    throw new ResolveError(
+    throw wrapResolveError(
+      err,
       `Failed to resolve sub-skill path '${inlineUse.path.raw}': ${err instanceof Error ? err.message : String(err)}`,
       inlineUse.loc
     );
@@ -226,7 +228,8 @@ async function resolveInlineUse(
   try {
     subAst = await options.resolveFile(absPath, inlineUse);
   } catch (err) {
-    throw new ResolveError(
+    throw wrapResolveError(
+      err,
       `Failed to resolve sub-skill '${inlineUse.path.raw}': ${err instanceof Error ? err.message : String(err)}`,
       inlineUse.loc
     );
@@ -244,7 +247,8 @@ async function resolveInlineUse(
         subAst = interpolateAST(subAst, ctx);
       }
     } catch (err) {
-      throw new ResolveError(
+      throw wrapResolveError(
+        err,
         `Failed to bind params for sub-skill '${inlineUse.path.raw}': ${err instanceof Error ? err.message : String(err)}`,
         inlineUse.loc
       );
