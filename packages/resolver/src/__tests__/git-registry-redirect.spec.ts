@@ -227,7 +227,7 @@ describe.skipIf(process.platform === 'win32')('GitRegistry and a login in the ad
   it('does not follow a redirect of the fallback URL', async () => {
     redirectBase = await target('localhost');
     const denied = createServer((_request, response) => {
-      response.writeHead(401, { 'www-authenticate': 'Basic realm="git"' });
+      response.writeHead(403);
       response.end();
     });
     targets.push(denied);
@@ -237,8 +237,9 @@ describe.skipIf(process.platform === 'win32')('GitRegistry and a login in the ad
       registry(url, { fallbackUrl: withLogin(`${primaryUrl}/repo.git`) }).fetch('a.prs')
     );
 
-    expect(message).not.toBe('');
+    expect(message).toContain(`${primaryUrl}/repo.git answers with a redirect (HTTP 302)`);
     expect(message).not.toContain('dummy-secret');
+    expect(primarySeen).toEqual([`/repo.git${REFS}`]);
     expect(targetSeen).toEqual([]);
   });
 

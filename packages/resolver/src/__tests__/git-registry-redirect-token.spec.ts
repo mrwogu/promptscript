@@ -191,6 +191,19 @@ describe.skipIf(process.platform === 'win32')('GitRegistry, a token and a redire
     expect(primarySeen.every((seen) => seen.authorization === HEADER)).toBe(true);
   });
 
+  // YAML reads an unquoted token of digits as a number
+  it('sends a token which is a number', async () => {
+    const url = `${primaryUrl}/group/repo.git`;
+    const token = 123456 as unknown as string;
+    const numeric = new GitRegistry({ url, cacheDir, auth: { type: 'token', token } });
+
+    await expect(numeric.fetch('a.prs')).resolves.toBe('content');
+
+    const header = `Basic ${Buffer.from('123456:').toString('base64')}`;
+    expect(primarySeen.length).toBeGreaterThan(0);
+    expect(primarySeen.every((seen) => seen.authorization === header)).toBe(true);
+  });
+
   describe.each([
     ['another host', 'localhost'],
     ['another port', '127.0.0.1'],

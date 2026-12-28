@@ -1156,7 +1156,8 @@ export class GitRegistry implements Registry {
    */
   private resolveToken(): string | undefined {
     if (this.auth?.token) {
-      return this.auth.token;
+      // YAML gives a number for an unquoted token of digits
+      return String(this.auth.token);
     }
 
     if (this.auth?.tokenEnvVar) {
