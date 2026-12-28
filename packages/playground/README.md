@@ -82,9 +82,10 @@ before them do not get into the next link.
 Your project is what you type into the page the playground starts with, or into your restored
 project. The browser keeps it in a place of its own, which examples and links do not write to, and a
 bar offers to go back to it, with all files and settings. Text which you type into an example or a
-shared link is kept apart, one at a time. Before another one would drop it, the page asks. `Env`
-variables are not part of these two copies, so going back does not bring them. The bar can also
-delete the copy which it offers. With two tabs the last one which writes wins.
+shared link is kept apart, one at a time. Before another one would drop it, the page asks. With a
+yes its local copy goes too. `Env` variables are not part of these two copies, so going back does
+not bring them. The bar can also delete the copy which it offers. With two tabs the last one which
+writes wins.
 
 A link which cannot be read, or whose question you answer with no, changes nothing. Before a connect
 replaces text which only the page has, it asks.

@@ -230,6 +230,118 @@ describe('the project of the user', () => {
     expect(JSON.stringify(ownState())).not.toContain('sekret');
   });
 
+  it('says that Env variables are gone when your project opens at the bare address', async () => {
+    const page = await tab();
+    act(() => page.store().setEnvVars({ TOKEN: 'sekret' }));
+    await page.type('mine');
+    await page.pick('Hello World');
+    await page.type('edited example');
+    await page.pick('Minimal Setup');
+    cleanup();
+
+    const next = await tab();
+
+    expect(next.text()).toBe('mine');
+    expect(next.store().notice).toBe('Variables from Env are not kept. Add them again.');
+  });
+
+  /** The browser refuses every write of this key until the spy is restored. */
+  function refuse(key: string) {
+    const { setItem } = Storage.prototype;
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      name: string,
+      value: string
+    ) {
+      if (name === key) throw new Error('full');
+      setItem.call(this, name, value);
+    });
+    return { spy, setItem };
+  }
+
+  const contentOf = (key: string): string | undefined => {
+    const kept = localStorage.getItem(key);
+    return kept
+      ? decodeState((JSON.parse(kept) as { state: string }).state)?.files[0]?.content
+      : undefined;
+  };
+  const asTabB = (content: string): string =>
+    JSON.stringify({ state: encodeState([{ path: 'project.prs', content }]) });
+
+  it.each([
+    ['prs-playground-own', 'Delete your project', 'after'],
+    ['prs-playground-own', 'Delete your project', 'before'],
+    ['prs-playground-other', 'Delete it', 'after'],
+    ['prs-playground-other', 'Delete it', 'before'],
+  ])('keeps of %s what another tab stored (%s) %s the refused write', async (key, button, when) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const page = await tab();
+    await page.type('mine');
+    await page.pick('Hello World');
+    await page.type('edited example');
+    if (key.endsWith('own')) await page.click(BACK);
+    // Now the copy of this side exists, and the browser refuses the next one
+    if (key.endsWith('own')) await page.pick('Hello World');
+    if (key.endsWith('own')) await page.click(BACK);
+    const { spy, setItem } = refuse(key);
+    const tabB = (): void => setItem.call(localStorage, key, asTabB('typed in tab B'));
+    if (when === 'before') tabB();
+    await page.type('refused here');
+    if (when === 'after') tabB();
+    if (key.endsWith('own')) await page.pick('Minimal Setup');
+    else await page.click(BACK);
+
+    await page.click(button);
+    await page.click(YES);
+    spy.mockRestore();
+
+    expect(contentOf(key)).toBe('typed in tab B');
+  });
+
+  it('removes its own older copy when the browser refused the newer one', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const page = await tab();
+    await page.type('mine');
+    const { spy } = refuse('prs-playground-own');
+    await page.type('mine, refused');
+    await page.pick('Hello World');
+
+    await page.click('Delete your project');
+    await page.click(YES);
+    spy.mockRestore();
+
+    expect(localStorage.getItem('prs-playground-own')).toBeNull();
+  });
+
+  it('keeps the example of another tab when this one could not store its own', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const page = await tab();
+    await page.type('mine');
+    await page.pick('Hello World');
+    const { setItem } = Storage.prototype;
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string
+    ) {
+      if (key === 'prs-playground-other') throw new Error('full');
+      setItem.call(this, key, value);
+    });
+    await page.type('edited example');
+    // As a second tab writes it, between two writes which this one is refused
+    const state = encodeState([{ path: 'project.prs', content: 'typed in tab B' }]);
+    setItem.call(localStorage, 'prs-playground-other', JSON.stringify({ state, kind: 'example' }));
+    await page.type('edited example, more');
+    full.mockRestore();
+
+    await page.pick('Minimal Setup');
+
+    expect(confirm).toHaveBeenCalledTimes(1);
+    const kept = localStorage.getItem('prs-playground-other') ?? '{}';
+    const { state: left } = JSON.parse(kept) as { state?: string };
+    expect(decodeState(left ?? '')?.files[0]?.content).toBe('typed in tab B');
+  });
+
   it('keeps no variables of Env, and says so when it comes back', async () => {
     const page = await tab();
     act(() => page.store().setEnvVars({ TOKEN: 'sekret' }));

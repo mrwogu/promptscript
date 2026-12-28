@@ -101,6 +101,8 @@ function replaceWith({ files, key }: Pick<Incoming, 'files' | 'key'>, put: () =>
   return true;
 }
 
+const ENV_NOTE = 'Variables from Env are not kept. Add them again.';
+
 /** Open a kept project. False when it cannot be read. */
 function openKeptProject(kept: Kept): boolean {
   const state = decodeState(kept.state);
@@ -108,7 +110,7 @@ function openKeptProject(kept: Kept): boolean {
   applyState(sanitizeState(state));
   setOrigin(kept.kind ?? null);
   if (kept.hadEnv) {
-    usePlaygroundStore.getState().setNotice('Variables from Env are not kept. Add them again.');
+    usePlaygroundStore.getState().setNotice(ENV_NOTE);
   }
   return true;
 }
@@ -193,15 +195,16 @@ function incomingLink(): Incoming | null {
 /**
  * On a fresh page, show the local copy, or else the project of the user: the starter page
  * would take its place with the first typed line. True when the local copy is shown.
+ * What the user should know about the project goes to `notes`.
  */
-function showStored(copy: LocalCopy | null): boolean {
+function showStored(copy: LocalCopy | null, notes: string[] = []): boolean {
   if (copy) {
     applyState(copy.state);
     setOrigin(copy.other);
     return true;
   }
   const own = readCopy('own');
-  if (own) openKeptProject(own);
+  if (own && openKeptProject(own) && own.hadEnv) notes.push(ENV_NOTE);
   return false;
 }
 
@@ -231,7 +234,7 @@ function loadNothing(first: boolean, copy: LocalCopy | null, notes: string[]): b
   if (getEncodedState(new URL(window.location.href)) !== null) {
     notes.push('The shared link could not be read. It may be cut off.');
   }
-  const restored = first && showStored(copy);
+  const restored = first && showStored(copy, notes);
   if (restored && notes.length === 0) notes.push(RESTORED_NOTE);
   say(notes);
   return first;

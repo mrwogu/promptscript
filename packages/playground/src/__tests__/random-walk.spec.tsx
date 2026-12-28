@@ -193,10 +193,21 @@ async function walk(seed: number, start = '/'): Promise<void> {
     await wait();
   };
 
-  /** Whether an edit of the page is one of the project of the user. */
-  const editsOwn = (): boolean => {
-    const { saved, server } = store.getState();
-    return kept.getState().origin === null && saved === null && server === null;
+  /** The kept copy which an edit of the page writes, none when nothing is stored. */
+  const written = (): 'own' | 'other' | null => {
+    const { saved, server, loading } = store.getState();
+    const isServed = saved !== null || server !== null || window.location.search.includes('server');
+    if (loading || isServed) return null;
+    return kept.getState().origin === null ? 'own' : 'other';
+  };
+  const editsOwn = (): boolean => written() === 'own';
+  /** Settings which were replaced on the page. A copy still has them until an edit writes it. */
+  const replaced = new Set<string>();
+  const releaseReplaced = (): void => {
+    const target = written();
+    if (!target) return;
+    const copy = places()[target];
+    for (const word of replaced) if (copy.includes(word)) typed.delete(word);
   };
 
   const actions: Record<string, () => Promise<unknown>> = {
@@ -215,6 +226,7 @@ async function walk(seed: number, start = '/'): Promise<void> {
         allowed = (other) => own.includes(other) && !editor.includes(other);
         for (const gone of deleted) if (editor.includes(gone)) deleted.delete(gone);
       }
+      releaseReplaced();
       act(() => state.updateFile(file.path, `${file.content} ${word}`));
       // Sometimes the next action comes before the address caught up
       await wait(next() < 0.3 ? 0 : 1100);
@@ -237,10 +249,10 @@ async function walk(seed: number, start = '/'): Promise<void> {
       if (isOwn) {
         for (const gone of deleted) if (editor.includes(gone)) deleted.delete(gone);
       }
-      // Replaced by choice, also when it leaves the storage only with a later write. A kept
-      // copy which this edit does not write has to hold on to it
-      const elsewhere = kept.getState().origin === null ? now.other : own;
-      if (!elsewhere.includes(old)) typed.delete(old);
+      // Replaced by choice, also when it leaves the storage only with a later write
+      replaced.add(old);
+      releaseReplaced();
+      if (!own.includes(old) && !now.other.includes(old)) typed.delete(old);
       act(() => state.setFormatting({ printWidth: width }));
       await wait(next() < 0.3 ? 0 : 1100);
     },

@@ -36,13 +36,20 @@ const OTHER = 'prs-playground-other';
 
 /** What the browser refused to store is only in this page. */
 const unstored = new Map<string, string>();
+/** What this page has stored last. Anything else in the browser is from another tab. */
+const written = new Map<string, string>();
 
-function read(key: string): string | null {
+/** What the browser itself has, `null` also when it cannot be read. */
+function inBrowser(key: string): string | null {
   try {
-    return unstored.get(key) ?? localStorage.getItem(key);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
+}
+
+function read(key: string): string | null {
+  return unstored.get(key) ?? inBrowser(key);
 }
 
 function readKept(key: string): Kept | null {
@@ -61,10 +68,22 @@ function load(): { own: Kept | null; other: Kept | null } {
 
 export const useKeptProjects = create(() => ({ origin: null as Origin, ...load() }));
 
+/**
+ * Delete from the browser. When the page holds a copy which the browser refused, the question
+ * was about that one, so what another tab has stored stays.
+ */
+function remove(key: string): void {
+  if (unstored.has(key) && inBrowser(key) !== written.get(key)) return;
+  localStorage.removeItem(key);
+}
+
 function write(key: string, value: string | null): void {
   try {
-    if (value === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, value);
+    if (value === null) remove(key);
+    else {
+      localStorage.setItem(key, value);
+      written.set(key, value);
+    }
     unstored.delete(key);
   } catch (error) {
     // Storage is full or blocked, the page still has it until it closes
