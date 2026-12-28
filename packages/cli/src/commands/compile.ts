@@ -524,7 +524,7 @@ async function openManifest(
   { output, force, build }: { output: string; force?: boolean; build?: string },
   configFile: string,
   outputs: Map<string, FormatterOutput>,
-  selectedTarget?: string
+  { selectedTarget, partial }: { selectedTarget?: string; partial: boolean }
 ): Promise<{
   useManifest: boolean;
   scope: ManifestScope;
@@ -538,6 +538,7 @@ async function openManifest(
     ...(selectedTarget !== undefined ? { targets: new Set([selectedTarget]) } : {}),
     project,
     builds: Object.keys(config.builds ?? {}),
+    partial,
   };
   // An existing manifest proves ownership even when this run does not write one,
   // for example right after markers change from none.
@@ -1699,7 +1700,7 @@ async function compileCommandWithResult(
       effectiveOptions,
       configPath ?? findConfigFile() ?? configFile,
       effectiveOutputs,
-      selectedTarget
+      { selectedTarget, partial: resourceKinds.size > 0 }
     );
     const writeResult = createWriteResult();
     const manifestRun = (): ManifestSyncOptions => {
