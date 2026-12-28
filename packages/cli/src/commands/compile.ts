@@ -43,12 +43,14 @@ import {
 } from '../utils/conflict-detector.js';
 import {
   cleanupManagedOutputs,
+  getDroppedHookNames,
   createHookOutputSafely,
   isCodexConfigPath,
   isHookOutputPath,
   isPromptScriptOwnedHookOutput,
   migrateCodexConfig,
   mergePromptScriptHookOutput,
+  replacesHookOutput,
   unreadableMergeNote,
   removeHookOutputIfUnchanged,
   removeStaleGeneratedFiles,
@@ -93,7 +95,7 @@ import {
   unknownResourceKindsMessage,
 } from '../utils/resource-filter.js';
 import { describeProtectedUserFile } from '../utils/global-output-safety.js';
-import { getBuildProfile, getBuildProfiles } from '../utils/build-profile.js';
+import { getBuildProfile, getBuildProfiles, getSharedSettings } from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
 import {
   projectResolverOptions,
@@ -786,6 +788,8 @@ interface WriteOwnership {
   appendedSources?: readonly string[];
   /** Only a grok target without a `version` writes the Claude files, see {@link isGrokWithoutVersion} */
   grokWithoutVersion?: boolean;
+  /** Settings files which another build of the config can write too */
+  sharedSettings?: ReadonlySet<string>;
 }
 
 const NO_RECORD_NOTE = ` (no record of it in ${GENERATED_MANIFEST_FILE})`;
@@ -816,6 +820,17 @@ function isGrokWithoutVersion(
     targets.some(({ name, config }) => name === 'grok' && config?.version === undefined) &&
     !targets.some(({ name }) => name === 'claude')
   );
+}
+
+/** Name the hooks which go out of a file. One of them can be a guard, so it never goes silently. */
+function reportDroppedHooks(path: string, names: readonly string[], dryRun?: boolean): void {
+  if (names.length === 0) return;
+  const text = `hooks from ${path}: ${names.join(', ')}`;
+  if (dryRun) {
+    ConsoleOutput.dryRun(`Would remove ${text}`);
+  } else {
+    ConsoleOutput.muted(`Removed ${text}`);
+  }
 }
 
 /** The error of files that are not overwritten without --force, with the reason. */
@@ -1086,8 +1101,10 @@ async function writeOutputs(
             : `Skipped '${outputPath}' because it changed or became unsafe while PromptScript was writing it.`;
       targetErrors.push(msg);
       ConsoleOutput.error(msg);
+      return false;
     }
-    return rewritten;
+    reportDroppedHooks(outputPath, getDroppedHookNames(output.path, existingContent, content));
+    return true;
   }
 
   async function safeCreate(
@@ -1112,20 +1129,20 @@ async function writeOutputs(
     // Check if file exists
     const fileExists = existsSync(outputPath);
     const existingContent = fileExists ? await readFileOrUndefined(outputPath) : undefined;
-    const existingHookOutputOwned =
-      existingContent !== undefined && isPromptScriptOwnedHookOutput(output.path, existingContent);
     // Force replaces the whole file, with the settings of the user in it
     const migratedCodexContent =
       existingContent === undefined || options.force
         ? undefined
         : migrateCodexConfig(output.path, existingContent, output.content);
     const mergedHookContent =
-      existingContent === undefined || existingHookOutputOwned
+      existingContent === undefined ||
+      replacesHookOutput(output, existingContent, ownership.sharedSettings?.has(output.path))
         ? undefined
         : (mergePromptScriptHookOutput(
             output.path,
             withoutInjectedHeader(output.path, existingContent, config.output?.header),
-            output.content
+            output.content,
+            ownership.sharedSettings?.has(output.path)
           ) ?? migratedCodexContent);
     const desiredContent =
       existingContent === undefined ? output.content : (mergedHookContent ?? output.content);
@@ -1167,6 +1184,8 @@ async function writeOutputs(
         (options.force || mergedHookContent !== undefined || isOwned(output.path, existingContent))
       ) {
         ConsoleOutput.dryRun(`Would overwrite: ${outputPath}`);
+        const names = getDroppedHookNames(output.path, existingContent, desiredContent);
+        reportDroppedHooks(outputPath, names, true);
         result.written.push(outputPath);
       } else {
         const conflictNote = noteRecord(output, outputPath, existingContent);
@@ -1740,6 +1759,7 @@ async function compileCommandWithResult(
       keepsManifest: useManifest,
       appendedSources: skills.appended(),
       grokWithoutVersion: isGrokWithoutVersion(targets),
+      sharedSettings: getSharedSettings(config, options.build, options.output),
       ...(previousManifest ? { recorded: previousManifest } : {}),
       ...(previousManifest
         ? {
@@ -1832,6 +1852,9 @@ async function compileCommandWithResult(
         } else {
           ConsoleOutput.muted(`Rewrote mixed managed hook file: ${rewrittenPath}`);
         }
+      }
+      for (const { path, names } of cleanupResult.removedHooks ?? []) {
+        reportDroppedHooks(path, names, effectiveOptions.dryRun);
       }
       if (cleanupResult.unresolvedSelfInvocation) {
         ConsoleOutput.warn(
