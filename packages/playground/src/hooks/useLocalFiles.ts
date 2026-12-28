@@ -322,7 +322,9 @@ export function useLocalFiles(
         await loadedRef.current;
         // Skip update if provider changed while requests were pending
         if (providerRef.current !== provider) return;
-        if (isShowing) setKeptOrigin(serverHost, provider.workspace);
+        // Without the files of the server the page still has your project and its settings
+        if (!isShowing) return;
+        setKeptOrigin(serverHost, provider.workspace);
         // Another project gets the defaults also when the server names no config
         if (projectConfig || other) {
           const currentConfig = usePlaygroundStore.getState().config;

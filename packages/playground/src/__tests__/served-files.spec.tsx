@@ -24,12 +24,15 @@ let socket: {
 let down: boolean;
 /** The list of files does not come. */
 let slow: boolean;
+/** The request for the list of files is given up. */
+let timedOut: boolean;
 
 async function fakeFetch(input: RequestInfo | URL): Promise<Response> {
   const url = String(input);
   if (down) throw new TypeError('down');
   if (url.endsWith('/api/health')) return Response.json({});
   if (url.endsWith('/api/config')) return Response.json({ mode: 'readwrite', project: null });
+  if (url.endsWith('/api/files') && timedOut) throw new DOMException('late', 'TimeoutError');
   if (url.endsWith('/api/files') && slow) return new Promise<Response>(() => {});
   if (url.endsWith('/api/files')) return Response.json({ files: [{ path: 'served.prs' }] });
   return Response.json({ content: 'served secret' });
@@ -94,6 +97,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   down = false;
   slow = false;
+  timedOut = false;
   localStorage.clear();
   localStorage.setItem('prs-playground-visited', '1');
   vi.spyOn(globalThis, 'fetch').mockImplementation(fakeFetch);
@@ -336,6 +340,22 @@ describe('Disconnect before the files of the server are shown', () => {
     if (typed) await typeHere(typed);
     await disconnect();
   }
+
+  it('shows your project again when the list of files got no answer', async () => {
+    const page = await open();
+    await typeHere('MY WORK');
+    page.unmount();
+    timedOut = true;
+    await open(SERVER);
+    act(() => socket.onopen?.());
+    await wait();
+
+    await disconnect();
+
+    expect(starter().content).toContain('MY WORK');
+    expect(window.location.search).not.toContain('server');
+    expect(asksBeforeClose()).toBe(false);
+  });
 
   it('shows your project again, which the next letter does not replace', async () => {
     await leaveEarly();
