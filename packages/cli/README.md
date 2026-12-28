@@ -2,7 +2,7 @@
 
 # @promptscript/cli
 
-**Write your AI rules once. Every agent follows them.**
+**Managing prompts can be easy. Build, compile and ship them like code.**
 
 One source for Claude Code, GitHub Copilot, Cursor, and 47 more tools. Define instructions,
 skills, agents, MCP servers, hooks, and policies once, inherit them like code, and compile native
