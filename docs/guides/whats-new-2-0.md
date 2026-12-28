@@ -138,7 +138,8 @@ list.
 
 `enabledTools`, `disabledTools`, `disabled` and `timeoutMs` of a server in `@mcpServers` were copied
 into each MCP file with these names, and many tools do not know them. Now each file has the names
-which its tool documents. Only `timeoutMs` stays as it is when no such name is known:
+which its tool documents. Two names can stay as they are: `timeoutMs` when no other name is known, and
+`disabledTools` for Windsurf. Its documentation does not confirm this name, so `prs compile` warns:
 
 ```promptscript
 @meta { id: "shop" syntax: "1.6.0" }

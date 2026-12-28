@@ -68,8 +68,9 @@ prs compile --dry-run
 prs diff --all --full
 ```
 
-These commands read `input.entry` and the top-level `targets`. When your config has `builds`, check them
-too, with the entry file and the name of each build:
+These commands read `input.entry` and the top-level `targets`. When your config has only `builds` and no
+top-level `targets`, `prs compile` and `prs diff` stop with `No compilation targets`, so leave them out.
+Check your `builds` with these commands, with the entry file and the name of each build:
 
 ```bash
 prs validate --strict .promptscript/api.prs
@@ -84,8 +85,10 @@ With `output.overwrite: true` the line is `Would overwrite`, and `prs compile` r
 question. So look for your own files there, such as `AGENTS.md` or `CLAUDE.md`, and save them first.
 
 If all commands pass, there is no `Would conflict` and the diff has only changes you expect, run
-`prs compile` and commit its files. Commit the new `.promptscript-generated.json` too, because
-`prs compile --check` fails without it. Then there is nothing more to do.
+`prs compile` for the top-level `targets` and `prs compile --all-builds` for the `builds`. Commit the files
+which they write. Each output directory has a new `.promptscript-generated.json`. Commit it too, because
+`prs compile --check` fails without it. With `output.manifest: false` there is no such file, unless
+`output.markers` is `none`. Then there is nothing more to do.
 
 2.0 also has many fixes in the checks and in the output. So a project can get a new finding, or a
 changed line in a generated file, which this page does not list.
@@ -486,8 +489,10 @@ Mistakes which had no message before stop the compilation now:
   which your `SKILL.md` and an imported one both list, your file wins, so this is no error.
 - `Skill "review" needs a file and a folder at the same output path`: for example `notes` and
   `notes/a.md`. Rename one of them.
-- The files of a skill are too many or too large. The limits are 100 files, 1 MB for one file and 10 MB
-  together, with the files next to its `SKILL.md`. Remove files, or split the skill.
+- The files in `references` are too many or too large. The limits are 100 files, 1 MB for one file and
+  10 MB together. The files next to the `SKILL.md` of the skill count too. Remove files, or split the
+  skill. A file next to the `SKILL.md` which no list names and which is over a limit is no error. It is
+  left out of the output, as before.
 
 See [Declaring References](building-skills.md#declaring-references).
 
