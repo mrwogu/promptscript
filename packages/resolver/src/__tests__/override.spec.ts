@@ -689,6 +689,36 @@ describe('explicit override resolution', () => {
     ]);
   });
 
+  it('reports an unexpected failure of an override at its place', async () => {
+    const directory = await createProject(`@meta { id: "override-error" syntax: "1.5.0" }
+@skills { deploy: { description: "Deploy" } }
+@override skills.deploy.__data { "x" }
+`);
+    const failure = new Error('logger failure');
+    const resolver = new Resolver({
+      registryPath: directory,
+      localPath: directory,
+      logger: {
+        verbose: () => {},
+        debug: () => {},
+        warn: () => {
+          throw failure;
+        },
+      },
+      cache: false,
+    });
+
+    const result = await resolver.resolve(join(directory, 'project.prs'));
+
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toMatchObject({
+      message: 'Override resolution failed: logger failure',
+      code: 'PS2000',
+      location: { line: 3 },
+      cause: failure,
+    });
+  });
+
   it('returns actionable errors without partially applying invalid overrides', async () => {
     const directory = await createProject(`
       @meta { id: "invalid" syntax: "1.5.0" }

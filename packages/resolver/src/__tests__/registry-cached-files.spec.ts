@@ -46,7 +46,16 @@ describe('the files of a cached copy', () => {
   const git = (directory: string, ...args: string[]): string =>
     execFileSync(
       'git',
-      ['-C', directory, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args],
+      [
+        '-C',
+        directory,
+        // Else Git for Windows writes other line ends than the resolver
+        ...['core.autocrlf=false', 'user.name=t', 'user.email=t@example.com'].flatMap((value) => [
+          '-c',
+          value,
+        ]),
+        ...args,
+      ],
       { encoding: 'utf-8', stdio: 'pipe' }
     ).trim();
 
@@ -224,12 +233,16 @@ describe('the files of a cached copy', () => {
     }, 60000);
   });
 
-  it('should not be fetched again when another command has fetched them', async () => {
+  it.each([
+    ['fetched them', false],
+    ['taken over and fetched them', true],
+  ])('should not be fetched again when another command has %s', async (_name, hasTakenOver) => {
     await cacheCopy('latest', 'skills/a');
     const lockFile = join(checkout, '.git/info/sparse-checkout.lock');
     const addPaths = vi.spyOn(GitRegistry.prototype, 'addSparsePaths');
     addPaths.mockImplementationOnce(async () => {
       git(checkout, 'sparse-checkout', 'add', 'skills/b');
+      if (hasTakenOver) rmSync(join(dirname(checkout), `${LOCK_PREFIX}${folderKey(checkout)}`));
       throw new Error(`fatal: Unable to create '${lockFile}': File exists.`);
     });
 

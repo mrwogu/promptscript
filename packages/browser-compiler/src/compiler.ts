@@ -99,6 +99,8 @@ export interface CompileError {
   code: string;
   /** Error message */
   message: string;
+  /** Suggested fix, when the validator rule that reported the error has one */
+  suggestion?: string;
   /** Source location */
   location?: {
     file?: string;
@@ -588,6 +590,7 @@ export class BrowserCompiler {
       name: 'ValidationError',
       code: msg.ruleId,
       message: msg.message,
+      ...(msg.suggestion ? { suggestion: msg.suggestion } : {}),
       location: msg.location
         ? {
             file: msg.location.file,

@@ -1,16 +1,19 @@
 import { basename } from 'node:path';
 import {
   appendSkillContent,
+  FILE_VALUES_KEY,
   isTextContent,
   joinReferenceFiles,
   joinSkillText,
   normalizePath,
   REPLACED_TEXT_KEY,
   SEALED_BY_KEY,
+  removedTools,
   sealedNames,
   sealedProperties,
   skillReferenceFiles,
   skillSeals,
+  skillTools,
   TEXT_PARTS,
   textField,
   textList,
@@ -45,6 +48,15 @@ const APPENDED_CONTENT = '__appendedContent';
  * joined text has one location, so it does not tell where the texts of a parent end.
  */
 const INHERITED_CONTENT = '__inheritedContent';
+
+/**
+ * The tools which phases gave to a skill without tools of its own, so they go after the ones of
+ * `SKILL.md`. It is null when a layer writes `allowedTools`, also with the same tools.
+ */
+const PHASE_TOOLS = '__phaseTools';
+
+/** The tools which an `@extend` removed with a `!` in front, so the ones of `SKILL.md` go too. */
+const REMOVED_TOOLS = '__removedTools';
 
 /**
  * The paths in `references` which `@extend` blocks and phases added, so they stay when the
@@ -238,20 +250,21 @@ export function recordAddedReferences(
 
 /**
  * The fields for the `references` of a `SKILL.md` which is read for the first time, with the
- * added paths of the skill after them.
+ * paths of the `.prs` files and the added ones of the skill after them.
  *
  * @param file - The path of the `SKILL.md`
+ * @param prs - The paths which `.prs` files write, and the file of the `@skills` block
  */
 export function withAddedReferences(
   references: readonly string[],
   file: string,
-  skill: Record<string, Value>
+  skill: Record<string, Value>,
+  prs: { readonly paths: readonly string[]; readonly blockFile: string }
 ): Record<string, Value> {
-  const current = textList(skill['references']);
-  const added = textList(skill[ADDED_REFERENCES]).filter((path) => current.includes(path));
-  if (added.length === 0) return { references: [...references] };
+  const known = new Set([...textList(skill[ADDED_REFERENCES]), ...prs.paths]);
+  const added = textList(skill['references']).filter((path) => known.has(path));
   const own = new Map(references.map((path) => [path, [file]]));
-  const files = skillReferenceFiles({ ...skill, references: added }, '');
+  const files = skillReferenceFiles({ ...skill, references: added }, prs.blockFile);
   return {
     references: [...new Set([...references, ...added])],
     __referenceSources: Object.fromEntries(joinReferenceFiles(own, files)),
@@ -332,17 +345,23 @@ export function withOwnReferences(
 }
 
 /**
- * A skill which a file declares with a content of its own starts over: the merge of the layers
- * takes these keys over the ones of the layer below.
+ * A skill which a file declares with a content or tools of its own starts over: the merge of the
+ * layers takes these keys over the ones of the layer below.
  */
 export function withoutContentChanges(skill: Record<string, Value>): Record<string, Value> {
-  if (skill['content'] === undefined) return skill;
   return {
     ...skill,
-    [REPLACED_CONTENT]: false,
-    [APPENDED_CONTENT]: null,
-    [INHERITED_CONTENT]: null,
+    ...(skill['content'] !== undefined && {
+      [REPLACED_CONTENT]: false,
+      [APPENDED_CONTENT]: null,
+      [INHERITED_CONTENT]: null,
+    }),
+    ...(skill['allowedTools'] !== undefined && { [PHASE_TOOLS]: null, [REMOVED_TOOLS]: null }),
   };
+}
+
+function withOwnTools(skill: Record<string, Value>): Record<string, Value> {
+  return { ...skill, [PHASE_TOOLS]: null, [REMOVED_TOOLS]: null };
 }
 
 function asReplaced(skill: Record<string, Value>): Record<string, Value> {
@@ -384,8 +403,46 @@ function changeSkills(
 }
 
 /**
- * Record on the skills of a merged `@skills` block what the extension did to their content: a
- * text at the `content` path appends, anything else replaces.
+ * The fields for the `allowedTools` which an `@extend` writes. A list with a `!` item changes the
+ * tools of the skill, and any other value replaces them.
+ *
+ * @param skill - The skill before the `@extend`
+ */
+export function recordWrittenTools(
+  skill: Record<string, Value>,
+  written: Value
+): Record<string, Value> {
+  const items = textList(skillTools(written));
+  const removed = removedTools(items);
+  if (removed.length === 0) return { [PHASE_TOOLS]: null, [REMOVED_TOOLS]: null };
+  if (hasOwnTools(skill) && !phaseTools(skill)) return {};
+  const added = items.filter((item) => !item.startsWith('!'));
+  const tools = [...(phaseTools(skill) ?? []), ...added].filter((tool) => !removed.includes(tool));
+  const before = [...removedNames(skill), ...removed].filter((tool) => !added.includes(tool));
+  return { [PHASE_TOOLS]: [...new Set(tools)], [REMOVED_TOOLS]: [...new Set(before)] };
+}
+
+/** The tools which an `@extend` removed from the ones of the skill. */
+export function removedNames(skill: Record<string, Value>): string[] {
+  return textList(skill[REMOVED_TOOLS]);
+}
+
+/**
+ * The tools of a skill whose `SKILL.md` has the given ones: they come first, then the ones which
+ * phases and an `@extend` added. Undefined when nothing changes the ones of the file.
+ */
+export function toolsWithFile(
+  native: readonly string[] | undefined,
+  skill: Record<string, Value>
+): string[] | undefined {
+  const added = phaseTools(skill);
+  const removed = removedNames(skill);
+  if (!added || (added.length === 0 && (removed.length === 0 || !native))) return undefined;
+  return [...new Set([...(native ?? []).filter((tool) => !removed.includes(tool)), ...added])];
+}
+
+/**
+ * Record on the skills of a merged `@skills` block what the extension did to their content: a text at the `content` path appends, anything else replaces.
  *
  * @param target - The block which the extension was applied to
  */
@@ -409,6 +466,26 @@ export function recordContentChanges(
   });
 }
 
+/** Whether the tools of a skill are not only the ones which a skill file gave. */
+function hasOwnTools(skill: Record<string, Value>): boolean {
+  // A value which is no list of tools gives none, and the ones of a file are read again with it
+  return skillTools(skill['allowedTools']) !== undefined && !hasToolsOfFile(skill);
+}
+
+/** Whether the tools are the ones which a skill file gave. */
+function hasToolsOfFile(skill: Record<string, Value>): boolean {
+  const known = skill[FILE_VALUES_KEY];
+  return (
+    isRecord(known) &&
+    JSON.stringify(known['allowedTools']) === JSON.stringify(skill['allowedTools'])
+  );
+}
+
+/** The tools of the phases, or undefined when the skill has tools of its own. */
+export function phaseTools(skill: Record<string, Value>): string[] | undefined {
+  return Array.isArray(skill[PHASE_TOOLS]) ? textList(skill[PHASE_TOOLS]) : undefined;
+}
+
 /**
  * The composed content of a skill, placed in the `SKILL.md` which its own text comes from. The
  * composition places it in the file with the inline `@use`, but a later layer reads the body of
@@ -430,12 +507,23 @@ function recordAddedTools(
   composed: Record<string, Value>,
   file: string
 ): Record<string, Value> {
-  const own = textList(skill['allowedTools']);
+  const own = skillTools(skill['allowedTools']) ?? [];
   const added = textList(composed['allowedTools']).filter((tool) => !own.includes(tool));
   if (added.length === 0) return composed;
   const files = isRecord(skill[ADDED_TOOLS]) ? skill[ADDED_TOOLS] : {};
   const tools = [...new Set([...textList(files[file]), ...added])];
   return { ...composed, [ADDED_TOOLS]: { ...files, [file]: tools } };
+}
+
+/**
+ * The tools which `.prs` files write for a skill, without the ones which only phases gave.
+ * Undefined when the skill has no tools of its own.
+ */
+export function toolsWithoutPhases(skill: Record<string, Value>): string[] | undefined {
+  const tools = phaseTools(skill) ? undefined : skillTools(skill['allowedTools']);
+  const files = isRecord(skill[ADDED_TOOLS]) ? Object.values(skill[ADDED_TOOLS]) : [];
+  const added = new Set(files.flatMap((names) => textList(names)));
+  return tools?.filter((tool) => !added.has(tool));
 }
 
 /** The seals which other files than `file` have on the skill. */
@@ -482,19 +570,29 @@ export function withoutOwnPhases(
 }
 
 /**
- * Record what a composition added to a skill, so the phases go after the body of `SKILL.md` and
- * their paths after its `references`.
+ * Record what a composition added to a skill, so the phases go after the body and the tools of
+ * `SKILL.md`, and their paths after its `references`.
  *
  * @param skill - The skill before the composition
- * @param phases - The text and the paths of the phases
+ * @param phases - The text, the paths and the tools of the phases
  */
 export function recordPhases(
   skill: Record<string, Value>,
   composed: Record<string, Value>,
-  phases: { readonly content: TextContent; readonly references: readonly string[] }
+  phases: {
+    readonly content: TextContent;
+    readonly references: readonly string[];
+    readonly tools: readonly string[];
+  }
 ): Record<string, Value> {
+  const tools = hasOwnTools(skill) ? phaseTools(skill) : (phaseTools(skill) ?? []);
+  const removed = removedNames(skill).filter((tool) => !phases.tools.includes(tool));
   const withTools = recordAddedTools(skill, composed, phases.content.loc.file);
-  const result = recordAddedReferences(withTools, phases.references);
+  const result = {
+    ...recordAddedReferences(withTools, phases.references),
+    [PHASE_TOOLS]: tools ? [...new Set([...tools, ...phases.tools])] : null,
+    [REMOVED_TOOLS]: removed,
+  };
   if (hasReplacedContent(skill)) return result;
   const content = skill['content'] as TextContent | undefined;
   const value = content?.value ?? '';
@@ -508,23 +606,25 @@ export function recordPhases(
 }
 
 /**
- * Record the skills of a `@skills` block whose content an `@override` replaced.
+ * Record the skills of a `@skills` block whose content or tools an `@override` replaced.
  *
  * @param path - The path below the block, empty when the whole block was replaced
  */
 export function recordOverriddenContent(blocks: Block[], path: readonly string[]): Block[] {
   const [name, property] = path;
-  if (property !== undefined && property !== 'content') return blocks;
+  const isWritten = (field: string): boolean => property === undefined || property === field;
+  if (!isWritten('content') && !isWritten('allowedTools')) return blocks;
 
   return blocks.map((block) => {
     if (block.name !== 'skills' || !('properties' in block.content)) return block;
     const skills = block.content;
     const names = name === undefined ? Object.keys(skills.properties) : [name];
-    const written = names.filter((skill) => {
-      const value = skills.properties[skill];
-      return isRecord(value) && value['content'] !== undefined;
+    const content = changeSkills(skills, names, (skill) => {
+      const replaced =
+        isWritten('content') && skill['content'] !== undefined ? asReplaced(skill) : skill;
+      return isWritten('allowedTools') ? withOwnTools(replaced) : replaced;
     });
-    return { ...block, content: changeSkills(block.content, written, asReplaced) };
+    return { ...block, content };
   });
 }
 
@@ -564,6 +664,8 @@ const isContentKey = (key: string): boolean =>
     ADDED_REFERENCES,
     REMOVED_REFERENCES,
     ADDED_TOOLS,
+    PHASE_TOOLS,
+    REMOVED_TOOLS,
     LISTS_FILE,
     REPLACED_TEXT_KEY,
     SEALED_BY_KEY,

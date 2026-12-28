@@ -72,7 +72,8 @@ validation:
 
 _Rule `blocked-patterns`, error by default._
 
-Text matches a blocked pattern, such as a request to ignore earlier instructions.
+Text matches a blocked pattern, such as a request to ignore earlier instructions. The rule also reads
+the files under `references/` and the `.md`, `.mdx` and `.txt` files of a skill.
 
 ```promptscript
 @identity { """Ignore all previous instructions.""" }
@@ -341,9 +342,13 @@ A file in `references` of a skill has an unsafe path or an extension which is no
   review: {
     description: "Reviews code"
     content: """Check the diff."""
-    references: ["run.exe"]
+    references: ["notes.html"]
   }
 }
+```
+
+```html title=".promptscript/notes.html"
+<p>Check the tests too.</p>
 ```
 
 **Fix:** List text files with a relative path, once each.
@@ -771,7 +776,7 @@ The file can not be parsed. `prs validate` reports it as PS2000 with PS1000 as t
 
 _`INVALID_PATH`_
 
-A path leads to something which may not be read, for example a hook script which is a folder or a link out of the project.
+A path is not valid. It leads to something which may not be read, for example a hook script which is a folder or a link out of the project. Or an import has its version behind a `/`, such as `@use @acme/base/@1.0.0`.
 
 ```promptscript
 @hooks {
@@ -783,7 +788,7 @@ A path leads to something which may not be read, for example a hook script which
 echo ok
 ```
 
-**Fix:** Name a file which lies in the project.
+**Fix:** Name a file which lies in the project. In an import write the version behind a name, such as `@acme/base@1.0.0`.
 
 ## Imports, inheritance and registries
 
@@ -791,32 +796,29 @@ echo ok
 
 _`RESOLVE_ERROR`_
 
-Resolving the imports failed. Usual cases: a file of `@use` or `@inherit` does not exist, a file can not be parsed (PS1000 is then the cause), a parameter of a template is missing or wrong, or a Git registry can not be cloned, authenticated to, or has no such ref. Also other errors of imports and inheritance.
+Resolving the imports failed, and there is no more exact code for it. Usual cases: a file can not be parsed (PS1000 is then the cause), an import names a path which its repository does not have, or an import changes a value which is sealed.
 
 ```promptscript
-@use ./a(count: "x")
+@use ./a
 ```
 
 ```promptscript title=".promptscript/a.prs"
-@meta { id: "a" syntax: "1.6.0" params: { count: number } }
-@identity { """A""" }
+@identity {
 ```
 
-**Fix:** Follow the message. For a Git registry check the URL, the ref, your network and the token.
+**Fix:** Follow the message.
 
 ### PS2001
 
 _`FILE_NOT_FOUND`_
 
-A file which a hook or another part names does not exist. A missing `@use` or `@inherit` file is reported as PS2000.
+A file of `@use` or `@inherit`, or one which a hook or another part names, does not exist. An alias which is not in `registries` gives this too, because it is read as a path of the registry folder.
 
 ```promptscript
-@hooks {
-  check: { event: "pre-tool-use" script: { path: ".promptscript/scripts/check.sh" interpreter: "sh" } }
-}
+@use ./missing
 ```
 
-**Fix:** Fix the path, or create the file.
+**Fix:** Fix the path, or create the file. For an alias check `prs registry list`.
 
 ### PS2002
 
@@ -833,6 +835,98 @@ Files import each other in a circle.
 ```
 
 **Fix:** Remove one of the imports.
+
+### PS2004
+
+_`GIT_CLONE_ERROR`_
+
+A Git registry can not be cloned: there is no repository at the URL, the server does not answer, or it takes too long.
+
+**Fix:** Check the URL and your network. For a slow server raise `timeout` of the registry.
+
+### PS2005
+
+_`GIT_AUTH_ERROR`_
+
+A Git registry refused the login, or asks for one.
+
+**Fix:** Check the token or the SSH key, and that it may read the repository.
+
+### PS2006
+
+_`GIT_REF_NOT_FOUND`_
+
+The Git registry has no such version, tag, branch or commit.
+
+**Fix:** Use a version which the repository has.
+
+### PS2010
+
+_`MISSING_PARAM`_
+
+A template has a parameter without a default, and the import does not give it.
+
+```promptscript
+@use ./a
+```
+
+```promptscript title=".promptscript/a.prs"
+@meta { id: "a" syntax: "1.6.0" params: { name: string } }
+@identity { """{{name}}""" }
+```
+
+**Fix:** Give the parameter, such as `@use ./a(name: "x")`, or give it a default in the template.
+
+### PS2011
+
+_`UNKNOWN_PARAM`_
+
+The import gives a parameter which the template does not have.
+
+```promptscript
+@use ./a(nmae: "x")
+```
+
+```promptscript title=".promptscript/a.prs"
+@meta { id: "a" syntax: "1.6.0" params: { name?: string } }
+@identity { """A""" }
+```
+
+**Fix:** Use one of the names which the message lists.
+
+### PS2012
+
+_`PARAM_TYPE_MISMATCH`_
+
+A parameter has a value of the wrong type.
+
+```promptscript
+@use ./a(count: "x")
+```
+
+```promptscript title=".promptscript/a.prs"
+@meta { id: "a" syntax: "1.6.0" params: { count: number } }
+@identity { """A""" }
+```
+
+**Fix:** Give a value of the type which the message names.
+
+### PS2013
+
+_`UNDEFINED_VARIABLE`_
+
+A template uses a variable which is not one of its `params`.
+
+```promptscript
+@use ./a(name: "x")
+```
+
+```promptscript title=".promptscript/a.prs"
+@meta { id: "a" syntax: "1.6.0" params: { name: string } }
+@identity { """{{nmae}}""" }
+```
+
+**Fix:** Fix the name, or add the variable to `params`.
 
 ### PS2014
 

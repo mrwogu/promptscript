@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -672,4 +672,27 @@ describe('getFactoryHooksFile', () => {
       ])
     ).toBe('settings.json');
   });
+});
+
+describe('factory settings with a null', () => {
+  let outputRoot: string;
+
+  beforeEach(async () => {
+    outputRoot = await mkdtemp(join(tmpdir(), 'prs-factory-null-'));
+    await mkdir(join(outputRoot, '.factory'), { recursive: true });
+  });
+
+  afterEach(async () => {
+    await rm(outputRoot, { recursive: true, force: true });
+  });
+
+  it.each([{ hooks: null }, { hooks: { PostToolUse: null } }])(
+    'should have nothing to migrate or to warn about: %j',
+    async (settings) => {
+      await writeFile(join(outputRoot, '.factory/settings.json'), JSON.stringify(settings));
+
+      await expect(prepareLegacyFactoryMigration(new Map(), outputRoot)).resolves.toBeUndefined();
+      await expect(detectLegacyFactorySettingsHooks(outputRoot, true)).resolves.toBeUndefined();
+    }
+  );
 });
