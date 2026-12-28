@@ -82,7 +82,7 @@ sidebar:
 
 - Main file is `GEMINI.md` at project root
 - Commands use TOML format (`.gemini/commands/<name>.toml`), not markdown
-- Skills are written to `.gemini/skills/<name>/SKILL.md`. Up to 1.29 the file was `skill.md`, which
+- Skills are written to `.gemini/skills/<name>/SKILL.md`. In 1.x the file was `skill.md`, which
   Gemini CLI does not find on a disk where the case of a name counts
 - Does not support agents
 - Three output modes: `simple`, `multifile`, `full`

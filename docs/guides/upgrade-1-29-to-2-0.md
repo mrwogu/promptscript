@@ -1,15 +1,18 @@
 ---
-title: Upgrade 1.29 to 2.0
-description: Breaking changes in PromptScript 2.0 which can stop a project which worked with 1.29, how to see if you are affected, and how to fix it.
+title: Upgrade 1.29 or 1.30 to 2.0
+description: Breaking changes in PromptScript 2.0 which can stop a project which worked with 1.29 or 1.30, how to see if you are affected, and how to fix it.
 ---
 
-# Upgrade 1.29 to 2.0
+# Upgrade 1.29 or 1.30 to 2.0
 
 2.0 has several breaking changes. They are all fixes, so most projects need no change in their files.
 [What Is New in 2.0](whats-new-2-0.md) shows what you get.
 
-A version range such as `^1.29.0` and the Docker tag `1` stay on 1.x. They do not get 2.0 or later
-fixes until you update them.
+This page is for 1.29 and 1.30. One change is in 1.30.0 already: links which lead out of a
+[registry in Git](#statements-in-registry-files-take-effect).
+
+A version range such as `^1.29.0` or `^1.30.0` and the Docker tag `1` stay on 1.x. They do not get
+2.0 or later fixes until you update them.
 
 | Change                                                                                          | You are affected when                                                                                                                                                                                                                             |
 | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -155,7 +158,7 @@ The `codex` target writes the servers of `@mcpServers` as `[mcp_servers.<name>]`
 
 - **Codex now starts these servers** in a trusted project. Check the list before you compile.
 - `prs compile` removes `.codex/mcp.json` while it holds what your current `@mcpServers` gives.
-  A file with other content stays, for example when a server has `args`, which 1.29.1 did not write.
+  A file with other content stays, for example when a server has `args`, which 1.x did not write.
   Codex does not read this file, so you can delete it yourself.
 - A `.codex/config.toml` which you wrote or edited is not overwritten, so `prs compile` stops.
   This holds also for settings added below the generated header. Move your settings to
@@ -215,7 +218,7 @@ The output changes too, so look at the diff of the agent files:
 - `{ fromEnv: "NAME" }` was dropped. Now the MCP files of most targets have a
   reference to the variable, so set it before you use the server. When `prs compile`
   refuses to overwrite such a JSON file, see
-  [More Files Carry a Marker](#more-files-carry-a-marker).
+  [Compile Writes a Manifest of Its Files](#compile-writes-a-manifest-of-its-files).
 - `timeoutMs` of a server is written with the key which the tool reads, for example `timeout` in
   `.mcp.json`. The whole file is replaced, so save the keys which you added by hand.
 - A Claude agent which names a server of `@mcpServers` now keeps the limits of that server. With
@@ -312,8 +315,9 @@ A skill can lose a tool too. A `"!Bash"` in a file which you inherit or use also
 for a skill in `.agents/skills`, which is a source, when a target such as Codex writes its skills there
 too. Move the whole skill folder to `.promptscript/skills/<name>`.
 
-An inline `@use` in `@extend skills` now works in syntax before `1.5.0` too. Look at the diff of the
-generated files.
+An inline `@use` in `@extend skills` is now composed in syntax before `1.5.0` too, in the file which
+writes it. Before, its phases also went into the skills of the inheriting file, or that file failed with
+`File not found`. Look at the diff of the generated files.
 
 An inline `@use` in the `@extend` of one skill, such as `@extend skills.review`, had no effect. Now its
 phases go into that skill. Remove the `@use` if you do not want them.
@@ -494,7 +498,7 @@ user-invocable: false
 Skill 'review': allowedTools in /repo/.promptscript/project.prs:3 differ from allowed-tools in /repo/.promptscript/skills/review/SKILL.md:4. Using the .prs allowedTools. To use the one of SKILL.md, remove it from the .prs file.
 ```
 
-To keep the output of 1.29, remove the field from the `.prs` file. To keep the new output without the
+To keep the output of 1.x, remove the field from the `.prs` file. To keep the new output without the
 warning, remove it from the `SKILL.md` or write the same value. Look for fields without a warning too:
 a field which the `SKILL.md` does not have is added.
 
@@ -557,9 +561,9 @@ When these files import other repositories and your project has a lockfile, `prs
 use a vendor directory, run `prs vendor sync` after it.
 
 The registry cache has a new folder, so repositories are fetched once more. Without access to the
-network, run `prs vendor sync` with 1.29 before you update. It needs a lockfile, so run `prs lock` first
-when you have none. This does not help when a registry file imports a repository which is not in your
-lockfile. Then run both commands once with 2.0 and network access.
+network, run `prs vendor sync` with your old version before you update. It needs a lockfile, so run
+`prs lock` first when you have none. This does not help when a registry file imports a repository which
+is not in your lockfile. Then run both commands once with 2.0 and network access.
 
 This is also so in CI with a restored cache: the first run needs the network. GitHub Actions saves a
 cache only once for each key, so change the key, or the new folder is not saved. See
@@ -576,10 +580,10 @@ See [Imports inside a Registry File](registry.md#imports-inside-a-registry-file)
 
 ## Skill Examples Which Grew Are Back to One Copy
 
-With `markers: none`, 1.29.1 read its own `SKILL.md` in `.agents/skills` back, so each compile added
-the examples of the skill again. The first compile after the upgrade replaces the copies at the end
-of such a file with one, and writes the other copies of the skill the same way. Older copies stay,
-and get no more, when you added your own text after them, or Prettier writes the description of an
+With `markers: none`, 1.30.0 and earlier versions read their own `SKILL.md` in `.agents/skills` back,
+so each compile added the examples of the skill again. The first compile after the upgrade replaces the
+copies at the end of such a file with one, and writes the other copies of the skill the same way. Older
+copies stay, and get no more, when you added your own text after them, or Prettier writes the description of an
 example in another way, such as `*it*`.
 
 When you changed an example in `.prs`, the old copies stay too, and the first compile adds the new
@@ -622,7 +626,7 @@ See [Output Versions](../reference/formatters/grok.md#output-versions).
 These targets wrote their instructions into a file which the tool does not read. Now they write
 `AGENTS.md`, in every version of the target:
 
-| Target         | File up to 1.29               | File in 2.0 |
+| Target         | File in 1.x                   | File in 2.0 |
 | -------------- | ----------------------------- | ----------- |
 | `opencode`     | `OPENCODE.md`                 | `AGENTS.md` |
 | `openclaw`     | `INSTRUCTIONS.md`             | `AGENTS.md` |
@@ -638,7 +642,7 @@ The archived Go version of OpenCode, `opencode-ai/opencode`, is an exception: it
 not `AGENTS.md`. When you still use it, set `output: OPENCODE.md` before you compile, and keep the file.
 
 The other tools never read the old files. `prs compile` removes them only when you had
-`output.manifest: true` in 1.29 and did not edit them. Otherwise delete them by hand, but look into
+`output.manifest: true` in 1.x and did not edit them. Otherwise delete them by hand, but look into
 each file first. Without a PromptScript marker you wrote it yourself, unless you compiled with
 `output.markers: none`. With a marker it can still have
 your own edits, the marker stays when you change the text. `git log -p` shows them:
@@ -670,7 +674,7 @@ The `openclaw` target wrote skills to `.openclaw/skills` of the project. OpenCla
 `.agents/skills` of its workspace, so it did not find them. Now they go to `.agents/skills`, a folder
 which other targets, such as `codex`, use too.
 
-With `output.manifest: true` in 1.29 `prs compile` removes the old files which you did not edit.
+With `output.manifest: true` in 1.x `prs compile` removes the old files which you did not edit.
 Otherwise delete them by hand. Look into `.openclaw/skills` first: the folder can have skills which
 you wrote yourself, own files next to a generated `SKILL.md`, and edits in it. Keep these. For another
 folder set `skillBaseDir` of the target.
@@ -692,7 +696,7 @@ repository. Rename each file for Git too:
 git mv .gemini/skills/review/skill.md .gemini/skills/review/SKILL.md
 ```
 
-On a disk which respects case, as on Linux, both files are there then. With `output.manifest: true` in 1.29 `prs compile` removes a
+On a disk which respects case, as on Linux, both files are there then. With `output.manifest: true` in 1.x `prs compile` removes a
 `skill.md` which you did not edit. Otherwise compare the two files, move your own edits into the source
 of the skill, and then delete `skill.md`.
 
@@ -728,6 +732,7 @@ identity, the notes of `@context` and the restrictions. Copilot has them in
 Codex reads only the first 32 KiB of its file. With `version: multifile` and `full` the `codex` target
 still cuts its file there, with `simple` it does not. Next to another target the whole file of that one
 is used now, in any order, and `PS4002` says that Codex does not read all of it. Make the text shorter.
+`PS4002` can come with `codex` alone too, where compile said nothing before.
 With `output: AGENTS.override.md` for `codex` both files are written, but Codex does not read the rest
 there either.
 
@@ -741,6 +746,10 @@ A file of an earlier release is taken over while it holds what that release wrot
 source. Run `prs compile` right after you upgrade, before you edit your `.prs` files, and commit
 the result. Where the file differs, `prs compile` stops and names it. Check the file, then run
 `prs compile --force`.
+
+Do not edit these files by hand, for example `.codex/agents/*.toml`. Until now an edited file was
+refused. Once it has the marker, the next `prs compile` writes it again without a question. So move
+your changes into the `.prs` files before you run `prs compile --force`.
 
 When you remove an agent or a command, its marked TOML file is removed too.
 
@@ -764,9 +773,9 @@ The first compile takes over a file which holds what it writes now, or which car
 PromptScript marker. Without a terminal, for example in CI, it stops at any other file in the way,
 names it and writes nothing. In a terminal it asks about each one, and the files before a question
 can be written already. The file in the way is usually a JSON file or a skill resource whose source
-changed since the last compile. An MCP file is also named when a server has `args`, because 1.29.1
-did not write them. Run `prs compile` right after you upgrade, before you edit your sources. If it
-still stops, check the named files and run `prs compile --force` once.
+changed since the last compile. An MCP file, also `.openhands/mcp_config.toml`, is named too when a server
+has `args`, because 1.x did not write them. Run `prs compile` right after you upgrade, before you edit
+your sources. If it still stops, check the named files and run `prs compile --force` once.
 
 With several configs or builds in one folder, compile every config and every build once after the update.
 
@@ -787,7 +796,7 @@ hand when no build has it any more.
 ## Variables in the Config Hold One Value
 
 The value of a `${VAR}` in `promptscript.yaml` is put in after the YAML is parsed. So one variable is one
-value and cannot add a list or a map. With `TARGETS='[claude, github]'` this worked in 1.29 and is an
+value and cannot add a list or a map. With `TARGETS='[claude, github]'` this worked in 1.x and is an
 error now:
 
 ```yaml
@@ -813,7 +822,7 @@ See [Environment Variables](../reference/config.md#environment-variables).
 
 ## Some Values Are Checked More Strictly
 
-These worked in 1.29 and are an error now:
+These worked in 1.x and are an error now:
 
 - A `?`, a `!` or a default on a field of `@meta`, such as `version?: "1"`. Write only the value.
 - A parameter in `params` of `@meta` which is not `string`, `number`, `boolean` or `enum(...)`.
@@ -829,6 +838,17 @@ These worked in 1.29 and are an error now:
 - A plugin `version` which is not a real SemVer version, such as `1.0.0-01`.
 - `settings.permissions` of a target in `promptscript.yaml` whose `allow` is not a list. Only
   `prs compile` reports it.
+- A value of the wrong type in a settings or hooks file of the project, such as `.claude/settings.json`,
+  when the config adds something to it. This is an `env`, `enabledPlugins` or `permissions` which is not
+  an object, a list of `permissions` which is not a list of strings, or a hook event which is not a list.
+  Before, your value was replaced and lost without a message. Now the compile stops with
+  `Cannot merge the settings into` and the name of the key, and writes no file. `--force` does not
+  replace the value, so fix it in the file. The same holds for a `hooks` value which is not an object,
+  which only `--force` replaced before.
+
+The lists `allow`, `ask`, `deny` and `additionalDirectories` of `permissions` in `.claude/settings.json`
+are joined with the ones of the config now. Before, the list of the config replaced yours. So a rule which
+you remove from the config stays in the file. Remove it there too.
 
 These are new findings which fail `prs validate --strict`:
 

@@ -1,6 +1,6 @@
 ---
 title: What Is New in 2.0
-description: What you get when you update PromptScript from 1.29 to 2.0, with short examples of the new features and the most useful fixes.
+description: What you get when you update PromptScript from 1.29 or 1.30 to 2.0, with short examples of the new features and the most useful fixes.
 ---
 
 # What Is New in 2.0
@@ -8,6 +8,8 @@ description: What you get when you update PromptScript from 1.29 to 2.0, with sh
 2.0 keeps your text as you wrote it, shows shorter diffs, and adds a hook, a text block for triple
 quotes and new model checks. This page shows what you get. The
 [upgrade guide](upgrade-1-29-to-2-0.md) lists what can break and how to update.
+
+The parts with the note "Since 1.30.0" are not new for you when you use 1.30 already.
 
 ## Your Text Stays as You Wrote It
 
@@ -45,12 +47,12 @@ In `CLAUDE.md` it is one entry, with the code inside:
   ```
 ````
 
-1.29 printed internal lines such as `- type: TextContent` around this text. Many smaller cases of
+1.x printed internal lines such as `- type: TextContent` around this text. Many smaller cases of
 the same kind are fixed too, for example indented code in `@knowledge`, which lost its indentation.
 
 ## Errors You Can Read
 
-A missing `}` at the end of a file gave this in 1.29:
+A missing `}` at the end of a file gave this in 1.x:
 
 ```text
 ✗ Expecting token of type --> RBrace <-- but found --> '' <--
@@ -108,7 +110,7 @@ it was the whole list:
   + - Write tests first
 ```
 
-With `--check` it exits with 1 when a generated file is out of date, and changes no file:
+Since 1.30.0: with `--check` it exits with 1 when a generated file is out of date, and changes no file:
 
 ```bash
 prs diff --check
@@ -129,7 +131,7 @@ targets:
           allow: ['Bash(npm test)']
 ```
 
-A file which already allows `Bash(git status)` has both rules after the compile. 1.29 replaced the
+A file which already allows `Bash(git status)` has both rules after the compile. 1.x replaced the
 list.
 
 ## MCP Servers With Limits and Timeouts
@@ -166,7 +168,7 @@ which its tool reads:
 </a>
 <!-- playground-link-end -->
 
-The servers of Codex are in `.codex/config.toml` now. 1.29 wrote `.codex/mcp.json`, which Codex does
+The servers of Codex are in `.codex/config.toml` now. 1.x wrote `.codex/mcp.json`, which Codex does
 not read:
 
 ```toml
@@ -177,7 +179,7 @@ startup_timeout_sec = 20
 tool_timeout_sec = 20
 ```
 
-A Claude agent which names the server gets only its enabled tools. 1.29 gave it all of them:
+A Claude agent which names the server gets only its enabled tools. 1.x gave it all of them:
 
 ```yaml
 tools: ['Read', 'mcp__github__search', 'mcp__github__read_file']
@@ -186,10 +188,26 @@ tools: ['Read', 'mcp__github__search', 'mcp__github__read_file']
 When the file of a tool has no place for a limit, `prs compile` warns and says what to do. See
 [@mcpServers](../reference/language.md#mcpservers).
 
+## Compile Knows Its Own Files
+
+`prs compile` writes `.promptscript-generated.json` now, a list of the files which it generated. With
+it, compile can:
+
+- write `.mcp.json` and other JSON files again after you change the source. 1.x stopped at them by
+  default, because JSON has no place for a marker
+- remove the files of a target, skill or agent which you removed, and keep the ones you edited
+- keep your own file in a generated skill folder
+
+Commit the list with the generated files. `output.manifest: false` turns it off. The upgrade guide
+says what to do at the [first compile](upgrade-1-29-to-2-0.md#compile-writes-a-manifest-of-its-files).
+
+The TOML files of Codex agents and Gemini commands have a marker now, so compile also writes them
+again without `--force`.
+
 ## A Hook for Each User Message
 
-The event `user-prompt-submit` runs a command each time the user sends a message. Use it to remind
-the agent of the current goal in a long session:
+Since 1.30.0. The event `user-prompt-submit` runs a command each time the user sends a message. Use it
+to remind the agent of the current goal in a long session:
 
 ```promptscript
 @meta { id: "shop" syntax: "1.6.0" }
@@ -229,8 +247,8 @@ It also names models which are deprecated or retired. See the
 
 ## Text With Triple Quotes
 
-A text with `"""` in it, such as a Python docstring, goes into a block with four quotes. It needs
-syntax `1.7.0`:
+Since 1.30.0. A text with `"""` in it, such as a Python docstring, goes into a block with four quotes.
+It needs syntax `1.7.0`:
 
 ````promptscript
 @meta { id: "docstrings" syntax: "1.7.0" }
@@ -257,7 +275,8 @@ See [Text That Holds Triple Quotes](../reference/language.md#text-that-holds-tri
 
 The [playground](https://getpromptscript.dev/playground/) runs the compiler in your browser:
 
-- The output is grouped by target. When two targets write the same file, it tells which one wins.
+- The output is grouped by target. When two targets write the same file, it tells which one wins
+  (since 1.30.0).
 - You can rename and delete files, and undo a delete.
 - Completion knows all blocks of the language and writes a small example for each.
 - **Share** puts your project behind the `#` of the link, so it is not sent to the server. Large
@@ -269,11 +288,14 @@ The [playground](https://getpromptscript.dev/playground/) runs the compiler in y
 
 ## Also New
 
-- `prs import` keeps the headings of the imported file. See [Heading Text](import.md#heading-text).
-- `prs pull` prints the real error when a registry cannot be read, for example a refused login. 1.29
+- `prs import` keeps the headings of the imported file (since 1.30.0). See [Heading Text](import.md#heading-text).
+- `prs pull` prints the real error when a registry cannot be read, for example a refused login. 1.x
   said `Not found in registry`.
 - `prs validate` names the real line of a finding inside a text block.
-- `prs fmt` keeps comments in `@meta` where they are, and reads files with a byte order mark.
+- `maxThreads` and `maxDepth` of the `codex` target work now. 1.x wrote them where Codex ignores
+  them. See [Codex](../reference/formatters/codex.md).
+- `prs fmt` keeps comments in `@meta` where they are, and reads files with a byte order mark
+  (since 1.30.0).
 - `@extend` can change a skill which is only a `SKILL.md` file in your project. See
   [Skills Found on Disk](skill-overlays.md#skills-found-on-disk).
 - A warning tells you when a target leaves out the `inputs` and `outputs` of a skill. See
