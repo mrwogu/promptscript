@@ -127,4 +127,83 @@ describe('skill resource filesystem boundaries', () => {
       expect(await names(directory)).toEqual(['a.md']);
     });
   });
+
+  describe('the files beside a SKILL.md which are over a limit', () => {
+    const megabyte = 1_048_576;
+
+    const discover = async (files: Record<string, string>) => {
+      const directory = await mkdtemp(join(tmpdir(), 'skill-limits-'));
+      temporaryDirectories.push(directory);
+      for (const [name, content] of Object.entries(files)) {
+        await writeFile(join(directory, name), content);
+      }
+      const warn = vi.fn<(message: string) => void>();
+      const found = await discoverSkillResources(directory, {
+        verbose: () => {},
+        debug: () => {},
+        warn,
+      });
+      const kept = new Set(found.map(({ relativePath }) => relativePath));
+      return {
+        directory,
+        warnings: warn.mock.calls.map(([message]) => message),
+        kept,
+        leftOut: Object.keys(files).filter((name) => !kept.has(name)),
+      };
+    };
+
+    it('warns about each file which is too large', async () => {
+      const { directory, warnings, kept } = await discover({
+        'a.md': 'a',
+        'big.csv': 'x'.repeat(megabyte + 1),
+      });
+
+      expect([...kept]).toEqual(['a.md']);
+      expect(warnings).toEqual([
+        `Skill folder ${directory}: left out 1 file, because a file can have at most 1 MB: big.csv`,
+      ]);
+    });
+
+    it('warns about the files after the first 100, and names five of them', async () => {
+      const { directory, warnings, kept, leftOut } = await discover(
+        Object.fromEntries(Array.from({ length: 107 }, (_, index) => [`${index}.md`, 'x']))
+      );
+
+      expect(kept.size).toBe(100);
+      expect(warnings).toHaveLength(1);
+      const [start, names] = warnings[0]!.split(' files: ');
+      expect(start).toBe(
+        `Skill folder ${directory}: left out 7 files, because a skill can have at most 100`
+      );
+      expect(names).toMatch(/ and 2 more$/);
+      const named = names!.replace(' and 2 more', '').split(', ');
+      expect(named).toHaveLength(5);
+      expect(leftOut).toEqual(expect.arrayContaining(named));
+    });
+
+    it('warns about the files after the first 10 MB', async () => {
+      const { directory, warnings, leftOut } = await discover(
+        Object.fromEntries(
+          Array.from({ length: 11 }, (_, index) => [`${index}.csv`, 'x'.repeat(megabyte)])
+        )
+      );
+
+      expect(leftOut).toHaveLength(1);
+      expect(warnings).toEqual([
+        `Skill folder ${directory}: left out 1 file, because the files of a skill can have at most 10 MB together: ${leftOut[0]}`,
+      ]);
+    });
+
+    it('does not warn when a skill has exactly 100 files beside an ignored and a binary one', async () => {
+      const { warnings, kept } = await discover({
+        ...Object.fromEntries(Array.from({ length: 100 }, (_, index) => [`${index}.md`, 'x'])),
+        'skipped.md': 'x',
+        'image.png': '\0',
+        '.skillignore': 'skipped.md',
+      });
+
+      expect(kept.size).toBe(100);
+      expect(warnings).toEqual([]);
+    });
+  });
 });

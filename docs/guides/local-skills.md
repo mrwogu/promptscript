@@ -296,6 +296,7 @@ Resource files maintain their relative paths. A skill that references `python3 .
 
 - Files larger than 1 MB and total resources exceeding 10 MB are skipped
 - Maximum 100 resource files per skill
+- `prs compile` warns about each skill folder with files over these limits, and names the files it left out
 - Symlinks (files and directories) are ignored
 - Binary files (containing null bytes) are excluded
 - System files (`.env`, `.gitignore`, `node_modules/`, etc.) are automatically skipped

@@ -1863,6 +1863,25 @@ async function readFolderTree(folder: string): Promise<Dirent[]> {
   return found;
 }
 
+/** How many left out files a warning names before it only counts them. */
+const MAX_NAMED_FILES = 5;
+
+/** Say which files of a skill folder are not in the output, and why. */
+function warnAboutLeftOutFiles(
+  skillDir: string,
+  files: readonly string[],
+  reason: string,
+  logger: Logger
+): void {
+  if (files.length === 0) return;
+  const named = files.slice(0, MAX_NAMED_FILES).join(', ');
+  const more = files.length - MAX_NAMED_FILES;
+  logger.warn(
+    `Skill folder ${skillDir}: left out ${files.length} file${files.length === 1 ? '' : 's'}, ` +
+      `because ${reason}: ${named}${more > 0 ? ` and ${more} more` : ''}`
+  );
+}
+
 /**
  * Discover resource files in a skill directory (everything except SKILL.md).
  * Skips symlinks, validates paths against traversal, enforces size/count limits,
@@ -1883,6 +1902,9 @@ export async function discoverSkillResources(
 
   const entries = await readFolderTree(skillDir);
   const resources: SkillResource[] = [];
+  const tooLarge: string[] = [];
+  const overLimit: string[] = [];
+  let reachedLimit: string | undefined;
   let totalSize = 0;
 
   // Resolve the real path of the skill directory to compare against
@@ -1893,12 +1915,6 @@ export async function discoverSkillResources(
   ]);
 
   for (const entry of entries) {
-    // Enforce aggregate count limit
-    if (resources.length >= MAX_RESOURCE_COUNT) {
-      logger.verbose(`Skill resource limit reached (${MAX_RESOURCE_COUNT} files) in ${skillDir}`);
-      break;
-    }
-
     if (!entry.isFile()) {
       // Skip known junk directories early (won't prevent readdir from listing them,
       // but their children will be filtered by path check below)
@@ -1941,7 +1957,7 @@ export async function discoverSkillResources(
         continue;
       }
       if (fileStat.size > MAX_RESOURCE_SIZE) {
-        logger.verbose(`Skipping oversized resource (${fileStat.size} bytes): ${relPath}`);
+        tooLarge.push(relPathNormalized);
         continue;
       }
 
@@ -1956,29 +1972,40 @@ export async function discoverSkillResources(
         continue;
       }
 
-      // Enforce aggregate size limit
-      totalSize += fileStat.size;
-      if (totalSize > MAX_TOTAL_RESOURCE_SIZE) {
-        logger.verbose(
-          `Skill total resource size limit reached (${MAX_TOTAL_RESOURCE_SIZE} bytes)`
-        );
-        break;
-      }
-
       const content = await readFile(fullPath, 'utf-8');
 
       // Reject binary files: null bytes are a strong indicator of binary content
       if (content.includes('\0')) {
         logger.verbose(`Skipping binary resource: ${relPath}`);
-        totalSize -= fileStat.size; // Don't count rejected files
         continue;
       }
 
+      // Enforce the aggregate limits. The first file over one closes the list.
+      if (resources.length >= MAX_RESOURCE_COUNT) {
+        reachedLimit ??= `a skill can have at most ${MAX_RESOURCE_COUNT} files`;
+      } else if (totalSize + fileStat.size > MAX_TOTAL_RESOURCE_SIZE) {
+        reachedLimit ??= `the files of a skill can have at most ${MAX_TOTAL_RESOURCE_SIZE / 1_048_576} MB together`;
+      }
+      if (reachedLimit !== undefined) {
+        overLimit.push(relPathNormalized);
+        continue;
+      }
+      totalSize += fileStat.size;
       resources.push({ relativePath: relPathNormalized, content, origin: fullPath });
     } catch {
       // Skip files that can't be read (permissions, I/O errors)
       logger.verbose(`Skipping unreadable resource: ${relPath}`);
     }
+  }
+
+  warnAboutLeftOutFiles(
+    skillDir,
+    tooLarge,
+    `a file can have at most ${MAX_RESOURCE_SIZE / 1_048_576} MB`,
+    logger
+  );
+  if (reachedLimit !== undefined) {
+    warnAboutLeftOutFiles(skillDir, overLimit, reachedLimit, logger);
   }
 
   return resources;
