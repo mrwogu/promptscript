@@ -10,7 +10,7 @@ const originalCwd = process.cwd();
 let output: string[] = [];
 
 /** A compiled project with one executable skill script. */
-async function createProject(): Promise<string> {
+async function createProject(listed = true): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), 'promptscript-file-mode-'));
   directories.push(directory);
   const skill = join(directory, '.promptscript/skills/alpha');
@@ -25,7 +25,9 @@ async function createProject(): Promise<string> {
   );
   await writeFile(
     join(skill, 'SKILL.md'),
-    '---\nname: alpha\ndescription: Alpha\nscripts:\n  - scripts/run.sh\n---\n\nDo alpha.\n'
+    '---\nname: alpha\ndescription: Alpha\n' +
+      (listed ? 'scripts:\n  - scripts/run.sh\n' : '') +
+      '---\n\nDo alpha.\n'
   );
   await writeFile(join(skill, 'scripts/run.sh'), '#!/bin/sh\necho hi\n');
   await chmod(join(skill, 'scripts/run.sh'), 0o755);
@@ -84,6 +86,27 @@ describe.skipIf(process.platform === 'win32')('executable bit of generated files
 
     expect(written.text).not.toContain(`Unchanged ${script}`);
     expect((await stat(script)).mode & 0o111).not.toBe(0);
+    expect((await compileCheck()).code).toBeUndefined();
+    expect((await diffCheck()).code).toBeUndefined();
+  });
+
+  it('preserves and checks the executable bit of an unlisted skill script', async () => {
+    const script = await createProject(false);
+    expect((await stat(script)).mode & 0o111).not.toBe(0);
+    expect((await compileCheck()).code).toBeUndefined();
+    expect((await diffCheck()).code).toBeUndefined();
+
+    await chmod(script, 0o644);
+    expect((await compileCheck()).code).toBe(1);
+    expect((await diffCheck()).code).toBe(1);
+    await run(() => compileCommand({}));
+    expect((await stat(script)).mode & 0o111).not.toBe(0);
+
+    await chmod(join(process.cwd(), '.promptscript/skills/alpha/scripts/run.sh'), 0o644);
+    expect((await compileCheck()).code).toBe(1);
+    expect((await diffCheck()).code).toBe(1);
+    await run(() => compileCommand({}));
+    expect((await stat(script)).mode & 0o111).toBe(0);
     expect((await compileCheck()).code).toBeUndefined();
     expect((await diffCheck()).code).toBeUndefined();
   });

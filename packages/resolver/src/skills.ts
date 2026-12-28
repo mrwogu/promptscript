@@ -1974,7 +1974,12 @@ export async function discoverSkillResources(
         continue;
       }
 
-      resources.push({ relativePath: relPathNormalized, content, origin: fullPath });
+      resources.push({
+        relativePath: relPathNormalized,
+        content,
+        origin: fullPath,
+        executable: Boolean(fileStat.mode & 0o111) || hasLostExecutableBit(realFullPath),
+      });
     } catch {
       // Skip files that can't be read (permissions, I/O errors)
       logger.verbose(`Skipping unreadable resource: ${relPath}`);
