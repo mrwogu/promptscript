@@ -968,8 +968,9 @@ executable bit.
 `unsupported` entries do not count, because a compile does not clear them. The text output then lists
 each file as `kind: path`. For `user-owned` files the command also says on stderr that `prs compile`
 keeps them and names `--force`, also with `--format json`. The JSON document is the same as without
-`--check`, only the exit code differs. `prs diff --check` does not name a stale file which you edited
-and compile keeps, `prs compile --check` does.
+`--check`, only the exit code differs. A stale file which you edited and compile keeps is not a change
+of a compile, so it is not in the report. The command names it as `stale, edited: path` on stderr and
+exits 1, as `prs compile --check` does. Delete the file or move it to another place.
 
 `prs diff` and `prs compile` share one comparison rule: with `output.markers: timestamp` only
 the time in the header marker is ignored, and skill resource files and the `static` and `none`
