@@ -2,7 +2,6 @@ import { useEffect, useRef } from 'react';
 import type { KnownTarget } from '@promptscript/core';
 import { DEFAULT_CONFIG, DEFAULT_FORMATTER, usePlaygroundStore, type FileState } from '../store';
 import { useFocusTrap } from '../hooks/useFocusTrap';
-import { openForeignFiles } from '../utils/foreign-files';
 import refundOrg from '../examples/support-refund-reply/org.prs?raw';
 import refundProject from '../examples/support-refund-reply/project.prs?raw';
 
@@ -1988,7 +1987,12 @@ export function applyExample(example: Example): void {
   for (const target of example.targets ?? []) setTargetEnabled(target, true);
 }
 
-export function ExampleGallery() {
+interface ExampleGalleryProps {
+  /** False when the user keeps the files of the editor */
+  readonly onPick: (example: Example) => boolean;
+}
+
+export function ExampleGallery({ onPick }: ExampleGalleryProps) {
   const setShowExamples = usePlaygroundStore((s) => s.setShowExamples);
   const modalRef = useRef<HTMLDivElement>(null);
 
@@ -2003,7 +2007,7 @@ export function ExampleGallery() {
   }, [setShowExamples]);
 
   const loadExample = (example: Example) => {
-    if (!openForeignFiles(() => applyExample(example))) return;
+    if (!onPick(example)) return;
     setShowExamples(false);
   };
 

@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { App } from '../App';
-import { ExampleGallery } from '../components/ExampleGallery';
+import { applyExample, ExampleGallery } from '../components/ExampleGallery';
+import { openForeignFiles } from '../utils/foreign-files';
 import { discardKept, useKeptStore } from '../utils/unsaved-copy';
 import { usePlaygroundStore } from '../store';
 
@@ -29,6 +30,8 @@ vi.mock('../hooks/useUrlState', () => ({
     serverParam: null,
     clearServerParam: vi.fn(),
     openWithoutServer: vi.fn(),
+    openExample: vi.fn(),
+    switchProject: vi.fn(),
   }),
   useShare: () => share,
 }));
@@ -151,7 +154,11 @@ describe('keyboard shortcuts', () => {
 
     it('asks before an example', () => {
       const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
-      render(<ExampleGallery />);
+      render(
+        <ExampleGallery
+          onPick={(picked) => openForeignFiles(picked.files, () => applyExample(picked))}
+        />
+      );
       const example = screen.getAllByRole('button').find((b) => b.textContent!.length > 20)!;
 
       fireEvent.click(example);
