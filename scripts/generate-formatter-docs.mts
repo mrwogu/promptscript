@@ -117,8 +117,12 @@ function buildFormatterRegistry(): FormatterInfo[] {
     const name = definition.name;
     const skillBasePath = definition.skillPath.basePath;
     const outputRoot = definition.outputPath.split('/')[0];
+    const skillRoot = skillBasePath?.split('/')[0];
     // Placeholder fallback for AGENTS.md-only targets; retained for latent generic docs paths.
-    const dotDir = outputRoot.startsWith('.') ? outputRoot : `.${name}`;
+    const dotDir =
+      [outputRoot, skillRoot].find(
+        (root) => root?.startsWith('.') && root !== '.agents' && root !== '.claude'
+      ) ?? `.${name}`;
     const hookMetadata = getHookMetadata(definition.name);
 
     return {
@@ -577,6 +581,20 @@ function generatePromptTargetPage(f: FormatterInfo): string {
   ].join('\n');
 }
 
+/** Text a target page adds below its output files. */
+const MAIN_FILE_NOTES: Record<string, string> = {
+  openclaw: [
+    'OpenClaw reads `AGENTS.md` of its agent workspace, by default `~/.openclaw/workspace`.',
+    'So the file of a project counts when the project is the workspace.',
+  ].join('\n'),
+  neovate: 'Neovate also reads `CLAUDE.md`. With the `claude` target it gets the text twice.',
+  kode: 'Kode also reads `CLAUDE.md`. With the `claude` target it gets the text twice.',
+  openhands: [
+    'OpenHands also reads `CLAUDE.md`. With the `claude` target it gets the text twice.',
+    'A `CLAUDE.md` which is a link to `AGENTS.md` is read once.',
+  ].join('\n'),
+};
+
 /** Text a target page adds below its MCP and hooks table. */
 const INTEGRATION_NOTES: Record<string, string> = {
   codex: [
@@ -686,7 +704,7 @@ function generateTargetPage(f: FormatterInfo): string {
     '',
     '## Output Files',
     '',
-    generateOutputFiles(f),
+    [generateOutputFiles(f), MAIN_FILE_NOTES[f.name]].filter(Boolean).join('\n\n'),
     '',
     '## Output Versions',
     '',

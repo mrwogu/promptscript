@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { ConnectionStatus } from '../hooks/useServerConnection';
+import { isLocalServer } from '../utils/server-address';
 
 interface ConnectionBarProps {
   status: ConnectionStatus;
@@ -94,11 +95,17 @@ export function ConnectionBar({
     );
   }
 
+  const isOther = serverHost !== null && !isLocalServer(serverHost);
+  const label =
+    isOther && status === 'connected' ? 'Connected to another computer' : STATUS_LABELS[status];
+
   return (
     <div className="flex items-center gap-2 px-4 py-1.5 bg-ps-bg border-b border-ps-border text-sm">
       <div className={`w-2 h-2 rounded-full ${STATUS_COLORS[status]}`} />
-      <span className="text-gray-300">{STATUS_LABELS[status]}</span>
-      {serverHost && <span className="text-gray-500 text-xs">{serverHost}</span>}
+      <span className="text-gray-300">{label}</span>
+      {serverHost && (
+        <span className={isOther ? 'text-yellow-400' : 'text-gray-500 text-xs'}>{serverHost}</span>
+      )}
       {status === 'connected' && (
         <button
           onClick={onDisconnect}

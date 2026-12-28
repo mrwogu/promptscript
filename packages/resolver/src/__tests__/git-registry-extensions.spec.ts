@@ -5,6 +5,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { existsSync, promises as fs } from 'node:fs';
 import { join } from 'node:path';
+import { inspect } from 'node:util';
 import { tmpdir } from 'node:os';
 import {
   GitRegistry,
@@ -192,7 +193,10 @@ describe('GitRegistry — extended methods', () => {
       // Act / Assert
       await expect(
         registry.cloneAtTag('https://github.com/org/repo.git', 'v9.9.9', join(testCacheDir, 't'))
-      ).rejects.toThrow(GitRefNotFoundError);
+      ).rejects.toMatchObject({
+        name: 'GitRefNotFoundError',
+        cause: { message: 'Could not find remote branch v9.9.9' },
+      });
     });
 
     it('throws GitCloneError on generic clone failure', async () => {
@@ -433,6 +437,7 @@ describe('GitRegistry — extended methods', () => {
         config: [
           'core.autocrlf=false',
           'core.eol=lf',
+          'core.longpaths=true',
           'clone.defaultRemoteName=origin',
           `core.hooksPath=${NULL_DEVICE}`,
           'core.fsmonitor=false',
@@ -459,6 +464,7 @@ describe('GitRegistry — extended methods', () => {
         config: [
           'core.autocrlf=false',
           'core.eol=lf',
+          'core.longpaths=true',
           'clone.defaultRemoteName=origin',
           `core.hooksPath=${NULL_DEVICE}`,
           'core.fsmonitor=false',
@@ -484,6 +490,7 @@ describe('GitRegistry — extended methods', () => {
         config: [
           'core.autocrlf=false',
           'core.eol=lf',
+          'core.longpaths=true',
           'clone.defaultRemoteName=origin',
           `core.hooksPath=${NULL_DEVICE}`,
           'core.fsmonitor=false',
@@ -769,7 +776,10 @@ describe('GitRegistry — extended methods', () => {
           join(testCacheDir, 'sparse-t'),
           'src/'
         )
-      ).rejects.toThrow(GitRefNotFoundError);
+      ).rejects.toMatchObject({
+        name: 'GitRefNotFoundError',
+        cause: { message: "couldn't find remote ref v9.9.9" },
+      });
     });
 
     it('throws GitCloneError on generic failure', async () => {
@@ -807,6 +817,26 @@ describe('GitRegistry — extended methods', () => {
   // -------------------------------------------------------------------------
   // fallbackUrl — cloneAtTag
   // -------------------------------------------------------------------------
+
+  describe('the cause of a clone error', () => {
+    it('has the message and the code of the Git error', async () => {
+      const gitError = Object.assign(new Error('fatal: early EOF'), {
+        code: 'EPIPE',
+        task: { method: 'clone' },
+      });
+      mockGit.clone.mockRejectedValue(gitError);
+
+      const error: unknown = await registry
+        .cloneAtTag('https://github.com/org/repo.git', 'v1.0.0', join(testCacheDir, 'cause'))
+        .catch((thrown: unknown) => thrown);
+
+      expect(error).toMatchObject({
+        code: 'PS2004',
+        cause: { message: 'fatal: early EOF', code: 'EPIPE' },
+      });
+      expect(Object.keys((error as Error).cause as Error)).toEqual(['code']);
+    });
+  });
 
   describe('cloneAtTag() — fallbackUrl', () => {
     /** Assert a two-step clone failure: primary fails, fallback fails too. */
@@ -847,6 +877,16 @@ describe('GitRegistry — extended methods', () => {
         expect.any(String),
         ['--depth=1', '--branch=v1.0.0', '--single-branch']
       );
+    });
+
+    it('retries with fallback URL when there is no repository, which is no auth error', async () => {
+      const noRepository =
+        "fatal: '/srv/repo' does not appear to be a git repository\n" +
+        'fatal: Could not read from remote repository.';
+
+      await expectFallbackFailure(noRepository, noRepository, 'Failed to clone git@github.com');
+
+      expect(mockGit.clone).toHaveBeenCalledTimes(2);
     });
 
     it('retries with fallback URL on auth error', async () => {
@@ -994,6 +1034,39 @@ describe('GitRegistry — extended methods', () => {
       // Assert
       expect(mockGit.clone).toHaveBeenCalledTimes(2);
     });
+
+    it.each(['cloneAtTag', 'cloneSparse'] as const)(
+      'throws GitRefNotFoundError with its cause when the fallback has no such ref: %s',
+      async (method) => {
+        const primary = 'https://github.com/org/repo.git';
+        const fallback = 'https://bot:dummy-secret@b.example/org/repo.git';
+        const target = join(testCacheDir, method);
+        const missing = Object.assign(
+          new Error(`fatal: couldn't find remote ref v9 at ${fallback}`),
+          { code: 'EGIT', task: { commands: [fallback] } }
+        );
+        mockGit.clone
+          .mockRejectedValueOnce(new Error('Authentication failed'))
+          .mockRejectedValueOnce(missing);
+
+        const attempt =
+          method === 'cloneAtTag'
+            ? registry.cloneAtTag(primary, 'v9', target, fallback)
+            : registry.cloneSparse(primary, 'v9', target, 'src', fallback);
+        const error = (await attempt.catch((thrown: unknown) => thrown)) as GitRefNotFoundError;
+
+        expect(error).toMatchObject({
+          name: 'GitRefNotFoundError',
+          code: 'PS2006',
+          url: 'https://b.example/org/repo.git',
+          cause: {
+            message: "fatal: couldn't find remote ref v9 at https://b.example/org/repo.git",
+            code: 'EGIT',
+          },
+        });
+        expect(inspect(error, { depth: null })).not.toContain('dummy-secret');
+      }
+    );
 
     it('throws combined GitAuthError when both sparse URLs fail with auth', async () => {
       // Arrange

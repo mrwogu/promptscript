@@ -392,6 +392,11 @@ export interface BlockShapeContract {
 }
 
 // @internal
+export function blocksWithInlineUses(blocks: readonly Block[]): (Block & {
+    content: SkillsContent;
+})[];
+
+// @internal
 export function blockTextParts(input: Block): readonly TextPart[];
 
 // @public
@@ -599,7 +604,7 @@ export type ComposableBlock = 'identity' | 'context' | 'knowledge' | 'standards'
 export function composeBlockBodies(baseBody: BlockBody | undefined, incomingBody: BlockBody | undefined, baseContent: BlockContent, incomingContent: BlockContent, mergedContent: BlockContent, blockName?: string): BlockBody;
 
 // @internal
-export function composedBody(block: Block, content: ObjectContent, phases: readonly Pick<ResolvedPhase, 'listPlaces'>[], skillNames: ReadonlySet<string> | undefined): BlockBody;
+export function composedBody(block: Block, content: ObjectContent | MixedContent, phases: readonly Pick<ResolvedPhase, 'listPlaces'>[], skillNames: ReadonlySet<string> | undefined): BlockBody;
 
 // @internal
 export function composedLocation(own: SourceLocation, skillParts: readonly TextPart[], phases: readonly PlacedSkillPhase[]): SourceLocation;
@@ -621,7 +626,7 @@ export interface ComposedPhase {
 export function composeSkill(skill: Record<string, Value>, phases: readonly ResolvedPhase[], currentFile: string, input: SkillPlace): Record<string, Value>;
 
 // @internal
-export function composeSkills(block: Block, content: ObjectContent, skillNames: ReadonlySet<string> | undefined, compose: (skill: Record<string, Value>, place: SkillPlace) => Record<string, Value>): ObjectContent;
+export function composeSkills<T extends ObjectContent | MixedContent>(block: Block, content: T, skillNames: ReadonlySet<string> | undefined, compose: (skill: Record<string, Value>, place: SkillPlace) => Record<string, Value>): T;
 
 // @internal
 export function consumeInlineUses(ast: Program): Program;
@@ -742,6 +747,18 @@ export interface DefaultFeatureProfile {
 
 // @public
 export type DefaultOutputPathMap = Readonly<Record<KnownTarget, string>> & Readonly<Record<string, string>>;
+
+// @public
+export function describeOutputCollision(collision: OutputPlanCollision): {
+    message: string;
+    suggestion: string;
+};
+
+// @public
+export function describeOverlongOutputs(input: Pick<OutputPlan, 'files' | 'readLimits'>): {
+    message: string;
+    suggestion: string;
+}[];
 
 // @public
 export function describeYamlError(error: unknown, place?: string): string;
@@ -1402,6 +1419,12 @@ export class FileNotFoundError extends ResolveError {
 }
 
 // @internal
+export function filterImportedSkills(program: Program, filter: {
+    includes?: readonly string[];
+    excludes?: readonly string[];
+}): Program;
+
+// @internal
 export function findAgentConflicts(target: Program, source: Program, sourceImportPath: string, importLocation?: SourceLocation): AgentConflict[];
 
 // @internal
@@ -1424,6 +1447,21 @@ export function findSealedFileErrors(name: string, skill: Record<string, Value>,
 
 // @internal
 export function findSealedMergeErrors(before: readonly Block[], after: readonly Block[], local: readonly Block[] | SkillsSource): ResolveError[];
+
+// @internal
+export function findSkills<T extends {
+    readonly name: string;
+    readonly content: {
+        readonly type: string;
+    };
+}>(program: {
+    readonly blocks: readonly T[];
+}): {
+    block: T;
+    content: Extract<T['content'], {
+        readonly type: 'ObjectContent' | 'MixedContent';
+    }>;
+} | undefined;
 
 // @internal
 export function findTextPart(parts: readonly TextPart[], value: string, index: number): {
@@ -3071,6 +3109,9 @@ export function isKnownSyntaxVersion(version: string): boolean;
 // @public
 export function isKnownTarget(name: string): name is KnownTarget;
 
+// @public
+export function isMainFileCollision(collision: OutputPlanCollision): boolean;
+
 // @internal
 export function isMarkedTomlPath(path: string): boolean;
 
@@ -3696,10 +3737,12 @@ export interface OutputArtifact {
     content: string;
     managedOutputDirectories?: string[];
     managedOutputFiles?: string[];
+    maxBytes?: number;
     merge?: StructuredMergePlan;
     mode?: number;
     omit?: boolean;
     path: string;
+    rank?: SharedFileRank;
     retiredOutputFiles?: RetiredOutputFile[];
 }
 
@@ -3729,6 +3772,7 @@ export interface OutputPlan {
     omittedManagedDirectories?: OmittedManagedDirectory[];
     outputs: Map<string, OutputPlanFile>;
     owners: Map<string, string>;
+    readLimits?: OutputReadLimit[];
     resources: OutputPlanFile[];
 }
 
@@ -3739,24 +3783,27 @@ export type OutputPlanArtifactRole = 'primary' | 'resource' | 'injected';
 export interface OutputPlanCandidate {
     output: OutputArtifact;
     owner: string;
+    rank?: SharedFileRank;
     role?: OutputPlanArtifactRole;
 }
 
 // @public
 export interface OutputPlanCollision {
     existingOwner: string;
+    existingRole: OutputPlanArtifactRole;
     identical: boolean;
     incomingOwner: string;
     incomingRole: OutputPlanArtifactRole;
     path: string;
     resolution: OutputPlanCollisionResolution;
+    usedOwner?: string;
 }
 
 // @public
 export type OutputPlanCollisionResolution = 'preserve-existing' | 'replace-existing' | 'merge-identical';
 
 // @public
-export interface OutputPlanFile extends Omit<OutputArtifact, 'additionalFiles'> {
+export interface OutputPlanFile extends Omit<OutputArtifact, 'additionalFiles' | 'rank' | 'maxBytes'> {
     originalPath: string;
     owner: string;
     path: string;
@@ -3774,6 +3821,13 @@ export interface OutputPlanManagedPaths {
 export class OutputPlanPathError extends PSError {
     constructor(path: string);
     readonly path: string;
+}
+
+// @public
+export interface OutputReadLimit {
+    maxBytes: number;
+    path: string;
+    target: string;
 }
 
 // @public
@@ -4819,6 +4873,9 @@ export type Severity = 'error' | 'warning' | 'info';
 // @internal
 export function sha256Hex(text: string): string;
 
+// @public
+export type SharedFileRank = 1 | 2 | 3 | 4;
+
 // @internal
 export const SKILL_REPLACE_PROPERTY_NAMES: readonly ["content", "description", "trigger", "userInvocable", "allowedTools", "disableModelInvocation", "context", "agent", "license"];
 
@@ -4931,6 +4988,9 @@ export function skillReferenceFiles(skill: Readonly<Record<string, Value>>, bloc
 export function skillReferenceSources(skill: object, blockFile: string, reference?: string): string[];
 
 // @internal
+export type SkillsContent = ObjectContent | MixedContent;
+
+// @internal
 export interface SkillSeal {
     // (undocumented)
     readonly file: string;
@@ -4951,6 +5011,9 @@ export interface SkillsSource {
 
 // @internal
 export function skillsWithoutPhases(input: AddedPhases, before: readonly Block[], after: readonly Block[]): ReadonlySet<string>;
+
+// @internal
+export function skillTools(value: Value | undefined): string[] | undefined;
 
 // @public
 export interface SourceAttribution {
@@ -5524,6 +5587,7 @@ export interface ValidateErrorV1 {
     code?: string;
     location?: ValidateLocationV1;
     message: string;
+    suggestion?: string;
 }
 
 // @public
@@ -5696,6 +5760,9 @@ export function withoutSeals(ast: Program): Program;
 
 // @internal
 export function withUniqueEntries(ext: ExtendBlock): ExtendBlock;
+
+// @public
+export function wrapResolveError(error: unknown, message: string, location?: SourceLocation): ResolveError;
 
 // @public
 export const XML_CONVENTION: OutputConvention;

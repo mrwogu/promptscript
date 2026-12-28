@@ -320,11 +320,13 @@ describe('GrokFormatter', () => {
   });
 
   describe('Claude delegation byte-for-byte', () => {
-    it('simple version AGENTS.md content should match Claude simple content', () => {
+    it('simple version AGENTS.md content should match Claude simple content below the title', () => {
       const ast = createTestProgram();
       const grokResult = formatter.format(ast, { version: 'simple' });
       const claudeResult = claudeFormatter.format(ast, { version: 'simple' });
-      expect(grokResult.content).toBe(claudeResult.content);
+      expect(grokResult.content).toBe(
+        claudeResult.content.replace(/^# CLAUDE\.md\n/, '# AGENTS.md\n')
+      );
     });
 
     it('multifile delegated files should match Claude multifile output', () => {

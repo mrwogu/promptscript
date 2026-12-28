@@ -8,6 +8,7 @@ const REASONS: Record<ChangeFailure, (detail: string) => string> = {
   refused: (detail) => `The server refused the file: ${detail}.`,
   missing: () => 'The file is not on the disk.',
   changed: () => 'The file changed on the disk.',
+  exists: () => 'A file of this name is on the disk already.',
   failed: (detail) => `The request failed: ${detail}.`,
 };
 

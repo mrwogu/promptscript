@@ -1,5 +1,5 @@
 ---
-# promptscript-generated: 2026-12-26T06:53:18.236Z | source: .promptscript/project.prs | target: factory
+# promptscript-generated: 2026-12-27T23:56:20.105Z | source: .promptscript/project.prs | target: factory
 name: promptscript
 description: >-
   PromptScript language expert for reading, writing, modifying, and
@@ -14,6 +14,7 @@ description: >-
   Antigravity, Factory AI, and AGENTS.md-based platforms, or about the
   bundle and prompt-text targets for application prompts.
 user-invocable: true
+allowed-tools: ['Read', 'Write', 'Glob', 'Grep', 'Bash']
 ---
 
 # PromptScript Language Guide
@@ -263,6 +264,13 @@ Allowed file types: `.md`, `.json`, `.yaml`, `.yml`, `.txt`, `.csv`. Paths are r
 to the `.prs` file which lists them, also for an `@extend` and a phase. Formatters emit referenced
 files alongside SKILL.md in the output directory, at the same path. A missing file is an error, and
 so are two different files with the same path in one skill.
+
+### Skills with a SKILL.md
+
+A field of a skill in a `.prs` file always wins over the frontmatter of its SKILL.md, also through
+`@extend`, `@override` and inheritance: `allowedTools` over `allowed-tools`, `userInvocable` over
+`user-invocable`, and so on. The value replaces the whole one of SKILL.md, and the compiler warns when
+the two differ. A field which SKILL.md does not have is added.
 
 ### Parameterized Skills
 
@@ -1293,8 +1301,8 @@ writes when no candidates are detected.
 | Cursor      | .cursor/rules/project.mdc       | .agents/skills/\*/SKILL.md                         |
 | Antigravity | .agent/rules/project.md         | -                                                  |
 | Factory     | AGENTS.md                       | .factory/skills/\*/SKILL.md, .factory/droids/\*.md |
-| OpenCode    | OPENCODE.md                     | .opencode/skills/\*/SKILL.md                       |
-| Gemini      | GEMINI.md                       | .agents/skills/\*/skill.md                         |
+| OpenCode    | AGENTS.md                       | .opencode/skills/\*/SKILL.md                       |
+| Gemini      | GEMINI.md                       | .gemini/skills/\*/SKILL.md                         |
 | Windsurf    | .windsurf/rules/project.md      | .windsurf/skills/\*/SKILL.md                       |
 | Cline       | .clinerules                     | -                                                  |
 | Roo Code    | .roorules                       | -                                                  |
@@ -1323,9 +1331,12 @@ fetches `$schema`. `prompt-text` is a preview, not an approved artifact. See
 `docs/guides/application-prompts.md`.
 
 Targets that share an output path (for example Factory, Codex, and every AGENTS.md target) are
-reconciled in one output plan before anything is written. Identical content merges silently;
-differing content reports `PS4001`, where a formatter output replaces an earlier one and a
-resource or the auto-injected PromptScript skill keeps the file already planned. Paths are compared
+reconciled in one output plan before anything is written. Identical content merges silently, and most
+AGENTS.md targets write the same file while no option such as `convention` changes one. Differing
+content reports `PS4001`: `factory` and `grok` win over the shared file in any order, between equal
+ones the last target wins, and a resource or the auto-injected PromptScript skill keeps the file
+already planned. Set `output` of one target to keep both files, but not of `grok`: it always writes
+`AGENTS.md`, so move the other one. `--strict` fails when two main files differ. Paths are compared
 case-insensitively and NFC-normalized on every platform.
 
 ### Formatter Documentation

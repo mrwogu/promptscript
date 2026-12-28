@@ -1,5 +1,5 @@
 import type { ToolHookConfig } from './types.js';
-import { isPromptScriptHookCommand } from './claude.js';
+import { isPromptScriptHookCommand, runsPromptScriptHook } from './claude.js';
 
 function getHooksSection(existing: Record<string, unknown>): Record<string, unknown> {
   const hooks = existing['hooks'];
@@ -65,7 +65,7 @@ export const cursorConfig: ToolHookConfig = {
     const beforeFileEdit = getHookArray(hooksSection, 'beforeFileEdit');
     const afterFileEdit = getHookArray(hooksSection, 'afterFileEdit');
 
-    const newBeforeFileEdit = beforeFileEdit.some(isPrsCursorHookEntry)
+    const newBeforeFileEdit = beforeFileEdit.some(runsPromptScriptHook)
       ? beforeFileEdit
       : [
           ...beforeFileEdit,
@@ -75,7 +75,7 @@ export const cursorConfig: ToolHookConfig = {
           },
         ];
 
-    const newAfterFileEdit = afterFileEdit.some(isPrsCursorHookEntry)
+    const newAfterFileEdit = afterFileEdit.some(runsPromptScriptHook)
       ? afterFileEdit
       : [
           ...afterFileEdit,

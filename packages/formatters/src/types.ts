@@ -8,6 +8,7 @@ import type {
   PromptComposition,
   ProvenanceTrace,
   SourceLocation,
+  SharedFileRank,
 } from '@promptscript/core';
 
 export interface FormatterWarning {
@@ -99,6 +100,11 @@ export interface Formatter {
   readonly description: string;
   /** Default convention for this formatter */
   readonly defaultConvention: string;
+  /**
+   * Which file wins when targets with different content share one path: 1 for the whole
+   * content in an own layout, 2 for the usual file, 3 for a part of the content. Default 2.
+   */
+  readonly sharedFileRank?: SharedFileRank;
   /** Transform AST to target format */
   format(ast: Program, options?: FormatOptions): FormatterOutput;
   /**

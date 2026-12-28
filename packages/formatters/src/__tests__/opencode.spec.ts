@@ -25,8 +25,8 @@ describe('OpenCodeFormatter', () => {
 
   it('should have correct name, outputPath and description', () => {
     expect(formatter.name).toBe('opencode');
-    expect(formatter.outputPath).toBe('OPENCODE.md');
-    expect(formatter.description).toBe('OpenCode instructions (Markdown)');
+    expect(formatter.outputPath).toBe('AGENTS.md');
+    expect(formatter.description).toBe('OpenCode instructions (AGENTS.md)');
   });
 
   it('should have markdown as default convention', () => {
@@ -45,7 +45,7 @@ describe('OpenCodeFormatter', () => {
     it('should have correct version metadata', () => {
       const versions = OpenCodeFormatter.getSupportedVersions();
       expect(versions.simple.name).toBe('simple');
-      expect(versions.simple.description).toBe('Single OPENCODE.md file');
+      expect(versions.simple.description).toBe('Single AGENTS.md file');
       expect(versions.multifile.name).toBe('multifile');
       expect(versions.multifile.description).toContain('.opencode/plugins/promptscript.ts');
       expect(versions.full.name).toBe('full');
@@ -54,12 +54,12 @@ describe('OpenCodeFormatter', () => {
   });
 
   describe('format', () => {
-    it('should always start with OPENCODE.md header', () => {
+    it('writes AGENTS.md without a title', () => {
       const ast = createMinimalProgram();
       const result = formatter.format(ast);
 
-      expect(result.path).toBe('OPENCODE.md');
-      expect(result.content).toContain('# OPENCODE.md');
+      expect(result.path).toBe('AGENTS.md');
+      expect(result.content).not.toContain('# AGENTS.md');
     });
 
     it('should include project section from identity block', () => {
@@ -213,8 +213,8 @@ describe('OpenCodeFormatter', () => {
       const ast = createMinimalProgram();
       const result = formatter.format(ast);
 
-      expect(result.path).toBe('OPENCODE.md');
-      expect(result.content).toContain('# OPENCODE.md');
+      expect(result.path).toBe('AGENTS.md');
+      expect(result.content).not.toContain('# AGENTS.md');
       expect(result.additionalFiles).toBeUndefined();
     });
 

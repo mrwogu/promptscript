@@ -268,5 +268,16 @@ export function useUrlState() {
     setServerParam(null);
   }, []);
 
-  return { handleShare, serverParam, clearServerParam };
+  /** Open the page as if the link had no server. */
+  const openWithoutServer = useCallback(() => {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('server');
+    window.history.replaceState(null, '', url.toString());
+    setServerParam(null);
+    loadFromUrl();
+    loadedRef.current = snapshot();
+    addressRef.current = window.location.href;
+  }, []);
+
+  return { handleShare, serverParam, clearServerParam, openWithoutServer };
 }
