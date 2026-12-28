@@ -36,8 +36,8 @@ const OTHER = 'prs-playground-other';
 
 /** What the browser refused to store is only in this page. */
 const unstored = new Map<string, string>();
-/** What this page has stored last. Anything else in the browser is from another tab. */
-const written = new Map<string, string>();
+/** What this page found at its start or has stored last. Anything else is from another tab. */
+const written = new Map([OWN, OTHER].map((key) => [key, inBrowser(key)]));
 
 /** What the browser itself has, `null` also when it cannot be read. */
 function inBrowser(key: string): string | null {

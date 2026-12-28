@@ -206,8 +206,11 @@ async function walk(seed: number, start = '/'): Promise<void> {
   const releaseReplaced = (): void => {
     const target = written();
     if (!target) return;
-    const copy = places()[target];
-    for (const word of replaced) if (copy.includes(word)) typed.delete(word);
+    const now = places();
+    for (const word of replaced) {
+      // A width which the editor holds again is live, not replaced
+      if (now[target].includes(word) && !now.editor.includes(word)) typed.delete(word);
+    }
   };
 
   const actions: Record<string, () => Promise<unknown>> = {

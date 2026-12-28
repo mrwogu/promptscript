@@ -273,6 +273,8 @@ describe('the project of the user', () => {
     ['prs-playground-own', 'Delete your project', 'before'],
     ['prs-playground-other', 'Delete it', 'after'],
     ['prs-playground-other', 'Delete it', 'before'],
+    ['prs-playground-own', 'Delete your project', 'shown before'],
+    ['prs-playground-other', 'Delete it', 'shown before'],
   ])('keeps of %s what another tab stored (%s) %s the refused write', async (key, button, when) => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const page = await tab();
@@ -285,7 +287,9 @@ describe('the project of the user', () => {
     if (key.endsWith('own')) await page.click(BACK);
     const { spy, setItem } = refuse(key);
     const tabB = (): void => setItem.call(localStorage, key, asTabB('typed in tab B'));
-    if (when === 'before') tabB();
+    if (when !== 'after') tabB();
+    // The bar has seen it, the page has still not stored it
+    if (when === 'shown before') act(() => void window.dispatchEvent(new StorageEvent('storage')));
     await page.type('refused here');
     if (when === 'after') tabB();
     if (key.endsWith('own')) await page.pick('Minimal Setup');
@@ -311,6 +315,29 @@ describe('the project of the user', () => {
     spy.mockRestore();
 
     expect(localStorage.getItem('prs-playground-own')).toBeNull();
+  });
+
+  it.each([
+    ['prs-playground-own', 'Delete your project'],
+    ['prs-playground-other', 'Delete it'],
+  ])('removes %s from before a reload, when the next write is refused', async (key, button) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let page = await tab();
+    await page.type('mine');
+    if (key.endsWith('other')) await page.pick('Hello World');
+    if (key.endsWith('other')) await page.type('edited example');
+    page = await page.reload();
+    const { spy } = refuse(key);
+    await page.type('refused here');
+    if (key.endsWith('own')) await page.pick('Hello World');
+    else await page.click(BACK);
+
+    await page.click(button);
+    await page.click(YES);
+    spy.mockRestore();
+
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(page.ui.queryByRole('button', { name: button })).not.toBeInTheDocument();
   });
 
   it('keeps the example of another tab when this one could not store its own', async () => {
