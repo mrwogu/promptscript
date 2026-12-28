@@ -686,6 +686,7 @@ describe('sealed when a skill is merged by name', () => {
     const { messages } = await resolveProject({
       'base.prs': meta('1.7.0') + skill(`description: "d" content: "c" sealed: ${sealed}`),
       'project.prs': `${meta('1.7.0')}@use ./base\n${skill(local)}`,
+      'r.md': 'r',
     });
 
     expect(messages).toEqual(expected);
@@ -732,6 +733,8 @@ describe('sealed when a skill is merged by name', () => {
       ['1.7.0', `@use ./base\n${same}`],
       ['1.2.0', '@inherit ./base\n@extend skills {\n  @use ./phase\n}\n'],
       ['1.7.0', '@inherit ./base\n@extend skills {\n  @use ./phase\n}\n'],
+      ['1.2.0', '@inherit ./base\n@extend skills.s {\n  @use ./phase\n}\n'],
+      ['1.7.0', '@inherit ./base\n@extend skills.s {\n  @use ./phase\n}\n'],
       [
         '1.7.0',
         `@use ./base\n@override skills {\n${SEALED_SKILL.slice(9, -2)}\n  @use ./phase\n}\n`,

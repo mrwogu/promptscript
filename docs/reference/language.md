@@ -1114,7 +1114,7 @@ Define reusable skills that AI assistants can invoke:
 | `context`                | string   | Claude                        | Context mode: `"fork"` or `"inherit"`                              |
 | `agent`                  | string   | Claude                        | Agent type: `"general-purpose"`, etc.                              |
 | `model`                  | string   | Claude, Grok                  | Model to use while the skill is active                             |
-| `allowedTools`           | string[] | Claude, Factory               | Tools the skill can use                                            |
+| `allowedTools`           | string[] | Claude, Factory               | Tools the skill can use, also as one text                          |
 
 Skills are output differently based on the formatter:
 
@@ -1284,7 +1284,9 @@ depends on the agent file:
 | Factory | Leaves the server out with `PS4003`                                                                       |
 
 Codex agent files keep the server tables for older versions. An inline server of
-a Codex agent is also reported with `PS4003`.
+a Codex agent is also reported with `PS4003`. The files have `command` and `args`
+for a `command` list, and `http_headers`, `env_http_headers` or
+`bearer_token_env_var` for `headers`.
 
 `enabledTools`, `enabled_tools` and `tools` can all be written, also in
 `@mcpServers`. Only a tool which every list has stays, and

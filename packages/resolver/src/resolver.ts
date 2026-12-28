@@ -29,6 +29,7 @@ import {
   hasPendingComposition,
   createPhaseComposer,
   inlineUseSkillNames,
+  splitSkillExtension,
   deepClone,
   AgentConflictError,
   ensureAgentProvenance,
@@ -63,6 +64,7 @@ import {
   isContentNode,
   resolveGuardRequires,
   splitImportVersion,
+  wrapResolveError,
 } from '@promptscript/core';
 import { missingReferenceFolders } from './reference-checkout.js';
 import {
@@ -93,6 +95,7 @@ import {
   skillNameFromPath,
   type NativeSkillOptions,
 } from './skills.js';
+import { withReferencedFiles } from './referenced-files.js';
 import { collectSkillResources, toSkillResourceValues } from './skill-resources.js';
 import { detectContentType } from './content-detector.js';
 import { fileLoc, makeBlock, makeObjectContent, makeTextContent } from './ast-factory.js';
@@ -119,6 +122,7 @@ import {
 } from './registry-cache.js';
 import {
   assertCheckoutLock,
+  CheckoutTakenOverError,
   hasLostCheckout,
   waitForCheckout,
   withCheckoutLock,
@@ -375,7 +379,7 @@ interface CompositionRun {
   errors: ResolveError[];
   context: ResolutionContext;
   provenanceEvents: ProvenanceEvent[];
-  compositionContext?: CompositionResolutionContext;
+  compositionContext?: Pick<CompositionOptions, 'resolutionStack' | 'depth' | 'skillNames'>;
 }
 
 function isCompositionBlock(block: Program['blocks'][number]): block is CompositionBlock {
@@ -387,11 +391,13 @@ function isCompositionBlock(block: Program['blocks'][number]): block is Composit
 
 /** The skills with phases, each with its `__composedFrom`. */
 function composedSkills(ast: Program): [string, Value[]][] {
-  const skills = ast.blocks.find(isCompositionBlock)?.content.properties ?? {};
-  return Object.entries(skills).flatMap(([name, skill]): [string, Value[]][] => {
-    const composed = isValueRecord(skill) ? skill['__composedFrom'] : undefined;
-    return Array.isArray(composed) ? [[name, composed]] : [];
-  });
+  return ast.blocks
+    .filter(isCompositionBlock)
+    .flatMap(({ content }) => Object.entries(content.properties))
+    .flatMap(([name, skill]): [string, Value[]][] => {
+      const composed = isValueRecord(skill) ? skill['__composedFrom'] : undefined;
+      return Array.isArray(composed) ? [[name, composed]] : [];
+    });
 }
 
 function addParsedSkillMetadata(
@@ -656,10 +662,17 @@ function deferral(
   isEntry: boolean,
   composition: CompositionResolutionContext | undefined,
   errors: readonly ResolveError[]
-): { deferParams: boolean; deferTemplates: boolean; composed: boolean } {
+): Required<
+  Pick<NativeSkillOptions, 'deferParams' | 'deferTemplates' | 'deferWarnings' | 'composed'>
+> {
   const failed = errors.length > 0;
   const later = failed || !isEntry;
-  return { deferParams: later, deferTemplates: later, composed: !failed && Boolean(composition) };
+  return {
+    deferParams: later,
+    deferTemplates: later,
+    deferWarnings: !isEntry && composition === undefined,
+    composed: !failed && Boolean(composition),
+  };
 }
 
 const MAX_GIT_LOCK_PAUSE_MS = 1000;
@@ -1048,7 +1061,9 @@ export class Resolver {
           seenChange = lastChange();
           deadline = Date.now() + wait;
         }
-        if (!isLockedByOther(cachePath, error)) throw error;
+        // The command which has taken over can keep the checkout locked for Git too
+        const reason = error instanceof CheckoutTakenOverError ? error.cause : error;
+        if (!isLockedByOther(cachePath, reason)) throw error;
         if (this.abandonedLocks.has(cachePath) || Date.now() > deadline) {
           this.abandonedLocks.add(cachePath);
           throw describeGitLock(cachePath, error);
@@ -1088,13 +1103,7 @@ export class Resolver {
     entryPath: string,
     compositionContext?: CompositionResolutionContext
   ): Promise<ResolvedAST> {
-    const resolved = await this.resolveWithContext(
-      entryPath,
-      createResolutionContext(),
-      compositionContext
-    );
-    if (resolved.canonicalAst) await this.checkOutReferences(resolved.canonicalAst.blocks);
-    return resolved;
+    return this.resolveWithContext(entryPath, createResolutionContext(), compositionContext);
   }
 
   /** The checkout of the default Git registry which holds a file. */
@@ -1256,6 +1265,20 @@ export class Resolver {
     return createSkillDeclarer(found, absPath, this.logger);
   }
 
+  /** The entry file with the files of its references. */
+  private async withReferences(
+    ast: Program,
+    errors: ResolveError[],
+    dependencies: Set<string>
+  ): Promise<Program> {
+    if (this.checkouts.size > 0) await this.checkOutReferences(normalizeProgram(ast).blocks);
+    if (errors.length > 0) return ast;
+    const copied = await withReferencedFiles(ast, this.loader.getProjectRoot(), this.logger);
+    errors.push(...copied.errors);
+    addDependencyPaths(dependencies, copied.files);
+    return copied.ast;
+  }
+
   /**
    * Perform the actual resolution.
    */
@@ -1328,6 +1351,9 @@ export class Resolver {
         owners: this.skillOwners(discovery),
       }
     );
+
+    // Nothing changes the references of the entry file further, so their files are known
+    if (isEntry) ast = await this.withReferences(ast, errors, dependencies);
 
     // Auto-discover command files from local and universal directories
     ast = await resolveNativeCommands(ast, absPath, localDiscoveryPath, discoveryOptions);
@@ -1481,9 +1507,13 @@ export class Resolver {
         effectiveCompositionPath(extended.blocks, written.targetPath)
       );
       extended = { ...extended, blocks: declared.blocks };
-      const { extension } = declared;
-      if (!extension) continue;
-      const targetPath = effectiveCompositionPath(extended.blocks, extension.targetPath);
+      if (!declared.extension) continue;
+      const targetPath = effectiveCompositionPath(extended.blocks, declared.extension.targetPath);
+      const { extension, addUses, skillNames } = splitSkillExtension(
+        declared.extension,
+        targetPath,
+        this.logger
+      );
       const baseBlock = extended.blocks.find((block) => block.name === targetPath.split('.')[0]);
       extended = {
         ...extended,
@@ -1511,10 +1541,11 @@ export class Resolver {
           }
         )
       );
-      extended = await this.composeExtended(extended, extension, blocksBefore, {
+      extended = await this.composeExtended(addUses(extended), extension, blocksBefore, {
         ...imports,
         absPath,
         context,
+        compositionContext: { ...imports.compositionContext, skillNames },
       });
     }
     return {
@@ -1858,8 +1889,12 @@ export class Resolver {
             effectiveCompositionPath(result.blocks, written.targetPath)
           );
           result = { ...result, blocks: declared.blocks };
-          const { extension } = declared;
-          if (!extension) break;
+          if (!declared.extension) break;
+          const { extension, addUses, skillNames } = splitSkillExtension(
+            declared.extension,
+            effectiveCompositionPath(result.blocks, declared.extension.targetPath),
+            this.logger
+          );
           try {
             const baseBlock = result.blocks.find(
               (block) =>
@@ -1899,15 +1934,17 @@ export class Resolver {
                 }
               )
             );
+            const composed = addUses(result);
             // The composition skips a skill which is only a text, so warn about it
-            inlineUseSkillNames(result.blocks, this.logger);
-            result = await composer.compose(result);
+            if (!skillNames) inlineUseSkillNames(composed.blocks, this.logger);
+            result = await composer.compose(composed, skillNames);
             errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, extension));
           } catch (error) {
             errors.push(
               error instanceof ResolveError
                 ? error
-                : new ResolveError(
+                : wrapResolveError(
+                    error,
                     `Extension resolution failed: ${
                       error instanceof Error ? error.message : String(error)
                     }`,
@@ -1935,7 +1972,12 @@ export class Resolver {
               ...replaced,
               blocks: keepSeals(
                 result.blocks,
-                recordOverrideReferenceSources(result.blocks, replaced.blocks, absPath)
+                recordOverrideReferenceSources(
+                  result.blocks,
+                  replaced.blocks,
+                  absPath,
+                  (file, path) => existsSync(resolve(dirname(file), path))
+                )
               ),
             };
             const [overridden, ...below] = effectiveCompositionPath(
@@ -1974,7 +2016,8 @@ export class Resolver {
             errors.push(
               error instanceof ResolveError
                 ? error
-                : new ResolveError(
+                : wrapResolveError(
+                    error,
                     `Override resolution failed: ${
                       error instanceof Error ? error.message : String(error)
                     }`,
@@ -2079,7 +2122,7 @@ export class Resolver {
             return dirResult;
           }
         }
-        errors.push(new ResolveError(err.message));
+        errors.push(err);
         return { ast: null };
       }
       if (err instanceof ResolveError) {
@@ -2163,7 +2206,8 @@ export class Resolver {
       errors.push(
         error instanceof ResolveError
           ? error
-          : new ResolveError(
+          : wrapResolveError(
+              error,
               `Skill frontmatter parsing failed: ${
                 error instanceof Error ? error.message : String(error)
               }`,
@@ -2281,7 +2325,11 @@ export class Resolver {
             }
           } catch (err) {
             errors.push(
-              new ResolveError(err instanceof Error ? err.message : String(err), ast.inherit.loc)
+              wrapResolveError(
+                err,
+                err instanceof Error ? err.message : String(err),
+                ast.inherit.loc
+              )
             );
             return ast;
           }
@@ -2324,9 +2372,9 @@ export class Resolver {
         return ast;
       }
       errors.push(
-        new ResolveError(
-          `Failed to resolve parent: ${err instanceof Error ? err.message : String(err)}`,
-          err instanceof ResolveError ? err.location : undefined
+        wrapResolveError(
+          err,
+          `Failed to resolve parent: ${err instanceof Error ? err.message : String(err)}`
         )
       );
     }
@@ -2407,7 +2455,7 @@ export class Resolver {
               }
             } catch (err) {
               errors.push(
-                new ResolveError(err instanceof Error ? err.message : String(err), use.loc)
+                wrapResolveError(err, err instanceof Error ? err.message : String(err), use.loc)
               );
               continue;
             }
@@ -2462,9 +2510,9 @@ export class Resolver {
           continue;
         }
         errors.push(
-          new ResolveError(
-            `Failed to resolve import: ${err instanceof Error ? err.message : String(err)}`,
-            err instanceof ResolveError ? err.location : undefined
+          wrapResolveError(
+            err,
+            `Failed to resolve import: ${err instanceof Error ? err.message : String(err)}`
           )
         );
       }
@@ -2577,7 +2625,8 @@ export class Resolver {
         errors.push(err);
       } else {
         errors.push(
-          new ResolveError(
+          wrapResolveError(
+            err,
             `Skill composition failed: ${err instanceof Error ? err.message : String(err)}`
           )
         );

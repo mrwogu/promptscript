@@ -297,4 +297,33 @@ describe('explicit override browser parity regressions', () => {
       }),
     ]);
   });
+
+  it('reports an unexpected failure of an override at its place', async () => {
+    const failure = new Error('logger failure');
+    const resolver = new BrowserResolver({
+      fs: new VirtualFileSystem({
+        'project.prs': `@meta { id: "override-error" syntax: "1.5.0" }
+@skills { deploy: { description: "Deploy" } }
+@override skills.deploy.__data { "x" }
+`,
+      }),
+      logger: {
+        verbose: () => {},
+        debug: () => {},
+        warn: () => {
+          throw failure;
+        },
+      },
+    });
+
+    const result = await resolver.resolve('project.prs');
+
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toMatchObject({
+      message: 'Override resolution failed: logger failure',
+      code: 'PS2000',
+      location: { line: 3 },
+      cause: failure,
+    });
+  });
 });

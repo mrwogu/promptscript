@@ -4,9 +4,9 @@ export type MuxVersion = 'simple' | 'multifile' | 'full';
 
 export const { Formatter: MuxFormatter, VERSIONS: MUX_VERSIONS } = createSimpleMarkdownFormatter({
   name: 'mux',
-  outputPath: '.mux/rules/project.md',
-  description: 'Mux rules (Markdown)',
-  mainFileHeader: '# Project Rules',
+  outputPath: 'AGENTS.md',
+  description: 'Mux instructions (AGENTS.md)',
+  mainFileHeader: '',
   dotDir: '.mux',
   hasSkills: false,
 });

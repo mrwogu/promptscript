@@ -73,6 +73,9 @@ function printValidationErrors(errors: ValidationResult['errors']): void {
     if (err.location) {
       ConsoleOutput.muted(`at ${err.location.file}:${err.location.line}:${err.location.column}`);
     }
+    if (err.suggestion) {
+      ConsoleOutput.muted(`suggestion: ${err.suggestion}`);
+    }
   }
   ConsoleOutput.newline();
 }
@@ -194,6 +197,7 @@ function toJsonOutput(
       code: PS_CODE.test(e.code) ? e.code : undefined,
       ...(e.causeCode && PS_CODE.test(e.causeCode) ? { cause: e.causeCode } : {}),
       message: e.message,
+      ...(e.suggestion ? { suggestion: e.suggestion } : {}),
       location: toLocation(e.location),
     })),
     result.warnings.map((w) => ({

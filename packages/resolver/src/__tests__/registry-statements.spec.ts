@@ -334,7 +334,10 @@ describe('statements of a registry file', () => {
       readOnly: false,
     });
 
-    expect(result.errors).toEqual([]);
+    expect(result.errors.map(({ message }) => message)).toEqual([
+      'Reference file not found: refs/gone.md',
+      'Reference file not found: top.md',
+    ]);
     expect(existsSync(join(checkout, 'refs/r.md'))).toBe(true);
   });
 
@@ -411,6 +414,26 @@ describe('statements of a registry file', () => {
     expect(printed(result)).toContain('PHASE-BODY');
     expect(printed(result)).not.toContain('__registry__');
   });
+
+  it.each(['../../outside', 'shared.dir/standards'])(
+    'should report a refused inline @use at its line: %s',
+    async (path) => {
+      const skill = `@skills {\n  release: { description: "d" content: "c" }\n  @use ${path}\n}`;
+      await seed(ACME, { 'skills/release.prs': `${META}\n${skill}` });
+
+      const { errors } = await resolve('@use @acme/skills/release');
+
+      const error = errors.find(({ message }) =>
+        message.includes('Failed to resolve sub-skill path')
+      );
+      expect(error?.message).toMatch(/leaves the repository|from a registry file/);
+      expect(error?.code).toBe('PS2000');
+      expect(error?.location).toMatchObject({
+        file: expect.stringMatching(/release\.prs$/) as string,
+        line: 4,
+      });
+    }
+  );
 
   it('should find a nested skill in an import of the repository root', async () => {
     await seed(ACME, {

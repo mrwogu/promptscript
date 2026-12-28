@@ -479,8 +479,12 @@ async function fetchAndValidateRemoteSkill(
     const remoteSkillDir = dirname(diagnosticPath);
     // Issues without a location (e.g. SK051 for a missing reference) embed the
     // tmp clone path in the message text, so rewrite it to the remote path.
+    // On Windows the message may use either separator, so match both.
+    const cloneSkillDir = dirname(filePath);
     const issues = result.issues.map((issue) => {
-      const message = issue.message.replaceAll(dirname(filePath), remoteSkillDir);
+      const message = issue.message
+        .replaceAll(cloneSkillDir, remoteSkillDir)
+        .replaceAll(cloneSkillDir.replaceAll('\\', '/'), remoteSkillDir);
       if (issue.location) {
         return { ...issue, message, location: { ...issue.location, file: diagnosticPath } };
       }

@@ -374,7 +374,7 @@ docker run --rm -it --entrypoint sh ghcr.io/mrwogu/promptscript:latest
 
 | Property          | Value                        |
 | ----------------- | ---------------------------- |
-| Base image        | `node:25-alpine`             |
+| Base image        | `node:24-alpine`             |
 | Working directory | `/workspace`                 |
 | User              | `node` (UID 1000)            |
 | Entrypoint        | `node /app/bin/prs.js`       |
@@ -382,7 +382,7 @@ docker run --rm -it --entrypoint sh ghcr.io/mrwogu/promptscript:latest
 
 The image includes:
 
-- Node.js 25 runtime
+- Node.js 24 runtime
 - Git (required for `prs pull`)
 - PromptScript CLI with production dependencies
 

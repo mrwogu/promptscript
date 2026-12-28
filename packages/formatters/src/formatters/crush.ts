@@ -7,7 +7,7 @@ export const { Formatter: CrushFormatter, VERSIONS: CRUSH_VERSIONS } =
     name: 'crush',
     outputPath: 'AGENTS.md',
     description: 'Crush instructions (Markdown)',
-    mainFileHeader: '# AGENTS.md',
+    mainFileHeader: '',
     dotDir: '.crush',
     mcpConfigPath: '.crush/mcp.json',
   });

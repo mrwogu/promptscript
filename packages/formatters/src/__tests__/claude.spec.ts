@@ -811,6 +811,46 @@ describe('ClaudeFormatter', () => {
       expect(result.warnings?.some((w) => w.code === 'PS4004')).toBeFalsy();
     });
 
+    it.each([
+      ['an agent which the project does not have', 'team.reviewer', 'agent: "team.reviewer"\n'],
+      ['an equal agent as it is written', 'Explore', 'agent: "Explore"\nlicense: MIT\n'],
+      ['the agent of the file', undefined, 'agent: "Explore"\nlicense: MIT\n'],
+    ])('should write %s once', (_name, agent, expected) => {
+      const { skillFile } = formatCommitSkill({
+        ...(agent !== undefined && { agent }),
+        __rawFrontmatter: `name: commit\nagent: "${agent ?? 'Explore'}"\nlicense: MIT`,
+      });
+
+      expect(skillFile?.content).toContain(expected);
+      expect(skillFile?.content.match(/^agent:/gm)).toHaveLength(1);
+    });
+
+    it('should write the native name of an agent of the project', () => {
+      const ast = createSkillsProgram({
+        commit: { agent: 'ns.helper', __rawFrontmatter: 'name: commit\nagent: ns.helper' },
+      });
+      const [skills] = ast.blocks;
+      const agents = { 'ns.helper': { description: 'Helps', content: 'Help.' } };
+      const content = { type: 'ObjectContent' as const, properties: agents, loc: skills!.loc };
+
+      const { additionalFiles } = formatter.format(
+        { ...ast, blocks: [skills!, { ...skills!, name: 'agents', content }] },
+        { version: 'full' }
+      );
+
+      const skillFile = additionalFiles?.find(({ path }) => path.endsWith('/SKILL.md'));
+      expect(skillFile?.content).toContain('name: commit\nagent: ns-helper\n');
+      expect(additionalFiles?.map(({ path }) => path)).toContain('.claude/agents/ns-helper.md');
+    });
+
+    it('should write tools given as one text', () => {
+      const { skillFile } = formatCommitSkill({ allowedTools: 'Read, Bash(git add:*)' });
+
+      expect(skillFile?.content).toMatch(
+        /allowed-tools:\n {2}- .?Read.?\n {2}- .?Bash\(git add:\*\).?\n/
+      );
+    });
+
     it('should map a raw frontmatter model with a trailing comment', () => {
       const { skillFile, result } = formatCommitSkill({
         __rawFrontmatter: "name: 'commit'\nmodel: claude-sonnet-4-5 # pinned",

@@ -136,6 +136,21 @@ describe('recordOverrideReferenceSources', () => {
     });
   });
 
+  it('records only the first file which has the new path next to it', () => {
+    const after = [skillsIn('/r/b.prs', { s: { ...base, references: ['a.md', 'new.md'] } })];
+
+    const blocks = recordOverrideReferenceSources(
+      before,
+      after,
+      '/p/x.prs',
+      (file, path) => file === '/r/b.prs' && path === 'new.md'
+    );
+
+    expect(skillOf(blocks)).toMatchObject({
+      __referenceSources: { 'a.md': ['/r/b.prs'], 'new.md': ['/r/b.prs'] },
+    });
+  });
+
   it('records the files of a skill which lost its own file', () => {
     const after = [skillsIn('/r', { s: { references: ['a.md'] } })];
 
