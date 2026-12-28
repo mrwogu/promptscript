@@ -22,8 +22,9 @@ export interface FileProvider {
   close?(): void;
 }
 
+/** `changed` and `exists` mean that the disk has a text which the request did not expect. */
 export type ChangeFailure =
-  'unreachable' | 'read-only' | 'refused' | 'missing' | 'changed' | 'failed';
+  'unreachable' | 'read-only' | 'refused' | 'missing' | 'changed' | 'exists' | 'failed';
 
 /** A read or a change of a file which the server did not do. */
 export class FileChangeError extends PSError {

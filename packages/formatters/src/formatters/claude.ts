@@ -1,7 +1,8 @@
+import { parseDocument } from 'yaml';
 import { bulletList } from '../list-item.js';
 import type { BlockContent, ClaudeVersion, Program, Value } from '@promptscript/core';
 import { trimText } from '../code-fences.js';
-import { splitToolList, isTextContent } from '@promptscript/core';
+import { skillTools, splitToolList, isTextContent } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import type { FormatOptions, FormatterOutput, FormatterWarning, SkillExample } from '../types.js';
@@ -103,6 +104,8 @@ interface ClaudeSkillConfig {
   context?: 'fork' | 'inherit';
   /** Agent type */
   agent?: string;
+  /** The agent as a `.prs` file writes it, when the project has none with this name */
+  unknownAgent?: string;
   /** Allowed tools */
   allowedTools?: string[];
   /** Whether user can invoke this skill */
@@ -326,7 +329,7 @@ export class ClaudeFormatter extends BaseFormatter {
     const sections: string[] = [];
 
     if (renderer.getConvention().name === 'markdown') {
-      sections.push('# CLAUDE.md\n');
+      sections.push(this.modelTarget === 'grok' ? '# AGENTS.md\n' : '# CLAUDE.md\n');
     }
 
     this.addCommonSections(ast, renderer, sections);
@@ -719,18 +722,14 @@ export class ClaudeFormatter extends BaseFormatter {
         if (!this.isSafeSkillName(name)) continue;
         const obj = value as Record<string, Value>;
         const skillContext = textField(obj['context']);
+        const agent = obj['agent'] ? this.valueToString(obj['agent']) : undefined;
         skills.push({
           name,
           description: obj['description'] ? this.descriptionText(obj['description']) : name,
           context: skillContext === 'fork' || skillContext === 'inherit' ? skillContext : undefined,
-          agent: obj['agent']
-            ? (nativeNames.get(this.valueToString(obj['agent'])) ??
-              this.valueToString(obj['agent']).replace(/\./g, '-'))
-            : undefined,
-          allowedTools:
-            obj['allowedTools'] && Array.isArray(obj['allowedTools'])
-              ? obj['allowedTools'].map((t) => this.valueToString(t))
-              : undefined,
+          agent: agent && (nativeNames.get(agent) ?? agent.replaceAll('.', '-')),
+          unknownAgent: agent && !nativeNames.has(agent) ? agent : undefined,
+          allowedTools: skillTools(obj['allowedTools']),
           userInvocable:
             typeof obj['userInvocable'] === 'boolean' ? obj['userInvocable'] : undefined,
           disableModelInvocation: obj['disableModelInvocation'] === true,
@@ -787,6 +786,22 @@ export class ClaudeFormatter extends BaseFormatter {
   }
 
   /**
+   * Write the native name of the agent which a `.prs` file sets, as for a skill
+   * without a SKILL.md. An agent which the project does not have stays
+   * as it is written.
+   */
+  private applyRawFrontmatterAgent(
+    rawFrontmatter: string,
+    { agent, unknownAgent }: ClaudeSkillConfig
+  ): string {
+    if (!agent) return rawFrontmatter;
+    const written = parseDocument(rawFrontmatter).get('agent');
+    if (written === agent || (unknownAgent && written === unknownAgent)) return rawFrontmatter;
+    const others = this.removeRawFrontmatterKeys(rawFrontmatter, new Set(['agent']));
+    return `${others}\nagent: ${this.yamlPlain(agent)}`;
+  }
+
+  /**
    * Generate a .claude/skills/<name>/SKILL.md file.
    */
   private generateClaudeSkillFile(
@@ -802,7 +817,8 @@ export class ClaudeFormatter extends BaseFormatter {
         config.rawFrontmatter,
         PROMPTSCRIPT_ONLY_SKILL_KEYS
       );
-      lines.push(this.applyRawFrontmatterModel(frontmatter, config.model, options));
+      const withModel = this.applyRawFrontmatterModel(frontmatter, config.model, options);
+      lines.push(this.applyRawFrontmatterAgent(withModel, config));
     } else {
       const name = this.yamlSingleQuoted(config.name);
       lines.push(`name: ${name}`, `description: ${this.yamlPreferredQuoted(config.description)}`);

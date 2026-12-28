@@ -921,6 +921,7 @@ Vendor commands reject a symbolic link or filesystem escape in the `.promptscrip
     │           └── skills/
     │               └── tdd-workflow/
     │                   └── SKILL.md
+    ├── .gitattributes
     └── .vendor-manifest.json
 ```
 
@@ -935,7 +936,21 @@ Vendor commands reject a symbolic link or filesystem escape in the `.promptscrip
   run: prs compile
 ```
 
-Commit the vendor directory to your repository for fully self-contained, network-free builds. Regenerating it requires network access to the locked repositories.
+### Committing the Vendor Directory
+
+Commit the vendor directory to your repository for fully self-contained, network-free builds:
+
+```bash
+git add --force .promptscript/vendor
+git add promptscript.lock
+```
+
+`--force` is there because a `.gitignore` in a vendored repository also works in your project, and `git add` would leave out the files it names. Regenerating the directory requires network access to the locked repositories.
+
+Every vendored file is compared with its commit, so Git must not change it:
+
+- **Line endings** - `prs vendor sync` writes `.promptscript/vendor/.gitattributes`, which turns the conversion of line endings off, and also the `ident`, `filter` and `working-tree-encoding` rules of your project. A vendor directory from an older version does not have it, so run `prs vendor sync` and commit again if your team uses Windows. If a vendored repository has its own `.gitattributes` with `text=auto`, that file wins, and a clone with `core.autocrlf` is refused with a message about line endings. `prs vendor sync` restores the files.
+- **Executable bit** - Git on Windows does not commit it. A vendored file which has lost the bit is accepted, and a script which the skill lists in `scripts` gets the bit from the locked commit in the compiled output. An added bit is refused.
 
 ---
 

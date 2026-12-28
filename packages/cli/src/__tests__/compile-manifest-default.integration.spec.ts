@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { chmod, mkdir, readdir, rename, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   compile,
   enterDirectory,
@@ -43,6 +44,19 @@ async function shownDiff(): Promise<string> {
   const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
   await diffCommand({ pager: false });
   return [...vi.mocked(console.log).mock.calls, ...output.mock.calls].flat().join('\n');
+}
+
+async function checkDiff(format?: 'json'): Promise<{ exitCode: unknown; output: string }> {
+  vi.mocked(console.log).mockClear();
+  vi.mocked(console.error).mockClear();
+  process.exitCode = undefined;
+  const written = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+  written.mockClear();
+  await diffCommand({ check: true, pager: false, ...(format ? { format } : {}) });
+  const exitCode = process.exitCode;
+  process.exitCode = undefined;
+  const output = [...vi.mocked(console.log).mock.calls, ...written.mock.calls].flat().join('\n');
+  return { exitCode, output };
 }
 
 describe('compile with the default output settings', () => {
@@ -107,6 +121,34 @@ describe('compile with the default output settings', () => {
 
     expect(errors()).toContain(`.mcp.json (changed after its record in ${MANIFEST})`);
     expect(await read('.mcp.json')).toBe('{}\n');
+  });
+
+  it.each([
+    ['listed and edited', true, `changed after its record in ${MANIFEST}`],
+    ['not listed', false, `no record of it in ${MANIFEST}`],
+  ])('gives both reasons for a file which is %s and not parsable', async (_, listed, record) => {
+    const file = '.claude/skills/alpha/.claude/settings.json';
+    await createProject(['claude']);
+    await write('.promptscript/skills/alpha/SKILL.md', skillFile('text'));
+    await write('.promptscript/skills/alpha/references/r.md', 'r\n');
+    await write('.promptscript/skills/alpha/.claude/settings.json', '{"env":{}}\n');
+    expect(await compile()).toBeUndefined();
+    if (listed) {
+      const manifest = JSON.parse(await read(MANIFEST)) as { files: Record<string, unknown> };
+      manifest.files[file] = { sha256: '0'.repeat(64) };
+      await write(MANIFEST, JSON.stringify(manifest));
+    }
+    await write(file, '{ // mine\n');
+
+    expect(await compile()).toBe(1);
+
+    expect(errors()).toMatch(
+      new RegExp(
+        `${file} \\(${record}\\) ` +
+          '\\(could not be read as JSON: .+\\. --force replaces all of it\\)'
+      )
+    );
+    expect(await read(file)).toBe('{ // mine\n');
   });
 
   it('keeps a file of the user in a generated skill folder', async () => {
@@ -335,6 +377,17 @@ describe('compile with the default output settings', () => {
     expect(shown).toContain('.clinerules (removed)');
   });
 
+  it('removes a stale file whose only difference is CRLF line endings', async () => {
+    await createProject(['claude', 'cline']);
+    expect(await compile()).toBeUndefined();
+    await write('.clinerules', (await read('.clinerules')).replaceAll('\n', '\r\n'));
+    await write('promptscript.yaml', config(['claude']));
+
+    expect(await compile()).toBeUndefined();
+    expect(existsSync('.clinerules')).toBe(false);
+    expect(await compile({ check: true })).toBeUndefined();
+  });
+
   describe('--check with a stale file which was edited', () => {
     const KEPT = '1 stale file(s) kept, because they were edited after they were generated.';
     const RUN = 'Run prs compile to update them.';
@@ -358,6 +411,41 @@ describe('compile with the default output settings', () => {
       await rename('.clinerules', 'notes.md');
       expect(await compile()).toBeUndefined();
       expect(await compile({ check: true })).toBeUndefined();
+    });
+
+    it('fails prs diff --check too, until the file is gone (#1409)', async () => {
+      await keepEditedFile();
+
+      const { exitCode, output } = await checkDiff();
+
+      expect(exitCode).toBe(1);
+      expect(output).not.toContain('All files are up to date');
+      expect(errors()).toContain(`stale, edited: ${resolve('.clinerules')}`);
+      expect(errors()).toContain(KEPT);
+      expect(errors()).not.toContain(RUN);
+      await rm('.clinerules');
+      expect(await compile()).toBeUndefined();
+      expect((await checkDiff()).exitCode).toBeUndefined();
+    });
+
+    it('names it on stderr with --format json and leaves the report as it is', async () => {
+      await keepEditedFile();
+
+      const { exitCode, output } = await checkDiff('json');
+
+      expect(exitCode).toBe(1);
+      expect(JSON.parse(output)).toMatchObject({ success: true, hasChanges: false });
+      expect(errors()).toContain(`stale, edited: ${resolve('.clinerules')}`);
+      expect(errors()).toContain(KEPT);
+    });
+
+    it('does not fail prs diff without --check', async () => {
+      await keepEditedFile();
+
+      expect(await shownDiff()).toContain('All files are up to date');
+
+      expect(process.exitCode).toBeUndefined();
+      expect(errors()).not.toContain(KEPT);
     });
 
     it('counts it apart from the files which compile writes', async () => {
@@ -384,6 +472,10 @@ describe('compile with the default output settings', () => {
       const stays = result === 'stays when edited';
 
       expect((await shownDiff()).includes(`${file} (removed)`)).toBe(!stays);
+      expect((await checkDiff()).exitCode).toBe(1);
+      expect(errors()).toContain(stays ? KEPT : RUN);
+      expect(errors()).not.toContain(stays ? RUN : 'stale file(s) kept');
+      vi.mocked(console.error).mockClear();
       expect(await compile({ check: true })).toBe(1);
 
       expect(errors()).toContain(stays ? KEPT : RUN);
@@ -484,11 +576,13 @@ describe('two builds which write the same file', () => {
   it('settles, and each build passes its own check', async () => {
     await createProject(['claude'], builds('claude, cline'));
     expect(await compile({ allBuilds: true })).toBeUndefined();
-    const first = await read(MANIFEST);
 
     expect(await compile({ allBuilds: true, check: true })).toBeUndefined();
     expect(await compile({ build: 'a', check: true })).toBeUndefined();
     expect(await compile({ build: 'b', check: true })).toBeUndefined();
+    expect(await compile()).toBeUndefined();
+    const first = await read(MANIFEST);
+    expect(await compile({ build: 'a' })).toBeUndefined();
     expect(await compile()).toBeUndefined();
     expect(await compile({ build: 'b' })).toBeUndefined();
 

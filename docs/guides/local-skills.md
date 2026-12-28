@@ -181,9 +181,9 @@ PromptScript will:
 ✓ .factory/skills/ui-ux-pro-max/SKILL.md
 ✓ .factory/skills/ui-ux-pro-max/data/colors.csv
 ✓ .factory/skills/ui-ux-pro-max/scripts/search.py
-✓ .agents/skills/ui-ux-pro-max/skill.md
-✓ .agents/skills/ui-ux-pro-max/data/colors.csv
-✓ .agents/skills/ui-ux-pro-max/scripts/search.py
+✓ .gemini/skills/ui-ux-pro-max/SKILL.md
+✓ .gemini/skills/ui-ux-pro-max/data/colors.csv
+✓ .gemini/skills/ui-ux-pro-max/scripts/search.py
 ```
 
 ## How Resolution Works
@@ -200,6 +200,8 @@ The first one found gives the body and the frontmatter. A registry skill which c
 There is one exception. When a file which you `@inherit` declares a skill with the same name, and the `@use` of the skill file stands before that `@inherit`, the registry skill is used. To get the imported file, write its `@use` in the inherited file instead.
 
 Local skills take priority over registry skills with the same name, letting you override or customize registry-provided skills per project.
+
+When a local `SKILL.md` replaces an imported skill, `disable-model-invocation: true` and `user-invocable: false` of that skill stay. Write `disable-model-invocation: false` or `user-invocable: true` in your file to change this. A key without a value does not change it and gives a warning. From a registry skill which is only the fallback for the name nothing stays, because it is not read next to your file.
 
 A declared skill with no `SKILL.md` and no `content` in the declaration is reported as `PS049`. It is a warning, so `prs validate --strict` fails on it. Before, such a skill was written as an empty stub with only its description.
 

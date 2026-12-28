@@ -14,6 +14,11 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createFileExclusive, writeFileAtomic } from './write-file-atomic.js';
 
+/** Windows has no mode bits, a file there is only read-only or not. */
+const expectMode = (file: string, mode: number): void => {
+  if (process.platform !== 'win32') expect(statSync(file).mode & 0o7777).toBe(mode);
+};
+
 describe('writeFileAtomic', () => {
   const dirs: string[] = [];
   const tempDir = (): string => {
@@ -35,7 +40,7 @@ describe('writeFileAtomic', () => {
     writeFileAtomic(file, 'new', 0o640);
 
     expect(readFileSync(file, 'utf-8')).toBe('new');
-    expect(statSync(file).mode & 0o7777).toBe(0o640);
+    expectMode(file, 0o640);
     expect(readdirSync(dir)).toEqual(['a.prs']);
   });
 
@@ -97,7 +102,7 @@ describe('createFileExclusive', () => {
     createFileExclusive(file, '{}\n', 0o644);
 
     expect(readFileSync(file, 'utf-8')).toBe('{}\n');
-    expect(statSync(file).mode & 0o7777).toBe(0o644);
+    expectMode(file, 0o644);
     expect(readdirSync(dir)).toEqual(['record.json']);
   });
 

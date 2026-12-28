@@ -7,6 +7,7 @@ import { discoverNativeContent } from '../auto-discovery.js';
 import { RegistryCache } from '../registry-cache.js';
 import { isRealPathInside } from '../reference-hasher.js';
 import { Resolver, type ResolverOptions } from '../resolver.js';
+import { isTempInRepository } from './temp-repository.js';
 
 const ACME = 'https://github.com/acme/standards';
 const META = '@meta { id: "t" syntax: "1.6.0" }';
@@ -189,28 +190,31 @@ describe('a registry checkout: reads only files of the registry', () => {
     expect(output).not.toContain(KEPT);
   });
 
-  it('should keep the links of a registry folder which is no checkout in it', async () => {
-    const plain = join(root, 'plain');
-    write(plain, { 'shared/a.prs': `${META}\n@context { shared: "1" }` });
-    mkdirSync(join(plain, '@company/x'), { recursive: true });
-    symlinkSync('../shared/a.prs', join(plain, '@company/a.prs'));
-    symlinkSync(join(root, 'elsewhere.md'), join(plain, '@company/c.md'));
-    symlinkSync(join(root, 'elsewhere.md'), join(plain, '@company/x/SKILL.md'));
-    symlinkSync(join(checkout, '.git/notes.md'), join(plain, '@company/b.md'));
-    const options = { registryPath: plain, registries: undefined };
+  it.skipIf(isTempInRepository())(
+    'should keep the links of a registry folder which is no checkout in it',
+    async () => {
+      const plain = join(root, 'plain');
+      write(plain, { 'shared/a.prs': `${META}\n@context { shared: "1" }` });
+      mkdirSync(join(plain, '@company/x'), { recursive: true });
+      symlinkSync('../shared/a.prs', join(plain, '@company/a.prs'));
+      symlinkSync(join(root, 'elsewhere.md'), join(plain, '@company/c.md'));
+      symlinkSync(join(root, 'elsewhere.md'), join(plain, '@company/x/SKILL.md'));
+      symlinkSync(join(checkout, '.git/notes.md'), join(plain, '@company/b.md'));
+      const options = { registryPath: plain, registries: undefined };
 
-    const allowed = await resolve('@use @company/a', options);
-    const refused = await resolve('@use @company/b.md', options);
-    const outside = await resolve('@use @company/c.md', options);
-    const folder = await resolve('@use @company', options);
+      const allowed = await resolve('@use @company/a', options);
+      const refused = await resolve('@use @company/b.md', options);
+      const outside = await resolve('@use @company/c.md', options);
+      const folder = await resolve('@use @company', options);
 
-    expect(allowed.errors).toBe('');
-    expect(allowed.output).toContain('"1"');
-    expect(refused.errors).toContain('not a file of the registry');
-    expect(outside.errors).toContain('not a file of the registry');
-    expect(folder.errors).not.toBe('');
-    expect(refused.output + outside.output + folder.output).not.toContain(KEPT);
-  });
+      expect(allowed.errors).toBe('');
+      expect(allowed.output).toContain('"1"');
+      expect(refused.errors).toContain('not a file of the registry');
+      expect(outside.errors).toContain('not a file of the registry');
+      expect(folder.errors).not.toBe('');
+      expect(refused.output + outside.output + folder.output).not.toContain(KEPT);
+    }
+  );
 
   it.each(['.promptscript-git', '.GIT', 'sub/.promptscript-git'])(
     'should not scan the folder %s',

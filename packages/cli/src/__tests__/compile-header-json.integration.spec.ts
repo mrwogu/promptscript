@@ -126,6 +126,41 @@ describe('compile with output.header', () => {
     expect(JSON.parse(await read(path))).toEqual({ ...settings, model: 'mine' });
   });
 
+  it.each([
+    ['a setting', { env: 'text' }, {}, '"env" is not an object'],
+    ['a hook event', {}, { PostToolUse: 'mine' }, '"hooks.PostToolUse" is not a list'],
+  ])(
+    'should write no file when %s of a repaired file has a wrong shape',
+    async (_, own, hooks, error) => {
+      await writeFile(
+        join(directory, 'promptscript.yaml'),
+        JSON.stringify({
+          id: 'header-json',
+          syntax: '1.6.0',
+          targets: [{ claude: { version: 'full', settings: { env: { A: '1' } } } }],
+          output: { header: HEADER },
+        })
+      );
+      const ours = { type: 'command', command: 'echo # promptscript-generated:a' };
+      // The files are written in the order of their paths, so the agent comes first
+      const source = await read('.promptscript/project.prs');
+      await write(
+        '.promptscript/project.prs',
+        `${source}@agents { a: { description: "d" content: "c" } }\n`
+      );
+      const settings = { hooks: { Stop: [{ hooks: [ours] }], ...hooks }, ...own };
+      const broken = withInjectedHeader(JSON.stringify(settings, null, 2));
+      await write('.claude/settings.json', broken);
+
+      await compileCommand({ cwd: directory, force: true });
+
+      expect(process.exitCode).toBe(1);
+      expect(vi.mocked(console.error).mock.calls.join('\n')).toContain(error);
+      expect(await filesBelow(directory)).toEqual(['.claude/settings.json']);
+      expect(await read('.claude/settings.json')).toBe(broken);
+    }
+  );
+
   it('should not repair a file which holds another text', async () => {
     await writeConfig(undefined);
     await compileCommand({ cwd: directory });

@@ -5,9 +5,9 @@ export type NeovateVersion = 'simple' | 'multifile' | 'full';
 export const { Formatter: NeovateFormatter, VERSIONS: NEOVATE_VERSIONS } =
   createSimpleMarkdownFormatter({
     name: 'neovate',
-    outputPath: '.neovate/rules/project.md',
-    description: 'Neovate rules (Markdown)',
-    mainFileHeader: '# Project Rules',
+    outputPath: 'AGENTS.md',
+    description: 'Neovate instructions (AGENTS.md)',
+    mainFileHeader: '',
     dotDir: '.neovate',
     hasSkills: false,
   });

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterAll, afterEach } from 'vites
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { mkdtemp, mkdir, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 // Only a folder which exists counts as a cached copy
 const CHECKOUT = mkdtempSync(join(tmpdir(), 'prs-registry-checkout-'));
@@ -40,6 +40,8 @@ const {
 // Mock the resolver module - this gets hoisted
 vi.mock('@promptscript/resolver', async (importOriginal) => ({
   normalizeGitUrl: (url: string) => url.replace(/\.git$/, ''),
+  CheckoutTakenOverError: (await importOriginal<typeof import('@promptscript/resolver')>())
+    .CheckoutTakenOverError,
   GitRefNotFoundError: (await importOriginal<typeof import('@promptscript/resolver')>())
     .GitRefNotFoundError,
   redactUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactUrl,
@@ -76,6 +78,7 @@ import {
   resolveRegistryPath,
 } from '../utils/registry-resolver.js';
 import { FileNotFoundError, type PromptScriptConfig } from '@promptscript/core';
+import { CheckoutTakenOverError } from '@promptscript/resolver';
 
 // Minimal config for testing - only the fields we care about
 type TestConfig = {
@@ -280,7 +283,7 @@ describe('utils/registry-resolver', () => {
       });
 
       expect(result).toEqual({
-        path: join('/project/.promptscript/vendor/repo', 'configs'),
+        path: resolve('/project/.promptscript/vendor/repo', 'configs'),
         isRemote: false,
         source: 'git',
         repositoryUrl: 'https://github.com/org/registry.git',
@@ -1149,6 +1152,21 @@ describe('utils/registry-resolver', () => {
         await expect(result).rejects.toThrow(/[^.]\. Please check your network connection/);
       }
     );
+
+    it('should not blame the network when another command has taken over the cache', async () => {
+      mockCacheManager.get.mockResolvedValue(null);
+      mockGitRegistry.fetch.mockRejectedValue(new CheckoutTakenOverError(CHECKOUT));
+
+      const error: unknown = await resolveRegistryPath({
+        id: 'test',
+        syntax: '1.0.0',
+        targets: ['github'],
+        registry: { git: { url: 'https://github.com/org/registry.git' } },
+      }).catch((e: unknown) => e);
+
+      expect(String(error)).toContain('Another command has taken over the cached repository');
+      expect(String(error)).toMatch(/Try again\.$/);
+    });
 
     it('should not print the password of the registry URL', async () => {
       mockCacheManager.get.mockResolvedValue(null);

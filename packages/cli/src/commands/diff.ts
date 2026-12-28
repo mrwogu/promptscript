@@ -29,10 +29,10 @@ import {
   withRecordedHashes,
   unmarkSkillSources,
 } from '../utils/generated-manifest.js';
-import { removeStaleGeneratedFiles } from '../utils/managed-output-cleanup.js';
+import { removeStaleGeneratedFiles, unreadableMergeNote } from '../utils/managed-output-cleanup.js';
 import { loadProjectLockfile, resolveProjectPath } from '../utils/project-config.js';
 import { trackSkillSources } from '../utils/skill-sources.js';
-import { formatKeptFilesHint } from '../utils/output-ownership.js';
+import { formatEditedStaleHint, formatKeptFilesHint } from '../utils/output-ownership.js';
 import { loadBundledSkillContent } from '../utils/bundled-skill.js';
 import {
   getFactoryHooksFile,
@@ -45,7 +45,7 @@ import {
   parseResourceSelection,
   unknownResourceKindsMessage,
 } from '../utils/resource-filter.js';
-import { getBuildProfile } from '../utils/build-profile.js';
+import { getBuildProfile, getSharedSettings } from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
 import { createProjectCompiler } from '../utils/project-compiler.js';
 import chalk from 'chalk';
@@ -130,11 +130,13 @@ async function compareOutput(
     isOwnedContent,
     header,
     overwrite,
+    isShared,
     ...comparison
   }: OutputComparison & {
     isOwnedContent: (content: string) => boolean;
     header?: string;
     overwrite?: boolean;
+    isShared?: boolean;
   }
 ): Promise<boolean> {
   const outputPath = resolve(outputRoot, output.path);
@@ -150,7 +152,13 @@ async function compareOutput(
   }
 
   const existingContent = await readFile(outputPath, 'utf-8');
-  const plannedContent = getPlannedContent(output, existingContent, header, overwrite).content;
+  const plannedContent = getPlannedContent(
+    output,
+    existingContent,
+    header,
+    overwrite,
+    isShared
+  ).content;
 
   const isOwned = (): boolean => isOwnedContent(existingContent);
   if (isSameOutput(output, existingContent, plannedContent, { ...comparison, isOwned })) {
@@ -195,6 +203,23 @@ function reportKeptFiles(changes: CompilationDiffChange[]): void {
 }
 
 /**
+ * Name the merged settings files which could not be read, since `--force` would replace them
+ * as a whole. Written to stderr, so the JSON report on stdout stays as it is.
+ */
+async function reportUnreadableSettings(
+  outputs: Iterable<FormatterOutput>,
+  outputRoot: string
+): Promise<void> {
+  for (const output of outputs) {
+    const outputPath = resolve(outputRoot, output.path);
+    // A file which cannot be opened has its own warning in the report.
+    const existing = await readFile(outputPath, 'utf-8').catch(() => undefined);
+    const note = existing === undefined ? undefined : unreadableMergeNote(output.path, existing);
+    if (note) ConsoleOutput.error(`${outputPath}${note}`);
+  }
+}
+
+/**
  * Name the files whose only difference is the marker or marker-like text, which the report
  * cannot show. Written to stderr, so the JSON report on stdout stays as it is.
  */
@@ -209,6 +234,19 @@ function reportMarkerDrift(paths: Set<string>, overwrite = false): void {
   ConsoleOutput.error(
     `${paths.size} file(s) differ only in the marker or in marker-like text. Run prs compile.${kept}`
   );
+  process.exitCode = 1;
+}
+
+/**
+ * Name the stale files which compile keeps, because they were edited. Compile does not change
+ * them, so they are not in the report. Written to stderr like {@link reportMarkerDrift}.
+ */
+function reportEditedStaleFiles(paths: readonly string[]): void {
+  if (paths.length === 0) return;
+  for (const path of paths) {
+    ConsoleOutput.error(`stale, edited: ${path}`);
+  }
+  ConsoleOutput.error(formatEditedStaleHint(paths.length));
   process.exitCode = 1;
 }
 
@@ -428,6 +466,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       ...(options.target ? { targets: new Set([options.target]) } : {}),
       project,
       builds: Object.keys(config.builds ?? {}),
+      partial,
     };
     const manifest = await readRecords(outputRoot, outputs, scope);
     const stale = await findStaleManifestFiles(
@@ -452,7 +491,16 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     const removable = new Set(removed);
     const staleFiles = stale.unchanged.filter((path) => removable.has(resolve(outputRoot, path)));
 
+    // The cleanup of a managed directory removes a file which differs only in CRLF line endings
+    const findKeptStale = (report: CompilationDiffReport): string[] => {
+      const changed = new Set(report.changes.map((change) => resolve(outputRoot, change.path)));
+      return stale.edited
+        .map((path) => resolve(outputRoot, path))
+        .filter((path) => !changed.has(path));
+    };
+
     const check = options.check === true;
+    const sharedSettings = getSharedSettings(config, options.build);
     const markerDrift = new Set<string>();
     const buildReport = (): Promise<CompilationDiffReport> =>
       buildCompilationDiff({
@@ -464,6 +512,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         scope,
         header: config.output?.header,
         overwrite: config.output?.overwrite,
+        sharedSettings,
         projectRoot,
         outputRoot,
         entryPath,
@@ -486,10 +535,12 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     if (isJsonFormat) {
       const report = await buildReport();
       console.log(JSON.stringify(report, null, 2));
+      await reportUnreadableSettings(outputs.values(), outputRoot);
       if (!check) return;
-      const stale = getOutdatedChanges(report);
-      if (stale.length > 0) process.exitCode = 1;
-      reportKeptFiles(stale);
+      const outdated = getOutdatedChanges(report);
+      if (outdated.length > 0) process.exitCode = 1;
+      reportKeptFiles(outdated);
+      reportEditedStaleFiles(findKeptStale(report));
       reportMarkerDrift(markerDrift, config.output?.overwrite);
       return;
     }
@@ -521,6 +572,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         isOwnedContent: (content) => isOwned(output.path, content),
         header: config.output?.header,
         overwrite: config.output?.overwrite,
+        isShared: sharedSettings.has(output.path),
       });
       if (hasChanges) {
         hasDiff = true;
@@ -549,14 +601,21 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     }
 
     const outdated = check ? getOutdatedChanges(report) : [];
+    const keptStale = check ? findKeptStale(report) : [];
 
-    if (!hasDiff && outdated.length === 0 && (!check || markerDrift.size === 0)) {
+    if (
+      !hasDiff &&
+      outdated.length === 0 &&
+      keptStale.length === 0 &&
+      (!check || markerDrift.size === 0)
+    ) {
       pager.write('');
       pager.write(chalk.green('  ✓ All files are up to date'));
     }
 
     // Flush output through pager
     await pager.flush();
+    await reportUnreadableSettings(outputs.values(), outputRoot);
 
     if (outdated.length > 0) {
       for (const change of outdated) {
@@ -569,6 +628,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       reportKeptFiles(outdated);
       process.exitCode = 1;
     }
+    reportEditedStaleFiles(keptStale);
     if (check) reportMarkerDrift(markerDrift, config.output?.overwrite);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

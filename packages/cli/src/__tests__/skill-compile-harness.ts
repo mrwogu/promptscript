@@ -63,7 +63,8 @@ export function useCompileHooks(): void {
     process.exitCode = undefined;
     process.chdir(originalCwd);
     for (const directory of directories.splice(0)) {
-      await rm(directory, { recursive: true, force: true });
+      // Windows keeps the folder until the worker of the last compile has left it
+      await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 }

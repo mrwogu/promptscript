@@ -1,7 +1,8 @@
 import {
-  ResolveError,
   splitImportVersion,
+  wrapResolveError,
   type PathReference,
+  type ResolveError,
   type SourceLocation,
 } from '@promptscript/core';
 import type { VirtualFileSystem } from './virtual-fs.js';
@@ -40,7 +41,7 @@ export function locateMissingImport(
 ): ResolveError[] {
   return errors.map((error) =>
     !error.location && error.message === `File not found: ${path}`
-      ? new ResolveError(describe(ref, path, fs), location)
+      ? wrapResolveError(error, describe(ref, path, fs), location)
       : error
   );
 }
