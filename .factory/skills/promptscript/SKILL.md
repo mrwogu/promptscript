@@ -14,6 +14,7 @@ description: >-
   Antigravity, Factory AI, and AGENTS.md-based platforms, or about the
   bundle and prompt-text targets for application prompts.
 user-invocable: true
+allowed-tools: ['Read', 'Write', 'Glob', 'Grep', 'Bash']
 ---
 
 # PromptScript Language Guide
@@ -251,8 +252,8 @@ The `references` property attaches external files to the skill's context:
   architecture-review: {
     description: "Review architecture decisions"
     references: [
-      ./references/architecture.md
-      ./references/modules.md
+      "./references/architecture.md"
+      "./references/modules.md"
     ]
     content: (triple-quoted text)
   }
@@ -260,7 +261,16 @@ The `references` property attaches external files to the skill's context:
 ```
 
 Allowed file types: `.md`, `.json`, `.yaml`, `.yml`, `.txt`, `.csv`. Paths are resolved relative
-to the `.prs` file. Formatters emit referenced files alongside SKILL.md in the output directory.
+to the `.prs` file which lists them, also for an `@extend` and a phase. Formatters emit referenced
+files alongside SKILL.md in the output directory, at the same path. A missing file is an error, and
+so are two different files with the same path in one skill.
+
+### Skills with a SKILL.md
+
+A field of a skill in a `.prs` file always wins over the frontmatter of its SKILL.md, also through
+`@extend`, `@override` and inheritance: `allowedTools` over `allowed-tools`, `userInvocable` over
+`user-invocable`, and so on. The value replaces the whole one of SKILL.md, and the compiler warns when
+the two differ. A field which SKILL.md does not have is added.
 
 ### Parameterized Skills
 
@@ -837,7 +847,7 @@ Example — extending a base skill to add references and override content:
 @extend skills.code-review {
   content: (triple-quoted text with overridden instructions)
   references: [
-    ./extra-context.md
+    "./extra-context.md"
   ]
 }
 ```

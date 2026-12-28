@@ -1,4 +1,5 @@
 import type { ToolHookConfig } from './types.js';
+import { removePromptScriptHooks, runsPromptScriptHook } from './claude.js';
 
 function getHooksSection(existing: Record<string, unknown>): Record<string, unknown> {
   const hooks = existing['hooks'];
@@ -11,22 +12,6 @@ function getHooksSection(existing: Record<string, unknown>): Record<string, unkn
 function getHookArray(hooksSection: Record<string, unknown>, key: string): unknown[] {
   const arr = hooksSection[key];
   return Array.isArray(arr) ? arr : [];
-}
-
-function isPrsGeminiHookEntry(entry: unknown): boolean {
-  if (typeof entry !== 'object' || entry === null) {
-    return false;
-  }
-  const obj = entry as Record<string, unknown>;
-  const hooks = obj['hooks'];
-  if (!Array.isArray(hooks)) {
-    return false;
-  }
-  return hooks.some((h: unknown) => {
-    if (typeof h !== 'object' || h === null) return false;
-    const hook = h as Record<string, unknown>;
-    return typeof hook['command'] === 'string' && hook['command'].includes('prs hook');
-  });
 }
 
 export const geminiConfig: ToolHookConfig = {
@@ -66,11 +51,11 @@ export const geminiConfig: ToolHookConfig = {
     const beforeTool = getHookArray(hooksSection, 'BeforeTool');
     const afterTool = getHookArray(hooksSection, 'AfterTool');
 
-    const newBeforeTool = beforeTool.some(isPrsGeminiHookEntry)
+    const newBeforeTool = beforeTool.some(runsPromptScriptHook)
       ? beforeTool
       : [...beforeTool, this.generatePreEditHook(prsPath)];
 
-    const newAfterTool = afterTool.some(isPrsGeminiHookEntry)
+    const newAfterTool = afterTool.some(runsPromptScriptHook)
       ? afterTool
       : [...afterTool, this.generatePostEditHook(prsPath)];
 
@@ -93,8 +78,14 @@ export const geminiConfig: ToolHookConfig = {
       ...existing,
       hooks: {
         ...hooksSection,
-        BeforeTool: beforeTool.filter((e) => !isPrsGeminiHookEntry(e)),
-        AfterTool: afterTool.filter((e) => !isPrsGeminiHookEntry(e)),
+        BeforeTool: beforeTool.flatMap((entry) => {
+          const cleaned = removePromptScriptHooks(entry);
+          return cleaned === undefined ? [] : [cleaned];
+        }),
+        AfterTool: afterTool.flatMap((entry) => {
+          const cleaned = removePromptScriptHooks(entry);
+          return cleaned === undefined ? [] : [cleaned];
+        }),
       },
     };
   },

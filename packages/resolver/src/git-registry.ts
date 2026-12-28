@@ -12,6 +12,7 @@
  */
 
 import { constants, existsSync, promises as fs } from 'node:fs';
+import type { Readable } from 'node:stream';
 import { basename, join, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { SimpleGit, SimpleGitOptions } from 'simple-git';
@@ -29,6 +30,7 @@ import {
   restoreFolder,
 } from './checkout-swap.js';
 import { GitCacheManager, GIT_CACHE_META_FILE } from './git-cache-manager.js';
+import { isRepositoryTarget, LinkRefusedError } from './repository-files.js';
 import type { RegistryCache } from './registry-cache.js';
 import {
   isHiddenUrl,
@@ -68,6 +70,9 @@ function isKeptGitFile(gitDir: string, path: string): boolean {
 /** Default maximum wall-clock time for a Git operation. */
 export const DEFAULT_GIT_TIMEOUT_MS = 60_000;
 
+/** Node makes 1 ms of a longer timer delay, so a longer time limit is cut to this. */
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
 /**
  * Environment variable that overrides the default Git operation timeout.
  * Useful when a registry clone needs more than the default 60 seconds
@@ -79,11 +84,13 @@ export const GIT_TIMEOUT_ENV_VAR = 'PROMPTSCRIPT_GIT_TIMEOUT';
  * Config that beats the user's own. CRLF conversion would break the hash check of
  * a clone, and another default remote name would break `fetch origin`. Hooks and
  * the fsmonitor are disabled: a relative path to either is resolved inside the
- * checkout.
+ * checkout. Without long paths Git on Windows stops at 260 characters, and the
+ * folder of the cache already takes a part of them.
  */
 const GIT_CONFIG_OVERRIDES = [
   'core.autocrlf=false',
   'core.eol=lf',
+  'core.longpaths=true',
   'clone.defaultRemoteName=origin',
   `core.hooksPath=${NULL_DEVICE}`,
   'core.fsmonitor=false',
@@ -112,6 +119,10 @@ function envGitTimeout(): number | undefined {
  * @internal
  */
 export function normalizeGitTimeout(timeout: number | undefined): number {
+  return Math.min(chosenGitTimeout(timeout), MAX_TIMER_DELAY_MS);
+}
+
+function chosenGitTimeout(timeout: number | undefined): number {
   if (timeout !== undefined && Number.isFinite(timeout) && timeout > 0) {
     return timeout;
   }
@@ -369,6 +380,31 @@ function useAbsoluteGit(options: Partial<SimpleGitOptions>): void {
   options.unsafe = { ...options.unsafe, allowUnsafeCustomBinary: true };
 }
 
+/** Time for Git to end by itself after it is stopped. */
+const PIPE_RELEASE_DELAY_MS = 500;
+
+/**
+ * simple-git stops Git after the time limit. A helper of Git, such as git-remote-http, can
+ * live on and hold the pipes, and then our process does not end. So let go of them.
+ */
+function releasePipesAfter(git: SimpleGit, timeout: number): void {
+  git.outputHandler?.((_command, stdout, stderr) => {
+    const pipes = [stdout, stderr] as Readable[];
+    const timer = setTimeout(
+      () => pipes.forEach((pipe) => pipe.destroy()),
+      Math.min(timeout + PIPE_RELEASE_DELAY_MS, MAX_TIMER_DELAY_MS)
+    );
+    // The pipes keep the process alive, the timer alone must not
+    timer.unref();
+    let open = pipes.length;
+    for (const pipe of pipes) {
+      pipe.once('close', () => {
+        if (--open === 0) clearTimeout(timer);
+      });
+    }
+  });
+}
+
 /** Part of every error for a redirect that was not followed. */
 const REDIRECT_MARKER = 'answers with a redirect (HTTP ';
 
@@ -470,6 +506,14 @@ export class GitRegistry implements Registry {
       async (repoPath) => {
         const filePath = this.resolveFilePath(repoPath, basePath);
         if (!(await registryPathExists(filePath))) throw new FileNotFoundError(path);
+        // Next to the read, so no other run can swap the folder in between
+        if (!(await this.isInRepository(filePath, repoPath))) {
+          throw new LinkRefusedError(
+            path,
+            `Path traversal detected: ${path} links outside the repository. ` +
+              `Registry: ${redactRepoUrl(this.url)}`
+          );
+        }
         return await fs.readFile(filePath, 'utf-8');
       },
       true
@@ -505,7 +549,12 @@ export class GitRegistry implements Registry {
     const { path: basePath, version } = parseVersionedPath(path);
     const entries = await this.readCheckout(
       version ?? this.defaultRef,
-      (repoPath) => listRegistryFolder(this.resolveDirectoryPath(repoPath, basePath)),
+      async (repoPath) => {
+        const dirPath = this.resolveDirectoryPath(repoPath, basePath);
+        const leaves =
+          (await registryPathExists(dirPath)) && !(await this.isInRepository(dirPath, repoPath));
+        return leaves ? [] : await listRegistryFolder(dirPath);
+      },
       true
     );
     return entries.map((e) => (e.isDirectory() ? `${e.name}/` : e.name));
@@ -1474,6 +1523,7 @@ export class GitRegistry implements Registry {
 
     const git = simpleGit(options);
     git.env(env);
+    releasePipesAfter(git, this.timeout);
 
     return git;
   }
@@ -1541,6 +1591,12 @@ export class GitRegistry implements Registry {
         'followed, so that the token stays on this URL. Set the registry URL to the address ' +
         'it redirects to.'
     );
+  }
+
+  /** Whether a path, after all links, is still in the repository and not in Git data. */
+  private async isInRepository(path: string, repoPath: string): Promise<boolean> {
+    const [target, root] = await Promise.all([fs.realpath(path), fs.realpath(repoPath)]);
+    return target === root || isRepositoryTarget(target, root);
   }
 
   /**
@@ -1814,6 +1870,7 @@ function createRemoteValidationGit(baseDir: string | undefined, timeout: number)
   useAbsoluteGit(options);
   const git = baseDir ? simpleGit(baseDir, options) : simpleGit(options);
   git.env(env);
+  releasePipesAfter(git, timeout);
   return git;
 }
 

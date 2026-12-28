@@ -85,6 +85,11 @@ export interface CacheMetadata {
 }
 
 // @internal
+export class CheckoutTakenOverError extends Error {
+    constructor(checkout: string, options?: ErrorOptions);
+}
+
+// @internal
 export interface CollectedSkillResources {
     errors: ResolveError[];
     // Warning: (ae-forgotten-export) The symbol "SkillResource" needs to be exported by the entry point index.d.ts
@@ -484,6 +489,7 @@ export interface NativeSkillOptions {
     deferParams?: boolean;
     deferSealErrors?: boolean;
     deferTemplates?: boolean;
+    deferWarnings?: boolean;
     discoverUndeclared?: boolean;
     isCopyOfSource?: (skillMdPath: string, content: string) => boolean;
     isGeneratedCopy?: (skillMdPath: string, content: string) => boolean;
@@ -892,6 +898,7 @@ export class VendorRegistry implements Registry {
 // @public (undocumented)
 export function verifyGitRepositoryCheckout(directory: string, gitDirectoryName: string, expectedCommit: string, allowedUntrackedFiles?: ReadonlySet<string>, options?: {
     allowPartial?: boolean;
+    isVendored?: boolean;
 }): Promise<void>;
 
 // @public (undocumented)

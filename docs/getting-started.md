@@ -186,6 +186,7 @@ prs compile
   ✓ /path/to/my-app/.github/skills/promptscript/SKILL.md
   ✓ /path/to/my-app/AGENTS.md
   ✓ /path/to/my-app/CLAUDE.md
+  ✓ /path/to/my-app/.promptscript-generated.json
 ✔ Compilation successful
 ```
 
@@ -217,6 +218,9 @@ Cursor reads `.cursor/rules/project.mdc`. GitHub Copilot reads `.github/copilot-
 and `AGENTS.md` comes from the Copilot target too.
 
 Do not edit these files. The next compile replaces your change. Edit `project.prs` instead.
+
+`.promptscript-generated.json` lists the files which PromptScript wrote. With it, compile can write
+its own files again and remove old ones, and it asks before it touches a file of yours. Commit it too.
 
 ### 5. Commit
 

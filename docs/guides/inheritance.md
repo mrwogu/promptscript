@@ -438,10 +438,16 @@ Example — overlay content and add a reference file without replacing the base 
   Enhanced review with stricter security checks.
   """
   references: [
-    ./extra-context.md
+    "./extra-context.md"
   ]
 }
 ```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH343ODt+XUxWRwB6OABraChlDGUGprgi3yIOT1lGqGaKFikAWmoYADcIGHNeQKsdNl6sFJBY9cWAUVYcDFZGaV4J6dnecxMcWSxqCEYOalkYRjdbrEcdHGf6uAo4jbywQmYBgEwO8DCyDiwQiFBqPTUoxY7B6FBI3k2wQAuj58iB8nR0Ng8IgQBVmGR9rV2oNfjR6ExlpwsDxeABlNxocgzGRyBRfXhEUjkOzUDzKL4TCi8AByzCw9gw1AVzDA-Ls4mYLy0IiwEDYdDEfVY8rExxgGCgisY9Q0MD+viEInmcQgoXCZMqVLqA2agPiiWSHvSWVymN4JAghAgrDCNzcMFxxTgIk8SvEygWwRGMEhEQAClAMIccMwoFJHin9uJ0xEcYsOCmY+o8yBC8WYKXy6DrtXayB64VfBMU7d7vrWJm4qMPe2S2WK+bR3c9Ww8nj8liGMzqI58ELovb6SAGJNQXAJ-hUvigA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
 
 The overlay's `references` list is appended to the base skill's list. The `content` field replaces
 the base skill's content entirely.

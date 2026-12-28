@@ -164,8 +164,9 @@ describe('skills declared in .prs and found in .promptscript/skills', () => {
     });
 
     expect(warnings).toEqual([
-      `Skill 'x': description in ${join(local, 'ext', 'skills', 'base.prs')} differs from ` +
-        `${join(local, 'skills', 'x', 'SKILL.md')}. Using the .prs description.`,
+      `Skill 'x': description in ${join(local, 'ext', 'skills', 'base.prs')}:3 differs from ` +
+        `${join(local, 'skills', 'x', 'SKILL.md')}:3. Using the .prs description. ` +
+        'To use the one of SKILL.md, remove it from the .prs file.',
     ]);
   });
 
@@ -489,11 +490,11 @@ describe('skills declared in .prs and found in .promptscript/skills', () => {
         const { errors } = await resolveProject(files);
 
         expect(errors).toEqual([]);
-        // A parent warns about its own values first.
         const last = warnings.slice(-Object.keys(expected).length);
         expect(last).toHaveLength(Object.keys(expected).length);
         for (const [key, file] of Object.entries(expected)) {
-          expect(last.join('\n')).toContain(`: ${key} in ${join(local, file)} differ`);
+          const place = `: ${key} in ${join(local, file)}:`;
+          expect(last.some((text) => /^\d+ differ/.test(text.split(place)[1] ?? ''))).toBe(true);
         }
       });
     });

@@ -1,3 +1,4 @@
+import type { Dirent } from 'node:fs';
 import { readFile, readdir, access, lstat, realpath } from 'node:fs/promises';
 import { basename, resolve, dirname, relative, isAbsolute, sep } from 'node:path';
 import {
@@ -19,6 +20,7 @@ import {
   dedentText,
   findPositionKey,
   isGeneratedByPromptScript,
+  joinedPlaces,
   reconcileBlockBody,
   replacedText,
   ResolveError,
@@ -32,14 +34,14 @@ import {
   FILE_PATH_KEY,
   FILE_VALUES_KEY,
   OTHER_FILES_KEY,
-  textList,
   valueNodeToValue,
-  isTextContent,
   findNodeOfType,
+  isTextContent,
   findSealedFileErrors,
   isPlainObject,
   type SkillSeal,
   isNodeOfType,
+  skillTools,
   textField,
   type Logger,
   type Program,
@@ -60,9 +62,20 @@ import {
   type TextPart,
   frontmatterField,
   frontmatterValue,
+  textList,
+  normalizePath,
+  checkComposedContentSize,
 } from '@promptscript/core';
 import type { SkillOwners } from './skill-owners.js';
+import { hasLostExecutableBit } from './vendor-manifest.js';
 import { isReservedKey, reservedKeyMessage } from './reserved-keys.js';
+import {
+  changedPrsFields,
+  isRecord,
+  isValueNode,
+  skillKeyOf,
+  writtenLoc,
+} from './skill-prs-fields.js';
 import {
   boundNamesReplacer,
   fillFrontmatter,
@@ -81,7 +94,12 @@ import {
 import {
   appendedContent,
   hasReplacedContent,
+  removedNames,
+  toolsWithFile,
+  toolsWithoutPhases,
   withAddedReferences,
+  withNativeSources,
+  withOwnReferences,
   hasOnlyAppendedContent,
   isSameText,
   replacedSkillFile,
@@ -731,10 +749,6 @@ function enforceFrontmatterLimits(
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function createSafeRecord<T>(): Record<string, T> {
   return Object.create(null) as Record<string, T>;
 }
@@ -1232,13 +1246,12 @@ function parseAllowedToolsField(
   if (!Object.hasOwn(fields, 'allowed-tools')) return undefined;
   const value = fields['allowed-tools'];
   if (value === null) return [];
-  if (typeof value === 'string') {
-    return value.split(/\s+/).filter((item) => item.length > 0);
-  }
+  if (typeof value === 'string') return textList(skillTools(value));
   return readStringSequence(value, 'field "allowed-tools"', sourceFile, location);
 }
 
-function normalizeSafeRelativePath(value: string): string | undefined {
+/** @internal */
+export function normalizeSafeRelativePath(value: string): string | undefined {
   if (value.length === 0 || value.includes('\0')) return undefined;
   const portable = value.replace(/\\/g, '/');
   if (portable.startsWith('/') || /^[A-Za-z]:/.test(portable)) return undefined;
@@ -1251,6 +1264,24 @@ function normalizeSafeRelativePath(value: string): string | undefined {
     normalized.push(segment);
   }
   return normalized.length > 0 ? normalized.join('/') : undefined;
+}
+
+/**
+ * Refuse a file in a folder of Git data.
+ *
+ * @param inFolder - The path in the skill folder. A link into such a folder leaves the skill.
+ * @param written - The path for the message
+ */
+function assertOutsideGitFolder(
+  inFolder: string | undefined,
+  written: string,
+  kind: 'references' | 'scripts',
+  location: SourceLocation
+): void {
+  if (inFolder === undefined || !hasGitSegment(inFolder)) return;
+  throw new ResolveError(`Unsafe path in ${kind}: ${written} - the .git folder is not allowed`, {
+    ...location,
+  });
 }
 
 function isSafeRelativePath(relPath: string): boolean {
@@ -1816,6 +1847,22 @@ const noopLogger: Logger = {
 };
 
 /**
+ * Every entry below a folder. Linked folders are not entered: the Node versions
+ * do not agree on that in a recursive `readdir`.
+ */
+async function readFolderTree(folder: string): Promise<Dirent[]> {
+  const found: Dirent[] = [];
+  const pending = [folder];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    for (const entry of await readdir(next, { withFileTypes: true })) {
+      found.push(entry);
+      if (entry.isDirectory()) pending.push(resolve(next, entry.name));
+    }
+  }
+  return found;
+}
+
+/**
  * Discover resource files in a skill directory (everything except SKILL.md).
  * Skips symlinks, validates paths against traversal, enforces size/count limits,
  * and rejects binary files.
@@ -1833,7 +1880,7 @@ export async function discoverSkillResources(
   // Load .skillignore rules if present
   const ignoreRules = await loadSkillIgnore(skillDir);
 
-  const entries = await readdir(skillDir, { recursive: true, withFileTypes: true });
+  const entries = await readFolderTree(skillDir);
   const resources: SkillResource[] = [];
   let totalSize = 0;
 
@@ -1897,10 +1944,13 @@ export async function discoverSkillResources(
         continue;
       }
 
-      // Verify the resolved real path is still within the skill directory
-      // This catches files inside symlinked directories
+      // The real path has to stay in the skill directory, outside Git data
       const realFullPath = await realpath(fullPath);
-      if (!isInside(realSkillDir, realFullPath) || realFullPath === realSkillDir) {
+      if (
+        !isInside(realSkillDir, realFullPath) ||
+        realFullPath === realSkillDir ||
+        hasGitSegment(relative(realSkillDir, realFullPath))
+      ) {
         logger.verbose(`Skipping resource outside skill directory: ${relPath}`);
         continue;
       }
@@ -1923,7 +1973,7 @@ export async function discoverSkillResources(
         continue;
       }
 
-      resources.push({ relativePath: relPath, content, origin: fullPath });
+      resources.push({ relativePath: relPathNormalized, content, origin: fullPath });
     } catch {
       // Skip files that can't be read (permissions, I/O errors)
       logger.verbose(`Skipping unreadable resource: ${relPath}`);
@@ -1943,6 +1993,19 @@ function getResourceFallbackLocation(
       line: 1,
       column: 1,
     }
+  );
+}
+
+function assertFileSize(
+  kind: 'Reference' | 'Script',
+  size: number,
+  path: string,
+  location: SourceLocation
+): void {
+  if (size <= MAX_RESOURCE_SIZE) return;
+  throw new ResolveError(
+    `${kind} file exceeds ${MAX_RESOURCE_SIZE / 1_048_576}MB limit: ${path}`,
+    location
   );
 }
 
@@ -1973,6 +2036,7 @@ export async function resolveSkillReferences(
   for (const [index, ref] of references.entries()) {
     const resourceLocation = itemLocations[index] ?? fallbackLocation;
     const normalizedRef = normalizeSafeRelativePath(ref);
+    assertOutsideGitFolder(normalizedRef, ref, 'references', resourceLocation);
     if (!normalizedRef) {
       throw new ResolveError(`Unsafe path in references: ${ref} - path traversal not allowed`, {
         ...resourceLocation,
@@ -2009,6 +2073,8 @@ export async function resolveSkillReferences(
         ...resourceLocation,
       });
     }
+    // Before the read, so a huge file is never in memory
+    assertFileSize('Reference', referenceStat.size, normalizedRef, resourceLocation);
 
     let content: string;
     try {
@@ -2021,12 +2087,7 @@ export async function resolveSkillReferences(
 
     const size = Buffer.byteLength(content, 'utf-8');
 
-    if (size > MAX_RESOURCE_SIZE) {
-      throw new ResolveError(
-        `Reference file exceeds ${MAX_RESOURCE_SIZE / 1_048_576}MB limit: ${normalizedRef}`,
-        resourceLocation
-      );
-    }
+    assertFileSize('Reference', size, normalizedRef, resourceLocation);
 
     totalSize += size;
     if (totalSize > MAX_TOTAL_RESOURCE_SIZE) {
@@ -2102,6 +2163,7 @@ export async function resolveSkillScripts(
   for (const [index, scriptPath] of scripts.entries()) {
     const resourceLocation = itemLocations[index] ?? fallbackLocation;
     const normalizedScriptPath = normalizeSafeRelativePath(scriptPath);
+    assertOutsideGitFolder(normalizedScriptPath, scriptPath, 'scripts', resourceLocation);
     if (!normalizedScriptPath) {
       throw new ResolveError(`Unsafe path in scripts: ${scriptPath} - path traversal not allowed`, {
         ...resourceLocation,
@@ -2147,6 +2209,7 @@ export async function resolveSkillScripts(
         ...resourceLocation,
       });
     }
+    assertFileSize('Script', stat.size, normalizedScriptPath, resourceLocation);
 
     let content: string;
     try {
@@ -2158,16 +2221,11 @@ export async function resolveSkillScripts(
     }
 
     // Check executable mode bits (any of user/group/other execute)
-    const executable = Boolean(stat.mode & 0o111);
+    const executable = Boolean(stat.mode & 0o111) || hasLostExecutableBit(realFullPath);
 
     const size = Buffer.byteLength(content, 'utf-8');
 
-    if (size > MAX_RESOURCE_SIZE) {
-      throw new ResolveError(
-        `Script file exceeds ${MAX_RESOURCE_SIZE / 1_048_576}MB limit: ${normalizedScriptPath}`,
-        resourceLocation
-      );
-    }
+    assertFileSize('Script', size, normalizedScriptPath, resourceLocation);
 
     totalSize += size;
     if (totalSize > MAX_TOTAL_RESOURCE_SIZE) {
@@ -2246,6 +2304,8 @@ export interface NativeSkillOptions {
   isReadAgain?: boolean;
   /** Tells whether the project or someone else seals a skill. */
   owners?: SkillOwners;
+  /** A file which uses this one reads its skills again, so that one warns about replaced values. */
+  deferWarnings?: boolean;
   /** The file is composed with an inline `@use`, which takes one of its skills. */
   composed?: boolean;
   /**
@@ -2422,15 +2482,22 @@ const CONTRACT_KEYS = ['inputs', 'outputs'] as const;
 interface SkillValueSource {
   skillName: string;
   skillMdPath: string;
+  /** The file which is resolved. */
+  sourceFile: string;
   /** The .prs value of a key. */
   prsValue: (key: string) => ValueNode | undefined;
+  /** The lists which are not the ones of the SKILL.md, by their key in the frontmatter. */
+  changedLists: Readonly<Record<string, readonly string[]>>;
+  /** The tools which .prs files write for a skill with phases. */
+  ownTools: readonly string[] | undefined;
 }
 
 /**
- * The .prs description, inputs and outputs win over the SKILL.md ones.
- * Formatters copy the raw SKILL.md frontmatter, so the values in it are
- * replaced too, and a warning names both files when they differ. A contract
- * that only the .prs file has is added.
+ * The fields of a .prs file win over the ones of SKILL.md. Formatters copy the
+ * raw SKILL.md frontmatter, so the values in it are replaced too, and a warning
+ * names both places when they differ. A field that only the .prs file has is
+ * added. The tools of a skill with phases are the ones of the file and of its
+ * phases. A removed reference is left out.
  */
 function rawFrontmatterWithPrsValues(
   parsed: ParsedSkillMd,
@@ -2445,8 +2512,7 @@ function rawFrontmatterWithPrsValues(
   if (
     prsDescription?.trim() &&
     !isFileValue(skill, 'description') &&
-    parsed.description !== undefined &&
-    parsed.description.trim() !== prsDescription.trim()
+    parsed.description?.trim() !== prsDescription.trim()
   ) {
     values['description'] = prsDescription;
   }
@@ -2468,11 +2534,50 @@ function rawFrontmatterWithPrsValues(
     const file = fileOfValue(skill, key);
     if (file !== undefined) files.set(key, { file, value: recorded?.[key] });
   }
-  const update = { ...setFrontmatterValues(rawFrontmatter, values), files };
-  // A contract that SKILL.md does not have replaces nothing.
-  const replacedKeys = Object.keys(values).filter((key) => Object.hasOwn(written, key));
-  warnReplacedKeys(replacedKeys, update.text, skill, source, logger);
+  const isComposed = Array.isArray(skill['__composedFrom']);
+  const fields = changedPrsFields(isComposed ? { ...skill, allowedTools: null } : skill, written, {
+    isOfFile: (key) => isFileValue(skill, key),
+    params: (parsed.params ?? []).map(({ name }) => name),
+  });
+  const changed = { ...values, ...fields, ...source.changedLists };
+  const update = { ...setFrontmatterValues(rawFrontmatter, changed), files };
+
+  // Phases only add tools, so the ones which .prs files write are compared
+  const { ownTools } = source;
+  const native = skillTools(written['allowed-tools'] as Value);
+  const isOther = hasOtherTools(ownTools, native);
+  const tools = source.changedLists['allowed-tools'];
+  const replaced = {
+    ...values,
+    ...(hasRemovedTools(tools, native) && { 'allowed-tools': tools }),
+    ...fields,
+    ...(isOther && { 'allowed-tools': ownTools }),
+  };
+  // A field that SKILL.md does not have replaces nothing.
+  const replacedKeys = Object.keys(replaced).filter((key) => Object.hasOwn(written, key));
+  const current = { ...frontmatterValues(update.text), ...replaced };
+  warnReplacedKeys(replacedKeys, written, current, parsed, source, logger);
   return update;
+}
+
+/** Whether a base removed a tool of the file. Then no .prs file has a list of its own. */
+function hasRemovedTools(
+  tools: readonly string[] | undefined,
+  native: readonly string[] = []
+): boolean {
+  return tools !== undefined && native.some((tool) => !tools.includes(tool));
+}
+
+/** Whether `.prs` files write other tools than the ones of the file. */
+function hasOtherTools(
+  tools: readonly string[] | undefined,
+  native: readonly string[] = []
+): boolean {
+  const own = new Set(tools);
+  return (
+    tools !== undefined &&
+    (own.size !== new Set(native).size || native.some((tool) => !own.has(tool)))
+  );
 }
 
 /** The contract to put in the frontmatter, or undefined when it stays as it is. */
@@ -2490,56 +2595,71 @@ function contractToWrite(
 
 function warnReplacedKeys(
   keys: readonly string[],
-  updated: string,
-  skill: Record<string, Value>,
+  native: Record<string, unknown>,
+  current: Record<string, unknown>,
+  parsed: ParsedSkillMd,
   source: SkillValueSource,
   logger: Logger
 ): void {
-  // The entry file resolves imported skills again; warn once per change.
-  // Frontmatter of another SKILL.md says nothing about this one.
-  const readBefore = [null, source.skillMdPath].includes(nativeSkillFile(skill));
-  const previous = readBefore ? frontmatterValues(skill['__rawFrontmatter']) : {};
-  const current = frontmatterValues(updated);
+  const lines = getSkillFrontmatterLocations(parsed)?.fields;
   for (const key of keys) {
-    if (JSON.stringify(previous[key]) === JSON.stringify(current[key])) continue;
-    const files = [...changedFiles(source.prsValue(key), previous[key], current[key])];
-    const prsFiles = files.filter((file) => file.endsWith('.prs'));
-    const named = prsFiles.length > 0 ? prsFiles : files;
-    const file = named.length === 1 ? named[0]! : 'the .prs file';
-    const verb = key === 'description' ? 'differs' : 'differ';
-    // The SKILL.md of another layer can give the value, so no .prs file has it.
-    const used = basename(file) === 'SKILL.md' ? `the ${key} from ${file}` : `the .prs ${key}`;
+    const name = skillKeyOf(key);
+    const node = source.prsValue(name);
+    const places = [...changedPlaces(node, native[key], current[key])];
+    const prsPlaces = places.filter(([file]) => file.endsWith('.prs'));
+    // Of several files, the one which is resolved changed the value last. Without a .prs file
+    // the skill file of an import gave the value.
+    const place =
+      prsPlaces.find(([path]) => path === source.sourceFile) ??
+      (prsPlaces.length > 1 ? undefined : [...prsPlaces, ...places][0]);
+    const [file, line] = place ?? ['the .prs file'];
+    const isPlural = ['inputs', 'outputs', 'allowedTools'].includes(name);
+    const used =
+      basename(file) === 'SKILL.md'
+        ? `the ${name} from ${file}.`
+        : `the .prs ${name}. To use the one of SKILL.md, remove it from the .prs file.`;
+    const nativeName = name === key ? '' : `${key} in `;
+    const nativeLine = lines?.get(key)?.line;
     logger.warn(
-      `Skill '${source.skillName}': ${key} in ${file} ${verb} from ${source.skillMdPath}. ` +
-        `Using ${used}.`
+      `Skill '${source.skillName}': ${name} in ${withLine(file, line)} ` +
+        `${isPlural ? 'differ' : 'differs'} from ` +
+        `${nativeName}${withLine(source.skillMdPath, nativeLine)}. Using ${used}`
     );
   }
 }
 
-/** The files in which the changed parts of a value are written. */
-function changedFiles(
+function withLine(file: string, line: number | undefined): string {
+  return line === undefined ? file : `${file}:${line}`;
+}
+
+/** The files in which the changed parts of a value are written, with the first line in each. */
+function changedPlaces(
   node: ValueNode | undefined,
   previous: unknown,
   current: unknown
-): ReadonlySet<string> {
-  const files = new Set<string>();
-  if (!node || JSON.stringify(previous) === JSON.stringify(current)) return files;
+): ReadonlyMap<string, number> {
+  const places = new Map<string, number>();
+  if (!node || JSON.stringify(previous) === JSON.stringify(current)) return places;
   if (node.type === 'ObjectValueNode' && isRecord(current)) {
     const before = isRecord(previous) ? previous : {};
-    for (const { name, value } of node.fields) {
-      // Written by the merge of an @extend, not by the user.
-      if (name === '__layerTrace') continue;
-      for (const file of changedFiles(value, before[name], current[name])) files.add(file);
+    // The merge of an @extend writes the trace, not the user
+    for (const { name, value } of node.fields.filter((field) => field.name !== '__layerTrace')) {
+      for (const [file, line] of changedPlaces(value, before[name], current[name])) {
+        if (!places.has(file)) places.set(file, line);
+      }
     }
   }
-  if (files.size === 0) files.add(authoredFile(node));
-  return files;
+  if (places.size === 0) {
+    const { file, line } = authoredLoc(node);
+    places.set(file, line);
+  }
+  return places;
 }
 
-/** The file of a value. One read from SKILL.md is placed in the project, but written in that file. */
-function authoredFile(node: ValueNode): string {
-  const written = writtenLoc(node).file;
-  return basename(written) === 'SKILL.md' ? written : node.loc.file;
+/** The place of a value. One read from SKILL.md is placed in the project, but written in that file. */
+function authoredLoc(node: ValueNode): SourceLocation {
+  const written = writtenLoc(node);
+  return basename(written.file) === 'SKILL.md' ? written : node.loc;
 }
 
 function frontmatterValues(rawFrontmatter: unknown): Record<string, unknown> {
@@ -2652,6 +2772,25 @@ function printedRanges(contents: unknown, keys: readonly string[]): WrittenRange
   });
 }
 
+/** The parts of a list in raw frontmatter, each item at the place where it is written. */
+function listParts(text: string, list: ValueNode | undefined, written: SourceLocation): TextPart[] {
+  const parts: TextPart[] = [];
+  let position = 0;
+  for (const { value } of list?.type === 'ArrayValueNode' ? list.elements : []) {
+    const name = textOf(valueNodeToValue(value));
+    // Frontmatter which was printed again has quotes only where they are needed
+    const item = [JSON.stringify(name), name].find((form) => text.includes(form, position));
+    if (item === undefined) continue;
+    const start = text.indexOf(item, position);
+    parts.push(
+      { text: text.slice(position, start), loc: written, reshaped: true },
+      { text: item, loc: writtenLoc(value), reshaped: true }
+    );
+    position = start + item.length;
+  }
+  return [...parts, { text: text.slice(position), loc: written, reshaped: true }];
+}
+
 /**
  * The parts of a written value. Each field of a contract has a part of its own,
  * and so has each text which the file itself has in the same place, so a finding
@@ -2677,6 +2816,7 @@ function writtenParts(
   if (from && replaced && key === 'description') {
     return [within(quotedPart(from.text, text.slice(start, end)), start)];
   }
+  if (key === 'allowed-tools') return listParts(text.slice(start, end), from?.value, original.loc);
 
   const places = partPlaces(written, copies, from?.value, original.loc);
   const starts = [[start, places.value] as const, ...places.fields].filter(([at]) => at < end);
@@ -2859,15 +2999,6 @@ function knownField(name: string, { node, own, file }: KnownValue): KnownValue {
       file: { file: file.file, value: isRecord(file.value) ? file.value[name] : undefined },
     }),
   };
-}
-
-/** Whether a record is a text, type or template node and not a plain object. */
-function isValueNode(value: Record<string, unknown>): boolean {
-  return (
-    isTextContent(value) ||
-    isNodeOfType(value, 'TypeExpression') ||
-    isNodeOfType(value, 'TemplateExpression')
-  );
 }
 
 /**
@@ -3070,9 +3201,15 @@ interface SkillFillOptions {
   deferParams: boolean;
   /** A file which uses this one can still fill a `{{template}}`. */
   deferTemplates: boolean;
+  /** A later file can add a removed reference again, so only the entry leaves its file out. */
+  isFinal: boolean;
   /** The .prs value of a key. */
   prsValue: SkillValueSource['prsValue'];
+  /** The file of the `@skills` block. */
+  blockFile: string;
   logger: Logger;
+  /** Gets the warnings about replaced values. */
+  warnings: Logger;
 }
 
 /** How the arguments of a skill fill the texts of one of its files. */
@@ -3110,7 +3247,7 @@ function fillOfFile(
 /** What is known about a skill of the file when its skill file is read. */
 function fillOptionsOf(
   skillName: string,
-  { options, picked, skillsBlock, valueNode, sourceFile, logger }: NativeSkillPass
+  { options, picked, skillsBlock, valueNode, sourceFile, logger, warnings }: NativeSkillPass
 ): SkillFillOptions {
   const composed = skillName === picked;
   return {
@@ -3119,8 +3256,11 @@ function fillOptionsOf(
     extendIn: composed ? composedPlace(skillsBlock) : undefined,
     deferParams: options.deferParams === true && !composed,
     deferTemplates: options.deferTemplates === true,
+    isFinal: options.deferParams !== true,
     prsValue: (key) => valueNode(skillName, key),
+    blockFile: skillsBlock?.loc.file ?? sourceFile,
     logger,
+    warnings,
   };
 }
 
@@ -3140,8 +3280,17 @@ async function refillImportedSkill(
   return fillFromFile(skill, source, options, { takesBody: file.hasBody });
 }
 
-/** The value of a field of an object. */
-function fieldValue(node: ValueNode | undefined, name: string): ValueNode | undefined {
+/** The canonical value of a skill in the skills block. */
+export function skillNode(block: Block | undefined, name: string): ValueNode | undefined {
+  const entries = block?.canonicalBody?.entries ?? [];
+  const entry = [...entries]
+    .reverse()
+    .find((candidate) => candidate.type === 'FieldEntry' && candidate.name === name);
+  return entry?.type === 'FieldEntry' ? entry.value : undefined;
+}
+
+/** The value of a field of an object, the last one when it is written again. */
+export function fieldValue(node: ValueNode | undefined, name: string): ValueNode | undefined {
   if (node?.type !== 'ObjectValueNode') return undefined;
   return [...node.fields].reverse().find((field) => field.name === name)?.value;
 }
@@ -3241,25 +3390,70 @@ function isWrittenOnlyIn(node: ValueNode | undefined, file: string): boolean {
   return node === undefined || (node.loc.file === file && !isWrittenOutside(node, file));
 }
 
-/** Where the text of a value is written, which can differ from the place of the value. */
-function writtenLoc(node: ValueNode): SourceLocation {
-  return node.loc[TEXT_PARTS]?.[0]?.loc ?? node.loc;
+/** The paths of a list which `.prs` files write. The ones of another skill file are left out. */
+function prsPaths(node: ValueNode | undefined): string[] {
+  const elements = node?.type === 'ArrayValueNode' ? node.elements : [];
+  return elements
+    .filter(({ value }) => !writtenLoc(value).file.endsWith('.md'))
+    .map(({ value }) => textOf(valueNodeToValue(value)));
 }
 
 /**
- * The `references` and `scripts` of a skill file for the skill, with the paths which other layers
- * added. `reads` tells whether the skill takes a list from the file.
+ * The `references` and `scripts` of a skill file for the skill, with the ones of `.prs` files and
+ * the paths which other layers added after them. `reads` tells whether the skill takes a list from
+ * the file.
  */
 function nativeLists(
   { references, scripts }: ParsedSkillMd,
   file: string,
   skill: Record<string, Value>,
+  { blockFile, prsValue }: Pick<SkillFillOptions, 'blockFile' | 'prsValue'>,
   reads: (key: string) => boolean
 ): Record<string, Value> {
+  const paths = prsPaths(prsValue('references'));
+  const withReferences = (native: readonly string[]): Record<string, Value> =>
+    reads('references')
+      ? withAddedReferences(native, file, skill, { paths, blockFile })
+      : withNativeSources(native, file, skill);
   return {
-    ...(references && reads('references') && withAddedReferences(references, file, skill)),
-    ...(scripts && reads('scripts') && { scripts }),
+    ...(references && withReferences(references)),
+    ...(scripts &&
+      reads('scripts') && {
+        scripts: [...new Set([...scripts, ...prsPaths(prsValue('scripts'))])],
+      }),
   };
+}
+
+/**
+ * The `references` of a SKILL.md which the skill still has, with the place of each. `leaving` has
+ * the paths of the files which nothing lists any more.
+ */
+function keptReferences(
+  { references = [], scripts = [] }: ParsedSkillMd,
+  file: string,
+  skill: Record<string, Value>,
+  locations: readonly SourceLocation[] = []
+): { paths: string[]; locations: SourceLocation[]; leaving: Set<string>; isChanged: boolean } {
+  const current = new Set(textList(skill['references']).map(normalizePath));
+  const run = new Set([...scripts, ...textList(skill['scripts'])].map(normalizePath));
+  const isKept = references.map((path) => current.has(normalizePath(path)));
+  const removed = references.filter((_, index) => !isKept[index]).map(normalizePath);
+  const leaving = removed.filter((path) => !run.has(path));
+  return {
+    paths: references.filter((_, index) => isKept[index]),
+    locations: locations.filter((_, index) => isKept[index]),
+    leaving: new Set(leaving.map((path) => resolve(dirname(file), path))),
+    isChanged: removed.length > 0,
+  };
+}
+
+/** Take the resources out of the skill which come from one of the files. */
+function removeResources(skill: Record<string, Value>, files?: ReadonlySet<string>): void {
+  const resources = skill['resources'];
+  if (!files?.size || !Array.isArray(resources)) return;
+  skill['resources'] = resources.filter(
+    (resource) => !isRecord(resource) || !files.has(resource['origin'] as string)
+  );
 }
 
 /** Whether no .prs file wrote or changed a value of the skill. */
@@ -3274,11 +3468,18 @@ function isOpenValue(skill: Record<string, Value>, key: string): boolean {
 function listsOfSkillFile(
   parsed: ParsedSkillMd,
   file: string,
-  skill: Record<string, Value>
+  skill: Record<string, Value>,
+  options: SkillFillOptions,
+  { localPath, folders }: NativeSkillPass
 ): Record<string, Value> {
   const readBefore = nativeSkillFile(skill) === file || hasListsOf(skill, file);
   const reads = (key: string): boolean => !readBefore || isOpenValue(skill, key);
-  return { ...nativeLists(parsed, file, skill, reads), ...recordListsFile(file) };
+  const lists = nativeLists(parsed, file, skill, options, reads);
+  const isOwn = isInLocalSkills(file, localPath, folders.universalDir);
+  const own = isOwn
+    ? withOwnReferences(parsed.references ?? [], file, { ...skill, ...lists }, options.sourceFile)
+    : {};
+  return { ...lists, ...own, ...recordListsFile(file) };
 }
 
 /** The fields of a filled value which the known one has too. */
@@ -3401,6 +3602,34 @@ function filledBody(
   };
 }
 
+/** The `allowed-tools` of a skill with phases, when they are not the ones of its file. */
+function changedTools(
+  { allowedTools, __composedFrom: phases }: Record<string, Value>,
+  native: readonly string[],
+  isJoined: boolean
+): Record<string, readonly string[]> {
+  const tools = Array.isArray(phases) || isJoined ? skillTools(allowedTools) : undefined;
+  if (tools === undefined) return {};
+  return JSON.stringify(tools) === JSON.stringify(native) ? {} : { 'allowed-tools': tools };
+}
+
+/** Put what an `@extend` appended after the body of the file. */
+function addAppendedText(
+  filled: Record<string, Value>,
+  skill: Record<string, Value>,
+  { written, replacedBodies }: { written: string; replacedBodies: readonly string[] },
+  { skillName, sourceFile, isFinal }: SkillFillOptions
+): void {
+  const texts = { body: filled['content'] as TextContent, written };
+  const replaced = { file: nativeSkillFile(skill), bodies: replacedBodies };
+  Object.assign(filled, withFileBody(texts, skill, replaced, sourceFile));
+  // The composition counted the phases without the body of the file. A file which uses this one
+  // can replace the text, and a phase is counted again in the skill which it goes into.
+  if (isFinal && Array.isArray(skill['__composedFrom'])) {
+    checkComposedContentSize(textField(filled['content'])!, skillName, sourceFile);
+  }
+}
+
 /** A skill with the body and the frontmatter of its file, filled with its arguments. */
 function fillFromFile(
   skill: Record<string, Value>,
@@ -3415,7 +3644,7 @@ function fillFromFile(
   }: SkillFileUse = {}
 ): LoadedSkill {
   const filled: Record<string, Value> = { ...skill };
-  const { skillName, extendIn, prsValue, sourceFile, logger } = options;
+  const { skillName, extendIn, prsValue, sourceFile, isFinal, warnings } = options;
   const { args, fillPart, fillBody, waits } = fillOfFile(skill, parsed, options);
   const written = getSkillFrontmatterLocations(parsed);
   const place = written?.frontmatter ?? { file: path, line: 1, column: 1 };
@@ -3434,9 +3663,12 @@ function fillFromFile(
       waits
     );
   fillFrontmatterValues(filled, skill, parsed, fill, waits);
+  const nativeTools = textList(fillTexts(parsed.allowedTools ?? [], fill));
+  const joinedTools = toolsWithFile(parsed.allowedTools && nativeTools, skill);
+  if (joinedTools) filled['allowedTools'] = joinedTools;
   Object.assign(
     filled,
-    lists ?? nativeLists(parsed, path, skill, (key) => isOpenValue(skill, key))
+    lists ?? nativeLists(parsed, path, skill, options, (key) => isOpenValue(skill, key))
   );
   const parts = fileParts(
     skill,
@@ -3444,10 +3676,12 @@ function fillFromFile(
     { path, parsed },
     fillPart
   );
-  for (const [key, part] of parts) {
-    if (added.has(key)) parts.set(key, { ...part, added: added.get(key) });
+  for (const [key, part] of [...parts].filter(([name]) => added.has(name))) {
+    parts.set(key, { ...part, added: added.get(key) });
   }
   for (const [key, part] of parts) filled[key] = refillParts(skill[key]!, part);
+  const kept = isFinal ? keptReferences(parsed, path, filled) : undefined;
+  removeResources(filled, kept?.leaving);
   // The raw frontmatter starts on the line after the opening delimiter
   let rawFrontmatter: FrontmatterUpdate | undefined;
   if (parsed.rawFrontmatter !== undefined) {
@@ -3457,18 +3691,27 @@ function fillFromFile(
       parsed,
       original,
       skill,
-      { skillName, skillMdPath: path, prsValue },
-      logger
+      {
+        skillName,
+        skillMdPath: path,
+        sourceFile,
+        prsValue,
+        changedLists: {
+          ...(kept?.isChanged && { references: kept.paths }),
+          ...changedTools(filled, nativeTools, joinedTools !== undefined),
+        },
+        ownTools: Array.isArray(skill['__composedFrom']) ? toolsWithoutPhases(skill) : undefined,
+      },
+      warnings
     );
     filled['__rawFrontmatter'] = rawFrontmatter.text;
   }
   recordFileValues(filled, path, skill, parts);
-  // What an @extend appended goes after the body
-  if (body) {
-    const texts = { body: filled['content'] as TextContent, written: body };
-    const replaced = { file: nativeSkillFile(skill), bodies: replacedBodies };
-    Object.assign(filled, withFileBody(texts, skill, replaced, sourceFile));
+  // The tools of the phases are not from the file
+  if (joinedTools) {
+    (filled[FILE_VALUES_KEY] as Record<string, Value>)['allowedTools'] = nativeTools;
   }
+  if (body) addAppendedText(filled, skill, { written: body, replacedBodies }, options);
   const locations = frontmatterValueLocations(skill, filled, written, path);
   for (const [key, part] of parts) locations.set(key, { ...part.loc, part });
   const strings = filledStrings(written?.strings ?? new Map(), fillPart);
@@ -3485,7 +3728,12 @@ function replacedFrontmatter(
   const file = fileOfValue(skill, '__rawFrontmatter');
   if (file !== undefined && file !== by) {
     for (const [key, value] of Object.entries(frontmatterValues(raw))) {
-      if (!FIXED_FIELDS.has(key) && value !== null) dropped.set(key, { file, by, key });
+      if (FIXED_FIELDS.has(key) || value === null || value === undefined) continue;
+      const field = { file, by, key };
+      dropped.set(
+        key,
+        NAMED_YAML_KEYS.has(key) ? { ...field, names: [...entryNames(key, value)] } : field
+      );
     }
   }
   return dropped;
@@ -3535,7 +3783,9 @@ function withoutOtherFile(
     const field = { file, by: path, key: yamlKey };
     dropped.set(
       yamlKey,
-      NAMED_VALUE_KEYS.has(key) ? { ...field, names: [...valueNames(known[key])] } : field
+      NAMED_YAML_KEYS.has(yamlKey)
+        ? { ...field, names: [...entryNames(yamlKey, known[key])] }
+        : field
     );
   }
   declared[FILE_VALUES_KEY] = { ...values, [OTHER_FILES_KEY]: files };
@@ -3557,11 +3807,11 @@ function withoutKnown(value: Value, known: Value): Value | undefined {
   return own.length > 0 ? Object.fromEntries(own) : undefined;
 }
 
-/** Frontmatter keys whose dropped entries are reported by item or field name. */
-const NAMED_VALUE_KEYS: ReadonlySet<string> = new Set([
+/** Frontmatter YAML keys whose dropped entries are reported by item or field name. */
+const NAMED_YAML_KEYS: ReadonlySet<string> = new Set([
   'inputs',
   'outputs',
-  'allowedTools',
+  'allowed-tools',
   'metadata',
 ]);
 
@@ -3593,6 +3843,12 @@ function recordLostNames(skill: Record<string, Value>, lost: readonly LostNames[
   skill[FILE_VALUES_KEY] = { ...known, [OTHER_FILES_KEY]: entry };
 }
 
+/** The field names of a contract or metadata mapping, or the items of an allowed-tools value. */
+function entryNames(yamlKey: string, value: unknown): ReadonlySet<string> {
+  if (yamlKey === 'allowed-tools') return new Set(skillTools(value as Value | undefined) ?? []);
+  return valueNames(value);
+}
+
 /** Compare with the final skill, since a later .prs file can restore a field or some of its entries. */
 function missingField(
   key: string,
@@ -3600,16 +3856,21 @@ function missingField(
   skill: Record<string, Value>,
   raw: Record<string, unknown>
 ): string | undefined {
-  const property = key.replaceAll(/-([a-z])/g, (_, letter: string) => letter.toUpperCase());
+  const property = skillKeyOf(key);
   const local = Object.hasOwn(raw, key) ? raw[key] : undefined;
   if (!names) {
     if (local !== undefined && local !== null) return undefined;
-    if (Object.hasOwn(skill, property) || Object.hasOwn(skill, key)) return undefined;
+    const value = Object.hasOwn(skill, property) ? skill[property] : undefined;
+    if (value !== undefined && value !== null) return undefined;
     return key;
   }
-  const present = valueNames(skill[property]);
-  const written = typeof local === 'string' ? new Set(splitTools(local)) : valueNames(local);
-  const missing = names.filter((name) => !present.has(name) && !written.has(name));
+  const present = entryNames(key, skill[property]);
+  const written = entryNames(key, local);
+  // A tool which a .prs file removed is not one to add again
+  const removed = key === 'allowed-tools' ? new Set(removedNames(skill)) : undefined;
+  const missing = names.filter(
+    (name) => !present.has(name) && !written.has(name) && !removed?.has(name)
+  );
   return missing.length > 0 ? `${key} (${missing.join(', ')})` : undefined;
 }
 
@@ -3729,15 +3990,11 @@ function toolNames(value: Value | undefined): string {
 }
 
 /**
- * The values which the formatters print after a SKILL.md is read. They copy its frontmatter, so a
- * property of a .prs file has no effect there, apart from the description.
+ * The values of a skill after a SKILL.md is read. The formatters print the fields of the .prs files
+ * and of the phases too, but the file has to write a sealed value itself.
  */
-function printedValues(
-  before: SkillValues,
-  updated: SkillValues,
-  body: string | undefined
-): SkillValues {
-  const raw = updated['__rawFrontmatter'];
+function printedValues({ before, updated, body, written }: SealedSkillFile): SkillValues {
+  const raw = written ?? updated['__rawFrontmatter'];
   const values = raw === undefined ? { ...before } : replaceValues({}, raw);
   for (const name of ['content', 'description']) {
     if (updated[name] !== undefined) values[name] = updated[name];
@@ -3769,6 +4026,8 @@ interface SealedSkillFile {
   /** The body with its params open, unless the file fills them in another way */
   readonly body: string | undefined;
   readonly file: string;
+  /** The frontmatter as the file writes it. The one of the skill by default. */
+  readonly written?: string;
   /** The params which the sealed text has */
   readonly params?: readonly string[];
 }
@@ -3779,11 +4038,12 @@ interface SealedSkillFile {
  * the file has is no change when it also gives the content.
  */
 function sealChange(
-  { skillName, before, updated, body, file, params }: SealedSkillFile,
+  values: SealedSkillFile,
   seals: readonly SkillSeal[],
   shown: (file: string) => string
 ): ResolveError | undefined {
-  const printed = printedValues(before, updated, body);
+  const { skillName, before, file, params } = values;
+  const printed = printedValues(values);
   const added =
     before['content'] === undefined
       ? Object.keys(printed).filter((property) => before[property] === undefined)
@@ -3871,7 +4131,7 @@ function checkNamesInOtherCase(
 /** A file in a skills directory reads its skills from beside it, and discovers none. */
 function isInSkillsDirectory(sourceFile: string): boolean {
   const sourceDir = dirname(sourceFile);
-  return sourceDir.includes('@skills') || sourceDir.endsWith('/skills');
+  return sourceDir.includes('@skills') || basename(sourceDir) === 'skills';
 }
 
 /**
@@ -3952,6 +4212,8 @@ interface NativeSkillPass {
   readonly localPath: string | undefined;
   readonly options: NativeSkillOptions;
   readonly logger: Logger;
+  /** Gets the warnings about replaced values, unless a later file gives them */
+  readonly warnings: Logger;
   /** The file is in a skills directory, so its skills are beside it */
   readonly isSkillsDir: boolean;
   /** A file of someone else, whose skills the project still merges with its own SKILL.md files */
@@ -4183,13 +4445,20 @@ async function sealErrorOf(
   const isSameBody = isSameText(replaced?.content, parsed.content);
   const body = isSameBody ? textField(before['content']) : parsed.content;
   const params = paramsOfSealedText(before['content'], replaced, replacedFile);
-  const change = { skillName, before, updated, file: place.path, params };
+  const written = parsed.rawFrontmatter;
+  const change = { skillName, before, updated, file: place.path, written, params };
   const errorOf = (values: SealedSkillFile): ResolveError | undefined =>
     sealChange(values, seals, (file) => owners?.shown(file) ?? file);
   // A layer below compared the text of this file, but not with these arguments
   if (isSameFile && !isFill && ownSkill['content'] !== undefined) {
     const [text, filled] = [ownSkill, updated].map(({ content }) => ({ content: content! }));
-    const error = errorOf({ ...change, before: text!, updated: filled!, body: undefined });
+    const error = errorOf({
+      ...change,
+      before: text!,
+      updated: filled!,
+      body: undefined,
+      written: undefined,
+    });
     if (error) return error;
   }
   return errorOf({ ...change, body: isFill ? body : undefined });
@@ -4228,17 +4497,20 @@ function readResourceValues(values: Value | undefined): SkillResource[] {
   return resources;
 }
 
-/** The files which the frontmatter of a SKILL.md lists. */
+/** The files which the frontmatter of a SKILL.md lists, or the ones which are left of them. */
 async function listedResources(
-  { references, scripts }: ParsedSkillMd,
+  parsed: ParsedSkillMd,
   skillDir: string,
   locations: SkillFrontmatterLocations | undefined,
-  logger: Logger
+  logger: Logger,
+  kept?: { readonly paths: string[]; readonly locations: SourceLocation[] }
 ): Promise<SkillResource[]> {
   const resources: SkillResource[] = [];
   const frontmatter = locations?.frontmatter;
+  const { scripts } = parsed;
+  const references = kept?.paths ?? parsed.references;
   if (references && references.length > 0) {
-    const items = locations?.items.get('references');
+    const items = kept?.locations ?? locations?.items.get('references');
     resources.push(
       ...(await resolveSkillReferences(references, skillDir, logger, frontmatter, items))
     );
@@ -4255,10 +4527,13 @@ async function addSkillResources(
   updatedSkill: Record<string, Value>,
   parsed: ParsedSkillMd,
   skillMdPath: string,
-  sharedResources: readonly SkillResource[],
-  logger: Logger
+  { options, sharedResources, logger }: NativeSkillPass
 ): Promise<void> {
   const locations = getSkillFrontmatterLocations(parsed);
+  const kept =
+    options.deferParams === true
+      ? undefined
+      : keptReferences(parsed, skillMdPath, updatedSkill, locations?.items.get('references'));
   const skillDir = dirname(skillMdPath);
   const resourcesByPath = new Map<string, SkillResource>();
   for (const resource of [
@@ -4269,8 +4544,9 @@ async function addSkillResources(
       content,
       ...(origin ? { origin } : {}),
     })),
-    ...(await listedResources(parsed, skillDir, locations, logger)),
+    ...(await listedResources(parsed, skillDir, locations, logger, kept)),
   ]) {
+    if (resource.origin !== undefined && kept?.leaving.has(resource.origin)) continue;
     resourcesByPath.set(resource.relativePath, resource);
   }
   if (resourcesByPath.size === 0) return;
@@ -4351,7 +4627,7 @@ async function fillFromSkillFile(
     takesBody: !hasReplacedContent(skill),
     bodyFile,
     added,
-    lists: listsOfSkillFile(parsed, path, skill),
+    lists: listsOfSkillFile(parsed, path, skill, fillOptions, pass),
     replacedBodies: await importedBodies(skillName, skill, path, pass),
   });
 
@@ -4371,7 +4647,7 @@ async function fillFromSkillFile(
     ...dropped,
   ];
   reportLostNames(lost, loaded.skill, fillOptions, options);
-  await addSkillResources(loaded.skill, parsed, path, pass.sharedResources, logger);
+  await addSkillResources(loaded.skill, parsed, path, pass);
   return loaded;
 }
 
@@ -4401,7 +4677,7 @@ function ignoredPrsContent(
     ? (content.loc[TEXT_PARTS]?.[0] ?? content).loc.file
     : undefined;
   const node = options.prsValue('content');
-  const nodeFile = node ? authoredFile(node) : undefined;
+  const nodeFile = node ? writtenLoc(node).file : undefined;
   const file = [contentFile, nodeFile].find((f) => f?.endsWith('.prs')) ?? 'the .prs file';
   return [{ file, by: skillMdPath }];
 }
@@ -4570,6 +4846,7 @@ export async function resolveNativeSkills(
     localPath,
     options,
     logger,
+    warnings: options.deferWarnings === true ? noopLogger : logger,
     isSkillsDir,
     isLibraryStep: options.isReadAgain === true && options.owners?.isForeign(sourceFile) === true,
     picked: pickedSkill(options, properties, sourceFile),
@@ -4681,6 +4958,32 @@ function placeInSkillFile(
   return { ...node, loc: { ...node.loc, [TEXT_PARTS]: [part] } };
 }
 
+/** What a text in a list is, or the items of a list which is written as one text. */
+function writtenItems(text: string): string[] {
+  return [text.trim(), ...textList(skillTools(text))];
+}
+
+/**
+ * A list read from SKILL.md, in which the items that phases and `.prs` files added keep their
+ * places. An item which the file has too has both.
+ */
+function withItemPlaces(
+  list: ValueNode,
+  before: ValueNode | undefined,
+  strings: readonly FrontmatterString[] = []
+): ValueNode {
+  if (list.type !== 'ArrayValueNode' || before?.type !== 'ArrayValueNode') return list;
+  const elements = list.elements.map((element) => {
+    const item = textOf(valueNodeToValue(element.value));
+    const added = before.elements.find(({ value }) => textOf(valueNodeToValue(value)) === item);
+    if (!added) return element;
+    const isInFile = strings.some(({ value }) => writtenItems(value).includes(item.trim()));
+    const loc = isInFile ? joinedPlaces(element.value.loc, [added.value.loc]) : added.value.loc;
+    return { ...element, value: { ...element.value, loc }, loc };
+  });
+  return { ...list, elements };
+}
+
 function textOf(value: Value): string {
   return textField(value) ?? '';
 }
@@ -4767,6 +5070,39 @@ function placeParts(
   return { ...node, fields };
 }
 
+/** The fields of a skill whose items are texts, by their frontmatter keys. */
+const ITEM_FIELDS: ReadonlyMap<string, string> = new Map([
+  ['references', 'references'],
+  ['scripts', 'scripts'],
+  ['compatibility', 'compatibility'],
+  ['metadata', 'metadata'],
+  ['allowedTools', 'allowed-tools'],
+]);
+
+/**
+ * A list or object of a `.prs` file which wins over the one of SKILL.md. An item which SKILL.md
+ * has too is also at its place there.
+ */
+function withSkillFilePlaces(
+  node: ValueNode,
+  strings: readonly FrontmatterString[],
+  written: SourceLocation
+): ValueNode {
+  const place = <T extends { value: ValueNode }>(item: T): T => {
+    const value = withSkillFilePlaces(item.value, strings, written);
+    if (value.type !== 'ScalarValueNode') return { ...item, value };
+    const text = textOf(valueNodeToValue(value)).trim();
+    const isInFile =
+      text !== '' && strings.some((string) => writtenItems(string.value).includes(text));
+    if (!isInFile) return item;
+    const { loc } = placeInSkillFile(value, written, strings);
+    return { ...item, value: { ...value, loc: joinedPlaces(value.loc, [loc]) } };
+  };
+  if (node.type === 'ArrayValueNode') return { ...node, elements: node.elements.map(place) };
+  if (node.type === 'ObjectValueNode') return { ...node, fields: node.fields.map(place) };
+  return node;
+}
+
 /**
  * The canonical body of the skills block, with the values read from SKILL.md
  * placed in that file, so that a finding in them names it.
@@ -4789,9 +5125,16 @@ function withNativeLocations(
     // A description which parameters filled is still the one of SKILL.md
     const description = own && descriptionPart(own);
     const strings = frontmatterStrings.get(name);
+    const before = skillNode(block, name);
     const placedField = (field: ObjectFieldNode): ObjectFieldNode => {
       const written = found.get(field.name);
-      if (!written) return field;
+      if (!written) {
+        const texts = strings?.get(ITEM_FIELDS.get(field.name) ?? '');
+        const raw = found.get('__rawFrontmatter');
+        return texts && raw
+          ? { ...field, value: withSkillFilePlaces(field.value, texts, raw) }
+          : field;
+      }
       const hold = written.isHeld ? heldByOwnFile : (value: ValueNode): ValueNode => value;
       const value = createValueNode(valueNodeToValue(field.value), field.value.loc);
       const yamlKey = FRONTMATTER_KEYS.find(([key]) => key === field.name)?.[1];
@@ -4800,11 +5143,16 @@ function withNativeLocations(
         return { ...field, value: hold(placeParts(field.value, written.part, written.part)) };
       }
       const placed = placeInSkillFile(value, written, texts);
-      if (field.name !== '__rawFrontmatter') return { ...field, value: hold(placed) };
+      if (field.name !== '__rawFrontmatter') {
+        return {
+          ...field,
+          value: withItemPlaces(hold(placed), fieldValue(before, field.name), texts),
+        };
+      }
       const update = frontmatterUpdates.get(name);
       if (update === undefined) return { ...field, value: hold(placed) };
       const parts = rawFrontmatterParts(update, (key) => {
-        const value = node.fields.find((candidate) => candidate.name === key);
+        const value = node.fields.find((candidate) => candidate.name === skillKeyOf(key));
         if (!value) return undefined;
         const text = key === 'description' ? description : undefined;
         return {
