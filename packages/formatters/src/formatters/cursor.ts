@@ -152,6 +152,8 @@ export class CursorFormatter extends BaseFormatter {
   readonly outputPath = CURSOR_VERSIONS.modern.outputPath;
   readonly description = 'Cursor rules (MDC with frontmatter)';
   readonly defaultConvention = 'markdown';
+  /** Some entries of `@standards` and the project name are not in it */
+  readonly sharedFileRank = 3;
 
   /**
    * Get supported versions for this formatter.

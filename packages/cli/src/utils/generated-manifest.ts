@@ -747,7 +747,7 @@ export interface StaleManifestFiles {
   edited: string[];
   /** Folders of the skills in `edited` which are kept whole, with a slash at the end */
   skillFolders?: string[];
-  /** Records of a skill.md which is gone from `skillFolders`: they stay in the manifest */
+  /** Records of a skill.md in `skillFolders` which is gone or used in another case: they stay */
   goneSkillFiles?: string[];
   /** Files of skill copies kept because the file they were generated from is gone */
   orphaned?: string[];
@@ -792,7 +792,9 @@ export async function findStaleManifestFiles(
     .map(([path]) => path);
   const paths = candidates.map(([path]) => path);
   const changed = await changedSkillFolders(edited, paths, plannedPaths, manifest, outputRoot);
+  const used = await usedInOtherCase(paths, plannedPaths, manifest, outputRoot);
   for (const [path] of found) {
+    if (used.has(path)) continue;
     const keep = edited.includes(path) || changed.some((directory) => path.startsWith(directory));
     (keep ? stale.edited : stale.unchanged).push(path);
   }
@@ -803,7 +805,9 @@ export async function findStaleManifestFiles(
   // Without this record the next run does not know that the folder is one of a skill
   const gone = paths.filter(
     (path, index) =>
-      hashes[index] === undefined && hasSkillFileName(path) && skillFolders.includes(folderOf(path))
+      (hashes[index] === undefined || used.has(path)) &&
+      hasSkillFileName(path) &&
+      skillFolders.includes(folderOf(path))
   );
   if (gone.length > 0) stale.goneSkillFiles = gone;
   const orphaned = sources
@@ -811,6 +815,31 @@ export async function findStaleManifestFiles(
     : [];
   if (orphaned.length > 0) stale.orphaned = orphaned;
   return stale;
+}
+
+/**
+ * The stale paths whose file is there under a used path in another case. Another build can
+ * have written the new name, and on a disk which ignores case both names are one file.
+ */
+async function usedInOtherCase(
+  stale: readonly string[],
+  plannedPaths: ReadonlySet<string>,
+  manifest: GeneratedManifest,
+  outputRoot: string
+): Promise<Set<string>> {
+  const old = new Set(stale);
+  const inUse = [...plannedPaths, ...Object.keys(manifest.files).filter((path) => !old.has(path))];
+  const byName = new Map(inUse.map((path) => [foldCase(path), path]));
+  const isUsed = await Promise.all(
+    stale.map(async (path) => {
+      const other = byName.get(foldCase(path));
+      return (
+        other !== undefined &&
+        (await isSameFile(resolve(outputRoot, path), resolve(outputRoot, other)))
+      );
+    })
+  );
+  return new Set(stale.filter((_, index) => isUsed[index]));
 }
 
 /**

@@ -94,6 +94,55 @@ describe('generated files manifest', () => {
     expect(await keys(root)).toEqual(['skill/a.md']);
   });
 
+  it('removes no file which another build lists under a name in another case', async () => {
+    const sha256 = hashContent('a');
+    const manifest: GeneratedManifest = {
+      version: 1,
+      files: { 'Skill/a.md': { sha256, build: 'docs' }, 'skill/a.md': { sha256 } },
+    };
+    const stale = async (root: string): Promise<string[]> =>
+      (await findStaleManifestFiles(manifest, new Set(), root, { build: 'docs' })).unchanged;
+
+    // Where case counts, a hard link makes the two paths one file
+    const root = await outputRoot({ 'Skill/a.md': 'a' });
+    if (!existsSync(join(root, 'skill/a.md'))) {
+      expect(await stale(root)).toEqual(['Skill/a.md']);
+      await mkdir(join(root, 'skill'));
+      await link(join(root, 'Skill/a.md'), join(root, 'skill/a.md'));
+    }
+    expect(await stale(root)).toEqual([]);
+  });
+
+  it('keeps a skill whole which was changed under the name of another build', async () => {
+    const folder = '.gemini/skills/a';
+    const sha256 = hashContent('old');
+    const manifest: GeneratedManifest = {
+      version: 1,
+      files: {
+        [`${folder}/SKILL.md`]: { sha256 },
+        [`${folder}/skill.md`]: { sha256, build: 'docs' },
+        [`${folder}/references/r.md`]: { sha256, build: 'docs' },
+      },
+    };
+    const root = await outputRoot({
+      [`${folder}/SKILL.md`]: 'mine',
+      [`${folder}/references/r.md`]: 'old',
+    });
+    if (!existsSync(join(root, folder, 'skill.md'))) {
+      await link(join(root, folder, 'SKILL.md'), join(root, folder, 'skill.md'));
+    }
+
+    const stale = await findStaleManifestFiles(manifest, new Set(), root, { build: 'docs' });
+
+    // The record of skill.md stays, so the next run keeps the folder too
+    expect(stale).toEqual({
+      unchanged: [],
+      edited: [`${folder}/references/r.md`],
+      skillFolders: [`${folder}/`],
+      goneSkillFiles: [`${folder}/skill.md`],
+    });
+  });
+
   it('owns a file only while its content matches the hash', () => {
     const manifest: GeneratedManifest = {
       version: 1,

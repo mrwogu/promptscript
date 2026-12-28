@@ -1950,32 +1950,6 @@ describe('compile command - createCliLogger warn path', () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it('should warn for non-strict target output conflicts', async () => {
-    mockLoadConfig.mockResolvedValue({
-      targets: [{ claude: { output: 'shared.md' } }, { github: { output: 'shared.md' } }],
-    });
-
-    await compileCommand({}, mockServices);
-
-    expect(mockWarning).toHaveBeenCalledWith(
-      'Output path conflict: shared.md <- claude, github. Last target processed wins.'
-    );
-  });
-
-  it('should reject strict target output conflicts', async () => {
-    mockLoadConfig.mockResolvedValue({
-      targets: [{ claude: { output: 'shared.md' } }, { github: { output: 'shared.md' } }],
-    });
-
-    await compileCommand({ strict: true }, mockServices);
-
-    expect(mockCompile).not.toHaveBeenCalled();
-    expect(mockError).toHaveBeenCalledWith(
-      expect.stringContaining('Output path conflict detected')
-    );
-    expect(process.exitCode).toBe(1);
-  });
-
   it('should warn when no build profiles found with --all-builds', async () => {
     mockLoadConfig.mockResolvedValue({
       targets: { claude: {} },

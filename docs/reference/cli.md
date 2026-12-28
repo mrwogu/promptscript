@@ -428,15 +428,28 @@ Before anything is written, every enabled target contributes its files to a sing
 two targets that resolve to the same path are reconciled once instead of racing on disk:
 
 - Identical content and write settings are merged silently and reported only under `--debug`.
-- Differing content reports `PS4001`. A formatter output replaces an earlier one; a resource or the
-  auto-injected PromptScript skill preserves the file that is already planned, so a hand-written
-  skill always wins over the bundled one.
+- Differing content reports `PS4001`, which names both targets and the file. Set `output` of one of
+  them to another path to keep both files. `grok` always writes `AGENTS.md`, so next to it set `output`
+  of the other target.
+- Between the main files of two targets, a file with the whole content in a layout of its own wins
+  (`factory`, `grok`, and `antigravity` with `version: agents-md`). Then comes the file which most
+  targets share, and last a file with less content (`hermes`, and `cursor` with
+  `version: agents-md`). Between two of the same kind the last one in `targets` wins.
+- Codex reads only the first 32 KiB of its file. With `version: multifile` and `full` the `codex` target
+  cuts a longer one there, with `simple` it does not. Next to another target the whole file of that one
+  is used, and `PS4002` says that Codex does not read all of it. Make the text shorter. Another `output`
+  of `codex` only ends the collision, Codex does not read the rest there either.
+- A main file replaces an additional file, such as the short `AGENTS.md` of `github` with
+  `version: full`. `PS4001` names both. Copilot loses nothing there, its text is also in
+  `.github/copilot-instructions.md`. An additional file or the auto-injected PromptScript skill
+  preserves the file that is already planned, so a hand-written skill always wins over the bundled one.
 - Paths are compared case-insensitively and Unicode-normalized (NFC) on every platform, so
   `.agents/skills/Review/SKILL.md` and `.agents/skills/review/SKILL.md` collide on Linux too, and
   the plan stays identical across macOS, Windows, and Linux.
 
-`--strict` is a separate and earlier check: it fails the run when two configured targets declare the
-same main output path, before any compilation happens.
+`--strict` fails the run before anything is written when the main files of two targets have one path
+and different content. Targets with an identical file pass, and so does an additional file which a main
+file replaces, for example `github` with `opencode`.
 
 When compiling the Factory target and `.factory/hooks.json` is absent,
 `prs compile` migrates unambiguous hooks from `.factory/settings.json` before
@@ -538,7 +551,7 @@ Instead of running `prs compile --watch` in a terminal, you can let your AI tool
 | `claude`      | `CLAUDE.md`                       | Claude Code        |
 | `cursor`      | `.cursor/rules/project.mdc`       | Cursor (modern)    |
 | `antigravity` | `.agent/rules/project.md`         | Google Antigravity |
-| `opencode`    | `OPENCODE.md`                     | OpenCode           |
+| `opencode`    | `AGENTS.md`                       | OpenCode           |
 | `gemini`      | `GEMINI.md`                       | Gemini CLI         |
 | `factory`     | `AGENTS.md`                       | Factory AI         |
 

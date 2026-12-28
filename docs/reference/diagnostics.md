@@ -997,9 +997,9 @@ A formatter failed for a target, for example the `bundle` target got a prompt wh
 
 _`OUTPUT_PATH_COLLISION`_
 
-Two targets write the same file, and the later one overwrites the earlier. The bundled PromptScript skill is skipped instead, when a file is already there.
+Two targets write the same file with different content. The message says which file is used, see [`prs compile`](cli.md#prs-compile). The bundled PromptScript skill is skipped when a file is already there.
 
-**Fix:** Give the targets different output paths, or remove one.
+**Fix:** Set `output` of one target to another path, or remove one. `grok` always writes `AGENTS.md`, so set `output` of the other target.
 
 ### PS4002
 
