@@ -18,13 +18,13 @@ A version range such as `^1.29.0` or `^1.30.0` and the Docker tag `1` stay on 1.
 | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Compile writes a manifest of its files](#compile-writes-a-manifest-of-its-files)               | every project                                                                                                                                                                                                                                     |
 | [Registry tokens go only over https](#registry-tokens-go-only-over-https)                       | a registry URL starts with `http://` and the registry needs a token                                                                                                                                                                               |
-| [Some lockfiles need `prs lock` once](#some-lockfiles-need-prs-lock-once)                       | your project has its own `@skills` block and imports a registry skill with `references`, or replaces the body of an imported skill with parameters                                                                                                |
+| [Some lockfiles need `prs lock` once](#some-lockfiles-need-prs-lock-once)                       | your project has its own `@skills` block and imports a registry skill with `references`, or replaces the body of an imported skill with parameters, or the lockfile has one repository twice                                                      |
 | [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory)   | you keep skills, commands or agents in `.agents` or in your `universalDir`                                                                                                                                                                        |
 | [Reference files of skills are scanned](#reference-files-of-skills-are-scanned)                 | a skill has files in `references/`, or other `.md`, `.mdx` or `.txt` files next to its `SKILL.md`                                                                                                                                                 |
 | [Resolver errors have their own code](#resolver-errors-have-their-own-code)                     | a script looks for `PS2000` in the output of `prs`                                                                                                                                                                                                |
 | [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)           | an `@extend` writes fields into a value which can only be text, such as `content` of a skill                                                                                                                                                      |
 | [Codex MCP servers move to `.codex/config.toml`](#codex-mcp-servers-move-to-codexconfigtoml)    | you have the `codex` target and `@mcpServers`, or a `.codex/config.toml` which you wrote or edited                                                                                                                                                |
-| [MCP server configs are checked more strictly](#mcp-server-configs-are-checked-more-strictly)   | an agent has its own MCP config, or a server has `args`, `env` or `timeoutMs`                                                                                                                                                                     |
+| [MCP server configs are checked more strictly](#mcp-server-configs-are-checked-more-strictly)   | an agent has its own MCP config, or a server has `args`, `env`, `timeoutMs` or a list of tools                                                                                                                                                    |
 | [Output names of a prompt are checked](#output-names-of-a-prompt-are-checked)                   | a prompt in `@prompts` has a name in `output` with a dash, a space or a digit at the start                                                                                                                                                        |
 | [A seal holds for a local skill](#a-seal-holds-for-a-local-skill)                               | your project has a skill or a `SKILL.md` with the name of an inherited or imported skill with `sealed`                                                                                                                                            |
 | [A local `SKILL.md` replaces the imported one](#a-local-skillmd-replaces-the-imported-one)      | a `SKILL.md` of your project has the name of a skill which you import or inherit                                                                                                                                                                  |
@@ -46,7 +46,7 @@ A version range such as `^1.29.0` or `^1.30.0` and the Docker tag `1` stay on 1.
 | [Removed hooks leave settings files](#removed-hooks-leave-settings-files)                       | the `claude` or `factory` target has `settings` and `@hooks`                                                                                                                                                                                      |
 | [Variables in the config hold one value](#variables-in-the-config-hold-one-value)               | `promptscript.yaml` has a `${VAR}` whose value is a list or a map                                                                                                                                                                                 |
 | [Some values are checked more strictly](#some-values-are-checked-more-strictly)                 | a skill has `examples`, an agent has `tools`, `sandboxMode` or `reasoningEffort`, `@guards` have `requires`, a plugin has a `version`, `@meta` has `params`, or a target has `settings.permissions`                                               |
-| [Registries and the server check addresses](#registries-and-the-server-check-addresses)         | a registry has a `ref`, a token, a local path, or a user name in its URL, your project sets a registry URL on another host than your user config, two `builds` need different versions of a repository URL, or you use `prs serve` behind a proxy |
+| [Registries and the server check addresses](#registries-and-the-server-check-addresses)         | a registry has a `ref`, a token, a local path, or a user name in its URL, your project sets a registry URL which is not that of your user config, two `builds` need different versions of a repository URL, or you use `prs serve` behind a proxy |
 | [Model aliases give newer models](#model-aliases-give-newer-models)                             | an agent has `model: opus`, `sonnet` or `fable`, or names an older model                                                                                                                                                                          |
 
 ## Check Your Project
@@ -68,11 +68,24 @@ prs compile --dry-run
 prs diff --all --full
 ```
 
+These commands read `input.entry` and the top-level `targets`. When your config has `builds`, check them
+too, with the entry file and the name of each build:
+
+```bash
+prs validate --strict .promptscript/api.prs
+prs compile --all-builds --dry-run
+prs diff --build api --full
+```
+
 Look for `Would conflict` in the output of `prs compile --dry-run`. The dry run passes also with such
 a line, but the real `prs compile` stops on these files when it cannot ask you, for example in CI.
 
-If all three pass, there is no `Would conflict` and the diff has only changes you expect, there is
-nothing more to do.
+With `output.overwrite: true` the line is `Would overwrite`, and `prs compile` replaces the file without a
+question. So look for your own files there, such as `AGENTS.md` or `CLAUDE.md`, and save them first.
+
+If all commands pass, there is no `Would conflict` and the diff has only changes you expect, run
+`prs compile` and commit its files. Commit the new `.promptscript-generated.json` too, because
+`prs compile --check` fails without it. Then there is nothing more to do.
 
 2.0 also has many fixes in the checks and in the output. So a project can get a new finding, or a
 changed line in a generated file, which this page does not list.
@@ -103,6 +116,11 @@ git add promptscript.lock
 
 When a `.prs` file replaces the body of an imported skill from a parameterized file, a `{{name}}` in a
 reference path of its `SKILL.md` now stays as it is written. Run `prs lock` once in such a project too.
+
+A lockfile of 1.x can have one repository twice, with URLs which differ only in the user name or the
+password. When the two have different versions, `prs` stops with
+`promptscript.lock has two entries for ... with different pins`. Run the command which the message
+names, `prs lock` or `prs skills update`, and commit the lockfile.
 
 When you use a vendor directory, run `prs vendor sync` after it.
 
@@ -170,6 +188,9 @@ The `codex` target writes the servers of `@mcpServers` as `[mcp_servers.<name>]`
   in your `.prs` files. `prs compile --dry-run` shows `Would overwrite` for the file, not
   `Would conflict`. Save your settings before, or turn `output.overwrite` off.
 - An `sse` server is left out, because Codex cannot connect to it.
+- A pattern in `disabledTools`, such as `get_*`, turns the whole server off, and `prs compile` warns
+  about it. Write the full names of the tools to keep the other ones.
+- With `version: simple` the servers are not written, as before.
 - `maxThreads` and `maxDepth` are written under `[agents]` now. Before, they stood at the top of the
   file, where Codex ignores them. **So these limits start to apply**, check their values.
 - `prs compile` moves the old top-level keys, also in a file with your own settings. When a key has
@@ -189,7 +210,9 @@ PS035 now also checks the MCP server configs of agents, including
 - `timeoutMs` of 0 or below, also in `@mcpServers`.
 - `args` which is not a list, also in `@mcpServers`.
 - A plain secret in `env`, such as `API_TOKEN: "abc"`. Use `{ fromEnv: "API_TOKEN" }`.
-- `tools`, `enabledTools` or `disabledTools` as a string, and `disabled` as a string.
+- `tools`, `enabledTools`, `enabled_tools`, `disabledTools` or `disabled_tools` which is not a list of
+  strings, also in `@mcpServers`. A table with settings for each tool in `tools` is still allowed.
+- `enabled` which is not `true` or `false`, also in `@mcpServers`, and `disabled` as a string.
 - An inline `command` which is an empty list or has items which are not strings.
 - An `env` value which is an object without `fromEnv`.
 - A `fromEnv` which is no variable name, such as `MY-VAR` or `a.b`, also in
@@ -219,11 +242,14 @@ The output changes too, so look at the diff of the agent files:
   reference to the variable, so set it before you use the server. When `prs compile`
   refuses to overwrite such a JSON file, see
   [Compile Writes a Manifest of Its Files](#compile-writes-a-manifest-of-its-files).
-- `timeoutMs` of a server is written with the key which the tool reads, for example `timeout` in
-  `.mcp.json`. The whole file is replaced, so save the keys which you added by hand.
+- `timeoutMs` of a server is written with the key which the tool documents, for example `timeout` in
+  `.mcp.json`. [@mcpServers](../reference/language.md#mcpservers) has the key for each tool. The
+  whole file is replaced, so save the keys which you added by hand.
 - A Claude agent which names a server of `@mcpServers` now keeps the limits of that server. With
   `enabledTools` the agent needs a `tools` list which names the server, or it gets no tool of it.
   Agent files of Cursor and Grok cannot apply these limits and give `PS4003`.
+- Codex does not apply a server or a limit from an agent file. The agent gets the MCP servers of the
+  session, and `PS4003` says so. Write the server and its limits in `@mcpServers`.
 
 Check the tool lists in the MCP files too:
 
@@ -345,6 +371,9 @@ your file. An `@override skills.review.inputs` is an error when your file has no
 file of your project writes stays. A local file without frontmatter replaces only the body. The
 `references` and `scripts` of the imported skill stay when your file does not have them.
 
+An entry in `validation.excludes` for the import does not cover your file. So `prs validate` can report a
+text in its frontmatter, also when the imported file has the same text.
+
 `disable-model-invocation: true` and `user-invocable: false` of the imported file stay too. Before,
 your file dropped them without a message. To open the skill again, write
 `disable-model-invocation: false` or `user-invocable: true` in your file.
@@ -457,6 +486,8 @@ Mistakes which had no message before stop the compilation now:
   which your `SKILL.md` and an imported one both list, your file wins, so this is no error.
 - `Skill "review" needs a file and a folder at the same output path`: for example `notes` and
   `notes/a.md`. Rename one of them.
+- The files of a skill are too many or too large. The limits are 100 files, 1 MB for one file and 10 MB
+  together, with the files next to its `SKILL.md`. Remove files, or split the skill.
 
 See [Declaring References](building-skills.md#declaring-references).
 
@@ -611,9 +642,10 @@ written too when your project has the block:
 | `@hooks`      | `.grok/hooks/promptscript.json` |
 | `@plugins`    | `.grok/plugins.json`            |
 
-When you already have your own `CLAUDE.md`, `prs compile` asks before it overwrites it. In a
-non-interactive run, such as CI, it stops with `Cannot overwrite files not generated by PromptScript`.
-Do not use `--force` here, it replaces your own file. Set `version: simple` first.
+When you already have your own `CLAUDE.md`, `prs compile` asks before it overwrites it, but not with
+`output.overwrite: true`. In a non-interactive run, such as CI, it stops with
+`Cannot overwrite files not generated by PromptScript`. Do not use `--force` here, it replaces your own
+file. Set `version: simple` first.
 
 To keep the old output, set the version:
 
@@ -646,10 +678,10 @@ The archived Go version of OpenCode, `opencode-ai/opencode`, is an exception: it
 not `AGENTS.md`. When you still use it, set `output: OPENCODE.md` before you compile, and keep the file.
 
 The other tools never read the old files. `prs compile` removes them only when you had
-`output.manifest: true` in 1.x and did not edit them. Otherwise delete them by hand, but look into
-each file first. Without a PromptScript marker you wrote it yourself, unless you compiled with
-`output.markers: none`. With a marker it can still have
-your own edits, the marker stays when you change the text. `git log -p` shows them:
+`output.manifest: true` or `output.markers: none` in 1.x and did not edit them. Otherwise delete them by
+hand, but look into each file first. Without a PromptScript marker you wrote it yourself, unless you
+compiled with `output.markers: none`. With a marker it can still have your own edits, the marker stays
+when you change the text. `git log -p` shows them:
 
 ```bash
 git status --short OPENCODE.md
@@ -658,10 +690,10 @@ git log -p -- OPENCODE.md
 
 Move what is yours into a `.prs` file, and then delete the old file.
 
-When you have an `AGENTS.md` which you wrote yourself, `prs compile` asks before it overwrites it. In
-a non-interactive run, such as CI, it stops with
-`Cannot overwrite files not generated by PromptScript`. Move your text into a `.prs` file, or give
-the target another path. This also keeps the old file:
+When you have an `AGENTS.md` which you wrote yourself, `prs compile` asks before it overwrites it, but
+not with `output.overwrite: true`. In a non-interactive run, such as CI, it stops with
+`Cannot overwrite files not generated by PromptScript`. Move your text into a `.prs` file, or give the
+target another path. This also keeps the old file:
 
 ```yaml
 targets:
@@ -678,7 +710,8 @@ The `openclaw` target wrote skills to `.openclaw/skills` of the project. OpenCla
 `.agents/skills` of its workspace, so it did not find them. Now they go to `.agents/skills`, a folder
 which other targets, such as `codex`, use too.
 
-With `output.manifest: true` in 1.x `prs compile` removes the old files which you did not edit.
+With `output.manifest: true` or `output.markers: none` in 1.x `prs compile` removes the old files which
+you did not edit.
 Otherwise delete them by hand. Look into `.openclaw/skills` first: the folder can have skills which
 you wrote yourself, own files next to a generated `SKILL.md`, and edits in it. Keep these. For another
 folder set `skillBaseDir` of the target.
@@ -700,9 +733,9 @@ repository. Rename each file for Git too:
 git mv .gemini/skills/review/skill.md .gemini/skills/review/SKILL.md
 ```
 
-On a disk which respects case, as on Linux, both files are there then. With `output.manifest: true` in 1.x `prs compile` removes a
-`skill.md` which you did not edit. Otherwise compare the two files, move your own edits into the source
-of the skill, and then delete `skill.md`.
+On a disk which respects case, as on Linux, both files are there then. With `output.manifest: true` or
+`output.markers: none` in 1.x `prs compile` removes a `skill.md` which you did not edit. Otherwise
+compare the two files, move your own edits into the source of the skill, and then delete `skill.md`.
 
 ## Shared `AGENTS.md` With a Fixed Winner
 
@@ -755,7 +788,9 @@ Do not edit these files by hand, for example `.codex/agents/*.toml`. Until now a
 refused. Once it has the marker, the next `prs compile` writes it again without a question. So move
 your changes into the `.prs` files before you run `prs compile --force`.
 
-When you remove an agent or a command, its marked TOML file is removed too.
+When you remove an agent or a command, its marked TOML file is removed too. When you edited the file, it
+stays while the [manifest](#compile-writes-a-manifest-of-its-files) lists it, and `prs compile` names it.
+With `output.manifest: false` it is removed with your edits, so save them first.
 
 JSON files have no place for a marker. PromptScript knows them from the manifest, see below.
 
@@ -834,14 +869,17 @@ These worked in 1.x and are an error now:
   each tool.
 - An unknown `sandboxMode` or `reasoningEffort` in `targets` of an agent.
 - An agent which an `@extend` replaces with only a text. Write the fields of the agent.
+- An agent, a command or a shortcut which has a free text next to its fields after an `@extend`. Write
+  the text in `content`.
 - `requires` of `@guards` which go in a circle, in a block which also has a text.
 - The keys `file`, `line`, `column` and `offset` below a field named `loc`. They are reserved, so rename
   the key or the field.
 - A plugin `version` without quotes, such as `version: 1.0`. Before, it was left out of the plugin without
   a message. Write `version: "1.0.0"`.
 - A plugin `version` which is not a real SemVer version, such as `1.0.0-01`.
-- `settings.permissions` of a target in `promptscript.yaml` whose `allow` is not a list. Only
-  `prs compile` reports it.
+- `settings.permissions` of a target in `promptscript.yaml` whose `allow`, `ask`, `deny` or
+  `additionalDirectories` is not a list of strings. `prs compile` and `prs diff` report it,
+  `prs validate` does not.
 - A value of the wrong type in a settings or hooks file of the project, such as `.claude/settings.json`,
   when the config adds something to it. This is an `env`, `enabledPlugins` or `permissions` which is not
   an object, a list of `permissions` which is not a list of strings, or a hook event which is not a list.
@@ -869,8 +907,11 @@ The blocked patterns also match text in other forms of the same letters, such as
   default branch was used without a message. Write a branch or a tag which exists.
 - A Git registry with a token does not follow a redirect any more, except to the same URL with `.git`.
   Write the final URL.
-- When your project sets a registry URL on another host than your user config, the
-  `registry.git.auth` of the user config is not used. Set `auth` next to the URL.
+- When your project sets a registry URL with another host, port or protocol than your user config, the
+  `registry.git.auth` and `registry.git.fallbackUrl` of the user config are not used. Set them
+  next to the URL. This is also so for a URL from `PROMPTSCRIPT_REGISTRY_GIT_URL` or
+  `PROMPTSCRIPT_REGISTRY_URL` and the `auth` of your config files. Then write the URL and its `auth` in
+  one config file.
 - A local path in `registries`, such as `/srv/git/standards`, is refused. Write
   `file:///srv/git/standards`.
 - `prs lock` now reads the entries in `builds` too, and writes one version for each repository URL. Requests

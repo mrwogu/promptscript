@@ -138,7 +138,7 @@ list.
 
 `enabledTools`, `disabledTools`, `disabled` and `timeoutMs` of a server in `@mcpServers` were copied
 into each MCP file with these names, and many tools do not know them. Now each file has the names
-which its tool reads:
+which its tool documents. Only `timeoutMs` stays as it is when no such name is known:
 
 ```promptscript
 @meta { id: "shop" syntax: "1.6.0" }
@@ -198,8 +198,9 @@ it, compile can:
 - remove the files of a target, skill or agent which you removed, and keep the ones you edited
 - keep your own file in a generated skill folder
 
-Commit the list with the generated files. `output.manifest: false` turns it off. The upgrade guide
-says what to do at the [first compile](upgrade-1-29-to-2-0.md#compile-writes-a-manifest-of-its-files).
+Commit the list with the generated files. `output.manifest: false` turns it off, but not with
+`output.markers: none`. The upgrade guide says what to do at the
+[first compile](upgrade-1-29-to-2-0.md#compile-writes-a-manifest-of-its-files).
 
 The TOML files of Codex agents and Gemini commands have a marker now, so compile also writes them
 again without `--force`.
