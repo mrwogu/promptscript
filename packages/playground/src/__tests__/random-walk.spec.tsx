@@ -26,6 +26,8 @@ function random(seed: number): () => number {
 let down = false;
 /** The list of files takes long enough for a Disconnect before it. */
 let slow = false;
+/** The server answers, but the list of files gets no answer in time. */
+let listless = false;
 let sockets: { onopen: (() => void) | null; onclose: (() => void) | null }[] = [];
 let disk: Record<string, string> = {};
 
@@ -34,6 +36,7 @@ async function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
   if (down) throw new TypeError('down');
   if (url.endsWith('/api/health')) return Response.json({});
   if (url.endsWith('/api/config')) return Response.json({ mode: 'readwrite', project: null });
+  if (url.endsWith('/api/files') && listless) throw new DOMException('late', 'TimeoutError');
   if (url.endsWith('/api/files') && slow) await new Promise((done) => setTimeout(done, 5000));
   if (url.endsWith('/api/files'))
     return Response.json({ files: Object.keys(disk).map((path) => ({ path })) });
@@ -221,6 +224,8 @@ async function walk(seed: number, start = '/'): Promise<void> {
       const old = widthWord(state.config.formatting.printWidth);
       const { own, editor } = places();
       allowed = (other) => other === old || (own.includes(other) && !editor.includes(other));
+      // Replaced by choice, also when it leaves the storage only with a later write
+      typed.delete(old);
       // An edit of the project stores it again, also after tab B has deleted it
       if (kept.getState().origin === null && state.saved === null && state.server === null) {
         for (const gone of deleted) if (editor.includes(gone)) deleted.delete(gone);
@@ -297,8 +302,10 @@ async function walk(seed: number, start = '/'): Promise<void> {
       log.push('  tab B deletes the project');
       const gone = places().own;
       allowed = (word) => gone.includes(word);
-      for (const word of typed) if (gone.includes(word)) deleted.add(word);
       tab.kept.deleteKept('own');
+      // The copy of the last edit stays when it holds newer work, which may come back
+      const left = textOf('prs-playground-draft');
+      for (const word of typed) if (gone.includes(word) && !left.includes(word)) deleted.add(word);
     },
     async reload() {
       act(() => void window.dispatchEvent(new Event('pagehide')));
@@ -366,6 +373,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   down = false;
   slow = false;
+  listless = false;
   disk = { 'served.prs': 'SERVED one' };
   localStorage.clear();
   localStorage.setItem('prs-playground-visited', '1');
@@ -394,7 +402,12 @@ describe('random sequences of actions', () => {
   );
 
   const fromServerLink = (LIST ?? Array.from({ length: SEEDS }, (_, i) => FIRST_SEED + i)).flatMap(
-    (seed) => [[seed, 'runs'] as const, [seed, 'does not run'] as const, [seed, 'is slow'] as const]
+    (seed) => [
+      [seed, 'runs'] as const,
+      [seed, 'does not run'] as const,
+      [seed, 'is slow'] as const,
+      [seed, 'gives no file list'] as const,
+    ]
   );
 
   it.each(fromServerLink)(
@@ -402,7 +415,41 @@ describe('random sequences of actions', () => {
     (seed, server) => {
       down = server === 'does not run';
       slow = server === 'is slow';
+      listless = server === 'gives no file list';
       return walk(seed, '/?server=127.0.0.1:3000');
+    }
+  );
+
+  // The walks only check that nothing is lost, not that nothing is asked without a reason
+  it.each(['runs', 'does not run', 'is slow', 'gives no file list'])(
+    'asks nothing when nothing was changed and the server %s',
+    async (server) => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+      const asks = () => {
+        const event = new Event('beforeunload', { cancelable: true });
+        window.dispatchEvent(event);
+        return event.defaultPrevented;
+      };
+      down = server === 'does not run';
+      slow = server === 'is slow';
+      listless = server === 'gives no file list';
+      vi.resetModules();
+      const { App } = await import('../App');
+      window.history.replaceState(null, '', '/?server=127.0.0.1:3000');
+      sockets = [];
+      const ui = render(<App />);
+      await wait();
+      act(() => sockets.at(-1)?.onopen?.());
+      await wait();
+
+      const disconnect = ui.queryByRole('button', { name: 'Disconnect' });
+      if (disconnect) fireEvent.click(disconnect);
+      await wait();
+
+      expect(disconnect === null).toBe(down);
+      expect(asks()).toBe(false);
+      expect(window.location.search.includes('server')).toBe(down);
+      expect(confirm).not.toHaveBeenCalled();
     }
   );
 });
