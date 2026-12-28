@@ -398,6 +398,118 @@ describe('fields of a .prs file for a skill with a SKILL.md', () => {
       expect(replaced[0]).toMatch(/\/skills\/x\/SKILL\.md:4\. Using the \.prs allowedTools\./);
     });
 
+    describe('the flags of an import which make a skill less open', () => {
+      const CLOSED = 'disable-model-invocation: true\nuser-invocable: false';
+      const OPEN = 'disable-model-invocation: false\nuser-invocable: true';
+      const both = (manual: boolean, user: boolean): Record<string, boolean> => ({
+        'disable-model-invocation': manual,
+        'user-invocable': user,
+      });
+
+      it.each([
+        [
+          'stay when the local file does not name them',
+          CLOSED,
+          'version: 1',
+          '',
+          both(true, false),
+        ],
+        ['give way to the local file', CLOSED, OPEN, '', both(false, true)],
+        ['stay one by one', CLOSED, 'user-invocable: true', '', both(true, true)],
+        [
+          'give way to a .prs file',
+          CLOSED,
+          'version: 1',
+          '@extend skills.x { disableModelInvocation: false userInvocable: true }',
+          both(false, true),
+        ],
+      ])('should %s', async (_name, imported, own, more, expected) => {
+        await project.add('.promptscript/ext/x/SKILL.md', skillFile(imported));
+        await project.add('.promptscript/skills/x/SKILL.md', skillFile(own));
+
+        const { frontmatter, warnings } = await resolve(`@use ./ext/x/SKILL.md\n${more}`);
+
+        expect(frontmatter).toMatchObject(expected);
+        expect(warnings).toEqual([]);
+      });
+
+      it.each(['', ' ""', ' ~'])('should stay when the local value is empty:%s', async (empty) => {
+        await project.add('.promptscript/ext/x/SKILL.md', skillFile(CLOSED));
+        const path = await project.add(
+          '.promptscript/skills/x/SKILL.md',
+          skillFile(`user-invocable:${empty}`)
+        );
+
+        const { frontmatter, warnings } = await resolve('@use ./ext/x/SKILL.md');
+
+        expect(frontmatter).toMatchObject(both(true, false));
+        expect(warnings).toEqual([
+          `Skill 'x': user-invocable in ${path}:4 has no value. ` +
+            'Using user-invocable: false from the imported skill.',
+        ]);
+      });
+
+      it('should give way to a .prs file when the local value is empty', async () => {
+        await project.add('.promptscript/ext/x/SKILL.md', skillFile(CLOSED));
+        await project.add('.promptscript/skills/x/SKILL.md', skillFile('user-invocable:'));
+
+        const { frontmatter, warnings } = await resolve(
+          '@use ./ext/x/SKILL.md\n@extend skills.x { userInvocable: true }'
+        );
+
+        expect(frontmatter).toMatchObject(both(true, true));
+        expect(warnings.join()).not.toContain('has no value');
+      });
+
+      it('should stay for a local file without frontmatter', async () => {
+        await project.add('.promptscript/ext/x/SKILL.md', skillFile(CLOSED));
+        await project.add('.promptscript/skills/x/SKILL.md', 'Mine.\n');
+
+        const { frontmatter } = await resolve('@use ./ext/x/SKILL.md');
+
+        expect(frontmatter).toMatchObject(both(true, false));
+      });
+
+      it('should stay for a skill with a phase', async () => {
+        await project.add('.promptscript/ext/x/SKILL.md', skillFile(CLOSED));
+        await project.add('.promptscript/skills/x/SKILL.md', skillFile('version: 1'));
+        await project.add(
+          '.promptscript/phase.prs',
+          '@meta { id: "phase" syntax: "1.7.0" }\n' +
+            '@skills { phase: { description: "P" content: "P." } }\n'
+        );
+
+        const { frontmatter } = await resolve(
+          '@use ./ext/x/SKILL.md\n@extend skills.x {\n  @use ./phase\n}'
+        );
+
+        expect(frontmatter).toMatchObject(both(true, false));
+      });
+
+      it('should not stay when they open the skill', async () => {
+        await project.add('.promptscript/ext/x/SKILL.md', skillFile(OPEN));
+        await project.add('.promptscript/skills/x/SKILL.md', skillFile('version: 1'));
+
+        const { frontmatter } = await resolve('@use ./ext/x/SKILL.md');
+
+        expect(frontmatter).toEqual({ name: 'x', description: 'From the file', version: 1 });
+      });
+
+      it('should stay for an import of an inherited file', async () => {
+        await project.add('.promptscript/ext/x/SKILL.md', skillFile(CLOSED));
+        await project.add('.promptscript/skills/x/SKILL.md', skillFile('user-invocable:'));
+        await project.add(
+          '.promptscript/base.prs',
+          '@meta { id: "b" syntax: "1.7.0" }\n@use ./ext/x/SKILL.md\n'
+        );
+
+        const { frontmatter, warnings } = await resolve('@inherit ./base');
+
+        expect(frontmatter).toMatchObject(both(true, false));
+        expect(warnings).toHaveLength(1);
+      });
+    });
+
     it('should use the last of several .prs files', async () => {
       await project.add(
         '.promptscript/base.prs',
