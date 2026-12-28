@@ -1364,7 +1364,8 @@ needs `--force`.
 - **A compile which fails.** The files which it wrote before the error are recorded. When the manifest
   itself could not be written, the next compile can refuse a JSON file which you did not edit.
 - **A manifest without the right to read or write it.** Compile stops before it changes a file, also
-  with `--force`. Fix the permissions.
+  with `--force`. Fix the permissions. With `--all-builds` and several output directories, the
+  other builds are still compiled.
 - **A newer PromptScript.** Compile stops at a manifest of a newer format. Update PromptScript.
 - **A formatter.** `prs compile` keeps a manifest whose layout changed. Add it to
   `.prettierignore` to keep one line per file.
@@ -1381,7 +1382,7 @@ The manifest also tells the bundled `promptscript` skill apart from a skill of
 your own. A target such as `codex` writes it into the universal directory, and
 without a marker only the manifest shows that the file is a generated copy.
 The manifest can list that copy under the target name instead, for example after
-a second compile with PromptScript 1.29.1 or older, after a compile with
+a second compile with PromptScript 1.30.0 or older, after a compile with
 `--resources skills`, or when the manifest was deleted. Such a copy counts as
 your own skill. If the bundled skill stays on the old text, delete the
 `promptscript` directory in the universal skills directory (by default

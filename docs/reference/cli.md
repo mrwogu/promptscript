@@ -437,8 +437,9 @@ two targets that resolve to the same path are reconciled once instead of racing 
   `version: agents-md`). Between two of the same kind the last one in `targets` wins.
 - Codex reads only the first 32 KiB of its file. With `version: multifile` and `full` the `codex` target
   cuts a longer one there, with `simple` it does not. Next to another target the whole file of that one
-  is used, and `PS4002` says that Codex does not read all of it. Make the text shorter. Another `output`
-  of `codex` only ends the collision, Codex does not read the rest there either.
+  is used, and `PS4002` says that Codex does not read all of it. It can come with `codex` alone too.
+  Make the text shorter. Another `output` of `codex` only ends the collision, Codex does not read the
+  rest there either.
 - A main file replaces an additional file, such as the short `AGENTS.md` of `github` with
   `version: full`. `PS4001` names both. Copilot loses nothing there, its text is also in
   `.github/copilot-instructions.md`. An additional file or the auto-injected PromptScript skill
