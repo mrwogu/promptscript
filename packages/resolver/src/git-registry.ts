@@ -15,10 +15,11 @@ import { existsSync, promises as fs, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { SimpleGit, SimpleGitOptions } from 'simple-git';
-import { simpleGit } from 'simple-git';
+import { GitError, simpleGit } from 'simple-git';
 import { FileNotFoundError, isGitTimeoutError } from '@promptscript/core';
 import type { Registry } from './registry.js';
 import { GitCacheManager } from './git-cache-manager.js';
+import { secretForms, withoutSecrets } from './git-secrets.js';
 import { isRepositoryTarget, LinkRefusedError } from './repository-files.js';
 import type { RegistryCache } from './registry-cache.js';
 import {
@@ -141,20 +142,24 @@ function redactAbout(message: string, ...urls: string[]): string {
 }
 
 /**
- * Rewrites the text of every failed Git command, so no error which is made from it
- * names a secret of these URLs, or of a URL which Git prints.
+ * Rewrites the text of every failed Git command, so no error which is made from it names a
+ * secret of these URLs or the token, or a URL which Git prints.
  */
-function withoutSecrets(...urls: string[]): NonNullable<SimpleGitOptions['errors']> {
+function withoutGitSecrets(
+  addresses: readonly string[],
+  token?: string
+): NonNullable<SimpleGitOptions['errors']> {
+  const secrets = secretForms(addresses, token);
   return (error, result) => {
     if (!error) return error;
     const text = error instanceof Error ? error.message : error.toString('utf-8');
     const all = text || Buffer.concat([...result.stdErr, ...result.stdOut]).toString('utf-8');
-    return Buffer.from(redactMessage(all, ...urls));
+    return withoutSecrets(Buffer.from(all), addresses, secrets);
   };
 }
 
-/** Part of every error for a redirect that was not followed. */
-const REDIRECT_MARKER = 'answers with a redirect (HTTP ';
+/** The errors of redirects which are written here. A server can write the same words. */
+const redirectErrors = new WeakSet<Error>();
 
 /** A login in an http(s) address. Git itself sends it on to where a redirect leads. */
 const ADDRESS_LOGIN = /^(https?:\/\/)[^/?#]*@/i;
@@ -244,7 +249,7 @@ function redirectExplanation(
   stdErr: Buffer[],
   addresses: readonly string[],
   secret: 'token' | 'login'
-): Buffer | undefined {
+): Error | undefined {
   const text = Buffer.concat(stdErr).toString('utf-8');
   const status = /(?:returned error: |RPC failed; HTTP )(30[12378])\b/.exec(text)?.[1];
   if (!status) return undefined;
@@ -253,15 +258,19 @@ function redirectExplanation(
   const shown = text.replace(/(https?:\/\/)[^/?#\s']*@/gi, '$1');
   const address =
     addresses.find((url) => shown.includes(`'${url.replace(ADDRESS_LOGIN, '$1')}/`)) ?? first;
-  return Buffer.from(
-    `The registry URL ${redactRepoUrl(address)} ${REDIRECT_MARKER}${status}). Redirects are not ` +
-      `followed, so that the ${secret} stays on this URL. Set the registry URL to the address ` +
-      'it redirects to'
+  const error = new GitError(
+    undefined,
+    `The registry URL ${redactRepoUrl(address)} answers with a redirect (HTTP ${status}). ` +
+      `Redirects are not followed, so that the ${secret} stays on this URL. Set the registry URL ` +
+      'to the address it redirects to'
   );
+  redirectErrors.add(error);
+  return error;
 }
 
+/** Also true for an error which was made from a redirect error. */
 function isRedirectError(error: unknown): boolean {
-  return error instanceof Error && error.message.includes(REDIRECT_MARKER);
+  return error instanceof Error && (redirectErrors.has(error) || isRedirectError(error.cause));
 }
 
 /** Ask again with `.git` when the server redirects the URL without it. */
@@ -1213,7 +1222,7 @@ export class GitRegistry implements Registry {
       allowUnsafeSshCommand: Boolean(sshKeyPath),
     };
 
-    const hideSecrets = withoutSecrets(this.url, this.transportUrl, this.fallbackUrl ?? '');
+    const hideSecrets = withoutGitSecrets([this.url, ...asked], token);
     options.errors = hideSecrets;
     if (noRedirect.length > 0) {
       options.config = configArguments(noRedirect);
@@ -1536,10 +1545,10 @@ function createRemoteValidationGit(
       stdOut: false,
     },
     allowEnvironment: ['GIT_TERMINAL_PROMPT', ...configVariableNames(entries.length)],
-    errors: withoutSecrets(),
+    errors: withoutGitSecrets([address]),
   };
   if (entries.length > 0) {
-    const hideSecrets = withoutSecrets();
+    const hideSecrets = withoutGitSecrets([address]);
     options.config = configArguments(entries);
     options.allowConfig = REDIRECT_CONFIG;
     options.unsafe = { allowUnsafeConfigEnvCount: true };
@@ -1642,7 +1651,9 @@ export async function validateRemoteAccess(
       };
     }
 
-    if (isRedirectError(error)) return { accessible: false, error: error.message };
+    if (isRedirectError(error)) {
+      return { accessible: false, error: redactMessage(error.message, repoUrl) };
+    }
 
     if (
       msg.includes('authentication') ||
