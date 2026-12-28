@@ -15,6 +15,7 @@ import type {
 } from '@promptscript/core';
 import { openLockfile } from '../utils/lock-credentials.js';
 import {
+  classifyOutputResource,
   collectSkillResourcePaths,
   ErrorCode,
   isValidLockfile,
@@ -49,6 +50,7 @@ import {
   isHookOutputPath,
   isPromptScriptOwnedHookOutput,
   migrateCodexConfig,
+  findKeptAllowRules,
   mergePromptScriptHookOutput,
   replacesHookOutput,
   unreadableMergeNote,
@@ -109,6 +111,8 @@ import {
   resolveProjectRoot,
 } from '../utils/project-config.js';
 import { PS5008_OUTPUT_IN_RELEASE_DIRECTORY, ReleaseError } from './release/errors.js';
+import { redactUrl } from '@promptscript/resolver';
+import { stripControlCharacters } from './release/git.js';
 import { RELEASE_DIRECTORY } from './release/layout.js';
 import { messageWithCode } from '../utils/located-errors.js';
 import { printableWarning } from '../utils/resolver-warnings.js';
@@ -885,6 +889,65 @@ async function refuseUnmergeableSettings(
     const repaired = withoutInjectedHeader(output.path, existing, header);
     mergePromptScriptHookOutput(output.path, repaired, output.content);
   }
+}
+
+const CLAUDE_SETTINGS_PATH = '.claude/settings.json';
+
+type CompileTarget = { name: string; config?: TargetConfig };
+
+/** Whether a target writes `permissions` to the Claude settings file. Only its full version does. */
+function writesPermissions({ name, config }: CompileTarget): boolean {
+  return (
+    name === 'claude' &&
+    config?.version !== 'simple' &&
+    config?.version !== 'multifile' &&
+    config?.settings?.permissions !== undefined
+  );
+}
+
+/** The targets of a list, none for a list which cannot be read. */
+function readableTargets(targets: unknown): CompileTarget[] {
+  try {
+    return parseTargetEntries(targets);
+  } catch {
+    // The error belongs to a build which does not run now
+    return [];
+  }
+}
+
+/** The `allow` rules of each Claude target of the config, also of builds which do not run now. */
+function configuredAllowRules(config: PromptScriptConfig): string[] {
+  const builds = Object.values(config.builds ?? {}).map((build) => build.targets);
+  return [config.targets, ...builds]
+    .flatMap(readableTargets)
+    .filter(({ name }) => name === 'claude')
+    .flatMap((target) => target.config?.settings?.permissions?.allow ?? []);
+}
+
+/**
+ * Name the `allow` rules of a settings file which the config does not have. A rule
+ * which was taken out of the config is still given, and compile cannot tell it
+ * from a rule of the user.
+ */
+async function noteKeptAllowRules(
+  configured: readonly string[],
+  outputRoot: string,
+  configName: string
+): Promise<void> {
+  const existing = await readFileOrUndefined(resolve(outputRoot, CLAUDE_SETTINGS_PATH));
+  if (existing === undefined) return;
+  const rules = findKeptAllowRules(existing, configured);
+  if (rules.length === 0) return;
+  // A rule can hold a URL with credentials, and the note goes into CI logs
+  const names = rules
+    .slice(0, 3)
+    .map((rule) => redactUrl(stripControlCharacters(rule)))
+    .join(', ');
+  const more = rules.length > 3 ? ` and ${rules.length - 3} more` : '';
+  const kept = rules.length === 1 ? '1 allow rule' : `${rules.length} allow rules`;
+  ConsoleOutput.info(
+    `Kept ${kept} of ${CLAUDE_SETTINGS_PATH} which ${rules.length === 1 ? 'is' : 'are'} not in ${configName}: ${names}${more}`
+  );
 }
 
 function createWriteResult(): WriteResult {
@@ -1780,6 +1843,16 @@ async function compileCommandWithResult(
       ownership,
       writeResult
     );
+    const isSettingsSelected =
+      resourceKinds.size === 0 ||
+      resourceKinds.has(classifyOutputResource('claude', CLAUDE_SETTINGS_PATH));
+    if (isSettingsSelected && targets.some(writesPermissions)) {
+      await noteKeptAllowRules(
+        configuredAllowRules(config),
+        effectiveOptions.output ?? process.cwd(),
+        basename(configFile)
+      );
+    }
     // Everything --check finds out of date: files to write, files to remove.
     const drift: string[] = [...writeResult.written];
     const kept: string[] = [];
