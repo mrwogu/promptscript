@@ -24,6 +24,8 @@ import { createHash } from 'node:crypto';
 import {
   closeSync,
   constants,
+  fchmodSync,
+  fstatSync,
   fsyncSync,
   linkSync,
   lstatSync,
@@ -171,16 +173,22 @@ function guardedRewrite(args: ManagedOutputOperationArgs, content: Buffer): stri
   const temporary = temporaryName(args.name);
   let temporaryCreated = false;
   try {
+    const preserveMode = args.requestedMode === undefined || args.requestedMode === '';
     const descriptor = openSync(
       temporary,
       openFlagsForTempFile(),
-      args.requestedMode === undefined || args.requestedMode === ''
-        ? file.mode & 0o777
-        : Number(args.requestedMode) & 0o777
+      preserveMode ? file.mode & 0o777 : Number(args.requestedMode) & 0o777
     );
     temporaryCreated = true;
     try {
       writeFileSync(descriptor, content);
+      // The umask applies to the temporary file again. Preserve any existing
+      // executable bits if the caller did not request a new mode.
+      if (preserveMode && process.platform !== 'win32' && file.mode & 0o111) {
+        const mode = fstatSync(descriptor).mode & 0o777;
+        const preserved = mode | (file.mode & 0o111);
+        if (preserved !== mode) fchmodSync(descriptor, preserved);
+      }
       fsyncSync(descriptor);
     } finally {
       closeSync(descriptor);
