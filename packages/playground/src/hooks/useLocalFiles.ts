@@ -318,6 +318,8 @@ export function useLocalFiles(
     const loadConfig = async (): Promise<void> => {
       try {
         const projectConfig = await provider.fetchConfig();
+        // After the files, so the settings of the server do not count as an edit of your project
+        await loadedRef.current;
         // Skip update if provider changed while requests were pending
         if (providerRef.current !== provider) return;
         if (isShowing) setKeptOrigin(serverHost, provider.workspace);

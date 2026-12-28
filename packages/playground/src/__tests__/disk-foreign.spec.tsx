@@ -72,6 +72,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+function renderGallery(): void {
+  const page = renderHook(() => useUrlState());
+  render(<ExampleGallery onPick={page.result.current.openExample} />);
+}
+
 describe('files of a link or an example while connected', () => {
   const example = () => screen.getAllByRole('button', { name: /Minimal/ })[0]!;
 
@@ -79,7 +84,7 @@ describe('files of a link or an example while connected', () => {
     await connect();
     type('a.prs', 'unsaved');
     vi.mocked(window.confirm).mockReturnValue(false);
-    render(<ExampleGallery />);
+    renderGallery();
 
     fireEvent.click(example());
 
@@ -92,7 +97,7 @@ describe('files of a link or an example while connected', () => {
   it('asks before a save writes over a file of the project', async () => {
     const hook = await connect();
     disk['project.prs'] = 'real project';
-    render(<ExampleGallery />);
+    renderGallery();
     fireEvent.click(example());
 
     await save(hook, 'project.prs');

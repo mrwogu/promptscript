@@ -99,10 +99,21 @@ export function setKeptOrigin(host: string, project?: string): void {
   useKeptStore.setState({ server: computerOf(host), project });
 }
 
-/** Copy every text which only the page may have. */
+/** Files of a link or an example, as they were put into the editor. */
+const untouched = new WeakSet<FileState>();
+
+/** They are not on the disk, but the user has not typed them. An edit replaces the file. */
+export function skipUntouched(files: FileState[]): void {
+  files.forEach((file) => untouched.add(file));
+}
+
+/** Copy every text which the user has edited and which only the page may have. */
 export function keepUnsaved(): void {
   const state = usePlaygroundStore.getState();
-  add(state.files.filter(({ path }) => selectIsOnlyHere(path)(state)).map(ofProject));
+  const edited = state.files.filter(
+    (file) => !untouched.has(file) && selectIsOnlyHere(file.path)(state)
+  );
+  add(edited.map(ofProject));
 }
 
 /** Copy the text of one file. */

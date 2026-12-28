@@ -1,0 +1,147 @@
+/**
+ * Two places in the browser which no example or shared link writes over by itself:
+ * the project of the user, and one example or link in which the user has typed.
+ */
+import LZString from 'lz-string';
+import { create } from 'zustand';
+import { usePlaygroundStore, type FileState } from '../store';
+import { editedAfterDisconnect, UNKEPT_SENTENCE } from './after-disconnect';
+import { clearDraft, loadDraft } from './draft';
+import { decodeState, encodeState } from './share';
+
+/** Where the text of the editor comes from. Null is the project of the user. */
+export type Origin = 'example' | 'link' | null;
+
+export interface Kept {
+  /** State as `encodeState` returns it, without variables: they may be secrets */
+  state: string;
+  hadEnv?: boolean;
+  kind?: Origin;
+}
+
+const OWN = 'prs-playground-own';
+const OTHER = 'prs-playground-other';
+
+/** What the browser refused to store is only in this page. */
+const unstored = new Map<string, string>();
+
+function read(key: string): string | null {
+  try {
+    return unstored.get(key) ?? localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function readKept(key: string): Kept | null {
+  try {
+    const kept = JSON.parse(read(key) ?? 'null') as Partial<Kept> | null;
+    return typeof kept?.state === 'string' ? (kept as Kept) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Another tab writes the same keys, so nothing is written from memory. */
+function load(): { own: Kept | null; other: Kept | null } {
+  return { own: readKept(OWN), other: readKept(OTHER) };
+}
+
+export const useKeptProjects = create(() => ({ origin: null as Origin, ...load() }));
+
+function write(key: string, value: string | null): void {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+    unstored.delete(key);
+  } catch (error) {
+    // Storage is full or blocked, the page still has it until it closes
+    console.warn('Could not keep the project:', error);
+    if (value === null) unstored.delete(key);
+    else unstored.set(key, value);
+  }
+  useKeptProjects.setState(load());
+}
+
+export function hasUnstored(): boolean {
+  return unstored.size > 0;
+}
+
+export function filesKey(files: FileState[]): string {
+  return JSON.stringify(files.map((f) => [f.path, f.content]));
+}
+
+export function keptKey(kept: Pick<Kept, 'state'> | null): string | null {
+  const state = kept ? decodeState(kept.state) : null;
+  return state ? filesKey(state.files) : null;
+}
+
+function currentKept(kind: Origin): string {
+  const { files, activeFormatter, entryFile, config } = usePlaygroundStore.getState();
+  const state = encodeState(files, activeFormatter, entryFile ?? undefined, {
+    ...config,
+    envVars: {},
+  });
+  const hadEnv = Object.keys(config.envVars).length > 0;
+  return JSON.stringify({ state, hadEnv, ...(kind && { kind }) });
+}
+
+/** A kept copy as the browser has it now: another tab may have written or deleted it. */
+export function readCopy(side: 'own' | 'other'): Kept | null {
+  return readKept(side === 'own' ? OWN : OTHER);
+}
+
+// So that the bar offers what another tab has kept or deleted
+window.addEventListener('storage', () => useKeptProjects.setState(load()));
+
+export function setOrigin(origin: Origin): void {
+  useKeptProjects.setState({ origin });
+}
+
+/** Keep the text which the user has typed. */
+export function keepWork(): void {
+  const { origin } = useKeptProjects.getState();
+  write(origin === null ? OWN : OTHER, currentKept(origin));
+}
+
+/** For work which was stored before the project of the user had its own place. */
+export function seedOwn(encoded: string): void {
+  const state = decodeState(encoded);
+  if (!state || readKept(OWN)) return;
+  const config = state.config && { ...state.config, envVars: undefined };
+  const json = JSON.stringify({ ...state, config });
+  write(OWN, JSON.stringify({ state: LZString.compressToEncodedURIComponent(json) }));
+}
+
+/**
+ * Delete a kept copy, and the local copy when it holds the same work, so that nothing
+ * brings it back. Does nothing when another tab has written since `asked` was read.
+ */
+export function deleteKept(side: 'own' | 'other', asked = readCopy(side)): void {
+  const key = side === 'own' ? OWN : OTHER;
+  const current = readKept(key);
+  if (current?.state !== asked?.state) return;
+  const kept = keptKey(current);
+  const draft = loadDraft();
+  if (draft && !!draft.other === (side === 'other') && keptKey(draft) === kept) clearDraft();
+  write(key, null);
+}
+
+/**
+ * Ask before typed text which would be lost is replaced with these files. Returns what to
+ * do after the replacement, or null when the user keeps the text.
+ */
+export function askToDrop(files: FileState[]): (() => void) | null {
+  const next = filesKey(files);
+  const other = keptKey(readKept(OTHER));
+  const drops = other !== null && other !== next && keptKey(readKept(OWN)) !== next;
+  // One question for one action, also when two texts would be lost with it
+  const lost = [
+    ...(drops ? ['What you typed in an earlier example or shared link will be lost.'] : []),
+    ...(editedAfterDisconnect() ? [UNKEPT_SENTENCE] : []),
+  ];
+  if (lost.length > 0 && !window.confirm(`${lost.join(' ')} Go on?`)) return null;
+  return () => {
+    if (drops) write(OTHER, null);
+  };
+}

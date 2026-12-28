@@ -200,7 +200,7 @@ describe('useUrlState', () => {
     page.unmount();
   });
 
-  it('keeps the default file when the address is broken', () => {
+  it('shows your work when the address is broken', () => {
     const first = open('/');
     edit('my work');
     wait();
@@ -208,7 +208,7 @@ describe('useUrlState', () => {
 
     const second = open('/#s=broken');
 
-    expect(content()).toBe(initial.files[0]?.content);
+    expect(content()).toBe('my work');
     second.unmount();
   });
 });
