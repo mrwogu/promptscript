@@ -4,10 +4,22 @@
  */
 import LZString from 'lz-string';
 import { create } from 'zustand';
-import { usePlaygroundStore, type FileState } from '../store';
+import {
+  DEFAULT_CONFIG,
+  usePlaygroundStore,
+  type FileState,
+  type PlaygroundConfig,
+} from '../store';
 import { editedAfterDisconnect, UNKEPT_SENTENCE } from './after-disconnect';
 import { clearDraft, loadDraft } from './draft';
-import { decodeState, encodeState } from './share';
+import {
+  decodeState,
+  encodeState,
+  getConfigDiff,
+  mergeConfigWithDefaults,
+  sanitizeState,
+  type ShareableState,
+} from './share';
 
 /** Where the text of the editor comes from. Null is the project of the user. */
 export type Origin = 'example' | 'link' | null;
@@ -71,9 +83,33 @@ export function filesKey(files: FileState[]): string {
   return JSON.stringify(files.map((f) => [f.path, f.content]));
 }
 
+/** The entry which a state names by choice. Every link names its first file by default. */
+export function entryOf({ files, entry, chosen }: ShareableState): string | null {
+  const isChoice = chosen === true || entry !== files[0]?.path;
+  return isChoice && files.some((f) => f.path === entry) ? entry! : null;
+}
+
+/**
+ * What makes two projects the same: the files, the chosen entry and the settings without Env
+ * values. The output tab is only the view of a project.
+ */
+export function projectKey(
+  files: FileState[],
+  entry: string | null,
+  config: PlaygroundConfig
+): string {
+  const settings = getConfigDiff({ ...config, envVars: {} });
+  return JSON.stringify([filesKey(files), entry, settings ?? null]);
+}
+
+export function stateKey(state: ShareableState): string {
+  const { config } = sanitizeState(state);
+  return projectKey(state.files, entryOf(state), mergeConfigWithDefaults(config));
+}
+
 export function keptKey(kept: Pick<Kept, 'state'> | null): string | null {
   const state = kept ? decodeState(kept.state) : null;
-  return state ? filesKey(state.files) : null;
+  return state ? stateKey(state) : null;
 }
 
 function currentKept(kind: Origin): string {
@@ -108,9 +144,10 @@ export function keepWork(): void {
 export function seedOwn(encoded: string): void {
   const state = decodeState(encoded);
   if (!state || readKept(OWN)) return;
+  const hadEnv = Object.keys(state.config?.envVars ?? {}).length > 0;
   const config = state.config && { ...state.config, envVars: undefined };
   const json = JSON.stringify({ ...state, config });
-  write(OWN, JSON.stringify({ state: LZString.compressToEncodedURIComponent(json) }));
+  write(OWN, JSON.stringify({ state: LZString.compressToEncodedURIComponent(json), hadEnv }));
 }
 
 /**
@@ -131,8 +168,10 @@ export function deleteKept(side: 'own' | 'other', asked = readCopy(side)): void 
  * Ask before typed text which would be lost is replaced with these files. Returns what to
  * do after the replacement, or null when the user keeps the text.
  */
-export function askToDrop(files: FileState[]): (() => void) | null {
-  const next = filesKey(files);
+export function askToDrop(
+  files: FileState[],
+  next = projectKey(files, null, DEFAULT_CONFIG)
+): (() => void) | null {
   const other = keptKey(readKept(OTHER));
   const drops = other !== null && other !== next && keptKey(readKept(OWN)) !== next;
   // One question for one action, also when two texts would be lost with it

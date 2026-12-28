@@ -165,6 +165,37 @@ describe('files of prs serve', () => {
     expect(asksBeforeClose()).toBe(true);
   });
 
+  it('stop asking before a close when the browser takes the text later', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await open();
+    await connectWithButton();
+    await type('typed, not saved');
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full');
+    });
+    await disconnect();
+    full.mockRestore();
+
+    // The first try to close stores the text
+    asksBeforeClose();
+
+    expect(asksBeforeClose()).toBe(false);
+    expect(localStorage.getItem('prs-playground-unsaved')).toContain('typed, not saved');
+  });
+
+  it('offer your project beside equal files after a disconnect', async () => {
+    const mine = encodeState([{ path: 'served.prs', content: 'served secret' }]);
+    localStorage.setItem('prs-playground-own', JSON.stringify({ state: mine }));
+    // As another tab would tell it
+    act(() => void window.dispatchEvent(new Event('storage')));
+    await open();
+    await connectWithButton();
+
+    await disconnect();
+
+    expect(screen.getByRole('button', { name: 'Go back to your project' })).toBeInTheDocument();
+  });
+
   it.each(['/', '/?server=127.0.0.1:3000'])(
     'give way to a link after a lost connection, opened at %s',
     async (address) => {
@@ -328,5 +359,30 @@ describe('Disconnect before the files of the server are shown', () => {
     expect(loadDraft() && decodeState(loadDraft()!.state)!.files[0]!.content).toContain('MY WORK');
     expect(asksBeforeClose()).toBe(true);
     expect(confirm).not.toHaveBeenCalled();
+  });
+});
+
+describe('settings which were changed before the files of the server came', () => {
+  it.each([
+    ['a setting', () => store().setFormatting({ printWidth: 120 })],
+    ['the entry', () => store().setEntryFile(starter().path)],
+  ])('stay after a Disconnect, with %s', async (_, change) => {
+    const page = await open();
+    await typeHere('MY WORK');
+    page.unmount();
+    slow = true;
+    await open(SERVER);
+    act(() => socket.onopen?.());
+    await wait();
+    act(change);
+    await wait();
+    const { config, entryFile } = store();
+
+    await disconnect();
+
+    expect(store().config).toBe(config);
+    expect(store().entryFile).toBe(entryFile);
+    expect(asksBeforeClose()).toBe(true);
+    expect(ownCopy()).toContain('MY WORK');
   });
 });

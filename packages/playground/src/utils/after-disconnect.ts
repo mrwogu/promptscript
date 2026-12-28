@@ -5,30 +5,40 @@
 import { usePlaygroundStore, type PlaygroundState } from '../store';
 import { hasUnstored, useKeptStore } from './unsaved-copy';
 
-let left: Partial<Pick<PlaygroundState, 'files' | 'config'>> = {};
+type Work = Pick<PlaygroundState, 'files' | 'config' | 'entryFile'>;
+
+/** The work as it was at the disconnect. */
+let left: Partial<Work> = {};
+/** What the browser refused to keep at the disconnect is only in the page too. */
+let wasUnstored = false;
 
 usePlaygroundStore.subscribe((state, previous) => {
   if (previous.saved !== null && state.saved === null) {
-    // What the browser refused to keep at the disconnect is only in the page too
-    left = hasUnstored(useKeptStore.getState(), previous)
-      ? {}
-      : { files: state.files, config: state.config };
+    const { files, config, entryFile } = state;
+    left = { files, config, entryFile };
+    wasUnstored = hasUnstored(useKeptStore.getState(), previous);
   }
 });
 
 export const UNKEPT_SENTENCE = 'What you typed here is not stored and will be lost.';
 export const UNKEPT_QUESTION = `${UNKEPT_SENTENCE} Go on?`;
 
-/** Text which was typed while the address named a server which is not connected. */
-let unkept: PlaygroundState['files'] | null = null;
+/** Work which was done while the address named a server which is not connected. */
+let unkept: Work | null = null;
 
-export function markUnkept(files: PlaygroundState['files']): void {
-  unkept = files;
+export function markUnkept(work: Work): void {
+  unkept = work;
 }
 
-/** Whether the editor holds typed text which the browser does not store. */
+const isSame = (a: Partial<Work>, b: Work): boolean =>
+  a.files === b.files && a.config === b.config && a.entryFile === b.entryFile;
+
+/** Whether the editor holds work which the browser does not store. */
 export function editedAfterDisconnect(): boolean {
-  const { server, saved, files, config } = usePlaygroundStore.getState();
-  if (files === unkept && saved === null) return true;
-  return server !== null && saved === null && (files !== left.files || config !== left.config);
+  const state = usePlaygroundStore.getState();
+  if (state.saved !== null) return false;
+  if (unkept && isSame(unkept, state)) return true;
+  if (state.server === null) return false;
+  // The browser may have taken the text meanwhile
+  return (wasUnstored && useKeptStore.getState().unstored) || !isSame(left, state);
 }

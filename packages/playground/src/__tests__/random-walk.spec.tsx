@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, within } from '@testing-library/react';
-import { decodeState, encodeState } from '../utils/share';
+import { decodeState, encodeState, mergeConfigWithDefaults } from '../utils/share';
 
 vi.mock('../components/Editor', () => ({ Editor: () => <div /> }));
 // Each reload imports the whole page again, which is slow on a busy machine. The memory also
@@ -54,9 +54,14 @@ interface Places {
   unsaved: string;
 }
 
+/** A setting of the user is tracked like a word, by the print width. */
+const widthWord = (width = 80): string => `pw${width};`;
+
 function textOf(key: string): string {
   const { state } = JSON.parse(localStorage.getItem(key) ?? '{}') as { state?: string };
-  return state ? JSON.stringify(decodeState(state)?.files) : '';
+  if (!state) return '';
+  const { files, config } = decodeState(state)!;
+  return JSON.stringify(files) + widthWord(config?.formatting?.printWidth);
 }
 
 /** Everything of the browser and the address in which a served file must not show up. */
@@ -121,7 +126,9 @@ async function walk(seed: number, start = '/'): Promise<void> {
   const deleted = new Set<string>();
 
   const places = (): Places => ({
-    editor: JSON.stringify(store.getState().files),
+    editor:
+      JSON.stringify(store.getState().files) +
+      widthWord(store.getState().config.formatting.printWidth),
     own: textOf('prs-playground-own'),
     other: textOf('prs-playground-other'),
     unsaved: localStorage.getItem('prs-playground-unsaved') ?? '',
@@ -193,13 +200,32 @@ async function walk(seed: number, start = '/'): Promise<void> {
       // The files of a server replace what is typed while they load, on main too
       if (!state.loading) typed.add(word);
       if (kept.getState().origin === null && state.saved === null && state.server === null) {
-        // Two tabs which both edit the project: the last one wins
-        const before = places().own;
-        allowed = (other) => before.includes(other);
-        for (const gone of deleted) if (file.content.includes(gone)) deleted.delete(gone);
+        // Two tabs which both edit the project: the last one wins. What this tab has in its
+        // editor must stay, only words of the other tab may go
+        const { own, editor } = places();
+        allowed = (other) => own.includes(other) && !editor.includes(other);
+        for (const gone of deleted) if (editor.includes(gone)) deleted.delete(gone);
       }
       act(() => state.updateFile(file.path, `${file.content} ${word}`));
       // Sometimes the next action comes before the address caught up
+      await wait(next() < 0.3 ? 0 : 1100);
+    },
+    async settings() {
+      const state = store.getState();
+      const width = 100 + ++words;
+      const word = widthWord(width);
+      log.push(`  sets ${word}`);
+      // Settings of the files of a server are not stored
+      if (!state.loading && state.saved === null) typed.add(word);
+      // The old value goes by choice, and one which only the other tab has
+      const old = widthWord(state.config.formatting.printWidth);
+      const { own, editor } = places();
+      allowed = (other) => other === old || (own.includes(other) && !editor.includes(other));
+      // An edit of the project stores it again, also after tab B has deleted it
+      if (kept.getState().origin === null && state.saved === null && state.server === null) {
+        for (const gone of deleted) if (editor.includes(gone)) deleted.delete(gone);
+      }
+      act(() => state.setFormatting({ printWidth: width }));
       await wait(next() < 0.3 ? 0 : 1100);
     },
     async example() {
@@ -256,6 +282,9 @@ async function walk(seed: number, start = '/'): Promise<void> {
       const own = tab.kept.useKeptProjects.getState().own;
       const before = own ? decodeState(own.state)!.files[0]!.content : 'B:';
       tab.store.getState().setFiles([{ path: 'project.prs', content: `${before} ${word}` }]);
+      // Tab B has the settings of the project which it types into
+      const config = own ? decodeState(own.state)!.config : undefined;
+      tab.store.getState().setConfig(mergeConfigWithDefaults(config));
       tab.kept.setOrigin(null);
       tab.kept.keepWork();
       const state = tab.kept.useKeptProjects.getState().own!.state;
@@ -302,7 +331,16 @@ async function walk(seed: number, start = '/'): Promise<void> {
       await wait();
     },
   };
-  const names = [...Object.keys(actions), 'type', 'type', 'type', 'example', 'back', 'reload'];
+  const names = [
+    ...Object.keys(actions),
+    'type',
+    'type',
+    'type',
+    'settings',
+    'example',
+    'back',
+    'reload',
+  ];
 
   if (start !== '/') {
     // A project which the link must not write over

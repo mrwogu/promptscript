@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, within } from '@testing-library/react';
+import { DEFAULT_CONFIG } from '../store';
 import { decodeState, encodeState } from '../utils/share';
 
 vi.mock('../components/Editor', () => ({ Editor: () => <div /> }));
@@ -176,6 +177,49 @@ describe('the project of the user', () => {
     page = await tab(`${linkTo('mine')}&x`.replace('&x', ''));
 
     expect(page.ui.queryByRole('button', { name: BACK })).toBeNull();
+  });
+
+  it('keeps its settings when a link has the same files with others', async () => {
+    const page = await tab();
+    act(() => page.store().setFormatting({ printWidth: 120 }));
+    await page.type('mine');
+    cleanup();
+
+    const other = await tab(linkTo('mine'));
+    expect(other.store().config.formatting.printWidth).toBe(80);
+    await other.type('mine, edited in the link');
+    await other.click(BACK);
+
+    expect(other.text()).toBe('mine');
+    expect(other.store().config.formatting.printWidth).toBe(120);
+  });
+
+  it('is offered beside the same files with other settings', async () => {
+    const page = await tab();
+    act(() => page.store().setFormatting({ printWidth: 120 }));
+    await page.type('mine');
+    cleanup();
+
+    const other = await tab(linkTo('mine'));
+
+    expect(other.ui.getByRole('button', { name: BACK })).toBeInTheDocument();
+  });
+
+  it('says that Env variables are gone also from work stored before it had a place', async () => {
+    const config = { ...DEFAULT_CONFIG, envVars: { TOKEN: 'sekret' } };
+    const state = encodeState(
+      [{ path: 'a.prs', content: 'old work' }],
+      undefined,
+      undefined,
+      config
+    );
+    localStorage.setItem('prs-playground-draft', JSON.stringify({ url: 'x', state }));
+
+    const page = await tab(linkTo('theirs'));
+    await page.click(BACK);
+
+    expect(page.store().notice).toBe('Variables from Env are not kept. Add them again.');
+    expect(localStorage.getItem('prs-playground-own')).not.toContain('sekret');
   });
 
   it('keeps no variables of Env, and says so when it comes back', async () => {

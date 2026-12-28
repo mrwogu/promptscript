@@ -4,7 +4,12 @@
 
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { isKnownTarget } from '@promptscript/core';
-import { DEFAULT_FORMATTER, usePlaygroundStore, type PlaygroundState } from '../store';
+import {
+  DEFAULT_CONFIG,
+  DEFAULT_FORMATTER,
+  usePlaygroundStore,
+  type PlaygroundState,
+} from '../store';
 import { EXAMPLES, applyExample, type Example } from '../components/ExampleGallery';
 import {
   loadStateFromUrl,
@@ -25,11 +30,14 @@ import { loadDraft, saveDraft } from '../utils/draft';
 import { isDisconnected, openForeignFiles } from '../utils/foreign-files';
 import {
   filesKey,
+  entryOf,
   keepWork,
   keptKey,
+  projectKey,
   readCopy,
   seedOwn,
   setOrigin,
+  stateKey,
   useKeptProjects,
   type Kept,
   type Origin,
@@ -69,19 +77,26 @@ export function useShare() {
 }
 
 /** Whose text these files are, when they replace what is in the editor. */
-function originOf(files: LoadedState['files']): Origin {
-  const key = filesKey(files);
+function originOf(files: LoadedState['files'], key: string): Origin {
   if (key === keptKey(readCopy('own'))) return null;
-  return EXAMPLES.some((example) => filesKey(example.files) === key) ? 'example' : 'link';
+  const names = filesKey(files);
+  return EXAMPLES.some((example) => filesKey(example.files) === names) ? 'example' : 'link';
+}
+
+/** The project which `applyExample` makes of an example. */
+function exampleKey({ files, targets }: Example): string {
+  const enabled = { ...DEFAULT_CONFIG.targets };
+  for (const target of targets ?? []) enabled[target] = { ...enabled[target], enabled: true };
+  return projectKey(files, null, { ...DEFAULT_CONFIG, targets: enabled });
 }
 
 /**
  * Put the files of a link or an example into the editor. False when the user keeps what
  * would be lost with it, and then nothing has changed.
  */
-function replaceWith(files: LoadedState['files'], put: () => void): boolean {
-  const origin = originOf(files);
-  if (!openForeignFiles(files, put)) return false;
+function replaceWith({ files, key }: Pick<Incoming, 'files' | 'key'>, put: () => void): boolean {
+  const origin = originOf(files, key);
+  if (!openForeignFiles(files, put, key)) return false;
   setOrigin(origin);
   return true;
 }
@@ -98,11 +113,9 @@ function openKeptProject(kept: Kept): boolean {
   return true;
 }
 
-/** Every link names its first file by default, so that one is a choice only when marked. */
-function openEntry({ files, entry, chosen }: LoadedState): void {
-  if ((chosen === true || entry !== files[0]?.path) && files.some((f) => f.path === entry)) {
-    usePlaygroundStore.getState().setEntryFile(entry!);
-  }
+function openEntry(state: LoadedState): void {
+  const entry = entryOf(state);
+  if (entry !== null) usePlaygroundStore.getState().setEntryFile(entry);
 }
 
 /** Put a decoded state into the editor. Returns a note about dropped settings. */
@@ -148,6 +161,8 @@ function readDraft(): LocalCopy | null {
 /** What a link or an example of the address puts into the editor. */
 interface Incoming {
   files: LoadedState['files'];
+  /** See `projectKey` */
+  key: string;
   /** Returns a note about what was left out */
   put: () => string[];
 }
@@ -165,13 +180,13 @@ function incomingExample(): Incoming | null {
     }
     return [];
   };
-  return { files: example.files, put };
+  return { files: example.files, key: exampleKey(example), put };
 }
 
 function incomingLink(): Incoming | null {
   const state = loadStateFromUrl();
   return state && state.files.length > 0
-    ? { files: state.files, put: () => applyState(state) }
+    ? { files: state.files, key: stateKey(state), put: () => applyState(state) }
     : null;
 }
 
@@ -206,7 +221,7 @@ function say(notes: string[]): void {
 /** Load a link or an example. False when the user says no to what it would cost. */
 function loadIncoming(incoming: Incoming, notes: string[]): boolean {
   let left: string[] = [];
-  if (!replaceWith(incoming.files, () => (left = incoming.put()))) return false;
+  if (!replaceWith(incoming, () => (left = incoming.put()))) return false;
   say([...notes, ...left]);
   return true;
 }
@@ -264,6 +279,10 @@ function snapshot(): Pick<PlaygroundState, 'files' | 'config' | 'entryFile'> {
   return { files, config, entryFile };
 }
 
+function isEdited(now: ReturnType<typeof snapshot>, then: ReturnType<typeof snapshot>): boolean {
+  return now.files !== then.files || now.config !== then.config || now.entryFile !== then.entryFile;
+}
+
 /**
  * Hook that loads state from URL on mount and syncs changes back.
  * Mount it once, `useShare` is for components which only share.
@@ -290,7 +309,7 @@ export function useUrlState() {
     const state = usePlaygroundStore.getState();
     if (isServed(state)) return;
     if (getServerParam()) {
-      markUnkept(state.files);
+      markUnkept(state);
       return;
     }
     const { origin } = useKeptProjects.getState();
@@ -321,7 +340,8 @@ export function useUrlState() {
   }, []);
 
   const openExample = useCallback((example: Example) => {
-    if (!replaceWith(example.files, () => applyExample(example))) return false;
+    const incoming = { files: example.files, key: exampleKey(example) };
+    if (!replaceWith(incoming, () => applyExample(example))) return false;
     // An example alone does not replace the local copy, like a link
     settle();
     return true;
@@ -390,7 +410,8 @@ export function useUrlState() {
     if (!initialLoadRef.current) return;
     if (serverParam) {
       // The server of the address is not connected, so only the page has what is typed
-      if (snapshot().files !== loadedRef.current.files) markUnkept(snapshot().files);
+      const typed = snapshot();
+      if (isEdited(typed, loadedRef.current)) markUnkept(typed);
       return;
     }
 
@@ -398,11 +419,7 @@ export function useUrlState() {
     const last = loadedRef.current;
     // At once, so that nothing which replaces the files can come first. Only what has
     // changed is written, an unchanged text here may be older than the one of another tab
-    if (
-      current.files !== last.files ||
-      current.config !== last.config ||
-      current.entryFile !== last.entryFile
-    ) {
+    if (isEdited(current, last)) {
       loadedRef.current = current;
       keepCopy();
     }

@@ -49,7 +49,12 @@ export function mayReplaceFiles(): boolean {
  * shared link or an example. Every question comes before the first change, so a "no"
  * leaves everything as it is.
  */
-export function openForeignFiles(files: FileState[], open: () => void): boolean {
+export function openForeignFiles(
+  files: FileState[],
+  open: () => void,
+  /** The project which these files make, when it has other settings than the defaults */
+  key?: string
+): boolean {
   const lost = isLeftBehind();
   if (lost) {
     // The browser keeps the unsaved text, so there is only a question when it cannot
@@ -57,7 +62,7 @@ export function openForeignFiles(files: FileState[], open: () => void): boolean 
   } else if (!mayReplaceFiles()) {
     return false;
   }
-  const replaced = askToDrop(files);
+  const replaced = askToDrop(files, key);
   if (!replaced) return false;
   // Other files are not the ones of the server which the address names
   if (lost || new URL(window.location.href).searchParams.has('server')) leaveLost?.();

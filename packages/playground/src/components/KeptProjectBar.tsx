@@ -4,8 +4,8 @@ import { focusEditor } from '../utils/editor-focus';
 import { focusOnMount } from '../utils/focus-on-mount';
 import {
   deleteKept,
-  filesKey,
   keptKey,
+  projectKey,
   readCopy,
   useKeptProjects,
   type Kept,
@@ -58,13 +58,18 @@ function DeleteQuestion({
 export function KeptProjectBar({ onSwitch }: { readonly onSwitch: () => void }) {
   const { origin, own, other } = useKeptProjects();
   const files = usePlaygroundStore((s) => s.files);
+  const entryFile = usePlaygroundStore((s) => s.entryFile);
+  const config = usePlaygroundStore((s) => s.config);
   // The files of a connected project are not replaced by the ones of the browser
   const connected = usePlaygroundStore((s) => s.saved !== null);
   const served = usePlaygroundStore((s) => s.server !== null);
 
   const away = origin !== null || served;
   const ownKey = keptKey(own);
-  const offered = away ? ownKey !== null && ownKey !== filesKey(files) : other !== null;
+  // Beside the files of a server nothing is stored, so there is a way back also to equal ones
+  const offered = away
+    ? ownKey !== null && (served || ownKey !== projectKey(files, entryFile, config))
+    : other !== null;
   const loaded = {
     example: 'Example loaded.',
     link: 'Shared project loaded.',
