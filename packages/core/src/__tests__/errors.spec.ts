@@ -19,6 +19,7 @@ import {
   LockfileIntegrityError,
   OfflineResolveError,
   RateLimitError,
+  wrapResolveError,
 } from '../errors/index.js';
 import type { SourceLocation } from '../types/index.js';
 
@@ -112,6 +113,43 @@ describe('ResolveError', () => {
     const error = new ResolveError('Resolution failed', mockLocation);
     expect(error.name).toBe('ResolveError');
     expect(error.code).toBe(ErrorCode.RESOLVE_ERROR);
+  });
+});
+
+describe('wrapResolveError', () => {
+  const importLocation: SourceLocation = { file: 'import.prs', line: 1, column: 1 };
+
+  it('should keep the code, the location and the cause', () => {
+    const cause = new FileNotFoundError('a.prs', mockLocation);
+    const error = wrapResolveError(cause, 'Failed: a.prs', importLocation);
+    expect(error).toBeInstanceOf(ResolveError);
+    expect(error.message).toBe('Failed: a.prs');
+    expect(error.code).toBe(ErrorCode.FILE_NOT_FOUND);
+    expect(error.location).toBe(mockLocation);
+    expect(error.cause).toBe(cause);
+  });
+
+  it('should take the given location when the error has none', () => {
+    const error = wrapResolveError(new FileNotFoundError('a.prs'), 'Failed', importLocation);
+    expect(error.location).toBe(importLocation);
+  });
+
+  it('should use PS2000 for a parse error, an own code and an error without a code', () => {
+    for (const cause of [
+      new ParseError('Bad token', mockLocation),
+      new PSError('Bad', 'PS9999'),
+      new Error('Bad'),
+    ]) {
+      const error = wrapResolveError(cause, 'Failed');
+      expect(error.code).toBe(ErrorCode.RESOLVE_ERROR);
+      expect(error.cause).toBe(cause);
+    }
+  });
+
+  it('should have no cause for a thrown value which is no error', () => {
+    const error = wrapResolveError('text', 'Failed');
+    expect(error.code).toBe(ErrorCode.RESOLVE_ERROR);
+    expect(error.cause).toBeUndefined();
   });
 });
 

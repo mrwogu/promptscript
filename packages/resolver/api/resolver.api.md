@@ -23,6 +23,7 @@ import { ParamDefinition } from '@promptscript/core';
 import type { PathReference } from '@promptscript/core';
 import { Program } from '@promptscript/core';
 import { ProvenanceTrace } from '@promptscript/core';
+import { PSError } from '@promptscript/core';
 import { RegistriesConfig } from '@promptscript/core';
 import type { RegistryAliasEntry } from '@promptscript/core';
 import { ResolveError } from '@promptscript/core';
@@ -273,10 +274,8 @@ export function getWebUrl(url: string): string;
 export const GIT_TIMEOUT_ENV_VAR = "PROMPTSCRIPT_GIT_TIMEOUT";
 
 // @public
-export class GitAuthError extends Error {
+export class GitAuthError extends PSError {
     constructor(message: string, url: string, cause?: Error);
-    // (undocumented)
-    readonly cause?: Error;
     // (undocumented)
     readonly url: string;
 }
@@ -311,17 +310,15 @@ export interface GitCacheManagerOptions {
 }
 
 // @public
-export class GitCloneError extends Error {
+export class GitCloneError extends PSError {
     constructor(message: string, url: string, cause?: Error);
-    // (undocumented)
-    readonly cause?: Error;
     // (undocumented)
     readonly url: string;
 }
 
 // @public
-export class GitRefNotFoundError extends Error {
-    constructor(ref: string, url: string);
+export class GitRefNotFoundError extends PSError {
+    constructor(ref: string, url: string, cause?: Error);
     // (undocumented)
     readonly ref: string;
     // (undocumented)

@@ -8,7 +8,12 @@
 import { homedir } from 'node:os';
 import { existsSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { FileNotFoundError, type Lockfile, type PromptScriptConfig } from '@promptscript/core';
+import {
+  FileNotFoundError,
+  wrapResolveError,
+  type Lockfile,
+  type PromptScriptConfig,
+} from '@promptscript/core';
 import {
   CheckoutTakenOverError,
   createGitRegistry,
@@ -88,9 +93,7 @@ async function loadRegistry(url: string, load: () => Promise<unknown>): Promise<
     const reason = shown.endsWith('.') ? shown : `${shown}.`;
     // This error has its own advice, and the network is fine
     const text = error instanceof CheckoutTakenOverError ? reason : `${reason} ${advice}`;
-    throw new Error(`Failed to clone registry from ${redactRepoUrl(url)}: ${text}`, {
-      cause: error,
-    });
+    throw wrapResolveError(error, `Failed to clone registry from ${redactRepoUrl(url)}: ${text}`);
   }
 }
 
