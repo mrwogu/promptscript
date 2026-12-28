@@ -18,10 +18,8 @@ import { isPromptScriptOwnedOutput } from './output-ownership.js';
 /** File name of the generated files manifest, written in the output directory. */
 export const GENERATED_MANIFEST_FILE = '.promptscript-generated.json';
 
-/** One generated file in the manifest. */
-export interface GeneratedManifestEntry {
-  /** SHA-256 of the file content as written */
-  sha256: string;
+/** A build or config which writes a file. */
+export interface GeneratedFileUser {
   /** Target that generated the file */
   target?: string;
   /** Build profile that generated the file */
@@ -31,6 +29,14 @@ export interface GeneratedManifestEntry {
    * `promptscript.yaml` of that directory. Projects can share an output directory.
    */
   project?: string;
+}
+
+/** One generated file in the manifest. */
+export interface GeneratedManifestEntry extends GeneratedFileUser {
+  /** SHA-256 of the file content as written, by any of its users */
+  sha256: string;
+  /** The other builds and configs which write the file. It stays until none of them does. */
+  also?: readonly GeneratedFileUser[];
   /**
    * Set for a skill file in the universal directory. `file` says that it is its
    * own source. `inline` and `copy` say that it was generated from a skill written
@@ -83,6 +89,8 @@ export interface ManifestScope {
   project?: string;
   /** Names of all build profiles of the config. Without them no build counts as gone. */
   builds?: readonly string[];
+  /** The run plans only a part of its files, so it gives up none of the others. */
+  partial?: boolean;
 }
 
 /** Why a manifest on disk cannot be used. */
@@ -104,6 +112,46 @@ export function manifestProject(outputRoot: string, configFile: string): string 
   return key === DEFAULT_PROJECT ? undefined : key;
 }
 
+/** All builds and configs which write the file of an entry. */
+function usersOf({
+  target,
+  build,
+  project,
+  also = [],
+}: GeneratedManifestEntry): GeneratedFileUser[] {
+  return [{ target, build, project }, ...also];
+}
+
+function isSameUser(
+  a: Omit<GeneratedFileUser, 'target'>,
+  b: Omit<GeneratedFileUser, 'target'>
+): boolean {
+  return a.build === b.build && a.project === b.project;
+}
+
+/**
+ * The entry with these users. Their order does not depend on who compiled first, so the
+ * manifest does not change between two equal runs.
+ */
+function withUsers(
+  { sha256, origin, source }: GeneratedManifestEntry,
+  users: readonly GeneratedFileUser[]
+): GeneratedManifestEntry {
+  const [first, ...also] = users
+    .filter((user, index) => !users.slice(0, index).some((other) => isSameUser(other, user)))
+    .sort(
+      (a, b) =>
+        compareCodeUnits(a.project ?? '', b.project ?? '') ||
+        compareCodeUnits(a.build ?? '', b.build ?? '')
+    );
+  return { sha256, ...first, origin, source, ...(also.length === 0 ? {} : { also }) };
+}
+
+/** Whether PromptScript wrote its own skill to this file. */
+function isBundledSkill(entry: GeneratedManifestEntry): boolean {
+  return usersOf(entry).some(({ target }) => target === 'promptscript');
+}
+
 /**
  * Give this project the entries without a name, and those of a config file with a usual
  * name which is gone, when no other config is known in the output directory.
@@ -115,13 +163,16 @@ function withClaimedEntries(
   project: string | undefined
 ): GeneratedManifest {
   const own = project ?? DEFAULT_PROJECT;
-  const named = Object.values(manifest.files).flatMap((entry) => entry.project ?? []);
+  const users = Object.values(manifest.files).flatMap(usersOf);
+  const named = users.flatMap((user) => user.project ?? []);
   const others = CONFIG_FILES.filter((file) => file !== own);
   if ([...others, ...named].some((file) => file !== own && !missing.has(file))) return manifest;
+  const claim = (user: GeneratedFileUser): GeneratedFileUser =>
+    others.includes(user.project ?? DEFAULT_PROJECT) ? { ...user, project } : user;
   const files = Object.entries(manifest.files).map(
     ([path, entry]): [string, GeneratedManifestEntry] => [
       path,
-      others.includes(entry.project ?? DEFAULT_PROJECT) ? { ...entry, project } : entry,
+      withUsers(entry, usersOf(entry).map(claim)),
     ]
   );
   return { ...manifest, files: Object.fromEntries(files) };
@@ -167,7 +218,29 @@ export async function readRecords(
   const missing = await missingConfigs(recorded, outputRoot);
   const claimed = withClaimedEntries(recorded, missing, scope.project);
   const owned = withoutGoneOwners(claimed, missing, outputs, scope);
-  return withPlannedCase(owned, new Set(outputs.keys()), outputRoot, scope);
+  const plannedPaths = new Set(outputs.keys());
+  const records = await withPlannedCase(owned, plannedPaths, outputRoot, scope);
+  return records && withoutGivenUpFiles(records, plannedPaths, scope);
+}
+
+/**
+ * A file which this run does not write any more, but another build or config does, is only
+ * theirs from now on. The hash stays, it is the one of the content on disk.
+ */
+function withoutGivenUpFiles(
+  manifest: GeneratedManifest,
+  plannedPaths: ReadonlySet<string>,
+  scope: ManifestScope
+): GeneratedManifest {
+  if (scope.partial) return manifest;
+  const files = Object.entries(manifest.files).map(
+    ([path, entry]): [string, GeneratedManifestEntry] => {
+      if (plannedPaths.has(normalizePath(path)) || !isInScope(entry, scope)) return [path, entry];
+      const others = usersOf(entry).filter((user) => !isUserInScope(user, scope));
+      return [path, others.length === 0 ? entry : withUsers(entry, others)];
+    }
+  );
+  return { ...manifest, files: Object.fromEntries(files) };
 }
 
 /** The config files with a usual name, and those which the manifest names, which are not there. */
@@ -175,7 +248,8 @@ async function missingConfigs(
   manifest: GeneratedManifest,
   outputRoot: string
 ): Promise<Set<string>> {
-  const named = Object.values(manifest.files).map((entry) => entry.project ?? DEFAULT_PROJECT);
+  const users = Object.values(manifest.files).flatMap(usersOf);
+  const named = users.map((user) => user.project ?? DEFAULT_PROJECT);
   const configs = [...new Set([...CONFIG_FILES, ...named])];
   const present = await Promise.all(configs.map((config) => mayExist(outputRoot, config)));
   return new Set(configs.filter((_, index) => !present[index]));
@@ -226,14 +300,17 @@ function withoutGoneOwners(
   outputs: ReadonlyMap<string, FormatterOutput>,
   { build, project, builds }: ManifestScope
 ): GeneratedManifest {
-  const isGone = (entry: GeneratedManifestEntry): boolean =>
-    entry.project === project
-      ? entry.build !== undefined && builds?.includes(entry.build) === false
-      : missing.has(entry.project ?? DEFAULT_PROJECT);
+  const isGone = (user: GeneratedFileUser): boolean =>
+    user.project === project
+      ? user.build !== undefined && builds?.includes(user.build) === false
+      : missing.has(user.project ?? DEFAULT_PROJECT);
   const files = Object.entries(manifest.files).map(
     ([path, entry]): [string, GeneratedManifestEntry] => {
-      if (!isGone(entry)) return [path, entry];
-      if (outputs.has(path)) return [path, { ...entry, build, project }];
+      const users = usersOf(entry);
+      const left = users.filter((user) => !isGone(user));
+      if (left.length === users.length) return [path, entry];
+      if (left.length > 0) return [path, withUsers(entry, left)];
+      if (outputs.has(path)) return [path, withUsers(entry, [{ ...users[0], build, project }])];
       // An entry of an earlier release has no name, it can be from any config
       const isUnknown = entry.project === undefined && project !== undefined;
       return [path, isUnknown ? entry : { ...entry, isGone: true }];
@@ -335,13 +412,29 @@ export async function readGeneratedManifest(
 function readEntry(value: unknown): GeneratedManifestEntry | undefined {
   if (!isRecord(value) || typeof value['sha256'] !== 'string') return undefined;
   const source = value['source'];
+  const also = Array.isArray(value['also']) ? value['also'].filter(isUser).map(readUser) : [];
   return {
     sha256: value['sha256'],
+    ...readUser(value),
+    ...(isSkillOrigin(value['origin']) ? { origin: value['origin'] } : {}),
+    ...(typeof source === 'string' && isInside(source) ? { source } : {}),
+    ...(also.length === 0 ? {} : { also }),
+  };
+}
+
+/** A wrong field would name another build, so the file would stay for nobody. */
+function isUser(value: unknown): value is Record<string, unknown> {
+  if (!isRecord(value)) return false;
+  return [value['target'], value['build'], value['project']].every(
+    (field) => field === undefined || typeof field === 'string'
+  );
+}
+
+function readUser(value: Record<string, unknown>): GeneratedFileUser {
+  return {
     ...(typeof value['target'] === 'string' ? { target: value['target'] } : {}),
     ...(typeof value['build'] === 'string' ? { build: value['build'] } : {}),
     ...(typeof value['project'] === 'string' ? { project: value['project'] } : {}),
-    ...(isSkillOrigin(value['origin']) ? { origin: value['origin'] } : {}),
-    ...(typeof source === 'string' && isInside(source) ? { source } : {}),
   };
 }
 
@@ -401,6 +494,9 @@ export function renderGeneratedManifest(
       ...(entry.project === undefined ? {} : { project: entry.project }),
       ...(entry.origin === undefined ? {} : { origin: entry.origin }),
       ...(entry.source === undefined ? {} : { source: entry.source }),
+      ...(entry.also === undefined
+        ? {}
+        : { also: entry.also.map(({ target, build, project }) => ({ target, build, project })) }),
     };
   }
   const sections = [`  "version": 1`, renderSection('files', entries)];
@@ -418,11 +514,14 @@ function renderSection(name: string, values: Record<string, unknown>): string {
 
 /** Whether a manifest entry belongs to the files this run generates. */
 export function isInScope(entry: GeneratedManifestEntry, scope: ManifestScope): boolean {
-  if (entry.build !== scope.build || entry.project !== scope.project) return false;
-  return coversTarget(entry, scope);
+  return usersOf(entry).some((user) => isUserInScope(user, scope));
 }
 
-function coversTarget({ target }: GeneratedManifestEntry, { targets }: ManifestScope): boolean {
+function isUserInScope(user: GeneratedFileUser, scope: ManifestScope): boolean {
+  return isSameUser(user, scope) && coversTarget(user, scope);
+}
+
+function coversTarget({ target }: GeneratedFileUser, { targets }: ManifestScope): boolean {
   return targets === undefined || (target !== undefined && targets.has(target));
 }
 
@@ -513,7 +612,7 @@ export async function findGeneratedSkillCopies(
   return {
     isGeneratedCopy: (path, content) => {
       const entry = unchanged(path, content);
-      return entry?.origin === 'inline' || entry?.target === 'promptscript';
+      return entry?.origin === 'inline' || (entry !== undefined && isBundledSkill(entry));
     },
     isCopyOfSource: (path, content) => unchanged(path, content)?.origin === 'copy',
   };
@@ -918,7 +1017,7 @@ async function ownSkillDirectories(
     const read = await sourceKeys(sources.read, outputRoot);
     const unknown = await Promise.all(
       Object.entries(manifest.files)
-        .filter(([, entry]) => entry.origin === undefined && entry.target !== 'promptscript')
+        .filter(([, entry]) => entry.origin === undefined && !isBundledSkill(entry))
         .map(async ([path]) => ((await isUnmarked(resolve(outputRoot, path))) ? path : undefined))
     );
     listed.push(
@@ -1029,11 +1128,11 @@ export async function buildGeneratedManifest(
   const files: Record<string, GeneratedManifestEntry> = {};
   const kept = new Set(keptStale);
   for (const [path, entry] of Object.entries(previous?.files ?? {})) {
-    const isLeft = !isInScope(entry, scope) || kept.has(path);
+    const others = usersOf(entry).filter((user) => !isUserInScope(user, scope));
     // Nobody else drops the entry of a gone owner when its file is removed
-    if (isLeft && (!entry.isGone || (await isFileOnDisk(resolve(outputRoot, path))))) {
-      files[path] = entry;
-    }
+    if (entry.isGone && !(await isFileOnDisk(resolve(outputRoot, path)))) continue;
+    if (kept.has(path)) files[path] = entry;
+    else if (others.length > 0) files[path] = withUsers(entry, others);
   }
   const tracked = generated.filter(
     (output) => isManifestTracked(output) && output.path !== GENERATED_MANIFEST_FILE
@@ -1076,38 +1175,37 @@ export async function buildGeneratedManifest(
   tracked.forEach((output, index) => {
     const sha256 = hashes[index];
     if (sha256 === undefined || isForeign(output)) return;
-    // A file which another project or build writes too keeps its record, or each run would move it
-    if (isRecordedElsewhere(previous?.files[output.path], sha256, scope)) return;
     // The bundled skill of the last run can be found on disk as a skill of a target, which
     // then replaces the injected one in the plan. While its bytes are the same it stays
     // the bundled one, so the manifest is stable.
     const last = previous?.files[output.path];
+    const users = last ? usersOf(last) : [];
     const bundled =
       displacedSkills?.has(output.path) === true &&
-      last?.target === 'promptscript' &&
-      last.sha256 === sha256;
-    const target = bundled ? last.target : output.target;
-    const origin = originOf(output, sha256, last);
-    files[output.path] = {
-      sha256,
-      ...(target === undefined ? {} : { target }),
-      ...(scope.build !== undefined ? { build: scope.build } : {}),
-      ...(scope.project === undefined ? {} : { project: scope.project }),
-      ...(origin === undefined ? {} : { origin }),
-      ...(origin === 'copy' ? copySource(sources!, output.path, root, last) : {}),
+      users.find((user) => isSameUser(user, scope))?.target === 'promptscript' &&
+      last?.sha256 === sha256;
+    const user = {
+      target: bundled ? 'promptscript' : output.target,
+      build: scope.build,
+      project: scope.project,
     };
+    const origin = originOf(output, sha256, last);
+    const entry = withUsers(
+      {
+        sha256,
+        origin,
+        ...(origin === 'copy' ? copySource(sources!, output.path, root, last) : {}),
+      },
+      [user, ...users]
+    );
+    // While the content is the same, only the first user says where it came from, or each run
+    // would change it
+    files[output.path] =
+      last?.sha256 === sha256 && !isSameUser(entry, scope)
+        ? withUsers(last, [user, ...users])
+        : entry;
   });
   return files;
-}
-
-/** Whether another project or build has the record of a file with these bytes. */
-function isRecordedElsewhere(
-  entry: GeneratedManifestEntry | undefined,
-  sha256: string,
-  scope: ManifestScope
-): boolean {
-  if (entry?.sha256 !== sha256) return false;
-  return entry.project !== scope.project || entry.build !== scope.build;
 }
 
 /** The source field of a copy: the file of this run, or the one recorded before. */

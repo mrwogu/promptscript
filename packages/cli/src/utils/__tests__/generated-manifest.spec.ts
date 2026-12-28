@@ -94,6 +94,31 @@ describe('generated files manifest', () => {
     expect(await keys(root)).toEqual(['skill/a.md']);
   });
 
+  it('reads and writes the other users of a file, without broken ones', async () => {
+    const other = { target: 'claude', build: 'b' };
+    const root = await outputRoot({
+      [GENERATED_MANIFEST_FILE]: JSON.stringify({
+        version: 1,
+        files: {
+          'a.md': { sha256: 'x', target: 'claude', also: [other, null, 'b', { build: 3 }] },
+          'b.md': { sha256: 'x', target: 'claude', also: 'b' },
+          'c.md': { sha256: 'x', target: 'claude', also: [{ project: ['c.yaml'] }] },
+        },
+      }),
+    });
+
+    const manifest = await readGeneratedManifest(root);
+
+    expect(manifest?.files).toEqual({
+      'a.md': { sha256: 'x', target: 'claude', also: [other] },
+      'b.md': { sha256: 'x', target: 'claude' },
+      'c.md': { sha256: 'x', target: 'claude' },
+    });
+    expect(renderGeneratedManifest(manifest!.files)).toContain(
+      '"a.md": {"sha256":"x","target":"claude","also":[{"target":"claude","build":"b"}]}'
+    );
+  });
+
   it('removes no file which another build lists under a name in another case', async () => {
     const sha256 = hashContent('a');
     const manifest: GeneratedManifest = {

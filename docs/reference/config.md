@@ -1344,9 +1344,12 @@ needs `--force`.
 - **Several projects in one output directory.** Each entry which does not come from the
   `promptscript.yaml` of that directory names its config file in `project`. A compile changes
   only the entries of its own project.
-- **A file which two builds or two configs write.** It has one entry, of the one which wrote its
-  current content first. When that one no longer generates the file, its compile removes it. Then
-  compile the others too, they write it again.
+- **A file which two builds or two configs write.** Its entry names one of them, and the others in
+  the list `also`. The file stays until none of them generates it any more. It can hold the content
+  of a build which no longer generates it, until you compile one of the others. PromptScript knows a
+  build only after its first compile with the manifest, so compile every build and every config once.
+  A plain `prs compile` counts like a build, so it keeps such a file until you run it again. A run
+  with `--resources` never gives a file up.
 - **A deleted build or config.** The next compile of the same target removes its unchanged files in
   `.codex/agents`, `.gemini/commands`, `.factory/rules` and the folder of a prompt bundle, and
   `.codex/config.toml`. Its files in other folders stay, delete them by hand.
