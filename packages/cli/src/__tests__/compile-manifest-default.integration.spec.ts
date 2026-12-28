@@ -523,11 +523,13 @@ describe('two builds which write the same file', () => {
   it('settles, and each build passes its own check', async () => {
     await createProject(['claude'], builds('claude, cline'));
     expect(await compile({ allBuilds: true })).toBeUndefined();
-    const first = await read(MANIFEST);
 
     expect(await compile({ allBuilds: true, check: true })).toBeUndefined();
     expect(await compile({ build: 'a', check: true })).toBeUndefined();
     expect(await compile({ build: 'b', check: true })).toBeUndefined();
+    expect(await compile()).toBeUndefined();
+    const first = await read(MANIFEST);
+    expect(await compile({ build: 'a' })).toBeUndefined();
     expect(await compile()).toBeUndefined();
     expect(await compile({ build: 'b' })).toBeUndefined();
 

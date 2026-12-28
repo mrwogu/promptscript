@@ -428,6 +428,9 @@ export async function cleanupManagedOutputs(
   };
 }
 
+/** Errors of `rmdir` which leave the directory in place instead of failing the cleanup. */
+const KEPT_DIRECTORY_CODES = new Set(['ENOTEMPTY', 'ENOENT', 'EBUSY', 'EPERM', 'EACCES']);
+
 interface PruneTracker {
   removed: string[];
   removedDirectories: string[];
@@ -487,8 +490,10 @@ async function pruneEmptyDirectory(
         tracker.removedDirectories.push(directory);
         return true;
       } catch (error: unknown) {
-        // Lost a race with an external writer or the directory is already gone.
-        if (isNodeError(error) && (error.code === 'ENOTEMPTY' || error.code === 'ENOENT')) {
+        // Lost a race with an external writer, the directory is already gone, or
+        // the system does not let it go, for example while a terminal is open in
+        // it on Windows. The managed files are removed, so an empty directory may stay.
+        if (isNodeError(error) && KEPT_DIRECTORY_CODES.has(error.code ?? '')) {
           return false;
         }
         throw error;

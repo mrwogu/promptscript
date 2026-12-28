@@ -29,6 +29,10 @@ Within the same tier, `.agents/skills/` alias takes precedence over
 `.gemini/skills/`. The `.agents/skills/` alias is positioned as the
 interoperable cross-tool path.
 
+The loader looks for `SKILL.md` and `*/SKILL.md`, in upper case
+(google-gemini/gemini-cli, commit 6506765, `packages/core/src/skills/skillLoader.ts`,
+read 2026-12-27).
+
 Skill = folder + `SKILL.md` following the Agent Skills open standard.
 Progressive disclosure: metadata at startup, body on activation, resources on
 demand.

@@ -174,7 +174,7 @@ describe('failed changes with prs serve', () => {
     expect(paths()).toEqual(['a.prs', 'b.prs']);
     expect(requests).toEqual(['POST c.prs']);
     expect(errors()).toContain('Could not rename a.prs.');
-    expect(errors()).toContain('keeps its old name');
+    expect(errors()).toContain('The file keeps its old name.');
   });
 
   it('keeps both files when the old one cannot be deleted', async () => {

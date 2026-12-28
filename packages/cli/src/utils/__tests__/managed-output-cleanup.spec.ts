@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { parse as parseToml } from 'smol-toml';
-import { lstat, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { FormatterOutput } from '@promptscript/compiler';
@@ -22,6 +22,8 @@ import {
   removeStaleGeneratedFiles,
   rewriteHookOutputIfUnchanged,
 } from '../managed-output-cleanup.js';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 
 const GENERATED_MARKER =
@@ -1199,6 +1201,37 @@ command = "echo owned # promptscript-generated:owned"
     });
   });
 
+  it('should keep an emptied directory which cannot be removed (#1412)', async (context) => {
+    if (process.getuid?.() === 0) context.skip();
+    const project = await createTemporaryDirectory('promptscript-cleanup-busy-directory-');
+    const parent = join(project, '.claude');
+    const busy = join(parent, 'rules');
+    const stale = join(busy, 'old.md');
+    await mkdir(busy, { recursive: true });
+    await writeFile(stale, `${GENERATED_MARKER}\n\n# Old\n`);
+    const outputs = new Map<string, FormatterOutput>([
+      [
+        'CLAUDE.md',
+        {
+          path: 'CLAUDE.md',
+          content: '# Generated\n',
+          managedOutputDirectories: ['.claude', '.claude/rules'],
+        },
+      ],
+    ]);
+    const release = await holdDirectory(busy);
+
+    try {
+      await expect(cleanupManagedOutputs(outputs, { outputRoot: project })).resolves.toMatchObject({
+        removed: [stale],
+        removedDirectories: [],
+      });
+      expect((await lstat(busy)).isDirectory()).toBe(true);
+    } finally {
+      await release();
+    }
+  });
+
   it('should keep managed directories containing unmanaged nested directories', async () => {
     const project = await createTemporaryDirectory('promptscript-cleanup-prune-unmanaged-');
     const hooksDirectory = join(project, '.github', 'hooks');
@@ -1540,6 +1573,27 @@ command = "echo owned # promptscript-generated:owned"
     return directory;
   }
 });
+
+/**
+ * Make rmdir of an empty directory fail: a process working in it on Windows (EBUSY),
+ * a parent without write permission elsewhere (EACCES).
+ */
+async function holdDirectory(directory: string): Promise<() => Promise<void>> {
+  if (process.platform !== 'win32') {
+    await chmod(dirname(directory), 0o555);
+    return () => chmod(dirname(directory), 0o755);
+  }
+  const child = spawn(process.execPath, ['-e', 'process.stdin.resume(); console.log("ready")'], {
+    cwd: directory,
+    stdio: ['pipe', 'pipe', 'ignore'],
+  });
+  await once(child.stdout, 'data');
+  return async () => {
+    const exit = once(child, 'exit');
+    child.stdin.end();
+    await exit;
+  };
+}
 
 function createMonolithOutputs(): Map<string, FormatterOutput> {
   return new Map([

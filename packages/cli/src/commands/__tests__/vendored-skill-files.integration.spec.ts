@@ -1,4 +1,5 @@
 import { readdir, rm, writeFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { vendorSyncCommand } from '../vendor.js';
 import {
@@ -35,7 +36,7 @@ describe('the files of a skill in a vendored repository', () => {
     );
     await writeFile(
       'home/.gitconfig',
-      `[url "file://${served}/"]\n  insteadOf = https://git.test/\n`
+      `[url "${pathToFileURL(served).href}/"]\n  insteadOf = https://git.test/\n`
     );
     await configure("  '@r': https://git.test/org/repo");
     await writeEntry('@use git.test/org/repo@v1.0.0');
@@ -46,6 +47,8 @@ describe('the files of a skill in a vendored repository', () => {
     await compile();
 
     const files = await readdir('.claude/skills/root', { recursive: true });
-    expect(new Set(files)).toEqual(new Set(['SKILL.md', 'docs', 'docs/a.md']));
+    expect(new Set(files.map((file) => file.replaceAll('\\', '/')))).toEqual(
+      new Set(['SKILL.md', 'docs', 'docs/a.md'])
+    );
   });
 });

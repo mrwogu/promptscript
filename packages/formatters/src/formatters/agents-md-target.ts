@@ -1,3 +1,4 @@
+import type { SharedFileRank } from '@promptscript/core';
 import { createSimpleMarkdownFormatter } from '../create-simple-formatter.js';
 import type { SimpleFormatterResult } from '../create-simple-formatter.js';
 
@@ -24,6 +25,7 @@ export function createAgentsMdTarget(
     mcpConfigPath?: string;
     mcpConfigFormat?: 'json' | 'toml';
     unsupportedBlocks?: readonly string[];
+    sharedFileRank?: SharedFileRank;
   }
 ): SimpleFormatterResult {
   return createSimpleMarkdownFormatter({
@@ -38,5 +40,6 @@ export function createAgentsMdTarget(
     ...(options?.mcpConfigPath ? { mcpConfigPath: options.mcpConfigPath } : {}),
     ...(options?.mcpConfigFormat ? { mcpConfigFormat: options.mcpConfigFormat } : {}),
     ...(options?.unsupportedBlocks ? { unsupportedBlocks: options.unsupportedBlocks } : {}),
+    ...(options?.sharedFileRank ? { sharedFileRank: options.sharedFileRank } : {}),
   });
 }

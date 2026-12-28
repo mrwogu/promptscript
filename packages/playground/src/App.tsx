@@ -19,13 +19,14 @@ import { useServerConnection } from './hooks/useServerConnection';
 import { useLocalFiles } from './hooks/useLocalFiles';
 import { usePlaygroundStore, selectShowFileTree } from './store';
 import { hasFlag, setFlag } from './utils/flags';
-import { mayReplaceFiles } from './utils/foreign-files';
-import { keepUnsaved, canKeepUnsaved } from './utils/unsaved-copy';
+import { mayConnect } from './utils/foreign-files';
+import { allowServer, mayFollowLink } from './utils/server-address';
+import { canKeepUnsaved, keepUnsaved } from './utils/unsaved-copy';
 
 function PlaygroundLayout() {
   // Initialize compiler hook
   const { compile: doCompile } = useCompiler();
-  const { handleShare, serverParam, clearServerParam } = useUrlState();
+  const { handleShare, serverParam, clearServerParam, openWithoutServer } = useUrlState();
 
   const { status, serverHost, error, connect, disconnect, onFileEvent } = useServerConnection();
   const { saveFile, provider } = useLocalFiles(serverHost, onFileEvent);
@@ -68,14 +69,16 @@ function PlaygroundLayout() {
   useEffect(() => {
     if (serverParam && status === 'disconnected' && !autoConnectAttemptedRef.current) {
       autoConnectAttemptedRef.current = true;
-      connect(serverParam);
+      if (mayFollowLink(serverParam)) void connect(serverParam);
+      else openWithoutServer();
     }
-  }, [serverParam, status, connect]);
+  }, [serverParam, status, connect, openWithoutServer]);
 
   // Sync server host into URL
   useEffect(() => {
     const url = new URL(window.location.href);
     if (serverHost && status === 'connected') {
+      allowServer(serverHost);
       url.searchParams.set('server', serverHost);
       window.history.replaceState(null, '', url.toString());
     }
@@ -83,8 +86,7 @@ function PlaygroundLayout() {
 
   const handleConnect = useCallback(
     (host: string) => {
-      // After a lost connection the text here is compared with the disk, not replaced
-      if (usePlaygroundStore.getState().saved || mayReplaceFiles()) void connect(host);
+      if (mayConnect(host)) void connect(host);
     },
     [connect]
   );

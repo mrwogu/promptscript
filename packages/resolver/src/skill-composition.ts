@@ -8,6 +8,7 @@ import {
   type InlineUseDeclaration,
   type ProvenanceTrace,
   type SourceLocation,
+  type ErrorCode,
   type ResolvedPhase,
   type SyntaxFeatureUsage,
   type TextContent,
@@ -30,6 +31,7 @@ import {
   type SkillPhaseFields,
   textList,
   skillReferenceFiles,
+  wrapResolveError,
 } from '@promptscript/core';
 import { recordPhases } from './extended-content.js';
 import { composedSkillName } from './skills.js';
@@ -210,7 +212,8 @@ function bindSubSkillParams(
     const ctx = { params, sourceFile: absPath, args: inlineUse.params, trustFileValues: true };
     return params.size > 0 ? interpolateAST(subAst, ctx) : subAst;
   } catch (err) {
-    throw new ResolveError(
+    throw wrapResolveError(
+      err,
       `Failed to bind params for sub-skill '${inlineUse.path.raw}': ${err instanceof Error ? err.message : String(err)}`,
       inlineUse.loc
     );
@@ -258,10 +261,12 @@ async function resolveInlineUse(
   try {
     absPath = options.resolvePath(inlineUse.path.raw, options.currentFile);
   } catch (err) {
-    throw new ResolveError(
-      `Failed to resolve sub-skill path '${inlineUse.path.raw}': ${err instanceof Error ? err.message : String(err)}`,
-      inlineUse.loc
+    const { message, code, cause } = wrapResolveError(
+      err,
+      `Failed to resolve sub-skill path '${inlineUse.path.raw}': ${err instanceof Error ? err.message : String(err)}`
     );
+    // `resolvePath` gets only the text of the path, so the place in its error is made up
+    throw new ResolveError(message, inlineUse.loc, code as ErrorCode, cause);
   }
 
   // Cycle detection
@@ -292,7 +297,8 @@ async function resolveInlineUse(
       subAst = resolvedFile;
     }
   } catch (err) {
-    throw new ResolveError(
+    throw wrapResolveError(
+      err,
       `Failed to resolve sub-skill '${inlineUse.path.raw}': ${err instanceof Error ? err.message : String(err)}`,
       inlineUse.loc
     );

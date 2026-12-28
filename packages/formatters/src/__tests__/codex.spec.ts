@@ -813,6 +813,9 @@ describe('CodexFormatter', () => {
       const result = formatter.format(program, { version: 'multifile' });
       // Content should be truncated to 32 KiB
       expect(result.content.length).toBeLessThanOrEqual(32768);
+      // The whole file of another target wins over the cut one
+      expect(result.rank).toBe(4);
+      expect(result.maxBytes).toBe(32768);
     });
 
     it('should emit dedicated hooks.json when @hooks block present', () => {
