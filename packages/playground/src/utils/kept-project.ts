@@ -172,7 +172,9 @@ export function askToDrop(
   files: FileState[],
   next = projectKey(files, null, DEFAULT_CONFIG)
 ): (() => void) | null {
-  const other = keptKey(readKept(OTHER));
+  // As the question means it: what another tab types meanwhile stays
+  const asked = readKept(OTHER);
+  const other = keptKey(asked);
   const drops = other !== null && other !== next && keptKey(readKept(OWN)) !== next;
   // One question for one action, also when two texts would be lost with it
   const lost = [
@@ -181,6 +183,7 @@ export function askToDrop(
   ];
   if (lost.length > 0 && !window.confirm(`${lost.join(' ')} Go on?`)) return null;
   return () => {
-    if (drops) write(OTHER, null);
+    // Also the local copy of it, or the bare address brings it back
+    if (drops) deleteKept('other', asked);
   };
 }

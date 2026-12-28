@@ -71,6 +71,12 @@ function stored(): string {
     .join();
 }
 
+/** The kept project as stored, its state opened: a search in the compressed text finds nothing. */
+function ownState() {
+  const { state } = JSON.parse(localStorage.getItem('prs-playground-own')!) as { state: string };
+  return decodeState(state)!;
+}
+
 const asksBeforeClose = () => {
   const event = new Event('beforeunload', { cancelable: true });
   window.dispatchEvent(event);
@@ -103,8 +109,8 @@ describe('the project of the user', () => {
     await second.pick('Minimal Setup');
     cleanup();
 
+    // The second tab dropped the example and its local copy, so the project is shown
     const page = await tab();
-    await page.click(BACK);
 
     expect(page.text()).toBe('mine');
   });
@@ -219,7 +225,9 @@ describe('the project of the user', () => {
     await page.click(BACK);
 
     expect(page.store().notice).toBe('Variables from Env are not kept. Add them again.');
-    expect(localStorage.getItem('prs-playground-own')).not.toContain('sekret');
+    expect(page.store().config.envVars).toEqual({});
+    expect(ownState().config?.envVars).toBeUndefined();
+    expect(JSON.stringify(ownState())).not.toContain('sekret');
   });
 
   it('keeps no variables of Env, and says so when it comes back', async () => {
@@ -233,7 +241,47 @@ describe('the project of the user', () => {
 
     expect(page.store().config.envVars).toEqual({});
     expect(page.store().notice).toBe('Variables from Env are not kept. Add them again.');
-    expect(localStorage.getItem('prs-playground-own')).not.toContain('sekret');
+    expect(ownState().config?.envVars).toBeUndefined();
+    expect(JSON.stringify(ownState())).not.toContain('sekret');
+  });
+
+  it('does not bring a dropped example back at the bare address', async () => {
+    const page = await tab();
+    await page.type('mine');
+    await page.pick('Hello World');
+    await page.type('edited example');
+    await page.pick('Minimal Setup');
+    cleanup();
+
+    const next = await tab();
+
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(next.text()).not.toBe('edited example');
+    expect(stored()).not.toContain('edited example');
+  });
+
+  it('keeps an example which another tab has typed into during the question', async () => {
+    const page = await tab();
+    await page.type('mine');
+    await page.pick('Hello World');
+    await page.type('edited example');
+    confirm.mockImplementation(() => {
+      // As a second tab writes it
+      const state = encodeState([{ path: 'project.prs', content: 'typed in tab B' }]);
+      localStorage.setItem('prs-playground-other', JSON.stringify({ state, kind: 'example' }));
+      localStorage.setItem(
+        'prs-playground-draft',
+        JSON.stringify({ url: 'x', state, other: 'example' })
+      );
+      return true;
+    });
+
+    await page.pick('Minimal Setup');
+
+    const { state } = JSON.parse(localStorage.getItem('prs-playground-other')!) as {
+      state: string;
+    };
+    expect(decodeState(state)?.files[0]?.content).toBe('typed in tab B');
   });
 
   it.each([

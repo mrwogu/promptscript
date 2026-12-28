@@ -193,6 +193,12 @@ async function walk(seed: number, start = '/'): Promise<void> {
     await wait();
   };
 
+  /** Whether an edit of the page is one of the project of the user. */
+  const editsOwn = (): boolean => {
+    const { saved, server } = store.getState();
+    return kept.getState().origin === null && saved === null && server === null;
+  };
+
   const actions: Record<string, () => Promise<unknown>> = {
     async type() {
       const state = store.getState();
@@ -202,7 +208,7 @@ async function walk(seed: number, start = '/'): Promise<void> {
       log.push(`  types ${word}`);
       // The files of a server replace what is typed while they load, on main too
       if (!state.loading) typed.add(word);
-      if (kept.getState().origin === null && state.saved === null && state.server === null) {
+      if (editsOwn()) {
         // Two tabs which both edit the project: the last one wins. What this tab has in its
         // editor must stay, only words of the other tab may go
         const { own, editor } = places();
@@ -222,14 +228,19 @@ async function walk(seed: number, start = '/'): Promise<void> {
       if (!state.loading && state.saved === null) typed.add(word);
       // The old value goes by choice, and one which only the other tab has
       const old = widthWord(state.config.formatting.printWidth);
-      const { own, editor } = places();
-      allowed = (other) => other === old || (own.includes(other) && !editor.includes(other));
-      // Replaced by choice, also when it leaves the storage only with a later write
-      typed.delete(old);
+      const now = places();
+      const { own, editor } = now;
+      const isOwn = editsOwn();
+      allowed = (other) =>
+        other === old || (isOwn && own.includes(other) && !editor.includes(other));
       // An edit of the project stores it again, also after tab B has deleted it
-      if (kept.getState().origin === null && state.saved === null && state.server === null) {
+      if (isOwn) {
         for (const gone of deleted) if (editor.includes(gone)) deleted.delete(gone);
       }
+      // Replaced by choice, also when it leaves the storage only with a later write. A kept
+      // copy which this edit does not write has to hold on to it
+      const elsewhere = kept.getState().origin === null ? now.other : own;
+      if (!elsewhere.includes(old)) typed.delete(old);
       act(() => state.setFormatting({ printWidth: width }));
       await wait(next() < 0.3 ? 0 : 1100);
     },
