@@ -157,7 +157,7 @@ GEMINI.md
 .promptscript-generated.json
 ```
 
-When a target cannot express something, compile leaves it out and tells you.
+When a target cannot express something, compile leaves it out, in most cases with a warning.
 `.promptscript-generated.json` lists the generated files, commit it with them.
 
 Coming from 1.x? 2.0 has breaking changes. Read the

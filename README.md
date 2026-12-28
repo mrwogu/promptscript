@@ -241,7 +241,7 @@ GEMINI.md
 .promptscript-generated.json
 ```
 
-When a target cannot express something, compile leaves it out and tells you.
+When a target cannot express something, compile leaves it out, in most cases with a warning.
 `.promptscript-generated.json` lists the generated files, commit it with them.
 
 ## One Language, Complete Platform
@@ -374,8 +374,9 @@ PromptScript writes the name each target expects:
 | Codex          | omitted, with a PS4004 warning |
 
 The Cursor target writes agents with `version: full`. When a target cannot run the model, the
-compiler warns instead of writing a value the tool would reject. Claude Code picks the release for an alias itself. Other targets get the current release
-from the catalog and move on when you upgrade PromptScript and compile again. See the
+compiler warns instead of writing a value the tool would reject. Claude Code picks the release for an
+alias itself. Other targets get the current release from the catalog and move on when you upgrade
+PromptScript and compile again. See the
 [model catalog and aliases](https://getpromptscript.dev/reference/models/).
 
 ## Built-In Security Scanner
