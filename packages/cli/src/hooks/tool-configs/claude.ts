@@ -7,6 +7,37 @@ export function isPromptScriptHookCommand(command: string): boolean {
   return PROMPTSCRIPT_HOOK_COMMAND.test(command.trim());
 }
 
+/** Words which can stand before the program of a command: variables, runners, shells. */
+const CALL_PREFIX = String.raw`(?:(?:\w+=\S*|env|exec|then|else|do|node|npx(?:\.cmd)?|pnpm|yarn|bunx|dlx|(?:ba|z)?sh\s+-l?c|(?:-p|--package)\s+[^\s-]\S*|-(?!p\s|-package\s)\S*)\s+["']?)*`;
+const CALL_NAME = String.raw`(?:prs(?:\.cmd|\.js)?|promptscript|@promptscript[\\/]cli(?:@[\w.-]+)?)`;
+/** The program, bare or behind a path, which can have spaces when quoted or absolute. */
+const CALL_PROGRAM = String.raw`(?:"(?:[^"]*[\\/])?${CALL_NAME}"|'(?:[^']*[\\/])?${CALL_NAME}'|(?:(?:"[^"]*")?[^\s"']*[\\/]|(?:[A-Za-z]:|~)?[\\/][^"]*[\\/])?${CALL_NAME})`;
+
+/**
+ * Whether a command runs `prs hook <action>` in any form, the user's own included.
+ * Looser than what may be removed: `install` must not add a second hook next to it.
+ */
+export function callsPromptScriptHook(command: string): boolean {
+  const call = new RegExp(
+    String.raw`^\s*(?:\(\s*)?${CALL_PREFIX}${CALL_PROGRAM}["']?\s+hook\s+(?:pre-edit|post-edit)(?![\w-])`
+  );
+  return command.split(/&&|\|\||[;|&\n]/).some((part) => call.test(part));
+}
+
+/** The commands of a hook entry: a group of handlers, one handler, or an argument list. */
+export function hookCommands(entry: unknown): string[] {
+  if (typeof entry !== 'object' || entry === null) return [];
+  const { hooks, command } = entry as Record<string, unknown>;
+  if (Array.isArray(hooks)) return hooks.flatMap(hookCommands);
+  if (typeof command === 'string') return [command];
+  return Array.isArray(command) ? [command.join(' ')] : [];
+}
+
+/** Whether an entry already runs one of our hooks, so `install` must not add a second one. */
+export function runsPromptScriptHook(entry: unknown): boolean {
+  return hookCommands(entry).some(callsPromptScriptHook);
+}
+
 /**
  * Returns true if the given hook array entry contains a PromptScript hook
  * command, indicating it was installed by PromptScript.

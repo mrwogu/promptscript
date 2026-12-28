@@ -4279,6 +4279,32 @@ describe('skillsUpdateCommand frontmatter re-validation', () => {
     ]);
   });
 
+  it('rewrites a Windows tmp clone path written with forward slashes', async () => {
+    arrangeLock();
+    mockMkdtemp.mockResolvedValue('C:\\Temp\\prs-skill-validate-xyz');
+    mockValidateSkillFrontmatter.mockReturnValue({
+      valid: false,
+      issues: [
+        {
+          severity: 'error',
+          code: 'SK051',
+          field: 'references',
+          message:
+            'Reference "refs/x.md" listed in frontmatter does not exist (looked for C:/Temp/prs-skill-validate-xyz/skills/foo/refs/x.md).',
+        },
+      ],
+    });
+    mockFormatSkillValidationIssues.mockReturnValue('✗ SK051');
+
+    await skillsUpdateCommand(undefined, {});
+
+    expect(mockFormatSkillValidationIssues).toHaveBeenCalledWith([
+      expect.objectContaining({
+        message: expect.stringContaining('(looked for github.com/org/repo/skills/foo/refs/x.md).'),
+      }),
+    ]);
+  });
+
   it('updates shared-repository skills atomically', async () => {
     const lockContent = JSON.stringify({
       version: 1,

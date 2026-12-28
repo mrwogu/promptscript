@@ -201,6 +201,20 @@ describe('the update of an expired registry', { timeout: 30_000 }, () => {
     expect(await fs.readFile(lock, 'utf-8')).toBe('other');
   });
 
+  it('says that another run has taken over when Git fails because of that', async () => {
+    await publish('new');
+    const registry = createRegistry();
+    const target = internals(registry);
+    const lock = join(cacheDir, `${LOCK_PREFIX}${folderKey(checkout)}`);
+    vi.spyOn(target, 'fetchCommit').mockRejectedValue(new Error('no update'));
+    vi.spyOn(target, 'clone').mockImplementation(async () => {
+      await fs.writeFile(lock, 'other');
+      throw new Error('spawn git ENOENT');
+    });
+
+    await expect(registry.fetch('one')).rejects.toThrow('was stopped for too long');
+  });
+
   it('goes on after a run which was killed before its swap', async () => {
     await publish('new');
     const key = folderKey(checkout);

@@ -363,6 +363,17 @@ describe('compile with the default output settings', () => {
     expect(shown).toContain('.clinerules (removed)');
   });
 
+  it('removes a stale file whose only difference is CRLF line endings', async () => {
+    await createProject(['claude', 'cline']);
+    expect(await compile()).toBeUndefined();
+    await write('.clinerules', (await read('.clinerules')).replaceAll('\n', '\r\n'));
+    await write('promptscript.yaml', config(['claude']));
+
+    expect(await compile()).toBeUndefined();
+    expect(existsSync('.clinerules')).toBe(false);
+    expect(await compile({ check: true })).toBeUndefined();
+  });
+
   describe('--check with a stale file which was edited', () => {
     const KEPT = '1 stale file(s) kept, because they were edited after they were generated.';
     const RUN = 'Run prs compile to update them.';
@@ -512,11 +523,13 @@ describe('two builds which write the same file', () => {
   it('settles, and each build passes its own check', async () => {
     await createProject(['claude'], builds('claude, cline'));
     expect(await compile({ allBuilds: true })).toBeUndefined();
-    const first = await read(MANIFEST);
 
     expect(await compile({ allBuilds: true, check: true })).toBeUndefined();
     expect(await compile({ build: 'a', check: true })).toBeUndefined();
     expect(await compile({ build: 'b', check: true })).toBeUndefined();
+    expect(await compile()).toBeUndefined();
+    const first = await read(MANIFEST);
+    expect(await compile({ build: 'a' })).toBeUndefined();
     expect(await compile()).toBeUndefined();
     expect(await compile({ build: 'b' })).toBeUndefined();
 

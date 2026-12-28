@@ -14,7 +14,14 @@ import type {
   MarkerMode,
 } from '@promptscript/core';
 import { openLockfile } from '../utils/lock-credentials.js';
-import { collectSkillResourcePaths, ErrorCode, isValidLockfile, PSError } from '@promptscript/core';
+import {
+  collectSkillResourcePaths,
+  ErrorCode,
+  isValidLockfile,
+  PSError,
+  describeOutputCollision,
+  isMainFileCollision,
+} from '@promptscript/core';
 import { codexConfigNote } from '../utils/codex-config-note.js';
 import { differsInLineEndingsOnly, isSameOutput } from '../utils/markers.js';
 import { isExecutableBitDrift } from '../utils/file-mode.js';
@@ -30,7 +37,6 @@ import { resolveRegistryPath } from '../utils/registry-resolver.js';
 import { printableConfig } from '../utils/printable-config.js';
 import { parseYaml } from '../utils/yaml.js';
 import {
-  detectOutputConflicts,
   isPathInsideDir,
   isPathInsideDirFolded,
   validateOutputPath,
@@ -68,6 +74,7 @@ import {
   manifestProject,
 } from '../utils/generated-manifest.js';
 import { withManifestLock } from '../utils/manifest-lock.js';
+import { fixSkillFileCase } from '../utils/skill-file-case.js';
 import { writeFileAtomic } from '../utils/write-file-atomic.js';
 import { trackSkillSources } from '../utils/skill-sources.js';
 import {
@@ -370,6 +377,9 @@ function printErrors(errors: CompileResult['errors']): void {
     if (err.location) {
       ConsoleOutput.muted(`at ${err.location.file}:${err.location.line}:${err.location.column}`);
     }
+    if (err.suggestion) {
+      ConsoleOutput.muted(`suggestion: ${err.suggestion}`);
+    }
   }
 }
 
@@ -514,7 +524,7 @@ async function openManifest(
   { output, force, build }: { output: string; force?: boolean; build?: string },
   configFile: string,
   outputs: Map<string, FormatterOutput>,
-  selectedTarget?: string
+  { selectedTarget, partial }: { selectedTarget?: string; partial: boolean }
 ): Promise<{
   useManifest: boolean;
   scope: ManifestScope;
@@ -528,6 +538,7 @@ async function openManifest(
     ...(selectedTarget !== undefined ? { targets: new Set([selectedTarget]) } : {}),
     project,
     builds: Object.keys(config.builds ?? {}),
+    partial,
   };
   // An existing manifest proves ownership even when this run does not write one,
   // for example right after markers change from none.
@@ -633,6 +644,8 @@ interface ManifestSyncResult {
   drift: string[];
   /** Stale files which compile keeps, because they were edited */
   kept: string[];
+  /** Folders of skills which are kept whole */
+  skillFolders: string[];
   incomplete: boolean;
 }
 
@@ -682,10 +695,13 @@ async function applyManifest(options: ManifestSyncOptions): Promise<ManifestSync
     const named = new Set(stale.edited.map((path) => resolve(outputRoot, path)));
     warnFilesLeftOfSkills(removal.removed, named);
   }
+  const skillFolders = stale.skillFolders ?? [];
   for (const path of stale.edited) {
     const absolutePath = resolve(outputRoot, path);
+    const isInSkill = skillFolders.some((folder) => path.startsWith(folder));
+    const reason = isInSkill ? 'it is in a skill which was changed' : 'it was edited';
     ConsoleOutput.warning(
-      `Kept stale generated file ${absolutePath}: it was edited after it was generated. Delete it by hand if it is not needed.`
+      `Kept stale generated file ${absolutePath}: ${reason} after it was generated. Delete it by hand if it is not needed.`
     );
   }
   if (removal.unresolvedSelfInvocation) {
@@ -698,6 +714,7 @@ async function applyManifest(options: ManifestSyncOptions): Promise<ManifestSync
   const removedPaths = new Set(removal.removed);
   const kept = [
     ...stale.edited,
+    ...(stale.goneSkillFiles ?? []),
     ...stale.unchanged.filter((path) => !removedPaths.has(resolve(outputRoot, path))),
   ];
   // A file the user chose to keep is theirs, so it never goes into the manifest.
@@ -710,6 +727,7 @@ async function applyManifest(options: ManifestSyncOptions): Promise<ManifestSync
   return {
     drift,
     kept: stale.edited.map((path) => resolve(outputRoot, path)),
+    skillFolders: skillFolders.map((folder) => resolve(outputRoot, folder)),
     incomplete: removal.unresolvedSelfInvocation === true,
   };
 }
@@ -718,6 +736,7 @@ async function applyManifest(options: ManifestSyncOptions): Promise<ManifestSync
 function reportCheck(
   drift: readonly string[],
   keptFiles: readonly string[],
+  skillFolders: readonly string[],
   { conflicts, unprovable }: WriteResult
 ): boolean {
   const outdated = new Set(drift);
@@ -740,6 +759,13 @@ function reportCheck(
     ConsoleOutput.error(
       `${kept.length} stale file(s) kept, because they were edited after they were generated. ` +
         'Delete them or move them to another place, then run prs compile.'
+    );
+  }
+  // Not for other files: a cleanup deletes a marked file which comes back without a record
+  if (skillFolders.length > 0) {
+    ConsoleOutput.error(
+      `To keep a skill where it is, move its folder away, run prs compile and move it back: ` +
+        skillFolders.join(', ')
     );
   }
   process.exitCode = 1;
@@ -1263,6 +1289,8 @@ async function writeOutputs(
     ConsoleOutput.info(GROK_DEFAULT_NOTE);
   }
 
+  if (!options.dryRun) await fixSkillFileCase([...result.written, ...result.unchanged]);
+
   // If there were target-level filesystem errors, fail
   if (targetErrors.length > 0) {
     throw new Error(
@@ -1487,25 +1515,6 @@ async function compileCommandWithResult(
       return false;
     }
 
-    // Detect output path conflicts before doing any work
-    const conflicts = detectOutputConflicts(targets);
-    if (conflicts.size > 0) {
-      const lines = [...conflicts.entries()].map(
-        ([path, names]) => `  ${path} <- ${names.join(', ')}`
-      );
-      if (options.strict) {
-        spinner.fail('Output path conflict detected');
-        ConsoleOutput.error(
-          `Output path conflict detected:\n${lines.join('\n')}\n\nDisable one of the conflicting targets or assign a custom output path.`
-        );
-        process.exitCode = 1;
-        return false;
-      }
-      for (const line of lines) {
-        ConsoleOutput.warning(`Output path conflict: ${line.trim()}. Last target processed wins.`);
-      }
-    }
-
     const storedLockfile = await loadCompileLockfile(projectRoot, logger);
     const lockfile = storedLockfile && openLockfile(storedLockfile, config);
     const vendorDir = resolve(projectRoot, '.promptscript/vendor');
@@ -1586,6 +1595,17 @@ async function compileCommandWithResult(
       spinner.fail('Compilation failed');
       ConsoleOutput.newline();
       printErrors(result.errors);
+      process.exitCode = 1;
+      return false;
+    }
+
+    const mainFileCollisions = result.outputPlan?.collisions.filter(isMainFileCollision) ?? [];
+    if (options.strict && mainFileCollisions.length > 0) {
+      spinner.fail('Output path conflict detected');
+      for (const collision of mainFileCollisions) {
+        const { message, suggestion } = describeOutputCollision(collision);
+        ConsoleOutput.error(`${message} ${suggestion}`);
+      }
       process.exitCode = 1;
       return false;
     }
@@ -1680,7 +1700,7 @@ async function compileCommandWithResult(
       effectiveOptions,
       configPath ?? findConfigFile() ?? configFile,
       effectiveOutputs,
-      selectedTarget
+      { selectedTarget, partial: resourceKinds.size > 0 }
     );
     const writeResult = createWriteResult();
     const manifestRun = (): ManifestSyncOptions => {
@@ -1742,6 +1762,7 @@ async function compileCommandWithResult(
     // Everything --check finds out of date: files to write, files to remove.
     const drift: string[] = [...writeResult.written];
     const kept: string[] = [];
+    const skillFolders: string[] = [];
     if (legacyMigration) {
       if (writeResult.skipped.includes(legacyMigration.hooksPath)) {
         throw new Error(
@@ -1830,6 +1851,7 @@ async function compileCommandWithResult(
       recordWritten = nothingToRecord;
       drift.push(...manifestResult.drift);
       kept.push(...manifestResult.kept);
+      skillFolders.push(...manifestResult.skillFolders);
       if (manifestResult.incomplete) {
         process.exitCode = 1;
         cleanupIncomplete = true;
@@ -1837,7 +1859,7 @@ async function compileCommandWithResult(
     }
     if (check) {
       spinner.stop();
-      return reportCheck(drift, kept, writeResult);
+      return reportCheck(drift, kept, skillFolders, writeResult);
     }
     // Report the outcome only after every output and cleanup step completed,
     // so a write-phase or cleanup failure never follows a success line.

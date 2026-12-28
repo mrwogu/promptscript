@@ -1,3 +1,4 @@
+import type { SharedFileRank } from '@promptscript/core';
 import { MarkdownInstructionFormatter } from './markdown-instruction-formatter.js';
 
 /**
@@ -54,6 +55,8 @@ export interface SimpleFormatterOptions {
   mcpConfigFormat?: 'json' | 'toml';
   /** PromptScript blocks that this target omits with compatibility warnings. */
   unsupportedBlocks?: readonly string[];
+  /** Which file wins on a path shared with another target, see `Formatter` */
+  sharedFileRank?: SharedFileRank;
 }
 
 /**
@@ -190,6 +193,7 @@ export function createSimpleMarkdownFormatter(opts: SimpleFormatterOptions): Sim
     mcpConfigPath,
     mcpConfigFormat,
     unsupportedBlocks,
+    sharedFileRank = 2,
     skillsDir,
   } = opts;
 
@@ -207,6 +211,8 @@ export function createSimpleMarkdownFormatter(opts: SimpleFormatterOptions): Sim
 
   // Create a named class so `formatter.constructor.name` is meaningful.
   class SimpleFormatter extends MarkdownInstructionFormatter {
+    readonly sharedFileRank = sharedFileRank;
+
     constructor() {
       super({
         name,
