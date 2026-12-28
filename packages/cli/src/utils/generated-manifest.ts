@@ -11,7 +11,7 @@ import {
   type PromptScriptConfig,
 } from '@promptscript/core';
 import { CONFIG_FILES } from '../config/loader.js';
-import { isCodexConfigPath, isHookOutputPath } from './managed-output-cleanup.js';
+import { crlfToLf, isCodexConfigPath, isHookOutputPath } from './managed-output-cleanup.js';
 import { withoutInsertedMarker } from './output-plan.js';
 import { isPromptScriptOwnedOutput } from './output-ownership.js';
 
@@ -473,7 +473,7 @@ export function isOwnedByManifest(
 
 /** Whether the content has that hash once a checkout with CRLF is undone. */
 function isSameText(content: string | Buffer, sha256: string): boolean {
-  return hashContent(content.toString().replaceAll('\r\n', '\n')) === sha256;
+  return hashContent(crlfToLf(content)) === sha256;
 }
 
 /** The key of a file in the manifest of an output directory. */
@@ -743,8 +743,12 @@ export async function createOwnershipCheck(
 export interface StaleManifestFiles {
   /** Unchanged since generated: safe to remove */
   unchanged: string[];
-  /** Edited by hand since generated: kept and reported */
+  /** Edited by hand since generated, or in a skill with such a file: kept and reported */
   edited: string[];
+  /** Folders of the skills in `edited` which are kept whole, with a slash at the end */
+  skillFolders?: string[];
+  /** Records of a skill.md in `skillFolders` which is gone or used in another case: they stay */
+  goneSkillFiles?: string[];
   /** Files of skill copies kept because the file they were generated from is gone */
   orphaned?: string[];
 }
@@ -778,23 +782,121 @@ export async function findStaleManifestFiles(
     .filter(([path, entry]) => !plannedPaths.has(normalizePath(path)) && isInScope(entry, scope))
     .filter(([path]) => !isSource(foldCase(normalizePath(path))))
     .sort(([a], [b]) => compareCodeUnits(a, b));
-  // A CRLF checkout of config.toml is not an edit, the cleanup removes it
+  // A CRLF checkout is not an edit, the cleanup removes it
   const hashes = await Promise.all(
-    candidates.map(([path, entry]) =>
-      hashFileOnDisk(resolve(outputRoot, path), isCodexConfigPath(path) ? entry.sha256 : undefined)
-    )
+    candidates.map(([path, entry]) => hashFileOnDisk(resolve(outputRoot, path), entry.sha256))
   );
-  candidates.forEach(([path, entry], index) => {
-    const hash = hashes[index];
-    if (hash === undefined) return;
-    if (hash === entry.sha256) stale.unchanged.push(path);
-    else stale.edited.push(path);
-  });
+  const found = candidates.filter((_, index) => hashes[index] !== undefined);
+  const edited = candidates
+    .filter(([, entry], index) => hashes[index] !== undefined && hashes[index] !== entry.sha256)
+    .map(([path]) => path);
+  const paths = candidates.map(([path]) => path);
+  const changed = await changedSkillFolders(edited, paths, plannedPaths, manifest, outputRoot);
+  const used = await usedInOtherCase(paths, plannedPaths, manifest, outputRoot);
+  for (const [path] of found) {
+    if (used.has(path)) continue;
+    const keep = edited.includes(path) || changed.some((directory) => path.startsWith(directory));
+    (keep ? stale.edited : stale.unchanged).push(path);
+  }
+  const skillFolders = changed.filter((folder) =>
+    stale.edited.some((path) => path.startsWith(folder))
+  );
+  if (skillFolders.length > 0) stale.skillFolders = skillFolders;
+  // Without this record the next run does not know that the folder is one of a skill
+  const gone = paths.filter(
+    (path, index) =>
+      (hashes[index] === undefined || used.has(path)) &&
+      hasSkillFileName(path) &&
+      skillFolders.includes(folderOf(path))
+  );
+  if (gone.length > 0) stale.goneSkillFiles = gone;
   const orphaned = sources
     ? await findLeftOrphanFiles(manifest, sources, outputRoot, plannedPaths, scope)
     : [];
   if (orphaned.length > 0) stale.orphaned = orphaned;
   return stale;
+}
+
+/**
+ * The stale paths whose file is there under a used path in another case. Another build can
+ * have written the new name, and on a disk which ignores case both names are one file.
+ */
+async function usedInOtherCase(
+  stale: readonly string[],
+  plannedPaths: ReadonlySet<string>,
+  manifest: GeneratedManifest,
+  outputRoot: string
+): Promise<Set<string>> {
+  const old = new Set(stale);
+  const inUse = [...plannedPaths, ...Object.keys(manifest.files).filter((path) => !old.has(path))];
+  const byName = new Map(inUse.map((path) => [foldCase(path), path]));
+  const isUsed = await Promise.all(
+    stale.map(async (path) => {
+      const other = byName.get(foldCase(path));
+      return (
+        other !== undefined &&
+        (await isSameFile(resolve(outputRoot, path), resolve(outputRoot, other)))
+      );
+    })
+  );
+  return new Set(stale.filter((_, index) => isUsed[index]));
+}
+
+/**
+ * Folders of skills which are not generated any more and which hold more than the generated
+ * files. The user can have moved the whole skill there, so its other files are kept too. A
+ * skill file with a marker is generated.
+ */
+async function changedSkillFolders(
+  edited: readonly string[],
+  stale: readonly string[],
+  plannedPaths: ReadonlySet<string>,
+  manifest: GeneratedManifest,
+  outputRoot: string
+): Promise<string[]> {
+  // Found on the disk: the record of a skill.md which became SKILL.md is gone after one run
+  const found = new Set(stale.flatMap(parentFolders));
+  const generated = new Set([...plannedPaths].filter(hasSkillFileName).map(folderOf));
+  const folders = [...found].filter((folder) => !generated.has(folder));
+  const changed = await Promise.all(
+    folders.map(async (folder) => {
+      const names = await readdir(resolve(outputRoot, folder)).catch((): string[] => []);
+      const skillFiles = names
+        .map((name) => folder + name)
+        .filter((path) => isSkillFile(path, manifest));
+      const marked = await Promise.all(
+        skillFiles.map((path) => isMarked(resolve(outputRoot, path)))
+      );
+      if (marked.every(Boolean)) return [];
+      // A moved SKILL.md is next to or in place of a skill.md of gemini
+      const isOther = skillFiles.some((path) => manifest.files[path] === undefined);
+      return isOther || edited.some((path) => path.startsWith(folder)) ? [folder] : [];
+    })
+  );
+  return changed.flat();
+}
+
+const folderOf = (path: string): string => `${posix.dirname(path)}/`;
+
+/** The folders above a path, without the output directory itself. */
+function parentFolders(path: string): string[] {
+  const names = path.split('/').slice(0, -1);
+  return names.map((_, index) => `${names.slice(0, index + 1).join('/')}/`);
+}
+
+/** Gemini can have a skill.md, a second file next to SKILL.md on a case-sensitive disk. */
+function hasSkillFileName(path: string): boolean {
+  return posix.basename(path).toLowerCase() === 'skill.md';
+}
+
+/**
+ * Whether it is the file of a skill. A command or an agent can have that name too, and an
+ * own SKILL.md can lie in a folder above. With another `skillBaseDir` only a record tells.
+ */
+function isSkillFile(path: string, { files }: GeneratedManifest): boolean {
+  if (/(^|\/)skills\/[^/]+\/skill\.md$/i.test(path)) return true;
+  if (!path.endsWith('/SKILL.md')) return false;
+  return [path, `${folderOf(path)}skill.md`].some((listed) => files[listed] !== undefined);
 }
 
 /**

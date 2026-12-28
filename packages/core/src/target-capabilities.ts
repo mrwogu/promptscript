@@ -693,18 +693,18 @@ const VERSION_CAPABILITIES: Readonly<Record<KnownTarget, TargetVersionData>> = {
   },
   opencode: {
     versions: {
-      simple: { name: 'simple', description: 'Single OPENCODE.md file', outputPath: 'OPENCODE.md' },
+      simple: { name: 'simple', description: 'Single AGENTS.md file', outputPath: 'AGENTS.md' },
       multifile: {
         name: 'multifile',
         description:
-          'OPENCODE.md + .opencode/commands/<name>.md + .opencode/plugins/promptscript.ts (skills via full mode)',
-        outputPath: 'OPENCODE.md',
+          'AGENTS.md + .opencode/commands/<name>.md + .opencode/plugins/promptscript.ts (skills via full mode)',
+        outputPath: 'AGENTS.md',
       },
       full: {
         name: 'full',
         description:
           'Multifile + .opencode/skills/<name>/SKILL.md + .opencode/commands/<name>.md + .opencode/agents/<name>.md + .opencode/plugins/promptscript.ts',
-        outputPath: 'OPENCODE.md',
+        outputPath: 'AGENTS.md',
       },
     },
   },
@@ -713,7 +713,7 @@ const VERSION_CAPABILITIES: Readonly<Record<KnownTarget, TargetVersionData>> = {
       simple: { name: 'simple', description: 'Single GEMINI.md file', outputPath: 'GEMINI.md' },
       multifile: {
         name: 'multifile',
-        description: 'GEMINI.md + .gemini/commands/<name>.toml + .gemini/skills/<name>/skill.md',
+        description: 'GEMINI.md + .gemini/commands/<name>.toml + .gemini/skills/<name>/SKILL.md',
         outputPath: 'GEMINI.md',
       },
       full: {
@@ -992,18 +992,18 @@ const VERSION_CAPABILITIES: Readonly<Record<KnownTarget, TargetVersionData>> = {
     versions: {
       simple: {
         name: 'simple',
-        description: 'Single .kode/rules/project.md file',
-        outputPath: '.kode/rules/project.md',
+        description: 'Single AGENTS.md file',
+        outputPath: 'AGENTS.md',
       },
       multifile: {
         name: 'multifile',
-        description: 'Single .kode/rules/project.md file (skills via full mode)',
-        outputPath: '.kode/rules/project.md',
+        description: 'Single AGENTS.md file (skills via full mode)',
+        outputPath: 'AGENTS.md',
       },
       full: {
         name: 'full',
-        description: '.kode/rules/project.md + .kode/skills/<name>/SKILL.md',
-        outputPath: '.kode/rules/project.md',
+        description: 'AGENTS.md + .kode/skills/<name>/SKILL.md',
+        outputPath: 'AGENTS.md',
       },
     },
   },
@@ -1030,18 +1030,18 @@ const VERSION_CAPABILITIES: Readonly<Record<KnownTarget, TargetVersionData>> = {
     versions: {
       simple: {
         name: 'simple',
-        description: 'Single .vibe/rules/project.md file',
-        outputPath: '.vibe/rules/project.md',
+        description: 'Single AGENTS.md file',
+        outputPath: 'AGENTS.md',
       },
       multifile: {
         name: 'multifile',
-        description: 'Single .vibe/rules/project.md file (skills via full mode)',
-        outputPath: '.vibe/rules/project.md',
+        description: 'Single AGENTS.md file (skills via full mode)',
+        outputPath: 'AGENTS.md',
       },
       full: {
         name: 'full',
-        description: '.vibe/rules/project.md + .vibe/skills/<name>/SKILL.md',
-        outputPath: '.vibe/rules/project.md',
+        description: 'AGENTS.md + .vibe/skills/<name>/SKILL.md',
+        outputPath: 'AGENTS.md',
       },
     },
   },
@@ -1049,18 +1049,18 @@ const VERSION_CAPABILITIES: Readonly<Record<KnownTarget, TargetVersionData>> = {
     versions: {
       simple: {
         name: 'simple',
-        description: 'Single .mux/rules/project.md file',
-        outputPath: '.mux/rules/project.md',
+        description: 'Single AGENTS.md file',
+        outputPath: 'AGENTS.md',
       },
       multifile: {
         name: 'multifile',
-        description: 'Single .mux/rules/project.md file',
-        outputPath: '.mux/rules/project.md',
+        description: 'Single AGENTS.md file',
+        outputPath: 'AGENTS.md',
       },
       full: {
         name: 'full',
-        description: 'Single .mux/rules/project.md file',
-        outputPath: '.mux/rules/project.md',
+        description: 'Single AGENTS.md file',
+        outputPath: 'AGENTS.md',
       },
     },
   },
@@ -1068,20 +1068,18 @@ const VERSION_CAPABILITIES: Readonly<Record<KnownTarget, TargetVersionData>> = {
     versions: {
       simple: {
         name: 'simple',
-        description: 'Single .openhands/rules/project.md file',
-        outputPath: '.openhands/rules/project.md',
+        description: 'Single AGENTS.md file',
+        outputPath: 'AGENTS.md',
       },
       multifile: {
         name: 'multifile',
-        description:
-          '.openhands/rules/project.md + .openhands/mcp_config.toml (skills via full mode)',
-        outputPath: '.openhands/rules/project.md',
+        description: 'AGENTS.md + .openhands/mcp_config.toml (skills via full mode)',
+        outputPath: 'AGENTS.md',
       },
       full: {
         name: 'full',
-        description:
-          '.openhands/rules/project.md + .openhands/skills/<name>/SKILL.md + .openhands/mcp_config.toml',
-        outputPath: '.openhands/rules/project.md',
+        description: 'AGENTS.md + .openhands/skills/<name>/SKILL.md + .openhands/mcp_config.toml',
+        outputPath: 'AGENTS.md',
       },
     },
   },
@@ -1089,18 +1087,18 @@ const VERSION_CAPABILITIES: Readonly<Record<KnownTarget, TargetVersionData>> = {
     versions: {
       simple: {
         name: 'simple',
-        description: 'Single .pi/rules/project.md file',
-        outputPath: '.pi/rules/project.md',
+        description: 'Single AGENTS.md file',
+        outputPath: 'AGENTS.md',
       },
       multifile: {
         name: 'multifile',
-        description: 'Single .pi/rules/project.md file (skills via full mode)',
-        outputPath: '.pi/rules/project.md',
+        description: 'Single AGENTS.md file (skills via full mode)',
+        outputPath: 'AGENTS.md',
       },
       full: {
         name: 'full',
-        description: '.pi/rules/project.md + .pi/skills/<name>/SKILL.md',
-        outputPath: '.pi/rules/project.md',
+        description: 'AGENTS.md + .pi/skills/<name>/SKILL.md',
+        outputPath: 'AGENTS.md',
       },
     },
   },
@@ -1165,18 +1163,18 @@ const VERSION_CAPABILITIES: Readonly<Record<KnownTarget, TargetVersionData>> = {
     versions: {
       simple: {
         name: 'simple',
-        description: 'Single .neovate/rules/project.md file',
-        outputPath: '.neovate/rules/project.md',
+        description: 'Single AGENTS.md file',
+        outputPath: 'AGENTS.md',
       },
       multifile: {
         name: 'multifile',
-        description: 'Single .neovate/rules/project.md file',
-        outputPath: '.neovate/rules/project.md',
+        description: 'Single AGENTS.md file',
+        outputPath: 'AGENTS.md',
       },
       full: {
         name: 'full',
-        description: 'Single .neovate/rules/project.md file',
-        outputPath: '.neovate/rules/project.md',
+        description: 'Single AGENTS.md file',
+        outputPath: 'AGENTS.md',
       },
     },
   },
@@ -1184,18 +1182,18 @@ const VERSION_CAPABILITIES: Readonly<Record<KnownTarget, TargetVersionData>> = {
     versions: {
       simple: {
         name: 'simple',
-        description: 'Single .pochi/rules/project.md file',
-        outputPath: '.pochi/rules/project.md',
+        description: 'Single AGENTS.md file',
+        outputPath: 'AGENTS.md',
       },
       multifile: {
         name: 'multifile',
-        description: 'Single .pochi/rules/project.md file (skills via full mode)',
-        outputPath: '.pochi/rules/project.md',
+        description: 'Single AGENTS.md file (skills via full mode)',
+        outputPath: 'AGENTS.md',
       },
       full: {
         name: 'full',
-        description: '.pochi/rules/project.md + .pochi/skills/<name>/SKILL.md',
-        outputPath: '.pochi/rules/project.md',
+        description: 'AGENTS.md + .pochi/skills/<name>/SKILL.md',
+        outputPath: 'AGENTS.md',
       },
     },
   },
@@ -1241,18 +1239,18 @@ const VERSION_CAPABILITIES: Readonly<Record<KnownTarget, TargetVersionData>> = {
     versions: {
       simple: {
         name: 'simple',
-        description: 'Single INSTRUCTIONS.md file',
-        outputPath: 'INSTRUCTIONS.md',
+        description: 'Single AGENTS.md file',
+        outputPath: 'AGENTS.md',
       },
       multifile: {
         name: 'multifile',
-        description: 'Single INSTRUCTIONS.md file',
-        outputPath: 'INSTRUCTIONS.md',
+        description: 'Single AGENTS.md file',
+        outputPath: 'AGENTS.md',
       },
       full: {
         name: 'full',
-        description: 'Multifile + .openclaw/skills/<name>/SKILL.md',
-        outputPath: 'INSTRUCTIONS.md',
+        description: 'Multifile + .agents/skills/<name>/SKILL.md',
+        outputPath: 'AGENTS.md',
       },
     },
   },

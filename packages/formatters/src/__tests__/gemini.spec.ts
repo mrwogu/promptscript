@@ -278,7 +278,7 @@ describe('GeminiFormatter', () => {
       // Full mode should generate skill files (same as multifile)
       const skillFile = result.additionalFiles?.find((f) => f.path.includes('skills/commit'));
       expect(skillFile).toBeDefined();
-      expect(skillFile?.path).toBe('.gemini/skills/commit/skill.md');
+      expect(skillFile?.path).toBe('.gemini/skills/commit/SKILL.md');
     });
   });
 
@@ -434,7 +434,7 @@ describe('GeminiFormatter', () => {
   });
 
   describe('skill file generation', () => {
-    it('should generate skill files with lowercase skill.md in multifile mode', () => {
+    it('should generate skill files with SKILL.md in multifile mode', () => {
       const ast: Program = {
         ...createMinimalProgram(),
         blocks: [
@@ -461,15 +461,14 @@ describe('GeminiFormatter', () => {
       expect(result.additionalFiles).toBeDefined();
       const skillFile = result.additionalFiles?.find((f) => f.path.includes('skills/commit'));
       expect(skillFile).toBeDefined();
-      // Gemini uses lowercase skill.md, not SKILL.md
-      expect(skillFile?.path).toBe('.gemini/skills/commit/skill.md');
+      expect(skillFile?.path).toBe('.gemini/skills/commit/SKILL.md');
       expect(skillFile?.content).toContain('---');
       expect(skillFile?.content).toContain('name: commit');
       expect(skillFile?.content).toContain('description: Create git commits');
       expect(skillFile?.content).toContain('Use Conventional Commits format.');
     });
 
-    it('should emit resource files alongside skill skill.md', () => {
+    it('should emit resource files alongside skill SKILL.md', () => {
       const ast: Program = {
         ...createMinimalProgram(),
         blocks: [
@@ -497,9 +496,9 @@ describe('GeminiFormatter', () => {
 
       const result = formatter.format(ast, { version: 'multifile' });
 
-      const skillFile = result.additionalFiles?.find((f) => f.path.endsWith('skill.md'));
+      const skillFile = result.additionalFiles?.find((f) => f.path.endsWith('SKILL.md'));
       expect(skillFile).toBeDefined();
-      expect(skillFile?.path).toBe('.gemini/skills/ui-skill/skill.md');
+      expect(skillFile?.path).toBe('.gemini/skills/ui-skill/SKILL.md');
 
       const resourceFiles = skillFile?.additionalFiles;
       expect(resourceFiles).toBeDefined();

@@ -606,6 +606,24 @@ describe('Issue 4: colliding formatter output paths', () => {
     ]);
   });
 
+  it('should use the file with the better rank, as the CLI does', async () => {
+    const compiler = new BrowserCompiler({
+      fs: new VirtualFileSystem({
+        'project.prs': `@meta { id: "rank" syntax: "1.0.0" }
+@identity { """Test.""" }`,
+      }),
+      formatters: [
+        { ...createStubFormatter('formatter-a', 'OUTPUT.md', 'Content A'), sharedFileRank: 1 },
+        createStubFormatter('formatter-b', 'OUTPUT.md', 'Content B'),
+      ],
+    });
+
+    const result = await compiler.compile('project.prs');
+
+    expect(result.outputs.get('OUTPUT.md')?.content).toContain('Content A');
+    expect(result.warnings[0]?.message).toContain("The file of 'formatter-a' is used");
+  });
+
   it('should track which formatter owns each path in the result', async () => {
     const fs = new VirtualFileSystem({
       'project.prs': `@meta { id: "collision-track" syntax: "1.0.0" }
