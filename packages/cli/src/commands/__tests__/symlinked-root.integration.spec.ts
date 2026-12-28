@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { checkCommand } from '../check.js';
 import { compileCommand } from '../compile.js';
 import { explainCommand } from '../explain.js';
 import { fmtCommand } from '../fmt.js';
@@ -84,6 +85,15 @@ describe.skipIf(process.platform === 'win32')('a project reached through a link'
 
     expect(process.exitCode ?? 0, printed()).toBe(0);
     expect(await read('CLAUDE.md')).toContain('x');
+  });
+
+  it('checks an absolute entry', async () => {
+    await configure('input:', `  entry: ${join(link, '.promptscript/main.prs')}`);
+
+    await checkCommand({});
+
+    expect(process.exitCode ?? 0, printed()).toBe(0);
+    expect(printed()).toContain('Project resolution');
   });
 
   it('compiles with --cwd and records the same manifest', async () => {
