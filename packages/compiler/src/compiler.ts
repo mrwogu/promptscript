@@ -24,7 +24,7 @@ import {
   type PSError,
   withoutRepeated,
   describeOutputCollision,
-  describeOverlongOutput,
+  describeOverlongOutputs,
 } from '@promptscript/core';
 import { FormatterRegistry, formatProgram } from '@promptscript/formatters';
 import {
@@ -979,15 +979,6 @@ export class Compiler {
         });
       }
 
-      for (const overlong of outputPlan.overlong ?? []) {
-        formatWarnings.push({
-          ruleId: 'PS4002',
-          ruleName: 'target-compatibility',
-          severity: 'warning',
-          ...describeOverlongOutput(overlong),
-        });
-      }
-
       for (const file of outputPlan.injected) {
         this.logger.verbose(`  → ${file.path} (auto-injected promptscript skill)`);
       }
@@ -1031,6 +1022,15 @@ export class Compiler {
         resources: markedFiles.filter((file) => file.role === 'resource'),
         injected: markedFiles.filter((file) => file.role === 'injected'),
       };
+
+      for (const overlong of describeOverlongOutputs(outputPlan)) {
+        formatWarnings.push({
+          ruleId: 'PS4002',
+          ruleName: 'target-compatibility',
+          severity: 'warning',
+          ...overlong,
+        });
+      }
 
       for (const file of markedFiles) {
         const output: FormatterOutput = {

@@ -626,9 +626,13 @@ These targets wrote their instructions into a file which the tool does not read.
 | `pochi`        | `.pochi/rules/project.md`     | `AGENTS.md` |
 | `kode`         | `.kode/rules/project.md`      | `AGENTS.md` |
 
-The tools never read the old files. `prs compile` removes them only when you had
+The archived Go version of OpenCode, `opencode-ai/opencode`, is an exception: it reads `OPENCODE.md` and
+not `AGENTS.md`. When you still use it, set `output: OPENCODE.md` before you compile, and keep the file.
+
+The other tools never read the old files. `prs compile` removes them only when you had
 `output.manifest: true` in 1.29 and did not edit them. Otherwise delete them by hand, but look into
-each file first. Without a PromptScript marker you wrote it yourself. With a marker it can still have
+each file first. Without a PromptScript marker you wrote it yourself, unless you compiled with
+`output.markers: none`. With a marker it can still have
 your own edits, the marker stays when you change the text. `git log -p` shows them:
 
 ```bash
@@ -669,6 +673,10 @@ The `gemini` target wrote skills as `skill.md`. Gemini CLI looks for `SKILL.md`,
 not find them. `prs compile` writes `SKILL.md` now. On a disk which ignores case, as on most Macs, it
 renames the old file.
 
+Save your own edits before the first compile. On such a disk the new file goes into the old one, and
+`prs compile` overwrites a file with a PromptScript marker without a question, as before. When you
+changed a `skill.md` by hand, move the edits into the source of the skill first.
+
 Git does not see such a rename on a Mac. `git status` shows nothing and the old name stays in the
 repository. Rename each file for Git too:
 
@@ -676,15 +684,17 @@ repository. Rename each file for Git too:
 git mv .gemini/skills/review/skill.md .gemini/skills/review/SKILL.md
 ```
 
-On Linux both files are there then. With `output.manifest: true` in 1.29 `prs compile` removes a
+On a disk which respects case, as on Linux, both files are there then. With `output.manifest: true` in 1.29 `prs compile` removes a
 `skill.md` which you did not edit. Otherwise compare the two files, move your own edits into the source
 of the skill, and then delete `skill.md`.
 
 ## Shared `AGENTS.md` With a Fixed Winner
 
 23 targets write the same `AGENTS.md` now, for example `codex`, `opencode`, `amp` and `pi`. You can
-combine them without a warning. `prs compile --strict` stopped at two such targets, for example `codex`
-with `aider` or `opencode`, and passes now. `amp`, `crush` and `gitlab-duo` lost the title
+combine them without a warning, as long as no option of one target changes its file. Different are for
+example another `convention`, or `codex` with `agentsFrontmatter: experimental` when `@meta` has a
+`description` or `tags`. Then `PS4001` comes and `--strict` stops. `prs compile --strict` stopped at two
+such targets also with the same file, for example `codex` with `aider`, and passes now. `amp`, `crush` and `gitlab-duo` lost the title
 line for this.
 
 `factory` and `grok` have a layout of their own, and two files can not have one path. Before, the last
@@ -693,6 +703,8 @@ target in the config won. Now the order does not matter:
 1. The file of `factory`, `grok`, or `antigravity` with `version: agents-md` wins.
 2. Then comes the shared file.
 3. The file of `hermes`, or `cursor` with `version: agents-md`, has less content and comes last.
+
+A file which `codex` cut at 32 KiB comes after all of them, see below.
 
 So with `factory` before `codex` you get the file of `factory` now. Only between two targets of the
 same line the last one wins. `PS4001` names both targets, and `prs compile --strict` stops. This is new for `factory` or `grok` together with one of the nine targets.
@@ -705,10 +717,11 @@ the shared file is used, in any order. This was so for `codex` before, and is ne
 identity, the notes of `@context` and the restrictions. Copilot has them in
 `.github/copilot-instructions.md`, and the shared `AGENTS.md` has them too.
 
-Codex reads only the first 32 KiB of `AGENTS.md`. `prs compile` still cuts the file of `codex` there.
-Next to another target of the shared file the whole text is used now, in any order, and `PS4002` says
-that Codex does not read all of it. Make the text shorter, or set `output` of `codex` to
-`AGENTS.override.md`, which Codex reads first.
+Codex reads only the first 32 KiB of its file. With `version: multifile` and `full` the `codex` target
+still cuts its file there, with `simple` it does not. Next to another target the whole file of that one
+is used now, in any order, and `PS4002` says that Codex does not read all of it. Make the text shorter.
+With `output: AGENTS.override.md` for `codex` both files are written, but Codex does not read the rest
+there either.
 
 ## More Files Carry a Marker
 

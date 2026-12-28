@@ -118,17 +118,13 @@ export interface OutputPlanCollision {
   resolution: OutputPlanCollisionResolution;
 }
 
-/** A file in the plan which is longer than a target of that path reads. */
-export interface OverlongOutput {
+/** How much of a file in the plan the tool of one target reads. */
+export interface OutputReadLimit {
   /** Normalized path. */
   path: string;
-  /** Target which reads only a part of the file. */
+  /** Target whose tool has the limit. */
   target: string;
-  /** Owner of the file in the plan. */
-  usedOwner: string;
-  /** Size of the file. */
-  bytes: number;
-  /** How much the target reads. */
+  /** How many bytes the tool reads. */
   maxBytes: number;
 }
 
@@ -166,8 +162,8 @@ export interface OutputPlan {
   owners: Map<string, string>;
   /** All collisions, in candidate traversal order. */
   collisions: OutputPlanCollision[];
-  /** Files which are longer than one of their targets reads. */
-  overlong?: OverlongOutput[];
+  /** Files which a tool does not read further than a limit. */
+  readLimits?: OutputReadLimit[];
   /** Managed paths declared by selected files. */
   managedPaths: OutputPlanManagedPaths;
   /** Selected nested resources. */
@@ -432,22 +428,28 @@ export function describeOutputCollision(collision: OutputPlanCollision): {
   };
 }
 
-/** What `PS4002` says about a file which is longer than a target reads. */
-export function describeOverlongOutput(output: OverlongOutput): {
-  message: string;
-  suggestion: string;
-} {
-  const { path, target, usedOwner, bytes, maxBytes } = output;
-  return {
-    message:
-      `'${target}' reads only the first ${maxBytes} bytes of '${path}'. ` +
-      `The file of '${usedOwner}' is used, and it has ${bytes} bytes.`,
-    suggestion:
-      target === usedOwner
-        ? 'Make the instructions shorter.'
-        : `Make the instructions shorter, or set \`output\` of '${target}' in promptscript.yaml ` +
-          'to another file which that tool reads.',
-  };
+/**
+ * What `PS4002` says about each file which is longer than the tool of a target reads.
+ * Call it with the final content, because a marker counts too.
+ */
+export function describeOverlongOutputs({
+  files,
+  readLimits = [],
+}: Pick<OutputPlan, 'files' | 'readLimits'>): { message: string; suggestion: string }[] {
+  return readLimits.flatMap(({ path, target, maxBytes }) => {
+    const file = files.find((candidate) => candidate.path === path);
+    const bytes = new TextEncoder().encode(file?.content).length;
+    if (!file || bytes <= maxBytes) return [];
+    return [
+      {
+        message:
+          `'${target}' reads only the first ${maxBytes} bytes of '${path}'. ` +
+          `The file of '${file.owner}' is used, and it has ${bytes} bytes.`,
+        suggestion:
+          'Make the instructions shorter. Another `output` path does not change the limit.',
+      },
+    ];
+  });
 }
 
 function comparePaths(left: OutputPlanFile, right: OutputPlanFile): number {
@@ -510,17 +512,13 @@ function findOmittedManagedDirectories(
     );
 }
 
-function findOverlongOutputs(
+function findReadLimits(
   candidates: readonly OutputPlanCandidate[],
   selected: ReadonlyMap<string, RankedFile>
-): OverlongOutput[] {
-  return candidates.flatMap(({ owner, output }) => {
-    const { maxBytes } = output;
-    const file = selected.get(normalizeOutputCollisionKey(output.path))?.file;
-    if (maxBytes === undefined || !file) return [];
-    const bytes = new TextEncoder().encode(file.content).length;
-    if (bytes <= maxBytes) return [];
-    return [{ path: file.path, target: owner, usedOwner: file.owner, bytes, maxBytes }];
+): OutputReadLimit[] {
+  return candidates.flatMap(({ owner, output: { path, maxBytes } }) => {
+    const file = selected.get(normalizeOutputCollisionKey(path))?.file;
+    return maxBytes === undefined || !file ? [] : [{ path: file.path, target: owner, maxBytes }];
   });
 }
 
@@ -563,7 +561,7 @@ export function createOutputPlan(candidates: readonly OutputPlanCandidate[]): Ou
     collision.usedOwner = selected.get(normalizeOutputCollisionKey(collision.path))?.file.owner;
   }
 
-  const overlong = findOverlongOutputs(candidates, selected);
+  const readLimits = findReadLimits(candidates, selected);
   const files = [...selected.values()].map(({ file }) => file).sort(comparePaths);
   const outputs = new Map<string, OutputPlanFile>();
   const owners = new Map<string, string>();
@@ -593,7 +591,7 @@ export function createOutputPlan(candidates: readonly OutputPlanCandidate[]): Ou
     outputs,
     owners,
     collisions,
-    ...(overlong.length > 0 ? { overlong } : {}),
+    ...(readLimits.length > 0 ? { readLimits } : {}),
     managedPaths,
     resources: files.filter((file) => file.role === 'resource'),
     injected: files.filter((file) => file.role === 'injected'),

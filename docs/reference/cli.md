@@ -435,13 +435,14 @@ two targets that resolve to the same path are reconciled once instead of racing 
   (`factory`, `grok`, and `antigravity` with `version: agents-md`). Then comes the file which most
   targets share, and last a file with less content (`hermes`, and `cursor` with
   `version: agents-md`). Between two of the same kind the last one in `targets` wins.
-- Codex reads only the first 32 KiB of its file. `codex` cuts a longer one there, so next to another
-  target the whole file of that one is used, and `PS4002` says that Codex does not read all of it.
-  Make the text shorter, or set `output` of `codex` to `AGENTS.override.md`, which Codex reads first.
+- Codex reads only the first 32 KiB of its file. With `version: multifile` and `full` the `codex` target
+  cuts a longer one there, with `simple` it does not. Next to another target the whole file of that one
+  is used, and `PS4002` says that Codex does not read all of it. Make the text shorter. Another `output`
+  of `codex` only ends the collision, Codex does not read the rest there either.
 - A main file replaces an additional file, such as the short `AGENTS.md` of `github` with
   `version: full`. `PS4001` names both. Copilot loses nothing there, its text is also in
-  `.github/copilot-instructions.md`. An additional file or the auto-injected PromptScript skill preserves the file that is already planned, so a hand-written
-  skill always wins over the bundled one.
+  `.github/copilot-instructions.md`. An additional file or the auto-injected PromptScript skill
+  preserves the file that is already planned, so a hand-written skill always wins over the bundled one.
 - Paths are compared case-insensitively and Unicode-normalized (NFC) on every platform, so
   `.agents/skills/Review/SKILL.md` and `.agents/skills/review/SKILL.md` collide on Linux too, and
   the plan stays identical across macOS, Windows, and Linux.

@@ -1462,25 +1462,45 @@ describe('Compiler', () => {
       );
     });
 
-    it('should warn when the used main file is longer than a target reads', async () => {
-      const limited = createMockFormatter('codex', 'AGENTS.md');
-      const long = createMockFormatter('amp', 'AGENTS.md');
-      vi.mocked(limited.format).mockReturnValue({ path: 'AGENTS.md', content: 'a', maxBytes: 4 });
-      vi.mocked(long.format).mockReturnValue({ path: 'AGENTS.md', content: 'a long text' });
-      mockResolve.mockResolvedValue(createResolveSuccess(createTestProgram()));
-      mockValidate.mockReturnValue(createValidationSuccess());
+    it.each([
+      ['none', 0, false],
+      ['none', 1, true],
+      ['static', 0, true],
+    ] as const)(
+      'should count the marker for the read limit with markers %s and %i bytes over it',
+      async (markers, over, isOverlong) => {
+        const limited = createMockFormatter('codex', 'AGENTS.md');
+        const long = createMockFormatter('amp', 'AGENTS.md');
+        const content = 'a'.repeat(100 + over);
+        vi.mocked(limited.format).mockReturnValue({
+          path: 'AGENTS.md',
+          content: 'a',
+          maxBytes: 100,
+        });
+        vi.mocked(long.format).mockReturnValue({ path: 'AGENTS.md', content });
+        mockResolve.mockResolvedValue(createResolveSuccess(createTestProgram()));
+        mockValidate.mockReturnValue(createValidationSuccess());
 
-      const compiler = new Compiler({
-        resolver: { registryPath: '/registry' },
-        formatters: [limited, long],
-      });
-      const result = await compiler.compile('./test.prs');
+        const compiler = new Compiler({
+          resolver: { registryPath: '/registry' },
+          formatters: [limited, long],
+          markers,
+        });
+        const result = await compiler.compile('./test.prs');
 
-      expect(result.warnings.find((w) => w.ruleId === 'PS4002')?.message).toBe(
-        "'codex' reads only the first 4 bytes of 'AGENTS.md'. " +
-          "The file of 'amp' is used, and it has 11 bytes."
-      );
-    });
+        const written = Buffer.byteLength(result.outputs.get('AGENTS.md')?.content ?? '');
+        const messages = result.warnings.filter((w) => w.ruleId === 'PS4002').map((w) => w.message);
+        expect(messages).toEqual(
+          isOverlong
+            ? [
+                "'codex' reads only the first 100 bytes of 'AGENTS.md'. " +
+                  `The file of 'amp' is used, and it has ${written} bytes.`,
+              ]
+            : []
+        );
+        expect(written > 100).toBe(isOverlong);
+      }
+    );
 
     it('should not warn when formatters write identical content to one path', async () => {
       const ast = createTestProgram();

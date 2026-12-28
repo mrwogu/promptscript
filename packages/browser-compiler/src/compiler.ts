@@ -22,7 +22,7 @@ import {
   type SharedFileRank,
   withoutRepeated,
   describeOutputCollision,
-  describeOverlongOutput,
+  describeOverlongOutputs,
 } from '@promptscript/core';
 import {
   FormatterRegistry,
@@ -411,12 +411,12 @@ export class BrowserCompiler {
       );
     }
 
-    for (const overlong of outputPlan.overlong ?? []) {
+    for (const overlong of describeOverlongOutputs(outputPlan)) {
       formatWarnings.push({
         ruleId: 'PS4002',
         ruleName: 'target-compatibility',
         severity: 'warning',
-        ...describeOverlongOutput(overlong),
+        ...overlong,
       });
     }
 

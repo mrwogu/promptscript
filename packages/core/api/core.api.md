@@ -755,10 +755,10 @@ export function describeOutputCollision(collision: OutputPlanCollision): {
 };
 
 // @public
-export function describeOverlongOutput(output: OverlongOutput): {
+export function describeOverlongOutputs(input: Pick<OutputPlan, 'files' | 'readLimits'>): {
     message: string;
     suggestion: string;
-};
+}[];
 
 // @public
 export function describeYamlError(error: unknown, place?: string): string;
@@ -3771,8 +3771,8 @@ export interface OutputPlan {
     managedPaths: OutputPlanManagedPaths;
     omittedManagedDirectories?: OmittedManagedDirectory[];
     outputs: Map<string, OutputPlanFile>;
-    overlong?: OverlongOutput[];
     owners: Map<string, string>;
+    readLimits?: OutputReadLimit[];
     resources: OutputPlanFile[];
 }
 
@@ -3824,16 +3824,14 @@ export class OutputPlanPathError extends PSError {
 }
 
 // @public
-export type OutputResourceKind = 'main' | 'skills' | 'agents' | 'commands' | 'hooks' | 'mcp' | 'plugins';
-
-// @public
-export interface OverlongOutput {
-    bytes: number;
+export interface OutputReadLimit {
     maxBytes: number;
     path: string;
     target: string;
-    usedOwner: string;
 }
+
+// @public
+export type OutputResourceKind = 'main' | 'skills' | 'agents' | 'commands' | 'hooks' | 'mcp' | 'plugins';
 
 // @public
 export interface OverrideBlock extends BaseNode {

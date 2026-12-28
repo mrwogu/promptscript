@@ -187,12 +187,14 @@ describe('the skill file of gemini', () => {
     if (hasManifest)
       await write(MANIFEST, (await read(MANIFEST)).replace(/SKILL\.md/g, 'skill.md'));
     else await rm(MANIFEST);
+    const ignoresCase = existsSync(`${folder}/SKILL.md`);
 
     expect(await compile()).toBeUndefined();
 
     // Where case counts, the old file goes only when the manifest lists it
-    const isOldGone = hasManifest || !existsSync(`${folder}/skill.md`);
-    if (isOldGone) expect(await readdir(folder)).toEqual(['SKILL.md']);
+    const isOldGone = hasManifest || ignoresCase;
+    const names = (await readdir(folder)).sort((a, b) => (a < b ? -1 : 1));
+    expect(names).toEqual(isOldGone ? ['SKILL.md'] : ['SKILL.md', 'skill.md']);
     expect(await read(`${folder}/SKILL.md`)).toContain('Do it.');
     await expectSettled();
   });

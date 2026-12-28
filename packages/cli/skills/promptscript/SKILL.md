@@ -1359,11 +1359,12 @@ fetches `$schema`. `prompt-text` is a preview, not an approved artifact. See
 
 Targets that share an output path (for example Factory, Codex, and every AGENTS.md target) are
 reconciled in one output plan before anything is written. Identical content merges silently, and most
-AGENTS.md targets write the same file. Differing content reports `PS4001`: `factory` and `grok` win
-over the shared file in any order, between equal ones the last target wins, and a resource or the
-auto-injected PromptScript skill keeps the file already planned. Set `output` of one target to keep
-both files, but not of `grok`: it always writes `AGENTS.md`, so move the other one. `--strict` fails
-when two main files differ. Paths are compared case-insensitively and NFC-normalized on every platform.
+AGENTS.md targets write the same file while no option such as `convention` changes one. Differing
+content reports `PS4001`: `factory` and `grok` win over the shared file in any order, between equal
+ones the last target wins, and a resource or the auto-injected PromptScript skill keeps the file
+already planned. Set `output` of one target to keep both files, but not of `grok`: it always writes
+`AGENTS.md`, so move the other one. `--strict` fails when two main files differ. Paths are compared
+case-insensitively and NFC-normalized on every platform.
 
 ### Formatter Documentation
 

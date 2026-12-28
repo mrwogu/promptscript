@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createOutputPlan,
   describeOutputCollision,
-  describeOverlongOutput,
+  describeOverlongOutputs,
   isMainFileCollision,
   normalizeOutputCollisionKey,
   normalizeOutputPath,
@@ -474,20 +474,28 @@ describe('main files with one path', () => {
     // 8 bytes in 4 characters
     const long = named('long', 2, 'żółć');
 
-    expect(createOutputPlan([limited]).overlong).toBeUndefined();
-    expect(createOutputPlan([long]).overlong).toBeUndefined();
-    const { overlong } = createOutputPlan([limited, long]);
-    expect(overlong).toEqual([
-      { path: 'AGENTS.md', target: 'limited', usedOwner: 'long', bytes: 8, maxBytes: 7 },
+    expect(describeOverlongOutputs(createOutputPlan([limited]))).toEqual([]);
+    expect(describeOverlongOutputs(createOutputPlan([long]))).toEqual([]);
+    expect(describeOverlongOutputs(createOutputPlan([limited, long]))).toEqual([
+      {
+        message:
+          "'limited' reads only the first 7 bytes of 'AGENTS.md'. " +
+          "The file of 'long' is used, and it has 8 bytes.",
+        suggestion:
+          'Make the instructions shorter. Another `output` path does not change the limit.',
+      },
     ]);
-    expect(describeOverlongOutput(overlong![0]!).message).toBe(
-      "'limited' reads only the first 7 bytes of 'AGENTS.md'. " +
-        "The file of 'long' is used, and it has 8 bytes."
-    );
-    expect(describeOverlongOutput(overlong![0]!).suggestion).toContain("`output` of 'limited'");
-    long.output.maxBytes = 7;
-    const [own] = createOutputPlan([long]).overlong ?? [];
-    expect(describeOverlongOutput(own!).suggestion).toBe('Make the instructions shorter.');
+  });
+
+  it('has no read limit for a file which is not written', () => {
+    const omitted = main('omitted');
+    omitted.output.maxBytes = 1;
+    omitted.output.omit = true;
+    const plan = createOutputPlan([omitted]);
+
+    expect(plan.readLimits).toBeUndefined();
+    const limit = { path: 'AGENTS.md', target: 'a', maxBytes: 1 };
+    expect(describeOverlongOutputs({ files: plan.files, readLimits: [limit] })).toEqual([]);
   });
 
   it('keeps the cleanup folders of the file which is not written', () => {
