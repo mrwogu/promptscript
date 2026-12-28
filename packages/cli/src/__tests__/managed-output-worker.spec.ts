@@ -213,6 +213,48 @@ describe('managed output worker protocol', () => {
     expect((await lstat(join(project, 'hooks.json'))).mode & 0o777).toBe(0o644);
   });
 
+  it.skipIf(process.platform === 'win32' || !canStripTypes).each(['create', 'rewrite'] as const)(
+    'restores explicitly requested executable bits on %s under a restrictive umask',
+    async (operation) => {
+      const project = await createProject('worker-umask-');
+      const directory = await stat(project);
+      const target = join(project, 'run.sh');
+      const args = [operation, 'run.sh', String(directory.dev), String(directory.ino)];
+      if (operation === 'rewrite') {
+        await writeFile(target, 'old', { mode: 0o644 });
+        const file = await lstat(target);
+        args.push(String(file.dev), String(file.ino), sha256('old'));
+      }
+      args.push(String(0o755));
+      const result = await new Promise<WorkerResult>((resolve, reject) => {
+        const child = spawn(
+          'sh',
+          [
+            '-c',
+            'umask 0177; exec "$@"',
+            'sh',
+            process.execPath,
+            workerPath,
+            MANAGED_OUTPUT_WORKER_COMMAND,
+            ...args,
+          ],
+          { cwd: project, stdio: ['pipe', 'pipe', 'pipe'] }
+        );
+        let stdout = '';
+        child.stdout.setEncoding('utf-8');
+        child.stdout.on('data', (chunk: string) => {
+          stdout += chunk;
+        });
+        child.on('error', reject);
+        child.on('close', (code) => resolve({ stdout, code: code ?? 1 }));
+        child.stdin.end('new');
+      });
+      expect(result).toEqual({ code: 0, stdout: operation === 'create' ? 'created' : 'rewritten' });
+      expect(await readFile(target, 'utf-8')).toBe('new');
+      expect((await lstat(target)).mode & 0o777).toBe(0o711);
+    }
+  );
+
   it('unlinks a file with a verified identity and content hash', async () => {
     const project = await createProject('worker-unlink-');
     const directory = await stat(project);

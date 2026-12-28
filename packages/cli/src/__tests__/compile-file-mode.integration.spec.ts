@@ -159,6 +159,20 @@ describe.skipIf(process.platform === 'win32')('executable bit of generated files
     expect((await diffCheck()).code).toBeUndefined();
   });
 
+  it('restores requested executable bits on rewrite under a restrictive umask', async () => {
+    const script = await createProject();
+    await chmod(script, 0o644);
+    const originalMask = process.umask(0o177);
+    try {
+      await run(() => compileCommand({}));
+    } finally {
+      process.umask(originalMask);
+    }
+    expect((await stat(script)).mode & 0o777).toBe(0o711);
+    expect((await compileCheck()).code).toBeUndefined();
+    expect((await diffCheck()).code).toBeUndefined();
+  });
+
   it('accepts other permission bits and leaves the file alone', async () => {
     const script = await createProject();
     await chmod(script, 0o775);
