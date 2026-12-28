@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { compileCommand } from '../commands/compile.js';
 import { diffCommand } from '../commands/diff.js';
 
@@ -25,7 +26,11 @@ const messages = (): string[] =>
     .mocked(console.log)
     .mock.calls.map(([line]) => String(line))
     .filter((line) => / hooks from /.test(line))
-    .map((line) => line.trim().replace(/from .*[\\/](?=\.(?:claude|factory))/, 'from '))
+    .map((line) =>
+      stripVTControlCharacters(line)
+        .trim()
+        .replace(/from .*[\\/](?=\.(?:claude|factory))/, 'from ')
+    )
     .map((line) => line.replaceAll('\\', '/'));
 
 describe('compile after @hooks was removed, with settings in the config', () => {
