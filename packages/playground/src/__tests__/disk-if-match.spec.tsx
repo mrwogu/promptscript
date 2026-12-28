@@ -254,29 +254,42 @@ describe('If-Match with prs serve', () => {
     expect(errors()).toContain('It could not be read again. The file is still there.');
   });
 
-  it.each(['delete', 'rename'])(
-    'keeps the file when the %s cannot read it again',
-    async (action) => {
-      await connect();
-      before['DELETE a.prs'] = () => {
-        disk['a.prs'] = 'theirs';
-        vi.mocked(fetch).mockImplementation((input, init) =>
-          init?.method === 'DELETE'
-            ? fakeFetch(input, init)
-            : Promise.reject(new TypeError('fetch failed'))
-        );
+  it('keeps the file when the delete cannot read it again', async () => {
+    await connect();
+    before['DELETE a.prs'] = () => {
+      disk['a.prs'] = 'theirs';
+      vi.mocked(fetch).mockImplementation((input, init) =>
+        init?.method === 'DELETE'
+          ? fakeFetch(input, init)
+          : Promise.reject(new TypeError('fetch failed'))
+      );
+    };
+
+    act(() => actions.deleteFile('a.prs'));
+    await settle();
+
+    expect(disk['a.prs']).toBe('theirs');
+    expect(paths()).toContain('a.prs');
+  });
+
+  it('does not show the old text as the one of the disk after such a rename', async () => {
+    await connect();
+    before['DELETE a.prs'] = () => {
+      disk['a.prs'] = 'theirs';
+      before['GET a.prs'] = () => {
+        throw new TypeError('fetch failed');
       };
+    };
 
-      act(() => {
-        if (action === 'rename') actions.renameFile('a.prs', 'c.prs');
-        else actions.deleteFile('a.prs');
-      });
-      await settle();
+    act(() => void actions.renameFile('a.prs', 'c.prs'));
+    await settle();
 
-      expect(disk['a.prs']).toBe('theirs');
-      expect(paths()).toContain('a.prs');
-    }
-  );
+    expect(disk).toEqual({ 'a.prs': 'theirs', 'b.prs': 'two', 'c.prs': 'one' });
+    expect(paths()).toEqual(['c.prs', 'b.prs']);
+    expect(errors()).toContain(
+      'Could not remove a.prs. The file changed on the disk. It could not be read again. Its copy is at c.prs.'
+    );
+  });
 });
 
 describe('a file which is there but cannot be read or deleted', () => {
@@ -305,6 +318,52 @@ describe('a file which is there but cannot be read or deleted', () => {
     expect(text('a.prs')).toBe('one');
     expect(text('c.prs')).toBe('one');
     expect(errors()).toContain('both files are on the disk');
+  });
+
+  it('comes back as not saved when a rename failed and it cannot be read', async () => {
+    const hook = await connect();
+    before['POST c.prs'] = () => {
+      disk['c.prs'] = 'theirs';
+      before['GET a.prs'] = () => {
+        throw new TypeError('fetch failed');
+      };
+    };
+
+    act(() => {
+      actions.renameFile('a.prs', 'c.prs');
+      actions.deleteFile('c.prs');
+    });
+    await settle();
+
+    expect(text('a.prs')).toBe('one');
+    expect(store().saved).not.toHaveProperty(['a.prs']);
+    expect(errors()).toContain('So it was not deleted. It could not be read again.');
+    disk['a.prs'] = 'other';
+    // A hook which throws stays, and the file can be read again now
+    delete before['GET a.prs'];
+    await save(hook, 'a.prs');
+    expect(disk['a.prs']).toBe('other');
+    expect(store().conflicts).toEqual({ 'a.prs': 'other' });
+  });
+
+  it('leaves the page as it is when the connection ends during that read', async () => {
+    const hook = await connect();
+    before['POST c.prs'] = () => {
+      disk['c.prs'] = 'theirs';
+      before['GET a.prs'] = () => {
+        hook.result.current.provider!.close();
+        throw new TypeError('fetch failed');
+      };
+    };
+
+    act(() => {
+      actions.renameFile('a.prs', 'c.prs');
+      actions.deleteFile('c.prs');
+    });
+    await settle();
+
+    expect(paths()).toEqual(['b.prs']);
+    expect(errors()).toContain('Could not rename a.prs on 127.0.0.1:3000.');
   });
 
   it.each(['file:changed', 'file:deleted', 'resync'])('stays after the event %s', async (type) => {

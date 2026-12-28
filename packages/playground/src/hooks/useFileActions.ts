@@ -156,7 +156,13 @@ async function removeOriginal(
     await removeFromDisk(server, file, source);
   } catch (err) {
     // A refused delete means that the old file has another text by now
-    const left = isChanged(err) ? await readDisk(server, source).catch(() => before) : before;
+    const left = isChanged(err) ? await readDisk(server, source).catch(() => undefined) : before;
+    // The text from before is not the one of the disk any more, so it is not shown as that
+    if (left === undefined) {
+      const consequence = `It could not be read again. Its copy is at ${newPath}.`;
+      reportFailure(source, 'remove', err, consequence, server);
+      return;
+    }
     if (left === null) {
       markGone(server, file, source);
       return;
@@ -210,11 +216,18 @@ async function keepOriginal(
   file: TrackedFile,
   source: string
 ): Promise<void> {
-  const disk = await readDisk(server, source).catch(() => file.text);
+  const known = file.text!;
+  const disk = await readDisk(server, source).catch(() => undefined);
   release(file);
   if (disk === null) return;
-  showFromDisk(server, file, source, disk);
-  const consequence = 'So it was not deleted and is still on the disk.';
+  // The text which was seen last may be the only copy, so the file comes back with it
+  showFromDisk(server, file, source, disk ?? known);
+  let consequence = 'So it was not deleted and is still on the disk.';
+  if (disk === undefined) {
+    // Nothing is known of the disk, so it is not marked as saved and the next save looks
+    if (isShown(server, file)) usePlaygroundStore.getState().markSaved(source, null);
+    consequence = 'So it was not deleted. It could not be read again.';
+  }
   reportFailure(source, 'rename', file.renameError, consequence, server);
 }
 
