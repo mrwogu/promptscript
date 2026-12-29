@@ -127,9 +127,55 @@ describe('vendor manifest', () => {
       'github.com/acme/base'
     );
     expect(getVendorRepositoryRelativePath('github.com/acme/base')).toBe('github.com/acme/base');
-    expect(
-      getVendorRepositoryRelativePath('https://gitlab.example.com:8443/groups/team/base.git')
-    ).toBe('gitlab.example.com_8443/groups/team/base');
+    expect(getVendorRepositoryRelativePath('https://git.example.com:8443/acme/base.git')).toBe(
+      'git.example.com_8443/acme/base'
+    );
+  });
+
+  it('gives a repository of another depth a folder of its own', () => {
+    const outer = getVendorRepositoryRelativePath('https://gitlab.com/group/project');
+    const nested = getVendorRepositoryRelativePath('https://gitlab.com/group/project/other');
+    const deeper = getVendorRepositoryRelativePath('https://gitlab.com/group/project/other/more');
+
+    expect(outer).toBe('gitlab.com/group/project');
+    expect(nested).toMatch(/^_nested\/other-[0-9a-f]{16}$/);
+    expect(deeper).toMatch(/^_nested\/more-[0-9a-f]{16}$/);
+  });
+
+  it('gives all URL forms of a nested repository one folder', () => {
+    const path = getVendorRepositoryRelativePath('https://gitlab.com/group/project/other.git');
+
+    for (const url of [
+      'https://gitlab.com/group/project/other',
+      'https://gitlab.com/group/project/other/',
+      'git@gitlab.com:group/project/other.git',
+      'gitlab.com/group/project/other',
+    ]) {
+      expect(getVendorRepositoryRelativePath(url)).toBe(path);
+    }
+  });
+
+  it('keeps nested repositories with the same name apart', () => {
+    const paths = [
+      'https://gitlab.com/group/a/base',
+      'https://gitlab.com/group/b/base',
+      'https://gitlab.com:8443/group/a/base',
+      'https://example.com/group/a/base',
+    ].map(getVendorRepositoryRelativePath);
+
+    expect(new Set(paths).size).toBe(paths.length);
+  });
+
+  it.each(['file', '_nested'])('does not mix a host named %s with that folder', (host) => {
+    expect(getVendorRepositoryRelativePath(`https://${host}/acme/base`)).toMatch(
+      /^_nested\/base-[0-9a-f]{16}$/
+    );
+  });
+
+  it('gives a nested repository a safe folder name', () => {
+    expect(getVendorRepositoryRelativePath('https://gitlab.com/a/b/my%20rules')).toMatch(
+      /^_nested\/my-20rules-[0-9a-f]{16}$/
+    );
   });
 
   it('rejects a URL which cannot be parsed, without its user part', () => {
@@ -856,7 +902,7 @@ fi
     };
     await writeFile(join(vendorDir, VENDOR_MANIFEST_FILE), JSON.stringify(manifest));
     await expect(resolveVendoredRepository(vendorDir, repoUrl, 'v1.0.0', null)).rejects.toThrow(
-      'Invalid vendor manifest path'
+      'Invalid vendor manifest path for https://github.com/acme/base. Run `prs vendor sync`.'
     );
   });
 

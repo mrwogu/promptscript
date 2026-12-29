@@ -114,6 +114,28 @@ describe('a clone of a project with a committed vendor folder', { timeout: 60_00
     expect(files.map((file) => file.replaceAll('\\', '/'))).toContain('docs/crlf.md');
   });
 
+  it('keeps two repositories apart when the path of one is inside the other', async () => {
+    await publish(served, { 'base.prs': '@meta { id: "b" syntax: "1.0.0" }\n' }, 'v1.0.0');
+    // The bare repository is a folder, so the address `org/repo/other` works like in a group
+    const work = join(served, 'work');
+    gitIn(served)('clone', '--quiet', '--bare', work, 'org/repo.git/other');
+    await writeFile(
+      'home/.gitconfig',
+      `[url "${pathToFileURL(served).href}/"]\n  insteadOf = https://git.test/\n`
+    );
+    await configure("  '@r': https://git.test/org/repo", "  '@o': https://git.test/org/repo/other");
+    await writeEntry('@use @r/base\n@use @o/base');
+    await lock();
+    await succeeds(() => vendorSyncCommand({}));
+
+    expect(await check()).toBe('ok');
+    expect(await readdir(REPOSITORY)).not.toContain('other');
+    expect(await readdir('.promptscript/vendor/_nested')).toEqual([
+      expect.stringMatching(/^other-[0-9a-f]{16}$/),
+    ]);
+    await compile();
+  });
+
   it('works for a folder from before the ref and the attributes', async () => {
     await vendor();
     await rm(join(REPOSITORY, '.promptscript-git/refs/prs'), { recursive: true });

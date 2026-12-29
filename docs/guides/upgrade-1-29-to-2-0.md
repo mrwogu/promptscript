@@ -605,6 +605,9 @@ network, run `prs vendor sync` with your old version before you update. It needs
 `prs lock` first when you have none. This does not help when a registry file imports a repository which
 is not in your lockfile. Then run both commands once with 2.0 and network access.
 
+The vendored copy of a repository which is not `host/owner/repo`, such as one in a GitLab subgroup, has a
+new folder too. Run `prs vendor sync` once and commit the vendor directory.
+
 This is also so in CI with a restored cache: the first run needs the network. GitHub Actions saves a
 cache only once for each key, so change the key, or the new folder is not saved. See
 [Cache Registry](ci.md#4-cache-registry) for the folders to cache.
