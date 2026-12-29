@@ -606,7 +606,9 @@ network, run `prs vendor sync` with your old version before you update. It needs
 is not in your lockfile. Then run both commands once with 2.0 and network access.
 
 The vendored copy of a repository which is not `host/owner/repo`, such as one in a GitLab subgroup, has a
-new folder too. Run `prs vendor sync` once and commit the vendor directory.
+new folder too. A vendor directory from your old version still has the old one, which 2.0 refuses. So
+update first, run `prs vendor sync` with 2.0 and network access, and commit the vendor directory. Then
+you can work offline again.
 
 This is also so in CI with a restored cache: the first run needs the network. GitHub Actions saves a
 cache only once for each key, so change the key, or the new folder is not saved. See

@@ -172,6 +172,12 @@ describe('vendor manifest', () => {
     );
   });
 
+  it.each(['FILE', '_NESTED'])('ignores the case of a host named %s in an ssh:// URL', (host) => {
+    expect(getVendorRepositoryRelativePath(`ssh://git@${host}/acme/base`)).toMatch(
+      /^_nested\/base-[0-9a-f]{16}$/
+    );
+  });
+
   it('gives a nested repository a safe folder name', () => {
     expect(getVendorRepositoryRelativePath('https://gitlab.com/a/b/my%20rules')).toMatch(
       /^_nested\/my-20rules-[0-9a-f]{16}$/

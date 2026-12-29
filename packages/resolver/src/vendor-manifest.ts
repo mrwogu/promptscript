@@ -215,8 +215,9 @@ export function getVendorRepositoryRelativePath(repoUrl: string): string {
   }
   // `host/group/project/other` would lie in the folder of `host/group/project`, so a repository
   // of another depth gets a folder of its own, as in the registry cache. So does one of a host
-  // with the name of such a folder.
-  if (segments.length !== 2 || host === 'file' || host === NESTED_VENDOR_DIR) {
+  // with the name of such a folder. The case is ignored: `ssh://` URLs keep that of the host, and
+  // on some disks `_NESTED` and `_nested` are the same folder.
+  if (segments.length !== 2 || ['file', NESTED_VENDOR_DIR].includes(host.toLowerCase())) {
     const name = vendorFolderName(segments.at(-1) ?? '');
     return posix.join(NESTED_VENDOR_DIR, `${name}-${shortHash(posix.join(url.host, ...segments))}`);
   }
