@@ -476,9 +476,10 @@ marker source on Windows. One `prs compile` rewrites an edited marker. A file
 with no PromptScript marker left is not owned any more, so `prs compile` reports
 a conflict for it unless the manifest lists its content. Delete the file or use
 `--force` to generate it again. Skill resource files, which have no header, and
-all files with `output.markers: static` or `none` are compared byte for byte.
-A file that differs only in CRLF line endings, as a checkout with `core.autocrlf`
-writes it, counts as up to date with every marker mode.
+all files with `output.markers: static` or `none` are compared byte for byte,
+apart from CRLF line endings: a file that differs only in them counts as up to
+date with every marker mode. A normal `prs compile` can still rewrite such a
+file.
 
 A skill script that lost its executable bit, or a resource that gained one, is
 out of date too, and `prs compile` restores it. Only the executable bit counts:
