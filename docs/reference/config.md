@@ -1414,13 +1414,17 @@ universal directory:
 
 A copy is not read back while its source exists, so an edit reaches it. When you
 delete the `SKILL.md` it came from, or the `@use` which imports that file,
-`prs compile` removes the copy and the ones of the other targets. It removes them only
-when the directory of the copy holds the files which it wrote there, and nobody edited,
-added or deleted one. Other line endings do not count as an edit.
+`prs compile` removes an unedited copy and the ones of the other targets. A copy is
+unedited when its directory has exactly the files which `prs compile` wrote there, with the
+same names and content. A symbolic link counts as an edit. Other line endings, an empty
+directory, `.DS_Store` and `Thumbs.db` do not. Only the directory in the universal directory
+decides this. A file which you edited or added in the directory of another target stays, and
+`prs compile` warns.
 
 In any other case the directory can be your own skill, for example because you moved it
 there from `.promptscript/skills`. When no other source has the skill, `prs compile`
-keeps the copy, warns, and reads it as your own skill from then on. Delete its directory
+keeps the copy and reads it as your own skill from then on. It warns when the `SKILL.md`
+has the origin `copy` and is unchanged. Delete its directory
 if you do not need it. It does the same with an unedited copy while a `.prs` file still
 names the skill without a `content`. When a `.prs` file or a registry also
 has the skill, `prs compile` reports a conflict instead and keeps the directory.
@@ -1497,7 +1501,9 @@ also lists the files beside it. A file that is not listed stays when you remove
 the skill. `prs compile` names its directory in a warning, so you can delete it.
 A build with its own output directory has its own manifest and copies. While the source exists, it
 does not read a generated copy from the universal directory of the project back.
-When the source is gone, the build reads that copy only when it was edited, and warns.
+When the source is gone, the build does not read an unedited copy either. It reads a copy with
+an edited, added or deleted file, or without a recorded origin, as your own skill, and warns as
+described above.
 
 When you turn `universalDir` off and the source of an edited copy without a marker is
 gone, `prs compile` keeps the copy in the universal directory and warns.

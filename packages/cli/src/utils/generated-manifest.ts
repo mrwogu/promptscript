@@ -635,28 +635,31 @@ async function findUneditedCopies(
     (path) => manifest.files[path]?.origin === 'copy'
   );
   const unedited = await Promise.all(
-    copies.map((path) => isUneditedSkill(manifest, folderOf(path), outputRoot))
+    copies.map((path) => isUneditedSkill(manifest, path, outputRoot))
   );
   return new Set(copies.filter((_, index) => unedited[index]));
 }
 
 /**
  * Whether the folder of a skill is as compile left it. With one more, one less or one changed
- * file it can be a source which the user moved there. So can one which cannot be read.
+ * file it can be a source which the user moved there. So can one which cannot be read, and one
+ * with a link in its path or in it, because compile writes no links.
  */
 async function isUneditedSkill(
   { files }: GeneratedManifest,
-  folder: string,
+  skillFile: string,
   outputRoot: string
 ): Promise<boolean> {
+  const folder = folderOf(skillFile);
   const listed = Object.entries(files).filter(([path]) => path.startsWith(folder));
   try {
-    const found = await readdir(resolve(outputRoot, folder), {
-      recursive: true,
-      withFileTypes: true,
-    });
-    const own = found.filter((entry) => !entry.isDirectory() && !SYSTEM_FILES.has(entry.name));
-    if (own.length !== listed.length) return false;
+    const folders = await Promise.all(
+      parentFolders(skillFile).map((path) => lstat(resolve(outputRoot, path)))
+    );
+    if (!folders.every((stat) => stat.isDirectory())) return false;
+    // The names must be the same too: a disk which ignores case also finds a renamed file
+    const own = new Set(await pathsBelow(folder, outputRoot));
+    if (own.size !== listed.length || !listed.every(([path]) => own.has(path))) return false;
     const unchanged = await Promise.all(
       listed.map(async ([path, { sha256 }]) => {
         return (await hashFileOnDisk(resolve(outputRoot, path), sha256)) === sha256;
@@ -666,6 +669,18 @@ async function isUneditedSkill(
   } catch {
     return false;
   }
+}
+
+/** The path of all that is below a folder, but not of folders and files of the system. */
+async function pathsBelow(folder: string, outputRoot: string): Promise<string[]> {
+  // No recursive `readdir`: Node 26 enters linked folders there
+  const entries = await readdir(resolve(outputRoot, folder), { withFileTypes: true });
+  const paths = entries.map((entry) => {
+    const path = `${folder}${entry.name}`;
+    if (entry.isDirectory()) return pathsBelow(`${path}/`, outputRoot);
+    return SYSTEM_FILES.has(entry.name) ? [] : [path];
+  });
+  return (await Promise.all(paths)).flat();
 }
 
 /**

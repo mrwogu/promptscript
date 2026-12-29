@@ -2448,13 +2448,14 @@ async function skillSubdirectories(dir: string): Promise<string[]> {
  * Each subdirectory containing a SKILL.md is considered a skill.
  * The skill name is the immediate parent directory of SKILL.md.
  * Shallower skills take precedence over deeper ones with the same name.
+ * An unedited copy does not, because the deeper one can be its source.
  *
  * @param basePath - Absolute path to the skills directory (e.g. .promptscript/skills/)
  * @returns Map of skill name → absolute directory path
  */
 async function discoverSkillDirs(
   basePath: string,
-  isGeneratedCopy: NativeSkillOptions['isGeneratedCopy']
+  { isGeneratedCopy, isUneditedCopy }: NativeSkillOptions
 ): Promise<Map<string, string>> {
   const result = new Map<string, string>();
 
@@ -2469,8 +2470,10 @@ async function discoverSkillDirs(
       const skillMd = resolve(subDir, 'SKILL.md');
       const isSkill =
         (await fileExists(skillMd)) && !(await isGeneratedOutput(skillMd, isGeneratedCopy));
-      // Shallower skills win — only set if not already discovered
-      if (isSkill && !result.has(name)) result.set(name, subDir);
+      // Shallower skills win — only set if not already discovered, except as an unedited copy
+      const first = result.get(name);
+      const isFree = !first || (await isCopy(resolve(first, 'SKILL.md'), isUneditedCopy));
+      if (isSkill && isFree) result.set(name, subDir);
 
       // Queue subdirectories for later processing (but not too deep)
       if (depth < 3) {
@@ -4247,19 +4250,30 @@ async function findSkillFolders(
     ? await resolveUniversalDiscoveryDir(localPath, options, 'skills')
     : null;
   for (const dir of [resolve(localPath, 'skills'), ...(universalDir ? [universalDir] : [])]) {
-    for (const [skillName, skillDir] of await discoverSkillDirs(dir, options.isGeneratedCopy)) {
+    for (const [skillName, skillDir] of await discoverSkillDirs(dir, options)) {
       if (found.has(skillName)) continue;
+      found.set(skillName, skillDir);
       const skillMd = resolve(skillDir, 'SKILL.md');
       if (dir === universalDir && (await isCopy(skillMd, options.isCopyOfSource))) {
         copies.set(skillName, skillMd);
-        if (await isCopy(skillMd, options.isUneditedCopy)) continue;
       } else {
         sources.set(skillName, skillDir);
       }
-      found.set(skillName, skillDir);
     }
   }
+  await leaveOutUneditedCopies(found, copies, options);
   return { found, sources, copies, universalDir };
+}
+
+/** Take the copies which go with their source out of the found folders. */
+async function leaveOutUneditedCopies(
+  found: Map<string, string>,
+  copies: ReadonlyMap<string, string>,
+  { isUneditedCopy }: NativeSkillOptions
+): Promise<void> {
+  for (const [skillName, skillMd] of copies) {
+    if (await isCopy(skillMd, isUneditedCopy)) found.delete(skillName);
+  }
 }
 
 /** Add each skill of the folders which the file does not declare. Tells whether there is one. */

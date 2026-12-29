@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
 import { mkdir, rename, rm, symlink } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { diffCommand } from '../commands/diff.js';
 import { GENERATED_MANIFEST_FILE } from '../utils/generated-manifest.js';
 import {
@@ -26,7 +27,10 @@ const project = (rest = ''): Promise<void> =>
     `@meta { id: "t" syntax: "1.0.0" }\n@identity { """Tester.""" }\n${rest}`
   );
 
-/** A compiled project without markers, with the skill alpha in both targets. */
+/**
+ * A compiled project without markers, with the skill alpha in both targets. Its SKILL.md does not
+ * declare the resource, so the skill can be read without it.
+ */
 async function createProject(targets = ['claude', 'codex'], config = ''): Promise<void> {
   await enterDirectory();
   await write(
@@ -35,7 +39,8 @@ async function createProject(targets = ['claude', 'codex'], config = ''): Promis
       `includePromptScriptSkill: false\noutput:\n  markers: none\n  manifest: true\n${config}`
   );
   await project();
-  await write(`${SOURCE}/SKILL.md`, skillFile('Text.'));
+  const declared = 'references:\n  - references/r.md\n';
+  await write(`${SOURCE}/SKILL.md`, skillFile('Text.').replace(declared, ''));
   await write(`${SOURCE}/references/r.md`, 'Reference.\n');
   await expectSettled();
 }
@@ -57,6 +62,12 @@ const contents = (): Promise<Array<string | undefined>> =>
   );
 
 const deleteSource = (): Promise<void> => rm(SOURCE, { recursive: true });
+
+/** Move a file or a folder away and leave a link to it, so its content stays the same. */
+async function replaceByLink(path: string): Promise<void> {
+  await rename(path, 'moved');
+  await symlink(resolve('moved'), path);
+}
 
 useCompileHooks();
 
@@ -147,6 +158,8 @@ describe('the copy of a deleted skill without markers', () => {
       },
     ],
     ['a file of the system', () => write(`${UNIVERSAL}/.DS_Store`, 'x')],
+    // Git does not record one, so it must not decide
+    ['an empty folder', () => mkdir(`${UNIVERSAL}/notes`)],
   ])('goes after %s', async (_, change) => {
     await createProject();
     await deleteSource();
@@ -163,25 +176,49 @@ describe('the copy of a deleted skill without markers', () => {
     ['a resource', () => write(`${UNIVERSAL}/references/r.md`, 'Mine.\n')],
     ['an added file', () => write(`${UNIVERSAL}/notes/mine.md`, 'Mine.\n')],
     ['a deleted resource', () => rm(`${UNIVERSAL}/references/r.md`)],
-    [
-      'a resource which is a link now',
-      async () => {
-        await rename(`${UNIVERSAL}/references/r.md`, 'r.md');
-        await symlink('../../../../r.md', `${UNIVERSAL}/references/r.md`);
-      },
-    ],
+    ['a resource which is a link now', () => replaceByLink(`${UNIVERSAL}/references/r.md`)],
+    ['a folder which is a link now', () => replaceByLink(`${UNIVERSAL}/references`)],
   ])('stays when the user changed %s', async (_, change) => {
     await createProject();
     await deleteSource();
     await change();
     const before = await contents();
-    printed();
 
-    await compile();
-    await compile();
+    await expectSettled();
 
     expect(await contents()).toEqual(before);
     expect(existsSync(`${CLAUDE}/SKILL.md`)).toBe(true);
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['is missing', () => rm(`${UNIVERSAL}/references/r.md`)],
+    ['is a link now', () => replaceByLink(`${UNIVERSAL}/references/r.md`)],
+  ])('stays when compile fails because a declared resource %s', async (_, change) => {
+    await createProject();
+    await write(`${SOURCE}/SKILL.md`, skillFile('Text.'));
+    await expectSettled();
+    await deleteSource();
+    await change();
+    const before = await contents();
+
+    expect(await compile()).toBe(1);
+
+    expect(await contents()).toEqual(before);
+    expect(existsSync(`${CLAUDE}/SKILL.md`)).toBe(true);
+  });
+
+  it('stays with a warning when its folder is a link now', async () => {
+    await createProject();
+    await deleteSource();
+    await replaceByLink(UNIVERSAL);
+    const before = await contents();
+    printed();
+
+    expect(await compile()).toBeUndefined();
+
+    expect(printed()).toContain(KEPT);
+    expect(await contents()).toEqual(before);
+    await expectSettled();
   });
 
   it.each<[string, () => Promise<unknown>]>([
@@ -239,5 +276,32 @@ describe('a skill source moved over its copy without markers', () => {
     await expectSettled();
 
     for (const copy of COPIES) expect(await read(`${copy}/SKILL.md`)).toContain('Text.');
+  });
+
+  it('stays when it is moved into a folder beside its copy', async () => {
+    await createProject();
+    await mkdir('.agents/skills/group');
+    await rename(SOURCE, '.agents/skills/group/alpha');
+
+    await expectSettled();
+
+    for (const copy of COPIES) expect(await read(`${copy}/SKILL.md`)).toContain('Text.');
+  });
+});
+
+describe('a skill of the user in a deeper folder of the universal directory', () => {
+  it('is read there, and not from its unedited copy', async () => {
+    const source = '.agents/skills/group/beta/SKILL.md';
+    const beta = (text: string): string => `---\nname: beta\ndescription: Beta\n---\n\n${text}\n`;
+    await createProject();
+    for (const text of ['First.', 'Second.']) {
+      await write(source, beta(text));
+
+      await expectSettled();
+
+      for (const target of ['.agents', '.claude']) {
+        expect(await read(`${target}/skills/beta/SKILL.md`)).toContain(text);
+      }
+    }
   });
 });

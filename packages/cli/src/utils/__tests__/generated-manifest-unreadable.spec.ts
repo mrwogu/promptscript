@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -66,22 +66,29 @@ afterEach(async () => {
   }
 });
 
+/** An output directory with a listed copy of a skill, which has one resource. */
+async function createCopy(name: string): Promise<string> {
+  // Discovery reports real paths, and macOS links the temp folder.
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'promptscript-unedited-')));
+  directories.push(root);
+  await mkdir(join(root, SKILL, 'data'), { recursive: true });
+  await writeFile(join(root, SKILL, 'SKILL.md'), 'Text.\n');
+  await writeFile(join(root, SKILL, name), 'R.\n');
+  const files = {
+    [`${SKILL}/SKILL.md`]: { sha256: hashContent('Text.\n'), origin: 'copy' },
+    [`${SKILL}/${name}`]: { sha256: hashContent('R.\n') },
+  };
+  await writeFile(join(root, GENERATED_MANIFEST_FILE), JSON.stringify({ version: 1, files }));
+  return root;
+}
+
 describe('an unedited copy', () => {
   it.each([
     ['r.md', true],
+    ['data/r.md', true],
     ['locked.md', false],
   ])('has only files that can be read: %s', async (name, expected) => {
-    // Discovery reports real paths, and macOS links the temp folder.
-    const root = await realpath(await mkdtemp(join(tmpdir(), 'promptscript-unedited-')));
-    directories.push(root);
-    await mkdir(join(root, SKILL), { recursive: true });
-    await writeFile(join(root, SKILL, 'SKILL.md'), 'Text.\n');
-    await writeFile(join(root, SKILL, name), 'R.\n');
-    const files = {
-      [`${SKILL}/SKILL.md`]: { sha256: hashContent('Text.\n'), origin: 'copy' },
-      [`${SKILL}/${name}`]: { sha256: hashContent('R.\n') },
-    };
-    await writeFile(join(root, GENERATED_MANIFEST_FILE), JSON.stringify({ version: 1, files }));
+    const root = await createCopy(name);
 
     const { isCopyOfSource, isUneditedCopy } = await findGeneratedSkillCopies(root);
 
@@ -89,6 +96,32 @@ describe('an unedited copy', () => {
     expect(isCopyOfSource?.(path, 'Text.\n')).toBe(true);
     expect(isUneditedCopy?.(path, 'Text.\n')).toBe(expected);
     expect(isUneditedCopy?.(path, 'Edited since.\n')).toBe(false);
+  });
+
+  it.each(['.agents', '.agents/skills', SKILL, `${SKILL}/data`])(
+    'has no folder that is a link: %s',
+    async (folder) => {
+      const root = await createCopy('data/r.md');
+      await rename(join(root, folder), join(root, 'moved'));
+      await symlink(join(root, 'moved'), join(root, folder), 'junction');
+
+      const { isUneditedCopy } = await findGeneratedSkillCopies(root);
+
+      expect(isUneditedCopy?.(join(root, SKILL, 'SKILL.md'), 'Text.\n')).toBe(false);
+    }
+  );
+
+  // A disk which ignores case finds the file by its old name too
+  it.each([
+    ['SKILL.md', 'Skill.md'],
+    ['r.md', 'R.md'],
+  ])('has the listed names: %s, not %s', async (name, other) => {
+    const root = await createCopy('r.md');
+    await rename(join(root, SKILL, name), join(root, SKILL, other));
+
+    const { isUneditedCopy } = await findGeneratedSkillCopies(root);
+
+    expect(isUneditedCopy?.(join(root, SKILL, 'SKILL.md'), 'Text.\n')).toBe(false);
   });
 });
 

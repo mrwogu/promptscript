@@ -1256,6 +1256,37 @@ Generated skill content.
       expect(await read(createProgram([createSkillsBlock({ mine: {} })]))).toContain('Copy.');
     });
 
+    it.each([
+      [true, 'Deeper.'],
+      [false, 'Copy.'],
+    ])('should read a deeper skill past an unedited copy: %s', async (unedited, text) => {
+      const localPath = join(testDir, '.promptscript');
+      const sourceFile = join(localPath, 'project.prs');
+      const deeper = join('group', 'mine');
+      await mkdir(localPath, { recursive: true });
+      for (const [name, body] of [
+        ['mine', 'Copy.'],
+        [deeper, 'Deeper.'],
+      ] as const) {
+        const directory = join(testDir, '.agents', 'skills', name);
+        await mkdir(directory, { recursive: true });
+        await writeFile(join(directory, 'SKILL.md'), `---\nname: mine\n---\n\n${body}\n`);
+      }
+      const options = {
+        universalDir: '.agents',
+        isCopyOfSource: (path: string) => !path.includes(deeper),
+        isUneditedCopy: (path: string) => unedited && !path.includes(deeper),
+      };
+
+      for (const blocks of [[], [createSkillsBlock({ mine: {} })]]) {
+        const ast = createProgram(blocks);
+        const result = await resolveNativeSkills(ast, registryPath, sourceFile, localPath, options);
+        expect(JSON.stringify(result.blocks)).toContain(text);
+      }
+      const found = await findUndeclaredSkillNames(sourceFile, localPath, options);
+      expect([...found]).toEqual(['mine']);
+    });
+
     it('should report each SKILL.md it reads as a source', async () => {
       const localPath = join(testDir, '.promptscript');
       const skillDir = join(localPath, 'skills', 'mine');
