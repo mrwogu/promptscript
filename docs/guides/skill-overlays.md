@@ -44,9 +44,10 @@ An `@extend` in the entry file can also target a skill which no file declares, o
 `.promptscript/skills/` or in the [universal directory](../reference/config.md#universaldir). Write
 it as `@extend skills.<name>` or `@extend skills { <name>: { ... } }`, with or without a `@skills`
 block. It applies as it does to a declared skill.
-A file which the entry file reaches with `@use` or `@inherit` does not see these skills. When there
-is no `skills` block at that point, from the file itself or from `@use` or `@inherit`, a name which
-is nowhere is ignored with a "not found" warning.
+A fragment which shares the entry file's skill directories can extend a named skill from disk
+when it leaves the body to `SKILL.md`. The entry file discovers any other skills on disk.
+When there is no `skills` block at that point, from the file itself or from `@use` or `@inherit`,
+a name which is nowhere is ignored with a "not found" warning.
 
 The `content` an `@extend` writes in a block replaces the body of `SKILL.md`, and so does the one an
 `@override` writes. A text at the content path, `@extend skills.<name>.content`, appends to the text

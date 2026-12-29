@@ -1,6 +1,6 @@
 import { makeBlock, makeObjectContent } from './ast-factory.js';
 import type { Block, ExtendBlock, Logger, Value } from '@promptscript/core';
-import { writtenSkillBodies } from './extended-content.js';
+import { IMPLICIT_SKILL_REFERENCE, writtenSkillBodies } from './extended-content.js';
 import { skillEntriesContent, type SkillExtensionTargets } from './skills.js';
 
 /** The blocks to extend and the `@extend` to apply to them, none when it is ignored. */
@@ -51,17 +51,21 @@ export function createSkillDeclarer(
     const names = name === undefined ? listed : [name];
     const written = writtenSkillBodies(path, extension);
     const addsPhases = 'inlineUses' in overlay && Boolean(overlay.inlineUses?.length);
+    const keepsBody = (skill: string): boolean => !addsPhases && !written.includes(skill);
     const available = (skill: string): boolean =>
-      folders.found.has(skill) ||
-      (!addsPhases && folders.copies.has(skill) && !written.includes(skill));
+      (folders.found.has(skill) && folders.canWriteFoundBodies) ||
+      (keepsBody(skill) && (folders.found.has(skill) || folders.copies.has(skill)));
     const skills = blocks.find((block) => block.name === 'skills');
     const current = skills && skillEntriesContent(skills.content);
     const declared = current?.properties ?? {};
     const added = names.filter((skill) => available(skill) && !Object.hasOwn(declared, skill));
     placeholder ||= !current && added.length > 0;
 
+    // An implicit metadata declaration still needs the file to supply the body.
     const unknown = placeholder
-      ? names.filter((skill) => !available(skill) && !Object.hasOwn(declared, skill))
+      ? names.filter(
+          (skill) => !available(skill) && (!keepsBody(skill) || !Object.hasOwn(declared, skill))
+        )
       : [];
     for (const skill of unknown) {
       const path = name === undefined ? `skills.${skill}` : extension.targetPath;
@@ -75,7 +79,12 @@ export function createSkillDeclarer(
 
     const properties: Record<string, Value> = {
       ...declared,
-      ...Object.fromEntries(added.map((skill) => [skill, {}])),
+      ...Object.fromEntries(
+        added.map((skill): [string, Value] => [
+          skill,
+          folders.canWriteFoundBodies ? {} : { [IMPLICIT_SKILL_REFERENCE]: true },
+        ])
+      ),
     };
     if (!current) {
       const block = makeBlock('skills', makeObjectContent(properties, file), file);

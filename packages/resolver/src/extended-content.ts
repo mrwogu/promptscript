@@ -37,6 +37,8 @@ import type {
  * layers carry it.
  */
 const REPLACED_CONTENT = '__replacedContent';
+/** A fragment introduced this disk skill for a metadata-only extension. */
+export const IMPLICIT_SKILL_REFERENCE = '__implicitSkillReference';
 
 /**
  * The texts which `@extend` blocks appended to the content, kept apart so they go after the body
@@ -660,6 +662,7 @@ export function recordOverriddenReferences(
 const isContentKey = (key: string): boolean =>
   [
     REPLACED_CONTENT,
+    IMPLICIT_SKILL_REFERENCE,
     APPENDED_CONTENT,
     INHERITED_CONTENT,
     ADDED_REFERENCES,

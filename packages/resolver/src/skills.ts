@@ -95,6 +95,7 @@ import {
 import {
   appendedContent,
   hasReplacedContent,
+  IMPLICIT_SKILL_REFERENCE,
   removedNames,
   toolsWithFile,
   toolsWithoutPhases,
@@ -4147,9 +4148,10 @@ export async function findSkillExtensionTargets(
   localPath: string,
   options: NativeSkillOptions
 ): Promise<SkillExtensionTargets | undefined> {
-  if (options.discoverUndeclared === false || isInSkillsDirectory(sourceFile)) return undefined;
+  if (isInSkillsDirectory(sourceFile)) return undefined;
 
-  return findSkillFolders(localPath, options);
+  const { found, copies } = await findSkillFolders(localPath, options);
+  return { found, copies, canWriteFoundBodies: options.discoverUndeclared !== false };
 }
 
 /** The content of a `@skills` block as one which holds skills, with all that it has. */
@@ -4203,7 +4205,10 @@ interface SkillFolders {
   readonly universalDir: string | null;
 }
 
-export type SkillExtensionTargets = Pick<SkillFolders, 'found' | 'copies'>;
+export interface SkillExtensionTargets extends Pick<SkillFolders, 'found' | 'copies'> {
+  /** A fragment only introduces a disk skill when it leaves the body to SKILL.md. */
+  readonly canWriteFoundBodies: boolean;
+}
 
 /** What {@link resolveNativeSkills} knows about the file while it reads the skills. */
 interface NativeSkillPass {
@@ -4364,6 +4369,16 @@ async function placeOfSkillFile(
   skill: Record<string, Value>,
   pass: NativeSkillPass
 ): Promise<SkillFilePlace | undefined> {
+  // Resolve only the disk skills which survive the import filters and metadata merges.
+  if (
+    pass.options.isReadAgain === true &&
+    skill[IMPLICIT_SKILL_REFERENCE] === true &&
+    skillName !== pass.picked &&
+    skill['sealed'] === undefined &&
+    isUnwritten(skill)
+  ) {
+    return undefined;
+  }
   const registryCandidate = resolve(pass.registryPath, '@skills', skillName, 'SKILL.md');
   const place = (path: string, isProjectFile: boolean): SkillFilePlace => {
     const isRegistry = path === registryCandidate;

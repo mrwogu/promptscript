@@ -267,6 +267,110 @@ describe('the copy of a deleted skill without markers', () => {
   });
 
   it.each([
+    ['one imported fragment', false],
+    ['two imported fragments', true],
+  ])('stays with metadata from %s', async (_, two) => {
+    await createProject();
+    await write(
+      '.promptscript/skills/beta/SKILL.md',
+      '---\nname: beta\ndescription: Unreferenced skill\n---\n\nUnreferenced.\n'
+    );
+    await expectSettled();
+    await rm('.promptscript/skills', { recursive: true });
+    const writeDescription = async (description: string): Promise<void> => {
+      await write(
+        '.promptscript/alpha-info.prs',
+        '@meta { id: "alpha-info" syntax: "1.0.0" }\n' +
+          `@extend skills.alpha { description: "${description}" }\n`
+      );
+      if (two) {
+        await write(
+          '.promptscript/alpha-details.prs',
+          '@meta { id: "alpha-details" syntax: "1.0.0" }\n' +
+            `@extend skills { alpha: { description: "${description}" } }\n`
+        );
+      }
+    };
+    await writeDescription('Retained alpha');
+    await project('@use ./alpha-info\n' + (two ? '@use ./alpha-details\n' : ''));
+    printed();
+
+    const exitCode = await compile();
+    const report = printed();
+    expect(exitCode, report).toBeUndefined();
+
+    expect(report).toContain(KEPT);
+    for (const target of ['.agents', '.claude']) {
+      const skill = await read(`${target}/skills/alpha/SKILL.md`);
+      expect(skill).toContain('Retained alpha');
+      expect(skill.match(/Text\./g)).toHaveLength(1);
+      expect(await read(`${target}/skills/alpha/references/r.md`)).toContain('Reference.');
+      expect(existsSync(`${target}/skills/beta`)).toBe(false);
+    }
+    await writeDescription('Updated alpha');
+
+    await expectSettled();
+
+    for (const copy of COPIES) expect(await read(`${copy}/SKILL.md`)).toContain('Updated alpha');
+  });
+
+  it.each(['./alpha-info', './wrapper'])(
+    'goes when the import of %s excludes the skill',
+    async (path) => {
+      await createProject();
+      await deleteSource();
+      await write(
+        '.promptscript/alpha-info.prs',
+        '@meta { id: "alpha-info" syntax: "1.0.0" }\n' +
+          '@extend skills.alpha { description: "Excluded alpha" }\n'
+      );
+      await write(
+        '.promptscript/wrapper.prs',
+        '@meta { id: "wrapper" syntax: "1.0.0" }\n@use ./alpha-info\n'
+      );
+      await project(`@use ${path}(excludes: ["alpha"])\n`);
+      printed();
+
+      expect(await compile()).toBeUndefined();
+
+      expect(printed()).not.toContain(KEPT);
+      for (const copy of COPIES) expect(existsSync(copy), copy).toBe(false);
+    }
+  );
+
+  it.each([
+    ['before', '@extend skills.alpha { content: "Replacement." }'],
+    ['after', '@extend skills.alpha { content: "Replacement." }'],
+    ['after', '@extend skills { alpha: { content: "Replacement." } }'],
+    ['before', '@extend skills.alpha {\n  @use ./phase\n}'],
+    ['after', '@extend skills.alpha {\n  @use ./phase\n}'],
+  ])('ignores a body change %s the metadata extension: %s', async (order, extension) => {
+    await createProject();
+    await deleteSource();
+    await write(
+      '.promptscript/phase.prs',
+      '@meta { id: "phase" syntax: "1.0.0" }\n' +
+        '@skills { phase: { description: "Phase" content: "Phase instructions." } }\n'
+    );
+    const metadata = '@extend skills.alpha { description: "Retained alpha" }';
+    const extensions = order === 'before' ? [extension, metadata] : [metadata, extension];
+    await project(extensions.join('\n') + '\n');
+    printed();
+
+    expect(await compile()).toBeUndefined();
+
+    expect(printed()).toContain('@extend target "skills.alpha" not found');
+    for (const copy of COPIES) {
+      const skill = await read(`${copy}/SKILL.md`);
+      expect(skill).toContain('Retained alpha');
+      expect(skill).toContain('Text.');
+      expect(skill).not.toContain('Replacement.');
+      expect(skill).not.toContain('Phase instructions.');
+      expect(await read(`${copy}/references/r.md`)).toContain('Reference.');
+    }
+  });
+
+  it.each([
     ['@extend skills.alpha', '@extend skills.alpha { content: "Replacement." }'],
     ['@extend skills', '@extend skills { alpha: { content: "Replacement." } }'],
   ])('goes while %s replaces the body of the skill', async (_name, extension) => {
