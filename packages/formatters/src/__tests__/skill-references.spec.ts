@@ -43,10 +43,16 @@ function collectAllFiles(output: {
   path: string;
   content: string;
   mode?: number;
+  modeAdvisory?: boolean;
   additionalFiles?: unknown[];
-}): Array<{ path: string; content: string; mode?: number }> {
-  const files: Array<{ path: string; content: string; mode?: number }> = [
-    { path: output.path, content: output.content, mode: output.mode },
+}): Array<{ path: string; content: string; mode?: number; modeAdvisory?: boolean }> {
+  const files: Array<{ path: string; content: string; mode?: number; modeAdvisory?: boolean }> = [
+    {
+      path: output.path,
+      content: output.content,
+      mode: output.mode,
+      modeAdvisory: output.modeAdvisory,
+    },
   ];
   for (const af of (output.additionalFiles ?? []) as Array<typeof output>) {
     files.push(...collectAllFiles(af));
@@ -76,6 +82,7 @@ const skillWithExecutable = {
         relativePath: 'scripts/report.sh',
         content: '#!/bin/sh\necho report\n',
         executable: false,
+        modeAdvisory: true,
       },
     ],
   },
@@ -119,6 +126,8 @@ describe('formatter skill references', () => {
 
       expect(executableScript?.mode).toBe(0o755);
       expect(regularScript?.mode).toBe(0o644);
+      expect(executableScript?.modeAdvisory).toBeUndefined();
+      expect(regularScript?.modeAdvisory).toBe(true);
     });
   }
 

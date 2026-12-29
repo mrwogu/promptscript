@@ -777,15 +777,7 @@ export class GitHubFormatter extends BaseFormatter {
           disableModelInvocation: obj['disableModelInvocation'] === true,
           argumentHint: obj['argumentHint'] ? this.valueToString(obj['argumentHint']) : undefined,
           content: obj['content'] ? this.valueToString(obj['content']) : '',
-          resources:
-            obj['resources'] && Array.isArray(obj['resources'])
-              ? (obj['resources'] as Array<Record<string, Value>>).map((r) => ({
-                  relativePath: r['relativePath'] as string,
-                  content: r['content'] as string,
-                  executable: typeof r['executable'] === 'boolean' ? r['executable'] : undefined,
-                  ...(r['modeAdvisory'] === true ? { modeAdvisory: true } : {}),
-                }))
-              : undefined,
+          resources: this.extractSkillResources(obj['resources']),
           rawFrontmatter: blockFrontmatter(obj['__rawFrontmatter']),
           examples: this.extractSkillExamples(obj),
           outputDir: typeof obj['__outputDir'] === 'string' ? obj['__outputDir'] : undefined,

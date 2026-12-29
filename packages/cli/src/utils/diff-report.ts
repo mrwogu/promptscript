@@ -550,7 +550,7 @@ export async function buildCompilationDiff(
       const modeDrift = isExecutableBitDrift(output.mode, outputPath);
       const modeChanged = modeDrift && !output.modeAdvisory;
       if (modeDrift && output.modeAdvisory) {
-        warnings.push({ code: 'DIFF0002', message: `Executable bit differs (advisory): ${path}` });
+        warnings.push({ code: 'DIFF0005', message: `Executable bit differs (advisory): ${path}` });
       }
       const contentMatches =
         existingContent !== undefined &&

@@ -1928,6 +1928,19 @@ export abstract class BaseFormatter implements Formatter {
   }
 
   /**
+   * Read resolved skill resources from the @skills block.
+   */
+  protected extractSkillResources(resources: Value | undefined): SkillFileConfig['resources'] {
+    if (!Array.isArray(resources)) return undefined;
+    return (resources as Array<Record<string, Value>>).map((r) => ({
+      relativePath: r['relativePath'] as string,
+      content: r['content'] as string,
+      executable: typeof r['executable'] === 'boolean' ? r['executable'] : undefined,
+      ...(r['modeAdvisory'] === true ? { modeAdvisory: true } : {}),
+    }));
+  }
+
+  /**
    * Extract skills from the @skills block, skipping unsafe names and skills
    * excluded by the target's skill filter.
    */
@@ -1948,15 +1961,7 @@ export abstract class BaseFormatter implements Formatter {
           description: obj['description'] ? this.descriptionText(obj['description']) : name,
           argumentHint: obj['argumentHint'] ? this.valueToString(obj['argumentHint']) : undefined,
           content: obj['content'] ? this.valueToString(obj['content']) : '',
-          resources:
-            obj['resources'] && Array.isArray(obj['resources'])
-              ? (obj['resources'] as Array<Record<string, Value>>).map((r) => ({
-                  relativePath: r['relativePath'] as string,
-                  content: r['content'] as string,
-                  executable: typeof r['executable'] === 'boolean' ? r['executable'] : undefined,
-                  ...(r['modeAdvisory'] === true ? { modeAdvisory: true } : {}),
-                }))
-              : undefined,
+          resources: this.extractSkillResources(obj['resources']),
           rawFrontmatter: blockFrontmatter(obj['__rawFrontmatter']),
           examples: this.extractSkillExamples(obj),
           outputDir: typeof obj['__outputDir'] === 'string' ? obj['__outputDir'] : undefined,

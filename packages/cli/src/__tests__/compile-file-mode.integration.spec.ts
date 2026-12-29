@@ -106,6 +106,12 @@ describe.skipIf(process.platform === 'win32')('executable bit of generated files
     const jsonDiff = await run(() => diffCommand({ check: true, format: 'json' }));
     expect(jsonDiff.code).toBeUndefined();
     expect(jsonDiff.text).toContain('Executable bit differs (advisory)');
+    expect(JSON.parse(jsonDiff.text).warnings).toContainEqual(
+      expect.objectContaining({
+        code: 'DIFF0005',
+        message: expect.stringContaining('Executable bit differs (advisory)'),
+      })
+    );
     expect((await compileCheck()).code).toBeUndefined();
     expect((await diffCheck()).code).toBeUndefined();
     await run(() => compileCommand({}));
