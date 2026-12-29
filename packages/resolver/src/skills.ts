@@ -1874,12 +1874,13 @@ function warnAboutLeftOutFiles(
   logger: Logger
 ): void {
   if (files.length === 0) return;
+  const count = files.length === 1 ? '1 file' : `${files.length} files`;
   const named = files.slice(0, MAX_NAMED_FILES).join(', ');
   const more = files.length - MAX_NAMED_FILES;
-  logger.warn(
-    `Skill folder ${skillDir}: left out ${files.length} file${files.length === 1 ? '' : 's'}, ` +
-      `because ${reason}: ${named}${more > 0 ? ` and ${more} more` : ''}`
-  );
+  const rest = more > 0 ? ` and ${more} more` : '';
+  const message = `Skill folder ${skillDir}: left out ${count}, because ${reason}: ${named}${rest}`;
+  // A file name can hold a line break, which must not start a line of its own
+  logger.warn(message.replace(/[\p{Cc}\u2028\u2029]/gu, '?'));
 }
 
 /**
@@ -1890,12 +1891,14 @@ function warnAboutLeftOutFiles(
  * @param skillDir - Absolute path to the skill directory
  * @param logger - Optional logger for reporting skipped files
  * @param excludedPaths - Absolute paths to skip before applying aggregate limits
+ * @param listedPaths - Absolute paths which the skill gets anyway, so no warning names them
  * @returns Array of resource files with relative paths and content
  */
 export async function discoverSkillResources(
   skillDir: string,
   logger: Logger = noopLogger,
-  excludedPaths: readonly string[] = []
+  excludedPaths: readonly string[] = [],
+  listedPaths: readonly string[] = []
 ): Promise<SkillResource[]> {
   // Load .skillignore rules if present
   const ignoreRules = await loadSkillIgnore(skillDir);
@@ -1913,6 +1916,7 @@ export async function discoverSkillResources(
     ...excludedPaths.map((path) => resolve(path)),
     ...cacheFilesIn(resolve(skillDir)),
   ]);
+  const listed = new Set(listedPaths);
 
   for (const entry of entries) {
     if (!entry.isFile()) {
@@ -1957,7 +1961,7 @@ export async function discoverSkillResources(
         continue;
       }
       if (fileStat.size > MAX_RESOURCE_SIZE) {
-        tooLarge.push(relPathNormalized);
+        if (!listed.has(fullPath)) tooLarge.push(relPathNormalized);
         continue;
       }
 
@@ -1972,6 +1976,12 @@ export async function discoverSkillResources(
         continue;
       }
 
+      // Enforce the aggregate limits. The first file over one closes the list, also a binary one.
+      const isFull = resources.length >= MAX_RESOURCE_COUNT;
+      if (!isFull && totalSize + fileStat.size > MAX_TOTAL_RESOURCE_SIZE) {
+        reachedLimit ??= `the files of a skill can have at most ${MAX_TOTAL_RESOURCE_SIZE / 1_048_576} MB together`;
+      }
+
       const content = await readFile(fullPath, 'utf-8');
 
       // Reject binary files: null bytes are a strong indicator of binary content
@@ -1980,14 +1990,9 @@ export async function discoverSkillResources(
         continue;
       }
 
-      // Enforce the aggregate limits. The first file over one closes the list.
-      if (resources.length >= MAX_RESOURCE_COUNT) {
-        reachedLimit ??= `a skill can have at most ${MAX_RESOURCE_COUNT} files`;
-      } else if (totalSize + fileStat.size > MAX_TOTAL_RESOURCE_SIZE) {
-        reachedLimit ??= `the files of a skill can have at most ${MAX_TOTAL_RESOURCE_SIZE / 1_048_576} MB together`;
-      }
+      if (isFull) reachedLimit ??= `a skill can have at most ${MAX_RESOURCE_COUNT} files`;
       if (reachedLimit !== undefined) {
-        overLimit.push(relPathNormalized);
+        if (!listed.has(fullPath)) overLimit.push(relPathNormalized);
         continue;
       }
       totalSize += fileStat.size;
@@ -4561,16 +4566,18 @@ async function addSkillResources(
       ? undefined
       : keptReferences(parsed, skillMdPath, updatedSkill, locations?.items.get('references'));
   const skillDir = dirname(skillMdPath);
+  const listed = await listedResources(parsed, skillDir, locations, logger, kept);
+  const listedPaths = listed.flatMap(({ origin }) => origin ?? []);
   const resourcesByPath = new Map<string, SkillResource>();
   for (const resource of [
     ...readResourceValues(updatedSkill['resources']),
-    ...(await discoverSkillResources(skillDir, logger, [skillMdPath])),
+    ...(await discoverSkillResources(skillDir, logger, [skillMdPath], listedPaths)),
     ...sharedResources.map(({ relativePath, content, origin }) => ({
       relativePath: `@shared/${relativePath}`,
       content,
       ...(origin ? { origin } : {}),
     })),
-    ...(await listedResources(parsed, skillDir, locations, logger, kept)),
+    ...listed,
   ]) {
     if (resource.origin !== undefined && kept?.leaving.has(resource.origin)) continue;
     resourcesByPath.set(resource.relativePath, resource);

@@ -131,18 +131,19 @@ describe('skill resource filesystem boundaries', () => {
   describe('the files beside a SKILL.md which are over a limit', () => {
     const megabyte = 1_048_576;
 
-    const discover = async (files: Record<string, string>) => {
+    const discover = async (files: Record<string, string>, listed: readonly string[] = []) => {
       const directory = await mkdtemp(join(tmpdir(), 'skill-limits-'));
       temporaryDirectories.push(directory);
       for (const [name, content] of Object.entries(files)) {
         await writeFile(join(directory, name), content);
       }
       const warn = vi.fn<(message: string) => void>();
-      const found = await discoverSkillResources(directory, {
-        verbose: () => {},
-        debug: () => {},
-        warn,
-      });
+      const found = await discoverSkillResources(
+        directory,
+        { verbose: () => {}, debug: () => {}, warn },
+        [],
+        listed.map((name) => join(directory, name))
+      );
       const kept = new Set(found.map(({ relativePath }) => relativePath));
       return {
         directory,
@@ -193,6 +194,60 @@ describe('skill resource filesystem boundaries', () => {
         `Skill folder ${directory}: left out 1 file, because the files of a skill can have at most 10 MB together: ${leftOut[0]}`,
       ]);
     });
+
+    it('closes the list at a binary file over 10 MB, and names only the files after it', async () => {
+      // One folder in another fixes the order: the files of a folder come before the ones below it
+      const directory = await mkdtemp(join(tmpdir(), 'skill-limits-'));
+      temporaryDirectories.push(directory);
+      const below = join(directory, 'one', 'two');
+      await mkdir(below, { recursive: true });
+      for (let index = 0; index < 10; index++) {
+        await writeFile(join(directory, `${index}.csv`), 'x'.repeat(megabyte * 0.95));
+      }
+      await writeFile(join(directory, 'one', 'image.png'), '\0'.repeat(megabyte));
+      await writeFile(join(below, 'small.md'), 'x');
+      const warn = vi.fn<(message: string) => void>();
+
+      const found = await discoverSkillResources(directory, {
+        verbose: () => {},
+        debug: () => {},
+        warn,
+      });
+
+      expect(found).toHaveLength(10);
+      expect(warn.mock.calls).toEqual([
+        [
+          `Skill folder ${directory}: left out 1 file, because the files of a skill can have at most 10 MB together: one/two/small.md`,
+        ],
+      ]);
+    });
+
+    it('does not name a file which the skill lists', async () => {
+      const names = Array.from({ length: 101 }, (_, index) => `${index}.md`);
+      const { warnings, kept } = await discover(
+        {
+          ...Object.fromEntries(names.map((name) => [name, 'x'])),
+          'big.csv': 'x'.repeat(megabyte + 1),
+        },
+        [...names, 'big.csv']
+      );
+
+      expect(kept.size).toBe(100);
+      expect(warnings).toEqual([]);
+    });
+
+    it.skipIf(process.platform === 'win32')(
+      'keeps the warning on one line when a file name has a line break',
+      async () => {
+        const { directory, warnings } = await discover({
+          'big\n✓ Compilation successful.md': 'x'.repeat(megabyte + 1),
+        });
+
+        expect(warnings).toEqual([
+          `Skill folder ${directory}: left out 1 file, because a file can have at most 1 MB: big?✓ Compilation successful.md`,
+        ]);
+      }
+    );
 
     it('does not warn when a skill has exactly 100 files beside an ignored and a binary one', async () => {
       const { warnings, kept } = await discover({

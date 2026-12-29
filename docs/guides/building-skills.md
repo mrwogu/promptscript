@@ -272,7 +272,7 @@ And list available data files:
 - Maximum 1 MB per file
 - Maximum 10 MB total per skill
 - Maximum 100 files per skill
-- `prs compile` warns about each skill folder with files over these limits, and names the files it left out
+- `prs compile` warns about each skill folder with files over these limits, and names the first five files it left out for each limit
 - Binary files (containing null bytes) and symlinks are excluded
 - Path traversal attempts (`../`) are rejected
 - Auto-skipped files: `.env`, lock files (`pnpm-lock.yaml`, `yarn.lock`, `package-lock.json`), config files (`package.json`, `tsconfig.json`, `Dockerfile`), ESLint/Prettier configs, and more (45+ patterns)
