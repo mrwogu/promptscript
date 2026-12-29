@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  findGeneratedSkillCopies,
   findStaleManifestFiles,
+  GENERATED_MANIFEST_FILE,
   hashContent,
   type GeneratedManifest,
 } from '../generated-manifest.js';
@@ -62,6 +64,32 @@ afterEach(async () => {
   for (const directory of directories.splice(0)) {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+describe('an unedited copy', () => {
+  it.each([
+    ['r.md', true],
+    ['locked.md', false],
+  ])('has only files that can be read: %s', async (name, expected) => {
+    // Discovery reports real paths, and macOS links the temp folder.
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'promptscript-unedited-')));
+    directories.push(root);
+    await mkdir(join(root, SKILL), { recursive: true });
+    await writeFile(join(root, SKILL, 'SKILL.md'), 'Text.\n');
+    await writeFile(join(root, SKILL, name), 'R.\n');
+    const files = {
+      [`${SKILL}/SKILL.md`]: { sha256: hashContent('Text.\n'), origin: 'copy' },
+      [`${SKILL}/${name}`]: { sha256: hashContent('R.\n') },
+    };
+    await writeFile(join(root, GENERATED_MANIFEST_FILE), JSON.stringify({ version: 1, files }));
+
+    const { isCopyOfSource, isUneditedCopy } = await findGeneratedSkillCopies(root);
+
+    const path = join(root, SKILL, 'SKILL.md');
+    expect(isCopyOfSource?.(path, 'Text.\n')).toBe(true);
+    expect(isUneditedCopy?.(path, 'Text.\n')).toBe(expected);
+    expect(isUneditedCopy?.(path, 'Edited since.\n')).toBe(false);
+  });
 });
 
 describe('the files left beside a kept copy', () => {

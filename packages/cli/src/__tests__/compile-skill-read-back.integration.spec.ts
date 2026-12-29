@@ -3,7 +3,14 @@ import { existsSync } from 'node:fs';
 import { rename, rm } from 'node:fs/promises';
 import { diffCommand } from '../commands/diff.js';
 import { GENERATED_MANIFEST_FILE } from '../utils/generated-manifest.js';
-import { compile, enterDirectory, read, useCompileHooks, write } from './skill-compile-harness.js';
+import {
+  compile,
+  enterDirectory,
+  forgetOrigins,
+  read,
+  useCompileHooks,
+  write,
+} from './skill-compile-harness.js';
 
 const UNIVERSAL = '.agents/skills/alpha/SKILL.md';
 const CLAUDE = '.claude/skills/alpha/SKILL.md';
@@ -34,13 +41,6 @@ async function createProject(text?: string): Promise<void> {
 }
 
 const manifest = (): Promise<string> => read(GENERATED_MANIFEST_FILE);
-
-/** The manifest of a CLI that does not record where a skill came from. */
-async function forgetOrigins(): Promise<void> {
-  const parsed = JSON.parse(await manifest()) as { files: Record<string, { origin?: string }> };
-  for (const entry of Object.values(parsed.files)) delete entry.origin;
-  await write(GENERATED_MANIFEST_FILE, `${JSON.stringify(parsed, null, 2)}\n`);
-}
 
 useCompileHooks();
 
@@ -141,6 +141,8 @@ describe('a skill written by hand in the universal directory', () => {
       await createProject();
       await write(LOCAL, source);
       await write('.promptscript/skills/alpha/references/r.md', 'Reference.\n');
+      // Never copied, so it tells the moved directory from the generated one
+      await write('.promptscript/skills/alpha/LICENSE', 'Mine.\n');
       await compile();
       if (older) await forgetOrigins();
       await rm('.agents/skills/alpha', { recursive: true });
@@ -257,6 +259,10 @@ describe('a project skill moved over its copy when another source has the name',
       await write('registry/@skills/alpha/SKILL.md', skillFile('Other text.'));
       const config = await read('promptscript.yaml');
       await write('promptscript.yaml', `${config}registry:\n  path: ./registry\n`);
+      await write(
+        '.promptscript/project.prs',
+        `${await read('.promptscript/project.prs')}@skills { alpha: { description: "Alpha skill" } }\n`
+      );
     }
     await write(LOCAL, source);
     await write('.promptscript/skills/alpha/references/r.md', 'Reference.\n');
@@ -386,7 +392,7 @@ describe('a generated copy in the universal directory', () => {
   });
 
   it.each([false, true])(
-    'stays when its SKILL.md source is removed, with an older manifest: %s',
+    'goes with its SKILL.md source, with an older manifest: %s',
     async (older) => {
       await createProject();
       await write(LOCAL, skillFile('Text.'));
@@ -396,21 +402,13 @@ describe('a generated copy in the universal directory', () => {
         await compile();
       }
       await rm('.promptscript/skills', { recursive: true });
-      const warn = vi.mocked(console.warn);
-      const log = vi.mocked(console.log);
 
-      await compile();
-
-      expect([await read(UNIVERSAL), await read(CLAUDE)].join()).toContain('Text.');
-      expect([...warn.mock.calls, ...log.mock.calls].join('\n')).toContain(
-        'Delete .agents/skills/alpha'
-      );
-      expect(await compile({ check: true })).toBeUndefined();
-
-      await rm('.agents/skills/alpha', { recursive: true });
+      expect(await compile({ check: true })).toBe(1);
+      expect([existsSync(UNIVERSAL), existsSync(CLAUDE)]).toEqual([true, true]);
       await compile();
 
       expect([existsSync(UNIVERSAL), existsSync(CLAUDE)]).toEqual([false, false]);
+      expect(await compile({ check: true })).toBeUndefined();
     }
   );
 
@@ -443,7 +441,7 @@ describe('a generated copy in the universal directory', () => {
       await project();
       await compile();
 
-      expect(existsSync(UNIVERSAL)).toBe(path.endsWith('SKILL.md'));
+      expect([existsSync(UNIVERSAL), existsSync(CLAUDE)]).toEqual([false, false]);
     }
   );
 

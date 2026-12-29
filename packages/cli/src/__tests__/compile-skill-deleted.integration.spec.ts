@@ -1,0 +1,243 @@
+import { describe, expect, it, vi } from 'vitest';
+import { existsSync } from 'node:fs';
+import { mkdir, rename, rm, symlink } from 'node:fs/promises';
+import { diffCommand } from '../commands/diff.js';
+import { GENERATED_MANIFEST_FILE } from '../utils/generated-manifest.js';
+import {
+  compile,
+  enterDirectory,
+  expectSettled,
+  forgetOrigins,
+  read,
+  skillFile,
+  useCompileHooks,
+  write,
+} from './skill-compile-harness.js';
+
+const SOURCE = '.promptscript/skills/alpha';
+const UNIVERSAL = '.agents/skills/alpha';
+const CLAUDE = '.claude/skills/alpha';
+const COPIES = [UNIVERSAL, CLAUDE];
+const KEPT = `Delete ${UNIVERSAL} if`;
+
+const project = (rest = ''): Promise<void> =>
+  write(
+    '.promptscript/project.prs',
+    `@meta { id: "t" syntax: "1.0.0" }\n@identity { """Tester.""" }\n${rest}`
+  );
+
+/** A compiled project without markers, with the skill alpha in both targets. */
+async function createProject(targets = ['claude', 'codex'], config = ''): Promise<void> {
+  await enterDirectory();
+  await write(
+    'promptscript.yaml',
+    `id: t\nsyntax: '1.0.0'\ntargets:\n${targets.map((name) => `  - ${name}\n`).join('')}` +
+      `includePromptScriptSkill: false\noutput:\n  markers: none\n  manifest: true\n${config}`
+  );
+  await project();
+  await write(`${SOURCE}/SKILL.md`, skillFile('Text.'));
+  await write(`${SOURCE}/references/r.md`, 'Reference.\n');
+  await expectSettled();
+}
+
+/** All that the console got since the last call. */
+function printed(): string {
+  const spies = [console.log, console.warn, console.error].map((spy) => vi.mocked(spy));
+  const lines = spies.flatMap((spy) => spy.mock.calls.map((call) => call.join(' ')));
+  for (const spy of spies) spy.mockClear();
+  return lines.join('\n');
+}
+
+/** What is in the files of the universal copy, undefined for one which is not there. */
+const contents = (): Promise<Array<string | undefined>> =>
+  Promise.all(
+    ['SKILL.md', 'references/r.md', 'notes/mine.md'].map((name) =>
+      read(`${UNIVERSAL}/${name}`).catch(() => undefined)
+    )
+  );
+
+const deleteSource = (): Promise<void> => rm(SOURCE, { recursive: true });
+
+useCompileHooks();
+
+describe('the copy of a deleted skill without markers', () => {
+  it.each(['codex', 'openclaw'])('goes from the universal directory: %s', async (target) => {
+    await createProject([target]);
+    await deleteSource();
+    printed();
+
+    expect(await compile()).toBeUndefined();
+
+    expect(printed()).not.toContain('Kept ');
+    expect(existsSync('.agents')).toBe(false);
+    expect(await read(GENERATED_MANIFEST_FILE)).not.toContain('alpha');
+    await expectSettled();
+  });
+
+  it('is only listed by a dry run, --check and diff', async () => {
+    await createProject();
+    await deleteSource();
+    printed();
+
+    await compile({ dryRun: true });
+    expect(printed()).toContain('Would remove stale generated file');
+    expect(await compile({ check: true })).toBe(1);
+    printed();
+    await diffCommand({ check: true, pager: false });
+    expect(printed()).toContain(`${UNIVERSAL}/SKILL.md`);
+
+    for (const copy of COPIES) expect(await read(`${copy}/SKILL.md`)).toContain('Text.');
+  });
+
+  it('is not read by a run of another target, which leaves it', async () => {
+    await createProject();
+    await deleteSource();
+
+    expect(await compile({ target: 'claude' })).toBeUndefined();
+    expect(COPIES.map((copy) => existsSync(copy))).toEqual([true, false]);
+
+    expect(await compile()).toBeUndefined();
+    expect(existsSync(UNIVERSAL)).toBe(false);
+  });
+
+  it('is not read by a build with its own output directory', async () => {
+    const builds = 'builds:\n  docs:\n    output: out\n    targets:\n      - claude\n';
+    await createProject(['claude', 'codex'], builds);
+    await compile({ build: 'docs' });
+    expect(existsSync(`out/${CLAUDE}`)).toBe(true);
+    await deleteSource();
+
+    expect(await compile({ build: 'docs' })).toBeUndefined();
+
+    expect(existsSync(`out/${CLAUDE}`)).toBe(false);
+    expect(existsSync(UNIVERSAL)).toBe(true);
+  });
+
+  it('goes when the universal directory is turned off', async () => {
+    await createProject();
+    await deleteSource();
+    await write('promptscript.yaml', `${await read('promptscript.yaml')}universalDir: false\n`);
+
+    await expectSettled();
+
+    for (const copy of COPIES) expect(existsSync(copy), copy).toBe(false);
+  });
+
+  it('goes when the source has another name now', async () => {
+    await createProject();
+    await rename(SOURCE, '.promptscript/skills/beta');
+    await write(
+      '.promptscript/skills/beta/SKILL.md',
+      skillFile('Text.').replace('name: alpha', 'name: beta')
+    );
+
+    await expectSettled();
+
+    for (const copy of COPIES) expect(existsSync(copy), copy).toBe(false);
+    expect(await read('.agents/skills/beta/SKILL.md')).toContain('Text.');
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    [
+      'a checkout with CRLF line endings',
+      async () => {
+        for (const path of [`${UNIVERSAL}/SKILL.md`, `${UNIVERSAL}/references/r.md`]) {
+          await write(path, (await read(path)).replaceAll('\n', '\r\n'));
+        }
+      },
+    ],
+    ['a file of the system', () => write(`${UNIVERSAL}/.DS_Store`, 'x')],
+  ])('goes after %s', async (_, change) => {
+    await createProject();
+    await deleteSource();
+    await change();
+
+    await expectSettled();
+
+    for (const copy of COPIES) expect(existsSync(`${copy}/SKILL.md`), copy).toBe(false);
+  });
+
+  // Each of these can be a skill of the user, so nothing of it is deleted
+  it.each<[string, () => Promise<unknown>]>([
+    ['its SKILL.md', () => write(`${UNIVERSAL}/SKILL.md`, skillFile('Mine.'))],
+    ['a resource', () => write(`${UNIVERSAL}/references/r.md`, 'Mine.\n')],
+    ['an added file', () => write(`${UNIVERSAL}/notes/mine.md`, 'Mine.\n')],
+    ['a deleted resource', () => rm(`${UNIVERSAL}/references/r.md`)],
+    [
+      'a resource which is a link now',
+      async () => {
+        await rename(`${UNIVERSAL}/references/r.md`, 'r.md');
+        await symlink('../../../../r.md', `${UNIVERSAL}/references/r.md`);
+      },
+    ],
+  ])('stays when the user changed %s', async (_, change) => {
+    await createProject();
+    await deleteSource();
+    await change();
+    const before = await contents();
+    printed();
+
+    await compile();
+    await compile();
+
+    expect(await contents()).toEqual(before);
+    expect(existsSync(`${CLAUDE}/SKILL.md`)).toBe(true);
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['is gone too', () => rm(GENERATED_MANIFEST_FILE)],
+    ['of an earlier release records no origin', forgetOrigins],
+  ])('stays when the manifest %s', async (_, change) => {
+    await createProject();
+    await deleteSource();
+    await change();
+
+    await expectSettled();
+
+    for (const copy of COPIES) expect(await read(`${copy}/SKILL.md`)).toContain('Text.');
+    expect(await read(`${UNIVERSAL}/references/r.md`)).toBe('Reference.\n');
+  });
+
+  it('stays while a .prs file names the skill without a content', async () => {
+    await createProject();
+    await project('@skills { alpha: { description: "Alpha skill" } }\n');
+    await compile();
+    await deleteSource();
+    printed();
+
+    expect(await compile()).toBeUndefined();
+
+    expect(printed()).toContain(KEPT);
+    await expectSettled();
+    for (const copy of COPIES) expect(await read(`${copy}/SKILL.md`)).toContain('Text.');
+  });
+});
+
+describe('a skill source moved over its copy without markers', () => {
+  async function move(): Promise<void> {
+    await rm(UNIVERSAL, { recursive: true });
+    await rename(SOURCE, UNIVERSAL);
+  }
+
+  // Nothing in the files tells it from the copy of a deleted skill
+  it('goes when all its files are the same as the generated ones', async () => {
+    await createProject();
+    await move();
+
+    await compile();
+
+    for (const copy of COPIES) expect(existsSync(copy), copy).toBe(false);
+  });
+
+  it('stays when it is moved after a compile without it', async () => {
+    await createProject();
+    await rename(SOURCE, 'aside');
+    await compile();
+    await mkdir('.agents/skills', { recursive: true });
+    await rename('aside', UNIVERSAL);
+
+    await expectSettled();
+
+    for (const copy of COPIES) expect(await read(`${copy}/SKILL.md`)).toContain('Text.');
+  });
+});

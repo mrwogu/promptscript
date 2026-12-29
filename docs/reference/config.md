@@ -1406,17 +1406,23 @@ your own skill. If the bundled skill stays on the old text, delete the
 The manifest also records the `origin` of every other `SKILL.md` in the
 universal directory:
 
-| `origin` | Meaning                                 | When its source is removed |
-| -------- | --------------------------------------- | -------------------------- |
-| `inline` | Generated from a skill in a `.prs` file | The copy is removed        |
-| `copy`   | Generated from another file             | The copy is kept           |
-| `file`   | The file is its own source              | -                          |
+| `origin` | Meaning                                 | When its source is removed  |
+| -------- | --------------------------------------- | --------------------------- |
+| `inline` | Generated from a skill in a `.prs` file | The copy is removed         |
+| `copy`   | Generated from another file             | An unedited copy is removed |
+| `file`   | The file is its own source              | -                           |
 
-A copy is not read back while its source exists, so an edit reaches it. When the
-`SKILL.md` it came from is gone, for example because you moved your skill
-directory into the universal directory, and no other source has the skill,
-`prs compile` keeps the copy, warns, and reads it as your own skill from then on.
-Delete its directory if you do not need it. When a `.prs` file or a registry also
+A copy is not read back while its source exists, so an edit reaches it. When you
+delete the `SKILL.md` it came from, or the `@use` which imports that file,
+`prs compile` removes the copy and the ones of the other targets. It removes them only
+when the directory of the copy holds the files which it wrote there, and nobody edited,
+added or deleted one. Other line endings do not count as an edit.
+
+In any other case the directory can be your own skill, for example because you moved it
+there from `.promptscript/skills`. When no other source has the skill, `prs compile`
+keeps the copy, warns, and reads it as your own skill from then on. Delete its directory
+if you do not need it. It does the same with an unedited copy while a `.prs` file still
+names the skill without a `content`. When a `.prs` file or a registry also
 has the skill, `prs compile` reports a conflict instead and keeps the directory.
 `--force` writes the other content to `SKILL.md` and leaves the other files.
 They stay in the universal directory: `prs compile` names their directory once
@@ -1438,9 +1444,9 @@ whose whole folder you move. The kept files stay in the manifest, so
 directories, run `prs compile` and move it back. Do this only with a skill: an edited file
 which you move back to `.codex/agents`, `.gemini/commands` or `.factory/rules` can be
 deleted by the next compile. One case is left: with `markers: none`, a moved skill whose
-files are all the same as the generated ones is deleted. This holds for `gemini` too
-when it wrote the skill as `SKILL.md`. `prs compile` names each file as
-`Removed stale generated file`. So move the skill in one step and commit
+files are all the same as the generated ones is deleted. This holds for the universal
+directory too, and for `gemini` when it wrote the skill as `SKILL.md`. `prs compile`
+names each file as `Removed stale generated file`. So move the skill in one step and commit
 it in its new place before the next compile, or turn markers on and compile once
 before you move it.
 
@@ -1491,9 +1497,9 @@ also lists the files beside it. A file that is not listed stays when you remove
 the skill. `prs compile` names its directory in a warning, so you can delete it.
 A build with its own output directory has its own manifest and copies. While the source exists, it
 does not read a generated copy from the universal directory of the project back.
-When the source is gone, the build reads that copy and warns.
+When the source is gone, the build reads that copy only when it was edited, and warns.
 
-When you turn `universalDir` off and the source of a copy without a marker is
+When you turn `universalDir` off and the source of an edited copy without a marker is
 gone, `prs compile` keeps the copy in the universal directory and warns.
 
 A manifest of an earlier release records no origin, so PromptScript keeps those

@@ -121,6 +121,7 @@ describe('an edited resource of a generated skill', () => {
 describe('a skill source moved over its copy', () => {
   it('stays in the universal directory when that is turned off in the same step', async () => {
     await createProject(['claude', 'codex']);
+    await write(`${SOURCE}/LICENSE`, 'Never copied.\n');
     await compile();
     await moveSource(UNIVERSAL);
     await configure('output:\n', 'universalDir: false\noutput:\n');
@@ -399,6 +400,7 @@ describe('a skill source moved over its copy', () => {
 describe('a kept copy with a resource', () => {
   it('is named once, by its directory', async () => {
     await createProject(['claude', 'codex']);
+    await write(`${SOURCE}/LICENSE`, 'Never copied.\n');
     await compile();
     await moveSource(UNIVERSAL);
     await configure('output:\n', 'universalDir: false\noutput:\n');
@@ -435,6 +437,7 @@ describe('a build with its own output directory', () => {
     await createProject(['claude', 'codex']);
     await compile();
     await rm(SOURCE, { recursive: true });
+    await write(`${UNIVERSAL}/references/r.md`, 'Mine.\n');
     const warn = vi.mocked(console.warn);
     warn.mockClear();
     vi.mocked(console.log).mockClear();

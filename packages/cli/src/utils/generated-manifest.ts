@@ -586,6 +586,8 @@ export interface GeneratedSkillCopies {
   isGeneratedCopy: (path: string, content: string) => boolean;
   /** Copy of another file: a source only when nothing else has the skill */
   isCopyOfSource: (path: string, content: string) => boolean;
+  /** Copy of another file in a folder which nobody changed: it goes with its source */
+  isUneditedCopy: (path: string, content: string) => boolean;
 }
 
 /**
@@ -609,13 +611,61 @@ export async function findGeneratedSkillCopies(
     const key = manifestKey(root, path);
     return isOwnedByManifest(manifest, key, content) ? manifest.files[key] : undefined;
   };
+  const unedited = await findUneditedCopies(manifest, root);
   return {
     isGeneratedCopy: (path, content) => {
       const entry = unchanged(path, content);
       return entry?.origin === 'inline' || (entry !== undefined && isBundledSkill(entry));
     },
     isCopyOfSource: (path, content) => unchanged(path, content)?.origin === 'copy',
+    isUneditedCopy: (path, content) =>
+      unedited.has(manifestKey(root, path)) && unchanged(path, content) !== undefined,
   };
+}
+
+/** Files which the system adds to a folder, so they are no change of the user. */
+const SYSTEM_FILES = new Set(['.DS_Store', 'Thumbs.db']);
+
+/** The SKILL.md of each copy whose folder has only the files which compile wrote, unchanged. */
+async function findUneditedCopies(
+  manifest: GeneratedManifest,
+  outputRoot: string
+): Promise<Set<string>> {
+  const copies = Object.keys(manifest.files).filter(
+    (path) => manifest.files[path]?.origin === 'copy'
+  );
+  const unedited = await Promise.all(
+    copies.map((path) => isUneditedSkill(manifest, folderOf(path), outputRoot))
+  );
+  return new Set(copies.filter((_, index) => unedited[index]));
+}
+
+/**
+ * Whether the folder of a skill is as compile left it. With one more, one less or one changed
+ * file it can be a source which the user moved there. So can one which cannot be read.
+ */
+async function isUneditedSkill(
+  { files }: GeneratedManifest,
+  folder: string,
+  outputRoot: string
+): Promise<boolean> {
+  const listed = Object.entries(files).filter(([path]) => path.startsWith(folder));
+  try {
+    const found = await readdir(resolve(outputRoot, folder), {
+      recursive: true,
+      withFileTypes: true,
+    });
+    const own = found.filter((entry) => !entry.isDirectory() && !SYSTEM_FILES.has(entry.name));
+    if (own.length !== listed.length) return false;
+    const unchanged = await Promise.all(
+      listed.map(async ([path, { sha256 }]) => {
+        return (await hashFileOnDisk(resolve(outputRoot, path), sha256)) === sha256;
+      })
+    );
+    return unchanged.every(Boolean);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -644,16 +694,23 @@ async function findOrphanedCopies(
   return new Set(orphaned.filter((path): path is string => path !== undefined));
 }
 
-/** Orphaned copies on disk that no marker proves to be generated. */
+/**
+ * Orphaned copies on disk that no marker proves to be generated, and which can be a moved
+ * source. An unedited copy goes with its source when the run generates the skill nowhere.
+ */
 async function findUnmarkedOrphans(
   manifest: GeneratedManifest,
   sources: ReadSources,
-  outputRoot: string
+  outputRoot: string,
+  plannedPaths: ReadonlySet<string>
 ): Promise<string[]> {
+  const skillName = (path: string): string => posix.basename(posix.dirname(path));
+  const generated = new Set([...plannedPaths].filter(hasSkillFileName).map(skillName));
+  const unedited = await findUneditedCopies(manifest, outputRoot);
   const orphaned = await Promise.all(
-    [...(await findOrphanedCopies(manifest, sources, outputRoot))].map(async (path) =>
-      (await isUnmarked(resolve(outputRoot, path))) ? path : undefined
-    )
+    [...(await findOrphanedCopies(manifest, sources, outputRoot))]
+      .filter((path) => generated.has(skillName(path)) || !unedited.has(path))
+      .map(async (path) => ((await isUnmarked(resolve(outputRoot, path))) ? path : undefined))
   );
   return orphaned.filter((path): path is string => path !== undefined);
 }
@@ -669,7 +726,7 @@ async function findLeftOrphanFiles(
   plannedPaths: ReadonlySet<string>,
   scope: ManifestScope
 ): Promise<string[]> {
-  const skills = await findUnmarkedOrphans(manifest, sources, outputRoot);
+  const skills = await findUnmarkedOrphans(manifest, sources, outputRoot, plannedPaths);
   const directories = skills.map((path) => `${posix.dirname(path)}/`);
   const left = await Promise.all(
     Object.entries(manifest.files)
@@ -871,7 +928,7 @@ export async function findStaleManifestFiles(
 ): Promise<StaleManifestFiles> {
   const stale: StaleManifestFiles = { unchanged: [], edited: [] };
   if (!manifest) return stale;
-  const own = await ownSkillDirectories(manifest, outputRoot, sources);
+  const own = await ownSkillDirectories(manifest, outputRoot, sources, plannedPaths);
   // `B.yaml` and `b.yaml` can be one file
   const ownFolded = own.map(foldCase);
   const config = scope.project === undefined ? undefined : foldCase(scope.project);
@@ -1007,13 +1064,14 @@ function isSkillFile(path: string, { files }: GeneratedManifest): boolean {
 async function ownSkillDirectories(
   manifest: GeneratedManifest,
   outputRoot: string,
-  sources: SkillSources | undefined
+  sources: SkillSources | undefined,
+  plannedPaths: ReadonlySet<string>
 ): Promise<string[]> {
   const listed = Object.entries(manifest.files)
     .filter(([, entry]) => entry.origin === 'file')
     .map(([path]) => path);
   if (sources) {
-    const orphans = await findUnmarkedOrphans(manifest, sources, outputRoot);
+    const orphans = await findUnmarkedOrphans(manifest, sources, outputRoot, plannedPaths);
     const read = await sourceKeys(sources.read, outputRoot);
     const unknown = await Promise.all(
       Object.entries(manifest.files)

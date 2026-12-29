@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { compile, enterDirectory, read, useCompileHooks, write } from './skill-compile-harness.js';
 
@@ -26,11 +27,23 @@ const occurrences = (text: string): number => text.split('One').length - 1;
 useCompileHooks();
 
 describe('a skill with an appended text', () => {
-  it('does not grow when only its generated copy is left', async () => {
+  it('goes with its source', async () => {
+    await createProject('codex');
+    await write(LOCAL, SOURCE);
+    await compile();
+    await rm('.promptscript/skills', { recursive: true });
+
+    expect([await compile(), await compile()]).toEqual([undefined, undefined]);
+
+    expect(existsSync(UNIVERSAL)).toBe(false);
+  });
+
+  it('does not grow when only its generated copy is left, with a file of the user', async () => {
     await createProject('codex');
     await write(LOCAL, SOURCE);
     const codes = [await compile()];
     await rm('.promptscript/skills', { recursive: true });
+    await write('.agents/skills/alpha/notes.md', 'Mine.\n');
 
     codes.push(await compile(), await compile(), await compile());
 

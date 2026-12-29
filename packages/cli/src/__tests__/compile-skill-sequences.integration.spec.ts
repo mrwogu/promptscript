@@ -140,11 +140,6 @@ describe('a sequence of compiles', () => {
     expect(forced).toBeLessThanOrEqual(action === 'manifest deleted' ? 1 : 0);
     await expectSettled();
 
-    // Without a marker a copy of another file is kept and becomes the source.
-    if (action === 'remove' && mode === 'none' && origin !== 'inline') {
-      expect(await read(`${UNIVERSAL}/SKILL.md`)).toContain('First.');
-      return;
-    }
     if (action === 'remove') {
       for (const directory of [UNIVERSAL, CLAUDE]) {
         expect(existsSync(`${directory}/SKILL.md`), directory).toBe(false);
@@ -185,9 +180,8 @@ describe('files left by a forced overwrite', () => {
 
       await SOURCES[origin].remove();
       await expectSettled();
-      // The inline copy goes with its source, the registry copy is kept.
-      expect(existsSync(`${UNIVERSAL}/SKILL.md`)).toBe(origin === 'registry');
-      expect(await read(`${UNIVERSAL}/references/r.md`)).toBe('Reference.\n');
+      expect(existsSync(`${UNIVERSAL}/SKILL.md`)).toBe(false);
+      expect(existsSync(`${UNIVERSAL}/references/r.md`)).toBe(origin === 'inline');
     }
   );
 });

@@ -2315,6 +2315,11 @@ export interface NativeSkillOptions {
    */
   isCopyOfSource?: (skillMdPath: string, content: string) => boolean;
   /**
+   * Whether nobody changed the files of such a copy since they were generated. It goes with its
+   * source then, so it is read only for a skill which a file declares.
+   */
+  isUneditedCopy?: (skillMdPath: string, content: string) => boolean;
+  /**
    * Called with each SKILL.md that is read as the source of a skill. `takesAppendedText` tells
    * that an `@extend` appended a text which goes after the body of the file.
    */
@@ -2405,11 +2410,11 @@ function isGeneratedSkill(
 /** Whether a discovered SKILL.md is a copy of another source. */
 async function isCopy(
   filePath: string,
-  isCopyOfSource: NativeSkillOptions['isCopyOfSource']
+  test: NativeSkillOptions['isCopyOfSource' | 'isUneditedCopy']
 ): Promise<boolean> {
-  if (!isCopyOfSource) return false;
+  if (!test) return false;
   const content = await readFile(filePath, 'utf-8').catch(() => undefined);
-  return content !== undefined && isCopyOfSource(filePath, content);
+  return content !== undefined && test(filePath, content);
 }
 
 /** Whether a skill has no content, and no file which it was imported from. */
@@ -4144,16 +4149,8 @@ export async function findUndeclaredSkillNames(
 ): Promise<Set<string>> {
   if (options.discoverUndeclared === false || isInSkillsDirectory(sourceFile)) return new Set();
 
-  const universal = options.universalDir
-    ? await resolveUniversalDiscoveryDir(localPath, options, 'skills')
-    : null;
-  const directories = [resolve(localPath, 'skills'), ...(universal ? [universal] : [])];
-  const names: string[] = [];
-  for (const directory of directories) {
-    const found = await discoverSkillDirs(directory, options.isGeneratedCopy);
-    names.push(...found.keys());
-  }
-  return new Set(names);
+  const { found } = await findSkillFolders(localPath, options);
+  return new Set(found.keys());
 }
 
 /** The content of a `@skills` block as one which holds skills, with all that it has. */
@@ -4195,7 +4192,10 @@ function skillLoadError(error: unknown, skillName: string, skillMdPath: string):
 
 /** The SKILL.md files which a project has for its skills. */
 interface SkillFolders {
-  /** The first folder of each skill, in the order in which they are found */
+  /**
+   * The first folder of each skill, in the order in which they are found, without the copies
+   * which go with their source
+   */
   readonly found: Map<string, string>;
   /** The folder of each skill with a source */
   readonly sources: Map<string, string>;
@@ -4249,13 +4249,14 @@ async function findSkillFolders(
   for (const dir of [resolve(localPath, 'skills'), ...(universalDir ? [universalDir] : [])]) {
     for (const [skillName, skillDir] of await discoverSkillDirs(dir, options.isGeneratedCopy)) {
       if (found.has(skillName)) continue;
-      found.set(skillName, skillDir);
       const skillMd = resolve(skillDir, 'SKILL.md');
       if (dir === universalDir && (await isCopy(skillMd, options.isCopyOfSource))) {
         copies.set(skillName, skillMd);
+        if (await isCopy(skillMd, options.isUneditedCopy)) continue;
       } else {
         sources.set(skillName, skillDir);
       }
+      found.set(skillName, skillDir);
     }
   }
   return { found, sources, copies, universalDir };

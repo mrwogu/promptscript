@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
+  findUndeclaredSkillNames,
   resolveNativeSkills,
   resolveNativeCommands,
   parseSkillMd,
@@ -1224,6 +1225,35 @@ Generated skill content.
       const written = createProgram([createSkillsBlock({ mine: { content: 'Written here.' } })]);
       expect(await read(written)).not.toContain('Copy.');
       expect(inline).toEqual(['mine']);
+    });
+
+    it.each([
+      [true, []],
+      [false, ['mine']],
+    ])('should add no undeclared skill from an unedited copy: %s', async (unedited, names) => {
+      const localPath = join(testDir, '.promptscript');
+      const sourceFile = join(localPath, 'project.prs');
+      await mkdir(join(testDir, '.agents', 'skills', 'mine'), { recursive: true });
+      await mkdir(localPath, { recursive: true });
+      await writeFile(
+        join(testDir, '.agents', 'skills', 'mine', 'SKILL.md'),
+        '---\nname: mine\n---\n\nCopy.\n'
+      );
+      const options = {
+        universalDir: '.agents',
+        isCopyOfSource: () => true,
+        isUneditedCopy: () => unedited,
+      };
+      const read = async (ast: ReturnType<typeof createProgram>): Promise<string> =>
+        JSON.stringify(
+          await resolveNativeSkills(ast, registryPath, sourceFile, localPath, options)
+        );
+
+      const found = await findUndeclaredSkillNames(sourceFile, localPath, options);
+
+      expect([...found]).toEqual(names);
+      expect((await read(createProgram([]))).includes('Copy.')).toBe(!unedited);
+      expect(await read(createProgram([createSkillsBlock({ mine: {} })]))).toContain('Copy.');
     });
 
     it('should report each SKILL.md it reads as a source', async () => {
