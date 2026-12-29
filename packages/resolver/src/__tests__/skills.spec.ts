@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
-  findUndeclaredSkillNames,
+  findSkillExtensionTargets,
   resolveNativeSkills,
   resolveNativeCommands,
   parseSkillMd,
@@ -1249,9 +1249,10 @@ Generated skill content.
           await resolveNativeSkills(ast, registryPath, sourceFile, localPath, options)
         );
 
-      const found = await findUndeclaredSkillNames(sourceFile, localPath, options);
+      const targets = await findSkillExtensionTargets(sourceFile, localPath, options);
 
-      expect([...found]).toEqual(names);
+      expect([...(targets?.found.keys() ?? [])]).toEqual(names);
+      expect(targets?.copies.has('mine')).toBe(true);
       expect((await read(createProgram([]))).includes('Copy.')).toBe(!unedited);
       expect(await read(createProgram([createSkillsBlock({ mine: {} })]))).toContain('Copy.');
     });
@@ -1283,8 +1284,9 @@ Generated skill content.
         const result = await resolveNativeSkills(ast, registryPath, sourceFile, localPath, options);
         expect(JSON.stringify(result.blocks)).toContain(text);
       }
-      const found = await findUndeclaredSkillNames(sourceFile, localPath, options);
-      expect([...found]).toEqual(['mine']);
+      const targets = await findSkillExtensionTargets(sourceFile, localPath, options);
+      expect([...(targets?.found.keys() ?? [])]).toEqual(['mine']);
+      expect(targets?.copies.has('mine')).toBe(!unedited);
     });
 
     it('should report each SKILL.md it reads as a source', async () => {

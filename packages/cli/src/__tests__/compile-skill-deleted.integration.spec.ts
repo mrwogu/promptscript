@@ -235,18 +235,50 @@ describe('the copy of a deleted skill without markers', () => {
     expect(await read(`${UNIVERSAL}/references/r.md`)).toBe('Reference.\n');
   });
 
-  it('stays while a .prs file names the skill without a content', async () => {
+  it.each([
+    ['@skills', '@skills { alpha: { description: "Alpha overlay" } }'],
+    ['@extend skills.alpha', '@extend skills.alpha { description: "Alpha overlay" }'],
+    ['@extend skills', '@extend skills { alpha: { description: "Alpha overlay" } }'],
+  ])('stays while %s names the skill without supplying content', async (_name, declaration) => {
     await createProject();
-    await project('@skills { alpha: { description: "Alpha skill" } }\n');
-    await compile();
-    await deleteSource();
+    await write(
+      '.promptscript/skills/beta/SKILL.md',
+      '---\nname: beta\ndescription: Unreferenced skill\n---\n\nUnreferenced.\n'
+    );
+    await project(`${declaration}\n`);
+    await expectSettled();
+    expect(await read(`${CLAUDE}/SKILL.md`)).toContain('Alpha overlay');
+    expect(await read('.agents/skills/beta/SKILL.md')).toContain('Unreferenced.');
+    await rm('.promptscript/skills', { recursive: true });
+    await project(`${declaration.replace('Alpha overlay', 'Retained alpha')}\n`);
     printed();
 
     expect(await compile()).toBeUndefined();
 
     expect(printed()).toContain(KEPT);
+    for (const target of ['.agents', '.claude']) {
+      const skill = await read(`${target}/skills/alpha/SKILL.md`);
+      expect(skill).toContain('Retained alpha');
+      expect(skill).toContain('Text.');
+      expect(await read(`${target}/skills/alpha/references/r.md`)).toContain('Reference.');
+      expect(existsSync(`${target}/skills/beta`)).toBe(false);
+    }
     await expectSettled();
-    for (const copy of COPIES) expect(await read(`${copy}/SKILL.md`)).toContain('Text.');
+  });
+
+  it.each([
+    ['@extend skills.alpha', '@extend skills.alpha { content: "Replacement." }'],
+    ['@extend skills', '@extend skills { alpha: { content: "Replacement." } }'],
+  ])('goes while %s replaces the body of the skill', async (_name, extension) => {
+    await createProject();
+    await project(`${extension}\n`);
+    await expectSettled();
+    expect(await read(`${CLAUDE}/SKILL.md`)).toContain('Replacement.');
+    await deleteSource();
+
+    await expectSettled();
+
+    for (const copy of COPIES) expect(existsSync(copy), copy).toBe(false);
   });
 });
 

@@ -1,6 +1,7 @@
 import { basename } from 'node:path';
 import {
   appendSkillContent,
+  authoredFields,
   FILE_VALUES_KEY,
   isTextContent,
   joinReferenceFiles,
@@ -373,16 +374,16 @@ function asReplaced(skill: Record<string, Value>): Record<string, Value> {
   };
 }
 
-/**
- * The skills whose content the extension writes, for a path below `@skills`. `applyExtend`
- * takes only named objects above the fields of a skill.
- */
-function writtenSkills(path: readonly string[], ext: ExtendBlock): string[] {
+/** The skills whose body the extension writes, for a path below `@skills`. */
+export function writtenSkillBodies(path: readonly string[], ext: ExtendBlock): string[] {
   const [name, property] = path;
-  if (property !== undefined) return property === 'content' ? [name!] : [];
-  const fields = (ext.content as ObjectContent).properties;
+  if (name !== undefined && property !== undefined) return property === 'content' ? [name] : [];
+  if (ext.content.type !== 'ObjectContent') return [];
+  const { properties: fields } = ext.content;
   if (name !== undefined) return Object.hasOwn(fields, 'content') ? [name] : [];
-  return Object.keys(fields).filter((skill) => Object.hasOwn(fields[skill] as object, 'content'));
+  return Object.keys(fields).filter((skill) =>
+    Object.hasOwn(authoredFields(fields[skill]) ?? {}, 'content')
+  );
 }
 
 /** Change each of the skills of a `@skills` content which `names` lists. */
@@ -452,7 +453,7 @@ export function recordContentChanges(
   path: readonly string[],
   ext: ExtendBlock
 ): BlockContent {
-  const names = writtenSkills(path, ext);
+  const names = writtenSkillBodies(path, ext);
   if (path.length !== 2 || ext.content.type !== 'TextContent') {
     return changeSkills(merged, names, asReplaced);
   }

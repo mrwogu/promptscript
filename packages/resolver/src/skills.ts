@@ -4141,19 +4141,15 @@ function isInSkillsDirectory(sourceFile: string): boolean {
   return sourceDir.includes('@skills') || basename(sourceDir) === 'skills';
 }
 
-/**
- * The names of the skills {@link resolveNativeSkills} adds to a file which does not
- * declare them.
- */
-export async function findUndeclaredSkillNames(
+/** The skills an extension can target, including copies that can supply a missing body. */
+export async function findSkillExtensionTargets(
   sourceFile: string,
   localPath: string,
   options: NativeSkillOptions
-): Promise<Set<string>> {
-  if (options.discoverUndeclared === false || isInSkillsDirectory(sourceFile)) return new Set();
+): Promise<SkillExtensionTargets | undefined> {
+  if (options.discoverUndeclared === false || isInSkillsDirectory(sourceFile)) return undefined;
 
-  const { found } = await findSkillFolders(localPath, options);
-  return new Set(found.keys());
+  return findSkillFolders(localPath, options);
 }
 
 /** The content of a `@skills` block as one which holds skills, with all that it has. */
@@ -4206,6 +4202,8 @@ interface SkillFolders {
   readonly copies: Map<string, string>;
   readonly universalDir: string | null;
 }
+
+export type SkillExtensionTargets = Pick<SkillFolders, 'found' | 'copies'>;
 
 /** What {@link resolveNativeSkills} knows about the file while it reads the skills. */
 interface NativeSkillPass {

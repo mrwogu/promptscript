@@ -1425,9 +1425,10 @@ In any other case the directory can be your own skill, for example because you m
 there from `.promptscript/skills`. When no other source has the skill, `prs compile`
 keeps the copy and reads it as your own skill from then on. It warns when the `SKILL.md`
 has the origin `copy` and is unchanged. Delete its directory
-if you do not need it. It does the same with an unedited copy while a `.prs` file still
-names the skill without a `content`. When a `.prs` file or a registry also
-has the skill, `prs compile` reports a conflict instead and keeps the directory.
+if you do not need it. The same applies to an unedited copy while `@skills` or `@extend` in a
+`.prs` file still names the skill and leaves the body to `SKILL.md`.
+When a `.prs` file or a registry also has the skill, `prs compile` reports a conflict instead
+and keeps the directory.
 `--force` writes the other content to `SKILL.md` and leaves the other files.
 They stay in the universal directory: `prs compile` names their directory once
 and no longer lists them, so delete them if you do not need them.

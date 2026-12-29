@@ -84,7 +84,7 @@ import {
 } from './imports.js';
 import { applyExtend } from './extensions.js';
 import {
-  findUndeclaredSkillNames,
+  findSkillExtensionTargets,
   resolveNativeSkills,
   resolveNativeCommands,
   resolveNativeAgents,
@@ -1259,10 +1259,10 @@ export class Resolver {
     localPath: string,
     options: NativeSkillOptions
   ): Promise<SkillDeclarer> {
-    const found = ast.extends.some((extension) => extension.targetPath.includes('skills'))
-      ? await findUndeclaredSkillNames(absPath, localPath, options)
-      : new Set<string>();
-    return createSkillDeclarer(found, absPath, this.logger);
+    const folders = ast.extends.some((extension) => extension.targetPath.includes('skills'))
+      ? await findSkillExtensionTargets(absPath, localPath, options)
+      : undefined;
+    return createSkillDeclarer(folders, absPath, this.logger);
   }
 
   /** The entry file with the files of its references. */
@@ -3005,7 +3005,7 @@ export class Resolver {
           provenanceEvents,
           compositionContext,
           // The skills on the disk of the project are not those of the registry file.
-          declareFound: createSkillDeclarer(new Set(), resolvingFile, this.logger),
+          declareFound: createSkillDeclarer(undefined, resolvingFile, this.logger),
         });
       }
 
