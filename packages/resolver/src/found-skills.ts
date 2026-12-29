@@ -1,5 +1,6 @@
 import { makeBlock, makeObjectContent } from './ast-factory.js';
 import type { Block, ExtendBlock, Logger, Value } from '@promptscript/core';
+import { authoredFields } from '@promptscript/core';
 import { IMPLICIT_SKILL_REFERENCE, writtenSkillBodies } from './extended-content.js';
 import { skillEntriesContent, type SkillExtensionTargets } from './skills.js';
 
@@ -61,12 +62,20 @@ export function createSkillDeclarer(
     const added = names.filter((skill) => available(skill) && !Object.hasOwn(declared, skill));
     placeholder ||= !current && added.length > 0;
 
-    // An implicit metadata declaration still needs the file to supply the body.
-    const unknown = placeholder
-      ? names.filter(
-          (skill) => !available(skill) && (!keepsBody(skill) || !Object.hasOwn(declared, skill))
-        )
-      : [];
+    const hasExplicitDeclaration = (skill: string): boolean => {
+      if (!Object.hasOwn(declared, skill)) return false;
+      // The resolver records a base source on authored maps, including imported declarations.
+      const fields = authoredFields(declared[skill]);
+      return fields === undefined || typeof fields['__baseSource'] === 'string';
+    };
+    const unknown = names.filter((skill) => {
+      if (available(skill)) return false;
+      // An unedited copy still supplies the body after a metadata extension or a block merge.
+      const onlyCopy = folders.copies.has(skill) && !folders.found.has(skill);
+      const writesBody = !keepsBody(skill);
+      if (onlyCopy && writesBody) return !hasExplicitDeclaration(skill);
+      return placeholder && (writesBody || !Object.hasOwn(declared, skill));
+    });
     for (const skill of unknown) {
       const path = name === undefined ? `skills.${skill}` : extension.targetPath;
       logger.warn(

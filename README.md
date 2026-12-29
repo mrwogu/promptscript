@@ -329,6 +329,9 @@ PromptScript validates Agent Skills metadata, resolves dependencies and resource
 native skill path for each selected platform. Agents can reference those skills and receive
 target-native model, reasoning, sandbox, tool, permission, and MCP settings.
 
+With `markers: none`, [skill overlays](docs/guides/skill-overlays.md#skills-found-on-disk) can update
+metadata on an unedited generated copy and keep its original body and resources.
+
 ## Name a Model Once
 
 Each tool spells model names differently. Write an alias like `opus` or a full model id, and

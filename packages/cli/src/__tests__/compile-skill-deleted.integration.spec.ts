@@ -371,6 +371,44 @@ describe('the copy of a deleted skill without markers', () => {
   });
 
   it.each([
+    { extension: '@extend skills.alpha { content: "Replacement." }', declaresBeta: false },
+    {
+      extension:
+        '@extend skills { alpha: { content: "Replacement." } beta: { content: "Updated beta." } }',
+      declaresBeta: true,
+    },
+  ])('ignores a body change after an imported metadata extension: $extension', async (test) => {
+    await createProject();
+    await deleteSource();
+    await write(
+      '.promptscript/alpha-info.prs',
+      '@meta { id: "alpha-info" syntax: "1.0.0" }\n' +
+        '@extend skills.alpha { description: "Retained alpha" }\n'
+    );
+    const beta = test.declaresBeta
+      ? '@skills { beta: { description: "Declared beta" content: "Original beta body." } }\n'
+      : '';
+    await project(`@use ./alpha-info\n${beta}${test.extension}\n`);
+    printed();
+
+    const exitCode = await compile();
+    const report = printed();
+
+    expect(exitCode, report).toBeUndefined();
+    expect(report).toContain('@extend target "skills.alpha" not found');
+    for (const copy of COPIES) {
+      const skill = await read(`${copy}/SKILL.md`);
+      expect(skill).toContain('Retained alpha');
+      expect(skill).toContain('Text.');
+      expect(skill).not.toContain('Replacement.');
+      expect(await read(`${copy}/references/r.md`)).toContain('Reference.');
+    }
+    if (test.declaresBeta) {
+      expect(await read('.claude/skills/beta/SKILL.md')).toContain('Updated beta.');
+    }
+  });
+
+  it.each([
     ['@extend skills.alpha', '@extend skills.alpha { content: "Replacement." }'],
     ['@extend skills', '@extend skills { alpha: { content: "Replacement." } }'],
   ])('goes while %s replaces the body of the skill', async (_name, extension) => {
