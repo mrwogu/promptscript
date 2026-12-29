@@ -4363,6 +4363,26 @@ function waitsForProjectFile(
   return skill['sealed'] === undefined || (!isLibraryStep && nativeSkillFile(skill) === null);
 }
 
+/** The fallback SKILL.md when there is no project file to read at this step. */
+async function fallbackSkillFile(
+  skillName: string,
+  skill: Record<string, Value>,
+  registryCandidate: string,
+  copies: ReadonlyMap<string, string>
+): Promise<string | undefined> {
+  // A skill already read from a SKILL.md (for example by an inherited
+  // project) is read again from that file, so this project's arguments
+  // and shared files apply. The registry does not outrank it.
+  const native = nativeSkillFile(skill);
+  // Nor does it outrank another file which the project imports.
+  const imported = recordedFile(skill);
+  if (!native && imported && imported.path !== registryCandidate) return undefined;
+  const other = native ?? registryCandidate;
+  // The copy is the last source left, unless the file writes the skill itself.
+  const copy = isUnwritten(skill) ? copies.get(skillName) : undefined;
+  return copy && !(await fileExists(other)) ? copy : other;
+}
+
 /** The SKILL.md to read for a skill, which may not exist. */
 async function placeOfSkillFile(
   skillName: string,
@@ -4398,17 +4418,14 @@ async function placeOfSkillFile(
     if (!isReadLater) return place(projectFile, true);
     if (waitsForProjectFile(skill, pass)) return undefined;
   }
-  // A skill already read from a SKILL.md (for example by an inherited
-  // project) is read again from that file, so this project's arguments
-  // and shared files apply. The registry does not outrank it.
-  const native = nativeSkillFile(skill);
-  // Nor does it outrank another file which the project imports.
-  const imported = recordedFile(skill);
-  if (!native && imported && imported.path !== registryCandidate) return undefined;
-  const other = native ?? registryCandidate;
-  // The copy is the last source left, unless the file writes the skill itself.
-  const copy = isUnwritten(skill) ? pass.folders.copies.get(skillName) : undefined;
-  return place(copy && !(await fileExists(other)) ? copy : other, false);
+
+  const fallback = await fallbackSkillFile(
+    skillName,
+    skill,
+    registryCandidate,
+    pass.folders.copies
+  );
+  return fallback === undefined ? undefined : place(fallback, false);
 }
 
 /** A SKILL.md which was read for a skill. */
