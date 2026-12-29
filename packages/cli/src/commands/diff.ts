@@ -161,8 +161,9 @@ async function compareOutput(
   ).content;
 
   const isOwned = (): boolean => isOwnedContent(existingContent);
+  const modeDrift = isExecutableBitDrift(output.mode, outputPath);
   if (isSameOutput(output, existingContent, plannedContent, { ...comparison, isOwned })) {
-    if (isExecutableBitDrift(output.mode, outputPath)) {
+    if (modeDrift) {
       pager.write(chalk.yellow(`~ ${outputPath} (executable bit differs)`));
       pager.write('');
       return !output.modeAdvisory;
@@ -172,6 +173,7 @@ async function compareOutput(
   }
 
   pager.write(chalk.yellow(`~ ${outputPath} (modified)`));
+  if (modeDrift) pager.write(chalk.gray('  (executable bit differs)'));
   pager.write('');
 
   // Line endings are one note, not a change of every line.

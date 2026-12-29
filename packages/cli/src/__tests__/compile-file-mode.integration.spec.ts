@@ -126,6 +126,21 @@ describe.skipIf(process.platform === 'win32')('executable bit of generated files
     expect((await diffCheck()).code).toBeUndefined();
   });
 
+  it.each([false, true])('reports mode drift alongside content changes (%s)', async (listed) => {
+    const script = await createProject(listed);
+    await chmod(script, 0o644);
+    await writeFile(
+      join(process.cwd(), '.promptscript/skills/alpha/scripts/run.sh'),
+      '#!/bin/sh\necho changed\n'
+    );
+
+    const diff = await run(() => diffCommand({ pager: false }));
+    expect(diff.text).toContain('(modified)');
+    expect(diff.text).toContain('executable bit differs');
+    expect(diff.code).toBeUndefined();
+    expect((await diffCheck()).code).toBe(1);
+  });
+
   it('preserves shared resource mode and keeps mode differences advisory', async () => {
     await createProject();
     const shared = join(process.cwd(), '.promptscript/shared');
