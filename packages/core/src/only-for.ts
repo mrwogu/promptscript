@@ -4,6 +4,7 @@ import {
   reconcileBlockBody,
   toLegacyProgram,
 } from './canonical-ast.js';
+import { ResolveError } from './errors/index.js';
 import type {
   Block,
   BlockContent,
@@ -17,6 +18,7 @@ import type {
 } from './types/index.js';
 import { isNodeOfType, isParserNode } from './utils/content-nodes.js';
 import { textField, textList } from './utils/text-field.js';
+import { compareVersions, isValidVersion } from './utils/version.js';
 
 /** The field which limits an entry to some targets. */
 export const ONLY_FOR_FIELD = 'onlyFor';
@@ -28,6 +30,12 @@ const IMPORT_FIELD = '__onlyForFrom';
 const NARROWS_FIELD = '__onlyForNarrows';
 
 const LIST_FIELDS: ReadonlySet<string> = new Set([ONLY_FOR_FIELD, IMPORT_FIELD, NARROWS_FIELD]);
+
+/** The value of an entry which is no object, such as the text of a shortcut, next to its list. */
+const TEXT_FIELD = '__onlyForText';
+
+/** The first syntax version with `onlyFor`. */
+const FIRST_SYNTAX = '1.8.0';
 
 const ONLY_FOR_BLOCKS: ReadonlySet<string> = new Set([
   'guards',
@@ -49,6 +57,16 @@ export interface LimitedEntry {
   targets: string[];
   /** Location of the block */
   location: SourceLocation;
+}
+
+/**
+ * Whether `onlyFor` limits entries in this program. With an older syntax version it is a field
+ * like any other, so such a project does not change.
+ */
+export function hasTargetLists({ meta }: Pick<ProgramInput, 'meta'>): boolean {
+  const syntax = meta?.fields?.['syntax'];
+  if (typeof syntax !== 'string' || !isValidVersion(syntax)) return true;
+  return compareVersions(syntax, FIRST_SYNTAX) >= 0;
 }
 
 /** Whether entries of this block can have an `onlyFor` list. */
@@ -96,6 +114,7 @@ function entriesOf(block: Block): [string, Value][] {
 
 /** The entries of a program which are not for every target. */
 export function limitedEntries(program: ProgramInput): LimitedEntry[] {
+  if (!hasTargetLists(program)) return [];
   const { blocks } = isCanonicalProgram(program) ? toLegacyProgram(program) : program;
   return blocks.flatMap((block) =>
     entriesOf(block).flatMap(([name, entry]) => {
@@ -114,7 +133,7 @@ export function narrowingImport(entry: Value | undefined): string | undefined {
 
 /** Whether a field of an entry belongs to its `onlyFor` list. */
 export function isTargetListField(name: string): boolean {
-  return LIST_FIELDS.has(name);
+  return LIST_FIELDS.has(name) || name === TEXT_FIELD;
 }
 
 /** Whether the target gets the entry. */
@@ -163,30 +182,35 @@ function isEmptyBlock({ content }: Block): boolean {
 /** The name of the list in the frontmatter of a skill, agent or command file. */
 export const ONLY_FOR_FRONTMATTER_KEY = 'only-for';
 
-/** Frontmatter without its `only-for` field, which no target knows. */
-function withoutListLines(frontmatter: string): string {
-  let isInList = false;
-  return frontmatter
-    .split('\n')
-    .filter((line) => {
-      if (/^["']?only-for["']?\s*:/.test(line)) isInList = true;
-      // The items of a list and a comment between them can start in the first column
-      else if (/^[^\s\-\]#]/.test(line)) isInList = false;
-      return !isInList;
-    })
-    .join('\n');
+/** Removes the `only-for` field from the frontmatter of a skill file. */
+export type FrontmatterCleaner = (frontmatter: string) => string;
+
+/** The entry without its list, as a text again when it was one. */
+function plainEntry(entry: Value, keepsList = false): Value {
+  const fields = limitedEntryFields(entry);
+  if (!fields) return entry;
+  const isKept = (name: string): boolean =>
+    !isTargetListField(name) || (keepsList && name === ONLY_FOR_FIELD);
+  const names = Object.keys(fields);
+  const text = fields[TEXT_FIELD];
+  if (text !== undefined && names.every(isTargetListField)) return text;
+  if (names.every(isKept)) return entry;
+  return withFields(
+    entry,
+    Object.fromEntries(Object.entries(fields).filter(([name]) => isKept(name)))
+  );
 }
 
 /** The entry as its target gets it, also without the list in the frontmatter of its file. */
-function plainEntry(entry: Value): Value {
-  const plain = withoutList(entry);
+function entryForTarget(entry: Value, clean: FrontmatterCleaner): Value {
+  const plain = plainEntry(entry);
   const fields = limitedEntryFields(plain);
   const frontmatter = fields?.['__rawFrontmatter'];
   if (typeof frontmatter !== 'string') return plain;
-  return withFields(plain, { ...fields, __rawFrontmatter: withoutListLines(frontmatter) });
+  return withFields(plain, { ...fields, __rawFrontmatter: clean(frontmatter) });
 }
 
-function blockForTarget(block: Block, target: string): Block[] {
+function blockForTarget(block: Block, target: string, clean: FrontmatterCleaner): Block[] {
   const entries = entriesOf(block);
   const isLimited = entries.some(([, entry]) => onlyForTargets(entry) !== undefined);
   if (!isLimited) return [block];
@@ -197,26 +221,44 @@ function blockForTarget(block: Block, target: string): Block[] {
   const kept = entries
     .filter(([name]) => !leftOut.has(name))
     .map(([name, entry]): [string, Value] => {
-      const plain = plainEntry(entry);
+      const plain = entryForTarget(entry, clean);
       return [name, block.name === 'guards' ? withoutLeftOutRequires(plain, leftOut) : plain];
     });
   const result = withEntries(block, kept);
   return isEmptyBlock(result) ? [] : [result];
 }
 
+/** The entries as a program without target lists has them, where `onlyFor` is an own field. */
+function withoutListData(block: Block): Block {
+  const changed = changeEntries(block, (_name, entry) => plainEntry(entry, true));
+  return changed === block ? block : reconciled(changed);
+}
+
 /**
  * The program as one target gets it: without the entries which are not for it, and without the
  * `onlyFor` lists. The input is not changed. A program without a list is returned as it is.
+ *
+ * @param clean - Removes `only-for` from the frontmatter of a skill file. It needs a YAML parser,
+ * which this package does not have. Without it the frontmatter stays as it is.
  */
-export function programForTarget(program: ProgramInput, target: string): ProgramInput {
-  if (limitedEntries(program).length === 0) return program;
+export function programForTarget(
+  program: ProgramInput,
+  target: string,
+  clean: FrontmatterCleaner = (frontmatter) => frontmatter
+): ProgramInput {
+  const isLimited = hasTargetLists(program);
+  if (isLimited && limitedEntries(program).length === 0) return program;
   const legacy = isCanonicalProgram(program)
     ? toLegacyProgram(program, { preserveCanonicalBody: true })
     : program;
-  const result: Program = {
-    ...legacy,
-    blocks: legacy.blocks.flatMap((block) => blockForTarget(block, target)),
-  };
+  const blocks = isLimited
+    ? legacy.blocks.flatMap((block) => blockForTarget(block, target, clean))
+    : legacy.blocks.map(withoutListData);
+  const isSame =
+    blocks.length === legacy.blocks.length &&
+    blocks.every((block, index) => block === legacy.blocks[index]);
+  if (isSame) return program;
+  const result: Program = { ...legacy, blocks };
   return isCanonicalProgram(program) ? normalizeProgram(result) : result;
 }
 
@@ -269,24 +311,58 @@ export function withImportedLists(blocks: readonly Block[], importPath: string):
  * @internal Used by the block merge.
  */
 export function withOneTargetList(strong: Block, weak: Block): [Block, Block] {
-  const strongEntries = new Map(entriesOf(strong));
   const weakEntries = new Map(entriesOf(weak));
-  /** An imported list limits an entry which has none in the other layer. */
-  const narrowing = (entry: Value, other: Value | undefined): Value => {
-    const fields = limitedEntryFields(entry);
-    const isNarrowing =
-      fields?.[IMPORT_FIELD] !== undefined &&
-      limitedEntryFields(other) !== undefined &&
-      onlyForTargets(other) === undefined;
-    return isNarrowing ? withFields(entry, { ...fields, [NARROWS_FIELD]: true }) : entry;
-  };
-  return [
-    changeEntries(strong, (name, entry) => narrowing(entry, weakEntries.get(name))),
-    changeEntries(weak, (name, entry) => {
-      const other = strongEntries.get(name);
-      return onlyForTargets(other) === undefined ? narrowing(entry, other) : withoutList(entry);
-    }),
-  ];
+  const pairs = new Map(
+    entriesOf(strong)
+      .filter(([name]) => weakEntries.has(name))
+      .map(([name, entry]) => [name, withOneList(entry, weakEntries.get(name)!)])
+  );
+  const layer = (block: Block, index: 0 | 1): Block =>
+    changeEntries(block, (name, entry) => (pairs.has(name) ? pairs.get(name)![index] : entry));
+  return [layer(strong, 0), layer(weak, 1)];
+}
+
+/** An imported list limits an entry which has none in the other layer. */
+function narrowing(entry: Value, other: Value): Value {
+  const fields = limitedEntryFields(entry);
+  if (fields?.[IMPORT_FIELD] === undefined || onlyForTargets(other) !== undefined) return entry;
+  return withFields(entry, { ...fields, [NARROWS_FIELD]: true });
+}
+
+function withOneList(strong: Value, weak: Value): [Value, Value] {
+  const isStrongLimited = onlyForTargets(strong) !== undefined;
+  if (!isStrongLimited && onlyForTargets(weak) === undefined) return [strong, weak];
+  const own = narrowing(strong, weak);
+  const below = narrowing(weak, strong);
+  if (isMergedByField(strong) && isMergedByField(weak)) {
+    return [own, isStrongLimited ? withoutList(weak) : below];
+  }
+  // One entry takes the place of the other one, so it needs the list of both layers itself
+  const winner = hasOnlyList(strong) ? weak : strong;
+  const entry = withListOf(winner, isStrongLimited ? own : below);
+  return [entry, entry];
+}
+
+/** Whether a merge joins the fields of the entry. A text or a text with fields is replaced. */
+function isMergedByField(entry: Value): boolean {
+  const fields = limitedEntryFields(entry);
+  return fields !== undefined && !isParserNode(entry) && !Object.hasOwn(fields, TEXT_FIELD);
+}
+
+function hasOnlyList(entry: Value): boolean {
+  if (isParserNode(entry)) return false;
+  const names = Object.keys(limitedEntryFields(entry) ?? {});
+  return names.length > 0 && names.every((name) => LIST_FIELDS.has(name));
+}
+
+/** The entry with the list of another one. */
+function withListOf(entry: Value, owner: Value): Value {
+  const list = Object.entries(limitedEntryFields(owner) ?? {}).filter(([name]) =>
+    LIST_FIELDS.has(name)
+  );
+  const plain = withoutList(entry);
+  const fields = limitedEntryFields(plain) ?? { [TEXT_FIELD]: entry };
+  return withFields(plain, { ...fields, ...Object.fromEntries(list) });
 }
 
 function changeEntries(block: Block, change: (name: string, entry: Value) => Value): Block {
@@ -314,9 +390,16 @@ function entriesWithNewList(path: readonly string[], ext: ExtendBlock): string[]
     .map(([entryName]) => entryName);
 }
 
+/** Whether an `@extend` writes nothing but the list of this entry. */
+function writesOnlyList(path: readonly string[], name: string, { content }: ExtendBlock): boolean {
+  if (path.length > 1) return true;
+  if (!hasEntries(content)) return false;
+  return hasOnlyList(path.length === 1 ? content.properties : (content.properties[name] ?? null));
+}
+
 /**
  * The block without the lists which an `@extend` writes again, so that the new list replaces the
- * old one.
+ * old one. An entry which is a text is one again, until `withKeptTargetLists` gives it its list.
  *
  * @param path - The path of the `@extend` below the block
  * @internal Shared by the resolvers.
@@ -328,8 +411,70 @@ export function withoutReplacedTargetLists(
 ): Block {
   if (!canLimitEntries(block.name)) return block;
   const names = new Set(entriesWithNewList(path, ext));
-  if (names.size === 0) return block;
-  return changeEntries(block, (name, entry) => (names.has(name) ? withoutList(entry) : entry));
+  // Dash entries only go to a list which is there. A skill has own rules for its lists.
+  const hasItems =
+    path.length === 2 &&
+    block.name !== 'skills' &&
+    ext.canonicalBody?.entries.some((entry) => entry.type === 'ListEntry') === true;
+  return changeEntries(block, (name, entry) => {
+    const fields = limitedEntryFields(entry);
+    const text = fields && Object.hasOwn(fields, TEXT_FIELD) ? plainEntry(entry) : entry;
+    if (!names.has(name)) return text;
+    if (!limitedEntryFields(text)) {
+      if (!writesOnlyList(path, name, ext)) return text;
+      return { [TEXT_FIELD]: text, ...(hasItems && { [ONLY_FOR_FIELD]: [] }) };
+    }
+    const open = withoutList(text);
+    return hasItems
+      ? withFields(open, { ...limitedEntryFields(open), [ONLY_FOR_FIELD]: [] })
+      : open;
+  });
+}
+
+/**
+ * The block after an `@extend`, where an entry which the statement replaced keeps its list.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function withKeptTargetLists(before: Block, after: Block): Block {
+  const old = new Map(entriesOf(before));
+  const kept = changeEntries(after, (name, entry) => {
+    const owner = old.get(name);
+    const isLost = onlyForTargets(owner) !== undefined && onlyForTargets(entry) === undefined;
+    return isLost ? withListOf(entry, owner!) : entry;
+  });
+  return kept === after ? after : reconciled(kept);
+}
+
+/**
+ * Refuse a phase whose list is not the one of the skill which it goes into. The skill is one file,
+ * so a target gets all of its phases or none.
+ *
+ * @throws ResolveError when the lists differ
+ * @internal Shared by the resolvers.
+ */
+export function assertPhaseTargets(
+  skill: Readonly<Record<string, Value>>,
+  skillName: string,
+  phases: readonly { name: string; loc: SourceLocation; onlyFor?: readonly string[] }[]
+): void {
+  const own = onlyForTargets(skill as Record<string, Value>);
+  const named = (targets: readonly string[]): string =>
+    targets.map((name) => `"${name}"`).join(', ');
+  for (const { name, loc, onlyFor } of phases) {
+    if (!onlyFor) continue;
+    const isSame =
+      own !== undefined &&
+      own.every((target) => onlyFor.includes(target)) &&
+      onlyFor.every((target) => own.includes(target));
+    if (isSame) continue;
+    throw new ResolveError(
+      `The phase "${name}" is only for ${named(onlyFor)}, but the skill "${skillName}" which uses it ` +
+        `is for ${own ? named(own) : 'every target'}. Give both the same ${ONLY_FOR_FIELD} list, ` +
+        `or remove it from the phase.`,
+      loc
+    );
+  }
 }
 
 /** Where a program writes an `onlyFor` list, in a block or in an `@extend`. */

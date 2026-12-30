@@ -1,3 +1,4 @@
+import { onlyForTargets } from './only-for.js';
 import { equalCopies, type EqualSkillCopies } from './equal-skills.js';
 import type {
   Block,
@@ -129,6 +130,8 @@ export interface SkillPhaseFields {
   requires: string[];
   inputs?: Record<string, Value>;
   outputs?: Record<string, Value>;
+  /** The targets which get the skill. Undefined means every target. */
+  onlyFor?: string[];
   /** The equal definitions which the skill keeps. */
   equalDefinitions?: EqualSkillCopies[];
 }
@@ -153,6 +156,7 @@ export function skillPhaseFields(skill: Readonly<Record<string, Value>>): SkillP
     requires: textList(skill['requires']),
     inputs: authoredFields(skill['inputs']),
     outputs: authoredFields(skill['outputs']),
+    onlyFor: onlyForTargets(skill),
     ...(equalCopies(skill).length > 0 && {
       equalDefinitions: equalCopies(skill),
     }),

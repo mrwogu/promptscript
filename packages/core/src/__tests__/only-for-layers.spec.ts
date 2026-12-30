@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { blockContentToBody } from '../canonical-ast.js';
 import {
   narrowingImport,
   onlyForTargets,
@@ -6,6 +7,7 @@ import {
   targetListLocations,
   withImportedLists,
   withOneTargetList,
+  withKeptTargetLists,
   withoutReplacedTargetLists,
 } from '../only-for.js';
 import { getSyntaxFeatureUsages, SYNTAX_FEATURES } from '../syntax-versions.js';
@@ -76,6 +78,61 @@ describe('onlyFor lists of two layers', () => {
     expect(narrowingImport(entry(again!, 'a'))).toBe('./base');
   });
 
+  const TEXT = '__onlyForText';
+  const LIST = { onlyFor: ['claude'] };
+  const mixed = (properties: Record<string, Value>): Value =>
+    ({
+      type: 'MixedContent',
+      text: { type: 'TextContent', value: 'T', loc },
+      properties,
+      loc,
+    }) as unknown as Value;
+
+  it.each<[string, Value, Value, Value]>([
+    ['a text over an object', 'Own', LIMITED, { [TEXT]: 'Own', ...LIST }],
+    ['a list over a text', LIST, 'Base', { [TEXT]: 'Base', ...LIST }],
+    [
+      'a text over a text with a list',
+      'Own',
+      { [TEXT]: 'Base', ...LIST },
+      { [TEXT]: 'Own', ...LIST },
+    ],
+    ['a list over a text with fields', LIST, mixed({ a: 1 }), mixed({ a: 1, ...LIST })],
+    ['a text with fields over an object', mixed({ a: 1 }), LIMITED, mixed({ a: 1, ...LIST })],
+    [
+      'an object over a text with a list',
+      { content: 'y' },
+      { [TEXT]: 'Base', ...LIST },
+      { content: 'y', ...LIST },
+    ],
+    [
+      'another list over a text with a list',
+      { onlyFor: ['cursor'] },
+      { [TEXT]: 'Base', ...LIST },
+      { [TEXT]: 'Base', onlyFor: ['cursor'] },
+    ],
+  ])('keeps the list and the winning value with %s', (_name, own, base, expected) => {
+    const layers = withOneTargetList(
+      block('shortcuts', { a: own }),
+      block('shortcuts', { a: base })
+    );
+
+    expect(layers.map((layer) => entry(layer, 'a'))).toEqual([expected, expected]);
+  });
+
+  it('names the import whose list limits a text', () => {
+    const [imported] = withImportedLists([block('shortcuts', { a: LIMITED })], './base');
+    const [merged] = withOneTargetList(block('shortcuts', { a: 'Own' }), imported!);
+
+    expect(narrowingImport(entry(merged, 'a'))).toBe('./base');
+  });
+
+  it('changes no text without a list', () => {
+    const [own, base] = [block('shortcuts', { a: 'Own' }), block('shortcuts', { a: OPEN })];
+
+    expect(withOneTargetList(own, base)).toEqual([own, base]);
+  });
+
   it('changes no import without a list', () => {
     const open = block('guards', { a: OPEN, text: 'x' });
 
@@ -101,6 +158,56 @@ describe('onlyFor in an @extend', () => {
     for (const name of ['a', 'b']) {
       expect(entry(result, name)).toEqual(changed.includes(name) ? OPEN : LIMITED);
     }
+  });
+
+  it('leaves an empty list for dash entries, which only go to a list', () => {
+    const items: BlockContent = { type: 'ArrayContent', elements: ['cursor'], loc };
+    const written = {
+      ...extend('guards.a.onlyFor', items),
+      canonicalBody: blockContentToBody(items),
+    };
+    const [guard, shortcut, skill] = [
+      block('guards', { a: LIMITED }),
+      block('shortcuts', { a: 'Build' }),
+      block('skills', { a: LIMITED }),
+    ].map((target) => entry(withoutReplacedTargetLists(target, ['a', 'onlyFor'], written), 'a'));
+
+    expect(guard).toEqual({ content: 'x', onlyFor: [] });
+    expect(shortcut).toEqual({ __onlyForText: 'Build', onlyFor: [] });
+    // A skill has its own rules for lists
+    expect(skill).toEqual(OPEN);
+  });
+
+  it.each<[string, string[], BlockContent, Value]>([
+    ['only its list', ['a'], list, { __onlyForText: 'Build' }],
+    [
+      'only its list in the block',
+      [],
+      objectOf({ a: { onlyFor: ['x'] } }),
+      { __onlyForText: 'Build' },
+    ],
+    ['a list and fields', ['a'], objectOf({ onlyFor: ['x'], content: 'y' }), 'Build'],
+    ['a text', ['a'], text, 'Build'],
+  ])('keeps the text of an entry which gets %s', (_name, path, content, expected) => {
+    for (const before of ['Build', { __onlyForText: 'Build', onlyFor: ['claude'] }]) {
+      const shortcuts = block('shortcuts', { a: before });
+
+      const result = withoutReplacedTargetLists(shortcuts, path, extend('shortcuts', content));
+
+      expect(entry(result, 'a')).toEqual(expected);
+    }
+  });
+
+  it('gives an entry which was replaced its list again', () => {
+    const before = block('guards', { a: LIMITED, b: LIMITED, c: OPEN });
+    const after = block('guards', { a: { content: 'y' }, b: { onlyFor: ['x'] }, c: 'z' });
+
+    const kept = withKeptTargetLists(before, after);
+
+    expect(entry(kept, 'a')).toEqual({ content: 'y', onlyFor: ['claude'] });
+    expect(entry(kept, 'b')).toEqual({ onlyFor: ['x'] });
+    expect(entry(kept, 'c')).toBe('z');
+    expect(withKeptTargetLists(block('guards', { a: OPEN }), after)).toBe(after);
   });
 
   it('leaves other blocks alone', () => {

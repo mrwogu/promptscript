@@ -149,6 +149,13 @@ export function assertEntryTexts(blockName: string, before: BlockContent, after:
 export function assertNotSealed(sealed: Value | undefined, property: string, location: SourceLocation): void;
 
 // @internal
+export function assertPhaseTargets(skill: Readonly<Record<string, Value>>, skillName: string, phases: readonly {
+    name: string;
+    loc: SourceLocation;
+    onlyFor?: readonly string[];
+}[]): void;
+
+// @internal
 export function assertTargetDefinitionConsistency(definitions?: Readonly<Record<KnownTarget, TargetDefinition>>): void;
 
 // @internal
@@ -1535,6 +1542,9 @@ export interface FormattingConfig {
 // @internal
 export function formatVersion(version: SemVer): string;
 
+// @public
+export type FrontmatterCleaner = (frontmatter: string) => string;
+
 // @internal
 export function frontmatterField(field: Record<string, Value>): Record<string, unknown>;
 
@@ -1730,6 +1740,9 @@ export function hasPendingComposition(blocks: readonly Block[]): boolean;
 
 // @internal
 export function hasPhaseParts(parts: readonly TextPart[]): boolean;
+
+// @public
+export function hasTargetLists(input: Pick<ProgramInput, 'meta'>): boolean;
 
 // @public
 export const HOOK_CAPABILITIES: {
@@ -4201,7 +4214,7 @@ export interface Program extends BaseNode {
 }
 
 // @public
-export function programForTarget(program: ProgramInput, target: string): ProgramInput;
+export function programForTarget(program: ProgramInput, target: string, clean?: FrontmatterCleaner): ProgramInput;
 
 // @public
 export type ProgramInput = Program | CanonicalProgram;
@@ -5125,6 +5138,7 @@ export interface SkillPhaseFields {
     equalDefinitions?: EqualSkillCopies[];
     // (undocumented)
     inputs?: Record<string, Value>;
+    onlyFor?: string[];
     // (undocumented)
     outputs?: Record<string, Value>;
     // (undocumented)
@@ -5919,6 +5933,9 @@ export function withImportedLists(blocks: readonly Block[], importPath: string):
 
 // @internal
 export function withInlineUses(ast: Program, input: Pick<AddedPhases, 'inlineUses'>): Program;
+
+// @internal
+export function withKeptTargetLists(before: Block, after: Block): Block;
 
 // @internal
 export function withLayerTrace(skill: Record<string, Value>, trace: readonly SkillLayerEntry[]): Record<string, Value>;
