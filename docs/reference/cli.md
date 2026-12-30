@@ -306,9 +306,10 @@ The reference stays in these cases:
 
 Files that only reference each other are an error. `prs init` uses the same rules.
 
-A `.ruler/` folder is read as a whole project: rules, skills, subagents, MCP servers and the targets
-of `ruler.toml`. What has no equal is named in a warning. See
-[Migrate from Ruler](../guides/migrate-from-ruler.md). With `--files` or `--llm` only the rule files
+A `.ruler/` or `.rulesync/` folder is read as a whole project: rules, skills, subagents, MCP servers
+and the targets of its config, for rulesync also commands, hooks and permissions. What has no equal
+is named in a warning. See [Migrate from Ruler](../guides/migrate-from-ruler.md) and
+[Migrate from rulesync](../guides/migrate-from-rulesync.md). With `--files` or `--llm` only the rule files
 are used.
 
 `@identity` holds the longest identity. Paragraphs that only another identity has go to
@@ -1192,13 +1193,13 @@ prs import <file> [options]
 
 **Options:**
 
-| Option                  | Description                                     | Default         |
-| ----------------------- | ----------------------------------------------- | --------------- |
-| `-f, --format <format>` | Source format (claude, github, cursor, generic) | Auto-detected   |
-| `-o, --output <dir>`    | Output directory                                | `.promptscript` |
-| `--dry-run`             | Preview output without writing files            |                 |
-| `--validate`            | Run roundtrip validation after import           |                 |
-| `--force`               | Overwrite an existing `imported.prs` output     |                 |
+| Option                  | Description                                               | Default         |
+| ----------------------- | --------------------------------------------------------- | --------------- |
+| `-f, --format <format>` | Source format (claude, github, cursor, rulesync, generic) | Auto-detected   |
+| `-o, --output <dir>`    | Output directory                                          | `.promptscript` |
+| `--dry-run`             | Preview output without writing files                      |                 |
+| `--validate`            | Run roundtrip validation after import                     |                 |
+| `--force`               | Overwrite an existing `imported.prs` output               |                 |
 
 **Examples:**
 

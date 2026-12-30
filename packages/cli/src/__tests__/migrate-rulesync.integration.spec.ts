@@ -1,0 +1,869 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { existsSync } from 'node:fs';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { parse as parseYaml } from 'yaml';
+import { compileCommand } from '../commands/compile.js';
+import { migrateCommand } from '../commands/migrate.js';
+import { validateCommand } from '../commands/validate.js';
+import { ConsoleOutput } from '../output/console.js';
+import { createDefaultServices } from '../services.js';
+
+vi.mock('ora', () => ({
+  default: vi.fn().mockReturnValue({
+    start: vi.fn().mockReturnThis(),
+    succeed: vi.fn().mockReturnThis(),
+    fail: vi.fn().mockReturnThis(),
+    warn: vi.fn().mockReturnThis(),
+    stop: vi.fn().mockReturnThis(),
+  }),
+}));
+
+// The real one would replace what the user has copied
+vi.mock('../utils/clipboard.js', () => ({ copyToClipboard: vi.fn().mockReturnValue(true) }));
+
+async function put(path: string, content: string): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, content);
+}
+
+async function read(path: string): Promise<string> {
+  return readFile(path, 'utf-8');
+}
+
+function config(targets: unknown, more: object = {}): Promise<void> {
+  return put('rulesync.jsonc', JSON.stringify({ targets, features: ['*'], ...more }));
+}
+
+describe('migrate a rulesync project', () => {
+  const originalCwd = process.cwd();
+  const originalHome = process.env['HOME'];
+  let projectDir: string;
+  let warnings: string[];
+
+  beforeEach(async () => {
+    process.exitCode = undefined;
+    projectDir = await mkdtemp(join(tmpdir(), 'promptscript-rulesync-'));
+    process.chdir(projectDir);
+    process.env['HOME'] = projectDir;
+    warnings = [];
+    vi.spyOn(ConsoleOutput, 'warn').mockImplementation((text) => {
+      warnings.push(text);
+    });
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    process.exitCode = undefined;
+    process.chdir(originalCwd);
+    if (originalHome === undefined) delete process.env['HOME'];
+    else process.env['HOME'] = originalHome;
+    await rm(projectDir, { recursive: true, force: true });
+  });
+
+  function expectWarning(...parts: string[]): void {
+    const text = warnings.find((warning) => parts.every((part) => warning.includes(part)));
+    expect(text, `no warning with ${parts.join(', ')} in:\n${warnings.join('\n')}`).toBeDefined();
+  }
+
+  async function targets(): Promise<unknown[]> {
+    return (parseYaml(await read('promptscript.yaml')) as { targets: unknown[] }).targets;
+  }
+
+  it('takes every part of a project and compiles it', async () => {
+    await put(
+      'rulesync.jsonc',
+      '{\n  // tools\n  "targets": ["claudecode", "opencode", "codexcli", "codexcli"],\n  "features": ["*"],\n}'
+    );
+    await put('.rulesync/rules/a-details.md', '# Details\n\nDetails for all.\n');
+    await put(
+      '.rulesync/rules/overview.md',
+      '---\nroot: true\ntargets: ["*"]\n---\n\n# Main\n\nMain text.\n'
+    );
+    await put(
+      '.rulesync/rules/ts.md',
+      '---\ndescription: TS\nglobs: ["src/**/*.ts"]\n---\n\nUse strict mode.\n'
+    );
+    await put(
+      '.rulesync/rules/mine.md',
+      '---\nlocalRoot: true\n---\n\nMy own port is 3001.\n\n- one\n'
+    );
+    await put(
+      '.rulesync/commands/git/commit.md',
+      '---\ndescription: Commit\ntargets: ["*"]\nclaudecode:\n  argument-hint: "[text]"\n---\n\nCommit with $ARGUMENTS\n'
+    );
+    await put(
+      '.rulesync/subagents/planner.md',
+      '---\nname: planner\ntargets: ["*"]\ndescription: Plans\nclaudecode:\n  model: opus\n  permissionMode: plan\ncodexcli:\n  model: gpt-5\n---\n\nPlan the work.\n'
+    );
+    await put(
+      '.rulesync/skills/.curated/review/SKILL.md',
+      '---\nname: review\ndescription: Review\ntargets: ["*"]\nclaudecode:\n  allowed-tools:\n    - Read\n---\n\nRead the diff.\n'
+    );
+    await put('.rulesync/skills/.curated/review/notes.md', 'Notes.\n');
+    await put(
+      '.rulesync/mcp.jsonc',
+      JSON.stringify({
+        mcpServers: {
+          files: {
+            type: 'local',
+            command: ['npx', '-y'],
+            args: ['files'],
+            env: { ACCOUNT: 'Bearer abc123' },
+          },
+          docs: {
+            transport: 'streamable-http',
+            url: 'https://example.com/mcp',
+            enabledTools: ['search'],
+            disabledTools: ['delete'],
+          },
+          events: { type: 'sse', url: 'https://example.com/sse', disabled: true },
+        },
+      })
+    );
+    await put(
+      '.rulesync/hooks.jsonc',
+      JSON.stringify({
+        version: 1,
+        hooks: {
+          preToolUse: [
+            { matcher: 'Bash', command: 'echo "$HOME" | cat', timeout: 5 },
+            { type: 'command', command: 'true', enabled: false },
+          ],
+        },
+      })
+    );
+    await put(
+      '.rulesync/permissions.jsonc',
+      JSON.stringify({
+        permission: {
+          bash: { '*': 'ask', 'git *': 'allow', 'rm *': 'deny' },
+          write: { 'src/**': 'allow' },
+          mcp__files__read: { '*': 'allow' },
+        },
+      })
+    );
+
+    await migrateCommand({ static: true });
+
+    expect(process.exitCode).toBeUndefined();
+    expect(await targets()).toEqual([
+      {
+        claude: {
+          settings: {
+            permissions: {
+              ask: ['Bash'],
+              allow: ['Bash(git *)', 'Edit(src/**)', 'mcp__files__read'],
+              deny: ['Bash(rm *)'],
+            },
+          },
+        },
+      },
+      'opencode',
+      'codex',
+    ]);
+    expect(await read('.promptscript/scripts/pre-tool-use-1.sh')).toBe('echo "$HOME" | cat\n');
+    expect((await stat('.promptscript/scripts/pre-tool-use-1.sh')).mode & 0o100).not.toBe(0);
+    expect(await read('.promptscript/project.prs')).not.toContain('abc123');
+    expectWarning('opencode, codex', 'permissions only for Claude Code');
+    expectWarning('without asking', 'Bash(git *), Edit(src/**), mcp__files__read');
+
+    await validateCommand({ strict: true });
+    await compileCommand({});
+
+    expect(process.exitCode).toBeUndefined();
+    const rules = await read('CLAUDE.md');
+    expect(rules.indexOf('Main text.')).toBeGreaterThan(-1);
+    expect(rules.indexOf('Main text.')).toBeLessThan(rules.indexOf('Details for all.'));
+    expect(rules).not.toContain('My own port');
+    expect(existsSync('CLAUDE.local.md')).toBe(false);
+    expect(await read('.promptscript/project.prs')).not.toContain('My own port');
+    expectWarning('localRoot', '.rulesync/rules/mine.md', 'Git ignores');
+    expect(await read('.claude/rules/ts.md')).toContain('src/**/*.ts');
+    expect(await read('.claude/commands/git-commit.md')).toContain('Commit with $ARGUMENTS');
+    expect(await read('.claude/commands/git-commit.md')).toContain('argument-hint');
+    const agent = await read('.claude/agents/planner.md');
+    expect(agent).toContain('model: opus');
+    expect(agent).toContain('permissionMode: plan');
+    expect(await read('.codex/agents/planner.toml')).toContain('model = "gpt-5"');
+    expect(await read('.claude/skills/review/SKILL.md')).toContain('Read the diff.');
+    expect(existsSync('.claude/skills/review/notes.md')).toBe(true);
+    const settings = JSON.parse(await read('.claude/settings.json')) as {
+      permissions: { deny: string[] };
+      hooks: { PreToolUse: { matcher: string; hooks: { timeout: number }[] }[] };
+    };
+    expect(settings.permissions.deny).toEqual(['Bash(rm *)']);
+    expect(settings.hooks.PreToolUse).toHaveLength(1);
+    expect(settings.hooks.PreToolUse[0]).toMatchObject({
+      matcher: 'Bash',
+      hooks: [{ timeout: 5 }],
+    });
+    expect(await read('.opencode/plugins/promptscript.ts')).toContain('^(?:bash)$');
+    const servers = JSON.parse(await read('.mcp.json')) as { mcpServers: Record<string, unknown> };
+    expect(servers.mcpServers).toMatchObject({
+      files: { command: 'npx', args: ['-y', 'files'], env: { ACCOUNT: 'Bearer ${FILES_ACCOUNT}' } },
+      docs: { type: 'http', url: 'https://example.com/mcp' },
+    });
+  });
+
+  it('names what it leaves out', async () => {
+    await config(
+      { claudecode: { '*': true, skills: { x: 1 } }, tabnine: {}, cursor: ['*'], zed: {} },
+      {
+        features: undefined,
+        outputRoots: ['.', 'app'],
+        sources: [{ source: 'a/b' }],
+        global: false,
+      }
+    );
+    await put('.rulesync/rules/a.md', '---\ntargets: [cursor]\n---\n\nRule of a.\n');
+    await put('.rulesync/rules/mine.md', '---\nlocalRoot: true\n---\n\nPersonal text.\n');
+    await symlink('a.md', '.rulesync/rules/link.md');
+    await put('CLAUDE.md', 'Rule of a.\n\nPersonal text.\n');
+    await put(
+      '.rulesync/commands/x.md',
+      '---\ndescription: X\ntargets: [cursor]\nroo:\n  mode: code\nclaudecode:\n  other: 1\n---\nRun.\n'
+    );
+    await put('.rulesync/commands/a/b.md', 'One.\n');
+    await put('.rulesync/commands/a-b.md', 'Two.\n');
+    await put('.rulesync/commands/a+b.md', 'Three.\n');
+    await put('.rulesync/commands/bad.md', '---\nx: [\n---\nFour.\n');
+    await put(
+      '.rulesync/subagents/one.md',
+      '---\nname: one\ntargets: [claudecode]\ntabnine:\n  x: 1\nclaudecode:\n  color: red\n  model: opus\nclaudecode-legacy:\n  model: opus\n---\nText.\n'
+    );
+    await put('.rulesync/subagents/two.md', '---\nname: a/b\ndescription: d\n---\nText.\n');
+    await put('.rulesync/skills/plain/SKILL.md', 'No header.\n');
+    await put('.rulesync/checks/security.md', 'Check.\n');
+    await put('rulesync.local.jsonc', '{}');
+    await put('.gitignore', '# Generated by Rulesync\n**/AGENTS.md\n# End of Rulesync\n');
+    const steps: string[] = [];
+    vi.spyOn(ConsoleOutput, 'info').mockImplementation((text) => {
+      steps.push(text);
+    });
+    await put(
+      '.rulesync/mcp.json',
+      '{"mcpServers":{"w":{"type":"ws","url":"wss://x"},"e":{"command":[]},"k":{"command":"a","envVars":["A"]}},"codexcli":{"mcpServers":{"w":null}}}'
+    );
+    await put(
+      '.rulesync/hooks.json',
+      JSON.stringify({
+        hooks: {
+          sessionEnd: [{ command: 'x' }],
+          constructor: [{ command: 'x' }],
+          setup: [],
+          stop: [
+            { type: 'prompt', prompt: 'p' },
+            { command: '.rulesync/hooks/y.sh', timeout: 9999, failClosed: true },
+          ],
+          notification: 'none',
+        },
+        cursor: { hooks: { stop: [] } },
+      })
+    );
+    await put(
+      '.rulesync/permissions.json',
+      '{"permission":{"*":{"*":"deny"},"bash":{"x":"maybe"}},"codexcli":{"approval_policy":"never"}}'
+    );
+
+    await migrateCommand({ static: true });
+
+    expect(process.exitCode).toBeUndefined();
+    expect(await targets()).toEqual(['claude', { cursor: { version: 'full' } }]);
+    expect(await read('.promptscript/commands/a-b.md')).toBe('Two.\n');
+    expect(await read('.promptscript/commands/bad.md')).toContain('x: [');
+    expect(await read('.promptscript/skills/plain/SKILL.md')).toBe('No header.\n');
+    expect(await read('.promptscript/project.prs')).toContain('timeoutMs: 600000');
+    expectWarning('Symbolic links', '.rulesync/rules/link.md');
+    expectWarning('no target', 'tabnine');
+    expectWarning('turns nothing on for zed');
+    expectWarning('stop-2', '9999 s is not possible', '600 s');
+    expectWarning('a.md: the rule was only for cursor');
+    expectWarning('localRoot', 'mine.md');
+    expectWarning('were not imported', 'personal', 'CLAUDE.md', 'prs import');
+    expectWarning('x.md was only for cursor');
+    expectWarning('x.md', 'roo, claudecode.other');
+    expectWarning('.rulesync/commands/a/b.md', 'has the same name');
+    expectWarning('.rulesync/commands/a+b.md', 'no valid name');
+    expectWarning('bad.md', 'frontmatter is not valid');
+    expectWarning('one.md has no description');
+    expectWarning('one.md', 'tabnine, claudecode.color, claudecode-legacy');
+    expectWarning('two.md', '"a/b" is no valid name');
+    expectWarning('.rulesync/checks/security.md', 'rulesync.local.jsonc');
+    expect(steps.join('\n')).toContain('each one would run twice');
+    expect(steps.join('\n')).toContain('The rulesync block in .gitignore');
+    expectWarning('"w" was left out', 'ws');
+    expectWarning('"e" was left out');
+    expectWarning('"k"', 'envVars');
+    expectWarning('MCP servers which only some tools have', 'codexcli');
+    expectWarning('sessionEnd');
+    expectWarning('event constructor');
+    expectWarning('stop-1', 'only hooks with a command');
+    expectWarning('stop-2', 'failClosed');
+    expectWarning('stop-2', '.rulesync/', 'Move that file');
+    expectWarning('Hooks which only some tools have', 'cursor');
+    expectWarning('Permissions which only some tools have', 'codexcli');
+    expectWarning('permission * "*": "deny"', 'by hand');
+    expectWarning('permission bash "x": "maybe"', 'by hand');
+    expectWarning('outputRoots, sources, the options of features');
+    expect(warnings.join('\n')).not.toContain('event setup');
+  });
+
+  it('imports no output of rulesync which can have a personal rule', async () => {
+    await config(['codexcli']);
+    await put('.rulesync/rules/mine.md', '---\nlocalRoot: true\n---\n\nMy own port is 3001.\n');
+    await put('AGENTS.md', 'My own port is 3001.\n');
+    await put('.rulesync/commands/c.md', '---\ndescription: C\n---\nText.\n');
+
+    await migrateCommand({ static: true });
+
+    expect(await read('.promptscript/project.prs')).not.toContain('3001');
+    expectWarning('were not imported', 'personal rules', 'AGENTS.md');
+  });
+
+  it('tells the output of rulesync from own text', async () => {
+    await config(['claudecode', 'codexcli', 'cursor']);
+    await put('.rulesync/rules/a.md', '---\nroot: true\n---\n\n# Main\n\nRule of a.\n');
+    await put('.rulesync/rules/b.md', '---\nglobs: ["src/**"]\n---\n\nRule of b.\n');
+    await put(
+      'AGENTS.md',
+      'Please also reference the following rules as needed. The list below is provided in TOON ' +
+        'format, and `@` stands for the project root directory.\n\n' +
+        'rules[1]:\n  - path: @.codex/memories/b.md\n    applyTo[1]: src/**\n\n# Main\n\nRule of a.\n'
+    );
+    await put('.cursor/rules/b.mdc', '---\nglobs: src/**\n---\nRule of b.\n');
+    await put('CLAUDE.md', '# Main\n\nRule of a.\n\n# Team\n\nAnswer in English.\n');
+
+    await migrateCommand({ static: true });
+
+    const names = await readdir('.promptscript');
+    const texts = await Promise.all(
+      names.filter((name) => name.endsWith('.prs')).map((name) => read(`.promptscript/${name}`))
+    );
+    expect(texts.join('\n')).toContain('Answer in English.');
+    expect(texts.join('\n').match(/Rule of b\./g)).toHaveLength(1);
+    expect(texts.join('\n')).not.toContain('Please also reference');
+    expectWarning('were imported', 'not in the sources of rulesync: CLAUDE.md.');
+  });
+
+  it('names permissions which no target of the project takes', async () => {
+    await config(['cursor']);
+    await put('.rulesync/rules/a.md', 'Rule of a.\n');
+    await put('.rulesync/permissions.jsonc', '{"permission":{"bash":{"rm *":"deny"}}}');
+
+    await migrateCommand({ static: true });
+
+    expect(await targets()).toEqual(['cursor']);
+    expectWarning('permissions only for Claude Code', 'cursor');
+    expectWarning('nothing enforces them', 'Bash(rm *)');
+  });
+
+  const PERMISSIONS = JSON.stringify({
+    permission: {
+      bash: { '*': 'allow', 'rm *': 'deny' },
+      read: { '.env': 'deny' },
+      webfetch: 'ask',
+    },
+  });
+  const CONFIG = 'id: own\nsyntax: "1.6.0"\ntargets:\n';
+
+  it.each([
+    ['with rules', true],
+    ['without anything else', false],
+  ])('gives the lines with the permissions for an existing config, %s', async (_name, hasRules) => {
+    const yaml = `${CONFIG}  - claude\n  - codex\n`;
+    await put('promptscript.yaml', yaml);
+    await config(['claudecode', 'codexcli']);
+    if (hasRules) await put('.rulesync/rules/a.md', '# A\n\nRule of a.\n');
+    await put('.rulesync/permissions.json', PERMISSIONS);
+
+    await migrateCommand({ static: true });
+
+    expect(await read('promptscript.yaml')).toBe(yaml);
+    expectWarning('permissions only for Claude Code', 'codex');
+    const text = warnings.find((warning) => warning.includes('nothing enforces them'))!;
+    const lines = text.slice(text.indexOf('\n') + 1);
+    expect(parseYaml(lines)).toEqual([
+      {
+        claude: {
+          settings: {
+            permissions: {
+              allow: ['Bash'],
+              ask: ['WebFetch'],
+              deny: ['Bash(rm *)', 'Read(.env)'],
+            },
+          },
+        },
+      },
+    ]);
+
+    // The lines can be used as they are
+    await put('promptscript.yaml', `${CONFIG}${lines}\n  - codex\n`);
+    warnings = [];
+    await migrateCommand({ static: true });
+    expect(warnings.join('\n')).not.toContain('nothing enforces them');
+  });
+
+  it('names only the permissions which the config does not have', async () => {
+    await config(['claudecode']);
+    await put(
+      'promptscript.yaml',
+      `${CONFIG}  - claude:\n      settings:\n        permissions:\n          deny: ["Read(.env)"]\n`
+    );
+    await put('.rulesync/permissions.json', PERMISSIONS);
+
+    await migrateCommand({ static: true });
+
+    expectWarning('nothing enforces them', 'Bash(rm *)');
+    expect(warnings.join('\n')).not.toContain('Read(.env)');
+  });
+
+  it('names the permissions when --targets leaves Claude Code out', async () => {
+    await config(['claudecode']);
+    await put('.rulesync/permissions.json', PERMISSIONS);
+
+    await migrateCommand({ static: true, targets: ['codex'] });
+
+    expect(await targets()).toEqual(['codex']);
+    expectWarning('nothing enforces them', 'Bash(rm *)');
+  });
+
+  it('asks for targets when the config names none', async () => {
+    await config(['*']);
+    await put('.rulesync/rules/a.md', 'Rule of a.\n');
+    await put('.rulesync/mcp.jsonc', '{ broken');
+    await put('.rulesync/permissions.jsonc', '{"permission":{"bash":{"rm *":"deny"}}}');
+
+    await migrateCommand({ static: true, targets: ['claude'] });
+
+    expect(await targets()).toEqual([
+      { claude: { settings: { permissions: { deny: ['Bash(rm *)'] } } } },
+    ]);
+    expectWarning('names no single tools', '--targets');
+    expectWarning('.rulesync/mcp.jsonc is no valid JSON');
+  });
+
+  it('reads nothing of rulesync when there is a Ruler project', async () => {
+    await put('.ruler/a.md', 'Rule of Ruler.\n');
+    await put('.rulesync/rules/a.md', 'Rule of rulesync.\n');
+    await put('.rulesync/mcp.json', '{}');
+    const services = createDefaultServices();
+    const readFile = vi.spyOn(services.fs, 'readFile');
+    const readdir = vi.spyOn(services.fs, 'readdir');
+
+    await migrateCommand({ static: true, targets: ['claude'] }, services);
+
+    expect(await read('.promptscript/project.prs')).toContain('Rule of Ruler.');
+    expectWarning('.rulesync folder was not read');
+    const paths = [...readFile.mock.calls, ...readdir.mock.calls].map(([path]) => String(path));
+    expect(paths.some((path) => path.includes('.ruler'))).toBe(true);
+    expect(paths.filter((path) => path.includes('.rulesync'))).toEqual([]);
+  });
+
+  const AGENT = '---\nname: x\ndescription: X\n---\nText.\n';
+  const SKILL = '---\nname: s\ndescription: S\n---\n\nText.\n';
+
+  async function putEveryPart(): Promise<void> {
+    await put('.rulesync/rules/a.md', 'Rule of a.\n');
+    await put('.rulesync/skills/s/SKILL.md', SKILL);
+    await put('.rulesync/commands/c.md', '---\ndescription: C\n---\nText.\n');
+    await put('.rulesync/subagents/x.md', AGENT);
+    await put('.rulesync/mcp.json', '{"mcpServers":{"m":{"command":"m"}}}');
+    await put('.rulesync/hooks.json', '{"hooks":{"stop":[{"command":"true"}]}}');
+    await put('.rulesync/permissions.json', '{"permission":{"bash":{"rm *":"deny"}}}');
+  }
+
+  it.each([
+    ['only rules', { targets: ['claudecode'], features: ['rules'] }],
+    ['no features, which are only rules', { targets: ['claudecode'] }],
+    ['a switch', { targets: { claudecode: { rules: true, hooks: false, skills: 'no' } } }],
+  ])('takes no part which is off: %s', async (_name, json) => {
+    await putEveryPart();
+    await put('rulesync.jsonc', JSON.stringify(json));
+
+    await migrateCommand({ static: true });
+
+    expect(await targets()).toEqual(['claude']);
+    const project = await read('.promptscript/project.prs');
+    expect(project).toContain('Rule of a.');
+    expect(project).not.toMatch(/@hooks|@mcpServers/);
+    for (const folder of ['skills/s', 'commands', 'agents', 'scripts']) {
+      expect(existsSync(`.promptscript/${folder}`)).toBe(false);
+    }
+    expectWarning('not on', 'skills, subagents, commands, mcp, hooks, permissions');
+  });
+
+  it('keeps a part off for the tool which does not have it', async () => {
+    await putEveryPart();
+    await put('rulesync.jsonc', '{"targets":{"claudecode":["*"],"cursor":["skills"]}}');
+
+    await migrateCommand({ static: true });
+
+    expect(await targets()).toEqual([
+      { claude: { settings: { permissions: { deny: ['Bash(rm *)'] } } } },
+      { cursor: { includeAgents: false, version: 'full' } },
+    ]);
+    const project = await read('.promptscript/project.prs');
+    expect(project).toMatch(/"m": \{[^}]*enabled: false/);
+    expect(project).toContain('cursor: { enabled: false }');
+    expectWarning('MCP servers are off', 'cursor', ': m.');
+    expectWarning('no rules for cursor');
+
+    await validateCommand({ strict: true });
+    await compileCommand({});
+
+    expect(process.exitCode).toBeUndefined();
+    expect(existsSync('.claude/agents/x.md')).toBe(true);
+    expect(existsSync('.cursor/agents/x.md')).toBe(false);
+    expect(await read('.cursor/mcp.json')).not.toContain('"m"');
+    expect(await read('.claude/settings.json')).toContain('Stop');
+    const hooks = existsSync('.cursor/hooks.json') ? await read('.cursor/hooks.json') : '';
+    expect(hooks).not.toContain('stop-1');
+  });
+
+  it('takes no command when a tool with commands has them off', async () => {
+    await putEveryPart();
+    await put('rulesync.jsonc', '{"targets":{"claudecode":["*"],"opencode":["rules"]}}');
+
+    await migrateCommand({ static: true });
+
+    expect(existsSync('.promptscript/commands')).toBe(false);
+    expectWarning('The commands were not taken', 'opencode');
+  });
+
+  it('takes no permissions which rulesync does not write for Claude Code', async () => {
+    await putEveryPart();
+    await put('rulesync.jsonc', '{"targets":{"claudecode":["rules"],"codexcli":["*"]}}');
+
+    await migrateCommand({ static: true });
+
+    expect(JSON.stringify(await targets())).not.toContain('permissions');
+    expectWarning('permissions.json was not taken', 'claudecode');
+  });
+
+  it('leaves out skills and agents which an existing config would give to a tool', async () => {
+    await putEveryPart();
+    await put('rulesync.jsonc', '{"targets":{"claudecode":["*"],"cursor":["rules"]}}');
+    const yaml = 'id: own\nsyntax: "1.6.0"\ntargets:\n  - claude\n  - cursor:\n';
+    await put('promptscript.yaml', `${yaml}      version: full\n      includeSkills: false\n`);
+
+    await migrateCommand({ static: true });
+
+    expect(existsSync('.promptscript/skills/s/SKILL.md')).toBe(true);
+    expect(existsSync('.promptscript/agents/x.md')).toBe(false);
+    expectWarning('The agents were left out', 'cursor', 'includeAgents: false');
+  });
+
+  it('writes hooks and servers for Cursor also with scoped rules', async () => {
+    await config(['cursor']);
+    await put('.rulesync/rules/a.md', '---\nglobs: ["src/**"]\n---\n\nRule of a.\n');
+    await put('.rulesync/hooks.json', '{"hooks":{"stop":[{"command":"true"}]}}');
+    await put('.rulesync/mcp.json', '{"mcpServers":{"m":{"command":"m"}}}');
+
+    await migrateCommand({ static: true });
+    await compileCommand({});
+
+    expect(await targets()).toEqual([{ cursor: { version: 'full' } }]);
+    expect(await read('.cursor/hooks.json')).toContain('stop-1.sh');
+    expect(await read('.cursor/mcp.json')).toContain('"m"');
+    expectWarning('no timeout: stop-1', 'Cursor');
+  });
+
+  it('raises the syntax of an entry which gets hooks', async () => {
+    await config(['claudecode']);
+    await put('promptscript.yaml', 'id: own\nsyntax: "1.3.0"\ntargets:\n  - claude\n');
+    await put('.promptscript/project.prs', '@meta {\n  id: "own"\n  syntax: "1.3.0"\n}\n');
+    await put('.rulesync/hooks.json', '{"hooks":{"stop":[{"command":"true"}]}}');
+
+    await migrateCommand({ static: true });
+    await validateCommand({ strict: true });
+
+    expect(process.exitCode).toBeUndefined();
+    expect(await read('.promptscript/project.prs')).toContain('syntax: "1.4.0"');
+  });
+
+  it('leaves out a hook and its script when the project has one with the name', async () => {
+    await config(['claudecode']);
+    const own =
+      '@meta {\n  id: "own"\n  syntax: "1.4.0"\n}\n\n' +
+      '@hooks {\n  stop-1: {\n    event: "stop"\n    command: ["own"]\n  }\n}\n';
+    await put('promptscript.yaml', 'id: own\nsyntax: "1.4.0"\ntargets:\n  - claude\n');
+    await put('.promptscript/project.prs', own);
+    await put('.rulesync/hooks.json', '{"hooks":{"stop":[{"command":"true"},{"command":"date"}]}}');
+
+    await migrateCommand({ static: true });
+
+    expectWarning('already has one with the same name', 'Hook stop-1');
+    expect(existsSync('.promptscript/scripts/stop-1.sh')).toBe(false);
+    expect(existsSync('.promptscript/scripts/stop-2.sh')).toBe(true);
+  });
+
+  it('gives each tool its own matcher and timeout', async () => {
+    await config(['claudecode', 'opencode', 'factorydroid', 'codexcli']);
+    const hook = (matcher: string): object => ({ matcher, command: 'true' });
+    await put(
+      '.rulesync/hooks.json',
+      JSON.stringify({
+        hooks: {
+          preToolUse: [
+            hook('Write, Edit'),
+            hook('^Bash$|mcp__my_srv__.*'),
+            hook('*'),
+            { ...hook('MultiEdit'), timeout: 7 },
+          ],
+          beforeSubmitPrompt: [{ command: 'true' }],
+        },
+      })
+    );
+
+    await migrateCommand({ static: true });
+    await compileCommand({});
+
+    expect(process.exitCode).toBeUndefined();
+    const claude = JSON.parse(await read('.claude/settings.json')) as {
+      hooks: Record<string, { matcher: string; hooks: { timeout: number }[] }[]>;
+    };
+    const timeouts = claude.hooks['PreToolUse']!.map((entry) => entry.hooks[0]!.timeout);
+    expect(timeouts).toEqual([600, 600, 600, 7]);
+    expect(claude.hooks['PreToolUse']![0]!.matcher).toBe('Write|Edit');
+    expect(claude.hooks['UserPromptSubmit']![0]!.hooks[0]!.timeout).toBe(30);
+    const project = await read('.promptscript/project.prs');
+    expect(project).toContain('opencode: { matcher: "^(?:write|edit)$", timeoutMs: 600000 }');
+    expect(project).toContain('opencode: { matcher: "^bash$|mcp__my_srv__.*", timeoutMs: 600000 }');
+    expect(project).toContain('factory: { matcher: "^Execute$|my_srv___.*" }');
+    expect(project).not.toContain('matcher: "*"');
+    expect(await read('.opencode/plugins/promptscript.ts')).toContain('^(?:write|edit)$');
+    expectWarning('pre-tool-use-4', 'OpenCode', 'MultiEdit');
+    expect(warnings.join('\n')).not.toContain('These hooks have no timeout');
+  });
+
+  it('runs a terminal hook only where rulesync does', async () => {
+    await config(['claudecode', 'cursor', 'opencode']);
+    await put(
+      '.rulesync/hooks.json',
+      '{"hooks":{"beforeShellExecution":[{"command":"true"},{"command":"x","matcher":"rm"}]}}'
+    );
+
+    await migrateCommand({ static: true });
+    await compileCommand({});
+
+    expect(process.exitCode).toBeUndefined();
+    const project = await read('.promptscript/project.prs');
+    expect(project).toContain('claude: { enabled: false }');
+    expect(await read('.opencode/plugins/promptscript.ts')).toContain('^bash$');
+    expect(await read('.cursor/hooks.json')).toContain('pre-terminal-command-1.sh');
+    expectWarning('pre-terminal-command-2 was not taken', 'matcher');
+    expect(await read('.claude/settings.json')).not.toContain('pre-terminal-command-1');
+  });
+
+  it('takes no terminal hook when no tool has the event', async () => {
+    await config(['claudecode']);
+    await put('.rulesync/rules/a.md', 'Rule of a.\n');
+    await put('.rulesync/hooks.json', '{"hooks":{"beforeShellExecution":[{"command":"true"}]}}');
+
+    await migrateCommand({ static: true });
+
+    expectWarning('pre-terminal-command-1 was not taken', 'none of your tools');
+    expect(existsSync('.promptscript/scripts')).toBe(false);
+  });
+
+  it('writes no field which a compile refuses', async () => {
+    await config(['claudecode']);
+    await put(
+      '.rulesync/skills/s/SKILL.md',
+      '---\nname: s\ndescription: S\ncompatibility:\n  os: linux\nmetadata:\n  version: 1.5\n  on: true\n  deep:\n    a: 1\nuser-invocable: "x"\n---\n\nText.\n'
+    );
+    await put(
+      '.rulesync/skills/t/SKILL.md',
+      `${SKILL.replace('name: s', 'name: t\ncompatibility: [linux]\nmetadata: x')}`
+    );
+    await put(
+      '.rulesync/subagents/x.md',
+      '---\nname: x\ndescription: X\nclaudecode:\n  tools:\n    a: true\n  maxTurns: many\n  background: true\ncopilotcli:\n  model: [gpt-5.5, claude-opus-5.5]\n---\nText.\n'
+    );
+    await put('.rulesync/commands/c.md', '---\ndescription: C\nmodel: [{ a: 1 }]\n---\nText.\n');
+
+    await migrateCommand({ static: true });
+    await compileCommand({});
+
+    expect(process.exitCode).toBeUndefined();
+    expect(parseYaml((await read('.promptscript/skills/s/SKILL.md')).split('---')[1]!)).toEqual({
+      name: 's',
+      description: 'S',
+      metadata: { version: '1.5', on: 'true' },
+    });
+    expect(await read('.promptscript/skills/t/SKILL.md')).toContain('compatibility:\n  - linux');
+    const agent = await read('.promptscript/agents/x.md');
+    expect(agent).toContain('model: gpt-5.5');
+    expect(agent).toContain('background: true');
+    expectWarning('skills/s/SKILL.md', 'compatibility', 'user-invocable');
+    expectWarning('skills/s/SKILL.md: metadata', 'deep');
+    expectWarning('skills/t/SKILL.md', 'not taken: metadata');
+    expectWarning('subagents/x.md', 'claudecode.tools, claudecode.maxTurns');
+    expectWarning('copilotcli.model', 'only the first model, gpt-5.5');
+    expectWarning('commands/c.md', 'model');
+  });
+
+  it('gives an agent to no target which would drop its limits', async () => {
+    await config(['claudecode', 'opencode', 'codexcli', 'cursor']);
+    const agent = (name: string, section: string): Promise<void> =>
+      put(
+        `.rulesync/subagents/${name}.md`,
+        `---\nname: ${name}\ndescription: X\n${section}\n---\nText.\n`
+      );
+    await agent('tools', 'opencode:\n  tools:\n    write: false');
+    await agent(
+      'free',
+      'opencode:\n  tools:\n    write: true\ncodexcli:\n  sandbox_mode: danger-full-access'
+    );
+    await agent('second', 'opencode:\n  model: a/b\nopencodev1:\n  tools:\n    bash: false');
+    await agent('sandbox', 'codexcli:\n  sandbox_mode: read-only');
+    await agent('readonly', 'cursor:\n  readonly: true');
+
+    await migrateCommand({ static: true });
+    await compileCommand({});
+
+    expect(process.exitCode).toBeUndefined();
+    expect(await targets()).toEqual([
+      'claude',
+      { opencode: { excludeAgents: ['second', 'tools'] } },
+      { codex: { excludeAgents: ['sandbox'] } },
+      { cursor: { version: 'full', excludeAgents: ['readonly'] } },
+    ]);
+    expect(existsSync('.opencode/agents/free.md')).toBe(true);
+    expect(existsSync('.opencode/agents/tools.md')).toBe(false);
+    expect(existsSync('.claude/agents/tools.md')).toBe(true);
+    expectWarning('opencode does not get these agents: second, tools');
+  });
+
+  it.each([
+    [['claudecode', 'codexcli'], 'codex', false],
+    [['claudecode', 'grokbuild'], 'grok', true],
+    [['grokbuild'], 'grok', false],
+  ])(
+    'writes the skills of a Claude Code agent for no other tool: %j',
+    async (tools, name, isKept) => {
+      await config(tools);
+      await put(
+        '.rulesync/subagents/x.md',
+        '---\nname: x\ndescription: X\nclaudecode:\n  skills: [review]\ncodexcli:\n  model: gpt-5\n---\nText.\n'
+      );
+
+      await migrateCommand({ static: true });
+      await compileCommand({});
+
+      expect(process.exitCode).toBeUndefined();
+      expect((await read('.promptscript/agents/x.md')).includes('review')).toBe(isKept);
+      if (!isKept) expectWarning('claudecode.skills', name);
+      if (name === 'codex') expect(await read('.codex/agents/x.toml')).not.toContain('[skills]');
+    }
+  );
+
+  it('prints and copies no secret', async () => {
+    await config(['claudecode']);
+    await put('.rulesync/rules/a.md', '# A\n\nRule of a.\n');
+    await put('.rulesync/permissions.json', '{"permission": s3cret1}');
+    await put(
+      '.rulesync/mcp.json',
+      JSON.stringify({
+        mcpServers: { x: { command: 'x', args: ['--token', 's3cret2', '--page', '2'] } },
+      })
+    );
+    await put(
+      '.rulesync/hooks.json',
+      JSON.stringify(
+        {
+          hooks: {
+            stop: [
+              { command: 'curl -H "Authorization: Bearer s3cret3" https://example.com' },
+              { command: 'curl -H "Authorization: Bearer $TOKEN" https://example.com' },
+              { command: 'curl https://hooks.slack.com/services/T0/B0/s3cret5' },
+              { command: 'export GITHUB_TOKEN=$(gh auth token); ./guard.sh' },
+              { command: 'session_id=$(echo "$INPUT" | jq -r .session_id)' },
+              { command: "API_KEY='$!s3cret6' ./run.sh" },
+              { command: "API_KEY='$(s3cret7' ./run.sh" },
+            ],
+          },
+        },
+        null,
+        2
+      )
+    );
+    await put('.rulesync/skills/review/SKILL.md', '---\nname: review\n---\n\nReview it.\n');
+    await put('.rulesync/skills/review/.env', 'KEY=s3cret4');
+
+    await migrateCommand({ static: true });
+
+    const project = await read('.promptscript/project.prs');
+    expect(project + warnings.join('\n')).not.toContain('s3cret');
+    expect(project).not.toContain('@mcpServers');
+    expectWarning('"x" was left out', 'its command in .rulesync/mcp.json');
+    expectWarning('.rulesync/permissions.json is no valid JSON');
+    expectWarning('The hook stop-1 was not taken', '.rulesync/hooks.json', 'literal secret');
+    expectWarning('The hook stop-3 was not taken', '.rulesync/hooks.json:11', 'webhook');
+    expect(await read('.promptscript/scripts/stop-4.sh')).toContain('$(gh auth token)');
+    expect(existsSync('.promptscript/scripts/stop-5.sh')).toBe(true);
+    for (const name of ['stop-6', 'stop-7']) {
+      expectWarning(`The hook ${name} was not taken`, 'literal secret');
+      expect(existsSync(`.promptscript/scripts/${name}.sh`)).toBe(false);
+    }
+    expect(existsSync('.promptscript/scripts/stop-1.sh')).toBe(false);
+    expect(await read('.promptscript/scripts/stop-2.sh')).toContain('Bearer $TOKEN');
+    expect(existsSync('.promptscript/skills/review/.env')).toBe(false);
+  });
+
+  it('takes no permission with a secret and prints no part of it', async () => {
+    const curl = 'curl -H "Authorization: Bearer s3cret" *';
+    const bash = { [curl]: 'allow', 'gh --token *': 'deny', 'rm *': 'deny' };
+    await config(['claudecode']);
+    await put('.rulesync/rules/a.md', 'Rule of a.\n');
+    await put('.rulesync/permissions.json', JSON.stringify({ permission: { bash } }));
+
+    await migrateCommand({ static: true, targets: ['claude'] });
+
+    const yaml = await read('promptscript.yaml');
+    expect(parseYaml(yaml)).toMatchObject({
+      targets: [
+        { claude: { settings: { permissions: { deny: ['Bash(gh --token *)', 'Bash(rm *)'] } } } },
+      ],
+    });
+    expect(yaml + warnings.join('\n')).not.toContain('s3cret');
+    expectWarning('A permission of bash was not taken', 'literal secret');
+  });
+
+  it('follows no link to the config or to the folder', async () => {
+    await put('outside.jsonc', '{"targets": ["cursor"]}');
+    await put('.rulesync/rules/a.md', '# A\n\nRule of a.\n');
+    await symlink('outside.jsonc', 'rulesync.jsonc');
+
+    await migrateCommand({ static: true, targets: ['claude'] });
+
+    expectWarning('rulesync.jsonc is a symbolic link');
+    expect(await targets()).toEqual(['claude']);
+
+    await rename('.rulesync', 'elsewhere');
+    await symlink('elsewhere', '.rulesync');
+    warnings = [];
+    await migrateCommand({ static: true });
+    expectWarning('.rulesync is a symbolic link and was not followed');
+  });
+
+  it('ignores a .rulesync which is no folder', async () => {
+    await put('.rulesync', 'text');
+
+    await migrateCommand({ static: true });
+
+    expect(existsSync('promptscript.yaml')).toBe(false);
+  });
+});

@@ -1,0 +1,134 @@
+import { basename, dirname, resolve } from 'node:path';
+import { collectSkillResources, parseSkillMd } from '@promptscript/resolver';
+import type { CliServices } from '../services.js';
+import type { PlannedFile } from '../utils/write-plan.js';
+import { copyOf, isSafeName, type FileList } from './foreign-project.js';
+
+/** Gives the text of a SKILL.md with the fields that PromptScript reads. */
+export type SkillRewrite = (file: string, text: string, notes: string[]) => string;
+
+/** The folders with a SKILL.md. One inside of another skill is a part of that skill. */
+export function skillFolders(all: string[], root: string): string[] {
+  const files = all.filter((file) => file.startsWith(`${root}/`));
+  const folders = files
+    .filter((file) => file.endsWith('/SKILL.md'))
+    .map((file) => dirname(file))
+    .filter((folder) => folder !== root);
+  return folders.filter((folder) => !folders.some((other) => folder.startsWith(`${other}/`)));
+}
+
+function problemOf(name: string, other: string | undefined): string | undefined {
+  if (name === 'promptscript') return 'PromptScript has a skill with the same name';
+  if (other !== undefined) return `${other} has the same name`;
+  return isSafeName(name) ? undefined : 'its name is no valid folder name';
+}
+
+/** Copies of all skills below a folder. Groups of skills are flattened. */
+export async function readSkillCopies(
+  { files, links }: FileList,
+  root: string,
+  services: CliServices,
+  notes: string[],
+  rewrite?: SkillRewrite
+): Promise<PlannedFile[]> {
+  const below = files.filter((file) => file.startsWith(`${root}/`));
+  const taken = new Map<string, string>();
+  const copies: PlannedFile[] = [];
+  const used = new Set<string>();
+  for (const folder of skillFolders(below, root)) {
+    const name = basename(folder);
+    const own = below.filter((file) => file.startsWith(`${folder}/`));
+    own.forEach((file) => used.add(file));
+    const problem = problemOf(name, taken.get(name));
+    if (problem) {
+      notes.push(`Skill ${folder} was left out: ${problem}.`);
+      continue;
+    }
+    taken.set(name, folder);
+    copies.push(...(await copySkill(folder, { files: own, links }, services, notes, rewrite)));
+  }
+  const loose = below.filter((file) => !used.has(file));
+  if (loose.length > 0) {
+    notes.push(`These files belong to no skill and were left out: ${loose.join(', ')}.`);
+  }
+  return copies;
+}
+
+async function copySkill(
+  folder: string,
+  { files, links }: FileList,
+  services: CliServices,
+  notes: string[],
+  rewrite?: SkillRewrite
+): Promise<PlannedFile[]> {
+  const secret = files.filter(isSecretFile);
+  if (secret.length > 0) {
+    notes.push(`Files which can hold secrets were not copied: ${secret.join(', ')}.`);
+  }
+  const kept = files.filter((file) => !isSecretFile(file));
+  const copies: PlannedFile[] = [];
+  for (const file of kept) {
+    const to = `.promptscript/skills/${basename(folder)}/${file.slice(folder.length + 1)}`;
+    const copy = await copyOf(file, to, services);
+    const isMain = file === `${folder}/SKILL.md`;
+    if (isMain && rewrite) copy.content = rewrite(file, copy.content.toString(), notes);
+    copies.push(copy);
+  }
+  // The compile reads this file also through a link, which can lead out of the project
+  if (links.includes(`${folder}/.skillignore`)) {
+    notes.push(
+      `Skill ${folder}: .skillignore is a symbolic link and was not copied, so prs compile also ` +
+        'writes the files which it names. Copy the real file next to the new SKILL.md.'
+    );
+  } else {
+    await noteUnusedFiles(folder, kept, services, notes);
+  }
+  return copies;
+}
+
+const SECRET_FILES = [
+  /^\.env(?:\.(?!example$|sample$|template$).*)?$/,
+  /^\.(?:envrc|npmrc|netrc|pypirc|git-credentials)$/,
+  /^credentials(?:\.json)?$/,
+  /^id_(?:rsa|dsa|ecdsa|ed25519)$/,
+  /\.(?:env|pem|key|p12|pfx)$/,
+];
+
+/** Files such as `.env` and private keys. Git may ignore them only in their old place. */
+function isSecretFile(file: string): boolean {
+  const name = basename(file).toLowerCase();
+  return SECRET_FILES.some((pattern) => pattern.test(name));
+}
+
+/** The files beside a SKILL.md which a compile takes. */
+async function compiledFiles(main: string, services: CliServices): Promise<Set<string>> {
+  const text = await services.fs.readFile(main, 'utf-8');
+  try {
+    const { resources } = await collectSkillResources(
+      resolve(services.cwd, main),
+      parseSkillMd(text)
+    );
+    return new Set(resources.map(({ relativePath }) => relativePath.replaceAll('\\', '/')));
+  } catch {
+    // The compile names a SKILL.md which it cannot read
+    return new Set();
+  }
+}
+
+/** All files of a skill are copied, but `prs compile` has limits and says nothing about them. */
+async function noteUnusedFiles(
+  folder: string,
+  files: string[],
+  services: CliServices,
+  notes: string[]
+): Promise<void> {
+  const main = `${folder}/SKILL.md`;
+  const used = await compiledFiles(main, services);
+  const unused = files.filter((file) => file !== main && !used.has(file.slice(folder.length + 1)));
+  if (unused.length === 0) return;
+  notes.push(
+    `Skill ${folder}: these files were copied, but prs compile does not write them, because they ` +
+      `are binary, larger than 1 MB, over the limit of a skill, or usually no part of one: ` +
+      `${unused.join(', ')}.`
+  );
+}

@@ -9,7 +9,7 @@ import { parseTargetEntries, type ParsedTarget } from '../utils/target-config.js
 import type { ForeignBlock } from './foreign-blocks.js';
 import type { ForeignProject } from './foreign-project.js';
 
-const KIND_OF_BLOCK: Record<ForeignBlock['name'], string> = { mcpServers: 'mcp' };
+const KIND_OF_BLOCK: Record<ForeignBlock['name'], string> = { mcpServers: 'mcp', hooks: 'hooks' };
 
 /** What the project holds beside its rules, in the names of the target catalog. */
 function kindsOf({ files, blocks }: ForeignProject): Set<string> {

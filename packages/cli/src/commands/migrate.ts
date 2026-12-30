@@ -56,6 +56,7 @@ import {
   withoutOffKinds,
   withoutUnlimitedAgents,
 } from '../migrate-sources/foreign-targets.js';
+import { permissionWarnings } from '../migrate-sources/foreign-permissions.js';
 import { getSkillWrites, initCommand, selectMigrationStrategy } from './init.js';
 import { CONFIG_FILES } from '../config/loader.js';
 import { parseConfigYaml } from '../config/env-yaml.js';
@@ -479,7 +480,10 @@ async function foreignParts(
   services: CliServices
 ): Promise<{ blocks: PlannedWrite[]; copies: PlannedFile[] }> {
   if (!foreign) return { blocks: [], copies: [] };
-  const warnings = missingTargets(foreign, targets);
+  const warnings = [
+    ...missingTargets(foreign, targets),
+    ...permissionWarnings(foreign.toolName, foreign.permissions, targets),
+  ];
   const allowed = withoutOffKinds(foreign, targets, warnings);
   const { files } = withoutUnlimitedAgents(allowed, targets, warnings);
   const written = { ...foreign, files };
@@ -506,7 +510,7 @@ function withMeta(body: string, config: PromptScriptConfig, needed: string): str
 
 /** Whether a project of another tool holds anything that is not a rule file. */
 function hasExtras(foreign: ForeignProject): boolean {
-  return foreign.files.length > 0 || foreign.blocks.length > 0;
+  return foreign.files.length + foreign.blocks.length > 0 || foreign.permissions !== undefined;
 }
 
 /** The targets which the project has after the migration. A config stays as it is. */
@@ -528,7 +532,8 @@ function missingTargets(foreign: ForeignProject, targets: ParsedTarget[]): strin
 /** The rules among the planned files. */
 function rulesOf(writes: readonly PlannedFile[]): PlannedWrite[] {
   const isRules = ({ path }: PlannedFile): boolean =>
-    path.startsWith(`${MIGRATED_DIR}/`) && path !== blockPath('mcpServers');
+    path.startsWith(`${MIGRATED_DIR}/`) &&
+    ![blockPath('mcpServers'), blockPath('hooks')].includes(path);
   return writes.filter(isRules).map(({ path, content }) => ({ path, content: content.toString() }));
 }
 

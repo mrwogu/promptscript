@@ -1,8 +1,9 @@
 import { FormatterRegistry } from '@promptscript/formatters';
 import { detectFormat, type DetectedFormat } from '@promptscript/importer';
 import { isAbsolute, relative, resolve } from 'node:path';
-import type { ForeignSource } from '../migrate-sources/foreign-project.js';
+import type { ForeignSource, Origin } from '../migrate-sources/foreign-project.js';
 import { readRulerProject } from '../migrate-sources/ruler-project.js';
+import { readRulesyncProject, RULESYNC_DIR } from '../migrate-sources/rulesync-project.js';
 import { type CliServices, createDefaultServices } from '../services.js';
 
 /**
@@ -324,12 +325,76 @@ async function discoverInstructionFiles(services: CliServices): Promise<string[]
   return Array.from(new Set(files));
 }
 
+/** One project at a time, because both tools write the same files. */
+async function readForeignProject(services: CliServices): Promise<ForeignSource | undefined> {
+  const ruler = await readRulerProject(services);
+  if (!ruler) return readRulesyncProject(services);
+  if (services.fs.existsSync(RULESYNC_DIR)) {
+    ruler.notes.push('The .rulesync folder was not read. Remove .ruler and run the command again.');
+  }
+  return ruler;
+}
+
 /** The rules of another tool come first, after a root AGENTS.md which it reads before them. */
 function inForeignOrder(files: string[], foreign: ForeignSource | undefined): string[] {
   if (!foreign) return files;
   const root = files.filter((file) => file === 'AGENTS.md');
   const others = files.filter((file) => file !== 'AGENTS.md');
   return [...root, ...foreign.ruleFiles, ...others];
+}
+
+async function readCandidate(file: string, services: CliServices): Promise<string> {
+  try {
+    return await services.fs.readFile(file, 'utf-8');
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`Cannot read instruction candidate ${file}: ${reason}`, { cause: error });
+  }
+}
+
+/** Instruction files which neither PromptScript nor the other rules tool has written. */
+async function findMigrationCandidates(
+  foreign: ForeignSource | undefined,
+  services: CliServices
+): Promise<MigrationCandidate[]> {
+  const candidates: MigrationCandidate[] = [];
+  const foreignRules = new Set(foreign?.ruleFiles);
+  const named: Record<Origin, string[]> = { user: [], tool: [], unsure: [], personal: [] };
+  const seen = new Set<string>();
+  for (const file of inForeignOrder(await discoverInstructionFiles(services), foreign)) {
+    if (!services.fs.existsSync(file)) continue;
+    const identity = await assertSafeInstructionFile(file, services);
+    if (seen.has(identity)) continue;
+    seen.add(identity);
+    const content = await readCandidate(file, services);
+    if (isPromptScriptGenerated(content)) continue;
+    const isForeignRule = foreignRules.has(file);
+    const origin = isForeignRule ? 'user' : (foreign?.originOf(content) ?? 'user');
+    named[origin].push(file);
+    if (origin === 'tool' || origin === 'personal') continue;
+    const sizeBytes = Buffer.byteLength(content, 'utf-8');
+    candidates.push({
+      path: file,
+      format: detectFormat(file),
+      sizeBytes,
+      sizeHuman: formatFileSize(sizeBytes),
+      toolName: foreign && isForeignRule ? foreign.toolName : toolNameForFile(file),
+    });
+  }
+  if (foreign && named.unsure.length > 0) {
+    foreign.notes.push(
+      `These files were imported, because they have text which is not in the sources of ` +
+        `${foreign.toolName}: ${named.unsure.join(', ')}. The same rules can be there twice now. When a file is ` +
+        'only an old output, delete it and run the command again. Else delete its old part.'
+    );
+  }
+  if (foreign && named.personal.length > 0) {
+    foreign.notes.push(
+      `These files were not imported, because ${foreign.toolName} can have written your personal ` +
+        `rules into them: ${named.personal.join(', ')}. Use "prs import <file>" for one with other text.`
+    );
+  }
+  return candidates;
 }
 
 /**
@@ -340,7 +405,6 @@ export async function detectAITools(
 ): Promise<AIToolsDetection> {
   const detected: AIToolTarget[] = [];
   const details: Record<string, string[]> = {};
-  const migrationCandidates: MigrationCandidate[] = [];
 
   for (const pattern of AI_TOOL_PATTERNS) {
     const foundFiles: string[] = [];
@@ -365,53 +429,8 @@ export async function detectAITools(
     }
   }
 
-  // Check for instruction files that are NOT PromptScript-generated
-  const foreign = await readRulerProject(services);
-  const foreignRules = new Set(foreign?.ruleFiles);
-  const unsure: string[] = [];
-  const instructionFiles = inForeignOrder(await discoverInstructionFiles(services), foreign);
-  const seenInstructionFiles = new Set<string>();
-  for (const file of instructionFiles) {
-    if (services.fs.existsSync(file)) {
-      const identity = await assertSafeInstructionFile(file, services);
-      if (seenInstructionFiles.has(identity)) {
-        continue;
-      }
-      seenInstructionFiles.add(identity);
-      let content: string;
-      try {
-        content = await services.fs.readFile(file, 'utf-8');
-      } catch (error) {
-        throw new Error(
-          `Cannot read instruction candidate ${file}: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-          { cause: error }
-        );
-      }
-      if (isPromptScriptGenerated(content)) continue;
-      const origin = foreignRules.has(file) ? 'user' : foreign?.originOf(content);
-      if (origin === 'unsure') unsure.push(file);
-      if (origin !== 'tool') {
-        const sizeBytes = Buffer.byteLength(content, 'utf-8');
-        migrationCandidates.push({
-          path: file,
-          format: detectFormat(file),
-          sizeBytes,
-          sizeHuman: formatFileSize(sizeBytes),
-          toolName: foreignRules.has(file) ? foreign!.toolName : toolNameForFile(file),
-        });
-      }
-    }
-  }
-
-  if (foreign && unsure.length > 0) {
-    foreign.notes.push(
-      `These files were imported, because they have text which is not in the sources of ` +
-        `${foreign.toolName}: ${unsure.join(', ')}. The same rules can be there twice now. When a file is ` +
-        'only an old output, delete it and run the command again. Else delete its old part.'
-    );
-  }
+  const foreign = await readForeignProject(services);
+  const migrationCandidates = await findMigrationCandidates(foreign, services);
 
   return { detected, details, migrationCandidates, ...(foreign ? { foreign } : {}) };
 }

@@ -51,6 +51,7 @@ import {
   unwrittenNotes,
   withForeignSettings,
 } from '../migrate-sources/foreign-targets.js';
+import { permissionWarnings, withPermissions } from '../migrate-sources/foreign-permissions.js';
 import { FormatterRegistry } from '@promptscript/formatters';
 import { findPrettierConfig } from '../prettier/loader.js';
 import { hooksCommand } from './hooks.js';
@@ -1107,12 +1108,15 @@ function configForImport(
   foreign?: ForeignProject
 ): string {
   const versioned = rules.length > 0 ? withRuleVersions(config.targets) : config.targets;
-  const targets = foreign ? withForeignSettings(versioned, foreign) : versioned;
+  const targets = foreign
+    ? withPermissions(withForeignSettings(versioned, foreign), foreign.permissions)
+    : versioned;
   const parsed = parseTargetEntries(targets);
   const warnings = [
     ...scopedRuleWarning(rules, cwd, parsed),
     ...(foreign ? agentLimitNotes(foreign, parsed) : []),
     ...(foreign ? unwrittenNotes(foreign, parsed) : []),
+    ...(foreign ? permissionWarnings(foreign.toolName, foreign.permissions, parsed) : []),
   ];
   for (const warning of warnings) {
     ConsoleOutput.warn(warning);

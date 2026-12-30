@@ -357,7 +357,7 @@ describe('migrate a Ruler project', () => {
     expectWarning('no target', 'firebase');
     expectWarning('claude is outside of the project', '../CLAUDE.md');
     expectWarning('.ruler/skills/two/review', '.ruler/skills/one/review has the same name');
-    expectWarning('.ruler/skills/promptscript', 'same name');
+    expectWarning('.ruler/skills/promptscript', 'PromptScript has a skill');
     expectWarning('.ruler/skills/a+b', 'no valid folder name');
     expectWarning('.ruler/skills/notes.txt');
     expectWarning('.ruler/agents/more/tester.md', '.ruler/agents/tester.md has the same name');

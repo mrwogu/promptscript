@@ -4,6 +4,7 @@ import type { CliServices } from '../services.js';
 import { parseTargetEntries } from '../utils/target-config.js';
 import type { PlannedFile } from '../utils/write-plan.js';
 import type { ForeignBlock } from './foreign-blocks.js';
+import type { ToolPermissions } from './foreign-permissions.js';
 import {
   canCommandHaveSecret,
   canHaveSecret,
@@ -14,8 +15,11 @@ import {
 } from './mcp-secrets.js';
 import type { ProjectFacts } from './project-facts.js';
 
-/** Output of the tool is not imported. Without being sure, the text stays and there is a warning. */
-export type Origin = 'user' | 'tool' | 'unsure';
+/**
+ * Output of the tool is not imported. Without being sure, the text stays and there is a warning,
+ * but not when it can have personal rules, which do not belong in Git.
+ */
+export type Origin = 'user' | 'tool' | 'unsure' | 'personal';
 
 /** A project of another rules tool, as far as it can be read before the targets are known. */
 export interface ForeignSource {
@@ -43,6 +47,8 @@ export interface ForeignProject {
   toolName: string;
   /** Targets of the other tool, and targets which need a setting to stay without something */
   targets: TargetEntry[];
+  /** Rules for what the agent may do, for the claude target */
+  permissions?: ToolPermissions;
   /** Copies of skills and agents, ready to write */
   files: PlannedFile[];
   /** Agents by name, with the targets which would give them more than the tool did */
@@ -60,6 +66,8 @@ export interface McpServer {
   url?: string;
   env?: Record<string, string>;
   headers?: Record<string, string>;
+  enabledTools?: string[];
+  disabledTools?: string[];
   enabled?: false;
 }
 
@@ -103,6 +111,31 @@ export interface FileList {
   links: string[];
 }
 
+/** A link can lead out of the project, so nothing of it is read. */
+export function linkedProject(toolName: string, dir: string): ForeignSource {
+  return {
+    toolName,
+    ruleFiles: [],
+    originOf: () => 'user',
+    targets: [],
+    offTargets: [],
+    notes: [
+      `${dir} is a symbolic link and was not followed. ` +
+        'Put the real folder in its place and run the command again.',
+    ],
+    read: () =>
+      Promise.resolve({
+        toolName,
+        targets: [],
+        files: [],
+        agentLimits: {},
+        blocks: [],
+        notes: [],
+        nextSteps: [],
+      }),
+  };
+}
+
 /** All files below a folder, sorted, with `/` in the paths. No links and nothing of Git. */
 export async function listFiles(dir: string, services: CliServices): Promise<FileList> {
   const found: FileList = { files: [], links: [] };
@@ -136,7 +169,30 @@ export async function copyOf(
   return { path: to, content, ...(isExecutable ? { mode: 0o755 } : {}) };
 }
 
-const SERVER_KEYS = new Set(['command', 'args', 'env', 'url', 'headers', 'type', 'enabled']);
+const SERVER_KEYS = new Set([
+  'command',
+  'args',
+  'env',
+  'url',
+  'headers',
+  'type',
+  'transport',
+  'enabled',
+  'disabled',
+  'enabledTools',
+  'disabledTools',
+]);
+
+/** The tool lists and the switch, which every kind of server has. */
+function limitsOf(source: Table): Partial<McpServer> {
+  const { enabledTools, disabledTools } = source;
+  const isOff = source['enabled'] === false || source['disabled'] === true;
+  return {
+    ...(Array.isArray(enabledTools) ? { enabledTools: enabledTools.map(String) } : {}),
+    ...(Array.isArray(disabledTools) ? { disabledTools: disabledTools.map(String) } : {}),
+    ...(isOff ? { enabled: false as const } : {}),
+  };
+}
 
 /** What the servers of one project share. */
 export interface ServerContext {
@@ -174,17 +230,22 @@ function safeEntries(
   return result;
 }
 
+/** The command and its arguments, or nothing when there is no command. */
+function commandLine({ command, args }: Table): string[] {
+  const hasCommand = Array.isArray(command) || typeof command === 'string';
+  const parts = hasCommand ? [command, args].flat() : [];
+  return parts.filter((part) => part !== undefined).map(String);
+}
+
 /** Why a server has no place in `@mcpServers`, if it has none. */
-function serverProblem(
-  name: string,
-  file: string,
-  line: string[],
-  url: unknown
-): string | undefined {
+function serverProblem(name: string, source: Table, file: string): string | undefined {
   if (!/^[\w.-]+$/.test(name)) return 'rename it with letters, digits, "-" and "."';
+  const { url, transport, type } = source;
   if (typeof url === 'string') {
+    if ((transport ?? type) === 'ws') return 'PromptScript has no ws transport';
     return canHaveSecret(url) ? `its url in ${file} ${LITERAL_ADVICE}` : undefined;
   }
+  const line = commandLine(source);
   if (line.length === 0) return 'it has no command and no url';
   return canCommandHaveSecret(line) ? `its command in ${file} ${LITERAL_ADVICE}` : undefined;
 }
@@ -198,11 +259,9 @@ export function toMcpServer(
 ): McpServer | undefined {
   const { notes } = context;
   const source = tableOf(raw);
-  const { command, args, url, type } = source;
-  const line =
-    command === undefined ? [] : [command, args].flat().filter((part) => part !== undefined);
+  const { url } = source;
   const field = typeof url === 'string' ? 'headers' : 'env';
-  const problem = serverProblem(name, file, line.map(String), url);
+  const problem = serverProblem(name, source, file);
   const own: string[] = [];
   const entries = problem
     ? {}
@@ -219,11 +278,12 @@ export function toMcpServer(
   }
   const rest = {
     ...(Object.keys(entries).length > 0 ? { [field]: entries } : {}),
-    ...(source['enabled'] === false ? { enabled: false as const } : {}),
+    ...limitsOf(source),
   };
+  const isSse = (source['transport'] ?? source['type']) === 'sse';
   return typeof url === 'string'
-    ? { transport: type === 'sse' ? 'sse' : 'http', url, ...rest }
-    : { transport: 'stdio', command: line.map(String), ...rest };
+    ? { transport: isSse ? 'sse' : 'http', url, ...rest }
+    : { transport: 'stdio', command: commandLine(source), ...rest };
 }
 
 const ESCAPES: Record<string, string> = {
@@ -234,7 +294,7 @@ const ESCAPES: Record<string, string> = {
   '\t': String.raw`\t`,
 };
 
-function quoted(text: string): string {
+export function quoted(text: string): string {
   return `"${text.replaceAll(/["\\\n\r\t]/g, (char) => ESCAPES[char]!)}"`;
 }
 
@@ -273,11 +333,26 @@ export async function isOwnFile(path: string, services: CliServices): Promise<bo
   return (await services.fs.lstat?.(path))?.isSymbolicLink() !== true;
 }
 
+/** What to do about the lines which the other tool has written to .gitignore. */
+export async function ignoreSteps(
+  toolName: string,
+  marker: string,
+  services: CliServices
+): Promise<string[]> {
+  const path = '.gitignore';
+  if (!(await isOwnFile(path, services))) return [];
+  if (!(await services.fs.readFile(path, 'utf-8')).includes(marker)) return [];
+  return [
+    `The ${toolName} block in .gitignore also hides the files which PromptScript writes. ` +
+      'Remove it, unless you want them ignored.',
+  ];
+}
+
 /** The prompt of an AI-assisted migration has only the rules. */
 export function printRulesOnly({ toolName }: ForeignSource): void {
   ConsoleOutput.warn(
     `The prompt covers the rule files. Run "prs migrate --static" to take the skills, agents, ` +
-      `MCP servers and targets of ${toolName} too.`
+      `MCP servers, hooks, permissions and targets of ${toolName} too.`
   );
 }
 

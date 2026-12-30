@@ -12,7 +12,7 @@ export interface ForeignEntry {
 
 /** A block with named entries, such as `@mcpServers`. */
 export interface ForeignBlock {
-  name: 'mcpServers';
+  name: 'mcpServers' | 'hooks';
   /** What one entry is, as shown to the user */
   label: string;
   entries: Record<string, ForeignEntry>;
