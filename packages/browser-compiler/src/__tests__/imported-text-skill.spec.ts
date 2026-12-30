@@ -32,7 +32,12 @@ describe.each(['1.5.0', '1.6.0'])('BrowserResolver: an imported text skill (%s)'
       const fields = await resolveSkill(syntax, statement, TEXT, FIELDS);
       const text = await resolveSkill(syntax, statement, FIELDS, TEXT);
 
-      expect(fields).toEqual({ description: 'MID', requires: ['b'] });
+      expect(fields).toEqual({
+        description: 'MID',
+        requires: ['b'],
+        // The record of the file which defines the skill, as in the CLI
+        __baseSource: 'project.prs',
+      });
       expect(text).toMatchObject({ type: 'TextContent', value: 'body' });
       expect(text).not.toHaveProperty('description');
     }

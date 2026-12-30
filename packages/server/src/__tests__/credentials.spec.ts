@@ -97,6 +97,115 @@ describe('configTextHoldsCredential', () => {
   });
 });
 
+const ADDRESSES_WITH_SECRET = [
+  'https://h.example/o/r?token=dummy',
+  'https://h.example/o/r?private_token=dummy',
+  'https://h.example/o/r?access_token=dummy',
+  'https://h.example/o/r?a=1&token=dummy',
+  'https://h.example/o/r?sv=1&sig=dummy',
+  'https://h.example/o/r?X-Amz-Signature=dummy',
+  'https://h.example/o/r?key=dummy',
+  'https://h.example/o/r?password=dummy',
+  'https://h.example/o/r?client_secret=dummy',
+  'https://h.example/o/r#access_token=dummy',
+  'https://h.example/o/r?tok%65n=dummy',
+  'https://h.example/o/r?accessToken=dummy',
+  'https://h.example/o/r?api_key=dummy',
+  'https://h.example/o/r?apiKey=dummy',
+  'https://h.example/o/r?APIKEY=dummy',
+  'https://h.example/o/r?X-Auth-Token=dummy',
+  'https://h.example/o/r?AWSAccessKeyId=dummy',
+  'https://h.example/o/r?client.secret=dummy',
+  'https://h.example/o/r?pass=dummy',
+  'https://h.example/o/r?pat=dummy',
+  'https://h.example/o/r?jwt=dummy',
+  'https://h.example/o/r?token=${T:-dummy}',
+  'https://u:a/dummy@h.example/o/r',
+  'https://u:a#dummy@h.example/o/r',
+  'https://u:a?dummy@h.example/o/r',
+  'https://u:/dummy@h.example/o/r',
+  'https://u:a/dummy@h.example',
+  'u:a/dummy@h.example/o/r',
+  'u:a#dummy@h.example/o/r',
+];
+
+const ADDRESSES_WITHOUT_SECRET = [
+  'https://h.example/o/r?ref=main',
+  'https://h.example/o/r?author=me',
+  'https://h.example/o/r?design=a',
+  'https://h.example/o/r?monkey=a',
+  'https://h.example/o/r?keyword=a',
+  'https://h.example/o/r?path=a',
+  'https://h.example/o/r?compass=a',
+  'https://h.example/o/r?code=a',
+  'https://h.example/o/r?token=${T}',
+  'https://h.example/o/r?token=',
+  'https://u:${P}@h.example/o/r',
+  'https://h.example/o/@scope/r',
+  'https://h.example/o/r@1.2.0',
+  'https://h.example:8443/o/r@1.2.0',
+  'https://h.example:${PORT}/o/r@1.2.0',
+  'http://[::1]:8080/o/r@1.2.0',
+  'http://localhost:port/@scope/r',
+  'git@h.example:o/r.git',
+  'ssh://git@h.example:2222/o/r.git',
+  'https://org@dev.azure.com/org/p/_git/r',
+  'https://h.example/o/r/tree/main/@a/b',
+  'C:/registry/pkg@1.0.0/x',
+  'registry:pkg/name@1.2.0',
+];
+
+/** An address as a value, quoted for YAML, and in a comment. */
+function placed(address: string): string[] {
+  return [`a: '${address}'`, `# url: ${address}\na: 1`];
+}
+
+describe('configTextHoldsCredential on addresses', () => {
+  it.each(ADDRESSES_WITH_SECRET.flatMap(placed))('finds the secret in %s', (text) => {
+    expect(configTextHoldsCredential(text)).toBe(true);
+  });
+
+  it.each(ADDRESSES_WITHOUT_SECRET.flatMap(placed))('accepts %s', (text) => {
+    expect(configTextHoldsCredential(text)).toBe(false);
+  });
+
+  it.each(placed('https://u:123/dummy@h.example/o/r'))(
+    'accepts a password which looks like a port: %s',
+    (text) => {
+      expect(configTextHoldsCredential(text)).toBe(false);
+    }
+  );
+
+  it.each(placed('https://a/dummy@h.example/o/r'))(
+    'accepts a token with a slash which looks like a path: %s',
+    (text) => {
+      expect(configTextHoldsCredential(text)).toBe(false);
+    }
+  );
+});
+
+const SECRET_NAMES = (
+  'signingkey encryptionkey masterkey licensekey gpgkey ' +
+  'tokens token1 token2 githubtoken gitlabtoken ghtoken gittoken mytoken usertoken ' +
+  'deploytoken readtoken authkey apikeys accesskeyid awsaccesskeyid sessionkey deploykey ' +
+  'dbpassword userpassword newpassword secrets sigv4 token[] token%5B%5D api:key api~key ' +
+  'api+key bearer sas'
+).split(' ');
+const PLAIN_NAMES = (
+  'author authority design monkey turkey keyword keyboard sign signal assignee tokenizer ' +
+  'hotkeys secretary bypass patch pattern passage path compass dispatch branch ref tag'
+).split(' ');
+
+describe('configTextHoldsCredential on parameter names', () => {
+  it.each(SECRET_NAMES)('finds the secret in ?%s=', (name) => {
+    expect(configTextHoldsCredential(`a: 'https://h.example/o/r?${name}=dummy'`)).toBe(true);
+  });
+
+  it.each(PLAIN_NAMES)('accepts ?%s=', (name) => {
+    expect(configTextHoldsCredential(`a: 'https://h.example/o/r?${name}=dummy'`)).toBe(false);
+  });
+});
+
 const MEGABYTE = 1_048_576;
 
 function fill(part: string): string {
@@ -115,6 +224,10 @@ describe('configTextHoldsCredential on hostile input', () => {
     ['open password defaults', fill('://a:${a:-')],
     ['a long placeholder name', `\${${fill('a')}`],
     ['many at signs', fill('a@')],
+    ['many parameters', `a/?${fill('key&')}`],
+    ['many encoded characters', `a/?${fill('%65')}=1`],
+    ['many colons and at signs', `a:b/${fill('c@')}`],
+    ['many short words', fill('a/b:c ')],
     ['a long bare host', `a@${fill('a')}`],
     ['spaces after a token key', `token${fill(' ')}[`],
     ['many number signs', fill(' #')],

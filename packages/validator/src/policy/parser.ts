@@ -1,6 +1,7 @@
 import {
   findClosestMatch,
   getModelCatalog,
+  POLICY_SCOPE,
   PROMPT_SCALAR_TYPES,
   resolveModelSet,
   RISK_LEVELS,
@@ -24,6 +25,7 @@ import {
   type RiskFloorPolicy,
   type RiskFloorRow,
   type RiskLevel,
+  type ScopedPolicy,
 } from '@promptscript/core';
 import { CONTENT_CHECK_RULES, normalizeDenyText } from './content-rules.js';
 import type { ParsedPolicies, PolicyContext } from './types.js';
@@ -189,7 +191,19 @@ function validatePropertyProtection(
   }
   const policy: PropertyProtectionPolicy = { ...base, kind: 'property-protection', properties };
   const targetPattern = own(raw, 'targetPattern');
-  if (typeof targetPattern === 'string') policy.targetPattern = targetPattern;
+  if (typeof targetPattern === 'string') {
+    // A negation would protect every skill but the named ones, in silence
+    if (/(?:^|[{,])!|!\(/.test(targetPattern)) {
+      bad('"targetPattern" cannot negate with "!". List the folders to protect, such as {a,b}/*');
+      return null;
+    }
+    // Braces around one name stay in the pattern, so it would protect nothing
+    if (/\{(?:(?!\.\.)[^{},])*\}/.test(targetPattern)) {
+      bad('"targetPattern" has braces without a list in them. Remove them, or write {a,b}');
+      return null;
+    }
+    policy.targetPattern = targetPattern;
+  }
   return policy;
 }
 
@@ -654,6 +668,9 @@ function parseOnePolicy(
     ...(typeof description === 'string' ? { description } : {}),
   };
   const policy = validateKind(raw, kind, base, context, bad);
+  // The loader keeps what the declaring config means by a registry name under a symbol
+  const scope = (raw as ScopedPolicy)[POLICY_SCOPE];
+  if (policy && scope) (policy as ScopedPolicy)[POLICY_SCOPE] = scope;
   return { policy: errors.length === 0 ? policy : null, errors };
 }
 

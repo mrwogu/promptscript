@@ -323,6 +323,13 @@ Import and merge fragments for composition (like mixins):
 </a>
 <!-- playground-link-end -->
 
+A file of your project, a `SKILL.md` or one of their folders can be a symlink. Its target has to be
+inside the Git repository which holds the project, and outside the Git data. Without Git it has to be
+inside the project. Else compilation stops with `Link not allowed`. A
+[registry folder](../guides/registry.md#imports-inside-a-local-or-configured-registry) follows its own
+rules. A registry folder which your project links out of the repository follows them only below its
+`@namespace` folders.
+
 ### Merge Behavior
 
 When you use `@use`, all blocks from the imported file are merged into your file:
@@ -340,6 +347,8 @@ definitions the first one stays, their lists are not joined, and the order of
 `@use` does not change which rules report. An imported file can be reported at an equal
 definition of the project. A block below
 the `@use` can still change the skill, from syntax `1.5.0`.
+An `@inherit` below the `@use` gives the same error when both skills come from a
+`SKILL.md` and are not equal.
 
 For incompatible block shapes, the existing target body wins. Under syntax
 `1.5.0`, later declarations can modify the merged result, so a local block,
@@ -2239,7 +2248,7 @@ Prevent higher layers from overriding specific replace-strategy properties:
 </a>
 <!-- playground-link-end -->
 
-`sealed: true` seals all replace-strategy properties. One name can be written without a list, and a
+`sealed: true` seals all replace-strategy properties, and for a `SKILL.md` which takes the place of the skill also the other frontmatter keys, such as `hooks`. `references`, `requires`, `scripts`, `params`, `inputs`, `outputs` and `examples` remain open. One name can be written without a list, and a
 name can also be a `"""` text block. Attempting to override a sealed
 property is a compilation error. Append-strategy properties are not affected.
 

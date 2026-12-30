@@ -6,6 +6,7 @@ import {
   phaseContextBlocks,
   rejectUnfilledTemplates,
   type ResolvedPhase,
+  phaseChanges,
 } from '../skill-composition.js';
 import type { Block, ObjectContent, Program, SourceLocation, Value } from '../types/index.js';
 
@@ -124,6 +125,27 @@ describe('composeSkill', () => {
     expect(composed).not.toHaveProperty('allowedTools');
   });
 
+  it('should put the changes of the phases after the ones of the skill', () => {
+    const change = (source: string) => ({
+      property: 'content',
+      source,
+      strategy: 'replace' as const,
+      action: 'replaced' as const,
+      bases: ['base.prs'],
+    });
+    const skill = { __baseSource: 'project.prs', __layerTrace: [change('own.prs')] };
+
+    const composed = composeSkill(
+      skill,
+      [phase({ changes: [change('phase.prs')] })],
+      'project.prs',
+      skills
+    );
+
+    expect(composed['__layerTrace']).toEqual([change('own.prs'), change('phase.prs')]);
+    expect(skill.__layerTrace).toHaveLength(1);
+  });
+
   it('should refuse a content which is too large', () => {
     const large = phase({ skillContent: 'x'.repeat(256 * 1024) });
 
@@ -159,5 +181,32 @@ describe('composeSkills', () => {
       properties: { ...content.properties, ...added },
       inlineUses: undefined,
     });
+  });
+});
+
+describe('phaseChanges', () => {
+  const entry = { source: 'team.prs', strategy: 'replace', action: 'replaced' };
+
+  it('keeps each change with the definition it was made to', () => {
+    const changes = phaseChanges({
+      __baseSource: 'core.prs',
+      __layerTrace: [
+        { property: 'description', ...entry },
+        { property: 'references', ...entry, bases: ['old.prs'] },
+        { property: 'userInvocable', ...entry },
+      ],
+    });
+
+    expect(changes).toEqual([
+      { property: 'content', ...entry, bases: ['core.prs'] },
+      { property: 'references', ...entry, bases: ['old.prs'] },
+    ]);
+  });
+
+  it('names no definition where the sub-skill has none, and no change where it has none', () => {
+    expect(phaseChanges({ __layerTrace: [{ property: 'content', ...entry }] })).toEqual([
+      { property: 'content', ...entry },
+    ]);
+    expect(phaseChanges({})).toEqual([]);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { createTokenInstance } from 'chevrotain';
-import { describeParseErrors, errorMessages, visible } from '../grammar/error-messages.js';
+import { createTokenInstance, type IRecognitionException, type IToken } from 'chevrotain';
+import { createErrorMessages, describeParseErrors, visible } from '../grammar/error-messages.js';
 import { tokenize } from '../lexer/lexer.js';
 import { Identifier, Question } from '../lexer/tokens.js';
 import { parse } from '../parse.js';
@@ -99,9 +99,10 @@ describe('messages of parse errors', () => {
       context: { ruleStack: [], ruleOccurrenceStack: [] },
     };
 
-    const described = describeParseErrors([error], tokens, (fixed) => [
+    const parseAgain = (fixed: IToken[]): IRecognitionException[] => [
       { ...error, token: fixed.find((token) => !tokens.includes(token))! },
-    ]);
+    ];
+    const described = describeParseErrors([error], tokens, parseAgain, 'a: [1 2]');
 
     expect(described).toEqual([
       { line: 1, column: 6, message: 'Expected "," or "]" but found "2".' },
@@ -129,7 +130,7 @@ describe('messages of parse errors', () => {
       context: { ruleStack: [], ruleOccurrenceStack: [] },
     };
 
-    expect(describeParseErrors([error], tokens, () => [])).toEqual([
+    expect(describeParseErrors([error], tokens, () => [], 'a: 1')).toEqual([
       { line: 1, column: 1, message: 'Unexpected "x".' },
     ]);
   });
@@ -168,7 +169,7 @@ describe('messages of parse errors', () => {
     const previous = actual;
 
     expect(
-      errorMessages.buildMismatchTokenMessage({
+      createErrorMessages(() => 'x').buildMismatchTokenMessage({
         expected: { ...Question, name: 'Other' },
         actual,
         previous,

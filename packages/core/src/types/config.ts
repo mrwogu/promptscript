@@ -806,6 +806,11 @@ export interface UserConfig {
     };
   };
   registries?: RegistriesConfig;
+  /**
+   * Registry hosts, such as `https://gitlab.example.com`, to which a project
+   * config may send values of environment variables. Not read from a project.
+   */
+  trustedRegistryHosts?: string[];
   defaults?: {
     targets?: string[];
     team?: string;

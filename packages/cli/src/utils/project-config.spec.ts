@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
   loadProjectLockfile,
+  projectResolverOptions,
   registryReferenceRoots,
   resolveProjectConfigPath,
   resolveProjectPath,
@@ -111,6 +112,29 @@ describe('loadProjectLockfile', () => {
     await writeFile(join(root, 'promptscript.lock'), 'version: 1\ndependencies: {}\n');
 
     expect(await loadProjectLockfile(root)).toEqual({ version: 1, dependencies: {} });
+  });
+});
+
+describe('projectResolverOptions', () => {
+  const url = 'https://git.example.invalid/o/r.git';
+  const registry = { path: '/c/registry', repositoryUrl: url, repositoryPath: '/c' };
+  const urlsOf = (git?: { url: string; fallbackUrl?: string }) => {
+    const { registryRepository } = projectResolverOptions(
+      { id: 'x', syntax: '1.7.0', targets: [], ...(git && { registry: { git } }) },
+      { projectRoot: '/p', vendorDir: '/p/vendor', registry }
+    );
+    expect(registryRepository?.directory).toBe('/c');
+    return new Set(registryRepository?.urls);
+  };
+
+  it('names each address the checkout of the registry can come from', () => {
+    const fallbackUrl = 'https://mirror.example.invalid/o/r.git';
+
+    expect(urlsOf({ url, fallbackUrl })).toEqual(new Set([url, fallbackUrl]));
+  });
+
+  it('takes the address of the checkout when the config names none', () => {
+    expect(urlsOf()).toEqual(new Set([url]));
   });
 });
 

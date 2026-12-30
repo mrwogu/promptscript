@@ -2069,6 +2069,10 @@ describe('skillsRemoveCommand', () => {
     await skillsRemoveCommand('nonexistent-skill', {});
 
     expect(mockFail).toHaveBeenCalledWith(expect.stringContaining('Skill not found'));
+
+    await skillsRemoveCommand('bot:pwsecret@host.example/org/repo', {});
+
+    expect(mockFail).toHaveBeenLastCalledWith('Skill not found: host.example/org/repo');
     expect(process.exitCode).toBe(1);
   });
 

@@ -2,6 +2,7 @@ import { promises as fs, type Dirent } from 'node:fs';
 import { join } from 'node:path';
 import { FileNotFoundError } from '@promptscript/core';
 import { redactRepoUrl, redactUrl } from './git-url-utils.js';
+import { isMissingFile, LinkRefusedError, mayReadPath } from './repository-files.js';
 
 /**
  * Registry interface for fetching PromptScript files.
@@ -33,12 +34,6 @@ export interface Registry {
    * @throws When the registry cannot be read, so that nobody takes this for an empty directory
    */
   list(path: string): Promise<string[]>;
-}
-
-/** Whether an error of the file system says that there is no such file. */
-function isMissingFile(error: unknown): boolean {
-  const code = error instanceof Error && 'code' in error ? error.code : undefined;
-  return code === 'ENOENT' || code === 'ENOTDIR';
 }
 
 /**
@@ -103,6 +98,8 @@ function parseIndex(content: string): string[] {
 export interface FileSystemRegistryOptions {
   /** Root directory for the registry */
   rootPath: string;
+  /** Project which uses the registry. Links of its files stay in its repository. */
+  projectRoot?: string;
 }
 
 /**
@@ -110,9 +107,19 @@ export interface FileSystemRegistryOptions {
  */
 export class FileSystemRegistry implements Registry {
   private readonly rootPath: string;
+  private readonly projectRoot: string | undefined;
 
   constructor(options: FileSystemRegistryOptions) {
     this.rootPath = options.rootPath;
+    this.projectRoot = options.projectRoot;
+  }
+
+  /** Whether a link of the folder leads to a file which an import may not read either. */
+  private async isRefused(fullPath: string): Promise<boolean> {
+    if (mayReadPath(fullPath, this.rootPath, this.projectRoot)) return false;
+    // Throws for a path which cannot be read, such as a loop of links
+    await registryPathExists(fullPath);
+    return true;
   }
 
   /**
@@ -123,7 +130,9 @@ export class FileSystemRegistry implements Registry {
   }
 
   async fetch(path: string): Promise<string> {
-    return readRegistryFile(this.resolvePath(path));
+    const fullPath = this.resolvePath(path);
+    if (await this.isRefused(fullPath)) throw new LinkRefusedError(path);
+    return readRegistryFile(fullPath);
   }
 
   async exists(path: string): Promise<boolean> {
@@ -131,7 +140,9 @@ export class FileSystemRegistry implements Registry {
   }
 
   async list(path: string): Promise<string[]> {
-    const entries = await listRegistryFolder(this.resolvePath(path));
+    const fullPath = this.resolvePath(path);
+    if (await this.isRefused(fullPath)) return [];
+    const entries = await listRegistryFolder(fullPath);
     return entries.map((e) => (e.isDirectory() ? `${e.name}/` : e.name));
   }
 }
@@ -249,12 +260,16 @@ export class HttpRegistry implements Registry {
 
   constructor(options: HttpRegistryOptions) {
     this.baseUrl = options.baseUrl.replace(/\/$/, ''); // Remove trailing slash
-    // A token read from a file often ends with a line break. Cut off here, so that the value
-    // which is checked is the one which is sent.
-    this.auth =
-      options.auth?.type === 'bearer'
-        ? { ...options.auth, token: options.auth.token.trimEnd() }
-        : options.auth;
+    if (options.auth) {
+      // YAML gives a number for an unquoted token of digits
+      const token = options.auth.token.toString();
+      // A token read from a file often ends with a line break. Cut off here, so that the value
+      // which is checked is the one which is sent.
+      this.auth = {
+        ...options.auth,
+        token: options.auth.type === 'bearer' ? token.trimEnd() : token,
+      };
+    }
     this.cacheEnabled = options.cache?.enabled ?? false;
     this.cacheTtl = options.cache?.ttl ?? 300000; // 5 minutes default
     this.maxRetries = options.retry?.maxRetries ?? 3;
@@ -564,8 +579,11 @@ export class CompositeRegistry implements Registry {
  * const content = await registry.fetch('@core/guards/compliance.prs');
  * ```
  */
-export function createFileSystemRegistry(rootPath: string): FileSystemRegistry {
-  return new FileSystemRegistry({ rootPath });
+export function createFileSystemRegistry(
+  rootPath: string,
+  projectRoot?: string
+): FileSystemRegistry {
+  return new FileSystemRegistry({ rootPath, projectRoot });
 }
 
 /**

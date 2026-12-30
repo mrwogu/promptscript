@@ -79,6 +79,22 @@ describe('the token of an HTTP registry', () => {
     expect(sent).toEqual([]);
   });
 
+  // YAML reads an unquoted token of digits as a number
+  it.each([
+    ['bearer', 'Bearer 123456'],
+    ['basic', `Basic ${Buffer.from('123456').toString('base64')}`],
+  ] as const)('is sent as %s auth when it is a number', async (type, authorization) => {
+    const sent = fakeFetch();
+
+    await createHttpRegistry({
+      baseUrl: 'https://registry.example',
+      auth: { type, token: 123456 as unknown as string },
+      retry: { maxRetries: 0, initialDelay: 0 },
+    }).fetch('a.prs');
+
+    expect(sent).toEqual([{ url: 'https://registry.example/a.prs', authorization }]);
+  });
+
   it.each(['\n', '\r\n', ' \t', '\u2028', '\uFEFF', '\uFEFF\n'])(
     'is sent without the whitespace at its end: %j',
     async (end) => {

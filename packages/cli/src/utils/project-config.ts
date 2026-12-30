@@ -4,11 +4,13 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
   isValidLockfile,
   portableRealpathSync,
+  sourceUrls,
   type Lockfile,
   type PromptScriptConfig,
 } from '@promptscript/core';
 import type { NativeSkillOptions, ResolverOptions } from '@promptscript/resolver';
 import type { ResolvedRegistry } from './registry-resolver.js';
+import { getEffectiveEntryPaths } from './build-profile.js';
 import { openLockfile } from './lock-credentials.js';
 import { parseYaml } from './yaml.js';
 import { CONFIG_FILES } from '../config/loader.js';
@@ -69,11 +71,40 @@ export function projectResolverOptions(
     projectRoot,
     vendorDir: context.vendorDir,
     referenceRoots: registryReferenceRoots(registry),
+    registryRepository: registryRepository(registry, config, context.lockfile),
     lockfile: context.lockfile,
     registries: config?.registries,
+    knownRepositories: defaultRegistryUrls(config),
+    projectEntries: [
+      config?.input?.entry ?? '.promptscript/project.prs',
+      ...(config ? getEffectiveEntryPaths(config) : []),
+    ].map((entry) => resolve(projectRoot, entry)),
     skillTargets: config?.skillTargets,
     skills: resolveUniversalDir(config?.universalDir, context.skillHooks),
   };
+}
+
+/** The URLs of the default Git registry, which registry files may import. */
+export function defaultRegistryUrls(config: PromptScriptConfig | undefined): string[] {
+  const git = config?.registry?.git;
+  return [git?.url, git?.fallbackUrl].filter((url): url is string => url !== undefined);
+}
+
+/**
+ * The repository a Git registry is a checkout of, with every URL it may come from: the
+ * configured one, the ones of the lockfile and the fallback.
+ */
+function registryRepository(
+  registry: { repositoryUrl?: string; repositoryPath?: string },
+  config: PromptScriptConfig | undefined,
+  lockfile: Lockfile | undefined
+): ResolverOptions['registryRepository'] {
+  const { repositoryUrl, repositoryPath } = registry;
+  if (!repositoryUrl || !repositoryPath) return undefined;
+  const git = config?.registry?.git;
+  const entry = lockfile?.dependencies[repositoryUrl];
+  const urls = sourceUrls(entry, git?.url ?? repositoryUrl, repositoryUrl, git?.fallbackUrl);
+  return { directory: repositoryPath, urls };
 }
 
 /** Reference roots of a Git registry checkout, keyed by its repository URL. */

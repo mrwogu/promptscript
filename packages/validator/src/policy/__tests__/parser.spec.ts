@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { PolicyDefinition } from '@promptscript/core';
+import { POLICY_SCOPE, type PolicyDefinition, type ScopedPolicy } from '@promptscript/core';
 import { parsePolicies } from '../parser.js';
 
 describe('parsePolicies', () => {
@@ -392,5 +392,57 @@ describe('parsePolicies', () => {
       expect(result.policies).toHaveLength(1);
       expect(result.policies[0]).toMatchObject({ name: 'good-policy' });
     });
+  });
+});
+
+const policy = (targetPattern: string): unknown => ({
+  name: 'p',
+  kind: 'property-protection',
+  severity: 'error',
+  properties: ['content'],
+  targetPattern,
+});
+
+describe('parsePolicies: a negated targetPattern', () => {
+  it.each(['!@core/*', '{@core/*,!@team/*}', '@org/!(skills)'])('refuses %s', (targetPattern) => {
+    const result = parsePolicies([policy(targetPattern)]);
+
+    expect(result.policies).toEqual([]);
+    expect(result.errors).toEqual([expect.stringContaining('cannot negate')]);
+  });
+
+  it('keeps a pattern with a "!" inside a name', () => {
+    expect(parsePolicies([policy('@core/hey!')]).errors).toEqual([]);
+  });
+});
+
+describe('parsePolicies: braces in a targetPattern', () => {
+  it.each(['{@org}/*', '@org/{}', '{a,{b}}/*'])('refuses %s', (targetPattern) => {
+    const result = parsePolicies([policy(targetPattern)]);
+
+    expect(result.policies).toEqual([]);
+    expect(result.errors).toEqual([expect.stringContaining('braces')]);
+  });
+
+  it.each(['{a,b}/*', '{a,b/{c,d}}/*', '@org/v{1..3}/*'])('keeps %s', (targetPattern) => {
+    expect(parsePolicies([policy(targetPattern)]).errors).toEqual([]);
+  });
+});
+
+describe('parsePolicies: the scope of the declaring config', () => {
+  const scope = { registries: { '@org': 'https://git.example.invalid/o/r' } };
+
+  it('stays on the parsed policy', () => {
+    const { policies } = parsePolicies([
+      { ...(policy('@org/*') as object), [POLICY_SCOPE]: scope },
+    ]);
+
+    expect((policies[0] as ScopedPolicy)[POLICY_SCOPE]).toBe(scope);
+  });
+
+  it('is not made up for a policy without one', () => {
+    const { policies } = parsePolicies([policy('@org/*')]);
+
+    expect(Object.getOwnPropertySymbols(policies[0]!)).toEqual([]);
   });
 });

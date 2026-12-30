@@ -12,6 +12,15 @@ const URL_USERINFO = /:\/\/([^/?#\s]*)@(?=[^/?#\s]*(?:\/([^/?#\s"'`]*))?)/g;
 const BARE_USERINFO = /(?:^|\s)([^\s/?#]*)@([^\s/?#@]+)\/(\S*)/g;
 /** `user:${VAR:-password}@`, where YAML or the URL rules can hide the default, as in `#secret`. */
 const DEFAULT_PASSWORD = /:\/\/[^/?#\s:@]*:\$\{[A-Za-z_]\w*:-[^}/\s]+\}@/;
+/** A query or fragment parameter with one of these words in its name holds a secret. */
+const SECRET_WORDS = new Set(
+  'key sig sigv4 auth oauth authorization pat pwd pass passphrase jwt sas bearer'.split(' ')
+);
+/** A word which ends with one of these holds a secret too, such as `githubtoken`. */
+const SECRET_ENDINGS = (
+  'token secret password passwd signature credential apikey accesskey accesskeyid authkey ' +
+  'sessionkey deploykey privatekey secretkey signingkey encryptionkey masterkey licensekey gpgkey'
+).split(' ');
 const TOKEN_KEY = /(?<![\w-])token["']?\s*:/;
 const COMMENT = /(?:^|\s)#(.*)$/gm;
 const COMMENTED_TOKEN = /(?<![\w-])token["']?[ \t]*:[ \t]*["']?([^\s"',{}[\]<>|#]+)/g;
@@ -19,7 +28,7 @@ const COMMENTED_TOKEN = /(?<![\w-])token["']?[ \t]*:[ \t]*["']?([^\s"',{}[\]<>|#
 export const CREDENTIAL_ERROR =
   'This config file holds, or may hold, a token or a password as plain text, so prs serve ' +
   'does not read or change it. Name the token variable in tokenEnvVar and remove the user ' +
-  'name and password from URLs.';
+  'name, password and secrets from URLs.';
 
 // The CLI expands an expression within one line. The closing brace is searched once, as a
 // regular expression for the whole expression takes quadratic time on `${A:-${A:-`.
@@ -80,9 +89,69 @@ function bareUrlHoldsCredential(text: string): boolean {
   );
 }
 
+/** The words of a parameter name, such as `X-Auth-Token`, `accessToken` or `token[]`. */
+function wordsOf(name: string): string[] {
+  return name
+    .replaceAll(/%([\da-f]{2})/gi, (_, hex: string) =>
+      String.fromCodePoint(Number.parseInt(hex, 16))
+    )
+    .split(/[^\p{L}\p{N}]+|(?<=[a-z\d])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/u)
+    .map((word) => word.toLowerCase());
+}
+
+function isSecretWord(word: string): boolean {
+  // `token2` and `tokens` name a token too
+  const bare = word.replace(/(?<!\d)\d+$/, '');
+  return [word, bare, bare.replace(/s$/, '')].some(
+    (form) => SECRET_WORDS.has(form) || SECRET_ENDINGS.some((ending) => form.endsWith(ending))
+  );
+}
+
+function queryHoldsSecret(address: string): boolean {
+  const start = address.search(/[?#]/);
+  if (start < 0) return false;
+  return address
+    .slice(start + 1)
+    .split(/[?#&;]/)
+    .some((parameter) => {
+      const equals = parameter.indexOf('=');
+      if (equals < 0) return false;
+      const words = wordsOf(parameter.slice(0, equals));
+      return words.some(isSecretWord) && isLiteral(parameter.slice(equals + 1));
+    });
+}
+
+// A raw `/`, `#` or `?` in a password ends the authority early: `user:pass/word@host`.
+function cutLoginHoldsPassword(word: string): boolean {
+  const scheme = word.indexOf('://');
+  const rest = scheme < 0 ? word : word.slice(scheme + 3);
+  const [authority = ''] = rest.split(/[/?#]/, 1);
+  if (authority.includes('@')) return false;
+  // The colons of an IPv6 host stand in brackets
+  const host = authority.slice(authority.indexOf(']') + 1);
+  const colon = host.indexOf(':');
+  if (colon < 0) return false;
+  const start = host.slice(colon + 1);
+  // `C:/` is a Windows drive
+  if (scheme < 0 && colon === 1 && start === '') return false;
+  // A port is a number, or a variable
+  if (/^\d+$/.test(start) || (start !== '' && !isLiteral(start))) return false;
+  // `/@scope` is a path. Without a scheme, a path has to follow the host.
+  const login = scheme < 0 ? /[^/]@[^/@]*\// : /[^/]@/;
+  return login.test(rest.slice(authority.length));
+}
+
+function addressHoldsSecret(word: string): boolean {
+  return word.includes('/') && (queryHoldsSecret(word) || cutLoginHoldsPassword(word));
+}
+
 function textHoldsUrlCredential(text: string): boolean {
   const expanded = expandPlaceholders(text);
-  return schemeUrlHoldsCredential(expanded) || bareUrlHoldsCredential(expanded);
+  return (
+    schemeUrlHoldsCredential(expanded) ||
+    bareUrlHoldsCredential(expanded) ||
+    expanded.split(/\s+/).some(addressHoldsSecret)
+  );
 }
 
 function isLiteralToken(token: unknown): boolean {

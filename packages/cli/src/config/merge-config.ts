@@ -1,5 +1,5 @@
 import type { PromptScriptConfig, UserConfig } from '@promptscript/core';
-import { registryPlace } from './registry-place.js';
+import { registryPlaces } from './registry-place.js';
 
 /**
  * Whether credentials of the lower layer, set for `from`, may be used for `to`.
@@ -7,14 +7,16 @@ import { registryPlace } from './registry-place.js';
  */
 function keepsPlace(from: string | undefined, to: string | undefined): boolean {
   if (from === undefined || to === undefined || from === to) return true;
-  const place = registryPlace(from);
-  return place !== undefined && place === registryPlace(to);
+  const places = registryPlaces(from);
+  return places !== undefined && places.join() === registryPlaces(to)?.join();
 }
 
 const printed = new Set<string>();
 
+type Warn = (message: string) => void;
+
 /** A command can load the config more than once. Stderr keeps JSON output clean. */
-function warnOnce(message: string): void {
+export function warnOnce(message: string): void {
   if (printed.has(message)) return;
   printed.add(message);
   console.warn(message);
@@ -26,11 +28,11 @@ export function resetRegistryWarnings(): void {
 }
 
 function placeName(url: string): string {
-  return registryPlace(url) ?? 'a URL without a clear host';
+  return registryPlaces(url)?.[0] ?? 'a URL without a clear host';
 }
 
-function warnDroppedAuth(key: string, from: string, to: string): void {
-  warnOnce(
+function warnDroppedAuth(warn: Warn, key: string, from: string, to: string): void {
+  warn(
     `Warning: registry ${key} set for ${placeName(from)} is not used for ${placeName(to)}. ` +
       `To authenticate there, set ${key} in the same config file as that URL.`
   );
@@ -43,10 +45,10 @@ type GitConfig = NonNullable<Registry['git']>;
  * Merge the git section. Credentials and the fallback URL of the lower layer
  * belong to its host and are not inherited by another one.
  */
-function mergeGit(lower: GitConfig | undefined, upper: GitConfig): GitConfig {
+function mergeGit(lower: GitConfig | undefined, upper: GitConfig, warn: Warn): GitConfig {
   let base = lower;
   if (base && !keepsPlace(base.url, upper.url)) {
-    if (base.auth && !upper.auth) warnDroppedAuth('git.auth', base.url, upper.url);
+    if (base.auth && !upper.auth) warnDroppedAuth(warn, 'git.auth', base.url, upper.url);
     base = { ...base };
     delete base.auth;
     delete base.fallbackUrl;
@@ -77,7 +79,8 @@ function dropEarlierBackends(merged: Registry, source: Registry): void {
  */
 export function deepMergeRegistry(
   target: PromptScriptConfig['registry'],
-  source: PromptScriptConfig['registry']
+  source: PromptScriptConfig['registry'],
+  warn: Warn = warnOnce
 ): PromptScriptConfig['registry'] {
   if (!source) return target;
   if (!target) return source;
@@ -86,7 +89,7 @@ export function deepMergeRegistry(
   dropEarlierBackends(merged, source);
 
   if (merged.auth && !keepsPlace(merged.url, source.url)) {
-    if (!source.auth) warnDroppedAuth('auth', merged.url!, source.url!);
+    if (!source.auth) warnDroppedAuth(warn, 'auth', merged.url!, source.url!);
     delete merged.auth;
   }
 
@@ -94,7 +97,7 @@ export function deepMergeRegistry(
   if (source.url !== undefined) merged.url = source.url;
 
   if (source.git) {
-    merged.git = mergeGit(merged.git, source.git);
+    merged.git = mergeGit(merged.git, source.git, warn);
   }
 
   if (source.cache) {
@@ -114,7 +117,8 @@ export function deepMergeRegistry(
  */
 function noteSharedTokenVariable(
   userGit: NonNullable<UserConfig['registry']>['git'],
-  project: PromptScriptConfig['registry']
+  project: PromptScriptConfig['registry'],
+  warn: Warn
 ): void {
   const variable = userGit?.auth?.tokenEnvVar;
   if (!variable) return;
@@ -125,7 +129,7 @@ function noteSharedTokenVariable(
   for (const { url, auth } of uses) {
     if (auth?.tokenEnvVar !== variable || url === undefined) continue;
     if (keepsPlace(userGit.url, url)) continue;
-    warnOnce(
+    warn(
       `Note: this project reads ${variable} for ${placeName(url)}. ` +
         `Your user config reads it for ${placeName(userGit.url)}.`
     );
@@ -170,7 +174,8 @@ export function mergeConfigs(
   userConfig: UserConfig,
   projectConfig: PromptScriptConfig,
   envOverrides: Partial<PromptScriptConfig>,
-  cliFlags?: Partial<PromptScriptConfig>
+  cliFlags?: Partial<PromptScriptConfig>,
+  warn: Warn = warnOnce
 ): PromptScriptConfig {
   // Start with project config as the base
   const merged: PromptScriptConfig = { ...projectConfig };
@@ -192,12 +197,12 @@ export function mergeConfigs(
     }
   }
 
-  noteSharedTokenVariable(userConfig.registry?.git, projectConfig.registry);
+  noteSharedTokenVariable(userConfig.registry?.git, projectConfig.registry, warn);
 
   // Apply user config registry as base (lowest priority for registry)
   if (userConfig.registry) {
     const userRegistry = userConfigToProjectRegistry(userConfig.registry);
-    merged.registry = deepMergeRegistry(userRegistry, merged.registry);
+    merged.registry = deepMergeRegistry(userRegistry, merged.registry, warn);
   }
 
   // Registry aliases: project aliases win over user aliases
@@ -207,12 +212,12 @@ export function mergeConfigs(
 
   // Apply env overrides (higher priority than project config)
   if (envOverrides.registry) {
-    merged.registry = deepMergeRegistry(merged.registry, envOverrides.registry);
+    merged.registry = deepMergeRegistry(merged.registry, envOverrides.registry, warn);
   }
 
   // Apply CLI flags (highest priority)
   if (cliFlags?.registry) {
-    merged.registry = deepMergeRegistry(merged.registry, cliFlags.registry);
+    merged.registry = deepMergeRegistry(merged.registry, cliFlags.registry, warn);
   }
 
   // Merge targets from CLI flags if provided
