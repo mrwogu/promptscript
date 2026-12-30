@@ -1,4 +1,6 @@
+import { resolve } from 'node:path';
 import type { BuildProfileConfig, PromptScriptConfig } from '@promptscript/core';
+import { parseTargetEntries } from './target-config.js';
 
 function isBuildProfile(value: unknown): value is BuildProfileConfig {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -38,6 +40,50 @@ export function getBuildProfile(
   }
 
   return builds[buildName]!;
+}
+
+/** The targets which can write a settings file with hooks. */
+const SETTINGS_TARGETS: Readonly<Record<string, readonly string[]>> = {
+  '.claude/settings.json': ['claude', 'grok'],
+  '.factory/settings.json': ['factory'],
+};
+
+/** The settings files which a target list can write. */
+function writtenSettings(targets: unknown): string[] {
+  const files = Object.keys(SETTINGS_TARGETS);
+  let names: string[];
+  try {
+    names = parseTargetEntries(targets).map(({ name }) => name);
+  } catch {
+    // The error belongs to the other build. Without its targets, it can write each file
+    return files;
+  }
+  return files.filter((file) => SETTINGS_TARGETS[file]!.some((name) => names.includes(name)));
+}
+
+/**
+ * The settings files which another build of the config, or its top-level targets, can write into
+ * the folder of this build. Hooks of PromptScript in such a file can be from there.
+ *
+ * @param output - The folder of `--output`, which every build writes into
+ */
+export function getSharedSettings(
+  config: PromptScriptConfig,
+  buildName: string | undefined,
+  output?: string
+): ReadonlySet<string> {
+  const folderOf = (profile?: BuildProfileConfig): string =>
+    resolve(output ?? profile?.output ?? config.output?.baseDir ?? '.');
+  const own = folderOf(getBuildProfile(config, buildName));
+  const others: BuildProfileConfig[] = Object.entries(getBuildProfiles(config))
+    .filter(([name]) => name !== buildName)
+    .map(([, profile]) => profile);
+  if (buildName !== undefined) others.push({});
+  return new Set(
+    others
+      .filter((profile) => folderOf(profile) === own)
+      .flatMap((profile) => writtenSettings(profile.targets ?? config.targets))
+  );
 }
 
 export function getEffectiveEntryPaths(config: PromptScriptConfig): string[] {

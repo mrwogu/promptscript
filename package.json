@@ -1,6 +1,6 @@
 {
   "name": "@promptscript/source",
-  "version": "1.29.1",
+  "version": "2.0.0",
   "license": "MIT",
   "homepage": "https://getpromptscript.dev/",
   "scripts": {
@@ -18,6 +18,8 @@
     "docs:generate:check": "typedoc && node --import @swc-node/register/esm-register scripts/add-api-frontmatter.mts && node --import @swc-node/register/esm-register scripts/add-api-frontmatter.mts --check",
     "playground:serve": "nx serve playground",
     "playground:links": "node --import @swc-node/register/esm-register scripts/add-playground-links.mts",
+    "docs:diagnostics": "node --import @swc-node/register/esm-register scripts/diagnostics.mts --write && npx prettier --write docs/reference/diagnostics.md",
+    "docs:diagnostics:check": "node --import @swc-node/register/esm-register scripts/diagnostics.mts --check",
     "docs:validate": "node --import @swc-node/register/esm-register scripts/validate-docs-examples.mts",
     "docs:validate:check": "node --import @swc-node/register/esm-register scripts/validate-docs-examples.mts --check",
     "docs:formatters": "node --import @swc-node/register/esm-register scripts/generate-formatter-docs.mts && npx prettier --write docs/reference/formatters/*.md",
@@ -76,9 +78,10 @@
     "lz-string": "^1.5.0",
     "nx": "24.0.6",
     "path-browserify": "^1.0.1",
-    "prettier": "~3.10.1",
+    "prettier": "~3.10.3",
     "publint": "0.3.25",
     "shiki": "^4.6.0",
+    "smol-toml": "^1.9.1",
     "ts-json-schema-generator": "^2.9.0",
     "ts-node": "^10.9.2",
     "tslib": "^2.9.1",

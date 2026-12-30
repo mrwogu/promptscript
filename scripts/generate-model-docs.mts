@@ -18,7 +18,9 @@ import {
   MODEL_TARGET_SCHEMES,
   getModelCatalog,
   mapModelToTarget,
+  TARGET_DEFINITIONS,
   validateModelCatalog,
+  type KnownTarget,
   type ModelProfile,
   type TargetModel,
 } from '@promptscript/core';
@@ -36,22 +38,13 @@ const PROVIDER_NAMES: Record<string, string> = {
   xai: 'xAI',
 };
 
-const TARGET_NAMES: Record<string, string> = {
-  claude: 'Claude Code',
-  grok: 'Grok Build',
-  github: 'GitHub Copilot',
-  factory: 'Factory AI',
-  codex: 'Codex',
-  cursor: 'Cursor',
-};
-
 // Together these show every naming rule: floating aliases, inherit, a pinned
 // Claude release with a dated API id, and providers some targets cannot run.
 const EXAMPLE_REFERENCES = [
   ...Object.keys(FLOATING_MODEL_ALIASES),
   INHERIT_MODEL,
-  'claude-sonnet-4-5',
-  'gpt-5.3-codex',
+  'claude-haiku-4-5',
+  'gpt-6.2-sol',
   'gemini-3.1-pro-preview',
 ];
 
@@ -137,7 +130,7 @@ function generateTargetNames(): string {
     const signature = EXAMPLE_REFERENCES.map((reference) => targetCell(reference, target)).join(
       '\n'
     );
-    const name = nameOf(TARGET_NAMES, target, 'target');
+    const name = TARGET_DEFINITIONS[target as KnownTarget].displayName;
     const same = columns.find((column) => column.signature === signature);
     if (same) same.names.push(name);
     else columns.push({ target, names: [name], signature });

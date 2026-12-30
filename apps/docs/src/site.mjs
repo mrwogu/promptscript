@@ -10,9 +10,12 @@ export const SIDEBAR = [
     label: 'Start',
     items: [
       { label: 'Getting Started', slug: 'getting-started' },
+      { label: 'Skill, Agent and MCP Server', slug: 'guides/first-capabilities' },
       { label: 'Why PromptScript', slug: 'guides/vs-manual' },
+      { label: 'What Is New in 2.0', slug: 'guides/whats-new-2-0' },
       { label: 'Tutorial: Team Layers', slug: 'tutorial' },
       { label: 'Tutorial: Checkout Service', slug: 'examples/real-life-checkout-service' },
+      { label: 'VS Code Extension', slug: 'guides/vscode' },
       { label: 'Glossary', slug: 'glossary' },
       { label: 'FAQ', slug: 'guides/faq' },
     ],
@@ -24,6 +27,7 @@ export const SIDEBAR = [
       { label: 'Migration Guide', slug: 'guides/migration' },
       { label: 'AI-Assisted Migration', slug: 'guides/ai-migration-best-practices' },
       { label: 'Upgrade 1.15 to 1.16', slug: 'guides/upgrade-1-15-to-1-16' },
+      { label: 'Upgrade 1.29 or 1.30 to 2.0', slug: 'guides/upgrade-1-29-to-2-0' },
     ],
   },
   {
@@ -110,6 +114,7 @@ export const SIDEBAR = [
             label: 'Versions and Diagnostics',
             slug: 'reference/language/versions-and-diagnostics',
           },
+          { label: 'Diagnostic Codes', slug: 'reference/diagnostics' },
           { label: 'Block Shapes', slug: 'reference/block-shapes' },
         ],
       },

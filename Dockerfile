@@ -14,8 +14,10 @@
 # -----------------------------------------------------------------------------
 # Stage 1: Builder
 # -----------------------------------------------------------------------------
-# Build the CLI from source with all development dependencies
-FROM node:24-alpine AS builder
+# Build the CLI from source with all development dependencies.
+# The output is plain JavaScript, so one build on the platform of the machine
+# serves every image. Under QEMU this stage takes about ten times as long.
+FROM --platform=$BUILDPLATFORM node:24-alpine AS builder
 
 # Update Alpine packages, including OpenSSL, before installing build tools.
 RUN apk upgrade --no-cache && apk add --no-cache python3 make g++
@@ -43,6 +45,8 @@ COPY packages/cli/package.json packages/cli/
 COPY packages/server/package.json packages/server/
 COPY packages/runtime/package.json packages/runtime/
 COPY packages/eval/package.json packages/eval/
+COPY packages/telemetry/package.json packages/telemetry/
+COPY packages/schemas/package.json packages/schemas/
 
 # Install dependencies
 RUN pnpm install --frozen-lockfile

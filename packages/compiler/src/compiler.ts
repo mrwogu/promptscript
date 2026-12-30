@@ -2,11 +2,17 @@ import {
   AgentConflictError,
   collectSkillResourcePaths,
   createOutputPlan,
+  getSkillPhaseSourceLabel,
+  isMarkedTomlPath,
+  isPlainRulesPath,
   isPromptTarget,
   markerStamp,
+  editGuard,
   noopLogger,
   normalizeProvenanceFiles,
   portableRealpathSync,
+  listSkillReferences,
+  skillReferenceSources,
   type Logger,
   type LockfileDependency,
   type MarkerMode,
@@ -16,6 +22,9 @@ import {
   type PromptComposition,
   type ProvenanceTrace,
   type PSError,
+  withoutRepeated,
+  describeOutputCollision,
+  describeOverlongOutputs,
 } from '@promptscript/core';
 import { FormatterRegistry, formatProgram } from '@promptscript/formatters';
 import {
@@ -23,6 +32,9 @@ import {
   RegistryCache,
   Resolver,
   type ResolvedAST,
+  sameRepositoryUrls,
+  repositoryKey,
+  findLockedReference,
 } from '@promptscript/resolver';
 import {
   Validator,
@@ -31,7 +43,8 @@ import {
   type ImportRoot,
 } from '@promptscript/validator';
 import { minimatch } from 'minimatch';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { existsSync } from 'node:fs';
+import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- imported for upcoming formatter integration
 import { verifyReferenceIntegrity } from './reference-verifier.js';
 import {
@@ -51,6 +64,15 @@ import type {
   WatchOptions,
   Watcher,
 } from './types.js';
+
+/** Whether `file` is `root` or inside it. */
+function isWithin(root: string, file: string): boolean {
+  const relation = relative(resolve(root), resolve(file));
+  return (
+    relation === '' ||
+    (relation !== '..' && !relation.startsWith(`..${sep}`) && !isAbsolute(relation))
+  );
+}
 
 /**
  * Internal representation of a loaded formatter with its config.
@@ -85,18 +107,63 @@ function resolveEntryPath(entryPath: string): string {
   }
 }
 
+/** True for a path that climbs out of the directory it is relative to, or that is absolute. */
+function leavesDirectory(path: string): boolean {
+  const normalized = normalize(path);
+  return isAbsolute(normalized) || normalized.split(sep)[0] === '..';
+}
+
+function isFilesystemRoot(path: string): boolean {
+  return dirname(path) === path;
+}
+
+/** The real directory behind a path, or the resolved path when it does not exist. */
+function realDirectory(path: string): string {
+  try {
+    return portableRealpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
+/** The entry relative to the project root, or to the working directory without one. */
+function localEntryLabel(entryPath: string, projectRoot: string | undefined): string {
+  // The filesystem root as project root would list every local directory.
+  if (projectRoot !== undefined && !isFilesystemRoot(realDirectory(projectRoot))) {
+    return relative(resolve(projectRoot), resolve(entryPath));
+  }
+  return isAbsolute(entryPath) ? relative(process.cwd(), entryPath) : entryPath;
+}
+
+/**
+ * Label of the entry file in generated markers, written with `/`. An entry is named relative
+ * to the configured project root, or to the working directory without one. An entry outside
+ * it is named from the inferred project root, or by its file name, so a marker never shows
+ * local directories.
+ */
+function entrySourceLabel(entryPath: string, resolver: CompilerOptions['resolver']): string {
+  if (entryPath.startsWith('@')) return entryPath;
+  // The loader reads a relative entry from this base, not from the working directory.
+  const base = resolver.localPath ?? resolver.projectRoot;
+  const entry = base === undefined ? entryPath : resolve(base, entryPath);
+  const label = localEntryLabel(entry, resolver.projectRoot);
+  if (!leavesDirectory(label)) return label.replaceAll('\\', '/');
+  const source = resolveEntryPath(entry);
+  // A root that does not exist cannot hold the entry, so the label falls back to the file name.
+  const canonicalRoot = realDirectory(
+    inferProjectRoot(resolver.localPath, resolver.projectRoot, source)
+  );
+  return getSkillPhaseSourceLabel(
+    source,
+    isFilesystemRoot(canonicalRoot) ? undefined : canonicalRoot
+  );
+}
+
 function entryWatchPath(entryPath: string): string {
   if (entryPath.startsWith('@')) return entryPath;
   const fileName =
     entryPath.endsWith('.prs') || entryPath.endsWith('.md') ? entryPath : `${entryPath}.prs`;
   return absoluteWatchPath(fileName);
-}
-
-function normalizeRepositoryKey(value: string): string {
-  return value
-    .replace(/^(?:https?:\/\/|git:\/\/)/i, '')
-    .replace(/^git@([^:]+):/, '$1/')
-    .replace(/\.git(?=\/|$)/, '');
 }
 
 /** Return whether a lock entry owns a repository checkout. */
@@ -146,13 +213,26 @@ function addMarkerToOutput(
     return output;
   }
 
+  // Codex users write this file by hand too, so ownership needs a mark which an edit breaks
+  if (path === '.codex/config.toml') {
+    const marker = generateYamlMarker(source, target, mode);
+    return { ...output, content: `${marker}\n${editGuard(content)}\n${content}` };
+  }
+
+  // TOML takes a comment before the first key. A string further down may quote a marker.
+  if (isMarkedTomlPath(path)) {
+    return content.startsWith('# promptscript-generated: ')
+      ? output
+      : { ...output, content: `${generateYamlMarker(source, target, mode)}\n${content}` };
+  }
+
   // Skip if marker already present (check for both HTML and YAML patterns)
   if (content.includes('<!-- PromptScript') || content.includes('# promptscript-generated:')) {
     return output;
   }
 
-  // Only add to markdown files
-  if (!path.endsWith('.md') && !path.endsWith('.mdc')) {
+  // Only add to markdown and text rules files
+  if (!path.endsWith('.md') && !path.endsWith('.mdc') && !isPlainRulesPath(path)) {
     return output;
   }
 
@@ -262,7 +342,7 @@ function shouldIncludeSkill(name: string, config?: TargetConfig): boolean {
  * ```typescript
  * const compiler = new Compiler({
  *   resolver: { registryPath: './registry' },
- *   validator: { requiredGuards: ['@core/guards/compliance'] },
+ *   validator: { requiredGuards: ['compliance'] },
  *   formatters: [new GitHubFormatter()],
  * });
  *
@@ -457,9 +537,7 @@ export class Compiler {
       totalTime: 0,
     };
 
-    // Compute a relative source label for markers so absolute user paths
-    // are never leaked into generated output files.
-    const sourceLabel = isAbsolute(entryPath) ? relative(process.cwd(), entryPath) : entryPath;
+    const sourceLabel = entrySourceLabel(entryPath, this.options.resolver);
 
     // Stage 1: Resolve
     this.logger.verbose('=== Stage 1: Resolve ===');
@@ -501,7 +579,9 @@ export class Compiler {
     // Check for resolve errors
     if (resolved.errors.length > 0 || !canonicalAst) {
       stats.totalTime = Date.now() - startTotal;
-      const compatibility = canonicalAst ? this.validator.validate(canonicalAst) : undefined;
+      const compatibility = canonicalAst
+        ? this.validator.validate(canonicalAst, resolved.origins)
+        : undefined;
       const compatibilityErrors =
         compatibility?.errors.filter((message) => message.ruleId === 'PS018') ?? [];
       const compatibilityWarnings =
@@ -547,13 +627,15 @@ export class Compiler {
         this.options.resolver.lockfile.dependencies
       )) {
         if (!ownsImportRoots(dependency)) continue;
-        const importKey = normalizeRepositoryKey(repoUrl);
+        const importKey = repositoryKey(repoUrl);
         try {
-          importRoots.push({
-            import: importKey,
-            commit: dependency.commit,
-            path: resolve(registryCache.getCachePath(repoUrl, dependency.version)),
-          });
+          for (const url of sameRepositoryUrls(repoUrl, this.options.resolver.registries)) {
+            importRoots.push({
+              import: importKey,
+              commit: dependency.commit,
+              path: resolve(registryCache.getCachePath(url, dependency.version)),
+            });
+          }
         } catch {
           // Invalid cache keys are reported by reference hash verification.
         }
@@ -572,8 +654,7 @@ export class Compiler {
           }
         }
         const configuredRoots = Object.entries(this.options.resolver.referenceRoots ?? {}).find(
-          ([configuredRepoUrl]) =>
-            normalizeRepositoryKey(configuredRepoUrl) === normalizeRepositoryKey(repoUrl)
+          ([configuredRepoUrl]) => repositoryKey(configuredRepoUrl) === repositoryKey(repoUrl)
         )?.[1];
         for (const path of configuredRoots ?? []) {
           importRoots.push({ import: importKey, commit: dependency.commit, path: resolve(path) });
@@ -597,11 +678,13 @@ export class Compiler {
         this.options.resolver.lockfile.dependencies
       )) {
         try {
-          referenceRoots.push({
-            repoUrl,
-            version: dependency.version,
-            path: registryCache.getCachePath(repoUrl, dependency.version),
-          });
+          for (const url of sameRepositoryUrls(repoUrl, this.options.resolver.registries)) {
+            referenceRoots.push({
+              repoUrl,
+              version: dependency.version,
+              path: registryCache.getCachePath(url, dependency.version),
+            });
+          }
         } catch {
           // Invalid cache keys are reported by reference hash verification.
         }
@@ -620,8 +703,7 @@ export class Compiler {
           }
         }
         const configuredRoots = Object.entries(this.options.resolver.referenceRoots ?? {}).find(
-          ([configuredRepoUrl]) =>
-            normalizeRepositoryKey(configuredRepoUrl) === normalizeRepositoryKey(repoUrl)
+          ([configuredRepoUrl]) => repositoryKey(configuredRepoUrl) === repositoryKey(repoUrl)
         )?.[1];
         for (const path of configuredRoots ?? []) {
           referenceRoots.push({ repoUrl, version: dependency.version, path });
@@ -629,67 +711,60 @@ export class Compiler {
       }
       referenceRoots.sort((left, right) => resolve(right.path).length - resolve(left.path).length);
 
-      for (const block of canonicalAst.blocks) {
-        if (block.name !== 'skills' || block.content.type !== 'ObjectContent') continue;
-        const sourceFile = block.loc.file;
+      for (const { reference: ref, skill, block } of listSkillReferences(canonicalAst.blocks)) {
+        registryReferences.add(ref);
+        const sources = skillReferenceSources(skill, block.loc.file, ref);
+        const sourceFile =
+          sources.find((source) => existsSync(resolve(dirname(source), ref))) ?? sources[0];
         const referenceRoot = sourceFile
-          ? referenceRoots.find((root) => {
-              const relation = relative(resolve(root.path), resolve(sourceFile));
-              return (
-                relation === '' ||
-                (relation !== '..' && !relation.startsWith(`..${sep}`) && !isAbsolute(relation))
-              );
-            })
+          ? referenceRoots.find((root) => isWithin(root.path, sourceFile))
           : undefined;
-
-        for (const [, skillValue] of Object.entries(block.content.properties)) {
+        if (sourceFile && referenceRoot) {
+          const resolvedReference = resolve(dirname(sourceFile), ref);
+          const relation = relative(resolve(referenceRoot.path), resolvedReference);
           if (
-            typeof skillValue !== 'object' ||
-            skillValue === null ||
-            !('references' in skillValue)
-          )
-            continue;
-
-          const refs = (skillValue as Record<string, unknown>)['references'];
-          if (!Array.isArray(refs)) continue;
-
-          for (const ref of refs) {
-            if (typeof ref !== 'string') continue;
-            registryReferences.add(ref);
-            if (sourceFile && referenceRoot) {
-              const resolvedReference = resolve(dirname(sourceFile), ref);
-              const relation = relative(resolve(referenceRoot.path), resolvedReference);
-              if (
-                relation !== '' &&
-                relation !== '..' &&
-                !relation.startsWith(`..${sep}`) &&
-                !isAbsolute(relation)
-              ) {
-                const sourceReferences =
-                  registryReferencePaths.get(sourceFile) ?? new Map<string, string>();
-                const relativePath = relation.replaceAll('\\', '/');
-                const referenceKey = `${referenceRoot.repoUrl}\0${relativePath}\0${referenceRoot.version}`;
-                sourceReferences.set(ref, referenceKey);
-                registryReferencePaths.set(sourceFile, sourceReferences);
-                if (!Object.hasOwn(this.options.resolver.lockfile.references ?? {}, referenceKey)) {
-                  compileErrors.push({
-                    name: 'ResolveError',
-                    code: 'PS2023',
-                    message:
-                      `Reference file "${relativePath}" has no integrity hash in lockfile. ` +
-                      'Run `prs lock` to generate integrity hashes for registry references.',
-                    location: block.loc,
-                  });
-                }
-              } else {
-                compileErrors.push({
-                  name: 'ResolveError',
-                  code: 'PS2023',
-                  message: `Reference path escapes its repository: ${ref}`,
-                  location: block.loc,
-                });
-              }
+            relation !== '' &&
+            relation !== '..' &&
+            !relation.startsWith(`..${sep}`) &&
+            !isAbsolute(relation)
+          ) {
+            const sourceReferences =
+              registryReferencePaths.get(sourceFile) ?? new Map<string, string>();
+            const relativePath = relation.replaceAll('\\', '/');
+            let lockedKey: string | undefined;
+            try {
+              lockedKey = findLockedReference(
+                this.options.resolver.lockfile,
+                referenceRoot.repoUrl,
+                relativePath,
+                referenceRoot.version
+              );
+            } catch (error) {
+              compileErrors.push({ ...this.toCompileError(error as Error), location: block.loc });
+              continue;
             }
+            sourceReferences.set(
+              ref,
+              lockedKey ?? `${referenceRoot.repoUrl}\0${relativePath}\0${referenceRoot.version}`
+            );
+            registryReferencePaths.set(sourceFile, sourceReferences);
+            if (lockedKey === undefined) {
+              compileErrors.push({
+                name: 'ResolveError',
+                code: 'PS2023',
+                message:
+                  `Reference file "${relativePath}" has no integrity hash in lockfile. ` +
+                  'Run `prs lock` to generate integrity hashes for registry references.',
+                location: block.loc,
+              });
+            }
+          } else {
+            compileErrors.push({
+              name: 'ResolveError',
+              code: 'PS2023',
+              message: `Reference path escapes its repository: ${ref}`,
+              location: block.loc,
+            });
           }
         }
       }
@@ -728,7 +803,7 @@ export class Compiler {
     // Stage 2: Validate
     this.logger.verbose('=== Stage 2: Validate ===');
     const startValidate = Date.now();
-    const validation = this.validator.validate(canonicalAst);
+    const validation = this.validator.validate(canonicalAst, resolved.origins);
 
     // Check for validation errors
     if (!validation.valid) {
@@ -820,7 +895,12 @@ export class Compiler {
         for (const composition of output.composition ?? []) {
           compositions.set(composition.prompt, composition);
         }
-        planCandidates.push({ output, owner: formatter.name, role: 'primary' });
+        planCandidates.push({
+          output,
+          owner: formatter.name,
+          role: 'primary',
+          rank: formatter.sharedFileRank,
+        });
       } catch (err) {
         formatErrors.push({
           name: 'FormatterError',
@@ -884,8 +964,9 @@ export class Compiler {
           continue;
         }
 
-        const preservesExisting = collision.resolution === 'preserve-existing';
-        const skippedInjectedSkill = collision.incomingRole === 'injected' && preservesExisting;
+        // An injected skill never replaces a planned file
+        const skippedInjectedSkill = collision.incomingRole === 'injected';
+        const described = describeOutputCollision(collision);
         formatWarnings.push({
           ruleId: 'PS4001',
           ruleName: 'output-path-collision',
@@ -893,14 +974,10 @@ export class Compiler {
           message: skippedInjectedSkill
             ? `Output path '${collision.path}' is already written by '${collision.existingOwner}'. ` +
               `Skipping auto-injected PromptScript skill for '${collision.incomingOwner}'.`
-            : `Output path '${collision.path}' is written by both '${collision.existingOwner}' and ` +
-              `'${collision.incomingOwner}' with different content or write settings. ` +
-              (preservesExisting
-                ? 'The first output will be preserved.'
-                : 'The latter will overwrite the former.'),
+            : described.message,
           suggestion: skippedInjectedSkill
             ? 'The user-defined skill takes precedence. To use the bundled skill, remove the custom one or rename it.'
-            : 'Configure distinct output paths for these formatters, or disable one of them.',
+            : described.suggestion,
         });
       }
 
@@ -931,6 +1008,7 @@ export class Compiler {
             ...(file.managedOutputFiles !== undefined
               ? { managedOutputFiles: file.managedOutputFiles }
               : {}),
+            ...(file.retiredOutputFiles && { retiredOutputFiles: file.retiredOutputFiles }),
           },
           labelFor(target),
           target,
@@ -947,6 +1025,15 @@ export class Compiler {
         injected: markedFiles.filter((file) => file.role === 'injected'),
       };
 
+      for (const overlong of describeOverlongOutputs(outputPlan)) {
+        formatWarnings.push({
+          ruleId: 'PS4002',
+          ruleName: 'target-compatibility',
+          severity: 'warning',
+          ...overlong,
+        });
+      }
+
       for (const file of markedFiles) {
         const output: FormatterOutput = {
           path: file.path,
@@ -961,6 +1048,7 @@ export class Compiler {
           ...(file.managedOutputFiles !== undefined
             ? { managedOutputFiles: file.managedOutputFiles }
             : {}),
+          ...(file.retiredOutputFiles && { retiredOutputFiles: file.retiredOutputFiles }),
         };
         outputs.set(file.path, output);
         if (file.role === 'resource') {
@@ -980,7 +1068,7 @@ export class Compiler {
     stats.totalTime = Date.now() - startTotal;
     this.logger.verbose(`Format completed (${stats.formatTime}ms)`);
 
-    const allWarnings = [...validation.warnings, ...formatWarnings];
+    const allWarnings = [...validation.warnings, ...withoutRepeated(formatWarnings)];
 
     if (formatErrors.length > 0) {
       return {
@@ -1444,6 +1532,7 @@ export class Compiler {
       name: 'ValidationError',
       code: msg.ruleId,
       message: msg.message,
+      ...(msg.suggestion ? { suggestion: msg.suggestion } : {}),
       location: msg.location
         ? {
             file: msg.location.file,

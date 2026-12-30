@@ -1,77 +1,46 @@
-import { resolve, join, basename } from 'node:path';
-import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { resolve, join } from 'node:path';
+import { writeFileSync, mkdirSync, existsSync, lstatSync } from 'node:fs';
 import { stat, readdir, readFile, writeFile, mkdir } from 'node:fs/promises';
-import { importFile, validateRoundtrip } from '@promptscript/importer';
-import type { DetectedFormat } from '@promptscript/importer';
+import {
+  compareVersions,
+  getMinimumVersionForFeature,
+  isValidVersion,
+  SYNTAX_FEATURES,
+} from '@promptscript/core';
+import { emitPrs, importFile, validateRoundtrip } from '@promptscript/importer';
+import type { DetectedFormat, ScoredSection } from '@promptscript/importer';
+import { assertWriteStaysInProject } from '@promptscript/resolver';
+import { findConfigFile, loadConfig } from '../config/loader.js';
 import { createSpinner, ConsoleOutput } from '../output/console.js';
+import { getEffectiveEntryPaths } from '../utils/build-profile.js';
+import { readDeclaredSyntax } from '../utils/declared-syntax.js';
+import { scopedRuleWarning, scopedRulesOf, type ScopedRule } from '../utils/scoped-rules.js';
 
-interface InstructionFrontmatter {
-  applyTo: string[];
-  body: string;
-}
-
-function parseInstructionFrontmatter(content: string): InstructionFrontmatter | undefined {
-  const match = /^---\s*\n([\s\S]*?)\n---\s*\n?([\s\S]*)$/.exec(content);
-  if (!match) return undefined;
-
-  const yaml = match[1]!;
-  const body = match[2]!;
-
-  const applyToMatch = /applyTo:\s*\n((?:\s+-\s+.*\n?)+)/m.exec(yaml);
-  if (!applyToMatch) return undefined;
-
-  const items = applyToMatch[1]!;
-  const applyTo: string[] = [];
-  for (const line of items.split('\n')) {
-    const itemMatch = /^\s+-\s+"?([^"\n]+)"?\s*$/.exec(line);
-    if (itemMatch) {
-      applyTo.push(itemMatch[1]!.trim());
-    }
-  }
-
-  if (applyTo.length === 0) return undefined;
-
-  return { applyTo, body };
-}
-
-export async function importDirectory(dirPath: string): Promise<string> {
+export async function importDirectory(
+  dirPath: string,
+  warnings: string[] = [],
+  scopedRules: ScopedRule[] = []
+): Promise<string> {
   const allFiles = await readdir(dirPath);
-  const instructionFiles = allFiles.filter((f) => f.endsWith('.instructions.md')).sort();
+  const instructionFiles = allFiles
+    .filter((f) => f.endsWith('.instructions.md'))
+    .sort((left, right) => left.localeCompare(right));
 
   if (instructionFiles.length === 0) {
     throw new Error(`No .instructions.md files found in ${dirPath}`);
   }
 
-  const lines: string[] = ['@meta {', '  version: "1.0"', '}', '', '@guards {'];
-
+  const sections: ScoredSection[] = [];
   for (const filename of instructionFiles) {
     const filePath = join(dirPath, filename);
-    const content = await readFile(filePath, 'utf-8');
-    const frontmatter = parseInstructionFrontmatter(content);
-    const entryName = basename(filename).replace(/\.instructions\.md$/i, '');
-
-    if (frontmatter) {
-      const globPatterns = frontmatter.applyTo.map((p) => `"${p}"`).join(', ');
-      lines.push(`  ${entryName}(${globPatterns}) {`);
-      const bodyLines = frontmatter.body.trim().split('\n');
-      for (const line of bodyLines) {
-        lines.push(`    ${line}`);
-      }
-      lines.push(`  }`);
-    } else {
-      lines.push(`  ${entryName} {`);
-      const bodyLines = content.trim().split('\n');
-      for (const line of bodyLines) {
-        lines.push(`    ${line}`);
-      }
-      lines.push(`  }`);
-    }
+    if ((await readFile(filePath, 'utf-8')).trim() === '') continue;
+    const result = await importFile(filePath, { format: 'github' });
+    sections.push(...result.sections);
+    warnings.push(...result.warnings);
+    scopedRules.push(...scopedRulesOf(result.sections, filePath));
   }
 
-  lines.push('}');
-  lines.push('');
-
-  return lines.join('\n');
+  return emitPrs(sections, { projectName: 'instructions' });
 }
 
 export interface ImportCommandOptions {
@@ -82,32 +51,101 @@ export interface ImportCommandOptions {
   force?: boolean;
 }
 
+/** The entry files of the project here, or the default one. */
+async function projectEntryPaths(): Promise<string[]> {
+  const configFile = findConfigFile();
+  if (!configFile) return ['.promptscript/project.prs'];
+  return getEffectiveEntryPaths(await loadConfig(configFile));
+}
+
+/**
+ * Say what to do when the imported text needs a newer syntax than an entry declares. Read before
+ * the text is written, so that a broken config stops the import first.
+ */
+async function entryVersionHints(prsContent: string): Promise<string[]> {
+  if (!/^[ \t]*""""/m.test(prsContent)) return [];
+  const needed = getMinimumVersionForFeature(SYNTAX_FEATURES.LONG_TEXT_FENCE)!;
+  const hints: string[] = [];
+  for (const path of await projectEntryPaths()) {
+    if (!existsSync(path)) continue;
+    const syntax = readDeclaredSyntax(await readFile(path, 'utf-8'), path)?.syntax;
+    if (syntax && isValidVersion(syntax) && compareVersions(syntax, needed) < 0) {
+      hints.push(
+        `${path} declares syntax "${syntax}", and the imported text needs ${needed}. After you ` +
+          'add the @use, run `prs validate --fix` and check the compiled output.'
+      );
+    }
+  }
+  return hints;
+}
+
+/** The file to write in the output folder, unless a link takes it out of the project. */
+function outputFileIn(outputDir: string, options: ImportCommandOptions): string {
+  const path = join(outputDir, 'imported.prs');
+  // A folder named with --output is the choice of the user, a link in it is not
+  if (!options.output || lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    assertWriteStaysInProject(path, process.cwd());
+  }
+  return path;
+}
+
+function printWarnings(warnings: string[]): void {
+  for (const warning of warnings) {
+    ConsoleOutput.warning(warning);
+  }
+}
+
+async function importDirectoryCommand(
+  dirPath: string,
+  options: ImportCommandOptions
+): Promise<void> {
+  try {
+    const warnings: string[] = [];
+    const scopedRules: ScopedRule[] = [];
+    const prsContent = await importDirectory(dirPath, warnings, scopedRules);
+    printWarnings([...warnings, ...scopedRuleWarning(scopedRules, process.cwd())]);
+    if (options.dryRun) {
+      console.log(prsContent);
+      return;
+    }
+    const outputDir = resolve(options.output ?? '.promptscript');
+    const outputPath = outputFileIn(outputDir, options);
+    if (existsSync(outputPath) && !options.force) {
+      reportOutputConflict(outputPath);
+      return;
+    }
+    const hints = await entryVersionHints(prsContent);
+    await mkdir(outputDir, { recursive: true });
+    await writeFile(outputPath, prsContent);
+    console.log(`✔ Imported directory to ${outputPath}`);
+    for (const hint of hints) ConsoleOutput.info(hint);
+  } catch (error) {
+    ConsoleOutput.error(`Import failed: ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
+  }
+}
+
+async function reportRoundtrip(filepath: string): Promise<void> {
+  const spinner = createSpinner('Validating roundtrip...').start();
+  const result = await validateRoundtrip(filepath);
+
+  if (result.valid) {
+    spinner.succeed('Roundtrip validation passed');
+    return;
+  }
+  spinner.fail('Roundtrip validation failed');
+  for (const err of result.errors) {
+    ConsoleOutput.error(err);
+  }
+  process.exitCode = 1;
+}
+
 export async function importCommand(file: string, options: ImportCommandOptions): Promise<void> {
   const filepath = resolve(file);
 
   const inputStat = await stat(filepath).catch(() => null);
   if (inputStat?.isDirectory()) {
-    try {
-      const prsContent = await importDirectory(filepath);
-      if (options.dryRun) {
-        console.log(prsContent);
-        return;
-      }
-      const outputDir = resolve(options.output ?? '.promptscript');
-      const outputPath = join(outputDir, 'imported.prs');
-      if (existsSync(outputPath) && !options.force) {
-        reportOutputConflict(outputPath);
-        return;
-      }
-      await mkdir(outputDir, { recursive: true });
-      await writeFile(outputPath, prsContent);
-      console.log(`✔ Imported directory to ${outputPath}`);
-    } catch (error) {
-      ConsoleOutput.error(
-        `Import failed: ${error instanceof Error ? error.message : String(error)}`
-      );
-      process.exitCode = 1;
-    }
+    await importDirectoryCommand(filepath, options);
     return;
   }
 
@@ -126,9 +164,10 @@ export async function importCommand(file: string, options: ImportCommandOptions)
     ConsoleOutput.info(`Overall confidence: ${pct}%`);
 
     // Show warnings
-    for (const warning of result.warnings) {
-      ConsoleOutput.warning(warning);
-    }
+    printWarnings([
+      ...result.warnings,
+      ...scopedRuleWarning(scopedRulesOf(result.sections, filepath), process.cwd()),
+    ]);
 
     if (options.dryRun) {
       ConsoleOutput.newline();
@@ -138,34 +177,22 @@ export async function importCommand(file: string, options: ImportCommandOptions)
 
     // Write output
     const outputDir = resolve(options.output ?? '.promptscript');
+    const outputPath = outputFileIn(outputDir, options);
     if (!existsSync(outputDir)) {
       mkdirSync(outputDir, { recursive: true });
     }
 
-    const outputPath = resolve(outputDir, 'imported.prs');
     if (existsSync(outputPath) && !options.force) {
       spinner.stop();
       reportOutputConflict(outputPath);
       return;
     }
+    const hints = await entryVersionHints(result.prsContent);
     writeFileSync(outputPath, result.prsContent, 'utf-8');
     ConsoleOutput.success(`Written to ${outputPath}`);
+    for (const hint of hints) ConsoleOutput.info(hint);
 
-    // Run roundtrip validation if requested
-    if (options.validate) {
-      const valSpinner = createSpinner('Validating roundtrip...').start();
-      const valResult = await validateRoundtrip(filepath);
-
-      if (valResult.valid) {
-        valSpinner.succeed('Roundtrip validation passed');
-      } else {
-        valSpinner.fail('Roundtrip validation failed');
-        for (const err of valResult.errors) {
-          ConsoleOutput.error(err);
-        }
-        process.exitCode = 1;
-      }
-    }
+    if (options.validate) await reportRoundtrip(filepath);
   } catch (error) {
     spinner.fail('Import failed');
     ConsoleOutput.error(error instanceof Error ? error.message : String(error));

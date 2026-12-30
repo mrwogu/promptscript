@@ -1,6 +1,6 @@
 {
   "name": "@promptscript/cli",
-  "version": "1.29.1",
+  "version": "2.0.0",
   "description": "CLI for PromptScript - standardize AI instructions across GitHub Copilot, Claude, Cursor and other AI tools",
   "keywords": [
     "cli",
@@ -35,7 +35,7 @@
     "promptscript": "./bin/prs.js"
   },
   "dependencies": {
-    "@inquirer/prompts": "^8.8.1",
+    "@inquirer/prompts": "^8.8.2",
     "@promptscript/browser-compiler": "workspace:^",
     "@promptscript/compiler": "workspace:^",
     "@promptscript/eval": "workspace:^",
@@ -48,13 +48,14 @@
     "@promptscript/resolver": "workspace:^",
     "@promptscript/runtime": "workspace:^",
     "@promptscript/validator": "workspace:^",
-    "ajv": "^8.20.0",
+    "ajv": "^8.21.0",
     "chalk": "^6.0.1",
-    "chokidar": "^6.0.0",
+    "chokidar": "^6.0.1",
     "commander": "^15.1.0",
-    "minimatch": "^11.0.9",
+    "minimatch": "^11.0.28",
     "ora": "^10.0.0",
-    "prettier": "^3.10.1",
+    "prettier": "^3.10.3",
+    "smol-toml": "^1.9.1",
     "yaml": "^2.9.1"
   },
   "devDependencies": {

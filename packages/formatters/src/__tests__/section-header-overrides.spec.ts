@@ -383,15 +383,12 @@ describe('section header overrides across formatters', () => {
     }
   );
 
-  // github and antigravity deliberately strip all leading whitespace in the
-  // context section, so they flatten nested lists by design and are excluded.
-  it.each([
-    ['claude', new ClaudeFormatter()],
-    ['factory', new FactoryFormatter()],
-    ['cursor', new CursorFormatter()],
-  ] as const)('should preserve nested list indentation in context for %s', (_name, formatter) => {
-    const output = formatter.format(createNestedListContextProgram(), { version: 'simple' });
+  it.each(formatters)(
+    'should preserve nested list indentation in context for %s',
+    (_name, formatter) => {
+      const output = formatter.format(createNestedListContextProgram(), { version: 'simple' });
 
-    expect(output.content).toContain('- Parent\n  - Child');
-  });
+      expect(output.content).toContain('- Parent\n  - Child');
+    }
+  );
 });

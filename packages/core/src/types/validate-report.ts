@@ -26,18 +26,21 @@ export interface ValidateLocationV1 {
 export interface ValidateErrorV1 {
   /**
    * Error code, such as `PS2000`. Absent when the run stops before the compile with an error
-   * that has no PS code, for example a missing entry file or a registry clone failure.
+   * that has no PS code, for example a missing entry file.
    * @pattern ^PS[0-9]{3,4}$
    */
   code?: string;
   /**
-   * Code of the underlying error, when the error wraps another one. A parse error reaches
+   * Code of the underlying error, when the error wraps another one. It is often the same as
+   * `code`, because the outer error keeps the code. A parse error is different: it reaches
    * the report as `PS2000` with `cause` set to the parser code, such as `PS1000`.
    * @pattern ^PS[0-9]{3,4}$
    */
   cause?: string;
   /** Error message */
   message: string;
+  /** Suggested fix, when the validator rule that reported the error has one */
+  suggestion?: string;
   /** Where the error is, when the compiler knows */
   location?: ValidateLocationV1;
 }
@@ -85,6 +88,11 @@ export interface ValidateReportV1 {
   errors: ValidateErrorV1[];
   /** Warnings of all validated files, in file order */
   warnings: ValidateWarningV1[];
+  /**
+   * Warnings of the resolver, each one once. They have no rule and no location, are not in the
+   * counts, and do not change `success`. Absent when there are none.
+   */
+  resolverWarnings?: string[];
   /** Counts of errors and warnings */
   summary: ValidateSummaryV1;
 }

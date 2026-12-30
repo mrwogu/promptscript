@@ -17,12 +17,11 @@ import { hasPromptBundleSchemaLine } from '../../utils/prompt-bundle-ownership.j
 import {
   findConfigInDir,
   loadProjectLockfile,
-  registryReferenceRoots,
+  projectResolverOptions,
   resolveProjectConfigPath,
-  resolveProjectPath,
   resolveProjectRoot,
-  resolveUniversalDir,
   type ProjectPathOptions,
+  resolveProjectPath,
 } from '../../utils/project-config.js';
 import { toReleaseLocation, type ReleaseDiagnostic } from '../../utils/release-report.js';
 import { buildValidatorConfig } from '../../utils/validator-config.js';
@@ -317,7 +316,7 @@ export async function compileRelease(
   machineReadable: boolean
 ): Promise<CompiledRelease> {
   const { root, config } = project;
-  const entryPath = resolve(root, config.input?.entry ?? './.promptscript/project.prs');
+  const entryPath = resolveProjectPath(root, config.input?.entry ?? './.promptscript/project.prs');
   if (!existsSync(entryPath)) {
     throw new ReleaseError(
       PS5001_RELEASE_CONFIG,
@@ -325,21 +324,13 @@ export async function compileRelease(
       project.configPath
     );
   }
-  const lockfile = await loadProjectLockfile(root);
+  const lockfile = await loadProjectLockfile(root, config);
   const vendorDir = resolve(root, '.promptscript/vendor');
   const registry = await resolveRegistryPath(config, { vendorDir, lockfile, readOnly: true });
   const compiler = new Compiler({
     resolver: {
-      registryPath: resolveProjectPath(root, registry.path),
-      localPath: resolve(root, '.promptscript'),
-      projectRoot: root,
-      vendorDir,
+      ...projectResolverOptions(config, { projectRoot: root, registry, vendorDir, lockfile }),
       readOnly: true,
-      referenceRoots: registryReferenceRoots(registry),
-      lockfile,
-      registries: config.registries,
-      skillTargets: config.skillTargets,
-      skills: resolveUniversalDir(config.universalDir),
     },
     validator: releaseValidatorConfig(config),
     formatters: [{ name: 'bundle' }],

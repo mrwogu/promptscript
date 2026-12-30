@@ -1,10 +1,12 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
-import { parse as parseYaml } from 'yaml';
+import { parseYaml } from '../utils/yaml.js';
 import type { Lockfile, LockfileDependency, PathReference } from '@promptscript/core';
-import { isValidLockfile } from '@promptscript/core';
+import { isValidLockfile, splitImportVersion } from '@promptscript/core';
 import { parse } from '@promptscript/parser';
+import { openLockfile } from '../utils/lock-credentials.js';
+import { hideLoginAndFile } from '../utils/login-in-path.js';
 import type { ResolveCommandOptions } from '../types.js';
 import { loadEffectiveConfig, findConfigFile } from '../config/loader.js';
 import { ConsoleOutput } from '../output/console.js';
@@ -18,6 +20,8 @@ import {
   resolveVendoredRepository,
   validateAlias,
   verifyGitRepositoryCheckout,
+  redactRepoUrl,
+  findLockedDependency,
 } from '@promptscript/resolver';
 
 /** Base directory for the PromptScript cache. */
@@ -51,28 +55,12 @@ function loadLockfile(): Lockfile | undefined {
   return parsed;
 }
 
-function normalizeLockKey(value: string): string {
-  return value
-    .replace(/^(?:https?:\/\/|git:\/\/)/i, '')
-    .replace(/^git@([^:]+):/, '$1/')
-    .replace(/\.git(?=\/|$)/, '');
-}
-
 function findLockEntry(
   lockfile: Lockfile | undefined,
   repoUrl: string,
   path: string
 ): [string, LockfileDependency] | undefined {
-  const normalizedRepoUrl = normalizeLockKey(repoUrl);
-  const entries = Object.entries(lockfile?.dependencies ?? {});
-  const repositoryEntry = entries.find(([key]) => normalizeLockKey(key) === normalizedRepoUrl);
-  return (
-    repositoryEntry ??
-    entries.find(([key, dependency]) => {
-      const normalizedKey = normalizeLockKey(key);
-      return dependency.source === 'md' && normalizedKey === `${normalizedRepoUrl}/${path}`;
-    })
-  );
+  return findLockedDependency(lockfile?.dependencies ?? {}, repoUrl, { path });
 }
 
 function parseImportReference(importPath: string): PathReference {
@@ -87,13 +75,11 @@ function parseImportReference(importPath: string): PathReference {
     throw new Error(result.errors[0]?.message ?? `Invalid import path: ${importPath}`);
   }
   if (isDirectUrl) {
-    const lastAt = importPath.lastIndexOf('@');
-    const version =
-      lastAt > 0 && importPath[lastAt - 1] !== '/' ? importPath.slice(lastAt + 1) : undefined;
+    const { path, version } = splitImportVersion(importPath);
     const correctedReference: PathReference = {
       ...reference,
       raw: importPath,
-      segments: (version ? importPath.slice(0, lastAt) : importPath).split('/'),
+      segments: (version ? path : importPath).split('/'),
     };
     if (version) correctedReference.version = version;
     else delete correctedReference.version;
@@ -102,7 +88,15 @@ function parseImportReference(importPath: string): PathReference {
   return reference;
 }
 
-function printResolution(info: ResolutionInfo, format: string): void {
+function printResolution(resolution: ResolutionInfo, format: string): void {
+  const hide = (value: string): string => hideLoginAndFile(value, resolution.import);
+  const info: ResolutionInfo = {
+    ...resolution,
+    import: hide(resolution.import),
+    path: hide(resolution.path),
+    location: hide(resolution.location),
+    ...(resolution.repoUrl ? { repoUrl: redactRepoUrl(resolution.repoUrl) } : {}),
+  };
   if (format === 'json') {
     console.log(JSON.stringify({ success: true, ...info }, null, 2));
     return;
@@ -126,8 +120,11 @@ function printResolution(info: ResolutionInfo, format: string): void {
   ConsoleOutput.newline();
 }
 
-function reportError(error: unknown, format: string): void {
-  const message = error instanceof Error ? error.message : String(error);
+function reportError(error: unknown, format: string, importPath: string): void {
+  const message = hideLoginAndFile(
+    error instanceof Error ? error.message : String(error),
+    importPath
+  );
   if (format === 'json') {
     console.log(JSON.stringify({ success: false, error: message }, null, 2));
   } else {
@@ -161,7 +158,9 @@ export async function resolveCommand(
     const alias = importPath.startsWith('@') ? (importPath.split('/')[0] ?? '') : undefined;
     if (alias) {
       if (!validateAlias(alias)) {
-        throw new Error(`Invalid alias format: "${alias}". Must match @[a-z0-9][a-z0-9-]*`);
+        // A URL after the "@" may carry a password
+        const shown = redactRepoUrl(importPath).split('/')[0];
+        throw new Error(`Invalid alias format: "${shown}". Must match @[a-z0-9][a-z0-9-]*`);
       }
       if (Object.keys(registries).length === 0) {
         throw new Error('No registries configured.');
@@ -197,7 +196,8 @@ export async function resolveCommand(
       return;
     }
 
-    const lockfile = loadLockfile();
+    const storedLockfile = loadLockfile();
+    const lockfile = storedLockfile && openLockfile(storedLockfile, config);
     const locked = findLockEntry(lockfile, marker.repoUrl, marker.path);
     const lockKey = locked?.[0];
     const dependency = locked?.[1];
@@ -218,7 +218,7 @@ export async function resolveCommand(
     if (manifest) {
       if (!lockKey || !dependency) {
         throw new Error(
-          `Vendored dependency is not pinned by the lockfile: ${marker.repoUrl}. ` +
+          `Vendored dependency is not pinned by the lockfile: ${redactRepoUrl(marker.repoUrl)}. ` +
             `Run 'prs lock' to pin it, then re-run this command.`
         );
       }
@@ -229,7 +229,7 @@ export async function resolveCommand(
         dependency.commit
       );
       if (!vendoredPath) {
-        throw new Error(`Vendored dependency is missing: ${marker.repoUrl}`);
+        throw new Error(`Vendored dependency is missing: ${redactRepoUrl(marker.repoUrl)}`);
       }
       repositoryPath = vendoredPath;
       source = 'vendor';
@@ -306,6 +306,6 @@ export async function resolveCommand(
       format
     );
   } catch (error) {
-    reportError(error, format);
+    reportError(error, format, importPath);
   }
 }

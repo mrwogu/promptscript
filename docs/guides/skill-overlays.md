@@ -38,6 +38,41 @@ Import a base skill and extend it:
 </a>
 <!-- playground-link-end -->
 
+## Skills Found on Disk
+
+An `@extend` in the entry file can also target a skill which no file declares, one that is only found in
+`.promptscript/skills/` or in the [universal directory](../reference/config.md#universaldir). Write
+it as `@extend skills.<name>` or `@extend skills { <name>: { ... } }`, with or without a `@skills`
+block. It applies as it does to a declared skill.
+A file which the entry file reaches with `@use` or `@inherit` does not see these skills. When there
+is no `skills` block at that point, from the file itself or from `@use` or `@inherit`, a name which
+is nowhere is ignored with a "not found" warning.
+
+The `content` an `@extend` writes in a block replaces the body of `SKILL.md`, and so does the one an
+`@override` writes. A text at the content path, `@extend skills.<name>.content`, appends to the text
+the skill has, which is the body of `SKILL.md` or what an `@extend` or `@override` wrote before it.
+Each of them works the same in the same file and through `@inherit` or `@use`. A `content` in the
+declaration of a skill does not take the place of the body of `SKILL.md`. The files beside `SKILL.md`
+stay. The frontmatter stays too, except the fields which a `.prs` file writes, see
+[Fields in Both Files](../features/skills.md#fields-in-both-files).
+
+Keep these limits in mind:
+
+- `@override skills.<name>.content` needs a `content` which is there already: a declared one, one
+  an earlier `@extend` wrote, or the body of the `SKILL.md` which an inherited file read.
+  `@override skills.<name> { ... }` and an `@override` of the whole block can write `content` for a
+  skill which had none.
+- When a file declares the skill again with its own `content`, what the layers below it appended
+  or replaced is gone.
+- `@extend skills.<name>.content { a: "b" }` replaces the body with an object. The skill then has no
+  text, and `validate` reports PS049.
+- Skill params such as `{{who}}` are not filled in appended text. From syntax `1.6.0`, `validate`
+  reports them as PS045, except in code spans, fenced blocks and escaped `\{{`.
+- `prs compile` stops with an error, also with `--force`, when it would write an appended text or the phases
+  of an inline `@use` into the `SKILL.md` it was read from. A project with such a text, which was ignored before, must
+  move the whole skill folder, with its resources, to `.promptscript/skills/<name>/`. When a target's
+  `skillBaseDir` is `.promptscript/skills`, change it too.
+
 ## Resolution Order
 
 When multiple `@use` and `@extend` declarations target the same skill, priority is determined by **declaration order** in the `.prs` file:
@@ -75,11 +110,15 @@ Result: `description` = `"Travel review"` (last replace wins), `references` incl
 
 When `@extend` targets a skill, each property follows a specific merge strategy:
 
-| Strategy          | Properties                                                                                                                    | Behavior                         |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| **Replace**       | `content`, `description`, `trigger`, `userInvocable`, `allowedTools`, `disableModelInvocation`, `context`, `agent`, `license` | Extension value wins outright    |
-| **Append**        | `references`, `requires`                                                                                                      | Extension entries added to base  |
-| **Shallow merge** | `params`, `inputs`, `outputs`                                                                                                 | Extension keys added/overwritten |
+| Strategy          | Properties                                                                                                                    | Behavior                                                                                                      |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| **Replace**       | `content`, `description`, `trigger`, `userInvocable`, `allowedTools`, `disableModelInvocation`, `context`, `agent`, `license` | Extension value wins outright. For a `!` item in `allowedTools` see [Reference Negation](#reference-negation) |
+| **Append**        | `references`, `examples`, `requires`                                                                                          | Extension entries added to base                                                                               |
+| **Shallow merge** | `params`, `inputs`, `outputs`                                                                                                 | Extension keys added/overwritten                                                                              |
+
+The text at the content path, `@extend skills.<name>.content`, appends to the content the skill has.
+For a skill with a `SKILL.md`, that is its body, or the text an earlier layer replaced it with. See [Skills Found on Disk](#skills-found-on-disk).
+`prs inspect` shows such a layer as `appended`.
 
 ### Replace Example
 
@@ -114,6 +153,30 @@ The overlay's `content` and `allowedTools` completely replace the base values.
 
 The overlay's `references` and `requires` are appended to the base lists (deduplicated).
 
+A path in `references` is relative to the file with the `@extend`. When the base lists the same path and
+the two files differ, compilation stops with an error. For a base skill in a `.prs` file you can replace
+the file: remove the path and add it again, as in `references: ["!notes.md", "notes.md"]`.
+
+An `@extend` with a path to the list does the same, also with [negation](#reference-negation):
+
+```promptscript
+@extend base.skills.architecture-review.references {
+  - "references/bu-modules.md"
+}
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH34iDk9eACMMOBgKOABraCg4CgxqRhwTGEYsN2oYAFp+gDcIGHMKfrAYftZGA0CrXgHwkCmZznm4AHoKtwGSZnE3WBaSbxAffJB8gF0GTixqR3wiUnJamnoQYZm4CDY+FSNyAA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
+Below a property, such as `@extend base.skills.architecture-review.metadata { ... }` or
+`@extend base.skills.architecture-review.inputs.log { ... }`, the names have no strategy of their own.
+Lists and text blocks append, whatever their name, objects merge, and other values are replaced.
+An object also replaces a text, unless the object is empty. A text which has fields already keeps its
+text and gets the new fields.
+
 ### Shallow Merge Example
 
 ```promptscript
@@ -147,9 +210,32 @@ Use the `!` prefix to remove entries from a lower layer's append-strategy arrays
 }
 ```
 
+`allowedTools` takes `!` too. When the list of an `@extend` has such an item, the list does not replace the
+one of the skill: `["!Bash", "Read"]` removes `Bash`, adds `Read` and keeps the other tools. The name has to
+be the same, so `"!Bash"` does not remove `Bash(git add:*)`. This works for the tools of a `SKILL.md` and of
+phases too. A `!` item of an inherited or used file also takes the tool from your own
+`SKILL.md`, because it takes a permission away. This is only so when that file declares or imports the
+skill, a file with only the `@extend` does not do it. You get a warning, and an entry in your `@skills`,
+such as `review: { allowedTools: ["Bash"] }`, adds the tool again. For `references` the rule is another one, see
+[Removed Files](#removed-files).
+
 ### Path Matching
 
-Negation uses normalized path matching — `"!./references/foo.md"` matches `"references/foo.md"`. Paths are compared after stripping `./`, resolving `../`, and collapsing `//`.
+Negation uses normalized path matching — `"!./references/foo.md"` matches `"references/foo.md"`. Paths are compared after stripping `./`, resolving `../`, and collapsing `//`. A path to a parent folder stays another file: `"!../foo.md"` does not match `"foo.md"`.
+
+### Removed Files
+
+A removed path leaves the output too: the file is not copied. For an imported skill folder, the
+`references` in the frontmatter of the generated `SKILL.md` do not list it. The same is true for a path
+which an `@override` of `references` leaves out. A file which the skill also lists in `scripts` is still
+copied. The body is not changed, so check it for links to the file.
+
+When your project has its own `SKILL.md` for the skill, only a removal in the entry file holds for its
+`references`. A file which you inherit or use cannot remove a file of your `SKILL.md`.
+
+A file which an earlier compile wrote stays on the disk. When
+[`output.manifest`](../reference/config.md#output) was already on in that compile, the next compile
+deletes it, unless it was edited.
 
 ### Unmatched Negations
 
@@ -217,10 +303,66 @@ If an `@extend` block attempts to override a sealed property, compilation fails:
 ResolveError: Cannot override sealed property 'content' on skill (sealed by base definition)
 ```
 
+The same is true for a local `@skills` block which has a skill with the name of an inherited or
+imported skill. It cannot change a sealed property. It also cannot write `sealed: false`, or a list
+where the base has `sealed: true`. Two lists are joined, so a shorter list removes nothing:
+
+```
+ResolveError: Cannot change sealed property 'content' on skill "compliance-check"
+```
+
+The local skill can repeat a sealed value, change any other property and seal more properties. With
+`sealed: true` it cannot add a property that can be sealed and that the inherited skill does not have,
+such as `trigger`. A name in `sealed` which is a parameter needs a value before another skill, an
+`@extend` or an `@override` changes such a property. An
+`@inherit` below a `@use` is checked in the same way, because the inherited file wins there. That is for
+an imported skill. The inherited file can change a skill which your own files seal.
+
+A `SKILL.md` of your project, in `.promptscript/skills/<name>/` or in the universal directory, also
+cannot change a property which an imported file seals. The error names that file:
+
+```
+ResolveError: Cannot change sealed property 'content' on skill "compliance-check". It is sealed in registry/@company/security.prs. Write the sealed value in this SKILL.md, or remove the file.
+```
+
+This is also so when the imported file seals the content of another file or of its own `SKILL.md`. A
+sealed text is compared after its `params` are filled, and only a param which the sealed skill has can
+fill it. Any other argument or default which changes the text is an error too. A folder of your project
+with the same name in another case, such as `Compliance-Check`, is checked the same way, so it is an
+error when it changes a sealed value. A `SKILL.md` which
+uses such a param in its body and does not declare it is an error as well, because nothing fills it there.
+
+Your project can change what it seals itself. A skill with `content` and `sealed` in your own `.prs`
+file takes its content from your `SKILL.md`, without an error. The files of a registry, a repository or
+another project are not your own. The same is true for files in `node_modules`, and for a folder of your
+project with its own `.git`, such as a submodule.
+
+A skill without `content` still takes it from the `SKILL.md`, with each property which the skill does not
+have. The output has the frontmatter of the `SKILL.md`, so a sealed `allowedTools`, `context` or `agent`
+must be there too.
+
+A `SKILL.md` in `@skills/<name>/` of the registry is only a fallback. It is ignored when it would change a
+property which an imported file seals. When the sealed content comes from a `SKILL.md` with `params`, a
+later layer can still pass their values.
+
+The phases of an [inline `@use`](skill-composition.md) follow the same rule. They stop with this error
+when the block names an inherited or imported skill that seals `content`, or seals `allowedTools` and a
+phase changes its value. A skill which
+seals its own values in the same file still gets the phases, also after the body of its `SKILL.md`. A block
+above an `@inherit` can also add phases to a skill whose `content` only your own files seal, in syntax
+`1.5.0` or later. In `1.4.0` this is an error. A phase which adds a tool to the sealed `allowedTools`
+of an inherited or imported skill is an error in any syntax, also when your own file seals it, and your
+`SKILL.md` cannot allow it. A skill which seals its own values in the same file gets the phase with its
+tool.
+
 ### Rules
 
-- Only **replace-strategy** properties can be sealed — append-strategy properties (`references`, `requires`) remain extendable even when `sealed: true`
-- Only the **base skill author** can set `sealed` — overlays cannot add or modify it
+- Only **replace-strategy** properties can be sealed by name. With `sealed: true` a `SKILL.md` which takes the place of the skill also cannot add, change or remove another frontmatter key, such as `hooks` or `metadata`
+- `sealed: true` is the only protection for `hooks` and `owner`. No [policy](policy-engine.md#property-protection) reports a change of them
+- `references`, `requires`, `scripts`, `params`, `inputs`, `outputs` and `examples` remain open even when `sealed: true`. A script can run commands
+- The browser compiler, which the playground uses, compares only the fields written in `.prs` files for a seal, not the frontmatter of a `SKILL.md`
+- One name can be written without a list, such as `sealed: "content"`, and a name can also be a `"""` text block
+- Only the **base skill author** can set `sealed` — `@extend` and `@override` cannot add or modify it
 - `sealed` is a hard error, not a warning — the overlay must remove the conflicting override
 - Validator PS029 warns when `sealed` contains non-replace-strategy property names
 
@@ -332,6 +474,8 @@ prs inspect code-review --format json
 ```
 
 The property view shows each property's current value, merge strategy, and which file contributed it. The layer view shows what each `@extend` changed, using symbols: `+` added, `~` replaced, `-` negated.
+
+An `@extend` with a path into a property, such as `@extend skills.code-review.inputs`, counts as a change of that property (`inputs`). Skill policies check it in the same way as `@extend skills.code-review { inputs: ... }`.
 
 ## Governance: Managing Multi-Layer Skills
 
@@ -523,5 +667,5 @@ a new skill rather than extending an existing one.
 | PS029 | valid-sealed-property  | Sealed property names must be replace-strategy properties               |
 
 > **Note:** The overlay consistency warnings above are emitted by the resolver, not the
-> validator. They appear during `prs compile` (always shown, not gated by `--strict`),
-> while validator warnings (`PS0XX`) appear during `prs validate`.
+> validator. `prs compile` and `prs validate` show them, and `prs validate --strict` does
+> not fail because of them.

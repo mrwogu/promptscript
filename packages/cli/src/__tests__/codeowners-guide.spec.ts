@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { governanceCodeownersCommand } from '../commands/governance/codeowners.js';
+import { GIT_SPEC_LIMITS } from './git-limits.js';
 
 const guide = readFileSync(
   new URL('../../../../docs/guides/codeowners.md', import.meta.url),
@@ -31,7 +32,7 @@ describe('the CODEOWNERS guide', () => {
     const shown = fences('text').find((text) => text.startsWith('# promptscript-generated'));
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'prs-codeowners-guide-')));
     directories.push(root);
-    execFileSync('git', ['init', '-q'], { cwd: root });
+    execFileSync('git', ['init', '-q'], { ...GIT_SPEC_LIMITS, cwd: root });
     writeFileSync(
       join(root, 'promptscript.yaml'),
       `id: acme-support\nsyntax: 1.6.0\ntargets: []\n${config}`

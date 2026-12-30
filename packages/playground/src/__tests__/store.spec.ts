@@ -14,6 +14,7 @@ import {
   DEFAULT_FILE,
   type PlaygroundConfig,
 } from '../store';
+import { primary, showPlanned } from './planned-result';
 
 const DEFAULT_CONFIG: PlaygroundConfig = {
   targets: {
@@ -526,22 +527,10 @@ describe('PlaygroundStore', () => {
     });
 
     it('selectOutputsForFormatter should match Claude output files', () => {
-      const { setCompileResult } = usePlaygroundStore.getState();
-      const outputMap = new Map([
-        ['CLAUDE.md', { path: 'CLAUDE.md', content: 'claude main' }],
-        ['.claude/rules/test.md', { path: '.claude/rules/test.md', content: 'claude rule' }],
-        [
-          '.github/copilot-instructions.md',
-          { path: '.github/copilot-instructions.md', content: 'github' },
-        ],
+      showPlanned([
+        primary('claude', 'CLAUDE.md', 'claude main', ['.claude/rules/test.md']),
+        primary('github', '.github/copilot-instructions.md', 'github'),
       ]);
-      setCompileResult({
-        success: true,
-        outputs: outputMap,
-        errors: [],
-        warnings: [],
-        stats: { resolveTime: 0, validateTime: 0, formatTime: 0, totalTime: 0 },
-      });
 
       const outputs = selectOutputsForFormatter(usePlaygroundStore.getState(), 'claude');
       expect(outputs).toHaveLength(2);
@@ -550,25 +539,12 @@ describe('PlaygroundStore', () => {
     });
 
     it('selectOutputsForFormatter should match GitHub output files', () => {
-      const { setCompileResult } = usePlaygroundStore.getState();
-      const outputMap = new Map([
-        [
-          '.github/copilot-instructions.md',
-          { path: '.github/copilot-instructions.md', content: 'github main' },
-        ],
-        [
+      showPlanned([
+        primary('github', '.github/copilot-instructions.md', 'github main', [
           '.github/instructions/test.instructions.md',
-          { path: '.github/instructions/test.instructions.md', content: 'github instruction' },
-        ],
-        ['CLAUDE.md', { path: 'CLAUDE.md', content: 'claude' }],
+        ]),
+        primary('claude', 'CLAUDE.md', 'claude'),
       ]);
-      setCompileResult({
-        success: true,
-        outputs: outputMap,
-        errors: [],
-        warnings: [],
-        stats: { resolveTime: 0, validateTime: 0, formatTime: 0, totalTime: 0 },
-      });
 
       const outputs = selectOutputsForFormatter(usePlaygroundStore.getState(), 'github');
       expect(outputs).toHaveLength(2);
@@ -576,35 +552,16 @@ describe('PlaygroundStore', () => {
     });
 
     it('selectOutputsForFormatter should match GitHub full mode output files', () => {
-      const { setCompileResult } = usePlaygroundStore.getState();
-      const outputMap = new Map([
-        [
-          '.github/copilot-instructions.md',
-          { path: '.github/copilot-instructions.md', content: 'github main' },
-        ],
-        [
+      showPlanned([
+        primary('github', '.github/copilot-instructions.md', 'github main', [
           '.github/prompts/review.prompt.md',
-          { path: '.github/prompts/review.prompt.md', content: 'prompt' },
-        ],
-        [
           '.github/skills/review/SKILL.md',
-          { path: '.github/skills/review/SKILL.md', content: 'skill' },
-        ],
-        ['.github/agents/coder.md', { path: '.github/agents/coder.md', content: 'agent' }],
-        [
+          '.github/agents/coder.md',
           '.github/hooks/promptscript.json',
-          { path: '.github/hooks/promptscript.json', content: '{"version":1}' },
-        ],
-        ['AGENTS.md', { path: 'AGENTS.md', content: 'agents index' }],
-        ['CLAUDE.md', { path: 'CLAUDE.md', content: 'claude' }],
+          'AGENTS.md',
+        ]),
+        primary('claude', 'CLAUDE.md', 'claude'),
       ]);
-      setCompileResult({
-        success: true,
-        outputs: outputMap,
-        errors: [],
-        warnings: [],
-        stats: { resolveTime: 0, validateTime: 0, formatTime: 0, totalTime: 0 },
-      });
 
       const outputs = selectOutputsForFormatter(usePlaygroundStore.getState(), 'github');
       expect(outputs).toHaveLength(6);
@@ -617,52 +574,26 @@ describe('PlaygroundStore', () => {
     });
 
     it('selectOutputsForFormatter should match Antigravity output files', () => {
-      const { setCompileResult } = usePlaygroundStore.getState();
-      const outputMap = new Map([
-        [
-          '.agent/rules/project.md',
-          { path: '.agent/rules/project.md', content: 'antigravity rule' },
-        ],
-        [
+      showPlanned([
+        primary('antigravity', '.agent/rules/project.md', 'antigravity rule', [
           '.agent/workflows/deploy.md',
-          { path: '.agent/workflows/deploy.md', content: 'antigravity workflow' },
-        ],
-        ['CLAUDE.md', { path: 'CLAUDE.md', content: 'claude' }],
+        ]),
+        primary('claude', 'CLAUDE.md', 'claude'),
       ]);
-      setCompileResult({
-        success: true,
-        outputs: outputMap,
-        errors: [],
-        warnings: [],
-        stats: { resolveTime: 0, validateTime: 0, formatTime: 0, totalTime: 0 },
-      });
 
       const outputs = selectOutputsForFormatter(usePlaygroundStore.getState(), 'antigravity');
       expect(outputs).toHaveLength(2);
     });
 
     it('selectOutputsForFormatter should match Factory output files', () => {
-      const { setCompileResult } = usePlaygroundStore.getState();
-      const outputMap = new Map([
-        ['AGENTS.md', { path: 'AGENTS.md', content: 'factory main' }],
-        [
+      showPlanned([
+        primary('factory', 'AGENTS.md', 'factory main', [
           '.factory/skills/review/SKILL.md',
-          { path: '.factory/skills/review/SKILL.md', content: 'factory skill' },
-        ],
-        [
           '.factory/rules/standards/security.md',
-          { path: '.factory/rules/standards/security.md', content: 'factory rule' },
-        ],
-        ['.factory/hooks.json', { path: '.factory/hooks.json', content: '{"hooks":{}}' }],
-        ['CLAUDE.md', { path: 'CLAUDE.md', content: 'claude' }],
+          '.factory/hooks.json',
+        ]),
+        primary('claude', 'CLAUDE.md', 'claude'),
       ]);
-      setCompileResult({
-        success: true,
-        outputs: outputMap,
-        errors: [],
-        warnings: [],
-        stats: { resolveTime: 0, validateTime: 0, formatTime: 0, totalTime: 0 },
-      });
 
       const outputs = selectOutputsForFormatter(usePlaygroundStore.getState(), 'factory');
       expect(outputs).toHaveLength(4);
@@ -675,22 +606,10 @@ describe('PlaygroundStore', () => {
     });
 
     it('selectOutputsForFormatter should match Cursor output files', () => {
-      const { setCompileResult } = usePlaygroundStore.getState();
-      const outputMap = new Map([
-        [
-          '.cursor/rules/instructions.mdc',
-          { path: '.cursor/rules/instructions.mdc', content: 'cursor mdc' },
-        ],
-        ['.cursorrules', { path: '.cursorrules', content: 'cursor rules' }],
-        ['CLAUDE.md', { path: 'CLAUDE.md', content: 'claude' }],
+      showPlanned([
+        primary('cursor', '.cursor/rules/instructions.mdc', 'cursor mdc', ['.cursorrules']),
+        primary('claude', 'CLAUDE.md', 'claude'),
       ]);
-      setCompileResult({
-        success: true,
-        outputs: outputMap,
-        errors: [],
-        warnings: [],
-        stats: { resolveTime: 0, validateTime: 0, formatTime: 0, totalTime: 0 },
-      });
 
       const outputs = selectOutputsForFormatter(usePlaygroundStore.getState(), 'cursor');
       expect(outputs).toHaveLength(2);
@@ -707,18 +626,7 @@ describe('PlaygroundStore', () => {
       ] as const;
 
       for (const [formatter, path] of cases) {
-        usePlaygroundStore.getState().setCompileResult({
-          success: true,
-          outputs: new Map([[path, { path, content: '{"hooks":{}}' }]]),
-          errors: [],
-          warnings: [],
-          stats: {
-            resolveTime: 0,
-            validateTime: 0,
-            formatTime: 0,
-            totalTime: 0,
-          },
-        });
+        showPlanned([primary(formatter, path, '{"hooks":{}}')]);
 
         expect(
           selectOutputsForFormatter(usePlaygroundStore.getState(), formatter).map(
@@ -729,18 +637,7 @@ describe('PlaygroundStore', () => {
     });
 
     it('selectOutputForFormatter should return first output (legacy selector)', () => {
-      const { setCompileResult } = usePlaygroundStore.getState();
-      const outputMap = new Map([
-        ['CLAUDE.md', { path: 'CLAUDE.md', content: 'claude main' }],
-        ['.claude/rules/test.md', { path: '.claude/rules/test.md', content: 'claude rule' }],
-      ]);
-      setCompileResult({
-        success: true,
-        outputs: outputMap,
-        errors: [],
-        warnings: [],
-        stats: { resolveTime: 0, validateTime: 0, formatTime: 0, totalTime: 0 },
-      });
+      showPlanned([primary('claude', 'CLAUDE.md', 'claude main', ['.claude/rules/test.md'])]);
 
       const output = selectOutputForFormatter(usePlaygroundStore.getState(), 'claude');
       expect(output).toBeDefined();

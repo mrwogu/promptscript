@@ -10,6 +10,7 @@ import {
   chmodSync,
   readdirSync,
   symlinkSync,
+  realpathSync,
   lstatSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -86,6 +87,18 @@ describe('fmtCommand', () => {
     expect(process.exitCode).toBeUndefined();
   });
 
+  it('writes a file whose @meta comments keep their place while the layout changes', () => {
+    const file = join(dir, 'a.prs');
+    writeFileSync(file, '@meta{\n# about id\nid:"a"\n  syntax:   "1.0.0" # v\n}\n');
+
+    fmtCommand({ paths: [file] });
+
+    expect(readFileSync(file, 'utf-8')).toBe(
+      '@meta {\n  # about id\n  id: "a"\n  syntax: "1.0.0" # v\n}\n'
+    );
+    expect(process.exitCode).toBeUndefined();
+  });
+
   it('leaves an already formatted file untouched', () => {
     const file = join(dir, 'a.prs');
     writeFileSync(file, MESSY);
@@ -99,6 +112,19 @@ describe('fmtCommand', () => {
     expect(text()).toContain('0 formatted, 1 unchanged, 0 failed');
   });
 
+  it('keeps a byte order mark', () => {
+    const file = join(dir, 'a.prs');
+    writeFileSync(file, `\uFEFF${MESSY}`);
+
+    fmtCommand({ paths: [file] });
+    const once = readFileSync(file, 'utf-8');
+    fmtCommand({ paths: [file] });
+
+    expect(once.startsWith('\uFEFF@meta {\n')).toBe(true);
+    expect(readFileSync(file, 'utf-8')).toBe(once);
+    expect(text()).toContain('0 formatted, 1 unchanged, 0 failed');
+  });
+
   it('is idempotent', () => {
     const file = join(dir, 'a.prs');
     writeFileSync(file, MESSY);
@@ -108,6 +134,21 @@ describe('fmtCommand', () => {
     fmtCommand({ paths: [file] });
 
     expect(readFileSync(file, 'utf-8')).toBe(once);
+  });
+
+  it.each([
+    ['rewrites a long fence that is not needed', 'Hi', '"'.repeat(3)],
+    ['keeps a long fence that the text needs', `Hi ${'"'.repeat(3)}`, '"'.repeat(4)],
+  ])('%s', (_name, body, fence) => {
+    const file = join(dir, 'a.prs');
+    writeFileSync(file, `@identity {\n${'"'.repeat(4)}\n${body}\n${'"'.repeat(4)}\n}\n`);
+
+    fmtCommand({ paths: [file] });
+
+    expect(readFileSync(file, 'utf-8')).toBe(
+      `@identity {\n  ${fence}\n    ${body}\n  ${fence}\n}\n`
+    );
+    expect(process.exitCode).toBeUndefined();
   });
 
   it('--check names the file, writes nothing and exits 1', () => {
@@ -319,6 +360,46 @@ describe('fmtCommand', () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it.skipIf(process.platform === 'win32').each([
+    ['a folder link', 'in/main.prs'],
+    ['a file link', 'f.prs'],
+  ])('skips %s out of the project when the project is named through a link', (_what, named) => {
+    const project = join(dir, 'project');
+    const outside = join(dir, 'outside');
+    mkdirSync(project);
+    mkdirSync(outside);
+    writeFileSync(join(outside, 'main.prs'), MESSY);
+    symlinkSync(outside, join(project, 'in'));
+    symlinkSync(join(outside, 'main.prs'), join(project, 'f.prs'));
+    symlinkSync(project, join(dir, 'via'));
+    const previous = process.cwd();
+    process.chdir(project);
+    try {
+      fmtCommand({ paths: [join(dir, 'via', named)] });
+    } finally {
+      process.chdir(previous);
+    }
+
+    expect(readFileSync(join(outside, 'main.prs'), 'utf-8')).toBe(MESSY);
+    expect(text()).toContain('Skipped');
+  });
+
+  it('formats a file outside of the project which is named without a link', () => {
+    const project = join(dir, 'project');
+    const file = join(realpathSync(dir), 'outside.prs');
+    mkdirSync(project);
+    writeFileSync(file, MESSY);
+    const previous = process.cwd();
+    process.chdir(project);
+    try {
+      fmtCommand({ paths: [file] });
+    } finally {
+      process.chdir(previous);
+    }
+
+    expect(readFileSync(file, 'utf-8')).not.toBe(MESSY);
+  });
+
   it('skips a named symbolic link and leaves link and target alone', () => {
     const target = join(dir, 'target.prs');
     const link = join(dir, 'l.prs');
@@ -454,14 +535,13 @@ describe('fmtCommand', () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it('reports a parse error without a location by file name only', () => {
+  it('reports a parse error at the end of the file with its place', () => {
     const file = join(dir, 'a.prs');
     writeFileSync(file, '@meta {');
 
     fmtCommand({ paths: [file] });
 
-    expect(text()).toContain('a.prs ');
-    expect(text()).not.toContain('a.prs:');
+    expect(text()).toContain('a.prs:1:8 Missing "}"');
     expect(process.exitCode).toBe(1);
   });
 

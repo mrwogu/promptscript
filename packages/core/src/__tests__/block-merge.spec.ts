@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type {
+  Block,
+  BlockBody,
+  BlockEntry,
   InlineUseDeclaration,
   MixedContent,
   ObjectContent,
   PresentationEntry,
+  Value,
+  ValueNode,
 } from '../types/ast.js';
 import {
   IMPORT_MERGE_POLICY,
@@ -13,6 +18,7 @@ import {
 } from '../block-merge.js';
 import {
   blockBodyToContent,
+  composeBlockBodies,
   createBlockBody,
   createCanonicalBlock,
   createValueNode,
@@ -988,6 +994,191 @@ describe('block merge policies', () => {
     expect(fields.get('baseOnly')!.loc).toEqual(baseLoc);
     expect(fields.get('shared')!.loc).toEqual(incomingLoc);
     expect(fields.get('incomingOnly')!.loc).toEqual(incomingLoc);
+  });
+
+  describe('a value which both layers have', () => {
+    const at = (file: string, line: number): typeof LOC => ({ ...LOC, file, line });
+    const listEntry = (text: string, loc: typeof LOC): BlockEntry => ({
+      type: 'ListEntry',
+      value: createValueNode(text, loc),
+      loc,
+    });
+    const field = (name: string, value: Value, loc: typeof LOC): BlockEntry => ({
+      type: 'FieldEntry',
+      name,
+      value: createValueNode(value, loc),
+      loc,
+    });
+    const layer = (file: string, own: string): BlockBody =>
+      createBlockBody(
+        [
+          { type: 'TextEntry', text: 'Text', loc: at(file, 2) },
+          listEntry('both', at(file, 3)),
+          listEntry(own, at(file, 4)),
+          field('list', ['both', own], at(file, 5)),
+          field('map', { list: ['both'], [own]: ['x'] }, at(file, 6)),
+          field(own, ['x'], at(file, 7)),
+          field('text', 'both', at(file, 8)),
+          field('scalar', own, at(file, 9)),
+          field('block', { type: 'TextContent', value: 'both', loc: at(file, 10) }, at(file, 10)),
+          field('kind', own === 'ours' ? 'both' : ['theirs'], at(file, 11)),
+        ],
+        at(file, 1)
+      );
+    const placesOf = (body: BlockBody): string[] => {
+      const places: string[] = [];
+      const collect = (node: ValueNode): void => {
+        if (node.type === 'ArrayValueNode') node.elements.forEach((item) => collect(item.value));
+        else if (node.type === 'ObjectValueNode')
+          node.fields.forEach(({ value }) => collect(value));
+        else {
+          const text = node.type === 'TextValueNode' ? node.value : String(valueNodeToValue(node));
+          places.push(`${text} ${node.loc.file}:${node.loc.line}`);
+        }
+      };
+      for (const entry of body.entries) {
+        if (entry.type === 'ListEntry' || entry.type === 'FieldEntry') collect(entry.value);
+      }
+      return places;
+    };
+    const block = (body: BlockBody): Block =>
+      toLegacyBlock(createCanonicalBlock('standards', body, body.loc), {
+        preserveCanonicalBody: true,
+      });
+    const base = layer('import', 'theirs');
+    const incoming = layer('local', 'ours');
+
+    it('keeps its line in the local file', () => {
+      for (const content of [IMPORT_MERGE_POLICY, INHERITANCE_MERGE_POLICY]) {
+        const merge = (localFile?: string): string[] => {
+          const [merged] = mergeBlockCollections([block(base)], [block(incoming)], {
+            content,
+            outputOrder: 'base',
+            ...(localFile ? { localFile } : {}),
+          });
+          return placesOf(merged!.canonicalBody!);
+        };
+        const joined = (places: string[], file: string): string[] =>
+          places.filter((place) => place.startsWith(`both ${file}:`) && !place.endsWith(':11'));
+
+        expect(joined(merge('local'), 'local')).toHaveLength(5);
+        expect(joined(merge('import'), 'import')).toHaveLength(5);
+        expect(joined(merge('local'), 'import')).toEqual([]);
+        expect(joined(merge(), content === IMPORT_MERGE_POLICY ? 'import' : 'local')).toHaveLength(
+          5
+        );
+        expect(merge('local')).toEqual(
+          expect.arrayContaining(['theirs import:4', 'theirs import:5', 'ours local:4'])
+        );
+      }
+    });
+
+    it('keeps its line in the file of an @extend', () => {
+      const baseContent = blockBodyToContent(base);
+      const extension = blockBodyToContent(incoming);
+      const merged = mergeBlockContent(baseContent, extension, INHERITANCE_MERGE_POLICY);
+
+      const places = placesOf(composeBlockBodies(base, incoming, baseContent, extension, merged));
+
+      expect(places).toEqual(expect.arrayContaining(['both local:3', 'theirs import:4']));
+      expect(places).not.toContain('both import:3');
+    });
+
+    it('keeps the line of a text of the block and of each object which is local', () => {
+      const write = (file: string, title: string): BlockBody =>
+        createBlockBody(
+          [
+            { type: 'TextEntry', text: 'Shared text', loc: at(file, 2) },
+            field('same', { a: 1, b: [2] }, at(file, 3)),
+            field('other', { a: 1, title }, at(file, 4)),
+            field('empty', [], at(file, 5)),
+          ],
+          at(file, 1),
+          {
+            projection: 'MixedContent',
+            text: { type: 'TextContent', value: 'Shared text', loc: at(file, 2) },
+          }
+        );
+
+      const [merged] = mergeBlockCollections(
+        [block(write('import', 'theirs'))],
+        [block(write('local', 'ours'))],
+        { content: IMPORT_MERGE_POLICY, outputOrder: 'incoming', localFile: 'local' }
+      );
+
+      expect(merged!.content).toMatchObject({ text: { loc: at('local', 2) } });
+      expect(merged!.canonicalBody!.entries).toMatchObject([
+        { name: 'same', loc: at('local', 3), value: { loc: at('local', 3) } },
+        { name: 'other', loc: at('import', 4), value: { loc: at('import', 4) } },
+        { name: 'empty', loc: at('local', 5), value: { loc: at('local', 5) } },
+        { type: 'TextEntry', loc: at('local', 2) },
+      ]);
+      expect(placesOf(merged!.canonicalBody!)).toEqual([
+        '1 local:3',
+        '2 local:3',
+        '1 local:4',
+        'theirs import:4',
+      ]);
+    });
+
+    it('keeps the line of a block which is only a text', () => {
+      const text = (file: string, value: string): Block => ({
+        type: 'Block',
+        name: 'identity',
+        content: { type: 'TextContent', value, loc: at(file, 2) },
+        loc: at(file, 1),
+      });
+      const merge = (base: Block, incoming: Block): Block =>
+        mergeBlockCollections([base], [incoming], {
+          content: INHERITANCE_MERGE_POLICY,
+          outputOrder: 'base',
+          localFile: 'local',
+        })[0]!;
+
+      expect(merge(text('local', 'Same'), text('import', 'Same')).content.loc).toEqual(
+        at('local', 2)
+      );
+      expect(merge(text('local', 'One'), text('import', 'Two')).content).toMatchObject({
+        value: 'One\n\nTwo',
+      });
+    });
+
+    it('keeps its first line when the local file has it twice', () => {
+      const body = (line: number): BlockBody =>
+        createBlockBody([listEntry('both', at('local', line))], at('local', line - 1));
+      const content = blockBodyToContent(body(3));
+
+      const composed = composeBlockBodies(body(3), body(6), content, content, content);
+
+      expect(placesOf(composed)).toEqual(['both local:3']);
+    });
+
+    it('takes the first of two equal entries in the local file', () => {
+      const body = (file: string, lines: number[]): BlockBody =>
+        createBlockBody(
+          lines.map((line) => listEntry('both', at(file, line))),
+          at(file, 1)
+        );
+      const [theirs, ours] = [body('import', [3]), body('local', [4, 5])];
+      const content = blockBodyToContent(theirs);
+
+      const composed = composeBlockBodies(theirs, ours, content, blockBodyToContent(ours), content);
+
+      expect(placesOf(composed)).toEqual(['both local:4']);
+    });
+
+    it('is found in blocks without a body', () => {
+      const content = (file: string): ObjectContent => ({
+        type: 'ObjectContent',
+        properties: { list: ['both'] },
+        loc: at(file, 1),
+      });
+      const [theirs, ours] = [content('import'), content('local')];
+
+      const composed = composeBlockBodies(undefined, undefined, theirs, ours, ours);
+
+      expect(placesOf(composed)).toEqual(['both local:1']);
+    });
   });
 
   it('keeps only text fragments represented by contained text merges', () => {

@@ -32,6 +32,7 @@ import { PromptBundleV1 } from '@promptscript/core';
 import type { PromptComposition } from '@promptscript/core';
 import type { ProvenanceTrace } from '@promptscript/core';
 import { PSError } from '@promptscript/core';
+import type { SharedFileRank } from '@promptscript/core';
 import { SourceLocation } from '@promptscript/core';
 import { StructuredMergeOperation } from '@promptscript/core';
 import { StructuredMergePlan } from '@promptscript/core';
@@ -119,7 +120,7 @@ export class AntigravityFormatter extends BaseFormatter {
     // (undocumented)
     readonly description = "Google Antigravity rules (Markdown)";
     // (undocumented)
-    format(ast: Program, options?: FormatOptions): FormatterOutput;
+    format(input: Program, options?: FormatOptions): FormatterOutput;
     // (undocumented)
     getDotDir(): string | null;
     static getSupportedVersions(): typeof ANTIGRAVITY_VERSIONS;
@@ -129,6 +130,8 @@ export class AntigravityFormatter extends BaseFormatter {
     readonly outputPath = ".agent/rules/project.md";
     // (undocumented)
     referencesMode(): 'directory' | 'inline' | 'none';
+    // (undocumented)
+    readonly sharedFileRank = 1;
 }
 
 // @public
@@ -161,6 +164,11 @@ export type AugmentVersion = 'simple' | 'multifile' | 'full';
 // @public
 export abstract class BaseFormatter implements Formatter {
     protected appendGenericStandardItems(items: string[], props: Record<string, Value>, knownKeys: ReadonlySet<string>): void;
+    protected codeStandardsBody(ast: Program, standards: BlockContent, renderer: ConventionRenderer): string;
+    protected commitLink(reference: Value | undefined): {
+        url: string;
+        linked: boolean;
+    };
     protected static readonly CONTEXT_RENDERED_KEYS: ReadonlySet<string>;
     protected contextArchitectureProperty(ast: Program): string | null;
     protected contextPropertyItems(ast: Program, alsoRenderedKeys?: readonly string[]): string[];
@@ -171,21 +179,17 @@ export abstract class BaseFormatter implements Formatter {
     abstract readonly defaultConvention: string;
     // (undocumented)
     abstract readonly description: string;
+    protected descriptionText(value: Value): string;
+    protected diagramFieldItems(diagrams: Record<string, Value>): string[];
+    protected diagramGuideItems(diagrams: Record<string, Value>): string[];
     protected documentationItem(value: Value | undefined, defaultText: string): string | null;
+    protected documentationItems(documentation: Record<string, Value>, defaults: readonly [string, string, string]): string[];
+    protected escapeMarkdown(text: string): string;
     protected extractContextTechStackItems(props: Record<string, Value>): string[];
-    protected extractExamples(ast: Program): Array<{
-        name: string;
-        input: string;
-        output: string;
-        description?: string;
-    }>;
+    // Warning: (ae-forgotten-export) The symbol "SkillExample" needs to be exported by the entry point index.d.ts
+    protected extractExamples(ast: Program): SkillExample[];
     protected extractSectionWithCodeBlock(text: string, header: string): string | null;
-    protected extractSkillExamples(skillProps: Record<string, Value>): Array<{
-        name: string;
-        input: string;
-        output: string;
-        description?: string;
-    }>;
+    protected extractSkillExamples(skillProps: Record<string, Value>): SkillExample[];
     // Warning: (ae-forgotten-export) The symbol "SkillFileConfig" needs to be exported by the entry point index.d.ts
     protected extractSkills(ast: Program, options?: FormatOptions): SkillFileConfig[];
     protected extractText(content: BlockContent): string;
@@ -196,9 +200,9 @@ export abstract class BaseFormatter implements Formatter {
     formatCanonical(ast: CanonicalProgram, options?: FormatOptions): FormatterOutput;
     protected formatStandardsList(items: Value): string[];
     protected generateSkillFile(config: SkillFileConfig, options?: FormatOptions): FormatterOutput | null;
-    protected getArrayElements(content: BlockContent): Value[];
+    protected getArrayElements(content: BlockContent, textEntry?: (line: string) => string): Value[];
     // (undocumented)
-    protected getBlockArrayElements(block: Block): Value[];
+    protected getBlockArrayElements(block: Block, textEntry?: (line: string) => string): Value[];
     getDotDir(): string | null;
     protected getMetaField(ast: Program, key: string): string | undefined;
     protected getNativeAgentName(ast: Program, name: string): string;
@@ -209,10 +213,27 @@ export abstract class BaseFormatter implements Formatter {
     protected getProps(content: BlockContent): Record<string, Value>;
     getSkillBasePath(): string | null;
     getSkillFileName(): string | null;
+    protected gitFieldItems(git: Record<string, Value>): string[];
     protected humanizeLabel(value: string): string;
+    protected introduce(intro: string, content: string): string;
     protected isSafeAgentName(name: string): boolean;
     protected isSafeName(name: string): boolean;
     protected isSafeSkillName(name: string): boolean;
+    protected knowledgeFields(ast: Program, textSection: string | null): {
+        title?: string;
+        items: string[];
+    } | null;
+    protected knowledgeRemainder(ast: Program): string | null;
+    protected knowledgeSection(text: string, header: string): string | null;
+    protected knowledgeSections(text: string | null, fields: {
+        title?: string;
+        items: string[];
+    } | null, render: (fields: {
+        title?: string;
+        items: string[];
+    }) => string): string[];
+    protected linkedGitItems(git: Record<string, Value>): string[];
+    protected markdownList(items: readonly string[]): string;
     protected mergeRequiredSkillFrontmatter(rawFrontmatter: string, name: string, description: string): string;
     // (undocumented)
     abstract readonly name: string;
@@ -221,29 +242,42 @@ export abstract class BaseFormatter implements Formatter {
     protected normalizeResourcePath(relativePath: string): string | null;
     // (undocumented)
     abstract readonly outputPath: string;
+    protected projectMarkdown(ast: Program): string | null;
     protected referenceProvenance(sourcePath: string): string;
     referencesMode(): 'directory' | 'inline' | 'none';
     protected removeRawFrontmatterKeys(rawFrontmatter: string, keys: ReadonlySet<string>): string;
     protected renderCodeFence(content: string, lang?: string): string;
     protected renderExamplesSection(ast: Program, renderer: ConventionRenderer, sectionName?: string): string | null;
+    protected renderKnowledgeSections(ast: Program, text: string | null, renderer: ConventionRenderer): string[];
     protected resolveSkillDir(defaultSkillBasePath: string, skillName: string, outputDir?: string, options?: FormatOptions): string;
+    protected resolveTextValues(ast: Program): Program;
+    protected restrictionItems(block: Block, transform?: (text: string) => string): string[];
     protected sanitizeResourceFiles(resources: Array<{
         relativePath: string;
         content: string;
         executable?: boolean;
     }> | undefined, targetDir: string): FormatterOutput[];
+    protected sectionBody(section: string, header: string, format: (text: string) => string): string;
     protected shiftContextHeadings(text: string): string;
     protected shiftHeadingsToMinLevel(text: string, targetLevel: number): string;
     protected shortcutSummary(value: Value, fallback?: string): string;
     protected shouldIncludeSkill(name: string, options?: FormatOptions): boolean;
     // Warning: (ae-forgotten-export) The symbol "StandardsExtractor" needs to be exported by the entry point index.d.ts
     protected readonly standardsExtractor: StandardsExtractor;
+    protected standardsText(ast: Program, headingLevel?: number): string;
     protected startFormat(options?: FormatOptions): void;
     protected stripAllIndent(content: string): string;
+    protected targetedAst(input: Program, options: FormatOptions | undefined, target?: string): Program;
     transformInjectedSkillContent(content: string): string;
     protected truncate(str: string, max: number): string;
     protected valueToString(value: Value): string;
+    protected withSkillExamples(body: string, examples: SkillExample[] | undefined): string;
+    protected yamlDoubleQuoted(value: string): string;
+    protected yamlKeptIfExact(written: string, value: string): string;
+    protected yamlPlain(value: string): string;
+    protected yamlPreferredQuoted(value: string): string;
     protected yamlQuoted(value: string): string;
+    protected yamlSingleQuoted(value: string): string;
     protected yamlString(value: string): string;
 }
 
@@ -483,6 +517,8 @@ export const CLAUDE_VERSIONS: {
 // @public
 export class ClaudeFormatter extends BaseFormatter {
     constructor(modelTarget?: 'claude' | 'grok');
+    // @internal
+    agentTimeoutWarnings(ast: Program, options?: FormatOptions): FormatterWarning[];
     // (undocumented)
     readonly defaultConvention = "markdown";
     // (undocumented)
@@ -591,6 +627,7 @@ export type ContinueVersion = 'simple' | 'multifile' | 'full';
 // @public
 export class ConventionRenderer {
     constructor(conventionOrOptions?: OutputConvention | string | ConventionRendererOptions);
+    escapeText(content: string): string;
     getConvention(): OutputConvention;
     getPrettierOptions(): Required<PrettierMarkdownOptions>;
     getSectionSeparator(): string;
@@ -710,6 +747,7 @@ export class CursorFormatter extends BaseFormatter {
     readonly outputPath: ".cursor/rules/project.mdc";
     // (undocumented)
     referencesMode(): 'directory' | 'inline' | 'none';
+    readonly sharedFileRank = 3;
 }
 
 // @public (undocumented)
@@ -859,6 +897,8 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
     static getSupportedVersions(): typeof FACTORY_VERSIONS;
     // (undocumented)
     referencesMode(): 'directory' | 'inline' | 'none';
+    // (undocumented)
+    readonly sharedFileRank = 1;
     transformInjectedSkillContent(content: string): string;
 }
 
@@ -966,6 +1006,7 @@ export interface Formatter {
     readonly name: string;
     readonly outputPath: string;
     referencesMode(): 'directory' | 'inline' | 'none';
+    readonly sharedFileRank?: SharedFileRank;
     transformInjectedSkillContent?(content: string): string;
 }
 
@@ -1033,7 +1074,7 @@ export const GEMINI_VERSIONS: {
     };
     readonly multifile: {
         readonly name: "multifile";
-        readonly description: "GEMINI.md + .gemini/commands/<name>.toml + .gemini/skills/<name>/skill.md";
+        readonly description: "GEMINI.md + .gemini/commands/<name>.toml + .gemini/skills/<name>/SKILL.md";
         readonly outputPath: "GEMINI.md";
     };
     readonly full: {
@@ -1241,6 +1282,8 @@ export class GrokFormatter extends BaseFormatter {
     readonly outputPath = "AGENTS.md";
     // (undocumented)
     referencesMode(): 'directory' | 'inline' | 'none';
+    // (undocumented)
+    readonly sharedFileRank = 1;
 }
 
 // @public
@@ -1559,12 +1602,7 @@ export interface MarkdownSkillConfig {
     argumentHint?: string;
     content: string;
     description: string;
-    examples?: Array<{
-        name: string;
-        input: string;
-        output: string;
-        description?: string;
-    }>;
+    examples?: SkillExample[];
     license?: string;
     name: string;
     outputDir?: string;
@@ -1777,7 +1815,7 @@ export const PochiFormatter: {
 export type PochiVersion = 'simple' | 'multifile' | 'full';
 
 // @internal
-export type PortableHookEvent = 'pre-terminal-command' | 'pre-tool-use' | 'post-tool-use' | 'session-start' | 'setup' | 'subagent-start' | 'notification' | 'stop';
+export type PortableHookEvent = 'pre-terminal-command' | 'pre-tool-use' | 'post-tool-use' | 'session-start' | 'setup' | 'user-prompt-submit' | 'subagent-start' | 'notification' | 'stop';
 
 export { PROMPT_BUNDLE_INDEX_SCHEMA }
 
@@ -1939,6 +1977,7 @@ export interface SimpleFormatterOptions {
     mcpConfigPath?: string;
     name: string;
     outputPath: string;
+    sharedFileRank?: SharedFileRank;
     skillFileName?: string;
     skillsDir?: string;
     skillsInMultifile?: boolean;
@@ -1967,16 +2006,23 @@ export interface SimpleFormatterVersions {
 }
 
 // @public
+interface SkillExample {
+    // (undocumented)
+    description?: string;
+    // (undocumented)
+    input: string;
+    // (undocumented)
+    name: string;
+    // (undocumented)
+    output: string;
+}
+
+// @public
 interface SkillFileConfig {
     argumentHint?: string;
     content: string;
     description: string;
-    examples?: Array<{
-        name: string;
-        input: string;
-        output: string;
-        description?: string;
-    }>;
+    examples?: SkillExample[];
     license?: string;
     name: string;
     outputDir?: string;
@@ -2020,6 +2066,7 @@ interface StandardsExtractionOptions {
 class StandardsExtractor {
     // Warning: (ae-forgotten-export) The symbol "StandardsExtractionOptions" needs to be exported by the entry point index.d.ts
     constructor(options?: StandardsExtractionOptions);
+    codeSectionEntries(content: BlockContent): StandardsEntry[];
     // Warning: (ae-forgotten-export) The symbol "ExtractedStandards" needs to be exported by the entry point index.d.ts
     extract(content: BlockContent): ExtractedStandards;
     extractFromProgram(ast: Program): ExtractedStandards | null;
@@ -2135,9 +2182,5 @@ export class ZencoderFormatter extends MarkdownInstructionFormatter {
 
 // @public (undocumented)
 export type ZencoderVersion = 'simple' | 'multifile' | 'full';
-
-// Warnings were encountered during analysis:
-//
-// src/formatters/cursor.ts:544:3 - (ae-unresolved-link) The @link reference could not be resolved: The package "@promptscript/formatters" does not have an export "GlobCategorizer"
 
 ```

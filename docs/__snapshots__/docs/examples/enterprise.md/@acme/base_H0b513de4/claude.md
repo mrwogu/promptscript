@@ -24,6 +24,9 @@ Follow ACME Engineering Standards v3.0
 - Write tests for all code (80% coverage)
 - Environments: dev, staging, prod
 - Production requires team-lead and security approval
+- Use conventional commits format
+- Branch naming: type/TICKET-description
+- Signed commits required
 
 ## Commands
 

@@ -34,6 +34,10 @@ configured AI platform.
 </a>
 <!-- playground-link-end -->
 
+The name of a skill is also the name of its folder, unless an import sets another output folder. A
+target which writes skill files leaves out a skill whose name is not safe for a file path, for example
+one with `/`, `\` or `..`, and reports it with a `PS4002` warning.
+
 ## Directory Skill
 
 Portable skills can use a complete directory:
@@ -77,14 +81,62 @@ outputs:
 Review selected code and use bundled references when evaluating risk.
 ```
 
+`allowed-tools`, and `allowedTools` in a `.prs` file, is a list, or one text with spaces or
+commas between the tools. A space or a comma inside parentheses is part of the tool, for example
+`Bash(git add:*)`.
+
 PromptScript preserves the directory structure when producing native skill files. Script invocation
 and executable file modes remain platform and operating-system specific.
 
 A skill can be declared in `@skills` and also have a `SKILL.md` in `.promptscript/skills/`. The
-declaration can sit in the entry file or in an imported fragment, the two are merged. When both
-give a `description`, the `.prs` one is used, also in the generated frontmatter, and a warning
-names both files. Skills in `.promptscript/skills/` that no file declares are added once, by the
-entry file.
+declaration can sit in the entry file or in an imported fragment, the two are merged. Skills in
+`.promptscript/skills/` that no file declares are added once, by the entry file.
+
+### Fields in Both Files
+
+A field of a `.prs` file always wins over the frontmatter of `SKILL.md`, whether it is written in
+`@skills`, `@extend` or `@override`, or comes from an inherited or imported file. The generated
+frontmatter has the `.prs` value, and the rest of the frontmatter stays as it is written.
+
+| In `.prs`                | In `SKILL.md`              |
+| ------------------------ | -------------------------- |
+| `description`            | `description`              |
+| `allowedTools`           | `allowed-tools`            |
+| `userInvocable`          | `user-invocable`           |
+| `disableModelInvocation` | `disable-model-invocation` |
+| `argumentHint`           | `argument-hint`            |
+| `context`                | `context`                  |
+| `agent`                  | `agent`                    |
+| `model`                  | `model`                    |
+| `license`                | `license`                  |
+| `compatibility`          | `compatibility`            |
+| `metadata`               | `metadata`                 |
+| `inputs`, `outputs`      | `inputs`, `outputs`        |
+
+- When both files have the field with different values, one warning names the file and the line of
+  both. It is about the value which is used. To use the value of `SKILL.md`, remove the field from
+  the `.prs` file.
+- When the values are equal, nothing changes and there is no warning. The order of `allowedTools`
+  does not matter.
+- When `SKILL.md` does not have the field, it is added. A `model` is added only for the targets
+  which have a model for skills.
+- The `.prs` value replaces the whole value, so list every tool or every `metadata` key you want to
+  keep. See [Skill Contracts](../guides/skill-contracts.md#overriding-a-contract-in-prs) for
+  `inputs` and `outputs`.
+- When the skill comes from an `@use` or an `@inherit`, it has the values of its `SKILL.md` already. An
+  entry in `@skills` adds its tools and its `metadata` keys to them. An `@extend` adds `metadata` keys
+  and replaces `allowedTools`, unless the list has a
+  [`!` item](../guides/skill-overlays.md#reference-negation).
+- `references` and `scripts` of both files are kept. The ones of a `.prs` file are not written to
+  the frontmatter, because their paths are relative to the `.prs` file.
+- When an imported `SKILL.md` has the skill too, your own `SKILL.md` replaces its frontmatter. Only
+  what `.prs` files write is used next to the one of your file.
+- A blank text does not count as a value, and a blank name in `allowedTools` is left out.
+- The tools of an inline `@use` are added to the ones of `SKILL.md`, see
+  [Skill Composition](../guides/skill-composition.md).
+
+Factory skills with a `SKILL.md` get only `name`, `description`, `allowed-tools`, `user-invocable` and
+`disable-model-invocation`, whichever file sets them.
 
 ## Skill Capabilities
 
@@ -133,8 +185,7 @@ Target formatters then emit native paths such as:
 - `.opencode/skills/<name>/SKILL.md`
 - `.agents/skills/<name>/SKILL.md`
 
-Gemini full mode emits interoperable `.agents/skills/<name>/skill.md` files alongside native
-commands under `.gemini/commands/`.
+Gemini writes `.gemini/skills/<name>/SKILL.md` files alongside its commands in `.gemini/commands/`.
 
 ## Path Tokens
 

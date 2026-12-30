@@ -1,18 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import {
   CatFileBatchParser,
   errorMessage,
   escapeControlCharacters,
   escapeNonAscii,
   readBlobs,
-  resolveWindowsGit,
   runGit,
   stripControlCharacters,
 } from './git.js';
+import { GIT_SPEC_LIMITS } from '../../__tests__/git-limits.js';
 
 const originalTimeout = process.env['PROMPTSCRIPT_GIT_TIMEOUT'];
 const directories: string[] = [];
@@ -82,23 +83,6 @@ describe('stripControlCharacters', () => {
   });
 });
 
-describe('resolveWindowsGit', () => {
-  const files = new Set(['C:\\Git\\cmd\\git.exe', 'D:\\tools\\git.com']);
-  const exists = (path: string): boolean => files.has(path);
-
-  it('takes the first absolute PATH entry that holds git', () => {
-    const path = ['.', 'bin', '"C:\\Git\\cmd"', 'D:\\tools'].join(';');
-
-    expect(resolveWindowsGit(path, exists)).toBe('C:\\Git\\cmd\\git.exe');
-  });
-
-  it('never looks in a relative entry, so the checkout cannot supply git', () => {
-    expect(resolveWindowsGit('.;cmd;D:\\tools', exists)).toBe('D:\\tools\\git.com');
-    expect(resolveWindowsGit('.;cmd', () => true)).toBeUndefined();
-    expect(resolveWindowsGit(undefined, exists)).toBeUndefined();
-  });
-});
-
 describe('runGit', () => {
   it('returns a non-zero status instead of throwing', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'promptscript-release-git-'));
@@ -109,6 +93,21 @@ describe('runGit', () => {
 
     expect(result.status).not.toBe(0);
     expect(result.stderr).not.toBe('');
+  });
+
+  it('rejects with PS5006 when Windows PATH holds no absolute Git', async () => {
+    const platform = process.platform;
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+    vi.stubEnv('PATH', '.;bin');
+
+    try {
+      await expect(runGit(['status'], tmpdir())).rejects.toMatchObject({
+        code: 'PS5006',
+        message: expect.stringContaining('git was not found in any absolute PATH entry'),
+      });
+    } finally {
+      Object.defineProperty(process, 'platform', { value: platform, configurable: true });
+    }
   });
 
   it('rejects with PS5006 when Git cannot start', async () => {
@@ -136,7 +135,7 @@ describe('runGit', () => {
 async function repository(): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), 'promptscript-release-git-'));
   directories.push(directory);
-  execFileSync('git', ['init', '-q'], { cwd: directory, stdio: 'ignore' });
+  execFileSync('git', ['init', '-q'], { ...GIT_SPEC_LIMITS, cwd: directory, stdio: 'ignore' });
   return directory;
 }
 
@@ -150,6 +149,7 @@ async function blobs(directory: string, contents: (string | Buffer)[]): Promise<
     })
   );
   return execFileSync('git', ['hash-object', '-w', '--', ...names], {
+    ...GIT_SPEC_LIMITS,
     cwd: directory,
     encoding: 'utf-8',
   })
@@ -179,7 +179,11 @@ describe('readBlobs', () => {
   it('lists ids Git has no blob for as missing and keeps no content over maxBytes', async () => {
     const directory = await repository();
     const [small, large] = await blobs(directory, ['small', 'x'.repeat(100)]);
-    const tree = execFileSync('git', ['write-tree'], { cwd: directory, encoding: 'utf-8' }).trim();
+    const tree = execFileSync('git', ['write-tree'], {
+      ...GIT_SPEC_LIMITS,
+      cwd: directory,
+      encoding: 'utf-8',
+    }).trim();
     const gone = '0'.repeat(40);
 
     const read = await readBlobs([small ?? '', large ?? '', gone, tree], directory, {
@@ -352,6 +356,34 @@ describe('readBlobs', () => {
         message: expect.stringContaining('PROMPTSCRIPT_GIT_TIMEOUT'),
       });
     });
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('Git of the PATH', () => {
+  it.each([
+    ['runGit', '.'],
+    ['runGit', ''],
+    ['readBlobs', '.'],
+    ['readBlobs', ''],
+  ])('%s ignores the entry "%s" in the checkout', async (name, entry) => {
+    const checkout = await mkdtemp(join(tmpdir(), 'promptscript-path-git-'));
+    directories.push(checkout);
+    const git = (...args: string[]): string =>
+      execFileSync('git', args, { cwd: checkout, encoding: 'utf-8', ...GIT_SPEC_LIMITS }).trim();
+    git('init', '--quiet');
+    await writeFile(join(checkout, 'git'), '#!/bin/sh\ntouch "$0.started"\nexit 1\n');
+    await chmod(join(checkout, 'git'), 0o755);
+    const id = git('hash-object', '-w', 'git');
+    vi.stubEnv('PATH', `${entry}${delimiter}${process.env['PATH'] ?? ''}`);
+
+    if (name === 'runGit') {
+      expect(await runGit(['cat-file', '-t', id], checkout)).toMatchObject({ stdout: 'blob\n' });
+    } else {
+      const { blobs } = await readBlobs([id], checkout, { maxBytes: 1000 });
+      expect([...blobs.keys()]).toEqual([id]);
+    }
+
+    expect(existsSync(join(checkout, 'git.started'))).toBe(false);
   });
 });
 

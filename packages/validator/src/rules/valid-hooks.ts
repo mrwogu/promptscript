@@ -15,6 +15,7 @@ const VALID_HOOK_EVENTS = new Set([
   'post-tool-use',
   'session-start',
   'setup',
+  'user-prompt-submit',
   'subagent-start',
   'notification',
   'stop',

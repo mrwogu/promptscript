@@ -2,31 +2,49 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Header } from './components/Header';
 import { ConnectionBar } from './components/ConnectionBar';
+import { NoticeBar } from './components/NoticeBar';
+import { FileErrorBar } from './components/FileErrorBar';
+import { DiskConflictBar } from './components/DiskConflictBar';
+import { KeptTextBar } from './components/KeptTextBar';
 import { FileTabs } from './components/FileTabs';
 import { FileTree } from './components/FileTree';
 import { Editor } from './components/Editor';
 import { OutputPanel } from './components/OutputPanel';
 import { ExampleGallery } from './components/ExampleGallery';
+import { KeptProjectBar } from './components/KeptProjectBar';
 import { ConfigPanel } from './components/ConfigPanel';
 import { EnvVarsPanel } from './components/EnvVarsPanel';
 import { useCompiler } from './hooks/useCompiler';
 import { useUrlState } from './hooks/useUrlState';
+import { useLeaveWarning } from './hooks/useLeaveWarning';
+import { editedAfterDisconnect, UNKEPT_QUESTION } from './utils/after-disconnect';
 import { useServerConnection } from './hooks/useServerConnection';
 import { useLocalFiles } from './hooks/useLocalFiles';
-import { usePlaygroundStore } from './store';
+import { usePlaygroundStore, selectShowFileTree } from './store';
+import { hasFlag, setFlag } from './utils/flags';
+import { mayConnect, setLeaveLost } from './utils/foreign-files';
+import { allowServer, mayFollowLink } from './utils/server-address';
+import { canKeepUnsaved, keepUnsaved } from './utils/unsaved-copy';
 
 function PlaygroundLayout() {
   // Initialize compiler hook
   const { compile: doCompile } = useCompiler();
-  const { handleShare, serverParam, clearServerParam } = useUrlState();
+  const {
+    handleShare,
+    serverParam,
+    clearServerParam,
+    openWithoutServer,
+    openExample,
+    switchProject,
+  } = useUrlState();
+  useLeaveWarning();
 
   const { status, serverHost, error, connect, disconnect, onFileEvent } = useServerConnection();
   const { saveFile, provider } = useLocalFiles(serverHost, onFileEvent);
-  const isLocalMode = status === 'connected';
 
   const showExamples = usePlaygroundStore((s) => s.showExamples);
   const setShowExamples = usePlaygroundStore((s) => s.setShowExamples);
-  const showFileTree = usePlaygroundStore((s) => s.showFileTree);
+  const showFileTree = usePlaygroundStore(selectShowFileTree);
 
   const [leftWidth, setLeftWidth] = useState(50);
   const [isDragging, setIsDragging] = useState(false);
@@ -34,11 +52,11 @@ function PlaygroundLayout() {
 
   // Onboarding: show examples on first visit
   useEffect(() => {
-    const visited = localStorage.getItem('prs-playground-visited');
+    const visited = hasFlag('localStorage', 'prs-playground-visited');
     const hasUrlState = window.location.search.length > 0 || window.location.hash.length > 1;
     if (!visited && !hasUrlState) {
       setShowExamples(true);
-      localStorage.setItem('prs-playground-visited', '1');
+      setFlag('localStorage', 'prs-playground-visited');
     }
   }, [setShowExamples]);
 
@@ -46,7 +64,7 @@ function PlaygroundLayout() {
   useEffect(() => {
     const check = () => {
       if (window.innerWidth < 768) {
-        const dismissed = sessionStorage.getItem('prs-mobile-dismissed');
+        const dismissed = hasFlag('sessionStorage', 'prs-mobile-dismissed');
         if (!dismissed) setShowMobileBanner(true);
       } else {
         setShowMobileBanner(false);
@@ -62,49 +80,88 @@ function PlaygroundLayout() {
   useEffect(() => {
     if (serverParam && status === 'disconnected' && !autoConnectAttemptedRef.current) {
       autoConnectAttemptedRef.current = true;
-      connect(serverParam);
+      if (mayFollowLink(serverParam)) void connect(serverParam);
+      else openWithoutServer();
     }
-  }, [serverParam, status, connect]);
+  }, [serverParam, status, connect, openWithoutServer]);
 
   // Sync server host into URL
   useEffect(() => {
     const url = new URL(window.location.href);
     if (serverHost && status === 'connected') {
+      allowServer(serverHost);
       url.searchParams.set('server', serverHost);
       window.history.replaceState(null, '', url.toString());
     }
   }, [serverHost, status]);
 
-  const handleDisconnect = useCallback(() => {
+  const handleConnect = useCallback(
+    (host: string) => {
+      // The files of the server take the place of what only the page has
+      if (editedAfterDisconnect() && !window.confirm(UNKEPT_QUESTION)) return;
+      if (mayConnect(host)) void connect(host);
+    },
+    [connect]
+  );
+
+  // Unsaved text is lost with the page when the browser cannot keep it
+  useEffect(() => {
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!canKeepUnsaved()) e.preventDefault();
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, []);
+
+  const leaveServer = useCallback(() => {
     disconnect();
+    // Before the disk versions are forgotten
+    keepUnsaved();
+    const { saved, server, setServer, setSaved } = usePlaygroundStore.getState();
+    // A link which was opened while connected may hold files of the server again
+    if (saved !== null && server === null) setServer(serverHost);
+    setSaved(null);
     clearServerParam();
     const url = new URL(window.location.href);
     url.searchParams.delete('server');
     window.history.replaceState(null, '', url.toString());
-  }, [disconnect, clearServerParam]);
+  }, [disconnect, clearServerParam, serverHost]);
+
+  const handleDisconnect = useCallback(() => {
+    const { saved, server } = usePlaygroundStore.getState();
+    if (!serverParam || saved !== null || server !== null) return leaveServer();
+    // The page never showed the server, so your project must not be written over now.
+    // With typed text the address stays, and so nothing is stored
+    disconnect();
+    if (!editedAfterDisconnect()) openWithoutServer();
+  }, [serverParam, leaveServer, disconnect, openWithoutServer]);
+
+  // Other files may replace those of a lost server, which then has to go from the address
+  useEffect(() => {
+    setLeaveLost(status === 'disconnected' ? leaveServer : null);
+    return () => setLeaveLost(null);
+  }, [status, leaveServer]);
 
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key === 's' && !e.shiftKey) {
-        e.preventDefault();
-        doCompile();
-        if (isLocalMode) {
-          const state = usePlaygroundStore.getState();
-          const content = state.files.find((f) => f.path === state.activeFile)?.content;
-          if (content !== undefined) {
-            saveFile(state.activeFile, content);
-          }
-        }
-      } else if (mod && e.key === 's' && e.shiftKey) {
-        e.preventDefault();
+      // Shift and Caps Lock turn the key into "S"
+      if (!mod || e.key.toLowerCase() !== 's') return;
+      e.preventDefault();
+      if (e.shiftKey) {
         handleShare();
+        return;
       }
+      doCompile();
+      // Does nothing without a server, and reports its own failures
+      const state = usePlaygroundStore.getState();
+      const content = state.files.find((f) => f.path === state.activeFile)?.content;
+      if (content !== undefined) void saveFile(state.activeFile, content);
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [doCompile, handleShare, isLocalMode, saveFile]);
+  }, [doCompile, handleShare, saveFile]);
 
   // Resizable panel drag handling
   const handleMouseDown = useCallback(() => {
@@ -133,7 +190,7 @@ function PlaygroundLayout() {
 
   const dismissMobile = () => {
     setShowMobileBanner(false);
-    sessionStorage.setItem('prs-mobile-dismissed', '1');
+    setFlag('sessionStorage', 'prs-mobile-dismissed');
   };
 
   return (
@@ -143,9 +200,14 @@ function PlaygroundLayout() {
         status={status}
         serverHost={serverHost}
         error={error}
-        onConnect={connect}
+        onConnect={handleConnect}
         onDisconnect={handleDisconnect}
       />
+      <NoticeBar />
+      <FileErrorBar />
+      <DiskConflictBar />
+      <KeptTextBar />
+      <KeptProjectBar onSwitch={switchProject} />
 
       {/* Mobile overlay */}
       {showMobileBanner && (
@@ -167,12 +229,13 @@ function PlaygroundLayout() {
 
       <main className="flex-1 flex overflow-hidden">
         {/* File tree */}
-        {showFileTree && <FileTree />}
+        {showFileTree && <FileTree provider={provider} />}
 
         {/* Editor panel */}
         <div className="flex flex-col border-r border-ps-border" style={{ width: `${leftWidth}%` }}>
           <FileTabs provider={provider} />
-          <div className="flex-1">
+          {/* min-h-0 lets the editor shrink when a message bar opens above */}
+          <div className="flex-1 min-h-0">
             <Editor />
           </div>
         </div>
@@ -191,7 +254,7 @@ function PlaygroundLayout() {
       </main>
 
       {/* Modals */}
-      {showExamples && <ExampleGallery />}
+      {showExamples && <ExampleGallery onPick={openExample} />}
       <ConfigPanel />
       <EnvVarsPanel />
     </div>

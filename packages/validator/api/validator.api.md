@@ -4,24 +4,26 @@
 
 ```ts
 
-import type { Block } from '@promptscript/core';
-import type { BlockContent } from '@promptscript/core';
+import { Block } from '@promptscript/core';
+import { BlockContent } from '@promptscript/core';
 import type { CanonicalProgram } from '@promptscript/core';
-import type { ExtendBlock } from '@promptscript/core';
+import { EqualSkillCopies } from '@promptscript/core';
+import { ExtendBlock } from '@promptscript/core';
 import type { GovernanceConfig } from '@promptscript/core';
-import type { Lockfile } from '@promptscript/core';
+import { Lockfile } from '@promptscript/core';
 import type { Logger } from '@promptscript/core';
 import type { ModelsConfig } from '@promptscript/core';
+import { OriginRecord } from '@promptscript/core';
 import { PolicyDefinition } from '@promptscript/core';
 import { PolicySubject } from '@promptscript/core';
 import { PolicyViolation } from '@promptscript/core';
-import type { Program } from '@promptscript/core';
+import { Program } from '@promptscript/core';
 import { ProgramInput } from '@promptscript/core';
 import { PromptPolicyMatch } from '@promptscript/core';
 import type { ReleasesConfig } from '@promptscript/core';
 import { RiskLevel } from '@promptscript/core';
-import type { SourceLocation } from '@promptscript/core';
-import type { UseDeclaration } from '@promptscript/core';
+import { SourceLocation } from '@promptscript/core';
+import { UseDeclaration } from '@promptscript/core';
 import type { ValidationExclude } from '@promptscript/core';
 
 // @public
@@ -136,7 +138,7 @@ export const duplicateSkills: ValidationRule;
 export const emptyBlock: ValidationRule;
 
 // @public
-export function evaluatePolicies(policies: PolicyDefinition[], ast: Program): PolicyViolation[];
+export function evaluatePolicies(policies: PolicyDefinition[], ast: Program, record?: OriginRecord): PolicyViolation[];
 
 // @public
 export function evaluatePromptPolicies(policies: readonly PolicyDefinition[], subjects: readonly PolicySubject[], context?: PolicyContext, scope?: PromptPolicyScope): PolicyViolation[];
@@ -207,7 +209,7 @@ export function isRuleExcludedForLocation(rule: {
 }, loc: SourceLocation | undefined, config: ValidatorConfig): boolean;
 
 // @internal
-export function isValidPath(path: string): boolean;
+export function isValidPath(reference: string): boolean;
 
 // @internal
 export function isValidSemver(version: string): boolean;
@@ -277,6 +279,7 @@ export interface RuleContext {
     ast: Program;
     canonicalAst?: CanonicalProgram;
     config: ValidatorConfig;
+    origins?: OriginRecord;
     report: (msg: Omit<ValidationMessage, 'ruleId' | 'ruleName' | 'severity'> & {
         severity?: Severity;
     }) => void;
@@ -304,7 +307,7 @@ export type SupportedLanguage = 'en' | 'pl' | 'es' | 'de' | 'fr' | 'pt' | 'ru' |
 export const suspiciousUrls: ValidationRule;
 
 // @public
-type TextCallback = (text: string, loc: SourceLocation) => void;
+type TextCallback = (text: string, loc: SourceLocation, inDefault?: boolean, copies?: readonly EqualSkillCopies[]) => void;
 
 // @public
 export const unicodeSecurity: ValidationRule;
@@ -357,7 +360,7 @@ export class Validator {
     getRules(): ValidationRule[];
     removeRule(ruleNameOrId: string): boolean;
     updateConfig(partial: Partial<ValidatorConfig>): void;
-    validate(input: ProgramInput): ValidationResult;
+    validate(input: ProgramInput, origins?: OriginRecord): ValidationResult;
 }
 
 // @public (undocumented)
@@ -414,6 +417,7 @@ export function walkText(ast: Program, callback: TextCallback, options?: WalkTex
 
 // @internal
 export interface WalkTextOptions {
+    equalDefinitions?: boolean;
     excludeProperties?: string[];
     skipSkillResources?: boolean;
 }

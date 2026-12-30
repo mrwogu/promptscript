@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   BLOCK_SHAPE_CONTRACTS,
   createBlockBody,
+  createValueNode,
   type Block,
   type BlockContent,
   type BlockShape,
   type ObjectContent,
   type Program,
   type SourceLocation,
+  type Value,
 } from '@promptscript/core';
 import { validBlockShape } from '../../rules/valid-block-shape.js';
 
@@ -30,6 +32,13 @@ function contentFor(shape: BlockShape): BlockContent {
       };
   }
 }
+
+/** An agent is an object, a text entry is not written. */
+const AGENTS_CONTENT: BlockContent = {
+  type: 'ObjectContent',
+  properties: { reviewer: { content: 'Review.' } },
+  loc: LOC,
+};
 
 function block(name: string, content: BlockContent): Block {
   return { type: 'Block', name, content, loc: LOC };
@@ -75,7 +84,7 @@ describe('PS038: valid-block-shape', () => {
 
   it('accepts the canonical shape for every built-in block', () => {
     const blocks = Object.entries(BLOCK_SHAPE_CONTRACTS).map(([name, contract]) =>
-      block(name, contentFor(contract.canonicalShape))
+      block(name, name === 'agents' ? AGENTS_CONTENT : contentFor(contract.canonicalShape))
     );
 
     expect(run(blocks)).toEqual([]);
@@ -185,6 +194,37 @@ describe('PS038: valid-block-shape', () => {
     };
 
     expect(run([block('shortcuts', content), block('commands', content)])).toEqual([]);
+  });
+
+  it.each(['TextContent', 'TypeExpression', 'TemplateExpression'])(
+    'checks a shortcut with the field type: "%s" like any other',
+    (type) => {
+      const shortcut = (content: Value): BlockContent => ({
+        type: 'ObjectContent',
+        properties: { '/review': { type, content } },
+        loc: LOC,
+      });
+
+      expect(run([block('shortcuts', shortcut('Review'))])).toEqual([]);
+      expect(run([block('shortcuts', shortcut(['Review']))])).toEqual([
+        expect.objectContaining({
+          message: '@shortcuts entry "/review" has unsupported array content field.',
+        }),
+      ]);
+    }
+  );
+
+  it.each([
+    ['type expression', { type: 'TypeExpression', kind: 'string', loc: LOC }],
+    ['template expression', { type: 'TemplateExpression', name: 'text', loc: LOC }],
+  ])('rejects a shortcut which is a %s', (shape, value) => {
+    const content = { type: 'ObjectContent', properties: { '/review': value }, loc: LOC };
+
+    expect(run([block('shortcuts', content as BlockContent)])).toEqual([
+      expect.objectContaining({
+        message: `@shortcuts entry "/review" has unsupported ${shape} content.`,
+      }),
+    ]);
   });
 
   it('rejects unsupported shortcut values and content fields', () => {
@@ -360,5 +400,77 @@ describe('PS038: valid-block-shape', () => {
         }),
       ])
     ).toEqual([]);
+  });
+});
+
+describe('PS038: an agent which is not an object', () => {
+  const entries = (name: string, value: Value): Block =>
+    block(name, { type: 'ObjectContent', properties: { reviewer: value }, loc: LOC });
+
+  it.each<[Value, string]>([
+    ['Reviews.', 'string'],
+    [{ type: 'TextContent', value: 'Reviews.', loc: LOC }, 'multiline scalar'],
+    [['a'], 'array'],
+    [3, 'number'],
+    [null, 'null'],
+  ])('reports %j', (value, shape) => {
+    expect(run([entries('agents', value)])).toEqual([
+      expect.objectContaining({
+        message: `@agents entry "reviewer" has unsupported ${shape} content.`,
+        severity: 'error',
+      }),
+    ]);
+  });
+
+  it.each([
+    ['agents', 'object'],
+    ['shortcuts', 'string or object'],
+    ['commands', 'string or object'],
+  ])('reports a text and fields in an entry of @%s, at the place of the value', (name, shape) => {
+    const written = { file: 'overlay.prs', line: 9, column: 3, offset: 120 };
+    const mixed: Value = {
+      type: 'MixedContent',
+      text: { type: 'TextContent', value: 'Reviews.', loc: written },
+      properties: { content: 'Review.' },
+      loc: written,
+    };
+    const extended = entries(name, mixed);
+    extended.canonicalBody = createBlockBody(
+      [
+        { type: 'TextEntry', text: 'Free text', loc: LOC },
+        {
+          type: 'FieldEntry',
+          name: 'reviewer',
+          value: createValueNode(mixed, written),
+          loc: written,
+        },
+      ],
+      LOC
+    );
+
+    expect(run([extended])).toContainEqual(
+      expect.objectContaining({
+        message: `@${name} entry "reviewer" uses unsupported mixed content; expected ${shape}.`,
+        location: written,
+        severity: 'error',
+      })
+    );
+  });
+
+  it('skips a key which the resolver writes', () => {
+    const content: BlockContent = {
+      type: 'ObjectContent',
+      properties: { __origin: 'x' },
+      loc: LOC,
+    };
+
+    expect(run([block('agents', content)])).toEqual([]);
+  });
+
+  it.each([
+    ['agents', { content: 'x' }],
+    ['shortcuts', 'x'],
+  ])('accepts an entry of @%s', (name, value) => {
+    expect(run([entries(name, value)])).toEqual([]);
   });
 });

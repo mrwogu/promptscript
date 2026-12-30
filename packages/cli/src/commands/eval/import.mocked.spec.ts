@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { GIT_SPEC_LIMITS } from '../../__tests__/git-limits.js';
 
 const mocks = vi.hoisted(() => ({
   create: undefined as undefined | ((...args: unknown[]) => unknown),
@@ -80,7 +81,7 @@ async function project(): Promise<{ root: string; file: string }> {
   roots.push(away);
   const file = join(away, 'samples.jsonl');
   await writeFile(file, '{"prompt":"acme-support/refund-reply","inputs":{"message":"hi"}}\n');
-  execFileSync('git', ['init', '-q'], { cwd: root });
+  execFileSync('git', ['init', '-q'], { ...GIT_SPEC_LIMITS, cwd: root });
   return { root, file };
 }
 

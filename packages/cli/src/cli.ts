@@ -182,7 +182,7 @@ program
 program
   .command('validate [files...]')
   .description('Validate PromptScript files')
-  .option('--strict', 'Treat warnings as errors')
+  .option('--strict', 'Treat warnings as errors (resolver warnings never fail)')
   .option('--format <format>', 'Output format (text, json)', 'text')
   .option('--fix', 'Auto-fix syntax version issues')
   .option('--skip-policies', 'Skip extension compliance policy evaluation')
@@ -201,8 +201,8 @@ Known limits of the printer:
   - a blank line between entries is kept, several become one, and blank lines
     at the start or end of a block, object, array or file are dropped
   - arrays that do not fit in 100 characters print one element per line
-  - blank lines inside @meta and inside @use/@inherit parameter lists are dropped
-  - comments inside @meta move before its closing brace
+  - a comment inside an array, object or enum value in @meta moves after that field
+  - blank lines inside those values and inside @use/@inherit parameter lists are dropped
   - comments inside @use/@inherit parameter lists move to their own line
 
 With no paths, formats every .prs file under .promptscript. Directory walks skip
@@ -251,6 +251,7 @@ program
   .option('-t, --target <target>', 'Specific target')
   .option('--format <format>', 'Output format (text, json)', 'text')
   .option('-a, --all', 'Show diff for all targets at once')
+  .option('--check', 'Exit 1 if any generated file is out of date')
   .option('--full', 'Show full diff without truncation')
   .option('--include-content', 'Include canonical output content in JSON reports')
   .option('--no-pager', 'Disable pager output')
@@ -292,7 +293,8 @@ program
   .command('import <file>')
   .description('Import AI instruction file to PromptScript format')
   .option('-f, --format <format>', 'Source format (claude, github, cursor, generic)')
-  .option('-o, --output <dir>', 'Output directory', '.promptscript')
+  // No default value here, the command has to know whether the user named the folder
+  .option('-o, --output <dir>', 'Output directory (default: ".promptscript")')
   .option('--dry-run', 'Preview output without writing files')
   .option('--validate', 'Run roundtrip validation after import')
   .option('--force', 'Overwrite an existing imported.prs output')

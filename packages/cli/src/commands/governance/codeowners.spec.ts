@@ -10,6 +10,7 @@ import {
   type CodeownersReport,
 } from './codeowners.js';
 import { codeownersMarker } from './codeowners-file.js';
+import { GIT_SPEC_LIMITS } from '../../__tests__/git-limits.js';
 
 // Every test resolves a project in a fresh Git repository, which is slow on a loaded machine.
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
@@ -74,7 +75,7 @@ const ADMIN_LINES = [
 const directories: string[] = [];
 
 function git(root: string, ...args: string[]): string {
-  return execFileSync('git', args, { cwd: root, encoding: 'utf-8' });
+  return execFileSync('git', args, { ...GIT_SPEC_LIMITS, cwd: root, encoding: 'utf-8' });
 }
 
 async function repository(files: Record<string, string>, init = true): Promise<string> {
@@ -1105,5 +1106,23 @@ describe('prs governance codeowners', () => {
     expect(printed).toContain('Invalid output format: yaml. Expected text or json.');
     expect(textExit).toBe(1);
     expect(process.exitCode).toBe(1);
+  });
+});
+
+describe('prs governance codeowners resolver warnings', () => {
+  const TYPO = '@extend promts.refund { reviewers: ["@acme/legal"] }\n';
+
+  it.each(['text', 'json'] as const)('prints each one once on stderr (%s)', async (format) => {
+    const root = await project(CONFIG, `${PROJECT}${TYPO}${TYPO}`);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    process.exitCode = undefined;
+
+    await governanceCodeownersCommand({ cwd: root, format });
+
+    const stderr = vi.mocked(console.error).mock.calls.flat().join('\n');
+    expect(stderr).toContain('Resolver warnings (1):');
+    expect(stderr).toContain('@extend target "promts.refund" not found');
+    expect(log.mock.calls.flat().join('\n')).not.toContain('promts');
+    expect(process.exitCode).toBe(0);
   });
 });

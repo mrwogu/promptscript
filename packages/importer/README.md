@@ -66,26 +66,27 @@ console.log(validation.valid); // true if output parses cleanly
 
 ## Supported Formats
 
-| Format    | Files                              | Detection |
-| :-------- | :--------------------------------- | :-------- |
-| `claude`  | `CLAUDE.md`, `claude.md`           | Filename  |
-| `github`  | `copilot-instructions.md`          | Filename  |
-| `cursor`  | `.cursorrules`, `.cursor/rules.md` | Filename  |
-| `generic` | Any `.md` file                     | Fallback  |
+| Format    | Files                                       | Detection |
+| :-------- | :------------------------------------------ | :-------- |
+| `claude`  | `CLAUDE.md`, `claude.md`                    | Filename  |
+| `github`  | `copilot-instructions.md`                   | Filename  |
+| `cursor`  | `.cursorrules`, `.cursor/rules.md`, `*.mdc` | Filename  |
+| `generic` | Any `.md` file                              | Fallback  |
 
 ## Section Classification
 
 The mapper uses heuristics to classify sections:
 
-| Pattern                     | Target Block    | Confidence |
-| :-------------------------- | :-------------- | :--------- |
-| "You are..." in content     | `@identity`     | HIGH       |
-| Heading: "Don'ts", "Rules"  | `@restrictions` | HIGH       |
-| Heading: "Testing", "Build" | `@knowledge`    | HIGH       |
-| List: "Never/Don't/Always"  | `@restrictions` | HIGH       |
-| List: "Use/Prefer/Follow"   | `@standards`    | HIGH       |
-| Mixed patterns              | Best-fit        | MEDIUM     |
-| No match                    | `@context`      | LOW        |
+| Pattern                                        | Target Block    | Confidence |
+| :--------------------------------------------- | :-------------- | :--------- |
+| "You are..." in content                        | `@identity`     | HIGH       |
+| Text before the first heading                  | `@identity`     | MEDIUM     |
+| Heading: "Don'ts", "Restrictions", "Forbidden" | `@restrictions` | HIGH       |
+| Heading: "Testing", "Build"                    | `@knowledge`    | HIGH       |
+| `*.instructions.md`, scoped `*.mdc`            | `@guards`       | HIGH       |
+| Anything else                                  | `@context`      | LOW        |
+
+`@identity`, `@knowledge` and `@context` keep the heading of each section.
 
 Sections with non-HIGH confidence include `# REVIEW:` comments in the output for manual verification.
 

@@ -180,6 +180,8 @@ Do the small task.
 
   await put(workspace, 'promptscript.yaml', WORKSPACE_CONFIG);
   // The workspace reaches the tool through a symlinked path.
+  // A link of project files has to stay inside the repository
+  await put(root, '.git/HEAD', 'ref: refs/heads/main\n');
   await symlink(tool, join(workspace, 'tool'));
   await put(workspace, '.promptscript/project.prs', WORKSPACE_PROJECT);
 

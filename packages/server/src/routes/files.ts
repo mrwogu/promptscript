@@ -1,28 +1,75 @@
-import type { FastifyInstance } from 'fastify';
-import { readFile, writeFile, unlink, stat, mkdir, lstat, realpath } from 'node:fs/promises';
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { readFile, stat, mkdir, lstat, realpath } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import fg from 'fast-glob';
 import { resolveSafePath, PathTraversalError } from '../path-guard.js';
-import { isSourceFile, resolveFileGlobs } from '../source-dirs.js';
+import { isConfigFile, isSourceFile, resolveFileGlobs } from '../source-dirs.js';
+import { configTextHoldsCredential, CREDENTIAL_ERROR } from '../credentials.js';
+import { fileTag, matchesDisk } from '../file-version.js';
 
 const MAX_BODY_SIZE = 1_048_576; // 1MB
+
+/** The answer to an `If-Match` which the file on the disk does not satisfy. */
+const CHANGED = { error: 'File changed on the disk' };
+const EXISTS = { error: 'File already exists' };
+const NO_CONTENT = { error: 'The body must be JSON with the text of the file in "content"' };
+const MISSING = { error: 'File not found' };
+
+function hasCode(err: unknown, ...codes: string[]): boolean {
+  return err instanceof Error && 'code' in err && codes.includes(String(err.code));
+}
+
+/** Whether the error says that there is no such file. Any other error must not come out as a 404. */
+function isMissing(err: unknown): boolean {
+  // ENOTDIR is a path below a file
+  return hasCode(err, 'ENOENT', 'ENOTDIR');
+}
+
+interface SourcePath {
+  path: string;
+  /** Whether the path, or the file a link points at, is a project config. */
+  isConfig: boolean;
+}
 
 // The file routes reach only what the listing shows, so the allowed origin
 // cannot read or write other workspace files such as .env. A symlink must also
 // point at a source file, and a dangling one is rejected, because a write
 // through it would create its target.
-async function resolveSourcePath(workspace: string, filePath: string): Promise<string | null> {
+async function resolveSourcePath(workspace: string, filePath: string): Promise<SourcePath | null> {
   const resolved = await resolveSafePath(workspace, filePath);
   if (!(await isSourceFile(workspace, resolved))) return null;
+  const isConfig = isConfigFile(workspace, resolved);
   const target = await realpath(resolved).catch(() => null);
   if (target) {
-    return (await isSourceFile(await realpath(workspace), target)) ? resolved : null;
+    const realWorkspace = await realpath(workspace);
+    if (!(await isSourceFile(realWorkspace, target))) return null;
+    return { path: resolved, isConfig: isConfig || isConfigFile(realWorkspace, target) };
   }
   const isLink = await lstat(resolved).then(
     (stats) => stats.isSymbolicLink(),
     () => false
   );
-  return isLink ? null : resolved;
+  return isLink ? null : { path: resolved, isConfig };
+}
+
+// A client cannot read such a file, so it must not overwrite or delete it either.
+// Synchronous, so that no other request comes between this check and the change.
+function holdsCredentialOnDisk(source: SourcePath): boolean {
+  if (!source.isConfig) return false;
+  try {
+    return configTextHoldsCredential(readFileSync(source.path, 'utf-8'));
+  } catch (err) {
+    if (hasCode(err, 'ENOENT')) return false;
+    throw err;
+  }
+}
+
+/** What a file route answers when it fails. */
+interface Failure {
+  error: string;
+  /** The answer for a file which is not there, when that is no failure of the server. */
+  missing?: { error: string };
 }
 
 export function registerRoutes(app: FastifyInstance, workspace: string, readOnly: boolean): void {
@@ -44,20 +91,50 @@ export function registerRoutes(app: FastifyInstance, workspace: string, readOnly
     return { files };
   });
 
-  // Read file
-  app.get<{ Params: { '*': string } }>('/api/files/*', async (request, reply) => {
-    const filePath = request.params['*'];
+  // Resolves the path of a file route and answers what every one of them refuses.
+  const withSource = async (
+    reply: FastifyReply,
+    filePath: string,
+    failure: Failure,
+    handle: (source: SourcePath) => Promise<unknown>
+  ): Promise<unknown> => {
     try {
-      const resolved = await resolveSourcePath(workspace, filePath);
-      if (!resolved) return reply.status(403).send({ error: 'Forbidden' });
-      const content = await readFile(resolved, 'utf-8');
-      return { path: filePath, content };
+      const source = await resolveSourcePath(workspace, filePath);
+      if (!source) return reply.status(403).send({ error: 'Forbidden' });
+      return await handle(source);
     } catch (err) {
       if (err instanceof PathTraversalError) {
         return reply.status(403).send({ error: 'Forbidden' });
       }
-      return reply.status(404).send({ error: 'File not found' });
+      if (failure.missing && isMissing(err)) return reply.status(404).send(failure.missing);
+      return reply.status(500).send({ error: failure.error });
     }
+  };
+
+  const withWritableSource: typeof withSource = async (reply, filePath, failure, handle) => {
+    if (readOnly) return reply.status(403).send({ error: 'Read-only mode' });
+    return withSource(reply, filePath, failure, async (source) => {
+      if (holdsCredentialOnDisk(source)) {
+        return reply.status(403).send({ error: CREDENTIAL_ERROR });
+      }
+      return handle(source);
+    });
+  };
+
+  // Read file
+  app.get<{ Params: { '*': string } }>('/api/files/*', async (request, reply) => {
+    const filePath = request.params['*'];
+    const failure = { error: 'Read failed', missing: MISSING };
+    return withSource(reply, filePath, failure, async (source) => {
+      const bytes = await readFile(source.path);
+      const content = bytes.toString('utf-8');
+      // The bytes that are checked are the bytes that are sent.
+      if (source.isConfig && configTextHoldsCredential(content)) {
+        return reply.status(403).send({ error: CREDENTIAL_ERROR });
+      }
+      reply.header('ETag', fileTag(bytes));
+      return { path: filePath, content };
+    });
   });
 
   // Write file
@@ -65,19 +142,17 @@ export function registerRoutes(app: FastifyInstance, workspace: string, readOnly
     '/api/files/*',
     { bodyLimit: MAX_BODY_SIZE },
     async (request, reply) => {
-      if (readOnly) return reply.status(403).send({ error: 'Read-only mode' });
       const filePath = request.params['*'];
-      try {
-        const resolved = await resolveSourcePath(workspace, filePath);
-        if (!resolved) return reply.status(403).send({ error: 'Forbidden' });
-        await writeFile(resolved, request.body.content, 'utf-8');
-        return { path: filePath, status: 'updated' };
-      } catch (err) {
-        if (err instanceof PathTraversalError) {
-          return reply.status(403).send({ error: 'Forbidden' });
+      const failure = { error: 'Write failed' };
+      return withWritableSource(reply, filePath, failure, async (source) => {
+        // Nothing may be awaited between the comparison and the write
+        if (!matchesDisk(source.path, request.headers['if-match'])) {
+          return reply.status(412).send(CHANGED);
         }
-        return reply.status(500).send({ error: 'Write failed' });
-      }
+        writeFileSync(source.path, request.body.content, 'utf-8');
+        reply.header('ETag', fileTag(request.body.content));
+        return { path: filePath, status: 'updated' };
+      });
     }
   );
 
@@ -86,43 +161,45 @@ export function registerRoutes(app: FastifyInstance, workspace: string, readOnly
     '/api/files/*',
     { bodyLimit: MAX_BODY_SIZE },
     async (request, reply) => {
-      if (readOnly) return reply.status(403).send({ error: 'Read-only mode' });
       const filePath = request.params['*'];
-      try {
-        const resolved = await resolveSourcePath(workspace, filePath);
-        if (!resolved) return reply.status(403).send({ error: 'Forbidden' });
+      const failure = { error: 'Create failed' };
+      return withWritableSource(reply, filePath, failure, async (source) => {
         try {
-          await stat(resolved);
-          return reply.status(409).send({ error: 'File already exists' });
+          await stat(source.path);
+          return reply.status(409).send(EXISTS);
         } catch {
           // File doesn't exist — good
         }
-        await mkdir(dirname(resolved), { recursive: true });
-        await writeFile(resolved, request.body.content, 'utf-8');
-        return reply.status(201).send({ path: filePath, status: 'created' });
-      } catch (err) {
-        if (err instanceof PathTraversalError) {
-          return reply.status(403).send({ error: 'Forbidden' });
+        // A request without JSON must not leave the folders behind
+        if (typeof request.body?.content !== 'string') {
+          return reply.status(400).send(NO_CONTENT);
         }
-        return reply.status(500).send({ error: 'Create failed' });
-      }
+        await mkdir(dirname(source.path), { recursive: true });
+        try {
+          // Synchronous, or another request could find the file before it has its text
+          writeFileSync(source.path, request.body.content, { encoding: 'utf-8', flag: 'wx' });
+        } catch (err) {
+          // Another request or program was faster
+          if (hasCode(err, 'EEXIST')) return reply.status(409).send(EXISTS);
+          throw err;
+        }
+        reply.header('ETag', fileTag(request.body.content));
+        return reply.status(201).send({ path: filePath, status: 'created' });
+      });
     }
   );
 
   // Delete file
   app.delete<{ Params: { '*': string } }>('/api/files/*', async (request, reply) => {
-    if (readOnly) return reply.status(403).send({ error: 'Read-only mode' });
     const filePath = request.params['*'];
-    try {
-      const resolved = await resolveSourcePath(workspace, filePath);
-      if (!resolved) return reply.status(403).send({ error: 'Forbidden' });
-      await unlink(resolved);
-      return { path: filePath, status: 'deleted' };
-    } catch (err) {
-      if (err instanceof PathTraversalError) {
-        return reply.status(403).send({ error: 'Forbidden' });
+    const failure = { error: 'Delete failed', missing: MISSING };
+    return withWritableSource(reply, filePath, failure, async (source) => {
+      // Nothing may be awaited between the comparison and the delete
+      if (!matchesDisk(source.path, request.headers['if-match'])) {
+        return reply.status(412).send(CHANGED);
       }
-      return reply.status(404).send({ error: 'File not found' });
-    }
+      unlinkSync(source.path);
+      return { path: filePath, status: 'deleted' };
+    });
   });
 }

@@ -7,32 +7,51 @@
 import { bindParams } from '@promptscript/core';
 import type { Block } from '@promptscript/core';
 import { CanonicalProgram } from '@promptscript/core';
+import { GuardRequiresOptions } from '@promptscript/core';
 import { IMPORT_MARKER_PREFIX } from '@promptscript/core';
 import { interpolateAST } from '@promptscript/core';
 import { interpolateContent } from '@promptscript/core';
 import { interpolateText } from '@promptscript/core';
 import { isTemplateExpression } from '@promptscript/core';
 import { Lockfile } from '@promptscript/core';
+import { LockfileDependency } from '@promptscript/core';
 import { Logger } from '@promptscript/core';
 import { normalizeBlockAliases } from '@promptscript/core';
 import type { ObjectContent } from '@promptscript/core';
+import { OriginRecord } from '@promptscript/core';
 import type { ParamArgument } from '@promptscript/core';
-import type { ParamDefinition } from '@promptscript/core';
+import { ParamDefinition } from '@promptscript/core';
 import type { PathReference } from '@promptscript/core';
 import { Program } from '@promptscript/core';
 import { ProvenanceTrace } from '@promptscript/core';
-import type { RegistriesConfig } from '@promptscript/core';
+import { PSError } from '@promptscript/core';
+import { RegistriesConfig } from '@promptscript/core';
 import type { RegistryAliasEntry } from '@promptscript/core';
 import { ResolveError } from '@promptscript/core';
+import { resolveGuardRequires } from '@promptscript/core';
 import { resolveUseImport } from '@promptscript/core';
-import type { SkillContractField } from '@promptscript/core';
-import type { SourceLocation } from '@promptscript/core';
+import { SkillContractField } from '@promptscript/core';
+import { SkillSeal } from '@promptscript/core';
+import { SourceLocation } from '@promptscript/core';
 import { TemplateContext } from '@promptscript/core';
 import type { TextContent } from '@promptscript/core';
-import type { Value } from '@promptscript/core';
+import { TextPart } from '@promptscript/core';
+import { Value } from '@promptscript/core';
+
+// @public
+export function absolutePathEnvironment(environment?: Readonly<NodeJS.ProcessEnv>): NodeJS.ProcessEnv;
 
 // @public
 export function applyExtends(ast: Program, logger?: Logger): Program;
+
+// @public
+export function assertLinksStayInRepository(repository: string, registry?: string): Promise<void>;
+
+// @internal
+export function assertRepositoryAddress(url: string): void;
+
+// @internal
+export function assertWriteStaysInProject(path: string, projectRoot: string): void;
 
 export { bindParams }
 
@@ -77,6 +96,11 @@ export interface CacheMetadata {
 }
 
 // @internal
+export class CheckoutTakenOverError extends Error {
+    constructor(checkout: string, options?: ErrorOptions);
+}
+
+// @internal
 export interface CollectedSkillResources {
     errors: ResolveError[];
     // Warning: (ae-forgotten-export) The symbol "SkillResource" needs to be exported by the entry point index.d.ts
@@ -112,6 +136,7 @@ export interface CompositionOptions {
     // Warning: (ae-forgotten-export) The symbol "ResolvedCompositionFile" needs to be exported by the entry point index.d.ts
     resolveFile: (absPath: string, context?: CompositionResolutionContext) => Promise<Program | ResolvedCompositionFile>;
     resolvePath: (ref: string, fromFile: string) => string;
+    skillNames?: ReadonlySet<string>;
 }
 
 // @public
@@ -127,7 +152,7 @@ export type ContentType = 'prs' | 'skill' | 'raw';
 export function createCompositeRegistry(registries: Registry[]): CompositeRegistry;
 
 // @public
-export function createFileSystemRegistry(rootPath: string): FileSystemRegistry;
+export function createFileSystemRegistry(rootPath: string, projectRoot?: string): FileSystemRegistry;
 
 // @public
 export function createGitCacheManager(options?: GitCacheManagerOptions): GitCacheManager;
@@ -151,7 +176,7 @@ export const DEFAULT_GIT_TIMEOUT_MS = 60000;
 export function detectContentType(content: string): ContentType;
 
 // @internal (undocumented)
-export function discoverNativeContent(dir: string, logger?: Logger): Promise<Program | null>;
+export function discoverNativeContent(dir: string, logger?: Logger, mayRead?: (path: string) => boolean | Promise<boolean>): Promise<Program | null>;
 
 // @internal
 export function expandAlias(aliasPath: string, registries: RegistriesConfig): ExpandedAlias;
@@ -177,6 +202,10 @@ export class FileLoader {
     getProjectRoot(): string;
     getRegistryPath(): string;
     load(path: string): Promise<string>;
+    // @internal
+    mayRead(path: string): boolean;
+    // @internal
+    refusal(path: string): string | undefined;
     resolveRef(ref: PathReference, fromFile: string): string;
     toAbsolutePath(path: string): string;
 }
@@ -194,6 +223,7 @@ export class FileSystemRegistry implements Registry {
 
 // @public
 export interface FileSystemRegistryOptions {
+    projectRoot?: string;
     rootPath: string;
 }
 
@@ -206,14 +236,37 @@ export function filterSkillsBlock(program: Program, options: SkillFilterOptions)
 // @internal
 export function findFallbackUrl(repoUrl: string, registries: RegistriesConfig): string | undefined;
 
+// @public
+export function findLockedDependency(dependencies: Lockfile['dependencies'], repoUrl: string, options?: LockLookupOptions): [string, LockfileDependency] | undefined;
+
+// @public
+export function findLockedReference(lockfile: Lockfile, repoUrl: string, relativePath: string, version: string): string | undefined;
+
 // @internal
 export function findRegistryEntry(repoUrl: string, registries: RegistriesConfig): RegistryAliasEntry | undefined;
+
+// @internal
+export function folderIdentity(path: string): Promise<string | undefined>;
 
 // @public
 export function formatSkillValidationIssues(issues: readonly SkillValidationIssue[]): string;
 
+// @internal
+export interface FrontmatterString {
+    exact: boolean;
+    // (undocumented)
+    loc: SourceLocation;
+    part?: TextPart;
+    path: readonly (string | number)[];
+    // (undocumented)
+    value: string;
+}
+
 // @public
 export function getCacheKey(url: string, ref?: string): string;
+
+// @public
+export function getGitCommand(): string;
 
 // @internal
 export function getImportAlias(blockName: string): string | undefined;
@@ -224,7 +277,7 @@ export function getOriginalBlockName(blockName: string): string | undefined;
 // @internal
 export function getSkillFrontmatterLocations(parsed: ParsedSkillMd): SkillFrontmatterLocations | undefined;
 
-// @public (undocumented)
+// @public
 export function getVendorRepositoryRelativePath(repoUrl: string): string;
 
 // @public
@@ -234,10 +287,8 @@ export function getWebUrl(url: string): string;
 export const GIT_TIMEOUT_ENV_VAR = "PROMPTSCRIPT_GIT_TIMEOUT";
 
 // @public
-export class GitAuthError extends Error {
+export class GitAuthError extends PSError {
     constructor(message: string, url: string, cause?: Error);
-    // (undocumented)
-    readonly cause?: Error;
     // (undocumented)
     readonly url: string;
 }
@@ -255,13 +306,13 @@ export class GitCacheManager {
     constructor(options?: GitCacheManagerOptions);
     cleanupStale(): Promise<number>;
     clear(): Promise<void>;
-    get(url: string, ref: string): Promise<CacheEntry | null>;
+    get(url: string, ref: string, folder?: string): Promise<CacheEntry | null>;
     getCachePath(url: string, ref: string): string;
     getSize(): Promise<number>;
     isValid(url: string, ref: string): Promise<boolean>;
     list(): Promise<CacheEntry[]>;
     remove(url: string, ref: string): Promise<void>;
-    set(url: string, ref: string, commitHash: string): Promise<string>;
+    set(url: string, ref: string, commitHash: string, folder?: string): Promise<string>;
     touch(url: string, ref: string, commitHash?: string): Promise<void>;
 }
 
@@ -272,17 +323,15 @@ export interface GitCacheManagerOptions {
 }
 
 // @public
-export class GitCloneError extends Error {
+export class GitCloneError extends PSError {
     constructor(message: string, url: string, cause?: Error);
-    // (undocumented)
-    readonly cause?: Error;
     // (undocumented)
     readonly url: string;
 }
 
 // @public
-export class GitRefNotFoundError extends Error {
-    constructor(ref: string, url: string);
+export class GitRefNotFoundError extends PSError {
+    constructor(ref: string, url: string, cause?: Error);
     // (undocumented)
     readonly ref: string;
     // (undocumented)
@@ -294,14 +343,19 @@ export class GitRegistry implements Registry {
     constructor(options: GitRegistryOptions);
     addSparsePaths(targetDir: string, paths: readonly string[]): Promise<void>;
     checkoutCommit(targetDir: string, commit: string): Promise<void>;
+    cloneAtCommit(commit: string): Promise<string>;
     cloneAtTag(repoUrl: string, tag: string | undefined, targetDir: string, fallbackRepoUrl?: string, sparsePath?: string): Promise<void>;
     cloneSparse(repoUrl: string, ref: string, targetDir: string, sparsePath: string, fallbackRepoUrl?: string): Promise<void>;
+    copySparsePaths(fromDir: string, toDir: string, used: readonly string[]): Promise<void>;
     disableSparseCheckout(targetDir: string): Promise<void>;
     exists(path: string): Promise<boolean>;
     fetch(path: string): Promise<string>;
+    findVersion(version: string, repoUrl?: string, fallbackUrl?: string | undefined): Promise<string>;
     getCommitHash(ref?: string): Promise<string>;
     isSparseCheckout(targetDir: string): Promise<boolean>;
     list(path: string): Promise<string[]>;
+    // @internal
+    listSparsePaths(targetDir: string): Promise<string[]>;
     listTags(repoUrl: string, cache?: RegistryCache): Promise<string[]>;
     refresh(ref?: string): Promise<void>;
     removeRemote(targetDir: string): Promise<void>;
@@ -323,16 +377,19 @@ export interface GitRegistryOptions {
     url: string;
 }
 
-// @public
-export interface GuardRequiresOptions {
-    maxDepth: number;
-}
+export { GuardRequiresOptions }
 
 // @public
 export function hashContent(content: Buffer): string;
 
 // @public (undocumented)
 export function hashVendorRepository(directory: string): Promise<string>;
+
+// @public
+export function hasLockfileCredentials(lockfile: Lockfile): boolean;
+
+// @public
+export function hasUnsafePathParts(url: string): boolean;
 
 // @public
 export class HttpRegistry implements Registry {
@@ -351,12 +408,14 @@ export interface HttpRegistryOptions {
     auth?: {
         type: 'bearer' | 'basic';
         token: string;
+        tokenSource?: string;
     };
     baseUrl: string;
     cache?: {
         enabled: boolean;
         ttl: number;
     };
+    onWarning?: (message: string) => void;
     retry?: {
         maxRetries: number;
         initialDelay: number;
@@ -370,13 +429,18 @@ export { interpolateAST }
 
 export { interpolateContent }
 
+// Warning: (ae-forgotten-export) The symbol "SkillInterpolation" needs to be exported by the entry point index.d.ts
+//
 // @internal
-export function interpolateSkillContent(content: string, params: ParamDefinition[] | undefined, args: Record<string, Value>): string;
+export function interpolateSkillContent(content: string, params: ParamDefinition[] | undefined, args: Record<string, Value>, how?: SkillInterpolation): string;
 
 export { interpolateText }
 
 // @public
 export function isGitUrl(url: string): boolean;
+
+// @internal
+export function isHiddenUrl(url: string): boolean;
 
 // @internal
 export function isImportMarker(blockName: string): boolean;
@@ -411,6 +475,19 @@ export interface LoaderOptions {
 // @public (undocumented)
 export function loadVendorManifest(vendorDir: string): Promise<VendorManifest | null>;
 
+// @public
+export type LockConflictHandler = (message: string) => void;
+
+// @public
+export interface LockLookupOptions {
+    gitUrl?: boolean;
+    onConflict?: LockConflictHandler;
+    path?: string;
+}
+
+// @public
+export function lockRepositoryUrl(url: string): string;
+
 // @internal
 export function makeBlock(name: string, content: ObjectContent | TextContent, file?: string): Block;
 
@@ -418,20 +495,51 @@ export function makeBlock(name: string, content: ObjectContent | TextContent, fi
 export function makeObjectContent(properties: Record<string, Value>, file?: string): ObjectContent;
 
 // @internal
-export function makeTextContent(value: string, file?: string): TextContent;
+export function makeTextContent(value: string, file?: string, source?: string): TextContent;
 
 // @public
 export interface NativeSkillOptions {
+    composed?: boolean;
+    deferParams?: boolean;
+    deferSealErrors?: boolean;
+    deferTemplates?: boolean;
+    deferWarnings?: boolean;
     discoverUndeclared?: boolean;
+    isCopyOfSource?: (skillMdPath: string, content: string) => boolean;
+    isGeneratedCopy?: (skillMdPath: string, content: string) => boolean;
+    isReadAgain?: boolean;
     logger?: Logger;
+    onInlineSkill?: (skillName: string) => void;
+    onSkillSource?: (skillMdPath: string, skillName: string, takesAppendedText?: boolean) => void;
+    // Warning: (ae-forgotten-export) The symbol "SkillOwners" needs to be exported by the entry point index.d.ts
+    owners?: SkillOwners;
     projectRoot?: string;
+    registryProjectRoot?: string;
     universalDir?: string;
 }
 
 export { normalizeBlockAliases }
 
+// @internal
+export function normalizeGitTimeout(timeout: number | undefined): number;
+
 // @public
 export function normalizeGitUrl(url: string): string;
+
+// @public (undocumented)
+interface OwnerRoots {
+    // (undocumented)
+    readonly cacheDir: string;
+    readonly localPath: string;
+    // (undocumented)
+    readonly projectRoot: string;
+    // (undocumented)
+    readonly referenceRoots: readonly string[];
+    // (undocumented)
+    readonly registryPath: string;
+    // (undocumented)
+    readonly vendorDir?: string;
+}
 
 // @public
 export interface ParsedGitUrl {
@@ -496,6 +604,18 @@ export function parseSkillMd(content: string, sourceFile?: string): ParsedSkillM
 export function parseVersionedPath(path: string): ParsedVersionedPath;
 
 // @public
+export function readReplaceable<T>(locate: () => Promise<string>, read: (folder: string) => Promise<T>, mustSettle?: boolean): Promise<T>;
+
+// @public
+export function redactAbout(message: string, ...urls: string[]): string;
+
+// @public
+export function redactRepoUrl(url: string): string;
+
+// @public
+export function redactUrl(text: string): string;
+
+// @public
 export interface RegistriesValidationResult {
     errors: string[];
     valid: boolean;
@@ -510,6 +630,9 @@ export interface Registry {
 
 // @internal
 export const REGISTRY_MARKER_PREFIX = "__registry__:";
+
+// @public
+export function registryBoundOf(file: string, registry: string, projectRoot: string): string | undefined;
 
 // @public
 export class RegistryCache {
@@ -546,6 +669,12 @@ export interface RemoteValidationOptions {
 }
 
 // @public
+export function repositoryAddress(url: string): string;
+
+// @public
+export function repositoryKey(url: string): string;
+
+// @public
 export interface ReservedParamsResult {
     exclude?: string[];
     excludes?: string[];
@@ -564,6 +693,7 @@ export interface ResolvedAST {
     canonicalAst: CanonicalProgram | null;
     dependencies?: string[];
     errors: ResolveError[];
+    origins?: OriginRecord;
     provenance: ProvenanceTrace;
     sources: string[];
 }
@@ -574,8 +704,7 @@ interface ResolvedCompositionFile {
     readonly provenance?: ProvenanceTrace;
 }
 
-// @public
-export function resolveGuardRequires(ast: Program, options: GuardRequiresOptions): Program;
+export { resolveGuardRequires }
 
 // @public
 export function resolveInheritance(parent: Program, child: Program): Program;
@@ -613,9 +742,16 @@ export interface ResolverOptions extends LoaderOptions {
     cache?: boolean;
     cacheDir?: string;
     guardRequiresDepth?: number;
+    knownRepositories?: readonly string[];
     logger?: Logger;
+    onRegistryImport?: (repoUrl: string, version: string, from?: string) => Promise<void>;
+    projectEntries?: readonly string[];
     readOnly?: boolean;
     referenceRoots?: Record<string, string[]>;
+    registryRepository?: {
+        directory: string;
+        urls: readonly string[];
+    };
     skills?: NativeSkillOptions;
     skillTargets?: Record<string, string>;
     vendorDir?: string;
@@ -629,6 +765,24 @@ export const resolveUses: typeof resolveUseImport;
 
 // @public (undocumented)
 export function resolveVendoredRepository(vendorDir: string, repoUrl: string, expectedVersion: string, expectedCommit: string | null): Promise<string | null>;
+
+// @public
+export function resolveWindowsGit(pathValue: string | undefined, exists?: (path: string) => boolean): string | undefined;
+
+// @public
+export function resolveWindowsProgram(name: string, pathValue: string | undefined, exists?: (path: string) => boolean): string | undefined;
+
+// @public
+export function restoreLockfileCredentials(lockfile: Lockfile, configuredUrls: readonly string[]): Lockfile;
+
+// @public
+export function sameRepositoryUrls(repoUrl: string, registries?: RegistriesConfig): string[];
+
+// @internal
+export function shownRefusedUrl(url: string): string;
+
+// @internal
+export const SKILL_FIELD_NAMES: readonly string[];
 
 // @internal
 export interface SkillFilterOptions {
@@ -650,16 +804,36 @@ export interface SkillFrontmatterBlock {
 
 // @internal
 export interface SkillFrontmatterLocations {
+    blocks: ReadonlyMap<string, SourceLocation>;
     // (undocumented)
     fields: ReadonlyMap<string, SourceLocation>;
     // (undocumented)
     frontmatter: SourceLocation;
     // (undocumented)
     items: ReadonlyMap<string, readonly SourceLocation[]>;
+    strings: ReadonlyMap<string, readonly FrontmatterString[]>;
+}
+
+// @public
+interface SkillInterpolation {
+    composedIn?: string;
+    deferred?: boolean;
+    skill?: string;
 }
 
 // @internal
 export function skillNameFromPath(filePath: string): string;
+
+// @public
+class SkillOwners {
+    // Warning: (ae-forgotten-export) The symbol "OwnerRoots" needs to be exported by the entry point index.d.ts
+    constructor(roots: OwnerRoots);
+    foreignSeals(skill: Record<string, Value>): SkillSeal[];
+    isForeign(file: string): boolean;
+    isSealOfOther(file: string, reader: string): boolean;
+    sealsOfOthers(skill: Record<string, Value>, reader: string): SkillSeal[];
+    shown(path: string): string;
+}
 
 // @public
 interface SkillResource {
@@ -696,6 +870,12 @@ export interface SkillValidationResult {
 
 // @public
 export type SkillValidationSeverity = 'error' | 'warning';
+
+// @public
+export function stripLockfileCredentials(lockfile: Lockfile, onConflict?: LockConflictHandler): Lockfile;
+
+// @public
+export function stripUrlCredentials(url: string): string;
 
 export { TemplateContext }
 
@@ -751,6 +931,7 @@ export class VendorRegistry implements Registry {
 // @public (undocumented)
 export function verifyGitRepositoryCheckout(directory: string, gitDirectoryName: string, expectedCommit: string, allowedUntrackedFiles?: ReadonlySet<string>, options?: {
     allowPartial?: boolean;
+    isVendored?: boolean;
 }): Promise<void>;
 
 // @public (undocumented)
@@ -761,5 +942,11 @@ export function versionSatisfiesRange(version: string, range: string): boolean;
 
 // @internal
 export const VIRTUAL_LOC: SourceLocation;
+
+// @internal
+export function waitForCheckout(checkout: string, timeout: number): Promise<void>;
+
+// @public
+export function warnFallbackUsed(url: string, fallbackUrl: string): void;
 
 ```

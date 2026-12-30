@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { type PromptScriptConfig } from '@promptscript/core';
 import { CLI_VERSION } from '../../cli-version.js';
-import { CONFIG_FILES, loadEffectiveConfig } from '../../config/loader.js';
+import { CONFIG_FILES, loadLocalConfig } from '../../config/loader.js';
 import { ConsoleOutput } from '../../output/console.js';
 import { CODEOWNERS_LOCATIONS } from '../../utils/governance-config.js';
 import { GovernanceError, PS5102_APPROVAL_REFERENCE } from '../../utils/governance-error.js';
@@ -305,7 +305,7 @@ async function readAuditLog(
     resolveProjectConfigPath(root, { ...options, cwd: options.cwd ?? root }) ??
     resolve(root, 'promptscript.yaml');
   const configFiles: string[] = [];
-  const config = await loadEffectiveConfig(configPath, undefined, configFiles);
+  const config = await loadLocalConfig(configPath, configFiles);
   await checkRepository(root);
   const repo = await readRepository(root);
   const head = await headCommit(repo.top);

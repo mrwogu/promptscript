@@ -5,6 +5,7 @@ import {
   toLegacyProgram,
   type CanonicalProgram,
   type Logger,
+  type OriginRecord,
   type ProgramInput,
 } from '@promptscript/core';
 import type {
@@ -27,7 +28,7 @@ import { allRules } from './rules/index.js';
  * import { Validator } from '@promptscript/validator';
  *
  * const validator = new Validator({
- *   requiredGuards: ['@core/guards/compliance'],
+ *   requiredGuards: ['compliance'],
  *   rules: { 'empty-block': 'warning' },
  * });
  *
@@ -83,9 +84,11 @@ export class Validator {
    * Validate an AST.
    *
    * @param ast - The resolved AST to validate
+   * @param origins - Where each file of the AST comes from, which the policies read. Without
+   *   it every path is taken as a virtual one
    * @returns Validation result with all messages
    */
-  validate(input: ProgramInput): ValidationResult {
+  validate(input: ProgramInput, origins?: OriginRecord): ValidationResult {
     const canonicalAst: CanonicalProgram = isCanonicalProgram(input)
       ? input
       : normalizeProgram(input);
@@ -119,6 +122,7 @@ export class Validator {
       // Create rule context
       const ctx: RuleContext = {
         ast,
+        origins,
         canonicalAst,
         config: this.config,
         report: (msg) => {

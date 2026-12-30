@@ -7,7 +7,12 @@ import { extractHooks, generateGrokHooks, getHookCompatibilityWarnings } from '.
 import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.js';
 import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
 import { appendModelCompatibilityWarnings } from '../model-mapping.js';
-import { appendAgentSpawnToolWarnings, applyAgentTargeting } from '../agent-targeting.js';
+import {
+  appendAgentSpawnToolWarnings,
+  appendEmptyToolListWarnings,
+  applyAgentTargeting,
+} from '../agent-targeting.js';
+import { appendSkillInvocationWarnings } from '../skill-invocation-warnings.js';
 
 /**
  * Supported Grok Build output format versions.
@@ -57,6 +62,7 @@ export class GrokFormatter extends BaseFormatter {
   readonly outputPath = 'AGENTS.md';
   readonly description = 'Grok Build instructions (AGENTS.md + Claude delegation)';
   readonly defaultConvention = 'markdown';
+  readonly sharedFileRank = 1;
 
   private claudeFormatter = new ClaudeFormatter('grok');
 
@@ -81,7 +87,7 @@ export class GrokFormatter extends BaseFormatter {
   format(input: Program, options?: FormatOptions): FormatterOutput {
     this.startFormat(options);
     const ast = applyAgentTargeting(input, this.name, options?.targetConfig);
-    const version = (options?.version ?? 'simple') as GrokVersion;
+    const version = (options?.version ?? 'full') as GrokVersion;
     let output: FormatterOutput;
 
     if (version === 'simple') {
@@ -95,7 +101,11 @@ export class GrokFormatter extends BaseFormatter {
     output = appendTargetHookCapabilityWarnings(output, ast, this.name, version);
     output = appendAgentCapabilityWarnings(output, ast, this.name, version);
     output = appendModelCompatibilityWarnings(output, ast, this.name, version, options?.models);
-    if (version === 'full') output = appendAgentSpawnToolWarnings(output, ast, this.name);
+    if (version === 'full') {
+      output = appendAgentSpawnToolWarnings(output, ast, this.name);
+      output = appendEmptyToolListWarnings(output, ast, this.name);
+      output = appendSkillInvocationWarnings(output, ast, options);
+    }
     return {
       ...output,
       managedOutputFiles: [
@@ -182,7 +192,7 @@ export class GrokFormatter extends BaseFormatter {
     }
 
     const hooksBlock = ast.blocks.find((block) => block.name === 'hooks');
-    let hookWarnings: FormatterOutput['warnings'];
+    const warnings = this.claudeFormatter.agentTimeoutWarnings(ast, options);
     if (hooksBlock) {
       const hooks = extractHooks(hooksBlock);
       const grokHooks = generateGrokHooks(hooks);
@@ -192,10 +202,12 @@ export class GrokFormatter extends BaseFormatter {
           content: JSON.stringify({ hooks: grokHooks }, null, 2) + '\n',
         });
       }
-      hookWarnings = getHookCompatibilityWarnings(hooks, 'grok').map((warning) => ({
-        ...warning,
-        location: hooksBlock.loc,
-      }));
+      warnings.push(
+        ...getHookCompatibilityWarnings(hooks, 'grok').map((warning) => ({
+          ...warning,
+          location: hooksBlock.loc,
+        }))
+      );
     }
 
     // Generate .grok/plugins.json from @plugins block
@@ -214,7 +226,7 @@ export class GrokFormatter extends BaseFormatter {
       path: 'AGENTS.md',
       content: agentsMd.content,
       additionalFiles,
-      ...(hookWarnings && hookWarnings.length > 0 ? { warnings: hookWarnings } : {}),
+      ...(warnings.length > 0 ? { warnings } : {}),
       managedOutputDirectories: [...(claudeFull.managedOutputDirectories ?? []), '.grok/hooks'],
       managedOutputFiles: ['.grok/hooks/promptscript.json'],
     };

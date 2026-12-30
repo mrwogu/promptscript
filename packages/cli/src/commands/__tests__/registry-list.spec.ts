@@ -173,6 +173,89 @@ describe('registryListCommand', () => {
     consoleSpy.mockRestore();
   });
 
+  describe('with a login in the addresses', () => {
+    const withLogin = (name: string): string =>
+      `https://bot:made-up-password@git.example.invalid/${name}.git`;
+    const aliases = [
+      { alias: '@system', url: 'https://git.example.invalid/system.git', source: 'system' },
+      { alias: '@user', url: 'https://git.example.invalid/user.git', source: 'global' },
+      { alias: '@project', url: 'https://git.example.invalid/project.git', source: 'project' },
+    ];
+
+    beforeEach(() => {
+      mockLoadUserConfig
+        .mockResolvedValueOnce({ registries: { '@system': withLogin('system') } })
+        .mockResolvedValueOnce({ registries: { '@user': { url: withLogin('user') } } });
+      mockFindConfigFile.mockReturnValue('promptscript.yaml');
+      mockLoadConfig.mockResolvedValue({ registries: { '@project': withLogin('project') } });
+    });
+
+    it.each([
+      { source: 'all' as const, shown: aliases },
+      { source: 'global' as const, shown: aliases.slice(1, 2) },
+      { source: 'project' as const, shown: aliases.slice(2) },
+    ])('should leave the login out of the JSON for the source $source', async (given) => {
+      const consoleSpy = vi.spyOn(console, 'log').mockImplementation(mockConsoleLog);
+
+      await registryListCommand({ format: 'json', source: given.source });
+
+      const output = JSON.parse(consoleSpy.mock.calls[0]?.[0] as string) as unknown;
+      expect(output).toEqual(given.shown);
+      consoleSpy.mockRestore();
+    });
+
+    it('should show the same addresses as text', async () => {
+      const consoleSpy = vi.spyOn(console, 'log').mockImplementation(mockConsoleLog);
+
+      await registryListCommand();
+
+      const output = consoleSpy.mock.calls.flat().join('\n');
+      for (const { url } of aliases) expect(output).toContain(`  ${url}  `);
+      expect(output).not.toContain('made-up-password');
+      consoleSpy.mockRestore();
+    });
+  });
+
+  describe('with an alias which has no address', () => {
+    beforeEach(() => {
+      mockLoadUserConfig.mockResolvedValueOnce({ version: '1' }).mockResolvedValueOnce({
+        version: '1',
+        registries: {
+          '@empty': null,
+          '@number': { url: 5 },
+          '@root': { root: 'prompts' },
+          '@ok': 'github.com/company/base',
+        },
+      });
+      mockFindConfigFile.mockReturnValue(null);
+      vi.spyOn(console, 'log').mockImplementation(mockConsoleLog);
+    });
+
+    it('should list it with null in JSON', async () => {
+      await registryListCommand({ format: 'json' });
+
+      expect(JSON.parse(String(mockConsoleLog.mock.calls[0]?.[0]))).toEqual([
+        { alias: '@empty', url: null, source: 'global' },
+        { alias: '@number', url: null, source: 'global' },
+        { alias: '@root', url: null, source: 'global' },
+        { alias: '@ok', url: 'github.com/company/base', source: 'global' },
+      ]);
+      expect(process.exitCode).toBeUndefined();
+    });
+
+    it('should say so in the text', async () => {
+      await registryListCommand();
+
+      expect(mockConsoleLog.mock.calls.flat()).toEqual([
+        '  @empty   →  no address  (global)',
+        '  @number  →  no address  (global)',
+        '  @root    →  no address  (global)',
+        '  @ok      →  github.com/company/base  (global)',
+      ]);
+      expect(ConsoleOutput.error).not.toHaveBeenCalled();
+    });
+  });
+
   it('should reject unsupported list options', async () => {
     await registryListCommand({
       source: 'invalid' as 'all',
@@ -251,7 +334,7 @@ describe('registryListCommand', () => {
     consoleSpy.mockRestore();
   });
 
-  it('should handle project config parse errors gracefully', async () => {
+  it('should fail when the project config cannot be read', async () => {
     mockLoadUserConfig.mockResolvedValue({
       version: '1',
       registries: { '@company': 'github.com/company/base' },
@@ -259,14 +342,26 @@ describe('registryListCommand', () => {
     mockFindConfigFile.mockReturnValue('promptscript.yaml');
     mockLoadConfig.mockRejectedValue(new Error('read error'));
 
-    const consoleSpy = vi.spyOn(console, 'log').mockImplementation(mockConsoleLog);
-
     await registryListCommand();
 
-    // Should still show user-level alias even if project config fails
-    const calls = consoleSpy.mock.calls.map((c) => c[0] as string);
-    expect(calls.some((line) => line.includes('@company') && line.includes('(global)'))).toBe(true);
+    expect(ConsoleOutput.error).toHaveBeenCalledWith(expect.stringContaining('read error'));
+    expect(ConsoleOutput.muted).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+  });
 
+  it('should not need the project config for the global aliases', async () => {
+    mockLoadUserConfig.mockResolvedValue({
+      version: '1',
+      registries: { '@company': 'github.com/company/base' },
+    });
+    mockFindConfigFile.mockReturnValue('promptscript.yaml');
+    mockLoadConfig.mockRejectedValue(new Error('read error'));
+    const consoleSpy = vi.spyOn(console, 'log').mockImplementation(mockConsoleLog);
+
+    await registryListCommand({ source: 'global' });
+
+    expect(consoleSpy.mock.calls.flat().join('\n')).toContain('@company');
+    expect(process.exitCode).toBeUndefined();
     consoleSpy.mockRestore();
   });
 });

@@ -14,6 +14,7 @@
 import { KNOWN_TARGETS, type KnownTarget } from './types/config.js';
 import type { SectionProfile } from './section-registry.js';
 import { DEFAULT_OUTPUT_PATHS } from './target-output-paths.js';
+import { TARGET_DISPLAY_NAMES } from './target-display-names.js';
 import {
   createTargetCapability,
   assertValidTargetCapabilities,
@@ -66,6 +67,8 @@ export interface DefaultFeatureProfile {
 export interface TargetDefinition extends TargetCapability {
   /** Canonical target name (matches KnownTarget union member) */
   name: KnownTarget;
+  /** Human-readable product name, for UI and docs */
+  displayName: string;
   /** Default output file path */
   outputPath: string;
   /** Target family for classification */
@@ -87,8 +90,9 @@ interface TargetDefinitionBase {
 
 /**
  * Canonical target definitions.
- * Adding a new built-in target requires adding one entry here and one entry
- * in BUILTIN_FORMATTERS (packages/formatters/src/builtin-formatters.ts).
+ * Adding a new built-in target requires adding one entry here, one line in
+ * target-display-names.ts and one entry in BUILTIN_FORMATTERS
+ * (packages/formatters/src/builtin-formatters.ts).
  */
 const TARGET_DEFINITION_BASE = {
   // Original 7
@@ -138,7 +142,7 @@ const TARGET_DEFINITION_BASE = {
     skillPath: { basePath: null, fileName: null },
     features: {
       defaultEnabled: true,
-      defaultVersion: 'frontmatter',
+      defaultVersion: 'simple',
       hasSkills: false,
       hasAgents: false,
       hasCommands: true,
@@ -174,7 +178,7 @@ const TARGET_DEFINITION_BASE = {
     name: 'gemini',
     outputPath: DEFAULT_OUTPUT_PATHS['gemini'],
     family: 'base',
-    skillPath: { basePath: '.gemini/skills', fileName: 'skill.md' },
+    skillPath: { basePath: '.gemini/skills', fileName: 'SKILL.md' },
     features: {
       defaultEnabled: false,
       defaultVersion: 'full',
@@ -554,7 +558,7 @@ const TARGET_DEFINITION_BASE = {
     name: 'openclaw',
     outputPath: DEFAULT_OUTPUT_PATHS['openclaw'],
     family: 'simple',
-    skillPath: { basePath: '.openclaw/skills', fileName: 'SKILL.md' },
+    skillPath: { basePath: '.agents/skills', fileName: 'SKILL.md' },
     features: {
       defaultEnabled: false,
       defaultVersion: 'full',
@@ -790,6 +794,7 @@ export const TARGET_DEFINITIONS = Object.fromEntries(
     {
       ...TARGET_DEFINITION_BASE[name],
       ...createTargetCapability(name, TARGET_DEFINITION_BASE[name]),
+      displayName: TARGET_DISPLAY_NAMES[name],
     },
   ])
 ) as { readonly [Name in KnownTarget]: TargetDefinition };
@@ -817,6 +822,9 @@ export function validateTargetDefinitionConsistency(
     const definition = definitions[target];
     if (definition.name !== target) {
       issues.push(`${target}: definition name is "${definition.name}"`);
+    }
+    if (!definition.displayName?.trim()) {
+      issues.push(`${target}: display name is missing`);
     }
     if (definition.outputPath !== DEFAULT_OUTPUT_PATHS[target]) {
       issues.push(`${target}: output path does not match the canonical path map`);

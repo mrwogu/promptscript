@@ -15,6 +15,10 @@ export function writeFile(): never {
   throw new Error('fs.writeFile is not available in browser environment');
 }
 
+export function realpathSync(): never {
+  throw new Error('fs.realpathSync is not available in browser environment');
+}
+
 export function existsSync(): boolean {
   return false;
 }
@@ -24,4 +28,5 @@ export default {
   readFile,
   writeFile,
   existsSync,
+  realpathSync,
 };

@@ -19,17 +19,24 @@ function temporaryPathFor(filePath: string): string {
  * Replace a file by writing a sibling temporary file with the given mode and
  * renaming it over the original. The original is never left half-written.
  * A string is written as UTF-8, bytes as they are.
+ *
+ * @param mayReplace - Asked right before the rename. With false the original stays.
+ * @returns Whether the file was written
  */
 export function writeFileAtomic(
   filePath: string,
   content: string | Uint8Array,
-  mode: number
-): void {
+  mode: number,
+  mayReplace: () => boolean = () => true
+): boolean {
   const temporaryPath = temporaryPathFor(filePath);
   try {
     writeFileSync(temporaryPath, content, { encoding: 'utf-8', mode, flag: 'wx' });
     chmodSync(temporaryPath, mode);
-    renameSync(temporaryPath, filePath);
+    const isAllowed = mayReplace();
+    if (isAllowed) renameSync(temporaryPath, filePath);
+    else unlinkSync(temporaryPath);
+    return isAllowed;
   } catch (error) {
     try {
       unlinkSync(temporaryPath);

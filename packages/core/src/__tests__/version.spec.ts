@@ -49,11 +49,52 @@ describe('parseVersion', () => {
     });
   });
 
+  it('should ignore build metadata', () => {
+    expect(parseVersion('1.2.3+build.1')).toEqual({
+      major: 1,
+      minor: 2,
+      patch: 3,
+      prerelease: undefined,
+    });
+    expect(parseVersion('1.0.0-beta.1+build')).toEqual({
+      major: 1,
+      minor: 0,
+      patch: 0,
+      prerelease: 'beta.1',
+    });
+  });
+
   it('should throw for invalid versions', () => {
     expect(() => parseVersion('invalid')).toThrow('Invalid semantic version');
     expect(() => parseVersion('1.2')).toThrow('Invalid semantic version');
     expect(() => parseVersion('1.2.3.4')).toThrow('Invalid semantic version');
     expect(() => parseVersion('v1.2.3')).toThrow('Invalid semantic version');
+    expect(() => parseVersion('01.0.0')).toThrow('Invalid semantic version');
+    expect(() => parseVersion('1.0.0+')).toThrow('Invalid semantic version');
+  });
+
+  it.each([
+    '1.0.0-',
+    '1.0.0-01',
+    '1.0.0-alpha.01',
+    '1.0.0-alpha..1',
+    '1.0.0-alpha_1',
+    '1.0.0-alpha+',
+    '1.0.0+build..1',
+    '1.0.0+a+b',
+    '1.0.0\n',
+  ])('should throw for %j', (version) => {
+    expect(() => parseVersion(version)).toThrow('Invalid semantic version');
+  });
+
+  it.each([
+    ['1.0.0-0', '0'],
+    ['1.0.0-alpha.0', 'alpha.0'],
+    ['1.0.0-0a', '0a'],
+    ['1.0.0--01', '-01'],
+    ['1.0.0-rc-1.2+001', 'rc-1.2'],
+  ])('should read the prerelease of %s', (version, prerelease) => {
+    expect(parseVersion(version).prerelease).toBe(prerelease);
   });
 });
 
@@ -88,6 +129,11 @@ describe('compareVersions', () => {
     expect(compareVersions('1.0.0-beta', '1.0.0-alpha')).toBe(1);
     expect(compareVersions('1.0.0-beta.1', '1.0.0-beta.1')).toBe(0);
   });
+
+  it('should ignore build metadata for precedence', () => {
+    expect(compareVersions('1.0.0+build', '1.0.0')).toBe(0);
+    expect(compareVersions('1.0.0+build', '1.1.0')).toBe(-1);
+  });
 });
 
 describe('isValidVersion', () => {
@@ -95,12 +141,14 @@ describe('isValidVersion', () => {
     expect(isValidVersion('1.0.0')).toBe(true);
     expect(isValidVersion('1.2.3-beta')).toBe(true);
     expect(isValidVersion('0.0.1')).toBe(true);
+    expect(isValidVersion('1.0.0+build')).toBe(true);
   });
 
   it('should return false for invalid versions', () => {
     expect(isValidVersion('invalid')).toBe(false);
     expect(isValidVersion('1.2')).toBe(false);
     expect(isValidVersion('')).toBe(false);
+    expect(isValidVersion('01.0.0')).toBe(false);
   });
 });
 

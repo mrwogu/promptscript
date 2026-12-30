@@ -73,6 +73,23 @@ registries:
   '@company': github.com/acme/promptscript-base
 ```
 
+### `trustedRegistryHosts`
+
+Hosts to which a project may send values of your environment variables, such as a registry token.
+Public Git hosts and the hosts of your own `registry` and `registries` are already trusted. Add your
+own Git server here if projects set it with `tokenEnvVar` or `${VAR}`:
+
+```yaml
+trustedRegistryHosts:
+  - https://gitlab.example.com
+```
+
+Write `registry.git.url` next to a `registry.git.auth.token` in your user or system config. Without
+it, the token goes only to trusted hosts, the same as a value of your environment.
+
+The lists of the system and user config are joined. See
+[trusted hosts](../reference/config.md#registry).
+
 ### `defaults`
 
 Default values used by `prs init --yes` when no CLI flags are provided.
@@ -95,6 +112,9 @@ Windows). It sits under the user config:
 
 `prs registry list` shows system aliases with `(system)`.
 
+On Windows an admin should create the folder `%ProgramData%\promptscript` and give write access to
+admins only, also when it holds no config yet.
+
 ## Priority Order
 
 Configuration is merged from multiple sources with this priority (highest wins):
@@ -105,19 +125,24 @@ Configuration is merged from multiple sources with this priority (highest wins):
 4. **User config** (`~/.promptscript/config.yaml`)
 5. **System config** (`/etc/promptscript/config.yaml`)
 
+Your `registry.git.auth` stays with your host. A project, variable or flag that sets a URL with
+another protocol, host or port does not get it, and `prs` prints a warning. See
+[where credentials are used](../reference/config.md#registry).
+
 ## Environment Variables
 
 Override any config value with environment variables:
 
-| Variable                        | Maps to                  |
-| ------------------------------- | ------------------------ |
-| `PROMPTSCRIPT_REGISTRY_GIT_URL` | `registry.git.url`       |
-| `PROMPTSCRIPT_REGISTRY_GIT_REF` | `registry.git.ref`       |
-| `PROMPTSCRIPT_REGISTRY_URL`     | `registry.url`           |
-| `PROMPTSCRIPT_CACHE_TTL`        | `registry.cache.ttl`     |
-| `PROMPTSCRIPT_CACHE_ENABLED`    | `registry.cache.enabled` |
-| `PROMPTSCRIPT_TELEMETRY`        | `telemetry`              |
-| `DO_NOT_TRACK`                  | Disables telemetry       |
+| Variable                              | Maps to                                   |
+| ------------------------------------- | ----------------------------------------- |
+| `PROMPTSCRIPT_REGISTRY_GIT_URL`       | `registry.git.url`                        |
+| `PROMPTSCRIPT_REGISTRY_GIT_REF`       | `registry.git.ref`                        |
+| `PROMPTSCRIPT_REGISTRY_URL`           | `registry.url`                            |
+| `PROMPTSCRIPT_CACHE_TTL`              | `registry.cache.ttl`                      |
+| `PROMPTSCRIPT_CACHE_ENABLED`          | `registry.cache.enabled`                  |
+| `PROMPTSCRIPT_TRUSTED_REGISTRY_HOSTS` | `trustedRegistryHosts`, added to the list |
+| `PROMPTSCRIPT_TELEMETRY`              | `telemetry`                               |
+| `DO_NOT_TRACK`                        | Disables telemetry                        |
 
 Example:
 

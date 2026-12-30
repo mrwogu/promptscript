@@ -1,6 +1,8 @@
-import { existsSync, promises as fs } from 'node:fs';
+import { promises as fs, type Dirent } from 'node:fs';
 import { join } from 'node:path';
 import { FileNotFoundError } from '@promptscript/core';
+import { redactRepoUrl, redactUrl } from './git-url-utils.js';
+import { isMissingFile, LinkRefusedError, mayReadPath } from './repository-files.js';
 
 /**
  * Registry interface for fetching PromptScript files.
@@ -19,7 +21,8 @@ export interface Registry {
    * Check if a file exists in the registry.
    *
    * @param path - Path to check
-   * @returns True if the file exists
+   * @returns True if the file exists, false if the registry does not have it
+   * @throws When the registry cannot be read, so that nobody takes this for a missing file
    */
   exists(path: string): Promise<boolean>;
 
@@ -27,9 +30,66 @@ export interface Registry {
    * List files in a directory.
    *
    * @param path - Directory path
-   * @returns Array of file/directory names
+   * @returns Array of file/directory names, empty if the registry does not have the directory
+   * @throws When the registry cannot be read, so that nobody takes this for an empty directory
    */
   list(path: string): Promise<string[]>;
+}
+
+/**
+ * Read a file. An error for a missing one is a {@link FileNotFoundError}.
+ *
+ * @internal
+ */
+export async function readRegistryFile(path: string): Promise<string> {
+  try {
+    return await fs.readFile(path, 'utf-8');
+  } catch (error) {
+    throw isMissingFile(error) ? new FileNotFoundError(path) : error;
+  }
+}
+
+/**
+ * Whether there is a file or folder. Other errors, such as a missing permission, are thrown.
+ *
+ * @internal
+ */
+export async function registryPathExists(path: string): Promise<boolean> {
+  try {
+    await fs.stat(path);
+    return true;
+  } catch (error) {
+    if (isMissingFile(error)) return false;
+    throw error;
+  }
+}
+
+/**
+ * The entries of a folder, none when it is missing. Other errors are thrown.
+ *
+ * @internal
+ */
+export async function listRegistryFolder(path: string): Promise<Dirent[]> {
+  try {
+    return await fs.readdir(path, { withFileTypes: true });
+  } catch (error) {
+    if (isMissingFile(error)) return [];
+    throw error;
+  }
+}
+
+/** The names in the index of a folder of an HTTP registry. */
+function parseIndex(content: string): string[] {
+  let index: unknown;
+  try {
+    index = JSON.parse(content);
+  } catch {
+    // Told below, without the text of the answer
+  }
+  if (Array.isArray(index) && index.every((name): name is string => typeof name === 'string')) {
+    return index;
+  }
+  throw new Error('.index.json is not a JSON list of names');
 }
 
 /**
@@ -38,6 +98,8 @@ export interface Registry {
 export interface FileSystemRegistryOptions {
   /** Root directory for the registry */
   rootPath: string;
+  /** Project which uses the registry. Links of its files stay in its repository. */
+  projectRoot?: string;
 }
 
 /**
@@ -45,9 +107,19 @@ export interface FileSystemRegistryOptions {
  */
 export class FileSystemRegistry implements Registry {
   private readonly rootPath: string;
+  private readonly projectRoot: string | undefined;
 
   constructor(options: FileSystemRegistryOptions) {
     this.rootPath = options.rootPath;
+    this.projectRoot = options.projectRoot;
+  }
+
+  /** Whether a link of the folder leads to a file which an import may not read either. */
+  private async isRefused(fullPath: string): Promise<boolean> {
+    if (mayReadPath(fullPath, this.rootPath, this.projectRoot)) return false;
+    // Throws for a path which cannot be read, such as a loop of links
+    await registryPathExists(fullPath);
+    return true;
   }
 
   /**
@@ -59,32 +131,19 @@ export class FileSystemRegistry implements Registry {
 
   async fetch(path: string): Promise<string> {
     const fullPath = this.resolvePath(path);
-
-    try {
-      return await fs.readFile(fullPath, 'utf-8');
-    } catch (err) {
-      const error = err as NodeJS.ErrnoException;
-      if (error.code === 'ENOENT') {
-        throw new FileNotFoundError(fullPath);
-      }
-      throw err;
-    }
+    if (await this.isRefused(fullPath)) throw new LinkRefusedError(path);
+    return readRegistryFile(fullPath);
   }
 
   async exists(path: string): Promise<boolean> {
-    const fullPath = this.resolvePath(path);
-    return existsSync(fullPath);
+    return registryPathExists(this.resolvePath(path));
   }
 
   async list(path: string): Promise<string[]> {
     const fullPath = this.resolvePath(path);
-
-    try {
-      const entries = await fs.readdir(fullPath, { withFileTypes: true });
-      return entries.map((e) => (e.isDirectory() ? `${e.name}/` : e.name));
-    } catch {
-      return [];
-    }
+    if (await this.isRefused(fullPath)) return [];
+    const entries = await listRegistryFolder(fullPath);
+    return entries.map((e) => (e.isDirectory() ? `${e.name}/` : e.name));
   }
 }
 
@@ -94,12 +153,14 @@ export class FileSystemRegistry implements Registry {
 export interface HttpRegistryOptions {
   /** Base URL of the registry */
   baseUrl: string;
-  /** Authentication options */
+  /** Authentication options. Sent only over `https://`, to the host of `baseUrl`. */
   auth?: {
     /** Auth type: 'bearer' or 'basic' */
     type: 'bearer' | 'basic';
     /** Token for bearer auth, or "username:password" for basic */
     token: string;
+    /** Where the token comes from, to name it in errors. Default: `registry.auth.token`. */
+    tokenSource?: string;
   };
   /** Cache settings */
   cache?: {
@@ -117,6 +178,66 @@ export interface HttpRegistryOptions {
   };
   /** Request timeout in ms */
   timeout?: number;
+  /** Told why the token is not sent. Default: a Node warning. */
+  onWarning?: (message: string) => void;
+}
+
+/** As many redirects as `fetch` follows */
+const MAX_REDIRECTS = 20;
+/** The statuses whose `Location` `fetch` follows */
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+/**
+ * The URL a redirect leads to. As `fetch`, only http and https without
+ * credentials. The error holds no text of the `Location`.
+ */
+function redirectTarget(location: string, from: string): string {
+  const next = URL.canParse(location, from) ? new URL(location, from) : undefined;
+  if (!next || !/^https?:$/.test(next.protocol) || next.username || next.password) {
+    throw new Error('Unsupported redirect');
+  }
+  return next.href;
+}
+
+function isHttps(url: string): boolean {
+  return URL.canParse(url) && new URL(url).protocol === 'https:';
+}
+
+/** An answer of the registry which is no success. */
+class HttpStatusError extends Error {
+  constructor(
+    readonly status: number,
+    statusText: string
+  ) {
+    super(`HTTP ${status}: ${statusText}`);
+  }
+}
+
+/** Whether an error is the answer that there is no such file. The text of an error can hold "404" too. */
+function isNotFoundAnswer(error: unknown): boolean {
+  return error instanceof HttpStatusError && error.status === 404;
+}
+
+/** What a header value cannot hold, such as a line break. */
+const NOT_IN_A_HEADER = /[^\t\x20-\x7E\x80-\xFF]/;
+
+/** Shorter parts of a token are too common in other words to be replaced. */
+const MIN_SECRET_PART = 4;
+
+/** The token in every form an error of a request can hold, the longest first. */
+function secretForms(token: string): string[] {
+  const parts = [token, token.trim(), ...token.split(/[\s:]+/)];
+  return parts
+    .flatMap((part) => [part, Buffer.from(part).toString('base64')])
+    .filter((part) => part.length >= MIN_SECRET_PART)
+    .sort((left, right) => right.length - left.length);
+}
+
+/** The code of a network error, such as `ECONNREFUSED`. The text of `fetch` leaves it out. */
+function networkErrorCode(error: unknown): string | undefined {
+  const cause = error instanceof Error ? error.cause : undefined;
+  const code = cause instanceof Error && 'code' in cause ? cause.code : undefined;
+  return typeof code === 'string' && /^[A-Z][A-Z0-9_]+$/.test(code) ? code : undefined;
 }
 
 interface CacheEntry {
@@ -139,12 +260,35 @@ export class HttpRegistry implements Registry {
 
   constructor(options: HttpRegistryOptions) {
     this.baseUrl = options.baseUrl.replace(/\/$/, ''); // Remove trailing slash
-    this.auth = options.auth;
+    if (options.auth) {
+      // YAML gives a number for an unquoted token of digits
+      const token = options.auth.token.toString();
+      // A token read from a file often ends with a line break. Cut off here, so that the value
+      // which is checked is the one which is sent.
+      this.auth = {
+        ...options.auth,
+        token: options.auth.type === 'bearer' ? token.trimEnd() : token,
+      };
+    }
     this.cacheEnabled = options.cache?.enabled ?? false;
     this.cacheTtl = options.cache?.ttl ?? 300000; // 5 minutes default
     this.maxRetries = options.retry?.maxRetries ?? 3;
     this.initialDelay = options.retry?.initialDelay ?? 1000;
     this.timeout = options.timeout ?? 30000;
+
+    if (this.auth && !isHttps(this.baseUrl)) {
+      const warn = options.onWarning ?? ((message: string) => process.emitWarning(message));
+      warn(
+        `Registry token not sent to ${redactRepoUrl(this.baseUrl)}: a token is sent only ` +
+          'over https://. Use an https:// URL in registry.url.'
+      );
+    } else if (this.auth?.type === 'bearer' && NOT_IN_A_HEADER.test(this.auth.token)) {
+      // Checked here, because the error of a request would quote the token
+      throw new Error(
+        `The registry token in ${this.auth.tokenSource ?? 'registry.auth.token'} holds a line ` +
+          'break or another character that cannot be sent. Set it to the token only.'
+      );
+    }
   }
 
   /**
@@ -156,21 +300,38 @@ export class HttpRegistry implements Registry {
   }
 
   /**
-   * Build headers for request.
+   * The headers for a URL. The token goes only over https to the registry itself.
    */
-  private buildHeaders(): Record<string, string> {
-    const headers: Record<string, string> = {};
-
-    if (this.auth) {
-      if (this.auth.type === 'bearer') {
-        headers['Authorization'] = `Bearer ${this.auth.token}`;
-      } else if (this.auth.type === 'basic') {
-        const encoded = Buffer.from(this.auth.token).toString('base64');
-        headers['Authorization'] = `Basic ${encoded}`;
-      }
+  private buildHeaders(url: string): Record<string, string> {
+    if (!this.auth || !isHttps(url) || new URL(url).origin !== new URL(this.baseUrl).origin) {
+      return {};
     }
+    const { type, token } = this.auth;
+    if (type === 'bearer') return { Authorization: `Bearer ${token}` };
+    return { Authorization: `Basic ${Buffer.from(token).toString('base64')}` };
+  }
 
-    return headers;
+  /**
+   * `fetch` that checks every redirect before it sends the token there.
+   */
+  private async request(url: string, options: RequestInit): Promise<Response> {
+    if (!this.auth || !isHttps(this.baseUrl)) {
+      return fetch(url, { ...options, headers: {} });
+    }
+    let target = url;
+    for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
+      const response = await fetch(target, {
+        ...options,
+        headers: this.buildHeaders(target),
+        redirect: 'manual',
+      });
+      const location = REDIRECT_STATUSES.has(response.status)
+        ? response.headers.get('location')
+        : null;
+      if (!location) return response;
+      target = redirectTarget(location, target);
+    }
+    throw new Error('Too many redirects');
   }
 
   /**
@@ -188,7 +349,7 @@ export class HttpRegistry implements Registry {
     const timeoutId = setTimeout(() => controller.abort(), this.timeout);
 
     try {
-      return await fetch(url, {
+      return await this.request(url, {
         ...options,
         signal: controller.signal,
       });
@@ -200,8 +361,10 @@ export class HttpRegistry implements Registry {
   /**
    * Check if an error should not be retried.
    */
-  private isNonRetryableError(error: Error & { isClientError?: boolean }): boolean {
-    return error.isClientError === true || error.name === 'AbortError';
+  private isNonRetryableError(error: Error): boolean {
+    const isClientError =
+      error instanceof HttpStatusError && error.status >= 400 && error.status < 500;
+    return isClientError || error.name === 'AbortError';
   }
 
   /**
@@ -212,15 +375,7 @@ export class HttpRegistry implements Registry {
       return response;
     }
 
-    const errorMessage = `HTTP ${response.status}: ${response.statusText}`;
-    const error = new Error(errorMessage) as Error & { isClientError?: boolean };
-
-    // Mark client errors (4xx) as non-retryable
-    if (response.status >= 400 && response.status < 500) {
-      error.isClientError = true;
-    }
-
-    throw error;
+    throw new HttpStatusError(response.status, response.statusText);
   }
 
   /**
@@ -234,19 +389,13 @@ export class HttpRegistry implements Registry {
       try {
         const response = await this.fetchWithTimeout(url, {
           method: 'GET',
-          headers: this.buildHeaders(),
         });
 
         return this.handleResponse(response);
       } catch (err) {
-        const error = (err instanceof Error ? err : new Error(String(err))) as Error & {
-          isClientError?: boolean;
-        };
+        const error = err instanceof Error ? err : new Error(String(err));
 
         if (this.isNonRetryableError(error)) {
-          if (error.name === 'AbortError') {
-            throw new Error(`Request timeout after ${this.timeout}ms`, { cause: err });
-          }
           throw error;
         }
 
@@ -261,6 +410,23 @@ export class HttpRegistry implements Registry {
     }
 
     throw lastError ?? new Error('Unknown fetch error');
+  }
+
+  /** The error to show for a request which failed. */
+  private requestError(action: string, path: string, error: unknown): Error {
+    const registry = redactRepoUrl(this.baseUrl);
+    let message = error instanceof Error ? error.message : String(error);
+    if (error instanceof Error && error.name === 'AbortError') {
+      message = `Request timeout after ${this.timeout}ms`;
+    }
+    let clean = redactUrl(message.replaceAll(this.baseUrl, () => registry));
+    for (const secret of this.auth ? secretForms(this.auth.token) : []) {
+      clean = clean.replaceAll(secret, '***');
+    }
+    const code = networkErrorCode(error);
+    const reason = code ? `${clean} (${code})` : clean;
+    // Without the cause, which can hold more than the message shows
+    return new Error(`Failed to ${action} ${path} from ${registry}: ${reason}`);
   }
 
   /**
@@ -295,24 +461,21 @@ export class HttpRegistry implements Registry {
 
       return content;
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      if (message.includes('404')) {
+      if (isNotFoundAnswer(err)) {
         throw new FileNotFoundError(path);
       }
-      throw new Error(`Failed to fetch ${path}: ${message}`, { cause: err });
+      throw this.requestError('fetch', path, err);
     }
   }
 
   async exists(path: string): Promise<boolean> {
     try {
       const url = this.buildUrl(path);
-      const response = await this.fetchWithTimeout(url, {
-        method: 'HEAD',
-        headers: this.buildHeaders(),
-      });
-      return response.ok;
-    } catch {
-      return false;
+      this.handleResponse(await this.fetchWithTimeout(url, { method: 'HEAD' }));
+      return true;
+    } catch (err) {
+      if (isNotFoundAnswer(err)) return false;
+      throw this.requestError('check', path, err);
     }
   }
 
@@ -322,19 +485,11 @@ export class HttpRegistry implements Registry {
     const url = this.buildUrl(`${path}/.index.json`);
 
     try {
-      const response = await this.fetchWithTimeout(url, {
-        method: 'GET',
-        headers: this.buildHeaders(),
-      });
-
-      if (!response.ok) {
-        return [];
-      }
-
-      const content = await response.text();
-      return JSON.parse(content) as string[];
-    } catch {
-      return [];
+      const response = this.handleResponse(await this.fetchWithTimeout(url, { method: 'GET' }));
+      return parseIndex(await response.text());
+    } catch (err) {
+      if (isNotFoundAnswer(err)) return [];
+      throw this.requestError('list', path, err);
     }
   }
 
@@ -365,32 +520,44 @@ export class CompositeRegistry implements Registry {
   }
 
   async fetch(path: string): Promise<string> {
-    let lastError: Error | undefined;
+    let missing: FileNotFoundError | undefined;
+    const failures: unknown[] = [];
 
     for (const registry of this.registries) {
       try {
         return await registry.fetch(path);
       } catch (err) {
-        lastError = err instanceof Error ? err : new Error(String(err));
         // Continue to next registry
+        if (err instanceof FileNotFoundError) missing = err;
+        else failures.push(err);
       }
     }
 
-    throw lastError ?? new FileNotFoundError(path);
+    // A registry which cannot be read could have the file
+    if (failures.length > 0) throw failures.at(-1);
+    throw missing ?? new FileNotFoundError(path);
   }
 
   async exists(path: string): Promise<boolean> {
+    const failures: unknown[] = [];
+
     for (const registry of this.registries) {
-      if (await registry.exists(path)) {
-        return true;
+      try {
+        if (await registry.exists(path)) return true;
+      } catch (err) {
+        // As in fetch(), the next registry can have the file
+        failures.push(err);
       }
     }
+
+    if (failures.length > 0) throw failures.at(-1);
     return false;
   }
 
   async list(path: string): Promise<string[]> {
     const allEntries = new Set<string>();
 
+    // An error is thrown: without the entries of one registry the list would be incomplete
     for (const registry of this.registries) {
       const entries = await registry.list(path);
       entries.forEach((e) => allEntries.add(e));
@@ -412,8 +579,11 @@ export class CompositeRegistry implements Registry {
  * const content = await registry.fetch('@core/guards/compliance.prs');
  * ```
  */
-export function createFileSystemRegistry(rootPath: string): FileSystemRegistry {
-  return new FileSystemRegistry({ rootPath });
+export function createFileSystemRegistry(
+  rootPath: string,
+  projectRoot?: string
+): FileSystemRegistry {
+  return new FileSystemRegistry({ rootPath, projectRoot });
 }
 
 /**

@@ -25,7 +25,7 @@ This is an internal package bundled into `@promptscript/cli`. It is not publishe
 | PS011 | authority-injection          | error    | Detect authoritative override phrases that may indicate prompt injection                |
 | PS012 | obfuscated-content           | warning  | Detect obfuscated content using sanitization pipeline (decode and check all encodings)  |
 | PS013 | path-traversal               | error    | Detect path traversal attacks that could escape the intended directory                  |
-| PS014 | unicode-security             | error    | Detect Unicode-based attacks (bidi overrides, zero-width, homoglyphs)                   |
+| PS014 | unicode-security             | error    | Detect Unicode-based attacks (bidi marks, zero-width, tag chars, homoglyphs)            |
 | PS015 | skill-params                 | warning  | Validate parameter definitions in @skills block                                         |
 | PS016 | skill-dependencies           | error    | Validate skill dependency declarations (requires)                                       |
 | PS017 | skill-contracts              | warning  | Validate skill contract definitions (inputs/outputs)                                    |
@@ -34,7 +34,7 @@ This is an internal package bundled into `@promptscript/cli`. It is not publishe
 | PS020 | duplicate-skills             | error    | Detect duplicate skill names across @use imports                                        |
 | PS021 | use-block-filter             | error    | Validate only/exclude/includes/excludes filter parameters on @use directives            |
 | PS022 | circular-guard-requires      | warning  | Detect circular dependencies in guard requires chains                                   |
-| PS023 | valid-examples               | warning  | Validate that example entries have required input and output fields                     |
+| PS023 | valid-examples               | warning  | Validate that example entries have required input and output text fields                |
 | PS024 | valid-guard-requires         | warning  | Validate that guard requires references point to existing guards                        |
 | PS025 | valid-skill-references       | warning  | Skill references must have valid paths and allowed file types                           |
 | PS026 | safe-reference-content       | warning  | Reference files should contain data, not PRS directives                                 |
@@ -47,7 +47,7 @@ This is an internal package bundled into `@promptscript/cli`. It is not publishe
 | PS033 | valid-agent-config           | warning  | Agent fields must match portable and target-specific schemas                            |
 | PS034 | valid-hooks                  | warning  | Hook definitions must match the portable hooks schema                                   |
 | PS035 | valid-mcp-servers            | warning  | MCP server definitions must match the portable schema                                   |
-| PS036 | valid-plugins                | warning  | Plugin definitions must match the portable schema                                       |
+| PS036 | valid-plugins                | error    | Plugin definitions must match the portable schema                                       |
 | PS037 | valid-section-headers        | error    | Validate contextual section header overrides                                            |
 | PS038 | valid-block-shape            | warning  | Built-in blocks must use supported canonical content shapes                             |
 | PS039 | agent-namespaces             | error    | Namespaced agent names must be well-formed and match provenance                         |

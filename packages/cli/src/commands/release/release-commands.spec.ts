@@ -1,7 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Command } from 'commander';
@@ -19,6 +29,7 @@ import { registerReleaseCommands } from './index.js';
 import { releasePromoteCommand } from './promote.js';
 import { releaseRollbackCommand } from './rollback.js';
 import { releaseStatusCommand } from './status.js';
+import { GIT_SPEC_LIMITS } from '../../__tests__/git-limits.js';
 
 // Every test compiles a project, which is slow on a loaded machine.
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
@@ -75,7 +86,8 @@ async function project(
   prs = source('You answer refund requests.'),
   parent = tmpdir()
 ) {
-  const root = await mkdtemp(join(parent, 'promptscript-release-'));
+  // The commands report real paths, and macOS links the temp folder.
+  const root = await realpath(await mkdtemp(join(parent, 'promptscript-release-')));
   directories.push(root);
   await mkdir(join(root, '.promptscript'), { recursive: true });
   await writeFile(join(root, 'promptscript.yaml'), config);
@@ -95,7 +107,7 @@ function git(root: string, ...args: string[]): string {
       'commit.gpgsign=false',
       ...args,
     ],
-    { cwd: root, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] }
+    { ...GIT_SPEC_LIMITS, cwd: root, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] }
   );
 }
 

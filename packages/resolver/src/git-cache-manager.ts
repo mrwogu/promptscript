@@ -11,9 +11,11 @@
  */
 
 import { existsSync, promises as fs } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
-import { getCacheKey } from './git-url-utils.js';
+import { ErrorCode, PSError } from '@promptscript/core';
+import { retryInUse } from './checkout-swap.js';
+import { getCacheKey, stripUrlCredentials } from './git-url-utils.js';
 
 /**
  * Cache metadata stored alongside cloned repositories.
@@ -73,10 +75,18 @@ const DEFAULT_CACHE_DIR = join(homedir(), '.promptscript', '.cache', 'git');
  */
 const DEFAULT_TTL = 3600000;
 
-/**
- * Metadata file name within cache directories.
- */
-const METADATA_FILE = '.prs-cache-meta.json';
+/** The file which the cache writes into the checkout of a repository. */
+export const GIT_CACHE_META_FILE = '.prs-cache-meta.json';
+/** The end of its name until it is complete. */
+const UNFINISHED_SUFFIX = '.temporary';
+
+/** Whether the cache writes a file with this name. A stopped run can leave an unfinished one. */
+export function isGitCacheFile(name: string): boolean {
+  return (
+    name === GIT_CACHE_META_FILE ||
+    (name.startsWith(`${GIT_CACHE_META_FILE}.`) && name.endsWith(UNFINISHED_SUFFIX))
+  );
+}
 
 /**
  * Manager for Git repository cache.
@@ -98,8 +108,15 @@ export class GitCacheManager {
    * @returns Path to the cache directory
    */
   getCachePath(url: string, ref: string): string {
-    const cacheKey = getCacheKey(url, ref);
-    return join(this.cacheDir, cacheKey);
+    const path = join(this.cacheDir, getCacheKey(url, ref));
+    const inside = relative(resolve(this.cacheDir), resolve(path));
+    if (inside === '' || inside === '..' || inside.startsWith(`..${sep}`)) {
+      throw new PSError(
+        `Invalid Git ref ${JSON.stringify(ref)}: its cache folder would leave the cache.`,
+        ErrorCode.INVALID_PATH
+      );
+    }
+    return path;
   }
 
   /**
@@ -119,10 +136,11 @@ export class GitCacheManager {
    *
    * @param url - Git repository URL
    * @param ref - Git ref (branch/tag/commit)
+   * @param folder - The folder which holds the checkout; the cache directory by default
    * @returns Cache entry or null if not found
    */
-  async get(url: string, ref: string): Promise<CacheEntry | null> {
-    const cachePath = this.getCachePath(url, ref);
+  async get(url: string, ref: string, folder?: string): Promise<CacheEntry | null> {
+    const cachePath = folder ?? this.getCachePath(url, ref);
 
     if (!existsSync(cachePath)) {
       return null;
@@ -148,10 +166,11 @@ export class GitCacheManager {
    * @param url - Git repository URL
    * @param ref - Git ref (branch/tag/commit)
    * @param commitHash - Current commit hash
-   * @returns Path to the cache directory
+   * @param folder - The folder which holds the checkout; the cache directory by default
+   * @returns The folder
    */
-  async set(url: string, ref: string, commitHash: string): Promise<string> {
-    const cachePath = this.getCachePath(url, ref);
+  async set(url: string, ref: string, commitHash: string, folder?: string): Promise<string> {
+    const cachePath = folder ?? this.getCachePath(url, ref);
 
     // Ensure cache directory exists
     await fs.mkdir(cachePath, { recursive: true });
@@ -161,7 +180,7 @@ export class GitCacheManager {
     const now = Date.now();
 
     const metadata: CacheMetadata = {
-      url,
+      url: stripUrlCredentials(url),
       ref,
       commitHash,
       lastUpdated: now,
@@ -304,7 +323,7 @@ export class GitCacheManager {
    * Read metadata from a cache directory.
    */
   private async readMetadata(cachePath: string): Promise<CacheMetadata | null> {
-    const metadataPath = join(cachePath, METADATA_FILE);
+    const metadataPath = join(cachePath, GIT_CACHE_META_FILE);
 
     if (!existsSync(metadataPath)) {
       return null;
@@ -325,10 +344,10 @@ export class GitCacheManager {
    * Write metadata to a cache directory.
    */
   private async writeMetadata(cachePath: string, metadata: CacheMetadata): Promise<void> {
-    const metadataPath = join(cachePath, METADATA_FILE);
+    const metadataPath = join(cachePath, GIT_CACHE_META_FILE);
     const temporaryPath = join(
       cachePath,
-      `${METADATA_FILE}.${process.pid}.${Date.now()}.temporary`
+      `${GIT_CACHE_META_FILE}.${process.pid}.${Date.now()}${UNFINISHED_SUFFIX}`
     );
     try {
       try {
@@ -351,7 +370,8 @@ export class GitCacheManager {
         encoding: 'utf-8',
         flag: 'wx',
       });
-      await fs.rename(temporaryPath, metadataPath);
+      // Another run can read the old one at this moment
+      await retryInUse(() => fs.rename(temporaryPath, metadataPath));
     } finally {
       await fs.rm(temporaryPath, { force: true });
     }

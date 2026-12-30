@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { lstat, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { parse as parseToml } from 'smol-toml';
+import { chmod, lstat, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { FormatterOutput } from '@promptscript/compiler';
+import { editGuard } from '@promptscript/core';
 import {
   cleanupManagedOutputs,
   createHookOutputSafely,
@@ -11,6 +13,8 @@ import {
   isPromptScriptOwnedHookOutput,
   mergePromptScriptCodexConfig,
   mergePromptScriptHookOutput,
+  migrateCodexConfig,
+  removeObsoleteCodexContent,
   removePromptScriptOwnedCodexHooks,
   removePromptScriptOwnedHooks,
   removeHookOutputIfUnchanged,
@@ -18,6 +22,8 @@ import {
   removeStaleGeneratedFiles,
   rewriteHookOutputIfUnchanged,
 } from '../managed-output-cleanup.js';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 
 const GENERATED_MARKER =
@@ -257,6 +263,7 @@ describe('cleanupManagedOutputs', () => {
     await expect(cleanupManagedOutputs(outputs, { outputRoot: project })).resolves.toEqual({
       removed: [],
       rewritten: [file],
+      removedHooks: [{ path: file, names: ['owned'] }],
       removedDirectories: [],
     });
     await expect(readFile(file, 'utf-8').then((value) => JSON.parse(value))).resolves.toEqual({
@@ -316,6 +323,35 @@ describe('cleanupManagedOutputs', () => {
         '{"version":1,"userSetting":true,"hooks":{"postToolUse":[{"command":"echo ok # promptscript-generated:test"}]}}'
       )
     ).toBe(false);
+  });
+
+  it('should keep a group with a field of the user when its hooks go', () => {
+    const ours = { type: 'command', command: 'echo ok # promptscript-generated:test' };
+    const mine = { matcher: 'Edit', userMetadata: 'mine' };
+    const content = JSON.stringify({
+      hooks: {
+        PostToolUse: [
+          { ...mine, hooks: [ours] },
+          { matcher: 'Write', hooks: [ours] },
+        ],
+      },
+    });
+    const generated = { matcher: 'Bash', hooks: [ours] };
+    const kept = { ...mine, hooks: [] };
+
+    const merge = (existing: string): string | undefined =>
+      mergePromptScriptHookOutput(
+        '.claude/settings.json',
+        existing,
+        JSON.stringify({ hooks: { PostToolUse: [generated] } })
+      );
+    const merged = merge(content)!;
+    const removed = removePromptScriptOwnedHooks('.claude/settings.json', content);
+
+    expect(JSON.parse(merged)).toEqual({ hooks: { PostToolUse: [kept, generated] } });
+    expect(merge(merged)).toBe(merged);
+    expect(removed?.empty).toBe(false);
+    expect(JSON.parse(removed!.content)).toEqual({ hooks: { PostToolUse: [kept] } });
   });
 
   it('should merge generated hooks without replacing user settings', () => {
@@ -397,7 +433,7 @@ describe('cleanupManagedOutputs', () => {
 
     expect(JSON.parse(merged!)).toEqual({
       permissions: {
-        allow: ['Bash(npm test)'],
+        allow: ['Read', 'Bash(npm test)'],
         deny: ['Read(./.env)'],
         defaultMode: 'plan',
       },
@@ -709,12 +745,16 @@ matcher = "Edit"
     expect(
       mergePromptScriptCodexConfig(
         '"max_threads" = 4\nmodel = "gpt-5"\n\n[features]\nhooks = true\n',
-        'max_threads = 8\nmax_depth = 2\n'
+        '[agents]\nmax_threads = 8\nmax_depth = 2\n'
       )
-    ).toBe('max_threads = 8\nmax_depth = 2\n\nmodel = "gpt-5"\n\n[features]\nhooks = true\n');
+    ).toBe(
+      'model = "gpt-5"\n\n[features]\nhooks = true\n\n[agents]\nmax_threads = 8 # set by PromptScript\nmax_depth = 2 # set by PromptScript\n'
+    );
     expect(mergePromptScriptCodexConfig('max_threads = 4\n', '')).toBeUndefined();
     expect(mergePromptScriptCodexConfig('max_threads = 4\n', 'model = "gpt-5"\n')).toBeUndefined();
-    expect(mergePromptScriptCodexConfig('max_threads = 4\n', 'max_threads =')).toBeUndefined();
+    expect(
+      mergePromptScriptCodexConfig('max_threads = 4\n', '[agents]\nmax_threads =')
+    ).toBeUndefined();
   });
 
   it('should reject Codex groups with malformed string assignments', () => {
@@ -747,9 +787,9 @@ command = "echo owned # promptscript-generated:owned"
   });
 
   it('should reject malformed existing hook JSON and unsupported paths', () => {
-    expect(
+    expect(() =>
       mergePromptScriptHookOutput('.claude/settings.json', '{"hooks":[]}', '{}')
-    ).toBeUndefined();
+    ).toThrow('"hooks" is not an object');
     expect(removePromptScriptOwnedHooks('.unknown/hooks.json', '{}')).toBeUndefined();
     expect(
       removePromptScriptOwnedHooks('.claude/settings.json', '{"hooks":"invalid"}')
@@ -904,6 +944,7 @@ command = "echo owned # promptscript-generated:owned"
 
     await expect(cleanupManagedOutputs(outputs, { outputRoot: project })).resolves.toEqual({
       removed: [file],
+      removedHooks: [{ path: file, names: ['test'] }],
       removedDirectories: [],
     });
     await expect(readFile(file, 'utf-8')).rejects.toMatchObject({ code: 'ENOENT' });
@@ -929,7 +970,11 @@ command = "echo owned # promptscript-generated:owned"
 
     await expect(
       cleanupManagedOutputs(outputs, { outputRoot: project, dryRun: true })
-    ).resolves.toEqual({ removed: [file], removedDirectories: [] });
+    ).resolves.toEqual({
+      removed: [file],
+      removedHooks: [{ path: file, names: ['test'] }],
+      removedDirectories: [],
+    });
     await expect(readFile(file, 'utf-8')).resolves.toBe(content);
   });
 
@@ -1154,6 +1199,37 @@ command = "echo owned # promptscript-generated:owned"
       removed: [obsoleteFile],
       removedDirectories: [nestedDirectory, dirname(nestedDirectory)],
     });
+  });
+
+  it('should keep an emptied directory which cannot be removed (#1412)', async (context) => {
+    if (process.getuid?.() === 0) context.skip();
+    const project = await createTemporaryDirectory('promptscript-cleanup-busy-directory-');
+    const parent = join(project, '.claude');
+    const busy = join(parent, 'rules');
+    const stale = join(busy, 'old.md');
+    await mkdir(busy, { recursive: true });
+    await writeFile(stale, `${GENERATED_MARKER}\n\n# Old\n`);
+    const outputs = new Map<string, FormatterOutput>([
+      [
+        'CLAUDE.md',
+        {
+          path: 'CLAUDE.md',
+          content: '# Generated\n',
+          managedOutputDirectories: ['.claude', '.claude/rules'],
+        },
+      ],
+    ]);
+    const release = await holdDirectory(busy);
+
+    try {
+      await expect(cleanupManagedOutputs(outputs, { outputRoot: project })).resolves.toMatchObject({
+        removed: [stale],
+        removedDirectories: [],
+      });
+      expect((await lstat(busy)).isDirectory()).toBe(true);
+    } finally {
+      await release();
+    }
   });
 
   it('should keep managed directories containing unmanaged nested directories', async () => {
@@ -1498,6 +1574,27 @@ command = "echo owned # promptscript-generated:owned"
   }
 });
 
+/**
+ * Make rmdir of an empty directory fail: a process working in it on Windows (EBUSY),
+ * a parent without write permission elsewhere (EACCES).
+ */
+async function holdDirectory(directory: string): Promise<() => Promise<void>> {
+  if (process.platform !== 'win32') {
+    await chmod(dirname(directory), 0o555);
+    return () => chmod(dirname(directory), 0o755);
+  }
+  const child = spawn(process.execPath, ['-e', 'process.stdin.resume(); console.log("ready")'], {
+    cwd: directory,
+    stdio: ['pipe', 'pipe', 'ignore'],
+  });
+  await once(child.stdout, 'data');
+  return async () => {
+    const exit = once(child, 'exit');
+    child.stdin.end();
+    await exit;
+  };
+}
+
 function createMonolithOutputs(): Map<string, FormatterOutput> {
   return new Map([
     [
@@ -1510,3 +1607,362 @@ function createMonolithOutputs(): Map<string, FormatterOutput> {
     ],
   ]);
 }
+
+describe('Codex config.toml and mcp.json', () => {
+  const temporaryDirectories: string[] = [];
+  const marker =
+    '# promptscript-generated: 2026-07-15T00:00:00.000Z | source: project.prs | target: codex';
+  const servers = '[mcp_servers.s]\ncommand = "npx"\n';
+  const generatedFile = `${marker}\n${editGuard(servers)}\n${servers}`;
+  const oldMcp = '{\n  "mcpServers": {}\n}\n';
+
+  afterEach(async () => {
+    await Promise.all(
+      temporaryDirectories
+        .splice(0)
+        .map((directory) => rm(directory, { recursive: true, force: true }))
+    );
+  });
+
+  async function project(files: Record<string, string>): Promise<string> {
+    const directory = await mkdtemp(join(tmpdir(), 'promptscript-codex-'));
+    temporaryDirectories.push(directory);
+    await mkdir(join(directory, '.codex'));
+    for (const [name, content] of Object.entries(files)) {
+      await writeFile(join(directory, name), content);
+    }
+    return directory;
+  }
+
+  function outputs(retired: boolean): Map<string, FormatterOutput> {
+    return new Map([
+      [
+        'AGENTS.md',
+        {
+          path: 'AGENTS.md',
+          content: '# A\n',
+          managedOutputFiles: ['.codex/config.toml'],
+          ...(retired
+            ? { retiredOutputFiles: [{ path: '.codex/mcp.json', content: oldMcp }] }
+            : {}),
+        },
+      ],
+    ]);
+  }
+
+  it('should remove a generated config.toml which is not produced anymore', async () => {
+    const root = await project({ '.codex/config.toml': generatedFile });
+
+    const result = await cleanupManagedOutputs(outputs(false), { outputRoot: root });
+
+    expect(result.removed).toEqual([join(root, '.codex/config.toml')]);
+  });
+
+  it('should keep a generated config.toml which was edited, and say so', async () => {
+    const root = await project({
+      '.codex/config.toml': `${generatedFile}\n[mcp_servers.mine]\ncommand = "x"\n`,
+    });
+
+    const result = await cleanupManagedOutputs(outputs(false), { outputRoot: root });
+
+    expect(result.removed).toEqual([]);
+    expect(result.edited).toEqual([join(root, '.codex/config.toml')]);
+  });
+
+  it('should keep a config.toml whose only edit is a PromptScript hook', async () => {
+    const hook = `[[hooks.PreToolUse]]\n\n[[hooks.PreToolUse.hooks]]\ntype = "command"\ncommand = "x # promptscript-generated:a"\n`;
+    const edited = `${generatedFile}\n${hook}`;
+    const root = await project({ '.codex/config.toml': edited });
+
+    const planned = outputs(false);
+    planned.get('AGENTS.md')!.managedOutputDirectories = ['.codex'];
+
+    const result = await cleanupManagedOutputs(planned, { outputRoot: root });
+
+    expect(result.removed).toEqual([]);
+    expect(result.edited).toEqual([join(root, '.codex/config.toml')]);
+    expect(await readFile(join(root, '.codex/config.toml'), 'utf-8')).toBe(edited);
+  });
+
+  it.each([
+    [
+      'a PromptScript hook',
+      '[[hooks.PreToolUse]]\n\n[[hooks.PreToolUse.hooks]]\ntype = "command"\ncommand = "x # promptscript-generated:a"\n',
+    ],
+    ['a hook of a release before 1.16', '[[hooks.stop]]\nid = "a"\ncommand = ["x"]\n'],
+  ])('should keep a listed config.toml without a header which got %s', async (_, hook) => {
+    const edited = `${servers}\n${hook}`;
+    const root = await project({ '.codex/config.toml': edited });
+    const planned = outputs(false);
+    planned.get('AGENTS.md')!.managedOutputDirectories = ['.codex'];
+    const sha256 = createHash('sha256').update(servers).digest('hex');
+
+    const result = await cleanupManagedOutputs(planned, {
+      outputRoot: root,
+      recorded: { '.codex/config.toml': { sha256 } },
+    });
+
+    expect(result.edited).toEqual([join(root, '.codex/config.toml')]);
+    expect(await readFile(join(root, '.codex/config.toml'), 'utf-8')).toBe(edited);
+  });
+
+  it.each([
+    ['a line above the header', `model = "x"\n${generatedFile}`],
+    ['no marker line', generatedFile.replace(`${marker}\n`, '')],
+  ])('should say that it keeps an edited config.toml with %s', async (_, content) => {
+    const root = await project({ '.codex/config.toml': content });
+
+    const result = await cleanupManagedOutputs(outputs(false), { outputRoot: root });
+
+    expect(result.edited).toEqual([join(root, '.codex/config.toml')]);
+  });
+
+  it('should keep a hand-written config.toml', async () => {
+    const root = await project({ '.codex/config.toml': servers });
+
+    const result = await cleanupManagedOutputs(outputs(false), { outputRoot: root });
+
+    expect(result.removed).toEqual([]);
+  });
+
+  it('should remove the retired mcp.json while it holds what was generated', async () => {
+    const root = await project({ '.codex/mcp.json': oldMcp.replaceAll('\n', '\r\n') });
+
+    const dry = await cleanupManagedOutputs(outputs(true), { outputRoot: root, dryRun: true });
+    const result = await cleanupManagedOutputs(outputs(true), { outputRoot: root });
+
+    expect(dry.removed).toEqual([join(root, '.codex/mcp.json')]);
+    expect(result.removed).toEqual([join(root, '.codex/mcp.json')]);
+    await expect(lstat(join(root, '.codex/mcp.json'))).rejects.toThrow();
+  });
+
+  it('should keep a hand-written mcp.json', async () => {
+    const root = await project({ '.codex/mcp.json': '{"mcpServers": {"own": {}}}\n' });
+
+    const result = await cleanupManagedOutputs(outputs(true), { outputRoot: root });
+
+    expect(result.removed).toEqual([]);
+  });
+
+  it('should take over an unmarked config.toml whose settings are all generated again', () => {
+    const generated = `${marker}\n[agents]\nmax_threads = 4\n\n${servers}`;
+
+    expect(migrateCodexConfig('.codex/config.toml', 'max_threads = 4\r\n', generated)).toBe(
+      generated
+    );
+    for (const own of ['max_threads = 2\n', '# mine\nmax_threads = 4\n', '\n', servers]) {
+      expect(migrateCodexConfig('.codex/config.toml', own, generated)).toBeUndefined();
+    }
+    expect(migrateCodexConfig('other.toml', 'max_threads = 4\n', generated)).toBeUndefined();
+  });
+
+  it('should not merge MCP tables into a config.toml with old hooks and own settings', () => {
+    const own = 'model = "x"\n\n[[hooks.stop]]\nid = "a"\ncommand = ["x"]\n';
+
+    expect(
+      migrateCodexConfig('.codex/config.toml', own, `${marker}\n\n${servers}`)
+    ).toBeUndefined();
+    expect(
+      migrateCodexConfig('.codex/config.toml', own, `${marker}\n[agents]\nmax_threads = 4\n`)
+    ).toBe('model = "x"\n\n[agents]\nmax_threads = 4 # set by PromptScript\n');
+  });
+});
+
+describe('a merged line with a very long comment', () => {
+  it('is merged in linear time and keeps the comment', { timeout: 5000 }, () => {
+    const comment = ` #${' '.repeat(200_000)}x`;
+    const existing = `[agents]\nmax_threads = 2${comment} # set by PromptScript\njob = 1\n`;
+
+    const merged = mergePromptScriptCodexConfig(existing, '[agents]\nmax_threads = 8\n', true);
+
+    expect(merged).toBe(`[agents]\nmax_threads = 8${comment} # set by PromptScript\njob = 1\n`);
+  });
+});
+
+describe('the merged lines which are removed with their limits', () => {
+  const mark = ' # set by PromptScript';
+  const remove = (content: string): string | undefined =>
+    removeObsoleteCodexContent('.codex/config.toml', content)?.content;
+
+  it.each([
+    ['inside a multi-line string', `note = """\nmax_depth = 3${mark}\n"""\n`],
+    ['in a table of the user', `[profiles.p]\nmax_depth = 3${mark}\n`],
+    ['in a file which is not valid TOML', `max_depth = 3${mark}\nbroken = \n`],
+  ])('keeps a marked-looking line %s', (_name, content) => {
+    expect(remove(content)).toBeUndefined();
+  });
+
+  it.each(['\n', '\r\n'])('removes only the merged line with %j line endings', (eol) => {
+    const own =
+      `note = """\nmax_threads = 4${mark}\n"""\n\n[profiles.p]\nmax_depth = 3${mark}\n`.replaceAll(
+        '\n',
+        eol
+      );
+
+    expect(remove(`max_threads = 4${mark}${eol}${own}`)).toBe(own);
+  });
+});
+
+describe('mergePromptScriptCodexConfig with the tables of a user', () => {
+  const generated = '[agents]\nmax_threads = 8\n';
+  const mark = ' # set by PromptScript';
+  const hooks =
+    '[[hooks.PreToolUse]]\n\n[[hooks.PreToolUse.hooks]]\ntype = "command"\n' +
+    'command = "echo # promptscript-generated:a"\n';
+  const migrate = (existing: string, planned = generated): string | undefined =>
+    migrateCodexConfig('.codex/config.toml', existing, planned);
+
+  it.each(['[agents] # mine', '[ agents ]', '["agents"]'])('writes into the table %s', (header) => {
+    const merged = mergePromptScriptCodexConfig(`${header}\njob = 1\n`, generated);
+
+    expect(parseToml(merged!)).toEqual({ agents: { max_threads: 8, job: 1 } });
+    expect(merged).toContain(header);
+  });
+
+  it('writes a table next to the roles of the user', () => {
+    const roles = '[agents.reviewer]\ndescription = "Reviews"\n';
+
+    const merged = mergePromptScriptCodexConfig(roles, generated);
+
+    expect(parseToml(merged!)).toEqual({
+      agents: { max_threads: 8, reviewer: { description: 'Reviews' } },
+    });
+  });
+
+  it.each([
+    ['dotted keys', 'agents.max_depth = 1\n'],
+    ['an inline table', 'agents = {}\n'],
+    ['an array of tables', '[[agents]]\nname = "a"\n'],
+    ['text which is not TOML', '[agents\n'],
+    ['a header which is only text of a string', 'note = """\n[agents]\n"""\n'],
+  ])('writes nothing over %s', (_name, existing) => {
+    expect(mergePromptScriptCodexConfig(existing, generated)).toBeUndefined();
+  });
+
+  it('keeps the limits which it does not write', () => {
+    const merged = mergePromptScriptCodexConfig(
+      'max_depth = 5\n\n[agents]\nmax_depth = 3\n',
+      generated
+    );
+
+    expect(parseToml(merged!)).toEqual({ max_depth: 5, agents: { max_depth: 3, max_threads: 8 } });
+  });
+
+  it.each([
+    ['the alias when it does not write max_threads', '[agents]\nmax_depth = 1\n', 2],
+    ['the alias which has the value it writes', generated, 8],
+  ])('keeps %s', (_name, planned, value) => {
+    const existing = `[agents]\nmax_concurrent_threads_per_session = ${value}\n`;
+
+    const merged = mergePromptScriptCodexConfig(existing, planned);
+
+    const agents = parseToml(merged!)['agents'];
+    expect(agents).toMatchObject({ max_concurrent_threads_per_session: value });
+    expect(merged).not.toContain('max_threads = ');
+  });
+
+  it.each(['max_threads = 2 # mine', 'max_concurrent_threads_per_session = 2'])(
+    'does not overwrite the line %s of a table with old hooks',
+    (line) => {
+      expect(migrate(`[agents]\n${line}\n\n${hooks}`)).toBeUndefined();
+    }
+  );
+
+  it('keeps a line of a table which has the value it writes, without a mark', () => {
+    expect(migrate(`[agents]\nmax_threads = 8 # mine\n\n${hooks}`)).toBe(
+      '[agents]\nmax_threads = 8 # mine\n'
+    );
+  });
+
+  it('keeps CRLF', () => {
+    const merged = migrate(`model = "x"\n\n${hooks}`.replaceAll('\n', '\r\n'));
+
+    expect(parseToml(merged!)).toEqual({ model: 'x', agents: { max_threads: 8 } });
+    expect(merged!.replaceAll('\r\n', '')).not.toMatch(/[\r\n]/);
+  });
+
+  it('keeps the comment of a replaced key', () => {
+    const existing = `[agents]\nmax_threads = 2 # why${mark}\n`;
+
+    expect(mergePromptScriptCodexConfig(existing, generated, true)).toBe(
+      `[agents]\nmax_threads = 8 # why${mark}\n`
+    );
+  });
+});
+
+describe('the top-level limits of earlier releases', () => {
+  const generated = '[agents]\nmax_threads = 8\nmax_depth = 2\n';
+  const migrate = (existing: string, planned = generated): string | undefined =>
+    migrateCodexConfig('.codex/config.toml', existing, planned);
+  const moved = {
+    model: 'x',
+    agents: { max_threads: 8, max_depth: 2 },
+  };
+
+  it.each([
+    'max_threads = 8\nmax_depth = 2\n',
+    'max_threads = 8\r\nagents_file = "AGENTS.override.md"\r\n',
+  ])('replaces the whole file %j', (existing) => {
+    expect(migrate(existing)).toBe(generated);
+  });
+
+  it.each([
+    ['without a mark', 'max_threads = 8\nmax_depth = 2\nagents_file = "A.md"\n\nmodel = "x"\n'],
+    ['with the mark', 'max_threads = 4 # set by PromptScript\n\nmodel = "x"\n'],
+    ['with a comment', 'model = "x"\nmax_threads = 8 # why\n'],
+  ])('move into the table and leave no old key %s', (_name, existing) => {
+    const merged = migrate(existing);
+
+    expect(parseToml(merged!)).toEqual(moved);
+    expect(migrate(merged!)).toBe(merged);
+  });
+
+  it('move into the table of the user', () => {
+    const merged = migrate('max_threads = 8\n\nmodel = "x"\n\n[agents] # mine\nmax_depth = 2\n');
+
+    expect(parseToml(merged!)).toEqual(moved);
+    expect(merged!.match(/agents\]/g)).toHaveLength(1);
+  });
+
+  it.each([
+    ['a limit has another value', 'max_threads = 2\n\nmodel = "x"\n'],
+    ['the table has another value', 'max_threads = 8\n\nmodel = "x"\n[agents]\nmax_depth = 9\n'],
+  ])('stay when %s', (_name, existing) => {
+    expect(migrate(existing)).toBeUndefined();
+  });
+});
+
+describe('the [agents] table of a merge whose limits are removed', () => {
+  const mark = ' # set by PromptScript';
+  const remove = (content: string): string | undefined =>
+    removeObsoleteCodexContent('.codex/config.toml', content)?.content;
+
+  it.each([
+    [`model = "x"\n\n[agents]\nmax_threads = 4${mark}\nmax_depth = 2${mark}\n`, 'model = "x"\n'],
+    [`[agents]\nmax_threads = 4${mark}\n\n[x]\na = 1\n`, '[x]\na = 1\n'],
+  ])('is dropped when it is empty in %j', (content, expected) => {
+    expect(remove(content)).toBe(expected);
+  });
+
+  it.each(['[agents] # my header', '[agents]# my header'])(
+    'keeps the header %s of the user',
+    (header) => {
+      expect(remove(`${header}\nmax_threads = 4${mark}\n\n[features]\na = 1\n`)).toBe(
+        `${header}\n\n[features]\na = 1\n`
+      );
+    }
+  );
+
+  it('keeps an empty [agents] header inside a string and drops the real one', () => {
+    const note = 'note = """\n[agents]\n\n[x]\n"""\n';
+
+    expect(remove(`${note}\n[agents]\nmax_threads = 4${mark}\n`)).toBe(note);
+  });
+
+  it.each([
+    ['in a string of the table', `[agents]\nnote = """\nmax_depth = 3${mark}\n"""\n`],
+    ['in a nested table', `[agents.a]\nmax_depth = 3${mark}\n`],
+  ])('keeps a marked-looking line %s', (_name, content) => {
+    expect(remove(content)).toBeUndefined();
+  });
+});

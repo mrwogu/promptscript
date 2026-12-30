@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync, readFile, writeFile, existsSync } from '../shims/fs.js';
+import { readFileSync, readFile, writeFile, existsSync, realpathSync } from '../shims/fs.js';
 import fsDefault from '../shims/fs.js';
 
 describe('fs shims', () => {
@@ -26,6 +26,15 @@ describe('fs shims', () => {
   describe('existsSync', () => {
     it('should always return false', () => {
       expect(existsSync()).toBe(false);
+    });
+  });
+
+  describe('realpathSync', () => {
+    it('should throw error indicating not available in browser', () => {
+      expect(() => realpathSync()).toThrow(
+        'fs.realpathSync is not available in browser environment'
+      );
+      expect(fsDefault.realpathSync).toBe(realpathSync);
     });
   });
 

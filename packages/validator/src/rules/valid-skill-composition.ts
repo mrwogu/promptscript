@@ -1,5 +1,5 @@
 import type { ValidationRule } from '../types.js';
-import type { ObjectContent } from '@promptscript/core';
+import { blockEntries } from './skill-fields.js';
 
 const MAX_PHASE_COUNT = 20;
 
@@ -21,8 +21,8 @@ export const validSkillComposition: ValidationRule = {
     // Check 1: @use in non-skills blocks
     for (const block of ctx.ast.blocks) {
       if (block.name === 'skills') continue;
-      if (block.content.type !== 'ObjectContent') continue;
-      const objContent = block.content as ObjectContent;
+      if (block.content.type !== 'ObjectContent' && block.content.type !== 'MixedContent') continue;
+      const objContent = block.content;
       if (objContent.inlineUses && objContent.inlineUses.length > 0) {
         ctx.report({
           message: `Inline @use is only supported within @skills blocks; ignored in @${block.name}`,
@@ -34,11 +34,10 @@ export const validSkillComposition: ValidationRule = {
 
     // Checks 2-4: skills block composition checks
     const skillsBlock = ctx.ast.blocks.find((b) => b.name === 'skills');
-    if (!skillsBlock || skillsBlock.content.type !== 'ObjectContent') return;
+    const skills = blockEntries(skillsBlock);
+    if (!skillsBlock) return;
 
-    const content = skillsBlock.content as ObjectContent;
-
-    for (const [skillName, skillValue] of Object.entries(content.properties)) {
+    for (const [skillName, skillValue] of Object.entries(skills)) {
       if (typeof skillValue !== 'object' || skillValue === null || Array.isArray(skillValue))
         continue;
 

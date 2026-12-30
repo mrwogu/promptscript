@@ -181,20 +181,27 @@ PromptScript will:
 ✓ .factory/skills/ui-ux-pro-max/SKILL.md
 ✓ .factory/skills/ui-ux-pro-max/data/colors.csv
 ✓ .factory/skills/ui-ux-pro-max/scripts/search.py
-✓ .agents/skills/ui-ux-pro-max/skill.md
-✓ .agents/skills/ui-ux-pro-max/data/colors.csv
-✓ .agents/skills/ui-ux-pro-max/scripts/search.py
+✓ .gemini/skills/ui-ux-pro-max/SKILL.md
+✓ .gemini/skills/ui-ux-pro-max/data/colors.csv
+✓ .gemini/skills/ui-ux-pro-max/scripts/search.py
 ```
 
 ## How Resolution Works
 
-When PromptScript encounters a skill name in `@skills {}`, it looks for `SKILL.md` in this order:
+When PromptScript encounters a skill name in `@skills {}`, it looks for the skill file in this order:
 
 1. **Local skills** - `.promptscript/skills/<name>/SKILL.md`
 2. **Universal directory** - `.agents/skills/<name>/SKILL.md` _(enabled by default)_
-3. **Registry** - `<registry>/@skills/<name>/SKILL.md`
+3. **Imported file** - a skill file which the project imports with `@use`, with any file name
+4. **Registry** - `<registry>/@skills/<name>/SKILL.md`
+
+The first one found gives the body and the frontmatter. A registry skill which comes after another one is not used, also not its resource files. When a `.prs` file sets its own `content` for an imported skill, that `content` is used and the rest still comes from the imported file.
+
+There is one exception. When a file which you `@inherit` declares a skill with the same name in `.prs`, and the `@use` of the skill file stands before that `@inherit`, the registry skill is used. To get the imported file, write its `@use` in the inherited file instead. When the inherited file has its own `SKILL.md` for that name, the two skills must be equal, else it is an error from syntax `1.5.0`.
 
 Local skills take priority over registry skills with the same name, letting you override or customize registry-provided skills per project.
+
+When a local `SKILL.md` replaces an imported skill, `disable-model-invocation: true` and `user-invocable: false` of that skill stay. Write `disable-model-invocation: false` or `user-invocable: true` in your file to change this. A key without a value does not change it and gives a warning. From a registry skill which is only the fallback for the name nothing stays, because it is not read next to your file.
 
 A declared skill with no `SKILL.md` and no `content` in the declaration is reported as `PS049`. It is a warning, so `prs validate --strict` fails on it. Before, such a skill was written as an empty stub with only its description.
 
@@ -261,6 +268,10 @@ Supported parameter types: `string`, `number`, `boolean`, `enum`.
 ```
 
 When compiled, `{{language}}` becomes `python` and `{{strictness}}` becomes `strict`. Parameters not provided in `.prs` use their default values from the frontmatter.
+
+This is the same for the body and for the text values of the frontmatter, such as `description`, `license` and `metadata`, also when the skill is imported with `@use` from a file with any name, or when a `.prs` file replaces the body of an imported skill. A value which YAML would read in another way is written in quotes. A `{{name}}` which is no parameter stays as it is written. The body of a `SKILL.md` takes only the parameters which the file declares, so a Vue or Handlebars example stays as it is, also when a parameterized `.prs` file has a parameter with that name.
+
+When a local skill and an imported skill have the same name, the local `SKILL.md` gives the body and the frontmatter. A value which only the imported file has, such as `license` or an input, is not in the result, and a dropped input, output or allowed tool gives a warning. A local `SKILL.md` without frontmatter replaces only the body. `references` and `scripts` of the imported skill stay when the local file does not have them.
 
 ### Validation
 

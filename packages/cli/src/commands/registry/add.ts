@@ -1,10 +1,11 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { stringify as stringifyYaml } from 'yaml';
+import { parseYaml } from '../../utils/yaml.js';
 import type { RegistryAddOptions } from '../../types.js';
 import { ConsoleOutput } from '../../output/console.js';
-import { validateAlias } from '@promptscript/resolver';
+import { assertWriteStaysInProject, validateAlias, redactRepoUrl } from '@promptscript/resolver';
 import { findConfigFile } from '../../config/loader.js';
 import { USER_CONFIG_PATH } from '../../config/user-config.js';
 
@@ -76,7 +77,7 @@ async function addToGlobalConfig(alias: string, url: string): Promise<void> {
 
   await writeFile(USER_CONFIG_PATH, stringifyYaml(config), 'utf-8');
 
-  ConsoleOutput.success(`Added ${alias} → ${url}`);
+  ConsoleOutput.success(`Added ${alias} → ${redactRepoUrl(url)}`);
   ConsoleOutput.muted(`Saved to: ${USER_CONFIG_PATH}`);
 }
 
@@ -93,6 +94,7 @@ async function addToProjectConfig(alias: string, url: string): Promise<void> {
     return;
   }
 
+  assertWriteStaysInProject(configFile, process.cwd());
   const content = await readFile(configFile, 'utf-8');
   let config = parseYaml(content) as Record<string, unknown>;
 
@@ -110,6 +112,6 @@ async function addToProjectConfig(alias: string, url: string): Promise<void> {
 
   await writeFile(configFile, stringifyYaml(config), 'utf-8');
 
-  ConsoleOutput.success(`Added ${alias} → ${url}`);
+  ConsoleOutput.success(`Added ${alias} → ${redactRepoUrl(url)}`);
   ConsoleOutput.muted(`Saved to: ${configFile}`);
 }

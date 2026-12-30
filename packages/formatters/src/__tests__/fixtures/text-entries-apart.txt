@@ -1,0 +1,63 @@
+=== lines of indented code at the start
+    a
+    b
+
+c
+--->
+- a
+- b
+- c
+=== code below an item which follows code at the start
+    a
+
+b
+
+    c
+--->
+- a
+- b
+
+      c
+=== a fence without a closer
+a:
+```sh
+b
+
+- c
+  - d
+- e
+--->
+- a:
+- ```sh
+- b
+- c
+- d
+- e
+=== a fence without a closer behind a marker
+- a
+- ~~~
+  - b
+- c
+--->
+- a
+- ~~~
+- b
+- c
+=== a deep fence without a closer in an item
+- a
+      ```sh
+  b
+- c
+--->
+- a
+- ```sh
+- b
+- c
+=== a list which ends a fence without a closer
+1. ```sh
+    - a
+  - b
+--->
+- 1. ```sh
+- a
+- b

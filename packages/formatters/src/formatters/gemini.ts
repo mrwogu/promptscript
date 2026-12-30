@@ -10,6 +10,7 @@ import {
   generateGeminiHooks,
   getHookCompatibilityWarnings,
 } from '../hook-adapters.js';
+import { escapeTomlString, tomlMultilineString } from '../toml.js';
 
 /**
  * Supported Gemini format versions.
@@ -27,7 +28,7 @@ export const GEMINI_VERSIONS = {
   },
   multifile: {
     name: 'multifile',
-    description: 'GEMINI.md + .gemini/commands/<name>.toml + .gemini/skills/<name>/skill.md',
+    description: 'GEMINI.md + .gemini/commands/<name>.toml + .gemini/skills/<name>/SKILL.md',
     outputPath: 'GEMINI.md',
   },
   full: {
@@ -42,7 +43,7 @@ export const GEMINI_VERSIONS = {
  *
  * Gemini uses GEMINI.md as its main configuration file,
  * .gemini/commands/<name>.toml for commands (TOML format),
- * and .gemini/skills/<name>/skill.md for skills (lowercase).
+ * and .gemini/skills/<name>/SKILL.md for skills.
  *
  * Gemini has no agent concept.
  *
@@ -68,7 +69,7 @@ export class GeminiFormatter extends MarkdownInstructionFormatter {
       defaultConvention: 'markdown',
       mainFileHeader: '# GEMINI.md',
       dotDir: '.gemini',
-      skillFileName: 'skill.md',
+      skillFileName: 'SKILL.md',
       hasAgents: false,
       hasCommands: true,
       hasSkills: true,
@@ -102,6 +103,8 @@ export class GeminiFormatter extends MarkdownInstructionFormatter {
     const output = super.format(ast, options);
     return {
       ...output,
+      // Command files carry a marker, so cleanup removes the ones no longer written
+      managedOutputDirectories: [...(output.managedOutputDirectories ?? []), '.gemini/commands'],
       managedOutputFiles: [
         ...new Set([...(output.managedOutputFiles ?? []), '.gemini/settings.json']),
       ],
@@ -157,13 +160,12 @@ export class GeminiFormatter extends MarkdownInstructionFormatter {
   protected override generateCommandFile(config: MarkdownCommandConfig): FormatterOutput {
     const lines: string[] = [];
 
-    // Escape double quotes in description for TOML
-    const escapedDescription = config.description.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-    lines.push(`description = "${escapedDescription}"`);
+    lines.push(`description = "${escapeTomlString(config.description)}"`);
 
     if (config.content) {
       const dedentedContent = this.dedent(config.content);
-      lines.push(`prompt = """\n${dedentedContent}\n"""`);
+      const prompt = tomlMultilineString(dedentedContent + '\n');
+      lines.push(`prompt = ${prompt}`);
     }
 
     return {

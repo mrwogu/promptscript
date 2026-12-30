@@ -299,6 +299,22 @@ describe('useServerConnection', () => {
     vi.useRealTimers();
   });
 
+  it.each(['example.org/path?x=', 'user@127.0.0.1:3000', 'http://127.0.0.1:3000', ''])(
+    'sends nothing to "%s", which is no server address',
+    async (address) => {
+      const request = vi.fn();
+      vi.stubGlobal('fetch', request);
+      const { result } = renderHook(() => useServerConnection());
+
+      await act(() => result.current.connect(address));
+
+      expect(request).not.toHaveBeenCalled();
+      expect(result.current.status).toBe('disconnected');
+      expect(result.current.serverHost).toBeNull();
+      expect(result.current.error).toContain('This is not a server address.');
+    }
+  );
+
   it('sets disconnected state when connect fetch throws', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new Error('Network error')));
 
@@ -343,5 +359,26 @@ describe('useServerConnection', () => {
     });
 
     expect(MockWebSocket).toHaveBeenCalledWith('wss://example.com:443/ws');
+  });
+
+  it.each([
+    ['health', 0],
+    ['config', 1],
+  ])('does not follow a redirect of the %s request', async (_, call) => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ mode: 'readwrite', workspace: '/test' }),
+    } as Response);
+    vi.stubGlobal('fetch', mockFetch);
+    vi.stubGlobal('WebSocket', function MockWebSocket() {
+      return { close: vi.fn() };
+    });
+
+    const { result } = renderHook(() => useServerConnection());
+    await act(async () => {
+      await result.current.connect('localhost:3000');
+    });
+
+    expect(mockFetch.mock.calls[call]![1]).toMatchObject({ redirect: 'error' });
   });
 });

@@ -37,11 +37,16 @@ export {
   type CompositeRegistryOptions,
 } from './registry.js';
 
+// Git executable
+export { getGitCommand, resolveWindowsGit, resolveWindowsProgram } from './git-executable.js';
+export { absolutePathEnvironment } from './git-environment.js';
+
 // Git registry
 export {
   GitRegistry,
   createGitRegistry,
   validateRemoteAccess,
+  warnFallbackUsed,
   isSemverRange,
   versionSatisfiesRange,
   GitCloneError,
@@ -49,6 +54,7 @@ export {
   GitRefNotFoundError,
   DEFAULT_GIT_TIMEOUT_MS,
   GIT_TIMEOUT_ENV_VAR,
+  normalizeGitTimeout,
   type GitRegistryOptions,
   type GitAuthOptions,
   type RemoteValidation,
@@ -60,14 +66,36 @@ export {
   isGitUrl,
   parseGitUrl,
   normalizeGitUrl,
+  repositoryAddress,
+  assertRepositoryAddress,
+  isHiddenUrl,
   buildAuthenticatedUrl,
   getCacheKey,
   parseVersionedPath,
+  hasUnsafePathParts,
+  shownRefusedUrl,
   isKnownGitHost,
   getWebUrl,
+  redactUrl,
+  redactAbout,
+  redactRepoUrl,
+  stripUrlCredentials,
   type ParsedGitUrl,
   type ParsedVersionedPath,
 } from './git-url-utils.js';
+
+export {
+  lockRepositoryUrl,
+  stripLockfileCredentials,
+  restoreLockfileCredentials,
+  hasLockfileCredentials,
+  sameRepositoryUrls,
+  repositoryKey,
+  findLockedDependency,
+  findLockedReference,
+  type LockLookupOptions,
+  type LockConflictHandler,
+} from './lock-credentials.js';
 
 // Git cache manager
 export {
@@ -77,6 +105,9 @@ export {
   type CacheMetadata,
   type CacheEntry,
 } from './git-cache-manager.js';
+
+export { CheckoutTakenOverError, waitForCheckout } from './checkout-lock.js';
+export { folderIdentity, readReplaceable } from './checkout-swap.js';
 
 // Registry cache (hierarchical, for semver tag resolution)
 export { RegistryCache } from './registry-cache.js';
@@ -125,8 +156,8 @@ export { resolveSkillComposition } from './skill-composition.js';
 export type { CompositionOptions } from './skill-composition.js';
 
 // Guard requires resolution
-export { resolveGuardRequires } from './guard-requires.js';
-export type { GuardRequiresOptions } from './guard-requires.js';
+export { resolveGuardRequires } from '@promptscript/core';
+export type { GuardRequiresOptions } from '@promptscript/core';
 
 // Skill resolution
 export {
@@ -143,6 +174,7 @@ export type {
   ParsedSkillMd,
   SkillFrontmatterBlock,
   SkillFrontmatterLocations,
+  FrontmatterString,
 } from './skills.js';
 
 // Skill resource collection
@@ -193,6 +225,13 @@ export {
   isRealPathInside,
 } from './reference-hasher.js';
 
+// Which files belong to a registry folder, and where links of the project may lead
+export {
+  assertLinksStayInRepository,
+  assertWriteStaysInProject,
+  registryBoundOf,
+} from './repository-files.js';
+
 // Standalone resolve function
 import type { ResolvedAST, ResolverOptions } from './resolver.js';
 import { createResolver } from './resolver.js';
@@ -241,3 +280,5 @@ export async function resolve(entryPath: string, options: ResolveOptions): Promi
   const r = createResolver(resolverOptions);
   return r.resolve(entryPath);
 }
+
+export { SKILL_FIELD_NAMES } from './skill-prs-fields.js';

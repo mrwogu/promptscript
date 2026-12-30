@@ -1,6 +1,6 @@
 {
   "name": "@promptscript/resolver",
-  "version": "1.29.1",
+  "version": "2.0.0",
   "description": "Inheritance and import resolution for PromptScript",
   "keywords": [
     "cli",
@@ -43,7 +43,7 @@
     "@promptscript/core": "workspace:*",
     "@promptscript/parser": "workspace:*",
     "@swc/helpers": "~0.5.24",
-    "simple-git": "4.1.0",
+    "simple-git": "4.3.0",
     "yaml": "^2.9.1"
   },
   "publishConfig": {

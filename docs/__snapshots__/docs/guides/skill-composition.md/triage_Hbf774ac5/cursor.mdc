@@ -5,6 +5,9 @@ alwaysApply: true
 
 You are working on the project.
 
+Knowledge:
+- Thresholds: cpu_critical: 90, memory_critical: 95, error_rate_critical: 10
+
 Never:
 - Never escalate without evidence from at least 2 independent checks
 - Never classify severity higher than {{severity}} threshold

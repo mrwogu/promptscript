@@ -11,7 +11,7 @@ import {
 } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { parse as parseYaml } from 'yaml';
+import { parseYaml } from '../utils/yaml.js';
 import type { VendorSyncOptions, VendorCheckOptions } from '../types.js';
 import { loadEffectiveConfig } from '../config/loader.js';
 import { createSpinner, ConsoleOutput } from '../output/console.js';
@@ -23,17 +23,36 @@ import {
   hashVendorRepository,
   isInsideCachePath,
   loadVendorManifest,
-  normalizeGitUrl,
+  repositoryKey,
+  assertRepositoryAddress,
   resolveVendoredRepository,
   VENDOR_GIT_DIR,
   VENDOR_MANIFEST_FILE,
   verifyVendoredGitRepository,
   type VendorManifest,
+  type VendorManifestEntry,
+  redactRepoUrl,
+  lockRepositoryUrl,
 } from '@promptscript/resolver';
 import { LOCKFILE_PATH } from './lock.js';
+import { vendoredName } from './lock-vendor.js';
+import { openLockfile } from '../utils/lock-credentials.js';
 
 /** Local vendor directory where dependencies are copied. */
 const VENDOR_DIR = '.promptscript/vendor';
+
+/** The files are compared with their commit, so no rule of the project may change them. */
+const ATTRIBUTES = '* -text -ident -filter -working-tree-encoding\n';
+
+/**
+ * Write a ref to the vendored commit. Without any the folder `refs` is empty, Git does not commit
+ * it to the project, and a clone of the project has no valid repository.
+ */
+async function keepRefsFolder(gitDir: string, commit: string): Promise<void> {
+  const folder = join(gitDir, 'refs', 'prs');
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, 'vendored'), `${commit}\n`, 'utf-8');
+}
 
 /**
  * Clone all locked dependencies into .promptscript/vendor/.
@@ -45,16 +64,16 @@ export async function vendorSyncCommand(options: VendorSyncOptions): Promise<voi
   const spinner = createSpinner('Syncing vendor directory...').start();
 
   try {
-    const lockfile = await loadLockfile();
-    if (!lockfile) {
+    const storedLockfile = await loadLockfile();
+    if (!storedLockfile) {
       spinner.fail('No lockfile found');
       ConsoleOutput.muted('Run: prs lock');
       process.exitCode = 1;
       return;
     }
 
-    const deps = getRepositoryDependencies(lockfile);
     const config = await loadEffectiveConfig();
+    const deps = getRepositoryDependencies(openLockfile(storedLockfile, config));
     const defaultGitRegistry = config.registry?.git;
     validateDependencyPaths(deps);
 
@@ -79,7 +98,7 @@ export async function vendorSyncCommand(options: VendorSyncOptions): Promise<voi
         let integrity = clonedPaths.get(vendorPath);
         if (!integrity) {
           const matchesRepository = (candidate: string): boolean =>
-            normalizeGitUrl(toCloneUrl(candidate)) === normalizeGitUrl(toCloneUrl(repoUrl));
+            repositoryKey(candidate) === repositoryKey(repoUrl);
           const defaultRegistryMatches =
             defaultGitRegistry !== undefined &&
             [defaultGitRegistry.url, defaultGitRegistry.fallbackUrl]
@@ -108,11 +127,12 @@ export async function vendorSyncCommand(options: VendorSyncOptions): Promise<voi
           await registry.checkoutCommit(targetDir, dependency.commit);
           await registry.removeRemote(targetDir);
           await rename(join(targetDir, '.git'), join(targetDir, VENDOR_GIT_DIR));
+          await keepRefsFolder(join(targetDir, VENDOR_GIT_DIR), dependency.commit);
           await verifyVendoredGitRepository(targetDir, dependency.commit);
           integrity = await hashVendorRepository(targetDir);
           clonedPaths.set(vendorPath, integrity);
         }
-        manifest.dependencies[repoUrl] = {
+        manifest.dependencies[lockRepositoryUrl(repoUrl)] = {
           commit: dependency.commit,
           integrity,
           path: vendorPath,
@@ -125,6 +145,7 @@ export async function vendorSyncCommand(options: VendorSyncOptions): Promise<voi
         `${JSON.stringify(manifest, null, 2)}\n`,
         'utf-8'
       );
+      await writeFile(join(stagingDir, '.gitattributes'), ATTRIBUTES, 'utf-8');
       const retainedBackup = await replaceVendorDirectory(stagingDir, vendorDir);
       if (retainedBackup) {
         ConsoleOutput.warn(`Old vendor backup could not be removed: ${retainedBackup}`);
@@ -149,15 +170,15 @@ export async function vendorCheckCommand(_options: VendorCheckOptions): Promise<
   const spinner = createSpinner('Checking vendor directory...').start();
 
   try {
-    const lockfile = await loadLockfile();
-    if (!lockfile) {
+    const storedLockfile = await loadLockfile();
+    if (!storedLockfile) {
       spinner.fail('No lockfile found');
       ConsoleOutput.muted('Run: prs lock');
       process.exitCode = 1;
       return;
     }
 
-    const deps = getRepositoryDependencies(lockfile);
+    const deps = getRepositoryDependencies(openLockfile(storedLockfile));
     validateDependencyPaths(deps);
     const vendorDir = resolve(VENDOR_DIR);
     await validateVendorParentDirectory(vendorDir, false);
@@ -181,10 +202,11 @@ export async function vendorCheckCommand(_options: VendorCheckOptions): Promise<
       throw new Error(`Vendor manifest is missing: ${VENDOR_MANIFEST_FILE}`);
     }
     const issues: Array<{ repoUrl: string; issue: string }> = [];
-    const expectedKeys = new Set(deps.map(([repoUrl]) => repoUrl));
+    const expectedKeys = new Set(deps.map(([repoUrl]) => vendoredName(repoUrl)));
+    const entries = readVendorEntries(manifest);
 
     for (const [repoUrl, dep] of deps) {
-      const manifestEntry = manifest.dependencies[repoUrl];
+      const manifestEntry = entries.get(vendoredName(repoUrl));
       if (!manifestEntry) {
         issues.push({ repoUrl, issue: 'missing from vendor manifest' });
         continue;
@@ -207,7 +229,7 @@ export async function vendorCheckCommand(_options: VendorCheckOptions): Promise<
       }
     }
 
-    for (const repoUrl of Object.keys(manifest.dependencies)) {
+    for (const repoUrl of entries.keys()) {
       if (!expectedKeys.has(repoUrl)) {
         issues.push({ repoUrl, issue: 'not present in lockfile' });
       }
@@ -219,7 +241,7 @@ export async function vendorCheckCommand(_options: VendorCheckOptions): Promise<
       spinner.fail(`Vendor directory out of sync (${issues.length} issue(s))`);
       ConsoleOutput.newline();
       for (const { repoUrl, issue } of issues) {
-        ConsoleOutput.error(`${repoUrl}: ${issue}`);
+        ConsoleOutput.error(`${redactRepoUrl(repoUrl)}: ${issue}`);
       }
       ConsoleOutput.newline();
       ConsoleOutput.muted('Run: prs vendor sync');
@@ -230,6 +252,25 @@ export async function vendorCheckCommand(_options: VendorCheckOptions): Promise<
     ConsoleOutput.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
   }
+}
+
+/** The manifest entries by the URL without credentials, with a warning for an old manifest. */
+function readVendorEntries(manifest: VendorManifest): Map<string, VendorManifestEntry> {
+  let holdsCredentials = false;
+  const entries = new Map(
+    Object.entries(manifest.dependencies).map(([key, entry]) => {
+      holdsCredentials ||= lockRepositoryUrl(key) !== key;
+      return [vendoredName(key), entry] as const;
+    })
+  );
+  if (holdsCredentials) {
+    console.warn(
+      'Warning: the vendor manifest holds a user name, password or token in a repository URL. ' +
+        '`prs vendor sync` removes it. If it is a password or token, change it, ' +
+        'because it can be in your Git history.'
+    );
+  }
+  return entries;
 }
 
 /** Load and validate the project lockfile. */
@@ -260,7 +301,7 @@ function validateDependencyPaths(dependencies: Array<[string, LockfileDependency
   const paths = new Map<string, { commit: string; path: string }>();
   for (const [repoUrl, dependency] of dependencies) {
     if (!/^[0-9a-f]{40}$/i.test(dependency.commit) || /^0{40}$/.test(dependency.commit)) {
-      throw new Error(`Dependency is not pinned to an exact commit: ${repoUrl}`);
+      throw new Error(`Dependency is not pinned to an exact commit: ${redactRepoUrl(repoUrl)}`);
     }
     const vendorPath = getVendorRepositoryRelativePath(repoUrl);
     const portablePath = vendorPath.toLowerCase();
@@ -276,6 +317,8 @@ function validateDependencyPaths(dependencies: Array<[string, LockfileDependency
 }
 
 function toCloneUrl(repoUrl: string): string {
+  // Checked as written: a scheme added to the value would hide what it starts with
+  assertRepositoryAddress(repoUrl);
   return /^[a-z][a-z\d+.-]*:\/\//i.test(repoUrl) || repoUrl.startsWith('git@')
     ? repoUrl
     : `https://${repoUrl}`;

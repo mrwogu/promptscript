@@ -66,6 +66,19 @@ describe('runtime slots in the Monaco tokenizer', () => {
     ]);
   });
 
+  it.each(STRING_STATES)('reads a kebab-case name whole in %s', (state) => {
+    expect(tokenizeLine('{{my-name}} {{input.my-name}}', state)).toContainEqual({
+      text: 'my-name',
+      token: 'variable.name',
+    });
+    expect(tokenizeLine('{{input.my-name}}', state)).toEqual([
+      { text: '{{', token: 'variable.template' },
+      { text: 'input.', token: 'variable.slot' },
+      { text: 'my-name', token: 'variable.name' },
+      { text: '}}', token: 'variable.template' },
+    ]);
+  });
+
   it.each(STRING_STATES)('does not mark other dotted names as slots in %s', (state) => {
     expect(tokenizeLine('{{inputs.a}} {{a.input.b}}', state).map((p) => p.token)).not.toContain(
       'variable.slot'
@@ -109,7 +122,8 @@ describe('@prompts completion', () => {
       },
     };
     const model = {
-      getWordUntilPosition: vi.fn().mockReturnValue({ startColumn: 1, endColumn: 2 }),
+      getWordUntilPosition: vi.fn().mockReturnValue({ word: '', startColumn: 2, endColumn: 2 }),
+      getValueInRange: vi.fn().mockReturnValue('@'),
     };
     const provider = createPrsCompletionProvider(monaco as never);
 
@@ -122,7 +136,7 @@ describe('@prompts completion', () => {
 
     const prompts = suggestions.find((item) => item.label === '@prompts');
     expect(prompts?.insertText).toContain('@prompts {');
-    expect(prompts?.insertText).toContain('description: "$2"');
-    expect(prompts?.insertText).toContain('{{input.$3}}');
+    expect(prompts?.insertText).toContain('description: "${2:');
+    expect(prompts?.insertText).toContain('{{input.${3:message}}}');
   });
 });

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { usePlaygroundStore, type PlaygroundConfig } from '../../store';
 import { useLocalFiles, applyProjectConfig } from '../useLocalFiles';
+import { FileChangeError } from '../../providers/file-provider';
 
 const mockListFiles = vi
   .fn()
@@ -14,6 +15,7 @@ vi.mock('../../providers/local-file-provider', () => {
     listFiles = mockListFiles;
     readFile = mockReadFile;
     writeFile = mockWriteFile;
+    close = vi.fn();
   }
   return { LocalFileProvider };
 });
@@ -150,6 +152,8 @@ describe('useLocalFiles', () => {
     usePlaygroundStore.setState({
       files: [{ path: 'test.prs', content: 'content' }],
       activeFile: 'test.prs',
+      // Nothing is left from an earlier connection
+      saved: null,
     });
 
     let capturedHandler: ((event: { type: string; path: string }) => void) | null = null;
@@ -163,6 +167,7 @@ describe('useLocalFiles', () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
 
+    mockReadFile.mockRejectedValueOnce(new FileChangeError('gone', 'missing', 'File not found'));
     await act(async () => {
       capturedHandler?.({ type: 'file:deleted', path: 'test.prs' });
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -171,6 +176,51 @@ describe('useLocalFiles', () => {
     const state = usePlaygroundStore.getState();
     expect(state.files.some((f) => f.path === 'test.prs')).toBe(false);
   });
+
+  it.each(['file:changed', 'file:created', 'file:deleted'])(
+    'ignores a %s event of the project config',
+    async (type) => {
+      // Arrange
+      const files = [{ path: 'promptscript.yaml', content: 'original' }];
+      const onEvent = vi.fn();
+      renderHook(() => useLocalFiles('localhost:3000', onEvent));
+      await act(async () => {});
+      usePlaygroundStore.setState({ files });
+      mockReadFile.mockClear();
+
+      // Act
+      await act(async () => {
+        await onEvent.mock.calls[0]?.[0]({ type, path: 'promptscript.yaml' });
+      });
+
+      // Assert
+      expect(mockReadFile).not.toHaveBeenCalled();
+      expect(usePlaygroundStore.getState().files).toEqual(files);
+    }
+  );
+
+  it.each(['file:changed', 'file:created'])(
+    'logs a file that cannot be read on %s',
+    async (type) => {
+      // Arrange
+      const onEvent = vi.fn();
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      renderHook(() => useLocalFiles('localhost:3000', onEvent));
+      await act(async () => {});
+      const failure = new Error('Forbidden');
+      mockReadFile.mockRejectedValueOnce(failure);
+
+      // Act
+      await act(async () => {
+        await onEvent.mock.calls[0]?.[0]({ type, path: 'other.prs' });
+      });
+
+      // Assert
+      expect(log).toHaveBeenCalledWith('Failed to sync load to server:', failure);
+      expect(usePlaygroundStore.getState().files.map((f) => f.path)).toEqual(['test.prs']);
+      log.mockRestore();
+    }
+  );
 
   it('saveFile is a no-op when provider is null', async () => {
     const { result } = renderHook(() => useLocalFiles(null, mockOnFileEvent));
@@ -182,7 +232,7 @@ describe('useLocalFiles', () => {
     expect(mockWriteFile).not.toHaveBeenCalled();
   });
 
-  it('saveFile writes to provider and suppresses echo', async () => {
+  it('saveFile writes to provider', async () => {
     const { result } = renderHook(() => useLocalFiles('localhost:3000', mockOnFileEvent));
 
     await act(async () => {

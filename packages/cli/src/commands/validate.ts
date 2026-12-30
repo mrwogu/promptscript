@@ -1,10 +1,11 @@
-import { resolve, join } from 'node:path';
-import { existsSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { existsSync, readFileSync, writeFileSync, readdirSync, realpathSync } from 'node:fs';
 import type { ValidateOptions } from '../types.js';
 import type { CompileResult } from '@promptscript/compiler';
 import { findConfigFile, loadEffectiveConfig } from '../config/loader.js';
 import { createSpinner, ConsoleOutput } from '../output/console.js';
 import { Compiler } from '@promptscript/compiler';
+import { linkLeavesCurrentProject } from '../utils/link-leaves-project.js';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
 import { buildValidatorConfig } from '../utils/validator-config.js';
 import {
@@ -15,12 +16,22 @@ import {
   isValidLockfile,
   PSError,
   type Lockfile,
+  type Logger,
+  type PromptScriptConfig,
   type ValidateLocationV1,
   type ValidateReportV1,
+  type Program,
 } from '@promptscript/core';
-import { parse } from '@promptscript/parser';
-import { Resolver } from '@promptscript/resolver';
-import { parse as parseYaml } from 'yaml';
+import { openLockfile } from '../utils/lock-credentials.js';
+import { messageWithCode } from '../utils/located-errors.js';
+import { collectResolverWarnings, printResolverWarnings } from '../utils/resolver-warnings.js';
+import { maskLongFences, parse } from '@promptscript/parser';
+import { Resolver, type ResolverOptions } from '@promptscript/resolver';
+import { isValidSemver } from '@promptscript/validator';
+import { parseYaml } from '../utils/yaml.js';
+import { outputRoot, projectResolverOptions, resolveProjectPath } from '../utils/project-config.js';
+import { trackSkillSources } from '../utils/skill-sources.js';
+import { getEffectiveEntryPaths } from '../utils/build-profile.js';
 
 const PS_CODE = /^PS\d{3,4}$/;
 
@@ -59,9 +70,12 @@ function printValidationErrors(errors: ValidationResult['errors']): void {
 
   console.log(`Errors (${errors.length}):`);
   for (const err of errors) {
-    ConsoleOutput.error(err.message);
+    ConsoleOutput.error(messageWithCode(err));
     if (err.location) {
       ConsoleOutput.muted(`at ${err.location.file}:${err.location.line}:${err.location.column}`);
+    }
+    if (err.suggestion) {
+      ConsoleOutput.muted(`suggestion: ${err.suggestion}`);
     }
   }
   ConsoleOutput.newline();
@@ -115,6 +129,7 @@ function outputTextResult(
   result: ValidationResult,
   failed: boolean,
   strict: boolean,
+  resolverWarnings: readonly string[],
   spinner: ReturnType<typeof createSpinner>
 ): void {
   if (failed) {
@@ -127,9 +142,11 @@ function outputTextResult(
 
   printValidationErrors(result.errors);
   printValidationWarnings(result.warnings, strict);
+  printResolverWarnings(resolverWarnings);
 
   // Summary
-  if (result.errors.length === 0 && result.warnings.length === 0) {
+  const issues = result.errors.length + result.warnings.length + resolverWarnings.length;
+  if (issues === 0) {
     ConsoleOutput.success('No issues found');
   }
 }
@@ -140,7 +157,8 @@ function outputTextResult(
 function createValidateReport(
   success: boolean,
   errors: ValidateReportV1['errors'],
-  warnings: ValidateReportV1['warnings'] = []
+  warnings: ValidateReportV1['warnings'] = [],
+  resolverWarnings: readonly string[] = []
 ): ValidateReportV1 {
   return {
     $schema: 'https://getpromptscript.dev/schema/validate-report/v1.json',
@@ -148,6 +166,7 @@ function createValidateReport(
     success,
     errors,
     warnings,
+    ...(resolverWarnings.length > 0 ? { resolverWarnings: [...resolverWarnings] } : {}),
     summary: { errorCount: errors.length, warningCount: warnings.length },
   };
 }
@@ -168,13 +187,18 @@ function toLocation(location?: ValidateLocationV1): ValidateLocationV1 | undefin
 /**
  * Convert compile result to the validate report.
  */
-function toJsonOutput(result: ValidationResult, success: boolean): ValidateReportV1 {
+function toJsonOutput(
+  result: ValidationResult,
+  success: boolean,
+  resolverWarnings: readonly string[]
+): ValidateReportV1 {
   return createValidateReport(
     success,
     result.errors.map((e) => ({
       code: PS_CODE.test(e.code) ? e.code : undefined,
       ...(e.causeCode && PS_CODE.test(e.causeCode) ? { cause: e.causeCode } : {}),
       message: e.message,
+      ...(e.suggestion ? { suggestion: e.suggestion } : {}),
       location: toLocation(e.location),
     })),
     result.warnings.map((w) => ({
@@ -182,7 +206,8 @@ function toJsonOutput(result: ValidationResult, success: boolean): ValidateRepor
       message: w.message,
       suggestion: w.suggestion,
       location: toLocation(w.location),
-    }))
+    })),
+    resolverWarnings
   );
 }
 
@@ -198,10 +223,12 @@ export function fixSyntaxVersion(
 ): string | null {
   if (compareVersions(targetVersion, currentVersion) <= 0) return null;
 
-  const metaStart = metaOffset ?? content.indexOf('@meta');
-  if (metaStart < 0 || !content.startsWith('@meta', metaStart)) return null;
+  // Same offsets as `content`, so this scan only has to know `"""`.
+  const scan = maskLongFences(content);
+  const metaStart = metaOffset ?? scan.indexOf('@meta');
+  if (metaStart < 0 || !scan.startsWith('@meta', metaStart)) return null;
 
-  const braceStart = findMetaBrace(content, metaStart);
+  const braceStart = findMetaBrace(scan, metaStart);
   if (braceStart === -1) return null;
 
   let depth = 1;
@@ -209,29 +236,29 @@ export function fixSyntaxVersion(
   let inTextBlock = false;
   let inComment = false;
 
-  for (let index = braceStart + 1; index < content.length && depth > 0; index++) {
-    const ch = content[index];
+  for (let index = braceStart + 1; index < scan.length && depth > 0; index++) {
+    const ch = scan[index];
 
     if (inComment) {
       if (ch === '\n' || ch === '\r') inComment = false;
       continue;
     }
     if (inTextBlock) {
-      if (content.startsWith('"""', index)) {
+      if (scan.startsWith('"""', index)) {
         inTextBlock = false;
         index += 2;
       }
       continue;
     }
     if (inString) {
-      if (ch === '"' && !isEscaped(content, index)) inString = false;
+      if (ch === '"' && !isEscaped(scan, index)) inString = false;
       continue;
     }
     if (ch === '#') {
       inComment = true;
       continue;
     }
-    if (content.startsWith('"""', index)) {
+    if (scan.startsWith('"""', index)) {
       inTextBlock = true;
       index += 2;
       continue;
@@ -248,10 +275,10 @@ export function fixSyntaxVersion(
       depth--;
       continue;
     }
-    if (depth !== 1 || !content.startsWith('syntax', index)) continue;
+    if (depth !== 1 || !scan.startsWith('syntax', index)) continue;
 
-    const previous = content[index - 1];
-    const next = content[index + 'syntax'.length];
+    const previous = scan[index - 1];
+    const next = scan[index + 'syntax'.length];
     if (
       (previous !== undefined && /[\w-]/.test(previous)) ||
       (next !== undefined && /[\w-]/.test(next))
@@ -260,13 +287,13 @@ export function fixSyntaxVersion(
     }
 
     let valueStart = index + 'syntax'.length;
-    while (/\s/.test(content[valueStart] ?? '')) valueStart++;
-    if (content[valueStart] !== ':') continue;
+    while (/\s/.test(scan[valueStart] ?? '')) valueStart++;
+    if (scan[valueStart] !== ':') continue;
     valueStart++;
-    while (/\s/.test(content[valueStart] ?? '')) valueStart++;
-    if (content[valueStart] !== '"') continue;
+    while (/\s/.test(scan[valueStart] ?? '')) valueStart++;
+    if (scan[valueStart] !== '"') continue;
 
-    const valueEnd = content.indexOf('"', valueStart + 1);
+    const valueEnd = scan.indexOf('"', valueStart + 1);
     if (valueEnd === -1 || content.slice(valueStart + 1, valueEnd) !== currentVersion) {
       continue;
     }
@@ -275,6 +302,15 @@ export function fixSyntaxVersion(
   }
 
   return null;
+}
+
+/**
+ * True when `after` reads its quotes with long fences and `before` does not, so
+ * the same quotes would mean something else. Masking only changes a source that
+ * is read with long fences.
+ */
+function startsReadingLongFences(before: string, after: string): boolean {
+  return maskLongFences(before) === before && maskLongFences(after) !== after;
 }
 
 /**
@@ -306,7 +342,7 @@ export function discoverPrsFiles(
   return results;
 }
 
-function loadValidationLockfile(): Lockfile | undefined {
+function loadValidationLockfile(config?: PromptScriptConfig): Lockfile | undefined {
   const lockfilePath = resolve('promptscript.lock');
   if (!existsSync(lockfilePath)) {
     return undefined;
@@ -315,7 +351,7 @@ function loadValidationLockfile(): Lockfile | undefined {
   if (!isValidLockfile(parsed)) {
     throw new Error(`Invalid lockfile: ${lockfilePath}`);
   }
-  return parsed;
+  return openLockfile(parsed, config);
 }
 
 /**
@@ -335,7 +371,16 @@ export async function validateCommand(options: ValidateOptions): Promise<void> {
   }
 
   if (options.fix) {
-    await runFix(options.files);
+    try {
+      await runFix(options.files);
+    } catch (error) {
+      handleValidationError(
+        error instanceof Error ? error : new Error(String(error)),
+        false,
+        [],
+        createSpinner('Loading configuration...').start()
+      );
+    }
     return;
   }
 
@@ -343,10 +388,11 @@ export async function validateCommand(options: ValidateOptions): Promise<void> {
   const spinner = isJsonFormat
     ? createSpinner('').stop()
     : createSpinner('Loading configuration...').start();
+  const collected = collectResolverWarnings();
 
   try {
     const config = await loadEffectiveConfig();
-    const lockfile = loadValidationLockfile();
+    const lockfile = loadValidationLockfile(config);
     const vendorDir = resolve('.promptscript/vendor');
 
     // Resolve registry path (handles git registries)
@@ -355,18 +401,16 @@ export async function validateCommand(options: ValidateOptions): Promise<void> {
 
     if (!isJsonFormat) spinner.text = 'Validating...';
 
+    const root = process.cwd();
+    const skills = await trackSkillSources(outputRoot(config, root), root);
     const compiler = new Compiler({
-      resolver: {
-        registryPath: registry.path,
-        localPath: './.promptscript',
+      resolver: projectResolverOptions(config, {
+        projectRoot: root,
+        registry,
         vendorDir,
-        referenceRoots:
-          registry.repositoryUrl && registry.repositoryPath
-            ? { [registry.repositoryUrl]: [registry.repositoryPath] }
-            : undefined,
         lockfile,
-        registries: config.registries,
-      },
+        skillHooks: skills.hooks,
+      }),
       validator: {
         ...buildValidatorConfig(config),
         policies: options.skipPolicies ? undefined : config.policies,
@@ -375,12 +419,13 @@ export async function validateCommand(options: ValidateOptions): Promise<void> {
       models: config.models,
       ignoreHashes: options.ignoreHashes,
       formatters: [], // No formatters needed for validation only
+      logger: collected.logger,
     });
 
     const entryPaths =
       options.files && options.files.length > 0
-        ? options.files.map((file) => resolve(file))
-        : [resolve(config.input?.entry ?? './.promptscript/project.prs')];
+        ? options.files.map((file) => resolveProjectPath(root, file))
+        : [resolveProjectPath(root, config.input?.entry ?? './.promptscript/project.prs')];
 
     for (const entryPath of entryPaths) {
       if (!existsSync(entryPath)) {
@@ -404,9 +449,9 @@ export async function validateCommand(options: ValidateOptions): Promise<void> {
     const failed = hasErrors || treatWarningsAsErrors;
 
     if (isJsonFormat) {
-      outputJsonResult(toJsonOutput(result, !failed));
+      outputJsonResult(toJsonOutput(result, !failed, collected.list()));
     } else {
-      outputTextResult(result, failed, options.strict === true, spinner);
+      outputTextResult(result, failed, options.strict === true, collected.list(), spinner);
     }
 
     if (failed) {
@@ -416,6 +461,7 @@ export async function validateCommand(options: ValidateOptions): Promise<void> {
     handleValidationError(
       error instanceof Error ? error : new Error(String(error)),
       isJsonFormat,
+      collected.list(),
       spinner
     );
   }
@@ -432,6 +478,7 @@ function causeCodeOf(error: PSError): string | undefined {
 function handleValidationError(
   error: Error,
   isJsonFormat: boolean,
+  resolverWarnings: readonly string[],
   spinner: ReturnType<typeof createSpinner>
 ): void {
   if (isJsonFormat) {
@@ -445,10 +492,11 @@ function handleValidationError(
             location: toLocation(error.location),
           }
         : { message: error.message };
-    outputJsonResult(createValidateReport(false, [entry]));
+    outputJsonResult(createValidateReport(false, [entry], [], resolverWarnings));
   } else {
     spinner.fail('Error');
-    ConsoleOutput.error(error.message);
+    ConsoleOutput.error(messageWithCode(error));
+    printResolverWarnings(resolverWarnings);
   }
   process.exitCode = 1;
 }
@@ -460,46 +508,152 @@ function outputJsonResult(result: ValidateReportV1): void {
   console.log(JSON.stringify(result, null, 2));
 }
 
+/** The files `prs validate` and the builds of the project start from, as absolute paths. */
+function entryFiles(config: PromptScriptConfig | undefined): Set<string> {
+  const entries = config ? getEffectiveEntryPaths(config) : [];
+  entries.push(config?.input?.entry ?? './.promptscript/project.prs');
+  return new Set(entries.map(realPath));
+}
+
+/** The file a path leads to through symlinks, or the absolute path when there is none. */
+function realPath(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
+/**
+ * The resolvers to try on each file of `--fix`, in order. Only entry files read the
+ * universal directory. When that fails, an entry is resolved without it.
+ */
+function fileResolvers(
+  options: ResolverOptions,
+  entries: ReadonlySet<string>
+): (path: string) => Resolver[] {
+  const entryResolver = new Resolver(options);
+  const fileResolver = new Resolver({ ...options, skills: undefined });
+  return (path) => (entries.has(realPath(path)) ? [entryResolver, fileResolver] : [fileResolver]);
+}
+
+/**
+ * The resolved program of a file, or the parsed one when no resolver gives one. `unread` says
+ * why a part of the imports of the file was not read.
+ */
+async function resolveForFix(
+  path: string,
+  resolvers: Resolver[],
+  parsed: Program,
+  logger: Logger
+): Promise<{ ast: Program; unread?: Error }> {
+  let ast = parsed;
+  let failure: Error | undefined;
+  let unread: Error | undefined;
+  for (const resolver of resolvers) {
+    if (ast !== parsed) break;
+    try {
+      const resolved = await resolver.resolve(path);
+      ast = resolved.ast ?? ast;
+      unread = resolved.errors[0];
+    } catch (error) {
+      // Preserve direct fixes when unrelated imports cannot be resolved.
+      failure ??= error as Error;
+    }
+  }
+  // Only the entry has a second resolver, so a program after a failure lacks that directory
+  if (failure !== undefined && ast !== parsed) {
+    // Entries which share the broken file give the same warning, so it is printed once
+    const file = failure instanceof PSError ? failure.location?.file : undefined;
+    const where = file ? ` (${relative(process.cwd(), file)})` : '';
+    logger.warn?.(`The universal directory was not read: ${failure.message}${where}`);
+  }
+  return { ast, unread: unread ?? (ast === parsed ? failure : undefined) };
+}
+
+/** Whether a path is a folder or lies below it, going by the text of both. */
+function isBelow(folder: string, path: string): boolean {
+  const way = relative(folder, path);
+  return way !== '..' && !way.startsWith(`..${sep}`) && !isAbsolute(way);
+}
+
+/**
+ * The same file named below the project root, also when the path goes to the project through
+ * a link, as `/tmp` does on macOS. The resolver refuses the imports of a file which it takes
+ * for one outside of the project.
+ */
+function belowRoot(path: string, root: string): string {
+  if (isBelow(root, path)) return path;
+  const project = realPath(root);
+  const real = join(realPath(dirname(path)), basename(path));
+  return isBelow(project, real) ? join(root, relative(project, real)) : path;
+}
+
 /**
  * Auto-fix syntax version issues in .prs files.
  */
 async function runFix(requestedFiles?: string[]): Promise<void> {
   const files =
     requestedFiles && requestedFiles.length > 0
-      ? requestedFiles.map((file) => resolve(file))
+      ? requestedFiles.map((file) => resolveProjectPath(process.cwd(), file))
       : discoverPrsFiles('.promptscript');
   let fixedCount = 0;
+  let skippedCount = 0;
   const configPath = findConfigFile();
   const config = configPath ? await loadEffectiveConfig(configPath) : undefined;
-  const lockfile = loadValidationLockfile();
+  const lockfile = loadValidationLockfile(config);
   const vendorDir = resolve('.promptscript/vendor');
-  const registryPath = config
-    ? (await resolveRegistryPath(config, { vendorDir, lockfile })).path
-    : resolve('./registry');
-  const resolver = new Resolver({
-    registryPath,
-    localPath: resolve('./.promptscript'),
-    vendorDir,
-    lockfile,
-    registries: config?.registries,
+  const registry = config
+    ? await resolveRegistryPath(config, { vendorDir, lockfile })
+    : { path: './registry' };
+  const root = process.cwd();
+  const skills = await trackSkillSources(outputRoot(config, root), root);
+  const collected = collectResolverWarnings();
+  const resolverOptions = {
+    ...projectResolverOptions(config, {
+      projectRoot: root,
+      registry,
+      vendorDir,
+      lockfile,
+      skillHooks: skills.hooks,
+    }),
+    logger: collected.logger,
     cache: false,
-  });
+  };
+  // The universal directory belongs to the entry files, of the project and of its build
+  // profiles. Added to any other file, its blocks would raise the version that file needs.
+  const resolverFor = fileResolvers(resolverOptions, entryFiles(config));
 
   for (const filePath of files) {
+    if (existsSync(filePath) && linkLeavesCurrentProject(resolve(filePath))) {
+      ConsoleOutput.warning(`Skipped: ${filePath} a link leads out of the project`);
+      skippedCount++;
+      continue;
+    }
     const content = readFileSync(filePath, 'utf-8');
     const parseResult = parse(content);
-    if (!parseResult.ast?.meta?.fields?.['syntax']) continue;
+    const declaredVersion = parseResult.ast?.meta?.fields?.['syntax'];
+    if (!parseResult.ast?.meta || declaredVersion === undefined) continue;
 
-    const declaredVersion = parseResult.ast.meta.fields['syntax'];
-    if (typeof declaredVersion !== 'string') continue;
-
-    let ast = parseResult.ast;
-    try {
-      const resolved = await resolver.resolve(resolve(filePath));
-      ast = resolved.ast ?? ast;
-    } catch {
-      // Preserve direct fixes when unrelated imports cannot be resolved.
+    if (typeof declaredVersion !== 'string') {
+      console.log(`Skipping: ${filePath} has a syntax version which is not a string`);
+      skippedCount++;
+      continue;
     }
+
+    if (!isValidSemver(declaredVersion)) {
+      console.log(`Skipping: ${filePath} has an invalid syntax version "${declaredVersion}"`);
+      skippedCount++;
+      continue;
+    }
+
+    const path = belowRoot(resolve(filePath), root);
+    const { ast, unread } = await resolveForFix(
+      path,
+      resolverFor(path),
+      parseResult.ast,
+      collected.logger
+    );
 
     let minRequired = '1.0.0';
     for (const block of ast.blocks) {
@@ -528,16 +682,28 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
       minRequired,
       parseResult.ast.meta.loc.offset
     );
-    if (fixed) {
+    if (fixed && startsReadingLongFences(content, fixed)) {
+      ConsoleOutput.warning(
+        `Skipped: ${filePath} syntax "${declaredVersion}" \u2192 "${minRequired}" would change ` +
+          'how its quote fences are read. If you meant a long fence, declare syntax "1.7.0" by ' +
+          'hand. Otherwise run `prs fmt` on the file, then fix it again.'
+      );
+      skippedCount++;
+    } else if (fixed) {
       writeFileSync(filePath, fixed, 'utf-8');
       console.log(`Fixed: ${filePath} syntax "${declaredVersion}" \u2192 "${minRequired}"`);
       fixedCount++;
+    } else if (unread) {
+      ConsoleOutput.warning(`Skipped: ${filePath} could not be checked: ${unread.message}`);
+      skippedCount++;
     }
   }
 
-  if (fixedCount === 0) {
+  if (fixedCount === 0 && skippedCount === 0) {
     console.log('No syntax version fixes needed.');
   } else {
-    console.log(`\n${fixedCount} file(s) fixed.`);
+    if (skippedCount > 0) console.log(`\n${skippedCount} file(s) skipped.`);
+    if (fixedCount > 0) console.log(`\n${fixedCount} file(s) fixed.`);
   }
+  printResolverWarnings(collected.list());
 }

@@ -680,4 +680,80 @@ describe('unicode-security rule (PS014)', () => {
       expect(SECURITY_MINIMAL.rules?.['unicode-security']).toBe('off');
     });
   });
+
+  describe('directional marks and tag characters', () => {
+    it.each([
+      ['Left-to-Right Mark (U+200E)', 0x200e],
+      ['Right-to-Left Mark (U+200F)', 0x200f],
+      ['Arabic Letter Mark (U+061C)', 0x061c],
+    ])('should detect the %s', (description, codePoint) => {
+      const ast = createTestProgram({
+        blocks: [createTextBlock('@skills', `Approve ${String.fromCodePoint(codePoint)}this file`)],
+      });
+      const { ctx, messages } = createRuleContext(ast);
+
+      unicodeSecurity.validate(ctx);
+
+      expect(messages).toHaveLength(1);
+      expect(messages[0]!.message).toContain(description);
+    });
+
+    it('should detect invisible tag characters', () => {
+      const hidden = Array.from('ignore', (c) =>
+        String.fromCodePoint(0xe0000 + c.codePointAt(0)!)
+      ).join('');
+      const ast = createTestProgram({
+        blocks: [createTextBlock('@skills', `Summarize the file.${hidden}`)],
+      });
+      const { ctx, messages } = createRuleContext(ast);
+
+      unicodeSecurity.validate(ctx);
+
+      expect(messages).toHaveLength(1);
+      expect(messages[0]!.message).toContain('Invisible Unicode tag characters detected: U+E0069');
+      expect(messages[0]!.message).toContain('and 3 more');
+    });
+
+    const flag = (tags: string): string =>
+      `\u{1F3F4}${Array.from(tags, (c) => String.fromCodePoint(0xe0000 + c.codePointAt(0)!)).join('')}\u{E007F}`;
+
+    const check = (text: string): ReturnType<typeof createRuleContext>['messages'] => {
+      const ast = createTestProgram({ blocks: [createTextBlock('@skills', text)] });
+      const { ctx, messages } = createRuleContext(ast);
+      unicodeSecurity.validate(ctx);
+      return messages;
+    };
+
+    it.each(['gbeng', 'gbsct', 'gbwls'])('should allow the %s flag', (tags) => {
+      expect(check(`We ship to ${flag(tags)}`)).toHaveLength(0);
+    });
+
+    it.each([
+      ['another tag sequence after a black flag', flag('ignore')],
+      ['a flag sequence without the black flag', flag('gbeng').slice(2)],
+      ['a flag sequence without the cancel tag', flag('gbeng').slice(0, -2)],
+    ])('should still detect %s', (_name, text) => {
+      expect(check(text)).toHaveLength(1);
+    });
+
+    it('should report hidden tags next to a flag at their own column', () => {
+      const messages = check(`${flag('gbsct')}a\u{E0061}`);
+
+      expect(messages).toHaveLength(1);
+      expect(messages[0]!.message).toContain('detected: U+E0061');
+      expect(messages[0]!.location?.column).toBe(16);
+    });
+
+    it('should not call a directional mark an override', () => {
+      const [message] = check('a\u{200F}b');
+
+      expect(message!.message).toBe('Directional mark detected: Right-to-Left Mark (U+200F)');
+    });
+
+    it('should report an override when a mark comes with one', () => {
+      const [message] = check('a\u{200F}\u{202E}b');
+
+      expect(message!.message).toContain('Bidirectional text override detected');
+    });
+  });
 });

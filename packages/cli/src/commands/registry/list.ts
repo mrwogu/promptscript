@@ -3,13 +3,16 @@ import { loadUserConfig, SYSTEM_CONFIG_PATH } from '../../config/user-config.js'
 import { findConfigFile, loadConfig } from '../../config/loader.js';
 import type { RegistriesConfig } from '@promptscript/core';
 import type { RegistryListOptions } from '../../types.js';
+import { redactRepoUrl } from '@promptscript/resolver';
 
 type AliasSource = 'system' | 'global' | 'project';
 
-function aliasUrls(registries: RegistriesConfig | undefined): Record<string, string> {
-  const urls: Record<string, string> = {};
+/** The addresses of the aliases. The user config is not checked, so an entry can lack one. */
+function aliasUrls(registries: RegistriesConfig | undefined): Record<string, string | null> {
+  const urls: Record<string, string | null> = {};
   for (const [alias, entry] of Object.entries(registries ?? {})) {
-    urls[alias] = typeof entry === 'string' ? entry : entry.url;
+    const url: unknown = typeof entry === 'string' ? entry : entry?.url;
+    urls[alias] = typeof url === 'string' ? url : null;
   }
   return urls;
 }
@@ -37,23 +40,19 @@ export async function registryListCommand(options: RegistryListOptions = {}): Pr
     const userAliases = aliasUrls((await loadUserConfig()).registries);
 
     // Collect project-level aliases
-    let projectAliases: Record<string, string> = {};
+    let projectAliases: Record<string, string | null> = {};
     const configFile = findConfigFile();
-    if (configFile) {
-      try {
-        projectAliases = aliasUrls((await loadConfig(configFile)).registries);
-      } catch {
-        // Ignore parse errors — project config is optional
-      }
+    if (configFile && source !== 'global') {
+      projectAliases = aliasUrls((await loadConfig(configFile)).registries);
     }
 
     // Merge: project overrides user, user overrides system
-    const levels: Array<[AliasSource, Record<string, string>]> = [
+    const levels: Array<[AliasSource, Record<string, string | null>]> = [
       ['system', systemAliases],
       ['global', userAliases],
       ['project', projectAliases],
     ];
-    const winners = new Map<string, { alias: string; url: string; source: AliasSource }>();
+    const winners = new Map<string, { alias: string; url: string | null; source: AliasSource }>();
     for (const [level, aliases] of levels) {
       for (const [alias, url] of Object.entries(aliases)) {
         winners.delete(alias);
@@ -62,7 +61,7 @@ export async function registryListCommand(options: RegistryListOptions = {}): Pr
     }
     const merged = [...winners.values()];
 
-    const filtered =
+    const selected =
       source === 'global'
         ? Object.entries(userAliases).map(([alias, url]) => ({
             alias,
@@ -76,6 +75,10 @@ export async function registryListCommand(options: RegistryListOptions = {}): Pr
               source: 'project' as const,
             }))
           : merged;
+    const filtered = selected.map((entry) => ({
+      ...entry,
+      url: entry.url === null ? null : redactRepoUrl(entry.url),
+    }));
 
     if (format === 'json') {
       console.log(JSON.stringify(filtered, null, 2));
@@ -95,7 +98,7 @@ export async function registryListCommand(options: RegistryListOptions = {}): Pr
 
     for (const { alias, url, source: entrySource } of filtered) {
       const paddedAlias = alias.padEnd(maxAlias);
-      console.log(`  ${paddedAlias}  →  ${url}  (${entrySource})`);
+      console.log(`  ${paddedAlias}  →  ${url ?? 'no address'}  (${entrySource})`);
     }
 
     ConsoleOutput.newline();

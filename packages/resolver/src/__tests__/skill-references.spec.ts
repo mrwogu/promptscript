@@ -1679,7 +1679,7 @@ describe('reference name collision detection', () => {
   });
 });
 
-import { normalizePath } from '../extensions.js';
+import { normalizePath } from '@promptscript/core';
 
 describe('normalizePath', () => {
   it('should strip leading ./', () => {

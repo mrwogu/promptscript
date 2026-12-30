@@ -1,4 +1,9 @@
-import { isHookOutputPath, isPromptScriptOwnedHookOutput } from './managed-output-cleanup.js';
+import { isMarkedTomlPath, isUneditedGeneratedFile } from '@promptscript/core';
+import {
+  isCodexConfigPath,
+  isHookOutputPath,
+  isPromptScriptOwnedHookOutput,
+} from './managed-output-cleanup.js';
 import { hasPromptBundleSchemaLine } from './prompt-bundle-ownership.js';
 
 /**
@@ -19,9 +24,29 @@ export function hasPromptScriptMarker(content: string): boolean {
 }
 
 export function isPromptScriptOwnedOutput(path: string, content: string): boolean {
+  // Only the header counts: hook commands in this file carry a marker too
+  if (isCodexConfigPath(path)) return isUneditedGeneratedFile(content);
   if (isHookOutputPath(path)) {
     return isPromptScriptOwnedHookOutput(path, content);
   }
+  // Only the first line counts: a string further down may quote a marker
+  if (isMarkedTomlPath(path)) return /^\uFEFF?# promptscript-generated: /.test(content);
   if (path.endsWith('.json') && hasPromptBundleSchemaLine(content)) return true;
   return hasPromptScriptMarker(content);
+}
+
+/** What `compile --check` and `diff --check` say about files compile does not overwrite. */
+export function formatKeptFilesHint(count: number): string {
+  return (
+    `prs compile does not overwrite ${count} of them, which are not ` +
+    'marked as generated: delete them or run prs compile --force.'
+  );
+}
+
+/** What `compile --check` and `diff --check` say about stale files compile keeps. */
+export function formatEditedStaleHint(count: number): string {
+  return (
+    `${count} stale file(s) kept, because they were edited after they were generated. ` +
+    'Delete them or move them to another place, then run prs compile.'
+  );
 }

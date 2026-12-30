@@ -71,14 +71,14 @@ export async function compileBundles(
   options: CompileBundlesOptions = {}
 ): Promise<PromptBundleV1[]> {
   const { root, config } = project;
-  const entry = resolve(root, config.input?.entry ?? './.promptscript/project.prs');
+  const entry = resolveProjectPath(root, config.input?.entry ?? './.promptscript/project.prs');
   if (!existsSync(entry)) {
     throw projectError(
       `Entry file not found: ${entry}. Set input.entry in the config or run prs init.`
     );
   }
   try {
-    const lockfile = await loadProjectLockfile(root);
+    const lockfile = await loadProjectLockfile(root, config);
     const vendorDir = resolve(root, '.promptscript/vendor');
     const found = await resolveRegistryPath(config, { vendorDir, lockfile, readOnly: true });
     const registry = { ...found, path: resolveProjectPath(root, found.path) };

@@ -1,14 +1,22 @@
-import type { Block, GithubVersion, Program, Value } from '@promptscript/core';
+import type { GithubVersion, Program, Value } from '@promptscript/core';
+import { blockFrontmatter } from '../raw-frontmatter.js';
+import { trimText } from '../code-fences.js';
+import { isTextContent } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import { GlobCategorizer } from '../extractors/glob-categorizer.js';
-import type { FormatOptions, FormatterOutput } from '../types.js';
+import type { FormatOptions, FormatterOutput, SkillExample } from '../types.js';
+import { nameList, textField, textList } from '../text-field.js';
 import type { McpServerDefinition } from '../mcp-helpers.js';
 import {
   findMcpServersBlock,
   extractMcpServers,
-  serializeMcpServersToJsonString,
+  serializeMcpFile,
   serializeMcpServersToYamlInline,
+  parseAgentMcpEntries,
+  isInlineServerMap,
+  narrowServer,
+  hasToolPattern,
 } from '../mcp-helpers.js';
 import {
   extractHooks,
@@ -17,10 +25,14 @@ import {
   getHookCompatibilityWarnings,
 } from '../hook-adapters.js';
 import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.js';
-import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
+import {
+  appendAgentCapabilityWarnings,
+  getAgentMcpCapabilityWarnings,
+  type AgentMcpServers,
+} from '../agent-capability-warnings.js';
 import { appendModelCompatibilityWarnings, toTargetModel } from '../model-mapping.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
-import { applyAgentTargeting } from '../agent-targeting.js';
+import { behind, joinValues, labelled } from '../node-text.js';
 
 /**
  * GitHub formatter version information.
@@ -87,6 +99,8 @@ interface SkillConfig {
   name: string;
   /** Description */
   description: string;
+  /** Whether the user can invoke the skill */
+  userInvocable?: boolean;
   /** Whether to disable model invocation */
   disableModelInvocation?: boolean;
   /** Optional argument hint */
@@ -99,6 +113,8 @@ interface SkillConfig {
   rawFrontmatter?: string;
   /** Optional relative output directory underneath .github/ */
   outputDir?: string;
+  /** Examples from the `examples` property of the skill */
+  examples?: SkillExample[];
 }
 
 /**
@@ -123,6 +139,9 @@ interface GitHubAgentConfig {
   handoffs?: GitHubHandoff[];
   /** MCP server definitions (inline in frontmatter) */
   mcpServers?: McpServerDefinition[];
+  /** MCP entries and fields which the file leaves out */
+  omittedMcp: NonNullable<AgentMcpServers['omitted']>;
+  droppedMcp: NonNullable<AgentMcpServers['dropped']>;
 }
 
 /**
@@ -168,6 +187,79 @@ const TOOL_NAME_MAPPING: Record<string, string> = {
   TodoWrite: 'todo',
   TodoRead: 'todo',
 };
+
+function toCopilotTool(tool: string): string {
+  return Object.hasOwn(TOOL_NAME_MAPPING, tool) ? TOOL_NAME_MAPPING[tool]! : tool.toLowerCase();
+}
+
+/**
+ * The servers of one agent file. An entry which names a top-level server
+ * narrows it. The file has no list of disabled tools, so such a list is taken
+ * from `tools` or the server is left out.
+ */
+function agentMcpServers(
+  mcpServers: Value | undefined,
+  available: readonly McpServerDefinition[]
+): {
+  mcpServers: McpServerDefinition[];
+  omittedMcp: NonNullable<AgentMcpServers['omitted']>;
+  droppedMcp: NonNullable<AgentMcpServers['dropped']>;
+} {
+  const entries = parseAgentMcpEntries(mcpServers).filter((entry) => !entry.unknownTransport);
+  const named = new Map(
+    entries.filter((entry) => !entry.server).map((entry) => [entry.name, entry.limits])
+  );
+  const candidates = [
+    ...available.flatMap((server) => {
+      const limits = named.get(server.name);
+      if (!limits) return [];
+      return [{ server: narrowServer(server, limits), limited: limits.disabledTools }];
+    }),
+    ...entries.flatMap(({ server }) => (server ? [{ server, limited: server.disabledTools }] : [])),
+  ];
+  const unresolved = isInlineServerMap(mcpServers)
+    ? [...named.keys()].filter((name) => !available.some((server) => server.name === name))
+    : [];
+  const omittedMcp: { server: string; field?: string; limit?: string }[] = [
+    ...unresolved.map((server) => ({ server })),
+    ...entries.flatMap(({ name, otherKeys }) =>
+      otherKeys.map((field) => ({ server: name, field }))
+    ),
+  ];
+
+  const written = candidates.flatMap(({ server }) => {
+    const { enabledTools, disabledTools = [] } = server;
+    if (disabledTools.length === 0 || server.disabled) return [server];
+    // A pattern on either side cannot be taken from a list of names
+    const patterns = hasToolPattern(disabledTools) || hasToolPattern(enabledTools);
+    if (enabledTools && !patterns) {
+      const allowed = enabledTools.filter((tool) => !disabledTools.includes(tool));
+      return [{ ...server, enabledTools: allowed, disabledTools: undefined }];
+    }
+    omittedMcp.push({ server: server.name, limit: 'disabledTools' });
+    return [];
+  });
+  const droppedMcp = written.flatMap(({ name, enabledTools }) => {
+    const { enabledTools: own = [], disabledTools: denied = [] } = named.get(name) ?? {};
+    const lost = own.filter((tool) => !enabledTools?.includes(tool));
+    const off = available.find((server) => server.name === name)?.disabledTools ?? [];
+    const top = lost.filter((tool) => !denied.includes(tool));
+    return [
+      {
+        server: name,
+        tools: top.filter((tool) => off.includes(tool)),
+        limit: '"disabledTools" in @mcpServers',
+      },
+      {
+        server: name,
+        tools: top.filter((tool) => !off.includes(tool)),
+        limit: '"enabledTools" in @mcpServers',
+      },
+      { server: name, tools: lost.filter((tool) => denied.includes(tool)), deniedByEntry: true },
+    ].filter(({ tools }) => tools.length > 0);
+  });
+  return { mcpServers: written, omittedMcp, droppedMcp };
+}
 
 /**
  * Formatter for GitHub Copilot instructions.
@@ -216,7 +308,7 @@ export class GitHubFormatter extends BaseFormatter {
 
   format(input: Program, options?: FormatOptions): FormatterOutput {
     this.startFormat(options);
-    const ast = applyAgentTargeting(input, this.name, options?.targetConfig);
+    const ast = this.targetedAst(input, options);
     const version = this.resolveVersion(options?.version);
     let output: FormatterOutput;
 
@@ -368,6 +460,17 @@ export class GitHubFormatter extends BaseFormatter {
     for (const agent of customAgents) {
       additionalFiles.push(this.generateCustomAgentFile(agent));
     }
+    const mcpWarnings = getAgentMcpCapabilityWarnings(
+      ast,
+      customAgents.map(({ name, mcpServers = [], omittedMcp, droppedMcp }) => ({
+        agentName: name,
+        servers: mcpServers,
+        omitted: omittedMcp,
+        dropped: droppedMcp,
+      })),
+      this.name,
+      ['disabled', 'disabledTools', 'timeoutMs', 'headers']
+    );
 
     // Generate AGENTS.md
     const agentsFile = this.generateAgentsFile(ast);
@@ -384,7 +487,7 @@ export class GitHubFormatter extends BaseFormatter {
       if (servers.length > 0) {
         additionalFiles.push({
           path: '.vscode/mcp.json',
-          content: serializeMcpServersToJsonString(servers, { wrapperKey: 'servers' }),
+          content: serializeMcpFile(this.name, servers, { wrapperKey: 'servers' }),
         });
       }
     }
@@ -400,6 +503,7 @@ export class GitHubFormatter extends BaseFormatter {
       path: this.getOutputPath(options),
       content: sections.join('\n\n') + '\n',
       additionalFiles: additionalFiles.length > 0 ? additionalFiles : undefined,
+      ...(mcpWarnings.length > 0 ? { warnings: mcpWarnings } : {}),
     };
   }
 
@@ -454,7 +558,7 @@ export class GitHubFormatter extends BaseFormatter {
       const standards = this.findBlock(ast, 'standards');
       const categorizer = new GlobCategorizer(this.standardsExtractor);
       const categorized = categorizer.categorize(
-        globPatterns.filter((p): p is string => typeof p === 'string'),
+        textList(globPatterns),
         standards?.content ?? null
       );
 
@@ -486,7 +590,7 @@ export class GitHubFormatter extends BaseFormatter {
             name: key,
             applyTo: applyTo.map((p) => this.valueToString(p)),
             excludeAgent: excludeAgent ? this.valueToString(excludeAgent) : undefined,
-            description: description ? this.valueToString(description) : `${key} rules`,
+            description: description ? this.descriptionText(description) : `${key} rules`,
             content: content ? this.valueToString(content) : '',
             __resolvedRequires: Array.isArray(resolved)
               ? (resolved as Array<{ name: string; content: string }>)
@@ -509,10 +613,10 @@ export class GitHubFormatter extends BaseFormatter {
     lines.push('---');
     lines.push(`applyTo:`);
     for (const pattern of config.applyTo) {
-      lines.push(`  - "${pattern}"`);
+      lines.push(`  - ${this.yamlDoubleQuoted(pattern)}`);
     }
     if (config.excludeAgent) {
-      lines.push(`excludeAgent: "${config.excludeAgent}"`);
+      lines.push(`excludeAgent: ${this.yamlDoubleQuoted(config.excludeAgent)}`);
     }
     lines.push('---');
     lines.push('');
@@ -582,15 +686,15 @@ export class GitHubFormatter extends BaseFormatter {
         const obj = value as Record<string, Value>;
 
         // Check if this shortcut should be a prompt file
-        if (obj['prompt'] === true || obj['type'] === 'prompt') {
+        if (obj['prompt'] === true || textField(obj['type']) === 'prompt') {
           const handoffs = this.extractHandoffs(obj['handoffs']).map((handoff) => ({
             ...handoff,
             agent: this.getNativeAgentName(ast, handoff.agent),
           }));
           prompts.push({
             name: promptName,
-            description: obj['description'] ? this.valueToString(obj['description']) : name,
-            mode: obj['mode'] === 'agent' ? 'agent' : undefined,
+            description: obj['description'] ? this.descriptionText(obj['description']) : name,
+            mode: textField(obj['mode']) === 'agent' ? 'agent' : undefined,
             tools:
               obj['tools'] && Array.isArray(obj['tools'])
                 ? obj['tools'].map((t) => this.valueToString(t))
@@ -612,19 +716,16 @@ export class GitHubFormatter extends BaseFormatter {
     const lines: string[] = [];
 
     // YAML frontmatter - use single quotes (Prettier default for YAML strings)
-    lines.push('---');
-    // Use double quotes if description contains apostrophe, single quotes otherwise
-    const descQuote = config.description.includes("'") ? '"' : "'";
-    lines.push(`description: ${descQuote}${config.description}${descQuote}`);
+    lines.push('---', `description: ${this.yamlPreferredQuoted(config.description)}`);
     if (config.mode === 'agent') {
       lines.push('mode: agent');
     }
     if (config.tools && config.tools.length > 0) {
       // Map tool names and use inline YAML array format
       const mappedTools = config.tools
-        .map((tool) => TOOL_NAME_MAPPING[tool] ?? tool.toLowerCase())
+        .map(toCopilotTool)
         .filter((t, i, arr) => arr.indexOf(t) === i); // deduplicate
-      const toolsArray = mappedTools.map((t) => `'${t}'`).join(', ');
+      const toolsArray = mappedTools.map((t) => this.yamlSingleQuoted(t)).join(', ');
       lines.push(`tools: [${toolsArray}]`);
     }
     if (config.handoffs && config.handoffs.length > 0) {
@@ -661,11 +762,13 @@ export class GitHubFormatter extends BaseFormatter {
 
     for (const [name, value] of Object.entries(props)) {
       if (value && typeof value === 'object' && !Array.isArray(value)) {
+        if (!this.isSafeSkillName(name)) continue;
         if (!this.shouldIncludeSkill(name, options)) continue;
         const obj = value as Record<string, Value>;
         skills.push({
           name,
-          description: obj['description'] ? this.valueToString(obj['description']) : name,
+          description: obj['description'] ? this.descriptionText(obj['description']) : name,
+          userInvocable: obj['userInvocable'] !== false,
           disableModelInvocation: obj['disableModelInvocation'] === true,
           argumentHint: obj['argumentHint'] ? this.valueToString(obj['argumentHint']) : undefined,
           content: obj['content'] ? this.valueToString(obj['content']) : '',
@@ -677,8 +780,8 @@ export class GitHubFormatter extends BaseFormatter {
                   executable: typeof r['executable'] === 'boolean' ? r['executable'] : undefined,
                 }))
               : undefined,
-          rawFrontmatter:
-            typeof obj['__rawFrontmatter'] === 'string' ? obj['__rawFrontmatter'] : undefined,
+          rawFrontmatter: blockFrontmatter(obj['__rawFrontmatter']),
+          examples: this.extractSkillExamples(obj),
           outputDir: typeof obj['__outputDir'] === 'string' ? obj['__outputDir'] : undefined,
         });
       }
@@ -698,33 +801,34 @@ export class GitHubFormatter extends BaseFormatter {
     if (config.rawFrontmatter) {
       lines.push(config.rawFrontmatter);
     } else {
-      lines.push(`name: ${config.name}`);
-      // Use double quotes if description contains apostrophe, single quotes otherwise
-      const descQuote = config.description.includes("'") ? '"' : "'";
-      lines.push(`description: ${descQuote}${config.description}${descQuote}`);
+      lines.push(
+        `name: ${this.yamlPlain(config.name)}`,
+        `description: ${this.yamlPreferredQuoted(config.description)}`
+      );
+      if (config.userInvocable === false) {
+        lines.push('user-invocable: false');
+      }
       if (config.disableModelInvocation) {
         lines.push('disable-model-invocation: true');
       }
       if (config.argumentHint) {
-        const hintQuote = config.argumentHint.includes("'") ? '"' : "'";
-        lines.push(`argument-hint: ${hintQuote}${config.argumentHint}${hintQuote}`);
+        lines.push(`argument-hint: ${this.yamlPreferredQuoted(config.argumentHint)}`);
       }
     }
     lines.push('---');
     lines.push('');
-    if (config.content) {
-      // First dedent (using lines 2+ for indent calculation since line 1 may be trimmed)
-      // Then normalize for Prettier compatibility
-      const dedentedContent = this.dedent(config.content);
-      const normalizedContent = this.normalizeMarkdownForPrettier(dedentedContent);
-      lines.push(normalizedContent);
+    // Dedent (from line 2, line 1 may be trimmed), then normalize for Prettier
+    const body = this.withSkillExamples(
+      config.content ? this.normalizeMarkdownForPrettier(this.dedent(config.content)) : '',
+      config.examples
+    );
+    if (body) {
+      lines.push(body);
     }
 
-    // Strip leading slashes from name for clean file paths
-    const cleanName = config.name.replace(/^\/+/, '');
     const skillDirPath = this.resolveSkillDir(
       '.github/skills',
-      cleanName,
+      config.name,
       config.outputDir,
       options
     );
@@ -787,14 +891,10 @@ export class GitHubFormatter extends BaseFormatter {
     // Add restrictions if available
     const restrictions = this.findBlock(ast, 'restrictions');
     if (restrictions) {
-      const items = this.extractRestrictionItems(restrictions);
+      const items = this.restrictionItems(restrictions);
       if (items.length > 0) {
-        lines.push('## Restrictions');
-        lines.push('');
-        for (const item of items) {
-          lines.push(`- ${item}`);
-        }
         // No trailing empty line - we add '\n' at the end
+        lines.push('## Restrictions', '', this.markdownList(items));
       }
     }
 
@@ -802,34 +902,6 @@ export class GitHubFormatter extends BaseFormatter {
       path: 'AGENTS.md',
       content: lines.join('\n') + '\n',
     };
-  }
-
-  /**
-   * Extract restriction items from block content.
-   */
-  private extractRestrictionItems(block: Block): string[] {
-    const { content } = block;
-    const listItems = this.getBlockArrayElements(block);
-    if (listItems.length > 0) {
-      return listItems.map((item) => this.valueToString(item));
-    }
-
-    if (content.type === 'TextContent') {
-      return content.value
-        .trim()
-        .split('\n')
-        .map((line) => line.trim().replace(/^-\s*/, ''))
-        .filter((line) => line.length > 0);
-    }
-
-    if (content.type === 'ObjectContent') {
-      const itemsArray = this.getProp(content, 'items');
-      if (Array.isArray(itemsArray)) {
-        return itemsArray.map((item: unknown) => this.valueToString(item as Value));
-      }
-    }
-
-    return [];
   }
 
   // ============================================================
@@ -877,18 +949,17 @@ export class GitHubFormatter extends BaseFormatter {
     availableMcpServers: McpServerDefinition[],
     options?: FormatOptions
   ): GitHubAgentConfig | undefined {
-    const description = obj['description'] ? this.valueToString(obj['description']) : '';
+    const description = obj['description'] ? this.descriptionText(obj['description']) : '';
     if (!description) return undefined; // description is required
 
     const handoffs = this.extractHandoffs(obj['handoffs']).map((handoff) => ({
       ...handoff,
       agent: this.getNativeAgentName(ast, handoff.agent),
     }));
-    const mcpServersValue = obj['mcpServers'];
-    const mcpServerNames = Array.isArray(mcpServersValue)
-      ? mcpServersValue.filter((serverName): serverName is string => typeof serverName === 'string')
-      : [];
-    const mcpServers = availableMcpServers.filter((server) => mcpServerNames.includes(server.name));
+    const { mcpServers, omittedMcp, droppedMcp } = agentMcpServers(
+      obj['mcpServers'],
+      availableMcpServers
+    );
     return {
       name: nativeName,
       description,
@@ -897,6 +968,8 @@ export class GitHubFormatter extends BaseFormatter {
       specModel: this.copilotModel(obj['specModel'], options),
       handoffs: handoffs.length > 0 ? handoffs : undefined,
       mcpServers: mcpServers.length > 0 ? mcpServers : undefined,
+      omittedMcp,
+      droppedMcp,
       content: obj['content'] ? this.valueToString(obj['content']) : '',
     };
   }
@@ -907,17 +980,14 @@ export class GitHubFormatter extends BaseFormatter {
    * @see https://docs.github.com/en/copilot/reference/custom-agents-configuration
    */
   private parseToolsArray(value: Value | undefined): string[] | undefined {
-    if (!value || !Array.isArray(value)) return undefined;
-
-    const mapped = value
-      .map((v) => this.valueToString(v))
-      .filter((s) => s.length > 0)
-      .map((tool) => TOOL_NAME_MAPPING[tool] ?? tool.toLowerCase());
+    const mapped = nameList(value).map(toCopilotTool);
 
     // Deduplicate (e.g., Grep and Glob both map to 'search')
     const unique = [...new Set(mapped)];
 
-    return unique.length > 0 ? unique : undefined;
+    // An empty list is kept: GitHub Copilot reads `tools: []` as no tools.
+    const isEmptyList = Array.isArray(value) && value.length === 0;
+    return unique.length > 0 || isEmptyList ? unique : undefined;
   }
 
   /**
@@ -955,13 +1025,12 @@ export class GitHubFormatter extends BaseFormatter {
     const lines: string[] = [];
     lines.push('handoffs:');
     for (const handoff of handoffs) {
-      // Use double quotes if label contains apostrophe, single quotes otherwise
-      const labelQuote = handoff.label.includes("'") ? '"' : "'";
-      lines.push(`  - label: ${labelQuote}${handoff.label}${labelQuote}`);
-      lines.push(`    agent: ${handoff.agent}`);
+      lines.push(
+        `  - label: ${this.yamlPreferredQuoted(handoff.label)}`,
+        `    agent: ${this.yamlPlain(handoff.agent)}`
+      );
       if (handoff.prompt) {
-        const promptQuote = handoff.prompt.includes("'") ? '"' : "'";
-        lines.push(`    prompt: ${promptQuote}${handoff.prompt}${promptQuote}`);
+        lines.push(`    prompt: ${this.yamlPreferredQuoted(handoff.prompt)}`);
       }
       if (handoff.send) {
         lines.push('    send: true');
@@ -989,14 +1058,13 @@ export class GitHubFormatter extends BaseFormatter {
   private generateCustomAgentFile(config: GitHubAgentConfig): FormatterOutput {
     const lines: string[] = [];
 
-    // YAML frontmatter
-    lines.push('---');
-    lines.push(`name: ${config.name}`);
-    lines.push(`description: ${config.description}`);
+    // YAML frontmatter. An agent without a description keeps the empty value.
+    const description = config.description && this.yamlPlain(config.description);
+    lines.push('---', `name: ${this.yamlPlain(config.name)}`, `description: ${description}`);
 
-    if (config.tools && config.tools.length > 0) {
+    if (config.tools) {
       // Use inline YAML array format as per GitHub Copilot spec
-      const toolsArray = config.tools.map((t) => `'${t}'`).join(', ');
+      const toolsArray = config.tools.map((t) => this.yamlSingleQuoted(t)).join(', ');
       lines.push(`tools: [${toolsArray}]`);
     }
 
@@ -1014,9 +1082,12 @@ export class GitHubFormatter extends BaseFormatter {
     }
 
     // Render MCP servers inline in frontmatter (GitHub Copilot format)
-    if (config.mcpServers && config.mcpServers.length > 0) {
-      lines.push('mcp-servers:');
-      lines.push(serializeMcpServersToYamlInline(config.mcpServers, '  '));
+    // Copilot requires `tools` for each server
+    const mcpServers = (config.mcpServers ?? [])
+      .filter((server) => !server.disabled)
+      .map((server) => ({ ...server, enabledTools: server.enabledTools ?? ['*'] }));
+    if (mcpServers.length > 0) {
+      lines.push('mcp-servers:', serializeMcpServersToYamlInline(mcpServers, '  '));
     }
 
     lines.push('---');
@@ -1082,7 +1153,8 @@ export class GitHubFormatter extends BaseFormatter {
     if (diagrams) sections.push(diagrams);
 
     const knowledge = this.knowledgeContent(ast, renderer);
-    if (knowledge) sections.push(knowledge);
+    const knowledgeSections = this.renderKnowledgeSections(ast, knowledge, renderer);
+    sections.push(...knowledgeSections.map((section) => section.trimEnd()));
 
     const examples = this.examples(ast, renderer);
     if (examples) sections.push(examples);
@@ -1115,7 +1187,7 @@ export class GitHubFormatter extends BaseFormatter {
       const contextTitle = resolveSourceSectionTitle(ast, 'context');
       const projectTitle = resolveSourceSectionTitle(ast, 'project');
       if (!contextTitle && context && (context.content.type === 'MixedContent' || projectTitle)) {
-        content = this.extractText(context.content).trim();
+        content = this.extractText(context.content);
       }
     }
 
@@ -1169,18 +1241,18 @@ export class GitHubFormatter extends BaseFormatter {
     const techStack = props['techStack'];
     if (techStack) {
       const arr = Array.isArray(techStack) ? techStack : [techStack];
-      items.push(`**Stack:** ${this.formatTechItem(arr)}`);
+      items.push(`**Stack:**${behind(this.formatTechItem(arr))}`);
     }
 
     const languages = props['languages'];
     if (languages) {
       const arr = Array.isArray(languages) ? languages : [languages];
-      items.push(`**Language:** ${this.formatTechItem(arr)}`);
+      items.push(`**Language:**${behind(this.formatTechItem(arr))}`);
     }
 
     const runtime = props['runtime'];
     if (runtime) {
-      items.push(`**Runtime:** ${this.valueToString(runtime)}`);
+      items.push(`**Runtime:**${behind(this.valueToString(runtime))}`);
     }
 
     const monorepo = props['monorepo'];
@@ -1233,11 +1305,12 @@ export class GitHubFormatter extends BaseFormatter {
       );
     }
 
-    const content = archMatch.replace('## Architecture', '').trim();
-    // Apply stripAllIndent to normalize content for Prettier compatibility
+    const content = this.sectionBody(archMatch, '## Architecture', (part) =>
+      this.stripAllIndent(part)
+    );
     return renderer.renderSection(
       this.sectionTitle(ast, renderer, 'architecture', 'architecture'),
-      this.stripAllIndent(content)
+      content
     );
   }
 
@@ -1253,7 +1326,7 @@ export class GitHubFormatter extends BaseFormatter {
       const text = this.extractText(contextBlock.content);
       // Remove the "## Architecture" section with code block (rendered by architecture())
       const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
-      const remainingText = archMatch ? text.replace(archMatch, '').trim() : text.trim();
+      const remainingText = archMatch ? trimText(text.replace(archMatch, '')) : trimText(text);
       if (remainingText) {
         // Shift headings below the formatter's h2 sections, keeping their relative levels
         const downgradedText = this.shiftContextHeadings(remainingText);
@@ -1275,11 +1348,11 @@ export class GitHubFormatter extends BaseFormatter {
     if (!standards) return null;
 
     // Use shared extractor for consistent handling of all @standards keys
-    const extracted = this.standardsExtractor.extract(standards.content);
+    const entries = this.standardsExtractor.codeSectionEntries(standards.content);
     const subsections: string[] = [];
 
     // Dynamically iterate over ALL extracted code standards (not just hardcoded keys)
-    for (const entry of extracted.codeStandards.values()) {
+    for (const entry of entries) {
       if (entry.items.length > 0) {
         subsections.push(
           renderer.renderSection(entry.sectionName, renderer.renderList(entry.items), 2)
@@ -1287,11 +1360,12 @@ export class GitHubFormatter extends BaseFormatter {
       }
     }
 
-    if (subsections.length === 0) return null;
+    const content = [this.standardsText(ast), ...subsections].filter(Boolean).join('\n\n');
+    if (!content) return null;
 
     return renderer.renderSection(
       this.sectionTitle(ast, renderer, 'code-standards', 'code-standards'),
-      subsections.join('\n\n')
+      content
     );
   }
 
@@ -1308,17 +1382,17 @@ export class GitHubFormatter extends BaseFormatter {
 
     for (const [name, value] of Object.entries(props)) {
       // Skip shortcuts with prompt: true (those generate separate .prompt.md files)
-      if (value && typeof value === 'object' && !Array.isArray(value)) {
+      if (value && typeof value === 'object' && !Array.isArray(value) && !isTextContent(value)) {
         const obj = value as Record<string, Value>;
-        if (obj['prompt'] === true || obj['type'] === 'prompt') {
+        if (obj['prompt'] === true || textField(obj['type']) === 'prompt') {
           continue;
         }
         // Object without prompt: true - use description or first line of content
         const desc = obj['description'] || obj['content'] || name;
-        items.push(`${name}: ${this.valueToString(desc).split('\n')[0]}`);
+        items.push(`${name}: ${this.valueToString(desc).split('\n')[0]?.trim()}`);
       } else {
         // Simple string shortcut - use first line only
-        items.push(`${name}: ${this.valueToString(value).split('\n')[0]}`);
+        items.push(`${name}: ${this.valueToString(value).split('\n')[0]?.trim()}`);
       }
     }
 
@@ -1334,14 +1408,14 @@ export class GitHubFormatter extends BaseFormatter {
     if (!knowledge) return null;
 
     const text = this.extractText(knowledge.content);
-    const commandsMatch = this.extractSectionWithCodeBlock(text, '## Development Commands');
+    const commandsMatch = this.knowledgeSection(text, '## Development Commands');
     if (!commandsMatch) return null;
 
-    const content = commandsMatch.replace('## Development Commands', '').trim();
-    // Apply stripAllIndent to normalize content for Prettier compatibility
     return renderer.renderSection(
       this.sectionTitle(ast, renderer, 'commands', 'commands'),
-      this.stripAllIndent(content)
+      this.sectionBody(commandsMatch, '## Development Commands', (part) =>
+        this.stripAllIndent(part)
+      )
     );
   }
 
@@ -1353,37 +1427,7 @@ export class GitHubFormatter extends BaseFormatter {
     const git = props['git'];
     if (!git || typeof git !== 'object' || Array.isArray(git)) return null;
 
-    const gitObj = git as Record<string, Value>;
-    const items: string[] = [];
-
-    const format = gitObj['format'];
-    if (format) {
-      items.push(
-        `Use [${this.valueToString(format)}](https://www.conventionalcommits.org/) format`
-      );
-    }
-
-    const maxLen = gitObj['maxSubjectLength'];
-    if (maxLen) {
-      items.push(`Keep commit message subject line max ${this.valueToString(maxLen)} characters`);
-    }
-
-    items.push('Format: `<type>(<scope>): <description>`');
-
-    const types = gitObj['types'];
-    if (types && Array.isArray(types)) {
-      items.push(`Types: \`${types.map(String).join('`, `')}\``);
-    }
-
-    const scope = gitObj['scope'];
-    if (scope) {
-      items.push(`Scope: ${this.valueToString(scope)}`);
-    }
-
-    const example = gitObj['example'];
-    if (example) {
-      items.push(`Example: \`${this.valueToString(example)}\``);
-    }
+    const items = this.linkedGitItems(git as Record<string, Value>);
 
     if (items.length === 0) return null;
 
@@ -1404,16 +1448,20 @@ export class GitHubFormatter extends BaseFormatter {
     const configObj = config as Record<string, Value>;
     const subsections: string[] = [];
 
+    const custom: string[] = [];
+    this.appendGenericStandardItems(custom, configObj, new Set(['eslint', 'viteRoot']));
+    if (custom.length > 0) subsections.push(renderer.renderList(custom));
+
     const eslint = configObj['eslint'];
     if (eslint) {
-      const value = this.valueToString(eslint);
-      subsections.push(renderer.renderSection('eslint', `ESLint: ${value}`, 2));
+      const value = this.standardsExtractor.stringify(eslint);
+      subsections.push(renderer.renderSection('eslint', labelled('ESLint', value), 2));
     }
 
     const vite = configObj['viteRoot'];
     if (vite) {
-      const value = this.valueToString(vite);
-      subsections.push(renderer.renderSection('vite-vitest', `Vite root: ${value}`, 2));
+      const value = this.standardsExtractor.stringify(vite);
+      subsections.push(renderer.renderSection('vite-vitest', labelled('Vite root', value), 2));
     }
 
     if (subsections.length === 0) return null;
@@ -1432,24 +1480,11 @@ export class GitHubFormatter extends BaseFormatter {
     const docs = props['documentation'];
     if (!docs || typeof docs !== 'object' || Array.isArray(docs)) return null;
 
-    const docsObj = docs as Record<string, Value>;
-    const items: string[] = [];
-
-    const verifyBefore = this.documentationItem(
-      docsObj['verifyBefore'],
-      '**Before** making code changes, review `README.md` and relevant files in `docs/` to understand documented behavior'
-    );
-    if (verifyBefore) items.push(verifyBefore);
-    const verifyAfter = this.documentationItem(
-      docsObj['verifyAfter'],
-      '**After** making code changes, verify consistency with `README.md` and `docs/` - update documentation if needed'
-    );
-    if (verifyAfter) items.push(verifyAfter);
-    const codeExamples = this.documentationItem(
-      docsObj['codeExamples'],
-      'Ensure code examples in documentation remain accurate after modifications'
-    );
-    if (codeExamples) items.push(codeExamples);
+    const items = this.documentationItems(docs as Record<string, Value>, [
+      '**Before** making code changes, review `README.md` and relevant files in `docs/` to understand documented behavior',
+      '**After** making code changes, verify consistency with `README.md` and `docs/` - update documentation if needed',
+      'Ensure code examples in documentation remain accurate after modifications',
+    ]);
     items.push('If adding new features, add corresponding documentation in `docs/`');
     items.push('If changing existing behavior, update affected documentation sections');
 
@@ -1466,16 +1501,17 @@ export class GitHubFormatter extends BaseFormatter {
     if (!knowledge) return null;
 
     const text = this.extractText(knowledge.content);
-    const postMatch = this.extractSectionWithCodeBlock(text, '## Post-Work Verification');
+    const postMatch = this.knowledgeSection(text, '## Post-Work Verification');
     if (!postMatch) return null;
 
     const intro =
       'After completing any code changes, run the following commands to ensure code quality:';
-    const content = postMatch.replace('## Post-Work Verification', '').trim();
-    // Apply stripAllIndent to normalize content for Prettier compatibility
+    const content = this.sectionBody(postMatch, '## Post-Work Verification', (part) =>
+      this.stripAllIndent(part)
+    );
     return renderer.renderSection(
       this.sectionTitle(ast, renderer, 'post-work', 'post-work-verification'),
-      `${intro}\n${this.stripAllIndent(content)}`
+      this.introduce(intro, content)
     );
   }
 
@@ -1483,26 +1519,7 @@ export class GitHubFormatter extends BaseFormatter {
     const block = this.findBlock(ast, 'restrictions');
     if (!block) return null;
 
-    let items: string[] = [];
-
-    const listItems = this.getBlockArrayElements(block);
-    if (listItems.length > 0) {
-      items = listItems.map((item) => this.formatRestriction(this.valueToString(item)));
-    } else if (block.content.type === 'TextContent') {
-      items = block.content.value
-        .trim()
-        .split('\n')
-        .filter((line) => line.trim())
-        .map((line) => this.formatRestriction(line.trim()));
-    } else if (block.content.type === 'ObjectContent') {
-      const itemsArray = this.getProp(block.content, 'items');
-      if (Array.isArray(itemsArray)) {
-        items = itemsArray.map((item: unknown) =>
-          this.formatRestriction(this.valueToString(item as Value))
-        );
-      }
-    }
-
+    const items = this.restrictionItems(block, (text) => this.formatRestriction(text));
     if (items.length === 0) return null;
 
     return renderer.renderSection(
@@ -1519,25 +1536,7 @@ export class GitHubFormatter extends BaseFormatter {
     const diag = props['diagrams'];
     if (!diag || typeof diag !== 'object' || Array.isArray(diag)) return null;
 
-    const diagObj = diag as Record<string, Value>;
-    const items: string[] = [];
-
-    const format = diagObj['format'];
-    if (format) {
-      items.push(
-        `Always use **${this.valueToString(format)}** syntax for diagrams in documentation`
-      );
-    }
-
-    const types = diagObj['types'];
-    if (types && Array.isArray(types)) {
-      items.push(`Supported diagram types: ${types.map(String).join(', ')}, etc.`);
-    }
-
-    items.push('Wrap diagrams in markdown code blocks with `mermaid` language identifier');
-    items.push(
-      'Example:\n  ```mermaid\n  flowchart LR\n    A[Input] --> B[Process] --> C[Output]\n  ```'
-    );
+    const items = this.diagramGuideItems(diag as Record<string, Value>);
 
     if (items.length === 0) return null;
 
@@ -1552,38 +1551,9 @@ export class GitHubFormatter extends BaseFormatter {
    * commands() (## Development Commands) or postWork() (## Post-Work Verification).
    */
   private knowledgeContent(ast: Program, renderer: ConventionRenderer): string | null {
-    const knowledge = this.findBlock(ast, 'knowledge');
-    if (!knowledge) return null;
+    const content = this.knowledgeRemainder(ast);
+    if (!content) return null;
 
-    const text = this.extractText(knowledge.content);
-    if (!text) return null;
-
-    // Remove sections already consumed by other methods
-    const consumedHeaders = ['## Development Commands', '## Post-Work Verification'];
-    let remaining = text;
-
-    for (const header of consumedHeaders) {
-      const headerIndex = remaining.indexOf(header);
-      if (headerIndex === -1) continue;
-
-      const afterHeader = remaining.indexOf('\n', headerIndex);
-      if (afterHeader === -1) {
-        remaining = remaining.substring(0, headerIndex).trimEnd();
-        continue;
-      }
-
-      const nextSection = remaining.indexOf('\n## ', afterHeader);
-      if (nextSection === -1) {
-        remaining = remaining.substring(0, headerIndex).trimEnd();
-      } else {
-        remaining = remaining.substring(0, headerIndex) + remaining.substring(nextSection + 1);
-      }
-    }
-
-    remaining = remaining.trim();
-    if (!remaining) return null;
-
-    const content = this.stripAllIndent(remaining);
     const title =
       renderer.getConvention().name === 'xml'
         ? undefined
@@ -1602,15 +1572,11 @@ export class GitHubFormatter extends BaseFormatter {
   // Helper methods
 
   private formatTechItem(arr: Value[]): string {
-    return arr.map(String).join(', ');
+    return joinValues(arr.map(String));
   }
 
   private formatRestriction(text: string): string {
-    const formatted = text
-      .replace(/^-\s*/, '')
-      .replace(/^"/, '')
-      .replace(/"$/, '')
-      .replace(/^Never\s+/i, "Don't ");
+    const formatted = text.replace(/^Never[ \t]+/i, "Don't ");
 
     return formatted;
   }

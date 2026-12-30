@@ -21,7 +21,9 @@ import {
   TARGET_DEFINITIONS,
   type KnownTarget,
 } from '../packages/core/src/index.js';
+import { splitImportVersion } from '../packages/core/src/index.js';
 import { BUNDLED_REGISTRY, compile } from '../packages/browser-compiler/src/index.js';
+import { CODE_BLOCK_REGEX } from './docs-fences.mjs';
 
 const PLAYGROUND_BASE_URL = 'https://getpromptscript.dev/playground/';
 const PLAYGROUND_DEV_URL = 'https://getpromptscript.dev/playground-dev/';
@@ -57,11 +59,6 @@ const LINK_BLOCK_REGEX = new RegExp(
   String.raw`\n?${escapeRegex(LINK_MARKER_START)}[\s\S]*?${escapeRegex(LINK_MARKER_END)}\n?`,
   'g'
 );
-
-// Regex to match PRS code blocks
-// Matches ```prs, ```promptscript, or ```prs title="..." etc.
-// Note: Use [ \t]+ (not \s+) to avoid matching newlines in the optional attribute part
-const CODE_BLOCK_REGEX = /```(?:prs|promptscript)(?:[ \t]+[^\n]*)?\n([\s\S]*?)```/g;
 
 interface ShareableState {
   files: Array<{ path: string; content: string }>;
@@ -148,6 +145,15 @@ function encodeState(files: Map<string, string>): string {
 // The capture starts on a non-space character so it cannot compete with the
 // separator in front of it for the same whitespace, which is what backtracks.
 const IMPORT_LINE_REGEX = /^([ \t]*)@(?:inherit|use)[ \t]+(\S.*)$/;
+
+/** An `@inherit` line. */
+const INHERIT_LINE_REGEX = /^[ \t]*@inherit[ \t]/;
+
+/** An entry with no fields, such as `review: {}`, which names a skill of the parent. */
+const EMPTY_ENTRY_REGEX = /^[ \t]+([\w-]+):[ \t]*\{[ \t]*\}[ \t]*(?:#.*)?$/gm;
+
+/** A `@skills` block of several lines. Its closing brace is the first one without an indent. */
+const SKILLS_BLOCK_REGEX = /^@skills[ \t]*\{.*?^\}/gms;
 
 /**
  * Take the import target off the rest of an import line.
@@ -282,7 +288,9 @@ function parseImportTarget(target: string): ImportTarget {
  * added only when the import omitted one.
  */
 function stubFileName(kind: 'registry' | 'remote' | 'local', path: string): string {
-  const cleaned = kind === 'local' ? path.replace(/^\.\//, '') : path;
+  // The playground drops the version of a registry import only
+  const file = kind === 'registry' ? splitImportVersion(path).path : path;
+  const cleaned = kind === 'local' ? file.replace(/^\.\//, '') : file;
   return /\.(?:prs|md)$/.test(cleaned) ? cleaned : `${cleaned}.prs`;
 }
 
@@ -305,6 +313,10 @@ function stubParamsBlock(args: ImportTarget['args']): string {
   return `  params: {\n${entries.join('\n')}\n  }\n`;
 }
 
+function stubSkill(name: string): string {
+  return `  ${name}: { description: "Placeholder skill" content: "Placeholder ${name} content" }`;
+}
+
 /**
  * Minimal stand-in for an import the playground cannot fetch.
  *
@@ -313,9 +325,10 @@ function stubParamsBlock(args: ImportTarget['args']): string {
  * a parameterized example still demonstrates its real arguments.
  *
  * The blocks are generic but not empty, because an example that overrides or
- * extends a path needs that path to exist in the parent.
+ * extends a path needs that path to exist in the parent. For the same reason a
+ * parent has each of `skills`.
  */
-function stubContent(fileName: string, target: ImportTarget): string {
+function stubContent(fileName: string, target: ImportTarget, skills: readonly string[]): string {
   if (fileName.endsWith('.md')) {
     return `<!-- ${STUB_NOTICE.replace(/^# /, '')} -->\n\n# ${target.path}\n\nPlaceholder content.\n`;
   }
@@ -340,6 +353,7 @@ function stubContent(fileName: string, target: ImportTarget): string {
     '  - "Placeholder restriction"',
     '}',
     '',
+    ...(skills.length > 0 ? ['@skills {', ...skills.map(stubSkill), '}'] : []),
   ]
     .filter((line) => line !== '')
     .join('\n');
@@ -356,6 +370,8 @@ function stubContent(fileName: string, target: ImportTarget): string {
  */
 function supplyUnresolvedImports(code: string): { code: string; stubs: Map<string, string> } {
   const stubs = new Map<string, string>();
+  const skillBlocks = [...code.matchAll(SKILLS_BLOCK_REGEX)].map(([block]) => block).join('\n');
+  const named = [...skillBlocks.matchAll(EMPTY_ENTRY_REGEX)].map((match) => match[1]!);
   const lines = code.split('\n').map((line) => {
     const match = IMPORT_LINE_REGEX.exec(line);
     if (match === null) {
@@ -373,7 +389,7 @@ function supplyUnresolvedImports(code: string): { code: string; stubs: Map<strin
     if (fileName.startsWith('..') || fileName === PLAYGROUND_ENTRY) {
       return `${match[1]}# ${line.trim()}  # (${kind} - disabled for playground)`;
     }
-    stubs.set(fileName, stubContent(fileName, target));
+    stubs.set(fileName, stubContent(fileName, target, INHERIT_LINE_REGEX.test(line) ? named : []));
     return line;
   });
   return { code: lines.join('\n'), stubs };
@@ -725,7 +741,7 @@ function collectLinkCandidates(
   CODE_BLOCK_REGEX.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = CODE_BLOCK_REGEX.exec(content)) !== null) {
-    const linkableCode = extractLinkableCode(content, match[1], match.index, unlinkableFences);
+    const linkableCode = extractLinkableCode(content, match[2]!, match.index, unlinkableFences);
     const expectsError = expectsPlaygroundError(content, match.index);
     const prepared = prepareCandidate(linkableCode, expectsError);
     candidates.push({
@@ -885,7 +901,11 @@ function findMarkdownFiles(dir: string): string[] {
 /** Every markdown file the site publishes: docs/ minus excluded dirs, plus the root README. */
 function collectDocFiles(rootDir: string): string[] {
   const docsDir = join(rootDir, 'docs');
+  // The examples of the diagnostic codes page are wrong on purpose, and many need
+  // more than the one file which a link can carry.
+  const diagnosticsPage = join(docsDir, 'reference', 'diagnostics.md');
   const published = findMarkdownFiles(docsDir).filter((file) => {
+    if (file === diagnosticsPage) return false;
     const [topLevel] = relative(docsDir, file).split(sep);
     return !EXCLUDED_DOC_DIRS.has(topLevel);
   });
