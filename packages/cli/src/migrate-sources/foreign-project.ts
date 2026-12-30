@@ -3,7 +3,13 @@ import { ConsoleOutput } from '../output/console.js';
 import type { CliServices } from '../services.js';
 import type { PlannedFile } from '../utils/write-plan.js';
 import { MIGRATED_DIR, type ForeignBlock } from './foreign-blocks.js';
-import { variablesIn, type SecretVariables } from './mcp-secrets.js';
+import {
+  canHaveSecret,
+  entryValue,
+  newVariable,
+  variablesIn,
+  withVariable,
+} from './mcp-secrets.js';
 
 /** What a project of another rules tool holds beside its rule files. */
 export interface ForeignProject {
@@ -103,47 +109,93 @@ export async function copyOf(
 
 const SERVER_KEYS = new Set(['command', 'args', 'env', 'url', 'headers', 'type', 'enabled']);
 
+/** What the servers of one project share. */
+export interface ServerContext {
+  /** Names of variables which are in use */
+  variables: Set<string>;
+  notes: string[];
+}
+
+const LITERAL_ADVICE =
+  'can have a literal secret. Read it from a variable there and run the command again, or write ' +
+  'the server into @mcpServers yourself';
+
+/** `env` or `headers` with variables for literal secrets, or undefined when one has no form. */
+function safeEntries(
+  server: string,
+  field: 'env' | 'headers',
+  source: Table,
+  { variables, notes }: ServerContext
+): Record<string, string> | undefined {
+  const result: Record<string, string> = {};
+  for (const [key, raw] of Object.entries(source)) {
+    const text = String(raw);
+    const kind = entryValue(key, text);
+    if (kind === 'unsure') return undefined;
+    result[key] = text;
+    if (kind === 'plain') continue;
+    const variable = newVariable(server, key, variables);
+    result[key] = withVariable(text, variable);
+    const scheme = result[key].startsWith('$') ? '' : ', without the word before it';
+    notes.push(
+      `MCP server "${server}": the literal value of ${field} "${key}" was not copied. ` +
+        `Set the variable ${variable} to it${scheme}.`
+    );
+  }
+  return result;
+}
+
+/** Why a server has no place in `@mcpServers`, if it has none. */
+function serverProblem(
+  name: string,
+  file: string,
+  line: string[],
+  url: unknown
+): string | undefined {
+  if (!/^[\w.-]+$/.test(name)) return 'rename it with letters, digits, "-" and "."';
+  if (typeof url === 'string') {
+    return canHaveSecret(url) ? `its url in ${file} ${LITERAL_ADVICE}` : undefined;
+  }
+  if (line.length === 0) return 'it has no command and no url';
+  // Together, because the name of a value can be the argument before it
+  return canHaveSecret(line.join(' ')) ? `its command in ${file} ${LITERAL_ADVICE}` : undefined;
+}
+
 /** One server of `mcpServers` in the shape which most tools share. */
 export function toMcpServer(
   name: string,
   raw: unknown,
-  notes: string[],
-  secrets: SecretVariables
+  file: string,
+  context: ServerContext
 ): McpServer | undefined {
+  const { notes } = context;
   const source = tableOf(raw);
   const { command, args, url, type } = source;
-  if (!/^[\w.-]+$/.test(name)) {
-    notes.push(`MCP server "${name}" was left out: rename it with letters, digits, "-" and ".".`);
+  const line =
+    command === undefined ? [] : [command, args].flat().filter((part) => part !== undefined);
+  const field = typeof url === 'string' ? 'headers' : 'env';
+  const problem = serverProblem(name, file, line.map(String), url);
+  const own: string[] = [];
+  const entries = problem
+    ? {}
+    : safeEntries(name, field, tableOf(source[field]), { ...context, notes: own });
+  if (problem || !entries) {
+    const reason = problem ?? `a value of its ${field} in ${file} ${LITERAL_ADVICE}`;
+    notes.push(`MCP server "${name}" was left out: ${reason}.`);
     return undefined;
   }
-  const base = source['enabled'] === false ? { enabled: false as const } : {};
+  notes.push(...own);
   const left = Object.keys(source).filter((key) => !SERVER_KEYS.has(key));
   if (left.length > 0) {
     notes.push(`MCP server "${name}": these settings were not taken: ${left.join(', ')}.`);
   }
-  if (typeof url === 'string') {
-    const headers = tableOf(source['headers']);
-    return {
-      transport: type === 'sse' ? 'sse' : 'http',
-      url: secrets.url(name, url),
-      ...(Object.keys(headers).length > 0
-        ? { headers: secrets.entries(name, 'headers', headers) }
-        : {}),
-      ...base,
-    };
-  }
-  const line = [command, args].flat().filter((part) => part !== undefined);
-  if (command === undefined || line.length === 0) {
-    notes.push(`MCP server "${name}" was left out: it has no command and no url.`);
-    return undefined;
-  }
-  const env = tableOf(source['env']);
-  return {
-    transport: 'stdio',
-    command: secrets.command(name, line.map(String)),
-    ...(Object.keys(env).length > 0 ? { env: secrets.entries(name, 'env', env) } : {}),
-    ...base,
+  const rest = {
+    ...(Object.keys(entries).length > 0 ? { [field]: entries } : {}),
+    ...(source['enabled'] === false ? { enabled: false as const } : {}),
   };
+  return typeof url === 'string'
+    ? { transport: type === 'sse' ? 'sse' : 'http', url, ...rest }
+    : { transport: 'stdio', command: line.map(String), ...rest };
 }
 
 const ESCAPES: Record<string, string> = {
@@ -178,15 +230,25 @@ export function mcpServersBlock(servers: Record<string, McpServer>): ForeignBloc
   return [{ name: 'mcpServers', label: 'MCP server', entries: Object.fromEntries(entries) }];
 }
 
-/** Variables which the `.prs` files of the project read, without those of a migration. */
-export async function projectVariables(services: CliServices): Promise<Set<string>> {
-  const dir = '.promptscript';
-  const stat = services.fs.existsSync(dir) ? await services.fs.lstat?.(dir) : undefined;
-  if (!stat?.isDirectory()) return new Set();
-  const { files } = await listFiles(dir, services);
-  const names = new Set<string>();
-  for (const file of files) {
-    if (!file.endsWith('.prs') || file.startsWith(`${MIGRATED_DIR}/`)) continue;
+/** All `.prs` files of the project. Other folders with a dot are tools and caches. */
+async function programFiles(dir: string, services: CliServices): Promise<string[]> {
+  const found: string[] = [];
+  for (const entry of await services.fs.readdir(dir, { withFileTypes: true })) {
+    const path = dir === '.' ? entry.name : `${dir}/${entry.name}`;
+    const isSkipped =
+      entry.name === 'node_modules' ||
+      path === MIGRATED_DIR ||
+      (dir === '.' && entry.name.startsWith('.') && entry.name !== '.promptscript');
+    if (entry.isDirectory() && !isSkipped) found.push(...(await programFiles(path, services)));
+    if (entry.isFile() && entry.name.endsWith('.prs')) found.push(path);
+  }
+  return found;
+}
+
+/** Variables which the servers and the `.prs` files of the project read. */
+export async function usedVariables(servers: Table, services: CliServices): Promise<Set<string>> {
+  const names = new Set(variablesIn(JSON.stringify(servers)));
+  for (const file of await programFiles('.', services)) {
     for (const name of variablesIn(await services.fs.readFile(file, 'utf-8'))) names.add(name);
   }
   return names;

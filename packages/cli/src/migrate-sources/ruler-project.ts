@@ -13,7 +13,7 @@ import {
   isTable,
   listFiles,
   mcpServersBlock,
-  projectVariables,
+  usedVariables,
   tableOf,
   toMcpServer,
   type FileList,
@@ -22,7 +22,6 @@ import {
   type Table,
 } from './foreign-project.js';
 import { targetsWithoutLimits } from './agent-limits.js';
-import { SecretVariables, variablesIn } from './mcp-secrets.js';
 
 const RULER_DIR = '.ruler';
 const CONFIG_FILE = `${RULER_DIR}/ruler.toml`;
@@ -468,19 +467,17 @@ async function readMcpServers(
   services: CliServices,
   notes: string[]
 ): Promise<Record<string, McpServer>> {
+  const own = tableOf(config['mcp_servers']);
   const legacy = files.includes(LEGACY_MCP_FILE) ? await readMcpJson(services, notes) : {};
-  const sources = { ...legacy, ...tableOf(config['mcp_servers']) };
+  const sources = { ...legacy, ...own };
   if (Object.keys(sources).length === 0) return {};
-  const used = new Set([
-    ...(await projectVariables(services)),
-    ...variablesIn(JSON.stringify(sources)),
-  ]);
-  const secrets = new SecretVariables(notes, used);
+  const context = { variables: await usedVariables(sources, services), notes };
   const off = serversTurnedOff(Object.keys(sources), config, selected, notes);
   const servers: Record<string, McpServer> = {};
   for (const [name, raw] of Object.entries(sources)) {
     const isOff = isTable(raw) && off.has(name);
-    const server = toMcpServer(name, isOff ? { ...raw, enabled: false } : raw, notes, secrets);
+    const file = name in own ? CONFIG_FILE : LEGACY_MCP_FILE;
+    const server = toMcpServer(name, isOff ? { ...raw, enabled: false } : raw, file, context);
     if (server) servers[name] = server;
   }
   return servers;

@@ -131,14 +131,14 @@ describe('migrate a Ruler project', () => {
       AGENT.replace('is_background', 'background')
     );
     const project = await read('.promptscript/project.prs');
-    expect(project).toContain('"API_KEY": "${API_KEY}"');
+    expect(project).toContain('"API_KEY": "${FILES_API_KEY}"');
     expect(project).toContain('"MAX_TOKENS": "4096"');
     expect(project).toContain('"OTHER_TOKEN": "${MINE}"');
     expect(project).toContain('"Authorization": "Bearer ${DOCS_AUTHORIZATION}"');
     expect(project).not.toContain('abc123');
     expect(warnings.join('\n')).not.toContain('abc123');
-    expectWarning('env "API_KEY"', 'Set the variable API_KEY');
-    expectWarning('headers "Authorization"', 'DOCS_AUTHORIZATION to the part after "Bearer"');
+    expectWarning('env "API_KEY"', 'Set the variable FILES_API_KEY to it.');
+    expectWarning('headers "Authorization"', 'DOCS_AUTHORIZATION', 'without the word before it');
 
     await validateCommand({ strict: true });
     await compileCommand({});
@@ -368,7 +368,7 @@ describe('migrate a Ruler project', () => {
     expectWarning('"a b" was left out');
     expectWarning('"empty" was left out');
     expectWarning('"events"', 'timeout');
-    expectWarning('Set the variable _2ND_TOKEN');
+    expectWarning('Set the variable KEY_2ND_TOKEN');
     expectWarning('packages/api', '--targets claude cline');
     expect(warnings.join('\n')).not.toContain('node_modules');
     expect(infos.join('\n')).toContain('Ruler block in .gitignore');
@@ -402,48 +402,46 @@ describe('migrate a Ruler project', () => {
     expect(warnings.join('\n')).not.toContain('s3cret');
   });
 
-  it('copies no value of a secret, wherever a server has it', async () => {
+  it('takes no server which has a literal secret in its command or address', async () => {
     await put('.ruler/a.md', '# A\n\nRule of a.\n');
     await put(
       '.ruler/mcp.json',
       JSON.stringify({
         mcpServers: {
-          cli: {
+          cli: { command: 'npx', args: ['tool', '--api-key', 's3cret1'] },
+          db: { command: 'npx', args: ['postgres://bob:s3cret2@db/x'] },
+          mixed: { url: 'https://example.com/mcp', headers: { 'X-Key': '${A}s3cret3' } },
+          safe: {
             command: 'npx',
-            args: [
-              'tool',
-              '--api-key',
-              's3cret1',
-              '--token=s3cret2',
-              'postgres://bob:s3cret3@db/x',
-              '--port',
-              '80',
-            ],
-            env: {
-              DATABASE_URL: 'postgres://bob:s3cret/4@db:5432/x',
-              GITHUB_PAT: 's3cret5',
-              AWS_ACCESS_KEY_ID: 's3cret6',
-              LOG: 'debug',
-            },
-          },
-          web: {
-            url: 'https://bob:s3cret8@example.com/mcp?api_key=s3cret9&page=2',
-            headers: { Cookie: 'sid=s3cret10', 'X-Auth': 's3cret11', 'X-Team': 'core' },
+            args: ['tool', '--port', '80'],
+            env: { DATABASE_URL: 'postgres://bob:s3cret4@db/x', LOG: 'debug' },
           },
         },
       })
+    );
+    await put(
+      '.ruler/ruler.toml',
+      [
+        '[mcp_servers.web]',
+        'url = "https://example.test/mcp?api%5Fkey=s3cret5?s3cret6"',
+        '[mcp_servers.shell]',
+        'command = "sh"',
+        `args = ['-c', 'exec server --endpoint=https://"$HOST"/mcp']`,
+      ].join('\n')
     );
 
     await migrateCommand({ static: true, targets: ['claude'] });
 
     const project = await read('.promptscript/project.prs');
+    expect(process.exitCode).toBeUndefined();
     expect(project + warnings.join('\n') + infos.join('\n')).not.toContain('s3cret');
-    expect(project).toContain('"--api-key", "${CLI_API_KEY}", "--token=${CLI_TOKEN}"');
-    expect(project).toContain('postgres://bob:${CLI_ARG_5_PASSWORD}@db/x');
-    expect(project).toContain('"--port", "80"');
+    expect(project.match(/^ {2}"\w+": \{/gm)).toEqual(['  "safe": {', '  "shell": {']);
+    expect(project).toContain('"DATABASE_URL": "${SAFE_DATABASE_URL}"');
     expect(project).toContain('"LOG": "debug"');
-    expect(project).toContain('@example.com/mcp?api_key=${WEB_URL_API_KEY}&page=2');
-    expectWarning('"web"', 'headers "Cookie"', 'WEB_COOKIE');
+    expectWarning('"cli" was left out', 'its command in .ruler/mcp.json');
+    expectWarning('"db" was left out', 'its command in .ruler/mcp.json');
+    expectWarning('"mixed" was left out', 'its headers in .ruler/mcp.json');
+    expectWarning('"web" was left out', 'its url in .ruler/ruler.toml');
   });
 
   it('follows no link to a config or to the folder itself', async () => {
@@ -663,8 +661,16 @@ describe('migrate a Ruler project', () => {
       expectWarning('cursor does not write agents', 'version: full');
     });
 
-    it('does not reuse a variable which the project already reads', async () => {
-      await initialized('@context {\n  """\n  The key is in ${API_KEY}.\n  """\n}\n');
+    it('does not use a variable which the entry already reads', async () => {
+      await put(
+        'promptscript.yaml',
+        'id: own\nsyntax: "1.6.0"\ninput:\n  entry: src/own.prs\ntargets:\n  - claude\n'
+      );
+      await put(
+        'src/own.prs',
+        '@meta {\n  id: "own"\n  syntax: "1.6.0"\n}\n\n@mcpServers {\n  b: {\n' +
+          '    transport: "stdio"\n    command: ["b"]\n    env: { "KEY": "${A_API_KEY}" }\n  }\n}\n'
+      );
       await put(
         '.ruler/ruler.toml',
         '[mcp_servers.a]\ncommand = "a"\nenv = { API_KEY = "literal-a" }\n'
@@ -672,24 +678,9 @@ describe('migrate a Ruler project', () => {
 
       await migrateCommand({ static: true });
 
-      expectWarning('Set the variable A_API_KEY');
+      expectWarning('Set the variable A_API_KEY_2');
+      expect(await servers()).toMatchObject({ a: { env: { API_KEY: '${A_API_KEY_2}' } } });
     });
-  });
-
-  it('gives a new variable to a literal when another server reads one with its name', async () => {
-    await put(
-      '.ruler/ruler.toml',
-      'default_agents = ["claude"]\n' +
-        '[mcp_servers.a]\ncommand = "a"\nenv = { API_KEY = "literal-a" }\n' +
-        '[mcp_servers.b]\ncommand = "b"\nenv = { API_KEY = "${API_KEY}" }\n'
-    );
-
-    await migrateCommand({ static: true });
-
-    const project = await read('.promptscript/project.prs');
-    expect(project).toContain('"API_KEY": "${A_API_KEY}"');
-    expect(project).toContain('"API_KEY": "${API_KEY}"');
-    expectWarning('Set the variable A_API_KEY');
   });
 
   it.each([

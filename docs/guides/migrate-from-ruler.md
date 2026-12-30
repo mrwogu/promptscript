@@ -59,14 +59,14 @@ of an earlier migration stay. `--llm` covers the rule files only.
 
 Every change and everything that is left out is printed as a warning. These are the common ones:
 
-- **Secrets of MCP servers.** A literal secret in `env`, `headers`, `args` or `url` is not copied. The
-  `.prs` file gets a reference such as `${API_KEY}`, and the warning names the variable to set. The
-  command knows a secret by its name, for example `--token` or `password=`, and by the usual forms of
-  keys. Look over `@mcpServers` before you commit it, because these stay as they are: short options
-  such as `-p <password>` and `-u admin:<password>`, a value which starts with a dash, and a key in
-  the path of a URL. The webhook addresses of Slack, Discord, Teams and Telegram are known. A variable
-  which another server or a `.prs` file already reads is not used again, so the new one gets the name
-  of its server in front.
+- **Secrets of MCP servers.** A literal secret which is a whole value of `env` or `headers`, also after
+  `Bearer`, is replaced by a new variable with the names of the server and the key, for example
+  `${DOCS_API_KEY}`. The warning says which variable to set. A server which has, or can have, a literal
+  secret in its command, its arguments or its `url` is left out as a whole, and the warning names its
+  file. Read the secret from a variable there and run the command again, or write the server into
+  `@mcpServers` yourself. The command knows a secret by a name such as `--token` or `password=`, by the
+  usual forms of keys, and by long random words. No such check is complete, so look over
+  `@mcpServers` before you commit it.
 - **No `default_agents`.** Ruler then writes files for every agent it knows. The targets are the
   tools whose files are in the project, so check the list in `promptscript.yaml`. With no such files
   the command stops, and you name the targets with `--targets`.
