@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { validateCommand } from '../commands/validate.js';
 import { compile, enterDirectory, read, useCompileHooks, write } from './skill-compile-harness.js';
 
@@ -37,6 +37,24 @@ describe('--strict with onlyFor', () => {
     expect(existsSync(SKILL_FILE)).toBe(false);
     expect(await compile()).toBeUndefined();
     expect(existsSync(SKILL_FILE)).toBe(true);
+  });
+
+  it('fails when a target reads the file which its includeSkills leaves out', async () => {
+    await project(['codex', `${CURSOR}\n      includeSkills: false`], skill('["codex"]'));
+
+    expect(await compile({ strict: true })).toBe(1);
+    expect(existsSync(SKILL_FILE)).toBe(false);
+  });
+
+  it('fails when only one target is compiled and another one reads the file', async () => {
+    await project(['codex', CURSOR], skill('["codex"]'));
+
+    expect(await compile({ strict: true, target: 'codex' })).toBe(1);
+    expect(existsSync(SKILL_FILE)).toBe(false);
+    expect(await compile({ target: 'codex' })).toBeUndefined();
+    expect(
+      vi.mocked(console.log).mock.calls.join() + vi.mocked(console.warn).mock.calls.join()
+    ).toContain(`'cursor' reads '${SKILL_FILE}' too`);
   });
 
   it('fails in compile and validate when no configured target gets the entry', async () => {
@@ -133,6 +151,7 @@ describe('only-for in the frontmatter of a found file', () => {
     ['a comment in a block list', 'only-for:\n# why\n  - claude\nlicense: MIT\n'],
     ['a block list in the first column', 'only-for:\n- claude\nlicense: MIT\n'],
     ['one name', 'license: MIT\nonly-for: claude\n'],
+    ['a key which starts with a dash below it', 'only-for: [claude]\n-x: Hello\nlicense: MIT\n'],
   ])('limits a skill with %s and does not write the field', async (_name, fields) => {
     await project(['claude', 'codex'], '');
     await write(`${BASE}/skills/found/SKILL.md`, found(fields));
@@ -157,6 +176,37 @@ describe('only-for in the frontmatter of a found file', () => {
       expect(await read(`.claude/${folder}/found.md`)).not.toContain('only-for');
       expect(existsSync(`.opencode/${folder}/found.md`)).toBe(false);
     }
+  });
+
+  it.each([
+    ['a quoted key', '"only-for": [claude]\n'],
+    ['a space before the colon', 'only-for : [claude]\n'],
+  ])('limits files which are not valid YAML, with %s', async (_name, fields) => {
+    await project(['claude', 'opencode'], '');
+    for (const folder of ['agents', 'commands']) {
+      await write(
+        `${BASE}/${folder}/found.md`,
+        `---\nname: found\ndescription: Use when: yes\n${fields}---\n\nFound text.\n`
+      );
+    }
+
+    expect(await compile()).toBeUndefined();
+    for (const folder of ['agents', 'commands']) {
+      expect(await read(`.claude/${folder}/found.md`)).toContain('Found text.');
+      expect(existsSync(`.opencode/${folder}/found.md`)).toBe(false);
+    }
+  });
+
+  it('writes a file as it is with an older syntax version', async () => {
+    await project(['claude', 'codex'], '@skills { found: { onlyFor: ["codex"] } }');
+    for (const path of ['promptscript.yaml', `${BASE}/project.prs`]) {
+      await write(path, (await read(path)).replace('1.8.0', '1.7.0'));
+    }
+    await write(`${BASE}/skills/found/SKILL.md`, found('only-for: 5\n'));
+
+    expect(await compile()).toBeUndefined();
+    expect(await read(CLAUDE)).toContain('only-for: 5');
+    expect(await read(CODEX)).toContain('Found text.');
   });
 
   it('uses the list of the .prs file when both have one', async () => {

@@ -3,6 +3,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { BrowserCompiler, VirtualFileSystem } from '@promptscript/browser-compiler';
 import { Compiler } from '@promptscript/compiler';
+import { BaseFormatter, type FormatterOutput } from '@promptscript/formatters';
+import type { Program } from '@promptscript/core';
+import type { ValidatorTarget } from '@promptscript/validator';
 import { afterEach, describe, expect, it } from 'vitest';
 
 type TargetEntry = string | { name: string; config: Record<string, unknown> };
@@ -17,6 +20,8 @@ interface Result {
 interface Options {
   targets?: TargetEntry[];
   requiredGuards?: string[];
+  /** The targets of the project, when the compile is only for some of them */
+  projectTargets?: ValidatorTarget[];
 }
 
 const full = (name: string, config: Record<string, unknown> = {}): TargetEntry => ({
@@ -32,7 +37,8 @@ afterEach(async () => {
 
 /** Compile with both compilers, which have to agree about files and messages. */
 async function compile(sources: Record<string, string>, options: Options = {}): Promise<Result> {
-  const { targets = [full('claude'), full('cursor')], requiredGuards } = options;
+  const { targets = [full('claude'), full('cursor')], requiredGuards, projectTargets } = options;
+  const validator = { requiredGuards, ...(projectTargets && { targets: projectTargets }) };
   const files = Object.fromEntries(
     Object.entries(sources).map(([name, body]) => [
       name,
@@ -48,12 +54,12 @@ async function compile(sources: Record<string, string>, options: Options = {}): 
   const node = await new Compiler({
     resolver: { registryPath: join(root, 'registry'), localPath: root, projectRoot: root },
     formatters: targets as never,
-    validator: { requiredGuards },
+    validator,
   }).compile(join(root, 'project.prs'));
   const browser = await new BrowserCompiler({
     fs: new VirtualFileSystem(files),
     formatters: targets as never,
-    validator: { requiredGuards },
+    validator,
   }).compile('project.prs');
 
   const [first, second] = [node, browser].map((result): Result => ({
@@ -193,6 +199,194 @@ describe('onlyFor of several layers', () => {
   });
 });
 
+describe('an entry which is a text in one layer', () => {
+  const text = (result: Result, prefix: string): string => allText(result, prefix);
+
+  it.each([
+    ['@inherit', '@inherit ./base\n@shortcuts { run: "Build locally" }'],
+    ['@extend of the block', '@inherit ./base\n@extend shortcuts { run: "Build locally" }'],
+    ['@extend with !', '@inherit ./base\n@extend shortcuts { run!: "Build locally" }'],
+  ])('keeps the list when a text replaces the object with %s', async (_name, project) => {
+    const result = await compile({
+      'base.prs': '@shortcuts { run: { description: "Build" onlyFor: "claude" } }',
+      'project.prs': project,
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(text(result, 'CLAUDE.md')).toContain('Build locally');
+    expect(text(result, '.cursor')).not.toContain('Build');
+  });
+
+  it.each([
+    ['@inherit', '@inherit ./base\n@shortcuts { run: { onlyFor: "claude" } }'],
+    ['@use', '@use ./base\n@shortcuts { run: { onlyFor: "claude" } }'],
+    ['@extend', '@inherit ./base\n@extend shortcuts.run { onlyFor: ["claude"] }'],
+    ['@extend of the block', '@use ./base\n@extend shortcuts { run: { onlyFor: ["claude"] } }'],
+    ['@extend of the list', '@inherit ./base\n@extend shortcuts.run.onlyFor { - "claude" }'],
+  ])('keeps the text when only a list is added with %s', async (_name, project) => {
+    const result = await compile({
+      'base.prs': '@shortcuts { run: "Build all" }',
+      'project.prs': project,
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(text(result, 'CLAUDE.md')).toContain('Build all');
+    expect(text(result, '.cursor')).not.toContain('Build all');
+  });
+
+  it('keeps the list over three layers', async () => {
+    const result = await compile({
+      'base.prs': '@shortcuts { run: "Base" }',
+      'middle.prs': '@inherit ./base\n@shortcuts { run: { onlyFor: "claude" } }',
+      'project.prs': '@inherit ./middle\n@shortcuts { run: "Top" }',
+    });
+
+    expect(text(result, 'CLAUDE.md')).toContain('Top');
+    expect(text(result, 'CLAUDE.md')).not.toContain('Base');
+    expect(text(result, '.cursor')).not.toContain('Top');
+  });
+
+  it('names the import whose list limits a text', async () => {
+    const result = await compile({
+      'shared.prs': '@shortcuts { run: { description: "Build" onlyFor: "claude" } }',
+      'project.prs': '@use ./shared\n@shortcuts { run: "Build locally" }',
+    });
+
+    expect(text(result, '.cursor')).not.toContain('Build locally');
+    expect(result.warnings.join()).toContain('the onlyFor list comes from the import "./shared"');
+  });
+});
+
+describe('an @extend which writes the list by its path', () => {
+  it.each([
+    ['a list', 'onlyFor: ["claude"]'],
+    ['one name', 'onlyFor: "claude"'],
+    ['no list', ''],
+  ])('replaces %s', async (_name, fields) => {
+    for (const [block, entry] of [
+      ['guards', guard(fields, 'Entry text.')],
+      ['skills', `{ description: "S" content: "Entry text." ${fields} }`],
+    ]) {
+      const result = await compile({
+        'project.prs': `@${block} { g: ${entry} }\n@extend ${block}.g.onlyFor {\n  - "cursor"\n}`,
+      });
+
+      expect(result.errors).toEqual([]);
+      expect(allText(result, '.claude')).not.toContain('Entry text');
+      expect([...result.files.values()].join()).toContain('Entry text');
+    }
+  });
+});
+
+describe('a composed skill', () => {
+  const phase = (fields: string): string =>
+    `@skills { phase: { description: "Phase" content: "Phase text." ${fields} } }`;
+  const project = (fields: string): string =>
+    `@skills {\n  ops: { description: "Ops" content: "Start." ${fields} }\n  @use ./phase\n}`;
+
+  it.each([
+    ['is for every target', '', 'every target'],
+    ['has another list', 'onlyFor: ["claude", "cursor"]', '"claude", "cursor"'],
+  ])('is refused when it %s than its phase', async (_name, fields, named) => {
+    const result = await compile({
+      'phase.prs': phase('onlyFor: "claude"'),
+      'project.prs': project(fields),
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.files.size).toBe(0);
+    expect(result.errors.join()).toContain(
+      `The phase "phase" is only for "claude", but the skill "ops" which uses it is for ${named}.`
+    );
+  });
+
+  it.each([
+    ['the same list in another order', '["cursor", "claude"]', 'onlyFor: ["claude", "cursor"]'],
+    ['a list which its phase does not have', '["claude"]', ''],
+  ])('is written with %s', async (_name, own, ofPhase) => {
+    const result = await compile({
+      'phase.prs': phase(ofPhase),
+      'project.prs': project(`onlyFor: ${own}`),
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(allText(result, '.claude')).toContain('Phase text');
+    expect(allText(result, '.agents').includes('Phase text')).toBe(own.includes('cursor'));
+  });
+
+  it('is refused for a phase of a phase too', async () => {
+    const result = await compile({
+      'inner.prs': '@skills { inner: { description: "I" content: "I." onlyFor: "claude" } }',
+      'phase.prs': `@skills {\n  phase: { description: "P" content: "P." }\n  @use ./inner\n}`,
+      'project.prs': project(''),
+    });
+
+    expect(result.errors.join()).toContain('The phase "inner" is only for "claude"');
+  });
+});
+
+describe('an older syntax version', () => {
+  const old = (body: string): string => `@meta { id: "t" syntax: "1.7.0" }\n${body}`;
+  const written = (result: Result): string => [...result.files.values()].join('\n');
+
+  it('writes the entry for every target and says which version it needs', async () => {
+    const result = await compile({
+      'project.prs': old(`@guards { g: ${guard('onlyFor: ["claude"]')} }`),
+    });
+
+    expect(allText(result, '.claude')).toContain('Guard text');
+    expect(allText(result, '.cursor')).toContain('Guard text');
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([
+      expect.stringContaining('PS018: Syntax feature "only-for" requires syntax >= 1.8.0'),
+    ]);
+  });
+
+  it('composes a skill as before', async () => {
+    const result = await compile({
+      'phase.prs': old('@skills { phase: { description: "P" content: "P text." onlyFor: "x" } }'),
+      'project.prs': old('@skills {\n  ops: { description: "O" content: "O." }\n  @use ./phase\n}'),
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(allText(result, '.agents')).toContain('P text');
+  });
+
+  it('refuses a phase of a file which has the feature', async () => {
+    const result = await compile({
+      'phase.prs': '@skills { phase: { description: "P" content: "P." onlyFor: "claude" } }',
+      'project.prs': old('@skills {\n  ops: { description: "O" content: "O." }\n  @use ./phase\n}'),
+    });
+
+    expect(result.errors.join()).toContain('The phase "phase" is only for "claude"');
+  });
+
+  it('keeps a shortcut with the name onlyFor', async () => {
+    for (const source of [
+      old('@shortcuts { onlyFor: "Build the project" }'),
+      '@shortcuts { onlyFor: "Build the project" }',
+    ]) {
+      const result = await compile({ 'project.prs': source });
+
+      expect(result.errors).toEqual([]);
+      expect(result.warnings).toEqual([]);
+      expect(written(result)).toContain('Build the project');
+    }
+  });
+
+  it('has no data of the resolver in an output', async () => {
+    const result = await compile({
+      'base.prs': old(`@mcpServers { m: { transport: "stdio" command: ["x"] onlyFor: ["claude"] } }
+@shortcuts { run: { description: "Build" onlyFor: "claude" } }`),
+      'project.prs': old('@use ./base\n@shortcuts { run: "Build locally" }'),
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(written(result)).not.toContain('__onlyFor');
+    expect(allText(result, '.cursor')).toContain('Build locally');
+  });
+});
+
 describe('a list which comes from an import', () => {
   const imported = `@guards { g: { onlyFor: ["claude"] } }`;
 
@@ -318,6 +512,79 @@ describe('a file which several targets use', () => {
       `PS4001: @skills "s" is not for 'amp', but 'amp' reads '.agents/skills/s/SKILL.md' too, ` +
         `which 'codex' writes with the entry.`,
     ]);
+  });
+
+  it.each([
+    ['has includeSkills: false', full('cursor', { includeSkills: false })],
+    ['leaves the skill out', full('cursor', { includeSkills: ['other'] })],
+    ['has a version without skills', { name: 'cursor', config: { version: 'standard' } }],
+    ['has another folder for its skills', full('cursor', { skillBaseDir: 'own/skills' })],
+  ])('names a target which reads the skill although it %s', async (_name, cursor) => {
+    const result = await compile(
+      { 'project.prs': skill('["codex"]') },
+      { targets: ['codex', cursor] }
+    );
+
+    expect(shared(result)).toEqual([
+      `PS4001: @skills "s" is not for 'cursor', but 'cursor' reads '.agents/skills/s/SKILL.md' too, ` +
+        `which 'codex' writes with the entry.`,
+    ]);
+  });
+
+  it('names a target of the project which is not compiled now', async () => {
+    const projectTargets = [{ name: 'codex' }, { name: 'cursor' }, { name: 'claude' }];
+    const result = await compile(
+      { 'project.prs': skill('["codex", "claude"]') },
+      { targets: ['codex'], projectTargets }
+    );
+
+    expect(shared(result)).toEqual([expect.stringContaining(`but 'cursor' reads '.agents/`)]);
+  });
+
+  it('never gives the entry to the formatter of a target which it is not for', async () => {
+    class Remembering extends BaseFormatter {
+      readonly name = 'own';
+      readonly outputPath = 'OWN.md';
+      readonly description = 'Own';
+      readonly defaultConvention = 'markdown';
+      private seen = '';
+      format(ast: Program): FormatterOutput {
+        this.seen += JSON.stringify(ast.blocks);
+        return {
+          path: this.outputPath,
+          content: this.seen,
+          additionalFiles: [{ path: 'AGENTS.md', content: 'Own' }],
+        };
+      }
+    }
+    const files = {
+      'project.prs': `@meta { id: "t" syntax: "1.8.0" }\n@shortcuts { "/c": { description: "Secret" onlyFor: ["codex"] } }`,
+    };
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'prs-only-for-')));
+    roots.push(root);
+    await writeFile(join(root, 'project.prs'), files['project.prs']);
+    for (const formatter of [Remembering, new Remembering()]) {
+      const formatters = [formatter, 'codex'] as never;
+      const node = new Compiler({
+        resolver: { registryPath: join(root, 'registry'), localPath: root, projectRoot: root },
+        formatters,
+      });
+      const browser = new BrowserCompiler({ fs: new VirtualFileSystem(files), formatters });
+      for (const run of [
+        () => node.compile(join(root, 'project.prs')),
+        () => browser.compile('project.prs'),
+      ]) {
+        const [first, second] = [await run(), await run()];
+
+        for (const { outputs, warnings } of [first, second]) {
+          expect(outputs.get('AGENTS.md')?.content).toContain('Secret');
+          expect(outputs.get('OWN.md')?.content).not.toContain('Secret');
+          expect(warnings.map(({ message }) => message).join()).toContain(
+            `is not for 'own', but 'own' reads 'AGENTS.md' too`
+          );
+        }
+      }
+    }
   });
 
   it('names the entry which a target loses because another one writes the file', async () => {
