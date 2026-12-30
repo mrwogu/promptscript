@@ -77,6 +77,8 @@ import {
   type GeneratedManifest,
   type ManifestScope,
   findManifestProblem,
+  manifestProblem,
+  type ManifestProblem,
   keepsGeneratedManifest,
   manifestProject,
 } from '../utils/generated-manifest.js';
@@ -419,6 +421,8 @@ interface ManifestSyncOptions {
   sources?: SkillSources;
   /** A resource-only run plans a part of the outputs, so it removes nothing */
   partial?: boolean;
+  /** Write over a corrupt manifest */
+  force?: boolean;
 }
 
 /**
@@ -496,8 +500,15 @@ function unreadableManifestError(path: string): PSError {
 
 /** Stop before a manifest which this release cannot read is written over. */
 async function assertUsableManifest(outputRoot: string, force?: boolean): Promise<void> {
-  const problem = await findManifestProblem(outputRoot);
   const path = resolve(outputRoot, GENERATED_MANIFEST_FILE);
+  assertNoManifestProblem(path, await findManifestProblem(outputRoot), force);
+}
+
+function assertNoManifestProblem(
+  path: string,
+  problem: ManifestProblem | undefined,
+  force?: boolean
+): void {
   if (problem === 'newer') {
     throw new PSError(
       `${path} was written by a newer version of PromptScript. Update PromptScript.`,
@@ -629,6 +640,13 @@ async function readManifestText(path: string): Promise<string | undefined> {
 }
 
 /**
+ * A save stops when both limits are reached. One restart takes a few milliseconds, so other
+ * runs can change the manifest hundreds of times. A slow project gets its restarts too.
+ */
+const MAX_SAVE_MS = 5000;
+const MIN_SAVE_RESTARTS = 5;
+
+/**
  * Add the outputs of this run to the manifest on disk. A run which could not get the lock
  * does this at the same time as another one, so it starts again when the manifest changed
  * since it was read. Then the entries of the other run stay.
@@ -642,19 +660,30 @@ async function saveManifest(
 ): Promise<string[]> {
   const { outputs, outputRoot } = options;
   const path = resolve(outputRoot, GENERATED_MANIFEST_FILE);
-  let drift: string[] | undefined;
-  while (drift === undefined) {
+  const end = performance.now() + MAX_SAVE_MS;
+  for (let restarts = 0; ; restarts++) {
+    if (restarts > MIN_SAVE_RESTARTS && performance.now() > end) {
+      throw new PSError(
+        `${path} was changed or in use all the time, so compile could not record its files. ` +
+          'Run prs compile again when no other program uses it.',
+        ErrorCode.INVALID_PATH
+      );
+    }
     // A dry run and a link are never written, so nothing can be lost there
     const isKept = options.dryRun || isLink(path);
     const existing = await (isKept ? readFileOrUndefined(path) : readManifestText(path));
+    // Another run can have written it after the check at the start
+    if (!isKept && existing !== undefined) {
+      assertNoManifestProblem(path, manifestProblem(existing), options.force);
+    }
     // From the same text, as a second read could fail and give no records
     const recorded = existing === undefined ? undefined : parseGeneratedManifest(existing);
     const previous = await recordsOf(recorded, outputRoot, outputs, options.scope);
     const facts = { ...options, settled };
     const files = await buildGeneratedManifest(previous, generated, outputRoot, scope, kept, facts);
-    drift = await writeManifest(files, previous, existing, options);
+    const drift = await writeManifest(files, previous, existing, options);
+    if (drift !== undefined) return drift;
   }
-  return drift;
 }
 
 /**
@@ -1879,6 +1908,7 @@ async function compileCommandWithResult(
         scope,
         dryRun: effectiveOptions.dryRun,
         partial: resourceKinds.size > 0,
+        force: effectiveOptions.force,
         sources: {
           directories: universalSkillsKeys(config.universalDir),
           read: skills.read,

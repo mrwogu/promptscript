@@ -357,7 +357,8 @@ export async function findManifestProblem(
   }
 }
 
-function manifestProblem(raw: string): ManifestProblem | undefined {
+/** Like {@link findManifestProblem}, for a text which was read already. */
+export function manifestProblem(raw: string): ManifestProblem | undefined {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!isRecord(parsed)) return 'corrupt';

@@ -13,6 +13,8 @@ const platform = process.platform;
 const disk = vi.hoisted(() => ({
   /** What another run writes when the first rename of the manifest is refused */
   otherRun: undefined as string | undefined,
+  /** How many renames of the manifest are refused after that, each with one failed read */
+  refusals: 0,
   /** How many of the next reads of the manifest fail, for each way to read it */
   failingSync: 0,
   failingAsync: 0,
@@ -27,11 +29,16 @@ vi.mock('node:fs', async (importOriginal) => {
   return {
     ...actual,
     renameSync: (from: string, to: string) => {
-      if (disk.otherRun === undefined || !to.endsWith(MANIFEST)) {
+      if (!to.endsWith(MANIFEST) || (disk.otherRun === undefined && disk.refusals === 0)) {
         return actual.renameSync(from, to);
       }
-      actual.writeFileSync(to, disk.otherRun);
-      disk.otherRun = undefined;
+      if (disk.otherRun === undefined) {
+        disk.refusals -= 1;
+        disk.failingSync = 1;
+      } else {
+        actual.writeFileSync(to, disk.otherRun);
+        disk.otherRun = undefined;
+      }
       Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
       throw Object.assign(new Error('EPERM: rename'), { code: 'EPERM' });
     },
@@ -82,6 +89,7 @@ afterEach(() => {
   Object.defineProperty(process, 'platform', { value: platform, configurable: true });
   Object.assign(disk, {
     otherRun: undefined,
+    refusals: 0,
     failingSync: 0,
     failingAsync: 0,
     untilFailure: Infinity,
@@ -112,19 +120,76 @@ it('ends with an error when that manifest stays unreadable', async () => {
   expect((await readdir('.')).filter((name) => name.endsWith('.tmp'))).toEqual([]);
 });
 
+it.each([
+  ['of a newer release', '{"version":2,"files":{"other.md":{}}}', 'newer version', true],
+  ['with a merge conflict', '<<<<<<< ours\n{}\n', 'merge conflict', false],
+])(
+  'does not replace a manifest %s which came during a pause',
+  async (_name, text, error, force) => {
+    disk.otherRun = text;
+
+    expect(await compile({ force })).toBe(1);
+
+    expect(vi.mocked(console.error).mock.calls.flat().join('\n')).toContain(error);
+    expect(await read(MANIFEST)).toBe(text);
+  }
+);
+
+it('replaces a corrupt manifest which came during a pause with --force', async () => {
+  disk.otherRun = '<<<<<<< ours\n{}\n';
+
+  expect(await compile({ force: true })).toBeUndefined();
+
+  expect(await listed()).toEqual(['CLAUDE.md']);
+});
+
+/** Each look at the clock is this much later, so no spec waits for real. */
+function speedUpClock(milliseconds: number): void {
+  let now = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => (now += milliseconds));
+  vi.spyOn(Atomics, 'wait').mockReturnValue('timed-out');
+}
+
+it('ends with an error when the manifest stays in use', async () => {
+  Object.assign(disk, { otherRun: OTHER_RUN, refusals: 200 });
+  speedUpClock(100);
+
+  expect(await compile()).toBe(1);
+
+  expect(vi.mocked(console.error).mock.calls.flat().join('\n')).toContain(
+    `${MANIFEST} was changed or in use all the time`
+  );
+  expect(await read(MANIFEST)).toBe(OTHER_RUN);
+  expect((await readdir('.')).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+});
+
+it('starts again a few times also when the time is over', async () => {
+  Object.assign(disk, { otherRun: OTHER_RUN, refusals: 4 });
+  speedUpClock(6000);
+
+  expect(await compile()).toBeUndefined();
+
+  expect(await listed()).toEqual(['CLAUDE.md', 'other.md']);
+});
+
 it('keeps the entries of other runs whichever read of the manifest fails', async () => {
   let failed = 0;
+  let stopped = 0;
   for (let hasFailed = true; hasFailed;) {
     await write(MANIFEST, OTHER_RUN);
     disk.untilFailure = failed + 1;
 
-    await compile({ force: true });
+    const code = await compile({ force: true });
 
     hasFailed = disk.untilFailure <= 0;
     if (hasFailed) failed += 1;
     disk.untilFailure = Infinity;
-    expect(await listed()).toContain('other.md');
+    if (code === 1) stopped += 1;
+    else expect(code).toBeUndefined();
+    expect(await listed()).toEqual(code === 1 ? ['other.md'] : ['CLAUDE.md', 'other.md']);
   }
 
+  // Only the check at the start stops the run, each other read is tried again or not needed
+  expect(stopped).toBe(1);
   expect(failed).toBeGreaterThan(2);
 });
