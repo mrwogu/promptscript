@@ -112,8 +112,8 @@ function uniqueName(name: string, taken: Set<string>): string {
   return unique;
 }
 
-function guardsLines(sections: ScoredSection[]): string[] {
-  const taken = new Set<string>();
+function guardsLines(sections: ScoredSection[], takenNames: readonly string[] = []): string[] {
+  const taken = new Set(takenNames);
   const lines = ['@guards {'];
   for (const section of sections) {
     const meta = section.metadata;
@@ -230,10 +230,10 @@ function groupByBlock(sections: ScoredSection[]): Map<string, ScoredSection[]> {
 }
 
 /** The lines of one block of a modular file, with its comments. */
-function mergedBlockLines(block: MergedBlock): string[] {
+function mergedBlockLines(block: MergedBlock, takenGuards?: readonly string[]): string[] {
   const rendered =
     block.targetBlock === 'guards'
-      ? guardsLines(block.entries ?? [])
+      ? guardsLines(block.entries ?? [], takenGuards)
       : renderBlock(block.targetBlock, [block.content]);
   if (rendered.length === 0) return [];
 
@@ -247,6 +247,10 @@ function mergedBlockLines(block: MergedBlock): string[] {
 
 export interface ModularEmitOptions extends EmitOptions {
   syntaxVersion?: string;
+  /** Another block for the text of a block, when the project has that one in another shape */
+  blockFor?: Readonly<Record<string, string>>;
+  /** Names of the `@guards` entries which the project already has */
+  takenGuards?: readonly string[];
 }
 
 export function emitModularFiles(
@@ -272,7 +276,7 @@ export function emitModularFiles(
       .filter((b): b is MergedBlock => b !== undefined);
     if (relevantBlocks.length === 0) continue;
 
-    let lines = relevantBlocks.flatMap(mergedBlockLines);
+    let lines = relevantBlocks.flatMap((block) => mergedBlockLines(block, options.takenGuards));
     if (lines.length === 0) continue;
     // A file with a long fence declares the version that reads it
     if (hasLongFence(lines)) {

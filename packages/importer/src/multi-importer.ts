@@ -69,7 +69,7 @@ export async function importMultipleFiles(
     };
   }
 
-  const mergeResult = mergeSections(allSections);
+  const mergeResult = mergeSections(allSections, options.blockFor);
   const files = emitModularFiles(mergeResult.merged, options);
 
   return {
