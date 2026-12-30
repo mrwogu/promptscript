@@ -227,17 +227,10 @@ describe('managed output worker protocol', () => {
       }
       args.push(String(0o755));
       const result = await new Promise<WorkerResult>((resolve, reject) => {
+        const umask = 'data:text/javascript,process.umask(0o177)';
         const child = spawn(
-          'sh',
-          [
-            '-c',
-            'umask 0177; exec "$@"',
-            'sh',
-            process.execPath,
-            workerPath,
-            MANAGED_OUTPUT_WORKER_COMMAND,
-            ...args,
-          ],
+          process.execPath,
+          ['--import', umask, workerPath, MANAGED_OUTPUT_WORKER_COMMAND, ...args],
           { cwd: project, stdio: ['pipe', 'pipe', 'pipe'] }
         );
         let stdout = '';
