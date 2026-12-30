@@ -352,6 +352,7 @@ export async function detectAITools(
   // Check for instruction files that are NOT PromptScript-generated
   const foreign = await readRulerProject(services);
   const foreignRules = new Set(foreign?.ruleFiles);
+  const unsure: string[] = [];
   const instructionFiles = inForeignOrder(await discoverInstructionFiles(services), foreign);
   const seenInstructionFiles = new Set<string>();
   for (const file of instructionFiles) {
@@ -372,8 +373,10 @@ export async function detectAITools(
           { cause: error }
         );
       }
-      const isForeignOutput = !foreignRules.has(file) && foreign?.isGenerated(content) === true;
-      if (!isPromptScriptGenerated(content) && !isForeignOutput) {
+      if (isPromptScriptGenerated(content)) continue;
+      const origin = foreignRules.has(file) ? 'user' : foreign?.originOf(content);
+      if (origin === 'unsure') unsure.push(file);
+      if (origin !== 'tool') {
         const sizeBytes = Buffer.byteLength(content, 'utf-8');
         migrationCandidates.push({
           path: file,
@@ -384,6 +387,14 @@ export async function detectAITools(
         });
       }
     }
+  }
+
+  if (foreign && unsure.length > 0) {
+    foreign.notes.push(
+      `These files were imported, because they have text which is not in the sources of ` +
+        `${foreign.toolName}: ${unsure.join(', ')}. When one is only an old output, delete it and ` +
+        'run the command again.'
+    );
   }
 
   return { detected, details, migrationCandidates, ...(foreign ? { foreign } : {}) };

@@ -159,7 +159,7 @@ describe('migrate a Ruler project', () => {
 
   it('keeps an own AGENTS.md first and skips the files which Ruler wrote', async () => {
     await put('AGENTS.md', '# Own\n\nAnswer in English.\n');
-    await put('CLAUDE.md', '\n\n<!-- Source: .ruler/a.md -->\n\nOld generated text.\n');
+    await put('CLAUDE.md', '\n\n<!-- Source: .ruler/b.md -->\n\n# B\n\nRule of b.\n');
     await put('.ruler/b.md', '# B\n\nRule of b.\n');
     await put('.ruler/instructions.md', '# Main\n\nRule of the main file.\n');
     await put('.ruler/out.md', 'Old output.\n');
@@ -179,6 +179,8 @@ describe('migrate a Ruler project', () => {
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(order[0]).toBeGreaterThan(-1);
     expect(context).not.toContain('Old');
+    expect(context.match(/Rule of b\./g)).toHaveLength(1);
+    expect(warnings.join('\n')).not.toContain('CLAUDE.md');
   });
 
   it('adds to an initialized project and leaves its config', async () => {
@@ -857,19 +859,31 @@ describe('migrate a Ruler project', () => {
     await put('AGENTS.md', `# Own\n\nAnswer in English.\n\n${example}`);
     await put(
       '.cursor/rules/x.mdc',
-      '---\nalwaysApply: true\n---\n\n<!-- Source: AGENTS.md -->\n\nOld generated text.\n'
+      `---\nalwaysApply: true\n---\n\n<!-- Source: AGENTS.md -->\n\n# Own\n\nAnswer in English.\n\n${example}`
     );
     await put('.ruler/a.md', '# A\n\nRule of a.\n');
 
     await migrateCommand({ static: true, targets: ['claude'] });
 
     const context = await read('.promptscript/context.prs');
-    expect(context).toContain('Answer in English.');
-    expect(context).not.toContain('Old generated text.');
+    expect(context.match(/Answer in English\./g)).toHaveLength(1);
+  });
+
+  it.each([
+    ['starts with a comment like that of Ruler', '<!-- Source: https://example.test/docs -->\n\n'],
+    ['has more than the sources', '<!-- Source: .ruler/a.md -->\n\n# A\n\nRule of a.\n\n'],
+  ])('keeps a file which %s, and says so', async (_name, start) => {
+    await put('AGENTS.md', `${start}# Team\n\nAnswer in English.\n`);
+    await put('.ruler/a.md', '# A\n\nRule of a.\n');
+
+    await migrateCommand({ static: true, targets: ['claude'] });
+
+    expect(await read('.promptscript/context.prs')).toContain('Answer in English.');
+    expectWarning('were imported', 'not in the sources of Ruler: AGENTS.md');
   });
 
   it('does not take a disabled agent back from the files on disk', async () => {
-    await put('CLAUDE.md', '<!-- Source: .ruler/a.md -->\n\nOld.\n');
+    await put('CLAUDE.md', '<!-- Source: .ruler/a.md -->\n\n# A\n\nRule of a.\n');
     await put('.ruler/a.md', '# A\n\nRule of a.\n');
     await put(
       '.ruler/ruler.toml',

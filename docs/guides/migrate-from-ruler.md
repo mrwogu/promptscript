@@ -37,9 +37,10 @@ revert, above all in nested folders. Compare them with `git status`, then use
 | `default_agents`, `[agents.<name>] enabled`      | `targets` in `promptscript.yaml`                                       |
 | `[agents.<name>] output_path`                    | `output` of the target                                                 |
 
-Ruler starts each file which it writes with a comment such as `<!-- Source: .ruler/a.md -->`. Only a
-file which starts with it counts as written by Ruler, so your own text can show such a comment as an
-example.
+Ruler starts each file which it writes with a comment such as `<!-- Source: .ruler/a.md -->`. Such a
+file is left out only when all of its text is in the sources. If it has other text, your own or that of
+an old run, it is imported and a warning names it. When it is only an old output, delete it and
+run the command again.
 
 ### In a Project with a Config
 

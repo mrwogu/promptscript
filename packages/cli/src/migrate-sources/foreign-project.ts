@@ -12,14 +12,17 @@ import {
   withVariable,
 } from './mcp-secrets.js';
 
+/** Output of the tool is not imported. Without being sure, the text stays and there is a warning. */
+export type Origin = 'user' | 'tool' | 'unsure';
+
 /** A project of another rules tool, as far as it can be read before the targets are known. */
 export interface ForeignSource {
   /** Name of the tool, as shown to the user */
   toolName: string;
   /** Rule files, in the order in which the tool joins them */
   ruleFiles: string[];
-  /** Output files of the tool are no sources, so they are not imported */
-  isGenerated: (content: string) => boolean;
+  /** Who has written an instruction file */
+  originOf: (content: string) => Origin;
   /** Targets which the config of the tool names, empty when it names none */
   targets: TargetEntry[];
   /** Targets which the config turns off, so nobody but the user can bring them back */
@@ -77,6 +80,15 @@ export function errorPlace(error: unknown): string {
   return typeof line === 'number' && typeof column === 'number'
     ? ` (line ${line}, column ${column})`
     : '';
+}
+
+/** What is left of a text without the given parts, each of them taken out once. */
+export function withoutParts(text: string, parts: readonly string[]): string {
+  const plain = (value: string): string => value.replaceAll('\r\n', '\n').trim();
+  // A short part can be a piece of a longer one
+  const sorted = parts.map(plain).sort((a, b) => b.length - a.length);
+  // A function, because a string can have patterns such as `$&`
+  return sorted.reduce((rest, part) => rest.replace(part, () => ''), plain(text)).trim();
 }
 
 /** Copied names become folders and output paths. */
