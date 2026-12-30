@@ -10,7 +10,14 @@ import {
 } from '@promptscript/core';
 import type { PathReference, RegistriesConfig, Lockfile } from '@promptscript/core';
 import { assertSafeRepoUrl } from './git-url-utils.js';
-import { isWithin, mayReadPath, registryBoundOf } from './repository-files.js';
+import {
+  assertPathIsOpen,
+  isMissingFile,
+  isWithin,
+  mayReadPath,
+  projectRefusal,
+  registryBoundOf,
+} from './repository-files.js';
 import type { Registry } from './registry.js';
 import { expandAlias } from './alias-resolver.js';
 
@@ -111,7 +118,12 @@ export class FileLoader {
    * @throws FileNotFoundError if file doesn't exist
    */
   async load(path: string): Promise<string> {
+    const refusal = this.refusal(path);
+    if (refusal !== undefined) {
+      throw new ResolveError(refusal, undefined, ErrorCode.FILE_NOT_FOUND);
+    }
     if (!this.mayRead(path)) {
+      assertPathIsOpen(path);
       const reason = existsSync(path)
         ? 'is not a file of the registry'
         : 'is a link and its target is missing';
@@ -124,7 +136,7 @@ export class FileLoader {
     try {
       return await readFile(path, 'utf-8');
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+      if (isMissingFile(err)) {
         throw new FileNotFoundError(path);
       }
       throw err;
@@ -139,6 +151,15 @@ export class FileLoader {
    */
   mayRead(path: string): boolean {
     return mayReadPath(path, this.registryPath, this.projectRoot);
+  }
+
+  /**
+   * Why a file of the project may not be read, when it is a link out of its repository.
+   *
+   * @internal
+   */
+  refusal(path: string): string | undefined {
+    return projectRefusal(path, this.registryPath, this.projectRoot);
   }
 
   /**
@@ -169,6 +190,9 @@ export class FileLoader {
         const resolved = resolve(this.registryPath, `@${namespace}`, fileName);
         if (!isWithin(this.registryPath, resolved)) {
           throw new Error(`Path traversal outside the registry is not allowed: ${path}`);
+        }
+        if (!isWithin(resolve(this.registryPath, `@${namespace}`), resolved)) {
+          throw new Error(`Path traversal outside the namespace is not allowed: ${path}`);
         }
         return resolved;
       }

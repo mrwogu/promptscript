@@ -1,10 +1,11 @@
-import { resolve, join, relative } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { existsSync, readFileSync, writeFileSync, readdirSync, realpathSync } from 'node:fs';
 import type { ValidateOptions } from '../types.js';
 import type { CompileResult } from '@promptscript/compiler';
 import { findConfigFile, loadEffectiveConfig } from '../config/loader.js';
 import { createSpinner, ConsoleOutput } from '../output/console.js';
 import { Compiler } from '@promptscript/compiler';
+import { linkLeavesCurrentProject } from '../utils/link-leaves-project.js';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
 import { buildValidatorConfig } from '../utils/validator-config.js';
 import {
@@ -570,6 +571,24 @@ async function resolveForFix(
   return { ast, unread: unread ?? (ast === parsed ? failure : undefined) };
 }
 
+/** Whether a path is a folder or lies below it, going by the text of both. */
+function isBelow(folder: string, path: string): boolean {
+  const way = relative(folder, path);
+  return way !== '..' && !way.startsWith(`..${sep}`) && !isAbsolute(way);
+}
+
+/**
+ * The same file named below the project root, also when the path goes to the project through
+ * a link, as `/tmp` does on macOS. The resolver refuses the imports of a file which it takes
+ * for one outside of the project.
+ */
+function belowRoot(path: string, root: string): string {
+  if (isBelow(root, path)) return path;
+  const project = realPath(root);
+  const real = join(realPath(dirname(path)), basename(path));
+  return isBelow(project, real) ? join(root, relative(project, real)) : path;
+}
+
 /**
  * Auto-fix syntax version issues in .prs files.
  */
@@ -606,6 +625,11 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
   const resolverFor = fileResolvers(resolverOptions, entryFiles(config));
 
   for (const filePath of files) {
+    if (existsSync(filePath) && linkLeavesCurrentProject(resolve(filePath))) {
+      ConsoleOutput.warning(`Skipped: ${filePath} a link leads out of the project`);
+      skippedCount++;
+      continue;
+    }
     const content = readFileSync(filePath, 'utf-8');
     const parseResult = parse(content);
     const declaredVersion = parseResult.ast?.meta?.fields?.['syntax'];
@@ -623,7 +647,7 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
       continue;
     }
 
-    const path = resolve(filePath);
+    const path = belowRoot(resolve(filePath), root);
     const { ast, unread } = await resolveForFix(
       path,
       resolverFor(path),

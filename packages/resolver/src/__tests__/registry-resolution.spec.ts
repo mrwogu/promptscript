@@ -1976,6 +1976,7 @@ describe('Resolver — registry marker handling', () => {
     const result = await resolveRegistryImport(marker, errors, {
       resolving: new Set<string>(),
       preflightRegistryImports: new Map(),
+      registryFileImports: new Map(),
     });
 
     expect(result.ast).toBeNull();

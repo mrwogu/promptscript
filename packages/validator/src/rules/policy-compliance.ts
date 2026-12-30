@@ -36,7 +36,7 @@ export const policyCompliance: ValidationRule = {
     if (parsed.policies.length === 0) return;
 
     const violations = [
-      ...evaluatePolicies(parsed.policies, ctx.ast),
+      ...evaluatePolicies(parsed.policies, ctx.ast, ctx.origins),
       ...evaluatePromptPolicies(
         parsed.policies,
         promptPolicySubjects(ctx.canonicalAst ?? ctx.ast),

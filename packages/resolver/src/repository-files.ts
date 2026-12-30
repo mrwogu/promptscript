@@ -1,11 +1,14 @@
 /**
- * Which files of a registry checkout may be read. Every reader of a checkout
- * uses these rules, so they can not differ.
+ * Which files of a registry checkout may be read, and where a link of the project may lead.
+ * Every reader of a checkout uses these rules, so they can not differ.
  */
 import { portableRealpathSync, ResolveError } from '@promptscript/core';
-import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
+import { readdir, readlink, realpath } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { isGitCacheFile } from './git-cache-manager.js';
+import { redactRepoUrl } from './git-url-utils.js';
 import { CACHE_METADATA_FILE } from './registry-cache.js';
 
 /** A link which leads to a file that may not be read. */
@@ -16,6 +19,12 @@ export class LinkRefusedError extends ResolveError {
   ) {
     super(message);
   }
+}
+
+/** Whether an error of the file system says that there is no such file. */
+export function isMissingFile(error: unknown): boolean {
+  const code = error instanceof Error && 'code' in error ? error.code : undefined;
+  return code === 'ENOENT' || code === 'ENOTDIR';
 }
 
 /** Folders which hold Git data: of a clone, and of a vendored copy. */
@@ -67,11 +76,123 @@ export function isWithin(folder: string, path: string): boolean {
  * Whether a path may be read. Paths of the registry folder follow
  * `isRegistryRead`, also when they are in the project too. Only a project
  * which lies inside the registry folder keeps its own files out of these rules.
+ * Those and all other files of the project may not be links out of its repository.
  */
 export function mayReadPath(path: string, registry: string, projectRoot?: string): boolean {
+  if (projectRefusal(path, registry, projectRoot) !== undefined) return false;
   if (!isWithin(registry, path)) return true;
   if (projectRoot && isWithin(registry, projectRoot) && isWithin(projectRoot, path)) return true;
   return isRegistryRead(path, registry, projectRoot);
+}
+
+/**
+ * The folder which links of project files may not leave: the Git repository which holds
+ * the project, or else the project. A repository in the home folder does not count for a
+ * project below it, since it would open all files of the user.
+ */
+function projectBoundary(project: string): string {
+  const repository = checkoutOf(project, undefined);
+  return repository === undefined || repository === realOf(homedir()) ? project : repository;
+}
+
+/** The first link on the way from a folder to a path below it, or else the path. */
+function linkOf(folder: string, path: string): string {
+  let current = folder;
+  for (const segment of relative(folder, path).split(sep)) {
+    current = join(current, segment);
+    if (lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) return current;
+  }
+  return path;
+}
+
+/**
+ * Whether the rules of a registry folder cover a path, and not the ones of project files.
+ * A folder which the project links to a place out of its repository is a registry only
+ * below its `@namespace` folders.
+ */
+function isOfRegistry(path: string, registry: string, projectRoot: string): boolean {
+  if (!isWithin(registry, path) || isWithin(registry, projectRoot)) return false;
+  if (!isWithin(projectRoot, registry)) return true;
+  const boundary = projectBoundary(realOf(projectRoot));
+  return isWithin(boundary, realOf(registry)) || relative(resolve(registry), path).startsWith('@');
+}
+
+/**
+ * Why a file of the project may not be read, or undefined when it may. Files which the
+ * rules of a registry folder cover, and files outside the project, are not checked.
+ */
+export function projectRefusal(
+  path: string,
+  registry: string | undefined,
+  projectRoot: string | undefined
+): string | undefined {
+  if (projectRoot === undefined) return undefined;
+  const project = realOf(projectRoot);
+  const written = [resolve(projectRoot), project].find((folder) => isWithin(folder, path));
+  if (written === undefined) return undefined;
+  if (registry !== undefined && isOfRegistry(path, registry, projectRoot)) return undefined;
+
+  // The reader reports a missing file, also the one of a link without a target
+  if (!existsSync(path)) return undefined;
+  const target = realOf(path);
+  if (target === join(project, relative(written, path))) return undefined;
+  const boundary = projectBoundary(project);
+  if (target === boundary || isRepositoryTarget(target, boundary)) return undefined;
+  const place = boundary === project ? 'the project' : 'the Git repository of the project';
+  const where = isWithin(boundary, target) ? 'in the Git data of' : 'outside';
+  return (
+    `Link not allowed: ${linkOf(written, resolve(path))} leads to a file in ${dirname(target)}, ` +
+    `${where} ${place}. Copy the file into the project, or put it in a registry folder ` +
+    '(registry.path).'
+  );
+}
+
+/** More links in a row than any system follows. */
+const MAX_LINKS = 40;
+
+/** Where a path leads, also when it does not exist or goes through a link without a target. */
+function targetOf(path: string, links = 0): string {
+  // Throws for links which lead back to themselves
+  if (links === MAX_LINKS) return realpathSync(path);
+  if (existsSync(path) || path === dirname(path)) return realOf(path);
+  const place = join(targetOf(dirname(path), links), basename(path));
+  if (!lstatSync(place, { throwIfNoEntry: false })?.isSymbolicLink()) return place;
+  const link = readlinkSync(place);
+  // Not normalized, since a folder before a `..` can be a link too
+  return targetOf(isAbsolute(link) ? link : `${dirname(place)}${sep}${link}`, links + 1);
+}
+
+/**
+ * Stop before a write which a link of the project takes out of its Git repository, or out of
+ * the project when there is none. A path which is written as outside is left to the caller.
+ *
+ * @param path - The file or folder to write, it does not have to exist
+ * @param projectRoot - Folder of the project
+ * @throws LinkRefusedError which names the link and its target
+ * @internal Used by the CLI before it writes project files.
+ */
+export function assertWriteStaysInProject(path: string, projectRoot: string): void {
+  const project = realOf(projectRoot);
+  const boundary = projectBoundary(project);
+  const mayHold = (target: string): boolean =>
+    target === boundary || isRepositoryTarget(target, boundary);
+  if (mayHold(targetOf(resolve(path)))) return;
+
+  // The link is where the way of the path leaves the project
+  let link = resolve(path);
+  while (!mayHold(targetOf(dirname(link)))) {
+    if (link === dirname(link)) return;
+    link = dirname(link);
+  }
+  if (!lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) return;
+  const target = targetOf(link);
+  const place = boundary === project ? 'the project' : 'the Git repository of the project';
+  const where = isWithin(boundary, target) ? 'in the Git data of' : 'outside';
+  throw new LinkRefusedError(
+    link,
+    `Link not allowed: ${link} leads to ${target}, ${where} ${place}. Nothing was written there. ` +
+      'Replace the link with a file or folder of the project and run the command again.'
+  );
 }
 
 /**
@@ -81,6 +202,15 @@ export function mayReadPath(path: string, registry: string, projectRoot?: string
 function realOf(path: string): string {
   try {
     return portableRealpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
+/** The path with its links followed and its names written as on the disk. */
+function onDiskOf(path: string): string {
+  try {
+    return realpathSync.native(path);
   } catch {
     return resolve(path);
   }
@@ -103,13 +233,15 @@ function checkoutOf(folder: string, projectRoot: string | undefined): string | u
 }
 
 /**
- * Whether a registry folder lies inside the project and is no Git checkout. Its files
+ * Whether a registry folder lies inside the project and is no Git checkout. A link in the
+ * project which leads to a folder outside of it is an outside folder. Its files
  * follow the rules of project files: their relative imports may reach the whole project.
  */
 function isPlainProjectFolder(registry: string, projectRoot: string): boolean {
   return (
     !isWithin(registry, projectRoot) &&
     isWithin(projectRoot, registry) &&
+    (!existsSync(registry) || isWithin(onDiskOf(projectRoot), onDiskOf(registry))) &&
     checkoutOf(registry, projectRoot) === undefined
   );
 }
@@ -150,6 +282,25 @@ function isProjectFile(
   );
 }
 
+/** Refuse a path with the reason of the system when a folder on the way may not be opened. */
+export function assertPathIsOpen(path: string): void {
+  try {
+    lstatSync(path);
+  } catch (error) {
+    const code = error instanceof Error && 'code' in error ? error.code : undefined;
+    if (code === 'EACCES' || code === 'EPERM') throw error;
+  }
+}
+
+/** Whether nothing is at a path, also when a file is in the place of one of its folders. */
+function isMissingPath(path: string): boolean {
+  try {
+    return !lstatSync(path, { throwIfNoEntry: false }) && !existsSync(path);
+  } catch (error) {
+    return isMissingFile(error);
+  }
+}
+
 /**
  * Whether a path of a registry folder may be read. A path which does not exist
  * may, so the reader reports it as missing. A link without a target may not.
@@ -159,14 +310,14 @@ function isProjectFile(
  */
 export function isRegistryRead(path: string, registry: string, projectRoot?: string): boolean {
   if (hasGitSegment(relative(registry, path))) return false;
-  if (!lstatSync(path, { throwIfNoEntry: false }) && !existsSync(path)) return true;
+  if (isMissingPath(path)) return true;
   try {
-    const target = realpathSync(path);
+    const target = portableRealpathSync(path);
     const checkout = checkoutOf(registry, projectRoot);
     if (checkout === undefined) {
-      const roots = [realpathSync(registry)];
+      const roots = [portableRealpathSync(registry)];
       if (projectRoot !== undefined && isPlainProjectFolder(registry, projectRoot)) {
-        roots.push(realpathSync(projectRoot));
+        roots.push(portableRealpathSync(projectRoot));
       }
       const root = roots.find((candidate) => isWithin(candidate, target));
       return root !== undefined && !hasGitSegment(relative(root, target));
@@ -174,9 +325,65 @@ export function isRegistryRead(path: string, registry: string, projectRoot?: str
     if (projectRoot !== undefined && isProjectFile(path, registry, checkout, projectRoot)) {
       return false;
     }
-    const root = realpathSync(checkout);
+    const root = portableRealpathSync(checkout);
     return target === root || isRepositoryTarget(target, root);
   } catch {
     return false;
+  }
+}
+
+/**
+ * Whether a link without a target can lead out of the clone once the target appears.
+ * Only a `..` at the start of its text is followed here: the folder of the link is a real
+ * one, while a `..` after a name starts where a link of that name leads. The names after
+ * the start can be links, which are checked as links of the clone.
+ */
+function canLeadOutside(folder: string, link: string, root: string): boolean {
+  if (isAbsolute(link)) return true;
+  const parts = link.split(/[\\/]/).filter((part) => part !== '' && part !== '.');
+  let start = folder;
+  let up = 0;
+  for (; parts[up] === '..'; up++) {
+    if (start === root) return true;
+    start = dirname(start);
+  }
+  const rest = parts.slice(up);
+  return rest.includes('..') || !isRepositoryTarget(join(start, ...rest), root);
+}
+
+/** Whether a link of a checkout leads only to files which may be read. */
+async function staysInside(folder: string, name: string, root: string): Promise<boolean> {
+  const path = join(folder, name);
+  const target = await realpath(path).catch(() => undefined);
+  // The target can appear after this check, for example the clone of another registry
+  if (target === undefined) return !canLeadOutside(folder, await readlink(path), root);
+  return target === root || isRepositoryTarget(target, root);
+}
+
+/**
+ * Refuse a checkout which holds a link to a file that may not be read. For readers
+ * which take the whole checkout as a plain folder, so no read of theirs is checked.
+ */
+export async function assertLinksStayInRepository(
+  repository: string,
+  registry?: string
+): Promise<void> {
+  const root = await realpath(repository);
+  const folders = [root];
+  const of = registry === undefined ? '' : ` Registry: ${redactRepoUrl(registry)}`;
+  for (let folder = folders.pop(); folder !== undefined; folder = folders.pop()) {
+    for (const entry of await readdir(folder, { withFileTypes: true })) {
+      const path = join(folder, entry.name);
+      if (entry.isDirectory()) {
+        // Only the Git data of the clone: other folders with such a name are in the commit
+        if (folder !== root || entry.name !== '.git') folders.push(path);
+      } else if (entry.isSymbolicLink() && !(await staysInside(folder, entry.name, root))) {
+        const file = relative(root, path);
+        throw new LinkRefusedError(
+          file,
+          `Path traversal detected: ${file} links outside the repository.${of}`
+        );
+      }
+    }
   }
 }

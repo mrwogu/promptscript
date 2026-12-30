@@ -24,6 +24,7 @@ import {
   isInsideCachePath,
   loadVendorManifest,
   repositoryKey,
+  assertRepositoryAddress,
   resolveVendoredRepository,
   VENDOR_GIT_DIR,
   VENDOR_MANIFEST_FILE,
@@ -34,6 +35,7 @@ import {
   lockRepositoryUrl,
 } from '@promptscript/resolver';
 import { LOCKFILE_PATH } from './lock.js';
+import { vendoredName } from './lock-vendor.js';
 import { openLockfile } from '../utils/lock-credentials.js';
 
 /** Local vendor directory where dependencies are copied. */
@@ -200,11 +202,11 @@ export async function vendorCheckCommand(_options: VendorCheckOptions): Promise<
       throw new Error(`Vendor manifest is missing: ${VENDOR_MANIFEST_FILE}`);
     }
     const issues: Array<{ repoUrl: string; issue: string }> = [];
-    const expectedKeys = new Set(deps.map(([repoUrl]) => lockRepositoryUrl(repoUrl)));
+    const expectedKeys = new Set(deps.map(([repoUrl]) => vendoredName(repoUrl)));
     const entries = readVendorEntries(manifest);
 
     for (const [repoUrl, dep] of deps) {
-      const manifestEntry = entries.get(lockRepositoryUrl(repoUrl));
+      const manifestEntry = entries.get(vendoredName(repoUrl));
       if (!manifestEntry) {
         issues.push({ repoUrl, issue: 'missing from vendor manifest' });
         continue;
@@ -257,9 +259,8 @@ function readVendorEntries(manifest: VendorManifest): Map<string, VendorManifest
   let holdsCredentials = false;
   const entries = new Map(
     Object.entries(manifest.dependencies).map(([key, entry]) => {
-      const name = lockRepositoryUrl(key);
-      holdsCredentials ||= name !== key;
-      return [name, entry] as const;
+      holdsCredentials ||= lockRepositoryUrl(key) !== key;
+      return [vendoredName(key), entry] as const;
     })
   );
   if (holdsCredentials) {
@@ -316,6 +317,8 @@ function validateDependencyPaths(dependencies: Array<[string, LockfileDependency
 }
 
 function toCloneUrl(repoUrl: string): string {
+  // Checked as written: a scheme added to the value would hide what it starts with
+  assertRepositoryAddress(repoUrl);
   return /^[a-z][a-z\d+.-]*:\/\//i.test(repoUrl) || repoUrl.startsWith('git@')
     ? repoUrl
     : `https://${repoUrl}`;

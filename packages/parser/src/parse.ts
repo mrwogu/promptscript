@@ -274,6 +274,7 @@ function parseSource(source: string, options: ParseOptions, lexer: Lexer): Canon
   let cst;
   try {
     requestParser.input = lexResult.tokens;
+    requestParser.source = source;
     cst = requestParser.program();
 
     // Errors must be drained before release because releasing resets the instance
@@ -285,7 +286,8 @@ function parseSource(source: string, options: ParseOptions, lexer: Lexer): Canon
     for (const { message, line, column } of describeParseErrors(
       requestParser.errors,
       lexResult.tokens,
-      parseAgain
+      parseAgain,
+      source
     )) {
       errors.push(new ParseError(message, { file: filename, line, column }));
     }

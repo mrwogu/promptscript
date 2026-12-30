@@ -7,7 +7,12 @@ import { promisify } from 'node:util';
 import { getGitCommand } from './git-executable.js';
 import { absolutePathEnvironment } from './git-environment.js';
 import { isInsideCachePath } from './reference-hasher.js';
-import { assertSafeRepoUrl, redactRepoUrl, shownRefusedUrl } from './git-url-utils.js';
+import {
+  assertSafeRepoUrl,
+  redactRepoUrl,
+  repositoryAddress,
+  shownRefusedUrl,
+} from './git-url-utils.js';
 import { lockRepositoryUrl } from './lock-credentials.js';
 import { isRepositoryTarget } from './repository-files.js';
 
@@ -853,9 +858,10 @@ export async function resolveVendoredRepository(
     return null;
   }
   // The manifest key has no credentials, an old one can still have them.
-  const repository = lockRepositoryUrl(repoUrl);
+  // The scheme is added last: without it a key is read as the address it was cut to
+  const repository = repositoryAddress(lockRepositoryUrl(repoUrl));
   const entry = Object.entries(manifest.dependencies).find(
-    ([key]) => lockRepositoryUrl(key) === repository
+    ([key]) => repositoryAddress(lockRepositoryUrl(key)) === repository
   )?.[1];
   if (!entry) {
     throw new Error(`Vendored dependency is missing from the manifest: ${redactRepoUrl(repoUrl)}`);

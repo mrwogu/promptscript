@@ -1,5 +1,6 @@
 import { CstNode, IToken } from 'chevrotain';
 import { parser } from './parser.js';
+import { MAY_HAVE_LOGIN } from './error-messages.js';
 import type {
   ArrayElementNode,
   ArrayValueNode,
@@ -595,8 +596,9 @@ class PromptScriptVisitor extends BaseVisitor {
       name === 'params'
         ? 'Write them on a parameter, such as { name?: string } or { name: string = "x" }.'
         : 'Write only its value.';
+    const field = MAY_HAVE_LOGIN.test(`"${name}`) ? 'A' : `The "${name}"`;
     this.diagnostics.push({
-      message: `The "${name}" field of @meta takes no "?", no "!" and no default. ${hint}`,
+      message: `${field} field of @meta takes no "?", no "!" and no default. ${hint}`,
       loc,
     });
   }

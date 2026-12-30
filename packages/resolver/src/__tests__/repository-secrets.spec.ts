@@ -23,7 +23,14 @@ vi.mock('node:crypto', async (importOriginal) => {
 });
 
 import { GitRegistry, validateRemoteAccess } from '../git-registry.js';
-import { assertSafeRepoUrl, getCacheKey, redactRepoUrl } from '../git-url-utils.js';
+import {
+  assertSafeRepoUrl,
+  getCacheKey,
+  redactRepoUrl,
+  repositoryAddress,
+  secretParts,
+} from '../git-url-utils.js';
+import { lockRepositoryUrl } from '../lock-credentials.js';
 import { RegistryCache } from '../registry-cache.js';
 
 /** Each address, with "pw" and "secret" where a password, a token or a query value stands. */
@@ -79,6 +86,14 @@ const refused = [
   'pw//secret@h.test/g/o/r',
   'http::https://bot:pw//secret@h.test/g/o/r',
   'bot:pw?x//secret@h.test/g/o/r',
+  'git@bot:pwsecret@h.test:o/r',
+  'Git@bot:pwsecret@h.test:o/r',
+  'bot:pwsecret@h.test:o/r',
+  'git@bot:pw/secret@h.test:o/r',
+  'git@bot:pw?secret@h.test:o/r',
+  'git@bot:pw#secret@h.test:o/r',
+  'git@bot:pw@secret@h.test:o/r',
+  ' git@bot:pwsecret@h.test:o/r',
   ' https://bot:pw/secret@h.test/g/o/r',
 ];
 
@@ -124,18 +139,20 @@ describe('an address with a password, a token or a query value', () => {
   it('has a folder and a key of its own', { timeout: 60_000 }, () => {
     const others = accepted.map((url) => url.replace(/secret/, 'other'));
     const urls = [...accepted, ...others];
+    // An address without `https://` is the same repository as with it
+    const repositories = new Set(urls.map(repositoryAddress));
     const plain = new Set(ordinary.map(([url]) => folderOf(url)));
 
     const folders = urls.map(folderOf);
 
-    expect(new Set(folders).size).toBe(urls.length);
-    expect(new Set(urls.map((url) => getCacheKey(url, 'main'))).size).toBe(urls.length);
+    expect(new Set(folders).size).toBe(repositories.size);
+    expect(new Set(urls.map((url) => getCacheKey(url, 'main'))).size).toBe(repositories.size);
     expect(folders.filter((folder) => plain.has(folder))).toEqual([]);
   });
 
   it.each(refused)('is refused before it gets a folder: %s', (url) => {
     for (const use of [folderOf, (value: string) => getCacheKey(value, 'main')]) {
-      expect(() => use(url)).toThrow(/^Invalid Git repository URL: (?!.*(?:pw|secret))/);
+      expect(() => use(url)).toThrow(/^Invalid Git repository URL(?!.*(?:pw|secret))/);
     }
     expect(hashInputs).toEqual([]);
     expect(redactRepoUrl(url)).not.toMatch(/pw|secret/);
@@ -146,6 +163,30 @@ describe('an ordinary address', () => {
   it.each(ordinary)('keeps the folder of %s', (url, folder) => {
     expect(folderOf(url)).toBe(join('/cache', 'checkouts', folder, 'v1.0.0'));
   });
+});
+
+describe('a login before the user of the scp form', () => {
+  // SSH connects to h.test here, with all before the last `@` as the user
+  it.each(['git@pwsecret@h.test:g/o/r', 'bot@pwsecret@h.test:o/r'])(
+    'is in no hash, no folder, no message and no lockfile: %s',
+    (url) => {
+      const names = [folderOf(url), getCacheKey(url, 'main')];
+      const texts = [redactRepoUrl(url), lockRepositoryUrl(url)];
+
+      expect([...hashInputs, ...names, ...texts].join('\n')).not.toMatch(/pw|secret/);
+      expect(folderOf(url)).not.toBe(folderOf(url.replace('secret', 'other')));
+      expect(redactRepoUrl(url)).toMatch(/^(?:git|bot)@h\.test:(?:g\/)?o\/r$/);
+      // Git can repeat a part of the address
+      expect(secretParts(url)).toContainEqual(['pwsecret@', '']);
+    }
+  );
+
+  it.each(['git@h.test:o/r', 'git@h.test:@scope/x', 'git@h.test:o/r@v1'])(
+    'is not seen in %s',
+    (url) => {
+      expect(redactRepoUrl(url)).toBe(url);
+    }
+  );
 });
 
 describe('a part of an address which could move a path', () => {
@@ -160,7 +201,6 @@ describe('a part of an address which could move a path', () => {
     'https://h.test/o//r?sig=a',
     'https://h.test/o/../r?sig=a',
     'https://h.test/o/r?sig=a\nb',
-    'http::https://h.test/o/r',
     'file:///srv/a?/../r',
   ])('is refused in %j', (url) => {
     expect(() => assertSafeRepoUrl(url)).toThrow('path traversal');

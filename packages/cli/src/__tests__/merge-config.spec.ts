@@ -407,6 +407,7 @@ describe('config/merge-config registry credentials', () => {
     'https://git.corp.example@other.example/org/registry.git',
     'https://other.example\\@git.corp.example/org/registry.git',
     'https://a@b@git.corp.example/org/registry.git',
+    'git.corp.example:x@other.example/org/registry.git',
     './local/registry',
   ])('does not give the user token to %s', (url) => {
     const git = merge(url);

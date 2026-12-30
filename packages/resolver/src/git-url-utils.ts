@@ -108,6 +108,25 @@ export function isGitUrl(url: string): boolean {
 }
 
 /**
+ * A repository address with its scheme: `host.tld/path` means `https://host.tld/path`.
+ * Every other form, such as `git@host:path` or `file://`, is returned as written.
+ */
+export function repositoryAddress(url: string): string {
+  const slash = url.indexOf('/');
+  if (slash < 0 || url.includes('://')) return url;
+  // `user@host:path` is the SSH form, whatever "@" its path holds
+  // For any other user than `git`, `:digits/a/b` is taken for a port and a repository path
+  if (/^(?:git@[^@/:[\]]+:|[^@/:]+@[^@/:[\]]+:(?!\d+\/[^/]+\/))/.test(url)) return url;
+  const host = url
+    .slice(0, slash)
+    .slice(url.lastIndexOf('@', slash) + 1)
+    .replace(/:\d+$/, '');
+  // A dot inside the name, and no drive letter or Windows path
+  const isHost = !host.startsWith('.') && !/[:\\]/.test(host) && host.slice(1, -1).includes('.');
+  return isHost ? `https://${url}` : url;
+}
+
+/**
  * Parse a Git URL into its components.
  *
  * @param url - Git URL to parse
@@ -256,12 +275,23 @@ function hasSlashesInUserPart(address: string): boolean {
 }
 
 /**
+ * Whether an address without a scheme has a password, as in `git@bot:pw@host:o/r`. Git and SSH
+ * read the host up to the first `:`, so here it is `bot`, and the rest is sent there as a path.
+ */
+function hasPasswordWithoutScheme(url: string): boolean {
+  const address = repositoryAddress(url.trim());
+  if (address.includes('://') || LOCAL_PATH.test(address)) return false;
+  return /^[^/:]*:.*@[^/@]*:/.test(address);
+}
+
+/**
  * A value which cannot be one URL: a `/`, `?` or `#` in its user part was not encoded, so
  * the start of the user part stands where the host and the port do.
  */
 function hasSplitUserPart(value: string): boolean {
-  const address = value.trim();
-  if (hasSlashesInUserPart(address)) return true;
+  const written = value.trim();
+  if (hasSlashesInUserPart(written) || hasPasswordWithoutScheme(written)) return true;
+  const address = repositoryAddress(written);
   const scheme = CHECKED_SCHEME.exec(address)?.[0];
   if (!scheme) return false;
   const rest = address.slice(scheme.length);
@@ -307,17 +337,41 @@ export function isHiddenUrl(url: string): boolean {
 }
 
 /**
- * Refuse a URL whose user part holds a `/`, `?` or `#`. Git would take a part of it for
- * the host and the port.
+ * Refuse a URL whose user part holds a `/`, `?` or `#`, or a password without a scheme. Git
+ * would take a part of it for the host and the port.
  *
  * @internal
  */
 export function assertWholeUserPart(url: string): void {
+  if (hasPasswordWithoutScheme(url)) {
+    throw new Error(
+      'Invalid Git repository URL (not shown, it may hold credentials): Git cannot use a password ' +
+        'in the form "user@host:path". Use an SSH key, or an https:// URL with `auth.tokenEnvVar`.'
+    );
+  }
   if (hasSplitUserPart(url)) {
     throw new Error(
       `Invalid Git repository URL: ${shownRefusedUrl(url)}. Write "/" in a user part as %2F.`
     );
   }
+}
+
+/** What Git would read as an option, or as `<name>::<address>`, which runs a helper program. */
+const NOT_AN_ADDRESS = /^(?:-|[a-z\d][a-z\d+.-]*::)/i;
+
+/**
+ * Check a repository address before it is given to Git.
+ *
+ * @internal
+ */
+export function assertRepositoryAddress(url: string): void {
+  if (NOT_AN_ADDRESS.test(url)) {
+    throw new Error(
+      `Invalid Git repository URL: ${shownRefusedUrl(url)}. ` +
+        'Write a URL, a path or "host:path", not an option or "<name>::".'
+    );
+  }
+  assertWholeUserPart(url);
 }
 
 /**
@@ -327,7 +381,7 @@ export function assertWholeUserPart(url: string): void {
  * @internal
  */
 export function assertSafeRepoUrl(repoUrl: string): void {
-  assertWholeUserPart(repoUrl);
+  assertRepositoryAddress(repoUrl);
   const address = stripUrlCredentials(repoUrl);
   // A query names no folder. In a local path, `?` is a character like any other.
   const path = LOCAL_PATH.test(address) ? address : address.split('?', 1)[0]!;
@@ -361,9 +415,10 @@ export function assertSafeRepoUrl(repoUrl: string): void {
  * ```
  */
 export function normalizeGitUrl(url: string): string {
-  const parsed = parseGitUrl(url);
+  const address = repositoryAddress(url);
+  const parsed = parseGitUrl(address);
   if (!parsed) {
-    return url;
+    return address;
   }
 
   // Build normalized HTTPS URL
@@ -634,17 +689,23 @@ function redactQuery(url: string): string {
   return url.slice(0, start) + query;
 }
 
+/** SSH takes all before the last `@` of `git@login@host:path` for the user, so it can be a login. */
+const SCP_LOGIN = /^([^/:@]+@)([^/:]+@)(?=[^/:@]*:)/;
+
 /**
  * One repository URL for a message: without its credentials and the values of its query,
  * and shortened when an `@` in its path may end a user part. To store or compare a URL,
  * use {@link stripUrlCredentials}.
  */
 export function redactRepoUrl(url: string): string {
-  return isHiddenUrl(url) ? shownRefusedUrl(url.trim()) : redactQuery(stripUrlCredentials(url));
+  if (isHiddenUrl(url)) return shownRefusedUrl(url.trim());
+  return redactQuery(stripUrlCredentials(url)).replace(SCP_LOGIN, '$1');
 }
 
 /** The user part of a URL with its `@`. It is empty for an SSH login name, which is no secret. */
 function secretUserPart(url: string): string {
+  const login = SCP_LOGIN.exec(url)?.[2];
+  if (login !== undefined) return login;
   const scheme = URL_SCHEME.exec(url)?.[0] ?? '';
   const end = isHiddenUrl(url)
     ? url.lastIndexOf('@') + 1
@@ -693,6 +754,26 @@ export function secretParts(url: string): Array<[part: string, shown: string]> {
 }
 
 /**
+ * A message without the credentials of the URLs it is about, such as Git's own
+ * error text. Each of them is removed exactly, also as Git shows it, without its user
+ * part. Then their secret parts are removed, and the credentials of every other URL.
+ */
+export function redactAbout(message: string, ...urls: string[]): string {
+  const given = urls.filter(Boolean);
+  const forms = given.flatMap((url) =>
+    [url, stripUrlCredentials(url)].map((form): [string, string] => [form, redactRepoUrl(url)])
+  );
+  // A short part can stand in a longer one, so the longest comes first
+  const parts = given.flatMap(secretParts).sort(([left], [right]) => right.length - left.length);
+  return redactUrl(
+    [...forms, ...parts].reduce(
+      (text, [form, shown]) => text.replaceAll(form, () => shown),
+      message
+    )
+  );
+}
+
+/**
  * The name a cache may use for a repository: its URL without the credentials,
  * and a key that keeps what one account fetched apart from every other URL.
  * The key is slow to compute on purpose, because the name is printed and a weak
@@ -703,13 +784,15 @@ export function secretParts(url: string): Array<[part: string, shown: string]> {
  */
 export function cacheIdentity(url: string): { url: string; accountKey?: string } {
   assertWholeUserPart(url);
-  const hasSshUser = /^ssh:\/\/[^/?#:@]*@[^/?#@]*(?:[/?#]|$)/i.test(url) && !isHiddenUrl(url);
-  const clean = hasSshUser ? redactQuery(url) : redactRepoUrl(url);
-  if (clean === url) return { url };
-  let accountKey = accountKeys.get(url);
+  const address = repositoryAddress(url);
+  const hasSshUser =
+    /^ssh:\/\/[^/?#:@]*@[^/?#@]*(?:[/?#]|$)/i.test(address) && !isHiddenUrl(address);
+  const clean = hasSshUser ? redactQuery(address) : redactRepoUrl(address);
+  if (clean === address) return { url: address };
+  let accountKey = accountKeys.get(address);
   if (accountKey === undefined) {
-    accountKey = `auth-${scryptSync(url, 'promptscript-cache', 6).toString('hex')}`;
-    accountKeys.set(url, accountKey);
+    accountKey = `auth-${scryptSync(address, 'promptscript-cache', 6).toString('hex')}`;
+    accountKeys.set(address, accountKey);
   }
   return { url: clean, accountKey };
 }

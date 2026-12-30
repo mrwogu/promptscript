@@ -146,6 +146,21 @@ describe('the files of a cached copy', () => {
     expect(lookups).toEqual(['skills', 'skills']);
   });
 
+  it('should be of the version which a range finds, when no lockfile names one', async () => {
+    const lineOf = (body: string): string => skill('a').replace('BODY-a', body);
+    for (const version of ['v1.0.0', 'v1.2.0', 'v2.0.0']) {
+      writeFileSync(join(served, 'skills/a/SKILL.md'), lineOf(`BODY-${version}`));
+      git(served, 'commit', '-qam', version);
+      git(served, 'tag', version);
+    }
+
+    const { errors, output } = await resolve('skills/a/SKILL.md@^1.0.0');
+
+    expect(errors).toBe('');
+    expect(output).toContain('BODY-v1.2.0');
+    expect(output).not.toContain('BODY-v2.0.0');
+  });
+
   it('should be looked up again after a new clone', async () => {
     await cacheCopy('latest');
     rmSync(join(checkout, 'skills/b/sub/extra.txt'));

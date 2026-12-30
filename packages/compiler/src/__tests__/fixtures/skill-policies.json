@@ -1,0 +1,792 @@
+[
+  {
+    "name": "an @extend which skips a layer",
+    "policy": {
+      "name": "adjacent",
+      "kind": "layer-boundary",
+      "description": "d",
+      "severity": "error",
+      "layers": ["@core", "@team", "@project"],
+      "maxDistance": 1
+    },
+    "files": {
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"c\" }\n}\n",
+      "@project/overlay.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills.code-review { content: \"new\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @project/overlay\n"
+    },
+    "errors": [
+      "[adjacent] Skill 'code-review' property 'content' was overridden by '@project' which is 2 layer(s) away from '@core'"
+    ]
+  },
+  {
+    "name": "an @extend of the next layer",
+    "policy": {
+      "name": "adjacent",
+      "kind": "layer-boundary",
+      "description": "d",
+      "severity": "error",
+      "layers": ["@core", "@team", "@project"],
+      "maxDistance": 1
+    },
+    "files": {
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"c\" }\n}\n",
+      "@team/overlay.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills.code-review { content: \"new\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @team/overlay\n"
+    },
+    "errors": []
+  },
+  {
+    "name": "a property path which skips a layer",
+    "policy": {
+      "name": "adjacent",
+      "kind": "layer-boundary",
+      "description": "d",
+      "severity": "error",
+      "layers": ["@core", "@team", "@project"],
+      "maxDistance": 1
+    },
+    "files": {
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"c\" }\n}\n",
+      "@project/overlay.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills.code-review.description { \"\"\"new\"\"\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @project/overlay\n"
+    },
+    "errors": [
+      "[adjacent] Skill 'code-review' property 'description' was overridden by '@project' which is 2 layer(s) away from '@core'"
+    ]
+  },
+  {
+    "name": "an @extend of the whole block which skips a layer",
+    "policy": {
+      "name": "adjacent",
+      "kind": "layer-boundary",
+      "description": "d",
+      "severity": "error",
+      "layers": ["@core", "@team", "@project"],
+      "maxDistance": 1
+    },
+    "files": {
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"c\" }\n}\n",
+      "@project/overlay.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills { \"code-review\": { content: \"new\" } }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @project/overlay\n"
+    },
+    "errors": [
+      "[adjacent] Skill 'code-review' property 'content' was overridden by '@project' which is 2 layer(s) away from '@core'"
+    ]
+  },
+  {
+    "name": "a hand-written base source",
+    "policy": {
+      "name": "adjacent",
+      "kind": "layer-boundary",
+      "description": "d",
+      "severity": "error",
+      "layers": ["@core", "@team", "@project"],
+      "maxDistance": 1
+    },
+    "files": {
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"c\" __baseSource: \"@project/x.prs\" }\n}\n",
+      "@project/overlay.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills.code-review { content: \"new\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @project/overlay\n"
+    },
+    "errors": [
+      "[adjacent] Skill 'code-review' property 'content' was overridden by '@project' which is 2 layer(s) away from '@core'"
+    ]
+  },
+  {
+    "name": "a protected property",
+    "policy": {
+      "name": "protect",
+      "kind": "property-protection",
+      "description": "d",
+      "severity": "error",
+      "properties": ["content"]
+    },
+    "files": {
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"c\" }\n}\n",
+      "@team/overlay.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills.code-review { content: \"new\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @team/overlay\n"
+    },
+    "errors": [
+      "[protect] Skill 'code-review' has a protected property 'content' that was overridden by"
+    ]
+  },
+  {
+    "name": "a property path to a protected property",
+    "policy": {
+      "name": "protect",
+      "kind": "property-protection",
+      "description": "d",
+      "severity": "error",
+      "properties": ["content"]
+    },
+    "files": {
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"c\" }\n}\n",
+      "@team/overlay.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills.code-review.content { \"\"\"new\"\"\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @team/overlay\n"
+    },
+    "errors": [
+      "[protect] Skill 'code-review' has a protected property 'content' that was overridden by"
+    ]
+  },
+  {
+    "name": "a property which is not protected",
+    "policy": {
+      "name": "protect",
+      "kind": "property-protection",
+      "description": "d",
+      "severity": "error",
+      "properties": ["content"]
+    },
+    "files": {
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"c\" }\n}\n",
+      "@team/overlay.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills.code-review { description: \"new\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @team/overlay\n"
+    },
+    "errors": []
+  },
+  {
+    "name": "a protected property of a skill composed from the layer",
+    "policy": {
+      "name": "protect",
+      "kind": "property-protection",
+      "description": "d",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/*"
+    },
+    "files": {
+      "@core/lint.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  lint: { description: \"d\" content: \"Lint the code.\" }\n}\n",
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"Review.\" }\n  @use @core/lint\n}\n",
+      "@team/overlay.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills.code-review { content: \"new\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @team/overlay\n"
+    },
+    "errors": [
+      "[protect] Skill 'code-review' has a protected property 'content' that was overridden by"
+    ]
+  },
+  {
+    "name": "a protected property of a skill defined in the layer",
+    "policy": {
+      "name": "protect",
+      "kind": "property-protection",
+      "description": "d",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/*"
+    },
+    "files": {
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"c\" }\n}\n",
+      "@team/overlay.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills.code-review { content: \"new\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @team/overlay\n"
+    },
+    "errors": [
+      "[protect] Skill 'code-review' has a protected property 'content' that was overridden by"
+    ]
+  },
+  {
+    "name": "a protected property of a skill of another folder of the registry",
+    "policy": {
+      "name": "protect",
+      "kind": "property-protection",
+      "description": "d",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/sec/*"
+    },
+    "files": {
+      "@core/lint.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  lint: { description: \"d\" content: \"Lint the code.\" }\n}\n",
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"Review.\" }\n  @use @core/lint\n}\n",
+      "@team/overlay.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills.code-review { content: \"new\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @team/overlay\n"
+    },
+    "errors": []
+  },
+  {
+    "name": "a protected property changed by a file of the layer",
+    "policy": {
+      "name": "protect",
+      "kind": "property-protection",
+      "description": "d",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/*"
+    },
+    "files": {
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"c\" }\n}\n",
+      "@core/fix.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills.code-review { content: \"new\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/fix\n"
+    },
+    "errors": []
+  },
+  {
+    "name": "a registry which is not allowed",
+    "policy": {
+      "name": "allow",
+      "kind": "registry-allowlist",
+      "description": "d",
+      "severity": "error",
+      "allowed": ["@core", "@team"]
+    },
+    "files": {
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"c\" }\n}\n",
+      "@project/overlay.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills.code-review { content: \"new\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @project/overlay\n"
+    },
+    "errors": ["[allow] Skill 'code-review' was modified by registry '@project'"]
+  },
+  {
+    "name": "an allowed registry",
+    "policy": {
+      "name": "allow",
+      "kind": "registry-allowlist",
+      "description": "d",
+      "severity": "error",
+      "allowed": ["@core", "@team"]
+    },
+    "files": {
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"c\" }\n}\n",
+      "@team/overlay.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills.code-review { content: \"new\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @team/overlay\n"
+    },
+    "errors": []
+  },
+  {
+    "name": "matrix: an equal definition which extends to the same text, @core/s first, pattern @core/sec/*",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/sec/*"
+    },
+    "files": {
+      "@core/s.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "@core/sec/f.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/s\n@extend skills.a { content: \"c\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/s\n@use @core/sec/f\n@extend skills.a { content: \"P\" }\n"
+    },
+    "errors": []
+  },
+  {
+    "name": "matrix: an equal definition which extends to the same text, @core/s first, pattern @core/s",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/s"
+    },
+    "files": {
+      "@core/s.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "@core/sec/f.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/s\n@extend skills.a { content: \"c\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/s\n@use @core/sec/f\n@extend skills.a { content: \"P\" }\n"
+    },
+    "errors": [
+      "[p] Skill 'a' has a protected property 'content'",
+      "[p] Skill 'a' has a protected property 'content'"
+    ]
+  },
+  {
+    "name": "matrix: an equal definition which extends to the same text, @core/sec/f first, pattern @core/sec/*",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/sec/*"
+    },
+    "files": {
+      "@core/s.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "@core/sec/f.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/s\n@extend skills.a { content: \"c\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/sec/f\n@use @core/s\n@extend skills.a { content: \"P\" }\n"
+    },
+    "errors": []
+  },
+  {
+    "name": "matrix: an equal definition which extends to the same text, @core/sec/f first, pattern @core/s",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/s"
+    },
+    "files": {
+      "@core/s.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "@core/sec/f.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/s\n@extend skills.a { content: \"c\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/sec/f\n@use @core/s\n@extend skills.a { content: \"P\" }\n"
+    },
+    "errors": [
+      "[p] Skill 'a' has a protected property 'content'",
+      "[p] Skill 'a' has a protected property 'content'"
+    ]
+  },
+  {
+    "name": "matrix: an equal definition which inherits and declares, @core/s first, pattern @core/s",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/s"
+    },
+    "files": {
+      "@core/s.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "@core/sec/f.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@inherit @core/s\n@skills {\n  a: { description: \"d\" }\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/s\n@use @core/sec/f\n@extend skills.a { content: \"P\" }\n"
+    },
+    "errors": ["[p] Skill 'a' has a protected property 'content'"]
+  },
+  {
+    "name": "matrix: an equal definition which inherits and declares, @core/s first, pattern @core/none",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/none"
+    },
+    "files": {
+      "@core/s.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "@core/sec/f.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@inherit @core/s\n@skills {\n  a: { description: \"d\" }\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/s\n@use @core/sec/f\n@extend skills.a { content: \"P\" }\n"
+    },
+    "errors": []
+  },
+  {
+    "name": "matrix: an equal definition which inherits and declares, @core/sec/f first, pattern @core/s",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/s"
+    },
+    "files": {
+      "@core/s.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "@core/sec/f.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@inherit @core/s\n@skills {\n  a: { description: \"d\" }\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/sec/f\n@use @core/s\n@extend skills.a { content: \"P\" }\n"
+    },
+    "errors": ["[p] Skill 'a' has a protected property 'content'"]
+  },
+  {
+    "name": "matrix: an equal definition which inherits and declares, @core/sec/f first, pattern @core/none",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/none"
+    },
+    "files": {
+      "@core/s.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "@core/sec/f.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@inherit @core/s\n@skills {\n  a: { description: \"d\" }\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/sec/f\n@use @core/s\n@extend skills.a { content: \"P\" }\n"
+    },
+    "errors": []
+  },
+  {
+    "name": "matrix: a change of the other definition before the join, @core/sec/s first, pattern @core/sec/*",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/sec/*"
+    },
+    "files": {
+      "@core/sec/s.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "@core/x.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"old\" }\n}\n@extend skills.a { content: \"c\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/sec/s\n@use @core/x\n"
+    },
+    "errors": []
+  },
+  {
+    "name": "matrix: a change of the other definition before the join, @core/x first, pattern @core/sec/*",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/sec/*"
+    },
+    "files": {
+      "@core/sec/s.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "@core/x.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"old\" }\n}\n@extend skills.a { content: \"c\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/x\n@use @core/sec/s\n"
+    },
+    "errors": []
+  },
+  {
+    "name": "matrix: an @override of the skill, pattern @core/s",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/s"
+    },
+    "files": {
+      "@core/s.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/s\n@override skills.a {\n  description: \"d\"\n  content: \"P\"\n}\n"
+    },
+    "errors": ["[p] Skill 'a' has a protected property 'content'"]
+  },
+  {
+    "name": "matrix: an @override of the skill, pattern @core/other",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/other"
+    },
+    "files": {
+      "@core/s.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/s\n@override skills.a {\n  description: \"d\"\n  content: \"P\"\n}\n"
+    },
+    "errors": []
+  },
+  {
+    "name": "matrix: an @override of the property, pattern @core/s",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/s"
+    },
+    "files": {
+      "@core/s.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/s\n@override skills.a.content {\n  \"\"\"\n  P\n  \"\"\"\n}\n"
+    },
+    "errors": ["[p] Skill 'a' has a protected property 'content'"]
+  },
+  {
+    "name": "matrix: an @override of the property, pattern @core/other",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/other"
+    },
+    "files": {
+      "@core/s.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/s\n@override skills.a.content {\n  \"\"\"\n  P\n  \"\"\"\n}\n"
+    },
+    "errors": []
+  },
+  {
+    "name": "matrix: a @skills block over an inherited skill, pattern @core/s",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/s"
+    },
+    "files": {
+      "@core/s.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@inherit @core/s\n@skills {\n  a: { description: \"d\" content: \"P\" }\n}\n"
+    },
+    "errors": ["[p] Skill 'a' has a protected property 'content'"]
+  },
+  {
+    "name": "matrix: a @skills block over an inherited skill, pattern @core/other",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/other"
+    },
+    "files": {
+      "@core/s.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@inherit @core/s\n@skills {\n  a: { description: \"d\" content: \"P\" }\n}\n"
+    },
+    "errors": []
+  },
+  {
+    "name": "matrix: a @skills block with an equal value, pattern @core/s",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/s"
+    },
+    "files": {
+      "@core/s.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@inherit @core/s\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n"
+    },
+    "errors": []
+  },
+  {
+    "name": "matrix: a @skills block with an equal value, pattern @core/other",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/other"
+    },
+    "files": {
+      "@core/s.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@inherit @core/s\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n"
+    },
+    "errors": []
+  },
+  {
+    "name": "matrix: an @override with an equal value, pattern @core/s",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/s"
+    },
+    "files": {
+      "@core/s.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/s\n@override skills.a {\n  description: \"d\"\n  content: \"c\"\n}\n"
+    },
+    "errors": []
+  },
+  {
+    "name": "matrix: an @override with an equal value, pattern @core/other",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/other"
+    },
+    "files": {
+      "@core/s.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/s\n@override skills.a {\n  description: \"d\"\n  content: \"c\"\n}\n"
+    },
+    "errors": []
+  },
+  {
+    "name": "matrix: an @extend, pattern @core/s",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/s"
+    },
+    "files": {
+      "@core/s.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/s\n@extend skills.a { content: \"P\" }\n"
+    },
+    "errors": ["[p] Skill 'a' has a protected property 'content'"]
+  },
+  {
+    "name": "matrix: an @extend, pattern @core/other",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/other"
+    },
+    "files": {
+      "@core/s.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/s\n@extend skills.a { content: \"P\" }\n"
+    },
+    "errors": []
+  },
+  {
+    "name": "matrix: an @override which loses a phase, 1 changes, pattern @core/*",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/*"
+    },
+    "files": {
+      "@core/lint.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  lint: { description: \"d\" content: \"Lint.\" }\n}\n",
+      "@team/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"Review.\" }\n  @use @core/lint\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @team/skills\n@override skills.a {\n  description: \"d\"\n  content: \"P\"\n}\n"
+    },
+    "errors": ["[p] Skill 'a' has a protected property 'content'"]
+  },
+  {
+    "name": "matrix: an @override which loses a phase, 1 changes, pattern @other/*",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@other/*"
+    },
+    "files": {
+      "@core/lint.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  lint: { description: \"d\" content: \"Lint.\" }\n}\n",
+      "@team/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"Review.\" }\n  @use @core/lint\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @team/skills\n@override skills.a {\n  description: \"d\"\n  content: \"P\"\n}\n"
+    },
+    "errors": []
+  },
+  {
+    "name": "matrix: an @override which loses a phase, 2 changes, pattern @core/*",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/*"
+    },
+    "files": {
+      "@core/lint.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  lint: { description: \"d\" content: \"Lint.\" }\n}\n",
+      "@team/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"Review.\" }\n  @use @core/lint\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @team/skills\n@extend skills.a { content: \"E\" }\n@override skills.a {\n  description: \"d\"\n  content: \"P\"\n}\n"
+    },
+    "errors": [
+      "[p] Skill 'a' has a protected property 'content'",
+      "[p] Skill 'a' has a protected property 'content'"
+    ]
+  },
+  {
+    "name": "matrix: an @override which loses a phase, 2 changes, pattern @other/*",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@other/*"
+    },
+    "files": {
+      "@core/lint.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  lint: { description: \"d\" content: \"Lint.\" }\n}\n",
+      "@team/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"Review.\" }\n  @use @core/lint\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @team/skills\n@extend skills.a { content: \"E\" }\n@override skills.a {\n  description: \"d\"\n  content: \"P\"\n}\n"
+    },
+    "errors": []
+  },
+  {
+    "name": "matrix: a chain of three definitions, pattern @core/a",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/a"
+    },
+    "files": {
+      "@core/a.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"1\" }\n}\n",
+      "@core/b.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@inherit @core/a\n@skills {\n  a: { description: \"d\" content: \"2\" }\n}\n",
+      "@core/c.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@inherit @core/b\n@skills {\n  a: { description: \"d\" content: \"3\" }\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/c\n@extend skills.a { content: \"P\" }\n"
+    },
+    "errors": [
+      "[p] Skill 'a' has a protected property 'content'",
+      "[p] Skill 'a' has a protected property 'content'",
+      "[p] Skill 'a' has a protected property 'content'"
+    ]
+  },
+  {
+    "name": "matrix: a chain of three definitions, pattern @core/b",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/b"
+    },
+    "files": {
+      "@core/a.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"1\" }\n}\n",
+      "@core/b.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@inherit @core/a\n@skills {\n  a: { description: \"d\" content: \"2\" }\n}\n",
+      "@core/c.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@inherit @core/b\n@skills {\n  a: { description: \"d\" content: \"3\" }\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/c\n@extend skills.a { content: \"P\" }\n"
+    },
+    "errors": [
+      "[p] Skill 'a' has a protected property 'content'",
+      "[p] Skill 'a' has a protected property 'content'"
+    ]
+  },
+  {
+    "name": "matrix: a chain of three definitions, pattern @core/c",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/c"
+    },
+    "files": {
+      "@core/a.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"1\" }\n}\n",
+      "@core/b.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@inherit @core/a\n@skills {\n  a: { description: \"d\" content: \"2\" }\n}\n",
+      "@core/c.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@inherit @core/b\n@skills {\n  a: { description: \"d\" content: \"3\" }\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/c\n@extend skills.a { content: \"P\" }\n"
+    },
+    "errors": ["[p] Skill 'a' has a protected property 'content'"]
+  },
+  {
+    "name": "matrix: a chain of three definitions, pattern @core/d",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/d"
+    },
+    "files": {
+      "@core/a.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"1\" }\n}\n",
+      "@core/b.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@inherit @core/a\n@skills {\n  a: { description: \"d\" content: \"2\" }\n}\n",
+      "@core/c.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@inherit @core/b\n@skills {\n  a: { description: \"d\" content: \"3\" }\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/c\n@extend skills.a { content: \"P\" }\n"
+    },
+    "errors": []
+  },
+  {
+    "name": "matrix: a later @inherit of a parent which passes a skill on, pattern @team/*",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@team/*"
+    },
+    "files": {
+      "@core/s.prs": "@meta { id: \"x\" syntax: \"1.7.0\" }\n@skills {\n  a: { description: \"d\" content: \"theirs\" }\n}\n",
+      "@team/parent.prs": "@meta { id: \"x\" syntax: \"1.7.0\" }\n@use @core/s\n",
+      "@team/child.prs": "@meta { id: \"x\" syntax: \"1.7.0\" }\n@skills {\n  a: { description: \"d\" content: \"mine\" }\n}\n@inherit @team/parent\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"1.7.0\" }\n@use @team/child\n"
+    },
+    "errors": ["[p] Skill 'a' has a protected property 'content'"]
+  },
+  {
+    "name": "matrix: a later @inherit of a parent which passes a skill on, pattern @core/*",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/*"
+    },
+    "files": {
+      "@core/s.prs": "@meta { id: \"x\" syntax: \"1.7.0\" }\n@skills {\n  a: { description: \"d\" content: \"theirs\" }\n}\n",
+      "@team/parent.prs": "@meta { id: \"x\" syntax: \"1.7.0\" }\n@use @core/s\n",
+      "@team/child.prs": "@meta { id: \"x\" syntax: \"1.7.0\" }\n@skills {\n  a: { description: \"d\" content: \"mine\" }\n}\n@inherit @team/parent\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"1.7.0\" }\n@use @team/child\n"
+    },
+    "errors": []
+  },
+  {
+    "name": "matrix: a later @inherit of a parent which passes a skill on, pattern @other/*",
+    "policy": {
+      "name": "p",
+      "kind": "property-protection",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@other/*"
+    },
+    "files": {
+      "@core/s.prs": "@meta { id: \"x\" syntax: \"1.7.0\" }\n@skills {\n  a: { description: \"d\" content: \"theirs\" }\n}\n",
+      "@team/parent.prs": "@meta { id: \"x\" syntax: \"1.7.0\" }\n@use @core/s\n",
+      "@team/child.prs": "@meta { id: \"x\" syntax: \"1.7.0\" }\n@skills {\n  a: { description: \"d\" content: \"mine\" }\n}\n@inherit @team/parent\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"1.7.0\" }\n@use @team/child\n"
+    },
+    "errors": []
+  }
+]

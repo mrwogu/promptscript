@@ -28,6 +28,7 @@ export function acquireParser(): PromptScriptParser {
  */
 export function releaseParser(instance: PromptScriptParser): void {
   instance.input = [];
+  instance.source = '';
   if (available.length >= MAX_POOLED_PARSERS) {
     return;
   }

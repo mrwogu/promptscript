@@ -34,6 +34,37 @@ policies:
     allowed: ['@core', '@team']
 ```
 
+## How Policies Know a Registry File
+
+The resolver records where each file comes from. Policies read this record only. The folders of the
+disk path do not count, so a project in `/srv/@core/app` is not part of `@core`.
+
+| A file                                              | Is known by                                 |
+| --------------------------------------------------- | ------------------------------------------- |
+| in an `@name` folder of the configured registry     | `@name`, and the address of a Git registry  |
+| fetched from a Git repository, or its vendored copy | the address of the repository               |
+| of the project                                      | its path in the project. It is no registry  |
+| anywhere else                                       | nothing: the policy reports what it changes |
+
+`layers`, `allowed` and `targetPattern` take a registry name or an address:
+
+- An address, such as `github.com/company/standards`, is the repository the file was fetched from,
+  under any alias. HTTPS and SSH give the same address. A policy which accepts a file does not take
+  `http://`, `git://` or a local path for it. A protected repository stays protected over any of
+  them.
+- A name, such as `@company`, stands for the address which the config that declares the policy
+  gives it in `registries`, or its `fallbackUrl`. An alias which another config defines or changes
+  does not satisfy it, but does not take the protection away either.
+- Where the declaring config defines no alias of that name, the name means the `@name` folder of the
+  configured registry. When that config sets `registry` and the project uses another one, the name
+  keeps what it protects and accepts nothing. An alias of your own with that name does not stand
+  for it: for a repository which only your alias names, `targetPattern` and `layers` report nothing,
+  and `allowed` does not accept it. So define the alias in the config which declares the policy, or
+  write the address.
+
+A policy of the project's own `promptscript.yaml` uses the aliases of the project. Skills of a
+universal directory outside the project belong to no registry and not to the project.
+
 ## Policy Kinds
 
 Three kinds check skill extensions: `layer-boundary`, `property-protection` and `registry-allowlist`. Seven more check prompts, see [Prompt Policies](#prompt-policies).
@@ -42,35 +73,74 @@ Three kinds check skill extensions: `layer-boundary`, `property-protection` and 
 
 Controls which layers can extend which, based on distance in a defined layer hierarchy.
 
-| Field         | Type       | Required | Description                              |
-| ------------- | ---------- | -------- | ---------------------------------------- |
-| `layers`      | `string[]` | Yes      | Ordered list of layers from base to leaf |
-| `maxDistance` | `number`   | No       | Maximum allowed distance (default: 1)    |
+| Field         | Type       | Required | Description                           |
+| ------------- | ---------- | -------- | ------------------------------------- |
+| `layers`      | `string[]` | Yes      | Registries, ordered from base on      |
+| `maxDistance` | `number`   | No       | Maximum allowed distance (default: 1) |
 
 Example: with `layers: ['@core', '@team', '@project']` and `maxDistance: 1`, a `@project` extension cannot directly modify a `@core` skill - it must go through `@team`.
 
-The distance is measured between the registry of the file that defines the skill and the registry of the file that extends it. Sources outside the `layers` list, like the project's own `.prs` files, are not checked.
+The distance is measured between the registry of the file that defines the skill and the registry of the file that changes it. A change is an `@extend`, an `@override`, or a `@skills` block over an inherited skill. Changes by files outside the `layers` list, like the project's own `.prs` files, are not checked. A change by a file of unknown origin, or by one which may also come from another address than the layer's, is reported.
 
 ### Property Protection
 
 Prevents overriding specific properties on skills.
 
-| Field           | Type       | Required | Description                                           |
-| --------------- | ---------- | -------- | ----------------------------------------------------- |
-| `properties`    | `string[]` | Yes      | Properties that cannot be overridden                  |
-| `targetPattern` | `string`   | No       | Glob pattern to match target skills (e.g., `@core/*`) |
+| Field           | Type       | Required | Description                                   |
+| --------------- | ---------- | -------- | --------------------------------------------- |
+| `properties`    | `string[]` | Yes      | Properties that cannot be overridden          |
+| `targetPattern` | `string`   | No       | Glob for the files whose skills are protected |
 
-When `targetPattern` is specified, the policy only applies to skills that were composed from matching registries.
+A change of a property is an `@extend`, an `@override`, or a `@skills` block over an inherited skill.
+A `SKILL.md` of the project with another body changes the `content`, and so do the phases which
+another file adds to the skill.
+A statement which writes the value the property already has is no change for `@override` and
+`@skills`. For `allowedTools` the order and a tool named twice do not matter. A statement which drops the
+value is a change, such as an `@override` of the whole skill without its `model`. This holds also when only
+the frontmatter of a `SKILL.md` has the value. Three properties are an exception when only the frontmatter
+has them: `trigger`, `requires` and `examples` are reported also with the same value, and not when an
+`@override` drops them.
+
+Not every frontmatter key of a `SKILL.md` is a property. No policy reports a `SKILL.md` which adds or
+changes `hooks` or `owner`, also when `properties` has that name. To protect these keys, the skill needs
+`sealed: true`, see [Sealed Properties](skill-overlays.md#sealed-properties). A list such as
+`sealed: ["content"]` does not protect them.
+
+A change is judged by every file which gives the value, and by the file whose statement replaces
+it. So a registry which only passes a skill on, and whose statement replaces your value with it, is
+checked too. An argument which a `@use` or `@inherit` line of another registry gives to a template
+parameter is a change of each property which holds the placeholder. An argument on a `@use` or
+`@inherit` line of your own project is not a `property-protection` finding, also when the parameter
+fills a protected property: the template asks for the value.
+
+With `targetPattern`, the policy protects a skill when a file that matches the pattern defines it, or
+when a phase of the skill comes from such a file. A change made by a registry file that matches the
+pattern is not reported. A change by a file of the project is.
+
+The pattern is compared with the path of the file, without the extension: from the `@name` folder or
+alias, from the address of the repository, or for a file of the project from the project folder. A
+pattern which starts with `@` matches no file of the project. A skill folder is named without
+`SKILL.md`. Braces are expanded first and a trailing `/` is ignored. A pattern cannot negate with
+`!`, and braces need a list such as `{a,b}`: `{@org}/*` is an error. `@core` and `@core/*` also cover the folders below, so both are the same as `@core/**`:
+
+| Pattern          | Matches                                     | Does not match       |
+| ---------------- | ------------------------------------------- | -------------------- |
+| `@core/*`        | `@core/lint.prs`, `@core/security/lint.prs` | `@team/lint.prs`     |
+| `@core/lint`     | `@core/lint.prs`, `@core/lint/SKILL.md`     | `@core/sec/lint.prs` |
+| `@core/*/review` | `@core/security/review.prs`                 | `@core/review.prs`   |
+
+`{@core/*,@platform/*}` covers both registries.
 
 ### Registry Allowlist
 
 Restricts which registries can provide extensions.
 
-| Field     | Type       | Required | Description               |
-| --------- | ---------- | -------- | ------------------------- |
-| `allowed` | `string[]` | Yes      | Allowed registry prefixes |
+| Field     | Type       | Required | Description                         |
+| --------- | ---------- | -------- | ----------------------------------- |
+| `allowed` | `string[]` | Yes      | Allowed registry names or addresses |
 
-Any extension sourced from a registry not in the `allowed` list produces a violation.
+A change by a registry which the `allowed` list does not cover is reported, and so is a change by a
+file of unknown origin. Changes by files of the project are not.
 
 ## Prompt Policies
 
@@ -431,6 +501,10 @@ policies:
 
 The project is validated against both `approved-registries` and `protect-content`. A base policy cannot be removed or redefined from the extending file: a policy with the same `name` as a base policy is a config error, and so is a `policies` value that is not a list, such as `policies: null` (a bare `policies:` key is accepted only when the base has no policies). See [Extending Configuration](../reference/config.md#extending-configuration) for the other merge rules.
 
+The extending file can still turn every policy off: `validation.rules.policy-compliance: off` turns PS030 off, for the base policies too.
+
+`prs validate` and `prs check` evaluate the policies. `prs compile` does not, so run one of the two in CI.
+
 ## Skipping Policies
 
 For development, use `--skip-policies`:
@@ -578,13 +652,13 @@ Re-run and the error is gone - validation succeeds with exit code 0, leaving onl
 
 Prompt kinds read the `@prompts` entries as described in [What a policy sees](#what-a-policy-sees). The skill kinds work as follows.
 
-The policy engine operates on the resolved AST after all `@extend` and `@use` declarations have been applied. It inspects the `__layerTrace` metadata that the resolver attaches to each skill during composition. This trace records which property was modified, by which source file, and with which merge strategy. The resolver also records `__baseSource`, the file that first defined the skill, which `layer-boundary` uses as the base layer.
+The policy engine operates on the resolved AST after all `@extend` and `@use` declarations have been applied. It inspects the `__layerTrace` metadata that the resolver attaches to each skill during composition. This trace records which property was modified, by which source file, and with which merge strategy. The resolver also records the files which define the skill, which `layer-boundary` uses as the base layers.
 
 For each configured policy, the engine:
 
 1. Iterates all skills in the `@skills` block
 2. Reads the `__layerTrace` entries
-3. Extracts the source registry from each trace entry (e.g., `@team` from `@team/overlay.prs`)
+3. Looks up where the file of each trace entry comes from
 4. Evaluates the policy rules against the trace data
 5. Produces violations with the policy's configured severity
 
@@ -604,7 +678,7 @@ policies:
     kind: layer-boundary
     description: 'Enforce layer hierarchy'
     severity: error
-    layers: ['@platform/core', '@teams', '@projects']
+    layers: ['@platform', '@teams', '@projects']
     maxDistance: 1
 
   - name: core-immutability
@@ -618,7 +692,7 @@ policies:
     kind: registry-allowlist
     description: 'Only approved registries can contribute extensions'
     severity: error
-    allowed: ['@platform/core', '@teams']
+    allowed: ['@platform', '@teams']
 ```
 
 This ensures:
