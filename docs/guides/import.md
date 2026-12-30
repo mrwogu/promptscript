@@ -168,7 +168,7 @@ Sections below HIGH confidence include `# REVIEW:` comments in the generated out
 prs import <file> [options]
 
 Options:
-  -f, --format <format>   Force source format (claude, github, cursor, generic)
+  -f, --format <format>   Force source format (claude, github, cursor, rulesync, generic)
   -o, --output <dir>      Output directory (default: .promptscript)
   --dry-run               Preview output without writing files
   --validate              Run roundtrip validation after import

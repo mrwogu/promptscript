@@ -1,0 +1,154 @@
+import { withoutByteOrderMark } from '../byte-order-mark.js';
+import {
+  extractDescription,
+  isEmptyItem,
+  parseGlobs,
+  readFrontmatter,
+  textOf,
+  type Frontmatter,
+} from './github.js';
+import { parseMarkdownSections, trimBlankLines } from './markdown.js';
+import type { MarkdownSection } from './markdown.js';
+import type { FormatParser } from './types.js';
+
+/** Up to the last rules folder. `old.rulesync` is another folder. */
+const RULES_DIR = /^(?:.*\/)?\.rulesync\/rules\//s;
+const EVERY_FILE = new Set(['**', '**/*']);
+const READ_KEYS = ['root', 'localRoot', 'globs', 'targets', 'agentsmd'];
+
+type Fields = Record<string, unknown>;
+
+function fieldsOf(value: unknown): Fields {
+  return typeof value === 'object' && value !== null ? (value as Fields) : {};
+}
+
+/** The folder of a package which the rule is for. `auto` takes it from the globs. */
+function subproject(fields: Fields): string | undefined {
+  const path = textOf(fieldsOf(fields['agentsmd'])['subprojectPath'])?.replaceAll('\\', '/');
+  if (!path || path === 'auto') return undefined;
+  const names = path.split('/').filter((name) => name !== '' && name !== '.');
+  const folder = (path.startsWith('/') ? '/' : '') + names.join('/');
+  return folder || undefined;
+}
+
+function isOutside(folder: string): boolean {
+  return /^(?:\/|[A-Za-z]:)/.test(folder) || folder.split('/').includes('..');
+}
+
+interface Scope {
+  /** The globs which limit a rule, or none when it is for the whole project */
+  globs: string[];
+  warnings: string[];
+}
+
+/** In rulesync only `AGENTS.md` knows the folder, so the globs of a rule go first. */
+function scopeOf(fields: Fields): Scope {
+  const all = parseGlobs(fields['globs']);
+  const globs = all.some((glob) => EVERY_FILE.has(glob)) ? [] : all;
+  const folder = subproject(fields);
+  const key = `agentsmd.subprojectPath "${folder}"`;
+  if (fields['root'] === true || fields['localRoot'] === true) {
+    const lost = [
+      ...(globs.length > 0 ? [`globs ${globs.join(', ')}`] : []),
+      ...(folder ? [key] : []),
+    ];
+    const warnings = lost.map(
+      (text) => `a root rule is for the whole project, without its ${text}`
+    );
+    return { globs: [], warnings };
+  }
+  if (!folder) return { globs, warnings: [] };
+  if (isOutside(folder)) {
+    return { globs, warnings: [`${key} is outside of the project and was not used`] };
+  }
+  if (globs.length > 0) {
+    return {
+      globs,
+      warnings: [`${key} was not used, the rule keeps its globs ${globs.join(', ')}`],
+    };
+  }
+  return {
+    globs: [`${folder}/**`],
+    warnings: [`the rule is now only for ${folder}/** in every target (agentsmd.subprojectPath)`],
+  };
+}
+
+function isForEveryTool(targets: unknown): boolean {
+  return !Array.isArray(targets) || targets.length === 0 || targets.includes('*');
+}
+
+function warningsOf({ data, notes }: Frontmatter, isScoped: boolean): string[] {
+  const warnings = notes.map((note) => `frontmatter: ${note}`);
+  if (!data) return ['frontmatter is not valid YAML, so its keys were not imported'];
+  const targets = data['targets'];
+  if (!isForEveryTool(targets)) {
+    warnings.push(
+      `the rule was only for ${(targets as unknown[]).join(', ')}, now it is for every target`
+    );
+  }
+  const others = Object.keys(fieldsOf(data['agentsmd'])).filter((key) => key !== 'subprojectPath');
+  const dropped = Object.keys(data).filter(
+    (key) =>
+      !READ_KEYS.includes(key) &&
+      !(key === 'description' && (isScoped || data['root'] === true)) &&
+      !isEmptyItem(data[key] ?? null)
+  );
+  for (const key of [...dropped, ...others.map((name) => `agentsmd.${name}`)]) {
+    warnings.push(`frontmatter key "${key}" was not imported`);
+  }
+  return warnings;
+}
+
+/** Rules can be in folders, so the folder is a part of the name. */
+function entryNameOf(filename: string): string {
+  const path = filename.replaceAll('\\', '/');
+  // `--format rulesync` takes files from any place
+  const name = RULES_DIR.test(path)
+    ? path.replace(RULES_DIR, '')
+    : path.slice(path.lastIndexOf('/') + 1);
+  return name.replace(/\.md$/i, '').replaceAll('/', '-');
+}
+
+function guardSection(
+  { data, body }: Frontmatter,
+  applyTo: string[],
+  filename: string,
+  warnings: string[]
+): MarkdownSection {
+  const entryName = entryNameOf(filename);
+  const content = trimBlankLines(body);
+  return {
+    heading: entryName,
+    level: 1,
+    content,
+    rawLines: content.split('\n'),
+    metadata: {
+      type: 'instruction',
+      applyTo,
+      assumedApplyTo: false,
+      description: textOf(data?.['description']) || extractDescription(content, entryName),
+      entryName,
+      warnings,
+    },
+  };
+}
+
+/** Rule files of rulesync: text for the whole project, or a `@guards` entry for its globs. */
+export const rulesyncParser: FormatParser = {
+  name: 'rulesync',
+
+  canParse(filename: string): boolean {
+    return RULES_DIR.test(filename.replaceAll('\\', '/'));
+  },
+
+  parse(content: string, filename = ''): MarkdownSection[] {
+    const frontmatter = readFrontmatter(withoutByteOrderMark(content));
+    const { globs: applyTo, warnings: scopeWarnings } = scopeOf(frontmatter.data ?? {});
+    const warnings = [...warningsOf(frontmatter, applyTo.length > 0), ...scopeWarnings];
+    if (applyTo.length > 0) return [guardSection(frontmatter, applyTo, filename, warnings)];
+    const sections = parseMarkdownSections(trimBlankLines(frontmatter.body));
+    return sections.map((section, index) =>
+      index === 0 ? { ...section, metadata: { warnings } } : section
+    );
+  },
+};
