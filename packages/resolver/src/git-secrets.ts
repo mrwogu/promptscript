@@ -68,7 +68,11 @@ export function secretForms(addresses: readonly string[], token?: string): strin
   const headers = [...found.map(({ pair }) => pair), token]
     .filter((text): text is string => Boolean(text))
     // Without the padding, which a server may drop
-    .map((text) => Buffer.from(text).toString('base64').replace(/=+$/, ''));
+    .map((text) =>
+      Buffer.from(text)
+        .toString('base64')
+        .replace(/={1,2}$/, '')
+    );
   return [...new Set([...texts, ...headers])]
     .filter((form) => form.length >= MIN_SECRET_LENGTH)
     .sort((left, right) => right.length - left.length);

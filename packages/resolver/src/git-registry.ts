@@ -240,8 +240,11 @@ function remoteAddresses(folder: string): string[] {
   } catch {
     return [];
   }
-  // Git quotes a value with `#` or `;`
-  return Array.from(config.matchAll(/^\s*url\s*=\s*"?([^\s"]+)/gm), ([, url = '']) => url);
+  // Line by line, as a long row of spaces takes quadratic time in one pass over the whole text
+  return config.split(/[\r\n]+/).flatMap((line) => {
+    // Git quotes a value with `#` or `;`
+    return /^\s*url\s*=\s*"?([^\s"]+)/.exec(line)?.slice(1) ?? [];
+  });
 }
 
 /** A clear error for a redirect that Git did not follow, else `undefined`. */
@@ -1207,7 +1210,8 @@ export class GitRegistry implements Registry {
     const noRedirect = noRedirectEntries(asked, withToken);
     const entries: [string, string][] = [...noRedirect];
     if (token) {
-      const header = `Authorization: Basic ${Buffer.from(`${token}:`).toString('base64')}`;
+      const login = Buffer.from(`${token}:`).toString('base64');
+      const header = `Authorization: Basic ${login}`;
       // And the ".git" form, for the retry after a redirect
       const urls = [this.url, dotGitUrl(this.url)].filter((url): url is string => Boolean(url));
       entries.unshift(...urls.map((url): [string, string] => [`http.${url}.extraHeader`, header]));
