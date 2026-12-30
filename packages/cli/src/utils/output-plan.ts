@@ -188,7 +188,7 @@ function mergeOutputWithPlan(
       : file.mode !== undefined
         ? { mode: file.mode }
         : {}),
-    ...(file.modeAdvisory ? { modeAdvisory: true } : {}),
+    modeAdvisory: file.modeAdvisory,
     ...(output?.merge !== undefined
       ? { merge: output.merge }
       : file.merge !== undefined
