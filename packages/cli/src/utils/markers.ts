@@ -20,12 +20,12 @@ export interface OutputComparison {
   isOwned?: () => boolean;
 }
 
+/** The text with LF instead of CRLF line endings. */
+export const withLf = (text: string): string => text.replaceAll('\r\n', '\n');
+
 /** Whether two text files are equal when CRLF line endings count as LF. */
 export function differsInLineEndingsOnly(existing: string, planned: string): boolean {
-  return (
-    !existing.includes('\0') &&
-    existing.replaceAll('\r\n', '\n') === planned.replaceAll('\r\n', '\n')
-  );
+  return !existing.includes('\0') && withLf(existing) === withLf(planned);
 }
 
 /**
