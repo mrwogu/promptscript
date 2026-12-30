@@ -11,8 +11,42 @@ import {
 } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 
+/** On Windows a rename fails while another process has one of the two files open. */
+const RENAME_DELAYS_MS = [50, 100, 200, 300, 400];
+
 function temporaryPathFor(filePath: string): string {
   return `${filePath}.${process.pid}-${randomUUID()}.tmp`;
+}
+
+function isInUse(error: unknown): boolean {
+  if (process.platform !== 'win32') return false;
+  return ['EPERM', 'EACCES', 'EBUSY'].includes((error as NodeJS.ErrnoException).code ?? '');
+}
+
+function sleepSync(milliseconds: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+}
+
+/**
+ * Rename a temporary file over its target, on Windows with a few more tries. The target can
+ * change during a pause, so `mayReplace` is asked before each try.
+ */
+function renameChecked(
+  temporaryPath: string,
+  filePath: string,
+  mayReplace: () => boolean
+): boolean {
+  for (let attempt = 0; ; attempt++) {
+    if (!mayReplace()) return false;
+    try {
+      renameSync(temporaryPath, filePath);
+      return true;
+    } catch (error) {
+      const pause = RENAME_DELAYS_MS[attempt];
+      if (pause === undefined || !isInUse(error)) throw error;
+      sleepSync(pause);
+    }
+  }
 }
 
 /**
@@ -20,23 +54,27 @@ function temporaryPathFor(filePath: string): string {
  * renaming it over the original. The original is never left half-written.
  * A string is written as UTF-8, bytes as they are.
  *
- * @param mayReplace - Asked right before the rename. With false the original stays.
+ * @param mayReplace - Asked right before the rename. With false the original stays. Only with
+ *   this check a rename which Windows refuses is tried again, as the file can change meanwhile.
  * @returns Whether the file was written
  */
 export function writeFileAtomic(
   filePath: string,
   content: string | Uint8Array,
   mode: number,
-  mayReplace: () => boolean = () => true
+  mayReplace?: () => boolean
 ): boolean {
   const temporaryPath = temporaryPathFor(filePath);
   try {
     writeFileSync(temporaryPath, content, { encoding: 'utf-8', mode, flag: 'wx' });
     chmodSync(temporaryPath, mode);
-    const isAllowed = mayReplace();
-    if (isAllowed) renameSync(temporaryPath, filePath);
-    else unlinkSync(temporaryPath);
-    return isAllowed;
+    if (mayReplace === undefined) {
+      renameSync(temporaryPath, filePath);
+      return true;
+    }
+    const isReplaced = renameChecked(temporaryPath, filePath, mayReplace);
+    if (!isReplaced) unlinkSync(temporaryPath);
+    return isReplaced;
   } catch (error) {
     try {
       unlinkSync(temporaryPath);

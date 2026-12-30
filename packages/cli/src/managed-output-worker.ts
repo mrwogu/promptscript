@@ -165,6 +165,41 @@ function restoreExecutableBits(descriptor: number, requestedMode: number): void 
   if (restored !== mode) fchmodSync(descriptor, restored);
 }
 
+/**
+ * On Windows a rename fails while another process has one of the two files open. The same
+ * pauses as in utils/write-file-atomic.ts, which this module cannot import.
+ */
+const RENAME_DELAYS_MS = [50, 100, 200, 300, 400];
+
+function isInUse(error: unknown): boolean {
+  if (process.platform !== 'win32' || !isNodeError(error)) return false;
+  return ['EPERM', 'EACCES', 'EBUSY'].includes(error.code ?? '');
+}
+
+function sleepSync(milliseconds: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+}
+
+/**
+ * Rename the temporary file over its target, on Windows with a few more tries. The target is
+ * checked before each try, because it can change during a pause.
+ *
+ * @returns False when the target is not the expected file any more
+ */
+function swapVerified(temporary: string, name: string, isExpected: () => boolean): boolean {
+  for (let attempt = 0; ; attempt++) {
+    if (!isExpected()) return false;
+    try {
+      renameSync(temporary, name);
+      return true;
+    } catch (error: unknown) {
+      const pause = RENAME_DELAYS_MS[attempt];
+      if (pause === undefined || !isInUse(error)) throw error;
+      sleepSync(pause);
+    }
+  }
+}
+
 /** Guarded rewrite: replace file content only when it still matches expectations. */
 function guardedRewrite(args: ManagedOutputOperationArgs, content: Buffer): string {
   if (!isPinnedDirectory(args)) return WORKER_STATUSES.skipped;
@@ -196,14 +231,18 @@ function guardedRewrite(args: ManagedOutputOperationArgs, content: Buffer): stri
 
     // The file must still be the same regular file with the same content at
     // the moment of the swap, otherwise the race was lost.
-    const latest = lstatSync(args.name);
-    const latestHash = sha256(readFileSync(args.name));
-    if (!isRegularFileIdentity(latest, args.fileDev, args.fileIno) || latestHash !== expectedHash) {
+    const isExpected = (): boolean => {
+      const latest = lstatSync(args.name);
+      const latestHash = sha256(readFileSync(args.name));
+      return (
+        isRegularFileIdentity(latest, args.fileDev, args.fileIno) && latestHash === expectedHash
+      );
+    };
+    if (!swapVerified(temporary, args.name, isExpected)) {
       unlinkSync(temporary);
       temporaryCreated = false;
       return WORKER_STATUSES.skipped;
     }
-    renameSync(temporary, args.name);
     temporaryCreated = false;
     return WORKER_STATUSES.rewritten;
   } finally {

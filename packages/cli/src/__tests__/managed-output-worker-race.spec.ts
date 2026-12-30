@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 import { readdir, mkdtemp, readFile, rm, stat, writeFile, lstat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runManagedOutputWorkerProtocol } from '../managed-output-worker.js';
 
 function sha256(content: string): string {
@@ -147,6 +148,98 @@ describe('managed output worker race paths', () => {
     expect(code).toBe(1);
     expect(await readFile(join(project, 'hooks.json'), 'utf-8')).toBe('old');
     await expectNoTemporaryFiles(project);
+  });
+
+  describe('rename refused on Windows', () => {
+    const platform = process.platform;
+
+    beforeEach(() => {
+      Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+    });
+
+    afterEach(() => {
+      Object.defineProperty(process, 'platform', { value: platform, configurable: true });
+      vi.restoreAllMocks();
+    });
+
+    /** Rewrite hooks.json while the first renames fail with `codes`. */
+    async function rewriteRefused(
+      codes: string[],
+      duringPause: (file: string) => void = () => undefined
+    ): Promise<{ project: string; code: number; pauses: number; status: string }> {
+      const project = await createProject('worker-race-refused-');
+      const path = join(project, 'hooks.json');
+      await writeFile(path, 'old', { mode: 0o644 });
+      const directory = await stat(project);
+      const file = await lstat(path);
+      const actual = await vi.importActual<typeof import('node:fs')>('node:fs');
+      workerFsState.renameSyncImpl = (from, to) => {
+        const code = codes.shift();
+        if (code !== undefined) throw Object.assign(new Error('rename failed'), { code });
+        actual.renameSync(from, to);
+      };
+      const wait = vi.spyOn(Atomics, 'wait').mockImplementation(() => {
+        duringPause(path);
+        return 'timed-out';
+      });
+      const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+      const ids = [directory.dev, directory.ino, file.dev, file.ino].map(String);
+      const code = await runIn(
+        project,
+        ['rewrite', 'hooks.json', ...ids, sha256('old'), ''],
+        'new'
+      );
+      const status = stdout.mock.calls.flat().join('');
+      return { project, code, pauses: wait.mock.calls.length, status };
+    }
+
+    it('tries again and rewrites the file', async () => {
+      const { project, code, pauses, status } = await rewriteRefused(['EPERM', 'EACCES', 'EBUSY']);
+
+      expect([code, pauses, status]).toEqual([0, 3, 'rewritten']);
+      expect(await readFile(join(project, 'hooks.json'), 'utf-8')).toBe('new');
+      await expectNoTemporaryFiles(project);
+    });
+
+    it('fails after the last try and leaves no temporary file', async () => {
+      const codes = Array.from({ length: 10 }, () => 'EPERM');
+
+      const { project, code, pauses } = await rewriteRefused(codes);
+
+      expect([code, pauses]).toEqual([1, 5]);
+      expect(await readFile(join(project, 'hooks.json'), 'utf-8')).toBe('old');
+      await expectNoTemporaryFiles(project);
+    });
+
+    it('does not try again for another error', async () => {
+      const { project, code, pauses } = await rewriteRefused(['ENOSPC']);
+
+      expect([code, pauses]).toEqual([1, 0]);
+      await expectNoTemporaryFiles(project);
+    });
+
+    it('keeps a file which cannot be read after a pause', async () => {
+      const { project, code } = await rewriteRefused(['EPERM'], (path) => {
+        writeFileSync(path, 'edited');
+        workerFsState.lstatSyncImpl = () => {
+          throw Object.assign(new Error('lstat failed'), { code: 'EPERM' });
+        };
+      });
+
+      expect(code).toBe(1);
+      expect(await readFile(join(project, 'hooks.json'), 'utf-8')).toBe('edited');
+      await expectNoTemporaryFiles(project);
+    });
+
+    it('skips a file which changed during a pause', async () => {
+      const { project, code, status } = await rewriteRefused(['EPERM'], (path) =>
+        writeFileSync(path, 'edited')
+      );
+
+      expect([code, status]).toEqual([0, 'skipped']);
+      expect(await readFile(join(project, 'hooks.json'), 'utf-8')).toBe('edited');
+      await expectNoTemporaryFiles(project);
+    });
   });
 
   it('reports failure when the rewrite target cannot be examined', async () => {
