@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.1](https://github.com/mrwogu/promptscript/compare/v2.0.0...v2.0.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **cli:** accept other line endings in compile --check ([#1450](https://github.com/mrwogu/promptscript/issues/1450)) ([8c33190](https://github.com/mrwogu/promptscript/commit/8c331906f2cb91be8f76080e84639f489f7eede0)), refs [#1436](https://github.com/mrwogu/promptscript/issues/1436)
+* **cli:** print the suggestion of an error in prs diff ([#1476](https://github.com/mrwogu/promptscript/issues/1476)) ([579de68](https://github.com/mrwogu/promptscript/commit/579de68b7da0d361132a8386ba41f3c78c001175))
+* **cli:** retry a refused rename on Windows ([#1473](https://github.com/mrwogu/promptscript/issues/1473)) ([9415547](https://github.com/mrwogu/promptscript/commit/9415547f0ee0a4d727d1bd6f8c4e6b0e8b14419c))
+* **resolver:** keep executable bits of discovered skill files ([#1451](https://github.com/mrwogu/promptscript/issues/1451)) ([8f216ff](https://github.com/mrwogu/promptscript/commit/8f216ffe7ac7b03123961e4e4aa1193a38a58ad1)), refs [#1402](https://github.com/mrwogu/promptscript/issues/1402)
+
 ## [2.0.0](https://github.com/mrwogu/promptscript/compare/v1.30.1...v2.0.0) (2026-12-30)
 
 
