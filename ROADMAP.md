@@ -314,7 +314,7 @@ GitHub Copilot, Claude Code, Cursor, Google Antigravity, Factory AI, OpenCode, G
 
 **Goal:** Build a thriving community.
 
-- [x] **Video walkthroughs** — [YouTube introduction](https://youtu.be/7sHMn-DbZig)
+- [x] **Video walkthroughs** — [YouTube introduction](https://youtu.be/aZBhEFVImHQ)
 - [ ] **Interactive tutorials**
 - [ ] **Migration guides** for each tool
 - [ ] **Enterprise case studies**
