@@ -110,7 +110,10 @@ export interface ValidatorConfig {
   rules?: Record<string, Severity | 'off'>;
   /** List of guards that must be present in @guards block */
   requiredGuards?: string[];
-  /** The targets which the project compiles, to check `onlyFor` lists. The compiler sets them. */
+  /**
+   * The targets of the project, to check `onlyFor` lists. A compile of one target needs all of
+   * them too. Without them the compiler takes its own targets.
+   */
   targets?: ValidatorTarget[];
   /** Patterns to block in content (strings are converted to RegExp) */
   blockedPatterns?: (string | RegExp)[];

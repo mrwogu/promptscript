@@ -7,8 +7,9 @@ const loc = { file: 'project.prs', line: 1, column: 1 };
 
 type Blocks = Record<string, Record<string, Value>>;
 
-function messages(blocks: Blocks, config: ValidatorConfig = {}): string[] {
+function messages(blocks: Blocks, config: ValidatorConfig = {}, syntax?: string): string[] {
   const ast: Program = {
+    ...(syntax && { meta: { type: 'MetaBlock', fields: { syntax }, loc } }),
     type: 'Program',
     uses: [],
     extends: [],
@@ -75,6 +76,45 @@ describe('PS051: valid-only-for', () => {
       expect(messages(blocks())).toEqual([]);
     }
   );
+
+  it('knows the skills which an agent has only for one target', () => {
+    const override = (agent: Record<string, Value>, skill: Value): string[] =>
+      messages(
+        { agents: { a: { description: 'A', ...agent } }, skills: { s: { onlyFor: skill } } },
+        { targets }
+      );
+    const warning = (target: string): string =>
+      `PS051 warning: @agents "a": "s" in skills is left out for ${target} by its onlyFor`;
+
+    expect(override({ targets: { claude: { skills: ['s'] } } }, 'cursor')).toEqual([
+      warning('claude'),
+    ]);
+    expect(override({ skills: ['s'], targets: { claude: { skills: [] } } }, 'cursor')).toEqual([]);
+    expect(override({ skills: ['s'], targets: { claude: { model: 'x' } } }, 'cursor')).toEqual([
+      warning('claude'),
+    ]);
+    expect(override({ skills: 's' }, 'claude')).toEqual([warning('cursor')]);
+  });
+
+  it('takes an entry with the name onlyFor as an entry', () => {
+    expect(messages({ shortcuts: { onlyFor: 'Build the project' } }, { targets })).toEqual([]);
+    expect(messages({ skills: { onlyFor: { content: 'x' } } }, { targets })).toEqual([]);
+    for (const value of ['claude', ['cluade'], 'own']) {
+      expect(
+        messages({ shortcuts: { onlyFor: value } }, { targets: [...targets, { name: 'own' }] })
+      ).toEqual(['PS051 error: @shortcuts: onlyFor belongs into an entry, not into the block']);
+    }
+  });
+
+  it('checks nothing with an older syntax version', () => {
+    const blocks: Blocks = {
+      guards: { onlyFor: ['x'], g: { content: 'x', onlyFor: ['cluade'] } },
+    };
+    const config = { targets, requiredGuards: ['g'] };
+
+    expect(messages(blocks, config, '1.7.0')).toEqual([]);
+    expect(messages(blocks, config, '1.8.0')).not.toEqual([]);
+  });
 
   it('warns when includeSkills names a skill which the target does not get', () => {
     const config = { targets: [{ name: 'claude' }, { name: 'cursor', includeSkills: ['s'] }] };

@@ -1,4 +1,4 @@
-import { guardEntries, onlyForTargets } from '@promptscript/core';
+import { guardEntries, hasTargetLists, onlyForTargets } from '@promptscript/core';
 import type { RuleContext, ValidationRule } from '../types.js';
 import { blockEntries, textsOf } from './skill-fields.js';
 
@@ -41,7 +41,7 @@ export const requiredGuards: ValidationRule = {
         });
       }
     }
-    reportLeftOutTargets(ctx, requiredGuardsList);
+    if (hasTargetLists(ctx.ast)) reportLeftOutTargets(ctx, requiredGuardsList);
   },
 };
 

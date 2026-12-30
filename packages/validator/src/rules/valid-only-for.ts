@@ -1,6 +1,8 @@
 import {
   canLimitEntries,
   findClosestMatch,
+  hasTargetLists,
+  isEntryFor,
   isKnownTarget,
   KNOWN_TARGETS,
   limitedEntryFields,
@@ -10,7 +12,7 @@ import {
   type Block,
   type Value,
 } from '@promptscript/core';
-import type { RuleContext, ValidationRule, ValidatorTarget } from '../types.js';
+import type { RuleContext, ValidationRule } from '../types.js';
 import { blockEntries, textsOf } from './skill-fields.js';
 
 /** Where an entry names other entries, by block and field. */
@@ -28,6 +30,17 @@ function overrideNames(entry: Value): string[] {
 
 function quoted(names: readonly string[]): string {
   return names.map((name) => `"${name}"`).join(', ');
+}
+
+/**
+ * Whether a field `onlyFor` of a block is a list for the whole block. An entry can have this name
+ * too, for example a shortcut with a text.
+ */
+function isListOfBlock(ctx: RuleContext, value: Value): boolean {
+  if (Array.isArray(value)) return true;
+  const [name] = onlyForTargets({ [ONLY_FOR_FIELD]: value }) ?? [];
+  if (name === undefined || limitedEntryFields(value)) return false;
+  return isKnownTarget(name) || (ctx.config.targets ?? []).some((target) => target.name === name);
 }
 
 function checkValue(ctx: RuleContext, block: Block, label: string, value: Value): void {
@@ -127,44 +140,43 @@ function checkConfigured(
   }
 }
 
-/** The configured targets which get the first entry and not the second. */
-function targetsWithoutReference(
-  configured: readonly ValidatorTarget[],
-  entry: Value,
-  referenced: Value
-): string[] {
-  const own = onlyForTargets(entry);
-  const other = onlyForTargets(referenced);
-  if (!other) return [];
-  return configured
-    .map(({ name }) => name)
-    .filter((name) => (own?.includes(name) ?? true) && !other.includes(name));
+/** What an entry names in a field for one target. An agent can name others in `targets`. */
+function namedFor(blockName: string, entry: Value, field: string, target: string): string[] {
+  const fields = limitedEntryFields(entry);
+  const override =
+    blockName === 'agents'
+      ? limitedEntryFields(limitedEntryFields(fields?.['targets'])?.[target])
+      : undefined;
+  const value = override && Object.hasOwn(override, field) ? override[field] : fields?.[field];
+  return value === undefined ? [] : textsOf([value].flat());
 }
 
 function checkReferences(ctx: RuleContext): void {
-  const configured = ctx.config.targets ?? [];
+  const configured = (ctx.config.targets ?? []).map(({ name }) => name);
   const blockOf = (name: string): Block | undefined =>
     ctx.ast.blocks.find((block) => block.name === name);
   for (const [blockName, field, referencedBlock] of REFERENCES) {
     const block = blockOf(blockName);
     const referenced = blockEntries(blockOf(referencedBlock));
-    const found = Object.entries(blockEntries(block)).flatMap(([name, entry]) => {
-      const value = limitedEntryFields(entry)?.[field];
-      return textsOf(Array.isArray(value) ? value : [])
-        .filter((reference) => Object.hasOwn(referenced, reference))
-        .map((reference) => ({
-          name,
-          reference,
-          missing: targetsWithoutReference(configured, entry, referenced[reference]!),
-        }));
-    });
-    for (const { name, reference, missing } of found.filter((item) => item.missing.length > 0)) {
-      ctx.report({
-        message: `@${blockName} "${name}": "${reference}" in ${field} is left out for ${missing.join(', ')} by its ${ONLY_FOR_FIELD}`,
-        severity: 'warning',
-        location: block!.loc,
-        suggestion: `Give "${reference}" the same ${ONLY_FOR_FIELD} targets as "${name}".`,
-      });
+    for (const [name, entry] of Object.entries(blockEntries(block))) {
+      const missing = new Map<string, string[]>();
+      for (const target of configured.filter((item) => isEntryFor(entry, item))) {
+        const leftOut = namedFor(blockName, entry, field, target).filter(
+          (reference) =>
+            Object.hasOwn(referenced, reference) && !isEntryFor(referenced[reference], target)
+        );
+        for (const reference of new Set(leftOut)) {
+          missing.set(reference, [...(missing.get(reference) ?? []), target]);
+        }
+      }
+      for (const [reference, targets] of missing) {
+        ctx.report({
+          message: `@${blockName} "${name}": "${reference}" in ${field} is left out for ${targets.join(', ')} by its ${ONLY_FOR_FIELD}`,
+          severity: 'warning',
+          location: block!.loc,
+          suggestion: `Give "${reference}" the same ${ONLY_FOR_FIELD} targets as "${name}".`,
+        });
+      }
     }
   }
 }
@@ -181,9 +193,10 @@ export const validOnlyFor: ValidationRule = {
   description: 'onlyFor must name known targets, and the project must agree with it',
   defaultSeverity: 'error',
   validate: (ctx) => {
+    if (!hasTargetLists(ctx.ast)) return;
     for (const block of ctx.ast.blocks.filter(({ name }) => canLimitEntries(name))) {
       for (const [name, entry] of Object.entries(blockEntries(block))) {
-        if (name === ONLY_FOR_FIELD && !limitedEntryFields(entry)) {
+        if (name === ONLY_FOR_FIELD && isListOfBlock(ctx, entry)) {
           ctx.report({
             message: `@${block.name}: ${ONLY_FOR_FIELD} belongs into an entry, not into the block`,
             location: block.loc,
