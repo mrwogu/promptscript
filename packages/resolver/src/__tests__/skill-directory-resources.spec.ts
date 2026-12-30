@@ -473,4 +473,31 @@ describe('collectSkillResources', () => {
       true
     );
   });
+
+  it('does not warn about a listed reference which the folder limit left out', async () => {
+    const skillDir = await createTempDir('prs-collect-full-');
+    await mkdir(join(skillDir, 'one', 'two'), { recursive: true });
+    for (let index = 0; index < 10; index++) {
+      await writeFile(join(skillDir, `${index}.txt`), 'x'.repeat(996_147));
+    }
+    // The files of a folder come before the ones below it, so this one closes the list
+    await writeFile(join(skillDir, 'one', 'closes.txt'), 'x'.repeat(1_048_576));
+    await writeFile(join(skillDir, 'one', 'two', 'listed.md'), 'listed');
+    const skillMdPath = join(skillDir, 'SKILL.md');
+    const source = '---\nname: full\nreferences: [one/two/listed.md]\n---\nBody';
+    await writeFile(skillMdPath, source);
+    const warnings: string[] = [];
+
+    const collected = await collectSkillResources(skillMdPath, parseSkillMd(source, skillMdPath), {
+      verbose: () => {},
+      debug: () => {},
+      warn: (message) => warnings.push(message),
+    });
+
+    expect(collected.errors).toEqual([]);
+    expect(collected.resources.map(({ relativePath }) => relativePath)).toContain(
+      'one/two/listed.md'
+    );
+    expect(warnings).toEqual([expect.stringMatching(/left out 1 file, .*: one\/closes\.txt$/)]);
+  });
 });

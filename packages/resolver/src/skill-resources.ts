@@ -48,24 +48,14 @@ export async function collectSkillResources(
   logger?: Logger
 ): Promise<CollectedSkillResources> {
   const skillDir = dirname(skillMdPath);
-  const collected: SkillResource[] = [];
+  const listed: SkillResource[] = [];
   const errors: ResolveError[] = [];
-
-  try {
-    collected.push(...(await discoverSkillResources(skillDir, logger, [skillMdPath])));
-  } catch (err) {
-    logger?.verbose(
-      `Failed to discover skill resources in ${skillDir}: ${
-        err instanceof Error ? err.message : String(err)
-      }`
-    );
-  }
 
   const frontmatterLocations = getSkillFrontmatterLocations(parsed);
 
   if (parsed.references && parsed.references.length > 0) {
     try {
-      collected.push(
+      listed.push(
         ...(await resolveSkillReferences(
           parsed.references,
           skillDir,
@@ -81,7 +71,7 @@ export async function collectSkillResources(
 
   if (parsed.scripts && parsed.scripts.length > 0) {
     try {
-      collected.push(
+      listed.push(
         ...(await resolveSkillScripts(
           parsed.scripts,
           skillDir,
@@ -95,9 +85,26 @@ export async function collectSkillResources(
     }
   }
 
+  // Discovery runs last, so that it does not warn about files which the frontmatter ships.
+  let discovered: SkillResource[] = [];
+  try {
+    discovered = await discoverSkillResources(
+      skillDir,
+      logger,
+      [skillMdPath],
+      listed.flatMap(({ origin }) => origin ?? [])
+    );
+  } catch (err) {
+    logger?.verbose(
+      `Failed to discover skill resources in ${skillDir}: ${
+        err instanceof Error ? err.message : String(err)
+      }`
+    );
+  }
+
   // Deduplicate by relative path: explicit frontmatter overrides discovery.
   const byPath = new Map<string, SkillResource>();
-  for (const resource of collected) {
+  for (const resource of [...discovered, ...listed]) {
     byPath.set(resource.relativePath, resource);
   }
 
