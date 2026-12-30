@@ -246,6 +246,18 @@ describe('config/trusted-hosts', () => {
   });
 
   it.each([
+    ['a number', '12345'],
+    ['a boolean', 'true'],
+  ])('should hold back a variable whose name is %s', async (_name, variable) => {
+    vi.stubEnv(variable, 'hidden');
+    const auth = `auth: { type: token, tokenEnvVar: ${variable} }`;
+
+    const loading = loadEffectiveConfig(gitConfig(`${HOST}/o/r.git`, auth));
+
+    await expect(loading).rejects.toThrow(`the value of ${variable} to`);
+  });
+
+  it.each([
     [
       'an alias of YAML',
       [
