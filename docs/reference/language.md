@@ -2031,7 +2031,8 @@ syntax `1.8.0`.
 `@mcpServers` and `@hooks`. It chooses where an entry is written, it is not a secrecy feature.
 
 In a `SKILL.md`, agent or command file the field is `only-for` in the frontmatter. A `.prs` file wins over
-it, and it is not written to an output. A file has no `syntax`, so the version of the project counts.
+it, and it is not written to an output. A file has no `syntax`, so the version of the project counts. The
+playground does not read `only-for` from these files, write `onlyFor` in the `.prs` file there.
 
 **Older syntax.** The `syntax` of the file which you compile decides, also for the files which it inherits or
 imports. With a version before `1.8.0`, `onlyFor` is a field without a meaning. The entry goes to every
