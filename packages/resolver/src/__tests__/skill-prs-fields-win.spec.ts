@@ -508,6 +508,106 @@ describe('fields of a .prs file for a skill with a SKILL.md', () => {
         expect(frontmatter).toMatchObject(both(true, false));
         expect(warnings).toHaveLength(1);
       });
+
+      it.each<[string, string, string, boolean]>([
+        ["user-invocable: 'false'", 'user-invocable', '"false"', false],
+        ['user-invocable: "false"', 'user-invocable', '"false"', false],
+        ['user-invocable: "FALSE"', 'user-invocable', '"FALSE"', false],
+        ["disable-model-invocation: 'true'", 'disable-model-invocation', '"true"', true],
+        ['disable-model-invocation: "true"', 'disable-model-invocation', '"true"', true],
+        ['disable-model-invocation: |\n  true', 'disable-model-invocation', '"true\\n"', true],
+      ])(
+        'should warn and not keep a quoted imported flag: %s',
+        async (imported, key, shown, boolValue) => {
+          await project.add('.promptscript/ext/x/SKILL.md', skillFile(imported));
+          const path = await project.add(
+            '.promptscript/skills/x/SKILL.md',
+            skillFile('version: 1')
+          );
+
+          const { frontmatter, warnings } = await resolve('@use ./ext/x/SKILL.md');
+
+          expect(frontmatter).not.toHaveProperty(key);
+          expect(warnings).toEqual([
+            `Skill 'x': ${key} in the imported skill is a string (${shown}), not a boolean, ` +
+              `so it was not kept. Write ${key}: ${boolValue} in ${path} to keep it.`,
+          ]);
+        }
+      );
+
+      it('should warn when a quoted flag came from a filled parameter', async () => {
+        await project.add(
+          'lib/.promptscript/ext/x/SKILL.md',
+          skillFile(
+            'params:\n  open:\n    type: string\n    default: "false"\nuser-invocable: "{{open}}"'
+          )
+        );
+        await project.add(
+          'lib/.promptscript/base.prs',
+          '@meta { id: "b" syntax: "1.7.0" }\n@use ./ext/x/SKILL.md\n'
+        );
+        const path = await project.add('.promptscript/skills/x/SKILL.md', skillFile('version: 1'));
+
+        const { frontmatter, warnings } = await resolve('@inherit ../lib/.promptscript/base');
+
+        expect(frontmatter).not.toHaveProperty('user-invocable');
+        expect(warnings).toEqual([
+          'Skill \'x\': user-invocable in the imported skill is a string ("false"), not a boolean, ' +
+            `so it was not kept. Write user-invocable: false in ${path} to keep it.`,
+        ]);
+      });
+
+      it('should warn when the local flag is empty and the imported one is quoted', async () => {
+        await project.add('.promptscript/ext/x/SKILL.md', skillFile("user-invocable: 'false'"));
+        const path = await project.add(
+          '.promptscript/skills/x/SKILL.md',
+          skillFile('user-invocable:')
+        );
+
+        const { frontmatter, warnings } = await resolve('@use ./ext/x/SKILL.md');
+
+        expect(frontmatter['user-invocable']).toBeNull();
+        expect(warnings).toEqual([
+          'Skill \'x\': user-invocable in the imported skill is a string ("false"), not a boolean, ' +
+            `so it was not kept. Write user-invocable: false in ${path} to keep it.`,
+        ]);
+      });
+
+      it.each([
+        ['the local file sets a boolean', 'user-invocable: true', ''],
+        ['the local file sets a quoted string', "user-invocable: 'true'", ''],
+        ['a .prs file sets the flag', 'version: 1', '@extend skills.x { userInvocable: true }'],
+      ])('should not warn about a quoted imported flag when %s', async (_name, own, more) => {
+        await project.add('.promptscript/ext/x/SKILL.md', skillFile("user-invocable: 'false'"));
+        await project.add('.promptscript/skills/x/SKILL.md', skillFile(own));
+
+        const { warnings } = await resolve(`@use ./ext/x/SKILL.md\n${more}`);
+
+        expect(warnings).toEqual([]);
+      });
+
+      it('should not warn when an imported quoted flag opens the skill', async () => {
+        await project.add(
+          '.promptscript/ext/x/SKILL.md',
+          skillFile("disable-model-invocation: 'false'\nuser-invocable: 'true'")
+        );
+        await project.add('.promptscript/skills/x/SKILL.md', skillFile('version: 1'));
+
+        const { frontmatter, warnings } = await resolve('@use ./ext/x/SKILL.md');
+
+        expect(frontmatter).toEqual({ name: 'x', description: 'From the file', version: 1 });
+        expect(warnings).toEqual([]);
+      });
+
+      it('should keep a quoted opening flag in the local file over a boolean import', async () => {
+        await project.add('.promptscript/ext/x/SKILL.md', skillFile('user-invocable: false'));
+        await project.add('.promptscript/skills/x/SKILL.md', skillFile("user-invocable: 'true'"));
+
+        const { frontmatter, warnings } = await resolve('@use ./ext/x/SKILL.md');
+
+        expect(frontmatter['user-invocable']).toBe('true');
+        expect(warnings).toEqual([]);
+      });
     });
 
     it('should use the last of several .prs files', async () => {

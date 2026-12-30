@@ -4735,6 +4735,8 @@ async function fillFromSkillFile(
     ...lostNames(dropped, path),
   ];
   reportLostNames(lost, loaded.skill, fillOptions, options);
+  const quoted = [...recordedQuotedFlags(skill), ...quotedClosingFlags(skill, source.parsed, path)];
+  reportQuotedFlags(quoted, loaded.skill, fillOptions, options);
   const files = readResourceValues(loaded.skill['resources']);
   await addSkillResources(loaded.skill, parsed, path, pass);
   loaded.skill = await traceSkillResources(skill, loaded.skill, files, path, pass);
@@ -4914,6 +4916,72 @@ function reportLostNames(
 ): void {
   if (discoverUndeclared === false) recordLostNames(skill, lost);
   else warnLostNames(lost, skill, fillOptions);
+}
+
+const QUOTED_FLAGS_KEY = '__quotedFlags';
+
+/** A closing flag which an imported skill wrote as a string instead of a boolean. */
+interface QuotedFlag {
+  readonly key: string;
+  readonly raw: string;
+  readonly value: boolean;
+  readonly by: string;
+}
+
+function recordedQuotedFlags(skill: Record<string, Value>): readonly QuotedFlag[] {
+  const known = skill[FILE_VALUES_KEY] as Record<string, Value> | undefined;
+  const others = known?.[OTHER_FILES_KEY] as Record<string, unknown> | undefined;
+  return (others?.[QUOTED_FLAGS_KEY] ?? []) as readonly QuotedFlag[];
+}
+
+function recordQuotedFlags(skill: Record<string, Value>, flags: readonly QuotedFlag[]): void {
+  if (flags.length === 0) return;
+  const known = skill[FILE_VALUES_KEY] as Record<string, Value>;
+  const others = known[OTHER_FILES_KEY] as Record<string, Value> | undefined;
+  const entry = { ...others, [QUOTED_FLAGS_KEY]: flags as unknown as Value };
+  skill[FILE_VALUES_KEY] = { ...known, [OTHER_FILES_KEY]: entry };
+}
+
+function quotedClosingFlags(
+  skill: Record<string, Value>,
+  parsed: ParsedSkillMd,
+  by: string
+): QuotedFlag[] {
+  if (recordedFile(skill)?.path === by || parsed.rawFrontmatter === undefined) return [];
+  const replaced = frontmatterValues(skill['__rawFrontmatter']);
+  const written = frontmatterValues(parsed.rawFrontmatter);
+  return Object.entries(KEPT_FLAGS).flatMap(([key, value]) => {
+    const raw = replaced[key];
+    if (
+      typeof raw !== 'string' ||
+      raw.trim().toLowerCase() !== String(value) ||
+      (written[key] ?? '') !== ''
+    ) {
+      return [];
+    }
+    return [{ key, raw, value, by }];
+  });
+}
+
+/** Only warn once all `.prs` overrides are known, matching deferred warnings of imported skills. */
+function reportQuotedFlags(
+  flags: readonly QuotedFlag[],
+  skill: Record<string, Value>,
+  { skillName, logger }: SkillFillOptions,
+  { deferWarnings }: NativeSkillOptions
+): void {
+  if (deferWarnings === true) {
+    recordQuotedFlags(skill, flags);
+    return;
+  }
+  for (const { key, raw, value, by } of flags) {
+    if (isOtherValue(key, undefined, skill[skillKeyOf(key)])) continue;
+    logger.warn(
+      `Skill '${skillName}': ${key} in the imported skill is a string ` +
+        `(${JSON.stringify(raw)}), not a boolean, so it was not kept. ` +
+        `Write ${key}: ${value} in ${by} to keep it.`
+    );
+  }
 }
 
 /** A loaded skill whose values have the places which the canonical tree needs. */
