@@ -151,6 +151,19 @@ function hasListData(entry: Value): boolean {
   return Object.keys(limitedEntryFields(entry) ?? {}).some(isTargetListField);
 }
 
+/**
+ * The entry without what the resolver remembers about its list. The list itself stays.
+ *
+ * @internal Used to compare agents.
+ */
+export function withoutListNotes(entry: Value): Value {
+  const fields = limitedEntryFields(entry);
+  const isNote = (name: string): boolean => LIST_FIELDS.has(name) && name !== ONLY_FOR_FIELD;
+  if (!fields || !Object.keys(fields).some(isNote)) return entry;
+  const kept = Object.entries(fields).filter(([name]) => !isNote(name));
+  return withFields(entry, Object.fromEntries(kept));
+}
+
 /** Whether a field of an entry belongs to its `onlyFor` list. */
 export function isTargetListField(name: string): boolean {
   return LIST_FIELDS.has(name) || name === TEXT_FIELD;

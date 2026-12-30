@@ -5972,6 +5972,9 @@ export function withoutEqualSkills(target: Program, source: Program, merged: Pro
 // @internal
 export function withoutInternalSkillKeys<T extends ExtendBlock | OverrideBlock>(statement: T, path: readonly string[], logger?: Pick<Logger, 'warn'>): T | undefined;
 
+// @internal
+export function withoutListNotes(entry: Value): Value;
+
 // @public
 export function withoutRepeated<T extends LocatedMessage>(messages: readonly T[]): T[];
 
