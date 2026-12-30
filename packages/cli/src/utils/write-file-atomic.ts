@@ -4,7 +4,6 @@ import {
   fchmodSync,
   fsyncSync,
   linkSync,
-  lstatSync,
   openSync,
   renameSync,
   unlinkSync,
@@ -28,45 +27,24 @@ function sleepSync(milliseconds: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
 }
 
-/** What is at a path now, a link as itself. Undefined when that cannot be read. */
-function entryState(path: string): string | undefined {
-  try {
-    const entry = lstatSync(path, { bigint: true, throwIfNoEntry: false });
-    if (entry === undefined) return 'missing';
-    return [entry.dev, entry.ino, entry.mode, entry.size, entry.mtimeNs].join(':');
-  } catch {
-    return undefined;
-  }
-}
-
-/** A check that the entry at a path is still the one which is there now. */
-function sameEntryCheck(path: string): () => boolean {
-  const before = entryState(path);
-  return () => before !== undefined && entryState(path) === before;
-}
-
 /**
- * Rename a temporary file over its target, on Windows with a few more tries. The checks of
- * the caller can be out of date after a pause, so `mayReplace` is asked before each try.
- * Without it the target must stay the same during the pauses.
+ * Rename a temporary file over its target, on Windows with a few more tries. The target can
+ * change during a pause, so `mayReplace` is asked before each try.
  */
-function replaceFile(
+function renameChecked(
   temporaryPath: string,
   filePath: string,
-  mayReplace: (() => boolean) | undefined
+  mayReplace: () => boolean
 ): boolean {
-  let isSame: (() => boolean) | undefined;
   for (let attempt = 0; ; attempt++) {
-    if (mayReplace?.() === false) return false;
+    if (!mayReplace()) return false;
     try {
       renameSync(temporaryPath, filePath);
       return true;
     } catch (error) {
       const pause = RENAME_DELAYS_MS[attempt];
       if (pause === undefined || !isInUse(error)) throw error;
-      isSame ??= mayReplace === undefined ? sameEntryCheck(filePath) : () => true;
       sleepSync(pause);
-      if (!isSame()) throw error;
     }
   }
 }
@@ -76,7 +54,8 @@ function replaceFile(
  * renaming it over the original. The original is never left half-written.
  * A string is written as UTF-8, bytes as they are.
  *
- * @param mayReplace - Asked right before each try of the rename. With false the original stays.
+ * @param mayReplace - Asked right before the rename. With false the original stays. Only with
+ *   this check a rename which Windows refuses is tried again, as the file can change meanwhile.
  * @returns Whether the file was written
  */
 export function writeFileAtomic(
@@ -89,7 +68,11 @@ export function writeFileAtomic(
   try {
     writeFileSync(temporaryPath, content, { encoding: 'utf-8', mode, flag: 'wx' });
     chmodSync(temporaryPath, mode);
-    const isReplaced = replaceFile(temporaryPath, filePath, mayReplace);
+    if (mayReplace === undefined) {
+      renameSync(temporaryPath, filePath);
+      return true;
+    }
+    const isReplaced = renameChecked(temporaryPath, filePath, mayReplace);
     if (!isReplaced) unlinkSync(temporaryPath);
     return isReplaced;
   } catch (error) {

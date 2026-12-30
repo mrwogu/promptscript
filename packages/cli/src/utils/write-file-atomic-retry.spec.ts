@@ -1,22 +1,13 @@
-import {
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { writeFileAtomic } from './write-file-atomic.js';
 
-/** The errors of the next renames, how many ran, and whether lstat fails. */
+/** The errors of the next renames, and how many ran. */
 const disk = vi.hoisted(() => ({
   codes: [] as string[],
   renames: 0,
-  isUnreadable: false,
 }));
 
 vi.mock('node:fs', async (importOriginal) => {
@@ -28,10 +19,6 @@ vi.mock('node:fs', async (importOriginal) => {
       const code = disk.codes.shift();
       if (code !== undefined) throw Object.assign(new Error(`${code}: rename`), { code });
       actual.renameSync(from, to);
-    },
-    lstatSync: (...args: Parameters<typeof actual.lstatSync>) => {
-      if (disk.isUnreadable) throw Object.assign(new Error('EPERM: lstat'), { code: 'EPERM' });
-      return actual.lstatSync(...args);
     },
   };
 });
@@ -50,7 +37,7 @@ describe('writeFileAtomic when the rename is refused', () => {
     dir = mkdtempSync(join(tmpdir(), 'prs-atomic-retry-'));
     file = join(dir, 'a.json');
     writeFileSync(file, 'old');
-    Object.assign(disk, { codes: [], renames: 0, isUnreadable: false });
+    Object.assign(disk, { codes: [], renames: 0 });
     pauses = [];
     duringPause = () => undefined;
     vi.spyOn(Atomics, 'wait').mockImplementation((...args: unknown[]) => {
@@ -70,7 +57,7 @@ describe('writeFileAtomic when the rename is refused', () => {
   it.each(['EPERM', 'EACCES', 'EBUSY'])('tries again after %s on Windows', (code) => {
     disk.codes = [code, code];
 
-    expect(writeFileAtomic(file, 'new', 0o644)).toBe(true);
+    expect(writeFileAtomic(file, 'new', 0o644, () => true)).toBe(true);
 
     expect(readFileSync(file, 'utf-8')).toBe('new');
     expect(pauses).toEqual([50, 100]);
@@ -81,7 +68,7 @@ describe('writeFileAtomic when the rename is refused', () => {
     unlinkSync(file);
     disk.codes = ['EPERM'];
 
-    expect(writeFileAtomic(file, 'new', 0o644)).toBe(true);
+    expect(writeFileAtomic(file, 'new', 0o644, () => true)).toBe(true);
 
     expect(readFileSync(file, 'utf-8')).toBe('new');
   });
@@ -89,7 +76,7 @@ describe('writeFileAtomic when the rename is refused', () => {
   it('gives the error of the rename after the last try and leaves no temporary file', () => {
     disk.codes = Array.from({ length: 10 }, () => 'EPERM');
 
-    expect(() => writeFileAtomic(file, 'new', 0o644)).toThrow(
+    expect(() => writeFileAtomic(file, 'new', 0o644, () => true)).toThrow(
       expect.objectContaining({ code: 'EPERM', message: 'EPERM: rename' })
     );
 
@@ -107,7 +94,9 @@ describe('writeFileAtomic when the rename is refused', () => {
     setPlatform(system);
     disk.codes = [code];
 
-    expect(() => writeFileAtomic(file, 'new', 0o644)).toThrow(expect.objectContaining({ code }));
+    expect(() => writeFileAtomic(file, 'new', 0o644, () => true)).toThrow(
+      expect.objectContaining({ code })
+    );
 
     expect(disk.renames).toBe(1);
     expect(pauses).toEqual([]);
@@ -131,38 +120,16 @@ describe('writeFileAtomic when the rename is refused', () => {
     expect(readdirSync(dir)).toEqual(['a.json']);
   });
 
-  it('keeps a file which was saved during a pause', () => {
-    disk.codes = ['EPERM'];
-    duringPause = () => writeFileSync(file, 'saved in an editor');
+  it.each(['EPERM', 'EACCES', 'EBUSY'])('does not try again after %s without a check', (code) => {
+    disk.codes = [code];
 
-    expect(() => writeFileAtomic(file, 'new', 0o644)).toThrow('EPERM: rename');
-
-    expect(readFileSync(file, 'utf-8')).toBe('saved in an editor');
-    expect(readdirSync(dir)).toEqual(['a.json']);
-  });
-
-  it('does not replace a link which came during a pause', () => {
-    disk.codes = ['EPERM'];
-    const other = join(dir, 'other.json');
-    writeFileSync(other, 'old');
-    duringPause = () => {
-      unlinkSync(file);
-      symlinkSync(other, file);
-    };
-
-    expect(() => writeFileAtomic(file, 'new', 0o644)).toThrow('EPERM: rename');
-
-    expect(readFileSync(other, 'utf-8')).toBe('old');
-    expect(readdirSync(dir).sort()).toEqual(['a.json', 'other.json']);
-  });
-
-  it('gives up when it cannot see whether the file changed', () => {
-    disk.codes = ['EPERM'];
-    disk.isUnreadable = true;
-
-    expect(() => writeFileAtomic(file, 'new', 0o644)).toThrow('EPERM: rename');
+    expect(() => writeFileAtomic(file, 'new', 0o644)).toThrow(
+      expect.objectContaining({ code, message: `${code}: rename` })
+    );
 
     expect(disk.renames).toBe(1);
+    expect(pauses).toEqual([]);
     expect(readFileSync(file, 'utf-8')).toBe('old');
+    expect(readdirSync(dir)).toEqual(['a.json']);
   });
 });

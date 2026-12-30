@@ -213,7 +213,16 @@ export async function readRecords(
   outputs: ReadonlyMap<string, FormatterOutput>,
   scope: ManifestScope
 ): Promise<GeneratedManifest | undefined> {
-  const recorded = await readGeneratedManifest(outputRoot);
+  return recordsOf(await readGeneratedManifest(outputRoot), outputRoot, outputs, scope);
+}
+
+/** Like {@link readRecords}, for a manifest which was read already. */
+export async function recordsOf(
+  recorded: GeneratedManifest | undefined,
+  outputRoot: string,
+  outputs: ReadonlyMap<string, FormatterOutput>,
+  scope: ManifestScope
+): Promise<GeneratedManifest | undefined> {
   if (!recorded) return undefined;
   const missing = await missingConfigs(recorded, outputRoot);
   const claimed = withClaimedEntries(recorded, missing, scope.project);
@@ -389,6 +398,11 @@ export async function readGeneratedManifest(
   } catch {
     return undefined;
   }
+  return parseGeneratedManifest(raw);
+}
+
+/** The manifest in a text, undefined when this release cannot use it. */
+export function parseGeneratedManifest(raw: string): GeneratedManifest | undefined {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!isRecord(parsed) || parsed['version'] !== 1 || !isRecord(parsed['files'])) {

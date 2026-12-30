@@ -1,6 +1,7 @@
 import { dirname, basename, resolve, isAbsolute, relative } from 'node:path';
 import { homedir } from 'node:os';
 import { access, mkdir, readFile, stat } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { constants, readdirSync, readFileSync, existsSync, lstatSync, realpathSync } from 'node:fs';
 import chokidar from 'chokidar';
 import { minimatch } from 'minimatch';
@@ -68,7 +69,9 @@ import {
   type SkillSources,
   findStaleManifestFiles,
   GENERATED_MANIFEST_FILE,
+  parseGeneratedManifest,
   readRecords,
+  recordsOf,
   cleanupRecords,
   renderGeneratedManifest,
   type GeneratedManifest,
@@ -483,6 +486,14 @@ function isSameJson(existing: string, content: string): boolean {
   }
 }
 
+function unreadableManifestError(path: string): PSError {
+  return new PSError(
+    `${path} cannot be read. Check its permissions and that it is a file, or its records ` +
+      'would be lost.',
+    ErrorCode.INVALID_PATH
+  );
+}
+
 /** Stop before a manifest which this release cannot read is written over. */
 async function assertUsableManifest(outputRoot: string, force?: boolean): Promise<void> {
   const problem = await findManifestProblem(outputRoot);
@@ -494,11 +505,7 @@ async function assertUsableManifest(outputRoot: string, force?: boolean): Promis
     );
   }
   if (problem === 'unreadable') {
-    throw new PSError(
-      `${path} cannot be read. Check its permissions and that it is a file, or its records ` +
-        'would be lost.',
-      ErrorCode.INVALID_PATH
-    );
+    throw unreadableManifestError(path);
   }
   if (problem === 'corrupt' && !force) {
     throw new PSError(
@@ -585,17 +592,39 @@ async function writeManifest(
   await assertWritableManifest(outputRoot);
   // A compile at the same time reads it without the lock, so it must never be half written
   const mode = existing === undefined ? 0o644 : (await stat(manifestPath)).mode & 0o777;
-  const isCurrent = (): boolean => !isLink(manifestPath) && readTextSync(manifestPath) === existing;
+  const isCurrent = (): boolean => !isLink(manifestPath) && hasText(manifestPath, existing);
   if (!writeFileAtomic(manifestPath, content, mode, isCurrent)) return undefined;
   ConsoleOutput.success(manifestPath);
   return [];
 }
 
-function readTextSync(path: string): string | undefined {
+function isMissing(error: unknown): boolean {
+  return ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '');
+}
+
+/** Whether a file still has a text, undefined for no file. False when it cannot be read. */
+function hasText(path: string, text: string | undefined): boolean {
   try {
-    return readFileSync(path, 'utf-8');
-  } catch {
-    return undefined;
+    return readFileSync(path, 'utf-8') === text;
+  } catch (error) {
+    return text === undefined && isMissing(error);
+  }
+}
+
+/** On Windows a file cannot be read for a moment while another process replaces it. */
+const MANIFEST_READ_DELAYS_MS = [50, 100, 200, 300, 400];
+
+/** The text of the manifest, undefined only when there is none. */
+async function readManifestText(path: string): Promise<string | undefined> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await readFile(path, 'utf-8');
+    } catch (error) {
+      if (isMissing(error)) return undefined;
+      const pause = MANIFEST_READ_DELAYS_MS[attempt];
+      if (pause === undefined) throw unreadableManifestError(path);
+      await delay(pause);
+    }
   }
 }
 
@@ -612,10 +641,15 @@ async function saveManifest(
   settled?: ReadonlySet<string>
 ): Promise<string[]> {
   const { outputs, outputRoot } = options;
+  const path = resolve(outputRoot, GENERATED_MANIFEST_FILE);
   let drift: string[] | undefined;
   while (drift === undefined) {
-    const existing = await readFileOrUndefined(resolve(outputRoot, GENERATED_MANIFEST_FILE));
-    const previous = await readRecords(outputRoot, outputs, options.scope);
+    // A dry run and a link are never written, so nothing can be lost there
+    const isKept = options.dryRun || isLink(path);
+    const existing = await (isKept ? readFileOrUndefined(path) : readManifestText(path));
+    // From the same text, as a second read could fail and give no records
+    const recorded = existing === undefined ? undefined : parseGeneratedManifest(existing);
+    const previous = await recordsOf(recorded, outputRoot, outputs, options.scope);
     const facts = { ...options, settled };
     const files = await buildGeneratedManifest(previous, generated, outputRoot, scope, kept, facts);
     drift = await writeManifest(files, previous, existing, options);

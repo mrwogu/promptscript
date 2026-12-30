@@ -218,6 +218,19 @@ describe('managed output worker race paths', () => {
       await expectNoTemporaryFiles(project);
     });
 
+    it('keeps a file which cannot be read after a pause', async () => {
+      const { project, code } = await rewriteRefused(['EPERM'], (path) => {
+        writeFileSync(path, 'edited');
+        workerFsState.lstatSyncImpl = () => {
+          throw Object.assign(new Error('lstat failed'), { code: 'EPERM' });
+        };
+      });
+
+      expect(code).toBe(1);
+      expect(await readFile(join(project, 'hooks.json'), 'utf-8')).toBe('edited');
+      await expectNoTemporaryFiles(project);
+    });
+
     it('skips a file which changed during a pause', async () => {
       const { project, code, status } = await rewriteRefused(['EPERM'], (path) =>
         writeFileSync(path, 'edited')
