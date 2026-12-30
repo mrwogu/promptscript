@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { noopLogger } from '@promptscript/core';
 import { Compiler } from '@promptscript/compiler';
 import { compileCommand } from '../commands/compile.js';
+import { diffCommand } from '../commands/diff.js';
 import { finalizeOutputPlan } from '../utils/output-plan.js';
 
 const MAX_CODEX_BYTES = 32 * 1024;
@@ -41,6 +42,11 @@ includePromptScriptSkill: false
 targets:
 ${options.targetsYaml}
 ${options.outputYaml ? `output:\n${options.outputYaml}\n` : ''}${options.formattingYaml ? `formatting:\n${options.formattingYaml}\n` : ''}`,
+    'utf8'
+  );
+  await writeFile(
+    join(dir, '.prettierrc.json'),
+    JSON.stringify({ embeddedLanguageFormatting: 'auto' }, null, 2) + '\n',
     'utf8'
   );
   await writeFile(
@@ -249,5 +255,58 @@ describe('codex AGENTS.md 32 KiB size warnings and truncation', () => {
     expect(warnings[0]).toContain("The file of 'kode' is used, and it has ");
     const reportedBytes = Number(/it has (\d+) bytes\./.exec(warnings[0] ?? '')?.[1] ?? 0);
     expect(reportedBytes).toBeGreaterThan(40000);
+  });
+
+  it('deduplicates PS4002 warnings when two identical codex entries are configured', async () => {
+    const body = 'E'.repeat(40000);
+    const dir = await createProject({
+      targetsYaml: '  - codex:\n      version: multifile\n  - codex:\n      version: multifile',
+      outputYaml: '  markers: none',
+      formattingYaml: '  postFormat: false',
+      identityBody: body,
+    });
+
+    await compileCommand({ cwd: dir, dryRun: true });
+    expect(process.exitCode).toBeUndefined();
+
+    const warnings = ps4002Lines();
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("The file of 'codex' was cut from");
+  });
+
+  it('reports PS4002 in prs diff --format json when output.header pushes AGENTS.md past 32 KiB', async () => {
+    const body = 'F'.repeat(32580);
+    const header = `Generated header: ${'H'.repeat(140)}`;
+    const dir = await createProject({
+      targetsYaml: '  - codex:\n      version: multifile',
+      outputYaml: `  markers: static\n  header: "${header}"`,
+      formattingYaml: '  postFormat: false',
+      identityBody: body,
+    });
+
+    const originalCwd = process.cwd();
+    let reportJson: string;
+    try {
+      process.chdir(dir);
+      await diffCommand({ format: 'json' });
+      const call = consoleLog.mock.calls.find(
+        (args: unknown[]) => typeof args[0] === 'string' && args[0].trimStart().startsWith('{')
+      );
+      reportJson = String(call?.[0] ?? '');
+    } finally {
+      process.chdir(originalCwd);
+    }
+
+    expect(process.exitCode).toBeUndefined();
+    const report = JSON.parse(reportJson) as {
+      warnings: Array<{ code: string; message: string }>;
+    };
+    const ps4002 = report.warnings.filter((warning) => warning.code === 'PS4002');
+    expect(ps4002).toHaveLength(1);
+    expect(ps4002[0]?.message).toContain(
+      "'codex' reads only the first 32768 bytes of 'AGENTS.md'."
+    );
+    const reportedBytes = Number(/it has (\d+) bytes\./.exec(ps4002[0]?.message ?? '')?.[1] ?? 0);
+    expect(reportedBytes).toBeGreaterThan(MAX_CODEX_BYTES);
   });
 });

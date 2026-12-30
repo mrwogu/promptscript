@@ -38,7 +38,7 @@ import {
   getFactoryHooksFile,
   prepareLegacyFactoryMigration,
 } from '../utils/legacy-factory-hooks.js';
-import { finalizeOutputPlan } from '../utils/output-plan.js';
+import { finalizeOutputPlan, replaceOverlongWarnings } from '../utils/output-plan.js';
 import {
   collectSkillBaseDirs,
   filterOutputsByResources,
@@ -443,6 +443,11 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       additionalOutputPaths: hasFactoryTarget ? ['.factory/hooks.json'] : [],
       postFormat: config.formatting?.postFormat,
     });
+    const compileWarnings = replaceOverlongWarnings(
+      result.warnings,
+      result.outputPlan,
+      finalized.outputPlan
+    );
 
     const outputs = partial
       ? filterOutputsByResources(
@@ -518,7 +523,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         entryPath,
         outputs: outputs,
         warnings: [
-          ...result.warnings,
+          ...compileWarnings,
           ...finalized.warnings.map((message) => ({
             ruleId: 'PRETTIER',
             ruleName: 'prettier-post-format',
