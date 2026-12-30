@@ -87,6 +87,8 @@ function isWithin(root: string, file: string): boolean {
 interface LoadedFormatter {
   formatter: Formatter;
   config?: TargetConfig;
+  /** Makes another formatter like this one. Not set for an instance of the caller. */
+  create?: () => Formatter;
 }
 
 /**
@@ -381,6 +383,7 @@ export class Compiler {
   private readonly entryResolvers = new Map<string, Resolver>();
   private readonly validator: Validator;
   private readonly loadedFormatters: LoadedFormatter[];
+  private readonly projectTargets: ValidatorTarget[];
   private readonly logger: Logger;
   // Validation and formatting share one catalog, so PS041 and the target
   // model mapping agree about every name.
@@ -397,8 +400,9 @@ export class Compiler {
       logger: this.logger,
     });
     this.loadedFormatters = this.loadFormatters(options.formatters);
-    if (this.loadedFormatters.length > 0 && !options.validator?.targets) {
-      this.validator.updateConfig({ targets: validatorTargets(this.loadedFormatters) });
+    this.projectTargets = options.validator?.targets ?? validatorTargets(this.loadedFormatters);
+    if (this.projectTargets.length > 0) {
+      this.validator.updateConfig({ targets: this.projectTargets });
     }
 
     this.logger.debug(`Compiler initialized with ${this.loadedFormatters.length} formatters`);
@@ -890,7 +894,7 @@ export class Compiler {
       return safeProvenance;
     };
 
-    for (const { formatter, config } of this.loadedFormatters) {
+    for (const { formatter, config, create } of this.loadedFormatters) {
       const formatterStart = Date.now();
       this.logger.verbose(`Formatting for ${formatter.name}`);
 
@@ -920,7 +924,7 @@ export class Compiler {
           role: 'primary',
           rank: formatter.sharedFileRank,
         });
-        formattedTargets.push({ formatter, options: formatOptions });
+        formattedTargets.push({ formatter, options: formatOptions, output, create });
       } catch (err) {
         formatErrors.push({
           name: 'FormatterError',
@@ -1002,9 +1006,11 @@ export class Compiler {
       }
 
       formatWarnings.push(
-        ...getOnlyForFileWarnings(canonicalAst, formattedTargets, outputPlan).map(
-          toValidationWarning
-        )
+        ...getOnlyForFileWarnings(
+          canonicalAst,
+          [...formattedTargets, ...this.otherTargets()],
+          outputPlan
+        ).map(toValidationWarning)
       );
 
       for (const file of outputPlan.injected) {
@@ -1461,13 +1467,13 @@ export class Compiler {
     return formatters.map((f) => {
       // String name
       if (typeof f === 'string') {
-        return { formatter: this.loadFormatterByName(f) };
+        return this.loadedFrom(() => this.loadFormatterByName(f));
       }
 
       // Check if it's a constructor (function)
       if (typeof f === 'function') {
         const Ctor = f as FormatterConstructor;
-        return { formatter: new Ctor() };
+        return this.loadedFrom(() => new Ctor());
       }
 
       // Object with name and config (not a Formatter instance)
@@ -1479,7 +1485,7 @@ export class Compiler {
       ) {
         const configObj = f as { name: string; config?: TargetConfig };
         return {
-          formatter: this.loadFormatterByName(configObj.name),
+          ...this.loadedFrom(() => this.loadFormatterByName(configObj.name)),
           config: configObj.config,
         };
       }
@@ -1487,6 +1493,21 @@ export class Compiler {
       // Already a Formatter instance
       return { formatter: f as Formatter };
     });
+  }
+
+  private loadedFrom(create: () => Formatter): LoadedFormatter {
+    return { formatter: create(), create };
+  }
+
+  /** The targets of the project which this compile leaves out. Their tools can read its files. */
+  private otherTargets(): FormattedTarget[] {
+    const loaded = new Set(this.loadedFormatters.map(({ formatter }) => formatter.name));
+    return this.projectTargets
+      .filter(({ name }) => !loaded.has(name) && FormatterRegistry.has(name))
+      .map(({ name, ...config }) => ({
+        ...this.loadedFrom(() => this.loadFormatterByName(name)),
+        options: this.getFormatOptionsForTarget(name, config),
+      }));
   }
 
   /**

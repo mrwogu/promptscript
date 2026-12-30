@@ -167,6 +167,8 @@ export interface CompileResult {
 interface LoadedFormatter {
   formatter: Formatter;
   config?: TargetConfig;
+  /** Makes another formatter like this one. Not set for an instance of the caller. */
+  create?: () => Formatter;
 }
 
 function toValidationWarning(warning: FormatterWarning): ValidationMessage {
@@ -198,6 +200,7 @@ export class BrowserCompiler {
   private readonly resolver: BrowserResolver;
   private readonly validator: Validator;
   private readonly loadedFormatters: LoadedFormatter[];
+  private readonly projectTargets: ValidatorTarget[];
   private readonly logger: Logger;
   private readonly fs: VirtualFileSystem;
   private readonly projectRoot?: string;
@@ -224,7 +227,8 @@ export class BrowserCompiler {
     // Load all formatters by default if none specified
     const formatters = options.formatters ?? FormatterRegistry.listDefault();
     this.loadedFormatters = this.loadFormatters(formatters);
-    this.validator.updateConfig({ targets: validatorTargets(this.loadedFormatters) });
+    this.projectTargets = options.validator?.targets ?? validatorTargets(this.loadedFormatters);
+    this.validator.updateConfig({ targets: this.projectTargets });
     this.assertPromptTargetsWithoutEnv(options.envVars);
 
     this.logger.debug(
@@ -363,7 +367,7 @@ export class BrowserCompiler {
       return safeProvenance;
     };
 
-    for (const { formatter, config } of this.loadedFormatters) {
+    for (const { formatter, config, create } of this.loadedFormatters) {
       const formatterStart = Date.now();
       this.logger.verbose(`Formatting for ${formatter.name}`);
 
@@ -390,7 +394,7 @@ export class BrowserCompiler {
           role: 'primary',
           rank: formatter.sharedFileRank,
         });
-        formattedTargets.push({ formatter, options: formatOptions });
+        formattedTargets.push({ formatter, options: formatOptions, output, create });
       } catch (err) {
         formatErrors.push({
           name: 'FormatterError',
@@ -440,7 +444,11 @@ export class BrowserCompiler {
     }
 
     formatWarnings.push(
-      ...getOnlyForFileWarnings(canonicalAst, formattedTargets, outputPlan).map(toValidationWarning)
+      ...getOnlyForFileWarnings(
+        canonicalAst,
+        [...formattedTargets, ...this.otherTargets()],
+        outputPlan
+      ).map(toValidationWarning)
     );
 
     const outputOwners = outputPlan.owners;
@@ -555,12 +563,12 @@ export class BrowserCompiler {
     return formatters.map((f) => {
       // String name
       if (typeof f === 'string') {
-        return { formatter: this.loadFormatterByName(f) };
+        return this.loadedFrom(() => this.loadFormatterByName(f));
       }
 
       // Check if it's a constructor (function)
       if (typeof f === 'function') {
-        return { formatter: new (f as unknown as FormatterConstructor)() };
+        return this.loadedFrom(() => new (f as unknown as FormatterConstructor)());
       }
 
       // Object with name and config (not a Formatter instance)
@@ -572,7 +580,7 @@ export class BrowserCompiler {
       ) {
         const configObj = f as { name: string; config?: TargetConfig };
         return {
-          formatter: this.loadFormatterByName(configObj.name),
+          ...this.loadedFrom(() => this.loadFormatterByName(configObj.name)),
           config: configObj.config,
         };
       }
@@ -580,6 +588,21 @@ export class BrowserCompiler {
       // Already a Formatter instance
       return { formatter: f as Formatter };
     });
+  }
+
+  private loadedFrom(create: () => Formatter): LoadedFormatter {
+    return { formatter: create(), create };
+  }
+
+  /** The targets of the project which this compile leaves out. Their tools can read its files. */
+  private otherTargets(): FormattedTarget[] {
+    const loaded = new Set(this.loadedFormatters.map(({ formatter }) => formatter.name));
+    return this.projectTargets
+      .filter(({ name }) => !loaded.has(name) && FormatterRegistry.has(name))
+      .map(({ name, ...config }) => ({
+        ...this.loadedFrom(() => this.loadFormatterByName(name)),
+        options: this.getFormatOptionsForTarget(name, config),
+      }));
   }
 
   /**
