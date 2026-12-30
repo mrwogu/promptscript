@@ -159,7 +159,9 @@ async function removeOriginal(
     const left = isChanged(err) ? await readDisk(server, source).catch(() => undefined) : before;
     // The text from before is not the one of the disk any more, so it is not shown as that
     if (left === undefined) {
-      const consequence = `It could not be read again. Its copy is at ${newPath}.`;
+      // A new file of this name must not count as saved with the text from before
+      if (isShown(server, file)) usePlaygroundStore.getState().markSaved(source, null);
+      const consequence = `It could not be read again. The text from before is at ${newPath}.`;
       reportFailure(source, 'remove', err, consequence, server);
       return;
     }
@@ -280,7 +282,7 @@ async function deleteOnServer(
     const disk = await readDisk(server, path).catch(() => undefined);
     // Without a read the disk text is not known, so the one which was saved last stays
     if (disk === undefined) {
-      const left = 'It could not be read again. The file is still there.';
+      const left = 'It could not be read again. It may still be on the disk.';
       deleteFailed(server, file, removed, err, left);
     } else if (disk === null) markGone(server, file, path);
     else deleteFailed(server, file, removed, new UnseenVersion(disk));

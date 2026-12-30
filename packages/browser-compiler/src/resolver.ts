@@ -40,6 +40,9 @@ import {
   ensureAgentProvenance,
   findAgentConflicts,
   applyOverride,
+  recordRedefinedSkills,
+  keepMergedReferenceSources,
+  recordOverrideReferenceSources,
   appendSkillContent,
   blockBodyToContent,
   consumeInlineUses,
@@ -95,6 +98,13 @@ import {
   assertVersionPlace,
   resolveGuardRequires,
   wrapResolveError,
+  SKILL_APPEND_PROPERTIES,
+  SKILL_MERGE_PROPERTIES,
+  skillStrategy,
+  stampSkillBaseSource,
+  traceSkillProperty,
+  withLayerTrace,
+  type SkillLayerEntry,
 } from '@promptscript/core';
 import { VirtualFileSystem } from './virtual-fs.js';
 import { resolveSkillComposition } from './skill-composition.js';
@@ -289,12 +299,6 @@ function isValueRecord(value: unknown): value is Record<string, Value> {
 /** Properties where the extension value replaces the base value. */
 const SKILL_REPLACE_PROPERTIES = new Set<string>(SKILL_REPLACE_PROPERTY_NAMES);
 
-/** Properties where array elements are appended (deduplicated), and examples by name. */
-const SKILL_APPEND_PROPERTIES = new Set(['references', 'examples', 'requires', 'scripts']);
-
-/** Properties where objects are shallow-merged (extension wins per key). */
-const SKILL_MERGE_PROPERTIES = new Set(['params', 'inputs', 'outputs']);
-
 /**
  * Type guard for values that should be treated as a skill object. The parser
  * emits nested object literals inside `@skills` as plain `Record<string, Value>`,
@@ -339,6 +343,18 @@ function withSealsOfOthers(blocks: readonly Block[], absPath: string): Block[] {
     const owner = ownerOf(file);
     return owner !== undefined && owner !== reader;
   });
+}
+
+/** Record on a skill the change of one property. A change of its lists is recorded elsewhere. */
+function tracedContent(
+  before: BlockContent,
+  merged: BlockContent,
+  path: readonly string[],
+  ext: ExtendBlock,
+  { skillContext, isSkillList }: { skillContext: boolean; isSkillList: boolean }
+): BlockContent {
+  if (!skillContext || path.length < 2 || isSkillList) return merged;
+  return traceSkillProperty(before, merged, path, ext);
 }
 
 /**
@@ -520,7 +536,7 @@ export class BrowserResolver {
       };
     }
 
-    let ast = dropInternalSkillKeys(parseData.ast, this.logger);
+    let ast = stampSkillBaseSource(dropInternalSkillKeys(parseData.ast, this.logger), absPath);
     const sequentialOperations = this.usesSequentialOperationsAfterComposition(ast, absPath);
     ast = normalizeBlockAliases(ast, {
       preserveDeclarationOrder: sequentialOperations,
@@ -739,11 +755,19 @@ export class BrowserResolver {
             ...result,
             blocks: localBlockNames.has(block.name)
               ? [...result.blocks, block]
-              : mergeBlockCollections(result.blocks, [block], {
-                  content: INHERITANCE_MERGE_POLICY,
-                  outputOrder: 'base',
-                  localFile: block.loc.file,
-                }),
+              : recordRedefinedSkills(
+                  result.blocks,
+                  keepMergedReferenceSources(
+                    result.blocks,
+                    [block],
+                    mergeBlockCollections(result.blocks, [block], {
+                      content: INHERITANCE_MERGE_POLICY,
+                      outputOrder: 'base',
+                      localFile: block.loc.file,
+                    })
+                  ),
+                  block.loc.file
+                ),
           };
           localBlockNames.add(block.name);
           result = await composer.compose(result, inlineUseSkillNames([block], this.logger));
@@ -813,7 +837,17 @@ export class BrowserResolver {
               importMarkerPrefix: IMPORT_MARKER_PREFIX,
               logger: this.logger,
             });
-            result = { ...replaced, blocks: keepSeals(result.blocks, replaced.blocks) };
+            result = {
+              ...replaced,
+              blocks: keepSeals(
+                result.blocks,
+                recordRedefinedSkills(
+                  result.blocks,
+                  recordOverrideReferenceSources(result.blocks, replaced.blocks, absPath),
+                  absPath
+                )
+              ),
+            };
             if (override.replacement.type === 'BlockReplacement') {
               provenanceEvents.push(
                 ...collectProvenanceEvents(
@@ -978,12 +1012,21 @@ export class BrowserResolver {
         this.logger.debug(`Merging with parent AST`);
         const inherited = this.resolveInheritance(resolvedParent, ast);
         const blocks = parentWins
-          ? mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
-              content: INHERITANCE_MERGE_POLICY,
-              outputOrder: 'base',
-              localFile: ast.loc.file,
-            })
-          : inherited.blocks;
+          ? recordRedefinedSkills(
+              ast.blocks,
+              keepMergedReferenceSources(
+                resolvedParent.blocks,
+                ast.blocks,
+                mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
+                  content: INHERITANCE_MERGE_POLICY,
+                  outputOrder: 'base',
+                  localFile: ast.loc.file,
+                })
+              ),
+              resolvedParent.loc.file,
+              resolvedParent.blocks
+            )
+          : recordRedefinedSkills(resolvedParent.blocks, inherited.blocks, ast.loc.file);
         if (parentWins) {
           errors.push(
             ...findSealedMergeErrors(resolvedParent.blocks, blocks, ast.blocks),
@@ -1241,11 +1284,15 @@ export class BrowserResolver {
               fields: deepMerge(parent.meta.fields, child.meta.fields),
             }
           : (child.meta ?? parent.meta),
-      blocks: mergeBlockCollections(parent.blocks, child.blocks, {
-        content: INHERITANCE_MERGE_POLICY,
-        outputOrder: 'base',
-        localFile: child.loc.file,
-      }),
+      blocks: keepMergedReferenceSources(
+        parent.blocks,
+        child.blocks,
+        mergeBlockCollections(parent.blocks, child.blocks, {
+          content: INHERITANCE_MERGE_POLICY,
+          outputOrder: 'base',
+          localFile: child.loc.file,
+        })
+      ),
       inherit: undefined,
       uses: child.uses,
       extends: child.extends,
@@ -1474,7 +1521,8 @@ export class BrowserResolver {
       skillContext,
       joinsItems
     );
-    const content = keepStringAtPath(block.name, path, block.content, merged);
+    const kept = keepStringAtPath(block.name, path, block.content, merged);
+    const content = tracedContent(block.content, kept, path, ext, { skillContext, isSkillList });
     return {
       ...block,
       content,
@@ -1818,14 +1866,16 @@ export class BrowserResolver {
   private mergeSkillValue(existing: Record<string, Value>, ext: ObjectContent): Value {
     const base: Record<string, Value> = { ...existing };
     const sealed = base['sealed'];
+    const trace: SkillLayerEntry[] = [];
     for (const [key, extVal] of Object.entries(ext.properties)) {
       if (isResolverSkillKey(key)) continue;
       // Block overrides of sealed replace-strategy properties
       assertNotSealed(sealed, key, ext.loc);
       base[key] = this.mergeSkillProperty(key, base[key], extVal, ext.loc);
+      trace.push({ property: key, source: ext.loc.file, ...skillStrategy(key) });
     }
     // Dash entries next to an `items` field are kept apart from it, and both are its value
-    return plainFields({ ...ext, properties: base });
+    return withLayerTrace(plainFields({ ...ext, properties: base }), trace);
   }
 
   /** Merge one value with the strategy of its name. */

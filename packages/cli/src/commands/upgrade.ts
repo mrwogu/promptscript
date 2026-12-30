@@ -1,4 +1,5 @@
 import { lstatSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   compareVersions,
   getHighestKnownSyntaxVersion,
@@ -10,6 +11,7 @@ import {
 import { parse } from '@promptscript/parser';
 import { fixSyntaxVersion, discoverPrsFiles } from './validate.js';
 import { ConsoleOutput } from '../output/console.js';
+import { linkLeavesCurrentProject } from '../utils/link-leaves-project.js';
 import { writeFileAtomic } from '../utils/write-file-atomic.js';
 
 export interface UpgradeOptions {
@@ -61,6 +63,11 @@ export async function upgradeCommand(options: UpgradeOptions): Promise<void> {
       const stats = lstatSync(filePath);
       if (stats.isSymbolicLink()) {
         ConsoleOutput.warning(`Skipped symbolic link: ${filePath}`);
+        skippedCount++;
+        continue;
+      }
+      if (linkLeavesCurrentProject(resolve(filePath))) {
+        ConsoleOutput.warning(`Skipped ${filePath}: a link leads out of the project`);
         skippedCount++;
         continue;
       }

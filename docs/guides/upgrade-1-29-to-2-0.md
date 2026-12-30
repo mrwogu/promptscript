@@ -5,7 +5,9 @@ description: Breaking changes in PromptScript 2.0 which can stop a project which
 
 # Upgrade 1.29 or 1.30 to 2.0
 
-2.0 has several breaking changes. They are all fixes, so most projects need no change in their files.
+2.0 has several breaking changes. Every project gets a new file to commit, the
+[manifest](#compile-writes-a-manifest-of-its-files) of the generated files. Some projects stop until you
+change them. The table shows which changes are for you.
 [What Is New in 2.0](whats-new-2-0.md) shows what you get.
 
 This page is for 1.29 and 1.30. One change is in 1.30.0 already: links which lead out of a
@@ -14,40 +16,46 @@ This page is for 1.29 and 1.30. One change is in 1.30.0 already: links which lea
 A version range such as `^1.29.0` or `^1.30.0` and the Docker tag `1` stay on 1.x. They do not get
 2.0 or later fixes until you update them.
 
-| Change                                                                                          | You are affected when                                                                                                                                                                                                                             |
-| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Compile writes a manifest of its files](#compile-writes-a-manifest-of-its-files)               | every project                                                                                                                                                                                                                                     |
-| [Registry tokens go only over https](#registry-tokens-go-only-over-https)                       | a registry URL starts with `http://` and the registry needs a token                                                                                                                                                                               |
-| [Some lockfiles need `prs lock` once](#some-lockfiles-need-prs-lock-once)                       | your project has its own `@skills` block and imports a registry skill with `references`, or replaces the body of an imported skill with parameters                                                                                                |
-| [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory)   | you keep skills, commands or agents in `.agents` or in your `universalDir`                                                                                                                                                                        |
-| [Reference files of skills are scanned](#reference-files-of-skills-are-scanned)                 | a skill has files in `references/`, or other `.md`, `.mdx` or `.txt` files next to its `SKILL.md`                                                                                                                                                 |
-| [Resolver errors have their own code](#resolver-errors-have-their-own-code)                     | a script looks for `PS2000` in the output of `prs`                                                                                                                                                                                                |
-| [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)           | an `@extend` writes fields into a value which can only be text, such as `content` of a skill                                                                                                                                                      |
-| [Codex MCP servers move to `.codex/config.toml`](#codex-mcp-servers-move-to-codexconfigtoml)    | you have the `codex` target and `@mcpServers`, or a `.codex/config.toml` which you wrote or edited                                                                                                                                                |
-| [MCP server configs are checked more strictly](#mcp-server-configs-are-checked-more-strictly)   | an agent has its own MCP config, or a server has `args`, `env` or `timeoutMs`                                                                                                                                                                     |
-| [Output names of a prompt are checked](#output-names-of-a-prompt-are-checked)                   | a prompt in `@prompts` has a name in `output` with a dash, a space or a digit at the start                                                                                                                                                        |
-| [A seal holds for a local skill](#a-seal-holds-for-a-local-skill)                               | your project has a skill or a `SKILL.md` with the name of an inherited or imported skill with `sealed`                                                                                                                                            |
-| [A local `SKILL.md` replaces the imported one](#a-local-skillmd-replaces-the-imported-one)      | a `SKILL.md` of your project has the name of a skill which you import or inherit                                                                                                                                                                  |
-| [Skill parameters also fill the frontmatter](#skill-parameters-also-fill-the-frontmatter)       | a skill file has `params`, or a `.prs` file writes the `description` of an imported skill                                                                                                                                                         |
-| [An imported skill comes before the registry](#an-imported-skill-comes-before-the-registry)     | the registry has a skill with the name of one which you import or inherit                                                                                                                                                                         |
-| [A removed reference leaves the output](#a-removed-reference-leaves-the-output)                 | an `@extend` or `@override` removes a path from `references`, or a skill with phases is very large                                                                                                                                                |
-| [Fields of a `.prs` file win over `SKILL.md`](#fields-of-a-prs-file-win-over-skillmd)           | a `SKILL.md` skill has fields in `.prs`, or `allowed-tools` for Factory, or `allowedTools` is one text                                                                                                                                            |
-| [The `references` of a skill are copied](#the-references-of-a-skill-are-copied)                 | a skill in a `.prs` file, or a phase, has `references`                                                                                                                                                                                            |
-| [Phases go only into the skills of their block](#phases-go-only-into-the-skills-of-their-block) | an inline `@use` in `@skills` or `@extend skills` adds phases, or such a skill has a `SKILL.md`                                                                                                                                                   |
-| [A `@skills` block with a text](#a-skills-block-with-a-text)                                    | a `@skills` block has a free text next to its skills, in a phase file or in a file which you import                                                                                                                                               |
-| [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)               | an import has a version behind a `/`, or your files use syntax `1.6.0` or later                                                                                                                                                                   |
-| [Statements in registry files take effect](#statements-in-registry-files-take-effect)           | you import a `.prs` file with a repository URL or an alias from `registries`, and it has its own `@use`, `@inherit`, `@extend` or `@override`                                                                                                     |
-| [Grok writes the Claude files by default](#grok-writes-the-claude-files-by-default)             | you have the `grok` target without a `version`                                                                                                                                                                                                    |
-| [Nine targets write `AGENTS.md`](#nine-targets-write-agentsmd)                                  | you compile for `opencode`, `openclaw`, `pi`, `mistral-vibe`, `openhands`, `mux`, `neovate`, `pochi` or `kode`                                                                                                                                    |
-| [OpenClaw skills move to `.agents/skills`](#openclaw-skills-move-to-agentsskills)               | you have the `openclaw` target and skills                                                                                                                                                                                                         |
-| [Gemini skills are `SKILL.md`](#gemini-skills-are-skillmd)                                      | you have the `gemini` target and skills                                                                                                                                                                                                           |
-| [Shared `AGENTS.md` with a fixed winner](#shared-agentsmd-with-a-fixed-winner)                  | two of your targets write `AGENTS.md` with different content                                                                                                                                                                                      |
-| [More files carry a marker](#more-files-carry-a-marker)                                         | you compile for `cline`, `codex`, `gemini`, `goose`, `roo`, `openhands` or the `legacy` version of `cursor`, or `output.markers` is `none`                                                                                                        |
-| [Removed hooks leave settings files](#removed-hooks-leave-settings-files)                       | the `claude` or `factory` target has `settings` and `@hooks`                                                                                                                                                                                      |
-| [Variables in the config hold one value](#variables-in-the-config-hold-one-value)               | `promptscript.yaml` has a `${VAR}` whose value is a list or a map                                                                                                                                                                                 |
-| [Some values are checked more strictly](#some-values-are-checked-more-strictly)                 | a skill has `examples`, an agent has `tools`, `sandboxMode` or `reasoningEffort`, `@guards` have `requires`, a plugin has a `version`, `@meta` has `params`, or a target has `settings.permissions`                                               |
-| [Registries and the server check addresses](#registries-and-the-server-check-addresses)         | a registry has a `ref`, a token, a local path, or a user name in its URL, your project sets a registry URL on another host than your user config, two `builds` need different versions of a repository URL, or you use `prs serve` behind a proxy |
-| [Model aliases give newer models](#model-aliases-give-newer-models)                             | an agent has `model: opus`, `sonnet` or `fable`, or names an older model                                                                                                                                                                          |
+| Change                                                                                                    | You are affected when                                                                                                                                                                                                                             |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Compile writes a manifest of its files](#compile-writes-a-manifest-of-its-files)                         | every project                                                                                                                                                                                                                                     |
+| [Registry tokens go only over https](#registry-tokens-go-only-over-https)                                 | a registry URL starts with `http://` and the registry needs a token                                                                                                                                                                               |
+| [Registry variables go only to trusted hosts](#registry-variables-go-only-to-trusted-hosts)               | your project config uses `tokenEnvVar` or `${VAR}` for a registry on your own server                                                                                                                                                              |
+| [Some lockfiles need `prs lock` once](#some-lockfiles-need-prs-lock-once)                                 | your project has its own `@skills` block and imports a registry skill with `references`, or replaces the body of an imported skill with parameters, or the lockfile has one repository twice                                                      |
+| [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory)             | you keep skills, commands or agents in `.agents` or in your `universalDir`                                                                                                                                                                        |
+| [Reference files of skills are scanned](#reference-files-of-skills-are-scanned)                           | a skill has files in `references/`, or other `.md`, `.mdx` or `.txt` files next to its `SKILL.md`                                                                                                                                                 |
+| [Resolver errors have their own code](#resolver-errors-have-their-own-code)                               | a script looks for `PS2000` in the output of `prs`                                                                                                                                                                                                |
+| [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)                     | an `@extend` writes fields into a value which can only be text, such as `content` of a skill                                                                                                                                                      |
+| [Codex MCP servers move to `.codex/config.toml`](#codex-mcp-servers-move-to-codexconfigtoml)              | you have the `codex` target and `@mcpServers`, or a `.codex/config.toml` which you wrote or edited                                                                                                                                                |
+| [MCP server configs are checked more strictly](#mcp-server-configs-are-checked-more-strictly)             | an agent has its own MCP config, or a server has `args`, `env`, `timeoutMs` or a list of tools                                                                                                                                                    |
+| [Output names of a prompt are checked](#output-names-of-a-prompt-are-checked)                             | a prompt in `@prompts` has a name in `output` with a dash, a space or a digit at the start                                                                                                                                                        |
+| [A seal holds for a local skill](#a-seal-holds-for-a-local-skill)                                         | your project has a skill or a `SKILL.md` with the name of an inherited or imported skill with `sealed`                                                                                                                                            |
+| [`@inherit` does not replace an imported skill](#inherit-does-not-replace-an-imported-skill)              | an `@inherit` below a `@use` brings another `SKILL.md` skill with the same name                                                                                                                                                                   |
+| [A local `SKILL.md` replaces the imported one](#a-local-skillmd-replaces-the-imported-one)                | a `SKILL.md` of your project has the name of a skill which you import or inherit                                                                                                                                                                  |
+| [Skill parameters also fill the frontmatter](#skill-parameters-also-fill-the-frontmatter)                 | a skill file has `params`, or a `.prs` file writes the `description` of an imported skill                                                                                                                                                         |
+| [An imported skill comes before the registry](#an-imported-skill-comes-before-the-registry)               | the registry has a skill with the name of one which you import or inherit                                                                                                                                                                         |
+| [A removed reference leaves the output](#a-removed-reference-leaves-the-output)                           | an `@extend` or `@override` removes a path from `references`, or a skill with phases is very large                                                                                                                                                |
+| [Fields of a `.prs` file win over `SKILL.md`](#fields-of-a-prs-file-win-over-skillmd)                     | a `SKILL.md` skill has fields in `.prs`, or `allowed-tools` for Factory, or `allowedTools` is one text                                                                                                                                            |
+| [The `references` of a skill are copied](#the-references-of-a-skill-are-copied)                           | a skill in a `.prs` file, or a phase, has `references`                                                                                                                                                                                            |
+| [Phases go only into the skills of their block](#phases-go-only-into-the-skills-of-their-block)           | an inline `@use` in `@skills` or `@extend skills` adds phases, or such a skill has a `SKILL.md`                                                                                                                                                   |
+| [A `@skills` block with a text](#a-skills-block-with-a-text)                                              | a `@skills` block has a free text next to its skills, in a phase file or in a file which you import                                                                                                                                               |
+| [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)                         | an import has a version behind a `/`, or your files use syntax `1.6.0` or later                                                                                                                                                                   |
+| [`targetPattern` protects skills](#targetpattern-protects-skills)                                         | a `property-protection` policy has a `targetPattern`                                                                                                                                                                                              |
+| [Policies know a registry file by its registry name](#policies-know-a-registry-file-by-its-registry-name) | you have a `layer-boundary`, `property-protection` or `registry-allowlist` policy                                                                                                                                                                 |
+| [Statements in registry files take effect](#statements-in-registry-files-take-effect)                     | you import a `.prs` file with a repository URL or an alias from `registries`, and it has its own `@use`, `@inherit`, `@extend` or `@override`, or your `registry.git` holds a link out of the repository                                          |
+| [Grok writes the Claude files by default](#grok-writes-the-claude-files-by-default)                       | you have the `grok` target without a `version`                                                                                                                                                                                                    |
+| [Nine targets write `AGENTS.md`](#nine-targets-write-agentsmd)                                            | you compile for `opencode`, `openclaw`, `pi`, `mistral-vibe`, `openhands`, `mux`, `neovate`, `pochi` or `kode`                                                                                                                                    |
+| [OpenClaw skills move to `.agents/skills`](#openclaw-skills-move-to-agentsskills)                         | you have the `openclaw` target and skills                                                                                                                                                                                                         |
+| [Gemini skills are `SKILL.md`](#gemini-skills-are-skillmd)                                                | you have the `gemini` target and skills                                                                                                                                                                                                           |
+| [Shared `AGENTS.md` with a fixed winner](#shared-agentsmd-with-a-fixed-winner)                            | two of your targets write `AGENTS.md` with different content                                                                                                                                                                                      |
+| [More files carry a marker](#more-files-carry-a-marker)                                                   | you compile for `cline`, `codex`, `gemini`, `goose`, `roo`, `openhands` or the `legacy` version of `cursor`, or `output.markers` is `none`                                                                                                        |
+| [Removed hooks leave settings files](#removed-hooks-leave-settings-files)                                 | the `claude` or `factory` target has `settings` and `@hooks`                                                                                                                                                                                      |
+| [Variables in the config hold one value](#variables-in-the-config-hold-one-value)                         | `promptscript.yaml` has a `${VAR}` whose value is a list or a map                                                                                                                                                                                 |
+| [Some values are checked more strictly](#some-values-are-checked-more-strictly)                           | a skill has `examples`, an agent has `tools`, `sandboxMode` or `reasoningEffort`, `@guards` have `requires`, a plugin has a `version`, `@meta` has `params`, or a target has `settings.permissions`                                               |
+| [Registries and the server check addresses](#registries-and-the-server-check-addresses)                   | a registry has a `ref`, a token, a local path, or a user name in its URL, your project sets a registry URL which is not that of your user config, two `builds` need different versions of a repository URL, or you use `prs serve` behind a proxy |
+| [Model aliases give newer models](#model-aliases-give-newer-models)                                       | an agent has `model: opus`, `sonnet` or `fable`, or names an older model                                                                                                                                                                          |
+| [Links of project files stay in the repository](#links-of-project-files-stay-in-the-repository)           | a file, skill or folder of your project, its config or its lockfile is a symlink to a place outside its Git repository                                                                                                                            |
+| [Registry files import only known repositories](#registry-files-import-only-known-repositories)           | a file of a registry or of another repository imports a repository which your project does not use                                                                                                                                                |
 
 ## Check Your Project
 
@@ -68,11 +76,27 @@ prs compile --dry-run
 prs diff --all --full
 ```
 
+These commands read `input.entry` and the top-level `targets`. When your config has only `builds` and no
+top-level `targets`, `prs compile` and `prs diff` stop with `No compilation targets`, so leave them out.
+Check your `builds` with these commands, with the entry file and the name of each build:
+
+```bash
+prs validate --strict .promptscript/api.prs
+prs compile --all-builds --dry-run
+prs diff --build api --full
+```
+
 Look for `Would conflict` in the output of `prs compile --dry-run`. The dry run passes also with such
 a line, but the real `prs compile` stops on these files when it cannot ask you, for example in CI.
 
-If all three pass, there is no `Would conflict` and the diff has only changes you expect, there is
-nothing more to do.
+With `output.overwrite: true` the line is `Would overwrite`, and `prs compile` replaces the file without a
+question. So look for your own files there, such as `AGENTS.md` or `CLAUDE.md`, and save them first.
+
+If all commands pass, there is no `Would conflict` and the diff has only changes you expect, run
+`prs compile` for the top-level `targets` and `prs compile --all-builds` for the `builds`. Commit the files
+which they write. Each output directory has a new `.promptscript-generated.json`. Commit it too, because
+`prs compile --check` fails without it. With `output.manifest: false` there is no such file, unless
+`output.markers` is `none`. Then there is nothing more to do.
 
 2.0 also has many fixes in the checks and in the output. So a project can get a new finding, or a
 changed line in a generated file, which this page does not list.
@@ -87,6 +111,31 @@ Write the `https://` URL in `promptscript.yaml`. A registry which needs no token
 `http://`.
 
 See [Token Authentication](registry.md#token-authentication-github_token).
+
+## Registry Variables Go Only to Trusted Hosts
+
+Values of environment variables in `registry`, `registries` and `inherit` of a project config are sent
+only to trusted hosts. This is for `tokenEnvVar` and for `${VAR}`. The hosts `github.com`,
+`gitlab.com`, `bitbucket.org` and `dev.azure.com` are trusted, and so are:
+
+- the registry hosts in your own user config,
+- the registry hosts in the system config, which is `/etc/promptscript/config.yaml`, or
+  `C:\ProgramData\promptscript\config.yaml` on Windows,
+- the hosts of `PROMPTSCRIPT_REGISTRY_GIT_URL` and `PROMPTSCRIPT_REGISTRY_URL`.
+
+For another host `prs` stops with `is not a trusted registry host`.
+
+Add your server once to `~/.promptscript/config.yaml`:
+
+```yaml
+trustedRegistryHosts:
+  - https://gitlab.example.com
+```
+
+In CI set `PROMPTSCRIPT_TRUSTED_REGISTRY_HOSTS=https://gitlab.example.com`. For a registry over SSH write
+`ssh://gitlab.example.com`.
+
+See [trusted hosts](../reference/config.md#registry).
 
 ## Some Lockfiles Need `prs lock` Once
 
@@ -103,6 +152,11 @@ git add promptscript.lock
 
 When a `.prs` file replaces the body of an imported skill from a parameterized file, a `{{name}}` in a
 reference path of its `SKILL.md` now stays as it is written. Run `prs lock` once in such a project too.
+
+A lockfile of 1.x can have one repository twice, with URLs which differ only in the user name or the
+password. When the two have different versions, `prs` stops with
+`promptscript.lock has two entries for ... with different pins`. Run the command which the message
+names, `prs lock` or `prs skills update`, and commit the lockfile.
 
 When you use a vendor directory, run `prs vendor sync` after it.
 
@@ -170,6 +224,9 @@ The `codex` target writes the servers of `@mcpServers` as `[mcp_servers.<name>]`
   in your `.prs` files. `prs compile --dry-run` shows `Would overwrite` for the file, not
   `Would conflict`. Save your settings before, or turn `output.overwrite` off.
 - An `sse` server is left out, because Codex cannot connect to it.
+- A pattern in `disabledTools`, such as `get_*`, turns the whole server off, and `prs compile` warns
+  about it. Write the full names of the tools to keep the other ones.
+- With `version: simple` the servers are not written, as before.
 - `maxThreads` and `maxDepth` are written under `[agents]` now. Before, they stood at the top of the
   file, where Codex ignores them. **So these limits start to apply**, check their values.
 - `prs compile` moves the old top-level keys, also in a file with your own settings. When a key has
@@ -189,7 +246,9 @@ PS035 now also checks the MCP server configs of agents, including
 - `timeoutMs` of 0 or below, also in `@mcpServers`.
 - `args` which is not a list, also in `@mcpServers`.
 - A plain secret in `env`, such as `API_TOKEN: "abc"`. Use `{ fromEnv: "API_TOKEN" }`.
-- `tools`, `enabledTools` or `disabledTools` as a string, and `disabled` as a string.
+- `tools`, `enabledTools`, `enabled_tools`, `disabledTools` or `disabled_tools` which is not a list of
+  strings, also in `@mcpServers`. A table with settings for each tool in `tools` is still allowed.
+- `enabled` which is not `true` or `false`, also in `@mcpServers`, and `disabled` as a string.
 - An inline `command` which is an empty list or has items which are not strings.
 - An `env` value which is an object without `fromEnv`.
 - A `fromEnv` which is no variable name, such as `MY-VAR` or `a.b`, also in
@@ -219,11 +278,14 @@ The output changes too, so look at the diff of the agent files:
   reference to the variable, so set it before you use the server. When `prs compile`
   refuses to overwrite such a JSON file, see
   [Compile Writes a Manifest of Its Files](#compile-writes-a-manifest-of-its-files).
-- `timeoutMs` of a server is written with the key which the tool reads, for example `timeout` in
-  `.mcp.json`. The whole file is replaced, so save the keys which you added by hand.
+- `timeoutMs` of a server is written with the key which the tool documents, for example `timeout` in
+  `.mcp.json`. [@mcpServers](../reference/language.md#mcpservers) has the key for each tool. The
+  whole file is replaced, so save the keys which you added by hand.
 - A Claude agent which names a server of `@mcpServers` now keeps the limits of that server. With
   `enabledTools` the agent needs a `tools` list which names the server, or it gets no tool of it.
   Agent files of Cursor and Grok cannot apply these limits and give `PS4003`.
+- Codex does not apply a server or a limit from an agent file. The agent gets the MCP servers of the
+  session, and `PS4003` says so. Write the server and its limits in `@mcpServers`.
 
 Check the tool lists in the MCP files too:
 
@@ -258,6 +320,17 @@ a list where the base has `sealed: true`. Two lists are joined, so a shorter lis
 Remove the property from the local skill, or give the local skill another name. The author of the
 inherited skill can also remove the property from `sealed`.
 
+With `sealed: true` a local `SKILL.md` also cannot add, change or remove another frontmatter key,
+such as `hooks` or `metadata`. `references`, `requires`, `scripts`, `params`, `inputs`, `outputs`
+and `examples` remain open.
+
+The same holds for `.prs` files: an `@extend`, an `@override` or a `@skills` block can no longer
+change `metadata`, `compatibility`, `model` or `argumentHint` of a skill with `sealed: true`. Remove
+the change, or seal only the properties you mean with a list such as `sealed: ["content"]`.
+
+An `@inherit` below a `@use` cannot do it either. When the `SKILL.md` of the parent adds such a key, for
+example `hooks`, to an imported skill with `sealed: true`, the compile stops.
+
 The same error stops an `@inherit` below a `@use` which changes a sealed property of the imported skill,
 and a `SKILL.md` of your project which changes it or leaves it out. Before, the `SKILL.md` won there. For
 a `SKILL.md` the error names the file which seals the property. Write the sealed value in the `SKILL.md`, remove that file
@@ -270,6 +343,36 @@ Your own `SKILL.md` or `@inherit` may still change a property which only your ow
 your `@skills` block may not.
 
 See [Sealed Properties](skill-overlays.md#sealed-properties).
+
+## `@inherit` Does Not Replace an Imported Skill
+
+From syntax `1.5.0` an `@inherit` below a `@use` stops with
+`Duplicate skill name(s) detected when inheriting` when both give a skill with the same name from a
+`SKILL.md` and the two skills are not equal. Before, the skill of the parent replaced the imported one
+with no message. The same file on two ways and two equal skills are still allowed.
+
+Rename one of the two skills, or remove the `@use` or the `@inherit`.
+
+A common case is a base which already uses the same library and extends the skill:
+
+```promptscript
+# @team/base.prs
+@use @core/lib
+@extend skills.review { description: "Team review" }
+
+# project.prs, an error now
+@use @core/lib
+@inherit @team/base
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fHz5+DlIAegAjDDgYKloffjdagRZqGHKoCErGog5PWQBraCg4CnaANwgYc15gXik4RmoINCwINhSQABUYUl5J6fMI3kLWYvtXACsYRix6uDoxKxhqV2peVgtG5rt+No6XR6vggrBwrxMAjKJCqNRgIHydHQ2DwiBA-2Y7U63QeIAYLHYnCwPF4AGU3GhyNMZHIFODeERSOQ7NQPMpwe0KLwAHLMLD2DDUfnMMB0uziZiMNxaETrNhPDADL780TtDBQAWMQYaOqNIQiOZxCChcLogHYnogOJwBIiZKm9JZXJWqy8EgQQigsJYVkwHxnfhwESeQXiZSBV0sKRhZARAAKUAwjBgOGYUCkHyDivEoYiAF04hwg6D1DH44nk6n069ZMGc9RvCACwVGu0gys7htWOG4gBaU0JpMptMZg7wH0QTtsPL5BFIkCYXD4Up7GHVWq4-FsfrEtF8cmUrrSWTyWwMqLMg5s3gcuo8vkCoWGUVniVSmXYLsKpUP1V7DWYFqOoUHq-iGq6xpbCuFTrn6LrBDaiT2mkmQ5HkwTup6rDer6-qNFmIYNj2kbMNGvCxiAg6ViONYEfWjbNsERbrKwpbkeWQ5VqOdG5k2eG+G2E5Tt24HBP2HHUdWHyCR2crnC6s75HmDBEtQjj4Iy0R1DQ9AgBMrxwF2+CpAiQA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
+Before, the project got the skill of the base. Remove the `@use @core/lib` line from the project,
+the base brings the library. Keep it only when you want the library without the base.
 
 ## Phases Go Only into the Skills of Their Block
 
@@ -344,6 +447,9 @@ your file. An `@override skills.review.inputs` is an error when your file has no
 `@extend skills.review { inputs: { ... } }` instead. A value which a `.prs`
 file of your project writes stays. A local file without frontmatter replaces only the body. The
 `references` and `scripts` of the imported skill stay when your file does not have them.
+
+An entry in `validation.excludes` for the import does not cover your file. So `prs validate` can report a
+text in its frontmatter, also when the imported file has the same text.
 
 `disable-model-invocation: true` and `user-invocable: false` of the imported file stay too. Before,
 your file dropped them without a message. To open the skill again, write
@@ -457,6 +563,10 @@ Mistakes which had no message before stop the compilation now:
   which your `SKILL.md` and an imported one both list, your file wins, so this is no error.
 - `Skill "review" needs a file and a folder at the same output path`: for example `notes` and
   `notes/a.md`. Rename one of them.
+- The files in `references` are too many or too large. The limits are 100 files, 1 MB for one file and
+  10 MB together. The files next to the `SKILL.md` of the skill count too. Remove files, or split the
+  skill. A file next to the `SKILL.md` which no list names and which is over a limit is no error. It is
+  left out of the output, as before.
 
 See [Declaring References](building-skills.md#declaring-references).
 
@@ -520,7 +630,8 @@ See [Fields in Both Files](../features/skills.md#fields-in-both-files).
 ## A `@skills` Block with a Text
 
 A `@skills` block with a free text next to its skills is now handled like one without the text. This
-can change a project which compiled before:
+can change a project which compiled before. An imported file with such a block compiled in 1.x only with the
+rule `valid-block-shape` turned off.
 
 - In the CLI, when a `@use` brings a skill with the name of one that is already there, and the two
   definitions differ, the error is `Duplicate skill name(s) detected`. Equal definitions are no error.
@@ -555,14 +666,27 @@ See [Registry](registry.md) for the forms of a path.
 
 ## Statements in Registry Files Take Effect
 
-The `@use`, `@inherit`, `@extend` and `@override` of a `.prs` file which you import with a repository URL
-or an alias from `registries` were ignored. Now they take effect. So the output can change, and an error
-in such a statement stops the compilation. Fix the file in its repository. A registry in `registry.git`
-already worked this way.
+The `@use`, `@inherit`, `@extend` and `@override` of a `.prs` file which you import from a Git
+repository by URL or registry alias were ignored. Now they work as in a local file, and as they did
+in the files of your `registry.git`. So the output can change, and an error in such a statement stops the
+compilation. Fix the file in its repository.
 
-When these files import other repositories and your project has a lockfile, `prs compile` stops with
+A name such as `@core/base` in a file of a repository is looked for in that repository, when `@core` is
+no alias of your project. It is not looked for in your own `registry.path` folder. When it is only there,
+the command stops with `path '@core/base' does not exist in repository`. Put `@core` in a repository and
+add it under `registries`, or copy the file into the repository.
+
+When these files import other repositories, the project has to know them, see
+[Registry Files Import Only Known Repositories](#registry-files-import-only-known-repositories).
+In a project with a lockfile `prs compile` then stops with
 `Remote dependency is not pinned by the lockfile`. Run `prs lock` once and commit the lockfile. When you
 use a vendor directory, run `prs vendor sync` after it.
+
+When your project or a registry file imports a repository without a version and another registry file
+asks for one, that version is used and `prs lock` warns. When the file asks for a commit SHA,
+`prs lock` fails. Write the version to use in your `@use`, or add an `@use` with it to your project.
+This is also needed when only registry files import the repository, and one pins it by commit and
+another one does not name a version.
 
 The registry cache has a new folder, so repositories are fetched once more. Without access to the
 network, run `prs vendor sync` with your old version before you update. It needs a lockfile, so run
@@ -574,8 +698,17 @@ cache only once for each key, so change the key, or the new folder is not saved.
 [Cache Registry](ci.md#4-cache-registry) for the folders to cache.
 
 A link in a registry folder which leads out of the folder is refused, also when the folder is no Git
-checkout. When the folder lies inside your project, its links can lead to any file of the project. Copy
-the linked file into the folder, or link the whole registry folder instead.
+checkout. When the folder lies inside your project, its links can lead to any file of the project. For a
+link which leads out, copy the linked file into the folder. Or keep all files of the registry in one
+folder outside your project and set `registry.path` to it. The files of that folder can import files of
+the folder, and repositories which the project knows, see below.
+
+From 1.29: a repository in `registry.git` which holds a link out of the repository stops commands such
+as `prs compile` and `prs validate` with `Path traversal detected`, also when no import uses the link.
+A broken link counts too when its target could be outside, for example a link with an absolute path.
+The message names the link. To find all links, run `git ls-files -s | grep ^120000` in the registry.
+Replace each one which leads out with a copy of the file, or remove it. 1.30 stops there already, so from
+1.30 nothing changes.
 
 A registry address which starts with the name of a Git remote helper, such as
 `http::https://host/owner/repo`, is refused. Write `https://host/owner/repo` instead.
@@ -611,9 +744,10 @@ written too when your project has the block:
 | `@hooks`      | `.grok/hooks/promptscript.json` |
 | `@plugins`    | `.grok/plugins.json`            |
 
-When you already have your own `CLAUDE.md`, `prs compile` asks before it overwrites it. In a
-non-interactive run, such as CI, it stops with `Cannot overwrite files not generated by PromptScript`.
-Do not use `--force` here, it replaces your own file. Set `version: simple` first.
+When you already have your own `CLAUDE.md`, `prs compile` asks before it overwrites it, but not with
+`output.overwrite: true`. In a non-interactive run, such as CI, it stops with
+`Cannot overwrite files not generated by PromptScript`. Do not use `--force` here, it replaces your own
+file. Set `version: simple` first.
 
 To keep the old output, set the version:
 
@@ -646,10 +780,10 @@ The archived Go version of OpenCode, `opencode-ai/opencode`, is an exception: it
 not `AGENTS.md`. When you still use it, set `output: OPENCODE.md` before you compile, and keep the file.
 
 The other tools never read the old files. `prs compile` removes them only when you had
-`output.manifest: true` in 1.x and did not edit them. Otherwise delete them by hand, but look into
-each file first. Without a PromptScript marker you wrote it yourself, unless you compiled with
-`output.markers: none`. With a marker it can still have
-your own edits, the marker stays when you change the text. `git log -p` shows them:
+`output.manifest: true` or `output.markers: none` in 1.x and did not edit them. Otherwise delete them by
+hand, but look into each file first. Without a PromptScript marker you wrote it yourself, unless you
+compiled with `output.markers: none`. With a marker it can still have your own edits, the marker stays
+when you change the text. `git log -p` shows them:
 
 ```bash
 git status --short OPENCODE.md
@@ -658,10 +792,10 @@ git log -p -- OPENCODE.md
 
 Move what is yours into a `.prs` file, and then delete the old file.
 
-When you have an `AGENTS.md` which you wrote yourself, `prs compile` asks before it overwrites it. In
-a non-interactive run, such as CI, it stops with
-`Cannot overwrite files not generated by PromptScript`. Move your text into a `.prs` file, or give
-the target another path. This also keeps the old file:
+When you have an `AGENTS.md` which you wrote yourself, `prs compile` asks before it overwrites it, but
+not with `output.overwrite: true`. In a non-interactive run, such as CI, it stops with
+`Cannot overwrite files not generated by PromptScript`. Move your text into a `.prs` file, or give the
+target another path. This also keeps the old file:
 
 ```yaml
 targets:
@@ -678,7 +812,8 @@ The `openclaw` target wrote skills to `.openclaw/skills` of the project. OpenCla
 `.agents/skills` of its workspace, so it did not find them. Now they go to `.agents/skills`, a folder
 which other targets, such as `codex`, use too.
 
-With `output.manifest: true` in 1.x `prs compile` removes the old files which you did not edit.
+With `output.manifest: true` or `output.markers: none` in 1.x `prs compile` removes the old files which
+you did not edit.
 Otherwise delete them by hand. Look into `.openclaw/skills` first: the folder can have skills which
 you wrote yourself, own files next to a generated `SKILL.md`, and edits in it. Keep these. For another
 folder set `skillBaseDir` of the target.
@@ -700,9 +835,9 @@ repository. Rename each file for Git too:
 git mv .gemini/skills/review/skill.md .gemini/skills/review/SKILL.md
 ```
 
-On a disk which respects case, as on Linux, both files are there then. With `output.manifest: true` in 1.x `prs compile` removes a
-`skill.md` which you did not edit. Otherwise compare the two files, move your own edits into the source
-of the skill, and then delete `skill.md`.
+On a disk which respects case, as on Linux, both files are there then. With `output.manifest: true` or
+`output.markers: none` in 1.x `prs compile` removes a `skill.md` which you did not edit. Otherwise
+compare the two files, move your own edits into the source of the skill, and then delete `skill.md`.
 
 ## Shared `AGENTS.md` With a Fixed Winner
 
@@ -748,14 +883,17 @@ its own file as soon as the source changed. They carry a marker now.
 
 A file of an earlier release is taken over while it holds what that release wrote for the same
 source. Run `prs compile` right after you upgrade, before you edit your `.prs` files, and commit
-the result. Where the file differs, `prs compile` stops and names it. Check the file, then run
-`prs compile --force`.
+the result. Where the file differs, `prs compile` stops and names it. This can happen when you changed
+nothing, because 2.0 corrects some output, for example the indentation of a nested list. Check the file,
+then run `prs compile --force`.
 
 Do not edit these files by hand, for example `.codex/agents/*.toml`. Until now an edited file was
 refused. Once it has the marker, the next `prs compile` writes it again without a question. So move
 your changes into the `.prs` files before you run `prs compile --force`.
 
-When you remove an agent or a command, its marked TOML file is removed too.
+When you remove an agent or a command, its marked TOML file is removed too. When you edited the file, it
+stays while the [manifest](#compile-writes-a-manifest-of-its-files) lists it, and `prs compile` names it.
+With `output.manifest: false` it is removed with your edits, so save them first.
 
 JSON files have no place for a marker. PromptScript knows them from the manifest, see below.
 
@@ -777,14 +915,21 @@ The first compile takes over a file which holds what it writes now, or which car
 PromptScript marker. Without a terminal, for example in CI, it stops at any other file in the way,
 names it and writes nothing. In a terminal it asks about each one, and the files before a question
 can be written already. The file in the way is usually a JSON file or a skill resource whose source
-changed since the last compile. An MCP file, also `.openhands/mcp_config.toml`, is named too when a server
-has `args`, because 1.x did not write them. Run `prs compile` right after you upgrade, before you edit
-your sources. If it still stops, check the named files and run `prs compile --force` once.
+changed since the last compile. Run `prs compile` right after you upgrade, before you edit your sources.
+
+It can also stop when you changed nothing, because 2.0 writes some MCP servers in another way. This is so
+for an MCP file, also `.openhands/mcp_config.toml`, when a server has `args`, `timeoutMs`,
+`{ fromEnv: ... }` or a list of tools, and for `.codex/agents/*.toml` of an agent with an MCP server.
+Check the named files and run `prs compile --force` once.
 
 With several configs or builds in one folder, compile every config and every build once after the update.
 
 To keep the old behavior, set `output.manifest: false`. With `output.markers: none` compile keeps the
 manifest anyway.
+
+With `output.markers: none`, skills which 1.x wrote into `.agents/skills` can stay there without a message
+when you remove the target. Skills written in a `.prs` file stay also when you compile once before. Delete
+them by hand if you do not need them, but keep the skills which you wrote there yourself.
 
 ## Removed Hooks Leave Settings Files
 
@@ -834,14 +979,17 @@ These worked in 1.x and are an error now:
   each tool.
 - An unknown `sandboxMode` or `reasoningEffort` in `targets` of an agent.
 - An agent which an `@extend` replaces with only a text. Write the fields of the agent.
+- An agent, a command or a shortcut which has a free text next to its fields after an `@extend`. Write
+  the text in `content`.
 - `requires` of `@guards` which go in a circle, in a block which also has a text.
 - The keys `file`, `line`, `column` and `offset` below a field named `loc`. They are reserved, so rename
   the key or the field.
 - A plugin `version` without quotes, such as `version: 1.0`. Before, it was left out of the plugin without
   a message. Write `version: "1.0.0"`.
 - A plugin `version` which is not a real SemVer version, such as `1.0.0-01`.
-- `settings.permissions` of a target in `promptscript.yaml` whose `allow` is not a list. Only
-  `prs compile` reports it.
+- `settings.permissions` of a target in `promptscript.yaml` whose `allow`, `ask`, `deny` or
+  `additionalDirectories` is not a list of strings. `prs compile` and `prs diff` report it,
+  `prs validate` does not.
 - A value of the wrong type in a settings or hooks file of the project, such as `.claude/settings.json`,
   when the config adds something to it. This is an `env`, `enabledPlugins` or `permissions` which is not
   an object, a list of `permissions` which is not a list of strings, or a hook event which is not a list.
@@ -860,6 +1008,14 @@ These are new findings which fail `prs validate --strict`:
   with `input` and `output`.
 - A mistake in `examples`, `inputs` or `outputs` of an inherited or imported skill. An `@extend` replaced
   them before. Now both are merged, so the ones of the base are checked and written to the output too.
+- A prompt with `temperature`, `topP` or `topK` for a model which rejects it, such as `claude-sonnet-5-5`
+  (`PS042`). Remove the parameter, or set `rejectsSampling: false` for the model in
+  [`models.profiles`](../reference/config.md#model-profiles).
+- An inline `@use` outside of `@skills`, for example in `@context` (`PS027`). It was ignored before too, so
+  remove it.
+
+`prs compile` warns with `PS4005` when a target does not write the `inputs` or `outputs` of a skill. The
+output is the same as before.
 
 The blocked patterns also match text in other forms of the same letters, such as full-width letters.
 
@@ -867,10 +1023,31 @@ The blocked patterns also match text in other forms of the same letters, such as
 
 - A `ref` in `registry.git` which does not exist stops the compile with `Git ref not found`. Before, the
   default branch was used without a message. Write a branch or a tag which exists.
+- `prs pull` refuses an `inherit` path whose branch or tag looks like a host, such as
+  `@company/team/base@release.next/docs`: what stands before the `@` could be a login. Write only
+  `@company/team/base` and set `ref: release.next/docs` under `registry.git`, or run
+  `prs pull --branch release.next/docs`. A name such as `feature/docs` or `v1.0.0` works as before.
 - A Git registry with a token does not follow a redirect any more, except to the same URL with `.git`.
   Write the final URL.
-- When your project sets a registry URL on another host than your user config, the
-  `registry.git.auth` of the user config is not used. Set `auth` next to the URL.
+- The same holds when the address of a registry has a login (`https://user:password@host/...`, or a name
+  alone as in `https://TOKEN@host/...`, in `registry.git.url` or in an alias): Git sent that login to the
+  other address. A renamed repository with a login in the address worked before and gives an error now:
+  change the address to the new one. An address without a login follows redirects as before.
+- To find the new address of a public repository, run
+  `curl -sI "<address>/info/refs?service=git-upload-pack"` and read the `location:` line. Do not put a login
+  into this command. For a private repository, open its web page.
+- A Git credential helper which you write yourself, for example in CI, must check the `host` which Git asks
+  for and answer only for your registry. After a redirect Git can ask it for the login of the other host.
+  A login which Git adds itself, from `url.<base>.insteadOf` or `.netrc`, is not covered: `prs` does not
+  see it, and Git can send it on after a redirect.
+- When your project sets a registry URL with another host, port or protocol than your user config, the
+  `registry.git.auth` and `registry.git.fallbackUrl` of the user config are not used. Set them
+  next to the URL. This is also so for a URL from `PROMPTSCRIPT_REGISTRY_GIT_URL` or
+  `PROMPTSCRIPT_REGISTRY_URL` and the `auth` of your config files. Then write the URL and its `auth` in
+  one config file.
+- An SSH address with a password, such as `user:password@host:path`, is refused. Git cannot use a
+  password there. Write `user@host:path` and use an SSH key, or write an `https://` URL and set
+  `auth.tokenEnvVar`.
 - A local path in `registries`, such as `/srv/git/standards`, is refused. Write
   `file:///srv/git/standards`.
 - `prs lock` now reads the entries in `builds` too, and writes one version for each repository URL. Requests
@@ -883,13 +1060,15 @@ The blocked patterns also match text in other forms of the same letters, such as
   together. An older version does not find the pin in the new lockfile. Do not run `prs lock` with it.
 - `prs serve` answers `403` to a DNS name which is not `localhost` or the value of `--host`. A proxy must
   send `localhost` as `Host`, or an IP address when `--host` is not a loopback address.
+- `prs serve` does not open a `promptscript.yaml` with a login in an address, also in a comment. A parameter
+  such as `?max_tokens=4096` counts as a login too. Remove it from the address.
 
 See [`prs serve`](../reference/cli.md#prs-serve) and [Registry](registry.md).
 
 ## Model Aliases Give Newer Models
 
-`opus`, `sonnet` and `fable` now mean Claude Opus 5.6, Sonnet 5.6 and Fable 5.2. GitHub and Factory files
-get the new name. Claude Code files keep the alias as it is. To stay on one model, write its id, for
+`opus`, `sonnet` and `fable` now mean Claude Opus 5.6, Sonnet 5.6 and Fable 5.2. Cursor, GitHub
+and Factory files get the new name. Claude Code files keep the alias as it is. To stay on one model, write its id, for
 example `model: claude-opus-5-5`.
 
 `prs validate` reports `PS041` for more models, because their vendors retired them or gave a shutdown
@@ -897,3 +1076,122 @@ date, for example `gpt-5.3-codex`, `gpt-4o` or `gemini-2.5-pro`. With `--strict`
 model.
 
 See [Model Catalog](../reference/models.md).
+
+## Links of Project Files Stay in the Repository
+
+A file of your project can be a symlink: an import, a `SKILL.md`, a skill folder, or the `shared`,
+`commands` or `agents` folder. Its target now has to be inside the Git repository which holds the
+project, and outside the Git data. Without Git it has to be inside the project. `prs compile` and
+`prs validate` stop with `Link not allowed`, and name the link and the folder of its target.
+
+Links between folders of one repository keep working, as in a monorepo. A Git worktree and a
+submodule are repositories of their own, so a link from one of them into the repository around it is
+refused. A Git repository in your home folder does not count for a project below it.
+
+You have to change a project which links to:
+
+- a file or folder of another repository,
+- a folder outside any repository, such as a dotfiles folder or skills installed for your user,
+- a package which your package manager keeps outside the repository,
+- a registry folder which your project links to a place outside the repository, in its folders
+  without `@`.
+
+Copy the files into the project, or put them in a registry folder (`registry.path`) and import them
+from there. A linked registry folder is read only below its `@namespace` folders. Move what you
+import from other folders into an `@namespace` folder, or set `registry.path` to the real folder.
+
+A path such as `@company/../shared/a` is refused too, because it leaves its namespace. Write the
+folder with its own `@namespace` instead.
+
+`prs fmt`, `prs validate --fix` and `prs upgrade` no longer rewrite a file which is written inside
+the project and, through a link, is outside of it. They skip it with a warning. With `prs fmt` and
+`prs validate --fix` you can name the file by its real path to rewrite it. Run `prs upgrade` in the
+project which holds the files.
+
+`prs import`, `prs lock`, `prs update`, `prs registry add` and `prs skills` no longer write through a
+link which leads out of the repository. This can be a linked `.promptscript`, `.promptscript/skills`,
+`promptscript.yaml` or `promptscript.lock`. They stop with `Link not allowed` and change nothing.
+Replace the link with a file or folder of the project. For `prs import` you can also name the folder
+with `--output`.
+
+`prs registry publish` stops in the same way when `registry-manifest.yaml` is a link out of the
+repository of the registry.
+
+`prs pull` does not write through any link below `.promptscript/.inherited`, also not through one
+which stays in the project. The folder `.promptscript` itself can be a link inside the project. The
+command stops with `Cannot write through a link`. With `registry.path` it also stops with
+`Path traversal detected` at a file which a link takes out of the registry folder. A registry folder
+in the project may link to files of the project, and one which is a Git repository of its own to
+files of that repository.
+
+`prs init` skips a `registry-manifest.yaml` which is a link out of its folder, and goes on without
+the suggestions of the registry.
+
+## `prs init` Writes No Login
+
+`prs init` took the address of the registry from your user config, the system config or
+`PROMPTSCRIPT_REGISTRY_GIT_URL` as it was, also with a password or token in it. Now it writes the
+address without the login to `promptscript.yaml` and prints a warning. An address in an option or an
+answer is treated in the same way.
+
+Give the login with a Git credential helper, or set `registry.git.auth` next to the same address in
+your [user config](user-config.md). When a project of yours already has a login in `promptscript.yaml`,
+remove it from the file and replace the password or token.
+
+## Registry Files Import Only Known Repositories
+
+A file of a registry or of another repository can import a repository by URL or as `git@...` only
+when the project knows it: it is in `registries`, it is the default Git registry, a project file
+imports it, or `promptscript.lock` has it. Else the command stops with
+`a repository which the project does not know` and prints the entry to add under `registries`. Add
+also the repositories further down a chain, each run names one.
+
+This is a change against 1.29 for the files of `registry.git` and of a `registry.path` folder
+outside your project, also one which a link in your project leads to: 1.29 followed their imports of
+other repositories. A project with a lockfile which has those repositories needs no change.
+
+See [Repositories a registry file can import](registry.md#repositories-a-registry-file-can-import).
+
+## `targetPattern` Protects Skills
+
+A `targetPattern` of a `property-protection` policy now covers each skill which a matching file
+defines or composes, and the whole path after `@name` is compared. `prs validate` and `prs check`
+report a change of a protected property of such a skill.
+
+```yaml
+policies:
+  - name: core-immutability
+    kind: property-protection
+    severity: error
+    properties: ['content']
+    targetPattern: '@core/*'
+```
+
+With `@extend skills.review { content: "..." }` in `@team/overlay.prs`, on a skill which
+`@core/skills.prs` defines, `prs validate` reports `Skill 'review' has a protected property 'content' that was overridden by ...`.
+
+Move the change into a file which matches the pattern, remove it, or narrow the pattern, for example
+to `@core/security/*`. See
+[Property Protection](policy-engine.md#property-protection).
+
+## Policies Know a Registry File by Its Registry Name
+
+`layer-boundary`, `property-protection` and `registry-allowlist` read the registry of a file from
+where the resolver got it, not from the `@name` folders of its disk path. A file fetched from a Git
+repository, or vendored, now has a registry too. Run `prs validate` and check these cases:
+
+- A policy of a config which you `extends` names an alias which only your project, user or system
+  config defines. Define the alias in the config which declares the policy, or write the address,
+  such as `github.com/company/standards`.
+- A project folder named like a registry, such as `./@core`, is no longer that registry.
+- An `@override`, or a `@skills` block over an inherited skill, now counts as a change of each
+  property it changes. Remove the change, or take the property or the skill out of the policy.
+- A change by a file which is neither in the project nor in a registry is reported. A file of the
+  registry folder outside an `@name` folder, such as one you import as `@use ../registry/plain`, is
+  of unknown origin too. Move it into an `@name` folder.
+- A `targetPattern` which negates with `!`, or has braces around one name such as `{@org}/*`, is now
+  an error. List what to protect, such as `{a,b}/*`.
+- Two aliases of one repository, each with its own `root`, count both for each file of it. So
+  `layer-boundary` can report a change inside one folder. Name only one of them in `layers`.
+
+See [How Policies Know a Registry File](policy-engine.md#how-policies-know-a-registry-file).

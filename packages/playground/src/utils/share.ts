@@ -44,7 +44,7 @@ const CURRENT_VERSION = '1';
 /**
  * Extract only non-default config values for compact URL storage.
  */
-function getConfigDiff(config: PlaygroundConfig): PartialConfig | undefined {
+export function getConfigDiff(config: PlaygroundConfig): PartialConfig | undefined {
   const diff: PartialConfig = {};
 
   // Check targets

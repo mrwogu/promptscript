@@ -55,12 +55,19 @@ vi.mock('../../output/console.js', () => ({
     muted: vi.fn(),
     newline: vi.fn(),
     dryRun: vi.fn(),
+    warning: vi.fn(),
   },
 }));
 
 vi.mock('../../config/loader.js', () => ({
   loadConfig: mockLoadConfig,
   loadEffectiveConfig: mockLoadConfig,
+}));
+
+// The registry folder of these tests is not on the disk.
+vi.mock('@promptscript/core', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@promptscript/core')>()),
+  portableRealpathSync: (path: string): string => path,
 }));
 
 vi.mock('@promptscript/resolver', async (importOriginal) => ({
@@ -85,7 +92,12 @@ vi.mock('node:fs/promises', () => ({
 
 import { pullCommand } from '../pull.js';
 import { ConsoleOutput, createSpinner } from '../../output/console.js';
-import { createGitRegistry } from '@promptscript/resolver';
+import {
+  createGitRegistry,
+  GitAuthError,
+  GitCloneError,
+  GitRefNotFoundError,
+} from '@promptscript/resolver';
 
 describe('pullCommand', () => {
   beforeEach(() => {
@@ -135,6 +147,7 @@ describe('pullCommand', () => {
     ['@company/@org/base', 'company/@org/base.prs'],
     ['@company/@org/base@1.2.0', 'company/@org/base.prs'],
     ['@company/base@feature/x', 'company/base.prs'],
+    ['@company/team/base@feature/docs', 'company/team/base.prs'],
   ])('should pull the file of %s', async (inherit, file) => {
     mockLoadConfig.mockResolvedValue({ inherit, registry: { path: './registry' }, targets: [] });
     mockExistsSync.mockImplementation((path: string) => path === './registry');
@@ -336,5 +349,160 @@ describe('pullCommand', () => {
 
     expect(mockFail).toHaveBeenCalledWith('Error');
     expect(process.exitCode).toBe(1);
+  });
+
+  it('should pull a path with an @ in a folder name', async () => {
+    mockLoadConfig.mockResolvedValue({ inherit: 'team/@y/z', registry: { path: './registry' } });
+    mockExistsSync.mockImplementation((path: string) => path === './registry');
+    mockExists.mockResolvedValue(true);
+    mockFetch.mockResolvedValue('text');
+
+    await pullCommand({});
+
+    expect(mockFetch).toHaveBeenCalledWith('team/@y/z.prs');
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it.each([
+    'bot:pwsecret@host.example/org/repo',
+    'pwsecret@host.example/org/repo',
+    '@bot:pwsecret@host.example/org/repo',
+    '@company/bot:pwsecret@host.example/org/repo',
+    'bot:pwsecret@host.example\\org\\repo',
+  ])('should refuse the login in the path %s without printing it', async (inherit) => {
+    mockLoadConfig.mockResolvedValue({ inherit, registry: { path: './registry' } });
+    mockExistsSync.mockReturnValue(true);
+
+    await pullCommand({});
+    await pullCommand({ dryRun: true });
+
+    const printed = [ConsoleOutput.error, ConsoleOutput.dryRun, ConsoleOutput.muted, mockFail]
+      .flatMap((output) => vi.mocked(output).mock.calls)
+      .join('\n');
+    expect(printed).toContain('`inherit` in promptscript.yaml has a login');
+    expect(printed + mockSpinner.text).not.toContain('pwsecret');
+    expect(mockExists).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+  });
+
+  describe('with a path which can hold a token', () => {
+    const file = 'a/user/pwsecret.prs';
+
+    /** All what the command shows for the path. */
+    async function printedFor(inherit: string, options: { dryRun?: boolean }): Promise<string> {
+      const texts: string[] = [];
+      const spy = vi.spyOn(mockSpinner, 'text', 'set').mockImplementation((text) => {
+        texts.push(text);
+      });
+      mockLoadConfig.mockResolvedValue({ inherit, registry: { path: './registry' } });
+      await pullCommand(options);
+      spy.mockRestore();
+      const outputs = [...Object.values(ConsoleOutput), mockFail, mockWarn, mockSucceed];
+      return [...outputs.flatMap((output) => vi.mocked(output).mock.calls), ...texts].join('\n');
+    }
+
+    beforeEach(() => {
+      mockExistsSync.mockImplementation((path: string) => path === './registry');
+      mockExists.mockResolvedValue(true);
+      mockFetch.mockResolvedValue('text');
+    });
+
+    it.each<
+      [string, { dryRun?: boolean }, () => unknown, string, unknown[][], unknown[][], number]
+    >([
+      ['a dry run', { dryRun: true }, () => undefined, 'Dry run completed', [], [], 0],
+      [
+        'a missing file',
+        {},
+        () => mockExists.mockResolvedValue(false),
+        'Not found in registry',
+        [[file]],
+        [],
+        0,
+      ],
+      [
+        'an error',
+        {},
+        () => mockFetch.mockRejectedValue(new Error(`Cannot read /work/${file}`)),
+        'Cannot read /work/a/***',
+        [[file]],
+        [[file]],
+        0,
+      ],
+      [
+        'a thrown text',
+        {},
+        () => mockFetch.mockRejectedValue(`Cannot open /work/${file}`),
+        'Cannot open /work/a/***',
+        [[file]],
+        [[file]],
+        0,
+      ],
+      [
+        'a Git error',
+        {},
+        () => mockFetch.mockRejectedValue(new GitCloneError(`/work/${file}`, 'url')),
+        'Git clone failed',
+        [[file]],
+        [[file]],
+        0,
+      ],
+      [
+        'a failed login',
+        {},
+        () => mockFetch.mockRejectedValue(new GitAuthError(`/work/${file}`, 'url')),
+        'Git authentication failed',
+        [[file]],
+        [[file]],
+        0,
+      ],
+      [
+        'a missing ref',
+        {},
+        () => mockFetch.mockRejectedValue(new GitRefNotFoundError(`/work/${file}`, 'url')),
+        'Git ref not found',
+        [[file]],
+        [[file]],
+        0,
+      ],
+      [
+        'a file which is there',
+        {},
+        () => mockExistsSync.mockReturnValue(true),
+        'File already exists',
+        [[file]],
+        [],
+        0,
+      ],
+      ['a pulled file', {}, () => undefined, 'Pulled from registry', [[file]], [[file]], 1],
+    ])(
+      'should not print the token for %s',
+      async (_, options, prepare, shown, checked, fetched, written) => {
+        prepare();
+
+        const printed = await printedFor('@a/user/pwsecret@gitserver/o/r', options);
+
+        expect(printed).toContain(shown);
+        expect(mockExists.mock.calls).toEqual(checked);
+        expect(mockFetch.mock.calls).toEqual(fetched);
+        expect(mockWriteFile).toHaveBeenCalledTimes(written);
+        expect(printed).not.toContain('pwsecret');
+      }
+    );
+
+    it.each([{}, { dryRun: true }])('should refuse a punycode host with %o', async (options) => {
+      const printed = await printedFor('@a/user/pwsecret@git.xn--p1ai/o/r', options);
+
+      expect(printed).toContain('has a login');
+      expect(mockExists).not.toHaveBeenCalled();
+      expect(printed).not.toContain('pwsecret');
+    });
+
+    it('should say how to set a branch which looks like a host', async () => {
+      const printed = await printedFor('@company/team/base@release.next/docs', {});
+
+      expect(printed).toContain('--branch, --tag or `registry.git.ref`');
+      expect(mockExists).not.toHaveBeenCalled();
+    });
   });
 });

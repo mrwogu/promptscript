@@ -21,6 +21,7 @@ import { parseYaml } from '../utils/yaml.js';
 import { maskLongFences } from '@promptscript/parser';
 import type { SkillsAddOptions, SkillsRemoveOptions, SkillsUpdateOptions } from '../types.js';
 import { loadConfig, findConfigFile, loadEffectiveConfig } from '../config/loader.js';
+import { hideLogin } from '../utils/login-in-path.js';
 import { createSpinner, ConsoleOutput } from '../output/console.js';
 import type { Lockfile, LockfileDependency } from '@promptscript/core';
 import {
@@ -38,6 +39,7 @@ import {
   refreshManagedSkillOwnerIntegrity,
 } from '../utils/skill-lock-integrity.js';
 import {
+  assertWriteStaysInProject,
   validateSkillFrontmatter,
   formatSkillValidationIssues,
   hashContent,
@@ -216,6 +218,8 @@ function findSkillRepository(
 
 async function collectProjectRemoteImports(entryFile?: string): Promise<RemoteImport[]> {
   const configFile = findConfigFile();
+  // The effective config is loaded first: it refuses a host that is not trusted
+  if (configFile) await loadEffectiveConfig();
   const config = configFile ? await loadConfig() : undefined;
   const projectRoot = process.cwd();
   const entryFiles = new Set<string>();
@@ -864,6 +868,12 @@ async function loadLockfile(
   return lockfile;
 }
 
+/** Stop before an entry file is changed through a link out of the project. */
+function assertEntryStaysInProject(entryFile: string, fileFlag?: string): void {
+  // A file named with --file is the choice of the user
+  if (!fileFlag) assertWriteStaysInProject(entryFile, process.cwd());
+}
+
 /** The lockfile as it goes to disk, without URL credentials. */
 function lockfileText(lockfile: Lockfile): string {
   return stringifyYaml(stripLockfileCredentials(lockfile));
@@ -1487,6 +1497,13 @@ async function addLocalSkill(
       return;
     }
 
+    assertEntryStaysInProject(ctx.entryFile, options.file);
+    if (ctx.willCopy) {
+      // --force replaces a skill folder which is a link, so only the folder around it counts
+      const target = existsSync(ctx.managedDir) ? dirname(ctx.managedDir) : ctx.managedDir;
+      assertWriteStaysInProject(target, process.cwd());
+    }
+
     await commitLocalSkillAdd(
       {
         entryFile: ctx.entryFile,
@@ -1568,6 +1585,7 @@ export async function skillsAddCommand(
     // Resolve target file
     spinner.text = 'Resolving entry file...';
     const entryFile = await resolveEntryFile(options.file);
+    if (!options.dryRun) assertEntryStaysInProject(entryFile, options.file);
 
     // Read the file
     const content = await readFile(entryFile, 'utf-8');
@@ -1789,13 +1807,13 @@ export async function skillsRemoveCommand(
     const candidates = exactMatches.length > 0 ? [exactMatches[0]!] : uniquePartialMatches;
 
     if (candidates.length === 0) {
-      spinner.fail(`Skill not found: ${name}`);
+      spinner.fail(`Skill not found: ${hideLogin(name, name)}`);
       ConsoleOutput.muted('Use "prs skills list" to see available skills');
       process.exitCode = 1;
       return;
     }
     if (candidates.length > 1) {
-      spinner.fail(`Multiple skills matched: ${name}`);
+      spinner.fail(`Multiple skills matched: ${hideLogin(name, name)}`);
       for (const candidate of candidates) {
         ConsoleOutput.muted(redactRepoUrl(candidate.path));
       }
@@ -1863,6 +1881,8 @@ export async function skillsRemoveCommand(
       return;
     }
 
+    assertEntryStaysInProject(entryFile);
+    if (lockfileChanged) assertWriteStaysInProject(LOCKFILE_PATH, process.cwd());
     await writeFile(entryFile, removeImport(content, candidate), 'utf-8');
 
     // Update lockfile - remove the matching entry
@@ -1967,13 +1987,13 @@ export async function skillsUpdateCommand(
     const toUpdate = exactMatches.length > 0 ? exactMatches : partialMatches;
 
     if (name && toUpdate.length === 0) {
-      spinner.fail(`No skill matched: ${name}`);
+      spinner.fail(`No skill matched: ${hideLogin(name, name)}`);
       ConsoleOutput.muted('Available: ' + mdEntries.map(([key]) => redactRepoUrl(key)).join(', '));
       process.exitCode = 1;
       return;
     }
     if (name && toUpdate.length > 1) {
-      spinner.fail(`Multiple skills matched: ${name}`);
+      spinner.fail(`Multiple skills matched: ${hideLogin(name, name)}`);
       for (const [key] of toUpdate) {
         ConsoleOutput.muted(redactRepoUrl(key));
       }
@@ -1981,6 +2001,7 @@ export async function skillsUpdateCommand(
       return;
     }
 
+    if (!options.dryRun) assertWriteStaysInProject(LOCKFILE_PATH, process.cwd());
     const fetchedAt = new Date().toISOString();
     const updated: string[] = [];
     const skipped: Array<{ key: string; reason: string }> = [];

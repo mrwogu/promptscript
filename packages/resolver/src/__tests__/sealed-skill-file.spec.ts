@@ -942,7 +942,8 @@ describe('sealed when a SKILL.md has the name of an imported skill', () => {
     });
 
     it('should check the seal of a package which is a symlink', async () => {
-      await write({ 'packages/base/base.prs': sealedBase('["content"]') });
+      // One repository holds both, as a monorepo does, so the link may be followed
+      await write({ '.git/HEAD': 'ref: x', 'packages/base/base.prs': sealedBase('["content"]') });
       await mkdir(join(root, 'app/node_modules'), { recursive: true });
       await symlink(join(root, 'packages/base'), join(root, 'app/node_modules/base'));
 

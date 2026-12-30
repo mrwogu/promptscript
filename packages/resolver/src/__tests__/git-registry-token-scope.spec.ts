@@ -19,6 +19,7 @@ import {
   GitRegistry,
   validateRemoteAccess,
 } from '../git-registry.js';
+import { Resolver } from '../resolver.js';
 import { makeTestCertificate } from './tls-certificate.js';
 
 const TOKEN = 'dummy-token';
@@ -27,6 +28,7 @@ const HEADER = `Authorization: Basic ${Buffer.from(`${TOKEN}:`).toString('base64
 interface Seen {
   method: string;
   authorization: string | undefined;
+  url?: string;
 }
 
 /** Serve the bare repositories under `root` with Git's smart HTTP protocol. */
@@ -87,7 +89,9 @@ describe('GitRegistry token scope', () => {
   let primarySeen: Seen[];
   let otherSeen: Seen[];
   let certificate: string;
+  let tls: ReturnType<typeof makeTestCertificate>;
   let primaryStatus: number;
+  let redirectBase: string;
   let primaryNeedsDotGit: boolean;
   let warn: ReturnType<typeof vi.spyOn>;
 
@@ -106,12 +110,13 @@ describe('GitRegistry token scope', () => {
     git('-C', 'work', 'tag', 'v1.0.0');
     git('clone', '--bare', 'work', 'repo.git');
     git('clone', '--bare', 'work', 'group/sub/repo.git');
-    const tls = makeTestCertificate(root);
+    tls = makeTestCertificate(root);
     certificate = tls.path;
 
     primary = createHttpsServer(tls, (request, response) => {
       primarySeen.push({
         method: request.method ?? '',
+        url: request.url,
         authorization: request.headers.authorization,
       });
       // Fixed targets only: nothing of the request goes into a Location header
@@ -125,7 +130,7 @@ describe('GitRegistry token scope', () => {
         serveGit(root, request, response);
         return;
       }
-      response.writeHead(primaryStatus, { location: `${otherUrl}/repo.git${REFS}` });
+      response.writeHead(primaryStatus, { location: `${redirectBase}/repo.git${REFS}` });
       response.end();
     });
     other = createHttpsServer(tls, (request, response) => {
@@ -156,6 +161,7 @@ describe('GitRegistry token scope', () => {
     primarySeen = [];
     otherSeen = [];
     primaryStatus = 200;
+    redirectBase = otherUrl;
     primaryNeedsDotGit = false;
     warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
@@ -170,6 +176,19 @@ describe('GitRegistry token scope', () => {
 
     expect(primarySeen.length).toBeGreaterThan(0);
     expect(primarySeen.every((seen) => HEADER.endsWith(seen.authorization ?? 'none'))).toBe(true);
+  });
+
+  // YAML reads an unquoted token of digits as a number
+  it('sends a token which is a number', async () => {
+    const url = `${primaryUrl}/repo.git`;
+    const token = 123456 as unknown as string;
+    const numeric = new GitRegistry({ url, cacheDir, auth: { type: 'token', token } });
+
+    await expect(numeric.fetch('a.prs')).resolves.toBe('content');
+
+    const header = `Basic ${Buffer.from('123456:').toString('base64')}`;
+    expect(primarySeen.length).toBeGreaterThan(0);
+    expect(primarySeen.every((seen) => seen.authorization === header)).toBe(true);
   });
 
   it.each([
@@ -191,6 +210,31 @@ describe('GitRegistry token scope', () => {
     expect(
       authorizations.filter((value) => value === HEADER.slice('Authorization: '.length))
     ).toEqual([]);
+  });
+
+  it.each<[string, (git: GitRegistry, url: string) => Promise<unknown>]>([
+    ['a fetch', (git) => git.fetch('a.prs')],
+    ['a clone at a tag', (git, url) => git.cloneAtTag(url, 'v1.0.0', join(cacheDir, 'tag'))],
+    [
+      'a sparse clone',
+      (git, url) => git.cloneSparse(url, 'v1.0.0', join(cacheDir, 'sparse'), 'sub'),
+    ],
+  ])('says that the token was held back when %s needs a login over http', async (_what, run) => {
+    const plain = createServer((_request, response) => {
+      response.writeHead(401, { 'www-authenticate': 'Basic realm="git"' });
+      response.end();
+    });
+    const url = `${await listen(plain, '127.0.0.1')}/repo.git`;
+
+    const error = await run(registry(url), url).then(
+      () => undefined,
+      (reason: Error) => reason
+    );
+
+    plain.closeAllConnections();
+    plain.close();
+    expect(error?.message).toContain(`Registry token not sent to ${url}`);
+    expect(error?.message).not.toContain(TOKEN);
   });
 
   it.each([301, 302, 307])('does not follow a %i redirect with the token', async (status) => {
@@ -465,5 +509,241 @@ describe('GitRegistry token scope', () => {
 
     expect(result.error).toContain(`${primaryUrl}/repo.git`);
     expect(result.error).not.toContain('dummy-secret');
+  });
+
+  describe('a login written in the address', () => {
+    const targets: Server[] = [];
+    let targetSeen: string[] = [];
+
+    const withLogin = (url: string): string => url.replace('//', '//bot:dummy-secret@');
+
+    const plainRegistry = (url: string, extra: { fallbackUrl?: string } = {}): GitRegistry =>
+      new GitRegistry({ url, cacheDir, ...extra });
+
+    /** A server which asks for no login and notes every request. */
+    async function target(scheme: 'http' | 'https', host: string): Promise<string> {
+      const handle = (request: IncomingMessage, response: ServerResponse): void => {
+        targetSeen.push(request.url ?? '');
+        serveGit(root, request, response);
+      };
+      const server = scheme === 'https' ? createHttpsServer(tls, handle) : createServer(handle);
+      targets.push(server);
+      return listen(server, host);
+    }
+
+    async function messageOf(run: Promise<unknown>): Promise<string> {
+      return run.then(
+        (value) => (value as { error?: string } | undefined)?.error ?? '',
+        (reason: Error) => reason.message
+      );
+    }
+
+    beforeEach(() => {
+      targetSeen = [];
+    });
+
+    afterEach(() => {
+      for (const server of targets.splice(0)) {
+        server.closeAllConnections();
+        server.close();
+      }
+    });
+
+    const calls: [string, (url: string) => Promise<unknown>][] = [
+      ['fetch', (url) => plainRegistry(url).fetch('a.prs')],
+      ['listTags', (url) => plainRegistry(url).listTags(url)],
+      ['getCommitHash', (url) => plainRegistry(url).getCommitHash()],
+      ['cloneAtTag', (url) => plainRegistry(url).cloneAtTag(url, 'v1.0.0', join(cacheDir, 'tag'))],
+      ['validateRemoteAccess', (url) => validateRemoteAccess(url)],
+      ['validateRemoteAccess of a commit', (url) => validateRemoteAccess(url, 'a'.repeat(40))],
+    ];
+
+    describe.each([
+      ['another host', 'https', 'localhost'],
+      ['another port', 'https', '127.0.0.1'],
+      ['plain http', 'http', '127.0.0.1'],
+    ] as const)('and a redirect to %s', (_name, scheme, host) => {
+      it.each(calls)('does not follow it on %s', async (_call, run) => {
+        redirectBase = await target(scheme, host);
+        primaryStatus = 302;
+
+        const message = await messageOf(run(withLogin(`${primaryUrl}/repo.git`)));
+
+        expect(message).toContain(`${primaryUrl}/repo.git answers with a redirect (HTTP 302)`);
+        expect(message).toContain('so that the login stays on this URL');
+        expect(message).not.toMatch(/bot|dummy-secret/);
+        expect(targetSeen).toEqual([]);
+      });
+    });
+
+    it.each(calls)('does not follow a redirect to the same host on %s', async (_call, run) => {
+      redirectBase = `${primaryUrl}/moved`;
+      primaryStatus = 302;
+
+      const message = await messageOf(run(withLogin(`${primaryUrl}/repo.git`)));
+
+      expect(message).toContain('answers with a redirect (HTTP 302)');
+      expect(message).not.toMatch(/bot|dummy-secret/);
+      expect(primarySeen.filter(({ url }) => url?.startsWith('/moved'))).toEqual([]);
+    });
+
+    it.each([
+      ['a name alone', 'dummy-secret@'],
+      ['an empty password', 'dummy-secret:@'],
+    ])('takes %s as a login', async (_name, login) => {
+      redirectBase = await target('https', 'localhost');
+      primaryStatus = 302;
+      const url = `${primaryUrl}/repo.git`.replace('//', `//${login}`);
+
+      for (const [, run] of calls) {
+        const message = await messageOf(run(url));
+
+        expect(message).toContain('so that the login stays on this URL');
+        expect(message).not.toContain('dummy-secret');
+      }
+      expect(targetSeen).toEqual([]);
+    });
+
+    it('asks again with .git on the same host', async () => {
+      primaryNeedsDotGit = true;
+      const url = withLogin(`${primaryUrl}/repo`);
+
+      await expect(plainRegistry(url).fetch('a.prs')).resolves.toBe('content');
+      await expect(validateRemoteAccess(url)).resolves.toMatchObject({ accessible: true });
+    });
+
+    it('does not follow a redirect of the fallback URL', async () => {
+      redirectBase = await target('https', 'localhost');
+      primaryStatus = 302;
+      const denied = createServer((_request, response) => {
+        response.writeHead(401, { 'www-authenticate': 'Basic realm="git"' });
+        response.end();
+      });
+      targets.push(denied);
+      const url = `${await listen(denied, '127.0.0.1')}/repo.git`;
+
+      const message = await messageOf(
+        plainRegistry(url, { fallbackUrl: withLogin(`${primaryUrl}/repo.git`) }).fetch('a.prs')
+      );
+
+      expect(message).not.toBe('');
+      expect(message).not.toContain('dummy-secret');
+      expect(targetSeen).toEqual([]);
+    });
+
+    it('does not follow a redirect of the remote of a clone', async () => {
+      const dir = join(cacheDir, 'clone');
+      await plainRegistry(withLogin(`${primaryUrl}/repo.git`)).cloneAtTag(
+        withLogin(`${primaryUrl}/repo.git`),
+        'v1.0.0',
+        dir
+      );
+      redirectBase = await target('https', 'localhost');
+      primaryStatus = 302;
+
+      // This client does not know the login, only the clone has it
+      await expect(
+        plainRegistry(`${otherUrl}/repo.git`).checkoutCommit(dir, 'f'.repeat(40))
+      ).rejects.toThrow();
+      expect(targetSeen).toEqual([]);
+    });
+
+    it('does not follow a redirect of a later request, which Git names no address for', async () => {
+      const moved = await target('https', 'localhost');
+      const server = createHttpsServer(tls, (request, response) => {
+        if (request.method !== 'POST') return serveGit(root, request, response);
+        response.writeHead(302, { location: `${moved}/repo.git/git-upload-pack` });
+        response.end();
+      });
+      targets.push(server);
+      const url = `${await listen(server, '127.0.0.1')}/repo.git`;
+
+      const message = await messageOf(plainRegistry(withLogin(url)).fetch('a.prs'));
+
+      expect(message).toContain(`${url} answers with a redirect (HTTP 302)`);
+      expect(message).not.toMatch(/bot|dummy-secret/);
+      expect(targetSeen).toEqual([]);
+    });
+
+    it.skipIf(process.platform === 'win32')(
+      'hides the login of an SSH address which the SSH program repeats',
+      async () => {
+        const ssh = join(cacheDir, 'ssh');
+        // Says the password alone, and no refused login, which would leave out Git's text
+        const script = [
+          '#!/bin/sh',
+          'for part; do case "$part" in *@*) login="${part%@*}"; esac; done',
+          'echo "asked with ${login#*:}" >&2',
+          'echo no-git',
+        ];
+        await fs.writeFile(ssh, script.join('\n'), { mode: 0o755 });
+        vi.stubEnv('GIT_SSH_COMMAND', ssh);
+
+        const message = await messageOf(
+          validateRemoteAccess(withLogin('ssh://git.example.invalid/o/r'))
+        );
+
+        expect(message).toContain('asked with ***');
+        expect(message).toContain('git.example.invalid');
+        expect(message).not.toContain('dummy-secret');
+      }
+    );
+
+    it('explains the redirect of an address which messages show shortened', async () => {
+      primaryStatus = 302;
+      const url = withLogin(`${primaryUrl}/pa/ss@git.example/repo.git`);
+
+      const message = await messageOf(plainRegistry(url).fetch('a.prs'));
+
+      expect(message).toContain('answers with a redirect (HTTP 302)');
+      expect(message).not.toMatch(/bot|dummy-secret|pa\/ss/);
+    });
+
+    it('holds the redirects of a remote whose first address is empty', async () => {
+      const dir = await fs.mkdtemp(join(cacheDir, 'clone-'));
+      execFileSync('git', ['init', '-q', dir]);
+      await fs.appendFile(
+        join(dir, '.git', 'config'),
+        `[remote "origin"]\n\turl =\n\turl = ${withLogin('https://git.example.invalid/o/r.git')}\n`
+      );
+      const client = plainRegistry(`${otherUrl}/repo.git`) as unknown as {
+        createGit(baseDir: string): SimpleGit;
+      };
+
+      const held = await client
+        .createGit(dir)
+        .raw(['config', '--get', 'http.https://git.example.invalid/o/r.git.followRedirects']);
+
+      expect(held.trim()).toBe('false');
+    });
+
+    it('does not follow a redirect of an alias', async () => {
+      redirectBase = await target('https', 'localhost');
+      primaryStatus = 302;
+      const project = await fs.mkdtemp(join(root, 'project-'));
+      await fs.writeFile(
+        join(project, 'main.prs'),
+        '@meta { id: "m" syntax: "1.0.0" }\n@use @acme/a\n'
+      );
+      const resolver = new Resolver({
+        registryPath: join(project, 'registry'),
+        localPath: project,
+        cacheDir,
+        registries: { '@acme': withLogin(`${primaryUrl}/repo.git`) },
+      });
+
+      const { errors } = await resolver.resolve(join(project, 'main.prs'));
+      const messages = errors.map(({ message }) => message).join('\n');
+
+      expect(messages).toContain('answers with a redirect (HTTP 302)');
+      expect(messages).not.toContain('dummy-secret');
+      expect(targetSeen).toEqual([]);
+    });
+
+    it('leaves a redirect alone when the address has no login', async () => {
+      primaryStatus = 302;
+
+      await expect(plainRegistry(`${primaryUrl}/repo.git`).fetch('a.prs')).resolves.toBe('content');
+    });
   });
 });

@@ -11,22 +11,33 @@ import { FileTree } from './components/FileTree';
 import { Editor } from './components/Editor';
 import { OutputPanel } from './components/OutputPanel';
 import { ExampleGallery } from './components/ExampleGallery';
+import { KeptProjectBar } from './components/KeptProjectBar';
 import { ConfigPanel } from './components/ConfigPanel';
 import { EnvVarsPanel } from './components/EnvVarsPanel';
 import { useCompiler } from './hooks/useCompiler';
 import { useUrlState } from './hooks/useUrlState';
+import { useLeaveWarning } from './hooks/useLeaveWarning';
+import { editedAfterDisconnect, UNKEPT_QUESTION } from './utils/after-disconnect';
 import { useServerConnection } from './hooks/useServerConnection';
 import { useLocalFiles } from './hooks/useLocalFiles';
 import { usePlaygroundStore, selectShowFileTree } from './store';
 import { hasFlag, setFlag } from './utils/flags';
-import { mayConnect } from './utils/foreign-files';
+import { mayConnect, setLeaveLost } from './utils/foreign-files';
 import { allowServer, mayFollowLink } from './utils/server-address';
 import { canKeepUnsaved, keepUnsaved } from './utils/unsaved-copy';
 
 function PlaygroundLayout() {
   // Initialize compiler hook
   const { compile: doCompile } = useCompiler();
-  const { handleShare, serverParam, clearServerParam, openWithoutServer } = useUrlState();
+  const {
+    handleShare,
+    serverParam,
+    clearServerParam,
+    openWithoutServer,
+    openExample,
+    switchProject,
+  } = useUrlState();
+  useLeaveWarning();
 
   const { status, serverHost, error, connect, disconnect, onFileEvent } = useServerConnection();
   const { saveFile, provider } = useLocalFiles(serverHost, onFileEvent);
@@ -86,6 +97,8 @@ function PlaygroundLayout() {
 
   const handleConnect = useCallback(
     (host: string) => {
+      // The files of the server take the place of what only the page has
+      if (editedAfterDisconnect() && !window.confirm(UNKEPT_QUESTION)) return;
       if (mayConnect(host)) void connect(host);
     },
     [connect]
@@ -100,16 +113,34 @@ function PlaygroundLayout() {
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, []);
 
-  const handleDisconnect = useCallback(() => {
+  const leaveServer = useCallback(() => {
     disconnect();
     // Before the disk versions are forgotten
     keepUnsaved();
-    usePlaygroundStore.getState().setSaved(null);
+    const { saved, server, setServer, setSaved } = usePlaygroundStore.getState();
+    // A link which was opened while connected may hold files of the server again
+    if (saved !== null && server === null) setServer(serverHost);
+    setSaved(null);
     clearServerParam();
     const url = new URL(window.location.href);
     url.searchParams.delete('server');
     window.history.replaceState(null, '', url.toString());
-  }, [disconnect, clearServerParam]);
+  }, [disconnect, clearServerParam, serverHost]);
+
+  const handleDisconnect = useCallback(() => {
+    const { saved, server } = usePlaygroundStore.getState();
+    if (!serverParam || saved !== null || server !== null) return leaveServer();
+    // The page never showed the server, so your project must not be written over now.
+    // With typed text the address stays, and so nothing is stored
+    disconnect();
+    if (!editedAfterDisconnect()) openWithoutServer();
+  }, [serverParam, leaveServer, disconnect, openWithoutServer]);
+
+  // Other files may replace those of a lost server, which then has to go from the address
+  useEffect(() => {
+    setLeaveLost(status === 'disconnected' ? leaveServer : null);
+    return () => setLeaveLost(null);
+  }, [status, leaveServer]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -176,6 +207,7 @@ function PlaygroundLayout() {
       <FileErrorBar />
       <DiskConflictBar />
       <KeptTextBar />
+      <KeptProjectBar onSwitch={switchProject} />
 
       {/* Mobile overlay */}
       {showMobileBanner && (
@@ -222,7 +254,7 @@ function PlaygroundLayout() {
       </main>
 
       {/* Modals */}
-      {showExamples && <ExampleGallery />}
+      {showExamples && <ExampleGallery onPick={openExample} />}
       <ConfigPanel />
       <EnvVarsPanel />
     </div>

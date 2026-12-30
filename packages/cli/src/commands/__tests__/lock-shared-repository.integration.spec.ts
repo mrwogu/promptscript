@@ -164,7 +164,7 @@ describe.skipIf(process.platform === 'win32')('one repository used in several wa
     execFileSync('git', ['clone', '--quiet', '--bare', 'repo.git', 'other.git'], {
       cwd: join(served, 'org'),
     });
-    await configure(`  '@x': '${withAccount('PW1')}'`);
+    await configure(`  '@x': '${withAccount('PW1')}'`, `  '@other': 'https://git.test/org/other'`);
     await writeEntry('@use @x/co/uses');
 
     await lock();

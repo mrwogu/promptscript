@@ -5,7 +5,7 @@ import { stringify as stringifyYaml } from 'yaml';
 import { parseYaml } from '../../utils/yaml.js';
 import type { RegistryAddOptions } from '../../types.js';
 import { ConsoleOutput } from '../../output/console.js';
-import { validateAlias, redactRepoUrl } from '@promptscript/resolver';
+import { assertWriteStaysInProject, validateAlias, redactRepoUrl } from '@promptscript/resolver';
 import { findConfigFile } from '../../config/loader.js';
 import { USER_CONFIG_PATH } from '../../config/user-config.js';
 
@@ -94,6 +94,7 @@ async function addToProjectConfig(alias: string, url: string): Promise<void> {
     return;
   }
 
+  assertWriteStaysInProject(configFile, process.cwd());
   const content = await readFile(configFile, 'utf-8');
   let config = parseYaml(content) as Record<string, unknown>;
 

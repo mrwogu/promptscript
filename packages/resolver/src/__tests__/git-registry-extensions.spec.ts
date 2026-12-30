@@ -596,6 +596,7 @@ describe('GitRegistry — extended methods', () => {
 
       // Assert
       expect(mockGit.listRemote).toHaveBeenCalledTimes(1);
+      expect(mockGit.listRemote).toHaveBeenCalledWith(['--tags', '--', repoUrl]);
       expect(tags).toContain('v3.0.0');
 
       // Verify cache was populated

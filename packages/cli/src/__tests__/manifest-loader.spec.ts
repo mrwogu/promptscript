@@ -20,6 +20,12 @@ import {
 import { type CliServices } from '../services.js';
 import type { RegistryManifest } from '@promptscript/core';
 
+// The files of these tests are not on the disk
+vi.mock('@promptscript/resolver', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@promptscript/resolver')>()),
+  isRealPathInside: vi.fn().mockResolvedValue(true),
+}));
+
 describe('utils/manifest-loader', () => {
   let mockServices: CliServices;
   let mockFs: {

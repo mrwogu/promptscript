@@ -1,5 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
+import {
+  mkdtempSync,
+  writeFileSync,
+  readFileSync,
+  mkdirSync,
+  rmSync,
+  symlinkSync,
+  realpathSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fixSyntaxVersion, discoverPrsFiles, validateCommand } from '../validate.js';
@@ -715,5 +723,72 @@ describe('validateCommand --fix', () => {
     expect(output).toContain('Failed to parse promptscript.yaml');
     expect(output).not.toMatch(/^\s*at /m);
     expect(readFileSync(join(dir, 'main.prs'), 'utf-8')).toBe(source);
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'should read the imports of a file named through a link to the project',
+    async () => {
+      mkdirSync(join(tmpDir, '.promptscript'));
+      writeFileSync(
+        join(tmpDir, '.promptscript', 'main.prs'),
+        '@meta { id: "main" syntax: "1.0.0" }\n@use ./agents\n'
+      );
+      writeFileSync(
+        join(tmpDir, '.promptscript', 'agents.prs'),
+        '@meta { id: "agents" syntax: "1.1.0" }\n@agents { a: { description: "d" content: "c" } }\n'
+      );
+      const outside = mkdtempSync(join(tmpdir(), 'prs-fix-link-'));
+      symlinkSync(tmpDir, join(outside, 'project'));
+      try {
+        await validateCommand({
+          fix: true,
+          files: [join(outside, 'project', '.promptscript', 'main.prs')],
+        });
+      } finally {
+        rmSync(outside, { recursive: true, force: true });
+      }
+
+      const fixed = readFileSync(join(tmpDir, '.promptscript', 'main.prs'), 'utf-8');
+      expect(fixed).toContain('syntax: "1.1.0"');
+    }
+  );
+
+  it.skipIf(process.platform === 'win32').each([
+    ['a folder link', 'in/main.prs'],
+    ['a file link', 'f.prs'],
+  ])(
+    'should skip %s out of the project when the project is named through a link',
+    async (_what, named) => {
+      const source = '@meta { id: "main" syntax: "1.0.0" }\n@agents { a: { description: "d" } }\n';
+      const outside = mkdtempSync(join(tmpdir(), 'prs-fix-link-'));
+      writeFileSync(join(outside, 'main.prs'), source);
+      symlinkSync(outside, join(tmpDir, 'in'));
+      symlinkSync(join(outside, 'main.prs'), join(tmpDir, 'f.prs'));
+      symlinkSync(tmpDir, join(outside, 'via'));
+      try {
+        await validateCommand({ fix: true, files: [join(outside, 'via', named)] });
+
+        expect(readFileSync(join(outside, 'main.prs'), 'utf-8')).toBe(source);
+        expect(vi.mocked(console.log).mock.calls.join('\n')).toContain('link leads out');
+      } finally {
+        rmSync(outside, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it('should fix a file outside of the project which is named without a link', async () => {
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), 'prs-fix-outside-')));
+    const file = join(outside, 'main.prs');
+    writeFileSync(
+      file,
+      '@meta { id: "main" syntax: "1.0.0" }\n@agents { a: { description: "d" } }\n'
+    );
+    try {
+      await validateCommand({ fix: true, files: [file] });
+
+      expect(readFileSync(file, 'utf-8')).toContain('syntax: "1.1.0"');
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 });
