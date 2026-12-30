@@ -1982,11 +1982,14 @@ export async function discoverSkillResources(
         reachedLimit ??= `the files of a skill can have at most ${MAX_TOTAL_RESOURCE_SIZE / 1_048_576} MB together`;
       }
 
+      // An unreadable file counts too, a binary one does not
+      totalSize += fileStat.size;
       const content = await readFile(fullPath, 'utf-8');
 
       // Reject binary files: null bytes are a strong indicator of binary content
       if (content.includes('\0')) {
         logger.verbose(`Skipping binary resource: ${relPath}`);
+        totalSize -= fileStat.size;
         continue;
       }
 
@@ -1995,7 +1998,6 @@ export async function discoverSkillResources(
         if (!listed.has(fullPath)) overLimit.push(relPathNormalized);
         continue;
       }
-      totalSize += fileStat.size;
       resources.push({ relativePath: relPathNormalized, content, origin: fullPath });
     } catch {
       // Skip files that can't be read (permissions, I/O errors)
@@ -4567,10 +4569,13 @@ async function addSkillResources(
       : keptReferences(parsed, skillMdPath, updatedSkill, locations?.items.get('references'));
   const skillDir = dirname(skillMdPath);
   const listed = await listedResources(parsed, skillDir, locations, logger, kept);
-  const listedPaths = listed.flatMap(({ origin }) => origin ?? []);
+  const existing = readResourceValues(updatedSkill['resources']).filter(
+    ({ origin }) => origin === undefined || !kept?.leaving.has(origin)
+  );
+  const listedPaths = [...existing, ...listed].flatMap(({ origin }) => origin ?? []);
   const resourcesByPath = new Map<string, SkillResource>();
   for (const resource of [
-    ...readResourceValues(updatedSkill['resources']),
+    ...existing,
     ...(await discoverSkillResources(skillDir, logger, [skillMdPath], listedPaths)),
     ...sharedResources.map(({ relativePath, content, origin }) => ({
       relativePath: `@shared/${relativePath}`,

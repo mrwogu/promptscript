@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -221,6 +221,32 @@ describe('skill resource filesystem boundaries', () => {
         ],
       ]);
     });
+
+    it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+      'counts an unreadable file toward the 10 MB',
+      async () => {
+        const directory = await mkdtemp(join(tmpdir(), 'skill-limits-'));
+        temporaryDirectories.push(directory);
+        await mkdir(join(directory, 'below'));
+        for (let index = 0; index < 10; index++) {
+          await writeFile(join(directory, `${index}.csv`), 'x'.repeat(megabyte));
+        }
+        await chmod(join(directory, '0.csv'), 0o000);
+        await writeFile(join(directory, 'below', 'after.md'), 'x');
+        const warn = vi.fn<(message: string) => void>();
+
+        const found = await discoverSkillResources(directory, {
+          verbose: () => {},
+          debug: () => {},
+          warn,
+        });
+
+        expect(found).toHaveLength(9);
+        expect(warn.mock.calls).toEqual([
+          [expect.stringMatching(/left out 1 file, .*: below\/after\.md$/)],
+        ]);
+      }
+    );
 
     it('does not name a file which the skill lists', async () => {
       const names = Array.from({ length: 101 }, (_, index) => `${index}.md`);
