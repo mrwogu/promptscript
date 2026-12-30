@@ -828,89 +828,54 @@ Native resource content.
       ]);
     });
 
-    it('should not warn about a listed reference which the folder limit left out', async () => {
-      const skillDir = join(registryPath, '@skills', 'full-folder');
-      await mkdir(join(skillDir, 'one', 'two'), { recursive: true });
-      for (let index = 0; index < 10; index++) {
-        await writeFile(join(skillDir, `${index}.txt`), 'x'.repeat(996_147));
+    it.each([
+      { kind: 'a listed reference', frontmatter: '\nreferences: [one/two/listed.md]', kept: [] },
+      { kind: 'an existing resource', frontmatter: '', kept: ['one/two/listed.md'] },
+    ])(
+      'should not warn about $kind which the folder limit left out',
+      async ({ frontmatter, kept }) => {
+        const skillDir = join(registryPath, '@skills', 'full-folder');
+        await mkdir(join(skillDir, 'one', 'two'), { recursive: true });
+        for (let index = 0; index < 10; index++) {
+          await writeFile(join(skillDir, `${index}.txt`), 'x'.repeat(996_147));
+        }
+        // The files of a folder come before the ones below it, so this one closes the list
+        await writeFile(join(skillDir, 'one', 'closes.txt'), 'x'.repeat(1_048_576));
+        await writeFile(join(skillDir, 'one', 'two', 'listed.md'), 'listed');
+        await writeFile(
+          join(skillDir, 'SKILL.md'),
+          `---\nname: full-folder\ndescription: Full folder${frontmatter}\n---\n\nBody`
+        );
+        const resources = kept.map((relativePath) => ({
+          relativePath,
+          content: 'listed',
+          origin: join(skillDir, relativePath),
+        }));
+        const ast = createProgram([
+          createSkillsBlock({ 'full-folder': resources.length > 0 ? { resources } : {} }),
+        ]);
+        const warn = vi.fn();
+
+        const result = await resolveNativeSkills(
+          ast,
+          registryPath,
+          join(testDir, 'test.prs'),
+          undefined,
+          { logger: { verbose: vi.fn(), debug: vi.fn(), warn } }
+        );
+
+        const skillsBlock = result.blocks.find((block) => block.name === 'skills');
+        const skills = (skillsBlock!.content as ObjectContent).properties;
+        expect(skills['full-folder']).toMatchObject({
+          resources: expect.arrayContaining([
+            expect.objectContaining({ relativePath: 'one/two/listed.md' }),
+          ]),
+        });
+        expect(warn.mock.calls).toEqual([
+          [expect.stringMatching(/left out 1 file, .*: one\/closes\.txt$/)],
+        ]);
       }
-      // The files of a folder come before the ones below it, so this one closes the list
-      await writeFile(join(skillDir, 'one', 'closes.txt'), 'x'.repeat(1_048_576));
-      await writeFile(join(skillDir, 'one', 'two', 'listed.md'), 'listed');
-      await writeFile(
-        join(skillDir, 'SKILL.md'),
-        '---\nname: full-folder\ndescription: Full folder\nreferences: [one/two/listed.md]\n---\n\nBody'
-      );
-      const ast = createProgram([createSkillsBlock({ 'full-folder': {} })]);
-      const warn = vi.fn();
-
-      const result = await resolveNativeSkills(
-        ast,
-        registryPath,
-        join(testDir, 'test.prs'),
-        undefined,
-        { logger: { verbose: vi.fn(), debug: vi.fn(), warn } }
-      );
-
-      const skillsBlock = result.blocks.find((block) => block.name === 'skills');
-      const skill = (skillsBlock!.content as ObjectContent).properties['full-folder'] as Record<
-        string,
-        unknown
-      >;
-      const resources = skill['resources'] as Array<{ relativePath: string }>;
-      expect(resources.map(({ relativePath }) => relativePath)).toContain('one/two/listed.md');
-      expect(warn.mock.calls).toEqual([
-        [expect.stringMatching(/left out 1 file, .*: one\/closes\.txt$/)],
-      ]);
-    });
-
-    it('should not warn about an existing resource which the folder limit left out', async () => {
-      const skillDir = join(registryPath, '@skills', 'kept-folder');
-      await mkdir(join(skillDir, 'one', 'two'), { recursive: true });
-      for (let index = 0; index < 10; index++) {
-        await writeFile(join(skillDir, `${index}.txt`), 'x'.repeat(996_147));
-      }
-      // The files of a folder come before the ones below it, so this one closes the list
-      await writeFile(join(skillDir, 'one', 'closes.txt'), 'x'.repeat(1_048_576));
-      await writeFile(join(skillDir, 'one', 'two', 'listed.md'), 'listed');
-      await writeFile(
-        join(skillDir, 'SKILL.md'),
-        '---\nname: kept-folder\ndescription: Kept folder\n---\n\nBody'
-      );
-      const ast = createProgram([
-        createSkillsBlock({
-          'kept-folder': {
-            resources: [
-              {
-                relativePath: 'one/two/listed.md',
-                content: 'listed',
-                origin: join(skillDir, 'one', 'two', 'listed.md'),
-              },
-            ],
-          },
-        }),
-      ]);
-      const warn = vi.fn();
-
-      const result = await resolveNativeSkills(
-        ast,
-        registryPath,
-        join(testDir, 'test.prs'),
-        undefined,
-        { logger: { verbose: vi.fn(), debug: vi.fn(), warn } }
-      );
-
-      const skillsBlock = result.blocks.find((block) => block.name === 'skills');
-      const skill = (skillsBlock!.content as ObjectContent).properties['kept-folder'] as Record<
-        string,
-        unknown
-      >;
-      const resources = skill['resources'] as Array<{ relativePath: string }>;
-      expect(resources.map(({ relativePath }) => relativePath)).toContain('one/two/listed.md');
-      expect(warn.mock.calls).toEqual([
-        [expect.stringMatching(/left out 1 file, .*: one\/closes\.txt$/)],
-      ]);
-    });
+    );
 
     it('should reject an oversized existing resource during native merging', async () => {
       const skillDir = join(registryPath, '@skills', 'oversized-existing');
