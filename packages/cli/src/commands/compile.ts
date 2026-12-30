@@ -25,7 +25,7 @@ import {
   isMainFileCollision,
 } from '@promptscript/core';
 import { codexConfigNote } from '../utils/codex-config-note.js';
-import { differsInLineEndingsOnly, isSameOutput } from '../utils/markers.js';
+import { differsInLineEndingsOnly, isSameOutput, withLf } from '../utils/markers.js';
 import { isExecutableBitDrift } from '../utils/file-mode.js';
 
 import type { CompileResult, FormatterOutput } from '@promptscript/compiler';
@@ -1313,11 +1313,18 @@ async function writeOutputs(
     // A file is up to date when it differs from the new output only by the
     // marker time. Rewriting such a file would change nothing else, so it is
     // skipped in every mode, including --force.
-    const contentMatches =
+    const isSame =
       existingContent !== undefined && sameContent(output, existingContent, desiredContent);
+    // Git can change the line endings of a committed file, which no compile can settle for --check
+    const contentMatches =
+      isSame ||
+      (options.check === true &&
+        existingContent !== undefined &&
+        !existingContent.includes('\0') &&
+        sameContent(output, withLf(existingContent), withLf(desiredContent)));
     const modeDrift = contentMatches && isExecutableBitDrift(output.mode, outputPath);
     const keepsLineEndings =
-      contentMatches &&
+      isSame &&
       existingContent !== desiredContent &&
       differsInLineEndingsOnly(existingContent, desiredContent);
     if (keepsLineEndings) result.ownLineEndings.push(outputPath);

@@ -1281,10 +1281,13 @@ async function hashFileOnDisk(path: string, expected?: string): Promise<string |
   return hashText(await readFile(path), expected);
 }
 
-/** Hash of the content, or the expected one when only CRLF line endings differ. */
+/**
+ * Hash of the content with LF line endings, so that it holds in a checkout where Git changed
+ * them. A record of the bytes as they are, which an earlier release wrote, stays.
+ */
 function hashText(content: string | Buffer, expected?: string): string {
-  if (expected !== undefined && isSameText(content, expected)) return expected;
-  return hashContent(content);
+  const exact = hashContent(content);
+  return exact === expected ? exact : hashContent(crlfToLf(content));
 }
 
 function isSkillOrigin(value: unknown): value is SkillOrigin {

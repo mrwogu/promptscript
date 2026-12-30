@@ -483,7 +483,10 @@ marker source on Windows. One `prs compile` rewrites an edited marker. A file
 with no PromptScript marker left is not owned any more, so `prs compile` reports
 a conflict for it unless the manifest lists its content. Delete the file or use
 `--force` to generate it again. Skill resource files, which have no header, and
-all files with `output.markers: static` or `none` are compared byte for byte.
+all files with `output.markers: static` or `none` are compared byte for byte,
+apart from CRLF line endings: a file that differs only in them counts as up to
+date with every marker mode. A normal `prs compile` can still rewrite such a
+file.
 
 A skill script that lost its executable bit, or a resource that gained one, is
 out of date too, and `prs compile` restores it. Only the executable bit counts:
@@ -995,7 +998,8 @@ overwritten: delete it or run `prs compile --force`. With the generated files ma
 diff` lists the files that `prs compile` would remove, so it lists none when `output.resources`
 selects a part of the outputs. It then compares only the files of the selected kinds, as `prs
 compile` does. Unlike `prs compile --check`, `prs diff --check` does not fail when only the
-manifest itself is out of date.
+manifest itself is out of date. It still fails for a file that differs only in CRLF line
+endings, which `prs compile --check` accepts.
 
 Generated output paths use `builds.<name>.output` for `--build`, with `output.baseDir` as the
 fallback. The JSON report uses the same formatter output, configured header, and Prettier
