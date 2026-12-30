@@ -1,4 +1,6 @@
 version: 2
+# Minor and patch updates merge without a person, so a new release waits a week first. A broken
+# or stolen package is mostly found in this time. Security updates do not wait.
 updates:
   # npm/pnpm dependencies
   - package-ecosystem: 'npm'
@@ -6,9 +8,8 @@ updates:
     schedule:
       interval: 'weekly'
       day: 'monday'
-    # Same release age as the local pnpm policy and the package check install.
     cooldown:
-      default-days: 1
+      default-days: 7
     open-pull-requests-limit: 10
     groups:
       # Nx packages share one version, so they move in one PR. Listed first so it wins
@@ -42,6 +43,8 @@ updates:
     schedule:
       interval: 'weekly'
       day: 'monday'
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: 'chore(ci)'
     labels:
@@ -53,6 +56,8 @@ updates:
     directory: '/examples/runtime-otel/phoenix'
     schedule:
       interval: 'monthly'
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: 'chore(ci)'
     labels:
@@ -65,6 +70,8 @@ updates:
     directory: '/examples/runtime-otel/langfuse'
     schedule:
       interval: 'monthly'
+    cooldown:
+      default-days: 7
     groups:
       langfuse:
         patterns:
@@ -83,6 +90,8 @@ updates:
     directory: '/examples/runtime-otel'
     schedule:
       interval: 'monthly'
+    cooldown:
+      default-days: 7
     groups:
       opentelemetry:
         patterns:
