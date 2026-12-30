@@ -85,6 +85,28 @@ describe('onlyFor with the config', () => {
     expect(await validate({})).toBe(1);
   });
 
+  it('stops a required guard which a target outside the config does not get', async () => {
+    const config = 'validation:\n  requiredGuards: [g]\n';
+    const source = (list: string): string =>
+      `@guards { g: { applyTo: ["a/**"] content: "G." ${list} } }`;
+    await project(['claude'], source('onlyFor: ["claude"]'), config);
+
+    expect(await compile()).toBeUndefined();
+    expect(await compile({ target: 'cursor' })).toBe(1);
+    await project(['claude'], source(''), config);
+    expect(await compile({ target: 'cursor', strict: true })).toBeUndefined();
+  });
+
+  it('passes with an agent which the config leaves out for the target', async () => {
+    await project(
+      ['claude:\n      version: full', `${CURSOR}\n      excludeAgents: [a]`],
+      `@agents { a: { description: "A" content: "Act" skills: ["s"] } }\n${skill('"claude"')}`
+    );
+
+    expect(await compile({ strict: true })).toBeUndefined();
+    expect(await validate({ strict: true })).toBeUndefined();
+  });
+
   it('stops a guard which an extended config requires', async () => {
     await project(
       ['claude', 'cursor'],

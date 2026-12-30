@@ -3,12 +3,17 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { BrowserCompiler, VirtualFileSystem } from '@promptscript/browser-compiler';
 import { Compiler } from '@promptscript/compiler';
-import { BaseFormatter, type FormatterOutput } from '@promptscript/formatters';
+import {
+  BaseFormatter,
+  getFormatter,
+  type Formatter,
+  type FormatterOutput,
+} from '@promptscript/formatters';
 import type { Program } from '@promptscript/core';
 import type { ValidatorTarget } from '@promptscript/validator';
 import { afterEach, describe, expect, it } from 'vitest';
 
-type TargetEntry = string | { name: string; config: Record<string, unknown> };
+type TargetEntry = string | Formatter | { name: string; config: Record<string, unknown> };
 
 interface Result {
   success: boolean;
@@ -323,6 +328,129 @@ describe('a composed skill', () => {
 
     expect(result.errors.join()).toContain('The phase "inner" is only for "claude"');
   });
+
+  const limited = {
+    'phase.prs': phase('onlyFor: "claude"'),
+    'base.prs': project('onlyFor: "claude"'),
+  };
+  const refused =
+    'The phase "phase" is only for "claude", but the skill "ops" which uses it is for "cursor".';
+
+  it.each([
+    ['the same file', `${project('onlyFor: "claude"')}\n@extend skills.ops { onlyFor: "cursor" }`],
+    ['a child', '@inherit ./base\n@extend skills.ops { onlyFor: "cursor" }'],
+    ['the list of a child', '@inherit ./base\n@extend skills.ops.onlyFor {\n  - "cursor"\n}'],
+    ['a new layer', '@inherit ./base\n@skills { ops: { onlyFor: "cursor" } }'],
+    ['an import', '@use ./base\n@extend skills { ops: { onlyFor: ["cursor"] } }'],
+  ])('is refused when %s changes its list later', async (_name, source) => {
+    const result = await compile({ ...limited, 'project.prs': source });
+
+    expect(result.files.size).toBe(0);
+    expect(result.errors).toEqual([expect.stringContaining(refused)]);
+  });
+
+  it('is refused as a phase when its own phase has another list', async () => {
+    const result = await compile({
+      'inner.prs': '@skills { inner: { description: "I" content: "I." onlyFor: "claude" } }',
+      'phase.prs':
+        '@skills {\n  phase: { description: "P" content: "P." onlyFor: "claude" }\n  @use ./inner\n}' +
+        '\n@extend skills.phase { onlyFor: "cursor" }',
+      'project.prs': project('onlyFor: "cursor"'),
+    });
+
+    expect(result.errors.join()).toContain('The phase "inner" is only for "claude"');
+  });
+
+  it('is written when an @extend gives it the list of its phase', async () => {
+    const result = await compile({
+      ...limited,
+      'project.prs': `${project('')}\n@extend skills.ops { onlyFor: "claude" }`,
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(allText(result, '.claude')).toContain('Phase text');
+    expect(allText(result, '.agents')).toBe('');
+  });
+
+  it('is written when an @override replaces it without the phase', async () => {
+    const result = await compile({
+      ...limited,
+      'project.prs':
+        '@inherit ./base\n@override skills.ops { description: "O" content: "New." onlyFor: "cursor" }',
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(allText(result, '.agents')).toContain('New.');
+    expect([...result.files.values()].join()).not.toContain('Phase text');
+  });
+});
+
+describe('an @override', () => {
+  const base = {
+    'base.prs': `@guards { g: ${guard('onlyFor: ["claude"]', 'Old text.')} }
+@shortcuts { run: { description: "Old" onlyFor: ["claude", "codex"] } }`,
+  };
+  const note = (label: string, list: string): string =>
+    `PS051: ${label}: an @override drops its onlyFor list ${list}, so every target gets the entry`;
+
+  it.each([
+    ['an entry', `@override guards.g ${guard('', 'New text.')}`],
+    ['a block', `@override guards { g: ${guard('', 'New text.')} }`],
+    [
+      'an entry twice',
+      `@override guards.g ${guard('')}\n@override guards.g ${guard('', 'New text.')}`,
+    ],
+  ])('warns when it replaces %s and drops the list', async (_name, source) => {
+    const result = await compile({ ...base, 'project.prs': `@inherit ./base\n${source}` });
+
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([note('@guards "g"', '"claude"')]);
+    expect(allText(result, '.cursor')).toContain('New text');
+    expect([...result.files.values()].join()).not.toContain('onlyFor');
+  });
+
+  it('warns about a text too, also when it is in the middle layer', async () => {
+    const middle = '@inherit ./base\n@override shortcuts.run { "New text" }';
+    for (const files of [
+      { 'project.prs': middle },
+      { 'middle.prs': middle, 'project.prs': '@inherit ./middle\n@shortcuts { other: "Other" }' },
+      { 'middle.prs': middle, 'project.prs': '@use ./middle' },
+    ]) {
+      const result = await compile({ ...base, ...files } as Record<string, string>);
+
+      expect(result.errors).toEqual([]);
+      expect(result.warnings).toEqual([note('@shortcuts "run"', '"claude", "codex"')]);
+      expect(allText(result, '.cursor')).toContain('New text');
+      expect([...result.files.values()].join()).not.toContain('onlyFor');
+    }
+  });
+
+  it.each([
+    ['has a list', `@override guards.g ${guard('onlyFor: ["cursor"]')}`],
+    [
+      'gets a list later',
+      `@override guards.g ${guard('')}\n@extend guards.g { onlyFor: ["cursor"] }`,
+    ],
+    ['removes the entry', `@override guards { other: ${guard('')} }`],
+    ['changes another field', '@override guards.g.content { "New." }'],
+  ])('does not warn when it %s', async (_name, source) => {
+    const result = await compile({ ...base, 'project.prs': `@inherit ./base\n${source}` });
+
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('does not warn with an older syntax version', async () => {
+    const old = '@meta { id: "t" syntax: "1.7.0" }\n';
+    const result = await compile({
+      'base.prs': old + base['base.prs'],
+      'project.prs': `${old}@inherit ./base\n@override guards.g ${guard('')}`,
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(result.warnings.join()).not.toContain('@override');
+    expect([...result.files.values()].join()).not.toContain('onlyFor');
+  });
 });
 
 describe('an older syntax version', () => {
@@ -362,16 +490,33 @@ describe('an older syntax version', () => {
   });
 
   it('keeps a shortcut with the name onlyFor', async () => {
-    for (const source of [
-      old('@shortcuts { onlyFor: "Build the project" }'),
-      '@shortcuts { onlyFor: "Build the project" }',
-    ]) {
-      const result = await compile({ 'project.prs': source });
+    for (const command of ['Build the project', 'claude']) {
+      const source = `@shortcuts { onlyFor: "${command}" }`;
+      for (const project of [old(source), source]) {
+        const result = await compile({ 'project.prs': project });
 
-      expect(result.errors).toEqual([]);
-      expect(result.warnings).toEqual([]);
-      expect(written(result)).toContain('Build the project');
+        expect(result.errors).toEqual([]);
+        expect(result.warnings).toEqual([]);
+        expect(allText(result, 'CLAUDE.md')).toContain(command);
+        expect(allText(result, '.cursor')).toContain(command);
+      }
     }
+  });
+
+  it('writes a hook for every target and says which version it needs', async () => {
+    const result = await compile({
+      'project.prs': old(
+        '@hooks { h: { event: "stop" command: ["hook-tool"] onlyFor: ["claude"] } }'
+      ),
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([
+      expect.stringContaining('PS018: Syntax feature "only-for" requires syntax >= 1.8.0'),
+    ]);
+    expect(allText(result, '.claude')).toContain('hook-tool');
+    expect(allText(result, '.cursor')).toContain('hook-tool');
+    expect(written(result)).not.toContain('onlyFor');
   });
 
   it('has no data of the resolver in an output', async () => {
@@ -529,6 +674,48 @@ describe('a file which several targets use', () => {
       `PS4001: @skills "s" is not for 'cursor', but 'cursor' reads '.agents/skills/s/SKILL.md' too, ` +
         `which 'codex' writes with the entry.`,
     ]);
+  });
+
+  it('names Cursor for an AGENTS.md which its version does not write', async () => {
+    const source = {
+      'project.prs': '@shortcuts { run: { description: "Build" onlyFor: "codex" } }',
+    };
+    const projectTargets = [{ name: 'codex' }, { name: 'cursor' }];
+    for (const options of [
+      { targets: [full('codex'), full('cursor')] },
+      { targets: [full('codex')], projectTargets },
+    ]) {
+      const result = await compile(source, options);
+
+      expect(shared(result)).toEqual([
+        `PS4001: @shortcuts "run" is not for 'cursor', but 'cursor' reads 'AGENTS.md' too, ` +
+          `which 'codex' writes with the entry.`,
+      ]);
+    }
+  });
+
+  it('names a target which is given as a formatter', async () => {
+    const source = {
+      'project.prs': '@agents { a: { description: "A" content: "Act" onlyFor: "claude" } }',
+    };
+    for (const grok of [getFormatter('grok'), 'grok']) {
+      const result = await compile(source, { targets: [full('claude'), grok] });
+
+      expect(shared(result)).toEqual([
+        expect.stringContaining(`'grok' reads '.claude/agents/a.md' too`),
+      ]);
+    }
+  });
+
+  it('stops a required guard which a compiled target outside the project does not get', async () => {
+    const source = { 'project.prs': `@guards { g: ${guard('onlyFor: "claude"')} }` };
+    const options = { targets: [full('cursor')], projectTargets: [{ name: 'claude' }] };
+    const result = await compile(source, { ...options, requiredGuards: ['g'] });
+
+    expect(result.errors).toEqual(['PS004: Required guard "g" is not written for: cursor']);
+    const open = { 'project.prs': `@guards { g: ${guard('')} }` };
+    const allowed = await compile(open, { ...options, requiredGuards: ['g'] });
+    expect([allowed.errors, allowed.warnings]).toEqual([[], []]);
   });
 
   it('names a target of the project which is not compiled now', async () => {
