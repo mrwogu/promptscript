@@ -327,8 +327,11 @@ interface InheritOptions {
   readonly onParent?: (blocks: Block[]) => void;
 }
 
+/** A result whose program is changed for the callers of the resolver. */
+type EntryResult = Omit<ResolvedAST, 'ast'> & { ast: Program | null };
+
 /** The result for the caller of the resolver. The cache keeps the seals for an importing file. */
-function entryResult(result: ResolvedAST): ResolvedAST {
+function entryResult(result: EntryResult): EntryResult {
   if (!result.ast) return result;
   const errors = findPhaseTargetErrors(result.ast);
   const ast = withoutSeals(result.ast);

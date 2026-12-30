@@ -605,8 +605,8 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
   /**
    * Override format to inject additional agent fields from the AST.
    */
-  override format(input: Program, options?: FormatOptions): FormatterOutput {
-    const ast = entriesForTarget(input, this.name);
+  override format(ast: Program, options?: FormatOptions): FormatterOutput {
+    ast = entriesForTarget(ast, this.name);
     const version = this.resolveVersion(options?.version);
 
     // For simple mode, just emit AGENTS.md
