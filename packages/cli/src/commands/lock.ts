@@ -12,25 +12,32 @@ import { collectRemoteImports, type RemoteImport } from './lock-scanner.js';
 import {
   chooseVersion,
   NoFittingVersionError,
+  plainImporters,
+  versionAdvice,
   versionSignature,
   type VersionRequest,
 } from './lock-versions.js';
 import { findStaleVendoredRepositories } from './lock-vendor.js';
 import { getEffectiveEntryPaths } from '../utils/build-profile.js';
 import {
+  assertWriteStaysInProject,
   createGitRegistry,
   isSemverRange,
   normalizeGitUrl,
   redactUrl,
   findLockedDependency,
+  registryBoundOf,
   validateRemoteAccess,
   warnFallbackUsed,
   versionSatisfiesRange,
   type GitAuthOptions,
   redactRepoUrl,
+  assertRepositoryAddress,
+  isHiddenUrl,
   stripLockfileCredentials,
   lockRepositoryUrl,
   repositoryKey,
+  repositoryAddress,
 } from '@promptscript/resolver';
 import { printableLockfile } from '../utils/printable-config.js';
 import { printError } from '../utils/located-errors.js';
@@ -60,6 +67,28 @@ interface RequestedDependency {
 export interface RemoteDependencyOptions {
   /** Maximum wall-clock time for each Git operation in milliseconds */
   timeout?: number;
+}
+
+/** A key which may hold a part of a password is written as it is, so say how to avoid that. */
+function warnSplitUserPart(dependencies: Lockfile['dependencies']): void {
+  for (const key of Object.keys(dependencies).filter((name) => isHiddenUrl(name))) {
+    ConsoleOutput.warning(
+      `${redactRepoUrl(key)} is written to promptscript.lock as it is. If it holds a password ` +
+        'or a token, write "@" as %40 in a path and "/" as %2F in a user part.'
+    );
+  }
+}
+
+/** Say which repository was pinned both with and without `https://`: one of the pins goes. */
+function warnDroppedPins(before: Lockfile['dependencies'], after: Lockfile['dependencies']): void {
+  for (const key of Object.keys(before)) {
+    const address = repositoryAddress(key);
+    if (address !== key && before[address] && !after[key]) {
+      ConsoleOutput.warning(
+        `${redactRepoUrl(address)} was pinned twice, with and without "https://". One pin is kept.`
+      );
+    }
+  }
 }
 
 /**
@@ -96,6 +125,8 @@ export async function lockCommand(options: LockOptions): Promise<void> {
 
     // Load existing lockfile to preserve already-resolved entries
     let existing: Lockfile = { version: LOCKFILE_VERSION, dependencies: {} };
+    // Also those of entries which are dropped below and resolved again
+    let lockedRepositories: string[] = [];
     if (existsSync(LOCKFILE_PATH)) {
       try {
         const raw = await readFile(LOCKFILE_PATH, 'utf-8');
@@ -103,6 +134,7 @@ export async function lockCommand(options: LockOptions): Promise<void> {
         if (!isValidLockfile(parsed)) {
           throw new Error('Invalid lockfile structure');
         }
+        lockedRepositories = Object.keys(parsed.dependencies);
         // Entries with conflicting pins are dropped here and resolved again.
         existing = openLockfile(parsed, config, (message) =>
           ConsoleOutput.warning(`${message} It is resolved again.`)
@@ -140,19 +172,30 @@ export async function lockCommand(options: LockOptions): Promise<void> {
       );
     }
     const scannedImports = [...scannedByEntry.values()].flat();
+    // Imports of the files of a registry folder are left to the walk, which asks a
+    // repository only when the project knows it
+    const registryFolder = resolve(registry.path);
+    const isOfProject = ({ sourceFile }: RemoteImport): boolean =>
+      sourceFile === undefined ||
+      registryBoundOf(sourceFile, registryFolder, projectRoot) === undefined;
+    for (const [entryPath, imports] of scannedByEntry) {
+      scannedByEntry.set(entryPath, imports.filter(isOfProject));
+    }
 
     if (aliasEntries.length === 0 && scannedImports.length === 0 && !defaultGitRegistry) {
       spinner.warn('No remote dependencies found');
       ConsoleOutput.muted('Add registries to promptscript.yaml or use @use github.com/... imports');
       return;
     }
+    if (!options.dryRun) assertWriteStaysInProject(LOCKFILE_PATH, projectRoot);
 
     const requestedDependencies = new Map<string, RequestedDependency>();
     // URLs that differ only in credentials are one repository with one pin.
     const requestedUrls = new Map<string, string>();
     const requestKey = (url: string): string => {
-      const clean = lockRepositoryUrl(url);
-      const key = requestedUrls.get(clean) ?? url;
+      const address = repositoryAddress(url);
+      const clean = lockRepositoryUrl(address);
+      const key = requestedUrls.get(clean) ?? address;
       requestedUrls.set(clean, key);
       return key;
     };
@@ -181,7 +224,7 @@ export async function lockCommand(options: LockOptions): Promise<void> {
       requestedDependencies.set(repoUrl, requested);
     }
 
-    for (const imp of scannedImports) {
+    for (const imp of [...scannedByEntry.values()].flat()) {
       const repoUrl = requestKey(imp.repoUrl);
       const requested = requestedDependencies.get(repoUrl) ?? { requests: [] };
       requested.requests.push({
@@ -240,7 +283,7 @@ export async function lockCommand(options: LockOptions): Promise<void> {
     let fileRequests = new Map<string, VersionRequest[]>();
     let dependencies: Record<string, LockfileDependency> = {};
     let references: NonNullable<Lockfile['references']> = {};
-    let overrides: string[] = [];
+    let versionWarnings: string[] = [];
     let asked: string[] = [];
     const everAsked = new Map<string, Set<string>>();
     for (let walk = 1; ; walk++) {
@@ -248,7 +291,7 @@ export async function lockCommand(options: LockOptions): Promise<void> {
       const provisional = dependencies;
       const conflicts = new Map<string, NoFittingVersionError>();
       dependencies = {};
-      overrides = [];
+      versionWarnings = [];
       const signatures = new Map<string, string>();
       const requestsOf = (
         repoUrl: string,
@@ -271,8 +314,17 @@ export async function lockCommand(options: LockOptions): Promise<void> {
           return;
         }
         dependencies[repoUrl] = chosen.pin;
+        if (chosen.decidedBy.length > 0) {
+          const asking = chosen.decidedBy.map(({ version, from }) => `${from} asks for ${version}`);
+          versionWarnings.push(
+            `Your project names no version of ${redactRepoUrl(repoUrl)}, imported without one ` +
+              `by ${plainImporters(requests)}, so ${chosen.pin.version} is used: ` +
+              `${[...new Set(asking)].join(', ')}. ` +
+              `To choose it yourself, ${versionAdvice(requests, 'a version')}.`
+          );
+        }
         for (const { version, from } of chosen.overridden) {
-          overrides.push(
+          versionWarnings.push(
             `${from} asks for ${version} of ${redactRepoUrl(repoUrl)}. ` +
               `The version of your project is used: ${chosen.pin.version}.`
           );
@@ -289,7 +341,11 @@ export async function lockCommand(options: LockOptions): Promise<void> {
         const repoUrl = requestKey(importUrl);
         // An entry of `prs skills add` which no file here imports keeps its pin.
         if (dependencies[repoUrl] && !signatures.has(repoUrl)) return;
-        const request = { version: version || 'latest', ...(from ? { from } : {}) };
+        // Without a registry file it is the project which asks, also inside a block
+        const request = {
+          version: version || 'latest',
+          ...(from ? { from } : { at: 'your project' }),
+        };
         found.set(repoUrl, [...(found.get(repoUrl) ?? []), request]);
         if (!signatures.has(repoUrl)) await pin(repoUrl, requestsOf(repoUrl, found));
       };
@@ -310,7 +366,8 @@ export async function lockCommand(options: LockOptions): Promise<void> {
                 ...(existing.references ? { references: existing.references } : {}),
               },
               imports,
-              onImport
+              onImport,
+              lockedRepositories
             )
           );
         }
@@ -353,11 +410,12 @@ export async function lockCommand(options: LockOptions): Promise<void> {
       }
       fileRequests = next;
     }
-    for (const message of overrides) ConsoleOutput.warning(message);
+    for (const message of versionWarnings) ConsoleOutput.warning(message);
 
     if (updatePackage && ![...requestedDependencies.keys(), ...asked].some(isUpdated)) {
       throw new Error(`No dependency matched: ${updatePackage}`);
     }
+    warnDroppedPins(existing.dependencies, dependencies);
 
     const lockfile: Lockfile = {
       version: LOCKFILE_VERSION,
@@ -373,6 +431,7 @@ export async function lockCommand(options: LockOptions): Promise<void> {
     }
 
     const stored = stripLockfileCredentials(lockfile);
+    warnSplitUserPart(dependencies);
     await writeFile(LOCKFILE_PATH, stringifyYaml(stored), 'utf-8');
 
     spinner.succeed(isUpdateCommand ? 'Lockfile updated' : 'Lockfile generated');
@@ -421,18 +480,18 @@ function preserveSkillEntries(
   requestKey: (url: string) => string
 ): void {
   for (const [key, dep] of Object.entries(existing.dependencies)) {
-    if (dep.source === 'md') {
-      const name = requestKey(key);
-      const resolved = dependencies[name];
-      dependencies[name] = resolved
-        ? {
-            ...resolved,
-            source: 'md',
-            ...(dep.skills ? { skills: dep.skills } : {}),
-            ...(dep.gitUrl ? { gitUrl: dep.gitUrl } : {}),
-          }
-        : dep;
-    }
+    if (dep.source !== 'md') continue;
+    // A single skill keeps its own name, `prs skills` looks for it
+    const name = dep.skills ? requestKey(key) : key;
+    const resolved = dependencies[name];
+    dependencies[name] = resolved
+      ? {
+          ...resolved,
+          source: 'md',
+          ...(dep.skills ? { skills: dep.skills } : {}),
+          ...(dep.gitUrl ? { gitUrl: dep.gitUrl } : {}),
+        }
+      : dep;
   }
   refreshManagedSkillOwnerIntegrity(dependencies);
 }
@@ -504,7 +563,12 @@ function hasResolvedPin(dependency: LockfileDependency | undefined): boolean {
   );
 }
 
+/** A drive letter or the `host:path` form of SSH, which Git reads on its own. */
+const READ_BY_GIT = /^(?:[a-z]:[/\\]|[a-z\d][\w.-]*:(?!:|\d*\/))/i;
+
 function toRemoteUrl(repoUrl: string): string {
+  const asWritten = repositoryAddress(repoUrl) === repoUrl && !repoUrl.includes('://');
+  if (asWritten && READ_BY_GIT.test(repoUrl)) return repoUrl;
   // Normalizing gives an https URL, so an http registry is asked as written, as
   // a clone does. GitRegistry then sends it no token.
   if (repoUrl.startsWith('git@') || /^(?:ssh|file|http):\/\//i.test(repoUrl)) {
@@ -541,6 +605,8 @@ export async function resolveRemoteDependency(
   const remoteUrls = [repoUrl, fallbackUrl].filter(
     (candidate): candidate is string => candidate !== undefined
   );
+  // Checked as written: a scheme added to the value would hide what it starts with
+  remoteUrls.forEach((candidate) => assertRepositoryAddress(candidate));
   let lastError: Error | undefined;
 
   for (const candidate of remoteUrls) {

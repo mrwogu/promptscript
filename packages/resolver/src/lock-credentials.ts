@@ -17,8 +17,8 @@ import { redactRepoUrl, stripUrlCredentials, redactUrl } from './git-url-utils.j
 /** An SSH URL whose user is `git`, the one user name that is known to be no secret. */
 const PLAIN_GIT_SSH = /^(?:ssh:\/\/git@|git@[^@/:]+:)[^@]*$/i;
 
-/** The `user@host:path` form of SSH, with the host and the path. */
-const SCP_WITH_USER = /^[^@/:\s]+@([^@/:\s]+):(?!\/\/|\d+\/)\/?([^@]*)$/;
+/** The `user@host:path` form of SSH, with the host and the path. The user can hold an `@`. */
+const SCP_WITH_USER = /^[^/:\s]+@([^@/:\s]+):(?!\/\/|\d+\/)\/?([^@]*)$/;
 
 /**
  * A repository URL as the lockfile stores it: without a user name, a password

@@ -185,7 +185,7 @@ describe('prs lock then prs compile', () => {
     await publishTo('x', {
       'm.prs': prs('x', '@use github.com/org/a/m@v1.0.0\n@use github.com/org/b/m@v1.0.0'),
     });
-    await writeConfig();
+    await writeConfig('registries:', `  '@b': https://github.com/org/b`);
     await writeEntry('@use github.com/org/a/m\n@use github.com/org/x/m');
   }
 
@@ -228,6 +228,226 @@ describe('prs lock then prs compile', () => {
     expect(await compiled()).toContain('rule c2');
   });
 
+  describe('when a registry file decides the version', () => {
+    async function publishVersions(asked: string): Promise<void> {
+      await publishTo('y', { 'c.prs': prs('c'), 'n.prs': prs('n') }, 'v1.0.0');
+      await publishTo('y', { 'n.prs': prs('n2') }, 'v2.0.0');
+      await publishTo('x', { 'a.prs': prs('a', `@use @y/c@${asked}`) });
+    }
+
+    const commitOf = (ref: string): string => gitIn(join(served, 'y'))('rev-parse', ref);
+
+    it.each([
+      ['prs lock', {}],
+      ['prs update', { update: true }],
+    ])('warns in %s when the project imports the repository too', async (_name, options) => {
+      await publishVersions('v1.0.0');
+      await writeEntry('@use @y/n\n@use @x/a');
+
+      const output = await succeeds(() => lockCommand(options));
+
+      expect(output).toContain(
+        `Your project names no version of ${BASE}y, imported without one by your project, ` +
+          `so v1.0.0 is used: a.prs in ${BASE}x asks for v1.0.0.`
+      );
+      expect(output).toContain('write a version in your @use');
+    });
+
+    it('does not warn when only registry files import the repository', async () => {
+      await publishVersions('v1.0.0');
+      await writeEntry('@use @x/a');
+
+      const output = await lock();
+
+      expect(output).not.toContain('names no version');
+    });
+
+    it('refuses a commit for a repository which the project imports', async () => {
+      await publishVersions('v1.0.0');
+      const commit = commitOf('v1.0.0');
+      await publishTo('x', { 'a.prs': prs('a', `@use @y/c@${commit}`) });
+      await writeEntry('@use @y/n\n@use @x/a');
+
+      const output = await failingLock();
+
+      expect(output).toContain(`a.prs in ${BASE}x asks for commit ${commit} of ${BASE}y`);
+      expect(output).toContain(`write @${commit} or another version in your @use`);
+      await expect(readFile('promptscript.lock')).rejects.toThrow('ENOENT');
+    });
+
+    // The walk reads the registry file before it gets to the block of the project
+    const extendSkills = (): Promise<void> =>
+      writeEntry(
+        '@use @x/a\n@skills { m: { description: "d" content: "c" } }\n' +
+          '@extend skills {\n  m: { description: "e" }\n  @use @y/sub\n}'
+      );
+    const publishSub = (): Promise<void> =>
+      publishTo('y', {
+        'sub.prs': prs('sub', '@skills { sub: { description: "d" content: "c" } }'),
+      });
+
+    it('warns when the project imports the repository inside @extend', async () => {
+      await publishSub();
+      await publishVersions('v1.0.0');
+      await publishTo('y', { 'sub.prs': prs('sub') }, 'v3.0.0');
+      await publishTo('x', { 'a.prs': prs('a', '@use @y/c@v3.0.0') });
+      await extendSkills();
+
+      const output = await lock();
+
+      expect(output).toContain(
+        `Your project names no version of ${BASE}y, imported without one by your project, ` +
+          'so v3.0.0 is used'
+      );
+    });
+
+    it('refuses a commit for a repository which the project imports inside @extend', async () => {
+      await publishVersions('v1.0.0');
+      await publishSub();
+      const commit = commitOf('main');
+      await publishTo('x', { 'a.prs': prs('a', `@use @y/c@${commit}`) });
+      await extendSkills();
+
+      const output = await failingLock();
+
+      expect(output).toContain(`asks for commit ${commit} of ${BASE}y`);
+      await expect(readFile('promptscript.lock')).rejects.toThrow('ENOENT');
+    });
+
+    it('refuses it also when no alias names the repository', async () => {
+      await publishVersions('v1.0.0');
+      await publishSub();
+      const commit = commitOf('main');
+      await publishTo('x', { 'a.prs': prs('a', `@use github.com/org/y/c@${commit}`) });
+      await writeConfig();
+      await writeEntry(
+        '@use github.com/org/x/a\n@skills { m: { description: "d" content: "c" } }\n' +
+          '@extend skills {\n  m: { description: "e" }\n  @use github.com/org/y/sub\n}'
+      );
+
+      const output = await failingLock();
+
+      expect(output).toContain(`asks for commit ${commit} of https://github.com/org/y`);
+      await expect(readFile('promptscript.lock')).rejects.toThrow('ENOENT');
+    });
+
+    async function writeRegistryFolder(asked: string): Promise<string> {
+      const folder = join(served, 'registry');
+      await mkdir(join(folder, '@team'), { recursive: true });
+      await writeFile(join(folder, '@team/f.prs'), prs('f', `@use @y/c@${asked}`));
+      await writeConfig(...ALIASES, 'registry:', `  path: ${folder}`);
+      await writeEntry('@use @y/n\n@use @team/f');
+      return join(folder, '@team/f.prs');
+    }
+
+    it('warns about a file of a registry folder outside the project', async () => {
+      await publishVersions('v1.0.0');
+      const file = await writeRegistryFolder('v1.0.0');
+
+      const output = await lock();
+
+      expect(output).toContain(`so v1.0.0 is used: ${file} asks for v1.0.0`);
+    });
+
+    it('refuses a commit from a registry folder outside the project', async () => {
+      await publishVersions('v1.0.0');
+      const commit = commitOf('v1.0.0');
+      const file = await writeRegistryFolder(commit);
+
+      const output = await failingLock();
+
+      expect(output).toContain(`${file} asks for commit ${commit} of ${BASE}y`);
+      await expect(readFile('promptscript.lock')).rejects.toThrow('ENOENT');
+    });
+
+    it('refuses it when a file of a registry folder imports without a version', async () => {
+      await publishVersions('v1.0.0');
+      const commit = commitOf('v1.0.0');
+      await publishTo('x', { 'a.prs': prs('a', `@use @y/c@${commit}`) });
+      const file = await writeRegistryFolder(commit);
+      await writeFile(file, prs('f', '@use @y/n\n@use @x/a'));
+      await writeEntry('@use @team/f');
+
+      const output = await failingLock();
+
+      expect(output).toContain(`a.prs in ${BASE}x asks for commit ${commit} of ${BASE}y`);
+      expect(output).toContain(`imported without a version by ${file}.`);
+      await expect(readFile('promptscript.lock')).rejects.toThrow('ENOENT');
+    });
+
+    it.each([
+      ['@x/f', '@team/f', '@x/g'],
+      ['@x/f', '@x/g', '@team/f'],
+      ['@team/f', '@x/f', '@x/g'],
+      ['@team/f', '@x/g', '@x/f'],
+      ['@x/g', '@x/f', '@team/f'],
+      ['@x/g', '@team/f', '@x/f'],
+    ])('refuses a commit whatever the order: %s, %s, %s', async (...order) => {
+      await publishVersions('v1.0.0');
+      const commit = commitOf('v1.0.0');
+      await publishTo('x', { 'f.prs': prs('f', '@use @y/n') });
+      await publishTo('x', { 'g.prs': prs('g', `@use @y/c@${commit}`) });
+      await writeRegistryFolder('v1.0.0');
+      await writeFile(join(served, 'registry/@team/f.prs'), prs('t', '@use @y/n'));
+      await writeEntry(order.map((path) => `@use ${path}`).join('\n'));
+
+      const output = await failingLock();
+
+      expect(output).toContain(`g.prs in ${BASE}x asks for commit ${commit} of ${BASE}y`);
+      await expect(readFile('promptscript.lock')).rejects.toThrow('ENOENT');
+    });
+
+    it('says which registry file imports the repository without a version', async () => {
+      await publishVersions('v1.0.0');
+      const commit = commitOf('v1.0.0');
+      await publishTo('x', { 'f.prs': prs('f', '@use @y/n') });
+      await publishTo('x', { 'g.prs': prs('g', `@use @y/c@${commit}`) });
+      await writeEntry('@use @x/f\n@use @x/g');
+
+      const output = await failingLock();
+
+      expect(output).toContain(`of ${BASE}y, imported without a version by f.prs in ${BASE}x.`);
+      expect(output).toContain(`add an @use with @${commit} or another version to your project`);
+    });
+
+    it('warns when only registry files import the repository and one names a version', async () => {
+      await publishVersions('v1.0.0');
+      await publishTo('x', { 'f.prs': prs('f', '@use @y/n') });
+      await writeEntry('@use @x/f\n@use @x/a');
+
+      const output = await lock();
+
+      expect(output).toContain(
+        `Your project names no version of ${BASE}y, imported without one by f.prs in ${BASE}x, ` +
+          'so v1.0.0 is used'
+      );
+      expect(output).toContain('add an @use with a version to your project');
+    });
+
+    it('takes a commit which the project writes too', async () => {
+      await publishVersions('v1.0.0');
+      const commit = commitOf('v1.0.0');
+      await publishTo('x', { 'a.prs': prs('a', `@use @y/c@${commit}`) });
+      await writeEntry(`@use @y/n@${commit}\n@use @x/a`);
+
+      await lockThenCompile();
+
+      expect((await readLockfile()).dependencies[`${BASE}y`]?.commit).toBe(commit);
+    });
+
+    it('takes a commit when only registry files import the repository', async () => {
+      await publishVersions('v1.0.0');
+      const commit = commitOf('v1.0.0');
+      await publishTo('x', { 'a.prs': prs('a', `@use @y/c@${commit}`) });
+      await writeEntry('@use @x/a');
+
+      const output = await lock();
+
+      expect(output).not.toContain('names no version');
+      expect((await readLockfile()).dependencies[`${BASE}y`]?.commit).toBe(commit);
+    });
+  });
+
   it('names each file when registry files ask for versions which do not fit', async () => {
     await publishTo('y', { 'c.prs': prs('c') }, 'v1.0.0');
     await publishTo('y', { 'c.prs': prs('c2') }, 'v2.0.0');
@@ -241,7 +461,7 @@ describe('prs lock then prs compile', () => {
 
     expect(output).toContain(`a.prs in ${BASE}x asks for v1.0.0`);
     expect(output).toContain(`d.prs in ${BASE}x asks for v2.0.0`);
-    expect(output).toContain('@use of your project');
+    expect(output).toContain('Add an @use with the version to use to your project.');
     await expect(readFile('promptscript.lock')).rejects.toThrow('ENOENT');
   });
 
@@ -406,7 +626,7 @@ describe('prs lock then prs compile', () => {
     await publishTo('y', { 'c.prs': prs('c2') }, 'v2.0.0');
     await publishTo('x', { 'a.prs': prs('a') });
     await publishTo('reg', { '@core/base.prs': prs('base', '@use github.com/org/y/c@v1.0.0') });
-    await writeConfig(...DEFAULT_REGISTRY);
+    await writeConfig(...DEFAULT_REGISTRY, 'registries:', `  '@y': https://github.com/org/y`);
     await writeEntry('@use @core/base');
     await lock();
     await publishTo('reg', { '@core/base.prs': prs('base', '@use github.com/org/y/c@v2.0.0') });

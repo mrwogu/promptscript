@@ -524,6 +524,11 @@ Use `sealed: true` to seal all replace-strategy properties at once. Only the bas
 author can set `sealed` — `@extend` and `@override` cannot add or remove it. Append-strategy properties
 (`references`, `requires`) remain extendable even when `sealed: true` is set.
 
+With `sealed: true` a `SKILL.md` which takes the place of the skill also cannot add, change or
+remove another frontmatter key, such as `hooks` or `metadata`. `references`, `requires`, `scripts`,
+`params`, `inputs`, `outputs` and `examples` remain open. A script can run commands. A list such as
+`sealed: ["description"]` seals only what it names.
+
 ## Composition with @use
 
 Use `@use` to import and merge fragments (like mixins):

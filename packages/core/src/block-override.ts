@@ -48,6 +48,66 @@ export const SKILL_REPLACE_PROPERTY_NAMES = [
 
 const SKILL_REPLACE_PROPERTIES = new Set<string>(SKILL_REPLACE_PROPERTY_NAMES);
 
+/** The fields which no list in `sealed` can name, and which `sealed: true` seals too. */
+const FULL_SEAL_NAMES = ['metadata', 'compatibility', 'model', 'argumentHint'];
+
+/** The frontmatter keys which `sealed: true` leaves open. */
+const KEYS_OPEN_UNDER_SEAL = new Set([
+  'name',
+  'references',
+  'requires',
+  'scripts',
+  'params',
+  'inputs',
+  'outputs',
+  'examples',
+]);
+
+/** The value as a text which does not depend on the order of keys. */
+function stableText(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableText).join()}]`;
+  if (!isRecord(value)) return JSON.stringify(value ?? null);
+  if (value['type'] === 'TextContent') return stableText(value['value']);
+  const entries = Object.keys(value)
+    .sort((left, right) => left.localeCompare(right))
+    .map((key) => `${JSON.stringify(key)}:${stableText(value[key])}`);
+  return `{${entries.join()}}`;
+}
+
+/**
+ * The fields of a skill which no list can name, by their frontmatter key.
+ *
+ * @internal Shared with the resolver.
+ */
+export function otherFields(skill: Record<string, Value>): Record<string, unknown> {
+  return Object.fromEntries(
+    FULL_SEAL_NAMES.filter((property) => skill[property] !== undefined).map((property) => [
+      property === 'argumentHint' ? 'argument-hint' : property,
+      skill[property],
+    ])
+  );
+}
+
+/**
+ * The keys which `sealed: true` seals and no list can name, such as `hooks`, and which differ
+ * between two states of a skill.
+ *
+ * @param before - The value of each frontmatter key, as the output had it
+ * @param after - The value of each frontmatter key, as the output has it
+ *
+ * @internal Shared with the resolver.
+ */
+export function changedOtherKeys(
+  before: Record<string, unknown>,
+  after: Record<string, unknown>
+): string[] {
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((name) => {
+    const property = name.replaceAll(/-([a-z])/g, (_match, letter: string) => letter.toUpperCase());
+    if (KEYS_OPEN_UNDER_SEAL.has(name) || SKILL_REPLACE_PROPERTIES.has(property)) return false;
+    return stableText(before[name]) !== stableText(after[name]);
+  });
+}
+
 const DEFAULT_IMPORT_MARKER_PREFIX = '__import__';
 
 function isRecord(value: unknown): value is Record<string, Value> {
@@ -121,8 +181,9 @@ export function assertNotSealed(
   property: string,
   location: SourceLocation
 ): void {
-  if (!SKILL_REPLACE_PROPERTIES.has(property)) return;
-  if (sealedProperties(sealed).has(property)) {
+  const isFull = sealed === true && FULL_SEAL_NAMES.includes(property);
+  if (!SKILL_REPLACE_PROPERTIES.has(property) && !isFull) return;
+  if (isFull || sealedProperties(sealed).has(property)) {
     throw new ResolveError(
       `Cannot override sealed property '${property}' on skill (sealed by base definition)`,
       location
@@ -667,13 +728,15 @@ function skillsOf(blocks: readonly Block[]): Record<string, Value> {
  * @param before - Blocks with the sealed skills
  * @param after - Blocks after the merge and the composition
  * @param local - The local blocks, or the operation
+ * @param keysOf - Reads the frontmatter of a skill file, which core cannot parse
  *
  * @internal Shared by the resolvers.
  */
 export function findSealedMergeErrors(
   before: readonly Block[],
   after: readonly Block[],
-  local: readonly Block[] | SkillsSource
+  local: readonly Block[] | SkillsSource,
+  keysOf: (skill: Record<string, Value>) => Record<string, unknown> = () => ({})
 ): ResolveError[] {
   const source = 'loc' in local ? local : skillsBlock(local);
   if (!source) return [];
@@ -682,9 +745,21 @@ export function findSealedMergeErrors(
   return Object.entries(skillsOf(before)).flatMap(([name, skill]) => {
     const value = Object.hasOwn(result, name) ? result[name] : undefined;
     const location = skillLocation(source, name);
-    return sealedMergeMessages(name, skill, value, location).map(
-      (message) => new ResolveError(message, location)
-    );
+    const other =
+      isRecord(skill) && skill['sealed'] === true && isRecord(value)
+        ? // A field of a `.prs` file goes into the output instead of the one of the skill file
+          changedOtherKeys(
+            { ...keysOf(skill), ...otherFields(skill) },
+            { ...keysOf(value), ...otherFields(value) }
+          )
+        : [];
+    return [
+      ...sealedMergeMessages(name, skill, value, location),
+      ...other.map((key) => {
+        const shown = key === 'argument-hint' ? 'argumentHint' : key;
+        return `Cannot change '${shown}' on sealed skill "${name}" (sealed: true)`;
+      }),
+    ].map((message) => new ResolveError(message, location));
   });
 }
 

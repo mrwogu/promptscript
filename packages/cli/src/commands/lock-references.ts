@@ -8,6 +8,7 @@ import {
   findLockedDependency,
 } from '@promptscript/resolver';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
+import { defaultRegistryUrls } from '../utils/project-config.js';
 import type { RemoteImport } from './lock-scanner.js';
 import { collectRegistryReferences, type RegistryReferenceRoot } from './lock-reference-scanner.js';
 
@@ -27,7 +28,8 @@ export async function generateLockfileReferences(
   localPath: string,
   lockfile: Lockfile,
   imports: RemoteImport[],
-  onRegistryImport?: (repoUrl: string, version: string, from?: string) => Promise<void>
+  onRegistryImport?: (repoUrl: string, version: string, from?: string) => Promise<void>,
+  lockedRepositories: readonly string[] = []
 ): Promise<NonNullable<Lockfile['references']>> {
   const registry = await resolveRegistryPath(config, { lockfile });
   const cacheDir = join(homedir(), '.promptscript', 'cache');
@@ -38,6 +40,8 @@ export async function generateLockfileReferences(
     localPath,
     lockfile,
     registries: config.registries,
+    // `lockfile` holds the pins of this run only
+    knownRepositories: [...defaultRegistryUrls(config), ...lockedRepositories],
     cacheDir,
     onRegistryImport: async (repoUrl, version, from) => {
       await onRegistryImport?.(repoUrl, version, from);

@@ -181,6 +181,19 @@ registry:
 | Bitbucket Server | HTTP Access Token     | Repository read   |
 | Azure DevOps     | Personal Access Token | Code (Read)       |
 
+:::note[Self-hosted servers]
+A project may send a token to github.com, gitlab.com, bitbucket.org and dev.azure.com. For your own
+server, each user adds the host once to `~/.promptscript/config.yaml`:
+
+```yaml
+trustedRegistryHosts:
+  - https://gitlab.your-company.com
+```
+
+In CI set `PROMPTSCRIPT_TRUSTED_REGISTRY_HOSTS=https://gitlab.your-company.com`. See
+[trusted hosts](../reference/config.md#registry).
+:::
+
 :::tip[Environment Variable Naming]
 The `tokenEnvVar` field accepts any environment variable name. Use a name that makes sense for your organization, such as `REGISTRY_TOKEN`, `GITLAB_TOKEN`, or `GIT_REGISTRY_PAT`.
 :::
@@ -289,7 +302,7 @@ jobs:
           node-version: '24'
 
       - name: Install PromptScript
-        run: npm install -g @promptscript/cli
+        run: npm install -g @promptscript/cli@2
 
       - name: Pull registry updates
         run: prs pull
@@ -314,7 +327,7 @@ jobs:
 promptscript:
   image: node:22
   script:
-    - npm install -g @promptscript/cli
+    - npm install -g @promptscript/cli@2
     - prs pull
     - prs compile
     - git diff --exit-code
@@ -644,7 +657,7 @@ jobs:
           node-version: '24'
 
       - name: Install PromptScript
-        run: npm install -g @promptscript/cli
+        run: npm install -g @promptscript/cli@2
 
       - name: Check vendor is in sync
         run: prs vendor check
@@ -670,7 +683,7 @@ jobs:
 promptscript:
   image: node:22
   script:
-    - npm install -g @promptscript/cli
+    - npm install -g @promptscript/cli@2
     - prs vendor check
     - prs validate --strict
     - prs compile

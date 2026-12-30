@@ -6,13 +6,22 @@ import {
   ErrorCode,
   interpolateEnvVars as interpolateEnvironmentVariables,
   isPlainObject,
+  POLICY_SCOPE,
   PSError,
 } from '@promptscript/core';
-import type { PromptScriptConfig } from '@promptscript/core';
+import type {
+  DeclaredRegistry,
+  PromptScriptConfig,
+  RegistriesConfig,
+  ScopedPolicy,
+  UserConfig,
+} from '@promptscript/core';
 import { parseConfigYaml } from './env-yaml.js';
 import { loadUserAndSystemConfig } from './user-config.js';
 import { loadEnvOverrides } from './env-config.js';
-import { deepMergeRegistry, mergeConfigs } from './merge-config.js';
+import type { ConfigVariables } from './config-variables.js';
+import { deepMergeRegistry, mergeConfigs, warnOnce } from './merge-config.js';
+import { assertTrustedHosts } from './trusted-hosts.js';
 
 /**
  * List of config file names to search for.
@@ -23,6 +32,18 @@ export const CONFIG_FILES = [
   '.promptscriptrc.yaml',
   '.promptscriptrc.yml',
 ];
+
+/** What loading a project config finds besides the config. */
+export interface ConfigTrace {
+  /** Which values hold variables of the environment */
+  variables: ConfigVariables;
+  /** Not printed yet: a URL in them can hold a value until its host is checked */
+  warnings: string[];
+}
+
+function newTrace(): ConfigTrace {
+  return { variables: new Map(), warnings: [] };
+}
 
 /**
  * Interpolate environment variables in a string.
@@ -65,12 +86,14 @@ export function findConfigFile(customPath?: string): string | null {
  * @param customPath - Optional custom config file path.
  * @param files - Receives the absolute path of the config file and of every file its
  * `extends` chain reads, the config file first.
+ * @param trace - Receives what the caller has to check or print, see {@link ConfigTrace}.
  * @returns The parsed configuration.
  * @throws Error if no config file is found or parsing fails.
  */
 export async function loadConfig(
   customPath?: string,
-  files: string[] = []
+  files: string[] = [],
+  trace: ConfigTrace = newTrace()
 ): Promise<PromptScriptConfig> {
   const configFile = findConfigFile(customPath);
 
@@ -81,7 +104,7 @@ export async function loadConfig(
     throw new Error('No PromptScript configuration found. Run: prs init');
   }
 
-  return loadConfigFileWith(configFile, readWorkingTreeFile, files);
+  return loadConfigFileWith(configFile, readWorkingTreeFile, files, trace);
 }
 
 /**
@@ -104,15 +127,16 @@ async function readWorkingTreeFile(path: string): Promise<string | undefined> {
 /**
  * Load one config file and its `extends` chain through `read`, with the same merge rules as
  * {@link loadConfig} and without the user, system or environment layers.
- * `files` receives the files of the chain, see {@link loadConfig}.
+ * `files` and `trace` receive what {@link loadConfig} says.
  */
 export async function loadConfigFileWith(
   configFile: string,
   read: ConfigFileReader,
-  files: string[] = []
+  files: string[] = [],
+  trace: ConfigTrace = newTrace()
 ): Promise<PromptScriptConfig> {
   const config: unknown = dropDisabledBuilds(
-    await loadConfigFile(configFile, [], read, undefined, files)
+    await loadConfigFile(configFile, [], read, undefined, files, trace)
   );
   return config as PromptScriptConfig;
 }
@@ -144,7 +168,8 @@ async function loadConfigFile(
   chain: string[],
   read: ConfigFileReader = readWorkingTreeFile,
   extendedFrom?: string,
-  files: string[] = []
+  files: string[] = [],
+  trace: ConfigTrace = newTrace()
 ): Promise<Record<string, unknown>> {
   const absolutePath = resolve(configFile);
   if (chain.includes(absolutePath)) {
@@ -163,7 +188,7 @@ async function loadConfigFile(
 
   let config: unknown;
   try {
-    config = parseConfigYaml(text);
+    config = parseConfigYaml(text, undefined, trace.variables);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown parse error';
     throw new Error(`Failed to parse ${configFile}: ${message}`, { cause: error });
@@ -174,13 +199,20 @@ async function loadConfigFile(
 
   const basePath = config['extends'];
   if (typeof basePath !== 'string') {
-    return config;
+    return scopedWhenExtended(config, absolutePath, extendedFrom);
   }
 
   const own = { ...config };
   delete own['extends'];
   const baseFile = resolve(dirname(absolutePath), basePath);
-  const base = await loadConfigFile(baseFile, [...chain, absolutePath], read, configFile, files);
+  const base = await loadConfigFile(
+    baseFile,
+    [...chain, absolutePath],
+    read,
+    configFile,
+    files,
+    trace
+  );
   // Keys with their own rules go first, so their errors name the key and both files
   const policies =
     own['policies'] === undefined
@@ -195,12 +227,53 @@ async function loadConfigFile(
   if (base['registry'] !== undefined && own['registry'] !== undefined) {
     merged['registry'] = deepMergeRegistry(
       base['registry'] as PromptScriptConfig['registry'],
-      own['registry'] as PromptScriptConfig['registry']
+      own['registry'] as PromptScriptConfig['registry'],
+      (message) => trace.warnings.push(message)
     );
   }
   if (policies !== undefined) merged['policies'] = policies;
   if (governance !== undefined) merged['governance'] = governance;
-  return merged;
+  return scopedWhenExtended(merged, absolutePath, extendedFrom);
+}
+
+/** A config which another extends keeps what it means by a registry name on its policies. */
+function scopedWhenExtended(
+  config: Record<string, unknown>,
+  configFile: string,
+  extendedFrom: unknown
+): Record<string, unknown> {
+  if (extendedFrom !== undefined) scopePolicies(config, configFile);
+  return config;
+}
+
+/**
+ * Keep, on each policy which an extended config declares, what that config means by a
+ * registry name. A file which extends it cannot change it. Policies of its own bases
+ * already have theirs, and policies of the project use the effective config.
+ */
+function scopePolicies(config: Record<string, unknown>, configFile: string): void {
+  const { policies, registries } = config;
+  if (!Array.isArray(policies)) return;
+  const registry = declaredRegistry(config['registry'], dirname(configFile));
+  for (const policy of policies) {
+    if (!isPlainObject(policy)) continue;
+    (policy as ScopedPolicy)[POLICY_SCOPE] ??= {
+      registries: isPlainObject(registries) ? (registries as RegistriesConfig) : {},
+      ...(registry === undefined ? {} : { registry }),
+    };
+  }
+}
+
+/** The registry a config sets. A local path is one of the folder of the config. */
+function declaredRegistry(registry: unknown, folder: string): DeclaredRegistry | undefined {
+  const { git, path, url } = (registry ?? {}) as NonNullable<PromptScriptConfig['registry']>;
+  if (git) {
+    const urls = [git.url, git.fallbackUrl].filter((each) => each !== undefined);
+    return { urls, path: git.path ?? '' };
+  }
+  // A URL registry reads the local path too
+  if (path === undefined && url === undefined) return undefined;
+  return { directory: resolve(folder, path ?? './registry') };
 }
 
 /** Merge an extended config pair; a reserved key is reported at the extending file. */
@@ -435,15 +508,57 @@ function describeValue(value: unknown): string {
  * @param cliFlags - Optional CLI flag overrides.
  * @param files - Receives the project config file and its `extends` chain, see {@link loadConfig}.
  * @returns The merged configuration.
+ * @throws PSError when the project sends a value of the environment to a host that is not
+ * trusted, see {@link assertTrustedHosts}.
  */
 export async function loadEffectiveConfig(
   customPath?: string,
   cliFlags?: Partial<PromptScriptConfig>,
   files: string[] = []
 ): Promise<PromptScriptConfig> {
-  const userConfig = await loadUserAndSystemConfig();
-  const projectConfig = await loadConfig(customPath, files);
-  const envOverrides = loadEnvOverrides();
+  const trace = newTrace();
+  const { merged, projectConfig, ...sources } = await loadLayers(
+    customPath,
+    cliFlags,
+    files,
+    trace
+  );
+  // Loading the project config puts its file first, or throws when there is none
+  assertTrustedHosts(merged, projectConfig, trace.variables, sources, files[0]!);
+  trace.warnings.forEach(warnOnce);
+  return merged;
+}
 
-  return mergeConfigs(userConfig, projectConfig, envOverrides, cliFlags);
+/**
+ * As {@link loadEffectiveConfig}, for a command that never asks a registry. The hosts are
+ * not checked, so the result must not be used to connect to one.
+ */
+export async function loadLocalConfig(
+  customPath?: string,
+  files: string[] = []
+): Promise<PromptScriptConfig> {
+  return (await loadLayers(customPath, undefined, files, newTrace())).merged;
+}
+
+interface ConfigLayers {
+  merged: PromptScriptConfig;
+  projectConfig: PromptScriptConfig;
+  userConfig: UserConfig;
+  envOverrides: Partial<PromptScriptConfig>;
+  cliFlags?: Partial<PromptScriptConfig>;
+}
+
+async function loadLayers(
+  customPath: string | undefined,
+  cliFlags: Partial<PromptScriptConfig> | undefined,
+  files: string[],
+  trace: ConfigTrace
+): Promise<ConfigLayers> {
+  const userConfig = await loadUserAndSystemConfig();
+  const projectConfig = await loadConfig(customPath, files, trace);
+  const envOverrides = loadEnvOverrides();
+  const merged = mergeConfigs(userConfig, projectConfig, envOverrides, cliFlags, (message) =>
+    trace.warnings.push(message)
+  );
+  return { merged, projectConfig, userConfig, envOverrides, cliFlags };
 }

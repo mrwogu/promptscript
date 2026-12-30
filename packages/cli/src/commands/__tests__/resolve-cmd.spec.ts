@@ -1,3 +1,4 @@
+import { win32 } from 'node:path';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const {
@@ -8,6 +9,7 @@ const {
   mockStatSync,
   mockLockfileExists,
   mockExpandAlias,
+  mockLocalPath,
   mockValidateAlias,
   mockLoadVendorManifest,
   mockResolveVendoredRepository,
@@ -23,6 +25,7 @@ const {
   const mockStatSync = vi.fn().mockReturnValue({ isDirectory: () => false });
   const mockLockfileExists = vi.fn().mockReturnValue(false);
   const mockExpandAlias = vi.fn();
+  const mockLocalPath = vi.fn((path: string) => path);
   const mockValidateAlias = vi.fn((alias: string) => /^@[a-z0-9][a-z0-9-]*$/.test(alias));
   const mockLoadVendorManifest = vi.fn().mockResolvedValue(null);
   const mockResolveVendoredRepository = vi.fn();
@@ -38,6 +41,7 @@ const {
     mockStatSync,
     mockLockfileExists,
     mockExpandAlias,
+    mockLocalPath,
     mockValidateAlias,
     mockLoadVendorManifest,
     mockResolveVendoredRepository,
@@ -79,7 +83,7 @@ vi.mock('@promptscript/resolver', async (importOriginal) => ({
           version: reference.version ?? '',
         })}`;
       }
-      return reference.raw;
+      return mockLocalPath(reference.raw);
     }
   },
   RegistryCache: class {
@@ -109,6 +113,9 @@ vi.mock('node:fs', () => ({
 
 import { resolveCommand } from '../resolve-cmd.js';
 import { ConsoleOutput } from '../../output/console.js';
+
+/** What the loader makes of an import path on Windows. */
+const win32Path = (path: string): string => win32.resolve('C:\\work\\.promptscript', path);
 
 describe('resolveCommand', () => {
   beforeEach(() => {
@@ -715,6 +722,29 @@ describe('resolveCommand', () => {
 
     const output = consoleSpy.mock.calls.map((c) => c[0] as string).join('\n');
     expect(output).toContain('host.example/org/repo');
+    expect(output).not.toMatch(/pwsecret|tok3nvalue/);
+    consoleSpy.mockRestore();
+  });
+
+  it.each([
+    ['bot:pwsecret@host.example//org/repo', (path: string): string => path],
+    ['bot:pwsecret@host.example/a/../org/repo', (path: string): string => path],
+    ['bot:pwsecret@host.example/org/repo', win32Path],
+    ['b:pwsecret@host.example/org/repo', win32Path],
+    ['tok3nvalue@host.example/org/repo', win32Path],
+  ])('should hide the credentials of %s in a rewritten path', async (importPath, rewrite) => {
+    mockFindConfigFile.mockReturnValue('promptscript.yaml');
+    mockLoadConfig.mockResolvedValue({ targets: [] });
+    mockExistsSync.mockReturnValue(false);
+    mockLocalPath.mockImplementationOnce(rewrite).mockImplementationOnce(rewrite);
+    const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    await resolveCommand(importPath, { format: 'text' });
+    await resolveCommand(importPath, { format: 'json' });
+
+    const output = consoleSpy.mock.calls.map((c) => c[0] as string).join('\n');
+    expect(output).toMatch(/Location: .*host\.example[\\/]org[\\/]repo/);
+    expect(output).toMatch(/"location": .*host\.example/);
     expect(output).not.toMatch(/pwsecret|tok3nvalue/);
     consoleSpy.mockRestore();
   });

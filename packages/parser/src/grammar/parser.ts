@@ -42,7 +42,7 @@ import {
   TemplateClose,
   Identifier,
 } from '../lexer/tokens.js';
-import { errorMessages } from './error-messages.js';
+import { createErrorMessages } from './error-messages.js';
 
 /**
  * PromptScript CST Parser.
@@ -51,12 +51,19 @@ import { errorMessages } from './error-messages.js';
  * Uses Chevrotain's CstParser with error recovery enabled.
  */
 export class PromptScriptParser extends CstParser {
+  /**
+   * The source of the tokens in `input`, only for the texts of errors.
+   *
+   * @internal
+   */
+  public source = '';
+
   constructor() {
     super(allTokens, {
       recoveryEnabled: true,
       maxLookahead: 3,
       nodeLocationTracking: 'full',
-      errorMessageProvider: errorMessages,
+      errorMessageProvider: createErrorMessages(() => this.source),
     });
     this.performSelfAnalysis();
   }

@@ -45,7 +45,7 @@ export interface BasePolicyDefinition {
  */
 export interface LayerBoundaryPolicy extends BasePolicyDefinition {
   kind: 'layer-boundary';
-  /** Ordered list of layers from base to leaf */
+  /** Registry names or addresses, ordered from base to leaf */
   layers: string[];
   /** Maximum allowed distance between source and target layers (default: 1) */
   maxDistance?: number;
@@ -58,7 +58,10 @@ export interface PropertyProtectionPolicy extends BasePolicyDefinition {
   kind: 'property-protection';
   /** Properties that cannot be overridden */
   properties: string[];
-  /** Glob pattern for target skills (e.g., '@core/*'). If omitted, applies to all. */
+  /**
+   * Glob for the files whose skills are protected, by registry name, address or project
+   * path (e.g., '@core/*'). Braces are allowed, "!" is not. If omitted, applies to all.
+   */
   targetPattern?: string;
 }
 
@@ -67,7 +70,7 @@ export interface PropertyProtectionPolicy extends BasePolicyDefinition {
  */
 export interface RegistryAllowlistPolicy extends BasePolicyDefinition {
   kind: 'registry-allowlist';
-  /** List of allowed registry prefixes */
+  /** Allowed registry names (e.g., '@core') or repository addresses */
   allowed: string[];
 }
 

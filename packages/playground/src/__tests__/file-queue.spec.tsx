@@ -613,7 +613,8 @@ describe('file changes which overlap', () => {
       void actions.saveFile('a.prs', 'second');
     });
     act(() => {
-      openForeignFiles(() => store().setFiles([{ path: 'a.prs', content: 'example' }]));
+      const example = [{ path: 'a.prs', content: 'example' }];
+      openForeignFiles(example, () => store().setFiles(example));
     });
 
     await finish('1001 PUT a.prs');

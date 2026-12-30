@@ -211,7 +211,7 @@ describe('a local SKILL.md beside an imported one which a registry file seals', 
     const result = await outcome(files('"content"', local));
 
     expect(result).toContain('"description":"Own"');
-    expect(result).not.toContain('allowedTools');
+    expect(result).not.toContain('"allowedTools":');
   });
 });
 

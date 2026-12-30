@@ -13,6 +13,7 @@ const MAX_BODY_SIZE = 1_048_576; // 1MB
 /** The answer to an `If-Match` which the file on the disk does not satisfy. */
 const CHANGED = { error: 'File changed on the disk' };
 const EXISTS = { error: 'File already exists' };
+const NO_CONTENT = { error: 'The body must be JSON with the text of the file in "content"' };
 const MISSING = { error: 'File not found' };
 
 function hasCode(err: unknown, ...codes: string[]): boolean {
@@ -168,6 +169,10 @@ export function registerRoutes(app: FastifyInstance, workspace: string, readOnly
           return reply.status(409).send(EXISTS);
         } catch {
           // File doesn't exist — good
+        }
+        // A request without JSON must not leave the folders behind
+        if (typeof request.body?.content !== 'string') {
+          return reply.status(400).send(NO_CONTENT);
         }
         await mkdir(dirname(source.path), { recursive: true });
         try {

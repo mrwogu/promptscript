@@ -4,16 +4,20 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GitRegistry, validateRemoteAccess } from '../git-registry.js';
 
-const listRemote = vi.hoisted(() => vi.fn());
-const clone = vi.hoisted(() => vi.fn());
+const { listRemote, clone, fetch } = vi.hoisted(() => ({
+  listRemote: vi.fn(),
+  clone: vi.fn(),
+  fetch: vi.fn(),
+}));
 
 vi.mock('simple-git', () => {
-  const git = { listRemote, clone, env: () => git };
+  const git = { listRemote, clone, fetch, env: () => git };
   return { simpleGit: vi.fn(() => git) };
 });
 
-// The user part holds a `/`, so messages show the URL shortened and nothing of Git
-const HIDDEN = 'https://user:pa/ss@git.example.com/org/repo';
+// The part before the `@` may be a token with a `/`, so messages show the URL shortened
+// and nothing of Git. With a `:` in it, the URL would be refused before Git.
+const HIDDEN = 'https://pa/ss@git.example.com/org/repo';
 
 describe('an error of Git for a URL which messages show shortened', () => {
   it.each([
@@ -170,5 +174,72 @@ describe('the kind of an error for a shortened and for a plain address', () => {
 
     expect(error.message).toMatch(/^No Git repository at /);
     expect(`${error.message} ${String(error.cause)}`).not.toContain('r@x');
+  });
+});
+
+describe('the fetch after a ref error, for a URL which messages show shortened', () => {
+  const refError = new Error("fatal: couldn't find remote ref v1");
+
+  it.each([
+    ['the registry URL', undefined],
+    ['the fallback URL', HIDDEN],
+  ])('leaves out the text of Git for %s', async (_what, fallbackUrl) => {
+    const cache = await mkdtemp(join(tmpdir(), 'prs-hidden-fetch-'));
+    clone.mockReset();
+    if (fallbackUrl) {
+      clone.mockRejectedValueOnce(new Error('fatal: Authentication failed'));
+    }
+    clone.mockRejectedValueOnce(refError).mockResolvedValueOnce(undefined);
+    fetch.mockRejectedValue(new Error('fatal: unable to reach ss@git.example.com'));
+    const registry = new GitRegistry({
+      url: fallbackUrl ? 'https://git.example.com/org/other' : HIDDEN,
+      fallbackUrl,
+      ref: 'v1',
+      cache: { enabled: false },
+      cacheDir: cache,
+    });
+
+    const error = await registry.fetch('a.prs').then(
+      () => undefined,
+      (reason: Error) => reason
+    );
+
+    await rm(cache, { recursive: true, force: true });
+    expect(error?.message).toContain("Git's message is left out");
+    expect(error?.message).not.toContain('ss@git');
+  });
+});
+
+describe('a server which writes our words into its answer', () => {
+  const URL = 'https://bot/dummy-token@git.example.com/org/repo';
+
+  it.each([
+    ['a redirect', 'The registry URL x answers with a redirect (HTTP 301).'],
+    ['a time limit', 'Operation timed out'],
+    ['both', 'The registry URL x answers with a redirect (HTTP 301). Operation timed out'],
+  ])('gets no text of Git shown with the words of %s', async (_what, words) => {
+    // Git can name any part of the address, not only all of it
+    const answer = new Error(
+      `remote: ${words}\nfatal: unable to reach dummy-token@git.example.com`
+    );
+    listRemote.mockReset().mockRejectedValue(answer);
+    clone.mockReset().mockRejectedValue(answer);
+    const cache = await mkdtemp(join(tmpdir(), 'prs-server-words-'));
+    const registry = new GitRegistry({
+      url: URL,
+      ref: 'v1',
+      cache: { enabled: false },
+      cacheDir: cache,
+    });
+
+    const check = await validateRemoteAccess(URL);
+    const thrown = await registry.fetch('a.prs').then(
+      () => undefined,
+      (reason: Error) => reason
+    );
+
+    await rm(cache, { recursive: true, force: true });
+    const shown = [check.error, thrown?.message, String(thrown?.cause)];
+    expect(shown.join('\n')).not.toContain('dummy-token');
   });
 });

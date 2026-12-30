@@ -1,5 +1,5 @@
 import { resolve, join } from 'node:path';
-import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { writeFileSync, mkdirSync, existsSync, lstatSync } from 'node:fs';
 import { stat, readdir, readFile, writeFile, mkdir } from 'node:fs/promises';
 import {
   compareVersions,
@@ -9,6 +9,7 @@ import {
 } from '@promptscript/core';
 import { emitPrs, importFile, validateRoundtrip } from '@promptscript/importer';
 import type { DetectedFormat, ScoredSection } from '@promptscript/importer';
+import { assertWriteStaysInProject } from '@promptscript/resolver';
 import { findConfigFile, loadConfig } from '../config/loader.js';
 import { createSpinner, ConsoleOutput } from '../output/console.js';
 import { getEffectiveEntryPaths } from '../utils/build-profile.js';
@@ -78,6 +79,16 @@ async function entryVersionHints(prsContent: string): Promise<string[]> {
   return hints;
 }
 
+/** The file to write in the output folder, unless a link takes it out of the project. */
+function outputFileIn(outputDir: string, options: ImportCommandOptions): string {
+  const path = join(outputDir, 'imported.prs');
+  // A folder named with --output is the choice of the user, a link in it is not
+  if (!options.output || lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    assertWriteStaysInProject(path, process.cwd());
+  }
+  return path;
+}
+
 function printWarnings(warnings: string[]): void {
   for (const warning of warnings) {
     ConsoleOutput.warning(warning);
@@ -98,7 +109,7 @@ async function importDirectoryCommand(
       return;
     }
     const outputDir = resolve(options.output ?? '.promptscript');
-    const outputPath = join(outputDir, 'imported.prs');
+    const outputPath = outputFileIn(outputDir, options);
     if (existsSync(outputPath) && !options.force) {
       reportOutputConflict(outputPath);
       return;
@@ -166,11 +177,11 @@ export async function importCommand(file: string, options: ImportCommandOptions)
 
     // Write output
     const outputDir = resolve(options.output ?? '.promptscript');
+    const outputPath = outputFileIn(outputDir, options);
     if (!existsSync(outputDir)) {
       mkdirSync(outputDir, { recursive: true });
     }
 
-    const outputPath = resolve(outputDir, 'imported.prs');
     if (existsSync(outputPath) && !options.force) {
       spinner.stop();
       reportOutputConflict(outputPath);

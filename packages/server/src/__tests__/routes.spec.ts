@@ -156,6 +156,26 @@ describe('server routes', () => {
     });
   });
 
+  describe('a config file with a secret in the query of an address', () => {
+    const secret = "registries: { a: 'https://h.example/o/r?token=dummytoken' }";
+
+    it.each(['GET', 'PUT', 'POST', 'DELETE'] as const)('answers %s with 403', async (method) => {
+      await writeFile(join(workspace, 'promptscript.yaml'), secret);
+
+      const res = await app.inject({
+        method,
+        url: '/api/files/promptscript.yaml',
+        ...((method === 'PUT' || method === 'POST') && {
+          payload: { content: 'targets: [claude]' },
+        }),
+      });
+
+      expect(res.statusCode).toBe(403);
+      expect(res.body).not.toContain('dummytoken');
+      expect(await readFile(join(workspace, 'promptscript.yaml'), 'utf-8')).toBe(secret);
+    });
+  });
+
   describe('a config file without a credential', () => {
     it('is read, written, deleted and created', async () => {
       const url = '/api/files/promptscript.yaml';
@@ -336,6 +356,30 @@ describe('server routes', () => {
         payload: { content: 'conflict' },
       });
       expect(res.statusCode).toBe(409);
+    });
+
+    it.each([
+      ['plain text', { headers: { 'content-type': 'text/plain' }, payload: '{"content":"x"}' }],
+      ['no body', {}],
+      ['a content which is no text', { payload: { content: 1 } }],
+    ])('creates no folder for a request with %s', async (_what, request) => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/files/.promptscript/a/b/new.prs',
+        ...request,
+      });
+      expect(res.statusCode).toBe(400);
+      expect(existsSync(join(workspace, '.promptscript/a'))).toBe(false);
+    });
+
+    it('creates the folders of a new file', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/files/.promptscript/a/b/new.prs',
+        payload: { content: '' },
+      });
+      expect(res.statusCode).toBe(201);
+      expect(existsSync(join(workspace, '.promptscript/a/b/new.prs'))).toBe(true);
     });
   });
 

@@ -6,6 +6,7 @@ import type { Lockfile, LockfileDependency, PathReference } from '@promptscript/
 import { isValidLockfile, splitImportVersion } from '@promptscript/core';
 import { parse } from '@promptscript/parser';
 import { openLockfile } from '../utils/lock-credentials.js';
+import { hideLoginAndFile } from '../utils/login-in-path.js';
 import type { ResolveCommandOptions } from '../types.js';
 import { loadEffectiveConfig, findConfigFile } from '../config/loader.js';
 import { ConsoleOutput } from '../output/console.js';
@@ -20,7 +21,6 @@ import {
   validateAlias,
   verifyGitRepositoryCheckout,
   redactRepoUrl,
-  redactUrl,
   findLockedDependency,
 } from '@promptscript/resolver';
 
@@ -88,13 +88,8 @@ function parseImportReference(importPath: string): PathReference {
   return reference;
 }
 
-/** Hide credentials, also where a value repeats an import path that has them. */
-function hideCredentials(value: string, importPath: string): string {
-  return redactUrl(value.replaceAll(importPath, () => redactRepoUrl(importPath)));
-}
-
 function printResolution(resolution: ResolutionInfo, format: string): void {
-  const hide = (value: string): string => hideCredentials(value, resolution.import);
+  const hide = (value: string): string => hideLoginAndFile(value, resolution.import);
   const info: ResolutionInfo = {
     ...resolution,
     import: hide(resolution.import),
@@ -126,7 +121,7 @@ function printResolution(resolution: ResolutionInfo, format: string): void {
 }
 
 function reportError(error: unknown, format: string, importPath: string): void {
-  const message = hideCredentials(
+  const message = hideLoginAndFile(
     error instanceof Error ? error.message : String(error),
     importPath
   );

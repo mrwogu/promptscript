@@ -22,6 +22,8 @@ import {
   interpolateAST,
   composeSkill,
   composeSkills,
+  phaseChanges,
+  type SkillLayerEntry,
   phaseContextBlocks,
   rejectUnfilledTemplates,
   ResolveError,
@@ -333,6 +335,7 @@ async function resolveInlineUse(
     ...(skillDef.referenceFiles ? { referenceFiles: skillDef.referenceFiles } : {}),
     requires: skillDef.requires,
     equalDefinitions: skillDef.equalDefinitions,
+    changes: skillDef.changes,
     inputs: skillDef.inputs,
     outputs: skillDef.outputs,
     contextBlocks,
@@ -369,6 +372,7 @@ interface ExtractedSkillDef {
   referenceFiles?: ReadonlyMap<string, string[]>;
   requires: string[];
   equalDefinitions?: NonNullable<SkillPhaseFields['equalDefinitions']>;
+  changes?: SkillLayerEntry[];
   inputs?: Record<string, Value>;
   outputs?: Record<string, Value>;
 }
@@ -431,6 +435,7 @@ function extractSkillDefinition(ast: Program, absPath: string): ExtractedSkillDe
     name: matchName,
     definitionLoc,
     ...skillPhaseFields(obj),
+    changes: phaseChanges(obj),
     referenceFiles: skillReferenceFiles(obj, skillsBlock.loc.file),
     skillParts: skillContentParts(obj, matchName, skillsBlock),
     listPlaces: skillListPlaces(matchName, skillsBlock),
