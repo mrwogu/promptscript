@@ -879,7 +879,7 @@ describe('migrate a Ruler project', () => {
     await migrateCommand({ static: true, targets: ['claude'] });
 
     expect(await read('.promptscript/context.prs')).toContain('Answer in English.');
-    expectWarning('were imported', 'not in the sources of Ruler: AGENTS.md');
+    expectWarning('were imported', 'not in the sources of Ruler: AGENTS.md', 'there twice');
   });
 
   it('does not take a disabled agent back from the files on disk', async () => {

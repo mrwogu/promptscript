@@ -39,7 +39,7 @@ revert, above all in nested folders. Compare them with `git status`, then use
 
 Ruler starts each file which it writes with a comment such as `<!-- Source: .ruler/a.md -->`. Such a
 file is left out only when all of its text is in the sources. If it has other text, your own or that of
-an old run, it is imported and a warning names it. When it is only an old output, delete it and
+an old run, it is imported and a warning names it. The same rules can be there twice then. When it is only an old output, delete it and
 run the command again.
 
 ### In a Project with a Config
@@ -109,6 +109,17 @@ Every change and everything that is left out is printed as a warning. These are 
 Ruler adds the files it writes to a block in `.gitignore`. PromptScript writes many of the same
 paths, so Git would not show them. Remove the block between `# START Ruler Generated Files` and
 `# END Ruler Generated Files`, unless you want the files ignored.
+
+## Skills Which Are Already in .agents/skills
+
+PromptScript also reads the skills in `.agents/skills`, for example those which `npx skills` has
+installed. Then `prs compile` can stop for two reasons which have nothing to do with Ruler:
+
+- `PS2000`, when the frontmatter of such a skill is not valid, for example a list in `metadata`.
+- `PS1003` "traverses a symbolic link", when `.claude/skills/<name>` is a link to `.agents/skills/<name>`.
+
+When the other tool should go on managing these skills, add `universalDir: false` to
+`promptscript.yaml`. PromptScript then leaves them alone.
 
 ## Nested .ruler Folders
 

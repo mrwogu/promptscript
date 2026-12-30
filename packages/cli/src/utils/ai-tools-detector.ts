@@ -392,8 +392,8 @@ export async function detectAITools(
   if (foreign && unsure.length > 0) {
     foreign.notes.push(
       `These files were imported, because they have text which is not in the sources of ` +
-        `${foreign.toolName}: ${unsure.join(', ')}. When one is only an old output, delete it and ` +
-        'run the command again.'
+        `${foreign.toolName}: ${unsure.join(', ')}. The same rules can be there twice now. When a file is ` +
+        'only an old output, delete it and run the command again. Else delete its old part.'
     );
   }
 
