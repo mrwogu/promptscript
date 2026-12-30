@@ -48,15 +48,15 @@ the `--features` option of rulesync, write them into `rulesync.jsonc` before you
 A feature which is off for some of the targets of your project stays off for them. These are the targets
 of `promptscript.yaml` when there is one, else those of `--targets` or `rulesync.jsonc`:
 
-| Feature       | For the tools which do not have it                                                              |
-| ------------- | ----------------------------------------------------------------------------------------------- |
-| `skills`      | `includeSkills: false` in the target                                                            |
-| `subagents`   | `includeAgents: false` in the target                                                            |
-| `hooks`       | `enabled: false` for the target in each hook                                                    |
-| `mcp`         | Every server gets `enabled: false`, because PromptScript has one switch for all targets         |
-| `commands`    | No command is taken when one of these tools would get them, because there is no switch          |
-| `permissions` | Only `claudecode` counts, because only Claude Code gets them                                    |
-| `rules`       | They get the rules too, and a warning names the tools. Remove a target which must not have them |
+| Feature       | For the tools which do not have it                                                                                                                                        |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `skills`      | `includeSkills: false` in the target                                                                                                                                      |
+| `subagents`   | `includeAgents: false` in the target                                                                                                                                      |
+| `hooks`       | `enabled: false` for the target in each hook                                                                                                                              |
+| `mcp`         | Every server gets `enabled: false`, because PromptScript has one switch for all targets. A server which only its `targets` or the section of a tool turns off gets it too |
+| `commands`    | No command is taken when one of these tools would get them, because there is no switch                                                                                    |
+| `permissions` | Only `claudecode` counts, because only Claude Code gets them                                                                                                              |
+| `rules`       | They get the rules too, and a warning names the tools. Remove a target which must not have them                                                                           |
 
 ### Fields of Subagents and Skills
 
@@ -96,8 +96,13 @@ Everything that is left out is printed as a warning. These are the common ones:
 - **Hooks.** `@hooks` takes no shell syntax, so each command becomes a script in
   `.promptscript/scripts/`. These events are taken: `sessionStart`, `preToolUse`, `postToolUse`,
   `beforeSubmitPrompt`, `beforeShellExecution`, `subagentStart`, `notification` and `stop`. Hooks
-  with a prompt are not. `beforeShellExecution` is only for Cursor and OpenCode, as in rulesync, and
-  not taken with a matcher.
+  with a prompt are not. `beforeShellExecution` is only for Cursor, and not taken with a matcher.
+- **Hooks which can block, for OpenCode.** With rulesync a `preToolUse` or `beforeShellExecution` hook
+  can stop a tool call in OpenCode. The plugin which PromptScript writes does not wait for a hook, so
+  these are left out there and a warning names them. Use the `permission` setting of OpenCode for
+  what must be blocked.
+- **Curated files.** Your own rule, command, subagent or skill replaces one with the same name in
+  `.curated/`, as in rulesync, and a warning names it.
 - **Matchers of hooks.** A list such as `Write, Edit` becomes `Write|Edit`. OpenCode and Factory have
   other names of tools, so they get their own matcher under `targets`. A warning has the names which
   OpenCode does not know.
@@ -113,7 +118,8 @@ Everything that is left out is printed as a warning. These are the common ones:
   other versions do not write them.
 - **MCP servers for a target without them.** PromptScript writes no MCP file for some targets, for
   example OpenCode. A warning names them.
-- **Sections for one tool**, such as `codexcli` in the MCP, hooks and permissions files.
+- **Sections for one tool**, such as `codexcli` in the MCP, hooks and permissions files. Only a server
+  which such a section turns off is kept off.
 - **Secrets of MCP servers.** A literal secret which is a whole value of `env` or `headers`, also after
   `Bearer`, is replaced by a new variable with the names of the server and the key, for example
   `${DOCS_API_KEY}`. The warning says which variable to set. A server which has, or can have, a literal

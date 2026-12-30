@@ -28,7 +28,7 @@ import { NO_FACTS, type ProjectFacts } from './project-facts.js';
 import { readSkillCopies } from './skill-copies.js';
 import { agentFields, commandFields, skillFile } from './rulesync-fields.js';
 import { claudePermissions } from './rulesync-permissions.js';
-import { readTools, type RulesyncFeature, type RulesyncTools } from './rulesync-tools.js';
+import { readTools, targetOf, type RulesyncFeature, type RulesyncTools } from './rulesync-tools.js';
 
 export const RULESYNC_DIR = '.rulesync';
 const CONFIG_FILE = 'rulesync.jsonc';
@@ -276,6 +276,26 @@ async function readJson(
   }
 }
 
+/** Files which rulesync has installed from other projects */
+const CURATED = /^\.curated\//;
+
+/** The files of a folder. An own one comes before a curated one, and replaces one with its name. */
+function markdownFiles(files: string[], dir: string, notes: string[]): string[] {
+  const below = files.filter((file) => file.startsWith(dir) && file.endsWith('.md'));
+  const nameOf = (file: string): string =>
+    file.slice(dir.length).replace(CURATED, '').toLowerCase();
+  const curated = below.filter((file) => CURATED.test(file.slice(dir.length)));
+  const own = below.filter((file) => !curated.includes(file));
+  const names = new Set(own.map(nameOf));
+  const replaced = curated.filter((file) => names.has(nameOf(file)));
+  if (replaced.length > 0) {
+    notes.push(
+      `Your own files replace these curated ones, as in rulesync: ${replaced.join(', ')}.`
+    );
+  }
+  return [...own, ...curated.filter((file) => !replaced.includes(file))];
+}
+
 interface Rules {
   files: string[];
   /** The text of each file, without its header */
@@ -292,7 +312,7 @@ async function readRules(files: string[], services: CliServices, notes: string[]
   const others: string[] = [];
   const personal: string[] = [];
   const texts: string[] = [];
-  for (const file of files.filter((f) => f.startsWith(RULES_DIR) && f.endsWith('.md'))) {
+  for (const file of markdownFiles(files, RULES_DIR, notes)) {
     const text = await services.fs.readFile(file, 'utf-8');
     const header = parseFrontmatter(text);
     if (header?.fields['localRoot'] === true) {
@@ -321,25 +341,54 @@ async function readServers(
   const sources = tableOf(json['mcpServers']);
   const context = { variables: usedVariables(sources, facts), notes };
   const servers: Record<string, McpServer> = {};
-  const off = tools.without('mcp').filter((name) => writesKind('mcp', name));
+  const writers = tools.targets.filter((name) => writesKind('mcp', name));
   for (const [name, raw] of Object.entries(sources)) {
     const server = toMcpServer(name, raw, path, context);
-    if (server) servers[name] = off.length > 0 ? { ...server, enabled: false } : server;
-  }
-  if (off.length > 0 && Object.keys(servers).length > 0) {
+    if (!server) continue;
+    const off = writers.filter(
+      (target) => tools.without('mcp').includes(target) || isServerOff(name, target, json)
+    );
+    servers[name] = off.length > 0 ? { ...server, enabled: false } : server;
+    if (off.length === 0) continue;
     notes.push(
-      `The MCP servers are off (enabled: false), because rulesync.jsonc has none for ` +
-        `${off.join(', ')} and PromptScript has one switch for all targets: ` +
-        `${Object.keys(servers).join(', ')}. Remove the switch to use them in every target.`
+      `MCP server "${name}" is off (enabled: false), because rulesync does not write it for ` +
+        `${off.join(', ')} and PromptScript has one switch for all targets. Remove the switch to use ` +
+        'it in every target.'
     );
   }
-  const sections = Object.keys(json).filter(
-    (key) => tableOf(json[key])['mcpServers'] !== undefined
-  );
-  if (sections.length > 0) {
-    notes.push(`MCP servers which only some tools have were not taken: ${sections.join(', ')}.`);
+  for (const [tool, own] of toolServers(json)) {
+    const names = Object.keys(own).filter((name) => isTable(own[name]) && !isOff(own[name]));
+    if (names.length === 0) continue;
+    notes.push(
+      `MCP servers which only ${tool} has in ${path} were not taken: ${names.join(', ')}.`
+    );
   }
   return servers;
+}
+
+/** The sections with servers for one tool. */
+function toolServers(json: Table): [string, Table][] {
+  return Object.keys(json).flatMap((tool): [string, Table][] => {
+    const own = tableOf(json[tool])['mcpServers'];
+    return isTable(own) ? [[tool, own]] : [];
+  });
+}
+
+function isOff(server: Table): boolean {
+  return server['enabled'] === false || server['disabled'] === true;
+}
+
+/** Whether a tool list of the server, or the section of a tool, keeps it from the target. */
+function isServerOff(name: string, target: string, json: Table): boolean {
+  const { targets } = tableOf(tableOf(json['mcpServers'])[name]);
+  const isListed =
+    !Array.isArray(targets) || targets.some((it) => it === '*' || targetOf(String(it)) === target);
+  if (!isListed) return true;
+  return toolServers(json).some(([tool, own]) => {
+    if (targetOf(tool) !== target || !Object.hasOwn(own, name)) return false;
+    // With `null` rulesync removes the shared server
+    return !isTable(own[name]) || isOff(own[name]);
+  });
 }
 
 type Rewrite = (name: string, fields: Table, file: string) => Table;
@@ -355,10 +404,10 @@ async function readMarkdown(
   const kind = dir === COMMANDS_DIR ? 'commands' : 'agents';
   const taken = new Map<string, string>();
   const copies: PlannedFile[] = [];
-  for (const file of files.filter((f) => f.startsWith(dir) && f.endsWith('.md'))) {
+  for (const file of markdownFiles(files, dir, notes)) {
     const text = await services.fs.readFile(file, 'utf-8');
     const header = parseFrontmatter(text) ?? noFrontmatter(text, file, notes);
-    const path = file.slice(dir.length, -'.md'.length);
+    const path = file.slice(dir.length, -'.md'.length).replace(CURATED, '');
     const own = kind === 'agents' ? header.fields['name'] : undefined;
     const name = typeof own === 'string' && own !== '' ? own : path.replaceAll('/', '-');
     const other = taken.get(name);

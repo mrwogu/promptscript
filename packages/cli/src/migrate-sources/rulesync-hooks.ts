@@ -26,6 +26,8 @@ const TOOL_EVENTS = new Set(['pre-tool-use', 'post-tool-use']);
 const TERMINAL_EVENT = 'pre-terminal-command';
 /** Only for these rulesync writes hooks with the event `beforeShellExecution` */
 const TERMINAL_TARGETS = ['cursor', 'opencode'];
+/** Events with which a hook can block. The OpenCode plugin of PromptScript waits for no hook. */
+const BLOCKING_EVENTS = new Set(['pre-tool-use', TERMINAL_EVENT]);
 
 const MIN_TIMEOUT_MS = 100;
 const MAX_TIMEOUT_MS = 600_000;
@@ -34,7 +36,6 @@ const DEFAULT_TIMEOUT_MS = 600_000;
 /** What one target has instead of the shared fields of a hook. */
 interface HookOverride {
   enabled?: false;
-  event?: string;
   matcher?: string;
   timeoutMs?: number;
 }
@@ -103,6 +104,18 @@ function hookEntry(
     notes.push(`The hook ${name} was not taken: ${problem}.`);
     return undefined;
   }
+  const usedTargets = HOOK_TARGETS.filter((target) => tools.targets.includes(target));
+  const off = offTargetsOf(event, tools);
+  if (BLOCKING_EVENTS.has(event) && usedTargets.includes('opencode')) {
+    notes.push(
+      `The hook ${name} was left out for OpenCode: rulesync can block a tool call with it, and the ` +
+        'plugin which PromptScript writes cannot.'
+    );
+  }
+  if (usedTargets.length > 0 && usedTargets.every((target) => off.includes(target))) {
+    notes.push(`The hook ${name} was not taken: none of your targets can have it.`);
+    return undefined;
+  }
   const lost = Object.keys(hook).filter((key) => !READ_KEYS.has(key));
   if (lost.length > 0) notes.push(`Hook ${name}: these fields were not taken: ${lost.join(', ')}.`);
   if (command.includes('.rulesync/')) {
@@ -125,7 +138,7 @@ function hookEntry(
     '    cwd: "project"',
     ...(timeoutMs === undefined ? [] : [`    timeoutMs: ${timeoutMs}`]),
     ...(hook['enabled'] === false ? ['    enabled: false'] : []),
-    ...overrideLines(overridesOf({ name, event, matcher, timeoutMs }, tools, notes)),
+    ...overrideLines(overridesOf({ name, event, matcher, timeoutMs }, off, tools, notes)),
     '  }',
   ];
   return { lines, file: { path, content: `${command}\n`, mode: 0o755 } };
@@ -170,11 +183,11 @@ interface HookFields {
 
 function overridesOf(
   hook: HookFields,
+  off: string[],
   tools: RulesyncTools,
   notes: string[]
 ): Record<string, HookOverride> {
   const isUsed = (target: string): boolean => tools.targets.includes(target);
-  const off = offTargetsOf(hook.event, tools, isUsed);
   const result: Record<string, HookOverride> = Object.fromEntries(
     off.map((name) => [name, { enabled: false as const }])
   );
@@ -198,18 +211,15 @@ function overridesOf(
 }
 
 /** The targets for which rulesync does not write the hook. */
-function offTargetsOf(
-  event: string,
-  tools: RulesyncTools,
-  isUsed: (target: string) => boolean
-): string[] {
+function offTargetsOf(event: string, tools: RulesyncTools): string[] {
   const without = tools.without('hooks');
   // VS Code reads the hooks of the GitHub target
   if (without.includes('github')) without.push('vscode');
   return HOOK_TARGETS.filter(
     (name) =>
       without.includes(name) ||
-      (event === TERMINAL_EVENT && isUsed(name) && !TERMINAL_TARGETS.includes(name))
+      (name === 'opencode' && BLOCKING_EVENTS.has(event) && tools.targets.includes(name)) ||
+      (event === TERMINAL_EVENT && tools.targets.includes(name) && !TERMINAL_TARGETS.includes(name))
   );
 }
 
@@ -217,11 +227,9 @@ function opencodeOverride(
   { name, event, matcher, timeoutMs }: HookFields,
   notes: string[]
 ): HookOverride {
-  const isTerminal = event === TERMINAL_EVENT;
   // The other events have no place in a plugin of OpenCode
-  if (!isTerminal && !TOOL_EVENTS.has(event)) return {};
+  if (!TOOL_EVENTS.has(event)) return {};
   const timeout = timeoutMs === undefined ? { timeoutMs: DEFAULT_TIMEOUT_MS } : {};
-  if (isTerminal) return { event: 'pre-tool-use', matcher: '^bash$', ...timeout };
   if (matcher === undefined) return timeout;
   const { matcher: own, unknown } = opencodeMatcher(matcher);
   if (unknown.length > 0) {

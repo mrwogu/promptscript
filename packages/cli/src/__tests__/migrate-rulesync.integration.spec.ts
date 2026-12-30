@@ -141,6 +141,7 @@ describe('migrate a rulesync project', () => {
             { matcher: 'Bash', command: 'echo "$HOME" | cat', timeout: 5 },
             { type: 'command', command: 'true', enabled: false },
           ],
+          postToolUse: [{ matcher: 'Bash', command: 'true' }],
         },
       })
     );
@@ -306,7 +307,7 @@ describe('migrate a rulesync project', () => {
     expectWarning('"w" was left out', 'ws');
     expectWarning('"e" was left out');
     expectWarning('"k"', 'envVars');
-    expectWarning('MCP servers which only some tools have', 'codexcli');
+    expect(warnings.join('\n')).not.toContain('only codexcli has');
     expectWarning('sessionEnd');
     expectWarning('event constructor');
     expectWarning('stop-1', 'only hooks with a command');
@@ -517,7 +518,7 @@ describe('migrate a rulesync project', () => {
     const project = await read('.promptscript/project.prs');
     expect(project).toMatch(/"m": \{[^}]*enabled: false/);
     expect(project).toContain('cursor: { enabled: false }');
-    expectWarning('MCP servers are off', 'cursor', ': m.');
+    expectWarning('"m" is off', 'cursor');
     expectWarning('no rules for cursor');
 
     await validateCommand({ strict: true });
@@ -646,6 +647,92 @@ describe('migrate a rulesync project', () => {
     expect(existsSync('.promptscript/scripts/stop-2.sh')).toBe(true);
   });
 
+  it.each([
+    ['preToolUse', 'pre-tool-use-1'],
+    ['beforeShellExecution', 'pre-terminal-command-1'],
+  ])('leaves out a hook of %s for OpenCode, where it cannot block', async (event, name) => {
+    await config(['cursor', 'opencode']);
+    await put('.rulesync/rules/a.md', 'Rule of a.\n');
+    await put(
+      '.rulesync/hooks.json',
+      JSON.stringify({ hooks: { [event]: [{ command: 'exit 2' }] } })
+    );
+
+    await migrateCommand({ static: true });
+    await compileCommand({});
+
+    expect(process.exitCode).toBeUndefined();
+    expectWarning(`${name} was left out for OpenCode`, 'block');
+    expect(await read('.cursor/hooks.json')).toContain(name);
+    expect(existsSync('.opencode/plugins/promptscript.ts')).toBe(false);
+  });
+
+  it('takes no hook which none of the targets can have', async () => {
+    await config(['opencode']);
+    await put('.rulesync/rules/a.md', 'Rule of a.\n');
+    await put('.rulesync/hooks.json', '{"hooks":{"preToolUse":[{"command":"exit 2"}]}}');
+
+    await migrateCommand({ static: true });
+
+    expectWarning('pre-tool-use-1 was not taken', 'none of your targets');
+    expect(existsSync('.promptscript/scripts')).toBe(false);
+  });
+
+  it.each([
+    ['its section', { x: { command: 'x' } }, { x: { command: 'x', enabled: false } }],
+    ['null in its section', { x: { command: 'x' } }, { x: null }],
+    ['the targets of the server', { x: { command: 'x', targets: ['codexcli'] } }, {}],
+  ])('keeps a server off which is off for a target by %s', async (_name, mcpServers, own) => {
+    await config(['claudecode', 'codexcli']);
+    const only = { command: 'only' };
+    await put(
+      '.rulesync/mcp.jsonc',
+      JSON.stringify({
+        mcpServers: { ...mcpServers, y: { command: 'y' } },
+        claudecode: { mcpServers: { ...own, only } },
+        cursor: { mcpServers: { y: null } },
+      })
+    );
+
+    await migrateCommand({ static: true });
+    await compileCommand({});
+
+    expect(process.exitCode).toBeUndefined();
+    expectWarning('"x" is off', 'claude', 'one switch');
+    expectWarning('only claudecode has', 'not taken: only.');
+    const servers = JSON.parse(await read('.mcp.json')) as { mcpServers: Record<string, unknown> };
+    expect(Object.keys(servers.mcpServers)).toEqual(['y']);
+  });
+
+  it('takes the own file and not the curated one with the same name', async () => {
+    await config(['claudecode']);
+    const rule = (text: string): string => `---\nglobs: ["src/**"]\n---\n\n${text}\n`;
+    const skill = (text: string): string => `---\nname: s\ndescription: S\n---\n\n${text}\n`;
+    await put('.rulesync/rules/.curated/style.md', rule('Use tabs.'));
+    await put('.rulesync/rules/.curated/more.md', rule('Use dots.'));
+    await put('.rulesync/rules/style.md', rule('Use spaces.'));
+    await put('.rulesync/skills/.curated/s/SKILL.md', skill('Curated.'));
+    await put('.rulesync/skills/s/SKILL.md', skill('Own.'));
+    await put('.rulesync/commands/.curated/c.md', 'Curated.\n');
+    await put('.rulesync/commands/.curated/d.md', 'Curated.\n');
+    await put('.rulesync/commands/c.md', 'Own.\n');
+
+    await migrateCommand({ static: true });
+    await compileCommand({});
+
+    expect(process.exitCode).toBeUndefined();
+    const rules = await readdir('.claude/rules');
+    const text = (await Promise.all(rules.map((name) => read(`.claude/rules/${name}`)))).join('\n');
+    expect(text).toContain('Use spaces.');
+    expect(text).toContain('Use dots.');
+    expect(text).not.toContain('Use tabs.');
+    expect(await read('.promptscript/skills/s/SKILL.md')).toContain('Own.');
+    expect(await read('.promptscript/commands/c.md')).toBe('Own.\n');
+    expect(await read('.promptscript/commands/d.md')).toBe('Curated.\n');
+    expectWarning('own files replace', '.rulesync/rules/.curated/style.md');
+    expectWarning('.rulesync/skills/.curated/s was left out', 'has the same name');
+  });
+
   it('gives each tool its own matcher and timeout', async () => {
     await config(['claudecode', 'opencode', 'factorydroid', 'codexcli']);
     const hook = (matcher: string): object => ({ matcher, command: 'true' });
@@ -657,6 +744,11 @@ describe('migrate a rulesync project', () => {
             hook('Write, Edit'),
             hook('^Bash$|mcp__my_srv__.*'),
             hook('*'),
+            { ...hook('MultiEdit'), timeout: 7 },
+          ],
+          postToolUse: [
+            hook('Write, Edit'),
+            hook('^Bash$|mcp__my_srv__.*'),
             { ...hook('MultiEdit'), timeout: 7 },
           ],
           beforeSubmitPrompt: [{ command: 'true' }],
@@ -681,7 +773,7 @@ describe('migrate a rulesync project', () => {
     expect(project).toContain('factory: { matcher: "^Execute$|my_srv___.*" }');
     expect(project).not.toContain('matcher: "*"');
     expect(await read('.opencode/plugins/promptscript.ts')).toContain('^(?:write|edit)$');
-    expectWarning('pre-tool-use-4', 'OpenCode', 'MultiEdit');
+    expectWarning('post-tool-use-3', 'OpenCode', 'MultiEdit');
     expect(warnings.join('\n')).not.toContain('These hooks have no timeout');
   });
 
@@ -698,7 +790,6 @@ describe('migrate a rulesync project', () => {
     expect(process.exitCode).toBeUndefined();
     const project = await read('.promptscript/project.prs');
     expect(project).toContain('claude: { enabled: false }');
-    expect(await read('.opencode/plugins/promptscript.ts')).toContain('^bash$');
     expect(await read('.cursor/hooks.json')).toContain('pre-terminal-command-1.sh');
     expectWarning('pre-terminal-command-2 was not taken', 'matcher');
     expect(await read('.claude/settings.json')).not.toContain('pre-terminal-command-1');

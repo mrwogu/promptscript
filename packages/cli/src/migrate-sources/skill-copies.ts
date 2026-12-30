@@ -35,7 +35,11 @@ export async function readSkillCopies(
   const taken = new Map<string, string>();
   const copies: PlannedFile[] = [];
   const used = new Set<string>();
-  for (const folder of skillFolders(below, root)) {
+  // Rulesync has skills of others in `.curated`, and an own one with the same name wins
+  const isCurated = (folder: string): boolean => folder.startsWith(`${root}/.curated/`);
+  const folders = skillFolders(below, root);
+  const sorted = [...folders.filter((it) => !isCurated(it)), ...folders.filter(isCurated)];
+  for (const folder of sorted) {
     const name = basename(folder);
     const own = below.filter((file) => file.startsWith(`${folder}/`));
     own.forEach((file) => used.add(file));
