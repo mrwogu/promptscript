@@ -207,36 +207,36 @@ describe('onlyFor of several layers', () => {
 describe('an entry which is a text in one layer', () => {
   const text = (result: Result, prefix: string): string => allText(result, prefix);
 
+  const limited = '@shortcuts { run: { description: "Build" onlyFor: "claude" } }';
+  const plain = '@shortcuts { run: "Build all" }';
+
   it.each([
-    ['@inherit', '@inherit ./base\n@shortcuts { run: "Build locally" }'],
-    ['@extend of the block', '@inherit ./base\n@extend shortcuts { run: "Build locally" }'],
-    ['@extend with !', '@inherit ./base\n@extend shortcuts { run!: "Build locally" }'],
-  ])('keeps the list when a text replaces the object with %s', async (_name, project) => {
-    const result = await compile({
-      'base.prs': '@shortcuts { run: { description: "Build" onlyFor: "claude" } }',
-      'project.prs': project,
-    });
+    ['a text with @inherit', limited, '@inherit ./base\n@shortcuts { run: "Build here" }'],
+    ['a text with @extend', limited, '@inherit ./base\n@extend shortcuts { run: "Build here" }'],
+    ['a text with !', limited, '@inherit ./base\n@extend shortcuts { run!: "Build here" }'],
+    ['a list with @inherit', plain, '@inherit ./base\n@shortcuts { run: { onlyFor: "claude" } }'],
+    ['a list with @use', plain, '@use ./base\n@shortcuts { run: { onlyFor: "claude" } }'],
+    [
+      'a list with @extend',
+      plain,
+      '@inherit ./base\n@extend shortcuts.run { onlyFor: ["claude"] }',
+    ],
+    [
+      'a list with @extend of the block',
+      plain,
+      '@use ./base\n@extend shortcuts { run: { onlyFor: ["claude"] } }',
+    ],
+    [
+      'a list with @extend of the list',
+      plain,
+      '@inherit ./base\n@extend shortcuts.run.onlyFor { - "claude" }',
+    ],
+  ])('keeps the text and the list when a layer adds %s', async (_name, base, project) => {
+    const result = await compile({ 'base.prs': base, 'project.prs': project });
 
     expect(result.errors).toEqual([]);
-    expect(text(result, 'CLAUDE.md')).toContain('Build locally');
+    expect(text(result, 'CLAUDE.md')).toContain(base === limited ? 'Build here' : 'Build all');
     expect(text(result, '.cursor')).not.toContain('Build');
-  });
-
-  it.each([
-    ['@inherit', '@inherit ./base\n@shortcuts { run: { onlyFor: "claude" } }'],
-    ['@use', '@use ./base\n@shortcuts { run: { onlyFor: "claude" } }'],
-    ['@extend', '@inherit ./base\n@extend shortcuts.run { onlyFor: ["claude"] }'],
-    ['@extend of the block', '@use ./base\n@extend shortcuts { run: { onlyFor: ["claude"] } }'],
-    ['@extend of the list', '@inherit ./base\n@extend shortcuts.run.onlyFor { - "claude" }'],
-  ])('keeps the text when only a list is added with %s', async (_name, project) => {
-    const result = await compile({
-      'base.prs': '@shortcuts { run: "Build all" }',
-      'project.prs': project,
-    });
-
-    expect(result.errors).toEqual([]);
-    expect(text(result, 'CLAUDE.md')).toContain('Build all');
-    expect(text(result, '.cursor')).not.toContain('Build all');
   });
 
   it('keeps the list over three layers', async () => {
