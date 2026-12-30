@@ -21,7 +21,7 @@ files for every tool.
 
 </div>
 
-[![Watch the PromptScript introduction](https://getpromptscript.dev/assets/video/promptscript-promo-poster.jpg)](https://getpromptscript.dev/)
+[![Watch the PromptScript introduction](https://getpromptscript.dev/assets/video/promptscript-promo-poster.jpg)](https://youtu.be/aZBhEFVImHQ)
 
 ## What is PromptScript?
 
