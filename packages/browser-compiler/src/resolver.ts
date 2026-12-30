@@ -86,6 +86,7 @@ import {
   resolveUseImport,
   resolveAgentTargetPath,
   SKILL_REPLACE_PROPERTY_NAMES,
+  withKeptTargetLists,
   withoutReplacedTargetLists,
   assertNotSealed,
   type TemplateContext,
@@ -1429,7 +1430,7 @@ export class BrowserResolver {
     assertEntryTexts(target.name, target.content, merged.content, ext.loc);
     warnAboutReplacedShortcuts(target, merged, ext.loc, this.logger);
 
-    return [...blocks.slice(0, idx), merged, ...blocks.slice(idx + 1)];
+    return [...blocks.slice(0, idx), withKeptTargetLists(found, merged), ...blocks.slice(idx + 1)];
   }
 
   private assertSkillPathCanExtend(content: BlockContent, path: string[], ext: ExtendBlock): void {

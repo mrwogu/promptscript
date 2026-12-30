@@ -14,6 +14,8 @@ import {
   type TextContent,
   type TextPart,
   type SkillListPlaces,
+  assertPhaseTargets,
+  hasTargetLists,
   blocksWithInlineUses,
   bindParams,
   composedBody,
@@ -64,6 +66,8 @@ export interface CompositionOptions {
   resolutionStack?: Set<string>;
   /** Current nesting depth (0-based). */
   depth?: number;
+  /** Whether the composing file has a syntax version with `onlyFor`. */
+  hasTargetLists?: boolean;
   /** The skills which get the phases. Every skill of the block when it is not set. */
   skillNames?: ReadonlySet<string>;
 }
@@ -137,7 +141,7 @@ export async function resolveSkillComposition(
       skillsBlock,
       content,
       inlineUses,
-      options,
+      { ...options, hasTargetLists: hasTargetLists(ast) },
       depth,
       resolutionStack
     );
@@ -183,6 +187,7 @@ async function resolveSkillsBlockComposition(
   }
 
   const composed = composeSkills(skillsBlock, content, options.skillNames, (skill, place) => {
+    assertPhaseTargets(skill, place.name, phases);
     const added = composeSkill({}, phases, options.currentFile, place);
     return recordPhases(skill, composeSkill(skill, phases, options.currentFile, place), {
       content: added['content'] as TextContent,
@@ -338,6 +343,10 @@ async function resolveInlineUse(
     changes: skillDef.changes,
     inputs: skillDef.inputs,
     outputs: skillDef.outputs,
+    // A SKILL.md has no syntax version, so the one of the composing file counts
+    ...((options.hasTargetLists || (subAst.meta && hasTargetLists(subAst))) && {
+      onlyFor: skillDef.onlyFor,
+    }),
     contextBlocks,
     syntaxFeatures: getSyntaxFeatureUsages(subAst),
     ...(childProvenance ? { provenance: childProvenance } : {}),
@@ -375,6 +384,7 @@ interface ExtractedSkillDef {
   changes?: SkillLayerEntry[];
   inputs?: Record<string, Value>;
   outputs?: Record<string, Value>;
+  onlyFor?: string[];
 }
 
 /**

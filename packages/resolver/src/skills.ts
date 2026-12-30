@@ -879,11 +879,7 @@ function parseFrontmatterFields(
     compatibility,
     metadata,
     allowedTools,
-    onlyFor: readTargetList(
-      fields,
-      sourceFile,
-      getFieldLocation(ONLY_FOR_FRONTMATTER_KEY, fieldLocations, fallbackLocation)
-    ),
+    onlyFor: readTargetList(fields),
   };
 }
 
@@ -2592,7 +2588,11 @@ function rawFrontmatterWithPrsValues(
     ...fields,
     ...source.changedLists,
   };
-  const update = { ...setFrontmatterValues(rawFrontmatter, changed), files };
+  // No output has the list, and an older syntax version keeps the frontmatter as it is
+  const outputFields = Object.fromEntries(
+    Object.entries(changed).filter(([key]) => key !== ONLY_FOR_FRONTMATTER_KEY)
+  );
+  const update = { ...setFrontmatterValues(rawFrontmatter, outputFields), files };
 
   // Phases only add tools, so the ones which .prs files write are compared
   const { ownTools } = source;
@@ -5765,6 +5765,8 @@ function parseLegacyFrontmatter(content: string): MarkdownFrontmatter | null {
  */
 function parseLegacyLine(line: string): { key: string; value: unknown } | null | undefined {
   if (line.trim() === '' || line.startsWith('#')) return undefined;
+  const targetList = parseLegacyTargetList(line);
+  if (targetList !== undefined) return targetList;
   // An indented line or a list item belongs to the key above it.
   if (/^\s/.test(line) || line === '-' || line.startsWith('- ')) return null;
   const colon = line.indexOf(':');
@@ -5783,6 +5785,19 @@ function parseLegacyLine(line: string): { key: string; value: unknown } | null |
     return { key, value: items };
   }
   return { key, value: unquoteLegacy(raw) };
+}
+
+/**
+ * Read a line with `only-for` in every form of YAML. A list which is not read would give the
+ * entry to every target, so null, which stops the build, is the answer for any other place.
+ */
+function parseLegacyTargetList(line: string): { key: string; value: unknown } | null | undefined {
+  const field = /^(["']?)only-for\1[ \t]*:(?=\s|$)/.exec(line);
+  if (!field) return /^[?{].*only-for/.test(line) ? null : undefined;
+  const value = parseDocument(line.slice(field[0].length), { logLevel: 'silent' });
+  return value.errors.length > 0
+    ? null
+    : { key: ONLY_FOR_FRONTMATTER_KEY, value: value.toJS() as unknown };
 }
 
 function unquoteLegacy(value: string): string {

@@ -81,27 +81,18 @@ function readListField(value: unknown, field: string, sourceFile: string): strin
 }
 
 /**
- * Read the `only-for` field. A field without a name gives an empty list, which the validator
- * reports. Without the field the entry would go to every target.
+ * Read the `only-for` field. A field without a name, or with a value which is none, gives an
+ * empty list. The validator reports it, but only in a project whose syntax version has target
+ * lists. Without the field the entry would go to every target.
  *
- * @throws ResolveError when the value is not a name or a list of names
  * @internal
  */
-export function readTargetList(
-  fields: Record<string, unknown>,
-  sourceFile: string,
-  location: SourceLocation = fileLocation(sourceFile)
-): string[] | undefined {
+export function readTargetList(fields: Record<string, unknown>): string[] | undefined {
   if (!Object.hasOwn(fields, ONLY_FOR_FRONTMATTER_KEY)) return undefined;
   const value = fields[ONLY_FOR_FRONTMATTER_KEY] ?? [];
   const names: unknown[] = typeof value === 'string' ? value.split(',') : [value].flat();
   const targets = names.filter((name) => typeof name === 'string');
-  if (targets.length < names.length) {
-    throw new ResolveError(
-      `${ONLY_FOR_FRONTMATTER_KEY} must be a target name or a list of target names`,
-      location
-    );
-  }
+  if (targets.length < names.length) return [];
   return targets.map((name) => name.trim()).filter(Boolean);
 }
 
@@ -175,7 +166,7 @@ export function agentPropsFromFrontmatter(
   if (typeof fields['maxTurns'] === 'number') props['maxTurns'] = fields['maxTurns'];
   if (fields['background'] === true) props['background'] = true;
 
-  const onlyFor = readTargetList(fields, sourceFile);
+  const onlyFor = readTargetList(fields);
   if (onlyFor !== undefined) props['onlyFor'] = onlyFor;
   const targets = readTargetOverrides(fields['targets'], sourceFile);
   if (targets !== undefined) props['targets'] = targets;
@@ -200,7 +191,7 @@ export function commandPropsFromFrontmatter(
   if (allowedTools !== undefined) props['allowedTools'] = allowedTools;
   const model = readStringField(fields['model'], 'model', sourceFile);
   if (model !== undefined) props['model'] = model;
-  const onlyFor = readTargetList(fields, sourceFile);
+  const onlyFor = readTargetList(fields);
   if (onlyFor !== undefined) props['onlyFor'] = onlyFor;
   return props;
 }

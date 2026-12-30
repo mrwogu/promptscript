@@ -61,6 +61,7 @@ import {
   skillStrategy,
   traceSkillProperty,
   withLayerTrace,
+  withKeptTargetLists,
   withoutReplacedTargetLists,
 } from '@promptscript/core';
 import {
@@ -206,7 +207,7 @@ export function applyExtend(blocks: Block[], ext: ExtendBlock, logger?: Logger):
       }
     : merged;
 
-  return [...blocks.slice(0, idx), applied, ...blocks.slice(idx + 1)];
+  return [...blocks.slice(0, idx), withKeptTargetLists(found, applied), ...blocks.slice(idx + 1)];
 }
 
 function assertSkillPathCanExtend(content: BlockContent, path: string[], ext: ExtendBlock): void {
