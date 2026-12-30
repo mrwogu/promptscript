@@ -2,7 +2,8 @@ import type { TargetEntry } from '@promptscript/core';
 import { ConsoleOutput } from '../output/console.js';
 import type { CliServices } from '../services.js';
 import type { PlannedFile } from '../utils/write-plan.js';
-import type { SecretVariables } from './mcp-secrets.js';
+import { MIGRATED_DIR, type ForeignBlock } from './foreign-blocks.js';
+import { variablesIn, type SecretVariables } from './mcp-secrets.js';
 
 /** What a project of another rules tool holds beside its rule files. */
 export interface ForeignProject {
@@ -14,9 +15,13 @@ export interface ForeignProject {
   isGenerated: (content: string) => boolean;
   /** Targets which the config of the tool names, empty when it names none */
   targets: TargetEntry[];
+  /** Targets which the config turns off. Their files on disk are only leftovers. */
+  offTargets: string[];
   /** Copies of skills and agents, ready to write */
   files: PlannedFile[];
-  mcpServers: Record<string, McpServer>;
+  /** Agents by name, with the targets which would give them more than the tool did */
+  agentLimits: Record<string, string[]>;
+  blocks: ForeignBlock[];
   /** What is changed or left out, for the user to read */
   notes: string[];
   /** What to do after the first compile */
@@ -163,16 +168,34 @@ function fieldLines(key: string, value: string | string[] | false | Table): stri
   return [`    ${key}: {`, ...entries, '    }'];
 }
 
-/** The program with the servers in an `@mcpServers` block at its end. */
-export function withMcpServers(program: string, servers: Record<string, McpServer>): string {
-  const names = Object.keys(servers);
-  if (names.length === 0) return program;
-  const lines = names.flatMap((name) => [
-    `  ${quoted(name)}: {`,
-    ...Object.entries(servers[name]!).flatMap(([key, value]) => fieldLines(key, value)),
-    '  }',
-  ]);
-  return [program.trimEnd(), '', '@mcpServers {', ...lines, '}', ''].join('\n');
+/** The servers as a `@mcpServers` block, or nothing when there are none. */
+export function mcpServersBlock(servers: Record<string, McpServer>): ForeignBlock[] {
+  const entries = Object.entries(servers).map(([name, server]) => {
+    const fields = Object.entries(server).flatMap(([key, value]) => fieldLines(key, value));
+    return [name, { lines: [`  ${quoted(name)}: {`, ...fields, '  }'] }];
+  });
+  if (entries.length === 0) return [];
+  return [{ name: 'mcpServers', label: 'MCP server', entries: Object.fromEntries(entries) }];
+}
+
+/** Variables which the `.prs` files of the project read, without those of a migration. */
+export async function projectVariables(services: CliServices): Promise<Set<string>> {
+  const dir = '.promptscript';
+  const stat = services.fs.existsSync(dir) ? await services.fs.lstat?.(dir) : undefined;
+  if (!stat?.isDirectory()) return new Set();
+  const { files } = await listFiles(dir, services);
+  const names = new Set<string>();
+  for (const file of files) {
+    if (!file.endsWith('.prs') || file.startsWith(`${MIGRATED_DIR}/`)) continue;
+    for (const name of variablesIn(await services.fs.readFile(file, 'utf-8'))) names.add(name);
+  }
+  return names;
+}
+
+/** Whether a file exists and is no link, which could lead out of the project. */
+export async function isOwnFile(path: string, services: CliServices): Promise<boolean> {
+  if (!services.fs.existsSync(path)) return false;
+  return (await services.fs.lstat?.(path))?.isSymbolicLink() !== true;
 }
 
 export function printForeignNotes(project: ForeignProject, strategy: 'static' | 'llm'): void {

@@ -195,8 +195,12 @@ describe('migrate a Ruler project', () => {
 
     expect(process.exitCode).toBeUndefined();
     expect(await read('promptscript.yaml')).toBe(yaml);
-    expect(await read('.promptscript/migrated/project.prs')).toContain('command: ["npx"]');
-    expect(await read('.promptscript/project.prs')).toContain('@use ./migrated/project');
+    expect(await read('.promptscript/migrated/mcp-servers.prs')).toContain('command: ["npx"]');
+    const entry = await read('.promptscript/project.prs');
+    expect(entry.match(/^@use .*$/gm)).toEqual([
+      '@use ./migrated/project',
+      '@use ./migrated/mcp-servers',
+    ]);
     expect(existsSync('.promptscript/skills/review/SKILL.md')).toBe(true);
     expectWarning('Ruler also wrote files for cursor');
   });
@@ -228,7 +232,7 @@ describe('migrate a Ruler project', () => {
 
     await migrateCommand({ static: true });
 
-    const file = hasConfig ? '.promptscript/migrated/project.prs' : '.promptscript/project.prs';
+    const file = hasConfig ? '.promptscript/migrated/mcp-servers.prs' : '.promptscript/project.prs';
     expect(process.exitCode).toBeUndefined();
     expect(await read(file)).toContain('enabled: false');
     await validateCommand({ strict: true });
@@ -359,7 +363,8 @@ describe('migrate a Ruler project', () => {
     expectWarning('Subagents are not turned on');
     expectWarning('include_in_rules');
     expectWarning('.ruler/mcp.json is no valid JSON');
-    expectWarning('gitignore', 'agents.claude.mcp', 'agents.cleanup_orphaned');
+    expectWarning('gitignore', 'agents.cleanup_orphaned');
+    expectWarning('for claude', 'a b, empty, events, key', 'off everywhere');
     expectWarning('"a b" was left out');
     expectWarning('"empty" was left out');
     expectWarning('"events"', 'timeout');
@@ -538,5 +543,262 @@ describe('migrate a Ruler project', () => {
 
     expect(infos.join()).toContain('No migration candidates found');
     expect(existsSync('promptscript.yaml')).toBe(false);
+  });
+
+  describe('in an initialized project', () => {
+    async function initialized(entry = '', target = '  - claude', syntax = '1.6.0'): Promise<void> {
+      await put('promptscript.yaml', `id: own\nsyntax: "${syntax}"\ntargets:\n${target}\n`);
+      const meta = `@meta {\n  id: "own"\n  syntax: "${syntax}"\n}\n`;
+      await put('.promptscript/project.prs', `${meta}\n${entry}`);
+    }
+
+    async function servers(): Promise<Record<string, unknown>> {
+      await compileCommand({});
+      expect(process.exitCode).toBeUndefined();
+      return (JSON.parse(await read('.mcp.json')) as { mcpServers: Record<string, unknown> })
+        .mcpServers;
+    }
+
+    it('never joins the credentials of an existing server with a new address', async () => {
+      await initialized('@use ./own-servers\n');
+      await put(
+        '.promptscript/own-servers.prs',
+        '@mcpServers {\n  docs: {\n    transport: "http"\n    url: "https://old.example/mcp"\n' +
+          '    headers: { "Authorization": "Bearer ${OLD_TOKEN}" }\n  }\n}\n'
+      );
+      await put(
+        '.ruler/ruler.toml',
+        '[mcp_servers.docs]\nurl = "https://new.example/mcp"\n[mcp_servers.more]\ncommand = "more"\n'
+      );
+
+      await migrateCommand({ static: true });
+      await migrateCommand({ static: true });
+
+      expectWarning('left out', 'MCP server docs', 'existing one stays');
+      expect(await read('.promptscript/migrated/mcp-servers.prs')).not.toContain('new.example');
+      const written = await servers();
+      expect(written['docs']).toMatchObject({ url: 'https://old.example/mcp' });
+      expect(written['more']).toMatchObject({ command: 'more' });
+    });
+
+    it('takes no servers when the entry does not resolve', async () => {
+      await initialized('@use ./missing\n');
+      await put('.ruler/a.md', '# A\n\nRule of a.\n');
+      await put('.ruler/ruler.toml', '[mcp_servers.docs]\ncommand = "docs"\n');
+
+      await migrateCommand({ static: true });
+
+      expectWarning('MCP server docs', 'does not resolve', 'prs validate');
+      expect(existsSync('.promptscript/migrated/mcp-servers.prs')).toBe(false);
+      expect(existsSync('.promptscript/migrated/project.prs')).toBe(true);
+    });
+
+    it('keeps the servers when a later import takes only some rules', async () => {
+      await initialized();
+      await put('.ruler/a.md', '# A\n\nRule of a.\n');
+      await put('.ruler/ruler.toml', '[mcp_servers.files]\ncommand = "npx"\n');
+
+      await migrateCommand({ static: true });
+      await migrateCommand({ static: true, files: ['.ruler/a.md'] });
+
+      expect(await servers()).toHaveProperty('files');
+    });
+
+    it('names a server which the source no longer has', async () => {
+      await initialized();
+      await put(
+        '.ruler/ruler.toml',
+        '[mcp_servers.one]\ncommand = "a"\n[mcp_servers.two]\ncommand = "b"\n'
+      );
+      await migrateCommand({ static: true });
+      await put('.ruler/ruler.toml', '[mcp_servers.two]\ncommand = "b"\n');
+
+      await migrateCommand({ static: true });
+
+      expectWarning('MCP server one', 'removed from');
+      expect(Object.keys(await servers())).toEqual(['two']);
+    });
+
+    it('raises a syntax version which has no @mcpServers', async () => {
+      await initialized('@identity {\n  """\n  You help.\n  """\n}\n', '  - claude', '1.3.0');
+      await put('.ruler/a.md', '# A\n\nRule of a.\n');
+      await put('.ruler/ruler.toml', '[mcp_servers.files]\ncommand = "npx"\n');
+
+      await migrateCommand({ static: true });
+      expect(await read('.promptscript/project.prs')).toContain('syntax: "1.4.0"');
+
+      await validateCommand({ strict: true });
+      expect(process.exitCode).toBeUndefined();
+    });
+
+    it('backs up a binary file byte for byte', async () => {
+      const own = Buffer.from([0xff, 0, 0xfe]);
+      await initialized();
+      await put('.promptscript/skills/review/logo.bin', own);
+      await put('.ruler/skills/review/SKILL.md', SKILL);
+      await put('.ruler/skills/review/logo.bin', Buffer.from([1, 0, 2]));
+
+      await migrateCommand({ static: true, backup: true });
+
+      const [backup] = await readdir('.prs-backup');
+      expect(await readFile(`.prs-backup/${backup}/.promptscript/skills/review/logo.bin`)).toEqual(
+        own
+      );
+    });
+
+    it('leaves out an agent which a target would write without its limits', async () => {
+      const limited = '---\nname: reader\ndescription: Reads\ntools: []\n---\n\nRead.\n';
+      await put('.ruler/agents/reader.md', limited);
+      await initialized('', '  - cursor\n  - opencode');
+
+      await migrateCommand({ static: true });
+      expectWarning('Agent reader was left out', 'opencode', 'excludeAgents: [reader]');
+      expect(existsSync('.promptscript/agents/reader.md')).toBe(false);
+
+      warnings = [];
+      await initialized('', '  - cursor\n  - opencode:\n      excludeAgents: [reader]');
+      await migrateCommand({ static: true });
+      expect(existsSync('.promptscript/agents/reader.md')).toBe(true);
+      expect(warnings.join('\n')).not.toContain('left out');
+      expectWarning('cursor does not write agents', 'version: full');
+    });
+
+    it('does not reuse a variable which the project already reads', async () => {
+      await initialized('@context {\n  """\n  The key is in ${API_KEY}.\n  """\n}\n');
+      await put(
+        '.ruler/ruler.toml',
+        '[mcp_servers.a]\ncommand = "a"\nenv = { API_KEY = "literal-a" }\n'
+      );
+
+      await migrateCommand({ static: true });
+
+      expectWarning('Set the variable A_API_KEY');
+    });
+  });
+
+  it('gives a new variable to a literal when another server reads one with its name', async () => {
+    await put(
+      '.ruler/ruler.toml',
+      'default_agents = ["claude"]\n' +
+        '[mcp_servers.a]\ncommand = "a"\nenv = { API_KEY = "literal-a" }\n' +
+        '[mcp_servers.b]\ncommand = "b"\nenv = { API_KEY = "${API_KEY}" }\n'
+    );
+
+    await migrateCommand({ static: true });
+
+    const project = await read('.promptscript/project.prs');
+    expect(project).toContain('"API_KEY": "${A_API_KEY}"');
+    expect(project).toContain('"API_KEY": "${API_KEY}"');
+    expectWarning('Set the variable A_API_KEY');
+  });
+
+  it.each([
+    ['one agent', '[agents.claude.mcp]\nenabled = false'],
+    ['one server of an agent', '[agents.claude.mcp_servers.files]\nenabled = false'],
+  ])('keeps a server off which is off for %s', async (_name, setting) => {
+    await put(
+      '.ruler/ruler.toml',
+      `default_agents = ["claude", "codex"]\n${setting}\n[mcp_servers.files]\ncommand = "npx"\n`
+    );
+
+    await migrateCommand({ static: true });
+
+    expect(await read('.promptscript/project.prs')).toContain('enabled: false');
+    expectWarning('for claude: files', 'off everywhere');
+  });
+
+  it('reads no ignore file through a link', async () => {
+    const outside = await mkdtemp(join(tmpdir(), 'promptscript-outside-'));
+    const ignore = join(outside, 'ignore');
+    await put(ignore, '# START Ruler Generated Files\nguide.md\n');
+    await symlink(ignore, '.gitignore');
+    await put('.ruler/skills/review/SKILL.md', SKILL);
+    await put('.ruler/skills/review/guide.md', 'Read me.');
+    await symlink(ignore, '.ruler/skills/review/.skillignore');
+
+    await migrateCommand({ static: true, targets: ['claude'] });
+
+    expect(infos.join('\n')).not.toContain('Ruler block in .gitignore');
+    expectWarning('.ruler/skills/review', '.skillignore is a symbolic link');
+    expect(warnings.join('\n')).not.toContain('guide.md');
+    await rm(outside, { recursive: true });
+  });
+
+  it('selects the version in which cursor writes skills, agents and servers', async () => {
+    await put('.ruler/skills/review/SKILL.md', SKILL);
+    await put('.ruler/agents/tester.md', AGENT);
+    await put(
+      '.ruler/ruler.toml',
+      'default_agents = ["cursor"]\n[mcp_servers.files]\ncommand = "npx"\n'
+    );
+
+    await migrateCommand({ static: true });
+    await compileCommand({});
+
+    expect((await config()).targets).toEqual([{ cursor: { version: 'full' } }]);
+    expect(existsSync('.agents/skills/review/SKILL.md')).toBe(true);
+    expect(existsSync('.cursor/agents/tester.md')).toBe(true);
+    expect(await read('.cursor/mcp.json')).toContain('npx');
+  });
+
+  it('keeps an agent away from the targets which cannot write its limits', async () => {
+    const agent = (name: string, limit: string): string =>
+      `---\nname: ${name}\ndescription: Reads\n${limit}\n---\n\nRead.\n`;
+    await put('.ruler/agents/none.md', agent('none', 'tools: []'));
+    await put('.ruler/agents/some.md', agent('some', 'tools: [Read]'));
+    await put('.ruler/agents/passive.md', agent('passive', 'readonly: true'));
+    await put('.ruler/agents/free.md', agent('free', 'model: inherit'));
+    await put('.ruler/ruler.toml', 'default_agents = ["claude", "codex", "opencode"]\n');
+
+    await migrateCommand({ static: true });
+    await compileCommand({});
+
+    expect((await config()).targets).toEqual([
+      { claude: { excludeAgents: ['none'] } },
+      { codex: { excludeAgents: ['passive'] } },
+      { opencode: { excludeAgents: ['none', 'passive', 'some'] } },
+    ]);
+    expectWarning('opencode does not get these agents', 'none, passive, some');
+    expect(await readdir('.opencode/agents')).toEqual(['free.md']);
+    expect((await readdir('.claude/agents')).sort()).toEqual(['free.md', 'passive.md', 'some.md']);
+  });
+
+  it('keeps handwritten text which shows the comment of Ruler', async () => {
+    const example = '```md\n<!-- Source: .ruler/a.md -->\n```\n';
+    await put('AGENTS.md', `# Own\n\nAnswer in English.\n\n${example}`);
+    await put(
+      '.cursor/rules/x.mdc',
+      '---\nalwaysApply: true\n---\n\n<!-- Source: AGENTS.md -->\n\nOld generated text.\n'
+    );
+    await put('.ruler/a.md', '# A\n\nRule of a.\n');
+
+    await migrateCommand({ static: true, targets: ['claude'] });
+
+    const context = await read('.promptscript/context.prs');
+    expect(context).toContain('Answer in English.');
+    expect(context).not.toContain('Old generated text.');
+  });
+
+  it('does not take a disabled agent back from the files on disk', async () => {
+    await put('CLAUDE.md', '<!-- Source: .ruler/a.md -->\n\nOld.\n');
+    await put('.ruler/a.md', '# A\n\nRule of a.\n');
+    await put(
+      '.ruler/ruler.toml',
+      'default_agents = ["claude"]\n[agents.claude]\nenabled = false\n'
+    );
+    const errors = vi.spyOn(ConsoleOutput, 'error').mockImplementation(() => undefined);
+
+    await migrateCommand({ static: true });
+    expect(process.exitCode).toBe(1);
+    expect(errors).toHaveBeenCalled();
+    expectWarning('selects no agent', '--targets');
+    expect(existsSync('promptscript.yaml')).toBe(false);
+
+    process.exitCode = undefined;
+    await put('AGENTS.md', '# Own\n\nAnswer in English.\n');
+    await put('.ruler/ruler.toml', '[agents.claude]\nenabled = false\n');
+    await put('.cursor/rules/x.mdc', 'Old.\n');
+    await migrateCommand({ static: true });
+    expect(JSON.stringify((await config()).targets)).not.toContain('claude');
   });
 });

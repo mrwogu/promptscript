@@ -40,9 +40,10 @@ import {
 import {
   printForeignNotes,
   printForeignSteps,
-  withMcpServers,
   type ForeignProject,
 } from '../migrate-sources/foreign-project.js';
+import { filesOfBlocks, withBlocks } from '../migrate-sources/foreign-blocks.js';
+import { agentLimitNotes, withForeignSettings } from '../migrate-sources/foreign-targets.js';
 import { FormatterRegistry } from '@promptscript/formatters';
 import { findPrettierConfig } from '../prettier/loader.js';
 import { hooksCommand } from './hooks.js';
@@ -227,8 +228,8 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
       writes[0]!.content = configForImport(config, imported.scopedRules, services.cwd, taken);
       if (taken) {
         const project = importedFiles.get('project.prs') ?? '';
-        importedFiles.set('project.prs', withMcpServers(project, taken.mcpServers));
-        writes.push(...taken.files);
+        importedFiles.set('project.prs', withBlocks(project, taken.blocks));
+        writes.push(...taken.files, ...filesOfBlocks(taken.blocks));
       }
       for (const [fileName, content] of importedFiles) {
         if (
@@ -495,8 +496,12 @@ function withForeignTargets(
   detection: AIToolsDetection,
   foreign: ForeignProject | undefined
 ): { options: InitOptions; detection: AIToolsDetection } {
-  const targets = parseTargetEntries(foreign?.targets ?? []).map(({ name }) => name);
-  if (targets.length === 0) return { options, detection };
+  if (!foreign) return { options, detection };
+  const targets = parseTargetEntries(foreign.targets).map(({ name }) => name);
+  if (targets.length === 0) {
+    const detected = detection.detected.filter((name) => !foreign.offTargets.includes(name));
+    return { options, detection: { ...detection, detected } };
+  }
   return {
     options: options.yes && !options.targets ? { ...options, targets } : options,
     detection: { ...detection, detected: targets },
@@ -1081,8 +1086,13 @@ function configForImport(
   foreign?: ForeignProject
 ): string {
   const versioned = rules.length > 0 ? withRuleVersions(config.targets) : config.targets;
-  const targets = withForeignSettings(versioned, foreign);
-  for (const warning of scopedRuleWarning(rules, cwd, parseTargetEntries(targets))) {
+  const targets = foreign ? withForeignSettings(versioned, foreign) : versioned;
+  const parsed = parseTargetEntries(targets);
+  const warnings = [
+    ...scopedRuleWarning(rules, cwd, parsed),
+    ...(foreign ? agentLimitNotes(foreign, parsed) : []),
+  ];
+  for (const warning of warnings) {
     ConsoleOutput.warn(warning);
   }
   return generateConfig(config, targets);
@@ -1127,17 +1137,6 @@ function withoutLogins(config: ResolvedConfig): ResolvedConfig {
     );
   }
   return result;
-}
-
-/** The targets with the settings, such as the output path, which the other tool had. */
-function withForeignSettings(targets: TargetEntry[], foreign?: ForeignProject): TargetEntry[] {
-  const settings = new Map(
-    parseTargetEntries(foreign?.targets ?? []).map(({ name, config }) => [name, config])
-  );
-  return parseTargetEntries(targets).map(({ name, config }) => {
-    const own = settings.get(name);
-    return own || config ? { [name]: { ...own, ...config } } : name;
-  });
 }
 
 /**
