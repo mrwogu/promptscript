@@ -191,6 +191,7 @@ export abstract class BaseFormatter implements Formatter {
     protected extractSectionWithCodeBlock(text: string, header: string): string | null;
     protected extractSkillExamples(skillProps: Record<string, Value>): SkillExample[];
     // Warning: (ae-forgotten-export) The symbol "SkillFileConfig" needs to be exported by the entry point index.d.ts
+    protected extractSkillResources(resources: Value | undefined): SkillFileConfig['resources'];
     protected extractSkills(ast: Program, options?: FormatOptions): SkillFileConfig[];
     protected extractText(content: BlockContent): string;
     protected findBlock(ast: Program, name: string): Block | undefined;
@@ -256,6 +257,7 @@ export abstract class BaseFormatter implements Formatter {
         relativePath: string;
         content: string;
         executable?: boolean;
+        modeAdvisory?: boolean;
     }> | undefined, targetDir: string): FormatterOutput[];
     protected sectionBody(section: string, header: string, format: (text: string) => string): string;
     protected shiftContextHeadings(text: string): string;
@@ -1612,6 +1614,7 @@ export interface MarkdownSkillConfig {
         content: string;
         origin?: string;
         executable?: boolean;
+        modeAdvisory?: boolean;
     }>;
 }
 
@@ -2032,6 +2035,7 @@ interface SkillFileConfig {
         content: string;
         origin?: string;
         executable?: boolean;
+        modeAdvisory?: boolean;
     }>;
 }
 

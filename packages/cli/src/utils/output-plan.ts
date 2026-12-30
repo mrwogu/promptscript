@@ -162,6 +162,7 @@ function outputFromPlanFile(file: OutputPlanFile, provenance?: FormatterOutput):
     ...(provenance?.target !== undefined ? { target: provenance.target } : {}),
     ...(provenance?.source !== undefined ? { source: provenance.source } : {}),
     ...(file.mode !== undefined ? { mode: file.mode } : {}),
+    ...(file.modeAdvisory ? { modeAdvisory: true } : {}),
     ...(file.merge !== undefined ? { merge: file.merge } : {}),
     ...(file.managedOutputDirectories !== undefined
       ? { managedOutputDirectories: file.managedOutputDirectories }
@@ -187,6 +188,7 @@ function mergeOutputWithPlan(
       : file.mode !== undefined
         ? { mode: file.mode }
         : {}),
+    modeAdvisory: file.modeAdvisory,
     ...(output?.merge !== undefined
       ? { merge: output.merge }
       : file.merge !== undefined

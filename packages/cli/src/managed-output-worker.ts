@@ -24,6 +24,8 @@ import { createHash } from 'node:crypto';
 import {
   closeSync,
   constants,
+  fchmodSync,
+  fstatSync,
   fsyncSync,
   linkSync,
   lstatSync,
@@ -154,6 +156,15 @@ function openFlagsForTempFile(): number {
   return constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | openNofollowFlag;
 }
 
+/** Restore executable bits selected by the caller without unmasking read/write bits. */
+function restoreExecutableBits(descriptor: number, requestedMode: number): void {
+  const executableBits = requestedMode & 0o111;
+  if (process.platform === 'win32' || !executableBits) return;
+  const mode = fstatSync(descriptor).mode & 0o777;
+  const restored = mode | executableBits;
+  if (restored !== mode) fchmodSync(descriptor, restored);
+}
+
 /**
  * On Windows a rename fails while another process has one of the two files open. The same
  * pauses as in utils/write-file-atomic.ts, which this module cannot import.
@@ -206,16 +217,13 @@ function guardedRewrite(args: ManagedOutputOperationArgs, content: Buffer): stri
   const temporary = temporaryName(args.name);
   let temporaryCreated = false;
   try {
-    const descriptor = openSync(
-      temporary,
-      openFlagsForTempFile(),
-      args.requestedMode === undefined || args.requestedMode === ''
-        ? file.mode & 0o777
-        : Number(args.requestedMode) & 0o777
-    );
+    const preserveMode = args.requestedMode === undefined || args.requestedMode === '';
+    const requestedMode = (preserveMode ? file.mode : Number(args.requestedMode)) & 0o777;
+    const descriptor = openSync(temporary, openFlagsForTempFile(), requestedMode);
     temporaryCreated = true;
     try {
       writeFileSync(descriptor, content);
+      restoreExecutableBits(descriptor, requestedMode);
       fsyncSync(descriptor);
     } finally {
       closeSync(descriptor);
@@ -261,10 +269,12 @@ function guardedCreate(args: ManagedOutputOperationArgs, content: Buffer): strin
   const temporary = temporaryName(args.name);
   let temporaryCreated = false;
   try {
-    const descriptor = openSync(temporary, openFlagsForTempFile(), Number(args.requestedMode));
+    const requestedMode = Number(args.requestedMode);
+    const descriptor = openSync(temporary, openFlagsForTempFile(), requestedMode);
     temporaryCreated = true;
     try {
       writeFileSync(descriptor, content);
+      restoreExecutableBits(descriptor, requestedMode);
       fsyncSync(descriptor);
     } finally {
       closeSync(descriptor);

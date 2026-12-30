@@ -126,6 +126,7 @@ export function toSkillResourceValues(resources: readonly SkillResource[]): Valu
     content: resource.content,
     ...(resource.origin ? { origin: resource.origin } : {}),
     ...(resource.executable !== undefined ? { executable: resource.executable } : {}),
+    ...(resource.modeAdvisory ? { modeAdvisory: true } : {}),
   }));
 }
 

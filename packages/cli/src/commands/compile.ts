@@ -1228,7 +1228,11 @@ async function writeOutputs(
     if (!lstatSync(outputPath, { throwIfNoEntry: false })?.isFile()) return false;
     const current = await readFileOrUndefined(outputPath);
     if (current === undefined || !sameContent(output, current, content)) return false;
-    if (isExecutableBitDrift(output.mode, outputPath)) return false;
+    if (
+      isExecutableBitDrift(output.mode, outputPath) &&
+      (!output.modeAdvisory || Boolean((output.mode ?? 0) & 0o111))
+    )
+      return false;
     ConsoleOutput.unchanged(outputPath);
     result.unchanged.push(outputPath);
     // The manifest takes the hash of what is on disk, which can carry another timestamp
@@ -1251,7 +1255,7 @@ async function writeOutputs(
         outputRoot,
         existingContent,
         content,
-        output.mode
+        output.modeAdvisory && !((output.mode ?? 0) & 0o111) ? undefined : output.mode
       ));
     if (!rewritten) {
       if (await writtenByAnotherRun(output, outputPath, content)) return false;
@@ -1330,7 +1334,13 @@ async function writeOutputs(
         existingContent !== undefined &&
         !existingContent.includes('\0') &&
         sameContent(output, withLf(existingContent), withLf(desiredContent)));
-    const modeDrift = contentMatches && isExecutableBitDrift(output.mode, outputPath);
+    const rawModeDrift = contentMatches && isExecutableBitDrift(output.mode, outputPath);
+    if (rawModeDrift && output.modeAdvisory && (options.check || !((output.mode ?? 0) & 0o111))) {
+      ConsoleOutput.warning(`Executable bit differs (advisory): ${outputPath}`);
+    }
+    const modeDrift =
+      rawModeDrift &&
+      (!output.modeAdvisory || (!options.check && Boolean((output.mode ?? 0) & 0o111)));
     const keepsLineEndings =
       isSame &&
       existingContent !== desiredContent &&
@@ -1391,7 +1401,7 @@ async function writeOutputs(
         options.output ? resolve(options.output) : process.cwd(),
         existingContent,
         existingContent,
-        output.mode
+        output.modeAdvisory && !((output.mode ?? 0) & 0o111) ? undefined : output.mode
       );
       if (modeUpdated) {
         ConsoleOutput.success(outputPath);

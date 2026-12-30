@@ -488,10 +488,12 @@ apart from CRLF line endings: a file that differs only in them counts as up to
 date with every marker mode. A normal `prs compile` can still rewrite such a
 file.
 
-A skill script that lost its executable bit, or a resource that gained one, is
-out of date too, and `prs compile` restores it. Only the executable bit counts:
+A skill resource listed in `scripts:` that lost or gained its executable bit is
+out of date too, and `prs compile` restores the source executable bit. Only the executable bit counts:
 a mode such as 775 instead of 755 comes from the umask and is accepted. Windows
-has no executable bit, so the mode is not checked there.
+has no executable bit, so the mode is not checked there. For resources not
+listed in `scripts:`, compile copies the executable bit when present but never
+removes it; compile checks and diffs report mode differences without failing.
 
 A stale file which you edited after the last compile is kept, so the check fails until you
 delete it or move it to another place and run `prs compile`.
@@ -979,9 +981,10 @@ With `output.overwrite: true` compile replaces the files of the user, so they ar
 `user-owned`. `ownership` stays `user`.
 
 With `--check` the command also exits 1 when a generated file is out of date: a file is missing,
-differs (content or executable bit), should be removed, or is in the way and is not managed by
-PromptScript. As in `prs compile --check`, other permission bits are ignored and Windows has no
-executable bit.
+differs (content or, for a resource listed in `scripts:`, the executable bit), should be removed,
+or is in the way and is not managed by PromptScript. For other resources, a difference in the
+executable bit is reported without failing the check. As in `prs compile --check`, other permission
+bits are ignored and Windows has no executable bit.
 `unsupported` entries do not count, because a compile does not clear them. The text output then lists
 each file as `kind: path`. For `user-owned` files the command also says on stderr that `prs compile`
 keeps them and names `--force`, also with `--format json`. The JSON document is the same as without

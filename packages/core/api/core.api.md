@@ -3806,6 +3806,7 @@ export interface OutputArtifact {
     maxBytes?: number;
     merge?: StructuredMergePlan;
     mode?: number;
+    modeAdvisory?: boolean;
     omit?: boolean;
     path: string;
     rank?: SharedFileRank;

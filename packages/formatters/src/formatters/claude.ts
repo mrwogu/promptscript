@@ -119,7 +119,12 @@ interface ClaudeSkillConfig {
   /** Skill content/instructions */
   content: string;
   /** Resource files to copy alongside SKILL.md */
-  resources?: Array<{ relativePath: string; content: string; executable?: boolean }>;
+  resources?: Array<{
+    relativePath: string;
+    content: string;
+    executable?: boolean;
+    modeAdvisory?: boolean;
+  }>;
   /** Raw frontmatter from source SKILL.md for pass-through */
   rawFrontmatter?: string;
   /** Optional relative output directory underneath .claude/ */
@@ -736,14 +741,7 @@ export class ClaudeFormatter extends BaseFormatter {
           argumentHint: obj['argumentHint'] ? this.valueToString(obj['argumentHint']) : undefined,
           model: this.claudeModel(obj['model'], options),
           content: obj['content'] ? this.valueToString(obj['content']) : '',
-          resources:
-            obj['resources'] && Array.isArray(obj['resources'])
-              ? (obj['resources'] as Array<Record<string, Value>>).map((r) => ({
-                  relativePath: r['relativePath'] as string,
-                  content: r['content'] as string,
-                  executable: typeof r['executable'] === 'boolean' ? r['executable'] : undefined,
-                }))
-              : undefined,
+          resources: this.extractSkillResources(obj['resources']),
           rawFrontmatter: blockFrontmatter(obj['__rawFrontmatter']),
           examples: this.extractSkillExamples(obj),
           outputDir: typeof obj['__outputDir'] === 'string' ? obj['__outputDir'] : undefined,
