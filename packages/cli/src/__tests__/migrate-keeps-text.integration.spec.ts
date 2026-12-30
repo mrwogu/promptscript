@@ -51,7 +51,11 @@ const PROJECTS: Record<string, string> = {
 const TOOLS: Record<string, { files: Record<string, string>; folder: string }> = {
   Ruler: {
     folder: '.ruler',
-    files: { '.ruler/ruler.toml': `default_agents = [${'"claude"'}]\n` },
+    files: { '.ruler/ruler.toml': 'default_agents = ["claude"]\n' },
+  },
+  rulesync: {
+    folder: '.rulesync/rules',
+    files: { 'rulesync.jsonc': '{ "targets": ["claudecode"] }' },
   },
 };
 

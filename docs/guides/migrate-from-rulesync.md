@@ -45,18 +45,19 @@ The older `.json` files are read when there is no `.jsonc` file. When the projec
 Without them rulesync writes only the rules, and so does the migration. If you turn features on with
 the `--features` option of rulesync, write them into `rulesync.jsonc` before you migrate.
 
-A feature which is off for some of the targets of your project stays off for them. These are the targets
-of `promptscript.yaml` when there is one, else those of `--targets` or `rulesync.jsonc`:
+A feature which is off for some of the targets of your project stays off for them. A target for which
+rulesync writes nothing, because `rulesync.jsonc` does not name it, has every feature off. The targets of your
+project are those of `promptscript.yaml` when there is one, else those of `--targets` or `rulesync.jsonc`:
 
-| Feature       | For the tools which do not have it                                                                                                                                        |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `skills`      | `includeSkills: false` in the target                                                                                                                                      |
-| `subagents`   | `includeAgents: false` in the target                                                                                                                                      |
-| `hooks`       | `enabled: false` for the target in each hook                                                                                                                              |
-| `mcp`         | Every server gets `enabled: false`, because PromptScript has one switch for all targets. A server which only its `targets` or the section of a tool turns off gets it too |
-| `commands`    | No command is taken when one of these tools would get them, because there is no switch                                                                                    |
-| `permissions` | Only `claudecode` counts, because only Claude Code gets them                                                                                                              |
-| `rules`       | They get the rules too, and a warning names the tools. Remove a target which must not have them                                                                           |
+| Feature       | For the tools which do not have it                                                                                                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `skills`      | `includeSkills: false` in the target                                                                                                                                                                   |
+| `subagents`   | `includeAgents: false` in the target                                                                                                                                                                   |
+| `hooks`       | `enabled: false` for the target in each hook. The same when `hooksDisabled` or `disableAllHooks` turns off all hooks of a tool, or when the tool has its own hooks for the event                       |
+| `mcp`         | Every server gets `enabled: false`, because PromptScript has one switch for all targets. A server which only its `targets` or the section of any tool turns off gets it too. Remove the line to use it |
+| `commands`    | No command is taken when one of these tools would get them, because there is no switch                                                                                                                 |
+| `permissions` | Only `claudecode` counts, because only Claude Code gets them                                                                                                                                           |
+| `rules`       | They get the rules too, and a warning names the tools. Remove a target which must not have them                                                                                                        |
 
 ### Fields of Subagents and Skills
 
@@ -78,6 +79,12 @@ left out until you turn them off for it in the config. The
 permissions are not written then. A warning has the lines for `promptscript.yaml`, and until you add
 them nothing enforces the `deny` rules.
 
+When your project has a block in a shape which takes no other text, for example `@context` with fields
+only, the text for it goes to another block, and a warning names both. An imported rule for some files
+with the name of an own `@guards` entry gets a new name. After the migration the command reads the
+project again, and a warning names each line of the rules which is not in it. With `--dry-run` there is
+no such check, and also not when the project does not resolve.
+
 `--files` imports only the rule files you name. `--llm` covers the rule files only.
 
 ## What Changes
@@ -91,7 +98,9 @@ Everything that is left out is printed as a warning. These are the common ones:
   `.promptscript/` belongs in Git. The warning names the files. Keep their text in a file which Git
   ignores, such as `CLAUDE.local.md`.
 - **Permissions.** Only Claude Code gets them. The other targets have no allow, ask or deny rules
-  after the migration, so set them in the tool itself. A warning names what Claude Code may do without
+  after the migration, so set them in the tool itself. When `claudecode.permission` and the shared
+  rules differ, the stricter one is taken: `deny` before `ask` before `allow`. When a `deny` or `ask`
+  rule cannot be written, the `allow` rules of the same tool are left out too. A warning names what Claude Code may do without
   asking, so look over it in a project which is not yours.
 - **Hooks.** `@hooks` takes no shell syntax, so each command becomes a script in
   `.promptscript/scripts/`. These events are taken: `sessionStart`, `preToolUse`, `postToolUse`,
@@ -118,19 +127,23 @@ Everything that is left out is printed as a warning. These are the common ones:
   other versions do not write them.
 - **MCP servers for a target without them.** PromptScript writes no MCP file for some targets, for
   example OpenCode. A warning names them.
-- **Sections for one tool**, such as `codexcli` in the MCP, hooks and permissions files. Only a server
-  which such a section turns off is kept off.
-- **Secrets of MCP servers.** A literal secret which is a whole value of `env` or `headers`, also after
-  `Bearer`, is replaced by a new variable with the names of the server and the key, for example
-  `${DOCS_API_KEY}`. The warning says which variable to set. A server which has, or can have, a literal
-  secret in its command, its arguments or its `url` is left out as a whole, and the warning names its
+- **Sections for one tool**, such as `codexcli` in the MCP, hooks and permissions files. Only what
+  such a section turns off, and the permissions of `claudecode`, count.
+- **Secrets of MCP servers.** A server with a literal value for a name such as `--token`, `password=`,
+  `API_KEY` or `Authorization` is left out as a whole, also when the value is `true` or a number. The
+  same when its command, arguments or `url` have, or can have, another secret. The warning names the
   file. Read the secret from a variable there and run the command again, or write the server into
   `@mcpServers` yourself.
+- **Other values of `env` and `headers`.** When the name says nothing but the value has the form of a
+  secret, for example text after `Bearer`, it is replaced by a new variable with the names of the server
+  and the key, such as `${DOCS_X_ACCOUNT}`. The warning says which variable to set. It never has a name
+  which a file of your project already reads.
 - **Hooks and permissions with a literal secret or a webhook address.** They are not taken. For a hook
   the warning has the file and line. Read the value from a variable first. `$(command)` is no literal
   secret.
-- **How a secret is found.** By a name such as `--token` or `password=`, by the usual forms of keys, and
-  by long random words. No such check is complete, so look over `@mcpServers`, the scripts and
+- **How a secret is found.** For a name such as `--token`, `password=` or `licenseKey` every literal value
+  counts, also `true` or a number. Without such a name the command looks for the usual forms of keys and
+  for long random words. A new variable never has a name which a file of your project already reads. No such check is complete, so look over `@mcpServers`, the scripts and
   `promptscript.yaml` before you commit them.
 - **Files of a skill.** `.git` folders are not copied, and no files which usually hold a secret: `.env`,
   `.envrc`, `.npmrc`, `.netrc`, `.pypirc`, `.git-credentials`, `credentials.json` and key files such as
@@ -160,8 +173,9 @@ other tools are compared with the rules in `.rulesync/rules/`. A file with no ot
 file with other text, your own or that of an old run, is imported and a warning names it. When it is
 only an old output, delete it and run the command again.
 
-When the project has personal rules, a file with other text can have them. Then it is not imported, and
-a warning names it. If it has your own text for the project, use `prs import <file>`.
+When the project has personal rules, a file with other text can have them. Then it is not imported, also
+when `features` has no `rules`, and a warning names it. A rule file behind a link counts as personal here,
+because it is not read. If it has your own text for the project, use `prs import <file>`.
 
 Some files need a look after `prs compile --force`:
 

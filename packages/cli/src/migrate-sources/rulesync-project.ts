@@ -1,6 +1,7 @@
 import type { TargetEntry } from '@promptscript/core';
 import type { CliServices } from '../services.js';
 import type { PlannedFile } from '../utils/write-plan.js';
+import type { ForeignBlock } from './foreign-blocks.js';
 import type { ToolPermissions } from './foreign-permissions.js';
 import { parseFrontmatter, withFrontmatter, type Frontmatter } from './frontmatter.js';
 import { parseJsonc } from './jsonc.js';
@@ -22,7 +23,7 @@ import {
   type McpServer,
   type Table,
 } from './foreign-project.js';
-import { readRulesyncHooks, type JsonSource } from './rulesync-hooks.js';
+import { hookSwitches, readRulesyncHooks, type JsonSource } from './rulesync-hooks.js';
 import { writesKind } from './foreign-targets.js';
 import { NO_FACTS, type ProjectFacts } from './project-facts.js';
 import { readSkillCopies } from './skill-copies.js';
@@ -61,10 +62,9 @@ export async function readRulesyncProject(
   const tools = readTools(config, notes);
   const named = tools.toolsFor(tools.targets);
   // The rules are for all targets, so they are read before it is known which ones there are
-  const rules =
-    tools.targets.length === 0 || named.isOn('rules')
-      ? await readRules(files, services, notes)
-      : NO_RULES;
+  const isWithRules = tools.targets.length === 0 || named.isOn('rules');
+  // Also without the feature, because an old output can have a personal rule in it
+  const rules = await readRules({ files, links }, services, isWithRules ? notes : []);
   noteSettings(config, notes);
   noteOtherFiles(
     [...files, ...OUTSIDE_FILES.filter((file) => services.fs.existsSync(file))],
@@ -73,8 +73,8 @@ export async function readRulesyncProject(
 
   return {
     toolName: 'rulesync',
-    ruleFiles: rules.files,
-    originOf: (content) => originOf(content, rules),
+    ruleFiles: isWithRules ? rules.files : [],
+    originOf: (content) => (isWithRules || rules.hasPersonal ? originOf(content, rules) : 'user'),
     targets: tools.targets,
     offTargets: tools.offTargets,
     notes,
@@ -111,10 +111,8 @@ async function readParts(
   const notes: string[] = [];
   noteFeaturesOff(files, tools, services, notes);
   const permissions = await readPermissions(tools, services, notes);
-  const servers = tools.isOn('mcp') ? await readServers(tools, facts, services, notes) : {};
-  const hooks = tools.isOn('hooks')
-    ? readRulesyncHooks(await readJson(sourcesOf('hooks'), services, notes), tools, notes)
-    : [];
+  const servers = tools.isOnForAny('mcp') ? await readServers(tools, facts, services, notes) : {};
+  const hooks = tools.isOn('hooks') ? await readHooks(tools, services, notes) : [];
   const skills = tools.isOn('skills')
     ? await readSkillCopies({ files, links }, SKILLS_DIR, services, notes, skillFile)
     : [];
@@ -161,10 +159,14 @@ function noteFeaturesOff(
     ['hooks', isFile('hooks')],
     ['permissions', isFile('permissions')],
   ];
-  const off = parts.filter(([name, exists]) => exists && !tools.isOn(name)).map(([name]) => name);
+  // Servers of other tools come with a switch, and permissions have a warning of their own
+  const isTaken = (name: RulesyncFeature): boolean =>
+    name === 'mcp' || name === 'permissions' ? tools.isOnForAny(name) : tools.isOn(name);
+  const off = parts.filter(([name, exists]) => exists && !isTaken(name)).map(([name]) => name);
   if (off.length > 0) {
     notes.push(
-      `These features are not on in rulesync.jsonc, so they were not taken: ${off.join(', ')}. ` +
+      `These features are not on in rulesync.jsonc for your targets, so they were not taken: ` +
+        `${off.join(', ')}. ` +
         'Without "features" rulesync has only rules. To take the others, turn them on there and ' +
         'run the command again.'
     );
@@ -195,12 +197,25 @@ function targetEntries(
   });
 }
 
+/** The hooks, without those which a switch in the files of rulesync turns off for a tool. */
+async function readHooks(
+  tools: RulesyncTools,
+  services: CliServices,
+  notes: string[]
+): Promise<ForeignBlock[]> {
+  const source = await readJson(sourcesOf('hooks'), services, notes);
+  // Some tools have the switch in their settings, which rulesync writes with the permissions
+  const settings = await readJson(sourcesOf('permissions'), services, []);
+  return readRulesyncHooks(source, tools, hookSwitches([source, settings]), notes);
+}
+
 async function readPermissions(
   tools: RulesyncTools,
   services: CliServices,
   notes: string[]
 ): Promise<ToolPermissions | undefined> {
-  if (!tools.isOn('permissions')) return undefined;
+  // Also without Claude Code in the project, because then nothing enforces the rules
+  if (!tools.isOnForAny('permissions')) return undefined;
   const { json, path } = await readJson(sourcesOf('permissions'), services, notes);
   if (path !== '' && tools.without('permissions').includes('claude')) {
     notes.push(
@@ -304,10 +319,15 @@ interface Rules {
   hasPersonal: boolean;
 }
 
-const NO_RULES: Rules = { files: [], texts: [], hasPersonal: false };
+/** Also in a header which is not valid, because then nobody knows whose rule it is */
+const PERSONAL = /^[ \t]*["']?localRoot["']?[ \t]*:[ \t]*["']?(?!false)\w/m;
 
 /** Rules for the project. Git ignores personal ones, and `.promptscript/` is in Git. */
-async function readRules(files: string[], services: CliServices, notes: string[]): Promise<Rules> {
+async function readRules(
+  { files, links }: FileList,
+  services: CliServices,
+  notes: string[]
+): Promise<Rules> {
   const first: string[] = [];
   const others: string[] = [];
   const personal: string[] = [];
@@ -315,7 +335,8 @@ async function readRules(files: string[], services: CliServices, notes: string[]
   for (const file of markdownFiles(files, RULES_DIR, notes)) {
     const text = await services.fs.readFile(file, 'utf-8');
     const header = parseFrontmatter(text);
-    if (header?.fields['localRoot'] === true) {
+    const isBroken = header === undefined && text.startsWith('---') && PERSONAL.test(text);
+    if (header?.fields['localRoot'] === true || isBroken) {
       personal.push(file);
       continue;
     }
@@ -328,7 +349,9 @@ async function readRules(files: string[], services: CliServices, notes: string[]
         `${personal.join(', ')}. Keep them in a file which Git ignores, such as CLAUDE.local.md.`
     );
   }
-  return { files: [...first, ...others], texts, hasPersonal: personal.length > 0 };
+  // Nobody has read a rule behind a link
+  const hasPersonal = personal.length > 0 || links.some((link) => link.startsWith(RULES_DIR));
+  return { files: [...first, ...others], texts, hasPersonal };
 }
 
 async function readServers(
@@ -345,14 +368,17 @@ async function readServers(
   for (const [name, raw] of Object.entries(sources)) {
     const server = toMcpServer(name, raw, path, context);
     if (!server) continue;
-    const off = writers.filter(
-      (target) => tools.without('mcp').includes(target) || isServerOff(name, target, json)
-    );
-    servers[name] = off.length > 0 ? { ...server, enabled: false } : server;
-    if (off.length === 0) continue;
+    const off = new Set([
+      ...writers.filter(
+        (target) => tools.without('mcp').includes(target) || !isListed(raw, target)
+      ),
+      ...toolsWithoutServer(name, json),
+    ]);
+    servers[name] = off.size > 0 ? { ...server, enabled: false } : server;
+    if (off.size === 0) continue;
     notes.push(
       `MCP server "${name}" is off (enabled: false), because rulesync does not write it for ` +
-        `${off.join(', ')} and PromptScript has one switch for all targets. Remove the switch to use ` +
+        `${[...off].join(', ')} and PromptScript has one switch for all targets. Remove the switch to use ` +
         'it in every target.'
     );
   }
@@ -360,7 +386,8 @@ async function readServers(
     const names = Object.keys(own).filter((name) => isTable(own[name]) && !isOff(own[name]));
     if (names.length === 0) continue;
     notes.push(
-      `MCP servers which only ${tool} has in ${path} were not taken: ${names.join(', ')}.`
+      `The MCP servers in the section of ${tool} in ${path} were not taken: ${names.join(', ')}. ` +
+        'A shared one with the same name stays as it is.'
     );
   }
   return servers;
@@ -378,17 +405,22 @@ function isOff(server: Table): boolean {
   return server['enabled'] === false || server['disabled'] === true;
 }
 
-/** Whether a tool list of the server, or the section of a tool, keeps it from the target. */
-function isServerOff(name: string, target: string, json: Table): boolean {
-  const { targets } = tableOf(tableOf(json['mcpServers'])[name]);
-  const isListed =
-    !Array.isArray(targets) || targets.some((it) => it === '*' || targetOf(String(it)) === target);
-  if (!isListed) return true;
-  return toolServers(json).some(([tool, own]) => {
-    if (targetOf(tool) !== target || !Object.hasOwn(own, name)) return false;
-    // With `null` rulesync removes the shared server
-    return !isTable(own[name]) || isOff(own[name]);
-  });
+/** Whether the `targets` of a server have the target. */
+function isListed(server: unknown, target: string): boolean {
+  const { targets } = tableOf(server);
+  return (
+    !Array.isArray(targets) || targets.some((it) => it === '*' || targetOf(String(it)) === target)
+  );
+}
+
+/**
+ * The tools with a section which turns a shared server off. Tools can share one file, so it counts
+ * also when the tool is no target. With `null` rulesync removes the server.
+ */
+function toolsWithoutServer(name: string, json: Table): string[] {
+  return toolServers(json)
+    .filter(([, own]) => Object.hasOwn(own, name) && (!isTable(own[name]) || isOff(own[name])))
+    .map(([tool]) => tool);
 }
 
 type Rewrite = (name: string, fields: Table, file: string) => Table;

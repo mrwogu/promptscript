@@ -42,6 +42,9 @@ export function targetOf(name: string): string | undefined {
   return SAME_NAME.has(name) ? name : RENAMED.get(name);
 }
 
+/** All targets for which rulesync can write. */
+const KNOWN_TARGETS = new Set([...SAME_NAME, ...RENAMED.values()]);
+
 /** The parts of a project which rulesync can turn on for each tool. */
 export type RulesyncFeature =
   'rules' | 'mcp' | 'subagents' | 'commands' | 'skills' | 'hooks' | 'permissions';
@@ -52,6 +55,8 @@ export interface RulesyncTools {
   targets: readonly string[];
   /** Whether at least one of the targets has a feature */
   isOn(feature: RulesyncFeature): boolean;
+  /** Whether a tool of the config has a feature, also when it is no target of the project */
+  isOnForAny(feature: RulesyncFeature): boolean;
   /** The targets which do not get a feature */
   without(feature: RulesyncFeature): string[];
 }
@@ -104,9 +109,9 @@ export function readTools(config: Table, notes: string[]): RulesyncConfig {
     if (target === undefined) continue;
     byTarget.set(target, new Set([...(byTarget.get(target) ?? []), ...features]));
   }
-  const all = [...byTarget.keys()];
-  const targets = all.filter((name) => byTarget.get(name)!.size > 0);
-  const offTargets = all.filter((name) => !targets.includes(name));
+  const named = [...byTarget.keys()];
+  const targets = named.filter((name) => byTarget.get(name)!.size > 0);
+  const offTargets = named.filter((name) => !targets.includes(name));
   if (offTargets.length > 0) {
     notes.push(
       `rulesync.jsonc turns nothing on for ${offTargets.join(', ')}, so these are no targets.`
@@ -114,17 +119,19 @@ export function readTools(config: Table, notes: string[]): RulesyncConfig {
   }
   const has = (features: Set<string>, name: string): boolean =>
     features.has('*') || features.has(name);
-  // A target which the config does not name gets what the others have
-  const anyTool = new Set([...(isOpen ? shared : []), ...tools.flatMap((it) => [...it.features])]);
+  // Without names rulesync writes for all its tools. What it does not write for gets nothing.
+  const featuresOf = (name: string): Set<string> =>
+    byTarget.get(name) ?? (isOpen && KNOWN_TARGETS.has(name) ? shared : new Set());
+  const all = isOpen ? [shared, ...byTarget.values()] : [...byTarget.values()];
   return {
     targets,
     offTargets,
     toolsFor: (names) => {
-      const isOff = (name: string, feature: string): boolean =>
-        !has(byTarget.get(name) ?? anyTool, feature);
+      const isOff = (name: string, feature: string): boolean => !has(featuresOf(name), feature);
       return {
         targets: names,
         isOn: (feature) => names.some((name) => !isOff(name, feature)),
+        isOnForAny: (feature) => all.some((features) => has(features, feature)),
         without: (feature) => names.filter((name) => isOff(name, feature)),
       };
     },

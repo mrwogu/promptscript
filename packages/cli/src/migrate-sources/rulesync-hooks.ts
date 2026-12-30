@@ -2,7 +2,7 @@ import type { ForeignBlock, ForeignEntry } from './foreign-blocks.js';
 import { canHaveSecret } from './mcp-secrets.js';
 import { isTable, quoted, tableOf, type Table } from './foreign-project.js';
 import { factoryMatcher, opencodeMatcher, sharedMatcher } from './hook-matchers.js';
-import type { RulesyncTools } from './rulesync-tools.js';
+import { targetOf, type RulesyncTools } from './rulesync-tools.js';
 
 const EVENTS = new Map(
   Object.entries({
@@ -47,16 +47,49 @@ export interface JsonSource {
   json: Table;
 }
 
+/** The tools which have all their hooks turned off. */
+export function hookSwitches(sources: readonly JsonSource[]): string[] {
+  const names = sources.flatMap(({ json }) =>
+    Object.keys(json).filter((name) => {
+      const { hooksDisabled, disableAllHooks, hooks } = tableOf(json[name]);
+      return (
+        hooksDisabled === true || disableAllHooks === true || tableOf(hooks)['enabled'] === false
+      );
+    })
+  );
+  return [...new Set(names)];
+}
+
+/** The tools, where some of the targets have no hooks. */
+function withoutHooksFor(names: readonly string[], tools: RulesyncTools): RulesyncTools {
+  const off = tools.targets.filter((target) => names.some((name) => targetOf(name) === target));
+  return {
+    ...tools,
+    without: (feature) =>
+      feature === 'hooks'
+        ? [...new Set([...tools.without(feature), ...off])]
+        : tools.without(feature),
+  };
+}
+
 /**
  * The hooks as a `@hooks` block. A command of rulesync is a shell line, and `@hooks` takes
  * no shell syntax, so each line becomes a script.
  */
 export function readRulesyncHooks(
   source: JsonSource,
-  tools: RulesyncTools,
+  allTools: RulesyncTools,
+  switches: readonly string[],
   notes: string[]
 ): ForeignBlock[] {
   const { json } = source;
+  const sections = Object.keys(json).filter((key) => isTable(tableOf(json[key])['hooks']));
+  if (switches.length > 0) {
+    notes.push(
+      `All hooks are turned off for ${switches.join(', ')} in the files of rulesync, so they stay ` +
+        'off there.'
+    );
+  }
   const entries: Record<string, ForeignEntry> = {};
   for (const [event, list] of Object.entries(tableOf(json['hooks']))) {
     const hooks = Array.isArray(list) ? list : [];
@@ -65,18 +98,27 @@ export function readRulesyncHooks(
       if (hooks.length > 0) notes.push(`Hooks of the event ${event} were not taken.`);
       continue;
     }
+    // The hooks of a tool for an event replace the shared ones
+    const replaced = sections.filter((key) =>
+      Object.hasOwn(tableOf(tableOf(json[key])['hooks']), event)
+    );
+    if (replaced.length > 0 && hooks.length > 0) {
+      notes.push(
+        `${replaced.join(', ')} has its own hooks for ${event}, so the shared ones are off there.`
+      );
+    }
+    const tools = withoutHooksFor([...switches, ...replaced], allTools);
     for (const [index, raw] of hooks.entries()) {
       const name = `${target}-${index + 1}`;
       const hook = hookEntry(name, target, raw, { source, tools, notes });
       if (hook) entries[name] = hook;
     }
   }
-  const sections = Object.keys(json).filter((key) => isTable(tableOf(json[key])['hooks']));
   if (sections.length > 0) {
     notes.push(`Hooks which only some tools have were not taken: ${sections.join(', ')}.`);
   }
   if (Object.keys(entries).length === 0) return [];
-  noteCursorTimeouts(entries, tools, notes);
+  noteCursorTimeouts(entries, withoutHooksFor(switches, allTools), notes);
   return [{ name: 'hooks', label: 'Hook', entries }];
 }
 
