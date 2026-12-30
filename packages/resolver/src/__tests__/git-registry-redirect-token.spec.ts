@@ -10,9 +10,17 @@ import type { Server as PlainServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GitRegistry } from '../git-registry.js';
-import { closeServers, makeRepositories, registryCalls, serveGit } from './git-test-server.js';
+import {
+  REFS,
+  closeAndRemove,
+  makeRepositories,
+  redirect,
+  registryCalls,
+  serveGit,
+  useServers,
+} from './git-test-server.js';
 import { makeTestCertificate } from './tls-certificate.js';
 
 const trusted = vi.hoisted(() => ({ certificate: '' }));
@@ -34,7 +42,6 @@ vi.mock('simple-git', async (importActual) => {
 
 const TOKEN = 'dummy-token';
 const HEADER = `Basic ${Buffer.from(`${TOKEN}:`).toString('base64')}`;
-const REFS = '/info/refs?service=git-upload-pack';
 
 // Git gets no PATH here, so on Windows it may not be found
 describe.skipIf(process.platform === 'win32')('GitRegistry, a token and a redirect', () => {
@@ -43,7 +50,7 @@ describe.skipIf(process.platform === 'win32')('GitRegistry, a token and a redire
   let tls: ReturnType<typeof makeTestCertificate>;
   let primary: Server;
   let primaryUrl: string;
-  const targets: (Server | PlainServer)[] = [];
+  const targets = useServers<Server | PlainServer>();
   let targetSeen: string[] = [];
   let primarySeen: { url: string; authorization: string | undefined }[] = [];
   let redirectBase: string | undefined;
@@ -85,13 +92,11 @@ describe.skipIf(process.platform === 'win32')('GitRegistry, a token and a redire
       });
       // Fixed targets only: nothing of the request goes into a Location header
       if (request.url === `/group/repo${REFS}`) {
-        response.writeHead(301, { location: `/group/repo.git${REFS}` });
-        response.end();
+        redirect(response, 301, '/group/repo.git');
         return;
       }
       if (request.url === `/solo${REFS}`) {
-        response.writeHead(301, { location: `/solo.git${REFS}` });
-        response.end();
+        redirect(response, 301, '/solo.git');
         return;
       }
       if (request.url?.startsWith('/group/private')) {
@@ -103,15 +108,13 @@ describe.skipIf(process.platform === 'win32')('GitRegistry, a token and a redire
         serveGit(root, request, response);
         return;
       }
-      response.writeHead(302, { location: `${redirectBase}/group/repo.git${REFS}` });
-      response.end();
+      redirect(response, 302, `${redirectBase}/group/repo.git`);
     });
     primaryUrl = await listen(primary, '127.0.0.1');
   });
 
   afterAll(async () => {
-    closeServers([primary]);
-    await fs.rm(root, { recursive: true, force: true });
+    await closeAndRemove(primary, root);
   });
 
   beforeEach(async () => {
@@ -119,12 +122,6 @@ describe.skipIf(process.platform === 'win32')('GitRegistry, a token and a redire
     primarySeen = [];
     targetSeen = [];
     redirectBase = undefined;
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-    closeServers(targets.splice(0));
   });
 
   const calls = registryCalls(registry, () => cacheDir);

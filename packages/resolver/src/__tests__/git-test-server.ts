@@ -3,7 +3,11 @@ import { execFileSync, spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { join } from 'node:path';
+import { afterEach, beforeEach, vi } from 'vitest';
 import type { GitRegistry } from '../git-registry.js';
+
+/** What Git asks a repository for first. */
+export const REFS = '/info/refs?service=git-upload-pack';
 
 /** Make a repository with one file and one tag, and a bare clone of it at each path. */
 export async function makeRepositories(root: string, paths: string[]): Promise<void> {
@@ -53,12 +57,36 @@ export function serveGit(root: string, request: IncomingMessage, response: Serve
   });
 }
 
-/** Close servers, also when a client still holds a connection. */
-export function closeServers(servers: Pick<Server, 'close' | 'closeAllConnections'>[]): void {
-  for (const server of servers) {
-    server.closeAllConnections();
-    server.close();
-  }
+type Closable = Pick<Server, 'close' | 'closeAllConnections'>;
+
+/** Close a server, also when a client still holds a connection. */
+function close(server: Closable): void {
+  server.closeAllConnections();
+  server.close();
+}
+
+export async function closeAndRemove(server: Closable, folder: string): Promise<void> {
+  close(server);
+  await fs.rm(folder, { recursive: true, force: true });
+}
+
+/** A list for the servers of one test, which are closed after it. Warnings are not printed. */
+export function useServers<T extends Closable>(): T[] {
+  const servers: T[] = [];
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    servers.splice(0).forEach(close);
+  });
+  return servers;
+}
+
+/** Send the first request of Git to another repository. */
+export function redirect(response: ServerResponse, status: number, repository: string): void {
+  response.writeHead(status, { location: `${repository}${REFS}` });
+  response.end();
 }
 
 /** Every call of a registry which asks its server. */

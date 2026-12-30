@@ -9,11 +9,17 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { GitRegistry, validateRemoteAccess } from '../git-registry.js';
-import { closeServers, makeRepositories, registryCalls, serveGit } from './git-test-server.js';
-
-const REFS = '/info/refs?service=git-upload-pack';
+import {
+  REFS,
+  closeAndRemove,
+  makeRepositories,
+  redirect,
+  registryCalls,
+  serveGit,
+  useServers,
+} from './git-test-server.js';
 
 async function listen(server: Server, host: string): Promise<string> {
   await new Promise<void>((resolve) => server.listen(0, host, resolve));
@@ -26,7 +32,7 @@ describe.skipIf(process.platform === 'win32')('GitRegistry and a login in the ad
   let cacheDir: string;
   let primary: Server;
   let primaryUrl: string;
-  const targets: Server[] = [];
+  const targets = useServers<Server>();
   let targetSeen: string[] = [];
   let primarySeen: string[] = [];
   let redirectBase: string | undefined;
@@ -62,8 +68,7 @@ describe.skipIf(process.platform === 'win32')('GitRegistry and a login in the ad
       // Fixed targets only: nothing of the request goes into a Location header
       const renamed = ['repo', 'gone', 'broken'].find((name) => request.url === `/${name}${REFS}`);
       if (renamed) {
-        response.writeHead(301, { location: `/${renamed}.git${REFS}` });
-        response.end();
+        redirect(response, 301, `/${renamed}.git`);
         return;
       }
       if (request.url === `/broken.git${REFS}`) {
@@ -75,15 +80,13 @@ describe.skipIf(process.platform === 'win32')('GitRegistry and a login in the ad
         serveGit(root, request, response);
         return;
       }
-      response.writeHead(302, { location: `${redirectBase}/repo.git${REFS}` });
-      response.end();
+      redirect(response, 302, `${redirectBase}/repo.git`);
     });
     primaryUrl = await listen(primary, '127.0.0.1');
   });
 
   afterAll(async () => {
-    closeServers([primary]);
-    await fs.rm(root, { recursive: true, force: true });
+    await closeAndRemove(primary, root);
   });
 
   beforeEach(async () => {
@@ -91,12 +94,6 @@ describe.skipIf(process.platform === 'win32')('GitRegistry and a login in the ad
     primarySeen = [];
     targetSeen = [];
     redirectBase = undefined;
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-    closeServers(targets.splice(0));
   });
 
   const calls: [string, (url: string) => Promise<unknown>][] = [
