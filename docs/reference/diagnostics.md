@@ -764,8 +764,9 @@ _Rule `valid-only-for`, error by default._
 
 An `onlyFor` list has an unknown target name, or names no target. It is a warning when the list does
 not fit the rest of the project: no configured target gets the entry, `targets` or `includeSkills`
-names a target which the list leaves out, another entry needs the entry in more targets, or the list
-comes from an import and limits an entry which your file writes without a list.
+names a target which the list leaves out, another entry needs the entry in more targets, the list
+comes from an import and limits an entry which your file writes without a list, or an `@override` drops
+the list.
 
 ```promptscript
 @meta { id: "example" syntax: "1.8.0" }
@@ -1020,6 +1021,7 @@ Two targets write the same file with different content. The message says which f
 The code is also used for a file which does not fit an `onlyFor` list. One target writes such a file and
 its view decides. The warning names the entry, and the target which does not get it or which reads it
 although the list leaves it out. The target can also be one which `--target` or `includeSkills` leaves out.
+The warning knows only the documented files of each tool.
 
 **Fix:** Set `output` of one target to another path, or remove one. `grok` always writes `AGENTS.md`, so set `output` of the other target. For an `onlyFor` list, add the target which the warning names.
 
