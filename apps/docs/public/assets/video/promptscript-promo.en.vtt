@@ -1,75 +1,125 @@
 WEBVTT
 
-00:00.300 --> 00:03.420
-Claude Code. Copilot. Cursor.
+00:00.300 --> 00:02.150
+Your teams already work with AI.
 
-00:04.140 --> 00:06.790
-Every AI agent wants its own rules file.
+00:02.710 --> 00:05.390
+Developers use Copilot, Claude and Cursor.
 
-00:07.290 --> 00:10.410
-Copy them by hand, and they quietly drift apart.
+00:06.080 --> 00:07.900
+Your support bot talks to customers.
 
-00:11.800 --> 00:13.380
-PromptScript fixes that.
+00:09.300 --> 00:11.610
+Every one of them follows written instructions.
 
-00:13.910 --> 00:17.520
-Write your AI rules once, and every agent follows them.
+00:12.090 --> 00:12.580
+Prompts.
 
-00:18.600 --> 00:21.700
-Start from your company base, add shared fragments,
+00:13.070 --> 00:15.320
+And right now, nobody controls them.
 
-00:21.960 --> 00:26.150
-then describe who the agent is, your standards, and your hard limits.
+00:17.300 --> 00:20.160
+A copied rules file skips your security policy.
 
-00:26.610 --> 00:28.630
-All in one small source file.
+00:20.860 --> 00:24.390
+A skill from the internet hides an instruction to ignore your rules.
 
-00:29.600 --> 00:31.940
-Run prs compile.
+00:25.020 --> 00:28.270
+Your support bot promises a refund legal never approved.
 
-00:32.550 --> 00:35.970
-PromptScript writes native files for fifty AI coding tools.
+00:28.950 --> 00:32.370
+And when it goes wrong, nobody can say who changed what.
 
-00:36.610 --> 00:41.820
-CLAUDE.md, Copilot instructions, Cursor rules, AGENTS.md.
+00:33.800 --> 00:36.040
+PromptScript makes managing prompts easy.
 
-00:42.470 --> 00:44.670
-Each in the format its tool expects.
+00:36.570 --> 00:37.180
+And safe.
 
-00:45.700 --> 00:47.580
-Rules inherit like code.
+00:38.800 --> 00:41.000
+Write your company's AI rules once.
 
-00:48.180 --> 00:54.140
-Your organization sets the base, teams extend it,
-and projects override only what they need.
+00:41.350 --> 00:43.390
+Every team adds only what it needs.
 
-00:54.810 --> 00:58.130
-Change a policy once, and it reaches every repo.
+00:43.720 --> 00:46.570
+And every AI tool gets them in its own format.
 
-00:59.100 --> 01:03.260
-Before anything ships, strict validation catches prompt injection,
+00:47.090 --> 00:49.120
+Fifty tools, one source.
 
-01:03.560 --> 01:07.400
-encoded payloads, invisible Unicode, and suspicious links.
+00:51.800 --> 00:55.050
+Skills are your team's know-how, packaged for AI.
 
-01:07.960 --> 01:10.330
-Bad rules never reach your agents.
+00:55.500 --> 01:01.070
+Build them from parts, like software,
+with a clear contract for what goes in and what comes out.
 
-01:11.300 --> 01:14.570
-Install skills like packages, from any Git repo.
+01:02.300 --> 01:03.890
+AI follows text.
 
-01:15.110 --> 01:19.010
-They are pinned in a lockfile, and land natively in every agent.
+01:04.480 --> 01:08.520
+So anyone who can slip text into a prompt can steer your AI.
 
-01:20.500 --> 01:23.380
-For your own apps, release prompts like code.
+01:09.380 --> 01:13.760
+PromptScript scans every prompt and every imported skill before it ships.
 
-01:23.970 --> 01:29.590
-Content-hashed bundles move from staging to prod,
-with sign-off for one exact version.
+01:14.460 --> 01:20.010
+Hidden instructions, encoded payloads,
+invisible characters, suspicious links.
 
-01:30.600 --> 01:34.580
-PromptScript. One source of truth for every AI agent.
+01:20.760 --> 01:21.380
+Blocked.
 
-01:35.080 --> 01:38.230
+01:22.240 --> 01:26.234
+Teams can add to it, but the rules you seal stay as they are.
+
+01:26.580 --> 01:30.020
+And every skill is pinned, so nothing changes silently.
+
+01:31.300 --> 01:33.580
+Now, the AI your customers talk to.
+
+01:35.300 --> 01:38.620
+Every version of a prompt is tracked, like code.
+
+01:39.000 --> 01:41.870
+Before release, it takes an automatic exam:
+
+01:42.440 --> 01:46.560
+real questions, expected answers, even an AI judge.
+
+01:47.020 --> 01:49.800
+Legal and security approve one exact version.
+
+01:50.410 --> 01:52.250
+Anything else is stopped at the gate.
+
+01:52.960 --> 01:54.360
+Rollback is one step.
+
+01:54.950 --> 01:59.180
+And every change and approval lands in an audit log
+your compliance team can use.
+
+02:00.300 --> 02:02.120
+Already have rules for your AI?
+
+02:02.760 --> 02:04.270
+Bring them in with one command.
+
+02:04.840 --> 02:06.240
+No new language to learn:
+
+02:06.910 --> 02:09.120
+your AI assistant writes the rules for you.
+
+02:11.300 --> 02:14.960
+Without it, your AI follows whatever it was last told.
+
+02:15.640 --> 02:22.320
+With PromptScript: consistent rules, blocked attacks,
+approved releases, a full audit trail.
+
+02:22.670 --> 02:25.970
 Open source, at getpromptscript.dev.
