@@ -53,4 +53,21 @@ describe('redactMessage', () => {
   it('should keep the text for a plain SSH user', () => {
     expect(redactMessage('git failed', 'ssh://git@host.invalid/o/r')).toBe('git failed');
   });
+
+  it('should find each secret in the query of a URL', () => {
+    const url = 'https://host.invalid/r?page=ONE&token=TWO?x#frag&a?key=THREE&flag&=FOUR';
+
+    const shown = redactMessage('seen: ONE TWO?x THREE FOUR', url);
+
+    expect(shown).toBe('seen: ONE *** *** FOUR');
+  });
+
+  it('should read a long URL with many question marks at once', () => {
+    const url = `https://host.invalid/r&${'?"'.repeat(50_000)}`;
+    const start = Date.now();
+
+    redactMessage('git failed', url);
+
+    expect(Date.now() - start).toBeLessThan(1500);
+  });
 });
