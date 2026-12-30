@@ -508,6 +508,23 @@ export function findPhaseTargetErrors(program: Program): ResolveError[] {
     });
 }
 
+/**
+ * The list of a phase. It is undefined when neither the file of the phase nor the composing file
+ * has a syntax with `onlyFor`. A `SKILL.md` has no syntax, so there the composing file decides.
+ *
+ * @throws ResolveError when the phase has phases itself, with another list
+ * @internal Shared by the resolvers.
+ */
+export function phaseTargets(
+  file: Program,
+  onlyFor: string[] | undefined,
+  isComposerActive = false
+): string[] | undefined {
+  const [error] = findPhaseTargetErrors(file);
+  if (error) throw error;
+  return isComposerActive || (file.meta && hasTargetLists(file)) ? onlyFor : undefined;
+}
+
 function phaseTargetErrors(
   skillName: string,
   own: readonly string[] | undefined,

@@ -4083,6 +4083,9 @@ export function phaseContextBlocks(ast: Program): PlacedSkillPhase['contextBlock
 export function phaseContract(fields: Record<string, Value>): Record<string, SkillContractField>;
 
 // @internal
+export function phaseTargets(file: Program, onlyFor: string[] | undefined, isComposerActive?: boolean): string[] | undefined;
+
+// @internal
 export interface PlacedSkillPhase extends SkillPhaseContent {
     // (undocumented)
     readonly contextBlocks: {

@@ -23,7 +23,7 @@ import {
   interpolateAST,
   composeSkill,
   composeSkills,
-  findPhaseTargetErrors,
+  phaseTargets,
   phaseChanges,
   type SkillLayerEntry,
   phaseContextBlocks,
@@ -313,9 +313,6 @@ async function resolveInlineUse(
   subAst = bindSubSkillParams(subAst, inlineUse, absPath);
   rejectUnfilledArguments(subAst, absPath);
 
-  const [targetError] = findPhaseTargetErrors(subAst);
-  if (targetError) throw targetError;
-
   // Extract skill definition from the sub-skill's @skills block
   const skillDef = extractSkillDefinition(subAst, absPath);
 
@@ -345,10 +342,7 @@ async function resolveInlineUse(
     changes: skillDef.changes,
     inputs: skillDef.inputs,
     outputs: skillDef.outputs,
-    // A SKILL.md has no syntax version, so the one of the composing file counts
-    ...((options.hasTargetLists || (subAst.meta && hasTargetLists(subAst))) && {
-      onlyFor: skillDef.onlyFor,
-    }),
+    onlyFor: phaseTargets(subAst, skillDef.onlyFor, options.hasTargetLists),
     contextBlocks,
     syntaxFeatures: getSyntaxFeatureUsages(subAst),
     ...(childProvenance ? { provenance: childProvenance } : {}),
