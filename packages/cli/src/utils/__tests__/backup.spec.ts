@@ -64,8 +64,7 @@ describe('createBackup', () => {
     expect(mockServices.fs.writeFile).toHaveBeenCalledTimes(2);
     expect(mockServices.fs.writeFile).toHaveBeenCalledWith(
       expect.stringContaining('CLAUDE.md'),
-      'file content',
-      'utf-8'
+      'file content'
     );
   });
 
@@ -74,8 +73,7 @@ describe('createBackup', () => {
 
     expect(mockServices.fs.writeFile).toHaveBeenCalledWith(
       expect.stringMatching(/\.prs-backup\/.+\/\.promptscript\/project\.prs$/),
-      'file content',
-      'utf-8'
+      'file content'
     );
   });
 

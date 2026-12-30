@@ -52,9 +52,10 @@ export async function createBackup(
 
   const backedUp: string[] = [];
   for (const { filePath, dest } of destinations) {
-    const content = services.fs.readFileSync(filePath, 'utf-8');
+    // No encoding, so that a binary file keeps its bytes
+    const content = services.fs.readFileSync(filePath);
     await services.fs.mkdir(dirname(dest), { recursive: true });
-    await services.fs.writeFile(dest, content, 'utf-8');
+    await services.fs.writeFile(dest, content);
     backedUp.push(filePath);
   }
 

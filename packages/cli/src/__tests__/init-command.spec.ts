@@ -308,8 +308,7 @@ describe('commands/init', () => {
 
       expect(mockFs.writeFile).toHaveBeenCalledWith(
         expect.stringMatching(/\.prs-backup\/.+\/promptscript\.yaml$/),
-        expect.stringContaining('id: existing'),
-        'utf-8'
+        expect.stringContaining('id: existing')
       );
       expect(mockFs.writeFile).toHaveBeenCalledWith(
         'promptscript.yaml',
