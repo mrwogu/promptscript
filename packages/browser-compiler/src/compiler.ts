@@ -182,8 +182,14 @@ function toValidationWarning(warning: FormatterWarning): ValidationMessage {
   };
 }
 
-function validatorTargets(loaded: readonly LoadedFormatter[]): ValidatorTarget[] {
-  return loaded.map(({ formatter, config }) => ({ ...config, name: formatter.name }));
+/** The targets of the project and the ones of this compile, which can be others. */
+function validatorTargets(
+  loaded: readonly LoadedFormatter[],
+  configured: readonly ValidatorTarget[] = []
+): ValidatorTarget[] {
+  const names = new Set(configured.map(({ name }) => name));
+  const compiled = loaded.map(({ formatter, config }) => ({ ...config, name: formatter.name }));
+  return [...configured, ...compiled.filter(({ name }) => !names.has(name))];
 }
 
 /**
@@ -227,7 +233,7 @@ export class BrowserCompiler {
     // Load all formatters by default if none specified
     const formatters = options.formatters ?? FormatterRegistry.listDefault();
     this.loadedFormatters = this.loadFormatters(formatters);
-    this.projectTargets = options.validator?.targets ?? validatorTargets(this.loadedFormatters);
+    this.projectTargets = validatorTargets(this.loadedFormatters, options.validator?.targets);
     this.validator.updateConfig({ targets: this.projectTargets });
     this.assertPromptTargetsWithoutEnv(options.envVars);
 
