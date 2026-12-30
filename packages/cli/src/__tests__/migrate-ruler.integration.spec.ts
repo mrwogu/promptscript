@@ -111,10 +111,10 @@ describe('migrate a Ruler project', () => {
         '[mcp_servers.files]',
         'command = "npx"',
         'args = ["-y", "files \\"x\\""]',
-        'env = { API_KEY = "abc123", MAX_TOKENS = "4096", OTHER_TOKEN = "${MINE}" }',
+        'env = { ACCOUNT = "Bearer abc123", MAX_TOKENS = "4096", OTHER_TOKEN = "${MINE}" }',
         '[mcp_servers.docs]',
         'url = "https://example.com/mcp"',
-        'headers = { Authorization = "Bearer abc123", X-Team = "core" }',
+        'headers = { X-Account = "Bearer abc123", X-Team = "core" }',
       ].join('\n')
     );
 
@@ -134,14 +134,14 @@ describe('migrate a Ruler project', () => {
       AGENT.replace('is_background', 'background')
     );
     const project = await read('.promptscript/project.prs');
-    expect(project).toContain('"API_KEY": "${FILES_API_KEY}"');
+    expect(project).toContain('"ACCOUNT": "Bearer ${FILES_ACCOUNT}"');
     expect(project).toContain('"MAX_TOKENS": "4096"');
     expect(project).toContain('"OTHER_TOKEN": "${MINE}"');
-    expect(project).toContain('"Authorization": "Bearer ${DOCS_AUTHORIZATION}"');
+    expect(project).toContain('"X-Account": "Bearer ${DOCS_X_ACCOUNT}"');
     expect(project).not.toContain('abc123');
     expect(warnings.join('\n')).not.toContain('abc123');
-    expectWarning('env "API_KEY"', 'Set the variable FILES_API_KEY to it.');
-    expectWarning('headers "Authorization"', 'DOCS_AUTHORIZATION', 'without the word before it');
+    expectWarning('env "ACCOUNT"', 'Set the variable FILES_ACCOUNT to it');
+    expectWarning('headers "X-Account"', 'DOCS_X_ACCOUNT', 'without the word before it');
 
     await validateCommand({ strict: true });
     await compileCommand({});
@@ -346,7 +346,7 @@ describe('migrate a Ruler project', () => {
         'timeout = 5',
         '[mcp_servers.key]',
         'command = "a"',
-        'env = { 2ND_KEY = "x", 2ND_TOKEN = "x" }',
+        'env = { 2ND = "Bearer x", 3RD = "Bearer x" }',
       ].join('\n')
     );
 
@@ -376,7 +376,7 @@ describe('migrate a Ruler project', () => {
     expectWarning('"a b" was left out');
     expectWarning('"empty" was left out');
     expectWarning('"events"', 'timeout');
-    expectWarning('Set the variable KEY_2ND_TOKEN');
+    expectWarning('Set the variable KEY_3RD');
     expectWarning('packages/api', '--targets claude cline');
     expect(warnings.join('\n')).not.toContain('node_modules');
     expect(infos.join('\n')).toContain('Ruler block in .gitignore');
@@ -448,7 +448,7 @@ describe('migrate a Ruler project', () => {
     expect(project).toContain('"LOG": "debug"');
     expectWarning('"cli" was left out', 'its command in .ruler/mcp.json');
     expectWarning('"db" was left out', 'its command in .ruler/mcp.json');
-    expectWarning('"mixed" was left out', 'its headers in .ruler/mcp.json');
+    expectWarning('"mixed" was left out', 'headers "X-Key" in .ruler/mcp.json');
     expectWarning('"web" was left out', 'its url in .ruler/ruler.toml');
   });
 
@@ -540,6 +540,43 @@ describe('migrate a Ruler project', () => {
     await migrateCommand({ static: true });
 
     expectWarning('own output paths', 'claude to x/C.md');
+  });
+
+  it('takes no server with a literal value under the name of a secret', async () => {
+    await put(
+      '.ruler/ruler.toml',
+      [
+        'default_agents = ["claude"]',
+        '[mcp_servers.env]',
+        'command = "a"',
+        'env = { DB_PASSWORD = "true" }',
+        '[mcp_servers.header]',
+        'url = "https://example.com/mcp"',
+        'headers = { X-Api-Key = "&Kite9!" }',
+        '[mcp_servers.address]',
+        'url = "https://example.com/mcp?token=&Kite9!"',
+        '[mcp_servers.argument]',
+        'command = "a"',
+        'args = ["--password=&Kite9!"]',
+        '[mcp_servers.next]',
+        'command = "a"',
+        'args = ["--password", "true"]',
+        '[mcp_servers.fine]',
+        'command = "a"',
+        'env = { DB_PASSWORD = "${DB_PASSWORD}" }',
+      ].join('\n')
+    );
+
+    await migrateCommand({ static: true });
+
+    const project = await read('.promptscript/project.prs');
+    expect(project.match(/^ {2}"?[\w]+"?: \{$/gm)).toEqual(['  "fine": {']);
+    expect(project + warnings.join('\n')).not.toContain('Kite9');
+    expectWarning('"env" was left out', 'env "DB_PASSWORD" in .ruler/ruler.toml');
+    expectWarning('"header" was left out', 'headers "X-Api-Key"');
+    expectWarning('"address" was left out', 'its url');
+    expectWarning('"argument" was left out', 'its command');
+    expectWarning('"next" was left out', 'its command');
   });
 
   it('ignores a .ruler which is no folder', async () => {
@@ -681,34 +718,34 @@ describe('migrate a Ruler project', () => {
       await put(
         'src/own.prs',
         '@meta {\n  id: "own"\n  syntax: "1.6.0"\n}\n\n@mcpServers {\n  b: {\n' +
-          '    transport: "stdio"\n    command: ["b"]\n    env: { "KEY": "${A_API_KEY}" }\n  }\n}\n'
+          '    transport: "stdio"\n    command: ["b"]\n    env: { "KEY": "${A_ID}" }\n  }\n}\n'
       );
       await put(
         '.ruler/ruler.toml',
-        '[mcp_servers.a]\ncommand = "a"\nenv = { API_KEY = "literal-a" }\n'
+        '[mcp_servers.a]\ncommand = "a"\nenv = { ID = "Bearer literal-a" }\n'
       );
 
       await migrateCommand({ static: true });
 
-      expectWarning('Set the variable A_API_KEY_2');
-      expect(await servers()).toMatchObject({ a: { env: { API_KEY: '${A_API_KEY_2}' } } });
+      expectWarning('Set the variable A_ID_2');
+      expect(await servers()).toMatchObject({ a: { env: { ID: 'Bearer ${A_ID_2}' } } });
     });
     it('does not use a variable of a file which the project imports from anywhere', async () => {
       await initialized('@use ../.shared/servers\n');
       await put(
         '.shared/servers.prs',
         '@mcpServers {\n  b: {\n    transport: "http"\n    url: "https://b.example/mcp"\n' +
-          '    headers: { "Authorization": "Bearer ${A_API_KEY}" }\n  }\n}\n'
+          '    headers: { "Authorization": "Bearer ${A_ID}" }\n  }\n}\n'
       );
       await put(
         '.ruler/ruler.toml',
-        '[mcp_servers.a]\ncommand = "a"\nenv = { API_KEY = "literal-a" }\n'
+        '[mcp_servers.a]\ncommand = "a"\nenv = { ID = "Bearer literal-a" }\n'
       );
 
       await migrateCommand({ static: true });
       await migrateCommand({ static: true });
 
-      expect(await servers()).toMatchObject({ a: { env: { API_KEY: '${A_API_KEY_2}' } } });
+      expect(await servers()).toMatchObject({ a: { env: { ID: 'Bearer ${A_ID_2}' } } });
     });
 
     it.each(['claude', 'gemini'])(
@@ -995,25 +1032,6 @@ describe('migrate a Ruler project', () => {
     await put('.cursor/rules/x.mdc', 'Old.\n');
     await migrateCommand({ static: true });
     expect(JSON.stringify((await config()).targets)).not.toContain('claude');
-  });
-
-  it('does not take a server where only the name says that it has a secret', async () => {
-    await put(
-      '.ruler/ruler.toml',
-      'default_agents = ["claude"]\n' +
-        '[mcp_servers.a]\ncommand = "server"\nargs = ["--password=&Kite9!"]\n' +
-        '[mcp_servers.b]\ncommand = "server"\nargs = ["--password", "true"]\n' +
-        '[mcp_servers.c]\nurl = "https://example.com/mcp?token=1"\n' +
-        '[mcp_servers.d]\ncommand = "server"\nenv = { DB_PASSWORD = "true" }\n'
-    );
-
-    await migrateCommand({ static: true });
-    await compileCommand({});
-
-    const written = (await read('.promptscript/project.prs')) + (await read('.mcp.json'));
-    expect(written).not.toMatch(/Kite9|"true"|token=1/);
-    for (const name of ['a', 'b', 'c']) expectWarning(`"${name}" was left out`, 'literal secret');
-    expectWarning('Set the variable D_DB_PASSWORD');
   });
 
   it.each([

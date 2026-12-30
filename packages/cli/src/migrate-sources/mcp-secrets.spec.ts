@@ -152,15 +152,18 @@ describe('entryValue', () => {
     ['CI_WEBHOOK', 'https://example.com/x'],
     ['API_KEY', ' abc'],
     ['API_KEY', ',abc'],
+    ['Authorization', 'Bearer abc'],
+    ['X-Other', 'Bearer ${PREFIX}abc'],
+  ])('has no place for %s with "%s"', (name, text) => {
+    expect(entryValue(name, text)).toBe('unsure');
+  });
+
+  it.each([
     ['X-Other', 'Bearer abc'],
     ['DATABASE_URL', 'postgres://bob:abc@db/x'],
     ['PG', 'host=h password=abc'],
   ])('replaces the whole value of %s, "%s"', (name, text) => {
     expect(entryValue(name, text)).toBe('secret');
-  });
-
-  it('does not know how to replace a secret beside a reference', () => {
-    expect(entryValue('Authorization', 'Bearer ${PREFIX}abc')).toBe('unsure');
   });
 });
 

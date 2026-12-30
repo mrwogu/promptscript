@@ -69,15 +69,17 @@ of an earlier migration stay. `--llm` covers the rule files only.
 
 Every change and everything that is left out is printed as a warning. These are the common ones:
 
-- **Secrets of MCP servers.** A literal secret which is a whole value of `env` or `headers`, also after
-  `Bearer`, is replaced by a new variable with the names of the server and the key, for example
-  `${DOCS_API_KEY}`. The warning says which variable to set. A server which has, or can have, a literal
-  secret in its command, its arguments or its `url` is left out as a whole, and the warning names its
+- **Secrets of MCP servers.** A server with a literal value for a name such as `--token`, `password=`,
+  `API_KEY` or `Authorization` is left out as a whole, also when the value is `true` or a number. The
+  same when its command, arguments or `url` have, or can have, another secret. The warning names the
   file. Read the secret from a variable there and run the command again, or write the server into
-  `@mcpServers` yourself. For a name such as `--token`, `password=` or `licenseKey` every literal value
-  counts as a secret, also `true` or a number. Without such a name the command looks for the usual
-  forms of keys and for long random words. No such check is complete, so look over `@mcpServers` before
-  you commit it. A new variable never has a name which a file of your project already reads.
+  `@mcpServers` yourself.
+- **Other values of `env` and `headers`.** When the name says nothing but the value has the form of a
+  secret, for example text after `Bearer`, it is replaced by a new variable with the names of the server
+  and the key, such as `${DOCS_X_ACCOUNT}`. The warning says which variable to set. It never has a name
+  which a file of your project already reads.
+- **How a secret is found.** By its name, by the usual forms of keys and by long random words. No such
+  check is complete, so look over `@mcpServers` before you commit it.
 - **No `default_agents`.** Ruler then writes files for every agent it knows. The targets are the
   tools whose files are in the project, so check the list in `promptscript.yaml`. With no such files
   the command stops, and you name the targets with `--targets`.
