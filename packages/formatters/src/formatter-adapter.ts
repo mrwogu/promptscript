@@ -2,10 +2,10 @@ import {
   deepClone,
   isCanonicalProgram,
   normalizeProgram,
-  programForTarget,
   toLegacyProgram,
   type ProgramInput,
 } from '@promptscript/core';
+import { entriesForTarget } from './target-entries.js';
 import { resolveOutputPathTokens } from './path-tokens.js';
 import { appendResourceCapabilityWarnings } from './resource-capability-warnings.js';
 import { appendSkillContractWarnings } from './skill-contract-warnings.js';
@@ -38,7 +38,7 @@ export function formatProgram(
   input: ProgramInput,
   options?: FormatOptions
 ): FormatterOutput {
-  const ast = programForTarget(input, formatter.name);
+  const ast = entriesForTarget(input, formatter.name);
   const output = resolveOutputPathTokens(runFormatter(formatter, ast, options), formatter, options);
   const program = isCanonicalProgram(ast) ? toLegacyProgram(ast) : ast;
   const withResourceWarnings = appendResourceCapabilityWarnings(

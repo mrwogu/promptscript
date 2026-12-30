@@ -8,42 +8,88 @@ import {
   type ProgramInput,
 } from '@promptscript/core';
 import { formatProgram } from './formatter-adapter.js';
-import type { Formatter, FormatOptions, FormatterWarning } from './types.js';
+import type { Formatter, FormatOptions, FormatterOutput, FormatterWarning } from './types.js';
 
-/** A target of the compile, with the options which it is formatted with. */
+/** A target of the project, with the options which it is formatted with. */
 export interface FormattedTarget {
   formatter: Formatter;
   options?: FormatOptions;
+  /** What the target writes. Not set for a target which is not part of this compile. */
+  output?: FormatterOutput;
+  /**
+   * Makes another formatter like `formatter`. The check formats the program again with it, also
+   * with entries which are not for the target. `formatter` may keep what it reads, so it never
+   * gets such an entry.
+   */
+  create?: () => Formatter;
 }
 
-function filesOf(output: OutputArtifact): [string, string][] {
-  if (output.omit === true) return [];
+/** A shared path is all what is known about a target without a formatter for the check. */
+type Files = ReadonlyMap<string, string>;
+
+function filesOf(output: OutputArtifact | undefined): [string, string][] {
+  if (!output || output.omit === true) return [];
   return [
     [normalizeOutputCollisionKey(output.path), output.content],
     ...(output.additionalFiles ?? []).flatMap(filesOf),
   ];
 }
 
+/** The files of a target when these targets get the entry. Undefined without a new formatter. */
+function filesFor(
+  program: ProgramInput,
+  entry: LimitedEntry,
+  targets: readonly string[],
+  { formatter, create }: FormattedTarget,
+  options: FormatOptions | undefined
+): Files | undefined {
+  const other = create?.();
+  if (!other || other === formatter) return undefined;
+  try {
+    return new Map(filesOf(formatProgram(other, withTargetList(program, entry, targets), options)));
+  } catch {
+    // A target which can not write the entry has no file with it. The list may be there for this.
+    return new Map();
+  }
+}
+
 /** The files of a target which hold something of the entry when the target gets it. */
 function filesWithEntry(
   program: ProgramInput,
   entry: LimitedEntry,
-  { formatter, options }: FormattedTarget
-): Set<string> {
-  const format = (targets: string[]): Map<string, string> => {
-    try {
-      const output = formatProgram(formatter, withTargetList(program, entry, targets), options);
-      return new Map(filesOf(output));
-    } catch {
-      // A target which can not write the entry has no file with it. The list may be there for this.
-      return new Map();
-    }
-  };
-  const without = format([]);
-  const files = [...format([formatter.name])];
+  target: FormattedTarget
+): ReadonlySet<string> {
+  const files = filesFor(program, entry, [target.formatter.name], target, target.options);
+  // Nothing tells which file has the entry, so each one can have it
+  if (!files) return new Set(filesOf(target.output).map(([path]) => path));
+  const without = filesFor(program, entry, [], target, target.options);
   return new Set(
-    files.filter(([path, content]) => without.get(path) !== content).map(([path]) => path)
+    [...files].filter(([path, content]) => without?.get(path) !== content).map(([path]) => path)
   );
+}
+
+/**
+ * Whether the tool of a target reads a file. It reads the files which PromptScript can write for
+ * it, also when the version, an own output path or a filter such as `includeSkills` leaves them out.
+ */
+function readerOf(
+  program: ProgramInput,
+  entry: LimitedEntry,
+  target: FormattedTarget
+): (path: string) => boolean {
+  const { formatter, options } = target;
+  const targetConfig = { ...options?.targetConfig };
+  for (const filter of ['includeSkills', 'includeAgents', 'excludeAgents'] as const) {
+    delete targetConfig[filter];
+  }
+  const paths = new Set(filesOf(target.output).map(([path]) => path));
+  for (const allFiles of [{ ...options, targetConfig }, { version: 'full' }]) {
+    const files = filesFor(program, entry, [formatter.name], target, allFiles);
+    for (const path of files?.keys() ?? []) paths.add(path);
+  }
+  const skills = entry.block === 'skills' ? formatter.getSkillBasePath() : null;
+  const skillFolder = skills === null ? undefined : `${normalizeOutputCollisionKey(skills)}/`;
+  return (path) => paths.has(path) || (skillFolder !== undefined && path.startsWith(skillFolder));
 }
 
 function lostWarning(
@@ -85,7 +131,7 @@ function readWarning(
  * target loses the entry, or a target which is left out reads it. One target writes such a file.
  *
  * @param program - The resolved program, before any target filter
- * @param targets - All targets of the compile
+ * @param targets - All targets of the project, also the ones which this compile leaves out
  * @param plan - The files which are written
  */
 export function getOnlyForFileWarnings(
@@ -98,20 +144,32 @@ export function getOnlyForFileWarnings(
   const written = new Map(plan.files.map((file) => [normalizeOutputCollisionKey(file.path), file]));
 
   return entries.flatMap((entry) => {
+    const [named, leftOut] = [true, false].map((isNamed) =>
+      targets.filter(({ formatter }) => entry.targets.includes(formatter.name) === isNamed)
+    ) as [FormattedTarget[], FormattedTarget[]];
     const holders = new Map(
-      targets.map((target) => [target.formatter.name, filesWithEntry(program, entry, target)])
+      named
+        .filter(({ output }) => output !== undefined)
+        .map((target) => [target.formatter.name, filesWithEntry(program, entry, target)])
     );
-    const gets = (target: string): boolean => entry.targets.includes(target);
-    return [...holders].flatMap(([target, paths]) =>
+    const filesInUse = [...written].filter(([key, { owner }]) => holders.get(owner)?.has(key));
+
+    const lost = [...holders].flatMap(([target, paths]) =>
       [...paths].flatMap((key) => {
         const file = written.get(key);
-        if (!file || file.owner === target) return [];
-        const isInFile = gets(file.owner) && holders.get(file.owner)?.has(key) === true;
-        if (gets(target) === isInFile) return [];
-        return isInFile
-          ? [readWarning(entry, file.path, target, file.owner)]
-          : [lostWarning(entry, file.path, target, file.owner)];
+        if (!file || holders.get(file.owner)?.has(key)) return [];
+        return [lostWarning(entry, file.path, target, file.owner)];
       })
     );
+    const read =
+      filesInUse.length === 0
+        ? []
+        : leftOut.flatMap((target) => {
+            const reads = readerOf(program, entry, target);
+            return filesInUse
+              .filter(([key]) => reads(key))
+              .map(([, file]) => readWarning(entry, file.path, target.formatter.name, file.owner));
+          });
+    return [...lost, ...read];
   });
 }

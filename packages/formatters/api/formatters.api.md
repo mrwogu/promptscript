@@ -574,7 +574,7 @@ export const CODEX_VERSIONS: Readonly<Record<string, {
 // @public
 export class CodexFormatter extends MarkdownInstructionFormatter {
     constructor();
-    format(ast: Program, options?: FormatOptions): FormatterOutput;
+    format(input: Program, options?: FormatOptions): FormatterOutput;
     protected generateAgentFile(config: MarkdownAgentConfig): FormatterOutput;
     protected generateFrontmatter(ast: Program, options?: FormatOptions): string | undefined;
     getDotDir(): string | null;
@@ -998,10 +998,12 @@ export function formatProgram(formatter: Formatter, input: ProgramInput, options
 
 // @public
 export interface FormattedTarget {
+    create?: () => Formatter;
     // (undocumented)
     formatter: Formatter;
     // (undocumented)
     options?: FormatOptions;
+    output?: FormatterOutput;
 }
 
 // @public
@@ -1857,7 +1859,7 @@ abstract class PromptFormatter implements Formatter {
     // (undocumented)
     readonly description: string;
     // (undocumented)
-    format(ast: Program, options?: FormatOptions): FormatterOutput;
+    format(input: Program, options?: FormatOptions): FormatterOutput;
     // (undocumented)
     getSkillBasePath(): string | null;
     // (undocumented)

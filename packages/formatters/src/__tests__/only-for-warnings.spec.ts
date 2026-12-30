@@ -34,7 +34,7 @@ function target(
   fails = false,
   sharedFileRank?: SharedFileRank
 ): FormattedTarget {
-  const formatter: Formatter = {
+  const create = (): Formatter => ({
     name,
     outputPath: path,
     description: name,
@@ -54,21 +54,31 @@ function target(
     getSkillBasePath: () => null,
     getSkillFileName: () => null,
     referencesMode: () => 'none',
-  };
-  return { formatter };
+  });
+  return { formatter: create(), create };
 }
 
-function messages(onlyFor: string[], targets: FormattedTarget[]): string[] {
+function messages(
+  onlyFor: string[],
+  targets: FormattedTarget[],
+  others: FormattedTarget[] = []
+): string[] {
   const input = program(onlyFor);
+  const compiled = targets.map((item) => ({
+    ...item,
+    output: formatProgram(item.formatter, input, item.options),
+  }));
   const plan = createOutputPlan(
-    targets.map(({ formatter }) => ({
+    compiled.map(({ formatter, output }) => ({
       owner: formatter.name,
       role: 'primary' as const,
       rank: formatter.sharedFileRank,
-      output: formatProgram(formatter, input),
+      output,
     }))
   );
-  return getOnlyForFileWarnings(input, targets, plan).map(({ message }) => message);
+  return getOnlyForFileWarnings(input, [...compiled, ...others], plan).map(
+    ({ message }) => message
+  );
 }
 
 describe('getOnlyForFileWarnings', () => {
@@ -109,5 +119,64 @@ describe('getOnlyForFileWarnings', () => {
 
   it('is quiet about a left-out target which can not write the entry', () => {
     expect(messages(['a'], [a, target('b', 'OTHER.md', true)])).toEqual([]);
+  });
+
+  const readBy = (name: string, path = 'SHARED.md'): string =>
+    `@guards "g" is not for '${name}', but '${name}' reads '${path}' too, which 'a' writes with the entry.`;
+
+  it('names a target which this compile leaves out', () => {
+    expect(messages(['a'], [a], [b])).toEqual([readBy('b')]);
+    // Nothing is known about what it would lose, as another target can write the file then
+    expect(messages(['b'], [a], [b])).toEqual([]);
+  });
+
+  it('names a target which reads the file only with its default options', () => {
+    const own = target('b', 'SHARED.md');
+    const moved = (formatter: Formatter): Formatter => ({
+      ...formatter,
+      format: (ast, options) => {
+        if (options?.version === 'full') return formatter.format(ast);
+        return { path: options?.outputPath ?? 'NONE.md', content: '' };
+      },
+    });
+    const other: FormattedTarget = {
+      formatter: moved(own.formatter),
+      create: () => moved(own.create!()),
+      options: { outputPath: 'OWN.md' },
+    };
+
+    expect(messages(['a'], [a, other])).toEqual([readBy('b')]);
+  });
+
+  it('formats an entry which is not for a target only with another formatter', () => {
+    const seen: string[] = [];
+    const spied = target('b', 'SHARED.md');
+    const formatter: Formatter = {
+      ...spied.formatter,
+      format: (ast) => {
+        seen.push(JSON.stringify(ast.blocks));
+        return spied.formatter.format(ast);
+      },
+    };
+
+    // The other target writes the file, so the check asks what this one would write
+    expect(messages(['a'], [{ ...spied, formatter }, a])).toEqual([readBy('b')]);
+    expect(seen).toHaveLength(1);
+    expect(seen.join()).not.toContain('Guard text');
+  });
+
+  it.each([
+    ['no way to make another formatter', (): undefined => undefined],
+    ['a way which gives the same formatter', (formatter: Formatter) => () => formatter],
+  ])('warns for each shared file with %s', (_name, createOf) => {
+    const [first, second] = [target('a', 'SHARED.md'), target('b', 'SHARED.md')].map(
+      ({ formatter }) => ({ formatter, create: createOf(formatter) })
+    ) as [FormattedTarget, FormattedTarget];
+
+    // The last target writes the file
+    expect(messages(['a'], [first, second])).toEqual([expect.stringContaining(`but 'b' writes`)]);
+    expect(messages(['b'], [first, second])).toEqual([
+      expect.stringContaining(`'a' reads 'SHARED.md' too`),
+    ]);
   });
 });
