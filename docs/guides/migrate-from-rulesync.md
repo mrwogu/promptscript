@@ -142,6 +142,17 @@ Everything that is left out is printed as a warning. These are the common ones:
   which rulesync has installed from `sources` are copied as they are now.
 - **Rules without a heading.** The longest one can move before the others.
 
+## Skills Which Are Already in .agents/skills
+
+PromptScript also reads the skills in `.agents/skills`, for example those which `npx skills` has
+installed. Then `prs compile` can stop for two reasons which have nothing to do with rulesync:
+
+- `PS2000`, when the frontmatter of such a skill is not valid, for example a list in `metadata`.
+- `PS1003` "traverses a symbolic link", when `.claude/skills/<name>` is a link to `.agents/skills/<name>`.
+
+When the other tool should go on managing these skills, add `universalDir: false` to
+`promptscript.yaml`. PromptScript then leaves them alone.
+
 ## Files Which rulesync Wrote
 
 rulesync puts no mark into its instruction files. So `CLAUDE.md`, `AGENTS.md` and the files of the
