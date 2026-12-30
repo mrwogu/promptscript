@@ -650,13 +650,16 @@ const MIN_SAVE_RESTARTS = 5;
  * Add the outputs of this run to the manifest on disk. A run which could not get the lock
  * does this at the same time as another one, so it starts again when the manifest changed
  * since it was read. Then the entries of the other run stay.
+ *
+ * @param planned - Entries which the search for stale files has seen, so only these can go
  */
 async function saveManifest(
   options: ManifestSyncOptions,
   generated: readonly FormatterOutput[],
   scope: ManifestScope,
   kept: readonly string[],
-  settled?: ReadonlySet<string>
+  settled?: ReadonlySet<string>,
+  planned?: ReadonlySet<string>
 ): Promise<string[]> {
   const { outputs, outputRoot } = options;
   const path = resolve(outputRoot, GENERATED_MANIFEST_FILE);
@@ -680,7 +683,11 @@ async function saveManifest(
     const recorded = existing === undefined ? undefined : parseGeneratedManifest(existing);
     const previous = await recordsOf(recorded, outputRoot, outputs, options.scope);
     const facts = { ...options, settled };
-    const files = await buildGeneratedManifest(previous, generated, outputRoot, scope, kept, facts);
+    const added = planned
+      ? Object.keys(previous?.files ?? {}).filter((file) => !planned.has(file))
+      : [];
+    const stay = [...kept, ...added];
+    const files = await buildGeneratedManifest(previous, generated, outputRoot, scope, stay, facts);
     const drift = await writeManifest(files, previous, existing, options);
     if (drift !== undefined) return drift;
   }
@@ -798,7 +805,8 @@ async function applyManifest(options: ManifestSyncOptions): Promise<ManifestSync
   );
   // A dry run wrote nothing, so the disk still has the old content
   const settled = dryRun ? undefined : options.written;
-  drift.push(...(await saveManifest(options, listed, covered, kept, settled)));
+  const planned = new Set(Object.keys(previous?.files ?? {}));
+  drift.push(...(await saveManifest(options, listed, covered, kept, settled, planned)));
   return {
     drift,
     kept: stale.edited.map((path) => resolve(outputRoot, path)),

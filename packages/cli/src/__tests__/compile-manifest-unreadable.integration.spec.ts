@@ -107,6 +107,22 @@ it('keeps the entries of a run which created the manifest during a pause', async
   expect(await listed()).toEqual(['CLAUDE.md', 'other.md']);
 });
 
+it('keeps a new entry of the same config and target which came during a pause', async () => {
+  expect(await compile()).toBeUndefined();
+  const manifest = JSON.parse(await read(MANIFEST)) as { files: Record<string, object> };
+  const own = manifest.files['CLAUDE.md'];
+  await write(
+    '.promptscript/project.prs',
+    `@meta { id: "t" syntax: "1.6.0" }\n@identity { """Tester.""" }\n`
+  );
+  await write('OTHER.md', 'other');
+  disk.otherRun = JSON.stringify({ ...manifest, files: { ...manifest.files, 'OTHER.md': own } });
+
+  expect(await compile()).toBeUndefined();
+
+  expect(await listed()).toEqual(['CLAUDE.md', 'OTHER.md']);
+});
+
 it('ends with an error when that manifest stays unreadable', async () => {
   Object.assign(disk, { otherRun: OTHER_RUN, failingSync: Infinity, failingAsync: Infinity });
 
