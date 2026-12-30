@@ -157,9 +157,9 @@ const LIMIT_KEYS = [
 ];
 
 /** Targets which also write a field of Claude Code, because it has one value for all targets. */
-function otherWriters(key: string, { isOpen, targets }: RulesyncTools): string[] {
+function otherWriters(key: string, { targets }: RulesyncTools): string[] {
   const writers: string[] = [];
-  if (key === 'skills' && (isOpen || targets.includes('codex'))) writers.push('codex');
+  if (key === 'skills' && targets.includes('codex')) writers.push('codex');
   // Grok reads the agent files of Claude Code, so with both targets there is only one file
   if (targets.includes('grok') && !targets.includes('claude')) writers.push('grok');
   return writers;

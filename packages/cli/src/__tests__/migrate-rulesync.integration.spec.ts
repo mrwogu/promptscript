@@ -532,6 +532,43 @@ describe('migrate a rulesync project', () => {
     expect(hooks).not.toContain('stop-1');
   });
 
+  it('turns hooks off for a target of the project which rulesync names without a feature', async () => {
+    await put('rulesync.jsonc', '{"targets":{"claudecode":{"hooks":false},"codexcli":["hooks"]}}');
+    await put('.rulesync/hooks.json', '{"hooks":{"stop":[{"command":"true"}]}}');
+    await put('promptscript.yaml', 'id: own\nsyntax: "1.6.0"\ntargets:\n  - claude\n  - codex\n');
+
+    await migrateCommand({ static: true });
+    await compileCommand({});
+
+    expect(process.exitCode).toBeUndefined();
+    const claude = existsSync('.claude/settings.json') ? await read('.claude/settings.json') : '';
+    expect(claude).not.toContain('stop-1');
+    expect(await read('.codex/hooks.json')).toContain('stop-1');
+  });
+
+  it('gives the skills of a Claude Code agent to no target of an existing config', async () => {
+    await config(['claudecode']);
+    await put('promptscript.yaml', 'id: own\nsyntax: "1.6.0"\ntargets:\n  - claude\n  - codex\n');
+    await put(
+      '.rulesync/subagents/x.md',
+      '---\nname: x\ndescription: X\nclaudecode:\n  skills: [review]\n---\nText.\n'
+    );
+
+    await migrateCommand({ static: true });
+
+    expect(await read('.promptscript/agents/x.md')).not.toContain('review');
+    expectWarning('claudecode.skills', 'codex');
+  });
+
+  it('names a target which gets no servers', async () => {
+    await config(['opencode']);
+    await put('.rulesync/mcp.json', '{"mcpServers":{"local":{"command":"my-server"}}}');
+
+    await migrateCommand({ static: true });
+
+    expectWarning('writes no MCP servers for opencode');
+  });
+
   it('takes no command when a tool with commands has them off', async () => {
     await putEveryPart();
     await put('rulesync.jsonc', '{"targets":{"claudecode":["*"],"opencode":["rules"]}}');

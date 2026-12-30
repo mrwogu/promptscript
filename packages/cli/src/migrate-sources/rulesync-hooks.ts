@@ -142,7 +142,7 @@ function terminalProblem({ matcher }: Table, tools: RulesyncTools): string | und
   if (typeof matcher === 'string' && sharedMatcher(matcher) !== undefined) {
     return 'its matcher is for the text of a command, and in PromptScript it is for the name of a tool';
   }
-  const isUsed = tools.isOpen || TERMINAL_TARGETS.some((name) => tools.targets.includes(name));
+  const isUsed = TERMINAL_TARGETS.some((name) => tools.targets.includes(name));
   return isUsed
     ? undefined
     : 'rulesync writes the event beforeShellExecution for none of your tools';
@@ -173,7 +173,7 @@ function overridesOf(
   tools: RulesyncTools,
   notes: string[]
 ): Record<string, HookOverride> {
-  const isUsed = (target: string): boolean => tools.isOpen || tools.targets.includes(target);
+  const isUsed = (target: string): boolean => tools.targets.includes(target);
   const off = offTargetsOf(hook.event, tools, isUsed);
   const result: Record<string, HookOverride> = Object.fromEntries(
     off.map((name) => [name, { enabled: false as const }])
@@ -246,10 +246,10 @@ function overrideLines(overrides: Record<string, HookOverride>): string[] {
 /** Cursor does not say which timeout it has, so there is no value to write. */
 function noteCursorTimeouts(
   entries: Record<string, ForeignEntry>,
-  { isOpen, targets, without }: RulesyncTools,
+  { targets, without }: RulesyncTools,
   notes: string[]
 ): void {
-  if (!isOpen && (!targets.includes('cursor') || without('hooks').includes('cursor'))) return;
+  if (!targets.includes('cursor') || without('hooks').includes('cursor')) return;
   const names = Object.keys(entries).filter(
     (name) => !entries[name]!.lines.some((line) => line.startsWith('    timeoutMs:'))
   );

@@ -23,16 +23,12 @@ import {
   type Table,
 } from './foreign-project.js';
 import { readRulesyncHooks, type JsonSource } from './rulesync-hooks.js';
+import { writesKind } from './foreign-targets.js';
 import { NO_FACTS, type ProjectFacts } from './project-facts.js';
 import { readSkillCopies } from './skill-copies.js';
 import { agentFields, commandFields, skillFile } from './rulesync-fields.js';
 import { claudePermissions } from './rulesync-permissions.js';
-import {
-  readTools,
-  targetsWith,
-  type RulesyncFeature,
-  type RulesyncTools,
-} from './rulesync-tools.js';
+import { readTools, type RulesyncFeature, type RulesyncTools } from './rulesync-tools.js';
 
 export const RULESYNC_DIR = '.rulesync';
 const CONFIG_FILE = 'rulesync.jsonc';
@@ -63,7 +59,12 @@ export async function readRulesyncProject(
   }
   const { json: config } = await readJson([CONFIG_FILE], services, notes);
   const tools = readTools(config, notes);
-  const rules = tools.isOn('rules') ? await readRules(files, services, notes) : NO_RULES;
+  const named = tools.toolsFor(tools.targets);
+  // The rules are for all targets, so they are read before it is known which ones there are
+  const rules =
+    tools.targets.length === 0 || named.isOn('rules')
+      ? await readRules(files, services, notes)
+      : NO_RULES;
   noteSettings(config, notes);
   noteOtherFiles(
     [...files, ...OUTSIDE_FILES.filter((file) => services.fs.existsSync(file))],
@@ -77,7 +78,8 @@ export async function readRulesyncProject(
     targets: tools.targets,
     offTargets: tools.offTargets,
     notes,
-    read: (_names, facts = NO_FACTS) => readParts({ files, links }, tools, facts, services),
+    read: (names, facts = NO_FACTS) =>
+      readParts({ files, links }, tools.targets, tools.toolsFor(names), facts, services),
   };
 }
 
@@ -101,6 +103,7 @@ function originOf(content: string, { texts, hasPersonal }: Rules): Origin {
 /** The commands, subagents, skills, servers, hooks and permissions. */
 async function readParts(
   { files, links }: FileList,
+  ownTargets: string[],
   tools: RulesyncTools,
   facts: ProjectFacts,
   services: CliServices
@@ -126,7 +129,10 @@ async function readParts(
     : [];
   return {
     toolName: 'rulesync',
-    targets: targetEntries(tools, skills.length > 0, agents.length > 0),
+    targets: [
+      ...ownTargets.filter((name) => !tools.targets.includes(name)),
+      ...targetEntries(tools, skills.length > 0, agents.length > 0),
+    ],
     ...(permissions ? { permissions } : {}),
     files: [...skills, ...commands, ...agents],
     agentLimits,
@@ -213,7 +219,7 @@ async function readCommands(
   notes: string[]
 ): Promise<PlannedFile[]> {
   if (!tools.isOn('commands')) return [];
-  const off = targetsWith('commands', tools.without('commands'));
+  const off = tools.without('commands').filter((name) => writesKind('commands', name));
   if (off.length > 0) {
     if (files.some((file) => file.startsWith(COMMANDS_DIR))) {
       notes.push(
@@ -315,7 +321,7 @@ async function readServers(
   const sources = tableOf(json['mcpServers']);
   const context = { variables: usedVariables(sources, facts), notes };
   const servers: Record<string, McpServer> = {};
-  const off = targetsWith('mcp', tools.without('mcp'));
+  const off = tools.without('mcp').filter((name) => writesKind('mcp', name));
   for (const [name, raw] of Object.entries(sources)) {
     const server = toMcpServer(name, raw, path, context);
     if (server) servers[name] = off.length > 0 ? { ...server, enabled: false } : server;

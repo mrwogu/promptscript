@@ -45,7 +45,8 @@ The older `.json` files are read when there is no `.jsonc` file. When the projec
 Without them rulesync writes only the rules, and so does the migration. If you turn features on with
 the `--features` option of rulesync, write them into `rulesync.jsonc` before you migrate.
 
-A feature which is off for some of the tools stays off for them:
+A feature which is off for some of the targets of your project stays off for them. These are the targets
+of `promptscript.yaml` when there is one, else those of `--targets` or `rulesync.jsonc`:
 
 | Feature       | For the tools which do not have it                                                              |
 | ------------- | ----------------------------------------------------------------------------------------------- |
@@ -110,6 +111,8 @@ Everything that is left out is printed as a warning. These are the common ones:
   existing config the subagent is left out until you add that line.
 - **Cursor.** It gets `version: full` when there are skills, subagents, servers or hooks, because the
   other versions do not write them.
+- **MCP servers for a target without them.** PromptScript writes no MCP file for some targets, for
+  example OpenCode. A warning names them.
 - **Sections for one tool**, such as `codexcli` in the MCP, hooks and permissions files.
 - **Secrets of MCP servers.** A literal secret which is a whole value of `env` or `headers`, also after
   `Bearer`, is replaced by a new variable with the names of the server and the key, for example

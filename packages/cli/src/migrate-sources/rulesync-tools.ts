@@ -1,4 +1,3 @@
-import { getTargetDefinition, type KnownTarget } from '@promptscript/core';
 import { isTable, tableOf, type Table } from './foreign-project.js';
 
 /** Targets of rulesync with another name in PromptScript. */
@@ -47,16 +46,22 @@ export function targetOf(name: string): string | undefined {
 export type RulesyncFeature =
   'rules' | 'mcp' | 'subagents' | 'commands' | 'skills' | 'hooks' | 'permissions';
 
-/** What `rulesync.jsonc` turns on, with the targets of PromptScript as names. */
+/** What `rulesync.jsonc` turns on for a list of targets of PromptScript. */
 export interface RulesyncTools {
-  targets: string[];
-  /** Named tools for which nothing is on, so rulesync writes no file for them */
-  offTargets: string[];
-  /** Whether the config names no single tools */
-  isOpen: boolean;
+  /** The targets which every answer is about */
+  targets: readonly string[];
+  /** Whether at least one of the targets has a feature */
   isOn(feature: RulesyncFeature): boolean;
   /** The targets which do not get a feature */
   without(feature: RulesyncFeature): string[];
+}
+
+export interface RulesyncConfig {
+  /** The targets with a feature. The config can name none. */
+  targets: string[];
+  /** Named tools for which nothing is on, so rulesync writes no file for them */
+  offTargets: string[];
+  toolsFor(targets: readonly string[]): RulesyncTools;
 }
 
 /** A list has the names, a table has a switch or options for each name. */
@@ -70,7 +75,7 @@ function enabledFeatures(value: unknown): Set<string> {
   );
 }
 
-export function readTools(config: Table, notes: string[]): RulesyncTools {
+export function readTools(config: Table, notes: string[]): RulesyncConfig {
   const raw = config['targets'];
   const names = Array.isArray(raw) ? raw.map(String) : Object.keys(tableOf(raw));
   const isOpen = names.length === 0 || names.includes('*');
@@ -99,8 +104,6 @@ export function readTools(config: Table, notes: string[]): RulesyncTools {
     if (target === undefined) continue;
     byTarget.set(target, new Set([...(byTarget.get(target) ?? []), ...features]));
   }
-  // A tool without a target only counts when no other one is left
-  const known = byTarget.size > 0 ? tools.filter(({ target }) => target !== undefined) : tools;
   const all = [...byTarget.keys()];
   const targets = all.filter((name) => byTarget.get(name)!.size > 0);
   const offTargets = all.filter((name) => !targets.includes(name));
@@ -111,19 +114,19 @@ export function readTools(config: Table, notes: string[]): RulesyncTools {
   }
   const has = (features: Set<string>, name: string): boolean =>
     features.has('*') || features.has(name);
+  // A target which the config does not name gets what the others have
+  const anyTool = new Set([...(isOpen ? shared : []), ...tools.flatMap((it) => [...it.features])]);
   return {
     targets,
     offTargets,
-    isOpen,
-    isOn: (feature) =>
-      (isOpen && has(shared, feature)) || known.some(({ features }) => has(features, feature)),
-    without: (feature) => targets.filter((name) => !has(byTarget.get(name)!, feature)),
+    toolsFor: (names) => {
+      const isOff = (name: string, feature: string): boolean =>
+        !has(byTarget.get(name) ?? anyTool, feature);
+      return {
+        targets: names,
+        isOn: (feature) => names.some((name) => !isOff(name, feature)),
+        without: (feature) => names.filter((name) => isOff(name, feature)),
+      };
+    },
   };
-}
-
-/** The targets which have a place for this kind of resource. */
-export function targetsWith(kind: 'mcp' | 'commands', targets: readonly string[]): string[] {
-  return targets.filter((name) =>
-    getTargetDefinition(name as KnownTarget).resources.some((resource) => resource.kind === kind)
-  );
 }
