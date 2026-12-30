@@ -70,6 +70,9 @@ export interface AgentProvenance {
 // @internal
 export function allPlaces(loc: SourceLocation): readonly SourceLocation[];
 
+// @public
+export function anyTransport(address: string): string;
+
 // @internal
 export function appendSkillContent(target: Block, merged: BlockContent, path: readonly string[], ext: ExtendBlock): BlockContent;
 
@@ -531,6 +534,9 @@ export interface CatalogEntry {
 }
 
 // @internal
+export function changedOtherKeys(before: Record<string, unknown>, after: Record<string, unknown>): string[];
+
+// @internal
 export function changedSkillTools(base: Value | undefined, ext: Value): string[] | undefined;
 
 // @internal
@@ -707,6 +713,14 @@ export type CustomTarget = string & {
 // @public
 export function customTarget(name: string): CustomTarget;
 
+// @public
+export type DeclaredRegistry = {
+    directory: string;
+} | {
+    urls: readonly string[];
+    path: string;
+};
+
 // @internal
 export function dedentLines(lines: readonly string[]): string[];
 
@@ -747,6 +761,12 @@ export interface DefaultFeatureProfile {
 
 // @public
 export type DefaultOutputPathMap = Readonly<Record<KnownTarget, string>> & Readonly<Record<string, string>>;
+
+// @public
+export const DEFINITION_BASES_KEY = "__definitionBases";
+
+// @internal
+export function definitionBases(skill: Record<string, unknown>): string[];
 
 // @public
 export function describeOutputCollision(collision: OutputPlanCollision): {
@@ -1418,6 +1438,25 @@ export class FileNotFoundError extends ResolveError {
     readonly path: string;
 }
 
+// @public
+export type FileOrigin =
+/** A file of the project, or any file outside a registry. `path` is relative to the project */
+    {
+    kind: 'local';
+    path: string;
+}
+/** A file of the configured registry. `path` starts at the registry root */
+| {
+    kind: 'registry';
+    path: string;
+    repository?: RepositoryPlace;
+}
+/** A file fetched from a Git repository, or its vendored copy */
+| {
+    kind: 'repository';
+    repository: RepositoryPlace;
+};
+
 // @internal
 export function filterImportedSkills(program: Program, filter: {
     includes?: readonly string[];
@@ -1439,6 +1478,9 @@ export function findNodeOfType<T extends keyof ValueNodes>(value: unknown, type:
 // @internal
 export function findPositionKey(value: unknown): string | undefined;
 
+// @internal
+export function findReplacedSkillFiles(target: Program, source: Program): string[];
+
 // @public
 export function findRuntimeSlots(text: string): RuntimeSlotMatch[];
 
@@ -1446,7 +1488,7 @@ export function findRuntimeSlots(text: string): RuntimeSlotMatch[];
 export function findSealedFileErrors(name: string, skill: Record<string, Value>, fromFile: Record<string, Value>, file: string, sealedIn: string, params?: readonly string[]): ResolveError[];
 
 // @internal
-export function findSealedMergeErrors(before: readonly Block[], after: readonly Block[], local: readonly Block[] | SkillsSource): ResolveError[];
+export function findSealedMergeErrors(before: readonly Block[], after: readonly Block[], local: readonly Block[] | SkillsSource, keysOf?: (skill: Record<string, Value>) => Record<string, unknown>): ResolveError[];
 
 // @internal
 export function findSkills<T extends {
@@ -3722,11 +3764,35 @@ export interface OpenRouterModelEntry {
 // @internal
 export type OpenRouterPricing = Pick<ModelPricing, 'inputUsdPerMillion' | 'outputUsdPerMillion'>;
 
+// @public
+export class OriginRecord {
+    constructor(options?: OriginRecordOptions);
+    addRepository(directory: string, urls: readonly string[]): void;
+    of(file: string): FileOrigin | undefined;
+    reads(declared: DeclaredRegistry): boolean;
+    get registries(): RegistriesConfig;
+}
+
+// @public
+export interface OriginRecordOptions {
+    fetchedDirectories?: readonly string[];
+    projectRoot?: string;
+    registries?: RegistriesConfig;
+    registryDirectory?: string;
+    registryRepository?: {
+        directory: string;
+        urls: readonly string[];
+    };
+}
+
 // @internal
 export const OTHER_FILES_KEY = "__otherFiles";
 
 // @public
 export const OTHER_PLACES: unique symbol;
+
+// @internal
+export function otherFields(skill: Record<string, Value>): Record<string, unknown>;
 
 // @public
 export const OUTPUT_RESOURCE_KINDS: readonly OutputResourceKind[];
@@ -3947,6 +4013,9 @@ export type PathTokenName = (typeof PATH_TOKEN_NAMES)[number];
 export type PathTokenValues = Partial<Record<PathTokenName, string>>;
 
 // @internal
+export function phaseChanges(skill: Record<string, Value>): SkillLayerEntry[];
+
+// @internal
 export interface PhaseComposer {
     compose(ast: Program, skillNames?: ReadonlySet<string>): Promise<Program>;
     composeAgain(ast: Program, before: readonly Block[]): Promise<Program>;
@@ -3977,10 +4046,22 @@ export function plainFields(input: ObjectContent): Record<string, Value>;
 export function plainValue(value: Value): Value;
 
 // @public
+export const POLICY_SCOPE: unique symbol;
+
+// @public
+export function policyAddress(entry: string): string;
+
+// @public
 export type PolicyDefinition = LayerBoundaryPolicy | PropertyProtectionPolicy | RegistryAllowlistPolicy | RequiredMetadataPolicy | RiskFloorPolicy | ModelAllowlistPolicy | RequiredApprovalsPolicy | RequiredEvalsPolicy | ContentRulesPolicy | MaxExperimentWeightPolicy;
 
 // @public
 export type PolicyKind = 'layer-boundary' | 'property-protection' | 'registry-allowlist' | 'required-metadata' | 'risk-floor' | 'model-allowlist' | 'required-approvals' | 'required-evals' | 'content-rules' | 'max-experiment-weight';
+
+// @public
+export interface PolicyScope {
+    registries: RegistriesConfig;
+    registry?: DeclaredRegistry;
+}
 
 // @public
 export type PolicySeverity = 'error' | 'warning';
@@ -4564,6 +4645,9 @@ export function recordCreatedReferenceSources(before: Block, after: Block, file:
 export function recordOverrideReferenceSources(before: readonly Block[], after: readonly Block[], file: string, isThere?: (file: string, path: string) => boolean): Block[];
 
 // @internal
+export function recordRedefinedSkills(before: Block[], after: Block[], source: string, incoming?: Block[], fileValues?: SkillFileValues): Block[];
+
+// @internal
 export function recordSeals(ast: Program, file: string): Program;
 
 // @internal
@@ -4668,6 +4752,15 @@ export function replacePathTokens(text: string, values: PathTokenValues): {
 export function repositionNode<T extends object>(before: unknown, after: T, source: SourceLocation | undefined): T;
 
 // @public
+export function repositoryAddress(url: string): string;
+
+// @public
+export interface RepositoryPlace {
+    addresses: string[];
+    path: string;
+}
+
+// @public
 export interface RequiredApproval {
     count?: number;
     role: GovernanceRoleName;
@@ -4713,6 +4806,7 @@ export function resolveAgentTargetPath(pathParts: readonly string[], agentsIndex
 // @internal
 export interface ResolvedPhase extends PlacedSkillPhase, Omit<SkillPhaseFields, 'content'> {
     alias?: string;
+    changes?: SkillLayerEntry[];
     definitionLoc?: SourceLocation;
     label: string;
     listPlaces?: SkillListPlaces;
@@ -4789,6 +4883,12 @@ export interface ScalarValueNode extends CanonicalNode {
     readonly type: 'ScalarValueNode';
     // (undocumented)
     readonly value: PrimitiveValue;
+}
+
+// @public
+export interface ScopedPolicy {
+    // (undocumented)
+    [POLICY_SCOPE]?: PolicyScope;
 }
 
 // @internal
@@ -4877,6 +4977,12 @@ export function sha256Hex(text: string): string;
 export type SharedFileRank = 1 | 2 | 3 | 4;
 
 // @internal
+export const SKILL_APPEND_PROPERTIES: ReadonlySet<string>;
+
+// @internal
+export const SKILL_MERGE_PROPERTIES: ReadonlySet<string>;
+
+// @internal
 export const SKILL_REPLACE_PROPERTY_NAMES: readonly ["content", "description", "trigger", "userInvocable", "allowedTools", "disableModelInvocation", "context", "agent", "license"];
 
 // @internal
@@ -4914,6 +5020,24 @@ export interface SkillExtension {
     readonly addUses: (ast: Program) => Program;
     readonly extension: ExtendBlock;
     readonly skillNames?: ReadonlySet<string>;
+}
+
+// @internal
+export type SkillFileValues = (skill: Record<string, Value>) => Record<string, Value>;
+
+// @internal
+export interface SkillLayerEntry {
+    // (undocumented)
+    action: string;
+    argument?: boolean;
+    bases?: string[];
+    ownText?: boolean;
+    // (undocumented)
+    property: string;
+    // (undocumented)
+    source: string;
+    // (undocumented)
+    strategy: string;
 }
 
 // @internal
@@ -5010,6 +5134,9 @@ export interface SkillsSource {
 }
 
 // @internal
+export function skillStrategy(property: string): Pick<SkillLayerEntry, 'strategy' | 'action'>;
+
+// @internal
 export function skillsWithoutPhases(input: AddedPhases, before: readonly Block[], after: readonly Block[]): ReadonlySet<string>;
 
 // @internal
@@ -5041,6 +5168,11 @@ export interface SourceRange {
 }
 
 // @internal
+export function sourceUrls(entry: {
+    gitUrl?: string;
+} | undefined, ...urls: (string | undefined)[]): string[];
+
+// @internal
 export function splitImportVersion(reference: string): VersionedImport;
 
 // @internal
@@ -5054,6 +5186,9 @@ export function splitTextFields<T>(written: Record<string, T>): {
 
 // @internal
 export function splitToolList(value: string): string[];
+
+// @internal
+export function stampSkillBaseSource(ast: Program, source: string, prepare?: (skill: Record<string, Value>) => Record<string, Value>): Program;
 
 // @internal
 export function stepIntoItems(name: string, list: Value, write: (element: Value) => Value): Value | undefined;
@@ -5451,6 +5586,12 @@ export function toNativeAgentName(name: string): string;
 export function toolListItem(item: string): string | undefined;
 
 // @internal
+export function traceSkillProperty(before: BlockContent, merged: BlockContent, path: readonly string[], ext: ExtendBlock): BlockContent;
+
+// @internal
+export function trimSlashes(path: string, only?: 'end'): string;
+
+// @internal
 export function trimText(text: string): string;
 
 // @public
@@ -5571,6 +5712,7 @@ export interface UserConfig {
         };
     };
     telemetry?: boolean;
+    trustedRegistryHosts?: string[];
     // (undocumented)
     version: '1';
 }
@@ -5731,6 +5873,9 @@ export function withForeignSeals(blocks: readonly Block[], isForeign: (file: str
 
 // @internal
 export function withInlineUses(ast: Program, input: Pick<AddedPhases, 'inlineUses'>): Program;
+
+// @internal
+export function withLayerTrace(skill: Record<string, Value>, trace: readonly SkillLayerEntry[]): Record<string, Value>;
 
 // @internal
 export function withLocalPlaces(body: BlockBody, other: BlockBody, file: string): BlockBody;

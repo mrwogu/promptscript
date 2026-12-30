@@ -2,13 +2,16 @@ import {
   frontmatterValue,
   isNodeOfType,
   isTextContent,
+  SKILL_APPEND_PROPERTIES,
+  SKILL_MERGE_PROPERTIES,
+  SKILL_REPLACE_PROPERTY_NAMES,
   skillTools,
   TEXT_PARTS,
 } from '@promptscript/core';
 import type { SourceLocation, Value, ValueNode } from '@promptscript/core';
 
 /** The fields of a skill in a `.prs` file, with their names in the frontmatter of `SKILL.md`. */
-const PRS_FIELDS: ReadonlyMap<string, string> = new Map([
+export const PRS_FIELDS: ReadonlyMap<string, string> = new Map([
   ['allowedTools', 'allowed-tools'],
   ['userInvocable', 'user-invocable'],
   ['disableModelInvocation', 'disable-model-invocation'],
@@ -24,6 +27,37 @@ const PRS_FIELDS: ReadonlyMap<string, string> = new Map([
 const SKILL_KEYS: ReadonlyMap<string, string> = new Map(
   [...PRS_FIELDS].map(([skillKey, yamlKey]) => [yamlKey, skillKey])
 );
+
+/**
+ * Every field of a skill which a project can change: the ones an `@extend` or `@override`
+ * writes, and the ones which go into the frontmatter.
+ *
+ * @internal
+ */
+export const SKILL_FIELD_NAMES: readonly string[] = [
+  ...new Set([
+    ...SKILL_REPLACE_PROPERTY_NAMES,
+    ...SKILL_APPEND_PROPERTIES,
+    ...SKILL_MERGE_PROPERTIES,
+    ...PRS_FIELDS.keys(),
+  ]),
+];
+
+/** The frontmatter key of a field of a skill. */
+export function yamlKeyOf(skillKey: string): string {
+  return PRS_FIELDS.get(skillKey) ?? skillKey;
+}
+
+/** Whether two values of a field say something else. */
+export function isOtherValue(
+  yamlKey: string,
+  before: Value | undefined,
+  after: Value | undefined
+): boolean {
+  const [was, is] = [before, after].map((value) => writtenValue(yamlKey, value));
+  if (was === undefined || is === undefined) return was !== is;
+  return comparable(yamlKey, was) !== comparable(yamlKey, is);
+}
 
 /** The name in a `.prs` file of a frontmatter key. */
 export function skillKeyOf(yamlKey: string): string {

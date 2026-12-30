@@ -1704,3 +1704,100 @@ describe('the values which a SKILL.md gave to a skill', () => {
     expect(() => fill({ description: '{{a}}', __fileValues: '{{b}}' })).toThrow('{{a}}');
   });
 });
+
+describe('interpolateAST: who gives the value of a skill', () => {
+  const loc = { file: 'team.prs', line: 1, column: 1 };
+  const template = {
+    type: 'Program',
+    loc,
+    uses: [],
+    extends: [],
+    blocks: [
+      {
+        type: 'Block',
+        name: 'skills',
+        loc,
+        content: {
+          type: 'ObjectContent',
+          loc,
+          properties: {
+            a: {
+              __baseSource: 'core.prs',
+              content: 'Do {{x}}',
+              allowedTools: [{ type: 'TemplateExpression', name: 'x', loc }],
+              description: 'd',
+            },
+            text: 'no record',
+          },
+        },
+      },
+    ],
+  } as unknown as Program;
+  const fill = (args: ParamArgument[] | undefined): Record<string, Record<string, unknown>> => {
+    const ctx = { params: new Map([['x', 'y']]), sourceFile: 'core.prs', args };
+    const [block] = interpolateAST(template, ctx).blocks;
+    return (block!.content as ObjectContent).properties as Record<string, Record<string, unknown>>;
+  };
+
+  it('records each property which an argument fills', () => {
+    const skills = fill([{ type: 'ParamArgument', name: 'x', value: 'y', loc }]);
+
+    const entry = {
+      source: 'team.prs',
+      strategy: 'replace',
+      action: 'replaced',
+      bases: ['core.prs'],
+      argument: true,
+    };
+    expect(skills['a']!['__layerTrace']).toEqual([
+      { property: 'content', ...entry },
+      { property: 'allowedTools', ...entry },
+    ]);
+  });
+
+  it('records nothing for a value which the template gives itself', () => {
+    expect(fill(undefined)['a']).not.toHaveProperty('__layerTrace');
+  });
+});
+
+describe('interpolateAST: a @skills block with a text next to its skills', () => {
+  it('records the argument as in any @skills block', () => {
+    const loc = { file: 'team.prs', line: 1, column: 1 };
+    const program = {
+      type: 'Program',
+      loc,
+      uses: [],
+      extends: [],
+      blocks: [
+        {
+          type: 'Block',
+          name: 'skills',
+          loc,
+          content: {
+            type: 'MixedContent',
+            loc,
+            text: { type: 'TextContent', value: 'Notes.', loc },
+            properties: { a: { content: '{{x}}' } },
+          },
+        },
+      ],
+    } as unknown as Program;
+
+    const [block] = interpolateAST(program, {
+      params: new Map([['x', 'y']]),
+      sourceFile: 'core.prs',
+      args: [{ type: 'ParamArgument', name: 'x', value: 'y', loc }],
+    }).blocks;
+
+    const { a } = (block!.content as ObjectContent).properties as Record<string, object>;
+    expect(a).toHaveProperty('__layerTrace', [
+      {
+        property: 'content',
+        source: 'team.prs',
+        strategy: 'replace',
+        action: 'replaced',
+        argument: true,
+      },
+    ]);
+  });
+});

@@ -15,6 +15,7 @@ import {
 import { interpolateEnvVars } from '@promptscript/core';
 import { describeYamlError, positionAt, unresolvedAliasPlace } from '../utils/yaml.js';
 import { isTargetEntry, structuredShape } from './structured-keys.js';
+import { recordVariables, VariableUse, type ConfigVariables } from './config-variables.js';
 
 type EnvironmentProvider = (name: string) => string | undefined;
 
@@ -90,13 +91,21 @@ function replaceScalar(
   doc: Document,
   node: Scalar,
   parent: unknown,
-  environment: EnvironmentProvider
+  environment: EnvironmentProvider,
+  uses: Map<Scalar, VariableUse>
 ): symbol | undefined {
   if (typeof node.value !== 'string') return undefined;
+  const source = showExpressions(node.value);
+  const variables: string[] = [];
   const value = node.value.replace(SHIFTED_EXPRESSION, (expression) =>
-    interpolateEnvVars(showExpressions(expression), environment)
+    interpolateEnvVars(showExpressions(expression), (name) => {
+      const found = environment(name);
+      if (found) variables.push(name);
+      return found;
+    })
   );
   if (value === node.value) return undefined;
+  if (variables.length > 0) uses.set(node, new VariableUse(variables, source));
   if (node.type !== 'PLAIN') {
     node.value = value;
     return undefined;
@@ -191,6 +200,18 @@ function assertNotStructured(source: string, variables: VariableNames): visitorF
   return assertPlain;
 }
 
+/** The value of the document with a {@link VariableUse} in place of each value that has one. */
+function markedValue(doc: Document, source: string, uses: Map<Scalar, VariableUse>): unknown {
+  visit(doc, {
+    Scalar: (key, node) => {
+      const use = uses.get(node);
+      // A key keeps its text, unless an alias can take it as a value
+      if (use && (key !== 'key' || node.anchor)) node.value = use;
+    },
+  });
+  return toValue(doc, source);
+}
+
 /** Two keys can become equal only after the replacement, so the parser cannot see it. */
 function assertUniqueKeys(source: string): visitorFn<unknown> {
   return (_key, node) => {
@@ -240,13 +261,15 @@ function toValue(doc: Document, source: string): unknown {
  * An unquoted value keeps its YAML type after the replacement (`${PORT}` can be a number),
  * a quoted one stays a string. A value from the environment can never add keys, lists or
  * comments. A default is read as YAML.
+ * `variables` receives which values hold variables.
  * @throws Error when the YAML is invalid, two keys of a mapping become equal, or a variable
  * stands where the config needs a list or a map. It gives the reason and the place, and no
  * text of the file.
  */
 export function parseConfigYaml(
   text: string,
-  environmentProvider: EnvironmentProvider = (name) => process.env[name]
+  environmentProvider: EnvironmentProvider = (name) => process.env[name],
+  variables?: ConfigVariables
 ): unknown {
   const source = text
     .split('\n')
@@ -257,18 +280,27 @@ export function parseConfigYaml(
   if (error) throw new Error(describeYamlError(error));
   for (const warning of doc.warnings) process.emitWarning(describeYamlError(warning));
 
-  const variables: VariableNames = new Map();
+  const names: VariableNames = new Map();
+  const uses = new Map<Scalar, VariableUse>();
   visit(doc, {
     Scalar: (_key, node, path) => {
       const name = variableName(node);
-      const result = replaceScalar(doc, node, path.at(-1), environmentProvider);
-      if (name !== undefined) variables.set(node, name);
+      const result = replaceScalar(doc, node, path.at(-1), environmentProvider, uses);
+      if (name !== undefined) names.set(node, name);
       return result;
     },
   });
-  const assertPlain = assertNotStructured(source, variables);
+  const assertPlain = assertNotStructured(source, names);
   visit(doc, { Scalar: assertPlain, Alias: assertPlain });
   visit(doc, { Map: assertUniqueKeys(source) });
   warnCollectionKeys(doc, source);
-  return toValue(doc, source);
+  const value = toValue(doc, source);
+  if (variables) {
+    const all = new VariableUse(
+      [...uses.values()].flatMap(({ names }) => names),
+      '${}'
+    );
+    recordVariables(variables, value, markedValue(doc, source, uses), all);
+  }
+  return value;
 }

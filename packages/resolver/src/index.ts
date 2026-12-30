@@ -66,6 +66,9 @@ export {
   isGitUrl,
   parseGitUrl,
   normalizeGitUrl,
+  repositoryAddress,
+  assertRepositoryAddress,
+  isHiddenUrl,
   buildAuthenticatedUrl,
   getCacheKey,
   parseVersionedPath,
@@ -74,6 +77,7 @@ export {
   isKnownGitHost,
   getWebUrl,
   redactUrl,
+  redactAbout,
   redactRepoUrl,
   stripUrlCredentials,
   type ParsedGitUrl,
@@ -221,6 +225,13 @@ export {
   isRealPathInside,
 } from './reference-hasher.js';
 
+// Which files belong to a registry folder, and where links of the project may lead
+export {
+  assertLinksStayInRepository,
+  assertWriteStaysInProject,
+  registryBoundOf,
+} from './repository-files.js';
+
 // Standalone resolve function
 import type { ResolvedAST, ResolverOptions } from './resolver.js';
 import { createResolver } from './resolver.js';
@@ -269,3 +280,5 @@ export async function resolve(entryPath: string, options: ResolveOptions): Promi
   const r = createResolver(resolverOptions);
   return r.resolve(entryPath);
 }
+
+export { SKILL_FIELD_NAMES } from './skill-prs-fields.js';

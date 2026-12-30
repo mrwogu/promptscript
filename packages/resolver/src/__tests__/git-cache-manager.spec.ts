@@ -62,6 +62,15 @@ describe('GitCacheManager', () => {
       expect(entry?.isStale).toBe(false);
     });
 
+    it('keeps the login of an address out of the metadata file', async () => {
+      const url = 'https://usr:ZZLOGINZZ@git.example.com/group/sub/repo.git';
+
+      const folder = await cacheManager.set(url, 'main', 'abc123');
+      const entry = await cacheManager.get(url, 'main', folder);
+
+      expect(entry?.metadata.url).toBe('https://git.example.com/group/sub/repo.git');
+    });
+
     it('should return null for non-existent cache', async () => {
       const entry = await cacheManager.get('https://github.com/org/nonexistent.git', 'main');
       expect(entry).toBeNull();

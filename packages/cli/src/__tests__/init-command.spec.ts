@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import { addPromptScriptMarker, getSkillWrites, initCommand } from '../commands/init.js';
 import { type CliServices } from '../services.js';
+import { mergeConfigs } from '../config/merge-config.js';
 import { FormatterRegistry } from '@promptscript/formatters';
 
 // Mock prettier/loader
@@ -110,6 +111,127 @@ describe('commands/init', () => {
   afterEach(() => {
     consoleSpy.mockRestore();
     delete process.env['PROMPTSCRIPT_CONFIG'];
+  });
+
+  describe('addresses with a login', () => {
+    const withLogin = 'https://bot:secret-pass@git.example.invalid/o/r.git';
+    const address = 'https://git.example.invalid/o/r.git';
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    const written = (path: string): string =>
+      String(mockFs.writeFile.mock.calls.find((call: unknown[]) => call[0] === path)?.[1]);
+
+    const printed = (): string => consoleSpy.mock.calls.flat().join('\n');
+
+    const warnings = (): string[] =>
+      printed()
+        .split('\n')
+        .filter((line) => line.includes('get no login'));
+
+    it('should write the address of the user config without its login', async () => {
+      const userConfig = {
+        version: '1' as const,
+        registry: {
+          git: { url: withLogin, auth: { type: 'token' as const, tokenEnvVar: 'MY_TOKEN' } },
+        },
+      };
+      mockLoadUserConfig.mockResolvedValue(userConfig);
+
+      await initCommand({ yes: true, targets: ['github'] }, mockServices);
+
+      const project = parseYaml(written('promptscript.yaml'));
+      expect(project.registry).toEqual({ git: { url: address, ref: 'main' } });
+      expect(JSON.stringify(mockFs.writeFile.mock.calls)).not.toContain('secret-pass');
+      expect(printed()).not.toContain('secret-pass');
+      expect(warnings()).toHaveLength(1);
+      expect(warnings()[0]).toContain(address);
+      // What the warning names: the project gets the auth of the user config
+      const merged = mergeConfigs(userConfig, project, {});
+      expect(merged.registry?.git).toMatchObject({
+        url: address,
+        auth: { tokenEnvVar: 'MY_TOKEN' },
+      });
+    });
+
+    it('should write the address of the environment without its login', async () => {
+      vi.stubEnv('PROMPTSCRIPT_REGISTRY_GIT_URL', withLogin);
+
+      await initCommand({ yes: true }, mockServices);
+
+      expect(parseYaml(written('promptscript.yaml')).registry.git.url).toBe(address);
+      expect(warnings()).toHaveLength(1);
+    });
+
+    it('should write an answer without its login', async () => {
+      mockPrompts.input
+        .mockResolvedValueOnce('my-project')
+        .mockResolvedValueOnce(withLogin)
+        .mockResolvedValueOnce('main');
+      mockPrompts.select.mockResolvedValue('custom-git');
+
+      await initCommand({}, mockServices);
+
+      expect(parseYaml(written('promptscript.yaml')).registry.git.url).toBe(address);
+      expect(warnings()).toHaveLength(1);
+    });
+
+    it('should write the options without their logins and warn once', async () => {
+      const inherit = 'token-123@git.example.invalid/o/r/base';
+
+      await initCommand({ yes: true, registry: withLogin, inherit }, mockServices);
+
+      const project = parseYaml(written('promptscript.yaml'));
+      expect(project.registry.path).toBe(address);
+      expect(project.inherit).toBe('git.example.invalid/o/r/base');
+      expect(written('.promptscript/project.prs')).toContain(
+        '@inherit git.example.invalid/o/r/base\n'
+      );
+      expect(printed()).not.toMatch(/secret-pass|token-123/);
+      expect(warnings()).toHaveLength(1);
+    });
+
+    it('should take the login out of an option which starts with a space', async () => {
+      await initCommand({ yes: true, registry: `  ${withLogin}` }, mockServices);
+
+      expect(parseYaml(written('promptscript.yaml')).registry.path).toBe(address);
+      expect(warnings()).toHaveLength(1);
+    });
+
+    it('should warn in a dry run too', async () => {
+      vi.stubEnv('PROMPTSCRIPT_REGISTRY_GIT_URL', withLogin);
+
+      await initCommand({ yes: true, dryRun: true }, mockServices);
+
+      expect(warnings()).toHaveLength(1);
+    });
+
+    it.each([
+      'git@git.example.invalid:o/r.git',
+      'ssh://deploy@git.example.invalid/o/r.git',
+      'https://${REGISTRY_TOKEN}@git.example.invalid/o/r.git',
+    ])('should keep %s and not warn', async (url) => {
+      mockLoadUserConfig.mockResolvedValue({ version: '1', registry: { git: { url } } });
+
+      await initCommand({ yes: true, targets: ['github'] }, mockServices);
+
+      expect(parseYaml(written('promptscript.yaml')).registry.git.url).toBe(url);
+      expect(warnings()).toHaveLength(0);
+    });
+
+    it('should write nothing when the end of the login is not clear', async () => {
+      const url = 'https://bot:secret/pass@git.example.invalid/o/r.git';
+      mockLoadUserConfig.mockResolvedValue({ version: '1', registry: { git: { url } } });
+
+      await initCommand({ yes: true, targets: ['github'] }, mockServices);
+
+      expect(process.exitCode).toBe(1);
+      expect(mockFs.writeFile).not.toHaveBeenCalled();
+      expect(printed()).toContain('Invalid Git repository URL');
+      expect(printed()).not.toContain('secret');
+    });
   });
 
   describe('initCommand', () => {

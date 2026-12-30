@@ -22,6 +22,7 @@ import type {
   Value,
 } from './types/index.js';
 import type { SkillListPlaces } from './skill-list-places.js';
+import { definitionBases, type SkillLayerEntry } from './skill-layers.js';
 import { joinReferenceFiles, skillReferenceFiles } from './skill-references.js';
 import type { SyntaxFeatureUsage } from './syntax-versions.js';
 import { findNodeOfType } from './utils/content-nodes.js';
@@ -55,6 +56,8 @@ export interface ResolvedPhase extends PlacedSkillPhase, Omit<SkillPhaseFields, 
   syntaxFeatures: SyntaxFeatureUsage[];
   /** Provenance collected while resolving the sub-skill. */
   provenance?: ProvenanceTrace;
+  /** Changes made to the sub-skill before it was composed. */
+  changes?: SkillLayerEntry[];
 }
 
 /**
@@ -101,6 +104,27 @@ function composedPhase(phase: ResolvedPhase): ComposedPhase {
   };
 }
 
+/** The properties of a sub-skill which go into the skill composed with it. */
+const COMPOSED_PROPERTIES = new Set(['content', 'allowedTools', 'references', 'requires']);
+
+/**
+ * The changes of a sub-skill as changes of the composed skill, each with the definition it
+ * was made to. Its description goes into the content.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function phaseChanges(skill: Record<string, Value>): SkillLayerEntry[] {
+  const trace = skill['__layerTrace'];
+  const entries = Array.isArray(trace) ? (trace as unknown as SkillLayerEntry[]) : [];
+  const own = definitionBases(skill);
+  return entries.flatMap((entry) => {
+    const property = entry.property === 'description' ? 'content' : entry.property;
+    if (!COMPOSED_PROPERTIES.has(property)) return [];
+    const bases = entry.bases?.length ? entry.bases : own;
+    return [{ ...entry, property, ...(bases.length > 0 && { bases }) }];
+  });
+}
+
 /**
  * A skill of a `@skills` block.
  *
@@ -131,6 +155,27 @@ export function checkComposedContentSize(
 }
 
 /**
+ * Phases change the skill, unless only the composing file defines it. A project which states a
+ * skill of a registry again is one of its files too, so the policy decides whose text it is.
+ */
+function changesByPhases(
+  skill: Record<string, Value>,
+  properties: readonly string[],
+  source: string
+): SkillLayerEntry[] {
+  const bases = definitionBases(skill);
+  if (bases.every((base) => base === source)) return [];
+  return properties.map((property) => ({
+    property,
+    source,
+    strategy: 'append',
+    action: 'appended',
+    bases,
+    ownText: true,
+  }));
+}
+
+/**
  * Compose resolved phases into a skill of a `@skills` block.
  *
  * @throws ResolveError when the composed content is too large
@@ -154,8 +199,10 @@ export function composeSkill(
   );
   const result = deepClone(skill);
   result['content'] = { type: 'TextContent', value, loc };
+  const changed = ['content'];
   for (const key of ['allowedTools', 'references', 'requires'] as const) {
     const added = phases.flatMap((phase) => phase[key]).filter((item) => !own[key].includes(item));
+    if (added.length > 0) changed.push(key);
     const all = [...own[key], ...new Set(added)];
     if (all.length > 0) result[key] = all;
   }
@@ -165,6 +212,14 @@ export function composeSkill(
     result['__referenceSources'] = Object.fromEntries(joinReferenceFiles(ownFiles, ...phaseFiles));
   }
   result['__composedFrom'] = phases.map(composedPhase) as unknown as Value;
+  const changes = [
+    ...phases.flatMap((phase) => phase.changes ?? []),
+    ...changesByPhases(skill, changed, currentFile),
+  ];
+  if (changes.length > 0) {
+    const before = Array.isArray(result['__layerTrace']) ? result['__layerTrace'] : [];
+    result['__layerTrace'] = [...before, ...(changes as unknown as Value[])];
+  }
   const copies = [own, ...phases].flatMap((fields) => fields.equalDefinitions ?? []);
   if (copies.length > 0) result[EQUAL_DEFINITIONS_KEY] = copies as unknown as Value;
   return result;

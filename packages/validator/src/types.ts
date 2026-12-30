@@ -3,6 +3,7 @@ import type {
   GovernanceConfig,
   Logger,
   ModelsConfig,
+  OriginRecord,
   Program,
   SourceLocation,
   PolicyDefinition,
@@ -56,6 +57,8 @@ export interface ValidationResult {
 export interface RuleContext {
   /** The AST being validated */
   ast: Program;
+  /** Where each file of the AST comes from, as the resolver recorded it */
+  origins?: OriginRecord;
   /**
    * Immutable canonical AST for rules that need ordered entries or provenance.
    *

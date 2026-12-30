@@ -349,7 +349,7 @@ registry:
 | `url`                  | string  | -         | HTTP registry URL                    |
 | `git.url`              | string  | -         | Git repository URL                   |
 | `git.fallbackUrl`      | string  | -         | Fallback URL (tried on auth failure) |
-| `git.ref`              | string  | `main`    | Branch, tag, or commit               |
+| `git.ref`              | string  | `main`    | Branch, tag, commit or version range |
 | `git.path`             | string  | -         | Subdirectory within the repo         |
 | `git.timeout`          | number  | `60000`   | Git operation timeout (ms)           |
 | `git.auth.type`        | string  | -         | Auth type: `token` or `ssh`          |
@@ -358,6 +358,9 @@ registry:
 | `git.auth.sshKeyPath`  | string  | -         | Path to SSH key (for SSH auth)       |
 | `cache.enabled`        | boolean | `true`    | Enable caching                       |
 | `cache.ttl`            | number  | `3600000` | Cache TTL in milliseconds            |
+
+Put a token which looks like a number in quotes, also when it comes from `${VAR}`: `token: '${REGISTRY_TOKEN}'`. YAML
+reads `0123` as the number 123 and `1e5` as 100000. `tokenEnvVar` takes the value as it is.
 
 **Where credentials are used:**
 
@@ -376,13 +379,49 @@ config file.
 Credentials that a middle layer dropped do not come back. If the user config sets `auth` for host A,
 the project moves to host B and the environment moves back to A, the result has no `auth`.
 
-A project that reads the same `tokenEnvVar` as your user config for another host is allowed, and
-`prs` prints a note about it.
+**Trusted hosts:**
+
+`prs` sends a value of the environment only to a trusted host. For another host it stops with an error
+before it connects. This covers `tokenEnvVar` and every `${VAR}` in `registry`, `registries` and `inherit`, also from an
+`extends` base. It stops also when the content is already in the cache or in the vendor directory.
+What stays on your machine, such as `git.auth.sshKeyPath` or a `file:///` URL, is not checked. Commands
+which never ask a registry, such as `prs audit log`, still work.
+
+These hosts are trusted:
+
+- `github.com`, `gitlab.com`, `bitbucket.org` and `dev.azure.com`, over https and SSH
+  (`ssh.dev.azure.com`),
+- hosts of `registry` and `registries` in the user and system config,
+- hosts of `PROMPTSCRIPT_REGISTRY_GIT_URL` and `PROMPTSCRIPT_REGISTRY_URL`,
+- hosts in `trustedRegistryHosts` of the user and system config,
+- hosts in `PROMPTSCRIPT_TRUSTED_REGISTRY_HOSTS`, separated by commas or spaces.
+
+```yaml
+# ~/.promptscript/config.yaml
+version: '1'
+trustedRegistryHosts:
+  - https://gitlab.example.com
+```
+
+Protocol, host and port must match. An entry without a protocol means https. A `trustedRegistryHosts`
+key in a project config has no effect. A variable that is not set sends nothing, so it is not checked.
+
+When a project reads the same `tokenEnvVar` as your user config for another trusted host, `prs`
+prints a note about it.
 
 A Git token is sent only for requests to `git.url`, with or without the `.git` suffix. Redirects are
 not followed when a token is used. A redirected HTTP URL without `.git` is tried once more with it,
 on the same host. Any other redirect makes the command fail, `prs pull` included: set `git.url` to
 the final address of the repository, without `/info/refs` and what follows it.
+
+The same holds when the address itself has a login (`https://user:password@host`, or a name alone,
+which can be a token), in `git.url` or in an alias of `registries`: Git would send that login to
+wherever the redirect leads. An HTTP address without a login follows redirects, so a renamed public
+repository still works.
+
+To find the new address of a public repository, run `curl -sI "<address>/info/refs?service=git-upload-pack"`
+and read the `location:` line. Do not put a login into this command. For a private repository, open its web
+page.
 
 When `git.fallbackUrl` gives the content, `prs` prints a warning.
 
@@ -439,6 +478,10 @@ registries:
     root: packages/promptscript
 ```
 
+A registry file can import a repository by URL only when the project knows it, for example
+through an entry here, see
+[Repositories a registry file can import](../guides/registry.md#repositories-a-registry-file-can-import).
+
 #### Extended Form (with fallback URL)
 
 When registry files reference HTTPS URLs but you authenticate via SSH (or vice
@@ -476,7 +519,7 @@ The `registries` field is resolved by merging three sources in priority order:
 | Middle   | `~/.promptscript/config.yaml`   | User-level    |
 | Lowest   | `/etc/promptscript/config.yaml` | System-level  |
 
-Project aliases override user aliases, which override system aliases. This allows IT to provision company-wide aliases (system level) while teams or projects can add or override specific aliases. On Windows the system file is `%ProgramData%\promptscript\config.yaml`.
+Project aliases override user aliases, which override system aliases. This allows IT to provision company-wide aliases (system level) while teams or projects can add or override specific aliases. On Windows the system file is `%ProgramData%\promptscript\config.yaml`. An admin should create this folder and give write access to admins only, also when it holds no config yet.
 
 #### User-Level Config (`~/.promptscript/config.yaml`)
 
@@ -500,6 +543,9 @@ Setting aliases in user config makes them available in every project on the mach
 them to individual `promptscript.yaml` files. Alias entries do not contain credentials. Use
 `registry.git.auth`, SSH configuration, or the Git credential helper for authentication.
 
+Use Git 2.32 or newer: an older Git does not read all settings which `prs` gives it, a registry token
+for example is not sent.
+
 Registry Git uses your own Git and SSH setup: the SSH agent, `~/.ssh/config`, `~/.gitconfig`
 (including `url.<base>.insteadOf` and credential helpers) and the proxy and CA variables. It never
 prompts for HTTPS credentials. Of the `GIT_*` variables, only `GIT_SSH`, `GIT_SSH_COMMAND`,
@@ -511,6 +557,10 @@ ignored, among them `GIT_DIR`, `GIT_WORK_TREE`, `GIT_CONFIG_COUNT` and `GIT_SSL_
 Hooks and `core.fsmonitor` are disabled for registry git, relative and empty `PATH` entries are
 ignored (on Windows also entries without a drive or UNC host), and messages are in English. A token replaces the `http.extraHeader` values of your config
 for that registry. Global smudge filters still apply and can make vendored files fail the hash check.
+A credential helper which you write yourself, for example in CI, must check the `host` which Git asks
+for and answer only for your registry: after a redirect Git can ask it for the login of another host.
+A login which Git adds itself, from `url.<base>.insteadOf` or `.netrc`, is not covered: `prs` does
+not see it, and Git can send it on after a redirect.
 
 #### Usage in .prs Files
 

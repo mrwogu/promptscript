@@ -18,6 +18,7 @@ import { LockfileDependency } from '@promptscript/core';
 import { Logger } from '@promptscript/core';
 import { normalizeBlockAliases } from '@promptscript/core';
 import type { ObjectContent } from '@promptscript/core';
+import { OriginRecord } from '@promptscript/core';
 import type { ParamArgument } from '@promptscript/core';
 import { ParamDefinition } from '@promptscript/core';
 import type { PathReference } from '@promptscript/core';
@@ -42,6 +43,15 @@ export function absolutePathEnvironment(environment?: Readonly<NodeJS.ProcessEnv
 
 // @public
 export function applyExtends(ast: Program, logger?: Logger): Program;
+
+// @public
+export function assertLinksStayInRepository(repository: string, registry?: string): Promise<void>;
+
+// @internal
+export function assertRepositoryAddress(url: string): void;
+
+// @internal
+export function assertWriteStaysInProject(path: string, projectRoot: string): void;
 
 export { bindParams }
 
@@ -142,7 +152,7 @@ export type ContentType = 'prs' | 'skill' | 'raw';
 export function createCompositeRegistry(registries: Registry[]): CompositeRegistry;
 
 // @public
-export function createFileSystemRegistry(rootPath: string): FileSystemRegistry;
+export function createFileSystemRegistry(rootPath: string, projectRoot?: string): FileSystemRegistry;
 
 // @public
 export function createGitCacheManager(options?: GitCacheManagerOptions): GitCacheManager;
@@ -194,6 +204,8 @@ export class FileLoader {
     load(path: string): Promise<string>;
     // @internal
     mayRead(path: string): boolean;
+    // @internal
+    refusal(path: string): string | undefined;
     resolveRef(ref: PathReference, fromFile: string): string;
     toAbsolutePath(path: string): string;
 }
@@ -211,6 +223,7 @@ export class FileSystemRegistry implements Registry {
 
 // @public
 export interface FileSystemRegistryOptions {
+    projectRoot?: string;
     rootPath: string;
 }
 
@@ -337,6 +350,7 @@ export class GitRegistry implements Registry {
     disableSparseCheckout(targetDir: string): Promise<void>;
     exists(path: string): Promise<boolean>;
     fetch(path: string): Promise<string>;
+    findVersion(version: string, repoUrl?: string, fallbackUrl?: string | undefined): Promise<string>;
     getCommitHash(ref?: string): Promise<string>;
     isSparseCheckout(targetDir: string): Promise<boolean>;
     list(path: string): Promise<string[]>;
@@ -424,6 +438,9 @@ export { interpolateText }
 
 // @public
 export function isGitUrl(url: string): boolean;
+
+// @internal
+export function isHiddenUrl(url: string): boolean;
 
 // @internal
 export function isImportMarker(blockName: string): boolean;
@@ -591,6 +608,9 @@ export function parseVersionedPath(path: string): ParsedVersionedPath;
 export function readReplaceable<T>(locate: () => Promise<string>, read: (folder: string) => Promise<T>, mustSettle?: boolean): Promise<T>;
 
 // @public
+export function redactAbout(message: string, ...urls: string[]): string;
+
+// @public
 export function redactRepoUrl(url: string): string;
 
 // @public
@@ -611,6 +631,9 @@ export interface Registry {
 
 // @internal
 export const REGISTRY_MARKER_PREFIX = "__registry__:";
+
+// @public
+export function registryBoundOf(file: string, registry: string, projectRoot: string): string | undefined;
 
 // @public
 export class RegistryCache {
@@ -647,6 +670,9 @@ export interface RemoteValidationOptions {
 }
 
 // @public
+export function repositoryAddress(url: string): string;
+
+// @public
 export function repositoryKey(url: string): string;
 
 // @public
@@ -668,6 +694,7 @@ export interface ResolvedAST {
     canonicalAst: CanonicalProgram | null;
     dependencies?: string[];
     errors: ResolveError[];
+    origins?: OriginRecord;
     provenance: ProvenanceTrace;
     sources: string[];
 }
@@ -716,10 +743,16 @@ export interface ResolverOptions extends LoaderOptions {
     cache?: boolean;
     cacheDir?: string;
     guardRequiresDepth?: number;
+    knownRepositories?: readonly string[];
     logger?: Logger;
     onRegistryImport?: (repoUrl: string, version: string, from?: string) => Promise<void>;
+    projectEntries?: readonly string[];
     readOnly?: boolean;
     referenceRoots?: Record<string, string[]>;
+    registryRepository?: {
+        directory: string;
+        urls: readonly string[];
+    };
     skills?: NativeSkillOptions;
     skillTargets?: Record<string, string>;
     vendorDir?: string;
@@ -748,6 +781,9 @@ export function sameRepositoryUrls(repoUrl: string, registries?: RegistriesConfi
 
 // @internal
 export function shownRefusedUrl(url: string): string;
+
+// @internal
+export const SKILL_FIELD_NAMES: readonly string[];
 
 // @internal
 export interface SkillFilterOptions {

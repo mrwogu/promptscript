@@ -482,6 +482,10 @@ export PROMPTSCRIPT_REGISTRY_GIT_URL=https://github.com/acme/promptscript-regist
 export PROMPTSCRIPT_REGISTRY_GIT_REF=main
 ```
 
+If projects set a self-hosted registry with a token, add its host to `trustedRegistryHosts` in
+`/etc/promptscript/config.yaml`, or to `PROMPTSCRIPT_TRUSTED_REGISTRY_HOSTS` in CI. See
+[trusted hosts](../reference/config.md#registry).
+
 ## CI/CD Integration
 
 ### GitHub Actions Workflow
@@ -511,7 +515,7 @@ jobs:
           node-version: '24'
 
       - name: Install PromptScript
-        run: npm install -g @promptscript/cli
+        run: npm install -g @promptscript/cli@2
 
       - name: Validate
         run: prs validate --strict
@@ -551,7 +555,7 @@ jobs:
           node-version: '24'
 
       - name: Install PromptScript
-        run: npm install -g @promptscript/cli
+        run: npm install -g @promptscript/cli@2
 
       - name: Validate registry
         run: prs registry validate --strict
@@ -764,6 +768,9 @@ configuration required.
 On Windows, place the file at `%ProgramData%\promptscript\config.yaml`. It uses the same
 format as the user config. Add `telemetry: false` to opt out of telemetry on every machine. See
 [System Config](user-config.md#system-config) for how it merges with the user config.
+
+On Windows an admin should create the folder `%ProgramData%\promptscript` and give write access to
+admins only, also when it holds no config yet.
 
 ### Three-Level Config Precedence
 

@@ -22,6 +22,7 @@ const mockGitRegistry = {
   cloneAtCommit: vi.fn().mockResolvedValue(CHECKOUT),
 };
 const {
+  mockAssertLinks,
   mockIsRealPathInside,
   mockLoadVendorManifest,
   mockResolveVendoredRepository,
@@ -29,6 +30,7 @@ const {
   mockVersionSatisfiesRange,
   mockWaitForCheckout,
 } = vi.hoisted(() => ({
+  mockAssertLinks: vi.fn().mockResolvedValue(undefined),
   mockIsRealPathInside: vi.fn().mockResolvedValue(true),
   mockLoadVendorManifest: vi.fn().mockResolvedValue(null),
   mockResolveVendoredRepository: vi.fn().mockResolvedValue('/project/.promptscript/vendor/repo'),
@@ -39,6 +41,7 @@ const {
 
 // Mock the resolver module - this gets hoisted
 vi.mock('@promptscript/resolver', async (importOriginal) => ({
+  assertLinksStayInRepository: mockAssertLinks,
   normalizeGitUrl: (url: string) => url.replace(/\.git$/, ''),
   CheckoutTakenOverError: (await importOriginal<typeof import('@promptscript/resolver')>())
     .CheckoutTakenOverError,
@@ -448,6 +451,21 @@ describe('utils/registry-resolver', () => {
         })
       ).rejects.toThrow('Vendor manifest is missing');
       expect(mockGitRegistry.fetch).not.toHaveBeenCalled();
+    });
+
+    it('checks the links of a cloned git registry before it is read', async () => {
+      mockAssertLinks.mockRejectedValueOnce(new Error('x.prs links outside the repository'));
+      const url = 'https://github.com/org/registry.git';
+
+      await expect(
+        resolveRegistryPath({
+          id: 'test',
+          syntax: '1.0.0',
+          targets: ['github'],
+          registry: { git: { url } },
+        })
+      ).rejects.toThrow('links outside the repository');
+      expect(mockAssertLinks).toHaveBeenLastCalledWith(CHECKOUT, url);
     });
 
     it('rejects a git registry missing from a supplied lockfile', async () => {

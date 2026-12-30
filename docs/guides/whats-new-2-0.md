@@ -273,6 +273,22 @@ It needs syntax `1.7.0`:
 
 See [Text That Holds Triple Quotes](../reference/language.md#text-that-holds-triple-quotes).
 
+## Stricter Rules for Registries and Skills
+
+- **Trusted hosts.** A project config can send a value of your environment, such as a registry token,
+  only to hosts which you trust. The big public Git hosts are trusted already. See
+  [trusted hosts](upgrade-1-29-to-2-0.md#registry-variables-go-only-to-trusted-hosts).
+- **Links.** A symlink of your project has to stay inside its Git repository. See
+  [links of project files](upgrade-1-29-to-2-0.md#links-of-project-files-stay-in-the-repository).
+- **Seals.** `sealed: true` also keeps other frontmatter keys of a skill, such as `hooks` and
+  `metadata`, and it holds for a local skill with the same name. See
+  [seals](upgrade-1-29-to-2-0.md#a-seal-holds-for-a-local-skill).
+- **Policies.** `prs validate` and `prs check` report more changes of a protected skill, and they know
+  a file by the registry it comes from. See
+  [policies](upgrade-1-29-to-2-0.md#policies-know-a-registry-file-by-its-registry-name).
+
+A project which passed before can stop or get new findings. The linked parts say what to do.
+
 ## A Better Playground
 
 The [playground](https://getpromptscript.dev/playground/) runs the compiler in your browser:

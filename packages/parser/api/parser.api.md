@@ -480,6 +480,8 @@ export function programKey(program: unknown): string;
 export class PromptScriptParser extends CstParser {
     constructor();
     program: ParserMethod<[], CstNode>;
+    // @internal
+    source: string;
 }
 
 // Warning: (ae-forgotten-export) The symbol "BaseVisitor" needs to be exported by the entry point index.d.ts

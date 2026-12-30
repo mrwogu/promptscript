@@ -325,14 +325,16 @@ A `.prs` file that is imported from a Git repository resolves its own `@use`, `@
 <!-- playground-link-end -->
 
 - A relative path starts at the folder of the file. It cannot leave the repository, also not through a symlink.
-- Only files of the registry are read. A link to a place outside the repository, or to the Git data of the checkout, is an error when the file is needed. In a registry folder which is no Git checkout, a link cannot leave the folder. This holds for imports, folder imports, skills and their reference files. A link without a target is skipped in a folder import, with a warning.
-- A path like `@core/../../x`, which leaves the registry folder, is an error. A file of a registry folder cannot read files of your project, also not through a symlink. This holds too when the folder is beside your project in one repository.
+- Only files of the registry are read. A link to a place outside the repository, or to the Git data of the checkout, is an error when the file is needed. In a repository of `registry.git` such a link is an error also when no file needs it. In a registry folder which is no Git checkout, a link cannot leave the folder. This holds for imports, folder imports, skills and their reference files. A link without a target is skipped in a folder import, with a warning.
+- A path like `@core/../x`, which leaves its namespace, is an error. A file of a registry folder cannot read files of your project, also not through a symlink. This holds too when the folder is beside your project in one repository.
 - A registry folder inside your project which is no Git checkout follows the rules of project files: relative imports and links can reach the whole project, but cannot leave it.
+- A registry folder which is a link in your project to a folder outside of it follows the rules of an outside folder.
 - An inline `@use` counts towards the limit of three levels, also across repositories.
 - A repository URL with `.`, `..`, an empty part or a backslash is refused.
 - Another repository is imported with its URL or with an alias from `promptscript.yaml` of your project. A config file in the registry repository is not read.
 - A namespace that is not an alias, like `@core/base`, is read from the registry root of the same repository and version: `<root>/@core/base.prs`. A version suffix is ignored, as for the configured registry. A missing file is an error.
 - The registry root is the `root` of a project alias of that repository which contains the importing file. Without such an alias it is the repository root.
+- A registry file can import only repositories which the project knows, see [Repositories a registry file can import](#repositories-a-registry-file-can-import).
 - `prs lock` pins the repositories that registry files import. In a project with a lockfile, an import that is not pinned is an error.
 - One repository has one version. A version which your project writes wins over the one of a registry file, see [prs lock](../reference/cli.md#prs-lock).
 
@@ -341,6 +343,33 @@ A `.prs` file that is imported from a Git repository resolves its own `@use`, `@
 A file of the registry folder (`registry.path`, or the configured Git registry) can use relative imports, also when the folder is outside the project. They cannot leave the registry folder. The rules for links and for a folder inside the project are the same as [above](#imports-inside-a-registry-file).
 
 An inline `@use` inside `@skills` takes the same paths as a top level `@use`, also repository URLs and registry aliases.
+
+### Repositories a Registry File Can Import
+
+A file of a registry or of another repository can import a repository by its URL or as `git@...`
+only when your project knows it. A repository is known when one of these is true:
+
+- it is in `registries` of your config, as `url` or `fallbackUrl`,
+- it is the default Git registry of your project (`registry.git`),
+- a file of your project imports it: a file which the entry or a build entry of your config, or the
+  file at hand, reaches with local imports,
+- `promptscript.lock` has it.
+
+Any other import is an error, and nothing is requested from that repository. The error names the
+importing file and the entry to add under `registries`:
+
+```text
+base.prs in https://github.com/acme/standards imports https://github.com/other/rules, a repository
+which the project does not know. A file of a registry or of another repository can import only
+repositories which the project knows. Files further down the chain can need their own entry, each
+run names one repository. To allow it, add under `registries` in promptscript.yaml:
+  '@other-rules': 'https://github.com/other/rules'
+```
+
+The rule holds for every level: a file of an allowed repository needs the same for the repositories
+which it imports. URLs are compared as in the lockfile, so the `https`, `ssh` and `git@` forms of a
+repository and its `.git` suffix are the same repository. A file can always import its own
+repository.
 
 ## Version Pinning
 
@@ -466,6 +495,8 @@ suggestionRules:
     suggest: { inherit: '@stacks/react', use: ['@fragments/testing'] }
 ```
 
+`prs init` skips a manifest which is a link to a file outside of the registry folder.
+
 ### Manifest Fields
 
 #### `catalog` Entry Fields
@@ -581,7 +612,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: npm install -g @promptscript/cli
+      - run: npm install -g @promptscript/cli@2
       - run: prs registry validate --strict
 ```
 
@@ -610,6 +641,8 @@ registries:
 ```
 
 Use any scoped name as the key. The value is a bare Git host path - no `https://` prefix required.
+`github.com/acme/x` and `https://github.com/acme/x` are the same repository, and the lockfile
+stores the second form.
 
 ### Three-Level Merge
 
@@ -685,7 +718,7 @@ Append a version specifier with `@`:
 # Pin to an exact tag
 @use github.com/acme/shared-standards/@org/base@1.2.0
 
-# Pin to a semver range (latest patch in 1.x)
+# Pin to a semver range (highest 1.x.y)
 @use github.com/acme/shared-standards/@org/base@^1.0.0
 
 # Pin to a branch
@@ -693,7 +726,7 @@ Append a version specifier with `@`:
 ```
 
 <!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fHz4ABQgbeQwrIgxGLAUNH343ODt1Exw3ACMKXQB6WqE+uBwMamkAWjgRTzHxOD7+Zmp1Pq6MVv50gCYcotZS8oVK2RgSADcYal41VnU7AAoobHh6zCxGHGtedMIASiaLTaHW6vWYJAGjCGIzGk2mVXEcwWSxWaw2MH4AD10tk9qxirwyhUxLwurdPoDWrx2rhQf1BjBhqNxuIpjNEdR5otlqt1psSBhyiB8nR0Ng8IgQDTOj16VDGTCWWyEUjuai+RidjkqLQQAwWOxOFgeLwAMpuNDkCDSWTyWy8GrROzUDzKHBXGAUXgAOWYbzG9WYYAU7t44mYjDcWhEWAgbDoYk8vFYfpJ4wwUHstQA1hpPU0hCJeIErCEUlKQbLwZDocy4ezVSjeeithRdrkQHE4AkRMlwiB0lkO3ESBBCOUwlgXTAfIVfPDZpzlCXgiwpGFkBESs9GDAcMwoFJrguOd4QABdOIcabldQbrc7vcHo+yBuciKXgpNcbTagQOpxqwy5xBM-bbrUT6HlcNyvH+AFsHk+TCqKIDvBKFa0lWEIMkysKsiejY8mimzYtquI0PQTBsBwXCSnw5qWlA1oyHIIZ2I65DOq6vDuuMXq+v61CBsG9rhpG0bYIBCYIsmqaiOmmaYIwub3BQBb+MWcQQKE-bSnS1Y4Yq9YqkuarNiROJ7J2pbdokfZpJkVkjmOE4KNOs5NARS6aaWa4wPeIDgbu+5Qceb5np+wTXrGdwBUFkEvl5EUeb4P5Tv+sZsMBpagQ+EEhS+aVwZl+LWUhIpirg+B6VhNYKnW+HhciREaoIgqsDqlEGjRxp0WaFpWjarH2hxsA3NxvGej6qaYEJhgiaGYlRkaknxomMgpvU8kwBmWbKXmam+IWARaTpEQ1WC2HyrhSpJc16otgK5R5MEtm9uWg5OaWo7jqwk7uV+85NT5q7MOuvCboFj4FdBSUflery3nF0PPrD4Xw4D-BFRlgHZcEuVQ-lqPXNj8GlbOwrngwRrUI4+CjZ6FF6iAly0IB+CpMKQA" target="_blank" rel="noopener noreferrer">
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fHz4ABQgbeQwrIgxGLAUNH343ODt1Exw3ACMKXQB6WqE+uBwMamkAWjgRTzHxOD7+Zmp1Pq6MVv50gCYcotZS8oVK2RgSADcYal41VnU7AAocCHUceHr0wgpHAEomlraHW6vWYJAGjCGIzGk2mVXEcwWSxWaw2MH4AD10tk9qxirwyhUxLwurdGDh-q1eO1cMD+oMYMNRuNxFMZvDqPNFstVutNiQMOUQPk6OhsHhECBqZ0enSIQyoczWXCEVzkby0TsclRaCAGCx2JwsDxeABlNxocgQaSyeS2Xg1aJ2ageZRvcYUXgAOWY9Uw1HqzDACjevHEzEYbi0IiwEDYdDEnl4rB9RPGGCg9lqAGsNDAKE0hCJeIErCEUpKgTLQeDIUyYWyVUieaithRdrkQHE4AkRMlwiB0lkO3ESBBCOUwlhnTAfIVfLDZhzlCXgiwpGFkBESlBajAcMwoFJrgv2d4QABdOIcabldQbrc7xh7g9H2QNjkRS8FJrjabUCB1LGrDLnEEz9tuu77oeVw3O8-6AWweT5EKIogJguD4FKtLVvSjLQiyJ6NtyKKbJiWrYjQ9BMGwHBcBKfBmhaUBWjIcjBnYDrkE6Lq8G6eZeimfoBkGdphhGUbYEB8ZwkmKaiGmGaYIwOb3PmviFgEcQQKE-ZYVWYK4Qq9bKkuqrNqRWJ7J2pbdokfZpJkVkjmOE4KNOs5NIRS7FnEa4wPeIAQU+UGvl5Z5fsE14xncAVBc+0HHu+4Ueb4v5TgBMZsCBpZgQ+kEvjBaXwZluLWchwqihhEp6SCBlynhiphYixHqoIAqsNqVH6rRRr0aa5qWtabF2pxsA3DxfEet6vpjMJ7GhuGkaGpJcYJjIyb1PJMDppmym5mpfhFiuZa6ZWtU1vKdYEUlzVqi2-LlHkwS2b25aDk5pajuOrCTu537zjdPmln5sWPvFoVJZ+V7vLeoP5Qlb4mcl-38EVGVAdlwS5YFYMhYVcHo4hZVCueDCGtQjj4KNeaUbqICXLQQH4KkQpAA" target="_blank" rel="noopener noreferrer">
   <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
 </a>
 <!-- playground-link-end -->
@@ -704,6 +737,17 @@ Append a version specifier with `@`:
 | `@^1.0.0` | Latest tag matching `^1.0.0` (semver) |
 | `@main`   | Tip of branch `main`                  |
 | (none)    | Default branch as configured          |
+
+Behind `^` or `~` the minor or patch number may be left out, as in `^1` or `~1.2`. In
+`registry.git.ref` a comparator such as `>=1.2` works too. A range takes the highest stable
+tag which matches. It takes a pre-release only when it names one of the same version, such as
+`^1.3.0-beta.1`. A tag without `v` counts as well, and an exact name wins: with both `1.0.0`
+and `v1.0.0`, `@1.0.0` reads `1.0.0`. A branch or a tag with the literal name wins over a
+range, so a branch `1.x` is read for `@1.x`. With an empty cache, `prs compile` without a
+lockfile and `prs lock` pick the same ref.
+
+Use `prs lock` with a range in `registry.git.ref`. Without a lockfile each compile asks the
+repository for its tags, so it needs the network.
 
 ### Alias vs URL Import
 
@@ -999,6 +1043,9 @@ No registry token is sent over plain `http://`, only over `https://`. This holds
 
 - a Git registry (`registry.git`, `registries`),
 - an HTTP registry (`registry.url` with `registry.auth`). The token goes only to the host of `registry.url`, also after a redirect. With an `http://` URL `prs pull` says that the token is not sent.
+
+The token goes only to a [trusted host](../reference/config.md#registry). Public Git hosts are trusted,
+your own server has to be added to `trustedRegistryHosts` in the user config.
 
 ### User-Level Token Configuration
 

@@ -15,6 +15,7 @@ import {
   type UseDeclaration,
   type TextEdit,
   type TextPart,
+  DEFINITION_BASES_KEY,
   EQUAL_DEFINITIONS_KEY,
   TEXT_PARTS,
   allPlaces,
@@ -182,6 +183,7 @@ const RESOLVER_SKILL_METADATA = [
   '__listsFile',
   '__sealedBy',
   EQUAL_DEFINITIONS_KEY,
+  DEFINITION_BASES_KEY,
 ];
 
 /**

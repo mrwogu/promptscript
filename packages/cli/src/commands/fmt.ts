@@ -12,6 +12,7 @@ import { parseCanonical, printProgram, programKey } from '@promptscript/parser';
 import type { FmtOptions } from '../types.js';
 import { ConsoleOutput } from '../output/console.js';
 import { resolveProjectPath } from '../utils/project-config.js';
+import { linkLeavesCurrentProject } from '../utils/link-leaves-project.js';
 import { writeFileAtomic } from '../utils/write-file-atomic.js';
 
 /** Directories holding third-party sources that must never be rewritten. */
@@ -115,6 +116,10 @@ function formatOne(file: string, name: string, check: boolean, failures: string[
   try {
     if (lstatSync(file).isSymbolicLink()) {
       ConsoleOutput.warning(`Skipped ${name}: symbolic link`);
+      return 'skipped';
+    }
+    if (linkLeavesCurrentProject(file)) {
+      ConsoleOutput.warning(`Skipped ${name}: a link leads out of the project`);
       return 'skipped';
     }
     const source = readFileSync(file, 'utf-8');
