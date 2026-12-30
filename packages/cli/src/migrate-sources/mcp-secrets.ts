@@ -1,12 +1,15 @@
+/** Names of secrets. A word such as `licenseKey` counts by its end, and `author` is no `auth`. */
 const SECRET_NAMES = [
-  /token(?!iz)|secret|passw|passphrase|credential|cookie|session|signature|dsn/i,
-  /(?:api|access|account|private|secret)[_-]?key|auth(?!or(?!iz))/i,
-  /(?:^|[_.-])(?:pat|key|pwd|pass|jwt|sid|sig)(?:$|[_.-])/i,
+  /token(?!iz)|secret|passw|passphrase|passcode|credential|cookie|session|signature|bearer/i,
+  /auth(?!or(?!iz))|dsn|webhook|mnemonic|keys?(?:$|[_.-])/i,
+  /(?:^|[_.-])(?:pat|pwd|pass|pw|jwt|sid|sig|otp|pin|salt|creds?)(?:$|[_.-])/i,
 ];
-/** Names such as `--key-file`, which hold a place and no secret */
-const PLACE_NAME = /[_-](?:file|dir|path|stdin)$/i;
-/** Settings such as MAX_TOKENS, which hold a number and no secret */
-const COUNT_NAME = /tokens|max|limit|count|timeout|ttl|port|size|expir/i;
+/** Names which say that there is no secret: a place, a number of tokens or a switch */
+const PLAIN_NAMES = [
+  /[_-](?:file|dir|path|stdin)$/i,
+  /(?:^|[_.-])max[_-]?(?:[a-z]+[_-]?)?tokens$/i,
+  /^-*no[_-]/i,
+];
 
 /** Stands for a reference, so that every other text is a literal */
 const REF = '\0';
@@ -16,7 +19,9 @@ const REFERENCES = [
 ];
 const COMMAND_START = /(?:\$\(|`)(?=<?[a-z._~/])/g;
 /** What can stand after a reference, such as the end of a command */
-const ONLY_REFERENCES = /^[\0)\]}`:/.@-]+$/;
+const ONLY_REFERENCES = /^[)\]}`:/.@-]*\0[\0)\]}`:/.@-]*$/;
+/** The end of a reference in a line of shell or in an address */
+const AFTER_REFERENCE = /^([^,;&|]*)[,;&|].*$/;
 
 /** Forms which are or can be a secret, whatever name they have */
 const SECRET_FORMS = [
@@ -43,13 +48,16 @@ const PASSWORD_INPUT = /\bsudo -\w*S|-stdin\b/;
 const PRINTED_TEXT = /\b(?:echo|printf)\b|<<</;
 
 function isSecretName(name: string): boolean {
-  return !PLACE_NAME.test(name) && SECRET_NAMES.some((pattern) => pattern.test(name));
+  const words = name.replaceAll(/([a-z\d])(?=[A-Z])/g, '$1_');
+  return (
+    !PLAIN_NAMES.some((pattern) => pattern.test(words)) &&
+    SECRET_NAMES.some((pattern) => pattern.test(words))
+  );
 }
 
+/** Only the name counts. What the value looks like says nothing about a password. */
 function isSecretPair(name: string, value: string): boolean {
-  if (value === '' || ONLY_REFERENCES.test(value) || !isSecretName(name)) return false;
-  if (/^(?:true|false|none|null)$/i.test(value)) return false;
-  return !(/^\d+$/.test(value) && COUNT_NAME.test(name));
+  return value.trim() !== '' && !ONLY_REFERENCES.test(value.trim()) && isSecretName(name);
 }
 
 /** The text without quotes, where each reference is one character. */
@@ -77,15 +85,19 @@ function hasRandomWord(text: string): boolean {
   return words.some((word) => /\d/.test(word) && /[a-z]/i.test(word));
 }
 
-/** `name=value`, `name: value` and `--name value` */
+/** `name=value`, `name: value` and `--name value`. In a shell `name=;` has no value. */
 function hasSecretPair(text: string): boolean {
   const pairs = [
     ...text.matchAll(
-      /(?<![\w.-])([\w.-]+)(?:=| ?: ?)(?:(?:bearer|basic|token) +)?(?=([^\s,;&|]*))/gi
+      /(?<![\w.-])([\w.-]+)\]?(?: ?[=:] ?)(?:(?:bearer|basic|token) +)?(?=(\S{0,200}))/gi
     ),
-    ...text.matchAll(/(?<!\S)-(-?[a-z][\w-]*) +(?=(\S*))/gi),
+    ...text.matchAll(/(?<!\S)-(-?[a-z][\w-]*) +(?=(\S{0,200}))/gi),
   ];
-  return pairs.some(([, name, value]) => isSecretPair(name!, value!));
+  return pairs.some(([, name, value]) => {
+    if (value === ';') return false;
+    const first = value!.replace(AFTER_REFERENCE, '$1');
+    return isSecretPair(name!, ONLY_REFERENCES.test(first) ? first : value!);
+  });
 }
 
 /**
@@ -105,6 +117,20 @@ export function canHaveSecret(text: string): boolean {
         hasRandomWord(form) ||
         hasSecretPair(form)
     );
+}
+
+/** `--name=value`, `name:value`, or the name of an option or a setting before its value */
+const NAMED_ARGUMENT = /^([\w.-]+)[=:]([\s\S]*)$/;
+const NAME_ARGUMENT = /^(?:-+[\w.-]+|(?:api[_-]?)?(?:key|token|secret|password))$/i;
+
+/** Whether a command can have a literal secret. The whole of an argument is a value. */
+export function canCommandHaveSecret(parts: readonly string[]): boolean {
+  if (canHaveSecret(parts.join(' '))) return true;
+  return parts.some((part, index) => {
+    const [, name = part, own] = NAMED_ARGUMENT.exec(part) ?? [];
+    const value = own ?? (NAME_ARGUMENT.test(part) ? parts[index + 1] : undefined) ?? '';
+    return isSecretPair(name, masked(value.trim().replace(SCHEME, '')));
+  });
 }
 
 /** The scheme of a header, which stays when its value is replaced */

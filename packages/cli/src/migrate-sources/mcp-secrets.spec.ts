@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { canHaveSecret, entryValue, newVariable, withVariable } from './mcp-secrets.js';
+import {
+  canCommandHaveSecret,
+  canHaveSecret,
+  entryValue,
+  newVariable,
+  withVariable,
+} from './mcp-secrets.js';
 
 describe('canHaveSecret', () => {
   it.each([
@@ -16,7 +22,7 @@ describe('canHaveSecret', () => {
     'uvx --from git+ssh://git@github.com/x/y serena',
     `docker run -i --rm -e API_KEY -u 1000:1000 ghcr.io/x/y@sha256:${'a1'.repeat(32)}`,
     'npx mcp-remote https://example.com/mcp --header "Authorization: Bearer ${TOKEN}"',
-    'server --key-file /etc/x.pem --secrets-dir ./s --tokenizer=cl100k --auth=none',
+    'server --key-file /etc/x.pem --secrets-dir ./s --tokenizer=cl100k --no-auth --author x',
     'server --token ${input:token} --max-tokens=4096',
     'npm run start -- --port 80',
     'curl -H "Authorization: Bearer $TOKEN" x',
@@ -77,6 +83,11 @@ describe('canHaveSecret', () => {
     'X=$(curl -H "Authorization: Bearer abc" x)',
     'jdbc:postgresql://h/db?password=abc',
     'Server=h;Password=abc',
+    'https://example.com/mcp?token=&Kite9!',
+    'https://example.com/mcp?auth[key]=true',
+    'https://example.com/mcp?sessionToken=1',
+    'run --password=;abc',
+    'run --password = true',
   ])('does not take %s', (text) => {
     expect(canHaveSecret(text)).toBe(true);
   });
@@ -88,10 +99,38 @@ describe('canHaveSecret', () => {
   });
 });
 
+describe('canCommandHaveSecret', () => {
+  it.each([
+    ['server', '--password=&Kite9!'],
+    ['server', '--password', '&Kite9!'],
+    ['server', '--password', '--x'],
+    ['server', '--password', 'true'],
+    ['server', '--token=${TOKEN}&abc'],
+    ['server', 'dbPassword=;'],
+    ['server', '--header', 'X-Api-Key: ,abc'],
+    ['server', 'set', 'token', '(abc)'],
+    ['sh', '-c', 'server --password=&Kite9!'],
+  ])('does not take %s %s %s %s', (...parts) => {
+    expect(canCommandHaveSecret(parts)).toBe(true);
+  });
+
+  it.each([
+    ['server', '--password=${PASSWORD}'],
+    ['server', '--password', '${PASSWORD}', '--port', '80'],
+    ['server', '--header', 'Authorization: Bearer ${TOKEN}'],
+    ['server', '--password='],
+    ['npx', '-y', '@example/token-server'],
+  ])('takes %s %s %s %s', (...parts) => {
+    expect(canCommandHaveSecret(parts)).toBe(false);
+  });
+});
+
 describe('entryValue', () => {
   it.each([
     ['MAX_TOKENS', '4096'],
-    ['USE_TOKEN', 'true'],
+    ['LLM_MAX_OUTPUT_TOKENS', '4096'],
+    ['NO_AUTH', '1'],
+    ['KEYBOARD', 'us'],
     ['AUTHOR', 'Ann'],
     ['TOKEN', ''],
     ['TOKEN', '${TOKEN}'],
@@ -104,6 +143,13 @@ describe('entryValue', () => {
 
   it.each([
     ['PASSWORD', '1234'],
+    ['PASSWORD', 'true'],
+    ['PASSWORD', '&Kite9!'],
+    ['TOKEN_LIMIT', '12'],
+    ['licenseKey', 'abc'],
+    ['LICENSEKEY', 'abc'],
+    ['dbCredentials', 'none'],
+    ['CI_WEBHOOK', 'https://example.com/x'],
     ['API_KEY', ' abc'],
     ['API_KEY', ',abc'],
     ['X-Other', 'Bearer abc'],
