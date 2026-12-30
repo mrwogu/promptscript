@@ -25,6 +25,7 @@ import {
 } from './foreign-project.js';
 import { writesKind } from './foreign-targets.js';
 import { targetsWithoutLimits } from './agent-limits.js';
+import { NO_FACTS, type ProjectFacts } from './project-facts.js';
 
 const RULER_DIR = '.ruler';
 const CONFIG_FILE = `${RULER_DIR}/ruler.toml`;
@@ -140,8 +141,8 @@ export async function readRulerProject(services: CliServices): Promise<ForeignSo
     targets,
     offTargets: offTargets(selected, config),
     notes,
-    read: (names, entryPaths = []) =>
-      readParts({ files, links }, config, targets, names, entryPaths, services),
+    read: (names, facts = NO_FACTS) =>
+      readParts({ files, links }, config, targets, names, facts, services),
   };
 }
 
@@ -151,22 +152,25 @@ async function readParts(
   config: Table,
   ownTargets: TargetEntry[],
   names: readonly string[],
-  entryPaths: readonly string[],
+  facts: ProjectFacts,
   services: CliServices
 ): Promise<ForeignProject> {
   const notes: string[] = [];
   const used = AGENTS.filter(({ target }) => target !== undefined && names.includes(target));
-  const disabled = used.filter(({ id }) => isDisabled(id, config)).map(({ target }) => target!);
-  if (disabled.length > 0) {
+  const written = new Set(AGENTS.flatMap(({ target }) => target ?? []));
+  for (const name of offTargets(selectedAgents(config, []), config)) written.delete(name);
+  const off = [...new Set(names)].filter((name) => !written.has(name));
+  if (off.length > 0) {
     notes.push(
-      `ruler.toml turns ${disabled.join(', ')} off, but it is a target here. It gets the rules, and ` +
-        'no skills, subagents or MCP servers of Ruler.'
+      `Ruler writes nothing for ${off.join(', ')}, as ruler.toml says, but it is a target here. It ` +
+        'gets the rules, and no skills, subagents or MCP servers of Ruler. To switch them on, change ' +
+        'includeSkills and includeAgents of the target and "enabled" in @mcpServers.'
     );
   }
   const skills = await readSkills({ files, links }, config, services, notes);
   const agents = await readAgents(files, config, services, notes);
-  const servers = await readMcpServers(files, config, used, entryPaths, services, notes);
-  const settings = disabled.map((name) => ({
+  const servers = await readMcpServers(files, config, { used, off }, facts, services, notes);
+  const settings = off.map((name) => ({
     [name]: { includeSkills: false, includeAgents: false },
   }));
   return {
@@ -528,11 +532,18 @@ function agentFile(file: string, text: string, notes: string[]): string {
   return text.slice(0, start) + header + text.slice(end);
 }
 
+/** The targets of the project, as Ruler knows them. */
+interface ServerUsers {
+  used: RulerAgent[];
+  /** Targets for which Ruler writes nothing */
+  off: string[];
+}
+
 async function readMcpServers(
   files: string[],
   config: Table,
-  used: RulerAgent[],
-  entryPaths: readonly string[],
+  users: ServerUsers,
+  facts: ProjectFacts,
   services: CliServices,
   notes: string[]
 ): Promise<Record<string, McpServer>> {
@@ -540,8 +551,8 @@ async function readMcpServers(
   const legacy = files.includes(LEGACY_MCP_FILE) ? await readMcpJson(services, notes) : {};
   const sources = { ...legacy, ...own };
   if (Object.keys(sources).length === 0) return {};
-  const context = { variables: await usedVariables(sources, entryPaths, services), notes };
-  const off = serversTurnedOff(Object.keys(sources), config, used, notes);
+  const context = { variables: usedVariables(sources, facts), notes };
+  const off = serversTurnedOff(Object.keys(sources), config, users, notes);
   const servers: Record<string, McpServer> = {};
   for (const [name, raw] of Object.entries(sources)) {
     const isOff = isTable(raw) && off.has(name);
@@ -559,7 +570,7 @@ async function readMcpServers(
 function serversTurnedOff(
   names: string[],
   config: Table,
-  used: RulerAgent[],
+  { used, off: unused }: ServerUsers,
   notes: string[]
 ): Set<string> {
   if (tableOf(config['mcp'])['enabled'] === false) {
@@ -567,17 +578,26 @@ function serversTurnedOff(
     return new Set(names);
   }
   const off = new Set<string>();
-  for (const { id } of used.filter(({ target }) => writesKind('mcp', target!))) {
+  const turnOff = (servers: string[], user: string): void => {
+    if (servers.length === 0) return;
+    servers.forEach((name) => off.add(name));
+    notes.push(
+      `These MCP servers are off in Ruler for ${user}: ${servers.join(', ')}. PromptScript has one ` +
+        'switch for all targets, so they are off everywhere. Remove "enabled: false" in ' +
+        '@mcpServers when every target may use a server.'
+    );
+  };
+  for (const target of unused.filter((name) => writesKind('mcp', name))) turnOff(names, target);
+  for (const { id, target } of AGENTS) {
     const settings = agentTable(config, id);
     const own = tableOf(settings['mcp_servers']);
-    const isOff = isDisabled(id, config) || tableOf(settings['mcp'])['enabled'] === false;
-    const without = names.filter((name) => isOff || tableOf(own[name])['enabled'] === false);
-    if (without.length === 0) continue;
-    without.forEach((name) => off.add(name));
-    notes.push(
-      `ruler.toml turns these MCP servers off for ${id}: ${without.join(', ')}. PromptScript has ` +
-        'one switch for all targets, so they are off everywhere. Remove "enabled: false" in ' +
-        '@mcpServers when every target may use a server.'
+    const isUsed = used.some((it) => it.id === id) && !unused.includes(target!);
+    const isOff =
+      isUsed && writesKind('mcp', target!) && tableOf(settings['mcp'])['enabled'] === false;
+    // Some tools share one file, so the switch of a server counts for every tool
+    turnOff(
+      names.filter((name) => isOff || tableOf(own[name])['enabled'] === false),
+      id
     );
   }
   return off;

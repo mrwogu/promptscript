@@ -39,7 +39,8 @@ revert, above all in nested folders. Compare them with `git status`, then use
 
 Ruler starts each file which it writes with a comment such as `<!-- Source: .ruler/a.md -->`. Such a
 file is left out only when all of its text is in the sources. If it has other text, your own or that of
-an old run, it is imported and a warning names it. The same rules can be there twice then. When it is only an old output, delete it and
+an old run, it is imported and a warning names it. A file of PromptScript is known by the marker at its
+start, so a rule which only shows the marker is imported. The same rules can be there twice then. When it is only an old output, delete it and
 run the command again.
 
 ### In a Project with a Config
@@ -50,6 +51,14 @@ the targets which only Ruler had, and the targets which need `version: full`.
 
 - A server with a name which your project already has is left out. A compile would join the two, and
   then the new address gets the old credentials.
+- When your project has a block in a shape which takes no other text, for example `@context` with
+  fields only, the text for it goes to another block, and a warning names both. An imported rule for
+  some files with the name of an own `@guards` entry gets a new name.
+- After the migration the command reads the project again. A warning names each line of the rules which
+  is not in it, for example because your own text already has the same words and more. With
+  `--dry-run` there is no such check.
+- When the project does not resolve, the servers are left out, and a warning says that the rules were
+  not checked.
 - `@mcpServers` needs syntax 1.4.0. An older entry file is raised to it.
 - With `--backup` the files which are replaced are first copied to `.prs-backup/`, byte for byte.
 
@@ -65,9 +74,10 @@ Every change and everything that is left out is printed as a warning. These are 
   `${DOCS_API_KEY}`. The warning says which variable to set. A server which has, or can have, a literal
   secret in its command, its arguments or its `url` is left out as a whole, and the warning names its
   file. Read the secret from a variable there and run the command again, or write the server into
-  `@mcpServers` yourself. The command knows a secret by a name such as `--token` or `password=`, by the
-  usual forms of keys, and by long random words. No such check is complete, so look over
-  `@mcpServers` before you commit it.
+  `@mcpServers` yourself. For a name such as `--token`, `password=` or `licenseKey` every literal value
+  counts as a secret, also `true` or a number. Without such a name the command looks for the usual
+  forms of keys and for long random words. No such check is complete, so look over `@mcpServers` before
+  you commit it. A new variable never has a name which a file of your project already reads.
 - **No `default_agents`.** Ruler then writes files for every agent it knows. The targets are the
   tools whose files are in the project, so check the list in `promptscript.yaml`. With no such files
   the command stops, and you name the targets with `--targets`.
@@ -79,12 +89,15 @@ Every change and everything that is left out is printed as a warning. These are 
 - **Disabled agents.** An agent with `[agents.<name>] enabled = false`, or one which `default_agents`
   does not name, never becomes a target because of files in the project or because of the defaults in
   `~/.promptscript/config.yaml`. When no agent is left the command stops, and you name the targets with
-  `--targets`. When you name a disabled agent there, or your `promptscript.yaml` has it, it gets the
-  rules, but no skills, subagents or MCP servers of Ruler.
+  `--targets`. This is the same with `--files` and `--llm`.
+- **Targets which Ruler did not write for.** When you name such a target with `--targets`, or your
+  `promptscript.yaml` has it, it gets the rules, but no skills, subagents or MCP servers of Ruler. A new
+  config has `includeSkills: false` and `includeAgents: false` for it. Servers have one switch for all
+  targets, so they get `enabled: false`. Change these lines when the target may have them.
 - **Subagents.** Ruler writes them only with `enabled = true` in `[agents]`. Without it they are not
   copied, and the warning names them.
 - **MCP servers which are turned off** get `enabled: false`. PromptScript has one switch for all
-  targets, so a server which Ruler turns off for one of your targets is off everywhere. Remove the line
+  targets, so a server which Ruler turns off for one agent is off everywhere. Remove the line
   when every target may use it.
 - **MCP servers for a target without them.** PromptScript writes no MCP file for some targets, for
   example OpenCode. A warning names them.

@@ -37,13 +37,19 @@ import {
   type ForeignSource,
 } from '../migrate-sources/foreign-project.js';
 import {
-  blockPath,
   filesOfBlocks,
   goneEntries,
-  MIGRATED_DIR,
   withBlocks,
   withoutOwnEntries,
 } from '../migrate-sources/foreign-blocks.js';
+import {
+  blockPath,
+  blocksForText,
+  lostLines,
+  MIGRATED_DIR,
+  readProjectFacts,
+  type ProjectFacts,
+} from '../migrate-sources/project-facts.js';
 import {
   unwrittenNotes,
   versionNotes,
@@ -148,20 +154,19 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
       selectedCandidates = candidates.filter((candidate) => selectedPaths.includes(candidate.path));
     }
 
-    const project =
-      strategy === 'static'
-        ? await foreign?.read(targetsAfter(foreign, config), entryPaths)
-        : undefined;
-    const writes: PlannedFile[] =
-      strategy === 'static'
-        ? await createStaticMigrationWrites(
-            selectedCandidates,
-            config,
-            entryPaths,
-            services,
-            project
-          )
-        : createLlmMigrationWrites(selectedCandidates, targets, entryPaths);
+    const facts =
+      strategy === 'static' ? await readProjectFacts(entryPaths, config, services) : undefined;
+    const project = facts && (await foreign?.read(targetsAfter(foreign, config), facts));
+    const writes: PlannedFile[] = facts
+      ? await createStaticMigrationWrites(
+          selectedCandidates,
+          config,
+          entryPaths,
+          facts,
+          services,
+          project
+        )
+      : createLlmMigrationWrites(selectedCandidates, targets, entryPaths);
     if (foreign && strategy === 'llm') printRulesOnly(foreign);
     if (foreign && project) [foreign, project].forEach(printForeignNotes);
 
@@ -211,6 +216,9 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
 
     spinner.succeed('Migration complete');
     printWriteSummary(result, false);
+    if (facts && facts.problem === undefined) {
+      printWarnings(await lostLines(rulesOf(writes), entryPaths, config, services));
+    }
 
     if (strategy === 'llm') {
       const prompt = writes.find((write) => write.path === '.promptscript/migration-prompt.md');
@@ -428,6 +436,7 @@ async function createStaticMigrationWrites(
   candidates: MigrationCandidate[],
   config: PromptScriptConfig,
   entryPaths: string[],
+  facts: ProjectFacts,
   services: CliServices,
   foreign?: ForeignProject
 ): Promise<PlannedFile[]> {
@@ -435,9 +444,9 @@ async function createStaticMigrationWrites(
   if (entryPaths.some((entryPath) => entryPath.startsWith(`${MIGRATED_DIR}/`))) {
     throw new Error('Project entries cannot be inside the reserved migration output directory');
   }
-  const { blocks, copies } = await foreignParts(foreign, targets, config, entryPaths, services);
+  const { blocks, copies } = await foreignParts(foreign, targets, config, facts, services);
   const rules =
-    candidates.length > 0 ? await importedRules(candidates, config, targets, services) : [];
+    candidates.length > 0 ? await importedRules(candidates, config, targets, facts, services) : [];
   if (rules.length === 0 && blocks.length === 0) return copies;
 
   // The validator reads the syntax version of the entry, and the new blocks can need a newer one
@@ -466,7 +475,7 @@ async function foreignParts(
   foreign: ForeignProject | undefined,
   targets: ParsedTarget[],
   config: PromptScriptConfig,
-  entryPaths: string[],
+  facts: ProjectFacts,
   services: CliServices
 ): Promise<{ blocks: PlannedWrite[]; copies: PlannedFile[] }> {
   if (!foreign) return { blocks: [], copies: [] };
@@ -475,7 +484,7 @@ async function foreignParts(
   const { files } = withoutUnlimitedAgents(allowed, targets, warnings);
   const written = { ...foreign, files };
   warnings.push(...versionNotes(written, targets), ...unwrittenNotes(written, targets));
-  const blocks = await withoutOwnEntries(foreign.blocks, entryPaths, config, services, warnings);
+  const blocks = withoutOwnEntries(foreign.blocks, facts, warnings);
   for (const block of blocks) {
     warnings.push(...(await goneEntries(foreign.toolName, block, services)));
   }
@@ -516,22 +525,51 @@ function missingTargets(foreign: ForeignProject, targets: ParsedTarget[]): strin
   ];
 }
 
+/** The rules among the planned files. */
+function rulesOf(writes: readonly PlannedFile[]): PlannedWrite[] {
+  const isRules = ({ path }: PlannedFile): boolean =>
+    path.startsWith(`${MIGRATED_DIR}/`) && path !== blockPath('mcpServers');
+  return writes.filter(isRules).map(({ path, content }) => ({ path, content: content.toString() }));
+}
+
+/** Say where the text went, or that nobody knows whether the project keeps it. */
+function movedNotes(blockFor: Record<string, string>, { problem }: ProjectFacts): string[] {
+  if (problem !== undefined) {
+    return [
+      `The project does not resolve, so it is not known whether it keeps all imported rules: ` +
+        `${problem}. Run prs validate, then run prs migrate again.`,
+    ];
+  }
+  return Object.entries(blockFor).map(
+    ([from, to]) =>
+      `The project has @${from} in a shape which takes no other text, so the text for it is in ` +
+      `@${to} of ${MIGRATED_DIR}.`
+  );
+}
+
 /** The rules as `.prs` files, with their entry `project.prs`. */
 async function importedRules(
   candidates: MigrationCandidate[],
   config: PromptScriptConfig,
   targets: ParsedTarget[],
+  facts: ProjectFacts,
   services: CliServices
 ): Promise<PlannedWrite[]> {
-  const result = await importMultipleFiles(
-    candidates.map((candidate) => resolve(services.cwd, candidate.path)),
-    {
-      projectName: config.id,
-      syntaxVersion: config.syntax || getLatestSyntaxVersion(),
-    }
-  );
+  const paths = candidates.map((candidate) => resolve(services.cwd, candidate.path));
+  const options = {
+    projectName: config.id,
+    syntaxVersion: config.syntax || getLatestSyntaxVersion(),
+    takenGuards: facts.names('guards'),
+  };
+  const planned = await importMultipleFiles(paths, options);
+  const blockFor = blocksForText([...planned.files.values()], facts);
+  const result =
+    Object.keys(blockFor).length > 0
+      ? await importMultipleFiles(paths, { ...options, blockFor })
+      : planned;
   assertCompleteImport(result, candidates.length);
   printWarnings([
+    ...movedNotes(blockFor, facts),
     ...result.warnings,
     ...scopedRuleWarning(result.scopedRules, services.cwd, targets),
   ]);

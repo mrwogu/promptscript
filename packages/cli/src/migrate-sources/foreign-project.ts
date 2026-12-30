@@ -3,14 +3,16 @@ import { ConsoleOutput } from '../output/console.js';
 import type { CliServices } from '../services.js';
 import { parseTargetEntries } from '../utils/target-config.js';
 import type { PlannedFile } from '../utils/write-plan.js';
-import { MIGRATED_DIR, type ForeignBlock } from './foreign-blocks.js';
+import type { ForeignBlock } from './foreign-blocks.js';
 import {
+  canCommandHaveSecret,
   canHaveSecret,
   entryValue,
   newVariable,
   variablesIn,
   withVariable,
 } from './mcp-secrets.js';
+import type { ProjectFacts } from './project-facts.js';
 
 /** Output of the tool is not imported. Without being sure, the text stays and there is a warning. */
 export type Origin = 'user' | 'tool' | 'unsure';
@@ -33,7 +35,7 @@ export interface ForeignSource {
    * Reads the rest for the targets which the project has after the migration. This list is the
    * only one to ask whether something is on for a tool.
    */
-  read(targets: readonly string[], entryPaths?: readonly string[]): Promise<ForeignProject>;
+  read(targets: readonly string[], facts?: ProjectFacts): Promise<ForeignProject>;
 }
 
 /** What the other project holds beside its rule files, for the targets of the migrated one. */
@@ -184,8 +186,7 @@ function serverProblem(
     return canHaveSecret(url) ? `its url in ${file} ${LITERAL_ADVICE}` : undefined;
   }
   if (line.length === 0) return 'it has no command and no url';
-  // Together, because the name of a value can be the argument before it
-  return canHaveSecret(line.join(' ')) ? `its command in ${file} ${LITERAL_ADVICE}` : undefined;
+  return canCommandHaveSecret(line) ? `its command in ${file} ${LITERAL_ADVICE}` : undefined;
 }
 
 /** One server of `mcpServers` in the shape which most tools share. */
@@ -257,33 +258,9 @@ export function mcpServersBlock(servers: Record<string, McpServer>): ForeignBloc
   return [{ name: 'mcpServers', label: 'MCP server', entries: Object.fromEntries(entries) }];
 }
 
-/** All `.prs` files of the project. Other folders with a dot are tools and caches. */
-async function programFiles(dir: string, services: CliServices): Promise<string[]> {
-  const found: string[] = [];
-  for (const entry of await services.fs.readdir(dir, { withFileTypes: true })) {
-    const path = dir === '.' ? entry.name : `${dir}/${entry.name}`;
-    const isSkipped =
-      entry.name === 'node_modules' ||
-      path === MIGRATED_DIR ||
-      (dir === '.' && entry.name.startsWith('.') && entry.name !== '.promptscript');
-    if (entry.isDirectory() && !isSkipped) found.push(...(await programFiles(path, services)));
-    if (entry.isFile() && entry.name.endsWith('.prs')) found.push(path);
-  }
-  return found;
-}
-
-/** Variables which the servers, the entries and the other `.prs` files of the project read. */
-export async function usedVariables(
-  servers: Table,
-  entryPaths: readonly string[],
-  services: CliServices
-): Promise<Set<string>> {
-  const entries = entryPaths.filter((path) => services.fs.existsSync(path));
-  const names = new Set(variablesIn(JSON.stringify(servers)));
-  for (const file of new Set([...entries, ...(await programFiles('.', services))])) {
-    for (const name of variablesIn(await services.fs.readFile(file, 'utf-8'))) names.add(name);
-  }
-  return names;
+/** Variables which the servers and the files of the project read. */
+export function usedVariables(servers: Table, { variables }: ProjectFacts): Set<string> {
+  return new Set([...variablesIn(JSON.stringify(servers)), ...variables]);
 }
 
 export function targetNames(source: { targets: TargetEntry[] }): string[] {
