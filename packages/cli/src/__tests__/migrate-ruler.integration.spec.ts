@@ -560,27 +560,30 @@ describe('migrate a Ruler project', () => {
         .mcpServers;
     }
 
-    it('never joins the credentials of an existing server with a new address', async () => {
-      await initialized('@use ./own-servers\n');
-      await put(
-        '.promptscript/own-servers.prs',
-        '@mcpServers {\n  docs: {\n    transport: "http"\n    url: "https://old.example/mcp"\n' +
-          '    headers: { "Authorization": "Bearer ${OLD_TOKEN}" }\n  }\n}\n'
-      );
-      await put(
-        '.ruler/ruler.toml',
-        '[mcp_servers.docs]\nurl = "https://new.example/mcp"\n[mcp_servers.more]\ncommand = "more"\n'
-      );
+    it.each(['own-servers', 'migrated-servers', 'migrated/own'])(
+      'never joins the credentials of a server in %s.prs with a new address',
+      async (name) => {
+        await initialized(`@use ./${name}\n`);
+        await put(
+          `.promptscript/${name}.prs`,
+          '@mcpServers {\n  docs: {\n    transport: "http"\n    url: "https://old.example/mcp"\n' +
+            '    headers: { "Authorization": "Bearer ${OLD_TOKEN}" }\n  }\n}\n'
+        );
+        await put(
+          '.ruler/ruler.toml',
+          '[mcp_servers.docs]\nurl = "https://new.example/mcp"\n[mcp_servers.more]\ncommand = "more"\n'
+        );
 
-      await migrateCommand({ static: true });
-      await migrateCommand({ static: true });
+        await migrateCommand({ static: true });
+        await migrateCommand({ static: true });
 
-      expectWarning('left out', 'MCP server docs', 'existing one stays');
-      expect(await read('.promptscript/migrated/mcp-servers.prs')).not.toContain('new.example');
-      const written = await servers();
-      expect(written['docs']).toMatchObject({ url: 'https://old.example/mcp' });
-      expect(written['more']).toMatchObject({ command: 'more' });
-    });
+        expectWarning('left out', 'MCP server docs', 'existing one stays');
+        expect(await read('.promptscript/migrated/mcp-servers.prs')).not.toContain('new.example');
+        const written = await servers();
+        expect(written['docs']).toMatchObject({ url: 'https://old.example/mcp' });
+        expect(written['more']).toMatchObject({ command: 'more' });
+      }
+    );
 
     it('takes no servers when the entry does not resolve', async () => {
       await initialized('@use ./missing\n');

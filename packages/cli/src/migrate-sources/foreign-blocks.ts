@@ -54,7 +54,7 @@ function isAt(path: string, prefix: string): boolean {
   return path === prefix || path.startsWith(`${prefix}.`) || path.startsWith(`${prefix}[`);
 }
 
-/** Whether a file of the project itself, and not only an earlier migration, has the entry. */
+/** Whether a file of the project itself, and not only the output of a migration, has the entry. */
 function isOwnEntry(trace: ProvenanceTrace | undefined, path: string, migrated: string): boolean {
   const traced = (trace?.entries ?? []).filter((entry) => isAt(entry.path, path));
   const files = traced.flatMap(({ source, history }) => [
@@ -64,17 +64,17 @@ function isOwnEntry(trace: ProvenanceTrace | undefined, path: string, migrated: 
       .filter(({ operation }) => ['declaration', 'extend', 'override'].includes(operation))
       .map((step) => step.source.file),
   ]);
-  return files.length === 0 || files.some((file) => !file.startsWith(migrated));
+  return files.length === 0 || files.some((file) => file !== migrated);
 }
 
 /** The names which the entries define for themselves. Throws when an entry does not resolve. */
 async function ownNames(
-  blockName: string,
+  blockName: ForeignBlock['name'],
   entryPaths: readonly string[],
   config: PromptScriptConfig,
   services: CliServices
 ): Promise<Set<string>> {
-  const migrated = resolve(services.cwd, MIGRATED_DIR);
+  const migrated = resolve(services.cwd, blockPath(blockName));
   const names = new Set<string>();
   const existing = entryPaths.map((path) => resolve(services.cwd, path)).filter(existsSync);
   if (existing.length === 0) return names;
