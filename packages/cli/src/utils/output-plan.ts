@@ -3,6 +3,8 @@ import {
   createOutputPlan,
   describeOverlongOutputs,
   isPromptTarget,
+  truncateToUtf8Bytes,
+  utf8ByteLength,
   withoutRepeated,
   type Logger,
   type OutputPlan,
@@ -172,9 +174,9 @@ function outputFromPlanFile(file: OutputPlanFile, provenance?: FormatterOutput):
       ? { managedOutputFiles: file.managedOutputFiles }
       : {}),
     ...(file.retiredOutputFiles && { retiredOutputFiles: file.retiredOutputFiles }),
-    ...(file.truncatedFromBytes !== undefined
-      ? { truncatedFromBytes: file.truncatedFromBytes }
-      : {}),
+    maxBytes: file.maxBytes,
+    truncateToMaxBytes: file.truncateToMaxBytes,
+    truncatedFromBytes: file.truncatedFromBytes,
   };
 }
 
@@ -208,9 +210,9 @@ function mergeOutputWithPlan(
         ? { managedOutputFiles: file.managedOutputFiles }
         : {}),
     ...(file.retiredOutputFiles && { retiredOutputFiles: file.retiredOutputFiles }),
-    ...(file.truncatedFromBytes !== undefined
-      ? { truncatedFromBytes: file.truncatedFromBytes }
-      : {}),
+    maxBytes: file.maxBytes,
+    truncateToMaxBytes: file.truncateToMaxBytes,
+    truncatedFromBytes: file.truncatedFromBytes,
   };
 }
 
@@ -263,6 +265,29 @@ function createFinalCandidates(
   });
 }
 
+function truncateOverlongPlan(plan: OutputPlan): OutputPlan {
+  let changed = false;
+  const files = plan.files.map((file) => {
+    if (!file.truncateToMaxBytes || file.maxBytes === undefined) return file;
+    const fullBytes = utf8ByteLength(file.content);
+    if (fullBytes <= file.maxBytes) return file;
+    changed = true;
+    return {
+      ...file,
+      content: truncateToUtf8Bytes(file.content, file.maxBytes),
+      truncatedFromBytes: fullBytes,
+    };
+  });
+  if (!changed) return plan;
+  return {
+    ...plan,
+    files,
+    outputs: new Map(files.map((file) => [file.path, file])),
+    resources: files.filter((file) => file.role === 'resource'),
+    injected: files.filter((file) => file.role === 'injected'),
+  };
+}
+
 /**
  * Apply CLI output transformations and rebuild the only plan consumed by
  * writes, dry-runs, and diffs.
@@ -289,8 +314,14 @@ export async function finalizeOutputPlan(
       : await postFormatWithPrettier(result.outputs, options.projectRoot, options.logger);
 
   const flattenedOutputs = flattenOutputMap(result.outputs);
-  const outputPlan = createOutputPlan(
-    createFinalCandidates(flattenedOutputs, result.outputPlan, options.additionalOutputPaths ?? [])
+  const outputPlan = truncateOverlongPlan(
+    createOutputPlan(
+      createFinalCandidates(
+        flattenedOutputs,
+        result.outputPlan,
+        options.additionalOutputPaths ?? []
+      )
+    )
   );
   const priorCollisions = result.outputPlan?.collisions ?? [];
   const priorReadLimits = (result.outputPlan?.readLimits ?? []).filter((limit) =>

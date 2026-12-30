@@ -500,28 +500,6 @@ function isValidAgentName(name: string): boolean {
 
 /** Maximum AGENTS.md file size in bytes (32 KiB per Codex spec). */
 const MAX_AGENTS_MD_SIZE = 32 * 1024;
-const UTF8_ENCODER = new TextEncoder();
-
-function utf8ByteLength(text: string): number {
-  return UTF8_ENCODER.encode(text).length;
-}
-
-/**
- * Truncate a string to at most `maxBytes` UTF-8 bytes without splitting a
- * multi-byte character or UTF-16 surrogate pair.
- */
-function truncateToUtf8Bytes(text: string, maxBytes: number): string {
-  let bytes = 0;
-  let i = 0;
-  while (i < text.length) {
-    const cp = text.codePointAt(i)!;
-    const charBytes = cp <= 0x7f ? 1 : cp <= 0x7ff ? 2 : cp <= 0xffff ? 3 : 4;
-    if (bytes + charBytes > maxBytes) break;
-    bytes += charBytes;
-    i += cp > 0xffff ? 2 : 1;
-  }
-  return text.slice(0, i);
-}
 
 /**
  * Native Codex formatter.
@@ -655,15 +633,8 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
     const result = super.format(ast, options);
 
     result.maxBytes = MAX_AGENTS_MD_SIZE;
-    // Validate AGENTS.md against 32 KiB UTF-8 byte limit
-    const fullBytes = utf8ByteLength(result.content);
-    if (fullBytes > MAX_AGENTS_MD_SIZE) {
-      // Truncate to prevent oversized output and record the uncut size for PS4002
-      result.content = truncateToUtf8Bytes(result.content, MAX_AGENTS_MD_SIZE);
-      result.truncatedFromBytes = fullBytes;
-      // The other targets of this path need the whole text
-      result.rank = 4;
-    }
+    // Defer the 32 KiB UTF-8 byte cut until after path tokens, markers, headers, and Prettier
+    result.truncateToMaxBytes = true;
 
     // Collect additional files (config + agents)
     const extraFiles: FormatterOutput[] = [];

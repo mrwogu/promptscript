@@ -7,6 +7,8 @@ import {
   normalizeOutputCollisionKey,
   normalizeOutputPath,
   OutputPlanPathError,
+  truncateToUtf8Bytes,
+  utf8ByteLength,
   type OutputPlanCandidate,
   type SharedFileRank,
 } from '../output-plan.js';
@@ -523,6 +525,38 @@ describe('main files with one path', () => {
           'Make the instructions shorter. Another `output` path does not change the limit.',
       },
     ]);
+  });
+
+  it('truncates by UTF-8 bytes without splitting multi-byte code points or surrogates', () => {
+    expect(truncateToUtf8Bytes('abcdef', 4)).toBe('abcd');
+    expect(truncateToUtf8Bytes('ż'.repeat(5), 5)).toBe('żż');
+    expect(utf8ByteLength(truncateToUtf8Bytes('ż'.repeat(5), 5))).toBe(4);
+    const emojiCut = truncateToUtf8Bytes('🚀'.repeat(5), 10);
+    expect(emojiCut).toBe('🚀🚀');
+    expect(utf8ByteLength(emojiCut)).toBe(8);
+    expect(new TextDecoder().decode(new TextEncoder().encode(emojiCut))).toBe(emojiCut);
+  });
+
+  it('demotes a truncateToMaxBytes candidate only when it exceeds maxBytes', () => {
+    const overlong = named('codex', 2, 'a'.repeat(20));
+    overlong.output.maxBytes = 10;
+    overlong.output.truncateToMaxBytes = true;
+    const part = named('hermes', 3, 'short');
+    expect(createOutputPlan([overlong, part]).owners.get('AGENTS.md')).toBe('hermes');
+
+    const fitting = named('codex', 2, 'a'.repeat(10));
+    fitting.output.maxBytes = 10;
+    fitting.output.truncateToMaxBytes = true;
+    expect(createOutputPlan([fitting, part]).owners.get('AGENTS.md')).toBe('codex');
+
+    const kodeLong = named('kode', 2, 'a'.repeat(20));
+    expect(createOutputPlan([overlong, kodeLong]).owners.get('AGENTS.md')).toBe('kode');
+    expect(createOutputPlan([kodeLong, overlong]).owners.get('AGENTS.md')).toBe('kode');
+
+    const kodeFit = named('kode', 2, 'a'.repeat(10));
+    const mergedShort = createOutputPlan([fitting, kodeFit]).outputs.get('AGENTS.md');
+    expect(mergedShort?.owner).toBe('codex');
+    expect(mergedShort?.truncateToMaxBytes).toBeUndefined();
   });
 
   it('keeps the cleanup folders of the file which is not written', () => {
