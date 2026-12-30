@@ -100,6 +100,12 @@ import {
 } from '../utils/output-ownership.js';
 import { finalizeOutputPlan, withoutInjectedHeader } from '../utils/output-plan.js';
 import {
+  describeLinkedSkills,
+  findChangedLinkedSkills,
+  findLinkedSkills,
+  isInLinkedSkill,
+} from '../utils/linked-skills.js';
+import {
   collectSkillBaseDirs,
   filterOutputsByResources,
   parseResourceSelection,
@@ -291,6 +297,8 @@ interface WriteResult {
   modeOnly: string[];
   created: string[];
   skipped: string[];
+  /** Files of skill folders which are links to the same skill in another folder */
+  linked: string[];
   unchanged: string[];
   /** Unchanged files which this run was writing when another run got there first */
   accepted: Map<string, string>;
@@ -1029,6 +1037,7 @@ function createWriteResult(): WriteResult {
     modeOnly: [],
     created: [],
     skipped: [],
+    linked: [],
     unchanged: [],
     accepted: new Map(),
     conflicts: [],
@@ -1058,7 +1067,14 @@ async function writeOutputs(
   const targetErrors: string[] = [];
   // `outputs` is produced from the finalized plan, so it already carries every
   // planned path and its write settings.
-  const plannedOutputs = [...outputs.values()];
+  // A linked skill folder is left out before the checks, so nothing below can write there.
+  const linkedSkills = findLinkedSkills(outputs.keys(), options.output ?? process.cwd());
+  const plannedOutputs = [...outputs.values()].filter((output) => {
+    if (!isInLinkedSkill(output.path, linkedSkills)) return true;
+    result.linked.push(resolve(options.output ?? process.cwd(), output.path));
+    return false;
+  });
+  for (const line of describeLinkedSkills(linkedSkills)) ConsoleOutput.info(line);
   const skillResources = collectSkillResourcePaths(outputs.keys());
   const sameContent = (output: FormatterOutput, existing: string, desired: string): boolean =>
     isSameOutput(output, existing, desired, {
@@ -1919,7 +1935,7 @@ async function compileCommandWithResult(
         // Only what this run wrote or left unchanged can be listed. A resource compile
         // plans more than it writes, and the rest can hold files of the user.
         outputs,
-        skipped: new Set([...writeResult.skipped, ...writeResult.merged]),
+        skipped: new Set([...writeResult.skipped, ...writeResult.linked, ...writeResult.merged]),
         written: contentWritten,
         markedBefore: new Set(writeResult.markedBefore),
         ownLineEndings: new Set(writeResult.ownLineEndings),
@@ -1969,6 +1985,17 @@ async function compileCommandWithResult(
       ownership,
       writeResult
     );
+    const changedLinks = findChangedLinkedSkills(
+      effectiveOutputs.values(),
+      writeResult.linked,
+      effectiveOptions.output
+    );
+    if (changedLinks.length > 0) {
+      ConsoleOutput.warning(
+        `These linked skills have another text than the project: ${changedLinks.join(', ')}. ` +
+          'Replace the link with a folder to let compile write it.'
+      );
+    }
     const isSettingsSelected =
       resourceKinds.size === 0 ||
       resourceKinds.has(classifyOutputResource('claude', CLAUDE_SETTINGS_PATH));

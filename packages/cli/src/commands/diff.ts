@@ -39,6 +39,7 @@ import {
   prepareLegacyFactoryMigration,
 } from '../utils/legacy-factory-hooks.js';
 import { finalizeOutputPlan } from '../utils/output-plan.js';
+import { describeLinkedSkills, findLinkedSkills, isInLinkedSkill } from '../utils/linked-skills.js';
 import {
   collectSkillBaseDirs,
   filterOutputsByResources,
@@ -501,6 +502,12 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         .filter((path) => !changed.has(path));
     };
 
+    // Compile leaves a linked skill folder as it is
+    const linkedSkills = findLinkedSkills(plannedPaths, outputRoot);
+    for (const path of plannedPaths) {
+      if (isInLinkedSkill(path, linkedSkills)) outputs.delete(path);
+    }
+
     const check = options.check === true;
     const sharedSettings = getSharedSettings(config, options.build);
     const markerDrift = new Set<string>();
@@ -548,6 +555,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     }
 
     spinner.succeed('Diff computed');
+    for (const line of describeLinkedSkills(linkedSkills)) ConsoleOutput.info(line);
     ConsoleOutput.newline();
     let hasDiff = false;
     const showFull = options.full ?? false;

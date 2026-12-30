@@ -301,6 +301,17 @@ Resource files maintain their relative paths. A skill that references `python3 .
 - System files (`.env`, `.gitignore`, `node_modules/`, etc.) are automatically skipped
 - Path traversal attempts (`../`) are rejected
 
+## Skills Installed by Another Tool
+
+Some installers put a skill into `.agents/skills/<name>` and make `.claude/skills/<name>` a link to it.
+PromptScript reads the skill from `.agents/skills`. It leaves the linked folder as it is, because the
+tool finds the skill there already, and `prs compile` and `prs diff` name the folder. When its files
+are not what PromptScript would write for the target, for example after an `@extend` of the skill,
+`prs compile` warns. Replace the link with a folder if you want PromptScript to write it.
+
+This is for a link to the folder of the same skill, below a `skills` folder of the same output
+directory. Any other link in an output path still stops the compile.
+
 ## Best Practices
 
 ### Commit skills to version control
