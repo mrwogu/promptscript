@@ -1,6 +1,7 @@
 import type { TargetEntry } from '@promptscript/core';
 import { ConsoleOutput } from '../output/console.js';
 import type { CliServices } from '../services.js';
+import { parseTargetEntries } from '../utils/target-config.js';
 import type { PlannedFile } from '../utils/write-plan.js';
 import { MIGRATED_DIR, type ForeignBlock } from './foreign-blocks.js';
 import {
@@ -11,8 +12,8 @@ import {
   withVariable,
 } from './mcp-secrets.js';
 
-/** What a project of another rules tool holds beside its rule files. */
-export interface ForeignProject {
+/** A project of another rules tool, as far as it can be read before the targets are known. */
+export interface ForeignSource {
   /** Name of the tool, as shown to the user */
   toolName: string;
   /** Rule files, in the order in which the tool joins them */
@@ -21,8 +22,22 @@ export interface ForeignProject {
   isGenerated: (content: string) => boolean;
   /** Targets which the config of the tool names, empty when it names none */
   targets: TargetEntry[];
-  /** Targets which the config turns off. Their files on disk are only leftovers. */
+  /** Targets which the config turns off, so nobody but the user can bring them back */
   offTargets: string[];
+  /** What is changed or left out, for the user to read */
+  notes: string[];
+  /**
+   * Reads the rest for the targets which the project has after the migration. This list is the
+   * only one to ask whether something is on for a tool.
+   */
+  read(targets: readonly string[], entryPaths?: readonly string[]): Promise<ForeignProject>;
+}
+
+/** What the other project holds beside its rule files, for the targets of the migrated one. */
+export interface ForeignProject {
+  toolName: string;
+  /** Targets of the other tool, and targets which need a setting to stay without something */
+  targets: TargetEntry[];
   /** Copies of skills and agents, ready to write */
   files: PlannedFile[];
   /** Agents by name, with the targets which would give them more than the tool did */
@@ -245,13 +260,22 @@ async function programFiles(dir: string, services: CliServices): Promise<string[
   return found;
 }
 
-/** Variables which the servers and the `.prs` files of the project read. */
-export async function usedVariables(servers: Table, services: CliServices): Promise<Set<string>> {
+/** Variables which the servers, the entries and the other `.prs` files of the project read. */
+export async function usedVariables(
+  servers: Table,
+  entryPaths: readonly string[],
+  services: CliServices
+): Promise<Set<string>> {
+  const entries = entryPaths.filter((path) => services.fs.existsSync(path));
   const names = new Set(variablesIn(JSON.stringify(servers)));
-  for (const file of await programFiles('.', services)) {
+  for (const file of new Set([...entries, ...(await programFiles('.', services))])) {
     for (const name of variablesIn(await services.fs.readFile(file, 'utf-8'))) names.add(name);
   }
   return names;
+}
+
+export function targetNames(source: { targets: TargetEntry[] }): string[] {
+  return parseTargetEntries(source.targets).map(({ name }) => name);
 }
 
 /** Whether a file exists and is no link, which could lead out of the project. */
@@ -260,15 +284,16 @@ export async function isOwnFile(path: string, services: CliServices): Promise<bo
   return (await services.fs.lstat?.(path))?.isSymbolicLink() !== true;
 }
 
-export function printForeignNotes(project: ForeignProject, strategy: 'static' | 'llm'): void {
-  if (strategy === 'llm') {
-    ConsoleOutput.warn(
-      `The prompt covers the rule files. Run "prs migrate --static" to take the skills, agents, ` +
-        `MCP servers and targets of ${project.toolName} too.`
-    );
-    return;
-  }
-  for (const note of project.notes) ConsoleOutput.warn(note);
+/** The prompt of an AI-assisted migration has only the rules. */
+export function printRulesOnly({ toolName }: ForeignSource): void {
+  ConsoleOutput.warn(
+    `The prompt covers the rule files. Run "prs migrate --static" to take the skills, agents, ` +
+      `MCP servers and targets of ${toolName} too.`
+  );
+}
+
+export function printForeignNotes({ notes }: { notes: string[] }): void {
+  for (const note of notes) ConsoleOutput.warn(note);
 }
 
 export function printForeignSteps(project: ForeignProject): void {

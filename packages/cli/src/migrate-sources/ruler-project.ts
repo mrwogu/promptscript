@@ -18,9 +18,11 @@ import {
   toMcpServer,
   type FileList,
   type ForeignProject,
+  type ForeignSource,
   type McpServer,
   type Table,
 } from './foreign-project.js';
+import { writesKind } from './foreign-targets.js';
 import { targetsWithoutLimits } from './agent-limits.js';
 
 const RULER_DIR = '.ruler';
@@ -92,7 +94,7 @@ function isGenerated(content: string): boolean {
  * Read a Ruler project: rules, skills, subagents, MCP servers and `ruler.toml`.
  * Nothing is written, and what has no place in PromptScript is in the notes.
  */
-export async function readRulerProject(services: CliServices): Promise<ForeignProject | undefined> {
+export async function readRulerProject(services: CliServices): Promise<ForeignSource | undefined> {
   if (!services.fs.existsSync(RULER_DIR)) return undefined;
   const notes: string[] = [];
   const stat = await services.fs.lstat?.(RULER_DIR);
@@ -106,9 +108,6 @@ export async function readRulerProject(services: CliServices): Promise<ForeignPr
   }
   const selected = selectedAgents(config, notes);
   const targets = readTargets(selected, config, notes);
-  const skills = await readSkills({ files, links }, config, services, notes);
-  const agents = await readAgents(files, config, services, notes);
-  const mcpServers = await readMcpServers(files, config, selected, services, notes);
   noteSettings(config, notes);
   await noteNested(targets, services, notes);
 
@@ -118,30 +117,69 @@ export async function readRulerProject(services: CliServices): Promise<ForeignPr
     isGenerated,
     targets,
     offTargets: offTargets(selected, config),
+    notes,
+    read: (names, entryPaths = []) =>
+      readParts({ files, links }, config, targets, names, entryPaths, services),
+  };
+}
+
+/** The skills, subagents and servers for the targets which the project will have. */
+async function readParts(
+  { files, links }: FileList,
+  config: Table,
+  ownTargets: TargetEntry[],
+  names: readonly string[],
+  entryPaths: readonly string[],
+  services: CliServices
+): Promise<ForeignProject> {
+  const notes: string[] = [];
+  const used = AGENTS.filter(({ target }) => target !== undefined && names.includes(target));
+  const disabled = used.filter(({ id }) => isDisabled(id, config)).map(({ target }) => target!);
+  if (disabled.length > 0) {
+    notes.push(
+      `ruler.toml turns ${disabled.join(', ')} off, but it is a target here. It gets the rules, and ` +
+        'no skills, subagents or MCP servers of Ruler.'
+    );
+  }
+  const skills = await readSkills({ files, links }, config, services, notes);
+  const agents = await readAgents(files, config, services, notes);
+  const servers = await readMcpServers(files, config, used, entryPaths, services, notes);
+  const settings = disabled.map((name) => ({
+    [name]: { includeSkills: false, includeAgents: false },
+  }));
+  return {
+    toolName: 'Ruler',
+    targets: [...ownTargets, ...settings],
     files: [...skills, ...agents.files],
     agentLimits: agents.limits,
-    blocks: mcpServersBlock(mcpServers),
+    blocks: mcpServersBlock(servers),
     notes,
     nextSteps: await nextStepsOf(services),
   };
 }
 
 /** A link can lead out of the project, so nothing of it is read. */
-function linkedProject(): ForeignProject {
+function linkedProject(): ForeignSource {
   return {
     toolName: 'Ruler',
     ruleFiles: [],
     isGenerated,
     targets: [],
     offTargets: [],
-    files: [],
-    agentLimits: {},
-    blocks: [],
     notes: [
       `${RULER_DIR} is a symbolic link and was not followed. ` +
         'Put the real folder in its place and run the command again.',
     ],
-    nextSteps: [],
+    read: () =>
+      Promise.resolve({
+        toolName: 'Ruler',
+        targets: [],
+        files: [],
+        agentLimits: {},
+        blocks: [],
+        notes: [],
+        nextSteps: [],
+      }),
   };
 }
 
@@ -157,6 +195,10 @@ async function readConfig(files: string[], services: CliServices, notes: string[
 
 function agentTable(config: Table, id: string): Table {
   return tableOf(tableOf(config['agents'])[id]);
+}
+
+function isDisabled(id: string, config: Table): boolean {
+  return agentTable(config, id)['enabled'] === false;
 }
 
 function outputOf(settings: Table): string | undefined {
@@ -189,7 +231,7 @@ function defaultAgents(config: Table): string[] {
 function offTargets(selected: RulerAgent[], config: Table): string[] {
   const hasList = defaultAgents(config).length > 0;
   return AGENTS.filter((entry) =>
-    hasList ? !selected.includes(entry) : agentTable(config, entry.id)['enabled'] === false
+    hasList ? !selected.includes(entry) : isDisabled(entry.id, config)
   ).flatMap(({ target }) => target ?? []);
 }
 
@@ -385,6 +427,20 @@ async function readAgents(
   const sources = files
     .filter((file) => file.startsWith(`${AGENTS_DIR}/`) && file.endsWith('.md'))
     .sort((a, b) => depth(a) - depth(b));
+  const { enabled, include_in_rules: isInRules } = {
+    ...tableOf(config['subagents']),
+    ...tableOf(config['agents']),
+  };
+  if (sources.length > 0 && isInRules === true) {
+    notes.push('The text of the agents is no longer repeated in the rules (include_in_rules).');
+  }
+  if (sources.length > 0 && enabled !== true) {
+    notes.push(
+      `Subagents are not turned on in ruler.toml, so these were not copied: ${sources.join(', ')}. ` +
+        'To take them, set "enabled = true" in [agents] and run the command again.'
+    );
+    return { files: [], limits: {} };
+  }
   const taken = new Map<string, string>();
   const copies: ForeignProject['files'] = [];
   const limits: ForeignProject['agentLimits'] = {};
@@ -400,16 +456,6 @@ async function readAgents(
     copies.push({ path: `.promptscript/agents/${name}.md`, content: agentFile(file, text, notes) });
     const without = limitedIn(parseFrontmatter(text)!.fields);
     if (without.length > 0) limits[name] = without;
-  }
-  const settings = { ...tableOf(config['subagents']), ...tableOf(config['agents']) };
-  if (copies.length > 0 && settings['enabled'] !== true) {
-    notes.push(
-      'Subagents are not turned on in ruler.toml, but PromptScript writes them. ' +
-        'Remove the files in .promptscript/agents which you do not want.'
-    );
-  }
-  if (copies.length > 0 && settings['include_in_rules'] === true) {
-    notes.push('The text of the agents is no longer repeated in the rules (include_in_rules).');
   }
   return { files: copies, limits };
 }
@@ -463,7 +509,8 @@ function agentFile(file: string, text: string, notes: string[]): string {
 async function readMcpServers(
   files: string[],
   config: Table,
-  selected: RulerAgent[],
+  used: RulerAgent[],
+  entryPaths: readonly string[],
   services: CliServices,
   notes: string[]
 ): Promise<Record<string, McpServer>> {
@@ -471,8 +518,8 @@ async function readMcpServers(
   const legacy = files.includes(LEGACY_MCP_FILE) ? await readMcpJson(services, notes) : {};
   const sources = { ...legacy, ...own };
   if (Object.keys(sources).length === 0) return {};
-  const context = { variables: await usedVariables(sources, services), notes };
-  const off = serversTurnedOff(Object.keys(sources), config, selected, notes);
+  const context = { variables: await usedVariables(sources, entryPaths, services), notes };
+  const off = serversTurnedOff(Object.keys(sources), config, used, notes);
   const servers: Record<string, McpServer> = {};
   for (const [name, raw] of Object.entries(sources)) {
     const isOff = isTable(raw) && off.has(name);
@@ -490,17 +537,18 @@ async function readMcpServers(
 function serversTurnedOff(
   names: string[],
   config: Table,
-  selected: RulerAgent[],
+  used: RulerAgent[],
   notes: string[]
 ): Set<string> {
-  if (tableOf(config['mcp'])['enabled'] === false) return new Set(names);
-  // Without a selection the targets come later, so each agent with a setting counts
-  const agents = (selected.length > 0 ? selected : AGENTS).map(({ id }) => id);
+  if (tableOf(config['mcp'])['enabled'] === false) {
+    notes.push('ruler.toml turns MCP off, so every server has "enabled: false".');
+    return new Set(names);
+  }
   const off = new Set<string>();
-  for (const id of agents) {
+  for (const { id } of used.filter(({ target }) => writesKind('mcp', target!))) {
     const settings = agentTable(config, id);
     const own = tableOf(settings['mcp_servers']);
-    const isOff = tableOf(settings['mcp'])['enabled'] === false;
+    const isOff = isDisabled(id, config) || tableOf(settings['mcp'])['enabled'] === false;
     const without = names.filter((name) => isOff || tableOf(own[name])['enabled'] === false);
     if (without.length === 0) continue;
     without.forEach((name) => off.add(name));

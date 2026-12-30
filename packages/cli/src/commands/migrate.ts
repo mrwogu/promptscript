@@ -31,7 +31,10 @@ import {
 import {
   printForeignNotes,
   printForeignSteps,
+  printRulesOnly,
+  targetNames,
   type ForeignProject,
+  type ForeignSource,
 } from '../migrate-sources/foreign-project.js';
 import {
   blockPath,
@@ -41,7 +44,12 @@ import {
   withBlocks,
   withoutOwnEntries,
 } from '../migrate-sources/foreign-blocks.js';
-import { versionNotes, withoutUnlimitedAgents } from '../migrate-sources/foreign-targets.js';
+import {
+  unwrittenNotes,
+  versionNotes,
+  withoutOffKinds,
+  withoutUnlimitedAgents,
+} from '../migrate-sources/foreign-targets.js';
 import { getSkillWrites, initCommand, selectMigrationStrategy } from './init.js';
 import { CONFIG_FILES } from '../config/loader.js';
 import { parseConfigYaml } from '../config/env-yaml.js';
@@ -74,18 +82,22 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
     const candidates = selectRequestedCandidates(detection.migrationCandidates, options.files);
     // Named files are all that the user wants
     const foreign = options.files?.length ? undefined : detection.foreign;
-    if (candidates.length === 0 && !hasExtras(foreign)) {
-      if (foreign) printForeignNotes(foreign, 'static');
-      ConsoleOutput.info('No migration candidates found. No files changed.');
-      return;
-    }
-
-    if (candidates.length === 0 && foreign && options.llm) {
-      printForeignNotes(foreign, 'llm');
-      return;
-    }
-
     const configPath = findProjectConfig(services);
+    if (candidates.length === 0) {
+      const config =
+        foreign && configPath ? await readProjectConfig(configPath, services) : undefined;
+      const project = await foreign?.read(options.targets ?? targetsAfter(foreign, config));
+      if (!foreign || !project || !hasExtras(project)) {
+        if (foreign && project) [foreign, project].forEach(printForeignNotes);
+        ConsoleOutput.info('No migration candidates found. No files changed.');
+        return;
+      }
+      if (options.llm) {
+        printRulesOnly(foreign);
+        return;
+      }
+    }
+
     if (!configPath) {
       await initCommand(
         {
@@ -136,6 +148,10 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
       selectedCandidates = candidates.filter((candidate) => selectedPaths.includes(candidate.path));
     }
 
+    const project =
+      strategy === 'static'
+        ? await foreign?.read(targetsAfter(foreign, config), entryPaths)
+        : undefined;
     const writes: PlannedFile[] =
       strategy === 'static'
         ? await createStaticMigrationWrites(
@@ -143,10 +159,11 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
             config,
             entryPaths,
             services,
-            foreign
+            project
           )
         : createLlmMigrationWrites(selectedCandidates, targets, entryPaths);
-    if (foreign) printForeignNotes(foreign, strategy);
+    if (foreign && strategy === 'llm') printRulesOnly(foreign);
+    if (foreign && project) [foreign, project].forEach(printForeignNotes);
 
     if (!isGitRepo(services)) {
       ConsoleOutput.warn('Not a git repository. Changes are not version-controlled.');
@@ -212,7 +229,7 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
     ConsoleOutput.newline();
     ConsoleOutput.muted('Run: prs validate --strict');
     ConsoleOutput.muted('Run: prs compile --dry-run');
-    if (foreign && strategy === 'static') printForeignSteps(foreign);
+    if (project) printForeignSteps(project);
   } catch (error) {
     if (error instanceof Error && error.name === 'ExitPromptError') {
       ConsoleOutput.info('Migration cancelled. No files changed.');
@@ -454,8 +471,10 @@ async function foreignParts(
 ): Promise<{ blocks: PlannedWrite[]; copies: PlannedFile[] }> {
   if (!foreign) return { blocks: [], copies: [] };
   const warnings = missingTargets(foreign, targets);
-  const { files } = withoutUnlimitedAgents(foreign, targets, warnings);
-  warnings.push(...versionNotes({ ...foreign, files }, targets));
+  const allowed = withoutOffKinds(foreign, targets, warnings);
+  const { files } = withoutUnlimitedAgents(allowed, targets, warnings);
+  const written = { ...foreign, files };
+  warnings.push(...versionNotes(written, targets), ...unwrittenNotes(written, targets));
   const blocks = await withoutOwnEntries(foreign.blocks, entryPaths, config, services, warnings);
   for (const block of blocks) {
     warnings.push(...(await goneEntries(foreign.toolName, block, services)));
@@ -477,17 +496,19 @@ function withMeta(body: string, config: PromptScriptConfig, needed: string): str
 }
 
 /** Whether a project of another tool holds anything that is not a rule file. */
-function hasExtras(foreign: ForeignProject | undefined): boolean {
-  if (!foreign) return false;
+function hasExtras(foreign: ForeignProject): boolean {
   return foreign.files.length > 0 || foreign.blocks.length > 0;
+}
+
+/** The targets which the project has after the migration. A config stays as it is. */
+function targetsAfter(foreign: ForeignSource, config: PromptScriptConfig | undefined): string[] {
+  return targetNames(config ? { targets: getConfiguredTargetEntries(config) } : foreign);
 }
 
 /** The config stays as it is, so the user adds the other targets. */
 function missingTargets(foreign: ForeignProject, targets: ParsedTarget[]): string[] {
   const configured = new Set(targets.map(({ name }) => name));
-  const missing = parseTargetEntries(foreign.targets)
-    .map(({ name }) => name)
-    .filter((name) => !configured.has(name));
+  const missing = targetNames(foreign).filter((name) => !configured.has(name));
   if (missing.length === 0) return [];
   return [
     `${foreign.toolName} also wrote files for ${missing.join(', ')}. ` +

@@ -19,6 +19,7 @@ import { compileCommand } from '../commands/compile.js';
 import { initCommand } from '../commands/init.js';
 import { migrateCommand } from '../commands/migrate.js';
 import { validateCommand } from '../commands/validate.js';
+import * as userConfig from '../config/user-config.js';
 import { ConsoleOutput } from '../output/console.js';
 
 vi.mock('ora', () => ({
@@ -33,6 +34,8 @@ vi.mock('ora', () => ({
 
 // The real one would replace what the user has copied
 vi.mock('../utils/clipboard.js', () => ({ copyToClipboard: vi.fn().mockReturnValue(true) }));
+
+vi.mock('../config/user-config.js', { spy: true });
 
 const SKILL = '---\nname: review\ndescription: Review a change\n---\n\nRead the diff first.\n';
 const AGENT =
@@ -318,6 +321,7 @@ describe('migrate a Ruler project', () => {
       [
         'default_agents = ["firebase", "claude", "cline"]',
         '[agents]',
+        'enabled = true',
         'include_in_rules = true',
         'cleanup_orphaned = true',
         '[agents.claude]',
@@ -360,7 +364,6 @@ describe('migrate a Ruler project', () => {
     expectWarning('.ruler/agents/silent.md', 'no description');
     expectWarning('.ruler/agents/other.md', 'not the file name');
     expectWarning('.ruler/agents/a+b.md', 'no valid file name');
-    expectWarning('Subagents are not turned on');
     expectWarning('include_in_rules');
     expectWarning('.ruler/mcp.json is no valid JSON');
     expectWarning('gitignore', 'agents.cleanup_orphaned');
@@ -647,6 +650,7 @@ describe('migrate a Ruler project', () => {
     it('leaves out an agent which a target would write without its limits', async () => {
       const limited = '---\nname: reader\ndescription: Reads\ntools: []\n---\n\nRead.\n';
       await put('.ruler/agents/reader.md', limited);
+      await put('.ruler/ruler.toml', '[agents]\nenabled = true\n');
       await initialized('', '  - cursor\n  - opencode');
 
       await migrateCommand({ static: true });
@@ -698,6 +702,94 @@ describe('migrate a Ruler project', () => {
     expectWarning('for claude: files', 'off everywhere');
   });
 
+  it.each([
+    ['--targets', false],
+    ['an existing config', true],
+  ])('keeps servers off for a target which only %s has', async (_name, hasConfig) => {
+    if (hasConfig) {
+      await put('promptscript.yaml', 'id: own\nsyntax: "1.7.0"\ntargets:\n  - claude\n');
+    }
+    await put(
+      '.ruler/ruler.toml',
+      'default_agents = ["cursor"]\n[agents.claude.mcp]\nenabled = false\n' +
+        '[mcp_servers.files]\ncommand = "npx"\n'
+    );
+
+    await migrateCommand({ static: true, ...(hasConfig ? {} : { targets: ['claude'] }) });
+    await compileCommand({});
+
+    expectWarning('for claude: files', 'off everywhere');
+    const isWritten = existsSync('.mcp.json');
+    expect(isWritten ? await read('.mcp.json') : '').not.toContain('npx');
+  });
+
+  it('gives a disabled agent only the rules, when the user names it', async () => {
+    await put('.ruler/a.md', '# A\n\nRule of a.\n');
+    await put('.ruler/skills/review/SKILL.md', SKILL);
+    await put('.ruler/agents/tester.md', AGENT);
+    await put(
+      '.ruler/ruler.toml',
+      '[agents]\nenabled = true\n[agents.claude]\nenabled = false\n' +
+        '[mcp_servers.files]\ncommand = "npx"\n'
+    );
+
+    await migrateCommand({ static: true, targets: ['claude'], dryRun: true });
+    expectWarning('turns claude off', 'gets the rules');
+    warnings = [];
+
+    await put('promptscript.yaml', 'id: own\nsyntax: "1.7.0"\ntargets:\n  - claude\n');
+    await migrateCommand({ static: true });
+
+    expectWarning('The skills were left out', '"includeSkills: false" to claude');
+    expectWarning('The agents were left out', '"includeAgents: false" to claude');
+    expect(existsSync('.promptscript/skills')).toBe(false);
+    expect(existsSync('.promptscript/agents')).toBe(false);
+    expect(await read('.promptscript/migrated/mcp-servers.prs')).toContain('enabled: false');
+  });
+
+  it.each(['[agents]\nenabled = false\n', '[subagents]\nenabled = false\n', ''])(
+    'copies no subagents with the setting "%s"',
+    async (setting) => {
+      await put('.ruler/a.md', '# A\n\nRule of a.\n');
+      await put('.ruler/agents/tester.md', AGENT);
+      await put('.ruler/ruler.toml', `default_agents = ["claude"]\n${setting}`);
+
+      await migrateCommand({ static: true });
+
+      expect(existsSync('.promptscript/agents')).toBe(false);
+      expectWarning('Subagents are not turned on', '.ruler/agents/tester.md');
+    }
+  );
+
+  it('does not take a disabled agent back from the defaults of the user', async () => {
+    vi.spyOn(userConfig, 'loadUserAndSystemConfig').mockResolvedValue({
+      version: '1',
+      defaults: { targets: ['claude'] },
+    });
+    await put('.ruler/a.md', '# A\n\nRule of a.\n');
+    await put(
+      '.ruler/ruler.toml',
+      'default_agents = ["claude"]\n[agents.claude]\nenabled = false\n'
+    );
+    const errors = vi.spyOn(ConsoleOutput, 'error').mockImplementation(() => undefined);
+
+    await migrateCommand({ static: true });
+
+    expect(errors.mock.calls.join()).toContain('Pass --targets');
+    expect(existsSync('promptscript.yaml')).toBe(false);
+  });
+
+  it('names a target which gets no servers', async () => {
+    await put(
+      '.ruler/ruler.toml',
+      'default_agents = ["claude", "opencode"]\n[mcp_servers.files]\ncommand = "npx"\n'
+    );
+
+    await migrateCommand({ static: true });
+
+    expectWarning('writes no MCP servers for opencode');
+  });
+
   it('reads no ignore file through a link', async () => {
     const outside = await mkdtemp(join(tmpdir(), 'promptscript-outside-'));
     const ignore = join(outside, 'ignore');
@@ -720,7 +812,7 @@ describe('migrate a Ruler project', () => {
     await put('.ruler/agents/tester.md', AGENT);
     await put(
       '.ruler/ruler.toml',
-      'default_agents = ["cursor"]\n[mcp_servers.files]\ncommand = "npx"\n'
+      'default_agents = ["cursor"]\n[agents]\nenabled = true\n[mcp_servers.files]\ncommand = "npx"\n'
     );
 
     await migrateCommand({ static: true });
@@ -739,7 +831,10 @@ describe('migrate a Ruler project', () => {
     await put('.ruler/agents/some.md', agent('some', 'tools: [Read]'));
     await put('.ruler/agents/passive.md', agent('passive', 'readonly: true'));
     await put('.ruler/agents/free.md', agent('free', 'model: inherit'));
-    await put('.ruler/ruler.toml', 'default_agents = ["claude", "codex", "opencode"]\n');
+    await put(
+      '.ruler/ruler.toml',
+      'default_agents = ["claude", "codex", "opencode"]\n[agents]\nenabled = true\n'
+    );
 
     await migrateCommand({ static: true });
     await compileCommand({});

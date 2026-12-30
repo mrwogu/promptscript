@@ -27,15 +27,15 @@ revert, above all in nested folders. Compare them with `git status`, then use
 
 ## What Is Taken
 
-| Ruler                                           | PromptScript                                                           |
-| ----------------------------------------------- | ---------------------------------------------------------------------- |
-| Rules in `.ruler/**/*.md`                       | `.prs` files in `.promptscript/`                                       |
-| `AGENTS.md` in the project root                 | The same, before the other rules. A file which Ruler wrote is left out |
-| `.ruler/skills/**/SKILL.md` and files beside it | `.promptscript/skills/<name>/`, groups are flattened                   |
-| `.ruler/agents/**/*.md`                         | `.promptscript/agents/<name>.md`                                       |
-| `[mcp_servers]`, `.ruler/mcp.json`              | [`@mcpServers`](../reference/language.md#mcpservers)                   |
-| `default_agents`, `[agents.<name>] enabled`     | `targets` in `promptscript.yaml`                                       |
-| `[agents.<name>] output_path`                   | `output` of the target                                                 |
+| Ruler                                            | PromptScript                                                           |
+| ------------------------------------------------ | ---------------------------------------------------------------------- |
+| Rules in `.ruler/**/*.md`                        | `.prs` files in `.promptscript/`                                       |
+| `AGENTS.md` in the project root                  | The same, before the other rules. A file which Ruler wrote is left out |
+| `.ruler/skills/**/SKILL.md` and files beside it  | `.promptscript/skills/<name>/`, groups are flattened                   |
+| `.ruler/agents/**/*.md`, when they are turned on | `.promptscript/agents/<name>.md`                                       |
+| `[mcp_servers]`, `.ruler/mcp.json`               | [`@mcpServers`](../reference/language.md#mcpservers)                   |
+| `default_agents`, `[agents.<name>] enabled`      | `targets` in `promptscript.yaml`                                       |
+| `[agents.<name>] output_path`                    | `output` of the target                                                 |
 
 Ruler starts each file which it writes with a comment such as `<!-- Source: .ruler/a.md -->`. Only a
 file which starts with it counts as written by Ruler, so your own text can show such a comment as an
@@ -75,12 +75,18 @@ Every change and everything that is left out is printed as a warning. These are 
   `codex`.
 - **Skills which are turned off.** With `[skills] enabled = false` they are not copied, and the
   warning names them.
-- **Disabled agents.** `[agents.<name>] enabled = false` also wins over files of that tool in the
-  project. When no agent is left the command stops, and you name the targets with `--targets`.
-- **Subagents which are not turned on.** They are copied, delete the ones you do not want.
+- **Disabled agents.** An agent with `[agents.<name>] enabled = false`, or one which `default_agents`
+  does not name, never becomes a target because of files in the project or because of the defaults in
+  `~/.promptscript/config.yaml`. When no agent is left the command stops, and you name the targets with
+  `--targets`. When you name a disabled agent there, or your `promptscript.yaml` has it, it gets the
+  rules, but no skills, subagents or MCP servers of Ruler.
+- **Subagents.** Ruler writes them only with `enabled = true` in `[agents]`. Without it they are not
+  copied, and the warning names them.
 - **MCP servers which are turned off** get `enabled: false`. PromptScript has one switch for all
-  targets, so a server which Ruler turns off for one agent is off everywhere. Remove the line when
-  every target may use it.
+  targets, so a server which Ruler turns off for one of your targets is off everywhere. Remove the line
+  when every target may use it.
+- **MCP servers for a target without them.** PromptScript writes no MCP file for some targets, for
+  example OpenCode. A warning names them.
 - **Cursor.** It gets `version: full` when there are skills, subagents or servers, because the other
   versions do not write them.
 - **Files of a skill.** `.git` folders are not copied, and no files which usually hold a secret: `.env`,

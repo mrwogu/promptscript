@@ -40,10 +40,17 @@ import {
 import {
   printForeignNotes,
   printForeignSteps,
+  printRulesOnly,
+  targetNames,
   type ForeignProject,
+  type ForeignSource,
 } from '../migrate-sources/foreign-project.js';
 import { filesOfBlocks, withBlocks } from '../migrate-sources/foreign-blocks.js';
-import { agentLimitNotes, withForeignSettings } from '../migrate-sources/foreign-targets.js';
+import {
+  agentLimitNotes,
+  unwrittenNotes,
+  withForeignSettings,
+} from '../migrate-sources/foreign-targets.js';
 import { FormatterRegistry } from '@promptscript/formatters';
 import { findPrettierConfig } from '../prettier/loader.js';
 import { hooksCommand } from './hooks.js';
@@ -65,6 +72,7 @@ import {
   githubRepoToManifestUrl,
 } from '../utils/manifest-loader.js';
 import { loadUserAndSystemConfig } from '../config/user-config.js';
+import type { UserConfig } from '@promptscript/core';
 import { loadEnvOverrides } from '../config/env-config.js';
 import { CONFIG_FILES } from '../config/loader.js';
 import {
@@ -190,10 +198,8 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
       }
     }
 
-    const isMigration = migrationMode === 'static' || migrationMode === 'llm';
-    if (foreign && isMigration) {
-      printForeignNotes(foreign, migrationMode === 'llm' ? 'llm' : 'static');
-    }
+    if (foreign && migrationMode === 'llm') printRulesOnly(foreign);
+    if (foreign && migrationMode === 'static') printForeignNotes(foreign);
     const taken = migrationMode === 'static' ? foreign : undefined;
     const known = withForeignTargets(options, aiToolsDetection, taken);
 
@@ -204,13 +210,16 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
       known.detection,
       prettierConfigPath,
       manifest,
-      services
+      services,
+      taken?.offTargets
     );
     const config = withoutLogins(resolved);
     config.targets = Array.from(new Set(config.targets));
     validateTargets(config.targets);
     validateProjectMetadata(config);
     validateDirectives(config);
+    const project = await taken?.read(config.targets);
+    if (project) printForeignNotes(project);
 
     const writes: PlannedFile[] = [
       { path: existingConfigPath ?? 'promptscript.yaml', content: generateConfig(config) },
@@ -225,11 +234,11 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
         services
       );
       importedFiles = imported.files;
-      writes[0]!.content = configForImport(config, imported.scopedRules, services.cwd, taken);
-      if (taken) {
-        const project = importedFiles.get('project.prs') ?? '';
-        importedFiles.set('project.prs', withBlocks(project, taken.blocks));
-        writes.push(...taken.files, ...filesOfBlocks(taken.blocks));
+      writes[0]!.content = configForImport(config, imported.scopedRules, services.cwd, project);
+      if (project) {
+        const program = importedFiles.get('project.prs') ?? '';
+        importedFiles.set('project.prs', withBlocks(program, project.blocks));
+        writes.push(...project.files, ...filesOfBlocks(project.blocks));
       }
       for (const [fileName, content] of importedFiles) {
         if (
@@ -401,7 +410,7 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
       ConsoleOutput.muted('1. Review imported .promptscript/ files');
       ConsoleOutput.muted('2. Run: prs validate --strict');
       ConsoleOutput.muted('3. Run: prs compile');
-      if (taken) printForeignSteps(taken);
+      if (project) printForeignSteps(project);
     } else {
       ConsoleOutput.muted('1. Edit .promptscript/project.prs to customize your AI instructions');
       ConsoleOutput.muted('2. Run: prs compile');
@@ -494,10 +503,10 @@ export async function selectMigrationStrategy(services: CliServices): Promise<'s
 function withForeignTargets(
   options: InitOptions,
   detection: AIToolsDetection,
-  foreign: ForeignProject | undefined
+  foreign: ForeignSource | undefined
 ): { options: InitOptions; detection: AIToolsDetection } {
   if (!foreign) return { options, detection };
-  const targets = parseTargetEntries(foreign.targets).map(({ name }) => name);
+  const targets = targetNames(foreign);
   if (targets.length === 0) {
     const detected = detection.detected.filter((name) => !foreign.offTargets.includes(name));
     return { options, detection: { ...detection, detected } };
@@ -673,7 +682,8 @@ async function resolveConfig(
   aiToolsDetection: Awaited<ReturnType<typeof detectAITools>>,
   prettierConfigPath: string | null,
   manifest: RegistryManifest | undefined,
-  services: CliServices
+  services: CliServices,
+  offTargets: readonly string[] = []
 ): Promise<ResolvedConfig> {
   // If --yes flag, use all defaults (including manifest suggestions)
   if (options.yes) {
@@ -738,7 +748,7 @@ async function resolveConfig(
       registry,
       targets:
         (options.targets as AIToolTarget[]) ??
-        (userConfig.defaults?.targets as AIToolTarget[]) ??
+        defaultTargets(userConfig, offTargets) ??
         getSuggestedTargets(aiToolsDetection),
       prettierConfigPath,
     };
@@ -767,8 +777,18 @@ async function resolveConfig(
     aiToolsDetection,
     prettierConfigPath,
     manifest,
-    services
+    services,
+    offTargets
   );
+}
+
+/** The targets of the user, without those which another rules tool turns off in this project. */
+function defaultTargets(
+  { defaults }: UserConfig,
+  offTargets: readonly string[]
+): AIToolTarget[] | undefined {
+  const targets = defaults?.targets?.filter((name) => !offTargets.includes(name));
+  return targets?.length === 0 ? undefined : targets;
 }
 
 /**
@@ -780,7 +800,8 @@ async function runInteractivePrompts(
   aiToolsDetection: Awaited<ReturnType<typeof detectAITools>>,
   prettierConfigPath: string | null,
   manifest: RegistryManifest | undefined,
-  services: CliServices
+  services: CliServices,
+  offTargets: readonly string[] = []
 ): Promise<ResolvedConfig> {
   const { prompts } = services;
   ConsoleOutput.newline();
@@ -934,9 +955,7 @@ async function runInteractivePrompts(
   // 5. Targets
   const userConfig = await loadUserAndSystemConfig();
   const configuredTargets =
-    (options.targets as AIToolTarget[] | undefined) ??
-    (userConfig.defaults?.targets as AIToolTarget[] | undefined) ??
-    [];
+    (options.targets as AIToolTarget[] | undefined) ?? defaultTargets(userConfig, offTargets) ?? [];
   if (configuredTargets.length > 0) {
     validateTargets(configuredTargets);
   }
@@ -1091,6 +1110,7 @@ function configForImport(
   const warnings = [
     ...scopedRuleWarning(rules, cwd, parsed),
     ...(foreign ? agentLimitNotes(foreign, parsed) : []),
+    ...(foreign ? unwrittenNotes(foreign, parsed) : []),
   ];
   for (const warning of warnings) {
     ConsoleOutput.warn(warning);

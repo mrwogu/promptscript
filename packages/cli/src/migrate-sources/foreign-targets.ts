@@ -17,6 +17,12 @@ function kindsOf({ files, blocks }: ForeignProject): Set<string> {
   return new Set([...folders, ...blocks.map(({ name }) => KIND_OF_BLOCK[name])]);
 }
 
+/** Whether a target has a place for a kind of resource in any of its versions. */
+export function writesKind(kind: string, name: string): boolean {
+  if (!Object.hasOwn(TARGET_CAPABILITIES, name)) return true;
+  return getTargetDefinition(name as KnownTarget).resources.some((it) => it.kind === kind);
+}
+
 /** The kinds which a target writes, but not in the version it has. */
 function missedKinds({ name, config }: ParsedTarget, kinds: ReadonlySet<string>): string[] {
   if (!Object.hasOwn(TARGET_CAPABILITIES, name)) return [];
@@ -89,6 +95,23 @@ export function versionNotes(foreign: ForeignProject, targets: readonly ParsedTa
   });
 }
 
+const KIND_NAMES: Record<string, string> = { mcp: 'MCP servers', agents: 'subagents' };
+
+/** Say which targets have no place for what the project holds, in any version. */
+export function unwrittenNotes(
+  foreign: ForeignProject,
+  targets: readonly ParsedTarget[]
+): string[] {
+  return [...kindsOf(foreign)].flatMap((kind) => {
+    const names = targets.filter(({ name }) => !writesKind(kind, name)).map(({ name }) => name);
+    if (names.length === 0) return [];
+    return [
+      `PromptScript writes no ${KIND_NAMES[kind] ?? kind} for ${[...new Set(names)].join(', ')}. ` +
+        'Set them up in the tool itself.',
+    ];
+  });
+}
+
 /**
  * The project for an existing config. An agent which a configured target would write without its
  * limits is left out, until the config excludes it there.
@@ -112,4 +135,40 @@ export function withoutUnlimitedAgents(
     );
   }
   return { ...foreign, files: foreign.files.filter(({ path }) => !left.has(path)) };
+}
+
+/** What a target setting turns off, with the folder and the word for the user. */
+const SWITCHES = [
+  { key: 'includeSkills', folder: 'skills' },
+  { key: 'includeAgents', folder: 'agents' },
+] as const;
+
+/**
+ * The project for an existing config, without the skills or agents which a configured target
+ * would get although the other tool turns them off for it.
+ */
+export function withoutOffKinds(
+  foreign: ForeignProject,
+  targets: readonly ParsedTarget[],
+  warnings: string[]
+): ForeignProject {
+  let { files, agentLimits } = foreign;
+  const settings = parseTargetEntries(foreign.targets);
+  for (const { key, folder } of SWITCHES) {
+    const isIn = ({ path }: { path: string }): boolean =>
+      path.startsWith(`.promptscript/${folder}/`);
+    const off = settings.filter(({ config }) => config?.[key] === false).map(({ name }) => name);
+    const open = targets.filter(
+      ({ name, config }) => off.includes(name) && config?.[key] !== false
+    );
+    if (open.length === 0 || !files.some(isIn)) continue;
+    files = files.filter((file) => !isIn(file));
+    if (folder === 'agents') agentLimits = {};
+    const names = [...new Set(open.map(({ name }) => name))].join(' and ');
+    warnings.push(
+      `The ${folder} were left out: ${foreign.toolName} has none for ${names}. Add ` +
+        `"${key}: false" to ${names} in promptscript.yaml, then run prs migrate again.`
+    );
+  }
+  return { ...foreign, files, agentLimits };
 }
