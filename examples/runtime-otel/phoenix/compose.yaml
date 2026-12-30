@@ -6,3 +6,5 @@ services:
       - '127.0.0.1:6006:6006'
     environment:
       PHOENIX_TELEMETRY_ENABLED: 'false'
+      # Phoenix 21 and later ask for a login by default
+      PHOENIX_ENABLE_AUTH: 'false'
