@@ -585,7 +585,7 @@ async function writeManifest(
   await assertWritableManifest(outputRoot);
   // A compile at the same time reads it without the lock, so it must never be half written
   const mode = existing === undefined ? 0o644 : (await stat(manifestPath)).mode & 0o777;
-  const isCurrent = (): boolean => readTextSync(manifestPath) === existing;
+  const isCurrent = (): boolean => !isLink(manifestPath) && readTextSync(manifestPath) === existing;
   if (!writeFileAtomic(manifestPath, content, mode, isCurrent)) return undefined;
   ConsoleOutput.success(manifestPath);
   return [];
