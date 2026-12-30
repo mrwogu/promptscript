@@ -14,7 +14,6 @@ import {
   type TextContent,
   type TextPart,
   type SkillListPlaces,
-  assertPhaseTargets,
   hasTargetLists,
   blocksWithInlineUses,
   bindParams,
@@ -24,6 +23,7 @@ import {
   interpolateAST,
   composeSkill,
   composeSkills,
+  findPhaseTargetErrors,
   phaseChanges,
   type SkillLayerEntry,
   phaseContextBlocks,
@@ -187,7 +187,6 @@ async function resolveSkillsBlockComposition(
   }
 
   const composed = composeSkills(skillsBlock, content, options.skillNames, (skill, place) => {
-    assertPhaseTargets(skill, place.name, phases);
     const added = composeSkill({}, phases, options.currentFile, place);
     return recordPhases(skill, composeSkill(skill, phases, options.currentFile, place), {
       content: added['content'] as TextContent,
@@ -313,6 +312,9 @@ async function resolveInlineUse(
 
   subAst = bindSubSkillParams(subAst, inlineUse, absPath);
   rejectUnfilledArguments(subAst, absPath);
+
+  const [targetError] = findPhaseTargetErrors(subAst);
+  if (targetError) throw targetError;
 
   // Extract skill definition from the sub-skill's @skills block
   const skillDef = extractSkillDefinition(subAst, absPath);

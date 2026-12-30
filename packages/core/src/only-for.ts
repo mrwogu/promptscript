@@ -8,6 +8,7 @@ import { ResolveError } from './errors/index.js';
 import type {
   Block,
   BlockContent,
+  ComposedPhase,
   ExtendBlock,
   MixedContent,
   ObjectContent,
@@ -29,7 +30,15 @@ const IMPORT_FIELD = '__onlyForFrom';
 /** Set when an imported list limits an entry which another file writes without a list. */
 const NARROWS_FIELD = '__onlyForNarrows';
 
-const LIST_FIELDS: ReadonlySet<string> = new Set([ONLY_FOR_FIELD, IMPORT_FIELD, NARROWS_FIELD]);
+/** The list which an entry had before an `@override` without one replaced it. */
+const DROPPED_FIELD = '__onlyForDropped';
+
+const LIST_FIELDS: ReadonlySet<string> = new Set([
+  ONLY_FOR_FIELD,
+  IMPORT_FIELD,
+  NARROWS_FIELD,
+  DROPPED_FIELD,
+]);
 
 /** The value of an entry which is no object, such as the text of a shortcut, next to its list. */
 const TEXT_FIELD = '__onlyForText';
@@ -131,6 +140,17 @@ export function narrowingImport(entry: Value | undefined): string | undefined {
   return fields?.[NARROWS_FIELD] === true && typeof path === 'string' ? path : undefined;
 }
 
+/** The list which an `@override` dropped, when no later layer wrote another one. */
+export function droppedTargets(entry: Value | undefined): string[] | undefined {
+  const dropped = limitedEntryFields(entry)?.[DROPPED_FIELD];
+  return dropped === undefined || onlyForTargets(entry) ? undefined : textList(dropped);
+}
+
+/** Whether an entry has a list, or something of the resolver about one. */
+function hasListData(entry: Value): boolean {
+  return Object.keys(limitedEntryFields(entry) ?? {}).some(isTargetListField);
+}
+
 /** Whether a field of an entry belongs to its `onlyFor` list. */
 export function isTargetListField(name: string): boolean {
   return LIST_FIELDS.has(name) || name === TEXT_FIELD;
@@ -212,8 +232,7 @@ function entryForTarget(entry: Value, clean: FrontmatterCleaner): Value {
 
 function blockForTarget(block: Block, target: string, clean: FrontmatterCleaner): Block[] {
   const entries = entriesOf(block);
-  const isLimited = entries.some(([, entry]) => onlyForTargets(entry) !== undefined);
-  if (!isLimited) return [block];
+  if (!entries.some(([, entry]) => hasListData(entry))) return [block];
 
   const leftOut = new Set(
     entries.filter(([, entry]) => !isEntryFor(entry, target)).map(([name]) => name)
@@ -247,7 +266,6 @@ export function programForTarget(
   clean: FrontmatterCleaner = (frontmatter) => frontmatter
 ): ProgramInput {
   const isLimited = hasTargetLists(program);
-  if (isLimited && limitedEntries(program).length === 0) return program;
   const legacy = isCanonicalProgram(program)
     ? toLegacyProgram(program, { preserveCanonicalBody: true })
     : program;
@@ -331,10 +349,15 @@ function narrowing(entry: Value, other: Value): Value {
 
 function withOneList(strong: Value, weak: Value): [Value, Value] {
   const isStrongLimited = onlyForTargets(strong) !== undefined;
-  if (!isStrongLimited && onlyForTargets(weak) === undefined) return [strong, weak];
+  const isMerged = isMergedByField(strong) && isMergedByField(weak);
+  if (!isStrongLimited && onlyForTargets(weak) === undefined) {
+    if (isMerged || (!hasListData(strong) && !hasListData(weak))) return [strong, weak];
+    const kept = withKeptList(weak, strong);
+    return [kept, kept];
+  }
   const own = narrowing(strong, weak);
   const below = narrowing(weak, strong);
-  if (isMergedByField(strong) && isMergedByField(weak)) {
+  if (isMerged) {
     return [own, isStrongLimited ? withoutList(weak) : below];
   }
   // One entry takes the place of the other one, so it needs the list of both layers itself
@@ -438,43 +461,76 @@ export function withoutReplacedTargetLists(
  */
 export function withKeptTargetLists(before: Block, after: Block): Block {
   const old = new Map(entriesOf(before));
-  const kept = changeEntries(after, (name, entry) => {
-    const owner = old.get(name);
-    const isLost = onlyForTargets(owner) !== undefined && onlyForTargets(entry) === undefined;
-    return isLost ? withListOf(entry, owner!) : entry;
-  });
+  const kept = changeEntries(after, (name, entry) => withKeptList(old.get(name) ?? null, entry));
   return kept === after ? after : reconciled(kept);
 }
 
+/** The new entry with what the old one has about its list, when it has nothing itself. */
+function withKeptList(before: Value, after: Value): Value {
+  if (onlyForTargets(after) !== undefined) return after;
+  const isLost = onlyForTargets(before) !== undefined;
+  const isForgotten = droppedTargets(before) !== undefined && droppedTargets(after) === undefined;
+  return isLost || isForgotten ? withListOf(after, before) : after;
+}
+
 /**
- * Refuse a phase whose list is not the one of the skill which it goes into. The skill is one file,
- * so a target gets all of its phases or none.
+ * The block after an `@override`, which replaces entries together with their lists. An entry
+ * which lost its list this way keeps it as a note, so that the validator can warn.
  *
- * @throws ResolveError when the lists differ
+ * @internal Used by the block override.
+ */
+export function withDroppedTargetLists(before: Block, after: Block): Block {
+  const old = new Map(entriesOf(before));
+  const noted = changeEntries(after, (name, entry) => {
+    const owner = old.get(name);
+    const dropped = onlyForTargets(owner) ?? droppedTargets(owner);
+    if (!dropped || onlyForTargets(entry) !== undefined) return entry;
+    return withListOf(entry, { [DROPPED_FIELD]: dropped });
+  });
+  return noted === after ? after : reconciled(noted);
+}
+
+/**
+ * An error for each phase whose list is not the one of the skill which it went into. The skill is
+ * one file, so a target gets all of its phases or none. An `@extend` can still change the list
+ * after the composition, so this needs a program which nothing changes further.
+ *
  * @internal Shared by the resolvers.
  */
-export function assertPhaseTargets(
-  skill: Readonly<Record<string, Value>>,
+export function findPhaseTargetErrors(program: Program): ResolveError[] {
+  return program.blocks
+    .filter(({ name }) => name === 'skills')
+    .flatMap(entriesOf)
+    .flatMap(([name, skill]) => {
+      const phases = limitedEntryFields(skill)?.['__composedFrom'];
+      if (!Array.isArray(phases)) return [];
+      return phaseTargetErrors(name, onlyForTargets(skill), phases as unknown as ComposedPhase[]);
+    });
+}
+
+function phaseTargetErrors(
   skillName: string,
-  phases: readonly { name: string; loc: SourceLocation; onlyFor?: readonly string[] }[]
-): void {
-  const own = onlyForTargets(skill as Record<string, Value>);
+  own: readonly string[] | undefined,
+  phases: readonly ComposedPhase[]
+): ResolveError[] {
   const named = (targets: readonly string[]): string =>
     targets.map((name) => `"${name}"`).join(', ');
-  for (const { name, loc, onlyFor } of phases) {
-    if (!onlyFor) continue;
+  return phases.flatMap(({ name, loc, onlyFor }) => {
+    if (!onlyFor) return [];
     const isSame =
       own !== undefined &&
       own.every((target) => onlyFor.includes(target)) &&
       onlyFor.every((target) => own.includes(target));
-    if (isSame) continue;
-    throw new ResolveError(
-      `The phase "${name}" is only for ${named(onlyFor)}, but the skill "${skillName}" which uses it ` +
-        `is for ${own ? named(own) : 'every target'}. Give both the same ${ONLY_FOR_FIELD} list, ` +
-        `or remove it from the phase.`,
-      loc
-    );
-  }
+    if (isSame) return [];
+    return [
+      new ResolveError(
+        `The phase "${name}" is only for ${named(onlyFor)}, but the skill "${skillName}" which uses it ` +
+          `is for ${own ? named(own) : 'every target'}. Give both the same ${ONLY_FOR_FIELD} list, ` +
+          `or remove it from the phase.`,
+        loc
+      ),
+    ];
+  });
 }
 
 /** Where a program writes an `onlyFor` list, in a block or in an `@extend`. */

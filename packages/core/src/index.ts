@@ -63,6 +63,7 @@ export * from './section-registry.js';
 // Target catalog
 export * from './target-catalog.js';
 export * from './target-capabilities.js';
+export * from './target-filters.js';
 
 // Agent field capability matrix
 export * from './agent-capabilities.js';

@@ -149,13 +149,6 @@ export function assertEntryTexts(blockName: string, before: BlockContent, after:
 export function assertNotSealed(sealed: Value | undefined, property: string, location: SourceLocation): void;
 
 // @internal
-export function assertPhaseTargets(skill: Readonly<Record<string, Value>>, skillName: string, phases: readonly {
-    name: string;
-    loc: SourceLocation;
-    onlyFor?: readonly string[];
-}[]): void;
-
-// @internal
 export function assertTargetDefinitionConsistency(definitions?: Readonly<Record<KnownTarget, TargetDefinition>>): void;
 
 // @internal
@@ -633,6 +626,7 @@ export interface ComposedPhase {
     inputs?: Record<string, SkillContractField>;
     loc?: SourceLocation;
     name: string;
+    onlyFor?: string[];
     outputs?: Record<string, SkillContractField>;
     provenance?: ProvenanceTrace;
     source: string;
@@ -810,6 +804,9 @@ export function displacedProfile(candidate: ModelDriftCandidate, profiles: reado
 
 // @internal
 export function dropInternalSkillKeys(ast: Program, logger?: Pick<Logger, 'warn'>): Program;
+
+// @public
+export function droppedTargets(entry: Value | undefined): string[] | undefined;
 
 // @internal
 export function editGuard(body: string): string;
@@ -1484,6 +1481,9 @@ export function findClosestMatch(input: string, candidates: readonly string[], m
 
 // @internal
 export function findNodeOfType<T extends keyof ValueNodes>(value: unknown, type: T): ValueNodes[T] | undefined;
+
+// @internal
+export function findPhaseTargetErrors(program: Program): ResolveError[];
 
 // @internal
 export function findPositionKey(value: unknown): string | undefined;
@@ -3126,6 +3126,9 @@ export function interpolateText(text: string, ctx: TemplateContext): string;
 export function isAbsolutePath(path: string): boolean;
 
 // @public
+export function isAgentIncluded(name: string, config?: Pick<TargetConfig, 'includeAgents' | 'excludeAgents'>): boolean;
+
+// @public
 export function isApprovalRecordV1(value: unknown): value is ApprovalRecordV1;
 
 // @public
@@ -3232,6 +3235,9 @@ export function isResolverSkillKey(name: string): boolean;
 
 // @internal
 export function isRunOf(marker: string, text: string): boolean;
+
+// @public
+export function isSkillIncluded(name: string, config?: Pick<TargetConfig, 'includeSkills'>): boolean;
 
 // @internal
 export function isSourceLocation(value: unknown): value is SourceLocation;
@@ -5367,6 +5373,7 @@ export interface TargetCapability {
     readonly mcpConfigFormat: 'json' | 'toml' | null;
     // (undocumented)
     readonly mcpConfigPath: string | null;
+    readonly readPaths: readonly string[];
     // (undocumented)
     readonly referencesMode: TargetReferenceMode;
     // (undocumented)
@@ -5924,6 +5931,9 @@ export function warnAboutReplacedShortcuts(before: Block, after: Block, loc: Sou
 
 // @internal
 export function widthOf(text: string, start?: number): number;
+
+// @internal
+export function withDroppedTargetLists(before: Block, after: Block): Block;
 
 // @internal
 export function withForeignSeals(blocks: readonly Block[], isForeign: (file: string) => boolean): Block[];

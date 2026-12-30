@@ -40,6 +40,7 @@ import {
   ensureAgentProvenance,
   findAgentConflicts,
   applyOverride,
+  findPhaseTargetErrors,
   recordRedefinedSkills,
   keepMergedReferenceSources,
   recordOverrideReferenceSources,
@@ -327,9 +328,12 @@ interface InheritOptions {
 }
 
 /** The result for the caller of the resolver. The cache keeps the seals for an importing file. */
-function resultWithoutSeals<T extends { readonly ast: Program | null }>(result: T): T {
-  const ast = result.ast && withoutSeals(result.ast);
-  return ast === result.ast ? result : { ...result, ast };
+function entryResult(result: ResolvedAST): ResolvedAST {
+  if (!result.ast) return result;
+  const errors = findPhaseTargetErrors(result.ast);
+  const ast = withoutSeals(result.ast);
+  if (ast === result.ast && errors.length === 0) return result;
+  return { ...result, ast, errors: [...result.errors, ...errors] };
 }
 
 /** The registry or the installed package which has the file, or undefined for the project. */
@@ -417,7 +421,7 @@ export class BrowserResolver {
     if (this.cacheEnabled && this.cache.has(absPath)) {
       this.logger.debug(`Cache hit: ${absPath}`);
       const cached = this.cache.get(absPath)!;
-      return isEntry ? resultWithoutSeals(cached) : cached;
+      return isEntry ? entryResult(cached) : cached;
     }
     this.resolving.add(absPath);
     this.logger.verbose(`Parsing ${absPath}`);
@@ -430,7 +434,7 @@ export class BrowserResolver {
         this.cache.set(absPath, result);
       }
 
-      return isEntry ? resultWithoutSeals(result) : result;
+      return isEntry ? entryResult(result) : result;
     } finally {
       this.resolving.delete(absPath);
     }

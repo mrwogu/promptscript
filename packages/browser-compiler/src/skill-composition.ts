@@ -19,13 +19,13 @@ import type {
   SkillListPlaces,
 } from '@promptscript/core';
 import {
-  assertPhaseTargets,
   hasTargetLists,
   getSkillPhaseSourceLabel,
   getSyntaxFeatureUsages,
   composedBody,
   composeSkill,
   composeSkills,
+  findPhaseTargetErrors,
   phaseChanges,
   type SkillLayerEntry,
   phaseContextBlocks,
@@ -177,7 +177,6 @@ async function resolveSkillsBlockComposition(
   }
 
   const composed = composeSkills(skillsBlock, content, options.skillNames, (skill, place) => {
-    assertPhaseTargets(skill, place.name, phases);
     return composeSkill(skill, phases, options.currentFile, place);
   });
   return {
@@ -261,6 +260,9 @@ async function resolveInlineUse(
       );
     }
   }
+
+  const [targetError] = findPhaseTargetErrors(subAst);
+  if (targetError) throw targetError;
 
   // Extract skill definition from the sub-skill's @skills block
   const skillDef = extractSkillDefinition(subAst, absPath);

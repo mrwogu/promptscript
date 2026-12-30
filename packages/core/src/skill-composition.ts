@@ -98,6 +98,7 @@ function composedPhase(phase: ResolvedPhase): ComposedPhase {
     ...(phase.definitionLoc && { definitionLoc: phase.definitionLoc }),
     composedBlocks: phase.contextBlocks.map((block) => block.blockType),
     ...(phase.alias && { alias: phase.alias }),
+    ...(phase.onlyFor && { onlyFor: phase.onlyFor }),
     ...(phase.inputs && { inputs: phaseContract(phase.inputs) }),
     ...(phase.outputs && { outputs: phaseContract(phase.outputs) }),
     ...(phase.provenance && { provenance: phase.provenance }),

@@ -26,6 +26,7 @@ import {
   valueNodeToValue,
 } from './canonical-ast.js';
 import { ResolveError } from './errors/index.js';
+import { withDroppedTargetLists } from './only-for.js';
 import { deepClone } from './utils/index.js';
 import { resolveAgentTargetPath } from './agent-names.js';
 import { isFixedNodeField } from './utils/merge.js';
@@ -952,8 +953,9 @@ export function applyOverride(
         : replaceCanonicalBodyAtPath(target, content, path, replacement),
   };
 
+  const replaced = withDroppedTargetLists(target, replacementBlock);
   return {
     ...ast,
-    blocks: [...ast.blocks.slice(0, index), replacementBlock, ...ast.blocks.slice(index + 1)],
+    blocks: [...ast.blocks.slice(0, index), replaced, ...ast.blocks.slice(index + 1)],
   };
 }

@@ -3,11 +3,13 @@ import { blockContentToBody } from '../canonical-ast.js';
 import {
   narrowingImport,
   onlyForTargets,
-  programForTarget,
   targetListLocations,
   withImportedLists,
   withOneTargetList,
   withKeptTargetLists,
+  withDroppedTargetLists,
+  droppedTargets,
+  programForTarget,
   withoutReplacedTargetLists,
 } from '../only-for.js';
 import { getSyntaxFeatureUsages, SYNTAX_FEATURES } from '../syntax-versions.js';
@@ -254,5 +256,55 @@ describe('requires of a guard', () => {
       content: 'x',
       __resolvedRequires: [resolved('c'), 'text'],
     });
+  });
+
+  it('keeps a note about a list which an @override drops', () => {
+    const before = block('shortcuts', { a: LIMITED, b: LIMITED, c: OPEN, d: 'Text' });
+    const after = block('shortcuts', { a: OPEN, b: 'Text', c: OPEN, d: 'New' });
+    const noted = withDroppedTargetLists(before, after);
+
+    expect(droppedTargets(entry(noted, 'a'))).toEqual(['claude']);
+    expect(droppedTargets(entry(noted, 'b'))).toEqual(['claude']);
+    expect(entry(noted, 'c')).toBe(OPEN);
+    expect(entry(noted, 'd')).toBe('New');
+    // A second one does not forget the first
+    expect(droppedTargets(entry(withDroppedTargetLists(noted, after), 'a'))).toEqual(['claude']);
+    expect(withDroppedTargetLists(before, before)).toBe(before);
+  });
+
+  it('forgets the note with a new list, and keeps it in every other layer', () => {
+    const noted = withDroppedTargetLists(
+      block('shortcuts', { a: LIMITED }),
+      block('shortcuts', { a: 'Text' })
+    );
+    const merged = (strong: Value, isNoteStrong = false): Value | undefined => {
+      const layers = [block('shortcuts', { a: strong }), noted] as const;
+      const [first, second] = isNoteStrong
+        ? withOneTargetList(layers[1], layers[0])
+        : withOneTargetList(...layers);
+      expect(entry(second, 'a')).toEqual(entry(first, 'a'));
+      return entry(first, 'a');
+    };
+
+    expect(merged('New')).toEqual({ __onlyForText: 'New', __onlyForDropped: ['claude'] });
+    expect(merged(OPEN)).toEqual({ ...OPEN, __onlyForDropped: ['claude'] });
+    expect(merged(OPEN, true)).toEqual({ __onlyForText: 'Text', __onlyForDropped: ['claude'] });
+    expect(droppedTargets(merged(LIMITED))).toBeUndefined();
+    expect(entry(withKeptTargetLists(noted, block('shortcuts', { a: 'New' })), 'a')).toEqual({
+      __onlyForText: 'New',
+      __onlyForDropped: ['claude'],
+    });
+  });
+
+  it('writes no note to an output', () => {
+    const noted = withDroppedTargetLists(
+      block('shortcuts', { a: LIMITED, b: LIMITED }),
+      block('shortcuts', { a: 'Text', b: OPEN })
+    );
+    const program: Program = { type: 'Program', uses: [], extends: [], blocks: [noted], loc };
+    const [result] = (programForTarget(program, 'cursor') as Program).blocks;
+
+    expect(entry(result!, 'a')).toBe('Text');
+    expect(entry(result!, 'b')).toEqual(OPEN);
   });
 });

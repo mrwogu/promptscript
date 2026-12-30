@@ -24,6 +24,7 @@ import {
   ErrorCode,
   bindParams,
   applyOverride,
+  findPhaseTargetErrors,
   interpolateAST,
   blockBodyToContent,
   consumeInlineUses,
@@ -1400,6 +1401,7 @@ export class Resolver {
       }
     );
 
+    if (isEntry) errors.push(...findPhaseTargetErrors(ast));
     // Nothing changes the references of the entry file further, so their files are known
     if (isEntry) ast = await this.withReferences(ast, errors, dependencies);
 
