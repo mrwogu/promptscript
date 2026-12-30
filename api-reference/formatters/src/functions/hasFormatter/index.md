@@ -8,7 +8,7 @@
 
 > **hasFormatter**(`name`): `boolean`
 
-Defined in: [formatters/src/standalone.ts:160](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/standalone.ts#L160)
+Defined in: [formatters/src/standalone.ts:160](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/standalone.ts#L160)
 
 Check if a formatter is registered.
 

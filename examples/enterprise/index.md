@@ -705,7 +705,7 @@ jobs:
           node-version: '24'
 
       - name: Install PromptScript
-        run: npm install -g @promptscript/cli
+        run: npm install -g @promptscript/cli@2
 
       - name: Validate all files
         run: |
@@ -732,7 +732,7 @@ jobs:
           path: test-project
 
       - name: Install PromptScript
-        run: npm install -g @promptscript/cli
+        run: npm install -g @promptscript/cli@2
 
       - name: Compile test project
         working-directory: test-project
@@ -768,7 +768,7 @@ jobs:
           node-version: '24'
 
       - name: Install PromptScript
-        run: npm install -g @promptscript/cli
+        run: npm install -g @promptscript/cli@2
 
       - name: Validate
         run: prs validate --strict

@@ -6,7 +6,7 @@
 
 # Interface: ObjectContent
 
-Defined in: [core/src/types/ast.ts:424](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L424)
+Defined in: [core/src/types/ast.ts:431](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L431)
 
 Object/map content with key-value pairs.
 
@@ -20,7 +20,7 @@ Object/map content with key-value pairs.
 
 > `optional` **inlineUses?**: [`InlineUseDeclaration`](https://getpromptscript.dev/api-reference/core/src/interfaces/InlineUseDeclaration/index.md)[]
 
-Defined in: [core/src/types/ast.ts:431](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L431)
+Defined in: [core/src/types/ast.ts:438](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L438)
 
 Inline
 
@@ -34,7 +34,7 @@ declarations (consumed by resolver, ephemeral)
 
 > `optional` **listItems?**: [`Value`](https://getpromptscript.dev/api-reference/core/src/type-aliases/Value/index.md)[]
 
-Defined in: [core/src/types/ast.ts:429](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L429)
+Defined in: [core/src/types/ast.ts:436](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L436)
 
 Dash-list entries interleaved with properties
 
@@ -44,7 +44,7 @@ Dash-list entries interleaved with properties
 
 > **loc**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
 
-Defined in: [core/src/types/ast.ts:16](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L16)
+Defined in: [core/src/types/ast.ts:16](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L16)
 
 Source location
 
@@ -58,7 +58,7 @@ Source location
 
 > **properties**: `Record`\<`string`, [`Value`](https://getpromptscript.dev/api-reference/core/src/type-aliases/Value/index.md)\>
 
-Defined in: [core/src/types/ast.ts:427](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L427)
+Defined in: [core/src/types/ast.ts:434](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L434)
 
 Properties
 
@@ -68,7 +68,7 @@ Properties
 
 > `readonly` **type**: `"ObjectContent"`
 
-Defined in: [core/src/types/ast.ts:425](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L425)
+Defined in: [core/src/types/ast.ts:432](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L432)
 
 Node type discriminator
 

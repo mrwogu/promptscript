@@ -6,7 +6,7 @@
 
 # Class: ConventionRenderer
 
-Defined in: [formatters/src/convention-renderer.ts:36](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/convention-renderer.ts#L36)
+Defined in: [formatters/src/convention-renderer.ts:39](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/convention-renderer.ts#L39)
 
 Convention renderer for applying output conventions to formatted content.
 
@@ -16,7 +16,7 @@ Convention renderer for applying output conventions to formatted content.
 
 > **new ConventionRenderer**(`conventionOrOptions?`): `ConventionRenderer`
 
-Defined in: [formatters/src/convention-renderer.ts:41](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/convention-renderer.ts#L41)
+Defined in: [formatters/src/convention-renderer.ts:44](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/convention-renderer.ts#L44)
 
 #### Parameters
 
@@ -30,11 +30,32 @@ Defined in: [formatters/src/convention-renderer.ts:41](https://github.com/mrwogu
 
 ## Methods
 
+### escapeText()
+
+> **escapeText**(`content`): `string`
+
+Defined in: [formatters/src/convention-renderer.ts:142](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/convention-renderer.ts#L142)
+
+Escape markdown special characters as `renderSection` does, for text that
+is written without a section of its own.
+
+#### Parameters
+
+##### content
+
+`string`
+
+#### Returns
+
+`string`
+
+***
+
 ### getConvention()
 
 > **getConvention**(): [`OutputConvention`](https://getpromptscript.dev/api-reference/core/src/interfaces/OutputConvention/index.md)
 
-Defined in: [formatters/src/convention-renderer.ts:91](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/convention-renderer.ts#L91)
+Defined in: [formatters/src/convention-renderer.ts:94](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/convention-renderer.ts#L94)
 
 Get the current convention.
 
@@ -48,7 +69,7 @@ Get the current convention.
 
 > **getPrettierOptions**(): `Required`\<[`PrettierMarkdownOptions`](https://getpromptscript.dev/api-reference/core/src/interfaces/PrettierMarkdownOptions/index.md)\>
 
-Defined in: [formatters/src/convention-renderer.ts:84](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/convention-renderer.ts#L84)
+Defined in: [formatters/src/convention-renderer.ts:87](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/convention-renderer.ts#L87)
 
 Get the current Prettier options.
 
@@ -62,7 +83,7 @@ Get the current Prettier options.
 
 > **getSectionSeparator**(): `string`
 
-Defined in: [formatters/src/convention-renderer.ts:168](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/convention-renderer.ts#L168)
+Defined in: [formatters/src/convention-renderer.ts:177](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/convention-renderer.ts#L177)
 
 Get the section separator based on convention.
 Returns '\n\n' (double newline) for all conventions.
@@ -77,7 +98,7 @@ Returns '\n\n' (double newline) for all conventions.
 
 > **renderCodeBlock**(`code`, `language?`): `string`
 
-Defined in: [formatters/src/convention-renderer.ts:149](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/convention-renderer.ts#L149)
+Defined in: [formatters/src/convention-renderer.ts:158](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/convention-renderer.ts#L158)
 
 Render a code block.
 
@@ -101,7 +122,7 @@ Render a code block.
 
 > **renderList**(`items`): `string`
 
-Defined in: [formatters/src/convention-renderer.ts:141](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/convention-renderer.ts#L141)
+Defined in: [formatters/src/convention-renderer.ts:150](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/convention-renderer.ts#L150)
 
 Render a list of items.
 
@@ -121,7 +142,7 @@ Render a list of items.
 
 > **renderSection**(`name`, `content`, `level?`): `string`
 
-Defined in: [formatters/src/convention-renderer.ts:102](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/convention-renderer.ts#L102)
+Defined in: [formatters/src/convention-renderer.ts:105](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/convention-renderer.ts#L105)
 
 Render a section with the convention.
 
@@ -155,7 +176,7 @@ Nesting level (1 = section, 2+ = subsection)
 
 > **wrapRoot**(`content`): `string`
 
-Defined in: [formatters/src/convention-renderer.ts:157](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/convention-renderer.ts#L157)
+Defined in: [formatters/src/convention-renderer.ts:166](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/convention-renderer.ts#L166)
 
 Wrap content with root wrapper if defined.
 

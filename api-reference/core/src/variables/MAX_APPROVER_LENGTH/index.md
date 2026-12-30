@@ -8,7 +8,7 @@
 
 > `const` **MAX\_APPROVER\_LENGTH**: `101` = `101`
 
-Defined in: [core/src/types/approval.ts:97](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/approval.ts#L97)
+Defined in: [core/src/types/approval.ts:97](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/approval.ts#L97)
 
 Longest approver handle, `@` included. The handle is part of the record file name,
 so it stays far below the 255 byte limit of a file name.

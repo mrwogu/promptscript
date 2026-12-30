@@ -6,7 +6,7 @@
 | Property          | Value                                    |
 | ----------------- | ---------------------------------------- |
 | **Tier**          | Custom                                   |
-| **Main output**   | `OPENCODE.md`                            |
+| **Main output**   | `AGENTS.md`                              |
 | **Dot directory** | `.opencode/`                             |
 | **Skills**        | Yes (`.opencode/skills/<name>/SKILL.md`) |
 | **Agents**        | Yes (`.opencode/agents/<name>.md`)       |
@@ -22,13 +22,16 @@
 
 | File              | Path                                | Purpose                                       |
 | ----------------- | ----------------------------------- | --------------------------------------------- |
-| Main instructions | `OPENCODE.md`                       | Primary rule file                             |
+| Main instructions | `AGENTS.md`                         | Primary rule file                             |
 | Lifecycle hooks   | `.opencode/plugins/promptscript.ts` | Project hooks in `multifile` and `full` modes |
 | Skills            | `.opencode/skills/<name>/SKILL.md`  | Reusable skill definitions in `full` mode     |
 | Commands          | `.opencode/commands/<name>.md`      | Slash commands                                |
 | Agents            | `.opencode/agents/<name>.md`        | Agent configurations                          |
 
 <!-- generated:end:output-files -->
+
+The archived Go version, `opencode-ai/opencode`, reads `OPENCODE.md` and not `AGENTS.md`. If you
+still use it, set `output: OPENCODE.md` for this target.
 
 ## Supported Features
 
@@ -72,7 +75,7 @@
 
 ## Limitations & Quirks
 
-- Main file is `OPENCODE.md` at project root
+- Main file is `AGENTS.md` at project root
 - Full feature support: commands, skills, and agents
 - Commands go to `.opencode/commands/<name>.md`
 - Skills go to `.opencode/skills/<name>/SKILL.md`
@@ -88,7 +91,7 @@
 
 ```
 project-root/
-├── OPENCODE.md                        # Main instructions
+├── AGENTS.md                        # Main instructions
 └── .opencode/
     ├── commands/
     │   └── review.md                  # Command definition

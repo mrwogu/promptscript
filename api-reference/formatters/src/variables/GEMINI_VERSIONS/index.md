@@ -8,7 +8,7 @@
 
 > `const` **GEMINI\_VERSIONS**: `object`
 
-Defined in: [formatters/src/formatters/gemini.ts:22](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/formatters/gemini.ts#L22)
+Defined in: [formatters/src/formatters/gemini.ts:23](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/formatters/gemini.ts#L23)
 
 Gemini formatter version information.
 
@@ -36,7 +36,7 @@ Gemini formatter version information.
 
 #### multifile.description
 
-> `readonly` **description**: `"GEMINI.md + .gemini/commands/<name>.toml + .gemini/skills/<name>/skill.md"` = `'GEMINI.md + .gemini/commands/<name>.toml + .gemini/skills/<name>/skill.md'`
+> `readonly` **description**: `"GEMINI.md + .gemini/commands/<name>.toml + .gemini/skills/<name>/SKILL.md"` = `'GEMINI.md + .gemini/commands/<name>.toml + .gemini/skills/<name>/SKILL.md'`
 
 #### multifile.name
 

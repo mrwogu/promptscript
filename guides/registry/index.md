@@ -220,7 +220,12 @@ When you configure a Git registry, the CLI handles everything automatically:
 
 1. **On first use:** The registry is cloned to `~/.promptscript/.cache/git/<hash>/`
 2. **On subsequent uses:** The cached version is used if not stale (default: 1 hour TTL)
-3. **On cache expiry:** The registry is updated with `git fetch`
+3. **On cache expiry:** The registry is updated with `git fetch`. A new commit is checked out next
+   to the cached copy and then takes its place
+
+With a lockfile, the cached version is used whatever its age when it matches the locked commit. Otherwise the locked commit is cloned again.
+
+When the repository or the configured `ref` no longer exists, or cannot be reached, the command fails instead of using an expired copy.
 
 ```
 prs init --yes
@@ -290,6 +295,77 @@ around the imported directory. A 73 MB monorepo where a full clone times out
 usually resolves in about a second. If the server does not support partial
 clones, PromptScript falls back to a plain shallow clone automatically.
 
+The cached copy must have every file of the imported directory. Missing files are
+fetched again before the import is read, also when the cached commit is the
+locked one. Commands that only read the cache report an error instead. Files
+outside the imported directories can be missing.
+
+## Imports inside a Registry File
+
+A `.prs` file that is imported from a Git repository resolves its own `@use`, `@inherit`, `@extend` and `@override`, like a local file. Errors in these statements stop the compilation.
+
+```promptscript
+# standards/security.prs in the repository
+@meta { id: "security" syntax: "1.5.0" }
+
+@use ./base            # a file in the same folder of the repository
+@use ../shared/logging # a file elsewhere in the repository
+@use @company/quality  # a registry alias from the config of your project
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEcWDKwAmGasLgB6ODEYBXahCwBPKrV4RWvXDF7UYaZnCXNqygDqsAAiRiDewDcMS9zIGfMUq3-ZewyELm4AjBQArBQADD4AvpaWVnIyvBSSAEYYybzZObm8fBi8kLAaWjr8pLpgzFDCMNS8zGDaOLr6hsZYphasfInJFKlwOGIwwpJQzADmU5pT+byFxbowUDIA7q36pS1tBkYmZtl8ABSTjBhQvAC0vMIQcBhpsMJFprzkGMpT1MxyIgBKBJJXRWFhkITKSQARzklyUymOiz0MFmAiO8MyRV+JF2vBYrEg8yavGUfwaNGYACtZFgQDE6OhsHhECAMjI1PQmGwOFxWXwAMpyNDkCBjfjMPFEUjkNr-OC8LYwCi8AByzCwHzEmpJ5WEzHktn8WAgbDoixEvFYGuR+kuWsYAGsMFNlQlbPZgJZshBnK42ZkYG5vb5-IF-aEAGxRYNaXgkCCETQuLDUORB1hxawCISicQKr1xlh1FzINwABSgGEYMBwNTqDRzIjEwjcAF0QxwBHNSxWqzW67V6vxBM3xO3LFmrPp0RBGCa2AWQ7c+9Xa-XhzPU3OF6xYzF6YyQJhcPgwcwIawobD4SpOSAGATeXT+bwhSKoGLXnBJeVpWQSjTVgFSVFV1U1TBqB1Zo9QNOQjUEXdzVzK0bUKO0rkwJ0XTdawPUKQsfT9Nxz0va84U-bwQBDOA-EEcMQgoaNomouMEyTVgUzTDMpybPMJAcENixgXsQErNdBwbEdcxbCc4y7E1WCmUTxIHDdG1Hfi5KnLdFHnU1gMEuMVzE-t1yHBpdJ3Az93pNsGE4VNlHwf9ZXvBgADd6mMNh8GCekgA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
+- A relative path starts at the folder of the file. It cannot leave the repository, also not through a symlink.
+- Only files of the registry are read. A link to a place outside the repository, or to the Git data of the checkout, is an error when the file is needed. In a repository of `registry.git` such a link is an error also when no file needs it. In a registry folder which is no Git checkout, a link cannot leave the folder. This holds for imports, folder imports, skills and their reference files. A link without a target is skipped in a folder import, with a warning.
+- A path like `@core/../x`, which leaves its namespace, is an error. A file of a registry folder cannot read files of your project, also not through a symlink. This holds too when the folder is beside your project in one repository.
+- A registry folder inside your project which is no Git checkout follows the rules of project files: relative imports and links can reach the whole project, but cannot leave it.
+- A registry folder which is a link in your project to a folder outside of it follows the rules of an outside folder.
+- An inline `@use` counts towards the limit of three levels, also across repositories.
+- A repository URL with `.`, `..`, an empty part or a backslash is refused.
+- Another repository is imported with its URL or with an alias from `promptscript.yaml` of your project. A config file in the registry repository is not read.
+- A namespace that is not an alias, like `@core/base`, is read from the registry root of the same repository and version: `<root>/@core/base.prs`. A version suffix is ignored, as for the configured registry. A missing file is an error.
+- The registry root is the `root` of a project alias of that repository which contains the importing file. Without such an alias it is the repository root.
+- A registry file can import only repositories which the project knows, see [Repositories a registry file can import](#repositories-a-registry-file-can-import).
+- `prs lock` pins the repositories that registry files import. In a project with a lockfile, an import that is not pinned is an error.
+- One repository has one version. A version which your project writes wins over the one of a registry file, see [prs lock](https://getpromptscript.dev/reference/cli/index.md#prs-lock).
+
+## Imports inside a Local or Configured Registry
+
+A file of the registry folder (`registry.path`, or the configured Git registry) can use relative imports, also when the folder is outside the project. They cannot leave the registry folder. The rules for links and for a folder inside the project are the same as [above](#imports-inside-a-registry-file).
+
+An inline `@use` inside `@skills` takes the same paths as a top level `@use`, also repository URLs and registry aliases.
+
+### Repositories a Registry File Can Import
+
+A file of a registry or of another repository can import a repository by its URL or as `git@...`
+only when your project knows it. A repository is known when one of these is true:
+
+- it is in `registries` of your config, as `url` or `fallbackUrl`,
+- it is the default Git registry of your project (`registry.git`),
+- a file of your project imports it: a file which the entry or a build entry of your config, or the
+  file at hand, reaches with local imports,
+- `promptscript.lock` has it.
+
+Any other import is an error, and nothing is requested from that repository. The error names the
+importing file and the entry to add under `registries`:
+
+```text
+base.prs in https://github.com/acme/standards imports https://github.com/other/rules, a repository
+which the project does not know. A file of a registry or of another repository can import only
+repositories which the project knows. Files further down the chain can need their own entry, each
+run names one repository. To allow it, add under `registries` in promptscript.yaml:
+  '@other-rules': 'https://github.com/other/rules'
+```
+
+The rule holds for every level: a file of an allowed repository needs the same for the repositories
+which it imports. URLs are compared as in the lockfile, so the `https`, `ssh` and `git@` forms of a
+repository and its `.git` suffix are the same repository. A file can always import its own
+repository.
+
 ## Version Pinning
 
 Pin to a specific version for stability:
@@ -305,6 +381,12 @@ Or in `.prs` files:
 ```promptscript
 @inherit @stacks/react@1.0.0
 ```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH34IVhwYahMBOBFGAGs4AHpqGAxGLH507JyQfLp0bDxEEH4atobm1vaqWhAGFnZOLB5eAGU3NHIIaVl5W14iUnI7ag9lcpaKXgA5Zix7DGp75jAFct5xZkY3LREsCDYdDEnl4rDuYl4LQwUAe9Q0MAoxSEIl4gSsIRSIzG9SaUPanRyOTywTgCREyXCIHSWVyIDiJAghFKYSwpxgPkKvjGnke4mUaOCLCkYWQEQAClA2jAcMwoFJqLIRDzqN4QABdOIcGqldQi8WSxjS2XyxUYZWqjUFYotGqVdoA1j8uIAWkpEqlMrlFUh8FZEHtbDy+V6aoYS2ojnwh2iCJo9BAADcKnAHfhUr0gA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
 
 ---
 
@@ -407,6 +489,8 @@ suggestionRules:
   - condition: { frameworks: ['react'] }
     suggest: { inherit: '@stacks/react', use: ['@fragments/testing'] }
 ```
+
+`prs init` skips a manifest which is a link to a file outside of the registry folder.
 
 ### Manifest Fields
 
@@ -523,7 +607,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: npm install -g @promptscript/cli
+      - run: npm install -g @promptscript/cli@2
       - run: prs registry validate --strict
 ```
 
@@ -552,6 +636,8 @@ registries:
 ```
 
 Use any scoped name as the key. The value is a bare Git host path - no `https://` prefix required.
+`github.com/acme/x` and `https://github.com/acme/x` are the same repository, and the lockfile
+stores the second form.
 
 ### Three-Level Merge
 
@@ -583,11 +669,23 @@ Once configured, use the alias as the scope prefix in any import:
 </a>
 <!-- playground-link-end -->
 
+An `@` which starts a path segment is part of the path. So `@company/@org/base` has the path
+`@org/base`. The version starts at the first other `@` and runs to the end. So
+`@company/@org/base@1.2.0` has the same path at version `1.2.0`, and `@company/base@feature/x`
+names the branch `feature/x`. A path and a version may hold letters, digits, `. _ - /` and,
+in a version, also `^ ~ @`.
+
+A version cannot follow a `/`. A last segment which is a whole version is an error, such as
+`/@1.2`, `/@v1.2.0`, `/@1.x` or `/@^1`. Any other name is a folder, such as `/@2024`, `/@v2`
+or `/@v2-legacy`.
+
 ---
 
 ## Go-Style URL Imports
 
 Beyond registry aliases, PromptScript supports Go-module-style bare URL imports. You can reference any Git repository directly by its host path - no alias required.
+
+The host may have a subdomain, as in `@use git.example.com/team/standards/security`. It cannot have a port.
 
 ### Basic URL Import
 
@@ -615,7 +713,7 @@ Append a version specifier with `@`:
 # Pin to an exact tag
 @use github.com/acme/shared-standards/@org/base@1.2.0
 
-# Pin to a semver range (latest patch in 1.x)
+# Pin to a semver range (highest 1.x.y)
 @use github.com/acme/shared-standards/@org/base@^1.0.0
 
 # Pin to a branch
@@ -623,7 +721,7 @@ Append a version specifier with `@`:
 ```
 
 <!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fHz4ABQgbeQwrIgxGLAUNH343ODt1Exw3ACMKXQB6WqE+uBwMamkAWjgRTzHxOD7+Zmp1Pq6MVv50gCYcotZS8oVK2RgSADcYal41VnU7AAoobHh6zCxGHGtedMIASiaLTaHW6vWYJAGjCGIzGk2mVXEcwWSxWaw2MH4AD10tk9qxirwyhUxLwurdPoDWrx2rhQf1BjBhqNxuIpjNEdR5otlqt1psSBhyiB8nR0Ng8IgQDTOj16VDGTCWWyEUjuai+RidjkqLQQAwWOxOFgeLwAMpuNDkCDSWTyWy8GrROzUDzKHBXGAUXgAOWYbzG9WYYAU7t44mYjDcWhEWAgbDoYk8vFYfpJ4wwUHstQA1hpPU0hCJeIErCEUlKQbLwZDocy4ezVSjeeithRdrkQHE4AkRMlwiB0lkO3ESBBCOUwlgXTAfIVfPDZpzlCXgiwpGFkBESs9GDAcMwoFJrguOd4QABdOIcabldQbrc7vcHo+yBuciKXgpNcbTagQOpxqwy5xBM-bbrUT6HlcNyvH+AFsHk+TCqKIDvBKFa0lWEIMkysKsiejY8mimzYtquI0PQTBsBwXCSnw5qWlA1oyHIIZ2I65DOq6vDuuMXq+v61CBsG9rhpG0bYIBCYIsmqaiOmmaYIwub3BQBb+MWcQQKE-bSnS1Y4Yq9YqkuarNiROJ7J2pbdokfZpJkVkjmOE4KNOs5NARS6aaWa4wPeIDgbu+5Qceb5np+wTXrGdwBUFkEvl5EUeb4P5Tv+sZsMBpagQ+EEhS+aVwZl+LWUhIpirg+B6VhNYKnW+HhciREaoIgqsDqlEGjRxp0WaFpWjarH2hxsA3NxvGej6qaYEJhgiaGYlRkaknxomMgpvU8kwBmWbKXmam+IWARaTpEQ1WC2HyrhSpJc16otgK5R5MEtm9uWg5OaWo7jqwk7uV+85NT5q7MOuvCboFj4FdBSUflery3nF0PPrD4Xw4D-BFRlgHZcEuVQ-lqPXNj8GlbOwrngwRrUI4+CjZ6FF6iAly0IB+CpMKQA" target="_blank" rel="noopener noreferrer">
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fHz4ABQgbeQwrIgxGLAUNH343ODt1Exw3ACMKXQB6WqE+uBwMamkAWjgRTzHxOD7+Zmp1Pq6MVv50gCYcotZS8oVK2RgSADcYal41VnU7AAocCHUceHr0wgpHAEomlraHW6vWYJAGjCGIzGk2mVXEcwWSxWaw2MH4AD10tk9qxirwyhUxLwurdGDh-q1eO1cMD+oMYMNRuNxFMZvDqPNFstVutNiQMOUQPk6OhsHhECBqZ0enSIQyoczWXCEVzkby0TsclRaCAGCx2JwsDxeABlNxocgQaSyeS2Xg1aJ2ageZRvcYUXgAOWY9Uw1HqzDACjevHEzEYbi0IiwEDYdDEnl4rB9RPGGCg9lqAGsNDAKE0hCJeIErCEUpKgTLQeDIUyYWyVUieaithRdrkQHE4AkRMlwiB0lkO3ESBBCOUwlhnTAfIVfLDZhzlCXgiwpGFkBESlBajAcMwoFJrgv2d4QABdOIcabldQbrc7xh7g9H2QNjkRS8FJrjabUCB1LGrDLnEEz9tuu77oeVw3O8-6AWweT5EKIogJguD4FKtLVvSjLQiyJ6NtyKKbJiWrYjQ9BMGwHBcBKfBmhaUBWjIcjBnYDrkE6Lq8G6eZeimfoBkGdphhGUbYEB8ZwkmKaiGmGaYIwOb3PmviFgEcQQKE-ZYVWYK4Qq9bKkuqrNqRWJ7J2pbdokfZpJkVkjmOE4KNOs5NIRS7FnEa4wPeIAQU+UGvl5Z5fsE14xncAVBc+0HHu+4Ueb4v5TgBMZsCBpZgQ+kEvjBaXwZluLWchwqihhEp6SCBlynhiphYixHqoIAqsNqVH6rRRr0aa5qWtabF2pxsA3DxfEet6vpjMJ7GhuGkaGpJcYJjIyb1PJMDppmym5mpfhFiuZa6ZWtU1vKdYEUlzVqi2-LlHkwS2b25aDk5pajuOrCTu537zjdPmln5sWPvFoVJZ+V7vLeoP5Qlb4mcl-38EVGVAdlwS5YFYMhYVcHo4hZVCueDCGtQjj4KNeaUbqICXLQQH4KkQpAA" target="_blank" rel="noopener noreferrer">
   <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
 </a>
 <!-- playground-link-end -->
@@ -634,6 +732,17 @@ Append a version specifier with `@`:
 | `@^1.0.0` | Latest tag matching `^1.0.0` (semver) |
 | `@main`   | Tip of branch `main`                  |
 | (none)    | Default branch as configured          |
+
+Behind `^` or `~` the minor or patch number may be left out, as in `^1` or `~1.2`. In
+`registry.git.ref` a comparator such as `>=1.2` works too. A range takes the highest stable
+tag which matches. It takes a pre-release only when it names one of the same version, such as
+`^1.3.0-beta.1`. A tag without `v` counts as well, and an exact name wins: with both `1.0.0`
+and `v1.0.0`, `@1.0.0` reads `1.0.0`. A branch or a tag with the literal name wins over a
+range, so a branch `1.x` is read for `@1.x`. With an empty cache, `prs compile` without a
+lockfile and `prs lock` pick the same ref.
+
+Use `prs lock` with a range in `registry.git.ref`. Without a lockfile each compile asks the
+repository for its tags, so it needs the network.
 
 ### Alias vs URL Import
 
@@ -728,11 +837,46 @@ references:
     lockedAt: 2026-03-23T10:00:00.000Z # ISO timestamp of when `prs lock` recorded this hash
 ```
 
+A path in a `references` key of the lockfile is relative to the root of its repository, while a path
+in a skill's `references` list is relative to the file that defines the skill, or, for a path added
+by `@extend`, to the file with the `@extend`. A new path in an `@override` is relative to the file with
+the `@override`. If no such file exists there, it is relative to the file of the replaced skill. A path
+that the skill already had keeps its file.
+
+When a local `@skills` block has a skill with the same name as an inherited or imported skill, each
+path stays relative to the file that lists it. If both list the same path, the file next to the
+inherited or imported skill is used.
+
+The paths of a skill that an `@extend` creates are relative to the file with the `@extend`. The paths
+of a phase of an [inline `@use`](https://getpromptscript.dev/guides/skill-composition/index.md) are relative to the file of the phase.
+
+Earlier versions could miss the hash of a registry skill reference in a project that has its own
+`@skills` block, also when a skill there only changes another field of the registry skill of the same
+name. Such a lockfile now fails `prs compile` and `prs validate --strict` with
+`has no integrity hash in lockfile`. Run `prs lock` once and commit the result.
+
 `integrity: sha256-pending` is the literal value `prs lock` writes for Git dependencies: the commit pin is the security guarantee, so no content hash is claimed for the repository as a whole. Managed Markdown-sourced skill entries get a computed `sha256-<hex>` instead, aggregated from their child entries.
 
 ### Integrity Hashes
 
-The `dependencies` map pins each remote repository to an exact commit.
+The `dependencies` map pins each remote repository to an exact commit. The commit covers every file
+of a repository, such as the `scripts` of a skill. When the cached copy of a pinned repository has a
+changed or missing file, `prs compile` clones it again.
+
+A new clone is made next to the cached copy and takes its place when it is complete. When the
+repository cannot be reached, the command fails and the cached copy stays. Commands which run at
+the same time can use the same cache.
+
+Only one command at a time changes a cached copy, the others wait for it. For that time there is a
+file `.prs-lock-<key>` next to the copy. A command which only needs files that are there already does
+not wait. When a command was killed, the next one which changes the copy removes its lock after some
+seconds. For the lock of another computer or container which shares the cache folder it takes as long
+as the Git timeout. When a command keeps the lock for more than ten Git timeouts, the others stop
+with an error which names the file.
+
+The `references` map lists only the files of `references`. A skill that is read from the `@skills`
+folder of the default Git registry has no entries there.
+
 Registry-sourced files listed by `@skills.references` are recorded separately in
 the top-level `references` map using the repository URL, relative path, and
 locked version as the key. This applies to aliased imports and the default Git
@@ -816,6 +960,7 @@ Vendor commands reject a symbolic link or filesystem escape in the `.promptscrip
     │           └── skills/
     │               └── tdd-workflow/
     │                   └── SKILL.md
+    ├── .gitattributes
     └── .vendor-manifest.json
 ```
 
@@ -830,7 +975,21 @@ Vendor commands reject a symbolic link or filesystem escape in the `.promptscrip
   run: prs compile
 ```
 
-Commit the vendor directory to your repository for fully self-contained, network-free builds. Regenerating it requires network access to the locked repositories.
+### Committing the Vendor Directory
+
+Commit the vendor directory to your repository for fully self-contained, network-free builds:
+
+```bash
+git add --force .promptscript/vendor
+git add promptscript.lock
+```
+
+`--force` is there because a `.gitignore` in a vendored repository also works in your project, and `git add` would leave out the files it names. Regenerating the directory requires network access to the locked repositories.
+
+Every vendored file is compared with its commit, so Git must not change it:
+
+- **Line endings** - `prs vendor sync` writes `.promptscript/vendor/.gitattributes`, which turns the conversion of line endings off, and also the `ident`, `filter` and `working-tree-encoding` rules of your project. A vendor directory from an older version does not have it, so run `prs vendor sync` and commit again if your team uses Windows. If a vendored repository has its own `.gitattributes` with `text=auto`, that file wins, and a clone with `core.autocrlf` is refused with a message about line endings. `prs vendor sync` restores the files.
+- **Executable bit** - Git on Windows does not commit it. A vendored file which has lost the bit is accepted, and a script which the skill lists in `scripts` gets the bit from the locked commit in the compiled output. An added bit is refused.
 
 ---
 
@@ -875,6 +1034,13 @@ registry:
 ```
 
 The `tokenEnvVar` field names the environment variable that holds the token - it is never stored in plain text.
+No registry token is sent over plain `http://`, only over `https://`. This holds for both kinds of a registry:
+
+- a Git registry (`registry.git`, `registries`),
+- an HTTP registry (`registry.url` with `registry.auth`). The token goes only to the host of `registry.url`, also after a redirect. With an `http://` URL `prs pull` says that the token is not sent.
+
+The token goes only to a [trusted host](https://getpromptscript.dev/reference/config/index.md#registry). Public Git hosts are trusted,
+your own server has to be added to `trustedRegistryHosts` in the user config.
 
 ### User-Level Token Configuration
 

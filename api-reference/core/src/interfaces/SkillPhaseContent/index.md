@@ -6,7 +6,7 @@
 
 # Interface: SkillPhaseContent
 
-Defined in: [core/src/skill-phase.ts:2](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/skill-phase.ts#L2)
+Defined in: [core/src/skill-phase.ts:24](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/skill-phase.ts#L24)
 
 The resolved content needed to render one composed skill phase.
 
@@ -16,7 +16,7 @@ The resolved content needed to render one composed skill phase.
 
 > **contextBlocks**: `object`[]
 
-Defined in: [core/src/skill-phase.ts:8](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/skill-phase.ts#L8)
+Defined in: [core/src/skill-phase.ts:30](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/skill-phase.ts#L30)
 
 Context blocks in their resolved display order.
 
@@ -34,7 +34,7 @@ Context blocks in their resolved display order.
 
 > **name**: `string`
 
-Defined in: [core/src/skill-phase.ts:6](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/skill-phase.ts#L6)
+Defined in: [core/src/skill-phase.ts:28](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/skill-phase.ts#L28)
 
 Phase display name, including any authored alias.
 
@@ -44,7 +44,7 @@ Phase display name, including any authored alias.
 
 > **phaseNumber**: `number`
 
-Defined in: [core/src/skill-phase.ts:4](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/skill-phase.ts#L4)
+Defined in: [core/src/skill-phase.ts:26](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/skill-phase.ts#L26)
 
 One-based phase position in the composed skill.
 
@@ -54,6 +54,6 @@ One-based phase position in the composed skill.
 
 > `optional` **skillContent?**: `string`
 
-Defined in: [core/src/skill-phase.ts:10](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/skill-phase.ts#L10)
+Defined in: [core/src/skill-phase.ts:32](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/skill-phase.ts#L32)
 
 Instructions appended after the context blocks, when present.

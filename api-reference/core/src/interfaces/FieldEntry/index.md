@@ -6,7 +6,7 @@
 
 # Interface: FieldEntry
 
-Defined in: [core/src/types/ast.ts:596](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L596)
+Defined in: [core/src/types/ast.ts:605](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L605)
 
 Canonical key-value entry.
 
@@ -20,7 +20,7 @@ Canonical key-value entry.
 
 > `readonly` `optional` **defaultValue?**: [`ValueNode`](https://getpromptscript.dev/api-reference/core/src/type-aliases/ValueNode/index.md)
 
-Defined in: [core/src/types/ast.ts:601](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L601)
+Defined in: [core/src/types/ast.ts:610](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L610)
 
 ***
 
@@ -28,7 +28,19 @@ Defined in: [core/src/types/ast.ts:601](https://github.com/mrwogu/promptscript/b
 
 > `readonly` **loc**: `object`
 
-Defined in: [core/src/types/ast.ts:504](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L504)
+Defined in: [core/src/types/ast.ts:511](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L511)
+
+#### \[OTHER\_PLACES\]?
+
+> `readonly` `optional` **\[OTHER\_PLACES\]?**: readonly \{ readonly file: string; readonly line: number; readonly column: number; readonly offset?: number \| undefined; readonly \[TEXT\_PARTS\]?: readonly \{ readonly text: string; readonly loc: ...; readonly reshaped?: boolean \| undefined; readonly from?: \{ ...; \} \| undefined; readonly copies?: readonly \{ ...; \}\[\] \| undefined;...[]
+
+Where the same value is written too, for example an equal item of two joined lists.
+
+#### \[TEXT\_PARTS\]?
+
+> `readonly` `optional` **\[TEXT\_PARTS\]?**: readonly `object`[]
+
+The texts a joined text was made of, so that each keeps its own position.
 
 #### column
 
@@ -64,7 +76,7 @@ Byte offset from start of file
 
 > `readonly` **name**: `string`
 
-Defined in: [core/src/types/ast.ts:598](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L598)
+Defined in: [core/src/types/ast.ts:607](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L607)
 
 ***
 
@@ -72,7 +84,7 @@ Defined in: [core/src/types/ast.ts:598](https://github.com/mrwogu/promptscript/b
 
 > `readonly` `optional` **optional?**: `boolean`
 
-Defined in: [core/src/types/ast.ts:600](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L600)
+Defined in: [core/src/types/ast.ts:609](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L609)
 
 ***
 
@@ -80,7 +92,7 @@ Defined in: [core/src/types/ast.ts:600](https://github.com/mrwogu/promptscript/b
 
 > `readonly` **type**: `"FieldEntry"`
 
-Defined in: [core/src/types/ast.ts:597](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L597)
+Defined in: [core/src/types/ast.ts:606](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L606)
 
 #### Overrides
 
@@ -92,4 +104,4 @@ Defined in: [core/src/types/ast.ts:597](https://github.com/mrwogu/promptscript/b
 
 > `readonly` **value**: [`ValueNode`](https://getpromptscript.dev/api-reference/core/src/type-aliases/ValueNode/index.md)
 
-Defined in: [core/src/types/ast.ts:599](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L599)
+Defined in: [core/src/types/ast.ts:608](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L608)

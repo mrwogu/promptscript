@@ -6,7 +6,7 @@
 
 # Interface: ModelsConfig
 
-Defined in: [core/src/types/models.ts:125](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/models.ts#L125)
+Defined in: [core/src/types/models.ts:135](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/models.ts#L135)
 
 Model catalog configuration (`models` in promptscript.yaml).
 
@@ -16,7 +16,7 @@ Model catalog configuration (`models` in promptscript.yaml).
 
 > `optional` **profiles?**: `Record`\<`string`, [`ModelProfileInput`](https://getpromptscript.dev/api-reference/core/src/interfaces/ModelProfileInput/index.md)\>
 
-Defined in: [core/src/types/models.ts:137](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/models.ts#L137)
+Defined in: [core/src/types/models.ts:147](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/models.ts#L147)
 
 Custom model profiles, or overrides of built-in profiles, keyed by profile id.
 
@@ -26,7 +26,7 @@ Custom model profiles, or overrides of built-in profiles, keyed by profile id.
 
 > `optional` **supported?**: `string`[]
 
-Defined in: [core/src/types/models.ts:132](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/models.ts#L132)
+Defined in: [core/src/types/models.ts:142](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/models.ts#L142)
 
 Model set the instructions are written and tested for.
 Entries are profile ids, aliases, or provider model identifiers.

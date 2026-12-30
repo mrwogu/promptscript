@@ -8,7 +8,7 @@
 
 > **getAgentFieldSupport**(`target`): `Readonly`\<`Record`\<[`CanonicalAgentField`](https://getpromptscript.dev/api-reference/core/src/type-aliases/CanonicalAgentField/index.md), [`AgentFieldStatus`](https://getpromptscript.dev/api-reference/core/src/type-aliases/AgentFieldStatus/index.md)\>\>
 
-Defined in: [core/src/agent-capabilities.ts:144](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/agent-capabilities.ts#L144)
+Defined in: [core/src/agent-capabilities.ts:144](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/agent-capabilities.ts#L144)
 
 Return every canonical field status for one target.
 

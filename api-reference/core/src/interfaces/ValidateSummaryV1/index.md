@@ -6,7 +6,7 @@
 
 # Interface: ValidateSummaryV1
 
-Defined in: [core/src/types/validate-report.ts:61](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/validate-report.ts#L61)
+Defined in: [core/src/types/validate-report.ts:64](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/validate-report.ts#L64)
 
 Counts of errors and warnings in a validate report.
 
@@ -16,7 +16,7 @@ Counts of errors and warnings in a validate report.
 
 > **errorCount**: `number`
 
-Defined in: [core/src/types/validate-report.ts:67](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/validate-report.ts#L67)
+Defined in: [core/src/types/validate-report.ts:70](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/validate-report.ts#L70)
 
 Number of errors
 
@@ -34,7 +34,7 @@ integer
 
 > **warningCount**: `number`
 
-Defined in: [core/src/types/validate-report.ts:73](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/validate-report.ts#L73)
+Defined in: [core/src/types/validate-report.ts:76](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/validate-report.ts#L76)
 
 Number of warnings
 

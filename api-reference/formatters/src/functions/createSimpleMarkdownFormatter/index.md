@@ -8,7 +8,7 @@
 
 > **createSimpleMarkdownFormatter**(`opts`): [`SimpleFormatterResult`](https://getpromptscript.dev/api-reference/formatters/src/interfaces/SimpleFormatterResult/index.md)
 
-Defined in: [formatters/src/create-simple-formatter.ts:178](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/create-simple-formatter.ts#L178)
+Defined in: [formatters/src/create-simple-formatter.ts:181](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/create-simple-formatter.ts#L181)
 
 Factory that creates a concrete `MarkdownInstructionFormatter` subclass
 and its companion `VERSIONS` constant from a small set of parameters.

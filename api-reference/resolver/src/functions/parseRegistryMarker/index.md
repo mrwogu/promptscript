@@ -8,7 +8,7 @@
 
 > **parseRegistryMarker**(`marker`): \{ `path`: `string`; `repoUrl`: `string`; `version`: `string`; \} \| `null`
 
-Defined in: [resolver/src/loader.ts:28](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/loader.ts#L28)
+Defined in: [resolver/src/loader.ts:44](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/loader.ts#L44)
 
 Parse a registry marker string back into its components.
 

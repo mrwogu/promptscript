@@ -8,7 +8,7 @@
 
 > `const` **BLOCK\_SHAPE\_CONTRACTS**: `object`
 
-Defined in: [core/src/block-shapes.ts:31](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/block-shapes.ts#L31)
+Defined in: [core/src/block-shapes.ts:31](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/block-shapes.ts#L31)
 
 Canonical and compatibility shapes for every built-in block.
 

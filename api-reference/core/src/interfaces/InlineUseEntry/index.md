@@ -6,7 +6,7 @@
 
 # Interface: InlineUseEntry
 
-Defined in: [core/src/types/ast.ts:615](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L615)
+Defined in: [core/src/types/ast.ts:624](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L624)
 
 Canonical inline import entry.
 
@@ -20,7 +20,7 @@ Canonical inline import entry.
 
 > `readonly` **declaration**: `object`
 
-Defined in: [core/src/types/ast.ts:617](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L617)
+Defined in: [core/src/types/ast.ts:626](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L626)
 
 #### alias?
 
@@ -33,6 +33,18 @@ Alias for the phase
 > `readonly` **loc**: `object`
 
 Source location
+
+##### loc.\[OTHER\_PLACES\]?
+
+> `readonly` `optional` **\[OTHER\_PLACES\]?**: readonly \{ readonly file: string; readonly line: number; readonly column: number; readonly offset?: number \| undefined; readonly \[TEXT\_PARTS\]?: readonly \{ readonly text: string; readonly loc: ...; readonly reshaped?: boolean \| undefined; readonly from?: \{ ...; \} \| undefined; readonly copies?: readonly \{ ...; \}\[\] \| undefined;...[]
+
+Where the same value is written too, for example an equal item of two joined lists.
+
+##### loc.\[TEXT\_PARTS\]?
+
+> `readonly` `optional` **\[TEXT\_PARTS\]?**: readonly `object`[]
+
+The texts a joined text was made of, so that each keeps its own position.
 
 ##### loc.column
 
@@ -87,6 +99,18 @@ Whether this is a relative path
 > `readonly` **loc**: `object`
 
 Source location
+
+##### path.loc.\[OTHER\_PLACES\]?
+
+> `readonly` `optional` **\[OTHER\_PLACES\]?**: readonly \{ readonly file: string; readonly line: number; readonly column: number; readonly offset?: number \| undefined; readonly \[TEXT\_PARTS\]?: readonly \{ readonly text: string; readonly loc: ...; readonly reshaped?: boolean \| undefined; readonly from?: \{ ...; \} \| undefined; readonly copies?: readonly \{ ...; \}\[\] \| undefined;...[]
+
+Where the same value is written too, for example an equal item of two joined lists.
+
+##### path.loc.\[TEXT\_PARTS\]?
+
+> `readonly` `optional` **\[TEXT\_PARTS\]?**: readonly `object`[]
+
+The texts a joined text was made of, so that each keeps its own position.
 
 ##### path.loc.column
 
@@ -152,7 +176,19 @@ Version constraint
 
 > `readonly` **loc**: `object`
 
-Defined in: [core/src/types/ast.ts:504](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L504)
+Defined in: [core/src/types/ast.ts:511](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L511)
+
+#### \[OTHER\_PLACES\]?
+
+> `readonly` `optional` **\[OTHER\_PLACES\]?**: readonly \{ readonly file: string; readonly line: number; readonly column: number; readonly offset?: number \| undefined; readonly \[TEXT\_PARTS\]?: readonly \{ readonly text: string; readonly loc: ...; readonly reshaped?: boolean \| undefined; readonly from?: \{ ...; \} \| undefined; readonly copies?: readonly \{ ...; \}\[\] \| undefined;...[]
+
+Where the same value is written too, for example an equal item of two joined lists.
+
+#### \[TEXT\_PARTS\]?
+
+> `readonly` `optional` **\[TEXT\_PARTS\]?**: readonly `object`[]
+
+The texts a joined text was made of, so that each keeps its own position.
 
 #### column
 
@@ -188,7 +224,7 @@ Byte offset from start of file
 
 > `readonly` **type**: `"InlineUseEntry"`
 
-Defined in: [core/src/types/ast.ts:616](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L616)
+Defined in: [core/src/types/ast.ts:625](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L625)
 
 #### Overrides
 

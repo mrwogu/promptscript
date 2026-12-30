@@ -8,7 +8,7 @@
 
 > **MockProvider** = [`EvalProvider`](https://getpromptscript.dev/api-reference/eval/src/type-aliases/EvalProvider/index.md) & `object`
 
-Defined in: [eval/src/provider.ts:76](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/eval/src/provider.ts#L76)
+Defined in: [eval/src/provider.ts:76](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/eval/src/provider.ts#L76)
 
 A provider that answers from a script and records its calls.
 

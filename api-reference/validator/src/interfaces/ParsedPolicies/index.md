@@ -6,7 +6,7 @@
 
 # Interface: ParsedPolicies
 
-Defined in: [validator/src/policy/types.ts:7](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/validator/src/policy/types.ts#L7)
+Defined in: [validator/src/policy/types.ts:7](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/validator/src/policy/types.ts#L7)
 
 Result of parsing policy definitions from config.
 
@@ -16,7 +16,7 @@ Result of parsing policy definitions from config.
 
 > **errors**: `string`[]
 
-Defined in: [validator/src/policy/types.ts:11](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/validator/src/policy/types.ts#L11)
+Defined in: [validator/src/policy/types.ts:11](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/validator/src/policy/types.ts#L11)
 
 Parse/validation errors
 
@@ -26,6 +26,6 @@ Parse/validation errors
 
 > **policies**: [`PolicyDefinition`](https://getpromptscript.dev/api-reference/core/src/type-aliases/PolicyDefinition/index.md)[]
 
-Defined in: [validator/src/policy/types.ts:9](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/validator/src/policy/types.ts#L9)
+Defined in: [validator/src/policy/types.ts:9](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/validator/src/policy/types.ts#L9)
 
 Successfully parsed policies

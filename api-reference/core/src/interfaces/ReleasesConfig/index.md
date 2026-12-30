@@ -6,7 +6,7 @@
 
 # Interface: ReleasesConfig
 
-Defined in: [core/src/types/config.ts:292](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/config.ts#L292)
+Defined in: [core/src/types/config.ts:292](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/config.ts#L292)
 
 Release configuration (`releases` in promptscript.yaml).
 
@@ -16,7 +16,7 @@ Release configuration (`releases` in promptscript.yaml).
 
 > **environments**: [`ReleaseEnvironmentName`](https://getpromptscript.dev/api-reference/core/src/type-aliases/ReleaseEnvironmentName/index.md)[]
 
-Defined in: [core/src/types/config.ts:301](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/config.ts#L301)
+Defined in: [core/src/types/config.ts:301](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/config.ts#L301)
 
 Environment names in promotion order, first to last.
 Each name is lowercase letters, digits and hyphens, starting with a letter.

@@ -6,7 +6,7 @@
 
 # Interface: SuggestionRule
 
-Defined in: [core/src/types/manifest.ts:111](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/manifest.ts#L111)
+Defined in: [core/src/types/manifest.ts:111](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/manifest.ts#L111)
 
 A rule for suggesting configurations.
 
@@ -16,7 +16,7 @@ A rule for suggesting configurations.
 
 > **condition**: [`SuggestionCondition`](https://getpromptscript.dev/api-reference/core/src/interfaces/SuggestionCondition/index.md)
 
-Defined in: [core/src/types/manifest.ts:113](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/manifest.ts#L113)
+Defined in: [core/src/types/manifest.ts:113](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/manifest.ts#L113)
 
 Condition that triggers this rule
 
@@ -26,6 +26,6 @@ Condition that triggers this rule
 
 > **suggest**: [`SuggestionAction`](https://getpromptscript.dev/api-reference/core/src/interfaces/SuggestionAction/index.md)
 
-Defined in: [core/src/types/manifest.ts:115](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/manifest.ts#L115)
+Defined in: [core/src/types/manifest.ts:115](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/manifest.ts#L115)
 
 What to suggest when condition matches

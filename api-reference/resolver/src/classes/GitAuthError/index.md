@@ -6,13 +6,13 @@
 
 # Class: GitAuthError
 
-Defined in: [resolver/src/git-registry.ts:317](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L317)
+Defined in: [resolver/src/git-registry.ts:283](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/git-registry.ts#L283)
 
 Git authentication error.
 
 ## Extends
 
-- `Error`
+- [`PSError`](https://getpromptscript.dev/api-reference/core/src/classes/PSError/index.md)
 
 ## Constructors
 
@@ -20,7 +20,7 @@ Git authentication error.
 
 > **new GitAuthError**(`message`, `url`, `cause?`): `GitAuthError`
 
-Defined in: [resolver/src/git-registry.ts:320](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L320)
+Defined in: [resolver/src/git-registry.ts:284](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/git-registry.ts#L284)
 
 #### Parameters
 
@@ -42,7 +42,7 @@ Defined in: [resolver/src/git-registry.ts:320](https://github.com/mrwogu/prompts
 
 #### Overrides
 
-`Error.constructor`
+[`PSError`](https://getpromptscript.dev/api-reference/core/src/classes/PSError/index.md).[`constructor`](https://getpromptscript.dev/api-reference/core/src/classes/PSError/index.md#constructor)
 
 ## Properties
 
@@ -50,11 +50,41 @@ Defined in: [resolver/src/git-registry.ts:320](https://github.com/mrwogu/prompts
 
 > `readonly` `optional` **cause?**: `Error`
 
-Defined in: [resolver/src/git-registry.ts:318](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L318)
+Defined in: [core/src/errors/base.ts:56](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/errors/base.ts#L56)
 
-#### Overrides
+Original error if wrapping another error
 
-`Error.cause`
+#### Inherited from
+
+[`PSError`](https://getpromptscript.dev/api-reference/core/src/classes/PSError/index.md).[`cause`](https://getpromptscript.dev/api-reference/core/src/classes/PSError/index.md#cause)
+
+***
+
+### code
+
+> `readonly` **code**: `string`
+
+Defined in: [core/src/errors/base.ts:52](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/errors/base.ts#L52)
+
+Error code
+
+#### Inherited from
+
+[`PSError`](https://getpromptscript.dev/api-reference/core/src/classes/PSError/index.md).[`code`](https://getpromptscript.dev/api-reference/core/src/classes/PSError/index.md#code)
+
+***
+
+### location?
+
+> `readonly` `optional` **location?**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
+
+Defined in: [core/src/errors/base.ts:54](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/errors/base.ts#L54)
+
+Source location where error occurred
+
+#### Inherited from
+
+[`PSError`](https://getpromptscript.dev/api-reference/core/src/classes/PSError/index.md).[`location`](https://getpromptscript.dev/api-reference/core/src/classes/PSError/index.md#location)
 
 ***
 
@@ -62,4 +92,40 @@ Defined in: [resolver/src/git-registry.ts:318](https://github.com/mrwogu/prompts
 
 > `readonly` **url**: `string`
 
-Defined in: [resolver/src/git-registry.ts:322](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L322)
+Defined in: [resolver/src/git-registry.ts:286](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/git-registry.ts#L286)
+
+## Methods
+
+### format()
+
+> **format**(): `string`
+
+Defined in: [core/src/errors/base.ts:79](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/errors/base.ts#L79)
+
+Format error for display.
+
+#### Returns
+
+`string`
+
+#### Inherited from
+
+[`PSError`](https://getpromptscript.dev/api-reference/core/src/classes/PSError/index.md).[`format`](https://getpromptscript.dev/api-reference/core/src/classes/PSError/index.md#format)
+
+***
+
+### toJSON()
+
+> **toJSON**(): `Record`\<`string`, `unknown`\>
+
+Defined in: [core/src/errors/base.ts:92](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/errors/base.ts#L92)
+
+Convert to JSON-serializable object.
+
+#### Returns
+
+`Record`\<`string`, `unknown`\>
+
+#### Inherited from
+
+[`PSError`](https://getpromptscript.dev/api-reference/core/src/classes/PSError/index.md).[`toJSON`](https://getpromptscript.dev/api-reference/core/src/classes/PSError/index.md#tojson)

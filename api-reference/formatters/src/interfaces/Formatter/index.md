@@ -6,7 +6,7 @@
 
 # Interface: Formatter
 
-Defined in: [formatters/src/types.ts:93](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L93)
+Defined in: [formatters/src/types.ts:94](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L94)
 
 Common interface for all formatters.
 
@@ -20,7 +20,7 @@ Common interface for all formatters.
 
 > `readonly` **defaultConvention**: `string`
 
-Defined in: [formatters/src/types.ts:101](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L101)
+Defined in: [formatters/src/types.ts:102](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L102)
 
 Default convention for this formatter
 
@@ -30,7 +30,7 @@ Default convention for this formatter
 
 > `readonly` **description**: `string`
 
-Defined in: [formatters/src/types.ts:99](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L99)
+Defined in: [formatters/src/types.ts:100](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L100)
 
 Human-readable description
 
@@ -40,7 +40,7 @@ Human-readable description
 
 > `readonly` **name**: `string`
 
-Defined in: [formatters/src/types.ts:95](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L95)
+Defined in: [formatters/src/types.ts:96](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L96)
 
 Unique formatter identifier
 
@@ -50,9 +50,20 @@ Unique formatter identifier
 
 > `readonly` **outputPath**: `string`
 
-Defined in: [formatters/src/types.ts:97](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L97)
+Defined in: [formatters/src/types.ts:98](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L98)
 
 Default output file path
+
+***
+
+### sharedFileRank?
+
+> `readonly` `optional` **sharedFileRank?**: [`SharedFileRank`](https://getpromptscript.dev/api-reference/core/src/type-aliases/SharedFileRank/index.md)
+
+Defined in: [formatters/src/types.ts:107](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L107)
+
+Which file wins when targets with different content share one path: 1 for the whole
+content in an own layout, 2 for the usual file, 3 for a part of the content. Default 2.
 
 ## Methods
 
@@ -60,7 +71,7 @@ Default output file path
 
 > **format**(`ast`, `options?`): [`FormatterOutput`](https://getpromptscript.dev/api-reference/formatters/src/interfaces/FormatterOutput/index.md)
 
-Defined in: [formatters/src/types.ts:103](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L103)
+Defined in: [formatters/src/types.ts:109](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L109)
 
 Transform AST to target format
 
@@ -84,7 +95,7 @@ Transform AST to target format
 
 > `optional` **formatCanonical**(`ast`, `options?`): [`FormatterOutput`](https://getpromptscript.dev/api-reference/formatters/src/interfaces/FormatterOutput/index.md)
 
-Defined in: [formatters/src/types.ts:111](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L111)
+Defined in: [formatters/src/types.ts:117](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L117)
 
 Optional canonical entry point.
 
@@ -112,7 +123,7 @@ invoking their `format` method.
 
 > `optional` **getDotDir**(): `string` \| `null`
 
-Defined in: [formatters/src/types.ts:120](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L120)
+Defined in: [formatters/src/types.ts:126](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L126)
 
 Dot directory of the target (e.g., '.claude'), used for the `{{prs.dotDir}}`
 path token. Null or not implemented leaves the token as written.
@@ -127,7 +138,7 @@ path token. Null or not implemented leaves the token as written.
 
 > **getSkillBasePath**(): `string` \| `null`
 
-Defined in: [formatters/src/types.ts:113](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L113)
+Defined in: [formatters/src/types.ts:119](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L119)
 
 Base path for skills (e.g., '.claude/skills'), or null if no skill support
 
@@ -141,7 +152,7 @@ Base path for skills (e.g., '.claude/skills'), or null if no skill support
 
 > **getSkillFileName**(): `string` \| `null`
 
-Defined in: [formatters/src/types.ts:115](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L115)
+Defined in: [formatters/src/types.ts:121](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L121)
 
 Skill file name (e.g., 'SKILL.md' or 'skill.md'), or null if no skill support
 
@@ -155,7 +166,7 @@ Skill file name (e.g., 'SKILL.md' or 'skill.md'), or null if no skill support
 
 > **referencesMode**(): `"none"` \| `"directory"` \| `"inline"`
 
-Defined in: [formatters/src/types.ts:122](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L122)
+Defined in: [formatters/src/types.ts:128](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L128)
 
 How this formatter handles skill references: 'directory', 'inline', or 'none'
 
@@ -169,7 +180,7 @@ How this formatter handles skill references: 'directory', 'inline', or 'none'
 
 > `optional` **transformInjectedSkillContent**(`content`): `string`
 
-Defined in: [formatters/src/types.ts:131](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L131)
+Defined in: [formatters/src/types.ts:137](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L137)
 
 Transform the raw content of a pass-through skill file (e.g. the bundled
 PromptScript SKILL.md injected by the compiler) before it is written to

@@ -8,6 +8,6 @@
 
 > **ActivationType** = `"manual"` \| `"always"` \| `"model"` \| `"glob"`
 
-Defined in: [formatters/src/formatters/antigravity.ts:21](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/formatters/antigravity.ts#L21)
+Defined in: [formatters/src/formatters/antigravity.ts:22](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/formatters/antigravity.ts#L22)
 
 Activation types for Antigravity rules.

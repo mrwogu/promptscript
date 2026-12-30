@@ -36,9 +36,9 @@ to produce a fully resolved AST.
 - [GitAuthOptions](https://getpromptscript.dev/api-reference/resolver/src/interfaces/GitAuthOptions/index.md)
 - [GitCacheManagerOptions](https://getpromptscript.dev/api-reference/resolver/src/interfaces/GitCacheManagerOptions/index.md)
 - [GitRegistryOptions](https://getpromptscript.dev/api-reference/resolver/src/interfaces/GitRegistryOptions/index.md)
-- [GuardRequiresOptions](https://getpromptscript.dev/api-reference/resolver/src/interfaces/GuardRequiresOptions/index.md)
 - [HttpRegistryOptions](https://getpromptscript.dev/api-reference/resolver/src/interfaces/HttpRegistryOptions/index.md)
 - [LoaderOptions](https://getpromptscript.dev/api-reference/resolver/src/interfaces/LoaderOptions/index.md)
+- [LockLookupOptions](https://getpromptscript.dev/api-reference/resolver/src/interfaces/LockLookupOptions/index.md)
 - [NativeSkillOptions](https://getpromptscript.dev/api-reference/resolver/src/interfaces/NativeSkillOptions/index.md)
 - [ParsedGitUrl](https://getpromptscript.dev/api-reference/resolver/src/interfaces/ParsedGitUrl/index.md)
 - [ParsedVersionedPath](https://getpromptscript.dev/api-reference/resolver/src/interfaces/ParsedVersionedPath/index.md)
@@ -59,6 +59,7 @@ to produce a fully resolved AST.
 ## Type Aliases
 
 - [ContentType](https://getpromptscript.dev/api-reference/resolver/src/type-aliases/ContentType/index.md)
+- [LockConflictHandler](https://getpromptscript.dev/api-reference/resolver/src/type-aliases/LockConflictHandler/index.md)
 - [SkillValidationSeverity](https://getpromptscript.dev/api-reference/resolver/src/type-aliases/SkillValidationSeverity/index.md)
 
 ## Variables
@@ -71,6 +72,7 @@ to produce a fully resolved AST.
 
 ## Functions
 
+- [absolutePathEnvironment](https://getpromptscript.dev/api-reference/resolver/src/functions/absolutePathEnvironment/index.md)
 - [applyExtends](https://getpromptscript.dev/api-reference/resolver/src/functions/applyExtends/index.md)
 - [assertLinksStayInRepository](https://getpromptscript.dev/api-reference/resolver/src/functions/assertLinksStayInRepository/index.md)
 - [buildAuthenticatedUrl](https://getpromptscript.dev/api-reference/resolver/src/functions/buildAuthenticatedUrl/index.md)
@@ -84,12 +86,17 @@ to produce a fully resolved AST.
 - [createVendorRegistry](https://getpromptscript.dev/api-reference/resolver/src/functions/createVendorRegistry/index.md)
 - [detectContentType](https://getpromptscript.dev/api-reference/resolver/src/functions/detectContentType/index.md)
 - [extractReservedParams](https://getpromptscript.dev/api-reference/resolver/src/functions/extractReservedParams/index.md)
+- [findLockedDependency](https://getpromptscript.dev/api-reference/resolver/src/functions/findLockedDependency/index.md)
+- [findLockedReference](https://getpromptscript.dev/api-reference/resolver/src/functions/findLockedReference/index.md)
 - [formatSkillValidationIssues](https://getpromptscript.dev/api-reference/resolver/src/functions/formatSkillValidationIssues/index.md)
 - [getCacheKey](https://getpromptscript.dev/api-reference/resolver/src/functions/getCacheKey/index.md)
+- [getGitCommand](https://getpromptscript.dev/api-reference/resolver/src/functions/getGitCommand/index.md)
 - [getVendorRepositoryRelativePath](https://getpromptscript.dev/api-reference/resolver/src/functions/getVendorRepositoryRelativePath/index.md)
 - [getWebUrl](https://getpromptscript.dev/api-reference/resolver/src/functions/getWebUrl/index.md)
 - [hashContent](https://getpromptscript.dev/api-reference/resolver/src/functions/hashContent/index.md)
 - [hashVendorRepository](https://getpromptscript.dev/api-reference/resolver/src/functions/hashVendorRepository/index.md)
+- [hasLockfileCredentials](https://getpromptscript.dev/api-reference/resolver/src/functions/hasLockfileCredentials/index.md)
+- [hasUnsafePathParts](https://getpromptscript.dev/api-reference/resolver/src/functions/hasUnsafePathParts/index.md)
 - [isGitUrl](https://getpromptscript.dev/api-reference/resolver/src/functions/isGitUrl/index.md)
 - [isInsideCachePath](https://getpromptscript.dev/api-reference/resolver/src/functions/isInsideCachePath/index.md)
 - [isKnownGitHost](https://getpromptscript.dev/api-reference/resolver/src/functions/isKnownGitHost/index.md)
@@ -97,17 +104,28 @@ to produce a fully resolved AST.
 - [isSemverRange](https://getpromptscript.dev/api-reference/resolver/src/functions/isSemverRange/index.md)
 - [isValidVendorManifest](https://getpromptscript.dev/api-reference/resolver/src/functions/isValidVendorManifest/index.md)
 - [loadVendorManifest](https://getpromptscript.dev/api-reference/resolver/src/functions/loadVendorManifest/index.md)
+- [lockRepositoryUrl](https://getpromptscript.dev/api-reference/resolver/src/functions/lockRepositoryUrl/index.md)
 - [normalizeGitUrl](https://getpromptscript.dev/api-reference/resolver/src/functions/normalizeGitUrl/index.md)
 - [parseGitUrl](https://getpromptscript.dev/api-reference/resolver/src/functions/parseGitUrl/index.md)
 - [parseRegistryMarker](https://getpromptscript.dev/api-reference/resolver/src/functions/parseRegistryMarker/index.md)
 - [parseVersionedPath](https://getpromptscript.dev/api-reference/resolver/src/functions/parseVersionedPath/index.md)
-- [redactMessage](https://getpromptscript.dev/api-reference/resolver/src/functions/redactMessage/index.md)
+- [readReplaceable](https://getpromptscript.dev/api-reference/resolver/src/functions/readReplaceable/index.md)
+- [redactAbout](https://getpromptscript.dev/api-reference/resolver/src/functions/redactAbout/index.md)
 - [redactRepoUrl](https://getpromptscript.dev/api-reference/resolver/src/functions/redactRepoUrl/index.md)
+- [redactUrl](https://getpromptscript.dev/api-reference/resolver/src/functions/redactUrl/index.md)
+- [registryBoundOf](https://getpromptscript.dev/api-reference/resolver/src/functions/registryBoundOf/index.md)
+- [repositoryAddress](https://getpromptscript.dev/api-reference/resolver/src/functions/repositoryAddress/index.md)
+- [repositoryKey](https://getpromptscript.dev/api-reference/resolver/src/functions/repositoryKey/index.md)
 - [resolve](https://getpromptscript.dev/api-reference/resolver/src/functions/resolve/index.md)
-- [resolveGuardRequires](https://getpromptscript.dev/api-reference/resolver/src/functions/resolveGuardRequires/index.md)
 - [resolveInheritance](https://getpromptscript.dev/api-reference/resolver/src/functions/resolveInheritance/index.md)
 - [resolveSkillComposition](https://getpromptscript.dev/api-reference/resolver/src/functions/resolveSkillComposition/index.md)
 - [resolveVendoredRepository](https://getpromptscript.dev/api-reference/resolver/src/functions/resolveVendoredRepository/index.md)
+- [resolveWindowsGit](https://getpromptscript.dev/api-reference/resolver/src/functions/resolveWindowsGit/index.md)
+- [resolveWindowsProgram](https://getpromptscript.dev/api-reference/resolver/src/functions/resolveWindowsProgram/index.md)
+- [restoreLockfileCredentials](https://getpromptscript.dev/api-reference/resolver/src/functions/restoreLockfileCredentials/index.md)
+- [sameRepositoryUrls](https://getpromptscript.dev/api-reference/resolver/src/functions/sameRepositoryUrls/index.md)
+- [stripLockfileCredentials](https://getpromptscript.dev/api-reference/resolver/src/functions/stripLockfileCredentials/index.md)
+- [stripUrlCredentials](https://getpromptscript.dev/api-reference/resolver/src/functions/stripUrlCredentials/index.md)
 - [validateAlias](https://getpromptscript.dev/api-reference/resolver/src/functions/validateAlias/index.md)
 - [validateRegistriesConfig](https://getpromptscript.dev/api-reference/resolver/src/functions/validateRegistriesConfig/index.md)
 - [validateRemoteAccess](https://getpromptscript.dev/api-reference/resolver/src/functions/validateRemoteAccess/index.md)
@@ -115,6 +133,7 @@ to produce a fully resolved AST.
 - [verifyGitRepositoryCheckout](https://getpromptscript.dev/api-reference/resolver/src/functions/verifyGitRepositoryCheckout/index.md)
 - [verifyVendoredGitRepository](https://getpromptscript.dev/api-reference/resolver/src/functions/verifyVendoredGitRepository/index.md)
 - [versionSatisfiesRange](https://getpromptscript.dev/api-reference/resolver/src/functions/versionSatisfiesRange/index.md)
+- [warnFallbackUsed](https://getpromptscript.dev/api-reference/resolver/src/functions/warnFallbackUsed/index.md)
 
 ## References
 

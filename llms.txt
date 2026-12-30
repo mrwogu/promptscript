@@ -9,9 +9,12 @@ Every page below is plain Markdown. The whole documentation in one file: https:/
 ## Start
 
 - [Getting Started](https://getpromptscript.dev/getting-started/index.md): Install the PromptScript CLI, create your first .prs file, and compile native instructions for Claude Code, GitHub Copilot, Cursor, and 47 more AI coding agents.
+- [Add a Skill, an Agent and an MCP Server](https://getpromptscript.dev/guides/first-capabilities/index.md): Add a skill, an agent and an MCP server to a PromptScript project, compile them for Claude Code, GitHub Copilot and Cursor, and read the target warnings.
 - [PromptScript vs Manual Configuration](https://getpromptscript.dev/guides/vs-manual/index.md): Compare managing AI instructions manually vs with PromptScript
+- [What Is New in 2.0](https://getpromptscript.dev/guides/whats-new-2-0/index.md): What you get when you update PromptScript from 1.29 or 1.30 to 2.0, with short examples of the new features and the most useful fixes.
 - [Enterprise Tutorial: Building Layered AI Infrastructure](https://getpromptscript.dev/tutorial/index.md): Step-by-step enterprise tutorial: build organization, team, and project layers in PromptScript and compile them to native AI agent configuration.
 - [Real-Life Tutorial: Checkout Service](https://getpromptscript.dev/examples/real-life-checkout-service/index.md): Roll out PromptScript in a production checkout service with shared policy, payment-specific rules, native agents, CI drift checks, safe takeover, and rollback.
+- [VS Code Extension](https://getpromptscript.dev/guides/vscode/index.md): Install the PromptScript extension for VS Code, see what it highlights in .prs files, and check and compile your files while you edit.
 - [Glossary](https://getpromptscript.dev/glossary/index.md): Plain-language definitions of PromptScript terms: .prs files, blocks, targets, formatters, inheritance, registries, skills, agents, MCP servers, hooks, overlays, and policies.
 - [FAQ & Troubleshooting](https://getpromptscript.dev/guides/faq/index.md): Answers to common PromptScript questions: supported AI tools, AGENTS.md, migration, privacy, installation, inheritance, private registries, CI/CD, and common errors.
 
@@ -21,6 +24,7 @@ Every page below is plain Markdown. The whole documentation in one file: https:/
 - [Migration Guide](https://getpromptscript.dev/guides/migration/index.md): Migrate existing CLAUDE.md, Copilot, and Cursor instructions to PromptScript step by step, then compile them back to every AI tool.
 - [AI Migration Best Practices](https://getpromptscript.dev/guides/ai-migration-best-practices/index.md): Guidelines for AI models performing PromptScript migration
 - [Upgrade 1.15 to 1.16](https://getpromptscript.dev/guides/upgrade-1-15-to-1-16/index.md): Safe upgrade workflow for PromptScript syntax, block shapes, replacement operations, and Factory hooks
+- [Upgrade 1.29 or 1.30 to 2.0](https://getpromptscript.dev/guides/upgrade-1-29-to-2-0/index.md): Breaking changes in PromptScript 2.0 which can stop a project which worked with 1.29 or 1.30, how to see if you are affected, and how to fix it.
 
 ## Core Features
 
@@ -74,7 +78,7 @@ Every page below is plain Markdown. The whole documentation in one file: https:/
 - [Factory AI Formatter](https://getpromptscript.dev/reference/formatters/factory/index.md): Generate Factory AI config from PromptScript: AGENTS.md, droids, skills, commands, MCP servers, and hooks.
 - [Gemini CLI Formatter](https://getpromptscript.dev/reference/formatters/gemini/index.md): Generate Gemini CLI config from PromptScript: GEMINI.md, custom commands, skills, MCP servers, and hooks.
 - [GitHub Copilot Formatter](https://getpromptscript.dev/reference/formatters/github/index.md): Generate GitHub Copilot config from PromptScript: copilot-instructions.md, path instructions, prompts, skills, agents, and MCP.
-- [OpenCode Formatter](https://getpromptscript.dev/reference/formatters/opencode/index.md): Generate OpenCode config from PromptScript: OPENCODE.md, commands, skills, agents, MCP servers, and native plugin hooks.
+- [OpenCode Formatter](https://getpromptscript.dev/reference/formatters/opencode/index.md): Generate OpenCode config from PromptScript: AGENTS.md, commands, skills, agents, MCP servers, and native plugin hooks.
 - [AdaL Formatter](https://getpromptscript.dev/reference/formatters/adal/index.md): Generate AdaL config from PromptScript: .adal/rules/project.md and skills. Output files, versions, and supported features.
 - [Aider Formatter](https://getpromptscript.dev/reference/formatters/aider/index.md): Generate Aider config from PromptScript: AGENTS.md. Output files, versions, and supported features.
 - [Amazon Q Formatter](https://getpromptscript.dev/reference/formatters/amazon-q/index.md): Generate Amazon Q config from PromptScript: AGENTS.md. Output files, versions, and supported features.
@@ -100,16 +104,16 @@ Every page below is plain Markdown. The whole documentation in one file: https:/
 - [Kilo Code Formatter](https://getpromptscript.dev/reference/formatters/kilo/index.md): Generate Kilo Code config from PromptScript: .kilocode/rules/project.md, skills, and MCP servers. Output files, versions, and supported features.
 - [Kimi CLI Formatter](https://getpromptscript.dev/reference/formatters/kimi/index.md): Generate Kimi CLI config from PromptScript: AGENTS.md. Output files, versions, and supported features.
 - [Kiro CLI Formatter](https://getpromptscript.dev/reference/formatters/kiro/index.md): Generate Kiro CLI config from PromptScript: .kiro/steering/project.md and skills. Output files, versions, and supported features.
-- [Kode Formatter](https://getpromptscript.dev/reference/formatters/kode/index.md): Generate Kode config from PromptScript: .kode/rules/project.md and skills. Output files, versions, and supported features.
+- [Kode Formatter](https://getpromptscript.dev/reference/formatters/kode/index.md): Generate Kode config from PromptScript: AGENTS.md and skills. Output files, versions, and supported features.
 - [MCPJam Formatter](https://getpromptscript.dev/reference/formatters/mcpjam/index.md): Generate MCPJam config from PromptScript: .mcpjam/rules/project.md and skills. Output files, versions, and supported features.
 - [MiMo Code Formatter](https://getpromptscript.dev/reference/formatters/mimo/index.md): Generate MiMo Code config from PromptScript: AGENTS.md. Output files, versions, and supported features.
-- [Mistral Vibe Formatter](https://getpromptscript.dev/reference/formatters/mistral-vibe/index.md): Generate Mistral Vibe config from PromptScript: .vibe/rules/project.md and skills. Output files, versions, and supported features.
-- [Mux Formatter](https://getpromptscript.dev/reference/formatters/mux/index.md): Generate Mux config from PromptScript: .mux/rules/project.md. Output files, versions, and supported features.
-- [Neovate Formatter](https://getpromptscript.dev/reference/formatters/neovate/index.md): Generate Neovate config from PromptScript: .neovate/rules/project.md. Output files, versions, and supported features.
-- [OpenClaw Formatter](https://getpromptscript.dev/reference/formatters/openclaw/index.md): Generate OpenClaw config from PromptScript: INSTRUCTIONS.md and skills. Output files, versions, and supported features.
-- [OpenHands Formatter](https://getpromptscript.dev/reference/formatters/openhands/index.md): Generate OpenHands config from PromptScript: .openhands/rules/project.md, skills, and MCP servers. Output files, versions, and supported features.
-- [Pi Formatter](https://getpromptscript.dev/reference/formatters/pi/index.md): Generate Pi config from PromptScript: .pi/rules/project.md and skills. Output files, versions, and supported features.
-- [Pochi Formatter](https://getpromptscript.dev/reference/formatters/pochi/index.md): Generate Pochi config from PromptScript: .pochi/rules/project.md and skills. Output files, versions, and supported features.
+- [Mistral Vibe Formatter](https://getpromptscript.dev/reference/formatters/mistral-vibe/index.md): Generate Mistral Vibe config from PromptScript: AGENTS.md and skills. Output files, versions, and supported features.
+- [Mux Formatter](https://getpromptscript.dev/reference/formatters/mux/index.md): Generate Mux config from PromptScript: AGENTS.md. Output files, versions, and supported features.
+- [Neovate Formatter](https://getpromptscript.dev/reference/formatters/neovate/index.md): Generate Neovate config from PromptScript: AGENTS.md. Output files, versions, and supported features.
+- [OpenClaw Formatter](https://getpromptscript.dev/reference/formatters/openclaw/index.md): Generate OpenClaw config from PromptScript: AGENTS.md and skills. Output files, versions, and supported features.
+- [OpenHands Formatter](https://getpromptscript.dev/reference/formatters/openhands/index.md): Generate OpenHands config from PromptScript: AGENTS.md, skills, and MCP servers. Output files, versions, and supported features.
+- [Pi Formatter](https://getpromptscript.dev/reference/formatters/pi/index.md): Generate Pi config from PromptScript: AGENTS.md and skills. Output files, versions, and supported features.
+- [Pochi Formatter](https://getpromptscript.dev/reference/formatters/pochi/index.md): Generate Pochi config from PromptScript: AGENTS.md and skills. Output files, versions, and supported features.
 - [Prompt Bundle Formatter](https://getpromptscript.dev/reference/formatters/bundle/index.md): Compile application prompts with the bundle target: prompts/index.json and one file per prompt.
 - [Prompt Text Formatter](https://getpromptscript.dev/reference/formatters/prompt-text/index.md): Compile application prompts with the prompt-text target: prompts/README.md and one file per prompt.
 - [Qoder Formatter](https://getpromptscript.dev/reference/formatters/qoder/index.md): Generate Qoder config from PromptScript: .qoder/rules/project.md. Output files, versions, and supported features.
@@ -132,6 +136,7 @@ Every page below is plain Markdown. The whole documentation in one file: https:/
 - [Merge and Replacement](https://getpromptscript.dev/reference/language/merge-and-replacement/index.md): Choose between @extend, field replacement, and @override
 - [Section Headers](https://getpromptscript.dev/reference/language/section-headers/index.md): Customize generated human-readable section titles with @header
 - [Versions and Diagnostics](https://getpromptscript.dev/reference/language/versions-and-diagnostics/index.md): PromptScript syntax versions, upgrade commands, and release validation
+- [Diagnostic codes](https://getpromptscript.dev/reference/diagnostics/index.md): What every PromptScript diagnostic code means and what to do about it
 - [Block Shapes](https://getpromptscript.dev/reference/block-shapes/index.md): Canonical content shapes, compatibility forms, merge rules, and formatter behavior for every built-in PromptScript block
 - [CLI Reference](https://getpromptscript.dev/reference/cli/index.md): Reference for every prs CLI command: init, compile, validate, diff, import, skills, registry, hooks, and their options.
 - [JSON Output](https://getpromptscript.dev/reference/json-output/index.md): Which prs commands have a stable JSON output, what goes to stdout and stderr, the version marker, exit codes and how the schemas change.

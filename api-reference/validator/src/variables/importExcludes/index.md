@@ -8,7 +8,7 @@
 
 > `const` **importExcludes**: [`ValidationRule`](https://getpromptscript.dev/api-reference/validator/src/interfaces/ValidationRule/index.md)
 
-Defined in: [validator/src/rules/import-excludes.ts:55](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/validator/src/rules/import-excludes.ts#L55)
+Defined in: [validator/src/rules/import-excludes.ts:57](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/validator/src/rules/import-excludes.ts#L57)
 
 PS040: Per-import validation excludes must stay bound to the pinned commit.
 

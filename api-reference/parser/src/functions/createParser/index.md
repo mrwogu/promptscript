@@ -8,7 +8,7 @@
 
 > **createParser**(): [`PromptScriptParser`](https://getpromptscript.dev/api-reference/parser/src/classes/PromptScriptParser/index.md)
 
-Defined in: [parser/src/grammar/parser.ts:577](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/parser/src/grammar/parser.ts#L577)
+Defined in: [parser/src/grammar/parser.ts:586](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/parser/src/grammar/parser.ts#L586)
 
 Create an isolated parser instance for one parse request.
 

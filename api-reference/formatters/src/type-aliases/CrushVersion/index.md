@@ -8,4 +8,4 @@
 
 > **CrushVersion** = `"simple"` \| `"multifile"` \| `"full"`
 
-Defined in: [formatters/src/formatters/crush.ts:3](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/formatters/crush.ts#L3)
+Defined in: [formatters/src/formatters/crush.ts:3](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/formatters/crush.ts#L3)

@@ -6,7 +6,7 @@
 
 # Interface: DiffLocation
 
-Defined in: [cli/src/utils/diff-report.ts:36](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/cli/src/utils/diff-report.ts#L36)
+Defined in: [cli/src/utils/diff-report.ts:50](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L50)
 
 ## Properties
 
@@ -14,7 +14,7 @@ Defined in: [cli/src/utils/diff-report.ts:36](https://github.com/mrwogu/promptsc
 
 > `optional` **column?**: `number`
 
-Defined in: [cli/src/utils/diff-report.ts:39](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/cli/src/utils/diff-report.ts#L39)
+Defined in: [cli/src/utils/diff-report.ts:53](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L53)
 
 ***
 
@@ -22,7 +22,7 @@ Defined in: [cli/src/utils/diff-report.ts:39](https://github.com/mrwogu/promptsc
 
 > `optional` **file?**: `string`
 
-Defined in: [cli/src/utils/diff-report.ts:37](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/cli/src/utils/diff-report.ts#L37)
+Defined in: [cli/src/utils/diff-report.ts:51](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L51)
 
 ***
 
@@ -30,4 +30,4 @@ Defined in: [cli/src/utils/diff-report.ts:37](https://github.com/mrwogu/promptsc
 
 > `optional` **line?**: `number`
 
-Defined in: [cli/src/utils/diff-report.ts:38](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/cli/src/utils/diff-report.ts#L38)
+Defined in: [cli/src/utils/diff-report.ts:52](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L52)

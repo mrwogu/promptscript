@@ -6,7 +6,7 @@
 
 # Interface: ProviderUse
 
-Defined in: [eval/src/provider-setup.ts:13](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/eval/src/provider-setup.ts#L13)
+Defined in: [eval/src/provider-setup.ts:13](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/eval/src/provider-setup.ts#L13)
 
 A provider the run will call, announced before its first call.
 
@@ -16,7 +16,7 @@ A provider the run will call, announced before its first call.
 
 > **host**: `string`
 
-Defined in: [eval/src/provider-setup.ts:19](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/eval/src/provider-setup.ts#L19)
+Defined in: [eval/src/provider-setup.ts:19](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/eval/src/provider-setup.ts#L19)
 
 Host the key is sent to
 
@@ -26,7 +26,7 @@ Host the key is sent to
 
 > **keyVariable**: `string`
 
-Defined in: [eval/src/provider-setup.ts:17](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/eval/src/provider-setup.ts#L17)
+Defined in: [eval/src/provider-setup.ts:17](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/eval/src/provider-setup.ts#L17)
 
 Environment variable the key is read from
 
@@ -36,6 +36,6 @@ Environment variable the key is read from
 
 > **provider**: `string`
 
-Defined in: [eval/src/provider-setup.ts:15](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/eval/src/provider-setup.ts#L15)
+Defined in: [eval/src/provider-setup.ts:15](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/eval/src/provider-setup.ts#L15)
 
 Provider name

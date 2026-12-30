@@ -8,7 +8,7 @@
 
 > **postTelemetry**(`endpoint`, `payload`, `timeoutMs`, `fetchImplementation?`): `Promise`\<[`SendResult`](https://getpromptscript.dev/api-reference/telemetry/src/type-aliases/SendResult/index.md)\>
 
-Defined in: [telemetry/src/transport.ts:17](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/telemetry/src/transport.ts#L17)
+Defined in: [telemetry/src/transport.ts:17](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/telemetry/src/transport.ts#L17)
 
 ## Parameters
 

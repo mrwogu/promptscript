@@ -8,7 +8,7 @@
 
 > **GovernanceRoleName** = `string` & `object`
 
-Defined in: [core/src/types/config.ts:309](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/config.ts#L309)
+Defined in: [core/src/types/config.ts:309](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/config.ts#L309)
 
 Name of an approval role: lowercase letters, digits and hyphens, starting with a
 letter. Windows device names are refused, since a role names a directory.

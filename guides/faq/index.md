@@ -99,14 +99,14 @@ The `@inherit` or `@use` target cannot be resolved. Check:
 - The registry is configured if using `@scope/package` syntax
 - Run `prs registry list` to verify configured registries
 
-### `PS2000: Expecting token ...`
+### `PS2000` with a parse error
 
 The parser found invalid syntax, such as a missing closing brace or a misplaced token, for example
-`Expecting token of type --> RBrace <-- but found --> '?' <--`. The resolver reports every parse
+`Missing "}" for the "{" on line 5. The file ends inside the block.` The resolver reports every parse
 error with the code `PS2000`, which you see in `prs validate --format json`. The parser code, for
 example `PS1000`, stays in the optional `cause` field of that error. Check the reported
-location and compare it with the [Language Reference](https://getpromptscript.dev/reference/language/index.md). A parse error that
-has no position reports line and column `-1`.
+location and compare it with the [Language Reference](https://getpromptscript.dev/reference/language/index.md). When the file ends
+too early, the location is the end of the file.
 
 ### `PS001: @meta block is required`
 
@@ -126,6 +126,9 @@ npm update -g @promptscript/cli      # npm global install
 npx @promptscript/cli@latest compile # npx, no install step
 docker pull ghcr.io/mrwogu/promptscript:latest  # Docker
 ```
+
+These commands can also bring a new major version. Read its upgrade guide first, for example
+[Upgrade 1.29 to 2.0](https://getpromptscript.dev/guides/upgrade-1-29-to-2-0/index.md).
 
 Formatter behavior can change between versions, so teams that pin the CLI version in CI should
 upgrade the pin deliberately.

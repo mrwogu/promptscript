@@ -6,7 +6,7 @@
 
 # Interface: ModelPricing
 
-Defined in: [core/src/types/models.ts:16](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/models.ts#L16)
+Defined in: [core/src/types/models.ts:16](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/models.ts#L16)
 
 List price of a model, in USD per million tokens. Cache, batch and
 long-context tiers are ignored, so a cost computed from it is an estimate.
@@ -17,7 +17,7 @@ long-context tiers are ignored, so a cost computed from it is an estimate.
 
 > **checkedOn**: `string`
 
-Defined in: [core/src/types/models.ts:31](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/models.ts#L31)
+Defined in: [core/src/types/models.ts:31](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/models.ts#L31)
 
 Date the price was checked against the provider, YYYY-MM-DD.
 
@@ -31,7 +31,7 @@ Date the price was checked against the provider, YYYY-MM-DD.
 
 > **inputUsdPerMillion**: `number`
 
-Defined in: [core/src/types/models.ts:21](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/models.ts#L21)
+Defined in: [core/src/types/models.ts:21](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/models.ts#L21)
 
 Price of one million input tokens in USD.
 
@@ -45,7 +45,7 @@ Price of one million input tokens in USD.
 
 > **outputUsdPerMillion**: `number`
 
-Defined in: [core/src/types/models.ts:26](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/models.ts#L26)
+Defined in: [core/src/types/models.ts:26](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/models.ts#L26)
 
 Price of one million output tokens in USD.
 

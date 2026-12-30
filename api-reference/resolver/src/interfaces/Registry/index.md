@@ -6,7 +6,7 @@
 
 # Interface: Registry
 
-Defined in: [resolver/src/registry.ts:8](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/registry.ts#L8)
+Defined in: [resolver/src/registry.ts:10](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/registry.ts#L10)
 
 Registry interface for fetching PromptScript files.
 
@@ -16,7 +16,7 @@ Registry interface for fetching PromptScript files.
 
 > **exists**(`path`): `Promise`\<`boolean`\>
 
-Defined in: [resolver/src/registry.ts:24](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/registry.ts#L24)
+Defined in: [resolver/src/registry.ts:27](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/registry.ts#L27)
 
 Check if a file exists in the registry.
 
@@ -32,7 +32,11 @@ Path to check
 
 `Promise`\<`boolean`\>
 
-True if the file exists
+True if the file exists, false if the registry does not have it
+
+#### Throws
+
+When the registry cannot be read, so that nobody takes this for a missing file
 
 ***
 
@@ -40,7 +44,7 @@ True if the file exists
 
 > **fetch**(`path`): `Promise`\<`string`\>
 
-Defined in: [resolver/src/registry.ts:16](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/registry.ts#L16)
+Defined in: [resolver/src/registry.ts:18](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/registry.ts#L18)
 
 Fetch the content of a file from the registry.
 
@@ -68,7 +72,7 @@ FileNotFoundError if the file doesn't exist
 
 > **list**(`path`): `Promise`\<`string`[]\>
 
-Defined in: [resolver/src/registry.ts:32](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/registry.ts#L32)
+Defined in: [resolver/src/registry.ts:36](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/registry.ts#L36)
 
 List files in a directory.
 
@@ -84,4 +88,8 @@ Directory path
 
 `Promise`\<`string`[]\>
 
-Array of file/directory names
+Array of file/directory names, empty if the registry does not have the directory
+
+#### Throws
+
+When the registry cannot be read, so that nobody takes this for an empty directory

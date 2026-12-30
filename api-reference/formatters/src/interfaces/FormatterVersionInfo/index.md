@@ -6,7 +6,7 @@
 
 # Interface: FormatterVersionInfo
 
-Defined in: [formatters/src/types.ts:188](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L188)
+Defined in: [formatters/src/types.ts:202](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L202)
 
 Version information for a single formatter version.
 
@@ -16,7 +16,7 @@ Version information for a single formatter version.
 
 > `readonly` **description**: `string`
 
-Defined in: [formatters/src/types.ts:192](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L192)
+Defined in: [formatters/src/types.ts:206](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L206)
 
 Human-readable description
 
@@ -26,7 +26,7 @@ Human-readable description
 
 > `readonly` **name**: `string`
 
-Defined in: [formatters/src/types.ts:190](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L190)
+Defined in: [formatters/src/types.ts:204](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L204)
 
 Version identifier (e.g. 'simple', 'multifile', 'full')
 
@@ -36,6 +36,6 @@ Version identifier (e.g. 'simple', 'multifile', 'full')
 
 > `readonly` **outputPath**: `string`
 
-Defined in: [formatters/src/types.ts:194](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L194)
+Defined in: [formatters/src/types.ts:208](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L208)
 
 Default output file path for this version

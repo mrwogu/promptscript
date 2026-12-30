@@ -80,6 +80,10 @@ targets:
   - claude
 ```
 
+`sshKeyPath` is optional. Without it, SSH uses your agent and `~/.ssh/config`. With it, SSH runs
+with `IdentitiesOnly=yes`: it offers this key and the keys named by `IdentityFile` in
+`~/.ssh/config`, but no other key of the agent.
+
 ## Self-Hosted Git Servers
 
 PromptScript works with **any Git server**, not just GitHub. This includes self-hosted GitLab, Gitea, Bitbucket Server, Azure DevOps, and other Git-compatible servers.
@@ -172,6 +176,19 @@ registry:
 | Bitbucket Server | HTTP Access Token     | Repository read   |
 | Azure DevOps     | Personal Access Token | Code (Read)       |
 
+:::note[Self-hosted servers]
+A project may send a token to github.com, gitlab.com, bitbucket.org and dev.azure.com. For your own
+server, each user adds the host once to `~/.promptscript/config.yaml`:
+
+```yaml
+trustedRegistryHosts:
+  - https://gitlab.your-company.com
+```
+
+In CI set `PROMPTSCRIPT_TRUSTED_REGISTRY_HOSTS=https://gitlab.your-company.com`. See
+[trusted hosts](https://getpromptscript.dev/reference/config/index.md#registry).
+:::
+
 :::tip[Environment Variable Naming]
 The `tokenEnvVar` field accepts any environment variable name. Use a name that makes sense for your organization, such as `REGISTRY_TOKEN`, `GITLAB_TOKEN`, or `GIT_REGISTRY_PAT`.
 :::
@@ -203,6 +220,12 @@ You can also pin specific imports to versions:
 # Use latest from configured ref:
 @use @company/security as sec
 ```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJEgSATwC0NZgCsYjLPLES4i9hkKz5ARgoAGK7tYBfMWIDEggAoRxWZoLhotESEZBADcYWgg2QQAKD0EhEgBXKCwIZUhYH34EtABKRDFuDxwwiCxBbhYyDFZFAHoAIww4GG4La0tHVhcAVWbBKGx4MrBqZhJBFlZIAHME6hgpQXmwfNZuBL6Kscwa2ubGOdLFOLhMxhA7OnRsPEQQLardxuaqWhAGSY4uO5cAZWzyBAFj5vLgYIIiKRyODqAlWKdivMKIIAHLMMqYahlZhgQRgwRSZgHPhGFJsOhxViLVjouJLGAYKCCTCMADWGGmMAoBT4AmEekkMjk90qOzqzxabRsIAFBiMJmFFgAbNKBSQIIQPLIsLCYGIHGs4AIqRhqFJTqJxBNmFIYLJkPJXANGDAcMwoLbqD5jVJTVJ5ABdAUcI0eab2x3O13uz3e6q+s2B-UFeZG6gQbQReH8q3KYVOjAut0esL0tMZsmsWx2C5XECYXA8UXVOr7Q5YRSvehMNhfLD4P4AqBAxZwUHFCHEMgZWHZxFc1G0zHY3H4wnEzgCSsU+OCGllITzRnMwvszncta8oSWiTSUwi7YtvZaduKWz6QwCBXmCgqjoyq11U1VhtV1ZNDR9P0LQFFhbQjEACyLGNSyNeM-STK0QxSVhw0EB0EKjYtY1Qk1ExAIN7BTIZ00zNhoNzfNCOQr1Ux1Css2rC4AwYTdqEUfBIWnLkaG7UJwjYfAzAuIA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
 
 ## Repository Structure
 
@@ -274,7 +297,7 @@ jobs:
           node-version: '24'
 
       - name: Install PromptScript
-        run: npm install -g @promptscript/cli
+        run: npm install -g @promptscript/cli@2
 
       - name: Pull registry updates
         run: prs pull
@@ -299,7 +322,7 @@ jobs:
 promptscript:
   image: node:22
   script:
-    - npm install -g @promptscript/cli
+    - npm install -g @promptscript/cli@2
     - prs pull
     - prs compile
     - git diff --exit-code
@@ -451,6 +474,12 @@ targets:
 }
 ```
 
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJFMArnCzM+1ALRpm1AVHliJcAJ7sMhWfICMFAAy39rAL5ixAYkEBJcUJIKoWCHVIWEE4fgU0OkEjZgVBAHdYqClJVhwYaggsRDFuCDSMrMFuDlI4AHowajYOViluazsbF1ZuFnYiLGEDQRpmACsYRmy5EABhJRU1QQAFbV0HHv0QBwkAZRgoMHUw6gA3CEYYXvmMKEEwbUEAQTGAWQBRQUZJ1Qy4Ch6AMRhsBWp4LIMIwWAp2IISBhWBgAOYwPjsKLaKTvKJwCJaHSfcSjZZiZysXJwHDzF5YODdHHycqYhZIUYAdW0AGtBGwTjozhdflh-vAHI4QI46OhsHhECASr8SBUqjVOFIqLQQAx2rUsPh3GsMVAIDAUnBmIJcMciKRyMdqGCKekARRBAA5ZhdTA6NlgY3pQRSZgvBECAJsKJQlKsZ2CIQArmYRjM2EwbG8fhCUQ46QWSWlGWVaodOoNWz2FY44ymcyjawANiLPRIEEI+VkWCtMHxRIEdQw1CkFNTEhYKNkyHkMygwJgJOSGVCHakXak8gAuj0OMp8jChyOx0dJyjqDOQ-Ol23WgDlJlhhA2L2eupRqPx7vp2fm4dA4Ti4LHIuGJxm0Z8DNMhKBoegQD2d4r1YfBLCFIA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
 ## Alias-Based Import Workflow
 
 ### 1. Configure Aliases
@@ -496,6 +525,12 @@ targets:
 # Pin to a specific release
 @use @company/security@2.0.0
 ```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJFMArnCzM+1ALRpm1AVHliJcAJ7sMhWfICMFAAy39rAL5ixAYkEBJVjhjUIWQTBqVUEWMgxWI0EAIww4GEFAFAJBanhmKAA3eEEVQQBzfxwFaIowgHoMRj4ymlU0LDhGP3r1WPiytpgqWjFuCG9ff0FuMMxIjriYF1Z3ABUYUnU4NBhGCEhGQWUIqQxqKThepQTuDlIy7cYAazgy1MqsafcABX6c5kEhZdX1iE3U2CTI7xYajCJGC6rBR+LBGbgAJlsthAjjo6GweEQIBGdXBE3i3XoTDYHC4WPcAGUFGhyBAYFIth9cAkiKRyAlqApWHBBD5UhRBAA5ZgBTA6QTMMA5HyCKTMRgKPimLAQNh0T6sBmsEWfFILKCCTDXDB5Lq9PgCYQGSQyOTYsHjToOQwmATmO3WABs9hA1pIEEI-VkWE5UycvW2mr2Byt4lCzCkMFkyHkzyglRgOHSieoWwEUf28gAutaOMp+nlk6n04xM9nfHmdtHi2JnKxuKllH5GCq2DzRHH1Ha0xms1Ac3qu39e6wHI4UWiQJhcDwziQLgJrrd7j3CSAGCx2JwsPhKdTafTGdKWcQyLAUlyeXyukKdWKApLr7L5Yrj9hVaw6o7II2oBEI9wGkaVwmma7YWkIA4SNIFjYmuG6VDcdwLD2zpbK6ZgoV6Pp+gGQY5KGrYRvmuz7P21osImVYgCOtZjhOkY0VILZxmWKqsJWggpsxNZ1uODYcc2IAluG7adiG04AXRg7DiJbENnJ3YznOC7oiuWI4uE4zxAqMJGHuB4ksep6CFSNJQHSDJwEyMqsneHKPryvgvsKop7B+UrMt+CpKgIM5AZqIE6uB+qGhhMEUOa-AIdayF2gZYwQsZ0L+HCiJ2DYuHGKY7pWBQ3oFb6cb+oGrDBhRMncBJtGxhIDFJoJ1ajvWuZNVxUmlvAfECUJLGiex1GSdJbYdoNmmKS1ghDp1rHdZO8k9gB2mOEWDDHtQRj4K57LmSAWS0AB+CWCiQA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
 
 ### 3. Compile
 
@@ -617,7 +652,7 @@ jobs:
           node-version: '24'
 
       - name: Install PromptScript
-        run: npm install -g @promptscript/cli
+        run: npm install -g @promptscript/cli@2
 
       - name: Check vendor is in sync
         run: prs vendor check
@@ -643,7 +678,7 @@ jobs:
 promptscript:
   image: node:22
   script:
-    - npm install -g @promptscript/cli
+    - npm install -g @promptscript/cli@2
     - prs vendor check
     - prs validate --strict
     - prs compile
@@ -674,6 +709,17 @@ Error: Git authentication failed
    - Gitea: `read:repository` scope
 3. For SSH, ensure key is added: `ssh-add -l`
 4. For self-hosted servers, verify the URL is correct and accessible from your network
+
+### Registry URL Redirects
+
+```
+The registry URL https://gitlab.example.com/org/registry answers with a redirect (HTTP 301).
+```
+
+With token authentication, redirects are not followed, because Git would send the token to the new
+address. A URL without `.git` is first tried again with the suffix on the same host, which covers
+GitLab. If it still redirects, set `git.url` to the repository address the
+server redirects to, without `/info/refs` and what follows it.
 
 ### Ref Not Found
 

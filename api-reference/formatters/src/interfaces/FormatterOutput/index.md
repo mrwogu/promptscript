@@ -6,7 +6,7 @@
 
 # Interface: FormatterOutput
 
-Defined in: [formatters/src/types.ts:29](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L29)
+Defined in: [formatters/src/types.ts:30](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L30)
 
 Output from a formatter.
 
@@ -20,7 +20,7 @@ Output from a formatter.
 
 > `optional` **additionalFiles?**: `FormatterOutput`[]
 
-Defined in: [formatters/src/types.ts:39](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L39)
+Defined in: [formatters/src/types.ts:40](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L40)
 
 Additional files to generate (e.g., workflows)
 
@@ -34,7 +34,7 @@ Additional files to generate (e.g., workflows)
 
 > `optional` **composition?**: [`PromptComposition`](https://getpromptscript.dev/api-reference/core/src/interfaces/PromptComposition/index.md)[]
 
-Defined in: [formatters/src/types.ts:41](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L41)
+Defined in: [formatters/src/types.ts:42](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L42)
 
 Blocks composed into prompts, for the prompt targets. Not part of any written file.
 
@@ -44,7 +44,7 @@ Blocks composed into prompts, for the prompt targets. Not part of any written fi
 
 > **content**: `string`
 
-Defined in: [core/src/output-plan.ts:14](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/output-plan.ts#L14)
+Defined in: [core/src/output-plan.ts:22](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/output-plan.ts#L22)
 
 File contents.
 
@@ -58,7 +58,7 @@ File contents.
 
 > `optional` **managedOutputDirectories?**: `string`[]
 
-Defined in: [core/src/output-plan.ts:22](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/output-plan.ts#L22)
+Defined in: [core/src/output-plan.ts:30](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/output-plan.ts#L30)
 
 Relative directories managed by this artifact.
 
@@ -72,7 +72,7 @@ Relative directories managed by this artifact.
 
 > `optional` **managedOutputFiles?**: `string`[]
 
-Defined in: [core/src/output-plan.ts:24](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/output-plan.ts#L24)
+Defined in: [core/src/output-plan.ts:32](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/output-plan.ts#L32)
 
 Relative files managed by this artifact.
 
@@ -82,11 +82,25 @@ Relative files managed by this artifact.
 
 ***
 
+### maxBytes?
+
+> `optional` **maxBytes?**: `number`
+
+Defined in: [core/src/output-plan.ts:43](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/output-plan.ts#L43)
+
+The tool of the target reads only so many bytes of this file.
+
+#### Inherited from
+
+[`OutputArtifact`](https://getpromptscript.dev/api-reference/core/src/interfaces/OutputArtifact/index.md).[`maxBytes`](https://getpromptscript.dev/api-reference/core/src/interfaces/OutputArtifact/index.md#maxbytes)
+
+***
+
 ### merge?
 
 > `optional` **merge?**: [`StructuredMergePlan`](https://getpromptscript.dev/api-reference/core/src/interfaces/StructuredMergePlan/index.md)
 
-Defined in: [core/src/output-plan.ts:18](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/output-plan.ts#L18)
+Defined in: [core/src/output-plan.ts:26](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/output-plan.ts#L26)
 
 Optional structured merge instructions.
 
@@ -100,7 +114,7 @@ Optional structured merge instructions.
 
 > `optional` **mode?**: `number`
 
-Defined in: [core/src/output-plan.ts:16](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/output-plan.ts#L16)
+Defined in: [core/src/output-plan.ts:24](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/output-plan.ts#L24)
 
 Optional Unix file mode.
 
@@ -114,7 +128,7 @@ Optional Unix file mode.
 
 > `optional` **omit?**: `boolean`
 
-Defined in: [core/src/output-plan.ts:29](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/output-plan.ts#L29)
+Defined in: [core/src/output-plan.ts:39](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/output-plan.ts#L39)
 
 Plan nothing for this artifact. A formatter sets it when it has no file to write,
 for example a prompt target in a program without prompts.
@@ -129,7 +143,7 @@ for example a prompt target in a program without prompts.
 
 > **path**: `string`
 
-Defined in: [formatters/src/types.ts:31](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L31)
+Defined in: [formatters/src/types.ts:32](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L32)
 
 Output file path (relative to project root)
 
@@ -139,11 +153,39 @@ Output file path (relative to project root)
 
 ***
 
+### rank?
+
+> `optional` **rank?**: [`SharedFileRank`](https://getpromptscript.dev/api-reference/core/src/type-aliases/SharedFileRank/index.md)
+
+Defined in: [core/src/output-plan.ts:41](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/output-plan.ts#L41)
+
+Rank of this main file, when it is not the one of its target.
+
+#### Inherited from
+
+[`OutputArtifact`](https://getpromptscript.dev/api-reference/core/src/interfaces/OutputArtifact/index.md).[`rank`](https://getpromptscript.dev/api-reference/core/src/interfaces/OutputArtifact/index.md#rank)
+
+***
+
+### retiredOutputFiles?
+
+> `optional` **retiredOutputFiles?**: [`RetiredOutputFile`](https://getpromptscript.dev/api-reference/core/src/interfaces/RetiredOutputFile/index.md)[]
+
+Defined in: [core/src/output-plan.ts:34](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/output-plan.ts#L34)
+
+Files which cleanup removes while they still hold the given content.
+
+#### Inherited from
+
+[`OutputArtifact`](https://getpromptscript.dev/api-reference/core/src/interfaces/OutputArtifact/index.md).[`retiredOutputFiles`](https://getpromptscript.dev/api-reference/core/src/interfaces/OutputArtifact/index.md#retiredoutputfiles)
+
+***
+
 ### source?
 
 > `optional` **source?**: `string`
 
-Defined in: [formatters/src/types.ts:35](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L35)
+Defined in: [formatters/src/types.ts:36](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L36)
 
 Source entry used to produce this output.
 
@@ -153,7 +195,7 @@ Source entry used to produce this output.
 
 > `optional` **target?**: `string`
 
-Defined in: [formatters/src/types.ts:33](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L33)
+Defined in: [formatters/src/types.ts:34](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L34)
 
 Target formatter that produced this output.
 
@@ -163,6 +205,6 @@ Target formatter that produced this output.
 
 > `optional` **warnings?**: [`FormatterWarning`](https://getpromptscript.dev/api-reference/formatters/src/interfaces/FormatterWarning/index.md)[]
 
-Defined in: [formatters/src/types.ts:37](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L37)
+Defined in: [formatters/src/types.ts:38](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L38)
 
 Target compatibility warnings produced during formatting

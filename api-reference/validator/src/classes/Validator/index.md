@@ -6,7 +6,7 @@
 
 # Class: Validator
 
-Defined in: [validator/src/validator.ts:42](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/validator/src/validator.ts#L42)
+Defined in: [validator/src/validator.ts:43](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/validator/src/validator.ts#L43)
 
 AST validator for PromptScript files.
 
@@ -18,7 +18,7 @@ Validates resolved AST for semantic correctness and compliance.
 import { Validator } from '@promptscript/validator';
 
 const validator = new Validator({
-  requiredGuards: ['@core/guards/compliance'],
+  requiredGuards: ['compliance'],
   rules: { 'empty-block': 'warning' },
 });
 
@@ -36,7 +36,7 @@ if (!result.valid) {
 
 > **new Validator**(`config?`): `Validator`
 
-Defined in: [validator/src/validator.ts:53](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/validator/src/validator.ts#L53)
+Defined in: [validator/src/validator.ts:54](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/validator/src/validator.ts#L54)
 
 Create a new validator instance.
 
@@ -58,7 +58,7 @@ Validator configuration
 
 > **addRule**(`rule`): `void`
 
-Defined in: [validator/src/validator.ts:161](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/validator/src/validator.ts#L161)
+Defined in: [validator/src/validator.ts:165](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/validator/src/validator.ts#L165)
 
 Add a custom validation rule.
 
@@ -80,7 +80,7 @@ The rule to add
 
 > **getConfig**(): [`ValidatorConfig`](https://getpromptscript.dev/api-reference/validator/src/interfaces/ValidatorConfig/index.md)
 
-Defined in: [validator/src/validator.ts:183](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/validator/src/validator.ts#L183)
+Defined in: [validator/src/validator.ts:187](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/validator/src/validator.ts#L187)
 
 Get the current configuration.
 
@@ -94,7 +94,7 @@ Get the current configuration.
 
 > **getRules**(): [`ValidationRule`](https://getpromptscript.dev/api-reference/validator/src/interfaces/ValidationRule/index.md)[]
 
-Defined in: [validator/src/validator.ts:190](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/validator/src/validator.ts#L190)
+Defined in: [validator/src/validator.ts:194](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/validator/src/validator.ts#L194)
 
 Get all registered rules.
 
@@ -108,7 +108,7 @@ Get all registered rules.
 
 > **removeRule**(`ruleNameOrId`): `boolean`
 
-Defined in: [validator/src/validator.ts:171](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/validator/src/validator.ts#L171)
+Defined in: [validator/src/validator.ts:175](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/validator/src/validator.ts#L175)
 
 Remove a validation rule by name or id.
 
@@ -132,7 +132,7 @@ True if the rule was found and removed
 
 > **updateConfig**(`partial`): `void`
 
-Defined in: [validator/src/validator.ts:74](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/validator/src/validator.ts#L74)
+Defined in: [validator/src/validator.ts:75](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/validator/src/validator.ts#L75)
 
 Update validator configuration after construction.
 Allows the compiler to inject runtime data (registry references, lockfile, etc.)
@@ -152,9 +152,9 @@ that becomes available only after resolution.
 
 ### validate()
 
-> **validate**(`input`): [`ValidationResult`](https://getpromptscript.dev/api-reference/validator/src/interfaces/ValidationResult/index.md)
+> **validate**(`input`, `origins?`): [`ValidationResult`](https://getpromptscript.dev/api-reference/validator/src/interfaces/ValidationResult/index.md)
 
-Defined in: [validator/src/validator.ts:88](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/validator/src/validator.ts#L88)
+Defined in: [validator/src/validator.ts:91](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/validator/src/validator.ts#L91)
 
 Validate an AST.
 
@@ -163,6 +163,13 @@ Validate an AST.
 ##### input
 
 [`ProgramInput`](https://getpromptscript.dev/api-reference/core/src/type-aliases/ProgramInput/index.md)
+
+##### origins?
+
+[`OriginRecord`](https://getpromptscript.dev/api-reference/core/src/classes/OriginRecord/index.md)
+
+Where each file of the AST comes from, which the policies read. Without
+  it every path is taken as a virtual one
 
 #### Returns
 

@@ -6,7 +6,7 @@
 
 # Interface: ReleaseBaseRef
 
-Defined in: [cli/src/utils/release-report.ts:185](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/cli/src/utils/release-report.ts#L185)
+Defined in: [cli/src/utils/release-report.ts:185](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/release-report.ts#L185)
 
 The commit `prs release status --base` compared the labels with.
 
@@ -16,7 +16,7 @@ The commit `prs release status --base` compared the labels with.
 
 > **commit**: `string`
 
-Defined in: [cli/src/utils/release-report.ts:189](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/cli/src/utils/release-report.ts#L189)
+Defined in: [cli/src/utils/release-report.ts:189](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/release-report.ts#L189)
 
 The commit it named
 
@@ -26,6 +26,6 @@ The commit it named
 
 > **ref**: `string`
 
-Defined in: [cli/src/utils/release-report.ts:187](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/cli/src/utils/release-report.ts#L187)
+Defined in: [cli/src/utils/release-report.ts:187](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/release-report.ts#L187)
 
 The ref as given

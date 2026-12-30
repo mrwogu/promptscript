@@ -6,7 +6,7 @@
 
 # Interface: FormatterWarning
 
-Defined in: [formatters/src/types.ts:13](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L13)
+Defined in: [formatters/src/types.ts:14](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L14)
 
 ## Properties
 
@@ -14,7 +14,7 @@ Defined in: [formatters/src/types.ts:13](https://github.com/mrwogu/promptscript/
 
 > **code**: `string`
 
-Defined in: [formatters/src/types.ts:15](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L15)
+Defined in: [formatters/src/types.ts:16](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L16)
 
 Stable warning code
 
@@ -24,7 +24,7 @@ Stable warning code
 
 > `optional` **location?**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
 
-Defined in: [formatters/src/types.ts:23](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L23)
+Defined in: [formatters/src/types.ts:24](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L24)
 
 Source location that caused the compatibility warning
 
@@ -34,7 +34,7 @@ Source location that caused the compatibility warning
 
 > **message**: `string`
 
-Defined in: [formatters/src/types.ts:19](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L19)
+Defined in: [formatters/src/types.ts:20](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L20)
 
 Actionable compatibility message
 
@@ -44,7 +44,7 @@ Actionable compatibility message
 
 > `optional` **ruleName?**: `string`
 
-Defined in: [formatters/src/types.ts:17](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L17)
+Defined in: [formatters/src/types.ts:18](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L18)
 
 Rule name reported to compile consumers (defaults per code family)
 
@@ -54,6 +54,6 @@ Rule name reported to compile consumers (defaults per code family)
 
 > `optional` **suggestion?**: `string`
 
-Defined in: [formatters/src/types.ts:21](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L21)
+Defined in: [formatters/src/types.ts:22](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/types.ts#L22)
 
 Optional remediation

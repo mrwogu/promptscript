@@ -6,7 +6,7 @@
 
 # Class: PSError
 
-Defined in: [core/src/errors/base.ts:50](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/errors/base.ts#L50)
+Defined in: [core/src/errors/base.ts:50](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/errors/base.ts#L50)
 
 Base error class for all PromptScript errors.
 
@@ -27,6 +27,9 @@ Base error class for all PromptScript errors.
 - [`OutputPlanPathError`](https://getpromptscript.dev/api-reference/core/src/classes/OutputPlanPathError/index.md)
 - [`EvalError`](https://getpromptscript.dev/api-reference/eval/src/classes/EvalError/index.md)
 - [`PromptFormatError`](https://getpromptscript.dev/api-reference/formatters/src/classes/PromptFormatError/index.md)
+- [`GitCloneError`](https://getpromptscript.dev/api-reference/resolver/src/classes/GitCloneError/index.md)
+- [`GitAuthError`](https://getpromptscript.dev/api-reference/resolver/src/classes/GitAuthError/index.md)
+- [`GitRefNotFoundError`](https://getpromptscript.dev/api-reference/resolver/src/classes/GitRefNotFoundError/index.md)
 
 ## Constructors
 
@@ -34,7 +37,7 @@ Base error class for all PromptScript errors.
 
 > **new PSError**(`message`, `code`, `options?`): `PSError`
 
-Defined in: [core/src/errors/base.ts:58](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/errors/base.ts#L58)
+Defined in: [core/src/errors/base.ts:58](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/errors/base.ts#L58)
 
 #### Parameters
 
@@ -70,7 +73,7 @@ Defined in: [core/src/errors/base.ts:58](https://github.com/mrwogu/promptscript/
 
 > `readonly` `optional` **cause?**: `Error`
 
-Defined in: [core/src/errors/base.ts:56](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/errors/base.ts#L56)
+Defined in: [core/src/errors/base.ts:56](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/errors/base.ts#L56)
 
 Original error if wrapping another error
 
@@ -84,7 +87,7 @@ Original error if wrapping another error
 
 > `readonly` **code**: `string`
 
-Defined in: [core/src/errors/base.ts:52](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/errors/base.ts#L52)
+Defined in: [core/src/errors/base.ts:52](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/errors/base.ts#L52)
 
 Error code
 
@@ -94,7 +97,7 @@ Error code
 
 > `readonly` `optional` **location?**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
 
-Defined in: [core/src/errors/base.ts:54](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/errors/base.ts#L54)
+Defined in: [core/src/errors/base.ts:54](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/errors/base.ts#L54)
 
 Source location where error occurred
 
@@ -104,7 +107,7 @@ Source location where error occurred
 
 > **format**(): `string`
 
-Defined in: [core/src/errors/base.ts:79](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/errors/base.ts#L79)
+Defined in: [core/src/errors/base.ts:79](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/errors/base.ts#L79)
 
 Format error for display.
 
@@ -118,7 +121,7 @@ Format error for display.
 
 > **toJSON**(): `Record`\<`string`, `unknown`\>
 
-Defined in: [core/src/errors/base.ts:92](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/errors/base.ts#L92)
+Defined in: [core/src/errors/base.ts:92](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/errors/base.ts#L92)
 
 Convert to JSON-serializable object.
 

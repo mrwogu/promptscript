@@ -6,7 +6,7 @@
 
 # Interface: OutputPlanCollision
 
-Defined in: [core/src/output-plan.ts:70](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/output-plan.ts#L70)
+Defined in: [core/src/output-plan.ts:102](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/output-plan.ts#L102)
 
 Collision observed while constructing an output plan.
 
@@ -16,9 +16,19 @@ Collision observed while constructing an output plan.
 
 > **existingOwner**: `string`
 
-Defined in: [core/src/output-plan.ts:74](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/output-plan.ts#L74)
+Defined in: [core/src/output-plan.ts:106](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/output-plan.ts#L106)
 
 Owner of the already selected artifact.
+
+***
+
+### existingRole
+
+> **existingRole**: [`OutputPlanArtifactRole`](https://getpromptscript.dev/api-reference/core/src/type-aliases/OutputPlanArtifactRole/index.md)
+
+Defined in: [core/src/output-plan.ts:110](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/output-plan.ts#L110)
+
+Role of the already selected artifact.
 
 ***
 
@@ -26,7 +36,7 @@ Owner of the already selected artifact.
 
 > **identical**: `boolean`
 
-Defined in: [core/src/output-plan.ts:80](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/output-plan.ts#L80)
+Defined in: [core/src/output-plan.ts:116](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/output-plan.ts#L116)
 
 Whether write semantics are identical.
 
@@ -36,7 +46,7 @@ Whether write semantics are identical.
 
 > **incomingOwner**: `string`
 
-Defined in: [core/src/output-plan.ts:76](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/output-plan.ts#L76)
+Defined in: [core/src/output-plan.ts:108](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/output-plan.ts#L108)
 
 Owner of the incoming artifact.
 
@@ -46,7 +56,7 @@ Owner of the incoming artifact.
 
 > **incomingRole**: [`OutputPlanArtifactRole`](https://getpromptscript.dev/api-reference/core/src/type-aliases/OutputPlanArtifactRole/index.md)
 
-Defined in: [core/src/output-plan.ts:78](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/output-plan.ts#L78)
+Defined in: [core/src/output-plan.ts:112](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/output-plan.ts#L112)
 
 Role of the incoming artifact.
 
@@ -56,7 +66,7 @@ Role of the incoming artifact.
 
 > **path**: `string`
 
-Defined in: [core/src/output-plan.ts:72](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/output-plan.ts#L72)
+Defined in: [core/src/output-plan.ts:104](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/output-plan.ts#L104)
 
 Normalized colliding path.
 
@@ -66,6 +76,16 @@ Normalized colliding path.
 
 > **resolution**: [`OutputPlanCollisionResolution`](https://getpromptscript.dev/api-reference/core/src/type-aliases/OutputPlanCollisionResolution/index.md)
 
-Defined in: [core/src/output-plan.ts:82](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/output-plan.ts#L82)
+Defined in: [core/src/output-plan.ts:118](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/output-plan.ts#L118)
 
 Deterministic resolution applied by the planner.
+
+***
+
+### usedOwner?
+
+> `optional` **usedOwner?**: `string`
+
+Defined in: [core/src/output-plan.ts:114](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/output-plan.ts#L114)
+
+Owner of the file which is in the plan at the end, it can be a third one.

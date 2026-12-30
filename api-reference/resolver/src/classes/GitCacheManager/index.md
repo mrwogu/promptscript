@@ -6,7 +6,7 @@
 
 # Class: GitCacheManager
 
-Defined in: [resolver/src/git-cache-manager.ts:84](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-cache-manager.ts#L84)
+Defined in: [resolver/src/git-cache-manager.ts:94](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/git-cache-manager.ts#L94)
 
 Manager for Git repository cache.
 
@@ -16,7 +16,7 @@ Manager for Git repository cache.
 
 > **new GitCacheManager**(`options?`): `GitCacheManager`
 
-Defined in: [resolver/src/git-cache-manager.ts:88](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-cache-manager.ts#L88)
+Defined in: [resolver/src/git-cache-manager.ts:98](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/git-cache-manager.ts#L98)
 
 #### Parameters
 
@@ -34,7 +34,7 @@ Defined in: [resolver/src/git-cache-manager.ts:88](https://github.com/mrwogu/pro
 
 > **cleanupStale**(): `Promise`\<`number`\>
 
-Defined in: [resolver/src/git-cache-manager.ts:249](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-cache-manager.ts#L249)
+Defined in: [resolver/src/git-cache-manager.ts:268](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/git-cache-manager.ts#L268)
 
 Remove all stale cache entries.
 
@@ -50,7 +50,7 @@ Number of entries removed
 
 > **clear**(): `Promise`\<`void`\>
 
-Defined in: [resolver/src/git-cache-manager.ts:263](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-cache-manager.ts#L263)
+Defined in: [resolver/src/git-cache-manager.ts:282](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/git-cache-manager.ts#L282)
 
 Remove all cache entries.
 
@@ -62,9 +62,9 @@ Remove all cache entries.
 
 ### get()
 
-> **get**(`url`, `ref`): `Promise`\<[`CacheEntry`](https://getpromptscript.dev/api-reference/resolver/src/interfaces/CacheEntry/index.md) \| `null`\>
+> **get**(`url`, `ref`, `folder?`): `Promise`\<[`CacheEntry`](https://getpromptscript.dev/api-reference/resolver/src/interfaces/CacheEntry/index.md) \| `null`\>
 
-Defined in: [resolver/src/git-cache-manager.ts:124](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-cache-manager.ts#L124)
+Defined in: [resolver/src/git-cache-manager.ts:142](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/git-cache-manager.ts#L142)
 
 Get a cache entry if it exists.
 
@@ -82,6 +82,12 @@ Git repository URL
 
 Git ref (branch/tag/commit)
 
+##### folder?
+
+`string`
+
+The folder which holds the checkout; the cache directory by default
+
 #### Returns
 
 `Promise`\<[`CacheEntry`](https://getpromptscript.dev/api-reference/resolver/src/interfaces/CacheEntry/index.md) \| `null`\>
@@ -94,7 +100,7 @@ Cache entry or null if not found
 
 > **getCachePath**(`url`, `ref`): `string`
 
-Defined in: [resolver/src/git-cache-manager.ts:100](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-cache-manager.ts#L100)
+Defined in: [resolver/src/git-cache-manager.ts:110](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/git-cache-manager.ts#L110)
 
 Get the cache directory for a given URL and ref.
 
@@ -124,7 +130,7 @@ Path to the cache directory
 
 > **getSize**(): `Promise`\<`number`\>
 
-Defined in: [resolver/src/git-cache-manager.ts:274](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-cache-manager.ts#L274)
+Defined in: [resolver/src/git-cache-manager.ts:293](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/git-cache-manager.ts#L293)
 
 Get the total size of the cache in bytes.
 
@@ -140,7 +146,7 @@ Total cache size in bytes
 
 > **isValid**(`url`, `ref`): `Promise`\<`boolean`\>
 
-Defined in: [resolver/src/git-cache-manager.ts:112](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-cache-manager.ts#L112)
+Defined in: [resolver/src/git-cache-manager.ts:129](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/git-cache-manager.ts#L129)
 
 Check if a cache entry exists and is not stale.
 
@@ -170,7 +176,7 @@ True if cache is valid (exists and not stale)
 
 > **list**(): `Promise`\<[`CacheEntry`](https://getpromptscript.dev/api-reference/resolver/src/interfaces/CacheEntry/index.md)[]\>
 
-Defined in: [resolver/src/git-cache-manager.ts:219](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-cache-manager.ts#L219)
+Defined in: [resolver/src/git-cache-manager.ts:238](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/git-cache-manager.ts#L238)
 
 List all cache entries.
 
@@ -186,7 +192,7 @@ Array of cache entries
 
 > **remove**(`url`, `ref`): `Promise`\<`void`\>
 
-Defined in: [resolver/src/git-cache-manager.ts:206](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-cache-manager.ts#L206)
+Defined in: [resolver/src/git-cache-manager.ts:225](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/git-cache-manager.ts#L225)
 
 Remove a cache entry.
 
@@ -212,9 +218,9 @@ Git ref (branch/tag/commit)
 
 ### set()
 
-> **set**(`url`, `ref`, `commitHash`): `Promise`\<`string`\>
+> **set**(`url`, `ref`, `commitHash`, `folder?`): `Promise`\<`string`\>
 
-Defined in: [resolver/src/git-cache-manager.ts:153](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-cache-manager.ts#L153)
+Defined in: [resolver/src/git-cache-manager.ts:172](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/git-cache-manager.ts#L172)
 
 Create or update a cache entry.
 
@@ -238,11 +244,17 @@ Git ref (branch/tag/commit)
 
 Current commit hash
 
+##### folder?
+
+`string`
+
+The folder which holds the checkout; the cache directory by default
+
 #### Returns
 
 `Promise`\<`string`\>
 
-Path to the cache directory
+The folder
 
 ***
 
@@ -250,7 +262,7 @@ Path to the cache directory
 
 > **touch**(`url`, `ref`, `commitHash?`): `Promise`\<`void`\>
 
-Defined in: [resolver/src/git-cache-manager.ts:184](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-cache-manager.ts#L184)
+Defined in: [resolver/src/git-cache-manager.ts:203](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/git-cache-manager.ts#L203)
 
 Update the lastUpdated timestamp for an existing cache entry.
 

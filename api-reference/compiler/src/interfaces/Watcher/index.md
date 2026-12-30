@@ -6,7 +6,7 @@
 
 # Interface: Watcher
 
-Defined in: [compiler/src/types.ts:302](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/compiler/src/types.ts#L302)
+Defined in: [compiler/src/types.ts:307](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/compiler/src/types.ts#L307)
 
 Handle returned by watch() to control the watcher.
 
@@ -16,7 +16,7 @@ Handle returned by watch() to control the watcher.
 
 > **close**(): `Promise`\<`void`\>
 
-Defined in: [compiler/src/types.ts:304](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/compiler/src/types.ts#L304)
+Defined in: [compiler/src/types.ts:309](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/compiler/src/types.ts#L309)
 
 Stop watching and clean up
 

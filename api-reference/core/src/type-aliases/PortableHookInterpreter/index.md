@@ -8,4 +8,4 @@
 
 > **PortableHookInterpreter** = *typeof* [`PORTABLE_HOOK_INTERPRETERS`](https://getpromptscript.dev/api-reference/core/src/variables/PORTABLE_HOOK_INTERPRETERS/index.md)\[`number`\]
 
-Defined in: [core/src/hook-capabilities.ts:372](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/hook-capabilities.ts#L372)
+Defined in: [core/src/hook-capabilities.ts:372](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/hook-capabilities.ts#L372)

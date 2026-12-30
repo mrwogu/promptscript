@@ -20,7 +20,7 @@ Hand-crafted output logic for agents with unique file formats, skills, agents, a
 - [Antigravity](https://getpromptscript.dev/reference/formatters/antigravity/index.md): `.agent/rules/project.md` - Workflows, Activation Types
 - [Factory AI](https://getpromptscript.dev/reference/formatters/factory/index.md): `AGENTS.md` - Skills, Agents, Commands
 - [Gemini CLI](https://getpromptscript.dev/reference/formatters/gemini/index.md): `GEMINI.md` - Skills, Commands
-- [OpenCode](https://getpromptscript.dev/reference/formatters/opencode/index.md): `OPENCODE.md` - Skills, Agents, Commands
+- [OpenCode](https://getpromptscript.dev/reference/formatters/opencode/index.md): `AGENTS.md + .opencode/` - Skills, Agents, Commands
 - [Codex](https://getpromptscript.dev/reference/formatters/codex/index.md): `AGENTS.md + .codex/` - Skills, Agents, TOML
 - [Grok](https://getpromptscript.dev/reference/formatters/grok/index.md): `AGENTS.md` - Skills, Agents, Commands
 
@@ -37,7 +37,7 @@ Hand-crafted output logic for agents with unique file formats, skills, agents, a
 | [Factory AI](https://getpromptscript.dev/reference/formatters/factory/index.md)        | Custom | `AGENTS.md`                       | Yes    | Yes    | No    | Yes      |
 | [Gemini CLI](https://getpromptscript.dev/reference/formatters/gemini/index.md)         | Custom | `GEMINI.md`                       | Yes    | No     | No    | Yes      |
 | [GitHub Copilot](https://getpromptscript.dev/reference/formatters/github/index.md)     | Custom | `.github/copilot-instructions.md` | Yes    | Yes    | No    | Yes      |
-| [OpenCode](https://getpromptscript.dev/reference/formatters/opencode/index.md)         | Custom | `OPENCODE.md`                     | Yes    | Yes    | No    | Yes      |
+| [OpenCode](https://getpromptscript.dev/reference/formatters/opencode/index.md)         | Custom | `AGENTS.md`                       | Yes    | Yes    | No    | Yes      |
 | [Cline](https://getpromptscript.dev/reference/formatters/cline/index.md)               | Tier 1 | `.clinerules`                     | No     | No     | No    | No       |
 | [Codex](https://getpromptscript.dev/reference/formatters/codex/index.md)               | Tier 1 | `AGENTS.md`                       | Yes    | Yes    | No    | No       |
 | [Continue](https://getpromptscript.dev/reference/formatters/continue/index.md)         | Tier 1 | `.continue/rules/project.md`      | No     | No     | No    | No       |
@@ -66,16 +66,16 @@ Hand-crafted output logic for agents with unique file formats, skills, agents, a
 | [iFlow CLI](https://getpromptscript.dev/reference/formatters/iflow/index.md)           | Tier 3 | `.iflow/rules/project.md`         | Yes    | No     | No    | No       |
 | [Jules](https://getpromptscript.dev/reference/formatters/jules/index.md)               | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
 | [Kimi CLI](https://getpromptscript.dev/reference/formatters/kimi/index.md)             | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
-| [Kode](https://getpromptscript.dev/reference/formatters/kode/index.md)                 | Tier 3 | `.kode/rules/project.md`          | Yes    | No     | No    | No       |
+| [Kode](https://getpromptscript.dev/reference/formatters/kode/index.md)                 | Tier 3 | `AGENTS.md`                       | Yes    | No     | No    | No       |
 | [MCPJam](https://getpromptscript.dev/reference/formatters/mcpjam/index.md)             | Tier 3 | `.mcpjam/rules/project.md`        | Yes    | No     | No    | No       |
 | [MiMo Code](https://getpromptscript.dev/reference/formatters/mimo/index.md)            | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
-| [Mistral Vibe](https://getpromptscript.dev/reference/formatters/mistral-vibe/index.md) | Tier 3 | `.vibe/rules/project.md`          | Yes    | No     | No    | No       |
-| [Mux](https://getpromptscript.dev/reference/formatters/mux/index.md)                   | Tier 3 | `.mux/rules/project.md`           | No     | No     | No    | No       |
-| [Neovate](https://getpromptscript.dev/reference/formatters/neovate/index.md)           | Tier 3 | `.neovate/rules/project.md`       | No     | No     | No    | No       |
-| [OpenClaw](https://getpromptscript.dev/reference/formatters/openclaw/index.md)         | Tier 3 | `INSTRUCTIONS.md`                 | Yes    | No     | No    | No       |
-| [OpenHands](https://getpromptscript.dev/reference/formatters/openhands/index.md)       | Tier 3 | `.openhands/rules/project.md`     | Yes    | No     | No    | No       |
-| [Pi](https://getpromptscript.dev/reference/formatters/pi/index.md)                     | Tier 3 | `.pi/rules/project.md`            | Yes    | No     | No    | No       |
-| [Pochi](https://getpromptscript.dev/reference/formatters/pochi/index.md)               | Tier 3 | `.pochi/rules/project.md`         | Yes    | No     | No    | No       |
+| [Mistral Vibe](https://getpromptscript.dev/reference/formatters/mistral-vibe/index.md) | Tier 3 | `AGENTS.md`                       | Yes    | No     | No    | No       |
+| [Mux](https://getpromptscript.dev/reference/formatters/mux/index.md)                   | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
+| [Neovate](https://getpromptscript.dev/reference/formatters/neovate/index.md)           | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
+| [OpenClaw](https://getpromptscript.dev/reference/formatters/openclaw/index.md)         | Tier 3 | `AGENTS.md`                       | Yes    | No     | No    | No       |
+| [OpenHands](https://getpromptscript.dev/reference/formatters/openhands/index.md)       | Tier 3 | `AGENTS.md`                       | Yes    | No     | No    | No       |
+| [Pi](https://getpromptscript.dev/reference/formatters/pi/index.md)                     | Tier 3 | `AGENTS.md`                       | Yes    | No     | No    | No       |
+| [Pochi](https://getpromptscript.dev/reference/formatters/pochi/index.md)               | Tier 3 | `AGENTS.md`                       | Yes    | No     | No    | No       |
 | [Qoder](https://getpromptscript.dev/reference/formatters/qoder/index.md)               | Tier 3 | `.qoder/rules/project.md`         | No     | No     | No    | No       |
 | [Qwen Code](https://getpromptscript.dev/reference/formatters/qwen-code/index.md)       | Tier 3 | `.qwen/rules/project.md`          | Yes    | No     | No    | No       |
 | [Warp](https://getpromptscript.dev/reference/formatters/warp/index.md)                 | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
@@ -95,7 +95,7 @@ PromptScript emits `@mcpServers`, `@hooks`, and `@plugins` blocks (syntax 1.4.0+
 | Claude Code    | `.mcp.json`                      | `.claude/settings.json`           | -                       |
 | Cursor         | `.cursor/mcp.json`               | `.cursor/hooks.json`              | `.cursor/plugins.json`  |
 | Factory Droid  | `.factory/mcp.json`              | `.factory/hooks.json`             | `.factory/plugins.json` |
-| Codex          | `.codex/mcp.json`                | `.codex/hooks.json`               | `.codex/plugins.json`   |
+| Codex          | `.codex/config.toml`             | `.codex/hooks.json`               | `.codex/plugins.json`   |
 | Grok Build     | `.mcp.json` (via Claude)         | `.grok/hooks/promptscript.json`   | `.grok/plugins.json`    |
 | GitHub Copilot | `.vscode/mcp.json`               | `.github/hooks/promptscript.json` | -                       |
 | Antigravity    | `.agents/mcp_config.json`        | -                                 | -                       |

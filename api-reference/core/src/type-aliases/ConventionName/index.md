@@ -8,6 +8,6 @@
 
 > **ConventionName** = [`BuiltInConventionName`](https://getpromptscript.dev/api-reference/core/src/type-aliases/BuiltInConventionName/index.md) \| `string`
 
-Defined in: [core/src/types/convention.ts:18](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/convention.ts#L18)
+Defined in: [core/src/types/convention.ts:18](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/convention.ts#L18)
 
 Convention name (built-in or custom).

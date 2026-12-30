@@ -8,7 +8,7 @@
 
 > **pullCommand**(`options`): `Promise`\<`void`\>
 
-Defined in: [cli/src/commands/pull.ts:22](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/cli/src/commands/pull.ts#L22)
+Defined in: [cli/src/commands/pull.ts:25](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/commands/pull.ts#L25)
 
 Pull updates from registry.
 Supports local path, HTTP, and Git registries.

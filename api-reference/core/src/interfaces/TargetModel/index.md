@@ -6,7 +6,7 @@
 
 # Interface: TargetModel
 
-Defined in: [core/src/model-catalog.ts:591](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/model-catalog.ts#L591)
+Defined in: [core/src/model-catalog.ts:592](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/model-catalog.ts#L592)
 
 A model reference mapped to one target.
 
@@ -16,7 +16,7 @@ A model reference mapped to one target.
 
 > `readonly` `optional` **issue?**: [`TargetModelIssue`](https://getpromptscript.dev/api-reference/core/src/type-aliases/TargetModelIssue/index.md)
 
-Defined in: [core/src/model-catalog.ts:595](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/model-catalog.ts#L595)
+Defined in: [core/src/model-catalog.ts:596](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/model-catalog.ts#L596)
 
 Why the value was omitted or written unchanged
 
@@ -26,7 +26,7 @@ Why the value was omitted or written unchanged
 
 > `readonly` `optional` **profile?**: [`ModelProfile`](https://getpromptscript.dev/api-reference/core/src/interfaces/ModelProfile/index.md)
 
-Defined in: [core/src/model-catalog.ts:597](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/model-catalog.ts#L597)
+Defined in: [core/src/model-catalog.ts:598](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/model-catalog.ts#L598)
 
 Catalog profile behind the reference
 
@@ -36,6 +36,6 @@ Catalog profile behind the reference
 
 > `readonly` `optional` **value?**: `string`
 
-Defined in: [core/src/model-catalog.ts:593](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/model-catalog.ts#L593)
+Defined in: [core/src/model-catalog.ts:594](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/model-catalog.ts#L594)
 
 Native value to write, or undefined to omit the field

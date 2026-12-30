@@ -8,7 +8,7 @@
 
 > **parse**(`source`, `options?`): [`ParseResult`](https://getpromptscript.dev/api-reference/parser/src/interfaces/ParseResult/index.md)
 
-Defined in: [parser/src/parse.ts:323](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/parser/src/parse.ts#L323)
+Defined in: [parser/src/parse.ts:338](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/parser/src/parse.ts#L338)
 
 Parse PromptScript source code into the mutable legacy AST.
 

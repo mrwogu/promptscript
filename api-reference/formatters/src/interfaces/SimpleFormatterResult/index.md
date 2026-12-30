@@ -6,7 +6,7 @@
 
 # Interface: SimpleFormatterResult
 
-Defined in: [formatters/src/create-simple-formatter.ts:63](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/create-simple-formatter.ts#L63)
+Defined in: [formatters/src/create-simple-formatter.ts:66](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/create-simple-formatter.ts#L66)
 
 Return type from the factory: the class itself (with static
 `getSupportedVersions()`) plus the pre-built VERSIONS constant.
@@ -17,7 +17,7 @@ Return type from the factory: the class itself (with static
 
 > **Formatter**: \{new (): [`MarkdownInstructionFormatter`](https://getpromptscript.dev/api-reference/formatters/src/classes/MarkdownInstructionFormatter/index.md); `getSupportedVersions`(): [`SimpleFormatterVersions`](https://getpromptscript.dev/api-reference/formatters/src/interfaces/SimpleFormatterVersions/index.md); \}
 
-Defined in: [formatters/src/create-simple-formatter.ts:65](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/create-simple-formatter.ts#L65)
+Defined in: [formatters/src/create-simple-formatter.ts:68](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/create-simple-formatter.ts#L68)
 
 Concrete formatter class (instantiable via `new`)
 
@@ -39,6 +39,6 @@ Concrete formatter class (instantiable via `new`)
 
 > **VERSIONS**: [`SimpleFormatterVersions`](https://getpromptscript.dev/api-reference/formatters/src/interfaces/SimpleFormatterVersions/index.md)
 
-Defined in: [formatters/src/create-simple-formatter.ts:70](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/create-simple-formatter.ts#L70)
+Defined in: [formatters/src/create-simple-formatter.ts:73](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/create-simple-formatter.ts#L73)
 
 Pre-built version map, exported as `<NAME>_VERSIONS`

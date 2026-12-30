@@ -8,7 +8,7 @@
 
 > **createServer**(`options`): `Promise`\<`FastifyInstance`\<`RawServerDefault`, `IncomingMessage`, `ServerResponse`\<`IncomingMessage`\>, `FastifyBaseLogger`, `FastifyTypeProviderDefault`\>\>
 
-Defined in: [server/src/server.ts:13](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/server/src/server.ts#L13)
+Defined in: [server/src/server.ts:14](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/server/src/server.ts#L14)
 
 ## Parameters
 

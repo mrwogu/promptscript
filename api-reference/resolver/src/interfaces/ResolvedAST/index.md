@@ -6,7 +6,7 @@
 
 # Interface: ResolvedAST
 
-Defined in: [resolver/src/resolver.ts:365](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/resolver.ts#L365)
+Defined in: [resolver/src/resolver.ts:491](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/resolver.ts#L491)
 
 Result of resolving a PromptScript file.
 
@@ -16,7 +16,7 @@ Result of resolving a PromptScript file.
 
 > **ast**: [`Program`](https://getpromptscript.dev/api-reference/core/src/interfaces/Program/index.md) \| `null`
 
-Defined in: [resolver/src/resolver.ts:377](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/resolver.ts#L377)
+Defined in: [resolver/src/resolver.ts:503](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/resolver.ts#L503)
 
 Mutable compatibility projection for legacy integrations.
 
@@ -30,7 +30,7 @@ Use `canonicalAst` for new consumers.
 
 > **canonicalAst**: [`CanonicalProgram`](https://getpromptscript.dev/api-reference/core/src/interfaces/CanonicalProgram/index.md) \| `null`
 
-Defined in: [resolver/src/resolver.ts:371](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/resolver.ts#L371)
+Defined in: [resolver/src/resolver.ts:497](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/resolver.ts#L497)
 
 Immutable canonical AST used by compiler and validator stages.
 
@@ -42,7 +42,7 @@ This is the primary resolved representation.
 
 > `optional` **dependencies?**: `string`[]
 
-Defined in: [resolver/src/resolver.ts:383](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/resolver.ts#L383)
+Defined in: [resolver/src/resolver.ts:511](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/resolver.ts#L511)
 
 Files and directories read while resolving the AST
 
@@ -52,9 +52,19 @@ Files and directories read while resolving the AST
 
 > **errors**: [`ResolveError`](https://getpromptscript.dev/api-reference/core/src/classes/ResolveError/index.md)[]
 
-Defined in: [resolver/src/resolver.ts:385](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/resolver.ts#L385)
+Defined in: [resolver/src/resolver.ts:513](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/resolver.ts#L513)
 
 List of errors encountered during resolution
+
+***
+
+### origins?
+
+> `optional` **origins?**: [`OriginRecord`](https://getpromptscript.dev/api-reference/core/src/classes/OriginRecord/index.md)
+
+Defined in: [resolver/src/resolver.ts:507](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/resolver.ts#L507)
+
+Where each source file comes from. Policies read this record only
 
 ***
 
@@ -62,7 +72,7 @@ List of errors encountered during resolution
 
 > **provenance**: [`ProvenanceTrace`](https://getpromptscript.dev/api-reference/core/src/interfaces/ProvenanceTrace/index.md)
 
-Defined in: [resolver/src/resolver.ts:381](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/resolver.ts#L381)
+Defined in: [resolver/src/resolver.ts:509](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/resolver.ts#L509)
 
 Public source and composition provenance for final values
 
@@ -72,6 +82,6 @@ Public source and composition provenance for final values
 
 > **sources**: `string`[]
 
-Defined in: [resolver/src/resolver.ts:379](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/resolver.ts#L379)
+Defined in: [resolver/src/resolver.ts:505](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/resolver.ts#L505)
 
 List of all source files involved in resolution

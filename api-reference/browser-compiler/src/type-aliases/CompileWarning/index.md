@@ -8,6 +8,6 @@
 
 > **CompileWarning** = [`ValidationMessage`](https://getpromptscript.dev/api-reference/validator/src/interfaces/ValidationMessage/index.md)
 
-Defined in: [browser-compiler/src/compiler.ts:112](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/browser-compiler/src/compiler.ts#L112)
+Defined in: [browser-compiler/src/compiler.ts:118](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/browser-compiler/src/compiler.ts#L118)
 
 Compilation warning reported by validation or by a formatter.

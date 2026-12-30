@@ -6,7 +6,7 @@
 
 # Interface: SkillValidationResult
 
-Defined in: [resolver/src/skill-validation.ts:31](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/skill-validation.ts#L31)
+Defined in: [resolver/src/skill-validation.ts:31](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/skill-validation.ts#L31)
 
 Aggregate result of validating a SKILL.md file.
 
@@ -16,7 +16,7 @@ Aggregate result of validating a SKILL.md file.
 
 > **issues**: [`SkillValidationIssue`](https://getpromptscript.dev/api-reference/resolver/src/interfaces/SkillValidationIssue/index.md)[]
 
-Defined in: [resolver/src/skill-validation.ts:33](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/skill-validation.ts#L33)
+Defined in: [resolver/src/skill-validation.ts:33](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/skill-validation.ts#L33)
 
 ***
 
@@ -24,4 +24,4 @@ Defined in: [resolver/src/skill-validation.ts:33](https://github.com/mrwogu/prom
 
 > **valid**: `boolean`
 
-Defined in: [resolver/src/skill-validation.ts:32](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/skill-validation.ts#L32)
+Defined in: [resolver/src/skill-validation.ts:32](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/skill-validation.ts#L32)

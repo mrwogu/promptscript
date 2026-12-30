@@ -6,7 +6,7 @@
 
 # Interface: EvalReportErrorV1
 
-Defined in: [core/src/types/eval.ts:474](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/eval.ts#L474)
+Defined in: [core/src/types/eval.ts:474](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/eval.ts#L474)
 
 An error of a run that is not tied to one case.
 
@@ -16,7 +16,7 @@ An error of a run that is not tied to one case.
 
 > **code**: `string`
 
-Defined in: [core/src/types/eval.ts:480](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/eval.ts#L480)
+Defined in: [core/src/types/eval.ts:480](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/eval.ts#L480)
 
 Error code.
 
@@ -36,7 +36,7 @@ Error code.
 
 > `optional` **file?**: `string`
 
-Defined in: [core/src/types/eval.ts:484](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/eval.ts#L484)
+Defined in: [core/src/types/eval.ts:484](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/eval.ts#L484)
 
 File the error is about, relative to the project root
 
@@ -46,7 +46,7 @@ File the error is about, relative to the project root
 
 > `optional` **line?**: `number`
 
-Defined in: [core/src/types/eval.ts:490](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/eval.ts#L490)
+Defined in: [core/src/types/eval.ts:490](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/eval.ts#L490)
 
 Line in the file.
 
@@ -64,6 +64,6 @@ integer
 
 > **message**: `string`
 
-Defined in: [core/src/types/eval.ts:482](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/eval.ts#L482)
+Defined in: [core/src/types/eval.ts:482](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/eval.ts#L482)
 
 What went wrong and what to do

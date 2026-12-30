@@ -8,6 +8,6 @@
 
 > `const` **RISK\_LEVELS**: readonly [`RiskLevel`](https://getpromptscript.dev/api-reference/core/src/type-aliases/RiskLevel/index.md)[]
 
-Defined in: [core/src/prompt-definitions.ts:77](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/prompt-definitions.ts#L77)
+Defined in: [core/src/prompt-definitions.ts:78](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/prompt-definitions.ts#L78)
 
 Risk levels, lowest first.

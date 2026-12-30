@@ -6,9 +6,9 @@
 
 # Function: evaluatePolicies()
 
-> **evaluatePolicies**(`policies`, `ast`): [`PolicyViolation`](https://getpromptscript.dev/api-reference/core/src/interfaces/PolicyViolation/index.md)[]
+> **evaluatePolicies**(`policies`, `ast`, `record?`): [`PolicyViolation`](https://getpromptscript.dev/api-reference/core/src/interfaces/PolicyViolation/index.md)[]
 
-Defined in: [validator/src/policy/evaluator.ts:219](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/validator/src/policy/evaluator.ts#L219)
+Defined in: [validator/src/policy/evaluator.ts:321](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/validator/src/policy/evaluator.ts#L321)
 
 Evaluate a list of policy definitions against a resolved AST.
 
@@ -29,6 +29,12 @@ Parsed policy definitions
 [`Program`](https://getpromptscript.dev/api-reference/core/src/interfaces/Program/index.md)
 
 Resolved program AST
+
+### record?
+
+[`OriginRecord`](https://getpromptscript.dev/api-reference/core/src/classes/OriginRecord/index.md) = `...`
+
+Where each file comes from, as the resolver recorded it
 
 ## Returns
 

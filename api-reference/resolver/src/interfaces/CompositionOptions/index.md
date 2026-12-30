@@ -6,7 +6,7 @@
 
 # Interface: CompositionOptions
 
-Defined in: [resolver/src/skill-composition.ts:44](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/skill-composition.ts#L44)
+Defined in: [resolver/src/skill-composition.ts:51](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/skill-composition.ts#L51)
 
 Options for skill composition resolution.
 
@@ -16,7 +16,7 @@ Options for skill composition resolution.
 
 > **currentFile**: `string`
 
-Defined in: [resolver/src/skill-composition.ts:53](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/skill-composition.ts#L53)
+Defined in: [resolver/src/skill-composition.ts:60](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/skill-composition.ts#L60)
 
 Absolute path of the file being resolved (for cycle detection).
 
@@ -26,7 +26,7 @@ Absolute path of the file being resolved (for cycle detection).
 
 > `optional` **depth?**: `number`
 
-Defined in: [resolver/src/skill-composition.ts:59](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/skill-composition.ts#L59)
+Defined in: [resolver/src/skill-composition.ts:66](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/skill-composition.ts#L66)
 
 Current nesting depth (0-based).
 
@@ -36,7 +36,7 @@ Current nesting depth (0-based).
 
 > `optional` **projectRoot?**: `string`
 
-Defined in: [resolver/src/skill-composition.ts:55](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/skill-composition.ts#L55)
+Defined in: [resolver/src/skill-composition.ts:62](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/skill-composition.ts#L62)
 
 Project root used to build portable `composed-from` markers.
 
@@ -46,7 +46,7 @@ Project root used to build portable `composed-from` markers.
 
 > `optional` **resolutionStack?**: `Set`\<`string`\>
 
-Defined in: [resolver/src/skill-composition.ts:57](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/skill-composition.ts#L57)
+Defined in: [resolver/src/skill-composition.ts:64](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/skill-composition.ts#L64)
 
 Accumulated resolution stack for cycle detection.
 
@@ -56,7 +56,7 @@ Accumulated resolution stack for cycle detection.
 
 > **resolveFile**: (`absPath`, `context?`) => `Promise`\<[`Program`](https://getpromptscript.dev/api-reference/core/src/interfaces/Program/index.md) \| `ResolvedCompositionFile`\>
 
-Defined in: [resolver/src/skill-composition.ts:46](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/skill-composition.ts#L46)
+Defined in: [resolver/src/skill-composition.ts:53](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/skill-composition.ts#L53)
 
 Resolve a sub-skill file through the full resolver pipeline.
 
@@ -80,7 +80,7 @@ Resolve a sub-skill file through the full resolver pipeline.
 
 > **resolvePath**: (`ref`, `fromFile`) => `string`
 
-Defined in: [resolver/src/skill-composition.ts:51](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/skill-composition.ts#L51)
+Defined in: [resolver/src/skill-composition.ts:58](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/skill-composition.ts#L58)
 
 Resolve a path reference string to an absolute path.
 
@@ -97,3 +97,13 @@ Resolve a path reference string to an absolute path.
 #### Returns
 
 `string`
+
+***
+
+### skillNames?
+
+> `optional` **skillNames?**: `ReadonlySet`\<`string`\>
+
+Defined in: [resolver/src/skill-composition.ts:68](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/skill-composition.ts#L68)
+
+The skills which get the phases. Every skill of the block when it is not set.

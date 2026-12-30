@@ -63,7 +63,8 @@ Different blocks merge differently during inheritance:
 
 ### Text Blocks (Concatenate)
 
-`@identity`, `@knowledge`, and text content in other blocks concatenate:
+`@identity`, `@knowledge`, and text content in other blocks concatenate. The added text keeps its
+indentation, so a list that starts deeper than the last list of the parent is nested in it:
 
 ::::tabs
 :::tab[Parent File]
@@ -419,6 +420,9 @@ strategies rather than the generic block merge rules:
 | **Append**        | `references`, `examples`, `requires`                                                                                          |
 | **Shallow merge** | `params`, `inputs`, `outputs`                                                                                                 |
 
+The text at the content path, `@extend skills.<name>.content`, appends to the content the skill has.
+For a skill with a `SKILL.md`, that is its body, or the text an earlier layer replaced it with. See [Skills Found on Disk](https://getpromptscript.dev/guides/skill-overlays/index.md#skills-found-on-disk).
+
 Example — overlay content and add a reference file without replacing the base skill's references:
 
 ```promptscript
@@ -429,13 +433,24 @@ Example — overlay content and add a reference file without replacing the base 
   Enhanced review with stricter security checks.
   """
   references: [
-    ./extra-context.md
+    "./extra-context.md"
   ]
 }
 ```
 
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH343ODt+XUxWRwB6OABraChlDGUGprgi3yIOT1lGqGaKFikAWmoYADcIGHNeQKsdNl6sFJBY9cWAUVYcDFZGaV4J6dnecxMcWSxqCEYOalkYRjdbrEcdHGf6uAo4jbywQmYBgEwO8DCyDiwQiFBqPTUoxY7B6FBI3k2wQAuj58iB8nR0Ng8IgQBVmGR9rV2oNfjR6ExlpwsDxeABlNxocgzGRyBRfXhEUjkOzUDzKL4TCi8AByzCw9gw1AVzDA-Ls4mYLy0IiwEDYdDEfVY8rExxgGCgisY9Q0MD+viEInmcQgoXCZMqVLqA2agPiiWSHvSWVymN4JAghAgrDCNzcMFxxTgIk8SvEygWwRGMEhEQAClAMIccMwoFJHin9uJ0xEcYsOCmY+o8yBC8WYKXy6DrtXayB64VfBMU7d7vrWJm4qMPe2S2WK+bR3c9Ww8nj8liGMzqI58ELovb6SAGJNQXAJ-hUvigA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
 The overlay's `references` list is appended to the base skill's list. The `content` field replaces
 the base skill's content entirely.
+
+`examples` are merged by name: the examples of both sides stay, and for an equal name the overlay's
+example replaces the whole example of the base skill. A deeper `@extend`, such as
+`@extend skills.code-review.examples`, merges the fields of an equal name and joins its text blocks,
+like `@extend` does for other objects.
 
 #### Reference Negation
 
@@ -490,9 +505,24 @@ If an `@extend` block attempts to override a sealed property, compilation fails:
 ResolveError: Cannot override sealed property 'content' on skill (sealed by base definition)
 ```
 
+The same is true for a local `@skills` block which has a skill with the name of an inherited or
+imported skill. It cannot change a sealed property and cannot remove a name from `sealed`:
+
+```
+ResolveError: Cannot change sealed property 'content' on skill "code-review"
+```
+
+The local skill can repeat a sealed value, change any other property and seal more properties.
+A `SKILL.md` of the project also cannot change it, see [Enforcement](https://getpromptscript.dev/guides/skill-overlays/index.md#enforcement).
+
 Use `sealed: true` to seal all replace-strategy properties at once. Only the base skill
-author can set `sealed` — overlays cannot add or remove it. Append-strategy properties
+author can set `sealed` — `@extend` and `@override` cannot add or remove it. Append-strategy properties
 (`references`, `requires`) remain extendable even when `sealed: true` is set.
+
+With `sealed: true` a `SKILL.md` which takes the place of the skill also cannot add, change or
+remove another frontmatter key, such as `hooks` or `metadata`. `references`, `requires`, `scripts`,
+`params`, `inputs`, `outputs` and `examples` remain open. A script can run commands. A list such as
+`sealed: ["description"]` seals only what it names.
 
 ## Composition with @use
 
@@ -731,6 +761,12 @@ Use semantic versioning for registry files:
 ```promptscript
 @inherit @company/frontend@1.0.0
 ```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH34IVhwYahMBXUxWRwB6VTYOT3507JyQfLp0bDxEEH4ajDrG13ZOcSpaEAYWCa4BvgBlNzRyCGlZeVteIlJyO2oPZXLqGApeADlmLHsMajvmMAVy3nFmRjctESwINjoYk8vFYtzEvHOGCg90YAGsNBdikIRLxAlYQilBsNRk0FuI2jkcnlgnAEiJkuEQOksrkQHESBBCKUwlhjjAfIVfHARJ4HuJlGjgiwpGFkBEAApQDCMGA4ZhQKTUWQ88R8iIAXTiHG5pXUoolUplcoVFWVI1V1G8IE1BWK525lUYfzYAriAFpKZLpbL5YqIfBWRAnf9WHl8l11QxOKzHPh9tELjR6CAAG4VOAh-CpLpAA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
 
 ### 5. Document Inheritance Chains
 

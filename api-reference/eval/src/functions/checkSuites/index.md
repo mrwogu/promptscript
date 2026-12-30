@@ -8,7 +8,7 @@
 
 > **checkSuites**(`suites`, `context`): [`EvalFinding`](https://getpromptscript.dev/api-reference/eval/src/interfaces/EvalFinding/index.md)[]
 
-Defined in: [eval/src/suite/check.ts:211](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/eval/src/suite/check.ts#L211)
+Defined in: [eval/src/suite/check.ts:211](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/eval/src/suite/check.ts#L211)
 
 Check loaded suites against the compiled prompts and the model catalog:
 the prompt exists (else the five nearest ids), fields are declared output

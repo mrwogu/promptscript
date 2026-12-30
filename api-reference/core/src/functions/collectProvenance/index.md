@@ -8,7 +8,7 @@
 
 > **collectProvenance**(`input`, `options?`): [`ProvenanceTrace`](https://getpromptscript.dev/api-reference/core/src/interfaces/ProvenanceTrace/index.md)
 
-Defined in: [core/src/provenance.ts:642](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/provenance.ts#L642)
+Defined in: [core/src/provenance.ts:730](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/provenance.ts#L730)
 
 Collect source and composition provenance from a legacy or canonical program.
 

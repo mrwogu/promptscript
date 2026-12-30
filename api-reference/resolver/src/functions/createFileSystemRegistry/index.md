@@ -6,9 +6,9 @@
 
 # Function: createFileSystemRegistry()
 
-> **createFileSystemRegistry**(`rootPath`): [`FileSystemRegistry`](https://getpromptscript.dev/api-reference/resolver/src/classes/FileSystemRegistry/index.md)
+> **createFileSystemRegistry**(`rootPath`, `projectRoot?`): [`FileSystemRegistry`](https://getpromptscript.dev/api-reference/resolver/src/classes/FileSystemRegistry/index.md)
 
-Defined in: [resolver/src/registry.ts:415](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/registry.ts#L415)
+Defined in: [resolver/src/registry.ts:582](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/registry.ts#L582)
 
 Create a filesystem-based registry.
 
@@ -19,6 +19,10 @@ Create a filesystem-based registry.
 `string`
 
 Root directory for the registry
+
+### projectRoot?
+
+`string`
 
 ## Returns
 

@@ -135,7 +135,7 @@ models:
   # Models the instructions are written and tested for (PS041)
   supported:
     - opus
-    - gpt-5.3-codex
+    - gpt-6.2-sol
 
   # Custom model profiles, or overrides of built-in profiles
   # profiles:
@@ -183,8 +183,8 @@ output:
   # Generated file marker: timestamp (default), static or none
   markers: timestamp
 
-  # Write .promptscript-generated.json and remove stale generated files
-  manifest: false
+  # Record the generated files in .promptscript-generated.json
+  manifest: true
 
 # =========================
 # Formatting Configuration
@@ -317,6 +317,9 @@ registry:
     tokenEnvVar: REGISTRY_TOKEN
 ```
 
+The token is sent only over `https://`, to the host of `url`. With an `http://` URL `prs pull`
+says that the token is not sent.
+
 #### Git Registry
 
 ```yaml
@@ -341,7 +344,7 @@ registry:
 | `url`                  | string  | -         | HTTP registry URL                    |
 | `git.url`              | string  | -         | Git repository URL                   |
 | `git.fallbackUrl`      | string  | -         | Fallback URL (tried on auth failure) |
-| `git.ref`              | string  | `main`    | Branch, tag, or commit               |
+| `git.ref`              | string  | `main`    | Branch, tag, commit or version range |
 | `git.path`             | string  | -         | Subdirectory within the repo         |
 | `git.timeout`          | number  | `60000`   | Git operation timeout (ms)           |
 | `git.auth.type`        | string  | -         | Auth type: `token` or `ssh`          |
@@ -351,24 +354,71 @@ registry:
 | `cache.enabled`        | boolean | `true`    | Enable caching                       |
 | `cache.ttl`            | number  | `3600000` | Cache TTL in milliseconds            |
 
-Redirects are not followed when a token of `git.auth` is used, or when the address of a repository
-has a login (`https://user:password@host`, or a name alone, which can be a token), in `git.url`,
-`git.fallbackUrl` or an alias of `registries`: Git would send the token or the login to wherever the
-redirect leads. A redirected HTTP URL without `.git` is tried once more with it, on the same host.
-Any other redirect makes the command fail: set the address to the one the server redirects to. Other
-HTTP addresses follow redirects.
+Put a token which looks like a number in quotes, also when it comes from `${VAR}`: `token: '${REGISTRY_TOKEN}'`. YAML
+reads `0123` as the number 123 and `1e5` as 100000. `tokenEnvVar` takes the value as it is.
 
-To find the new address of a public repository, run
-`curl -sI "<address>/info/refs?service=git-upload-pack"` and read the `location:` line. Do not put a
-login into this command. For a private repository, open its web page.
+**Where credentials are used:**
 
-A credential helper which you write yourself, for example in CI, must check the `host` which Git asks
-for and answer only for your registry: after a redirect Git can ask it for the login of another host.
-A login which Git adds itself, from `url.<base>.insteadOf` or `.netrc`, is not covered: `prs` does
-not see it, and Git can send it on after a redirect.
+Config layers are merged. From lowest to highest they are system, user, project, environment and
+flags. The `extends` base of a project config is part of the project layer, so it wins over the user
+config. `git.auth` can be set in any of these files. HTTP `auth` works only in the project config,
+its `extends` chain and flags, not in the system or user config.
 
-Use Git 2.32 or newer: an older Git does not read all settings which `prs` gives it, a registry token
-for example is not sent.
+A higher layer that sets a URL with another protocol, host or port moves the registry. The lower
+layer's `auth` and `git.fallbackUrl` are then not inherited, and dropped credentials are reported in
+a warning. `git@host:path` and `ssh://host/path` count as the same place. A project that moves the
+registry to another host must set `auth` next to its `url`, and so must a URL from
+`PROMPTSCRIPT_REGISTRY_GIT_URL` or `PROMPTSCRIPT_REGISTRY_URL`: put that URL and its auth in one
+config file.
+
+Credentials that a middle layer dropped do not come back. If the user config sets `auth` for host A,
+the project moves to host B and the environment moves back to A, the result has no `auth`.
+
+**Trusted hosts:**
+
+`prs` sends a value of the environment only to a trusted host. For another host it stops with an error
+before it connects. This covers `tokenEnvVar` and every `${VAR}` in `registry`, `registries` and `inherit`, also from an
+`extends` base. It stops also when the content is already in the cache or in the vendor directory.
+What stays on your machine, such as `git.auth.sshKeyPath` or a `file:///` URL, is not checked. Commands
+which never ask a registry, such as `prs audit log`, still work.
+
+These hosts are trusted:
+
+- `github.com`, `gitlab.com`, `bitbucket.org` and `dev.azure.com`, over https and SSH
+  (`ssh.dev.azure.com`),
+- hosts of `registry` and `registries` in the user and system config,
+- hosts of `PROMPTSCRIPT_REGISTRY_GIT_URL` and `PROMPTSCRIPT_REGISTRY_URL`,
+- hosts in `trustedRegistryHosts` of the user and system config,
+- hosts in `PROMPTSCRIPT_TRUSTED_REGISTRY_HOSTS`, separated by commas or spaces.
+
+```yaml
+# ~/.promptscript/config.yaml
+version: '1'
+trustedRegistryHosts:
+  - https://gitlab.example.com
+```
+
+Protocol, host and port must match. An entry without a protocol means https. A `trustedRegistryHosts`
+key in a project config has no effect. A variable that is not set sends nothing, so it is not checked.
+
+When a project reads the same `tokenEnvVar` as your user config for another trusted host, `prs`
+prints a note about it.
+
+A Git token is sent only for requests to `git.url`, with or without the `.git` suffix. Redirects are
+not followed when a token is used. A redirected HTTP URL without `.git` is tried once more with it,
+on the same host. Any other redirect makes the command fail, `prs pull` included: set `git.url` to
+the final address of the repository, without `/info/refs` and what follows it.
+
+The same holds when the address itself has a login (`https://user:password@host`, or a name alone,
+which can be a token), in `git.url` or in an alias of `registries`: Git would send that login to
+wherever the redirect leads. An HTTP address without a login follows redirects, so a renamed public
+repository still works.
+
+To find the new address of a public repository, run `curl -sI "<address>/info/refs?service=git-upload-pack"`
+and read the `location:` line. Do not put a login into this command. For a private repository, open its web
+page.
+
+When `git.fallbackUrl` gives the content, `prs` prints a warning.
 
 :::tip[Version-tagged imports]
 With Git registry, you can pin imports to specific versions using Git tags:
@@ -384,6 +434,24 @@ With Git registry, you can pin imports to specific versions using Git tags:
 ### registries
 
 Defines short aliases for Git repository URLs. Aliases are used as scope prefixes in `@use` and `@inherit` paths, resolving to their full Git URL at compile time.
+
+Use `auth.tokenEnvVar` rather than a password in a URL. If a URL must carry one, percent-encode `/`,
+`?` and `#` in it: a repository address is checked before it is used, and refused when Git could not
+use it. Messages show `***` for each value of a query.
+`promptscript.lock` and the vendor manifest do not store it, see [prs lock](https://getpromptscript.dev/reference/cli/index.md#prs-lock).
+
+The registry cache is `~/.promptscript/cache/checkouts`. `~/.promptscript/cache/registries` and
+`~/.promptscript/cache/repositories` of an older version are not used, so repositories are fetched
+once more. Cache folders made by an older version can hold a password in their name. You can delete
+both, and `~/.promptscript/.cache/git`.
+
+Each version of a repository has its own folder there. A version, an owner or a repository with a
+`/`, a capital letter or another unusual character has a key at the end of its folder name:
+`release/1.0` is `release-1.0+` and 16 characters, and the owner `Acme` is `acme+` and 16 characters.
+So `Acme/repo` and `acme/repo` do not share a folder, also on macOS and Windows.
+
+A repository URL has the form `host/owner/repo`, with more levels where the host has them. Write a
+local repository as a `file://` URL.
 
 #### Simple Form
 
@@ -404,6 +472,10 @@ registries:
     url: git@gitlab.internal.acme.com:platform/prs-registry
     root: packages/promptscript
 ```
+
+A registry file can import a repository by URL only when the project knows it, for example
+through an entry here, see
+[Repositories a registry file can import](https://getpromptscript.dev/guides/registry/index.md#repositories-a-registry-file-can-import).
 
 #### Extended Form (with fallback URL)
 
@@ -442,7 +514,7 @@ The `registries` field is resolved by merging three sources in priority order:
 | Middle   | `~/.promptscript/config.yaml`   | User-level    |
 | Lowest   | `/etc/promptscript/config.yaml` | System-level  |
 
-Project aliases override user aliases, which override system aliases. This allows IT to provision company-wide aliases (system level) while teams or projects can add or override specific aliases. On Windows the system file is `%ProgramData%\promptscript\config.yaml`.
+Project aliases override user aliases, which override system aliases. This allows IT to provision company-wide aliases (system level) while teams or projects can add or override specific aliases. On Windows the system file is `%ProgramData%\promptscript\config.yaml`. An admin should create this folder and give write access to admins only, also when it holds no config yet.
 
 #### User-Level Config (`~/.promptscript/config.yaml`)
 
@@ -466,6 +538,25 @@ Setting aliases in user config makes them available in every project on the mach
 them to individual `promptscript.yaml` files. Alias entries do not contain credentials. Use
 `registry.git.auth`, SSH configuration, or the Git credential helper for authentication.
 
+Use Git 2.32 or newer: an older Git does not read all settings which `prs` gives it, a registry token
+for example is not sent.
+
+Registry Git uses your own Git and SSH setup: the SSH agent, `~/.ssh/config`, `~/.gitconfig`
+(including `url.<base>.insteadOf` and credential helpers) and the proxy and CA variables. It never
+prompts for HTTPS credentials. Of the `GIT_*` variables, only `GIT_SSH`, `GIT_SSH_COMMAND`,
+`GIT_SSH_VARIANT`, `GIT_SSL_CAINFO`, `GIT_SSL_CAPATH`, `GIT_SSL_CERT`, `GIT_SSL_KEY`,
+`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` and `GIT_CONFIG_NOSYSTEM` are passed on. The others are
+ignored, among them `GIT_DIR`, `GIT_WORK_TREE`, `GIT_CONFIG_COUNT` and `GIT_SSL_NO_VERIFY`.
+`EDITOR`, `VISUAL`, `PAGER` and `PREFIX` are not passed on either.
+
+Hooks and `core.fsmonitor` are disabled for registry git, relative and empty `PATH` entries are
+ignored (on Windows also entries without a drive or UNC host), and messages are in English. A token replaces the `http.extraHeader` values of your config
+for that registry. Global smudge filters still apply and can make vendored files fail the hash check.
+A credential helper which you write yourself, for example in CI, must check the `host` which Git asks
+for and answer only for your registry: after a redirect Git can ask it for the login of another host.
+A login which Git adds itself, from `url.<base>.insteadOf` or `.netrc`, is not covered: `prs` does
+not see it, and Git can send it on after a redirect.
+
 #### Usage in .prs Files
 
 Once aliases are configured, use them in any import path:
@@ -479,7 +570,7 @@ Once aliases are configured, use them in any import path:
 ```
 
 <!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fHz4AJXhmKAA3A35dTFZHBXl1Exw3ACMKXQB6DEYhbppmMlNGagg0LABadow4GB9+CFYcGHGsATqMBu7+Zmp1btn5otY+ADU1uAg2aTEoCDnjMn2sRbd5zeH6x124EUYAGs4N1qDA+lh+AA9dLZHIgfJ0dDYPCIEC1b7bX57A5HOYwKi0EAMFjsThYHi8ADKbjQ5AgdzkClWvCIpHIdmoHmUqzBFF4ADlmBtMNQNswwMy7OJmIw3FoRFgbqw6GJPLxWMKxLwwRgoPY+oCNATFkIRLxAlYQil0VsdjjDscFiA4nAEiJkuEQOksrkXVaSBBCMswlguQsCot-ttxBhqOJlJbgiwpGFkBEAApQPowHAVKTUWQiTxx7wgAC6cQ4-2W6jTmezjFz+bWRZjpYilcjvjB-3GjCVbETcSmXqzObzUALOvgYYgA+VeXyCKRIEwuHwGLIWL+AOBoPBA+hsJyhPoTDYHC4aL4NLpD0Z8lsrKiHJ13N4vIJgq1ovFkufGU5QVbBlVVGMNS1URdX1TAgWNChTX8C04ggUIvS3H5d0NEFdSPGFTz9V13SSG0fRyPJgkDYNWFDcMfEKXxoxLeNhytFMYHrEBxybSdp2Y2N407KtZ1rLieObKdWwEjsKwYxZeznBchxQq1RwbCcW0LRT+0HVglwRcsGHJahHHwNlogJGhz2qWhlXwVIESAA" target="_blank" rel="noopener noreferrer">
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fHz4AJXhmKAA3A35dTFZHBXl1Exw3ACMKXQB6DEYhbppmMlNGagg0LABadow4GB9+CFYcGHGsATqMBu7+Zmp1btn5otY+ADU1uAg2aTEoCDnjMn2sRbd5zeH6x124EUYAGs4N1qDA+lh+AA9dLZHIgfJ0dDYPCIEC1b7bX57A5HOYwKi0EAMFjsThYHi8ADKbjQ5AgdzkClWvCIpHIdmoHmUqzBFF4ADlmBtMNQNswwMy7OJmIw3FoRFgbqw6GJPLxWMKxLwwRgoPY+oCNATFkIRLxAlYQil0VsdjjDscFiA4nAEiJkuEQOksrkXVaSBBCMswlguQsCot-ttxBhqOJlJbgiwpGFkBEAApQPowHAVKTUWQiTxx7wgAC6cQ4-2W6jTmezjFz+bWRZjpYilcjvjB-3GjCVbETcSmXqzObzUALOvgYYgA+VeXyCKRIEwuHwGLIWL+AOBoPBA8J9CYbA4XDRfBpdIejPktlZUQ5Ou5vF5BMFWtF4slD5lcoVbBlVVGMNS1URdX1TAgWNChTX8C04ggUIvS3H5d0NEFdQHaFYRyPJgjdRJPTSTJ8P9YJA2DVhQ3DHxCl8aMS3jYcrRTGB6xAccm0nacmNjeNOyrWda047jmynVt+I7Ct6MWXs5wXIdEKtUcGwnFtCwU-tB1YJcEXLBhyWoRx8DZaICRoE9qloZV8FSBEgA" target="_blank" rel="noopener noreferrer">
   <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
 </a>
 <!-- playground-link-end -->
@@ -523,7 +614,7 @@ PromptScript ships 50 coding agent targets and two prompt targets. See
 | `cursor`       | `.cursor/rules/project.mdc`       | `markdown`         | modern / multifile / legacy / agents-md / full |
 | `antigravity`  | `.agent/rules/project.md`         | `markdown`         | simple / frontmatter / agents-md               |
 | `factory`      | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
-| `opencode`     | `OPENCODE.md`                     | `markdown`         | simple / multifile / full                      |
+| `opencode`     | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
 | `gemini`       | `GEMINI.md`                       | `markdown`         | simple / multifile / full                      |
 | `codex`        | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
 | `grok`         | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
@@ -541,20 +632,20 @@ PromptScript ships 50 coding agent targets and two prompt targets. See
 | `cortex`       | `.cortex/rules/project.md`        | `markdown`         | simple / multifile / full                      |
 | `crush`        | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
 | `command-code` | `.commandcode/rules/project.md`   | `markdown`         | simple / multifile / full                      |
-| `kode`         | `.kode/rules/project.md`          | `markdown`         | simple / multifile / full                      |
+| `kode`         | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
 | `mcpjam`       | `.mcpjam/rules/project.md`        | `markdown`         | simple / multifile / full                      |
-| `mistral-vibe` | `.vibe/rules/project.md`          | `markdown`         | simple / multifile / full                      |
-| `mux`          | `.mux/rules/project.md`           | `markdown`         | simple / multifile / full                      |
-| `openhands`    | `.openhands/rules/project.md`     | `markdown`         | simple / multifile / full                      |
-| `pi`           | `.pi/rules/project.md`            | `markdown`         | simple / multifile / full                      |
+| `mistral-vibe` | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
+| `mux`          | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
+| `openhands`    | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
+| `pi`           | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
 | `qoder`        | `.qoder/rules/project.md`         | `markdown`         | simple / multifile / full                      |
 | `qwen-code`    | `.qwen/rules/project.md`          | `markdown`         | simple / multifile / full                      |
 | `zencoder`     | `.zencoder/rules/project.md`      | `markdown`         | simple / multifile / full                      |
-| `neovate`      | `.neovate/rules/project.md`       | `markdown`         | simple / multifile / full                      |
-| `pochi`        | `.pochi/rules/project.md`         | `markdown`         | simple / multifile / full                      |
+| `neovate`      | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
+| `pochi`        | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
 | `adal`         | `.adal/rules/project.md`          | `markdown`         | simple / multifile / full                      |
 | `iflow`        | `.iflow/rules/project.md`         | `markdown`         | simple / multifile / full                      |
-| `openclaw`     | `INSTRUCTIONS.md`                 | `markdown`         | simple / multifile / full                      |
+| `openclaw`     | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
 | `codebuddy`    | `.codebuddy/rules/project.md`     | `markdown`         | simple / multifile / full                      |
 | `gitlab-duo`   | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
 | `aider`        | `AGENTS.md`                       | `markdown`         | simple / multifile / full                      |
@@ -586,7 +677,7 @@ The `@mcpServers`, `@hooks`, and `@plugins` blocks (syntax 1.4.0+) are emitted t
 | `claude`      | `.mcp.json`                      | `.claude/settings.json`           | -                       |
 | `cursor`      | `.cursor/mcp.json`               | `.cursor/hooks.json`              | `.cursor/plugins.json`  |
 | `factory`     | `.factory/mcp.json`              | `.factory/hooks.json`             | `.factory/plugins.json` |
-| `codex`       | `.codex/mcp.json`                | `.codex/hooks.json`               | `.codex/plugins.json`   |
+| `codex`       | `.codex/config.toml`             | `.codex/hooks.json`               | `.codex/plugins.json`   |
 | `grok`        | `.mcp.json` (via Claude)         | `.grok/hooks/promptscript.json`   | `.grok/plugins.json`    |
 | `github`      | `.vscode/mcp.json`               | `.github/hooks/promptscript.json` | -                       |
 | `antigravity` | `.agents/mcp_config.json`        | -                                 | -                       |
@@ -601,6 +692,35 @@ The `@mcpServers`, `@hooks`, and `@plugins` blocks (syntax 1.4.0+) are emitted t
 | `qwen-code`   | `.qwen/mcp.json`                 | -                                 | -                       |
 | `zed`         | `.zed/settings.json`             | -                                 | -                       |
 | `crush`       | `.crush/mcp.json`                | -                                 | -                       |
+
+A server is off with `disabled: true`, `enabled: false`, an empty
+`enabledTools`, `"*"` in `disabledTools`, or a `disabledTools` list which covers
+every enabled tool. Check the `tools` list of MCP servers, because an MCP server
+without tools is written as disabled where the file can say that, and is left
+out elsewhere. An `sse` server is always left out for `codex`. A server of the
+same name in your user settings is not stopped by this.
+
+| Target                   | Server which is off | Enabled tools   | Disabled tools   |
+| ------------------------ | ------------------- | --------------- | ---------------- |
+| `factory`, `antigravity` | `disabled: true`    | `enabledTools`  | `disabledTools`  |
+| `qwen-code`              | left out            | `includeTools`  | `excludeTools`   |
+| `crush`                  | `disabled: true`    | `enabled_tools` | `disabled_tools` |
+| `codex`                  | `enabled = false`   | `enabled_tools` | `disabled_tools` |
+| `gemini`                 | left out            | `includeTools`  | `excludeTools`   |
+| `roo`                    | `disabled: true`    | not written     | `disabledTools`  |
+| `windsurf`               | left out            | not written     | `disabledTools`  |
+| `cline`                  | `disabled: true`    | not written     | not written      |
+| Other targets            | left out            | not written     | not written      |
+
+A list which is not written, and a `*` pattern in `disabledTools`, give
+`PS4002`. For Claude Code, add each tool to turn off to
+`settings.permissions.deny` as `mcp__server__tool`.
+
+The docs of Windsurf do not confirm `disabledTools` for
+`.windsurf/mcp_config.json`. The list is still written, with `PS4002`.
+
+Cline, Goose and OpenHands document no project MCP file. Their files are still
+written, with `PS4002`.
 
 Hook files are emitted in `multifile` and `full` target modes. `simple` keeps
 its single-file contract and reports a compatibility warning when `@hooks` is
@@ -687,7 +807,7 @@ targets:
 
   # OpenCode versions
   - opencode:
-      version: simple # Single OPENCODE.md
+      version: simple # Single AGENTS.md
   - opencode:
       version: multifile # Main + commands
   - opencode:
@@ -736,7 +856,7 @@ error.
 
 | Version     | Output Files                                                                  |
 | ----------- | ----------------------------------------------------------------------------- |
-| `simple`    | `OPENCODE.md` (single file)                                                   |
+| `simple`    | `AGENTS.md` (single file)                                                     |
 | `multifile` | Main + `.opencode/commands/<name>.md`                                         |
 | `full`      | Multifile + `.opencode/skills/<name>/SKILL.md` + `.opencode/agents/<name>.md` |
 
@@ -745,7 +865,7 @@ error.
 | Version     | Output Files                                                             |
 | ----------- | ------------------------------------------------------------------------ |
 | `simple`    | `GEMINI.md` (single file)                                                |
-| `multifile` | Main + `.gemini/commands/<name>.toml` + `.agents/skills/<name>/skill.md` |
+| `multifile` | Main + `.gemini/commands/<name>.toml` + `.gemini/skills/<name>/SKILL.md` |
 | `full`      | Same as multifile (Gemini CLI has no agent concept)                      |
 
 **Target Options:**
@@ -822,13 +942,38 @@ its default directory. For example, this writes Factory skills under
 
 | Option              | Targets             | Type   | Description                                                                                                                                                    |
 | ------------------- | ------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `maxThreads`        | `codex`             | number | Max parallel agent threads (positive integer, maps to .codex/config.toml)                                                                                      |
-| `maxDepth`          | `codex`             | number | Max nesting depth for agent delegation (positive integer)                                                                                                      |
-| `agentsFile`        | `codex`             | string | Override agents file name (default: AGENTS.md, scoped builds: AGENTS.override.md)                                                                              |
-| `agentsFrontmatter` | AGENTS.md targets   | string | `experimental` - emit AGENTS.md v1.1 YAML frontmatter (description, tags from @meta)                                                                           |
+| `maxThreads`        | `codex`             | number | Max parallel agent threads (positive integer, `[agents] max_threads` in .codex/config.toml)                                                                    |
+| `maxDepth`          | `codex`             | number | Max nesting depth for agent delegation (positive integer, `[agents] max_depth`)                                                                                |
+| `agentsFile`        | `codex`             | string | Not written: Codex has no setting for it, `prs compile` reports PS4002                                                                                         |
+| `agentsFrontmatter` | `codex`             | string | `experimental` - YAML frontmatter in AGENTS.md from `description` (200 characters) and `tags` of `@meta`                                                       |
 | `autoMode`          | `claude`            | string | Claude auto mode: `acceptEdits`, `plan`, `bypassPermissions` (maps to .claude/settings.json)                                                                   |
 | `settings`          | `claude`, `factory` | object | Project settings merged into `.claude/settings.json` (`model`, `permissions`, `env`, `enabledPlugins`) or `.factory/settings.json` (`model`, `enabledPlugins`) |
 | `hooksFile`         | `factory`           | string | Where `@hooks` go: `hooks.json` (default, `.factory/hooks.json`) or `settings.json` (`hooks` key of `.factory/settings.json`)                                  |
+
+An existing `.claude/settings.json` keeps your own entries. The
+`permissions.allow`, `ask`, `deny` and `additionalDirectories` lists are joined:
+your rules come first, then the new ones from the config, each once. A rule which
+you remove from the config stays in the file, because PromptScript cannot tell it
+from a rule you wrote. Delete it from the file yourself. When the config has
+`permissions`, `prs compile` names the `allow` rules which are only in the file.
+Each of these lists must be a list of strings, or the compile stops and writes no
+file. The same holds for
+a `hooks` value which is not an object. It holds for an `env` or `enabledPlugins` value which
+is not an object when the config sets this key, and for a hook event which is not a list when
+the config has a hook for it. `null` counts as absent.
+
+The hooks which PromptScript wrote into a settings file (their command ends with
+`# promptscript-generated:<name>`) go when you remove them from `@hooks`. Your own hooks
+stay. Compile names the hooks which it takes out of a file: `Removed hooks from <file>: <names>`.
+
+When another build of the config, or its top-level `targets`, can write the same settings file, the
+hooks in it can be from there. So a build with `settings` and without `@hooks` keeps them. Remove
+an old one by hand when no build has it any more. Two cases still lose the hooks of the other
+build: a build which has other `@hooks` replaces them, and a build which writes no settings file
+at all removes them.
+
+Compile does not see a second config file, or another project, which writes the same settings file.
+Its hooks go too then. Use one config with `builds`, or give each config its own folder.
 
 **Codex Native Output:**
 
@@ -837,7 +982,7 @@ The `codex` target emits native Codex agent TOML files in addition to `AGENTS.md
 ```
 AGENTS.md                          # Root instructions
 .codex/agents/<name>.toml          # Agent definitions (TOML)
-.codex/config.toml                 # Project config (maxThreads, maxDepth, agentsFile)
+.codex/config.toml                 # Agent limits (maxThreads, maxDepth) and MCP servers
 .codex/hooks.json                  # Project hooks
 .agents/skills/<name>/SKILL.md     # Skills (interoperable path)
 ```
@@ -950,10 +1095,10 @@ builds:
     output: packages/api
     targets:
       - codex:
-          agentsFile: AGENTS.override.md
+          output: AGENTS.override.md
 ```
 
-Output paths are validated against project root - path traversal (`..`) is rejected. Codex-only `AGENTS.override.md` is supported via the `agentsFile` option.
+Output paths are validated against project root - path traversal (`..`) is rejected. Set the `output` of the `codex` target to write `AGENTS.override.md`.
 
 **Build Profile Fields:**
 
@@ -1023,7 +1168,7 @@ models:
   supported:
     - opus
     - claude-sonnet-5
-    - gpt-5.3-codex
+    - gpt-6.2-sol
   profiles:
     claude-opus-9:
       provider: anthropic
@@ -1064,19 +1209,19 @@ exception is a value the target spells its own way: GitHub Copilot writes
 
 #### Target model names
 
-| Target                  | Written value                                                                | `inherit` | Providers |
-| ----------------------- | ---------------------------------------------------------------------------- | --------- | --------- |
-| Claude Code, Grok Build | Floating aliases as written, other models as API id                          | Written   | Anthropic |
-| GitHub Copilot          | Display name, such as `Claude Sonnet 5` or `GPT-5.3-Codex`; `auto` is `Auto` | Omitted   | All       |
-| Factory AI              | API id                                                                       | Written   | All       |
-| Codex                   | API id                                                                       | Omitted   | OpenAI    |
-| Cursor                  | Profile id, which has no snapshot date, such as `claude-sonnet-4-5`          | Written   | All       |
+| Target                  | Written value                                                              | `inherit` | Providers |
+| ----------------------- | -------------------------------------------------------------------------- | --------- | --------- |
+| Claude Code, Grok Build | Floating aliases as written, other models as API id                        | Written   | Anthropic |
+| GitHub Copilot          | Display name, such as `Claude Sonnet 5` or `GPT-6.2 Sol`; `auto` is `Auto` | Omitted   | All       |
+| Factory AI              | API id; Claude Fable 5.1 and later with a dot, such as `claude-fable-5.2`  | Written   | All       |
+| Codex                   | API id                                                                     | Omitted   | OpenAI    |
+| Cursor                  | Profile id, which has no snapshot date, such as `claude-haiku-4-5`         | Written   | All       |
 
 The [Model Catalog](https://getpromptscript.dev/reference/models/index.md#target-model-names) shows what each target
 writes for common values.
 
 For older releases the API id is a dated snapshot, such as
-`claude-sonnet-4-5-20250929`. GitHub Copilot and Factory AI map `specModel`
+`claude-haiku-4-5-20251001`. GitHub Copilot and Factory AI map `specModel`
 the same way, and Claude Code and Grok Build also map the `model` field of
 skills. A model from a provider the target cannot run is omitted from that
 target's output and reported with a PS4004 warning during compilation. So is
@@ -1095,19 +1240,20 @@ custom profile, so a team can use a model before PromptScript ships it. Unset
 fields of a custom profile default to the key (`family`, `displayName`, and
 `apiId`), `provider: custom`, and `status: current`.
 
-| Field            | Description                                                                                          |
-| ---------------- | ---------------------------------------------------------------------------------------------------- |
-| `provider`       | Model provider, such as `anthropic`, `openai`, `google`, or `xai`                                    |
-| `family`         | Model line that groups versions, such as `claude-opus`                                               |
-| `version`        | Version inside the family, such as `5.5`                                                             |
-| `displayName`    | Human-readable name, also the GitHub Copilot model name                                              |
-| `apiId`          | Provider API model id                                                                                |
-| `aliases`        | Additional names that resolve to the profile                                                         |
-| `status`         | `current`, `legacy` (superseded but still served), `deprecated` (retirement announced), or `retired` |
-| `successor`      | Profile id of the recommended replacement                                                            |
-| `releaseDate`    | Release date in `YYYY-MM-DD` format                                                                  |
-| `retirementDate` | Date the provider stops serving the model, in `YYYY-MM-DD` format                                    |
-| `targets`        | Native model name per target, such as `github: Claude Opus 9`                                        |
+| Field             | Description                                                                                              |
+| ----------------- | -------------------------------------------------------------------------------------------------------- |
+| `provider`        | Model provider, such as `anthropic`, `openai`, `google`, or `xai`                                        |
+| `family`          | Model line that groups versions, such as `claude-opus`                                                   |
+| `version`         | Version inside the family, such as `5.5`                                                                 |
+| `displayName`     | Human-readable name, also the GitHub Copilot model name                                                  |
+| `apiId`           | Provider API model id                                                                                    |
+| `aliases`         | Additional names that resolve to the profile                                                             |
+| `status`          | `current`, `legacy` (superseded but still served), `deprecated` (retirement announced), or `retired`     |
+| `successor`       | Profile id of the recommended replacement                                                                |
+| `releaseDate`     | Release date in `YYYY-MM-DD` format                                                                      |
+| `retirementDate`  | Date the provider stops serving the model, in `YYYY-MM-DD` format                                        |
+| `targets`         | Native model name per target, such as `github: Claude Opus 9`                                            |
+| `rejectsSampling` | Whether the provider rejects `temperature`, `topP`, and `topK`. PS042 warns about a prompt that sets one |
 
 A custom profile that joins a Claude family with a higher version also moves
 the floating alias. With the example above, `opus` resolves to Claude Opus 9,
@@ -1145,7 +1291,7 @@ watch:
 | Field         | Type     | Default                    | Description         |
 | ------------- | -------- | -------------------------- | ------------------- |
 | `include`     | string[] | See default patterns below | Patterns to watch   |
-| `exclude`     | string[] | `[]`                       | Patterns to ignore  |
+| `exclude`     | string[] | See default patterns below | Patterns to ignore  |
 | `debounce`    | number   | `300`                      | Debounce delay (ms) |
 | `clearScreen` | boolean  | `true`                     | Clear on rebuild    |
 
@@ -1161,6 +1307,16 @@ Default include patterns:
 - `.promptscriptrc.yml`
 - `promptscript.lock`
 
+Default exclude patterns:
+
+- `**/node_modules/**`
+- `**/.git/**`
+- `.promptscript/vendor/**`
+- `.promptscript/releases/**`
+
+Your own list replaces the default one. The patterns are relative to the project folder, and files
+outside of it are not watched.
+
 ### output
 
 Configures global output behavior.
@@ -1174,7 +1330,6 @@ output:
     - agents
     - skills
   markers: static
-  manifest: true
 ```
 
 | Field       | Type     | Default     | Description                                                                                                                           |
@@ -1184,7 +1339,7 @@ output:
 | `overwrite` | boolean  | `false`     | Overwrite conflicting user files without prompting, like `--force`                                                                    |
 | `resources` | string[] | -           | Compile only these resource kinds (`agents`, `skills`, `commands`, `mcp`, `hooks`, `plugins`, `main`); `prs compile --resources` wins |
 | `markers`   | string   | `timestamp` | Generated file marker: `timestamp`, `static` or `none`                                                                                |
-| `manifest`  | boolean  | `false`     | Write `.promptscript-generated.json` in the output directory and remove stale generated files                                         |
+| `manifest`  | boolean  | `true`      | Write `.promptscript-generated.json` in the output directory and remove stale generated files                                         |
 
 PromptScript 1.29.1 and earlier also wrote `header` into JSON hook files, which made them
 invalid. Compile with the same `header` to repair such a file. If you changed or removed
@@ -1196,7 +1351,14 @@ skills]` installs only generated agent and skill directories into the global
 root. Protected personal files such as `~/.factory/AGENTS.md` are never
 written, and resource-only runs skip managed cleanup.
 
-`markers` sets the comment that marks a generated Markdown file:
+`markers` sets the comment that marks a generated Markdown file. The rules files
+`.clinerules`, `.goosehints`, `.roorules` and `.cursorrules` take the same
+comment. `.codex/agents/*.toml`, `.gemini/commands/*.toml` and
+`.openhands/mcp_config.toml` start with a `# promptscript-generated:` line.
+`.codex/config.toml` has a second line below it with a hash of the content,
+because Codex users also edit this file: once it is edited, compile does not
+overwrite it. `header` is not added to a TOML file. JSON files have no
+place for a comment: compile knows them from the manifest.
 
 - `timestamp` (default) writes the generation time, for example
   `<!-- PromptScript 2026-11-03T10:00:00.000Z | source: ... -->`. When the
@@ -1205,26 +1367,196 @@ written, and resource-only runs skip managed cleanup.
 - `static` writes `static` instead of the time, so two compiles of the same
   sources give byte-identical files.
 - `none` writes no marker. PromptScript then knows its files from the manifest,
-  so `none` turns `manifest` on. `header` needs a marker, so it is not added.
+  so `none` keeps the manifest even with `manifest: false`. `header` needs a
+  marker, so it is not added.
 
-The `source` in the marker is the entry path relative to the current directory.
-For an entry outside it, the path is relative to the project root, or only the
-file name.
+The `source` in the marker is the entry path relative to the project root, with
+`/` on every OS. For an entry outside the project root, it is only the file
+name.
 
-With `static` or `none`, a file whose content differs only in the marker is
+With `timestamp`, a file that differs only in the generation time is left as it
+is. With `static` or `none`, a file whose content differs only in the marker is
 rewritten, so switching from `timestamp` replaces the old timestamps once.
 Skill resource files (everything next to a generated `SKILL.md`, like
 templates, references and scripts) never get a marker.
 
-`manifest: true` writes `.promptscript-generated.json` in the output directory.
-It lists every generated file with its SHA-256 hash, target and build profile.
-On the next compile, files that are in the manifest but no longer generated,
-for example the files of a removed skill or agent, are deleted, and directories
-left empty go too. A stale file that was edited after it was generated is kept
-with a warning. `--target` and `--build` runs only touch entries of their own
-target and build. Commit the manifest when CI runs `prs compile --check`, so
-the check also finds stale files. Hook files that PromptScript merges with your
-own entries are not listed; managed cleanup handles them.
+`prs compile` writes `.promptscript-generated.json` in the output directory. It lists every
+generated file with its SHA-256 hash, target and build profile. On the next compile, files that are
+in the manifest but no longer generated, for example the files of a removed target, skill or agent,
+are deleted, and directories left empty go too. A stale file that was edited after it was generated
+is kept with a warning. `--target` and `--build` runs only touch entries of their own target and
+build. Hook files that PromptScript merges with your own entries are not listed; managed cleanup
+handles them. PromptScript deletes only files below the output directory.
+
+Commit the manifest together with the generated files. Ignore it in `.gitignore` only when you
+ignore them too. Without it, `prs compile --check` fails, and a changed JSON file or skill resource
+needs `--force`.
+
+- **First compile without a manifest.** A file which holds what compile writes now, or which carries
+  the PromptScript marker, is taken over. Any other file in the way stops a run without a
+  terminal before a write. The error names it. Check it, then run `prs compile --force`. In a
+  terminal compile asks about each such file.
+- **A generated file which you edited.** A file with a marker is written again. A JSON file or a
+  skill resource is refused until you use `--force`, so its content must match the manifest. A
+  formatter which rewrites such a file after compile counts as an edit.
+- **Your file in a generated skill folder.** The manifest does not list it, so compile never deletes
+  it, and asks before it replaces it with a resource of the same name.
+- **Several projects in one output directory.** Each entry which does not come from the
+  `promptscript.yaml` of that directory names its config file in `project`. A compile changes
+  only the entries of its own project.
+- **A file which two builds or two configs write.** Its entry names one of them, and the others in
+  the list `also`. The file stays until none of them generates it any more. It can hold the content
+  of a build which no longer generates it, until you compile one of the others. PromptScript knows a
+  build only after its first compile with the manifest, so compile every build and every config once.
+  A plain `prs compile` counts like a build, so it keeps such a file until you run it again. A run
+  with `--resources` never gives a file up.
+- **A deleted build or config.** The next compile of the same target removes its unchanged files in
+  `.codex/agents`, `.gemini/commands`, `.factory/rules` and the folder of a prompt bundle, and
+  `.codex/config.toml`. Its files in other folders stay, delete them by hand.
+  A config which Git ignores counts as deleted on every clone, and `prs compile --check` fails there
+  in CI. Commit the config too, or give it an output directory of its own which Git ignores.
+- **Several output directories.** Each one has its own manifest.
+- **Merge conflicts.** The file has one line per generated file, sorted by path, and no timestamps.
+  Take one side, the same one for the generated files, then run `prs compile`. While the manifest
+  cannot be read, compile stops. `--force` writes a new one, but it also overwrites every other file
+  which compile would refuse. When you delete the manifest, changed JSON files and skill resources
+  have no record and are refused.
+- **A compile which fails.** The files which it wrote before the error are recorded. When the manifest
+  itself could not be written, the next compile can refuse a JSON file which you did not edit.
+- **A manifest without the right to read or write it.** Compile stops before it changes a file, also
+  with `--force`. Fix the permissions. With `--all-builds` and several output directories, the
+  other builds are still compiled.
+- **A newer PromptScript.** Compile stops at a manifest of a newer format. Update PromptScript.
+- **A formatter.** `prs compile` keeps a manifest whose layout changed. Add it to
+  `.prettierignore` to keep one line per file.
+
+Set `output.manifest: false` to write no manifest. With `markers: none` it is written anyway.
+
+JSON files, such as the MCP files `.mcp.json`, `.factory/mcp.json`, `.gemini/mcp_config.json` and
+`.vscode/mcp.json`, cannot carry a marker. Prompt bundles and hook settings files are different: a
+bundle is known by its `$schema` line, and hooks are merged into a settings file. For other JSON
+files, without the manifest, `prs compile` cannot tell if it generated one, so it does not overwrite
+one whose content differs.
+
+The manifest also tells the bundled `promptscript` skill apart from a skill of
+your own. A target such as `codex` writes it into the universal directory, and
+without a marker only the manifest shows that the file is a generated copy.
+The manifest can list that copy under the target name instead, for example after
+a second compile with PromptScript 1.30.0 or older, after a compile with
+`--resources skills`, or when the manifest was deleted. Such a copy counts as
+your own skill. If the bundled skill stays on the old text, delete the
+`promptscript` directory in the universal skills directory (by default
+`.agents/skills/promptscript`) and compile once.
+
+The manifest also records the `origin` of every other `SKILL.md` in the
+universal directory:
+
+| `origin` | Meaning                                 | When its source is removed |
+| -------- | --------------------------------------- | -------------------------- |
+| `inline` | Generated from a skill in a `.prs` file | The copy is removed        |
+| `copy`   | Generated from another file             | The copy is kept           |
+| `file`   | The file is its own source              | -                          |
+
+A copy is not read back while its source exists, so an edit reaches it. When the
+`SKILL.md` it came from is gone, for example because you moved your skill
+directory into the universal directory, and no other source has the skill,
+`prs compile` keeps the copy, warns, and reads it as your own skill from then on.
+Delete its directory if you do not need it. When a `.prs` file or a registry also
+has the skill, `prs compile` reports a conflict instead and keeps the directory.
+`--force` writes the other content to `SKILL.md` and leaves the other files.
+They stay in the universal directory: `prs compile` names their directory once
+and no longer lists them, so delete them if you do not need them.
+
+A source outside the output directory is not recorded: a registry outside the
+project, or, for a build with its own `output`, a source in the project. An
+unchanged copy from such a source is replaced without `--force` when a registry
+or another `SKILL.md` has the skill. Before you move such a source onto its copy,
+keep another copy of it elsewhere.
+
+When you move a source into a skill directory of a target, such as
+`.claude/skills`, `prs compile` keeps the whole skill if one of the files which it
+generated there is not the same now. Other line endings alone do not count. For `claude`, `github` and `factory` this holds
+for each skill with a file in `references/`, because they write a line with the
+path at its top. When `gemini` wrote the skill as `skill.md`, it holds for each skill
+whose whole folder you move. The kept files stay in the manifest, so
+`prs compile --check` fails. To end that, move the skill to a place outside of the skill
+directories, run `prs compile` and move it back. Do this only with a skill: an edited file
+which you move back to `.codex/agents`, `.gemini/commands` or `.factory/rules` can be
+deleted by the next compile. One case is left: with `markers: none`, a moved skill whose
+files are all the same as the generated ones is deleted. This holds for `gemini` too
+when it wrote the skill as `SKILL.md`. `prs compile` names each file as
+`Removed stale generated file`. So move the skill in one step and commit
+it in its new place before the next compile, or turn markers on and compile once
+before you move it.
+
+A skill that you wrote there by hand stays a source while no other source has
+the skill, with any marker mode: it gets no marker, and it is not removed when
+you remove the target that writes into the universal directory. So does a
+generated `SKILL.md` that you edited. When a skill of the same name in
+`.promptscript/skills` replaces your own skill, `prs compile` does not overwrite
+its files without `--force`. `universalDir: false` stops discovery only: the
+cleanup still keeps files that an earlier release listed without an origin in
+`.agents/skills`. It does not know a custom directory that you turn off, so keep
+that setting until one compile has written the origins.
+
+An earlier release read a `SKILL.md` without a marker back as a source, so the
+examples of a skill were added again by each compile. Now copies of the examples
+at its end are replaced by one, and no more are added when an older copy stands
+elsewhere or Prettier changed it. After you change an example in `.prs`, the new
+section is added once and the old one stays. The file stays a source: when an
+edit of the skill in `.prs` has no effect, or a field such as `allowedTools` is
+missing in a skill file, save your own edits, delete the file and compile once.
+
+While a generated `SKILL.md` is unchanged, it stays a copy, whatever else is in
+its directory. A file that you add there is not copied to other targets, and
+`prs compile` never deletes it.
+
+In a project that keeps the manifest, a resource file next to a `SKILL.md` is overwritten without
+`--force` only when the manifest lists it unchanged. So at the first compile with the manifest, or
+after it was lost, a resource that differs from the new output is refused: it has no record, and it
+can be your edit or an older output. Save your edits first. One `--force` covers every file of that
+run. A later run can ask again, for example after a `--target` run, or with `markers: none` for a
+resource that no run has written since. A manifest left over from earlier settings does not count.
+In a project without the manifest, an edited resource next to an unchanged `SKILL.md` is overwritten,
+and so is a file of yours there which a new resource has the name of. A difference in CRLF line endings does
+not make a file yours: it needs no `--force`. In a project that keeps the manifest, a file without a
+marker that was not listed before keeps its line endings and stays unlisted. A file with a marker,
+like a marked `SKILL.md`, is rewritten with LF and listed. Without the manifest, a resource next to
+its `SKILL.md` is rewritten with LF too. A stale file with CRLF line endings is removed like an
+unchanged file.
+
+The kept copy with a warning applies to `markers: none` only. With `static` or
+`timestamp` markers the copy carries a marker: the marked copy goes with its
+source. A file that an earlier release already marked counts as generated, so
+remove the marker to make it your own again. In a skill directory, a file that
+equals the output is listed in the manifest only when `prs compile` wrote it, or
+when it was listed before. There is one exception, with markers: when the
+manifest has no record of the skill, a marked `SKILL.md` that was there already
+also lists the files beside it. A file that is not listed stays when you remove
+the skill. `prs compile` names its directory in a warning, so you can delete it.
+A build with its own output directory has its own manifest and copies. While the source exists, it
+does not read a generated copy from the universal directory of the project back.
+When the source is gone, the build reads that copy and warns.
+
+When you turn `universalDir` off and the source of a copy without a marker is
+gone, `prs compile` keeps the copy in the universal directory and warns.
+
+A manifest of an earlier release records no origin, so PromptScript keeps those
+files. A skill that has its own `SKILL.md` in `.promptscript/skills` gets its
+origin on the next compile. A skill that is only written in a `.prs` file stays on
+the old text. The same happens when the manifest was deleted and you then edit the
+skill: `--force` writes the old text back, because the copy is read as the source.
+When the manifest was deleted, or on a clone without it, `prs compile` can need
+`--force` once after an edit of a skill, also for a skill with its own
+`SKILL.md` in `.promptscript/skills` and for its files in `.claude/skills`. You
+need it once too when one registry inside the project replaces another and the
+old directory is gone.
+
+For a skill that stays on the old text, delete the directory of the skill in the
+universal skills directory once, for example `.agents/skills/my-skill`, and
+compile. Do this only for a directory that PromptScript generated. The first
+`prs compile --check` after an upgrade can report the manifest as out of date
+until one compile has written the origins.
 
 ### formatting
 
@@ -1324,6 +1656,11 @@ universalDir: '.my-agents'
 # Disable universal directory discovery
 universalDir: false
 ```
+
+These commands use this setting: `prs compile`, `prs validate`,
+`prs check`, `prs diff`, `prs explain`, `prs inspect` and `prs governance codeowners`, and the
+release and eval commands. `prs validate --fix` adds these files to the
+entry files only, of the project and of its `builds`.
 
 | Value    | Type    | Default     | Description                          |
 | -------- | ------- | ----------- | ------------------------------------ |
@@ -1453,6 +1790,27 @@ targets:
 | ----------------- | --------------------- |
 | `${VAR}`          | Required variable     |
 | `${VAR:-default}` | Variable with default |
+
+Values from the environment are put in after the YAML is parsed, in keys and
+values:
+
+- A value is taken as written, including newlines, `: `, `#`, brackets and
+  quotes. It cannot add keys or lists to the config. One variable gives one
+  value, so `targets: ${TARGETS}` with the value `[claude, cursor]` is an error
+  which names the variable. This is so for every key which can hold only a list
+  or only a map, also in a build profile which the command does not use. Write the list in the file: `targets: [claude, ${EXTRA_TARGET}]`.
+- An unquoted value keeps its YAML type, so `${VAR}` can give a number, a
+  boolean or null. Quote it (`"${VAR}"`) to always get a string.
+- A default is part of the config file and is read as YAML. So
+  `targets: ${TARGETS:-[claude, cursor]}` is a list and `${VAR:-""}` is an empty
+  string.
+- An unquoted item of a `[...]` list that ends up empty is removed, so
+  `targets: [claude, ${EXTRA_TARGET}]` has one item when `EXTRA_TARGET` is not set.
+- A default ends at the first `}`, and an expression cannot span lines.
+- Comments are ignored.
+
+A variable that is not set and has no default is replaced with an empty string
+and a warning.
 
 ## Minimal Configuration
 

@@ -8,13 +8,14 @@
 
 > **createOutputPlan**(`candidates`): [`OutputPlan`](https://getpromptscript.dev/api-reference/core/src/interfaces/OutputPlan/index.md)
 
-Defined in: [core/src/output-plan.ts:336](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/output-plan.ts#L336)
+Defined in: [core/src/output-plan.ts:533](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/output-plan.ts#L533)
 
 Build a deterministic output plan from formatter artifacts.
 
-Primary artifacts replace conflicting earlier artifacts, matching compiler
-target precedence. Resources and injected artifacts preserve the first
-owner so a nested resource cannot clobber an already selected file.
+Between primary artifacts the better rank wins, and with the same rank the later one,
+matching compiler target precedence. A primary artifact replaces a resource. Resources
+and injected artifacts preserve the first owner so a nested resource cannot clobber an
+already selected file.
 
 ## Parameters
 

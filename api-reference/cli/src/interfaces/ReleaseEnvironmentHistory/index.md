@@ -6,7 +6,7 @@
 
 # Interface: ReleaseEnvironmentHistory
 
-Defined in: [cli/src/utils/release-report.ts:99](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/cli/src/utils/release-report.ts#L99)
+Defined in: [cli/src/utils/release-report.ts:99](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/release-report.ts#L99)
 
 ## Properties
 
@@ -14,7 +14,7 @@ Defined in: [cli/src/utils/release-report.ts:99](https://github.com/mrwogu/promp
 
 > **commits**: [`ReleaseHistoryCommit`](https://getpromptscript.dev/api-reference/cli/src/interfaces/ReleaseHistoryCommit/index.md)[]
 
-Defined in: [cli/src/utils/release-report.ts:101](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/cli/src/utils/release-report.ts#L101)
+Defined in: [cli/src/utils/release-report.ts:101](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/release-report.ts#L101)
 
 ***
 
@@ -22,4 +22,4 @@ Defined in: [cli/src/utils/release-report.ts:101](https://github.com/mrwogu/prom
 
 > **environment**: `string`
 
-Defined in: [cli/src/utils/release-report.ts:100](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/cli/src/utils/release-report.ts#L100)
+Defined in: [cli/src/utils/release-report.ts:100](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/release-report.ts#L100)

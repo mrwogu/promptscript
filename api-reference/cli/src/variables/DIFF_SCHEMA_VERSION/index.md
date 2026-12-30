@@ -8,4 +8,4 @@
 
 > `const` **DIFF\_SCHEMA\_VERSION**: `1`
 
-Defined in: [cli/src/utils/diff-report.ts:19](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/cli/src/utils/diff-report.ts#L19)
+Defined in: [cli/src/utils/diff-report.ts:33](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L33)

@@ -8,7 +8,7 @@
 
 > **loadSuites**(`options`): `Promise`\<[`LoadSuitesResult`](https://getpromptscript.dev/api-reference/eval/src/interfaces/LoadSuitesResult/index.md)\>
 
-Defined in: [eval/src/suite/load.ts:216](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/eval/src/suite/load.ts#L216)
+Defined in: [eval/src/suite/load.ts:216](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/eval/src/suite/load.ts#L216)
 
 Load the suite files under `.promptscript/evals/`: `<name>.eval.yaml`,
 `.eval.yml` or `.eval.json`, with a lowercase name. Each file is parsed

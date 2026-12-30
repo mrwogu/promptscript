@@ -8,7 +8,7 @@
 
 > **normalizeOutputCollisionKey**(`path`): `string`
 
-Defined in: [core/src/output-plan.ts:186](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/output-plan.ts#L186)
+Defined in: [core/src/output-plan.ts:234](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/output-plan.ts#L234)
 
 Return the stable key used to detect files that cannot coexist on common
 project filesystems.

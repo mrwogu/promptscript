@@ -6,7 +6,7 @@
 
 # Class: CompositeRegistry
 
-Defined in: [resolver/src/registry.ts:360](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/registry.ts#L360)
+Defined in: [resolver/src/registry.ts:515](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/registry.ts#L515)
 
 Registry that combines multiple registries with fallback.
 
@@ -20,7 +20,7 @@ Registry that combines multiple registries with fallback.
 
 > **new CompositeRegistry**(`options`): `CompositeRegistry`
 
-Defined in: [resolver/src/registry.ts:363](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/registry.ts#L363)
+Defined in: [resolver/src/registry.ts:518](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/registry.ts#L518)
 
 #### Parameters
 
@@ -38,7 +38,7 @@ Defined in: [resolver/src/registry.ts:363](https://github.com/mrwogu/promptscrip
 
 > **exists**(`path`): `Promise`\<`boolean`\>
 
-Defined in: [resolver/src/registry.ts:382](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/registry.ts#L382)
+Defined in: [resolver/src/registry.ts:541](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/registry.ts#L541)
 
 Check if a file exists in the registry.
 
@@ -54,7 +54,11 @@ Path to check
 
 `Promise`\<`boolean`\>
 
-True if the file exists
+True if the file exists, false if the registry does not have it
+
+#### Throws
+
+When the registry cannot be read, so that nobody takes this for a missing file
 
 #### Implementation of
 
@@ -66,7 +70,7 @@ True if the file exists
 
 > **fetch**(`path`): `Promise`\<`string`\>
 
-Defined in: [resolver/src/registry.ts:367](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/registry.ts#L367)
+Defined in: [resolver/src/registry.ts:522](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/registry.ts#L522)
 
 Fetch the content of a file from the registry.
 
@@ -98,7 +102,7 @@ FileNotFoundError if the file doesn't exist
 
 > **list**(`path`): `Promise`\<`string`[]\>
 
-Defined in: [resolver/src/registry.ts:391](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/registry.ts#L391)
+Defined in: [resolver/src/registry.ts:557](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/registry.ts#L557)
 
 List files in a directory.
 
@@ -114,7 +118,11 @@ Directory path
 
 `Promise`\<`string`[]\>
 
-Array of file/directory names
+Array of file/directory names, empty if the registry does not have the directory
+
+#### Throws
+
+When the registry cannot be read, so that nobody takes this for an empty directory
 
 #### Implementation of
 

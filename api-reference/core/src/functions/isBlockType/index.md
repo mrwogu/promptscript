@@ -8,7 +8,7 @@
 
 > **isBlockType**(`name`): name is "identity" \| "context" \| "standards" \| "restrictions" \| "knowledge" \| "shortcuts" \| "commands" \| "guards" \| "params" \| "skills" \| "local" \| "agents" \| "workflows" \| "hooks" \| "mcpServers" \| "plugins" \| "prompts" \| "examples"
 
-Defined in: [core/src/types/constants.ts:93](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/constants.ts#L93)
+Defined in: [core/src/types/constants.ts:93](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/constants.ts#L93)
 
 Check if a string is a known block type.
 

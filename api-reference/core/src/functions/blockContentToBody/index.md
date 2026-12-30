@@ -8,7 +8,7 @@
 
 > **blockContentToBody**(`content`): [`BlockBody`](https://getpromptscript.dev/api-reference/core/src/interfaces/BlockBody/index.md)
 
-Defined in: [core/src/canonical-ast.ts:280](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/canonical-ast.ts#L280)
+Defined in: [core/src/canonical-ast.ts:291](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/canonical-ast.ts#L291)
 
 ## Parameters
 

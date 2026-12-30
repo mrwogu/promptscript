@@ -8,11 +8,11 @@
 
 > **redactRepoUrl**(`url`): `string`
 
-Defined in: [resolver/src/git-url-utils.ts:446](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-url-utils.ts#L446)
+Defined in: [resolver/src/git-url-utils.ts:700](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/git-url-utils.ts#L700)
 
-One repository URL without its user name and password. The value is not split
-into words, so the password may hold any character but `/`, `?` and `#`.
-Anything else the value holds is treated as a message.
+One repository URL for a message: without its credentials and the values of its query,
+and shortened when an `@` in its path may end a user part. To store or compare a URL,
+use [stripUrlCredentials](https://getpromptscript.dev/api-reference/resolver/src/functions/stripUrlCredentials/index.md).
 
 ## Parameters
 

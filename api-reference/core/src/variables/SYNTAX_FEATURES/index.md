@@ -8,7 +8,7 @@
 
 > `const` **SYNTAX\_FEATURES**: `object`
 
-Defined in: [core/src/syntax-versions.ts:7](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/syntax-versions.ts#L7)
+Defined in: [core/src/syntax-versions.ts:7](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/syntax-versions.ts#L7)
 
 Syntax features that are versioned independently from block availability.
 

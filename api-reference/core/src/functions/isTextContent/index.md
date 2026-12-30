@@ -8,9 +8,9 @@
 
 > **isTextContent**(`val`): `val is TextContent`
 
-Defined in: [core/src/utils/merge.ts:202](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/utils/merge.ts#L202)
+Defined in: [core/src/utils/merge.ts:494](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/utils/merge.ts#L494)
 
-Type guard for TextContent.
+Type guard for TextContent. A map of the author with `type: "TextContent"` is none.
 
 ## Parameters
 

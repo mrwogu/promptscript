@@ -6,7 +6,7 @@
 
 # Class: FileLoader
 
-Defined in: [resolver/src/loader.ts:78](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/loader.ts#L78)
+Defined in: [resolver/src/loader.ts:95](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/loader.ts#L95)
 
 File loader for loading and resolving PromptScript files.
 
@@ -16,7 +16,7 @@ File loader for loading and resolving PromptScript files.
 
 > **new FileLoader**(`options`): `FileLoader`
 
-Defined in: [resolver/src/loader.ts:84](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/loader.ts#L84)
+Defined in: [resolver/src/loader.ts:101](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/loader.ts#L101)
 
 #### Parameters
 
@@ -34,7 +34,7 @@ Defined in: [resolver/src/loader.ts:84](https://github.com/mrwogu/promptscript/b
 
 > **getLocalPath**(): `string`
 
-Defined in: [resolver/src/loader.ts:223](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/loader.ts#L223)
+Defined in: [resolver/src/loader.ts:292](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/loader.ts#L292)
 
 Get the local path.
 
@@ -48,7 +48,7 @@ Get the local path.
 
 > **getProjectRoot**(): `string`
 
-Defined in: [resolver/src/loader.ts:230](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/loader.ts#L230)
+Defined in: [resolver/src/loader.ts:299](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/loader.ts#L299)
 
 Get the project root used as the traversal safety boundary.
 
@@ -62,7 +62,7 @@ Get the project root used as the traversal safety boundary.
 
 > **getRegistryPath**(): `string`
 
-Defined in: [resolver/src/loader.ts:216](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/loader.ts#L216)
+Defined in: [resolver/src/loader.ts:285](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/loader.ts#L285)
 
 Get the registry path.
 
@@ -76,7 +76,7 @@ Get the registry path.
 
 > **load**(`path`): `Promise`\<`string`\>
 
-Defined in: [resolver/src/loader.ts:103](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/loader.ts#L103)
+Defined in: [resolver/src/loader.ts:120](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/loader.ts#L120)
 
 Load file content from disk.
 
@@ -104,7 +104,7 @@ FileNotFoundError if file doesn't exist
 
 > **resolveRef**(`ref`, `fromFile`): `string`
 
-Defined in: [resolver/src/loader.ts:155](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/loader.ts#L155)
+Defined in: [resolver/src/loader.ts:213](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/loader.ts#L213)
 
 Resolve a PathReference to an absolute path.
 
@@ -134,7 +134,7 @@ Absolute filesystem path
 
 > **toAbsolutePath**(`path`): `string`
 
-Defined in: [resolver/src/loader.ts:125](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/loader.ts#L125)
+Defined in: [resolver/src/loader.ts:176](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/loader.ts#L176)
 
 Convert a path string to an absolute path.
 

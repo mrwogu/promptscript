@@ -6,7 +6,7 @@
 
 # Interface: HookTerminalCapability
 
-Defined in: [core/src/hook-capabilities.ts:13](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/hook-capabilities.ts#L13)
+Defined in: [core/src/hook-capabilities.ts:13](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/hook-capabilities.ts#L13)
 
 ## Properties
 
@@ -14,7 +14,7 @@ Defined in: [core/src/hook-capabilities.ts:13](https://github.com/mrwogu/prompts
 
 > **guarantee**: [`HookTerminalGuarantee`](https://getpromptscript.dev/api-reference/core/src/type-aliases/HookTerminalGuarantee/index.md)
 
-Defined in: [core/src/hook-capabilities.ts:14](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/hook-capabilities.ts#L14)
+Defined in: [core/src/hook-capabilities.ts:14](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/hook-capabilities.ts#L14)
 
 ***
 
@@ -22,7 +22,7 @@ Defined in: [core/src/hook-capabilities.ts:14](https://github.com/mrwogu/prompts
 
 > **notes**: `string`
 
-Defined in: [core/src/hook-capabilities.ts:16](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/hook-capabilities.ts#L16)
+Defined in: [core/src/hook-capabilities.ts:16](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/hook-capabilities.ts#L16)
 
 ***
 
@@ -30,4 +30,4 @@ Defined in: [core/src/hook-capabilities.ts:16](https://github.com/mrwogu/prompts
 
 > **toolNames**: readonly `string`[]
 
-Defined in: [core/src/hook-capabilities.ts:15](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/hook-capabilities.ts#L15)
+Defined in: [core/src/hook-capabilities.ts:15](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/hook-capabilities.ts#L15)

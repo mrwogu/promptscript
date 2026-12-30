@@ -6,7 +6,7 @@
 
 # Interface: DiffWarning
 
-Defined in: [cli/src/utils/diff-report.ts:42](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/cli/src/utils/diff-report.ts#L42)
+Defined in: [cli/src/utils/diff-report.ts:56](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L56)
 
 ## Properties
 
@@ -14,7 +14,7 @@ Defined in: [cli/src/utils/diff-report.ts:42](https://github.com/mrwogu/promptsc
 
 > **code**: `string`
 
-Defined in: [cli/src/utils/diff-report.ts:43](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/cli/src/utils/diff-report.ts#L43)
+Defined in: [cli/src/utils/diff-report.ts:57](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L57)
 
 ***
 
@@ -22,7 +22,7 @@ Defined in: [cli/src/utils/diff-report.ts:43](https://github.com/mrwogu/promptsc
 
 > `optional` **location?**: [`DiffLocation`](https://getpromptscript.dev/api-reference/cli/src/interfaces/DiffLocation/index.md)
 
-Defined in: [cli/src/utils/diff-report.ts:46](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/cli/src/utils/diff-report.ts#L46)
+Defined in: [cli/src/utils/diff-report.ts:60](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L60)
 
 ***
 
@@ -30,7 +30,7 @@ Defined in: [cli/src/utils/diff-report.ts:46](https://github.com/mrwogu/promptsc
 
 > **message**: `string`
 
-Defined in: [cli/src/utils/diff-report.ts:44](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/cli/src/utils/diff-report.ts#L44)
+Defined in: [cli/src/utils/diff-report.ts:58](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L58)
 
 ***
 
@@ -38,4 +38,4 @@ Defined in: [cli/src/utils/diff-report.ts:44](https://github.com/mrwogu/promptsc
 
 > `optional` **suggestion?**: `string`
 
-Defined in: [cli/src/utils/diff-report.ts:45](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/cli/src/utils/diff-report.ts#L45)
+Defined in: [cli/src/utils/diff-report.ts:59](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L59)

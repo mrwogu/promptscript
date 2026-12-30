@@ -8,6 +8,6 @@
 
 > **GeminiVersion** = `"simple"` \| `"multifile"` \| `"full"`
 
-Defined in: [formatters/src/formatters/gemini.ts:17](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/formatters/gemini.ts#L17)
+Defined in: [formatters/src/formatters/gemini.ts:18](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/formatters/gemini.ts#L18)
 
 Supported Gemini format versions.

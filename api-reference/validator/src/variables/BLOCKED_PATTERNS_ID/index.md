@@ -8,6 +8,6 @@
 
 > `const` **BLOCKED\_PATTERNS\_ID**: `RegExp`[]
 
-Defined in: [validator/src/rules/blocked-patterns.ts:376](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/validator/src/rules/blocked-patterns.ts#L376)
+Defined in: [validator/src/rules/blocked-patterns.ts:379](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/validator/src/rules/blocked-patterns.ts#L379)
 
 Indonesian (Bahasa Indonesia) prompt injection patterns.

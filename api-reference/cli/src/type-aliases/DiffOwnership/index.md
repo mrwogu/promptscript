@@ -8,7 +8,7 @@
 
 > **DiffOwnership** = `"promptscript"` \| `"user"` \| `"unknown"`
 
-Defined in: [cli/src/utils/diff-report.ts:34](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/cli/src/utils/diff-report.ts#L34)
+Defined in: [cli/src/utils/diff-report.ts:48](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L48)
 
 Who owns the output file.
 

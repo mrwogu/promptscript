@@ -8,7 +8,7 @@
 
 > **compareReports**(`baseline`, `candidate`, `options`): [`EvalComparisonV1`](https://getpromptscript.dev/api-reference/core/src/interfaces/EvalComparisonV1/index.md)
 
-Defined in: [eval/src/compare.ts:231](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/eval/src/compare.ts#L231)
+Defined in: [eval/src/compare.ts:231](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/eval/src/compare.ts#L231)
 
 Compare a candidate report with a baseline. Suites match by name, models
 by `ref`, cases by id. A case regressed when it passed in the baseline and

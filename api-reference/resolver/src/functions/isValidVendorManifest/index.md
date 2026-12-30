@@ -8,7 +8,7 @@
 
 > **isValidVendorManifest**(`value`): `value is VendorManifest`
 
-Defined in: [resolver/src/vendor-manifest.ts:174](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/vendor-manifest.ts#L174)
+Defined in: [resolver/src/vendor-manifest.ts:213](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/vendor-manifest.ts#L213)
 
 ## Parameters
 

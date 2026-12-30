@@ -8,7 +8,7 @@
 
 > `const` **conventionRenderers**: `object`
 
-Defined in: [formatters/src/convention-renderer.ts:306](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/convention-renderer.ts#L306)
+Defined in: [formatters/src/convention-renderer.ts:283](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/convention-renderer.ts#L283)
 
 Default convention renderers for quick access.
 

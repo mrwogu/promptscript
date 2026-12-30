@@ -6,7 +6,7 @@
 
 # Interface: FileWatchEvent
 
-Defined in: [server/src/watcher.ts:4](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/server/src/watcher.ts#L4)
+Defined in: [server/src/watcher.ts:4](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/server/src/watcher.ts#L4)
 
 ## Properties
 
@@ -14,7 +14,7 @@ Defined in: [server/src/watcher.ts:4](https://github.com/mrwogu/promptscript/blo
 
 > **path**: `string`
 
-Defined in: [server/src/watcher.ts:6](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/server/src/watcher.ts#L6)
+Defined in: [server/src/watcher.ts:6](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/server/src/watcher.ts#L6)
 
 ***
 
@@ -22,4 +22,4 @@ Defined in: [server/src/watcher.ts:6](https://github.com/mrwogu/promptscript/blo
 
 > **type**: `"file:changed"` \| `"file:created"` \| `"file:deleted"`
 
-Defined in: [server/src/watcher.ts:5](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/server/src/watcher.ts#L5)
+Defined in: [server/src/watcher.ts:5](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/server/src/watcher.ts#L5)

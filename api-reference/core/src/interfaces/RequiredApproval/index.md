@@ -6,7 +6,7 @@
 
 # Interface: RequiredApproval
 
-Defined in: [core/src/types/policy.ts:160](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/policy.ts#L160)
+Defined in: [core/src/types/policy.ts:163](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/policy.ts#L163)
 
 Approvals one role must give.
 
@@ -16,7 +16,7 @@ Approvals one role must give.
 
 > `optional` **count?**: `number`
 
-Defined in: [core/src/types/policy.ts:171](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/policy.ts#L171)
+Defined in: [core/src/types/policy.ts:174](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/policy.ts#L174)
 
 Distinct approvers needed. Only 1 is accepted while approval records are
 unsigned, since unsigned records cannot tell two approvers apart under one review.
@@ -45,6 +45,6 @@ integer
 
 > **role**: [`GovernanceRoleName`](https://getpromptscript.dev/api-reference/core/src/type-aliases/GovernanceRoleName/index.md)
 
-Defined in: [core/src/types/policy.ts:162](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/policy.ts#L162)
+Defined in: [core/src/types/policy.ts:165](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/policy.ts#L165)
 
 Role from `governance.roles`

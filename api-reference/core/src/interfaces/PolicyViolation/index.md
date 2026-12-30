@@ -6,7 +6,7 @@
 
 # Interface: PolicyViolation
 
-Defined in: [core/src/types/policy.ts:304](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/policy.ts#L304)
+Defined in: [core/src/types/policy.ts:307](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/policy.ts#L307)
 
 A single policy violation.
 
@@ -16,7 +16,7 @@ A single policy violation.
 
 > **kind**: [`PolicyKind`](https://getpromptscript.dev/api-reference/core/src/type-aliases/PolicyKind/index.md)
 
-Defined in: [core/src/types/policy.ts:308](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/policy.ts#L308)
+Defined in: [core/src/types/policy.ts:311](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/policy.ts#L311)
 
 Policy kind
 
@@ -26,7 +26,7 @@ Policy kind
 
 > `optional` **location?**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
 
-Defined in: [core/src/types/policy.ts:318](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/policy.ts#L318)
+Defined in: [core/src/types/policy.ts:321](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/policy.ts#L321)
 
 Location of the prompt that breaks a prompt policy
 
@@ -36,7 +36,7 @@ Location of the prompt that breaks a prompt policy
 
 > **message**: `string`
 
-Defined in: [core/src/types/policy.ts:312](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/policy.ts#L312)
+Defined in: [core/src/types/policy.ts:315](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/policy.ts#L315)
 
 Human-readable violation message
 
@@ -46,7 +46,7 @@ Human-readable violation message
 
 > **policyName**: `string`
 
-Defined in: [core/src/types/policy.ts:306](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/policy.ts#L306)
+Defined in: [core/src/types/policy.ts:309](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/policy.ts#L309)
 
 Name of the violated policy
 
@@ -56,7 +56,7 @@ Name of the violated policy
 
 > **severity**: [`PolicySeverity`](https://getpromptscript.dev/api-reference/core/src/type-aliases/PolicySeverity/index.md)
 
-Defined in: [core/src/types/policy.ts:310](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/policy.ts#L310)
+Defined in: [core/src/types/policy.ts:313](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/policy.ts#L313)
 
 Severity of the violation
 
@@ -66,7 +66,7 @@ Severity of the violation
 
 > `optional` **source?**: `string`
 
-Defined in: [core/src/types/policy.ts:316](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/policy.ts#L316)
+Defined in: [core/src/types/policy.ts:319](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/policy.ts#L319)
 
 Source file/skill where the violation occurred
 
@@ -76,6 +76,6 @@ Source file/skill where the violation occurred
 
 > `optional` **suggestion?**: `string`
 
-Defined in: [core/src/types/policy.ts:314](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/policy.ts#L314)
+Defined in: [core/src/types/policy.ts:317](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/policy.ts#L317)
 
 Suggested remediation

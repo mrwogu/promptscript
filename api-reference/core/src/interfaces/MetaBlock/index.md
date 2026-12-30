@@ -6,7 +6,7 @@
 
 # Interface: MetaBlock
 
-Defined in: [core/src/types/ast.ts:176](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L176)
+Defined in: [core/src/types/ast.ts:176](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L176)
 
 Metadata block containing file identification.
 
@@ -29,14 +29,35 @@ Metadata block containing file identification.
 
 ## Properties
 
+### defaultNodes?
+
+> `optional` **defaultNodes?**: `Record`\<`string`, [`ValueNode`](https://getpromptscript.dev/api-reference/core/src/type-aliases/ValueNode/index.md)\>
+
+Defined in: [core/src/types/ast.ts:193](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L193)
+
+The same for the parameter defaults in `params`, by parameter name
+
+***
+
 ### fieldLocs?
 
 > `optional` **fieldLocs?**: `Record`\<`string`, [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)\>
 
-Defined in: [core/src/types/ast.ts:186](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L186)
+Defined in: [core/src/types/ast.ts:186](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L186)
 
 Source position of each field key, including `params`. Set by the parser and used by the
 printer. Not updated by inheritance merges, so read it only on a freshly parsed program.
+
+***
+
+### fieldNodes?
+
+> `optional` **fieldNodes?**: `Record`\<`string`, [`ValueNode`](https://getpromptscript.dev/api-reference/core/src/type-aliases/ValueNode/index.md)\>
+
+Defined in: [core/src/types/ast.ts:191](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L191)
+
+Arrays and objects of the fields as written, with their positions, by field key. Set and
+used like `fieldLocs`.
 
 ***
 
@@ -44,7 +65,7 @@ printer. Not updated by inheritance merges, so read it only on a freshly parsed 
 
 > **fields**: `Record`\<`string`, [`Value`](https://getpromptscript.dev/api-reference/core/src/type-aliases/Value/index.md)\>
 
-Defined in: [core/src/types/ast.ts:179](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L179)
+Defined in: [core/src/types/ast.ts:179](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L179)
 
 Key-value pairs
 
@@ -54,7 +75,7 @@ Key-value pairs
 
 > **loc**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
 
-Defined in: [core/src/types/ast.ts:16](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L16)
+Defined in: [core/src/types/ast.ts:16](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L16)
 
 Source location
 
@@ -68,7 +89,7 @@ Source location
 
 > `optional` **params?**: [`ParamDefinition`](https://getpromptscript.dev/api-reference/core/src/interfaces/ParamDefinition/index.md)[]
 
-Defined in: [core/src/types/ast.ts:181](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L181)
+Defined in: [core/src/types/ast.ts:181](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L181)
 
 Template parameter definitions (for parameterized inheritance)
 
@@ -78,7 +99,7 @@ Template parameter definitions (for parameterized inheritance)
 
 > `readonly` **type**: `"MetaBlock"`
 
-Defined in: [core/src/types/ast.ts:177](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L177)
+Defined in: [core/src/types/ast.ts:177](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L177)
 
 Node type discriminator
 

@@ -6,7 +6,7 @@
 
 # Interface: ValidateLocationV1
 
-Defined in: [core/src/types/validate-report.ts:2](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/validate-report.ts#L2)
+Defined in: [core/src/types/validate-report.ts:2](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/validate-report.ts#L2)
 
 Where a diagnostic points. The file path is as the compiler reports it, usually absolute.
 
@@ -16,7 +16,7 @@ Where a diagnostic points. The file path is as the compiler reports it, usually 
 
 > `optional` **column?**: `number`
 
-Defined in: [core/src/types/validate-report.ts:16](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/validate-report.ts#L16)
+Defined in: [core/src/types/validate-report.ts:16](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/validate-report.ts#L16)
 
 Column number. Some parse errors have no position and report -1.
 
@@ -34,7 +34,7 @@ integer
 
 > `optional` **file?**: `string`
 
-Defined in: [core/src/types/validate-report.ts:4](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/validate-report.ts#L4)
+Defined in: [core/src/types/validate-report.ts:4](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/validate-report.ts#L4)
 
 Path of the file
 
@@ -44,7 +44,7 @@ Path of the file
 
 > `optional` **line?**: `number`
 
-Defined in: [core/src/types/validate-report.ts:10](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/validate-report.ts#L10)
+Defined in: [core/src/types/validate-report.ts:10](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/validate-report.ts#L10)
 
 Line number. Some parse errors have no position and report -1.
 
@@ -62,7 +62,7 @@ integer
 
 > `optional` **offset?**: `number`
 
-Defined in: [core/src/types/validate-report.ts:22](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/validate-report.ts#L22)
+Defined in: [core/src/types/validate-report.ts:22](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/validate-report.ts#L22)
 
 Offset from the start of the file, set on some warnings.
 

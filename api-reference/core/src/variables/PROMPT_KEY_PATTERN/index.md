@@ -8,6 +8,6 @@
 
 > `const` **PROMPT\_KEY\_PATTERN**: `RegExp`
 
-Defined in: [core/src/prompt-definitions.ts:88](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/prompt-definitions.ts#L88)
+Defined in: [core/src/prompt-definitions.ts:89](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/prompt-definitions.ts#L89)
 
 Pattern of a prompt key. The key becomes a file name.

@@ -6,7 +6,7 @@
 
 # Interface: CompositeRegistryOptions
 
-Defined in: [resolver/src/registry.ts:352](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/registry.ts#L352)
+Defined in: [resolver/src/registry.ts:507](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/registry.ts#L507)
 
 Options for CompositeRegistry.
 
@@ -16,6 +16,6 @@ Options for CompositeRegistry.
 
 > **registries**: [`Registry`](https://getpromptscript.dev/api-reference/resolver/src/interfaces/Registry/index.md)[]
 
-Defined in: [resolver/src/registry.ts:354](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/registry.ts#L354)
+Defined in: [resolver/src/registry.ts:509](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/registry.ts#L509)
 
 Registries to compose (checked in order)

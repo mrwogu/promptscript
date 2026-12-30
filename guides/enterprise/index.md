@@ -477,6 +477,10 @@ export PROMPTSCRIPT_REGISTRY_GIT_URL=https://github.com/acme/promptscript-regist
 export PROMPTSCRIPT_REGISTRY_GIT_REF=main
 ```
 
+If projects set a self-hosted registry with a token, add its host to `trustedRegistryHosts` in
+`/etc/promptscript/config.yaml`, or to `PROMPTSCRIPT_TRUSTED_REGISTRY_HOSTS` in CI. See
+[trusted hosts](https://getpromptscript.dev/reference/config/index.md#registry).
+
 ## CI/CD Integration
 
 ### GitHub Actions Workflow
@@ -506,7 +510,7 @@ jobs:
           node-version: '24'
 
       - name: Install PromptScript
-        run: npm install -g @promptscript/cli
+        run: npm install -g @promptscript/cli@2
 
       - name: Validate
         run: prs validate --strict
@@ -546,7 +550,7 @@ jobs:
           node-version: '24'
 
       - name: Install PromptScript
-        run: npm install -g @promptscript/cli
+        run: npm install -g @promptscript/cli@2
 
       - name: Validate registry
         run: prs registry validate --strict
@@ -760,6 +764,9 @@ On Windows, place the file at `%ProgramData%\promptscript\config.yaml`. It uses 
 format as the user config. Add `telemetry: false` to opt out of telemetry on every machine. See
 [System Config](https://getpromptscript.dev/guides/user-config/index.md#system-config) for how it merges with the user config.
 
+On Windows an admin should create the folder `%ProgramData%\promptscript` and give write access to
+admins only, also when it holds no config yet.
+
 ### Three-Level Config Precedence
 
 Aliases merge from three levels, highest priority first:
@@ -785,7 +792,7 @@ registries:
 
 Registry aliases do not carry credentials. For SSO-gated repositories, configure authentication
 under `registry.git.auth` for the default registry, or expose the host credential through the Git
-credential helper. Store service account tokens or deploy keys in a secrets manager.
+credential helper. For SSH alias URLs, load the key into `ssh-agent` or set it in `~/.ssh/config`. Store service account tokens or deploy keys in a secrets manager.
 
 ### Vendor Mode for Air-Gapped Environments
 
@@ -796,7 +803,9 @@ In environments with no outbound internet access, use vendor mode to pre-downloa
 prs vendor sync
 
 # Commit vendor directory
-git add .promptscript/vendor promptscript.lock
+# --force takes the files which a .gitignore of a vendored repository names
+git add --force .promptscript/vendor
+git add promptscript.lock
 git commit -m "chore: vendor PromptScript dependencies"
 ```
 
@@ -811,7 +820,7 @@ In air-gapped CI:
   run: prs compile
 ```
 
-The `prs vendor check` step fails the build if the vendor directory is out of sync with the lockfile, preventing accidental use of stale dependencies.
+The `prs vendor check` step fails the build if the vendor directory is out of sync with the lockfile, preventing accidental use of stale dependencies. See [Committing the Vendor Directory](https://getpromptscript.dev/guides/registry/index.md#committing-the-vendor-directory) for line endings on Windows.
 
 ### Lockfile in Enterprise CI
 

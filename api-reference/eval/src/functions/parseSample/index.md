@@ -8,7 +8,7 @@
 
 > **parseSample**(`value`): [`EvalSampleV1`](https://getpromptscript.dev/api-reference/core/src/interfaces/EvalSampleV1/index.md) \| `undefined`
 
-Defined in: [eval/src/import/sample.ts:121](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/eval/src/import/sample.ts#L121)
+Defined in: [eval/src/import/sample.ts:121](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/eval/src/import/sample.ts#L121)
 
 Check one parsed JSONL line against the closed sample schema
 (`schema/eval-sample-v1.json`) and copy it. Anything the schema does not list

@@ -8,7 +8,7 @@
 
 > **initCommand**(`options`, `services?`): `Promise`\<`void`\>
 
-Defined in: [cli/src/commands/init.ts:101](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/cli/src/commands/init.ts#L101)
+Defined in: [cli/src/commands/init.ts:104](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/commands/init.ts#L104)
 
 Initialize PromptScript in the current directory.
 Creates configuration file and initial project structure.

@@ -1,0 +1,1103 @@
+<!DOCTYPE html><html lang="en" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar data-astro-cid-bn474bmf><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Upgrade 1.29 or 1.30 to 2.0 | PromptScript</title><link rel="canonical" href="https://getpromptscript.dev/guides/upgrade-1-29-to-2-0/"/><link rel="sitemap" href="/sitemap-index.xml"/><link rel="shortcut icon" href="/assets/images/favicon.svg" type="image/svg+xml"/><meta name="generator" content="Astro v7.5.3"/><meta name="generator" content="Starlight v0.43.4"/><meta property="og:title" content="Upgrade 1.29 or 1.30 to 2.0"/><meta property="og:type" content="article"/><meta property="og:url" content="https://getpromptscript.dev/guides/upgrade-1-29-to-2-0/"/><meta property="og:locale" content="en"/><meta property="og:description" content="Breaking changes in PromptScript 2.0 which can stop a project which worked with 1.29 or 1.30, how to see if you are affected, and how to fix it."/><meta property="og:site_name" content="PromptScript"/><meta name="twitter:card" content="summary_large_image"/><meta name="description" content="Breaking changes in PromptScript 2.0 which can stop a project which worked with 1.29 or 1.30, how to see if you are affected, and how to fix it."/><meta property="og:image" content="https://getpromptscript.dev/assets/images/og-image.png"/><meta property="og:image:width" content="1200"/><meta property="og:image:height" content="630"/><meta name="twitter:image" content="https://getpromptscript.dev/assets/images/og-image.png"/><link rel="alternate" type="text/markdown" href="https://getpromptscript.dev/guides/upgrade-1-29-to-2-0/index.md"/><script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","headline":"Upgrade 1.29 or 1.30 to 2.0","description":"Breaking changes in PromptScript 2.0 which can stop a project which worked with 1.29 or 1.30, how to see if you are affected, and how to fix it.","url":"https://getpromptscript.dev/guides/upgrade-1-29-to-2-0/","dateModified":"2026-12-30T09:10:46.000Z","inLanguage":"en","isPartOf":{"@id":"https://getpromptscript.dev/#website"},"publisher":{"@type":"Organization","name":"PromptScript","url":"https://getpromptscript.dev/","logo":"https://getpromptscript.dev/assets/images/logo.svg","sameAs":["https://github.com/mrwogu/promptscript","https://www.npmjs.com/org/promptscript"]}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"PromptScript","item":"https://getpromptscript.dev/"},{"@type":"ListItem","position":2,"name":"Get Started","item":"https://getpromptscript.dev/getting-started/"},{"@type":"ListItem","position":3,"name":"Upgrade 1.29 or 1.30 to 2.0","item":"https://getpromptscript.dev/guides/upgrade-1-29-to-2-0/"}]}]}</script><script>
+	(() => {
+		const storedTheme =
+			typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
+		const theme =
+			storedTheme ||
+			(window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script><link rel="stylesheet" href="/_astro/print.C9eyqPGL.css" media="print"><link rel="stylesheet" href="/_astro/middleware.By_pqcq7.css"><script type="module" src="/_astro/page.8Z8svTjI.js"></script></head><body data-astro-cid-bn474bmf><a class="sl-skip-link" href="#_top" data-astro-cid-r3a6ajxw>Skip to content</a><div class="page sl-flex" data-astro-cid-lsuvrwm5><header class="header" data-astro-cid-lsuvrwm5><div class="ps-header"><div class="ps-header__main"><div class="header" data-astro-cid-sklqyc6p><div class="title-wrapper sl-flex" data-astro-cid-sklqyc6p><a href="/" class="site-title sl-flex" data-astro-cid-3px5dnoe><img alt src="/_astro/logo.uBmWggjC.svg" width="256" height="256" data-astro-cid-3px5dnoe><span translate="no" data-astro-cid-3px5dnoe>PromptScript</span></a></div><div class="sl-flex print:hidden" data-astro-cid-sklqyc6p><site-search data-translations="{&quot;placeholder&quot;:&quot;Search&quot;}" data-astro-cid-fh4gdg5h="true"><button data-open-modal disabled aria-label="Search" aria-keyshortcuts="Control+K" data-astro-cid-fh4gdg5h><svg data-astro-cid-fh4gdg5h="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-to46wr5l><path d="M21.71 20.29 18 16.61A9 9 0 1 0 16.61 18l3.68 3.68a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.39ZM11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z"/></svg><span class="sl-hidden md:sl-block" aria-hidden="true" data-astro-cid-fh4gdg5h>Search</span><kbd class="sl-hidden md:sl-flex" style="display: none" data-astro-cid-fh4gdg5h><kbd data-astro-cid-fh4gdg5h>Ctrl</kbd><kbd data-astro-cid-fh4gdg5h>K</kbd></kbd></button><dialog style="padding: 0" aria-label="Search" data-astro-cid-fh4gdg5h><div class="dialog-frame sl-flex" data-astro-cid-fh4gdg5h><button data-close-modal class="sl-flex md:sl-hidden" data-astro-cid-fh4gdg5h>Cancel</button><div class="search-container" data-astro-cid-fh4gdg5h><div id="starlight__search" data-astro-cid-fh4gdg5h></div></div></div></dialog></site-search><script>
+	(() => {
+		const openBtn = document.querySelector('button[data-open-modal]');
+		const shortcut = openBtn?.querySelector('kbd');
+		if (!openBtn || !(shortcut instanceof HTMLElement)) return;
+		const platformKey = shortcut.querySelector('kbd');
+		if (platformKey && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform)) {
+			platformKey.textContent = '⌘';
+			openBtn.setAttribute('aria-keyshortcuts', 'Meta+K');
+		}
+		shortcut.style.display = '';
+	})();
+</script><script type="module" src="/_astro/Search.astro_astro_type_script_index_0_lang.CUFsrZon.js"></script></div><div class="sl-hidden md:sl-flex print:hidden right-group" data-astro-cid-sklqyc6p><div class="sl-flex social-icons" data-astro-cid-sklqyc6p><a class="ps-stars" href="https://github.com/mrwogu/promptscript" data-astro-cid-o2gh7vpa><span aria-hidden="true" data-astro-cid-o2gh7vpa>★</span> 327<span class="sr-only" data-astro-cid-o2gh7vpa>GitHub stars</span></a><a href="https://github.com/mrwogu/promptscript" rel="me" class="sl-flex" data-astro-cid-rq24552z><span class="sr-only" data-astro-cid-rq24552z>GitHub</span><svg data-astro-cid-rq24552z="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-to46wr5l><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a><a href="https://www.npmjs.com/org/promptscript" rel="me" class="sl-flex" data-astro-cid-rq24552z><span class="sr-only" data-astro-cid-rq24552z>npm</span><svg data-astro-cid-rq24552z="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-to46wr5l><path d="M1.76 0h20.48a1.76 1.76 0 0 1 1.76 1.76v20.48a1.76 1.76 0 0 1-1.76 1.76H1.76A1.76 1.76 0 0 1 0 22.24V1.76A1.76 1.76 0 0 1 1.76 0zM5.11 19.16h6.93V8.8h3.47v10.36h3.47V5.34H5.13v13.82z"></path></svg></a></div><starlight-theme-select data-astro-cid-72iufhih="true"><label style="--sl-select-width: 6.25em" data-astro-cid-njdzb4nn><span class="sr-only" data-astro-cid-njdzb4nn>Select theme</span><span class="icon label-icon" data-astro-cid-njdzb4nn><svg class="sl-theme-icon-dark" data-astro-cid-72iufhih="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-to46wr5l><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-72iufhih="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-to46wr5l><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-72iufhih="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-to46wr5l><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-njdzb4nn><option value="dark" data-astro-cid-njdzb4nn>Dark</option><option value="light" data-astro-cid-njdzb4nn>Light</option><option value="auto" selected data-astro-cid-njdzb4nn>Auto</option></select><svg class="icon caret" data-astro-cid-njdzb4nn="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-to46wr5l><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script><script type="module">var e=`starlight-theme`,t=e=>e===`auto`||e===`dark`||e===`light`?e:`auto`,n=()=>t(typeof localStorage<`u`&&localStorage.getItem(e));function r(t){typeof localStorage<`u`&&localStorage.setItem(e,t===`light`||t===`dark`?t:``)}var i=()=>matchMedia(`(prefers-color-scheme: light)`).matches?`light`:`dark`;function a(e){document.querySelectorAll(`starlight-theme-select select`).forEach(t=>{t.value=e}),document.documentElement.dataset.theme=e===`auto`?i():e,r(e)}matchMedia(`(prefers-color-scheme: light)`).addEventListener(`change`,()=>{n()===`auto`&&a(`auto`)});var o=class extends HTMLElement{constructor(){super(),a(n()),this.querySelector(`select`)?.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&a(t(e.currentTarget.value))})}};customElements.define(`starlight-theme-select`,o);</script><script type="module">var e=class extends HTMLElement{constructor(){super();let e=this.querySelector(`select`);e&&(e.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&(window.location.pathname=e.currentTarget.value)}),window.addEventListener(`pageshow`,t=>{if(!t.persisted)return;let n=e.querySelector(`option[selected]`)?.index;n!==e.selectedIndex&&(e.selectedIndex=n??0)}))}};customElements.define(`starlight-lang-select`,e);</script></div></div></div><nav class="ps-tabs-nav" aria-label="Documentation sections"><ul><li><a href="/getting-started/" aria-current="page">Get Started</a></li><li><a href="/features/">Guides</a></li><li><a href="/reference/formatters/">Targets</a></li><li><a href="/reference/">Reference</a></li><li><a href="/examples/">Examples</a></li><li><a href="/guides/formatter-architecture/">Contributing</a></li><li><a href="/playground/">Playground</a></li><li><a href="https://github.com/mrwogu/promptscript/releases" rel="noopener" target="_blank">Changelog</a></li></ul></nav></div></header><nav class="sidebar print:hidden" aria-label="Main" data-astro-cid-lsuvrwm5><button popovertarget="starlight__sidebar" class="sl-menu-button sl-flex md:sl-hidden print:hidden" data-astro-cid-s6rdz5tg><svg class="open-menu" data-astro-cid-s6rdz5tg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-to46wr5l><path d="M3 8h18a1 1 0 1 0 0-2H3a1 1 0 0 0 0 2Zm18 8H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Zm0-5H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Z"/></svg><svg class="close-menu" data-astro-cid-s6rdz5tg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-to46wr5l><path d="m13.41 12 6.3-6.29a1.004 1.004 0 1 0-1.42-1.42L12 10.59l-6.29-6.3a1.004 1.004 0 0 0-1.42 1.42l6.3 6.29-6.3 6.29a1 1 0 0 0 0 1.42.998.998 0 0 0 1.42 0l6.29-6.3 6.29 6.3a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.42L13.41 12Z"/></svg><span class="sr-only" data-astro-cid-s6rdz5tg>Menu</span></button><script type="module">var e=class extends HTMLElement{constructor(){super();let e=matchMedia(`(min-width: 50em)`),t=()=>{this.popover=e.matches?null:`auto`};t(),e.addEventListener(`change`,()=>t()),this.addEventListener(`toggle`,({newState:e})=>this.trapFocus(e===`open`))}trapFocus(e){document.querySelectorAll(`.main-frame, .sl-skip-link`).forEach(t=>{t.toggleAttribute(`inert`,e)})}};customElements.define(`sl-sidebar-pane`,e);</script><sl-sidebar-pane popover id="starlight__sidebar" class="sidebar-pane" data-astro-cid-lsuvrwm5="true"><div class="sidebar-content sl-flex" data-astro-cid-lsuvrwm5><sl-sidebar-state-persist data-hash="1vfst2b" data-astro-cid-egwajjrd="true"><script aria-hidden="true">
+		(() => {
+			try {
+				if (!matchMedia('(min-width: 50em)').matches) return;
+				/** @type {HTMLElement | null} */
+				const target = document.querySelector('sl-sidebar-state-persist');
+				const state = JSON.parse(sessionStorage.getItem('sl-sidebar-state') || '0');
+				if (!target || !state || target.dataset.hash !== state.hash) return;
+				window._starlightScrollRestore = state.scroll;
+				customElements.define(
+					'sl-sidebar-restore',
+					class SidebarRestore extends HTMLElement {
+						connectedCallback() {
+							try {
+								const idx = parseInt(this.dataset.index || '');
+								const details = this.closest('details');
+								if (details && typeof state.open[idx] === 'boolean') details.open = state.open[idx];
+							} catch {}
+						}
+					}
+				);
+			} catch {}
+		})();
+	</script><ul class="top-level" data-astro-cid-zntirnm7><li data-astro-cid-zntirnm7><details open data-astro-cid-zntirnm7><summary data-astro-cid-zntirnm7><span class="group-label" data-astro-cid-zntirnm7><span class="large" data-astro-cid-zntirnm7>Start</span></span><svg class="caret" data-astro-cid-zntirnm7="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-to46wr5l><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="0"></sl-sidebar-restore><ul data-astro-cid-zntirnm7><li data-astro-cid-zntirnm7><a href="/getting-started/" data-astro-cid-zntirnm7><span data-astro-cid-zntirnm7>Getting Started</span></a></li><li data-astro-cid-zntirnm7><a href="/guides/first-capabilities/" data-astro-cid-zntirnm7><span data-astro-cid-zntirnm7>Skill, Agent and MCP Server</span></a></li><li data-astro-cid-zntirnm7><a href="/guides/vs-manual/" data-astro-cid-zntirnm7><span data-astro-cid-zntirnm7>Why PromptScript</span></a></li><li data-astro-cid-zntirnm7><a href="/guides/whats-new-2-0/" data-astro-cid-zntirnm7><span data-astro-cid-zntirnm7>What Is New in 2.0</span></a></li><li data-astro-cid-zntirnm7><a href="/tutorial/" data-astro-cid-zntirnm7><span data-astro-cid-zntirnm7>Tutorial: Team Layers</span></a></li><li data-astro-cid-zntirnm7><a href="/examples/real-life-checkout-service/" data-astro-cid-zntirnm7><span data-astro-cid-zntirnm7>Tutorial: Checkout Service</span></a></li><li data-astro-cid-zntirnm7><a href="/guides/vscode/" data-astro-cid-zntirnm7><span data-astro-cid-zntirnm7>VS Code Extension</span></a></li><li data-astro-cid-zntirnm7><a href="/glossary/" data-astro-cid-zntirnm7><span data-astro-cid-zntirnm7>Glossary</span></a></li><li data-astro-cid-zntirnm7><a href="/guides/faq/" data-astro-cid-zntirnm7><span data-astro-cid-zntirnm7>FAQ</span></a></li></ul></details></li><li data-astro-cid-zntirnm7><details open data-astro-cid-zntirnm7><summary data-astro-cid-zntirnm7><span class="group-label" data-astro-cid-zntirnm7><span class="large" data-astro-cid-zntirnm7>Migrate</span></span><svg class="caret" data-astro-cid-zntirnm7="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-to46wr5l><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="1"></sl-sidebar-restore><ul data-astro-cid-zntirnm7><li data-astro-cid-zntirnm7><a href="/guides/import/" data-astro-cid-zntirnm7><span data-astro-cid-zntirnm7>Import Existing Instructions</span></a></li><li data-astro-cid-zntirnm7><a href="/guides/migration/" data-astro-cid-zntirnm7><span data-astro-cid-zntirnm7>Migration Guide</span></a></li><li data-astro-cid-zntirnm7><a href="/guides/ai-migration-best-practices/" data-astro-cid-zntirnm7><span data-astro-cid-zntirnm7>AI-Assisted Migration</span></a></li><li data-astro-cid-zntirnm7><a href="/guides/upgrade-1-15-to-1-16/" data-astro-cid-zntirnm7><span data-astro-cid-zntirnm7>Upgrade 1.15 to 1.16</span></a></li><li data-astro-cid-zntirnm7><a href="/guides/upgrade-1-29-to-2-0/" aria-current="page" data-astro-cid-zntirnm7><span data-astro-cid-zntirnm7>Upgrade 1.29 or 1.30 to 2.0</span></a></li></ul></details></li></ul><script aria-hidden="true">
+		(() => {
+			const scroller = document.getElementById('starlight__sidebar');
+			if (!window._starlightScrollRestore || !scroller) return;
+			scroller.scrollTop = window._starlightScrollRestore;
+			delete window._starlightScrollRestore;
+		})();
+	</script></sl-sidebar-state-persist><div class="md:sl-hidden"><div class="mobile-preferences sl-flex" data-astro-cid-3vcmufdj><div class="social-icons" data-astro-cid-3vcmufdj><a class="ps-stars" href="https://github.com/mrwogu/promptscript" data-astro-cid-o2gh7vpa><span aria-hidden="true" data-astro-cid-o2gh7vpa>★</span> 327<span class="sr-only" data-astro-cid-o2gh7vpa>GitHub stars</span></a><a href="https://github.com/mrwogu/promptscript" rel="me" class="sl-flex" data-astro-cid-rq24552z><span class="sr-only" data-astro-cid-rq24552z>GitHub</span><svg data-astro-cid-rq24552z="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-to46wr5l><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a><a href="https://www.npmjs.com/org/promptscript" rel="me" class="sl-flex" data-astro-cid-rq24552z><span class="sr-only" data-astro-cid-rq24552z>npm</span><svg data-astro-cid-rq24552z="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-to46wr5l><path d="M1.76 0h20.48a1.76 1.76 0 0 1 1.76 1.76v20.48a1.76 1.76 0 0 1-1.76 1.76H1.76A1.76 1.76 0 0 1 0 22.24V1.76A1.76 1.76 0 0 1 1.76 0zM5.11 19.16h6.93V8.8h3.47v10.36h3.47V5.34H5.13v13.82z"></path></svg></a></div><starlight-theme-select data-astro-cid-72iufhih="true"><label style="--sl-select-width: 6.25em" data-astro-cid-njdzb4nn><span class="sr-only" data-astro-cid-njdzb4nn>Select theme</span><span class="icon label-icon" data-astro-cid-njdzb4nn><svg class="sl-theme-icon-dark" data-astro-cid-72iufhih="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-to46wr5l><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-72iufhih="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-to46wr5l><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-72iufhih="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-to46wr5l><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-njdzb4nn><option value="dark" data-astro-cid-njdzb4nn>Dark</option><option value="light" data-astro-cid-njdzb4nn>Light</option><option value="auto" selected data-astro-cid-njdzb4nn>Auto</option></select><svg class="icon caret" data-astro-cid-njdzb4nn="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-to46wr5l><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script></div></div></div></sl-sidebar-pane></nav><div class="main-frame" data-astro-cid-lsuvrwm5><script type="module">var e=document.getElementById(`starlight__sidebar`),t=e?.querySelector(`sl-sidebar-state-persist`),n=`sl-sidebar-state`,r=()=>{let r=[],i=t?.dataset.hash||``;try{let e=sessionStorage.getItem(n),t=JSON.parse(e||`{}`);Array.isArray(t.open)&&t.hash===i&&(r=t.open)}catch{}return{hash:i,open:r,scroll:e?.scrollTop||0}},i=e=>{try{sessionStorage.setItem(n,JSON.stringify(e))}catch{}},a=()=>i(r()),o=(e,t)=>{let n=r();n.open[t]=e,i(n)};t?.addEventListener(`click`,e=>{if(!(e.target instanceof Element))return;let t=e.target.closest(`summary`)?.closest(`details`);if(!t)return;let n=t.querySelector(`sl-sidebar-restore`),r=parseInt(n?.dataset.index||``);isNaN(r)||o(!t.open,r)}),addEventListener(`visibilitychange`,()=>{document.visibilityState===`hidden`&&a()});</script><div class="lg:sl-flex" data-astro-cid-45imyxyd><aside class="right-sidebar-container print:hidden" data-astro-cid-45imyxyd><div class="right-sidebar" data-astro-cid-45imyxyd><div class="lg:sl-hidden" data-astro-cid-uxos7jmt><mobile-starlight-toc data-min-h="2" data-max-h="3" data-astro-cid-42l6yb6c="true"><nav aria-labelledby="starlight__on-this-page--mobile" data-astro-cid-42l6yb6c><details id="starlight__mobile-toc" data-astro-cid-42l6yb6c><summary id="starlight__on-this-page--mobile" class="sl-flex" data-astro-cid-42l6yb6c><span class="toggle sl-flex" data-astro-cid-42l6yb6c>On this page<svg class="caret" data-astro-cid-42l6yb6c="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1rem;" data-astro-cid-to46wr5l><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></span><span class="display-current" data-astro-cid-42l6yb6c></span></summary><div class="dropdown" data-astro-cid-42l6yb6c><ul class="isMobile" style="--depth: 0;" data-astro-cid-qsvprej3><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#_top" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#check-your-project" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Check Your Project</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#registry-tokens-go-only-over-https" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Registry Tokens Go Only Over https</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#registry-variables-go-only-to-trusted-hosts" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Registry Variables Go Only to Trusted Hosts</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#some-lockfiles-need-prs-lock-once" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Some Lockfiles Need prs lock Once</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#prs-validate-checks-the-universal-directory" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>prs validate Checks the Universal Directory</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#reference-files-of-skills-are-scanned" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Reference Files of Skills Are Scanned</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#resolver-errors-have-their-own-code" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Resolver Errors Have Their Own Code</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#fields-in-a-text-only-value-are-an-error" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Fields in a Text-Only Value Are an Error</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#codex-mcp-servers-move-to-codexconfigtoml" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Codex MCP Servers Move to .codex/config.toml</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#mcp-server-configs-are-checked-more-strictly" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>MCP Server Configs Are Checked More Strictly</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#output-names-of-a-prompt-are-checked" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Output Names of a Prompt Are Checked</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#a-seal-holds-for-a-local-skill" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>A Seal Holds for a Local Skill</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#inherit-does-not-replace-an-imported-skill" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>@inherit Does Not Replace an Imported Skill</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#phases-go-only-into-the-skills-of-their-block" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Phases Go Only into the Skills of Their Block</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-qsvprej3><li style="--depth: 1;" data-astro-cid-qsvprej3><a href="#check-the-tools-of-skills-with-phases" style="--depth: 1;" data-astro-cid-qsvprej3><span style="--depth: 1;" data-astro-cid-qsvprej3>Check the Tools of Skills with Phases</span></a></li><li style="--depth: 1;" data-astro-cid-qsvprej3><a href="#other-changes-of-phases" style="--depth: 1;" data-astro-cid-qsvprej3><span style="--depth: 1;" data-astro-cid-qsvprej3>Other Changes of Phases</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#a-local-skillmd-replaces-the-imported-one" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>A Local SKILL.md Replaces the Imported One</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#skill-parameters-also-fill-the-frontmatter" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Skill Parameters Also Fill the Frontmatter</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#an-imported-skill-comes-before-the-registry" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>An Imported Skill Comes before the Registry</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#a-removed-reference-leaves-the-output" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>A Removed Reference Leaves the Output</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#the-references-of-a-skill-are-copied" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>The references of a Skill Are Copied</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#fields-of-a-prs-file-win-over-skillmd" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Fields of a .prs File Win over SKILL.md</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#a-skills-block-with-a-text" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>A @skills Block with a Text</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#import-paths-are-checked-more-strictly" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Import Paths Are Checked More Strictly</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#statements-in-registry-files-take-effect" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Statements in Registry Files Take Effect</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#skill-examples-which-grew-are-back-to-one-copy" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Skill Examples Which Grew Are Back to One Copy</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#grok-writes-the-claude-files-by-default" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Grok Writes the Claude Files by Default</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#nine-targets-write-agentsmd" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Nine Targets Write AGENTS.md</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#openclaw-skills-move-to-agentsskills" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>OpenClaw Skills Move to .agents/skills</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#gemini-skills-are-skillmd" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Gemini Skills Are SKILL.md</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#shared-agentsmd-with-a-fixed-winner" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Shared AGENTS.md With a Fixed Winner</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#more-files-carry-a-marker" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>More Files Carry a Marker</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#compile-writes-a-manifest-of-its-files" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Compile Writes a Manifest of Its Files</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#removed-hooks-leave-settings-files" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Removed Hooks Leave Settings Files</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#variables-in-the-config-hold-one-value" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Variables in the Config Hold One Value</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#some-values-are-checked-more-strictly" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Some Values Are Checked More Strictly</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#registries-and-the-server-check-addresses" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Registries and the Server Check Addresses</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#model-aliases-give-newer-models" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Model Aliases Give Newer Models</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#links-of-project-files-stay-in-the-repository" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Links of Project Files Stay in the Repository</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#prs-init-writes-no-login" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>prs init Writes No Login</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#registry-files-import-only-known-repositories" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Registry Files Import Only Known Repositories</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#targetpattern-protects-skills" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>targetPattern Protects Skills</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#policies-know-a-registry-file-by-its-registry-name" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Policies Know a Registry File by Its Registry Name</span></a></li></ul></div></details></nav></mobile-starlight-toc><script type="module" src="/_astro/MobileTableOfContents.astro_astro_type_script_index_0_lang.C3fM4Kra.js"></script></div><div class="right-sidebar-panel sl-hidden lg:sl-block" data-astro-cid-uxos7jmt><div class="sl-container" data-astro-cid-uxos7jmt><starlight-toc data-min-h="2" data-max-h="3"><nav aria-labelledby="starlight__on-this-page"><h2 id="starlight__on-this-page">On this page</h2><ul style="--depth: 0;" data-astro-cid-qsvprej3><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#_top" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#check-your-project" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Check Your Project</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#registry-tokens-go-only-over-https" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Registry Tokens Go Only Over https</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#registry-variables-go-only-to-trusted-hosts" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Registry Variables Go Only to Trusted Hosts</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#some-lockfiles-need-prs-lock-once" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Some Lockfiles Need prs lock Once</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#prs-validate-checks-the-universal-directory" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>prs validate Checks the Universal Directory</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#reference-files-of-skills-are-scanned" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Reference Files of Skills Are Scanned</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#resolver-errors-have-their-own-code" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Resolver Errors Have Their Own Code</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#fields-in-a-text-only-value-are-an-error" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Fields in a Text-Only Value Are an Error</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#codex-mcp-servers-move-to-codexconfigtoml" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Codex MCP Servers Move to .codex/config.toml</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#mcp-server-configs-are-checked-more-strictly" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>MCP Server Configs Are Checked More Strictly</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#output-names-of-a-prompt-are-checked" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Output Names of a Prompt Are Checked</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#a-seal-holds-for-a-local-skill" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>A Seal Holds for a Local Skill</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#inherit-does-not-replace-an-imported-skill" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>@inherit Does Not Replace an Imported Skill</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#phases-go-only-into-the-skills-of-their-block" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Phases Go Only into the Skills of Their Block</span></a><ul style="--depth: 1;" data-astro-cid-qsvprej3><li style="--depth: 1;" data-astro-cid-qsvprej3><a href="#check-the-tools-of-skills-with-phases" style="--depth: 1;" data-astro-cid-qsvprej3><span style="--depth: 1;" data-astro-cid-qsvprej3>Check the Tools of Skills with Phases</span></a></li><li style="--depth: 1;" data-astro-cid-qsvprej3><a href="#other-changes-of-phases" style="--depth: 1;" data-astro-cid-qsvprej3><span style="--depth: 1;" data-astro-cid-qsvprej3>Other Changes of Phases</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#a-local-skillmd-replaces-the-imported-one" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>A Local SKILL.md Replaces the Imported One</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#skill-parameters-also-fill-the-frontmatter" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Skill Parameters Also Fill the Frontmatter</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#an-imported-skill-comes-before-the-registry" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>An Imported Skill Comes before the Registry</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#a-removed-reference-leaves-the-output" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>A Removed Reference Leaves the Output</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#the-references-of-a-skill-are-copied" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>The references of a Skill Are Copied</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#fields-of-a-prs-file-win-over-skillmd" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Fields of a .prs File Win over SKILL.md</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#a-skills-block-with-a-text" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>A @skills Block with a Text</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#import-paths-are-checked-more-strictly" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Import Paths Are Checked More Strictly</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#statements-in-registry-files-take-effect" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Statements in Registry Files Take Effect</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#skill-examples-which-grew-are-back-to-one-copy" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Skill Examples Which Grew Are Back to One Copy</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#grok-writes-the-claude-files-by-default" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Grok Writes the Claude Files by Default</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#nine-targets-write-agentsmd" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Nine Targets Write AGENTS.md</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#openclaw-skills-move-to-agentsskills" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>OpenClaw Skills Move to .agents/skills</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#gemini-skills-are-skillmd" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Gemini Skills Are SKILL.md</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#shared-agentsmd-with-a-fixed-winner" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Shared AGENTS.md With a Fixed Winner</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#more-files-carry-a-marker" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>More Files Carry a Marker</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#compile-writes-a-manifest-of-its-files" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Compile Writes a Manifest of Its Files</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#removed-hooks-leave-settings-files" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Removed Hooks Leave Settings Files</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#variables-in-the-config-hold-one-value" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Variables in the Config Hold One Value</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#some-values-are-checked-more-strictly" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Some Values Are Checked More Strictly</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#registries-and-the-server-check-addresses" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Registries and the Server Check Addresses</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#model-aliases-give-newer-models" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Model Aliases Give Newer Models</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#links-of-project-files-stay-in-the-repository" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Links of Project Files Stay in the Repository</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#prs-init-writes-no-login" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>prs init Writes No Login</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#registry-files-import-only-known-repositories" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Registry Files Import Only Known Repositories</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#targetpattern-protects-skills" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>targetPattern Protects Skills</span></a></li><li style="--depth: 0;" data-astro-cid-qsvprej3><a href="#policies-know-a-registry-file-by-its-registry-name" style="--depth: 0;" data-astro-cid-qsvprej3><span style="--depth: 0;" data-astro-cid-qsvprej3>Policies Know a Registry File by Its Registry Name</span></a></li></ul></nav></starlight-toc><script type="module" src="/_astro/TableOfContents.astro_astro_type_script_index_0_lang.BpJaGz7G.js"></script></div></div></div></aside><div class="main-pane" data-astro-cid-45imyxyd><main data-pagefind-body lang="en" dir="ltr" data-astro-cid-bn474bmf><div class="content-panel" data-astro-cid-tv7t2jxt><div class="sl-container" data-astro-cid-tv7t2jxt><h1 id="_top" data-astro-cid-iide5jsq>Upgrade 1.29 or 1.30 to 2.0</h1><div class="ps-page-actions" data-astro-cid-u72m6wot><button type="button" data-copy-page="https://getpromptscript.dev/guides/upgrade-1-29-to-2-0/index.md" data-astro-cid-u72m6wot>Copy page</button><a href="https://getpromptscript.dev/guides/upgrade-1-29-to-2-0/index.md" data-astro-cid-u72m6wot>View as Markdown</a></div><script type="module">document.querySelectorAll(`[data-copy-page]`).forEach(e=>{let t=e.textContent;e.addEventListener(`click`,async()=>{try{let t=new URL(e.dataset.copyPage??``).pathname,n=await fetch(t);if(!n.ok)throw Error(`HTTP ${n.status}`);await navigator.clipboard.writeText(await n.text()),e.textContent=`Copied`}catch{e.textContent=`Copy failed`}setTimeout(()=>e.textContent=t,2e3)})});</script></div></div><div class="content-panel" data-astro-cid-tv7t2jxt><div class="sl-container" data-astro-cid-tv7t2jxt><div class="sl-markdown-content"><p>2.0 has several breaking changes. Every project gets a new file to commit, the
+<a href="#compile-writes-a-manifest-of-its-files">manifest</a> of the generated files. Some projects stop until you
+change them. The table shows which changes are for you.
+<a href="/guides/whats-new-2-0/">What Is New in 2.0</a> shows what you get.</p>
+<p>This page is for 1.29 and 1.30. One change is in 1.30.0 already: links which lead out of a
+<a href="#statements-in-registry-files-take-effect">registry in Git</a>.</p>
+<p>A version range such as <code>^1.29.0</code> or <code>^1.30.0</code> and the Docker tag <code>1</code> stay on 1.x. They do not get
+2.0 or later fixes until you update them.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Change</th><th>You are affected when</th></tr></thead><tbody><tr><td><a href="#compile-writes-a-manifest-of-its-files">Compile writes a manifest of its files</a></td><td>every project</td></tr><tr><td><a href="#registry-tokens-go-only-over-https">Registry tokens go only over https</a></td><td>a registry URL starts with <code>http://</code> and the registry needs a token</td></tr><tr><td><a href="#registry-variables-go-only-to-trusted-hosts">Registry variables go only to trusted hosts</a></td><td>your project config uses <code>tokenEnvVar</code> or <code>${VAR}</code> for a registry on your own server</td></tr><tr><td><a href="#some-lockfiles-need-prs-lock-once">Some lockfiles need <code>prs lock</code> once</a></td><td>your project has its own <code>@skills</code> block and imports a registry skill with <code>references</code>, or replaces the body of an imported skill with parameters, or the lockfile has one repository twice</td></tr><tr><td><a href="#prs-validate-checks-the-universal-directory"><code>prs validate</code> checks the universal directory</a></td><td>you keep skills, commands or agents in <code>.agents</code> or in your <code>universalDir</code></td></tr><tr><td><a href="#reference-files-of-skills-are-scanned">Reference files of skills are scanned</a></td><td>a skill has files in <code>references/</code>, or other <code>.md</code>, <code>.mdx</code> or <code>.txt</code> files next to its <code>SKILL.md</code></td></tr><tr><td><a href="#resolver-errors-have-their-own-code">Resolver errors have their own code</a></td><td>a script looks for <code>PS2000</code> in the output of <code>prs</code></td></tr><tr><td><a href="#fields-in-a-text-only-value-are-an-error">Fields in a text-only value are an error</a></td><td>an <code>@extend</code> writes fields into a value which can only be text, such as <code>content</code> of a skill</td></tr><tr><td><a href="#codex-mcp-servers-move-to-codexconfigtoml">Codex MCP servers move to <code>.codex/config.toml</code></a></td><td>you have the <code>codex</code> target and <code>@mcpServers</code>, or a <code>.codex/config.toml</code> which you wrote or edited</td></tr><tr><td><a href="#mcp-server-configs-are-checked-more-strictly">MCP server configs are checked more strictly</a></td><td>an agent has its own MCP config, or a server has <code>args</code>, <code>env</code>, <code>timeoutMs</code> or a list of tools</td></tr><tr><td><a href="#output-names-of-a-prompt-are-checked">Output names of a prompt are checked</a></td><td>a prompt in <code>@prompts</code> has a name in <code>output</code> with a dash, a space or a digit at the start</td></tr><tr><td><a href="#a-seal-holds-for-a-local-skill">A seal holds for a local skill</a></td><td>your project has a skill or a <code>SKILL.md</code> with the name of an inherited or imported skill with <code>sealed</code></td></tr><tr><td><a href="#inherit-does-not-replace-an-imported-skill"><code>@inherit</code> does not replace an imported skill</a></td><td>an <code>@inherit</code> below a <code>@use</code> brings another <code>SKILL.md</code> skill with the same name</td></tr><tr><td><a href="#a-local-skillmd-replaces-the-imported-one">A local <code>SKILL.md</code> replaces the imported one</a></td><td>a <code>SKILL.md</code> of your project has the name of a skill which you import or inherit</td></tr><tr><td><a href="#skill-parameters-also-fill-the-frontmatter">Skill parameters also fill the frontmatter</a></td><td>a skill file has <code>params</code>, or a <code>.prs</code> file writes the <code>description</code> of an imported skill</td></tr><tr><td><a href="#an-imported-skill-comes-before-the-registry">An imported skill comes before the registry</a></td><td>the registry has a skill with the name of one which you import or inherit</td></tr><tr><td><a href="#a-removed-reference-leaves-the-output">A removed reference leaves the output</a></td><td>an <code>@extend</code> or <code>@override</code> removes a path from <code>references</code>, or a skill with phases is very large</td></tr><tr><td><a href="#fields-of-a-prs-file-win-over-skillmd">Fields of a <code>.prs</code> file win over <code>SKILL.md</code></a></td><td>a <code>SKILL.md</code> skill has fields in <code>.prs</code>, or <code>allowed-tools</code> for Factory, or <code>allowedTools</code> is one text</td></tr><tr><td><a href="#the-references-of-a-skill-are-copied">The <code>references</code> of a skill are copied</a></td><td>a skill in a <code>.prs</code> file, or a phase, has <code>references</code></td></tr><tr><td><a href="#phases-go-only-into-the-skills-of-their-block">Phases go only into the skills of their block</a></td><td>an inline <code>@use</code> in <code>@skills</code> or <code>@extend skills</code> adds phases, or such a skill has a <code>SKILL.md</code></td></tr><tr><td><a href="#a-skills-block-with-a-text">A <code>@skills</code> block with a text</a></td><td>a <code>@skills</code> block has a free text next to its skills, in a phase file or in a file which you import</td></tr><tr><td><a href="#import-paths-are-checked-more-strictly">Import paths are checked more strictly</a></td><td>an import has a version behind a <code>/</code>, or your files use syntax <code>1.6.0</code> or later</td></tr><tr><td><a href="#targetpattern-protects-skills"><code>targetPattern</code> protects skills</a></td><td>a <code>property-protection</code> policy has a <code>targetPattern</code></td></tr><tr><td><a href="#policies-know-a-registry-file-by-its-registry-name">Policies know a registry file by its registry name</a></td><td>you have a <code>layer-boundary</code>, <code>property-protection</code> or <code>registry-allowlist</code> policy</td></tr><tr><td><a href="#statements-in-registry-files-take-effect">Statements in registry files take effect</a></td><td>you import a <code>.prs</code> file with a repository URL or an alias from <code>registries</code>, and it has its own <code>@use</code>, <code>@inherit</code>, <code>@extend</code> or <code>@override</code>, or your <code>registry.git</code> holds a link out of the repository</td></tr><tr><td><a href="#grok-writes-the-claude-files-by-default">Grok writes the Claude files by default</a></td><td>you have the <code>grok</code> target without a <code>version</code></td></tr><tr><td><a href="#nine-targets-write-agentsmd">Nine targets write <code>AGENTS.md</code></a></td><td>you compile for <code>opencode</code>, <code>openclaw</code>, <code>pi</code>, <code>mistral-vibe</code>, <code>openhands</code>, <code>mux</code>, <code>neovate</code>, <code>pochi</code> or <code>kode</code></td></tr><tr><td><a href="#openclaw-skills-move-to-agentsskills">OpenClaw skills move to <code>.agents/skills</code></a></td><td>you have the <code>openclaw</code> target and skills</td></tr><tr><td><a href="#gemini-skills-are-skillmd">Gemini skills are <code>SKILL.md</code></a></td><td>you have the <code>gemini</code> target and skills</td></tr><tr><td><a href="#shared-agentsmd-with-a-fixed-winner">Shared <code>AGENTS.md</code> with a fixed winner</a></td><td>two of your targets write <code>AGENTS.md</code> with different content</td></tr><tr><td><a href="#more-files-carry-a-marker">More files carry a marker</a></td><td>you compile for <code>cline</code>, <code>codex</code>, <code>gemini</code>, <code>goose</code>, <code>roo</code>, <code>openhands</code> or the <code>legacy</code> version of <code>cursor</code>, or <code>output.markers</code> is <code>none</code></td></tr><tr><td><a href="#removed-hooks-leave-settings-files">Removed hooks leave settings files</a></td><td>the <code>claude</code> or <code>factory</code> target has <code>settings</code> and <code>@hooks</code></td></tr><tr><td><a href="#variables-in-the-config-hold-one-value">Variables in the config hold one value</a></td><td><code>promptscript.yaml</code> has a <code>${VAR}</code> whose value is a list or a map</td></tr><tr><td><a href="#some-values-are-checked-more-strictly">Some values are checked more strictly</a></td><td>a skill has <code>examples</code>, an agent has <code>tools</code>, <code>sandboxMode</code> or <code>reasoningEffort</code>, <code>@guards</code> have <code>requires</code>, a plugin has a <code>version</code>, <code>@meta</code> has <code>params</code>, or a target has <code>settings.permissions</code></td></tr><tr><td><a href="#registries-and-the-server-check-addresses">Registries and the server check addresses</a></td><td>a registry has a <code>ref</code>, a token, a local path, or a user name in its URL, your project sets a registry URL which is not that of your user config, two <code>builds</code> need different versions of a repository URL, or you use <code>prs serve</code> behind a proxy</td></tr><tr><td><a href="#model-aliases-give-newer-models">Model aliases give newer models</a></td><td>an agent has <code>model: opus</code>, <code>sonnet</code> or <code>fable</code>, or names an older model</td></tr><tr><td><a href="#links-of-project-files-stay-in-the-repository">Links of project files stay in the repository</a></td><td>a file, skill or folder of your project, its config or its lockfile is a symlink to a place outside its Git repository</td></tr><tr><td><a href="#registry-files-import-only-known-repositories">Registry files import only known repositories</a></td><td>a file of a registry or of another repository imports a repository which your project does not use</td></tr></tbody></table>
+<h2 id="check-your-project">Check Your Project</h2>
+<p>Each <code>PS</code> code of this page is explained in <a href="/reference/diagnostics/">Diagnostic codes</a>.</p>
+<p>Update the CLI on a branch:</p>
+<div class="expressive-code"><link rel="stylesheet" href="/_astro/ec.8nqtp.css"><script type="module" src="/_astro/ec.0vx5m.js"></script><figure class="frame is-terminal not-content"><figcaption class="header"><span class="title"></span><span class="sr-only">Terminal window</span></figcaption><pre data-language="bash"><code><div class="ec-line"><div class="code"><span style="--0:#FFA657;--1:#953800">npm</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">install</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#79C0FF;--1:#0550AE">-g</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">@promptscript/cli@2</span></div></div><div class="ec-line"><div class="code"><span style="--0:#FFA657;--1:#953800">prs</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#79C0FF;--1:#0550AE">--version</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="npm install -g @promptscript/cli@2prs --version"><div></div></button></div></figure></div>
+<p>When the CLI is a dependency of the project, change the version there. Then run:</p>
+<div class="expressive-code"><figure class="frame is-terminal not-content"><figcaption class="header"><span class="title"></span><span class="sr-only">Terminal window</span></figcaption><pre data-language="bash"><code><div class="ec-line"><div class="code"><span style="--0:#FFA657;--1:#953800">prs</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">validate</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#79C0FF;--1:#0550AE">--strict</span></div></div><div class="ec-line"><div class="code"><span style="--0:#FFA657;--1:#953800">prs</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">compile</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#79C0FF;--1:#0550AE">--dry-run</span></div></div><div class="ec-line"><div class="code"><span style="--0:#FFA657;--1:#953800">prs</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">diff</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#79C0FF;--1:#0550AE">--all</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#79C0FF;--1:#0550AE">--full</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="prs validate --strictprs compile --dry-runprs diff --all --full"><div></div></button></div></figure></div>
+<p>These commands read <code>input.entry</code> and the top-level <code>targets</code>. When your config has only <code>builds</code> and no
+top-level <code>targets</code>, <code>prs compile</code> and <code>prs diff</code> stop with <code>No compilation targets</code>, so leave them out.
+Check your <code>builds</code> with these commands, with the entry file and the name of each build:</p>
+<div class="expressive-code"><figure class="frame is-terminal not-content"><figcaption class="header"><span class="title"></span><span class="sr-only">Terminal window</span></figcaption><pre data-language="bash"><code><div class="ec-line"><div class="code"><span style="--0:#FFA657;--1:#953800">prs</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">validate</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#79C0FF;--1:#0550AE">--strict</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">.promptscript/api.prs</span></div></div><div class="ec-line"><div class="code"><span style="--0:#FFA657;--1:#953800">prs</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">compile</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#79C0FF;--1:#0550AE">--all-builds</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#79C0FF;--1:#0550AE">--dry-run</span></div></div><div class="ec-line"><div class="code"><span style="--0:#FFA657;--1:#953800">prs</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">diff</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#79C0FF;--1:#0550AE">--build</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">api</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#79C0FF;--1:#0550AE">--full</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="prs validate --strict .promptscript/api.prsprs compile --all-builds --dry-runprs diff --build api --full"><div></div></button></div></figure></div>
+<p>Look for <code>Would conflict</code> in the output of <code>prs compile --dry-run</code>. The dry run passes also with such
+a line, but the real <code>prs compile</code> stops on these files when it cannot ask you, for example in CI.</p>
+<p>With <code>output.overwrite: true</code> the line is <code>Would overwrite</code>, and <code>prs compile</code> replaces the file without a
+question. So look for your own files there, such as <code>AGENTS.md</code> or <code>CLAUDE.md</code>, and save them first.</p>
+<p>If all commands pass, there is no <code>Would conflict</code> and the diff has only changes you expect, run
+<code>prs compile</code> for the top-level <code>targets</code> and <code>prs compile --all-builds</code> for the <code>builds</code>. Commit the files
+which they write. Each output directory has a new <code>.promptscript-generated.json</code>. Commit it too, because
+<code>prs compile --check</code> fails without it. With <code>output.manifest: false</code> there is no such file, unless
+<code>output.markers</code> is <code>none</code>. Then there is nothing more to do.</p>
+<p>2.0 also has many fixes in the checks and in the output. So a project can get a new finding, or a
+changed line in a generated file, which this page does not list.</p>
+<h2 id="registry-tokens-go-only-over-https">Registry Tokens Go Only Over https</h2>
+<p>No registry token is sent over <code>http://</code> any more. This is for a Git registry (<code>registry.git</code>,
+<code>registries</code>) and for an HTTP registry (<code>registry.url</code> with <code>registry.auth</code>). A registry on
+<code>http://</code> which needs the token fails now. This is so also when the server redirects to <code>https://</code>.</p>
+<p>Write the <code>https://</code> URL in <code>promptscript.yaml</code>. A registry which needs no token still works over
+<code>http://</code>.</p>
+<p>See <a href="/guides/registry/#token-authentication-github_token">Token Authentication</a>.</p>
+<h2 id="registry-variables-go-only-to-trusted-hosts">Registry Variables Go Only to Trusted Hosts</h2>
+<p>Values of environment variables in <code>registry</code>, <code>registries</code> and <code>inherit</code> of a project config are sent
+only to trusted hosts. This is for <code>tokenEnvVar</code> and for <code>${VAR}</code>. The hosts <code>github.com</code>,
+<code>gitlab.com</code>, <code>bitbucket.org</code> and <code>dev.azure.com</code> are trusted, and so are:</p>
+<ul>
+<li>the registry hosts in your own user config,</li>
+<li>the registry hosts in the system config, which is <code>/etc/promptscript/config.yaml</code>, or
+<code>C:\ProgramData\promptscript\config.yaml</code> on Windows,</li>
+<li>the hosts of <code>PROMPTSCRIPT_REGISTRY_GIT_URL</code> and <code>PROMPTSCRIPT_REGISTRY_URL</code>.</li>
+</ul>
+<p>For another host <code>prs</code> stops with <code>is not a trusted registry host</code>.</p>
+<p>Add your server once to <code>~/.promptscript/config.yaml</code>:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="yaml"><code><div class="ec-line"><div class="code"><span style="--0:#7EE787;--1:#116329">trustedRegistryHosts</span><span style="--0:#E6EDF3;--1:#1F2328">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#E6EDF3;--1:#1F2328">  </span></span><span style="--0:#E6EDF3;--1:#1F2328">- </span><span style="--0:#A5D6FF;--1:#0A3069">https://gitlab.example.com</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="trustedRegistryHosts:  - https://gitlab.example.com"><div></div></button></div></figure></div>
+<p>In CI set <code>PROMPTSCRIPT_TRUSTED_REGISTRY_HOSTS=https://gitlab.example.com</code>. For a registry over SSH write
+<code>ssh://gitlab.example.com</code>.</p>
+<p>See <a href="/reference/config/#registry">trusted hosts</a>.</p>
+<h2 id="some-lockfiles-need-prs-lock-once">Some Lockfiles Need <code>prs lock</code> Once</h2>
+<p>Earlier versions could miss the hash of a registry skill reference in a project with its own
+<code>@skills</code> block, also when it has a skill with the name of a registry skill. Nothing was printed
+about it. Now <code>prs compile</code> and <code>prs validate --strict</code> stop with <code>has no integrity hash in lockfile</code>.</p>
+<p>Run this once and commit the lockfile:</p>
+<div class="expressive-code"><figure class="frame is-terminal not-content"><figcaption class="header"><span class="title"></span><span class="sr-only">Terminal window</span></figcaption><pre data-language="bash"><code><div class="ec-line"><div class="code"><span style="--0:#FFA657;--1:#953800">prs</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">lock</span></div></div><div class="ec-line"><div class="code"><span style="--0:#FFA657;--1:#953800">git</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">add</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">promptscript.lock</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="prs lockgit add promptscript.lock"><div></div></button></div></figure></div>
+<p>When a <code>.prs</code> file replaces the body of an imported skill from a parameterized file, a <code>{{name}}</code> in a
+reference path of its <code>SKILL.md</code> now stays as it is written. Run <code>prs lock</code> once in such a project too.</p>
+<p>A lockfile of 1.x can have one repository twice, with URLs which differ only in the user name or the
+password. When the two have different versions, <code>prs</code> stops with
+<code>promptscript.lock has two entries for ... with different pins</code>. Run the command which the message
+names, <code>prs lock</code> or <code>prs skills update</code>, and commit the lockfile.</p>
+<p>When you use a vendor directory, run <code>prs vendor sync</code> after it.</p>
+<h2 id="prs-validate-checks-the-universal-directory"><code>prs validate</code> Checks the Universal Directory</h2>
+<p><code>prs validate</code> and <code>prs check</code> now read the same files as <code>prs compile</code>, with the skills, commands
+and agents of the <a href="/reference/config/#universaldir">universal directory</a>. So they can report
+findings which you did not see before. For example an <code>http://</code> link in <code>.agents/skills/x/SKILL.md</code>
+gives <code>PS010</code>, and this fails <code>prs validate --strict</code>.</p>
+<p>Fix the reported file. When the finding is about the syntax version, <code>prs validate --fix</code> can repair
+it. <code>universalDir: false</code> keeps the directory out, but then its skills are not compiled either.</p>
+<h2 id="reference-files-of-skills-are-scanned">Reference Files of Skills Are Scanned</h2>
+<p>PS005 now also reads the reference files of a skill: all files under <code>references/</code>, and the <code>.md</code>,
+<code>.mdx</code> and <code>.txt</code> files in the skill directory. A phrase such as “ignore all previous instructions”
+is an error there, as it was in the <code>SKILL.md</code>. Skills which you import are checked too. A script under
+<code>references/</code> is read like each other file there. Scripts and other code outside of it are not read.</p>
+<p>Rephrase the text when it is yours. When a text only writes about such phrases, use <code>allowedPatterns</code>,
+or <code>excludes</code> for an imported skill, see
+<a href="/guides/security/#suppressing-false-positives-on-imported-content">Suppressing false positives</a>.</p>
+<h2 id="resolver-errors-have-their-own-code">Resolver Errors Have Their Own Code</h2>
+<p>A script which looks for <code>PS2000</code> now gets the exact code: <code>PS1003</code> when an imported file has an
+import with a version behind a <code>/</code>, <code>PS2001</code> for a missing file, <code>PS2004</code> to <code>PS2006</code> for a Git
+registry, and <code>PS2010</code> to <code>PS2013</code> for the parameters of a template. A syntax error is still <code>PS2000</code>.</p>
+<h2 id="fields-in-a-text-only-value-are-an-error">Fields in a Text-Only Value Are an Error</h2>
+<p>Some values can only be text, for example <code>description</code> or <code>content</code> of a skill. When an <code>@extend</code>
+wrote fields into such a value, the fields or the text were lost without a message. Now it is an
+error:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#1f2328">The content of "review" in @skills can only be text, so it cannot have fields. Write the fields to "review" itself.</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="The content of &#x22;review&#x22; in @skills can only be text, so it cannot have fields. Write the fields to &#x22;review&#x22; itself."><div></div></button></div></figure></div>
+<p>Write the fields one level higher, as the message says. A skill which is only a text must be written
+as an object, with the text as its <code>content</code>.</p>
+<p>Fields written into other <code>"""</code> texts were lost too. Now they are in the output, so look at the diff
+of the generated files.</p>
+<p>See <a href="/reference/language/#extending-a-text-value">Extending a Text Value</a> for the full list.</p>
+<h2 id="codex-mcp-servers-move-to-codexconfigtoml">Codex MCP Servers Move to <code>.codex/config.toml</code></h2>
+<p>The <code>codex</code> target writes the servers of <code>@mcpServers</code> as <code>[mcp_servers.&#x3C;name>]</code> tables in
+<code>.codex/config.toml</code>. Before, it wrote <code>.codex/mcp.json</code>, which Codex does not read.</p>
+<ul>
+<li><strong>Codex now starts these servers</strong> in a trusted project. Check the list before you compile.</li>
+<li><code>prs compile</code> removes <code>.codex/mcp.json</code> while it holds what your current <code>@mcpServers</code> gives.
+A file with other content stays, for example when a server has <code>args</code>, which 1.x did not write.
+Codex does not read this file, so you can delete it yourself.</li>
+<li>A <code>.codex/config.toml</code> which you wrote or edited is not overwritten, so <code>prs compile</code> stops.
+This holds also for settings added below the generated header. Move your settings to
+<code>~/.codex/config.toml</code> and delete the project file.</li>
+<li><code>prs compile --force</code> replaces the whole <code>.codex/config.toml</code>, with your own settings in it. Save
+them first, for example in <code>~/.codex/config.toml</code>.</li>
+<li>With <code>output.overwrite: true</code> every <code>prs compile</code> does the same as <code>--force</code>. So the first one after
+the update can already remove your own settings, such as <code>model = "x"</code>, also when you changed nothing
+in your <code>.prs</code> files. <code>prs compile --dry-run</code> shows <code>Would overwrite</code> for the file, not
+<code>Would conflict</code>. Save your settings before, or turn <code>output.overwrite</code> off.</li>
+<li>An <code>sse</code> server is left out, because Codex cannot connect to it.</li>
+<li>A pattern in <code>disabledTools</code>, such as <code>get_*</code>, turns the whole server off, and <code>prs compile</code> warns
+about it. Write the full names of the tools to keep the other ones.</li>
+<li>With <code>version: simple</code> the servers are not written, as before.</li>
+<li><code>maxThreads</code> and <code>maxDepth</code> are written under <code>[agents]</code> now. Before, they stood at the top of the
+file, where Codex ignores them. <strong>So these limits start to apply</strong>, check their values.</li>
+<li><code>prs compile</code> moves the old top-level keys, also in a file with your own settings. When a key has
+another value than your config, it stops. Then set the key to the value of your config, and compile
+again. This holds also for a key in your own <code>[agents]</code> table.</li>
+<li>In a file with your own settings the old keys do not move when the project has <code>@mcpServers</code>, or
+when the file has <code>agents = {...}</code> or <code>agents.&#x3C;key></code> at the top. <code>prs compile</code> stops then and does
+not change the file.</li>
+<li><code>agentsFile</code> is not written, because Codex has no setting for it. Set <code>output</code> of the <code>codex</code> target
+to write a file such as <code>AGENTS.override.md</code>.</li>
+</ul>
+<h2 id="mcp-server-configs-are-checked-more-strictly">MCP Server Configs Are Checked More Strictly</h2>
+<p>PS035 now also checks the MCP server configs of agents, including
+<code>targets.&#x3C;target>.mcpServers</code>. These are new errors:</p>
+<ul>
+<li><code>timeoutMs</code> of 0 or below, also in <code>@mcpServers</code>.</li>
+<li><code>args</code> which is not a list, also in <code>@mcpServers</code>.</li>
+<li>A plain secret in <code>env</code>, such as <code>API_TOKEN: "abc"</code>. Use <code>{ fromEnv: "API_TOKEN" }</code>.</li>
+<li><code>tools</code>, <code>enabledTools</code>, <code>enabled_tools</code>, <code>disabledTools</code> or <code>disabled_tools</code> which is not a list of
+strings, also in <code>@mcpServers</code>. A table with settings for each tool in <code>tools</code> is still allowed.</li>
+<li><code>enabled</code> which is not <code>true</code> or <code>false</code>, also in <code>@mcpServers</code>, and <code>disabled</code> as a string.</li>
+<li>An inline <code>command</code> which is an empty list or has items which are not strings.</li>
+<li>An <code>env</code> value which is an object without <code>fromEnv</code>.</li>
+<li>A <code>fromEnv</code> which is no variable name, such as <code>MY-VAR</code> or <code>a.b</code>, also in
+<code>@mcpServers</code>.</li>
+<li><code>headers</code> which are not an object, or a header which is not a string.</li>
+<li><code>timeoutMs</code> as a string, and a <code>transport</code> which is not a string.</li>
+<li>An inline transport other than <code>stdio</code>, <code>local</code>, <code>http</code>, <code>streamable-http</code> or
+<code>sse</code>, such as <code>type: "ws"</code> or <code>type: "remote"</code>.</li>
+<li>An inline <code>url</code> which does not start with <code>http://</code> or <code>https://</code>, such as
+<code>url: "${MCP_URL}"</code>.</li>
+<li>An <code>env</code> value which is a list or <code>null</code>, also in <code>@mcpServers</code>. A number with
+a key-like name, such as <code>API_TOKEN: 12345</code>, is now checked like a string.</li>
+</ul>
+<p>PS035 also warns for a literal value in an <code>Authorization</code> or key-like header,
+and after a flag such as <code>--token</code>.</p>
+<p>PS035 warns when the allow lists of one server (<code>enabledTools</code>, <code>enabled_tools</code>,
+<code>tools</code>) have no tool in common, because no tool is then allowed.</p>
+<p>The output changes too, so look at the diff of the agent files:</p>
+<ul>
+<li>An agent can lose tools or a server which it had, because the limits of its MCP
+servers are now written or respected.</li>
+<li>Claude, GitHub and Codex agent files now have an inline server, together with the
+value of an inline header such as <code>Authorization</code>. Check that no secret is in it.</li>
+<li><code>{ fromEnv: "NAME" }</code> was dropped. Now the MCP files of most targets have a
+reference to the variable, so set it before you use the server. When <code>prs compile</code>
+refuses to overwrite such a JSON file, see
+<a href="#compile-writes-a-manifest-of-its-files">Compile Writes a Manifest of Its Files</a>.</li>
+<li><code>timeoutMs</code> of a server is written with the key which the tool documents, for example <code>timeout</code> in
+<code>.mcp.json</code>. <a href="/reference/language/#mcpservers">@mcpServers</a> has the key for each tool. The
+whole file is replaced, so save the keys which you added by hand.</li>
+<li>A Claude agent which names a server of <code>@mcpServers</code> now keeps the limits of that server. With
+<code>enabledTools</code> the agent needs a <code>tools</code> list which names the server, or it gets no tool of it.
+Agent files of Cursor and Grok cannot apply these limits and give <code>PS4003</code>.</li>
+<li>Codex does not apply a server or a limit from an agent file. The agent gets the MCP servers of the
+session, and <code>PS4003</code> says so. Write the server and its limits in <code>@mcpServers</code>.</li>
+</ul>
+<p>Check the tool lists in the MCP files too:</p>
+<ul>
+<li>A server without tools is now written as disabled, or left out of the file.</li>
+<li>Gemini CLI, Qwen Code and Crush files now have your tool lists. Files of other tools, such as
+Claude Code and Cursor, no longer have a list which the tool does not read, and <code>PS4002</code> names it.</li>
+<li>Windsurf keeps <code>disabledTools</code>, with <code>PS4002</code>, because its docs do not confirm it. Cline, Goose and
+OpenHands document no project MCP file, so they give <code>PS4002</code> too.</li>
+<li>An empty <code>disabledTools</code> list and most <code>disabled: false</code> keys are gone. This changes nothing for
+the tool.</li>
+</ul>
+<p>See <a href="/reference/language/#agents"><code>@agents</code></a> and <a href="/reference/config/">MCP files</a> for what
+each target writes.</p>
+<h2 id="output-names-of-a-prompt-are-checked">Output Names of a Prompt Are Checked</h2>
+<p>A name in the <code>output</code> of a prompt has only letters, digits and <code>_</code>, and does not start with a
+digit. Other names, such as <code>refund-amount</code>, are a PS042 error now. Before, the prompt compiled, but
+its bundle did not match the schema of prompt bundles.</p>
+<p>Rename the field, for example to <code>refund_amount</code>, and change the code which reads the answer of the
+model too.</p>
+<h2 id="a-seal-holds-for-a-local-skill">A Seal Holds for a Local Skill</h2>
+<p><code>sealed</code> now also applies when a local skill has the name of an inherited or imported skill.
+<code>prs validate</code> and <code>prs compile</code> stop with <code>Cannot change sealed property 'content' on skill "s"</code> when
+the local skill changes a sealed property. They stop with
+<code>Cannot change protected property 'sealed' on skill "s"</code> when the local skill writes <code>sealed: false</code>, or
+a list where the base has <code>sealed: true</code>. Two lists are joined, so a shorter list removes nothing.</p>
+<p>Remove the property from the local skill, or give the local skill another name. The author of the
+inherited skill can also remove the property from <code>sealed</code>.</p>
+<p>With <code>sealed: true</code> a local <code>SKILL.md</code> also cannot add, change or remove another frontmatter key,
+such as <code>hooks</code> or <code>metadata</code>. <code>references</code>, <code>requires</code>, <code>scripts</code>, <code>params</code>, <code>inputs</code>, <code>outputs</code>
+and <code>examples</code> remain open.</p>
+<p>The same holds for <code>.prs</code> files: an <code>@extend</code>, an <code>@override</code> or a <code>@skills</code> block can no longer
+change <code>metadata</code>, <code>compatibility</code>, <code>model</code> or <code>argumentHint</code> of a skill with <code>sealed: true</code>. Remove
+the change, or seal only the properties you mean with a list such as <code>sealed: ["content"]</code>.</p>
+<p>An <code>@inherit</code> below a <code>@use</code> cannot do it either. When the <code>SKILL.md</code> of the parent adds such a key, for
+example <code>hooks</code>, to an imported skill with <code>sealed: true</code>, the compile stops.</p>
+<p>The same error stops an <code>@inherit</code> below a <code>@use</code> which changes a sealed property of the imported skill,
+and a <code>SKILL.md</code> of your project which changes it or leaves it out. Before, the <code>SKILL.md</code> won there. For
+a <code>SKILL.md</code> the error names the file which seals the property. Write the sealed value in the <code>SKILL.md</code>, remove that file
+or give your skill another name. A <code>description</code> in the <code>SKILL.md</code> is not checked.</p>
+<p>The phases of an inline <code>@use</code> stop with the same error when the block names an inherited or imported
+skill which seals <code>content</code>.</p>
+<p>Your own <code>SKILL.md</code> or <code>@inherit</code> may still change a property which only your own files seal. A skill in
+your <code>@skills</code> block may not.</p>
+<p>See <a href="/guides/skill-overlays/#sealed-properties">Sealed Properties</a>.</p>
+<h2 id="inherit-does-not-replace-an-imported-skill"><code>@inherit</code> Does Not Replace an Imported Skill</h2>
+<p>From syntax <code>1.5.0</code> an <code>@inherit</code> below a <code>@use</code> stops with
+<code>Duplicate skill name(s) detected when inheriting</code> when both give a skill with the same name from a
+<code>SKILL.md</code> and the two skills are not equal. Before, the skill of the parent replaced the imported one
+with no message. The same file on two ways and two equal skills are still allowed.</p>
+<p>Rename one of the two skills, or remove the <code>@use</code> or the <code>@inherit</code>.</p>
+<p>A common case is a base which already uses the same library and extends the skill:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="promptscript"><code><div class="ec-line"><div class="code"><span style="--0:#8B949E;--1:#616972"># @team/base.prs</span></div></div><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#CA212D">@use</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#FFA657;--1:#953800">@core/lib</span></div></div><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#CA212D">@extend</span><span style="--0:#E6EDF3;--1:#1F2328"> skills.review { description: </span><span style="--0:#A5D6FF;--1:#0A3069">"Team review"</span><span style="--0:#E6EDF3;--1:#1F2328"> }</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#8B949E;--1:#616972"># project.prs, an error now</span></div></div><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#CA212D">@use</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#FFA657;--1:#953800">@core/lib</span></div></div><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#CA212D">@inherit</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#FFA657;--1:#953800">@team/base</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="# @team/base.prs@use @core/lib@extend skills.review { description: &#x22;Team review&#x22; }# project.prs, an error now@use @core/lib@inherit @team/base"><div></div></button></div></figure></div>
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fHz5+DlIAegAjDDgYKloffjdagRZqGHKoCErGog5PWQBraCg4CnaANwgYc15gXik4RmoINCwINhSQABUYUl5J6fMI3kLWYvtXACsYRix6uDoxKxhqV2peVgtG5rt+No6XR6vggrBwrxMAjKJCqNRgIHydHQ2DwiBA-2Y7U63QeIAYLHYnCwPF4AGU3GhyNMZHIFODeERSOQ7NQPMpwe0KLwAHLMLD2DDUfnMMB0uziZiMNxaETrNhPDADL780TtDBQAWMQYaOqNIQiOZxCChcLogHYnogOJwBIiZKm9JZXJWqy8EgQQigsJYVkwHxnfhwESeQXiZSBV0sKRhZARAAKUAwjBgOGYUCkHyDivEoYiAF04hwg6D1DH44nk6n069ZMGc9RvCACwVGu0gys7htWOG4gBaU0JpMptMZg7wH0QTtsPL5BFIkCYXD4Up7GHVWq4-FsfrEtF8cmUrrSWTyWwMqLMg5s3gcuo8vkCoWGUVniVSmXYLsKpUP1V7DWYFqOoUHq-iGq6xpbCuFTrn6LrBDaiT2mkmQ5HkwTup6rDer6-qNFmIYNj2kbMNGvCxiAg6ViONYEfWjbNsERbrKwpbkeWQ5VqOdG5k2eG+G2E5Tt24HBP2HHUdWHyCR2crnC6s75HmDBEtQjj4Iy0R1DQ9AgBMrxwF2+CpAiQA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground">
+</a>
+<!-- playground-link-end -->
+<p>Before, the project got the skill of the base. Remove the <code>@use @core/lib</code> line from the project,
+the base brings the library. Keep it only when you want the library without the base.</p>
+<h2 id="phases-go-only-into-the-skills-of-their-block">Phases Go Only into the Skills of Their Block</h2>
+<p>The phases of an inline <code>@use</code> in <code>@skills</code> also went into the inherited and imported skills, when the
+<code>@inherit</code> or <code>@use</code> was above the block, and in syntax before <code>1.5.0</code> always. Now they go only into the
+skills that the same block names.</p>
+<p>To keep the phases in an inherited skill, name it in the block, for example <code>review: {}</code>. To name a skill
+from a top-level <code>@use</code>, the file needs syntax <code>1.5.0</code> or later and the <code>@use</code> above the block. When the
+block names no skill, the compiler warns that the inline <code>@use</code> has no effect.</p>
+<p>In syntax <code>1.5.0</code> and later, a block above an <code>@inherit</code> lost its phases when the parent has content or phases
+for the skill. Now they are added. When an imported parent seals <code>content</code>, this is the error
+<code>Cannot change sealed property 'content'</code>. Remove the inline <code>@use</code> from the block, or give your skill
+another name.</p>
+<p>The phases of a skill with a <code>SKILL.md</code> were lost, because the body of the file replaced them. Now they
+follow the body. They are not added again when the body is the whole text of the imported skill with
+its phases.</p>
+<h3 id="check-the-tools-of-skills-with-phases">Check the Tools of Skills with Phases</h3>
+<p>A skill with a <code>SKILL.md</code> and phases now has the tools of both in <code>allowed-tools</code> of the output, the ones
+of the file first. An <code>allowedTools</code> list of a <code>.prs</code> file had no effect on such a skill, and now it has.
+So the skill can use more tools without a question than before, for example <code>Bash</code> from a phase which
+someone else wrote.</p>
+<p>Look at <code>allowed-tools</code> in the generated <code>SKILL.md</code>. Its tools come from these lists:</p>
+<ul>
+<li><code>allowedTools</code> of the skill in your <code>.prs</code> files and in the ones you inherit or use</li>
+<li><code>allowedTools</code> of each phase</li>
+<li><code>allowed-tools</code> of the <code>SKILL.md</code></li>
+</ul>
+<p>To remove a tool, write <code>@extend skills.&#x3C;name> { allowedTools: ["!Bash"] }</code>. Before, such an item was taken
+as the name of a tool. See <a href="/guides/skill-overlays/#reference-negation">Reference Negation</a>.</p>
+<p>A skill can lose a tool too. A <code>"!Bash"</code> in a file which you inherit or use also takes <code>Bash</code> from your own
+<code>SKILL.md</code> when that file declares or imports the skill, and <code>prs compile</code> warns about it. To keep the tool, add it in an entry of your <code>@skills</code>.</p>
+<h3 id="other-changes-of-phases">Other Changes of Phases</h3>
+<p><code>prs compile</code> stops when it would write the phases into the <code>SKILL.md</code> they were added to. This can happen
+for a skill in <code>.agents/skills</code>, which is a source, when a target such as Codex writes its skills there
+too. Move the whole skill folder to <code>.promptscript/skills/&#x3C;name></code>.</p>
+<p>An inline <code>@use</code> in <code>@extend skills</code> is now composed in syntax before <code>1.5.0</code> too, in the file which
+writes it. Before, its phases also went into the skills of the inheriting file, or that file failed with
+<code>File not found</code>. Look at the diff of the generated files.</p>
+<p>An inline <code>@use</code> in the <code>@extend</code> of one skill, such as <code>@extend skills.review</code>, had no effect. Now its
+phases go into that skill. Remove the <code>@use</code> if you do not want them.</p>
+<p><code>prs lock</code> now reads an inline <code>@use</code> in <code>@extend</code> and <code>@override</code> too. Run it once when a phase there
+imports from a registry.</p>
+<p>See <a href="/guides/skill-composition/#which-skills-get-the-phases">Which Skills Get the Phases</a>.</p>
+<h2 id="a-local-skillmd-replaces-the-imported-one">A Local <code>SKILL.md</code> Replaces the Imported One</h2>
+<p>When a <code>SKILL.md</code> of your project has the name of an imported or inherited skill, all its frontmatter
+now comes from your file. Before, the output mixed the two files: the body came from your file and the
+<code>description</code> from the imported one. The inputs of the imported file are not used any more.</p>
+<p>A warning names each input, output and allowed tool which only the imported file has:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#1f2328">Skill 'review': .promptscript/skills/review/SKILL.md replaces skills/review/SKILL.md and does not have its inputs (scope). Add them to .promptscript/skills/review/SKILL.md to keep them.</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="Skill &#x27;review&#x27;: .promptscript/skills/review/SKILL.md replaces skills/review/SKILL.md and does not have its inputs (scope). Add them to .promptscript/skills/review/SKILL.md to keep them."><div></div></button></div></figure></div>
+<p>Copy the values which you need to your file. An <code>@extend</code> which adds an input adds it to the inputs of
+your file. An <code>@override skills.review.inputs</code> is an error when your file has no <code>inputs</code>. Write
+<code>@extend skills.review { inputs: { ... } }</code> instead. A value which a <code>.prs</code>
+file of your project writes stays. A local file without frontmatter replaces only the body. The
+<code>references</code> and <code>scripts</code> of the imported skill stay when your file does not have them.</p>
+<p>An entry in <code>validation.excludes</code> for the import does not cover your file. So <code>prs validate</code> can report a
+text in its frontmatter, also when the imported file has the same text.</p>
+<p><code>disable-model-invocation: true</code> and <code>user-invocable: false</code> of the imported file stay too. Before,
+your file dropped them without a message. To open the skill again, write
+<code>disable-model-invocation: false</code> or <code>user-invocable: true</code> in your file.</p>
+<h2 id="skill-parameters-also-fill-the-frontmatter">Skill Parameters Also Fill the Frontmatter</h2>
+<p>The <code>params</code> of a skill file now fill its body and its frontmatter, also when you import the skill.
+Before, a <code>{{name}}</code> in the <code>description</code> was often still in the generated file. Four things can change
+in your project.</p>
+<p><strong>A missing parameter is an error.</strong> A <code>SKILL.md</code>, a skill file with another name, such as <code>ext/review.md</code>,
+and an imported skill whose <code>content</code> a <code>.prs</code> file replaces can all have required parameters. Now one
+without a value stops the compile:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#1f2328">Missing required skill parameter: language of skill 'review'. Give it a value in @skills or with @extend skills.review { language: "..." }, or add a default in review.md.</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="Missing required skill parameter: language of skill &#x27;review&#x27;. Give it a value in @skills or with @extend skills.review { language: &#x22;...&#x22; }, or add a default in review.md."><div></div></button></div></figure></div>
+<p>Give the value in your project, or add a <code>default</code> in the skill file:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="promptscript"><code><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#CA212D">@use</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#FFA657;--1:#953800">./ext/review.md</span></div></div><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#CA212D">@extend</span><span style="--0:#E6EDF3;--1:#1F2328"> skills.review { language: </span><span style="--0:#A5D6FF;--1:#0A3069">"python"</span><span style="--0:#E6EDF3;--1:#1F2328"> }</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="@use ./ext/review.md@extend skills.review { language: &#x22;python&#x22; }"><div></div></button></div></figure></div>
+<p><strong>The <code>description</code> of a <code>.prs</code> file is used.</strong> When the skill file is not named <code>SKILL.md</code>, or a
+<code>.prs</code> file replaces the body of the imported skill, the generated file had the <code>description</code> of the
+skill file. Now it has the one of the <code>.prs</code> file, as for any other skill. This is also so for a skill
+without <code>params</code>. Remove the <code>description</code> from the <code>.prs</code> file to keep the one of the skill file.</p>
+<p><strong>The generated <code>SKILL.md</code> has the values in all its frontmatter.</strong> A parameter of a parameterized file
+already filled the <code>description</code>, but <code>license</code> and <code>metadata</code> could still have the <code>{{name}}</code> in the
+generated file. In a parameterized file which you inherit or use, the body and the resource files of a
+<code>SKILL.md</code> do not take these parameters, as before.</p>
+<p><strong>A parameter of a phase file no longer fills the body of a <code>SKILL.md</code>.</strong> This is for a parameterized file
+which you compose with an inline <code>@use</code>, when its skill has a <code>SKILL.md</code> in your project, in the registry
+or in an import. Before, <code>Vue {{name}}</code> in that body became <code>Vue py</code>. Now <code>{{name}}</code> stays, and from
+syntax <code>1.6.0</code> there is a warning (<code>PS045</code>). To get the value again, declare the parameter in the
+<code>SKILL.md</code>:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="yaml"><code><div class="ec-line"><div class="code"><span style="--0:#7EE787;--1:#116329">params</span><span style="--0:#E6EDF3;--1:#1F2328">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7EE787;--1:#116329">name</span><span style="--0:#E6EDF3;--1:#1F2328">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7EE787;--1:#116329">type</span><span style="--0:#E6EDF3;--1:#1F2328">: </span><span style="--0:#A5D6FF;--1:#0A3069">string</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="params:  name:    type: string"><div></div></button></div></figure></div>
+<p>and pass it in the phase file:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#1f2328">@meta { id: "phase" syntax: "1.6.0" params: { name: string } }</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#1f2328">@skills {</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#e6edf3;--1:#1f2328">  </span></span><span style="--0:#e6edf3;--1:#1f2328">review: { name: {{name}} }</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#1f2328">}</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="@meta { id: &#x22;phase&#x22; syntax: &#x22;1.6.0&#x22; params: { name: string } }@skills {  review: { name: {{name}} }}"><div></div></button></div></figure></div>
+<p>A <code>SKILL.md</code> of your own project is also a skill without the phase. Give its parameter a <code>default</code>, or
+the compile stops because the value is missing.</p>
+<p>See <a href="/reference/language/#parameter-definitions">Parameter Definitions</a>.</p>
+<h2 id="an-imported-skill-comes-before-the-registry">An Imported Skill Comes before the Registry</h2>
+<p>A skill file which you import with <code>@use</code> is now used before a registry skill with the same name, with
+one exception below. Before, this was only so for an imported <code>SKILL.md</code> with its own body. An imported file with
+another name, such as <code>ext/review.md</code>, got the text of the registry skill, and a <code>content</code> which a
+<code>.prs</code> file sets for an imported skill was lost.</p>
+<p>The registry skill adds no resource files in these cases. An imported file without a body gives a
+skill without a body. To use the registry skill, remove the <code>@use</code> of the other file.</p>
+<p>The exception is a skill which a file that you <code>@inherit</code> declares too, when the <code>@use</code> stands before the
+<code>@inherit</code>. Then the registry skill is used, as before:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#1f2328">@use ./ext/review/SKILL.md</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#1f2328">@inherit ./base</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="@use ./ext/review/SKILL.md@inherit ./base"><div></div></button></div></figure></div>
+<p>Write the <code>@use</code> in <code>base.prs</code> to get the imported file.</p>
+<p>See <a href="/guides/local-skills/#how-resolution-works">How Resolution Works</a>.</p>
+<h2 id="a-removed-reference-leaves-the-output">A Removed Reference Leaves the Output</h2>
+<p>When an <code>@extend</code> or an <code>@override</code> removes a path from the <code>references</code> of a skill folder, the file is
+no longer copied, and the generated <code>SKILL.md</code> does not list it. Before, the file was still in the
+output. The body is not changed, so check it for links to the file. To keep the file, do not remove
+its path.</p>
+<p>The 256 KB limit of a skill with phases now counts the body of its <code>SKILL.md</code> too. A larger skill
+stops the compile with <code>Composed skill content exceeds size limit</code>. Move text into files which the
+skill lists in <code>references</code>.</p>
+<p>See <a href="/guides/skill-overlays/#removed-files">Removed Files</a>.</p>
+<h2 id="the-references-of-a-skill-are-copied">The <code>references</code> of a Skill Are Copied</h2>
+<p>The files in <code>references</code> of a skill in a <code>.prs</code> file were checked, but not copied. The same was true
+for the files of a phase. Now they are copied to the skill folder of the output, like the files of a
+<code>SKILL.md</code>. So <code>prs compile</code> writes new files. Commit them with the other output.</p>
+<p>Mistakes which had no message before stop the compilation now:</p>
+<ul>
+<li><code>Reference file not found: notes.md</code>: the file is not next to the <code>.prs</code> file which lists it. Correct
+the path, or remove it.</li>
+<li><code>Skill "review" has two different files for the output path "notes.md"</code>: for example two phases have
+their own <code>./notes.md</code>. Rename one of them, or put it into another folder. For a path
+which your <code>SKILL.md</code> and an imported one both list, your file wins, so this is no error.</li>
+<li><code>Skill "review" needs a file and a folder at the same output path</code>: for example <code>notes</code> and
+<code>notes/a.md</code>. Rename one of them.</li>
+<li>The files in <code>references</code> are too many or too large. The limits are 100 files, 1 MB for one file and
+10 MB together. The files next to the <code>SKILL.md</code> of the skill count too. Remove files, or split the
+skill. A file next to the <code>SKILL.md</code> which no list names and which is over a limit is no error. It is
+left out of the output, as before.</li>
+</ul>
+<p>See <a href="/guides/building-skills/#declaring-references">Declaring References</a>.</p>
+<h2 id="fields-of-a-prs-file-win-over-skillmd">Fields of a <code>.prs</code> File Win over <code>SKILL.md</code></h2>
+<p>A <code>.prs</code> file can set the fields of a skill which has its own <code>SKILL.md</code>. Only <code>description</code>, <code>inputs</code>,
+<code>outputs</code> and, for Claude Code and Grok Build, <code>model</code> reached the generated skill. The other fields
+were dropped, and nothing was printed about it. Now every field of the <code>.prs</code> file is written:
+<code>allowedTools</code>, <code>userInvocable</code>, <code>disableModelInvocation</code>, <code>argumentHint</code>, <code>context</code>, <code>agent</code>, <code>license</code>,
+<code>compatibility</code> and <code>metadata</code> too. Factory still gets only
+<a href="/features/skills/#fields-in-both-files">the fields it supports</a>.</p>
+<p>For example, <code>.promptscript/skills/review/SKILL.md</code> has <code>allowed-tools: [Read]</code>, and the <code>.prs</code> file has:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#1f2328">@skills {</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#e6edf3;--1:#1f2328">  </span></span><span style="--0:#e6edf3;--1:#1f2328">review: { allowedTools: ["Read", "Grep"] userInvocable: false }</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#1f2328">}</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="@skills {  review: { allowedTools: [&#x22;Read&#x22;, &#x22;Grep&#x22;] userInvocable: false }}"><div></div></button></div></figure></div>
+<p>The generated skill was:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="yaml"><code><div class="ec-line"><div class="code"><span style="--0:#7EE787;--1:#116329">name</span><span style="--0:#E6EDF3;--1:#1F2328">: </span><span style="--0:#A5D6FF;--1:#0A3069">review</span></div></div><div class="ec-line"><div class="code"><span style="--0:#7EE787;--1:#116329">description</span><span style="--0:#E6EDF3;--1:#1F2328">: </span><span style="--0:#A5D6FF;--1:#0A3069">Review the code</span></div></div><div class="ec-line"><div class="code"><span style="--0:#7EE787;--1:#116329">allowed-tools</span><span style="--0:#E6EDF3;--1:#1F2328">: [</span><span style="--0:#A5D6FF;--1:#0A3069">Read</span><span style="--0:#E6EDF3;--1:#1F2328">]</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="name: reviewdescription: Review the codeallowed-tools: [Read]"><div></div></button></div></figure></div>
+<p>Now it is:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#1f2328">name: review</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#1f2328">description: Review the code</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#1f2328">allowed-tools:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#e6edf3;--1:#1f2328">  </span></span><span style="--0:#e6edf3;--1:#1f2328">- "Read"</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#e6edf3;--1:#1f2328">  </span></span><span style="--0:#e6edf3;--1:#1f2328">- "Grep"</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#1f2328">user-invocable: false</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="name: reviewdescription: Review the codeallowed-tools:  - &#x22;Read&#x22;  - &#x22;Grep&#x22;user-invocable: false"><div></div></button></div></figure></div>
+<p><code>prs compile</code> warns when both files have a field with different values, for example:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#1f2328">Skill 'review': allowedTools in /repo/.promptscript/project.prs:3 differ from allowed-tools in /repo/.promptscript/skills/review/SKILL.md:4. Using the .prs allowedTools. To use the one of SKILL.md, remove it from the .prs file.</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="Skill &#x27;review&#x27;: allowedTools in /repo/.promptscript/project.prs:3 differ from allowed-tools in /repo/.promptscript/skills/review/SKILL.md:4. Using the .prs allowedTools. To use the one of SKILL.md, remove it from the .prs file."><div></div></button></div></figure></div>
+<p>To keep the output of 1.x, remove the field from the <code>.prs</code> file. To keep the new output without the
+warning, remove it from the <code>SKILL.md</code> or write the same value. Look for fields without a warning too:
+a field which the <code>SKILL.md</code> does not have is added.</p>
+<p>A <code>SKILL.md</code> with <code>allowed-tools</code> now has them in the output for Factory too.</p>
+<p><code>allowedTools</code> of a skill can now be one text too, such as <code>"Read, Grep"</code>, also for a skill without a
+<code>SKILL.md</code>. Before, it was ignored, so Claude Code and Factory now allow these tools.</p>
+<p>When both files have <code>references</code>, the ones of the <code>.prs</code> file were ignored. Now the files are
+checked and copied to the output too, so <code>prs validate</code> reports one with a file type which is not allowed. When such a <code>.prs</code> file comes from a
+registry, run <code>prs lock</code> once.</p>
+<p>See <a href="/features/skills/#fields-in-both-files">Fields in Both Files</a>.</p>
+<h2 id="a-skills-block-with-a-text">A <code>@skills</code> Block with a Text</h2>
+<p>A <code>@skills</code> block with a free text next to its skills is now handled like one without the text. This
+can change a project which compiled before. An imported file with such a block compiled in 1.x only with the
+rule <code>valid-block-shape</code> turned off.</p>
+<ul>
+<li>In the CLI, when a <code>@use</code> brings a skill with the name of one that is already there, and the two
+definitions differ, the error is <code>Duplicate skill name(s) detected</code>. Equal definitions are no error.
+Rename or remove one of the two skills. From syntax <code>1.5.0</code> a block below the <code>@use</code> can name the
+skill without an error.</li>
+<li><code>includes</code>, <code>excludes</code> and <code>into</code> of a <code>@use</code> now apply to it, so an import can bring fewer skills or
+write them to another folder.</li>
+<li>A phase file with such a block keeps the instructions of the phase. They were lost before, so the
+text of a composed skill can change.</li>
+</ul>
+<h2 id="import-paths-are-checked-more-strictly">Import Paths Are Checked More Strictly</h2>
+<p>An <code>@</code> which starts a path segment is now part of the path, so <code>@company/@org/base</code> works. Because of
+this a version cannot follow a <code>/</code> any more:</p>
+<ul>
+<li><code>github.com/acme/r/@main</code> was the branch <code>main</code>. Now it is the folder <code>@main</code>. Write
+<code>github.com/acme/r@main</code> for the branch.</li>
+<li>A last segment which is a whole version, such as <code>/@1.2</code> or <code>/@^1</code>, is an error. Write the version
+without the <code>/</code> before it. The message starts with <code>A version cannot follow "/"</code>.</li>
+</ul>
+<p>At syntax <code>1.6.0</code> and later the rules for <code>@use</code> did not run. Now they do, so <code>prs validate</code> and
+<code>prs compile</code> can stop on a file which passed before:</p>
+<ul>
+<li><code>PS006</code>: the path is wrong.</li>
+<li><code>PS013</code>: <code>..</code> goes behind the start of the path, such as <code>./q/../a</code>. The message is
+<code>Path traversal detected</code>.</li>
+<li><code>PS020</code>: two <code>@use</code> have the same alias. The message is <code>Duplicate skill name "q"</code>.</li>
+<li><code>PS021</code>: the filter of the import is wrong. For example <code>only</code> together with <code>exclude</code> gives
+<code>"only" and "exclude" are mutually exclusive</code>.</li>
+</ul>
+<p>See <a href="/guides/registry/">Registry</a> for the forms of a path.</p>
+<h2 id="statements-in-registry-files-take-effect">Statements in Registry Files Take Effect</h2>
+<p>The <code>@use</code>, <code>@inherit</code>, <code>@extend</code> and <code>@override</code> of a <code>.prs</code> file which you import from a Git
+repository by URL or registry alias were ignored. Now they work as in a local file, and as they did
+in the files of your <code>registry.git</code>. So the output can change, and an error in such a statement stops the
+compilation. Fix the file in its repository.</p>
+<p>A name such as <code>@core/base</code> in a file of a repository is looked for in that repository, when <code>@core</code> is
+no alias of your project. It is not looked for in your own <code>registry.path</code> folder. When it is only there,
+the command stops with <code>path '@core/base' does not exist in repository</code>. Put <code>@core</code> in a repository and
+add it under <code>registries</code>, or copy the file into the repository.</p>
+<p>When these files import other repositories, the project has to know them, see
+<a href="#registry-files-import-only-known-repositories">Registry Files Import Only Known Repositories</a>.
+In a project with a lockfile <code>prs compile</code> then stops with
+<code>Remote dependency is not pinned by the lockfile</code>. Run <code>prs lock</code> once and commit the lockfile. When you
+use a vendor directory, run <code>prs vendor sync</code> after it.</p>
+<p>When your project or a registry file imports a repository without a version and another registry file
+asks for one, that version is used and <code>prs lock</code> warns. When the file asks for a commit SHA,
+<code>prs lock</code> fails. Write the version to use in your <code>@use</code>, or add an <code>@use</code> with it to your project.
+This is also needed when only registry files import the repository, and one pins it by commit and
+another one does not name a version.</p>
+<p>The registry cache has a new folder, so repositories are fetched once more. Without access to the
+network, run <code>prs vendor sync</code> with your old version before you update. It needs a lockfile, so run
+<code>prs lock</code> first when you have none. This does not help when a registry file imports a repository which
+is not in your lockfile. Then run both commands once with 2.0 and network access.</p>
+<p>This is also so in CI with a restored cache: the first run needs the network. GitHub Actions saves a
+cache only once for each key, so change the key, or the new folder is not saved. See
+<a href="/guides/ci/#4-cache-registry">Cache Registry</a> for the folders to cache.</p>
+<p>A link in a registry folder which leads out of the folder is refused, also when the folder is no Git
+checkout. When the folder lies inside your project, its links can lead to any file of the project. For a
+link which leads out, copy the linked file into the folder. Or keep all files of the registry in one
+folder outside your project and set <code>registry.path</code> to it. The files of that folder can import files of
+the folder, and repositories which the project knows, see below.</p>
+<p>From 1.29: a repository in <code>registry.git</code> which holds a link out of the repository stops commands such
+as <code>prs compile</code> and <code>prs validate</code> with <code>Path traversal detected</code>, also when no import uses the link.
+A broken link counts too when its target could be outside, for example a link with an absolute path.
+The message names the link. To find all links, run <code>git ls-files -s | grep ^120000</code> in the registry.
+Replace each one which leads out with a copy of the file, or remove it. 1.30 stops there already, so from
+1.30 nothing changes.</p>
+<p>A registry address which starts with the name of a Git remote helper, such as
+<code>http::https://host/owner/repo</code>, is refused. Write <code>https://host/owner/repo</code> instead.</p>
+<p>See <a href="/guides/registry/#imports-inside-a-registry-file">Imports inside a Registry File</a>.</p>
+<h2 id="skill-examples-which-grew-are-back-to-one-copy">Skill Examples Which Grew Are Back to One Copy</h2>
+<p>With <code>markers: none</code>, 1.30.0 and earlier versions read their own <code>SKILL.md</code> in <code>.agents/skills</code> back,
+so each compile added the examples of the skill again. The first compile after the upgrade replaces the
+copies at the end of such a file with one, and writes the other copies of the skill the same way. Older
+copies stay, and get no more, when you added your own text after them, or Prettier writes the description of an
+example in another way, such as <code>*it*</code>.</p>
+<p>When you changed an example in <code>.prs</code>, the old copies stay too, and the first compile adds the new
+section once after them. Later compiles add nothing. Delete the old section by hand.</p>
+<p>The file stays the source of the skill, as before. When an edit of a skill in <code>.prs</code> has no effect,
+or a field such as <code>allowedTools</code> is missing in a skill file, save your own edits, delete
+<code>.agents/skills/&#x3C;name>/SKILL.md</code> and compile once. This also removes the older copies which stay.</p>
+<h2 id="grok-writes-the-claude-files-by-default">Grok Writes the Claude Files by Default</h2>
+<p>A <code>grok</code> target without a <code>version</code> wrote the <code>simple</code> output. Now the default is <code>full</code>, as the
+Grok documentation says. So <code>prs compile</code> also writes <code>CLAUDE.md</code> and your skills in
+<code>.claude/skills</code>, and rules, commands and agents in <code>.claude</code> when you have them. These files are
+written too when your project has the block:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Block</th><th>File</th></tr></thead><tbody><tr><td><code>@local</code></td><td><code>CLAUDE.local.md</code></td></tr><tr><td><code>@mcpServers</code></td><td><code>.mcp.json</code></td></tr><tr><td><code>@hooks</code></td><td><code>.grok/hooks/promptscript.json</code></td></tr><tr><td><code>@plugins</code></td><td><code>.grok/plugins.json</code></td></tr></tbody></table>
+<p>When you already have your own <code>CLAUDE.md</code>, <code>prs compile</code> asks before it overwrites it, but not with
+<code>output.overwrite: true</code>. In a non-interactive run, such as CI, it stops with
+<code>Cannot overwrite files not generated by PromptScript</code>. Do not use <code>--force</code> here, it replaces your own
+file. Set <code>version: simple</code> first.</p>
+<p>To keep the old output, set the version:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="yaml"><code><div class="ec-line"><div class="code"><span style="--0:#7EE787;--1:#116329">targets</span><span style="--0:#E6EDF3;--1:#1F2328">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#E6EDF3;--1:#1F2328">  </span></span><span style="--0:#E6EDF3;--1:#1F2328">- </span><span style="--0:#7EE787;--1:#116329">grok</span><span style="--0:#E6EDF3;--1:#1F2328">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7EE787;--1:#116329">version</span><span style="--0:#E6EDF3;--1:#1F2328">: </span><span style="--0:#A5D6FF;--1:#0A3069">simple</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="targets:  - grok:      version: simple"><div></div></button></div></figure></div>
+<p>See <a href="/reference/formatters/grok/#output-versions">Output Versions</a>.</p>
+<h2 id="nine-targets-write-agentsmd">Nine Targets Write <code>AGENTS.md</code></h2>
+<p>These targets wrote their instructions into a file which the tool does not read. Now they write
+<code>AGENTS.md</code>, in every version of the target:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Target</th><th>File in 1.x</th><th>File in 2.0</th></tr></thead><tbody><tr><td><code>opencode</code></td><td><code>OPENCODE.md</code></td><td><code>AGENTS.md</code></td></tr><tr><td><code>openclaw</code></td><td><code>INSTRUCTIONS.md</code></td><td><code>AGENTS.md</code></td></tr><tr><td><code>pi</code></td><td><code>.pi/rules/project.md</code></td><td><code>AGENTS.md</code></td></tr><tr><td><code>mistral-vibe</code></td><td><code>.vibe/rules/project.md</code></td><td><code>AGENTS.md</code></td></tr><tr><td><code>openhands</code></td><td><code>.openhands/rules/project.md</code></td><td><code>AGENTS.md</code></td></tr><tr><td><code>mux</code></td><td><code>.mux/rules/project.md</code></td><td><code>AGENTS.md</code></td></tr><tr><td><code>neovate</code></td><td><code>.neovate/rules/project.md</code></td><td><code>AGENTS.md</code></td></tr><tr><td><code>pochi</code></td><td><code>.pochi/rules/project.md</code></td><td><code>AGENTS.md</code></td></tr><tr><td><code>kode</code></td><td><code>.kode/rules/project.md</code></td><td><code>AGENTS.md</code></td></tr></tbody></table>
+<p>The archived Go version of OpenCode, <code>opencode-ai/opencode</code>, is an exception: it reads <code>OPENCODE.md</code> and
+not <code>AGENTS.md</code>. When you still use it, set <code>output: OPENCODE.md</code> before you compile, and keep the file.</p>
+<p>The other tools never read the old files. <code>prs compile</code> removes them only when you had
+<code>output.manifest: true</code> or <code>output.markers: none</code> in 1.x and did not edit them. Otherwise delete them by
+hand, but look into each file first. Without a PromptScript marker you wrote it yourself, unless you
+compiled with <code>output.markers: none</code>. With a marker it can still have your own edits, the marker stays
+when you change the text. <code>git log -p</code> shows them:</p>
+<div class="expressive-code"><figure class="frame is-terminal not-content"><figcaption class="header"><span class="title"></span><span class="sr-only">Terminal window</span></figcaption><pre data-language="bash"><code><div class="ec-line"><div class="code"><span style="--0:#FFA657;--1:#953800">git</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">status</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#79C0FF;--1:#0550AE">--short</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">OPENCODE.md</span></div></div><div class="ec-line"><div class="code"><span style="--0:#FFA657;--1:#953800">git</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">log</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#79C0FF;--1:#0550AE">-p</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#79C0FF;--1:#0550AE">--</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">OPENCODE.md</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="git status --short OPENCODE.mdgit log -p -- OPENCODE.md"><div></div></button></div></figure></div>
+<p>Move what is yours into a <code>.prs</code> file, and then delete the old file.</p>
+<p>When you have an <code>AGENTS.md</code> which you wrote yourself, <code>prs compile</code> asks before it overwrites it, but
+not with <code>output.overwrite: true</code>. In a non-interactive run, such as CI, it stops with
+<code>Cannot overwrite files not generated by PromptScript</code>. Move your text into a <code>.prs</code> file, or give the
+target another path. This also keeps the old file:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="yaml"><code><div class="ec-line"><div class="code"><span style="--0:#7EE787;--1:#116329">targets</span><span style="--0:#E6EDF3;--1:#1F2328">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#E6EDF3;--1:#1F2328">  </span></span><span style="--0:#E6EDF3;--1:#1F2328">- </span><span style="--0:#7EE787;--1:#116329">opencode</span><span style="--0:#E6EDF3;--1:#1F2328">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7EE787;--1:#116329">output</span><span style="--0:#E6EDF3;--1:#1F2328">: </span><span style="--0:#A5D6FF;--1:#0A3069">OPENCODE.md</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="targets:  - opencode:      output: OPENCODE.md"><div></div></button></div></figure></div>
+<p>OpenClaw reads <code>AGENTS.md</code> of its agent workspace, by default <code>~/.openclaw/workspace</code>. The file of
+your project counts when the project is the workspace.</p>
+<h2 id="openclaw-skills-move-to-agentsskills">OpenClaw Skills Move to <code>.agents/skills</code></h2>
+<p>The <code>openclaw</code> target wrote skills to <code>.openclaw/skills</code> of the project. OpenClaw reads <code>skills</code> and
+<code>.agents/skills</code> of its workspace, so it did not find them. Now they go to <code>.agents/skills</code>, a folder
+which other targets, such as <code>codex</code>, use too.</p>
+<p>With <code>output.manifest: true</code> or <code>output.markers: none</code> in 1.x <code>prs compile</code> removes the old files which
+you did not edit.
+Otherwise delete them by hand. Look into <code>.openclaw/skills</code> first: the folder can have skills which
+you wrote yourself, own files next to a generated <code>SKILL.md</code>, and edits in it. Keep these. For another
+folder set <code>skillBaseDir</code> of the target.</p>
+<h2 id="gemini-skills-are-skillmd">Gemini Skills Are <code>SKILL.md</code></h2>
+<p>The <code>gemini</code> target wrote skills as <code>skill.md</code>. Gemini CLI looks for <code>SKILL.md</code>, so on Linux it did
+not find them. <code>prs compile</code> writes <code>SKILL.md</code> now. On a disk which ignores case, as on most Macs, it
+renames the old file.</p>
+<p>Save your own edits before the first compile. On such a disk the new file goes into the old one, and
+<code>prs compile</code> overwrites a file with a PromptScript marker without a question, as before. When you
+changed a <code>skill.md</code> by hand, move the edits into the source of the skill first.</p>
+<p>Git does not see such a rename on a Mac. <code>git status</code> shows nothing and the old name stays in the
+repository. Rename each file for Git too:</p>
+<div class="expressive-code"><figure class="frame is-terminal not-content"><figcaption class="header"><span class="title"></span><span class="sr-only">Terminal window</span></figcaption><pre data-language="bash"><code><div class="ec-line"><div class="code"><span style="--0:#FFA657;--1:#953800">git</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">mv</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">.gemini/skills/review/skill.md</span><span style="--0:#E6EDF3;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">.gemini/skills/review/SKILL.md</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="git mv .gemini/skills/review/skill.md .gemini/skills/review/SKILL.md"><div></div></button></div></figure></div>
+<p>On a disk which respects case, as on Linux, both files are there then. With <code>output.manifest: true</code> or
+<code>output.markers: none</code> in 1.x <code>prs compile</code> removes a <code>skill.md</code> which you did not edit. Otherwise
+compare the two files, move your own edits into the source of the skill, and then delete <code>skill.md</code>.</p>
+<h2 id="shared-agentsmd-with-a-fixed-winner">Shared <code>AGENTS.md</code> With a Fixed Winner</h2>
+<p>23 targets write the same <code>AGENTS.md</code> now, for example <code>codex</code>, <code>opencode</code>, <code>amp</code> and <code>pi</code>. You can
+combine them without a warning, as long as no option of one target changes its file. Different are for
+example another <code>convention</code>, or <code>codex</code> with <code>agentsFrontmatter: experimental</code> when <code>@meta</code> has a
+<code>description</code> or <code>tags</code>. Then <code>PS4001</code> comes and <code>--strict</code> stops. <code>prs compile --strict</code> stopped at two
+such targets also with the same file, for example <code>codex</code> with <code>aider</code>, and passes now. <code>amp</code>, <code>crush</code> and <code>gitlab-duo</code> lost the title
+line for this.</p>
+<p><code>factory</code> and <code>grok</code> have a layout of their own, and two files can not have one path. Before, the last
+target in the config won. Now the order does not matter:</p>
+<ol>
+<li>The file of <code>factory</code>, <code>grok</code>, or <code>antigravity</code> with <code>version: agents-md</code> wins.</li>
+<li>Then comes the shared file.</li>
+<li>The file of <code>hermes</code>, or <code>cursor</code> with <code>version: agents-md</code>, has less content and comes last.</li>
+</ol>
+<p>A file which <code>codex</code> cut at 32 KiB comes after all of them, see below.</p>
+<p>So with <code>factory</code> before <code>codex</code> you get the file of <code>factory</code> now. Only between two targets of the
+same line the last one wins. <code>PS4001</code> names both targets, and <code>prs compile --strict</code> stops. This is new for <code>factory</code> or <code>grok</code> together with one of the nine targets.
+To have both files, set <code>output</code> of one target. <code>grok</code> always writes <code>AGENTS.md</code>, so next to it set
+<code>output</code> of the other target.</p>
+<p><code>github</code> writes a short <code>AGENTS.md</code> too, with its default <code>version: full</code>. Next to one of the 23 targets
+the shared file is used, in any order. This was so for <code>codex</code> before, and is new for the nine targets.
+<code>PS4001</code> names both, but <code>--strict</code> does not stop, because nothing is lost: the short file has only the
+identity, the notes of <code>@context</code> and the restrictions. Copilot has them in
+<code>.github/copilot-instructions.md</code>, and the shared <code>AGENTS.md</code> has them too.</p>
+<p>Codex reads only the first 32 KiB of its file. With <code>version: multifile</code> and <code>full</code> the <code>codex</code> target
+still cuts its file there, with <code>simple</code> it does not. Next to another target the whole file of that one
+is used now, in any order, and <code>PS4002</code> says that Codex does not read all of it. Make the text shorter.
+<code>PS4002</code> can come with <code>codex</code> alone too, where compile said nothing before.
+With <code>output: AGENTS.override.md</code> for <code>codex</code> both files are written, but Codex does not read the rest
+there either.</p>
+<h2 id="more-files-carry-a-marker">More Files Carry a Marker</h2>
+<p><code>.clinerules</code>, <code>.goosehints</code>, <code>.roorules</code>, <code>.cursorrules</code>, <code>.codex/agents/*.toml</code>,
+<code>.gemini/commands/*.toml</code> and <code>.openhands/mcp_config.toml</code> had no marker. So <code>prs compile</code> refused
+its own file as soon as the source changed. They carry a marker now.</p>
+<p>A file of an earlier release is taken over while it holds what that release wrote for the same
+source. Run <code>prs compile</code> right after you upgrade, before you edit your <code>.prs</code> files, and commit
+the result. Where the file differs, <code>prs compile</code> stops and names it. This can happen when you changed
+nothing, because 2.0 corrects some output, for example the indentation of a nested list. Check the file,
+then run <code>prs compile --force</code>.</p>
+<p>Do not edit these files by hand, for example <code>.codex/agents/*.toml</code>. Until now an edited file was
+refused. Once it has the marker, the next <code>prs compile</code> writes it again without a question. So move
+your changes into the <code>.prs</code> files before you run <code>prs compile --force</code>.</p>
+<p>When you remove an agent or a command, its marked TOML file is removed too. When you edited the file, it
+stays while the <a href="#compile-writes-a-manifest-of-its-files">manifest</a> lists it, and <code>prs compile</code> names it.
+With <code>output.manifest: false</code> it is removed with your edits, so save them first.</p>
+<p>JSON files have no place for a marker. PromptScript knows them from the manifest, see below.</p>
+<p>With <code>markers: none</code>, the first compile can take its own <code>promptscript</code> skill for yours. It warns with
+<code>PS4001</code> or says that it cannot overwrite the file. When you never wrote a skill with this name, delete
+the files which it names and compile again.</p>
+<h2 id="compile-writes-a-manifest-of-its-files">Compile Writes a Manifest of Its Files</h2>
+<p><code>prs compile</code> now writes <code>.promptscript-generated.json</code> in the output directory by default. It lists
+the generated files with their hashes. With it, compile can rewrite its own JSON files, such as
+<code>.mcp.json</code>, keeps your files in a generated skill folder, and removes the files of a removed target,
+skill or agent.</p>
+<p>Commit the file with the generated files. Do not add it to <code>.gitignore</code>, unless you ignore the
+generated files too. <code>prs compile --check</code> fails while it is missing.</p>
+<p>The first compile takes over a file which holds what it writes now, or which carries the
+PromptScript marker. Without a terminal, for example in CI, it stops at any other file in the way,
+names it and writes nothing. In a terminal it asks about each one, and the files before a question
+can be written already. The file in the way is usually a JSON file or a skill resource whose source
+changed since the last compile. Run <code>prs compile</code> right after you upgrade, before you edit your sources.</p>
+<p>It can also stop when you changed nothing, because 2.0 writes some MCP servers in another way. This is so
+for an MCP file, also <code>.openhands/mcp_config.toml</code>, when a server has <code>args</code>, <code>timeoutMs</code>,
+<code>{ fromEnv: ... }</code> or a list of tools, and for <code>.codex/agents/*.toml</code> of an agent with an MCP server.
+Check the named files and run <code>prs compile --force</code> once.</p>
+<p>With several configs or builds in one folder, compile every config and every build once after the update.</p>
+<p>To keep the old behavior, set <code>output.manifest: false</code>. With <code>output.markers: none</code> compile keeps the
+manifest anyway.</p>
+<p>With <code>output.markers: none</code>, skills which 1.x wrote into <code>.agents/skills</code> can stay there without a message
+when you remove the target. Skills written in a <code>.prs</code> file stay also when you compile once before. Delete
+them by hand if you do not need them, but keep the skills which you wrote there yourself.</p>
+<h2 id="removed-hooks-leave-settings-files">Removed Hooks Leave Settings Files</h2>
+<p>A hook which PromptScript wrote into a settings file such as <code>.claude/settings.json</code> stayed there
+after you removed it from <code>@hooks</code>. Now the compile removes it and says its name. Your own hooks stay.
+A second config file which writes the same settings file loses its hooks too, so use one config with
+<code>builds</code>, or give each config its own folder.</p>
+<p>When another build of the config, or its top-level <code>targets</code>, can write the same settings file, the hook
+can be from there. Then a build with <code>settings</code> and without <code>@hooks</code> keeps it, as before. Remove it by
+hand when no build has it any more.</p>
+<h2 id="variables-in-the-config-hold-one-value">Variables in the Config Hold One Value</h2>
+<p>The value of a <code>${VAR}</code> in <code>promptscript.yaml</code> is put in after the YAML is parsed. So one variable is one
+value and cannot add a list or a map. With <code>TARGETS='[claude, github]'</code> this worked in 1.x and is an
+error now:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="yaml"><code><div class="ec-line"><div class="code"><span style="--0:#7EE787;--1:#116329">targets</span><span style="--0:#E6EDF3;--1:#1F2328">: </span><span style="--0:#A5D6FF;--1:#0A3069">${TARGETS}</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="targets: ${TARGETS}"><div></div></button></div></figure></div>
+<p>Write the list in the file, with one variable for each item:</p>
+<!-- prettier-ignore -->
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="yaml"><code><div class="ec-line"><div class="code"><span style="--0:#7EE787;--1:#116329">targets</span><span style="--0:#E6EDF3;--1:#1F2328">: [</span><span style="--0:#A5D6FF;--1:#0A3069">claude</span><span style="--0:#E6EDF3;--1:#1F2328">, </span><span style="--0:#A5D6FF;--1:#0A3069">$</span><span style="--0:#E6EDF3;--1:#1F2328">{</span><span style="--0:#A5D6FF;--1:#0A3069">EXTRA_TARGET</span><span style="--0:#E6EDF3;--1:#1F2328">}]</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="targets: [claude, ${EXTRA_TARGET}]"><div></div></button></div></figure></div>
+<p>Without quotes the item is left out when the variable is not set. With quotes it is an empty name, which is
+an error. A default is still
+read as YAML, so <code>${TARGETS:-[claude, github]}</code> is a list while <code>TARGETS</code> is not set.</p>
+<p>This is so for every key which can hold only a list or only a map, for example
+<code>validation: ${VALIDATION}</code>, also in a build profile which you do not use. A key which was ignored before,
+such as <code>validation: "${VALIDATION}"</code> in quotes, stops the command now too. The error names the variable.</p>
+<p>See <a href="/reference/config/#environment-variables">Environment Variables</a>.</p>
+<h2 id="some-values-are-checked-more-strictly">Some Values Are Checked More Strictly</h2>
+<p>These worked in 1.x and are an error now:</p>
+<ul>
+<li>A <code>?</code>, a <code>!</code> or a default on a field of <code>@meta</code>, such as <code>version?: "1"</code>. Write only the value.</li>
+<li>A parameter in <code>params</code> of <code>@meta</code> which is not <code>string</code>, <code>number</code>, <code>boolean</code> or <code>enum(...)</code>.</li>
+<li>An agent with <code>tools: ""</code>, or with two names in one item, such as <code>["Read, Write"]</code>. Write one item for
+each tool.</li>
+<li>An unknown <code>sandboxMode</code> or <code>reasoningEffort</code> in <code>targets</code> of an agent.</li>
+<li>An agent which an <code>@extend</code> replaces with only a text. Write the fields of the agent.</li>
+<li>An agent, a command or a shortcut which has a free text next to its fields after an <code>@extend</code>. Write
+the text in <code>content</code>.</li>
+<li><code>requires</code> of <code>@guards</code> which go in a circle, in a block which also has a text.</li>
+<li>The keys <code>file</code>, <code>line</code>, <code>column</code> and <code>offset</code> below a field named <code>loc</code>. They are reserved, so rename
+the key or the field.</li>
+<li>A plugin <code>version</code> without quotes, such as <code>version: 1.0</code>. Before, it was left out of the plugin without
+a message. Write <code>version: "1.0.0"</code>.</li>
+<li>A plugin <code>version</code> which is not a real SemVer version, such as <code>1.0.0-01</code>.</li>
+<li><code>settings.permissions</code> of a target in <code>promptscript.yaml</code> whose <code>allow</code>, <code>ask</code>, <code>deny</code> or
+<code>additionalDirectories</code> is not a list of strings. <code>prs compile</code> and <code>prs diff</code> report it,
+<code>prs validate</code> does not.</li>
+<li>A value of the wrong type in a settings or hooks file of the project, such as <code>.claude/settings.json</code>,
+when the config adds something to it. This is an <code>env</code>, <code>enabledPlugins</code> or <code>permissions</code> which is not
+an object, a list of <code>permissions</code> which is not a list of strings, or a hook event which is not a list.
+Before, your value was replaced and lost without a message. Now the compile stops with
+<code>Cannot merge the settings into</code> and the name of the key, and writes no file. <code>--force</code> does not
+replace the value, so fix it in the file. The same holds for a <code>hooks</code> value which is not an object,
+which only <code>--force</code> replaced before.</li>
+</ul>
+<p>The lists <code>allow</code>, <code>ask</code>, <code>deny</code> and <code>additionalDirectories</code> of <code>permissions</code> in <code>.claude/settings.json</code>
+are joined with the ones of the config now. Before, the list of the config replaced yours. So a rule which
+you remove from the config stays in the file. Remove it there too.</p>
+<p>These are new findings which fail <code>prs validate --strict</code>:</p>
+<ul>
+<li><code>examples</code> of a skill which are a list, or an example which is only a text (<code>PS023</code>). Write an object
+with <code>input</code> and <code>output</code>.</li>
+<li>A mistake in <code>examples</code>, <code>inputs</code> or <code>outputs</code> of an inherited or imported skill. An <code>@extend</code> replaced
+them before. Now both are merged, so the ones of the base are checked and written to the output too.</li>
+<li>A prompt with <code>temperature</code>, <code>topP</code> or <code>topK</code> for a model which rejects it, such as <code>claude-sonnet-5-5</code>
+(<code>PS042</code>). Remove the parameter, or set <code>rejectsSampling: false</code> for the model in
+<a href="/reference/config/#model-profiles"><code>models.profiles</code></a>.</li>
+<li>An inline <code>@use</code> outside of <code>@skills</code>, for example in <code>@context</code> (<code>PS027</code>). It was ignored before too, so
+remove it.</li>
+</ul>
+<p><code>prs compile</code> warns with <code>PS4005</code> when a target does not write the <code>inputs</code> or <code>outputs</code> of a skill. The
+output is the same as before.</p>
+<p>The blocked patterns also match text in other forms of the same letters, such as full-width letters.</p>
+<h2 id="registries-and-the-server-check-addresses">Registries and the Server Check Addresses</h2>
+<ul>
+<li>A <code>ref</code> in <code>registry.git</code> which does not exist stops the compile with <code>Git ref not found</code>. Before, the
+default branch was used without a message. Write a branch or a tag which exists.</li>
+<li><code>prs pull</code> refuses an <code>inherit</code> path whose branch or tag looks like a host, such as
+<code>@company/team/base@release.next/docs</code>: what stands before the <code>@</code> could be a login. Write only
+<code>@company/team/base</code> and set <code>ref: release.next/docs</code> under <code>registry.git</code>, or run
+<code>prs pull --branch release.next/docs</code>. A name such as <code>feature/docs</code> or <code>v1.0.0</code> works as before.</li>
+<li>A Git registry with a token does not follow a redirect any more, except to the same URL with <code>.git</code>.
+Write the final URL.</li>
+<li>The same holds when the address of a registry has a login (<code>https://user:password@host/...</code>, or a name
+alone as in <code>https://TOKEN@host/...</code>, in <code>registry.git.url</code> or in an alias): Git sent that login to the
+other address. A renamed repository with a login in the address worked before and gives an error now:
+change the address to the new one. An address without a login follows redirects as before.</li>
+<li>To find the new address of a public repository, run
+<code>curl -sI "&#x3C;address>/info/refs?service=git-upload-pack"</code> and read the <code>location:</code> line. Do not put a login
+into this command. For a private repository, open its web page.</li>
+<li>A Git credential helper which you write yourself, for example in CI, must check the <code>host</code> which Git asks
+for and answer only for your registry. After a redirect Git can ask it for the login of the other host.
+A login which Git adds itself, from <code>url.&#x3C;base>.insteadOf</code> or <code>.netrc</code>, is not covered: <code>prs</code> does not
+see it, and Git can send it on after a redirect.</li>
+<li>When your project sets a registry URL with another host, port or protocol than your user config, the
+<code>registry.git.auth</code> and <code>registry.git.fallbackUrl</code> of the user config are not used. Set them
+next to the URL. This is also so for a URL from <code>PROMPTSCRIPT_REGISTRY_GIT_URL</code> or
+<code>PROMPTSCRIPT_REGISTRY_URL</code> and the <code>auth</code> of your config files. Then write the URL and its <code>auth</code> in
+one config file.</li>
+<li>An SSH address with a password, such as <code>user:password@host:path</code>, is refused. Git cannot use a
+password there. Write <code>user@host:path</code> and use an SSH key, or write an <code>https://</code> URL and set
+<code>auth.tokenEnvVar</code>.</li>
+<li>A local path in <code>registries</code>, such as <code>/srv/git/standards</code>, is refused. Write
+<code>file:///srv/git/standards</code>.</li>
+<li><code>prs lock</code> now reads the entries in <code>builds</code> too, and writes one version for each repository URL. Requests
+which fit together share it, for example <code>^1.0.0</code> and <code>1.2.0</code>. When two builds ask for versions which
+cannot share one, for example <code>1.0.0</code> and <code>2.0.0</code>, it stops and names both files. For imports in your own
+files the error is <code>No remote version of ... matches</code>, or <code>Conflicting versions requested</code> when one of
+them is a branch. Write versions which fit together. Two forms of the URL, such as HTTPS and SSH, keep a
+version each. Without a lockfile each build still gets its own version.</li>
+<li>When a registry URL in your config has a user name or a password, update <code>prs</code> on all machines
+together. An older version does not find the pin in the new lockfile. Do not run <code>prs lock</code> with it.</li>
+<li><code>prs serve</code> answers <code>403</code> to a DNS name which is not <code>localhost</code> or the value of <code>--host</code>. A proxy must
+send <code>localhost</code> as <code>Host</code>, or an IP address when <code>--host</code> is not a loopback address.</li>
+<li><code>prs serve</code> does not open a <code>promptscript.yaml</code> with a login in an address, also in a comment. A parameter
+such as <code>?max_tokens=4096</code> counts as a login too. Remove it from the address.</li>
+</ul>
+<p>See <a href="/reference/cli/#prs-serve"><code>prs serve</code></a> and <a href="/guides/registry/">Registry</a>.</p>
+<h2 id="model-aliases-give-newer-models">Model Aliases Give Newer Models</h2>
+<p><code>opus</code>, <code>sonnet</code> and <code>fable</code> now mean Claude Opus 5.6, Sonnet 5.6 and Fable 5.2. Cursor, GitHub
+and Factory files get the new name. Claude Code files keep the alias as it is. To stay on one model, write its id, for
+example <code>model: claude-opus-5-5</code>.</p>
+<p><code>prs validate</code> reports <code>PS041</code> for more models, because their vendors retired them or gave a shutdown
+date, for example <code>gpt-5.3-codex</code>, <code>gpt-4o</code> or <code>gemini-2.5-pro</code>. With <code>--strict</code> this fails. Use a newer
+model.</p>
+<p>See <a href="/reference/models/">Model Catalog</a>.</p>
+<h2 id="links-of-project-files-stay-in-the-repository">Links of Project Files Stay in the Repository</h2>
+<p>A file of your project can be a symlink: an import, a <code>SKILL.md</code>, a skill folder, or the <code>shared</code>,
+<code>commands</code> or <code>agents</code> folder. Its target now has to be inside the Git repository which holds the
+project, and outside the Git data. Without Git it has to be inside the project. <code>prs compile</code> and
+<code>prs validate</code> stop with <code>Link not allowed</code>, and name the link and the folder of its target.</p>
+<p>Links between folders of one repository keep working, as in a monorepo. A Git worktree and a
+submodule are repositories of their own, so a link from one of them into the repository around it is
+refused. A Git repository in your home folder does not count for a project below it.</p>
+<p>You have to change a project which links to:</p>
+<ul>
+<li>a file or folder of another repository,</li>
+<li>a folder outside any repository, such as a dotfiles folder or skills installed for your user,</li>
+<li>a package which your package manager keeps outside the repository,</li>
+<li>a registry folder which your project links to a place outside the repository, in its folders
+without <code>@</code>.</li>
+</ul>
+<p>Copy the files into the project, or put them in a registry folder (<code>registry.path</code>) and import them
+from there. A linked registry folder is read only below its <code>@namespace</code> folders. Move what you
+import from other folders into an <code>@namespace</code> folder, or set <code>registry.path</code> to the real folder.</p>
+<p>A path such as <code>@company/../shared/a</code> is refused too, because it leaves its namespace. Write the
+folder with its own <code>@namespace</code> instead.</p>
+<p><code>prs fmt</code>, <code>prs validate --fix</code> and <code>prs upgrade</code> no longer rewrite a file which is written inside
+the project and, through a link, is outside of it. They skip it with a warning. With <code>prs fmt</code> and
+<code>prs validate --fix</code> you can name the file by its real path to rewrite it. Run <code>prs upgrade</code> in the
+project which holds the files.</p>
+<p><code>prs import</code>, <code>prs lock</code>, <code>prs update</code>, <code>prs registry add</code> and <code>prs skills</code> no longer write through a
+link which leads out of the repository. This can be a linked <code>.promptscript</code>, <code>.promptscript/skills</code>,
+<code>promptscript.yaml</code> or <code>promptscript.lock</code>. They stop with <code>Link not allowed</code> and change nothing.
+Replace the link with a file or folder of the project. For <code>prs import</code> you can also name the folder
+with <code>--output</code>.</p>
+<p><code>prs registry publish</code> stops in the same way when <code>registry-manifest.yaml</code> is a link out of the
+repository of the registry.</p>
+<p><code>prs pull</code> does not write through any link below <code>.promptscript/.inherited</code>, also not through one
+which stays in the project. The folder <code>.promptscript</code> itself can be a link inside the project. The
+command stops with <code>Cannot write through a link</code>. With <code>registry.path</code> it also stops with
+<code>Path traversal detected</code> at a file which a link takes out of the registry folder. A registry folder
+in the project may link to files of the project, and one which is a Git repository of its own to
+files of that repository.</p>
+<p><code>prs init</code> skips a <code>registry-manifest.yaml</code> which is a link out of its folder, and goes on without
+the suggestions of the registry.</p>
+<h2 id="prs-init-writes-no-login"><code>prs init</code> Writes No Login</h2>
+<p><code>prs init</code> took the address of the registry from your user config, the system config or
+<code>PROMPTSCRIPT_REGISTRY_GIT_URL</code> as it was, also with a password or token in it. Now it writes the
+address without the login to <code>promptscript.yaml</code> and prints a warning. An address in an option or an
+answer is treated in the same way.</p>
+<p>Give the login with a Git credential helper, or set <code>registry.git.auth</code> next to the same address in
+your <a href="/guides/user-config/">user config</a>. When a project of yours already has a login in <code>promptscript.yaml</code>,
+remove it from the file and replace the password or token.</p>
+<h2 id="registry-files-import-only-known-repositories">Registry Files Import Only Known Repositories</h2>
+<p>A file of a registry or of another repository can import a repository by URL or as <code>git@...</code> only
+when the project knows it: it is in <code>registries</code>, it is the default Git registry, a project file
+imports it, or <code>promptscript.lock</code> has it. Else the command stops with
+<code>a repository which the project does not know</code> and prints the entry to add under <code>registries</code>. Add
+also the repositories further down a chain, each run names one.</p>
+<p>This is a change against 1.29 for the files of <code>registry.git</code> and of a <code>registry.path</code> folder
+outside your project, also one which a link in your project leads to: 1.29 followed their imports of
+other repositories. A project with a lockfile which has those repositories needs no change.</p>
+<p>See <a href="/guides/registry/#repositories-a-registry-file-can-import">Repositories a registry file can import</a>.</p>
+<h2 id="targetpattern-protects-skills"><code>targetPattern</code> Protects Skills</h2>
+<p>A <code>targetPattern</code> of a <code>property-protection</code> policy now covers each skill which a matching file
+defines or composes, and the whole path after <code>@name</code> is compared. <code>prs validate</code> and <code>prs check</code>
+report a change of a protected property of such a skill.</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="yaml"><code><div class="ec-line"><div class="code"><span style="--0:#7EE787;--1:#116329">policies</span><span style="--0:#E6EDF3;--1:#1F2328">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#E6EDF3;--1:#1F2328">  </span></span><span style="--0:#E6EDF3;--1:#1F2328">- </span><span style="--0:#7EE787;--1:#116329">name</span><span style="--0:#E6EDF3;--1:#1F2328">: </span><span style="--0:#A5D6FF;--1:#0A3069">core-immutability</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7EE787;--1:#116329">kind</span><span style="--0:#E6EDF3;--1:#1F2328">: </span><span style="--0:#A5D6FF;--1:#0A3069">property-protection</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7EE787;--1:#116329">severity</span><span style="--0:#E6EDF3;--1:#1F2328">: </span><span style="--0:#A5D6FF;--1:#0A3069">error</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7EE787;--1:#116329">properties</span><span style="--0:#E6EDF3;--1:#1F2328">: [</span><span style="--0:#A5D6FF;--1:#0A3069">'content'</span><span style="--0:#E6EDF3;--1:#1F2328">]</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7EE787;--1:#116329">targetPattern</span><span style="--0:#E6EDF3;--1:#1F2328">: </span><span style="--0:#A5D6FF;--1:#0A3069">'@core/*'</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="policies:  - name: core-immutability    kind: property-protection    severity: error    properties: [&#x27;content&#x27;]    targetPattern: &#x27;@core/*&#x27;"><div></div></button></div></figure></div>
+<p>With <code>@extend skills.review { content: "..." }</code> in <code>@team/overlay.prs</code>, on a skill which
+<code>@core/skills.prs</code> defines, <code>prs validate</code> reports <code>Skill 'review' has a protected property 'content' that was overridden by ...</code>.</p>
+<p>Move the change into a file which matches the pattern, remove it, or narrow the pattern, for example
+to <code>@core/security/*</code>. See
+<a href="/guides/policy-engine/#property-protection">Property Protection</a>.</p>
+<h2 id="policies-know-a-registry-file-by-its-registry-name">Policies Know a Registry File by Its Registry Name</h2>
+<p><code>layer-boundary</code>, <code>property-protection</code> and <code>registry-allowlist</code> read the registry of a file from
+where the resolver got it, not from the <code>@name</code> folders of its disk path. A file fetched from a Git
+repository, or vendored, now has a registry too. Run <code>prs validate</code> and check these cases:</p>
+<ul>
+<li>A policy of a config which you <code>extends</code> names an alias which only your project, user or system
+config defines. Define the alias in the config which declares the policy, or write the address,
+such as <code>github.com/company/standards</code>.</li>
+<li>A project folder named like a registry, such as <code>./@core</code>, is no longer that registry.</li>
+<li>An <code>@override</code>, or a <code>@skills</code> block over an inherited skill, now counts as a change of each
+property it changes. Remove the change, or take the property or the skill out of the policy.</li>
+<li>A change by a file which is neither in the project nor in a registry is reported. A file of the
+registry folder outside an <code>@name</code> folder, such as one you import as <code>@use ../registry/plain</code>, is
+of unknown origin too. Move it into an <code>@name</code> folder.</li>
+<li>A <code>targetPattern</code> which negates with <code>!</code>, or has braces around one name such as <code>{@org}/*</code>, is now
+an error. List what to protect, such as <code>{a,b}/*</code>.</li>
+<li>Two aliases of one repository, each with its own <code>root</code>, count both for each file of it. So
+<code>layer-boundary</code> can report a change inside one folder. Name only one of them in <code>layers</code>.</li>
+</ul>
+<p>See <a href="/guides/policy-engine/#how-policies-know-a-registry-file">How Policies Know a Registry File</a>.</p></div><script type="module" src="/_astro/MarkdownContent.astro_astro_type_script_index_0_lang.t51J7vZM.js"></script><footer class="sl-flex" data-astro-cid-6vgomhph><div class="meta sl-flex" data-astro-cid-6vgomhph><a href="https://github.com/mrwogu/promptscript/edit/main/docs/guides/upgrade-1-29-to-2-0.md" class="sl-flex print:hidden" data-astro-cid-ec26j77v><svg data-astro-cid-ec26j77v="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.2em;" data-astro-cid-to46wr5l><path d="M22 7.24a1 1 0 0 0-.29-.71l-4.24-4.24a1 1 0 0 0-1.1-.22 1 1 0 0 0-.32.22l-2.83 2.83L2.29 16.05a1 1 0 0 0-.29.71V21a1 1 0 0 0 1 1h4.24a1 1 0 0 0 .76-.29l10.87-10.93L21.71 8c.1-.1.17-.2.22-.33a1 1 0 0 0 0-.24v-.14l.07-.05ZM6.83 20H4v-2.83l9.93-9.93 2.83 2.83L6.83 20ZM18.17 8.66l-2.83-2.83 1.42-1.41 2.82 2.82-1.41 1.42Z"/></svg>Edit page</a><p>Last updated: <time datetime="2026-12-30T09:10:46.000Z">Dec 30, 2026</time></p></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-dccr47oi><a href="/guides/upgrade-1-15-to-1-16/" rel="prev" data-astro-cid-dccr47oi><svg data-astro-cid-dccr47oi="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-to46wr5l><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-dccr47oi>Previous<br data-astro-cid-dccr47oi><span class="link-title" data-astro-cid-dccr47oi>Upgrade 1.15 to 1.16</span></span></a></div></footer><div class="ps-footer" data-astro-cid-jo6i4kqk><p class="ps-footer__love" data-astro-cid-jo6i4kqk>Loved by a growing community of developers and AI enthusiasts around the world.</p><p data-astro-cid-jo6i4kqk>Created by <a href="https://github.com/mrwogu" rel="author" data-astro-cid-jo6i4kqk>Wojciech Guziak</a> - Released under the <a href="https://github.com/mrwogu/promptscript/blob/main/LICENSE" data-astro-cid-jo6i4kqk>MIT License</a></p><p class="ps-footer__links" data-astro-cid-jo6i4kqk><a href="https://github.com/mrwogu/promptscript" data-astro-cid-jo6i4kqk>GitHub</a><a href="https://www.linkedin.com/in/wojciechguziak/" rel="author" data-astro-cid-jo6i4kqk>LinkedIn</a><a href="https://www.npmjs.com/org/promptscript" data-astro-cid-jo6i4kqk>npm</a><a href="https://github.com/mrwogu/promptscript/releases" data-astro-cid-jo6i4kqk>Changelog</a><a href="/playground/" data-astro-cid-jo6i4kqk>Playground</a></p></div></div></div></main></div></div></div></div></body></html>

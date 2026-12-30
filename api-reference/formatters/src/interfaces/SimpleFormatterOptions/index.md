@@ -6,7 +6,7 @@
 
 # Interface: SimpleFormatterOptions
 
-Defined in: [formatters/src/create-simple-formatter.ts:28](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/create-simple-formatter.ts#L28)
+Defined in: [formatters/src/create-simple-formatter.ts:29](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/create-simple-formatter.ts#L29)
 
 Options for creating a simple markdown formatter via the factory.
 
@@ -19,7 +19,7 @@ tier-1/2/3 formatters that have no method overrides.
 
 > **description**: `string`
 
-Defined in: [formatters/src/create-simple-formatter.ts:34](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/create-simple-formatter.ts#L34)
+Defined in: [formatters/src/create-simple-formatter.ts:35](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/create-simple-formatter.ts#L35)
 
 Human-readable description (e.g. 'Windsurf rules (Markdown)')
 
@@ -29,7 +29,7 @@ Human-readable description (e.g. 'Windsurf rules (Markdown)')
 
 > **dotDir**: `string`
 
-Defined in: [formatters/src/create-simple-formatter.ts:38](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/create-simple-formatter.ts#L38)
+Defined in: [formatters/src/create-simple-formatter.ts:39](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/create-simple-formatter.ts#L39)
 
 Dot directory for skills/commands/agents (e.g. '.windsurf')
 
@@ -39,7 +39,7 @@ Dot directory for skills/commands/agents (e.g. '.windsurf')
 
 > `optional` **hasAgents?**: `boolean`
 
-Defined in: [formatters/src/create-simple-formatter.ts:40](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/create-simple-formatter.ts#L40)
+Defined in: [formatters/src/create-simple-formatter.ts:41](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/create-simple-formatter.ts#L41)
 
 Whether this formatter supports agents (default: false)
 
@@ -49,7 +49,7 @@ Whether this formatter supports agents (default: false)
 
 > `optional` **hasCommands?**: `boolean`
 
-Defined in: [formatters/src/create-simple-formatter.ts:42](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/create-simple-formatter.ts#L42)
+Defined in: [formatters/src/create-simple-formatter.ts:43](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/create-simple-formatter.ts#L43)
 
 Whether this formatter supports commands (default: false)
 
@@ -59,7 +59,7 @@ Whether this formatter supports commands (default: false)
 
 > `optional` **hasSkills?**: `boolean`
 
-Defined in: [formatters/src/create-simple-formatter.ts:44](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/create-simple-formatter.ts#L44)
+Defined in: [formatters/src/create-simple-formatter.ts:45](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/create-simple-formatter.ts#L45)
 
 Whether this formatter supports skills (default: true)
 
@@ -69,7 +69,7 @@ Whether this formatter supports skills (default: true)
 
 > **mainFileHeader**: `string`
 
-Defined in: [formatters/src/create-simple-formatter.ts:36](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/create-simple-formatter.ts#L36)
+Defined in: [formatters/src/create-simple-formatter.ts:37](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/create-simple-formatter.ts#L37)
 
 Header rendered at top of main file (e.g. '# Project Rules')
 
@@ -79,7 +79,7 @@ Header rendered at top of main file (e.g. '# Project Rules')
 
 > `optional` **mcpConfigFormat?**: `"json"` \| `"toml"`
 
-Defined in: [formatters/src/create-simple-formatter.ts:54](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/create-simple-formatter.ts#L54)
+Defined in: [formatters/src/create-simple-formatter.ts:55](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/create-simple-formatter.ts#L55)
 
 MCP config format (default: 'json')
 
@@ -89,7 +89,7 @@ MCP config format (default: 'json')
 
 > `optional` **mcpConfigPath?**: `string`
 
-Defined in: [formatters/src/create-simple-formatter.ts:52](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/create-simple-formatter.ts#L52)
+Defined in: [formatters/src/create-simple-formatter.ts:53](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/create-simple-formatter.ts#L53)
 
 MCP config file path. If set,
 
@@ -103,7 +103,7 @@ block is emitted to this path.
 
 > **name**: `string`
 
-Defined in: [formatters/src/create-simple-formatter.ts:30](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/create-simple-formatter.ts#L30)
+Defined in: [formatters/src/create-simple-formatter.ts:31](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/create-simple-formatter.ts#L31)
 
 Formatter identifier (e.g. 'windsurf', 'kode')
 
@@ -113,9 +113,19 @@ Formatter identifier (e.g. 'windsurf', 'kode')
 
 > **outputPath**: `string`
 
-Defined in: [formatters/src/create-simple-formatter.ts:32](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/create-simple-formatter.ts#L32)
+Defined in: [formatters/src/create-simple-formatter.ts:33](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/create-simple-formatter.ts#L33)
 
 Default output file path (e.g. '.windsurf/rules/project.md')
+
+***
+
+### sharedFileRank?
+
+> `optional` **sharedFileRank?**: [`SharedFileRank`](https://getpromptscript.dev/api-reference/core/src/type-aliases/SharedFileRank/index.md)
+
+Defined in: [formatters/src/create-simple-formatter.ts:59](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/create-simple-formatter.ts#L59)
+
+Which file wins on a path shared with another target, see `Formatter`
 
 ***
 
@@ -123,7 +133,7 @@ Default output file path (e.g. '.windsurf/rules/project.md')
 
 > `optional` **skillFileName?**: `string`
 
-Defined in: [formatters/src/create-simple-formatter.ts:48](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/create-simple-formatter.ts#L48)
+Defined in: [formatters/src/create-simple-formatter.ts:49](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/create-simple-formatter.ts#L49)
 
 Skill file name (default: 'SKILL.md')
 
@@ -133,7 +143,7 @@ Skill file name (default: 'SKILL.md')
 
 > `optional` **skillsDir?**: `string`
 
-Defined in: [formatters/src/create-simple-formatter.ts:50](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/create-simple-formatter.ts#L50)
+Defined in: [formatters/src/create-simple-formatter.ts:51](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/create-simple-formatter.ts#L51)
 
 Skill directory override (default: `<dotDir>/skills`)
 
@@ -143,7 +153,7 @@ Skill directory override (default: `<dotDir>/skills`)
 
 > `optional` **skillsInMultifile?**: `boolean`
 
-Defined in: [formatters/src/create-simple-formatter.ts:46](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/create-simple-formatter.ts#L46)
+Defined in: [formatters/src/create-simple-formatter.ts:47](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/create-simple-formatter.ts#L47)
 
 Whether multifile mode emits skill files (default: false, skills stay full-mode-only)
 
@@ -153,6 +163,6 @@ Whether multifile mode emits skill files (default: false, skills stay full-mode-
 
 > `optional` **unsupportedBlocks?**: readonly `string`[]
 
-Defined in: [formatters/src/create-simple-formatter.ts:56](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/create-simple-formatter.ts#L56)
+Defined in: [formatters/src/create-simple-formatter.ts:57](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/create-simple-formatter.ts#L57)
 
 PromptScript blocks that this target omits with compatibility warnings.

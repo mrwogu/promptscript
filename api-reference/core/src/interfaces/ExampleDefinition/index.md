@@ -6,7 +6,7 @@
 
 # Interface: ExampleDefinition
 
-Defined in: [core/src/types/ast.ts:835](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L835)
+Defined in: [core/src/types/ast.ts:844](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L844)
 
 Typed representation of an example in the
 
@@ -21,7 +21,7 @@ This is a helper extraction type (like SkillDefinition), NOT an AST node.
 
 > `optional` **description?**: `string`
 
-Defined in: [core/src/types/ast.ts:841](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L841)
+Defined in: [core/src/types/ast.ts:850](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L850)
 
 Optional description
 
@@ -31,7 +31,7 @@ Optional description
 
 > **input**: `string` \| [`TextContent`](https://getpromptscript.dev/api-reference/core/src/interfaces/TextContent/index.md)
 
-Defined in: [core/src/types/ast.ts:837](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L837)
+Defined in: [core/src/types/ast.ts:846](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L846)
 
 Input data for the example
 
@@ -41,6 +41,6 @@ Input data for the example
 
 > **output**: `string` \| [`TextContent`](https://getpromptscript.dev/api-reference/core/src/interfaces/TextContent/index.md)
 
-Defined in: [core/src/types/ast.ts:839](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L839)
+Defined in: [core/src/types/ast.ts:848](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L848)
 
 Expected output

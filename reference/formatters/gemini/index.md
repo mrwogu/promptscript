@@ -8,7 +8,7 @@
 | **Tier**          | Custom                                 |
 | **Main output**   | `GEMINI.md`                            |
 | **Dot directory** | `.gemini/`                             |
-| **Skills**        | Yes (`.gemini/skills/<name>/skill.md`) |
+| **Skills**        | Yes (`.gemini/skills/<name>/SKILL.md`) |
 | **Agents**        | No                                     |
 | **Commands**      | Yes (`.gemini/commands/<name>.toml`)   |
 | **Local files**   | No                                     |
@@ -24,7 +24,7 @@
 | ----------------- | -------------------------------- | ---------------------------------------------------------- |
 | Main instructions | `GEMINI.md`                      | Primary rule file                                          |
 | Lifecycle hooks   | `.gemini/settings.json`          | Project hooks in `multifile` and `full` modes              |
-| Skills            | `.gemini/skills/<name>/skill.md` | Reusable skill definitions in `multifile` and `full` modes |
+| Skills            | `.gemini/skills/<name>/SKILL.md` | Reusable skill definitions in `multifile` and `full` modes |
 | Commands          | `.gemini/commands/<name>.toml`   | Slash commands                                             |
 | MCP servers       | `.gemini/mcp_config.json`        | MCP server config in `multifile` and `full` modes          |
 
@@ -74,7 +74,8 @@
 
 - Main file is `GEMINI.md` at project root
 - Commands use TOML format (`.gemini/commands/<name>.toml`), not markdown
-- Skills use lowercase `skill.md` (not `SKILL.md`) at `.agents/skills/<name>/skill.md`
+- Skills are written to `.gemini/skills/<name>/SKILL.md`. In 1.x the file was `skill.md`, which
+  Gemini CLI does not find on a disk where the case of a name counts
 - Does not support agents
 - Three output modes: `simple`, `multifile`, `full`
 
@@ -83,13 +84,12 @@
 ```
 project-root/
 ├── GEMINI.md                          # Main instructions
-├── .gemini/
-│   └── commands/
-│       └── review.toml                # Command (TOML format)
-└── .agents/
+└── .gemini/
+    ├── commands/
+    │   └── review.toml                # Command (TOML format)
     └── skills/
         └── my-skill/
-            └── skill.md               # Skill definition
+            └── SKILL.md               # Skill definition
 ```
 
 ## Official Documentation

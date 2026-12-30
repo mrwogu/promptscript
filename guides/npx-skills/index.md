@@ -95,7 +95,7 @@ support:
 .factory/skills/frontend-design/SKILL.md
 .factory/skills/frontend-design/data/colors.csv
 .factory/skills/frontend-design/scripts/search.py
-.agents/skills/frontend-design/skill.md
+.gemini/skills/frontend-design/SKILL.md
 ...
 ```
 
@@ -170,7 +170,7 @@ When a skill from `npx skills` doesn't have the exact settings you need, overrid
 </a>
 <!-- playground-link-end -->
 
-The `content` always comes from `SKILL.md` and cannot be overridden in `.prs`. For other properties, the `.prs` file takes precedence - for example, `description` from `.prs` overrides `description` from SKILL.md frontmatter.
+The body comes from `SKILL.md`, also when the skill in `@skills` has a `content`. To replace it, use an [`@extend`](https://getpromptscript.dev/guides/skill-overlays/index.md#skills-found-on-disk). For the other fields the `.prs` file wins, for example `allowedTools` over `allowed-tools` in the frontmatter, and a warning names both places when the values differ. See [Fields in Both Files](https://getpromptscript.dev/features/skills/index.md#fields-in-both-files).
 
 ## Parameterized skills
 

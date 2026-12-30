@@ -6,7 +6,7 @@
 
 # Interface: ModelParams
 
-Defined in: [core/src/types/prompts.ts:36](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/prompts.ts#L36)
+Defined in: [core/src/types/prompts.ts:36](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/prompts.ts#L36)
 
 Invocation parameters of a model.
 
@@ -16,7 +16,7 @@ Invocation parameters of a model.
 
 > `optional` **maxTokens?**: `number`
 
-Defined in: [core/src/types/prompts.ts:52](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/prompts.ts#L52)
+Defined in: [core/src/types/prompts.ts:52](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/prompts.ts#L52)
 
 Maximum number of tokens to generate.
 
@@ -34,7 +34,7 @@ integer
 
 > `optional` **seed?**: `number`
 
-Defined in: [core/src/types/prompts.ts:61](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/prompts.ts#L61)
+Defined in: [core/src/types/prompts.ts:61](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/prompts.ts#L61)
 
 Sampling seed, at most 2^53-1.
 
@@ -56,7 +56,7 @@ integer
 
 > `optional` **stop?**: `string`[]
 
-Defined in: [core/src/types/prompts.ts:54](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/prompts.ts#L54)
+Defined in: [core/src/types/prompts.ts:54](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/prompts.ts#L54)
 
 Stop sequences, in authored order
 
@@ -66,7 +66,7 @@ Stop sequences, in authored order
 
 > `optional` **temperature?**: `number`
 
-Defined in: [core/src/types/prompts.ts:38](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/prompts.ts#L38)
+Defined in: [core/src/types/prompts.ts:38](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/prompts.ts#L38)
 
 Sampling temperature
 
@@ -76,7 +76,7 @@ Sampling temperature
 
 > `optional` **topK?**: `number`
 
-Defined in: [core/src/types/prompts.ts:46](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/prompts.ts#L46)
+Defined in: [core/src/types/prompts.ts:46](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/prompts.ts#L46)
 
 Top-k sampling cutoff.
 
@@ -94,6 +94,6 @@ integer
 
 > `optional` **topP?**: `number`
 
-Defined in: [core/src/types/prompts.ts:40](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/prompts.ts#L40)
+Defined in: [core/src/types/prompts.ts:40](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/prompts.ts#L40)
 
 Nucleus sampling threshold

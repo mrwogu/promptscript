@@ -8,7 +8,7 @@
 
 > **tokenize**(`source`): `ILexingResult`
 
-Defined in: [parser/src/lexer/lexer.ts:48](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/parser/src/lexer/lexer.ts#L48)
+Defined in: [parser/src/lexer/lexer.ts:48](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/parser/src/lexer/lexer.ts#L48)
 
 Tokenize PromptScript source code.
 

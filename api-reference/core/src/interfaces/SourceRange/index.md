@@ -6,7 +6,7 @@
 
 # Interface: SourceRange
 
-Defined in: [core/src/types/source.ts:18](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/source.ts#L18)
+Defined in: [core/src/types/source.ts:74](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/source.ts#L74)
 
 Range in source code (start to end).
 
@@ -16,7 +16,7 @@ Range in source code (start to end).
 
 > **end**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
 
-Defined in: [core/src/types/source.ts:20](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/source.ts#L20)
+Defined in: [core/src/types/source.ts:76](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/source.ts#L76)
 
 ***
 
@@ -24,4 +24,4 @@ Defined in: [core/src/types/source.ts:20](https://github.com/mrwogu/promptscript
 
 > **start**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
 
-Defined in: [core/src/types/source.ts:19](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/source.ts#L19)
+Defined in: [core/src/types/source.ts:75](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/source.ts#L75)

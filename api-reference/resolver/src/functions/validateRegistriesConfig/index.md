@@ -8,7 +8,7 @@
 
 > **validateRegistriesConfig**(`registries`): [`RegistriesValidationResult`](https://getpromptscript.dev/api-reference/resolver/src/interfaces/RegistriesValidationResult/index.md)
 
-Defined in: [resolver/src/alias-resolver.ts:91](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/alias-resolver.ts#L91)
+Defined in: [resolver/src/alias-resolver.ts:92](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/alias-resolver.ts#L92)
 
 Validate all alias entries in a registries configuration.
 
