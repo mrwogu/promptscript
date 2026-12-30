@@ -8,7 +8,7 @@
 
 > **createAnthropicProvider**(`config`, `deps?`): [`EvalProvider`](https://getpromptscript.dev/api-reference/eval/src/type-aliases/EvalProvider/index.md)
 
-Defined in: [eval/src/http-provider.ts:354](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/eval/src/http-provider.ts#L354)
+Defined in: [eval/src/http-provider.ts:354](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/eval/src/http-provider.ts#L354)
 
 Create a provider for the Anthropic Messages API. The body comes from the
 runtime mapper; this adds the URL, the fixed headers and the transport

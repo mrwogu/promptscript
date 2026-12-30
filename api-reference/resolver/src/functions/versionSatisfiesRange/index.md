@@ -8,7 +8,7 @@
 
 > **versionSatisfiesRange**(`version`, `range`): `boolean`
 
-Defined in: [resolver/src/git-registry.ts:1904](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/git-registry.ts#L1904)
+Defined in: [resolver/src/git-registry.ts:1904](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/git-registry.ts#L1904)
 
 ## Parameters
 

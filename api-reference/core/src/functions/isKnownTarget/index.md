@@ -8,7 +8,7 @@
 
 > **isKnownTarget**(`name`): `name is KnownTarget`
 
-Defined in: [core/src/types/config.ts:984](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/config.ts#L984)
+Defined in: [core/src/types/config.ts:984](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/config.ts#L984)
 
 Type guard to check if a target name is a known built-in target.
 Useful for narrowing `TargetName` to `KnownTarget` in switch statements

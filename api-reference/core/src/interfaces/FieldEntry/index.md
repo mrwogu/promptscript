@@ -6,7 +6,7 @@
 
 # Interface: FieldEntry
 
-Defined in: [core/src/types/ast.ts:605](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L605)
+Defined in: [core/src/types/ast.ts:605](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L605)
 
 Canonical key-value entry.
 
@@ -20,7 +20,7 @@ Canonical key-value entry.
 
 > `readonly` `optional` **defaultValue?**: [`ValueNode`](https://getpromptscript.dev/api-reference/core/src/type-aliases/ValueNode/index.md)
 
-Defined in: [core/src/types/ast.ts:610](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L610)
+Defined in: [core/src/types/ast.ts:610](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L610)
 
 ***
 
@@ -28,7 +28,7 @@ Defined in: [core/src/types/ast.ts:610](https://github.com/mrwogu/promptscript/b
 
 > `readonly` **loc**: `object`
 
-Defined in: [core/src/types/ast.ts:511](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L511)
+Defined in: [core/src/types/ast.ts:511](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L511)
 
 #### \[OTHER\_PLACES\]?
 
@@ -76,7 +76,7 @@ Byte offset from start of file
 
 > `readonly` **name**: `string`
 
-Defined in: [core/src/types/ast.ts:607](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L607)
+Defined in: [core/src/types/ast.ts:607](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L607)
 
 ***
 
@@ -84,7 +84,7 @@ Defined in: [core/src/types/ast.ts:607](https://github.com/mrwogu/promptscript/b
 
 > `readonly` `optional` **optional?**: `boolean`
 
-Defined in: [core/src/types/ast.ts:609](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L609)
+Defined in: [core/src/types/ast.ts:609](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L609)
 
 ***
 
@@ -92,7 +92,7 @@ Defined in: [core/src/types/ast.ts:609](https://github.com/mrwogu/promptscript/b
 
 > `readonly` **type**: `"FieldEntry"`
 
-Defined in: [core/src/types/ast.ts:606](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L606)
+Defined in: [core/src/types/ast.ts:606](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L606)
 
 #### Overrides
 
@@ -104,4 +104,4 @@ Defined in: [core/src/types/ast.ts:606](https://github.com/mrwogu/promptscript/b
 
 > `readonly` **value**: [`ValueNode`](https://getpromptscript.dev/api-reference/core/src/type-aliases/ValueNode/index.md)
 
-Defined in: [core/src/types/ast.ts:608](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L608)
+Defined in: [core/src/types/ast.ts:608](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L608)

@@ -8,7 +8,7 @@
 
 > **createConventionRenderer**(`convention?`): [`ConventionRenderer`](https://getpromptscript.dev/api-reference/formatters/src/classes/ConventionRenderer/index.md)
 
-Defined in: [formatters/src/convention-renderer.ts:274](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/convention-renderer.ts#L274)
+Defined in: [formatters/src/convention-renderer.ts:274](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/convention-renderer.ts#L274)
 
 Create a convention renderer from a convention name or definition.
 

@@ -6,7 +6,7 @@
 
 # Interface: PathReference
 
-Defined in: [core/src/types/ast.ts:270](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L270)
+Defined in: [core/src/types/ast.ts:270](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L270)
 
 Reference to another PromptScript file.
 
@@ -25,7 +25,7 @@ Formats:
 
 > **isRelative**: `boolean`
 
-Defined in: [core/src/types/ast.ts:281](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L281)
+Defined in: [core/src/types/ast.ts:281](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L281)
 
 Whether this is a relative path
 
@@ -35,7 +35,7 @@ Whether this is a relative path
 
 > **loc**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
 
-Defined in: [core/src/types/ast.ts:16](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L16)
+Defined in: [core/src/types/ast.ts:16](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L16)
 
 Source location
 
@@ -49,7 +49,7 @@ Source location
 
 > `optional` **namespace?**: `string`
 
-Defined in: [core/src/types/ast.ts:275](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L275)
+Defined in: [core/src/types/ast.ts:275](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L275)
 
 Namespace (e.g., "core" from "@core/...")
 
@@ -59,7 +59,7 @@ Namespace (e.g., "core" from "@core/...")
 
 > **raw**: `string`
 
-Defined in: [core/src/types/ast.ts:273](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L273)
+Defined in: [core/src/types/ast.ts:273](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L273)
 
 Original string representation
 
@@ -69,7 +69,7 @@ Original string representation
 
 > **segments**: `string`[]
 
-Defined in: [core/src/types/ast.ts:277](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L277)
+Defined in: [core/src/types/ast.ts:277](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L277)
 
 Path segments
 
@@ -79,7 +79,7 @@ Path segments
 
 > `readonly` **type**: `"PathReference"`
 
-Defined in: [core/src/types/ast.ts:271](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L271)
+Defined in: [core/src/types/ast.ts:271](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L271)
 
 Node type discriminator
 
@@ -93,6 +93,6 @@ Node type discriminator
 
 > `optional` **version?**: `string`
 
-Defined in: [core/src/types/ast.ts:279](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L279)
+Defined in: [core/src/types/ast.ts:279](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L279)
 
 Version constraint

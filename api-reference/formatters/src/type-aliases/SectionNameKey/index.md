@@ -8,6 +8,6 @@
 
 > **SectionNameKey** = `"project"` \| `"techStack"` \| `"architecture"` \| `"context"` \| `"codeStandards"` \| `"gitCommits"` \| `"configFiles"` \| `"commands"` \| `"postWork"` \| `"documentation"` \| `"diagrams"` \| `"knowledge"` \| `"restrictions"` \| `"examples"`
 
-Defined in: [formatters/src/markdown-instruction-formatter.ts:79](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/markdown-instruction-formatter.ts#L79)
+Defined in: [formatters/src/markdown-instruction-formatter.ts:80](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/markdown-instruction-formatter.ts#L80)
 
 Section name keys that can be customized via config.

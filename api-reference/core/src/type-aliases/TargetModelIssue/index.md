@@ -8,7 +8,7 @@
 
 > **TargetModelIssue** = `"unknown-model"` \| `"unsupported-provider"` \| `"invalid-name"`
 
-Defined in: [core/src/model-catalog.ts:587](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/model-catalog.ts#L587)
+Defined in: [core/src/model-catalog.ts:587](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/model-catalog.ts#L587)
 
 Why a model reference was omitted or written unchanged.
 - `unknown-model`: the catalog has no model with this name, so it is written as-is

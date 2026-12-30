@@ -8,7 +8,7 @@
 
 > **updateCheckCommand**(): `Promise`\<`void`\>
 
-Defined in: [cli/src/commands/update-check.ts:9](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/commands/update-check.ts#L9)
+Defined in: [cli/src/commands/update-check.ts:9](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/commands/update-check.ts#L9)
 
 Check for CLI updates command.
 Always checks online (ignores cache) and displays current version + status.

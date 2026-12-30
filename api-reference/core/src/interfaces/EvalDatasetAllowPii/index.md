@@ -6,7 +6,7 @@
 
 # Interface: EvalDatasetAllowPii
 
-Defined in: [core/src/types/eval.ts:50](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/eval.ts#L50)
+Defined in: [core/src/types/eval.ts:50](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/eval.ts#L50)
 
 Decision that the dataset may hold personal data, with the reason.
 
@@ -16,7 +16,7 @@ Decision that the dataset may hold personal data, with the reason.
 
 > **reason**: `string`
 
-Defined in: [core/src/types/eval.ts:56](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/eval.ts#L56)
+Defined in: [core/src/types/eval.ts:56](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/eval.ts#L56)
 
 Why personal data is expected; copied into the report.
 

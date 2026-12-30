@@ -8,6 +8,6 @@
 
 > `const` **DEFAULT\_GIT\_TIMEOUT\_MS**: `60000` = `60_000`
 
-Defined in: [resolver/src/git-registry.ts:71](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/git-registry.ts#L71)
+Defined in: [resolver/src/git-registry.ts:71](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/git-registry.ts#L71)
 
 Default maximum wall-clock time for a Git operation.

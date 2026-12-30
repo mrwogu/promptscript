@@ -8,7 +8,7 @@
 
 > `const` **EVAL\_CODES**: `object`
 
-Defined in: [eval/src/errors.ts:8](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/eval/src/errors.ts#L8)
+Defined in: [eval/src/errors.ts:8](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/eval/src/errors.ts#L8)
 
 Codes of eval errors and findings: `PS61xx` datasets, `PS62xx` suites,
 `PS63xx` providers and the run, `PS64xx` cache, `PS65xx` cost, `PS66xx` judge,

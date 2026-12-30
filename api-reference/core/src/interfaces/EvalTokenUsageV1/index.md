@@ -6,7 +6,7 @@
 
 # Interface: EvalTokenUsageV1
 
-Defined in: [core/src/types/eval.ts:341](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/eval.ts#L341)
+Defined in: [core/src/types/eval.ts:341](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/eval.ts#L341)
 
 Token counts of one or more model calls.
 
@@ -20,7 +20,7 @@ Token counts of one or more model calls.
 
 > **inputTokens**: `number`
 
-Defined in: [core/src/types/eval.ts:347](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/eval.ts#L347)
+Defined in: [core/src/types/eval.ts:347](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/eval.ts#L347)
 
 Input tokens.
 
@@ -38,7 +38,7 @@ integer
 
 > **outputTokens**: `number`
 
-Defined in: [core/src/types/eval.ts:353](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/eval.ts#L353)
+Defined in: [core/src/types/eval.ts:353](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/eval.ts#L353)
 
 Output tokens.
 

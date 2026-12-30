@@ -6,7 +6,7 @@
 
 # Interface: PresentationEntry
 
-Defined in: [core/src/types/ast.ts:632](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L632)
+Defined in: [core/src/types/ast.ts:632](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L632)
 
 Canonical presentation metadata for a generated section title.
 
@@ -20,7 +20,7 @@ Canonical presentation metadata for a generated section title.
 
 > `readonly` **loc**: `object`
 
-Defined in: [core/src/types/ast.ts:511](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L511)
+Defined in: [core/src/types/ast.ts:511](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L511)
 
 #### \[OTHER\_PLACES\]?
 
@@ -68,7 +68,7 @@ Byte offset from start of file
 
 > `readonly` `optional` **sectionId?**: `string`
 
-Defined in: [core/src/types/ast.ts:635](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L635)
+Defined in: [core/src/types/ast.ts:635](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L635)
 
 Canonical section ID. Omitted for the block's primary section.
 
@@ -78,7 +78,7 @@ Canonical section ID. Omitted for the block's primary section.
 
 > `readonly` `optional` **sectionLoc?**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
 
-Defined in: [core/src/types/ast.ts:638](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L638)
+Defined in: [core/src/types/ast.ts:638](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L638)
 
 ***
 
@@ -86,7 +86,7 @@ Defined in: [core/src/types/ast.ts:638](https://github.com/mrwogu/promptscript/b
 
 > `readonly` **source**: `"explicit"` \| `"legacy"`
 
-Defined in: [core/src/types/ast.ts:637](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L637)
+Defined in: [core/src/types/ast.ts:637](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L637)
 
 ***
 
@@ -94,7 +94,7 @@ Defined in: [core/src/types/ast.ts:637](https://github.com/mrwogu/promptscript/b
 
 > `readonly` **title**: `string`
 
-Defined in: [core/src/types/ast.ts:636](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L636)
+Defined in: [core/src/types/ast.ts:636](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L636)
 
 ***
 
@@ -102,7 +102,7 @@ Defined in: [core/src/types/ast.ts:636](https://github.com/mrwogu/promptscript/b
 
 > `readonly` **titleLoc**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
 
-Defined in: [core/src/types/ast.ts:639](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L639)
+Defined in: [core/src/types/ast.ts:639](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L639)
 
 ***
 
@@ -110,7 +110,7 @@ Defined in: [core/src/types/ast.ts:639](https://github.com/mrwogu/promptscript/b
 
 > `readonly` **type**: `"PresentationEntry"`
 
-Defined in: [core/src/types/ast.ts:633](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L633)
+Defined in: [core/src/types/ast.ts:633](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L633)
 
 #### Overrides
 

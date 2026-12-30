@@ -6,7 +6,7 @@
 
 # Class: Compiler
 
-Defined in: [compiler/src/compiler.ts:357](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/compiler/src/compiler.ts#L357)
+Defined in: [compiler/src/compiler.ts:357](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/compiler/src/compiler.ts#L357)
 
 Compiler that orchestrates the PromptScript compilation pipeline.
 
@@ -38,7 +38,7 @@ if (result.success) {
 
 > **new Compiler**(`options`): `Compiler`
 
-Defined in: [compiler/src/compiler.ts:368](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/compiler/src/compiler.ts#L368)
+Defined in: [compiler/src/compiler.ts:368](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/compiler/src/compiler.ts#L368)
 
 #### Parameters
 
@@ -56,7 +56,7 @@ Defined in: [compiler/src/compiler.ts:368](https://github.com/mrwogu/promptscrip
 
 > **compile**(`entryPath`): `Promise`\<[`CompileResult`](https://getpromptscript.dev/api-reference/compiler/src/interfaces/CompileResult/index.md)\>
 
-Defined in: [compiler/src/compiler.ts:522](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/compiler/src/compiler.ts#L522)
+Defined in: [compiler/src/compiler.ts:522](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/compiler/src/compiler.ts#L522)
 
 Compile a PromptScript file through the full pipeline.
 
@@ -80,7 +80,7 @@ Compilation result with outputs, errors, and stats
 
 > **compileAll**(`entryPath`): `Promise`\<[`CompileResult`](https://getpromptscript.dev/api-reference/compiler/src/interfaces/CompileResult/index.md)\>
 
-Defined in: [compiler/src/compiler.ts:1124](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/compiler/src/compiler.ts#L1124)
+Defined in: [compiler/src/compiler.ts:1126](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/compiler/src/compiler.ts#L1126)
 
 Compile to all registered formatters.
 Useful when you want to ensure all formatters are used regardless of config.
@@ -105,7 +105,7 @@ Compilation result with all formatter outputs
 
 > **compileFile**(`filePath`): `Promise`\<[`CompileResult`](https://getpromptscript.dev/api-reference/compiler/src/interfaces/CompileResult/index.md)\>
 
-Defined in: [compiler/src/compiler.ts:1113](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/compiler/src/compiler.ts#L1113)
+Defined in: [compiler/src/compiler.ts:1115](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/compiler/src/compiler.ts#L1115)
 
 Compile a PromptScript file from a file path.
 This is an alias for compile() for consistency with the documented API.
@@ -130,7 +130,7 @@ Compilation result
 
 > **getFormatters**(): readonly [`Formatter`](https://getpromptscript.dev/api-reference/compiler/src/interfaces/Formatter/index.md)[]
 
-Defined in: [compiler/src/compiler.ts:1102](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/compiler/src/compiler.ts#L1102)
+Defined in: [compiler/src/compiler.ts:1104](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/compiler/src/compiler.ts#L1104)
 
 Get the configured formatters.
 
@@ -144,7 +144,7 @@ readonly [`Formatter`](https://getpromptscript.dev/api-reference/compiler/src/in
 
 > **watch**(`entryPath`, `options?`): `Promise`\<[`Watcher`](https://getpromptscript.dev/api-reference/compiler/src/interfaces/Watcher/index.md)\>
 
-Defined in: [compiler/src/compiler.ts:1158](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/compiler/src/compiler.ts#L1158)
+Defined in: [compiler/src/compiler.ts:1160](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/compiler/src/compiler.ts#L1160)
 
 Watch for file changes and recompile automatically.
 

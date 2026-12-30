@@ -8,7 +8,7 @@
 
 > `const` **TARGET\_DEFINITIONS**: `object`
 
-Defined in: [core/src/target-catalog.ts:791](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/target-catalog.ts#L791)
+Defined in: [core/src/target-catalog.ts:791](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/target-catalog.ts#L791)
 
 Complete target definitions with version, section, feature, hook, and
 resource capabilities attached to the compatibility catalog.

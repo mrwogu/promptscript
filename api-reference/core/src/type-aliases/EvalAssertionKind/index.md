@@ -8,7 +8,7 @@
 
 > **EvalAssertionKind** = `"equals"` \| `"contains"` \| `"regex"` \| `"json-schema"` \| `"llm-judge"`
 
-Defined in: [core/src/types/eval.ts:99](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/eval.ts#L99)
+Defined in: [core/src/types/eval.ts:99](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/eval.ts#L99)
 
 Kind of an eval assertion.
 

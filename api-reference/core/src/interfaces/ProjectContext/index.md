@@ -6,7 +6,7 @@
 
 # Interface: ProjectContext
 
-Defined in: [core/src/types/manifest.ts:209](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/manifest.ts#L209)
+Defined in: [core/src/types/manifest.ts:209](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/manifest.ts#L209)
 
 Project context used for suggestion matching.
 
@@ -16,7 +16,7 @@ Project context used for suggestion matching.
 
 > **dependencies**: `string`[]
 
-Defined in: [core/src/types/manifest.ts:213](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/manifest.ts#L213)
+Defined in: [core/src/types/manifest.ts:213](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/manifest.ts#L213)
 
 Dependencies from package.json, etc.
 
@@ -26,7 +26,7 @@ Dependencies from package.json, etc.
 
 > **files**: `string`[]
 
-Defined in: [core/src/types/manifest.ts:211](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/manifest.ts#L211)
+Defined in: [core/src/types/manifest.ts:211](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/manifest.ts#L211)
 
 Files that exist in the project root
 
@@ -36,7 +36,7 @@ Files that exist in the project root
 
 > **frameworks**: `string`[]
 
-Defined in: [core/src/types/manifest.ts:217](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/manifest.ts#L217)
+Defined in: [core/src/types/manifest.ts:217](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/manifest.ts#L217)
 
 Detected frameworks
 
@@ -46,6 +46,6 @@ Detected frameworks
 
 > **languages**: `string`[]
 
-Defined in: [core/src/types/manifest.ts:215](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/manifest.ts#L215)
+Defined in: [core/src/types/manifest.ts:215](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/manifest.ts#L215)
 
 Detected programming languages

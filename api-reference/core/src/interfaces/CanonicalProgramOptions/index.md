@@ -6,7 +6,7 @@
 
 # Interface: CanonicalProgramOptions
 
-Defined in: [core/src/canonical-ast.ts:68](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/canonical-ast.ts#L68)
+Defined in: [core/src/canonical-ast.ts:68](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/canonical-ast.ts#L68)
 
 ## Properties
 
@@ -14,7 +14,7 @@ Defined in: [core/src/canonical-ast.ts:68](https://github.com/mrwogu/promptscrip
 
 > `readonly` `optional` **agentProvenance?**: readonly `object`[]
 
-Defined in: [core/src/canonical-ast.ts:71](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/canonical-ast.ts#L71)
+Defined in: [core/src/canonical-ast.ts:71](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/canonical-ast.ts#L71)
 
 ***
 
@@ -22,7 +22,7 @@ Defined in: [core/src/canonical-ast.ts:71](https://github.com/mrwogu/promptscrip
 
 > `readonly` **loc**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
 
-Defined in: [core/src/canonical-ast.ts:73](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/canonical-ast.ts#L73)
+Defined in: [core/src/canonical-ast.ts:73](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/canonical-ast.ts#L73)
 
 ***
 
@@ -30,7 +30,7 @@ Defined in: [core/src/canonical-ast.ts:73](https://github.com/mrwogu/promptscrip
 
 > `readonly` `optional` **meta?**: `object`
 
-Defined in: [core/src/canonical-ast.ts:69](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/canonical-ast.ts#L69)
+Defined in: [core/src/canonical-ast.ts:69](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/canonical-ast.ts#L69)
 
 #### defaultNodes?
 
@@ -134,7 +134,7 @@ Node type discriminator
 
 > `readonly` **operations**: readonly [`ProgramOperation`](https://getpromptscript.dev/api-reference/core/src/type-aliases/ProgramOperation/index.md)[]
 
-Defined in: [core/src/canonical-ast.ts:70](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/canonical-ast.ts#L70)
+Defined in: [core/src/canonical-ast.ts:70](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/canonical-ast.ts#L70)
 
 ***
 
@@ -142,4 +142,4 @@ Defined in: [core/src/canonical-ast.ts:70](https://github.com/mrwogu/promptscrip
 
 > `readonly` `optional` **syntaxFeatures?**: readonly `object`[]
 
-Defined in: [core/src/canonical-ast.ts:72](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/canonical-ast.ts#L72)
+Defined in: [core/src/canonical-ast.ts:72](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/canonical-ast.ts#L72)

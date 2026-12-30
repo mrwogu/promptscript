@@ -6,7 +6,7 @@
 
 # Interface: ValidateWarningV1
 
-Defined in: [core/src/types/validate-report.ts:49](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/validate-report.ts#L49)
+Defined in: [core/src/types/validate-report.ts:49](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/validate-report.ts#L49)
 
 One warning of `prs validate`. With `--strict` a warning fails the run.
 
@@ -16,7 +16,7 @@ One warning of `prs validate`. With `--strict` a warning fails the run.
 
 > `optional` **location?**: [`ValidateLocationV1`](https://getpromptscript.dev/api-reference/core/src/interfaces/ValidateLocationV1/index.md)
 
-Defined in: [core/src/types/validate-report.ts:60](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/validate-report.ts#L60)
+Defined in: [core/src/types/validate-report.ts:60](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/validate-report.ts#L60)
 
 Where the warning is
 
@@ -26,7 +26,7 @@ Where the warning is
 
 > **message**: `string`
 
-Defined in: [core/src/types/validate-report.ts:56](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/validate-report.ts#L56)
+Defined in: [core/src/types/validate-report.ts:56](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/validate-report.ts#L56)
 
 Warning message
 
@@ -36,7 +36,7 @@ Warning message
 
 > **ruleId**: `string`
 
-Defined in: [core/src/types/validate-report.ts:54](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/validate-report.ts#L54)
+Defined in: [core/src/types/validate-report.ts:54](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/validate-report.ts#L54)
 
 Validator rule id
 
@@ -52,6 +52,6 @@ Validator rule id
 
 > `optional` **suggestion?**: `string`
 
-Defined in: [core/src/types/validate-report.ts:58](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/validate-report.ts#L58)
+Defined in: [core/src/types/validate-report.ts:58](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/validate-report.ts#L58)
 
 Suggested fix

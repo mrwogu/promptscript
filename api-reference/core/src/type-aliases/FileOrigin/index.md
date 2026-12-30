@@ -8,7 +8,7 @@
 
 > **FileOrigin** = \{ `kind`: `"local"`; `path`: `string`; \} \| \{ `kind`: `"registry"`; `path`: `string`; `repository?`: [`RepositoryPlace`](https://getpromptscript.dev/api-reference/core/src/interfaces/RepositoryPlace/index.md); \} \| \{ `kind`: `"repository"`; `repository`: [`RepositoryPlace`](https://getpromptscript.dev/api-reference/core/src/interfaces/RepositoryPlace/index.md); \}
 
-Defined in: [core/src/file-origin.ts:7](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/file-origin.ts#L7)
+Defined in: [core/src/file-origin.ts:7](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/file-origin.ts#L7)
 
 Where a resolved file comes from. Policies know a file by this record only, never by the
 folders of the disk path.

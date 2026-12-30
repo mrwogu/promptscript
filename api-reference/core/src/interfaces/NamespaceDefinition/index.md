@@ -6,7 +6,7 @@
 
 # Interface: NamespaceDefinition
 
-Defined in: [core/src/types/manifest.ts:17](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/manifest.ts#L17)
+Defined in: [core/src/types/manifest.ts:17](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/manifest.ts#L17)
 
 Namespace definition in the registry.
 
@@ -16,7 +16,7 @@ Namespace definition in the registry.
 
 > **description**: `string`
 
-Defined in: [core/src/types/manifest.ts:19](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/manifest.ts#L19)
+Defined in: [core/src/types/manifest.ts:19](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/manifest.ts#L19)
 
 Human-readable description
 
@@ -26,7 +26,7 @@ Human-readable description
 
 > **priority**: `number`
 
-Defined in: [core/src/types/manifest.ts:21](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/manifest.ts#L21)
+Defined in: [core/src/types/manifest.ts:21](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/manifest.ts#L21)
 
 Priority for ordering (higher = shown first)
 
@@ -36,6 +36,6 @@ Priority for ordering (higher = shown first)
 
 > `optional` **subcategories?**: `Record`\<`string`, `string`\>
 
-Defined in: [core/src/types/manifest.ts:23](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/manifest.ts#L23)
+Defined in: [core/src/types/manifest.ts:23](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/manifest.ts#L23)
 
 Optional subcategories

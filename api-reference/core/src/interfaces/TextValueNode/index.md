@@ -6,7 +6,7 @@
 
 # Interface: TextValueNode
 
-Defined in: [core/src/types/ast.ts:525](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L525)
+Defined in: [core/src/types/ast.ts:525](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L525)
 
 Canonical triple-quoted text value.
 
@@ -20,7 +20,7 @@ Canonical triple-quoted text value.
 
 > `readonly` **loc**: `object`
 
-Defined in: [core/src/types/ast.ts:511](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L511)
+Defined in: [core/src/types/ast.ts:511](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L511)
 
 #### \[OTHER\_PLACES\]?
 
@@ -68,7 +68,7 @@ Byte offset from start of file
 
 > `readonly` **type**: `"TextValueNode"`
 
-Defined in: [core/src/types/ast.ts:526](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L526)
+Defined in: [core/src/types/ast.ts:526](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L526)
 
 #### Overrides
 
@@ -80,4 +80,4 @@ Defined in: [core/src/types/ast.ts:526](https://github.com/mrwogu/promptscript/b
 
 > `readonly` **value**: `string`
 
-Defined in: [core/src/types/ast.ts:527](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L527)
+Defined in: [core/src/types/ast.ts:527](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L527)

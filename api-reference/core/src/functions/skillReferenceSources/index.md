@@ -8,7 +8,7 @@
 
 > **skillReferenceSources**(`skill`, `blockFile`, `reference?`): `string`[]
 
-Defined in: [core/src/skill-references.ts:18](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/skill-references.ts#L18)
+Defined in: [core/src/skill-references.ts:18](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/skill-references.ts#L18)
 
 Files a skill's `references` paths can be relative to, best first: the file
 that defines the skill, then the file of the `@skills` block. The block alone

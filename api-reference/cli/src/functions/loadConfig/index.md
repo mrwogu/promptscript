@@ -8,7 +8,7 @@
 
 > **loadConfig**(`customPath?`, `files?`, `trace?`): `Promise`\<[`PromptScriptConfig`](https://getpromptscript.dev/api-reference/core/src/interfaces/PromptScriptConfig/index.md)\>
 
-Defined in: [cli/src/config/loader.ts:93](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/config/loader.ts#L93)
+Defined in: [cli/src/config/loader.ts:93](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/config/loader.ts#L93)
 
 Load the PromptScript configuration.
 Follows `extends` chains, see loadConfigFile.

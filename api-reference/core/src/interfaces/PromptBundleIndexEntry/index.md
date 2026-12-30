@@ -6,7 +6,7 @@
 
 # Interface: PromptBundleIndexEntry
 
-Defined in: [core/src/types/prompt-bundle.ts:149](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/prompt-bundle.ts#L149)
+Defined in: [core/src/types/prompt-bundle.ts:149](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/prompt-bundle.ts#L149)
 
 One prompt listed in a bundle index.
 
@@ -16,7 +16,7 @@ One prompt listed in a bundle index.
 
 > **contentHash**: `string`
 
-Defined in: [core/src/types/prompt-bundle.ts:166](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/prompt-bundle.ts#L166)
+Defined in: [core/src/types/prompt-bundle.ts:166](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/prompt-bundle.ts#L166)
 
 Content hash of the bundle.
 
@@ -30,7 +30,7 @@ Content hash of the bundle.
 
 > **description**: `string`
 
-Defined in: [core/src/types/prompt-bundle.ts:161](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/prompt-bundle.ts#L161)
+Defined in: [core/src/types/prompt-bundle.ts:161](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/prompt-bundle.ts#L161)
 
 What the prompt does
 
@@ -40,7 +40,7 @@ What the prompt does
 
 > **file**: `string`
 
-Defined in: [core/src/types/prompt-bundle.ts:159](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/prompt-bundle.ts#L159)
+Defined in: [core/src/types/prompt-bundle.ts:159](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/prompt-bundle.ts#L159)
 
 Bundle file, relative to the index.
 
@@ -56,7 +56,7 @@ Bundle file, relative to the index.
 
 > **id**: `string`
 
-Defined in: [core/src/types/prompt-bundle.ts:154](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/prompt-bundle.ts#L154)
+Defined in: [core/src/types/prompt-bundle.ts:154](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/prompt-bundle.ts#L154)
 
 Prompt id.
 

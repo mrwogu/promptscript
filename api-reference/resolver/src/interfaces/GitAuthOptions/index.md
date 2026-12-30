@@ -6,7 +6,7 @@
 
 # Interface: GitAuthOptions
 
-Defined in: [resolver/src/git-registry.ts:160](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/git-registry.ts#L160)
+Defined in: [resolver/src/git-registry.ts:160](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/git-registry.ts#L160)
 
 Authentication options for Git registry.
 
@@ -16,7 +16,7 @@ Authentication options for Git registry.
 
 > `optional` **sshKeyPath?**: `string`
 
-Defined in: [resolver/src/git-registry.ts:168](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/git-registry.ts#L168)
+Defined in: [resolver/src/git-registry.ts:168](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/git-registry.ts#L168)
 
 Path to SSH key (for SSH auth, defaults to ~/.ssh/id_rsa)
 
@@ -26,7 +26,7 @@ Path to SSH key (for SSH auth, defaults to ~/.ssh/id_rsa)
 
 > `optional` **token?**: `string`
 
-Defined in: [resolver/src/git-registry.ts:164](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/git-registry.ts#L164)
+Defined in: [resolver/src/git-registry.ts:164](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/git-registry.ts#L164)
 
 Personal access token (for token auth)
 
@@ -36,7 +36,7 @@ Personal access token (for token auth)
 
 > `optional` **tokenEnvVar?**: `string`
 
-Defined in: [resolver/src/git-registry.ts:166](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/git-registry.ts#L166)
+Defined in: [resolver/src/git-registry.ts:166](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/git-registry.ts#L166)
 
 Environment variable containing the token
 
@@ -46,6 +46,6 @@ Environment variable containing the token
 
 > **type**: `"token"` \| `"ssh"`
 
-Defined in: [resolver/src/git-registry.ts:162](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/git-registry.ts#L162)
+Defined in: [resolver/src/git-registry.ts:162](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/git-registry.ts#L162)
 
 Authentication type

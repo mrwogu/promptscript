@@ -6,7 +6,7 @@
 
 # Interface: TextEdit
 
-Defined in: [core/src/types/source.ts:58](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/source.ts#L58)
+Defined in: [core/src/types/source.ts:58](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/source.ts#L58)
 
 A replaced range: `length` characters at `at` of the new text stand for
 `sourceLength` characters of the source text.
@@ -17,7 +17,7 @@ A replaced range: `length` characters at `at` of the new text stand for
 
 > `readonly` **at**: `number`
 
-Defined in: [core/src/types/source.ts:59](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/source.ts#L59)
+Defined in: [core/src/types/source.ts:59](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/source.ts#L59)
 
 ***
 
@@ -25,7 +25,7 @@ Defined in: [core/src/types/source.ts:59](https://github.com/mrwogu/promptscript
 
 > `readonly` **length**: `number`
 
-Defined in: [core/src/types/source.ts:60](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/source.ts#L60)
+Defined in: [core/src/types/source.ts:60](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/source.ts#L60)
 
 ***
 
@@ -33,7 +33,7 @@ Defined in: [core/src/types/source.ts:60](https://github.com/mrwogu/promptscript
 
 > `readonly` `optional` **loc?**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
 
-Defined in: [core/src/types/source.ts:63](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/source.ts#L63)
+Defined in: [core/src/types/source.ts:63](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/source.ts#L63)
 
 Where the new text is written, when that is not where the replaced range is.
 
@@ -43,7 +43,7 @@ Where the new text is written, when that is not where the replaced range is.
 
 > `readonly` **sourceLength**: `number`
 
-Defined in: [core/src/types/source.ts:61](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/source.ts#L61)
+Defined in: [core/src/types/source.ts:61](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/source.ts#L61)
 
 ***
 
@@ -51,7 +51,7 @@ Defined in: [core/src/types/source.ts:61](https://github.com/mrwogu/promptscript
 
 > `readonly` `optional` **value?**: [`TextPart`](https://getpromptscript.dev/api-reference/core/src/interfaces/TextPart/index.md)
 
-Defined in: [core/src/types/source.ts:68](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/source.ts#L68)
+Defined in: [core/src/types/source.ts:68](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/source.ts#L68)
 
 The new text as a part of its own, when it was itself made of other parts. A position in it
 is traced through that part, in place of `loc`.

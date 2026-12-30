@@ -6,7 +6,7 @@
 
 # Interface: InlineUseDeclaration
 
-Defined in: [core/src/types/ast.ts:244](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L244)
+Defined in: [core/src/types/ast.ts:244](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L244)
 
 Inline
 
@@ -21,7 +21,7 @@ Same syntax as top-level UseDeclaration but appears inside block content.
 
 > `optional` **alias?**: `string`
 
-Defined in: [core/src/types/ast.ts:251](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L251)
+Defined in: [core/src/types/ast.ts:251](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L251)
 
 Alias for the phase
 
@@ -31,7 +31,7 @@ Alias for the phase
 
 > **loc**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
 
-Defined in: [core/src/types/ast.ts:255](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L255)
+Defined in: [core/src/types/ast.ts:255](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L255)
 
 Source location
 
@@ -41,7 +41,7 @@ Source location
 
 > `optional` **outputDir?**: `string`
 
-Defined in: [core/src/types/ast.ts:253](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L253)
+Defined in: [core/src/types/ast.ts:253](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L253)
 
 Optional inline output directory (forward-slash relative).
 
@@ -51,7 +51,7 @@ Optional inline output directory (forward-slash relative).
 
 > `optional` **params?**: [`ParamArgument`](https://getpromptscript.dev/api-reference/core/src/interfaces/ParamArgument/index.md)[]
 
-Defined in: [core/src/types/ast.ts:249](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L249)
+Defined in: [core/src/types/ast.ts:249](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L249)
 
 Template parameters
 
@@ -61,7 +61,7 @@ Template parameters
 
 > **path**: [`PathReference`](https://getpromptscript.dev/api-reference/core/src/interfaces/PathReference/index.md)
 
-Defined in: [core/src/types/ast.ts:247](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L247)
+Defined in: [core/src/types/ast.ts:247](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L247)
 
 Path to the sub-skill file
 
@@ -71,4 +71,4 @@ Path to the sub-skill file
 
 > `readonly` **type**: `"InlineUseDeclaration"`
 
-Defined in: [core/src/types/ast.ts:245](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L245)
+Defined in: [core/src/types/ast.ts:245](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L245)

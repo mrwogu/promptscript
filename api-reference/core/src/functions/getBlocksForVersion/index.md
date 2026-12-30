@@ -8,7 +8,7 @@
 
 > **getBlocksForVersion**(`version`): readonly `string`[] \| `undefined`
 
-Defined in: [core/src/syntax-versions.ts:239](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/syntax-versions.ts#L239)
+Defined in: [core/src/syntax-versions.ts:239](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/syntax-versions.ts#L239)
 
 Get the list of valid blocks for a known syntax version.
 

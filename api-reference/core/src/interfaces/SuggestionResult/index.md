@@ -6,7 +6,7 @@
 
 # Interface: SuggestionResult
 
-Defined in: [core/src/types/manifest.ts:181](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/manifest.ts#L181)
+Defined in: [core/src/types/manifest.ts:181](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/manifest.ts#L181)
 
 Result of applying suggestion rules to a project.
 
@@ -16,7 +16,7 @@ Result of applying suggestion rules to a project.
 
 > `optional` **inherit?**: `string`
 
-Defined in: [core/src/types/manifest.ts:183](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/manifest.ts#L183)
+Defined in: [core/src/types/manifest.ts:183](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/manifest.ts#L183)
 
 Suggested configuration to inherit
 
@@ -26,7 +26,7 @@ Suggested configuration to inherit
 
 > **reasoning**: [`SuggestionReasoning`](https://getpromptscript.dev/api-reference/core/src/interfaces/SuggestionReasoning/index.md)[]
 
-Defined in: [core/src/types/manifest.ts:189](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/manifest.ts#L189)
+Defined in: [core/src/types/manifest.ts:189](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/manifest.ts#L189)
 
 Reasoning for each suggestion
 
@@ -36,7 +36,7 @@ Reasoning for each suggestion
 
 > **skills**: `string`[]
 
-Defined in: [core/src/types/manifest.ts:187](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/manifest.ts#L187)
+Defined in: [core/src/types/manifest.ts:187](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/manifest.ts#L187)
 
 Suggested skills to include
 
@@ -46,6 +46,6 @@ Suggested skills to include
 
 > **use**: `string`[]
 
-Defined in: [core/src/types/manifest.ts:185](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/manifest.ts#L185)
+Defined in: [core/src/types/manifest.ts:185](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/manifest.ts#L185)
 
 Suggested fragments to use

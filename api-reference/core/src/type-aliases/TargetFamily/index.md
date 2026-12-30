@@ -8,7 +8,7 @@
 
 > **TargetFamily** = `"base"` \| `"markdown-instruction"` \| `"simple"` \| `"agents-md-only"` \| `"prompt"`
 
-Defined in: [core/src/target-catalog.ts:34](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/target-catalog.ts#L34)
+Defined in: [core/src/target-catalog.ts:34](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/target-catalog.ts#L34)
 
 Target family classification.
 - `base`: Formatters extending BaseFormatter directly (GitHub, Cursor, Claude, Antigravity)

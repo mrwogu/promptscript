@@ -6,7 +6,7 @@
 
 # Interface: EvalPlanSuite
 
-Defined in: [eval/src/run.ts:1032](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/eval/src/run.ts#L1032)
+Defined in: [eval/src/run.ts:1032](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/eval/src/run.ts#L1032)
 
 One suite in a [EvalPlan](https://getpromptscript.dev/api-reference/eval/src/interfaces/EvalPlan/index.md).
 
@@ -16,7 +16,7 @@ One suite in a [EvalPlan](https://getpromptscript.dev/api-reference/eval/src/int
 
 > **models**: [`EvalPlanModel`](https://getpromptscript.dev/api-reference/eval/src/interfaces/EvalPlanModel/index.md)[]
 
-Defined in: [eval/src/run.ts:1036](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/eval/src/run.ts#L1036)
+Defined in: [eval/src/run.ts:1036](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/eval/src/run.ts#L1036)
 
 ***
 
@@ -24,7 +24,7 @@ Defined in: [eval/src/run.ts:1036](https://github.com/mrwogu/promptscript/blob/b
 
 > **name**: `string`
 
-Defined in: [eval/src/run.ts:1033](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/eval/src/run.ts#L1033)
+Defined in: [eval/src/run.ts:1033](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/eval/src/run.ts#L1033)
 
 ***
 
@@ -32,7 +32,7 @@ Defined in: [eval/src/run.ts:1033](https://github.com/mrwogu/promptscript/blob/b
 
 > **prompt**: `string`
 
-Defined in: [eval/src/run.ts:1034](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/eval/src/run.ts#L1034)
+Defined in: [eval/src/run.ts:1034](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/eval/src/run.ts#L1034)
 
 ***
 
@@ -40,4 +40,4 @@ Defined in: [eval/src/run.ts:1034](https://github.com/mrwogu/promptscript/blob/b
 
 > **rows**: `number`
 
-Defined in: [eval/src/run.ts:1035](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/eval/src/run.ts#L1035)
+Defined in: [eval/src/run.ts:1035](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/eval/src/run.ts#L1035)

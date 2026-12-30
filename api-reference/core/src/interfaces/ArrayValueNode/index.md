@@ -6,7 +6,7 @@
 
 # Interface: ArrayValueNode
 
-Defined in: [core/src/types/ast.ts:557](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L557)
+Defined in: [core/src/types/ast.ts:557](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L557)
 
 Canonical array value.
 
@@ -20,7 +20,7 @@ Canonical array value.
 
 > `readonly` **elements**: readonly [`ArrayElementNode`](https://getpromptscript.dev/api-reference/core/src/interfaces/ArrayElementNode/index.md)[]
 
-Defined in: [core/src/types/ast.ts:559](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L559)
+Defined in: [core/src/types/ast.ts:559](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L559)
 
 ***
 
@@ -28,7 +28,7 @@ Defined in: [core/src/types/ast.ts:559](https://github.com/mrwogu/promptscript/b
 
 > `readonly` **loc**: `object`
 
-Defined in: [core/src/types/ast.ts:511](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L511)
+Defined in: [core/src/types/ast.ts:511](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L511)
 
 #### \[OTHER\_PLACES\]?
 
@@ -76,7 +76,7 @@ Byte offset from start of file
 
 > `readonly` **type**: `"ArrayValueNode"`
 
-Defined in: [core/src/types/ast.ts:558](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L558)
+Defined in: [core/src/types/ast.ts:558](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L558)
 
 #### Overrides
 

@@ -6,7 +6,7 @@
 
 # Interface: FileReport
 
-Defined in: [importer/src/multi-importer.ts:10](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/importer/src/multi-importer.ts#L10)
+Defined in: [importer/src/multi-importer.ts:10](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/importer/src/multi-importer.ts#L10)
 
 ## Properties
 
@@ -14,7 +14,7 @@ Defined in: [importer/src/multi-importer.ts:10](https://github.com/mrwogu/prompt
 
 > **confidence**: `number`
 
-Defined in: [importer/src/multi-importer.ts:13](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/importer/src/multi-importer.ts#L13)
+Defined in: [importer/src/multi-importer.ts:13](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/importer/src/multi-importer.ts#L13)
 
 ***
 
@@ -22,7 +22,7 @@ Defined in: [importer/src/multi-importer.ts:13](https://github.com/mrwogu/prompt
 
 > `optional` **empty?**: `boolean`
 
-Defined in: [importer/src/multi-importer.ts:20](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/importer/src/multi-importer.ts#L20)
+Defined in: [importer/src/multi-importer.ts:20](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/importer/src/multi-importer.ts#L20)
 
 Set when the file has frontmatter and no text, so there is nothing to import.
 
@@ -32,7 +32,7 @@ Set when the file has frontmatter and no text, so there is nothing to import.
 
 > **file**: `string`
 
-Defined in: [importer/src/multi-importer.ts:11](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/importer/src/multi-importer.ts#L11)
+Defined in: [importer/src/multi-importer.ts:11](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/importer/src/multi-importer.ts#L11)
 
 ***
 
@@ -40,7 +40,7 @@ Defined in: [importer/src/multi-importer.ts:11](https://github.com/mrwogu/prompt
 
 > `optional` **pointsTo?**: `string`[]
 
-Defined in: [importer/src/multi-importer.ts:18](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/importer/src/multi-importer.ts#L18)
+Defined in: [importer/src/multi-importer.ts:18](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/importer/src/multi-importer.ts#L18)
 
 Set when the file only references other files of the same import (`@AGENTS.md`), so it
 has no sections of its own. Holds the paths of those files.
@@ -51,4 +51,4 @@ has no sections of its own. Holds the paths of those files.
 
 > **sectionCount**: `number`
 
-Defined in: [importer/src/multi-importer.ts:12](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/importer/src/multi-importer.ts#L12)
+Defined in: [importer/src/multi-importer.ts:12](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/importer/src/multi-importer.ts#L12)

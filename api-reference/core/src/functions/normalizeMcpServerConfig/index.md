@@ -8,7 +8,7 @@
 
 > **normalizeMcpServerConfig**(`config`): `Record`\<`string`, [`Value`](https://getpromptscript.dev/api-reference/core/src/type-aliases/Value/index.md)\>
 
-Defined in: [core/src/mcp-server.ts:96](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/mcp-server.ts#L96)
+Defined in: [core/src/mcp-server.ts:96](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/mcp-server.ts#L96)
 
 Put the server config of an agent under the names of `@mcpServers`: `type`
 is `transport`, `command` with `args` is one list and `tools` is

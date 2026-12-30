@@ -6,7 +6,7 @@
 
 # Interface: RuleContext
 
-Defined in: [validator/src/types.ts:57](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/validator/src/types.ts#L57)
+Defined in: [validator/src/types.ts:57](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/validator/src/types.ts#L57)
 
 Context provided to validation rules.
 
@@ -16,7 +16,7 @@ Context provided to validation rules.
 
 > **ast**: [`Program`](https://getpromptscript.dev/api-reference/core/src/interfaces/Program/index.md)
 
-Defined in: [validator/src/types.ts:59](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/validator/src/types.ts#L59)
+Defined in: [validator/src/types.ts:59](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/validator/src/types.ts#L59)
 
 The AST being validated
 
@@ -26,7 +26,7 @@ The AST being validated
 
 > `optional` **canonicalAst?**: [`CanonicalProgram`](https://getpromptscript.dev/api-reference/core/src/interfaces/CanonicalProgram/index.md)
 
-Defined in: [validator/src/types.ts:68](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/validator/src/types.ts#L68)
+Defined in: [validator/src/types.ts:68](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/validator/src/types.ts#L68)
 
 Immutable canonical AST for rules that need ordered entries or provenance.
 
@@ -39,7 +39,7 @@ custom rules can migrate independently.
 
 > **config**: [`ValidatorConfig`](https://getpromptscript.dev/api-reference/validator/src/interfaces/ValidatorConfig/index.md)
 
-Defined in: [validator/src/types.ts:70](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/validator/src/types.ts#L70)
+Defined in: [validator/src/types.ts:70](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/validator/src/types.ts#L70)
 
 Validator configuration
 
@@ -49,7 +49,7 @@ Validator configuration
 
 > `optional` **origins?**: [`OriginRecord`](https://getpromptscript.dev/api-reference/core/src/classes/OriginRecord/index.md)
 
-Defined in: [validator/src/types.ts:61](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/validator/src/types.ts#L61)
+Defined in: [validator/src/types.ts:61](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/validator/src/types.ts#L61)
 
 Where each file of the AST comes from, as the resolver recorded it
 
@@ -59,7 +59,7 @@ Where each file of the AST comes from, as the resolver recorded it
 
 > **report**: (`msg`) => `void`
 
-Defined in: [validator/src/types.ts:72](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/validator/src/types.ts#L72)
+Defined in: [validator/src/types.ts:72](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/validator/src/types.ts#L72)
 
 Report a validation issue
 

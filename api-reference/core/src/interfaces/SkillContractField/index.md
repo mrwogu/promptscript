@@ -6,7 +6,7 @@
 
 # Interface: SkillContractField
 
-Defined in: [core/src/types/ast.ts:856](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L856)
+Defined in: [core/src/types/ast.ts:856](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L856)
 
 A field in a skill contract (input or output).
 
@@ -16,7 +16,7 @@ A field in a skill contract (input or output).
 
 > `optional` **default?**: [`Value`](https://getpromptscript.dev/api-reference/core/src/type-aliases/Value/index.md)
 
-Defined in: [core/src/types/ast.ts:864](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L864)
+Defined in: [core/src/types/ast.ts:864](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L864)
 
 Default value
 
@@ -26,7 +26,7 @@ Default value
 
 > **description**: `string`
 
-Defined in: [core/src/types/ast.ts:858](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L858)
+Defined in: [core/src/types/ast.ts:858](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L858)
 
 Description of the field
 
@@ -36,7 +36,7 @@ Description of the field
 
 > `optional` **options?**: `string`[]
 
-Defined in: [core/src/types/ast.ts:862](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L862)
+Defined in: [core/src/types/ast.ts:862](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L862)
 
 Options for enum type
 
@@ -46,6 +46,6 @@ Options for enum type
 
 > **type**: `"string"` \| `"number"` \| `"boolean"` \| `"enum"`
 
-Defined in: [core/src/types/ast.ts:860](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L860)
+Defined in: [core/src/types/ast.ts:860](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L860)
 
 Value type

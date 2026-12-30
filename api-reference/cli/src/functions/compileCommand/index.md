@@ -8,7 +8,7 @@
 
 > **compileCommand**(`options`, `services?`): `Promise`\<`void`\>
 
-Defined in: [cli/src/commands/compile.ts:1537](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/commands/compile.ts#L1537)
+Defined in: [cli/src/commands/compile.ts:1625](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/commands/compile.ts#L1625)
 
 Compile PromptScript files to target formats.
 

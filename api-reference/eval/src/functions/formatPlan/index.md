@@ -8,7 +8,7 @@
 
 > **formatPlan**(`plan`, `options?`): `string`
 
-Defined in: [eval/src/format.ts:571](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/eval/src/format.ts#L571)
+Defined in: [eval/src/format.ts:571](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/eval/src/format.ts#L571)
 
 Format the plan of a dry run as text: per suite and model entry the cases,
 cache hits and misses, calls, judge hits and calls, price source and worst-case cost, then the

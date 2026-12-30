@@ -8,7 +8,7 @@
 
 > **buildSkillPhaseSection**(`phase`, `sourceLabel`): `string`
 
-Defined in: [core/src/skill-phase.ts:108](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/skill-phase.ts#L108)
+Defined in: [core/src/skill-phase.ts:108](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/skill-phase.ts#L108)
 
 Render a composed skill phase with a portable source marker.
 Callers build the label with `getSkillPhaseSourceLabel`, so the marker never

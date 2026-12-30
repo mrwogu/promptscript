@@ -8,7 +8,7 @@
 
 > **planEval**(`options`): `Promise`\<[`EvalPlan`](https://getpromptscript.dev/api-reference/eval/src/interfaces/EvalPlan/index.md)\>
 
-Defined in: [eval/src/run.ts:1120](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/eval/src/run.ts#L1120)
+Defined in: [eval/src/run.ts:1120](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/eval/src/run.ts#L1120)
 
 Plan a run without calling anything: the same checks as [runEval](https://getpromptscript.dev/api-reference/eval/src/functions/runEval/index.md),
 the cache lookups, and the worst-case cost of every miss. It creates no

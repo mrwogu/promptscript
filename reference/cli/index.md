@@ -478,12 +478,17 @@ marker source on Windows. One `prs compile` rewrites an edited marker. A file
 with no PromptScript marker left is not owned any more, so `prs compile` reports
 a conflict for it unless the manifest lists its content. Delete the file or use
 `--force` to generate it again. Skill resource files, which have no header, and
-all files with `output.markers: static` or `none` are compared byte for byte.
+all files with `output.markers: static` or `none` are compared byte for byte,
+apart from CRLF line endings: a file that differs only in them counts as up to
+date with every marker mode. A normal `prs compile` can still rewrite such a
+file.
 
-A skill script that lost its executable bit, or a resource that gained one, is
-out of date too, and `prs compile` restores it. Only the executable bit counts:
+A skill resource listed in `scripts:` that lost or gained its executable bit is
+out of date too, and `prs compile` restores the source executable bit. Only the executable bit counts:
 a mode such as 775 instead of 755 comes from the umask and is accepted. Windows
-has no executable bit, so the mode is not checked there.
+has no executable bit, so the mode is not checked there. For resources not
+listed in `scripts:`, compile copies the executable bit when present but never
+removes it; compile checks and diffs report mode differences without failing.
 
 A stale file which you edited after the last compile is kept, so the check fails until you
 delete it or move it to another place and run `prs compile`.
@@ -666,6 +671,7 @@ An error of the resolver says what went wrong: `PS1003` for an import with its v
 that wraps another PromptScript error keeps its code, and the optional `cause` field has that code
 too. A parse error is different: it carries the resolve code `PS2000`, and `cause` has the parser
 code, such as `PS1000`. `cause` is absent on errors that do not wrap another PromptScript error.
+An error and a warning have a `suggestion` when the rule knows how to fix it.
 A location has `file`, `line`, `column` and, on some warnings,
 `offset`. A parse error without a position reports `-1` for `line` and `column`. Paths are as the
 compiler reports them, usually absolute. With several files, `errors` and `warnings` hold the
@@ -970,9 +976,10 @@ With `output.overwrite: true` compile replaces the files of the user, so they ar
 `user-owned`. `ownership` stays `user`.
 
 With `--check` the command also exits 1 when a generated file is out of date: a file is missing,
-differs (content or executable bit), should be removed, or is in the way and is not managed by
-PromptScript. As in `prs compile --check`, other permission bits are ignored and Windows has no
-executable bit.
+differs (content or, for a resource listed in `scripts:`, the executable bit), should be removed,
+or is in the way and is not managed by PromptScript. For other resources, a difference in the
+executable bit is reported without failing the check. As in `prs compile --check`, other permission
+bits are ignored and Windows has no executable bit.
 `unsupported` entries do not count, because a compile does not clear them. The text output then lists
 each file as `kind: path`. For `user-owned` files the command also says on stderr that `prs compile`
 keeps them and names `--force`, also with `--format json`. The JSON document is the same as without
@@ -990,7 +997,8 @@ overwritten: delete it or run `prs compile --force`. With the generated files ma
 diff` lists the files that `prs compile` would remove, so it lists none when `output.resources`
 selects a part of the outputs. It then compares only the files of the selected kinds, as `prs
 compile` does. Unlike `prs compile --check`, `prs diff --check` does not fail when only the
-manifest itself is out of date.
+manifest itself is out of date. It still fails for a file that differs only in CRLF line
+endings, which `prs compile --check` accepts.
 
 Generated output paths use `builds.<name>.output` for `--build`, with `output.baseDir` as the
 fallback. The JSON report uses the same formatter output, configured header, and Prettier

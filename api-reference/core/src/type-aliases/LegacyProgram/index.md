@@ -8,7 +8,7 @@
 
 > **LegacyProgram** = [`Program`](https://getpromptscript.dev/api-reference/core/src/interfaces/Program/index.md)
 
-Defined in: [core/src/types/ast.ts:155](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L155)
+Defined in: [core/src/types/ast.ts:155](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L155)
 
 Mutable compatibility AST used by legacy integrations.
 

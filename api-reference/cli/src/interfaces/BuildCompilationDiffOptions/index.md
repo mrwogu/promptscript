@@ -6,7 +6,7 @@
 
 # Interface: BuildCompilationDiffOptions
 
-Defined in: [cli/src/utils/diff-report.ts:104](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L104)
+Defined in: [cli/src/utils/diff-report.ts:104](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/utils/diff-report.ts#L104)
 
 ## Properties
 
@@ -14,7 +14,7 @@ Defined in: [cli/src/utils/diff-report.ts:104](https://github.com/mrwogu/prompts
 
 > **entryPath**: `string`
 
-Defined in: [cli/src/utils/diff-report.ts:107](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L107)
+Defined in: [cli/src/utils/diff-report.ts:107](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/utils/diff-report.ts#L107)
 
 ***
 
@@ -22,7 +22,7 @@ Defined in: [cli/src/utils/diff-report.ts:107](https://github.com/mrwogu/prompts
 
 > `optional` **header?**: `string`
 
-Defined in: [cli/src/utils/diff-report.ts:130](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L130)
+Defined in: [cli/src/utils/diff-report.ts:130](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/utils/diff-report.ts#L130)
 
 The configured header. The planned content holds it, and older versions wrote it into JSON hook files
 
@@ -32,7 +32,7 @@ The configured header. The planned content holds it, and older versions wrote it
 
 > `optional` **includeContent?**: `boolean`
 
-Defined in: [cli/src/utils/diff-report.ts:110](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L110)
+Defined in: [cli/src/utils/diff-report.ts:110](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/utils/diff-report.ts#L110)
 
 ***
 
@@ -40,7 +40,7 @@ Defined in: [cli/src/utils/diff-report.ts:110](https://github.com/mrwogu/prompts
 
 > `optional` **keepsManifest?**: `boolean`
 
-Defined in: [cli/src/utils/diff-report.ts:118](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L118)
+Defined in: [cli/src/utils/diff-report.ts:118](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/utils/diff-report.ts#L118)
 
 Compile writes the generated files manifest for this project
 
@@ -50,7 +50,7 @@ Compile writes the generated files manifest for this project
 
 > `optional` **manifest?**: `GeneratedManifest`
 
-Defined in: [cli/src/utils/diff-report.ts:120](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L120)
+Defined in: [cli/src/utils/diff-report.ts:120](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/utils/diff-report.ts#L120)
 
 The generated files manifest, read as compile reads it
 
@@ -60,7 +60,7 @@ The generated files manifest, read as compile reads it
 
 > `optional` **markers?**: [`MarkerMode`](https://getpromptscript.dev/api-reference/core/src/type-aliases/MarkerMode/index.md)
 
-Defined in: [cli/src/utils/diff-report.ts:114](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L114)
+Defined in: [cli/src/utils/diff-report.ts:114](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/utils/diff-report.ts#L114)
 
 Marker mode of the project, which decides how files are compared
 
@@ -70,7 +70,7 @@ Marker mode of the project, which decides how files are compared
 
 > `optional` **omittedDirectories?**: readonly [`OmittedManagedDirectory`](https://getpromptscript.dev/api-reference/core/src/interfaces/OmittedManagedDirectory/index.md)[]
 
-Defined in: [cli/src/utils/diff-report.ts:112](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L112)
+Defined in: [cli/src/utils/diff-report.ts:112](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/utils/diff-report.ts#L112)
 
 Directories of omitted outputs, from the compiler plan, so removed files are reported
 
@@ -80,7 +80,7 @@ Directories of omitted outputs, from the compiler plan, so removed files are rep
 
 > `optional` **onMarkerDrift?**: (`path`) => `void`
 
-Defined in: [cli/src/utils/diff-report.ts:116](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L116)
+Defined in: [cli/src/utils/diff-report.ts:116](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/utils/diff-report.ts#L116)
 
 Called for a changed file that differs only in its marker or in marker-like text
 
@@ -100,7 +100,7 @@ Called for a changed file that differs only in its marker or in marker-like text
 
 > **outputRoot**: `string`
 
-Defined in: [cli/src/utils/diff-report.ts:106](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L106)
+Defined in: [cli/src/utils/diff-report.ts:106](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/utils/diff-report.ts#L106)
 
 ***
 
@@ -108,7 +108,7 @@ Defined in: [cli/src/utils/diff-report.ts:106](https://github.com/mrwogu/prompts
 
 > **outputs**: `Map`\<`string`, [`FormatterOutput`](https://getpromptscript.dev/api-reference/compiler/src/interfaces/FormatterOutput/index.md)\>
 
-Defined in: [cli/src/utils/diff-report.ts:108](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L108)
+Defined in: [cli/src/utils/diff-report.ts:108](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/utils/diff-report.ts#L108)
 
 ***
 
@@ -116,7 +116,7 @@ Defined in: [cli/src/utils/diff-report.ts:108](https://github.com/mrwogu/prompts
 
 > `optional` **overwrite?**: `boolean`
 
-Defined in: [cli/src/utils/diff-report.ts:132](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L132)
+Defined in: [cli/src/utils/diff-report.ts:132](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/utils/diff-report.ts#L132)
 
 Compile replaces files of the user, as `output.overwrite` says
 
@@ -126,7 +126,7 @@ Compile replaces files of the user, as `output.overwrite` says
 
 > `optional` **partial?**: `boolean`
 
-Defined in: [cli/src/utils/diff-report.ts:128](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L128)
+Defined in: [cli/src/utils/diff-report.ts:128](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/utils/diff-report.ts#L128)
 
 A resource-only run, which compile gives no managed cleanup
 
@@ -136,7 +136,7 @@ A resource-only run, which compile gives no managed cleanup
 
 > **projectRoot**: `string`
 
-Defined in: [cli/src/utils/diff-report.ts:105](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L105)
+Defined in: [cli/src/utils/diff-report.ts:105](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/utils/diff-report.ts#L105)
 
 ***
 
@@ -144,7 +144,7 @@ Defined in: [cli/src/utils/diff-report.ts:105](https://github.com/mrwogu/prompts
 
 > `optional` **scope?**: `ManifestScope`
 
-Defined in: [cli/src/utils/diff-report.ts:122](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L122)
+Defined in: [cli/src/utils/diff-report.ts:122](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/utils/diff-report.ts#L122)
 
 What this run covers, as in the manifest
 
@@ -154,7 +154,7 @@ What this run covers, as in the manifest
 
 > `optional` **sharedSettings?**: `ReadonlySet`\<`string`\>
 
-Defined in: [cli/src/utils/diff-report.ts:134](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L134)
+Defined in: [cli/src/utils/diff-report.ts:134](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/utils/diff-report.ts#L134)
 
 Settings files which another build of the config can write too
 
@@ -164,7 +164,7 @@ Settings files which another build of the config can write too
 
 > `optional` **skillSources?**: `ReadSources`
 
-Defined in: [cli/src/utils/diff-report.ts:124](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L124)
+Defined in: [cli/src/utils/diff-report.ts:124](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/utils/diff-report.ts#L124)
 
 Which sources supplied the skills
 
@@ -174,7 +174,7 @@ Which sources supplied the skills
 
 > `optional` **staleFiles?**: readonly `string`[]
 
-Defined in: [cli/src/utils/diff-report.ts:126](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L126)
+Defined in: [cli/src/utils/diff-report.ts:126](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/utils/diff-report.ts#L126)
 
 Files that compile would remove by the manifest, relative to the output root
 
@@ -184,4 +184,4 @@ Files that compile would remove by the manifest, relative to the output root
 
 > **warnings**: [`ValidationMessage`](https://getpromptscript.dev/api-reference/validator/src/interfaces/ValidationMessage/index.md)[]
 
-Defined in: [cli/src/utils/diff-report.ts:109](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/diff-report.ts#L109)
+Defined in: [cli/src/utils/diff-report.ts:109](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/utils/diff-report.ts#L109)

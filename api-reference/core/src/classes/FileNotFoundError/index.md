@@ -6,7 +6,7 @@
 
 # Class: FileNotFoundError
 
-Defined in: [core/src/errors/resolve.ts:54](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/errors/resolve.ts#L54)
+Defined in: [core/src/errors/resolve.ts:54](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/errors/resolve.ts#L54)
 
 File not found during resolution.
 
@@ -20,7 +20,7 @@ File not found during resolution.
 
 > **new FileNotFoundError**(`path`, `location?`): `FileNotFoundError`
 
-Defined in: [core/src/errors/resolve.ts:58](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/errors/resolve.ts#L58)
+Defined in: [core/src/errors/resolve.ts:58](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/errors/resolve.ts#L58)
 
 #### Parameters
 
@@ -46,7 +46,7 @@ Defined in: [core/src/errors/resolve.ts:58](https://github.com/mrwogu/promptscri
 
 > `readonly` `optional` **cause?**: `Error`
 
-Defined in: [core/src/errors/base.ts:56](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/errors/base.ts#L56)
+Defined in: [core/src/errors/base.ts:56](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/errors/base.ts#L56)
 
 Original error if wrapping another error
 
@@ -60,7 +60,7 @@ Original error if wrapping another error
 
 > `readonly` **code**: `string`
 
-Defined in: [core/src/errors/base.ts:52](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/errors/base.ts#L52)
+Defined in: [core/src/errors/base.ts:52](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/errors/base.ts#L52)
 
 Error code
 
@@ -74,7 +74,7 @@ Error code
 
 > `readonly` `optional` **location?**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
 
-Defined in: [core/src/errors/base.ts:54](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/errors/base.ts#L54)
+Defined in: [core/src/errors/base.ts:54](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/errors/base.ts#L54)
 
 Source location where error occurred
 
@@ -88,7 +88,7 @@ Source location where error occurred
 
 > `readonly` **path**: `string`
 
-Defined in: [core/src/errors/resolve.ts:56](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/errors/resolve.ts#L56)
+Defined in: [core/src/errors/resolve.ts:56](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/errors/resolve.ts#L56)
 
 Path that was not found
 
@@ -98,7 +98,7 @@ Path that was not found
 
 > **format**(): `string`
 
-Defined in: [core/src/errors/base.ts:79](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/errors/base.ts#L79)
+Defined in: [core/src/errors/base.ts:79](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/errors/base.ts#L79)
 
 Format error for display.
 
@@ -116,7 +116,7 @@ Format error for display.
 
 > **toJSON**(): `Record`\<`string`, `unknown`\>
 
-Defined in: [core/src/errors/base.ts:92](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/errors/base.ts#L92)
+Defined in: [core/src/errors/base.ts:92](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/errors/base.ts#L92)
 
 Convert to JSON-serializable object.
 

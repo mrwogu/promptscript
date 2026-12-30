@@ -6,7 +6,7 @@
 
 # Interface: ProviderDeps
 
-Defined in: [eval/src/http-provider.ts:33](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/eval/src/http-provider.ts#L33)
+Defined in: [eval/src/http-provider.ts:33](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/eval/src/http-provider.ts#L33)
 
 What a provider needs from its host.
 
@@ -20,7 +20,7 @@ What a provider needs from its host.
 
 > `optional` **fetch?**: (`input`, `init?`) => `Promise`\<`Response`\>
 
-Defined in: [eval/src/http-provider.ts:35](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/eval/src/http-provider.ts#L35)
+Defined in: [eval/src/http-provider.ts:35](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/eval/src/http-provider.ts#L35)
 
 Fetch to use instead of the global one
 

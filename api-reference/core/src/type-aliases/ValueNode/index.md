@@ -8,6 +8,6 @@
 
 > **ValueNode** = [`ScalarValueNode`](https://getpromptscript.dev/api-reference/core/src/interfaces/ScalarValueNode/index.md) \| [`TextValueNode`](https://getpromptscript.dev/api-reference/core/src/interfaces/TextValueNode/index.md) \| [`TemplateValueNode`](https://getpromptscript.dev/api-reference/core/src/interfaces/TemplateValueNode/index.md) \| [`TypeExpressionValueNode`](https://getpromptscript.dev/api-reference/core/src/interfaces/TypeExpressionValueNode/index.md) \| [`ArrayValueNode`](https://getpromptscript.dev/api-reference/core/src/interfaces/ArrayValueNode/index.md) \| [`ObjectValueNode`](https://getpromptscript.dev/api-reference/core/src/interfaces/ObjectValueNode/index.md)
 
-Defined in: [core/src/types/ast.ts:586](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L586)
+Defined in: [core/src/types/ast.ts:586](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L586)
 
 Canonical value representation that retains nested source locations.

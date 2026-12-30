@@ -8,7 +8,7 @@
 
 > **listUnsupportedAgentFields**(`target`, `fields`): (`"content"` \| `"skills"` \| `"mcpServers"` \| `"description"` \| `"handoffs"` \| `"model"` \| `"specModel"` \| `"permissionMode"` \| `"memory"` \| `"reasoningEffort"` \| `"specReasoningEffort"` \| `"sandboxMode"` \| `"tools"` \| `"disallowedTools"` \| `"isolation"` \| `"nicknameCandidates"` \| `"maxTurns"` \| `"background"`)[]
 
-Defined in: [core/src/agent-capabilities.ts:174](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/agent-capabilities.ts#L174)
+Defined in: [core/src/agent-capabilities.ts:174](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/agent-capabilities.ts#L174)
 
 List canonical fields a target cannot represent.
 

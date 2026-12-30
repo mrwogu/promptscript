@@ -8,6 +8,6 @@
 
 > **ParamType** = \{ `kind`: `"string"`; \} \| \{ `kind`: `"number"`; \} \| \{ `kind`: `"boolean"`; \} \| \{ `kind`: `"enum"`; `options`: `string`[]; \}
 
-Defined in: [core/src/types/ast.ts:37](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L37)
+Defined in: [core/src/types/ast.ts:37](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L37)
 
 Parameter type for template definitions.

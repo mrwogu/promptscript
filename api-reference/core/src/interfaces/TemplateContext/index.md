@@ -6,7 +6,7 @@
 
 # Interface: TemplateContext
 
-Defined in: [core/src/template.ts:47](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/template.ts#L47)
+Defined in: [core/src/template.ts:47](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/template.ts#L47)
 
 Context for template interpolation.
 
@@ -16,7 +16,7 @@ Context for template interpolation.
 
 > `optional` **args?**: readonly [`ParamArgument`](https://getpromptscript.dev/api-reference/core/src/interfaces/ParamArgument/index.md)[]
 
-Defined in: [core/src/template.ts:58](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/template.ts#L58)
+Defined in: [core/src/template.ts:58](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/template.ts#L58)
 
 The arguments which were written, so that a filled parameter keeps its place
 
@@ -26,7 +26,7 @@ The arguments which were written, so that a filled parameter keeps its place
 
 > **params**: `Map`\<`string`, [`Value`](https://getpromptscript.dev/api-reference/core/src/type-aliases/Value/index.md)\>
 
-Defined in: [core/src/template.ts:49](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/template.ts#L49)
+Defined in: [core/src/template.ts:49](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/template.ts#L49)
 
 Bound parameter values
 
@@ -36,7 +36,7 @@ Bound parameter values
 
 > **sourceFile**: `string`
 
-Defined in: [core/src/template.ts:51](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/template.ts#L51)
+Defined in: [core/src/template.ts:51](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/template.ts#L51)
 
 Source file being interpolated (for error messages)
 
@@ -46,7 +46,7 @@ Source file being interpolated (for error messages)
 
 > `optional` **trustFileValues?**: `boolean`
 
-Defined in: [core/src/template.ts:56](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/template.ts#L56)
+Defined in: [core/src/template.ts:56](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/template.ts#L56)
 
 Whether `__fileValues` can be read. Only for a caller which refuses that key
 in the text of a user, see FILE\_VALUES\_KEY.

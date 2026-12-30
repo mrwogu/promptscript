@@ -6,7 +6,7 @@
 
 # Interface: UseOperation
 
-Defined in: [core/src/types/ast.ts:702](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L702)
+Defined in: [core/src/types/ast.ts:702](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L702)
 
 Canonical top-level import operation.
 
@@ -20,7 +20,7 @@ Canonical top-level import operation.
 
 > `readonly` **declaration**: `object`
 
-Defined in: [core/src/types/ast.ts:704](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L704)
+Defined in: [core/src/types/ast.ts:704](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L704)
 
 #### alias?
 
@@ -180,7 +180,7 @@ Node type discriminator
 
 > `readonly` **loc**: `object`
 
-Defined in: [core/src/types/ast.ts:511](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L511)
+Defined in: [core/src/types/ast.ts:511](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L511)
 
 #### \[OTHER\_PLACES\]?
 
@@ -228,7 +228,7 @@ Byte offset from start of file
 
 > `readonly` **sourceLayerId**: `string`
 
-Defined in: [core/src/types/ast.ts:705](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L705)
+Defined in: [core/src/types/ast.ts:705](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L705)
 
 ***
 
@@ -236,7 +236,7 @@ Defined in: [core/src/types/ast.ts:705](https://github.com/mrwogu/promptscript/b
 
 > `readonly` **type**: `"UseOperation"`
 
-Defined in: [core/src/types/ast.ts:703](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/ast.ts#L703)
+Defined in: [core/src/types/ast.ts:703](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L703)
 
 #### Overrides
 

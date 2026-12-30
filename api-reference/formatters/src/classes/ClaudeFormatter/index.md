@@ -6,7 +6,7 @@
 
 # Class: ClaudeFormatter
 
-Defined in: [formatters/src/formatters/claude.ts:229](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/formatters/claude.ts#L229)
+Defined in: [formatters/src/formatters/claude.ts:234](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/formatters/claude.ts#L234)
 
 Formatter for Claude Code instructions.
 
@@ -40,7 +40,7 @@ https://claude.com/docs/code/memory
 
 > **new ClaudeFormatter**(`modelTarget?`): `ClaudeFormatter`
 
-Defined in: [formatters/src/formatters/claude.ts:240](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/formatters/claude.ts#L240)
+Defined in: [formatters/src/formatters/claude.ts:245](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/formatters/claude.ts#L245)
 
 #### Parameters
 
@@ -66,7 +66,7 @@ Target whose model names agent and skill files use.
 
 > `readonly` **defaultConvention**: `"markdown"` = `'markdown'`
 
-Defined in: [formatters/src/formatters/claude.ts:233](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/formatters/claude.ts#L233)
+Defined in: [formatters/src/formatters/claude.ts:238](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/formatters/claude.ts#L238)
 
 Default convention for this formatter
 
@@ -80,7 +80,7 @@ Default convention for this formatter
 
 > `readonly` **description**: `"Claude Code instructions (concise Markdown)"` = `'Claude Code instructions (concise Markdown)'`
 
-Defined in: [formatters/src/formatters/claude.ts:232](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/formatters/claude.ts#L232)
+Defined in: [formatters/src/formatters/claude.ts:237](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/formatters/claude.ts#L237)
 
 Human-readable description
 
@@ -94,7 +94,7 @@ Human-readable description
 
 > `readonly` **name**: `"claude"` = `'claude'`
 
-Defined in: [formatters/src/formatters/claude.ts:230](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/formatters/claude.ts#L230)
+Defined in: [formatters/src/formatters/claude.ts:235](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/formatters/claude.ts#L235)
 
 Unique formatter identifier
 
@@ -108,7 +108,7 @@ Unique formatter identifier
 
 > `readonly` **outputPath**: `"CLAUDE.md"` = `'CLAUDE.md'`
 
-Defined in: [formatters/src/formatters/claude.ts:231](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/formatters/claude.ts#L231)
+Defined in: [formatters/src/formatters/claude.ts:236](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/formatters/claude.ts#L236)
 
 Default output file path
 
@@ -122,7 +122,7 @@ Default output file path
 
 > `protected` `readonly` **standardsExtractor**: `StandardsExtractor`
 
-Defined in: [formatters/src/base-formatter.ts:205](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L205)
+Defined in: [formatters/src/base-formatter.ts:205](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L205)
 
 Shared standards extractor for consistent extraction across all formatters.
 
@@ -136,7 +136,7 @@ Shared standards extractor for consistent extraction across all formatters.
 
 > `protected` `readonly` `static` **CONTEXT\_RENDERED\_KEYS**: `ReadonlySet`\<`string`\>
 
-Defined in: [formatters/src/base-formatter.ts:603](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L603)
+Defined in: [formatters/src/base-formatter.ts:603](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L603)
 
 `@context` keys that already have a dedicated rendering path. Anything
 outside this set is generic and must be surfaced by the context section.
@@ -151,7 +151,7 @@ outside this set is generic and must be surfaced by the context section.
 
 > `protected` **appendGenericStandardItems**(`items`, `props`, `knownKeys`): `void`
 
-Defined in: [formatters/src/base-formatter.ts:730](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L730)
+Defined in: [formatters/src/base-formatter.ts:730](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L730)
 
 Append generic `Label: value` items for standards keys not handled by
 the known-key rendering in a section method. Keeps custom
@@ -189,7 +189,7 @@ Skips null/undefined/false; renders bare labels for true.
 
 > `protected` **codeStandardsBody**(`ast`, `standards`, `renderer`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:890](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L890)
+Defined in: [formatters/src/base-formatter.ts:890](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L890)
 
 The code standards section: the free text, then a list of every key.
 
@@ -221,7 +221,7 @@ The code standards section: the free text, then a list of every key.
 
 > `protected` **commitLink**(`reference`): `object`
 
-Defined in: [formatters/src/base-formatter.ts:751](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L751)
+Defined in: [formatters/src/base-formatter.ts:751](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L751)
 
 The link for a commit format. A declared reference is the target only when
 it reads as a URL or a path; `linked` is false for any other text.
@@ -254,7 +254,7 @@ it reads as a URL or a path; `linked` is false for any other text.
 
 > `protected` **contextArchitectureProperty**(`ast`): `string` \| `null`
 
-Defined in: [formatters/src/base-formatter.ts:631](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L631)
+Defined in: [formatters/src/base-formatter.ts:631](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L631)
 
 Read the `architecture` property of `@context`. Used as a fallback for
 sources that declare architecture as a property rather than as an
@@ -280,7 +280,7 @@ sources that declare architecture as a property rather than as an
 
 > `protected` **contextPropertyItems**(`ast`, `alsoRenderedKeys?`): `string`[]
 
-Defined in: [formatters/src/base-formatter.ts:644](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L644)
+Defined in: [formatters/src/base-formatter.ts:644](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L644)
 
 Render `@context` properties that no dedicated section consumes as
 `Label: value` items, so structured context is never silently dropped.
@@ -309,7 +309,7 @@ readonly `string`[] = `[]`
 
 > `protected` **contextTextConsumedByProject**(`ast`): `boolean`
 
-Defined in: [formatters/src/base-formatter.ts:589](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L589)
+Defined in: [formatters/src/base-formatter.ts:589](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L589)
 
 Whether the `@context` block's text is consumed by the project/intro
 fallback. Must mirror the project() and intro() consumption conditions
@@ -336,7 +336,7 @@ exactly, otherwise the context section would either duplicate the text
 
 > `protected` **createRenderer**(`options?`): [`ConventionRenderer`](https://getpromptscript.dev/api-reference/formatters/src/classes/ConventionRenderer/index.md)
 
-Defined in: [formatters/src/base-formatter.ts:211](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L211)
+Defined in: [formatters/src/base-formatter.ts:211](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L211)
 
 Create a convention renderer for this formatter.
 Uses the provided convention from options or falls back to the default.
@@ -361,7 +361,7 @@ Uses the provided convention from options or falls back to the default.
 
 > `protected` **dedent**(`text`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:1452](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1452)
+Defined in: [formatters/src/base-formatter.ts:1452](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1452)
 
 Remove the common indentation of all lines and trim the text. The first
 line counts too, so the indentation below it is kept.
@@ -386,7 +386,7 @@ line counts too, so the indentation below it is kept.
 
 > `protected` **descriptionText**(`value`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:562](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L562)
+Defined in: [formatters/src/base-formatter.ts:562](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L562)
 
 Convert a description to text. It is prose, also when it starts with an indent.
 
@@ -410,7 +410,7 @@ Convert a description to text. It is prose, also when it starts with an indent.
 
 > `protected` **diagramFieldItems**(`diagrams`): `string`[]
 
-Defined in: [formatters/src/base-formatter.ts:859](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L859)
+Defined in: [formatters/src/base-formatter.ts:859](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L859)
 
 @standards.diagrams as `Label: value` items.
 
@@ -434,7 +434,7 @@ Defined in: [formatters/src/base-formatter.ts:859](https://github.com/mrwogu/pro
 
 > `protected` **diagramGuideItems**(`diagrams`): `string`[]
 
-Defined in: [formatters/src/base-formatter.ts:834](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L834)
+Defined in: [formatters/src/base-formatter.ts:834](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L834)
 
 @standards.diagrams as guidelines with an example (GitHub, Antigravity).
 
@@ -458,7 +458,7 @@ Defined in: [formatters/src/base-formatter.ts:834](https://github.com/mrwogu/pro
 
 > `protected` **documentationItem**(`value`, `defaultText`): `string` \| `null`
 
-Defined in: [formatters/src/base-formatter.ts:715](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L715)
+Defined in: [formatters/src/base-formatter.ts:715](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L715)
 
 Resolve a documentation-standard entry that accepts either a boolean flag
 or author-supplied prose. A string value is authoritative and replaces the
@@ -488,7 +488,7 @@ target's default phrasing, so authored text is never silently discarded.
 
 > `protected` **documentationItems**(`documentation`, `defaults`): `string`[]
 
-Defined in: [formatters/src/base-formatter.ts:875](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L875)
+Defined in: [formatters/src/base-formatter.ts:875](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L875)
 
 @standards.documentation items. `defaults` are the texts of the three
 flags: verifyBefore, verifyAfter and codeExamples.
@@ -517,7 +517,7 @@ readonly \[`string`, `string`, `string`\]
 
 > `protected` **escapeMarkdown**(`text`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:539](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L539)
+Defined in: [formatters/src/base-formatter.ts:539](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L539)
 
 Escape Markdown text outside code, unless the text is kept as written.
 
@@ -541,7 +541,7 @@ Escape Markdown text outside code, unless the text is kept as written.
 
 > `protected` **extractContextTechStackItems**(`props`): `string`[]
 
-Defined in: [formatters/src/base-formatter.ts:677](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L677)
+Defined in: [formatters/src/base-formatter.ts:677](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L677)
 
 Collect `@context` tech-stack entries from every supported shape:
 an explicit `techStack` list plus the `languages`/`runtime`/`monorepo`
@@ -567,7 +567,7 @@ properties.
 
 > `protected` **extractExamples**(`ast`): `SkillExample`[]
 
-Defined in: [formatters/src/base-formatter.ts:1596](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1596)
+Defined in: [formatters/src/base-formatter.ts:1604](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1604)
 
 Extract examples from the
 
@@ -596,7 +596,7 @@ Returns an array of example definitions with name, input, output, and optional d
 
 > `protected` **extractSectionWithCodeBlock**(`text`, `header`): `string` \| `null`
 
-Defined in: [formatters/src/base-formatter.ts:962](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L962)
+Defined in: [formatters/src/base-formatter.ts:962](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L962)
 
 The text from a header to the end of the first backtick code block behind it. A block
 in a list takes the rest of the list with it, which would not be a list on
@@ -626,7 +626,7 @@ its own. A header or a fence inside a code block is code.
 
 > `protected` **extractSkillExamples**(`skillProps`): `SkillExample`[]
 
-Defined in: [formatters/src/base-formatter.ts:1607](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1607)
+Defined in: [formatters/src/base-formatter.ts:1615](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1615)
 
 Extract examples from a skill's nested examples property.
 Returns the same shape as extractExamples.
@@ -647,11 +647,39 @@ Returns the same shape as extractExamples.
 
 ***
 
+### extractSkillResources()
+
+> `protected` **extractSkillResources**(`resources`): `object`[] \| `undefined`
+
+Defined in: [formatters/src/base-formatter.ts:1933](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1933)
+
+Read resolved skill resources from the
+
+#### Parameters
+
+##### resources
+
+[`Value`](https://getpromptscript.dev/api-reference/core/src/type-aliases/Value/index.md) \| `undefined`
+
+#### Returns
+
+`object`[] \| `undefined`
+
+#### Skills
+
+block.
+
+#### Inherited from
+
+[`BaseFormatter`](https://getpromptscript.dev/api-reference/formatters/src/classes/BaseFormatter/index.md).[`extractSkillResources`](https://getpromptscript.dev/api-reference/formatters/src/classes/BaseFormatter/index.md#extractskillresources)
+
+***
+
 ### extractSkills()
 
 > `protected` **extractSkills**(`ast`, `options?`): `SkillFileConfig`[]
 
-Defined in: [formatters/src/base-formatter.ts:1926](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1926)
+Defined in: [formatters/src/base-formatter.ts:1947](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1947)
 
 Extract skills from the
 
@@ -684,7 +712,7 @@ excluded by the target's skill filter.
 
 > `protected` **extractText**(`content`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:306](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L306)
+Defined in: [formatters/src/base-formatter.ts:306](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L306)
 
 Extract text from block content.
 
@@ -708,7 +736,7 @@ Extract text from block content.
 
 > `protected` **findBlock**(`ast`, `name`): [`Block`](https://getpromptscript.dev/api-reference/core/src/interfaces/Block/index.md) \| `undefined`
 
-Defined in: [formatters/src/base-formatter.ts:299](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L299)
+Defined in: [formatters/src/base-formatter.ts:299](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L299)
 
 Find a block by name, ignoring internal blocks (starting with __).
 
@@ -736,7 +764,7 @@ Find a block by name, ignoring internal blocks (starting with __).
 
 > **format**(`input`, `options?`): [`FormatterOutput`](https://getpromptscript.dev/api-reference/formatters/src/interfaces/FormatterOutput/index.md)
 
-Defined in: [formatters/src/formatters/claude.ts:263](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/formatters/claude.ts#L263)
+Defined in: [formatters/src/formatters/claude.ts:268](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/formatters/claude.ts#L268)
 
 Transform AST to target format
 
@@ -764,7 +792,7 @@ Transform AST to target format
 
 > `protected` **formatArray**(`arr`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:432](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L432)
+Defined in: [formatters/src/base-formatter.ts:432](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L432)
 
 Format an array as comma-separated string.
 
@@ -788,7 +816,7 @@ Format an array as comma-separated string.
 
 > **formatCanonical**(`ast`, `options?`): [`FormatterOutput`](https://getpromptscript.dev/api-reference/formatters/src/interfaces/FormatterOutput/index.md)
 
-Defined in: [formatters/src/base-formatter.ts:184](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L184)
+Defined in: [formatters/src/base-formatter.ts:184](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L184)
 
 Canonical entry point for legacy implementations.
 
@@ -819,7 +847,7 @@ directly. Until then, keep the compatibility projection isolated here.
 
 > `protected` **formatStandardsList**(`items`): `string`[]
 
-Defined in: [formatters/src/base-formatter.ts:424](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L424)
+Defined in: [formatters/src/base-formatter.ts:424](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L424)
 
 Format standards list from array of values (pass-through).
 Returns array of strings for rendering as bullet list.
@@ -844,7 +872,7 @@ Returns array of strings for rendering as bullet list.
 
 > `protected` **generateSkillFile**(`config`, `options?`): [`FormatterOutput`](https://getpromptscript.dev/api-reference/formatters/src/interfaces/FormatterOutput/index.md) \| `null`
 
-Defined in: [formatters/src/base-formatter.ts:1965](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1965)
+Defined in: [formatters/src/base-formatter.ts:1979](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1979)
 
 Render a skill file at the target's skill base path.
 Returns null when the target declares no skill support.
@@ -873,7 +901,7 @@ Returns null when the target declares no skill support.
 
 > `protected` **getArrayElements**(`content`, `textEntry?`): [`Value`](https://getpromptscript.dev/api-reference/core/src/type-aliases/Value/index.md)[]
 
-Defined in: [formatters/src/base-formatter.ts:456](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L456)
+Defined in: [formatters/src/base-formatter.ts:456](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L456)
 
 Extract array elements from block content.
 
@@ -901,7 +929,7 @@ Extract array elements from block content.
 
 > `protected` **getBlockArrayElements**(`block`, `textEntry?`): [`Value`](https://getpromptscript.dev/api-reference/core/src/type-aliases/Value/index.md)[]
 
-Defined in: [formatters/src/base-formatter.ts:478](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L478)
+Defined in: [formatters/src/base-formatter.ts:478](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L478)
 
 #### Parameters
 
@@ -927,7 +955,7 @@ Defined in: [formatters/src/base-formatter.ts:478](https://github.com/mrwogu/pro
 
 > **getDotDir**(): `string` \| `null`
 
-Defined in: [formatters/src/base-formatter.ts:1715](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1715)
+Defined in: [formatters/src/base-formatter.ts:1723](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1723)
 
 Dot directory of the target, by default the parent of a `<dir>/skills`
 skill base path, or null when there is none.
@@ -946,7 +974,7 @@ skill base path, or null when there is none.
 
 > `protected` **getMetaField**(`ast`, `key`): `string` \| `undefined`
 
-Defined in: [formatters/src/base-formatter.ts:446](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L446)
+Defined in: [formatters/src/base-formatter.ts:446](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L446)
 
 Get meta field value as string.
 
@@ -974,7 +1002,7 @@ Get meta field value as string.
 
 > `protected` **getNativeAgentName**(`ast`, `name`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:1782](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1782)
+Defined in: [formatters/src/base-formatter.ts:1790](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1790)
 
 Return the deterministic native identifier for one agent.
 
@@ -1002,7 +1030,7 @@ Return the deterministic native identifier for one agent.
 
 > `protected` **getNativeAgentNameMap**(`ast`): `ReadonlyMap`\<`string`, `string`\>
 
-Defined in: [formatters/src/base-formatter.ts:1772](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1772)
+Defined in: [formatters/src/base-formatter.ts:1780](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1780)
 
 Map all agent names consistently for a target's native files.
 
@@ -1026,7 +1054,7 @@ Map all agent names consistently for a target's native files.
 
 > `protected` **getOutputPath**(`options?`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:292](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L292)
+Defined in: [formatters/src/base-formatter.ts:292](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L292)
 
 Get the output path, respecting options override.
 
@@ -1050,7 +1078,7 @@ Get the output path, respecting options override.
 
 > `protected` **getPrettierOptions**(`options?`): `Required`\<[`PrettierMarkdownOptions`](https://getpromptscript.dev/api-reference/core/src/interfaces/PrettierMarkdownOptions/index.md)\>
 
-Defined in: [formatters/src/base-formatter.ts:223](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L223)
+Defined in: [formatters/src/base-formatter.ts:223](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L223)
 
 Get resolved Prettier options, merging provided options with defaults.
 
@@ -1074,7 +1102,7 @@ Get resolved Prettier options, merging provided options with defaults.
 
 > `protected` **getProp**(`content`, `key`): [`Value`](https://getpromptscript.dev/api-reference/core/src/type-aliases/Value/index.md) \| `undefined`
 
-Defined in: [formatters/src/base-formatter.ts:395](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L395)
+Defined in: [formatters/src/base-formatter.ts:395](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L395)
 
 Get a specific property from block content.
 
@@ -1102,7 +1130,7 @@ Get a specific property from block content.
 
 > `protected` **getProps**(`content`): `Record`\<`string`, [`Value`](https://getpromptscript.dev/api-reference/core/src/type-aliases/Value/index.md)\>
 
-Defined in: [formatters/src/base-formatter.ts:409](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L409)
+Defined in: [formatters/src/base-formatter.ts:409](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L409)
 
 Get all properties from block content.
 
@@ -1126,7 +1154,7 @@ Get all properties from block content.
 
 > **getSkillBasePath**(): `string` \| `null`
 
-Defined in: [formatters/src/formatters/claude.ts:251](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/formatters/claude.ts#L251)
+Defined in: [formatters/src/formatters/claude.ts:256](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/formatters/claude.ts#L256)
 
 Base path for skills, or null if formatter has no skill support.
 
@@ -1144,7 +1172,7 @@ Base path for skills, or null if formatter has no skill support.
 
 > **getSkillFileName**(): `string` \| `null`
 
-Defined in: [formatters/src/formatters/claude.ts:255](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/formatters/claude.ts#L255)
+Defined in: [formatters/src/formatters/claude.ts:260](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/formatters/claude.ts#L260)
 
 Skill file name, or null if formatter has no skill support.
 
@@ -1162,7 +1190,7 @@ Skill file name, or null if formatter has no skill support.
 
 > `protected` **gitFieldItems**(`git`): `string`[]
 
-Defined in: [formatters/src/base-formatter.ts:817](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L817)
+Defined in: [formatters/src/base-formatter.ts:817](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L817)
 
 @standards.git as `Label: value` items.
 
@@ -1186,7 +1214,7 @@ Defined in: [formatters/src/base-formatter.ts:817](https://github.com/mrwogu/pro
 
 > `protected` **humanizeLabel**(`value`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:948](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L948)
+Defined in: [formatters/src/base-formatter.ts:948](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L948)
 
 Convert a camelCase/kebab-case key into a human-readable label.
 
@@ -1210,7 +1238,7 @@ Convert a camelCase/kebab-case key into a human-readable label.
 
 > `protected` **introduce**(`intro`, `content`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:1074](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1074)
+Defined in: [formatters/src/base-formatter.ts:1074](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1074)
 
 Indented code needs a blank line below the text which introduces it. So does a
 marker alone on its line, or it would underline the text as a heading.
@@ -1239,7 +1267,7 @@ marker alone on its line, or it would underline the text as a heading.
 
 > `protected` **isSafeAgentName**(`name`): `boolean`
 
-Defined in: [formatters/src/base-formatter.ts:1765](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1765)
+Defined in: [formatters/src/base-formatter.ts:1773](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1773)
 
 Check if an agent name is safe for use in file paths.
 
@@ -1263,7 +1291,7 @@ Check if an agent name is safe for use in file paths.
 
 > `protected` **isSafeName**(`name`): `boolean`
 
-Defined in: [formatters/src/base-formatter.ts:1751](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1751)
+Defined in: [formatters/src/base-formatter.ts:1759](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1759)
 
 Check if a name is safe for use in file paths.
 Rejects path traversal sequences and path separators.
@@ -1288,7 +1316,7 @@ Rejects path traversal sequences and path separators.
 
 > `protected` **isSafeSkillName**(`name`): `boolean`
 
-Defined in: [formatters/src/base-formatter.ts:1758](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1758)
+Defined in: [formatters/src/base-formatter.ts:1766](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1766)
 
 Check if a skill name is safe for use in file paths.
 
@@ -1312,7 +1340,7 @@ Check if a skill name is safe for use in file paths.
 
 > `protected` **knowledgeFields**(`ast`, `textSection`): \{ `items`: `string`[]; `title?`: `string`; \} \| `null`
 
-Defined in: [formatters/src/base-formatter.ts:334](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L334)
+Defined in: [formatters/src/base-formatter.ts:334](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L334)
 
 Keys and list entries of `@knowledge`, which its free text does not hold.
 They get a Knowledge title, unless the text above already opened one that
@@ -1342,7 +1370,7 @@ the source declared.
 
 > `protected` **knowledgeRemainder**(`ast`): `string` \| `null`
 
-Defined in: [formatters/src/base-formatter.ts:928](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L928)
+Defined in: [formatters/src/base-formatter.ts:928](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L928)
 
 The
 
@@ -1370,7 +1398,7 @@ text that commands() and postWork() did not render.
 
 > `protected` **knowledgeSection**(`text`, `header`): `string` \| `null`
 
-Defined in: [formatters/src/base-formatter.ts:1056](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1056)
+Defined in: [formatters/src/base-formatter.ts:1056](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1056)
 
 The section of `header` in @knowledge, which is rendered on its own when it
 holds a code block. Otherwise it is null and the other text keeps it.
@@ -1399,7 +1427,7 @@ holds a code block. Otherwise it is null and the other text keeps it.
 
 > `protected` **knowledgeSections**(`text`, `fields`, `render`): `string`[]
 
-Defined in: [formatters/src/base-formatter.ts:362](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L362)
+Defined in: [formatters/src/base-formatter.ts:362](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L362)
 
 The
 
@@ -1437,7 +1465,7 @@ them.
 
 > `protected` **linkedGitItems**(`git`): `string`[]
 
-Defined in: [formatters/src/base-formatter.ts:772](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L772)
+Defined in: [formatters/src/base-formatter.ts:772](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L772)
 
 @standards.git as the items that link the commit format (GitHub,
 Antigravity).
@@ -1462,7 +1490,7 @@ Antigravity).
 
 > `protected` **markdownList**(`items`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:534](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L534)
+Defined in: [formatters/src/base-formatter.ts:534](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L534)
 
 A dash list with its Markdown escaped, unless the text is kept as written.
 
@@ -1486,7 +1514,7 @@ readonly `string`[]
 
 > `protected` **mergeRequiredSkillFrontmatter**(`rawFrontmatter`, `name`, `description`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:1894](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1894)
+Defined in: [formatters/src/base-formatter.ts:1902](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1902)
 
 Preserve raw skill frontmatter while supplying mandatory skill fields.
 
@@ -1518,7 +1546,7 @@ Preserve raw skill frontmatter while supplying mandatory skill fields.
 
 > `protected` **normalizeMarkdownForPrettier**(`content`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:1108](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1108)
+Defined in: [formatters/src/base-formatter.ts:1108](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1108)
 
 Normalize markdown content to match Prettier formatting.
 - Strips common leading indentation from lines
@@ -1554,7 +1582,7 @@ indentation is removed and the text stays as written.
 
 > `protected` **normalizeOutputDir**(`dir`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:1462](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1462)
+Defined in: [formatters/src/base-formatter.ts:1462](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1462)
 
 Normalize a user-provided output directory (from `@use ... into "<path>"`
 or `skillTargets` config) to a safe forward-slash relative path. Rejects
@@ -1581,7 +1609,7 @@ dot-directory without escaping it.
 
 > `protected` **normalizeResourcePath**(`relativePath`): `string` \| `null`
 
-Defined in: [formatters/src/base-formatter.ts:1526](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1526)
+Defined in: [formatters/src/base-formatter.ts:1526](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1526)
 
 Normalize a resource path to a safe, portable relative path.
 
@@ -1605,7 +1633,7 @@ Normalize a resource path to a safe, portable relative path.
 
 > `protected` **projectMarkdown**(`ast`): `string` \| `null`
 
-Defined in: [formatters/src/base-formatter.ts:906](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L906)
+Defined in: [formatters/src/base-formatter.ts:906](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L906)
 
 The project description: @identity, or else the text of a
 
@@ -1634,7 +1662,7 @@ only describes the project. Ready to be rendered.
 
 > `protected` **referenceProvenance**(`sourcePath`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:1743](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1743)
+Defined in: [formatters/src/base-formatter.ts:1751](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1751)
 
 Generate a provenance comment for a reference file.
 
@@ -1658,7 +1686,7 @@ Generate a provenance comment for a reference file.
 
 > **referencesMode**(): `"none"` \| `"directory"` \| `"inline"`
 
-Defined in: [formatters/src/formatters/claude.ts:259](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/formatters/claude.ts#L259)
+Defined in: [formatters/src/formatters/claude.ts:264](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/formatters/claude.ts#L264)
 
 How this formatter handles skill references.
 - 'directory': emit as separate files in references/ subdirectory
@@ -1679,7 +1707,7 @@ How this formatter handles skill references.
 
 > `protected` **removeRawFrontmatterKeys**(`rawFrontmatter`, `keys`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:1862](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1862)
+Defined in: [formatters/src/base-formatter.ts:1870](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1870)
 
 Remove top-level keys (with their nested lines) from raw SKILL.md
 frontmatter. Used for PromptScript-only keys such as `params`, which are
@@ -1709,7 +1737,7 @@ resolved at compile time and mean nothing to the target tool.
 
 > `protected` **renderCodeFence**(`content`, `lang?`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:2018](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L2018)
+Defined in: [formatters/src/base-formatter.ts:2032](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L2032)
 
 Render content inside a code fence, using a longer fence if the content
 itself contains triple backticks (prevents code fence injection).
@@ -1738,7 +1766,7 @@ itself contains triple backticks (prevents code fence injection).
 
 > `protected` **renderExamplesSection**(`ast`, `renderer`, `sectionName?`): `string` \| `null`
 
-Defined in: [formatters/src/base-formatter.ts:1621](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1621)
+Defined in: [formatters/src/base-formatter.ts:1629](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1629)
 
 Render an examples section from the
 
@@ -1777,7 +1805,7 @@ Shared rendering logic used by Claude, GitHub, and MarkdownInstructionFormatter.
 
 > `protected` **renderKnowledgeSections**(`ast`, `text`, `renderer`): `string`[]
 
-Defined in: [formatters/src/base-formatter.ts:378](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L378)
+Defined in: [formatters/src/base-formatter.ts:378](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L378)
 
 `knowledgeSections` rendered with the target's convention.
 
@@ -1809,7 +1837,7 @@ Defined in: [formatters/src/base-formatter.ts:378](https://github.com/mrwogu/pro
 
 > `protected` **resolveSkillDir**(`defaultSkillBasePath`, `skillName`, `outputDir?`, `options?`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:1489](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1489)
+Defined in: [formatters/src/base-formatter.ts:1489](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1489)
 
 Resolve the directory for a generated skill, respecting per-target skill
 base overrides while preserving existing `@use ... into` behavior.
@@ -1846,7 +1874,7 @@ base overrides while preserving existing `@use ... into` behavior.
 
 > `protected` **resolveTextValues**(`ast`): [`Program`](https://getpromptscript.dev/api-reference/core/src/interfaces/Program/index.md)
 
-Defined in: [formatters/src/base-formatter.ts:252](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L252)
+Defined in: [formatters/src/base-formatter.ts:252](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L252)
 
 Replace AST nodes in block values with their text, so no section ever
 prints a node. Type names and placeholders are replaced in every block,
@@ -1874,7 +1902,7 @@ the common indentation, so what is left has a meaning.
 
 > `protected` **restrictionItems**(`block`, `transform?`): `string`[]
 
-Defined in: [formatters/src/base-formatter.ts:503](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L503)
+Defined in: [formatters/src/base-formatter.ts:503](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L503)
 
 Entries of `@restrictions`, then its named fields as `Label: value`.
 `transform` rewords an entry for the target. Fields keep their wording.
@@ -1903,7 +1931,7 @@ Entries of `@restrictions`, then its named fields as `Label: value`.
 
 > `protected` **sanitizeResourceFiles**(`resources`, `targetDir`): [`FormatterOutput`](https://getpromptscript.dev/api-reference/formatters/src/interfaces/FormatterOutput/index.md)[]
 
-Defined in: [formatters/src/base-formatter.ts:1545](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1545)
+Defined in: [formatters/src/base-formatter.ts:1545](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1545)
 
 Filter resource files to only include safe canonical paths.
 
@@ -1931,7 +1959,7 @@ Filter resource files to only include safe canonical paths.
 
 > `protected` **sectionBody**(`section`, `header`, `format`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:1066](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1066)
+Defined in: [formatters/src/base-formatter.ts:1066](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1066)
 
 Format a section and drop its header. The header stays in while it is
 formatted, so indented code right below it has a margin to be measured from.
@@ -1964,7 +1992,7 @@ formatted, so indented code right below it has a margin to be measured from.
 
 > `protected` **shiftContextHeadings**(`text`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:1437](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1437)
+Defined in: [formatters/src/base-formatter.ts:1437](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1437)
 
 Shift
 
@@ -1995,7 +2023,7 @@ kept as is.
 
 > `protected` **shiftHeadingsToMinLevel**(`text`, `targetLevel`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:1401](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1401)
+Defined in: [formatters/src/base-formatter.ts:1401](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1401)
 
 Shift all ATX headings by the same amount so the shallowest heading lands
 at targetLevel. Levels clamp to h1-h6 and code blocks, fenced or indented, are ignored.
@@ -2024,7 +2052,7 @@ at targetLevel. Levels clamp to h1-h6 and code blocks, fenced or indented, are i
 
 > `protected` **shortcutSummary**(`value`, `fallback?`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:569](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L569)
+Defined in: [formatters/src/base-formatter.ts:569](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L569)
 
 Extract a stable one-line summary from any supported shortcut value.
 
@@ -2052,7 +2080,7 @@ Extract a stable one-line summary from any supported shortcut value.
 
 > `protected` **shouldIncludeSkill**(`name`, `options?`): `boolean`
 
-Defined in: [formatters/src/base-formatter.ts:1481](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1481)
+Defined in: [formatters/src/base-formatter.ts:1481](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1481)
 
 Return true when the target configuration allows emitting the given skill.
 
@@ -2080,7 +2108,7 @@ Return true when the target configuration allows emitting the given skill.
 
 > `protected` **standardsText**(`ast`, `headingLevel?`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:321](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L321)
+Defined in: [formatters/src/base-formatter.ts:321](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L321)
 
 Free-form `@standards` text, from the legacy text form or written next to
 keys, ready to embed under a section heading.
@@ -2109,7 +2137,7 @@ keys, ready to embed under a section heading.
 
 > `protected` **startFormat**(`options?`): `void`
 
-Defined in: [formatters/src/base-formatter.ts:198](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L198)
+Defined in: [formatters/src/base-formatter.ts:198](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L198)
 
 Call first in `format`, so markdown helpers know whether to keep the text
 as written. The state is reset on every call.
@@ -2134,7 +2162,7 @@ as written. The state is reset on every call.
 
 > `protected` **stripAllIndent**(`content`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:1297](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1297)
+Defined in: [formatters/src/base-formatter.ts:1297](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1297)
 
 Strip uneven indentation from markdown content.
 Used for AGENTS.md where content from multiple sources has inconsistent indentation.
@@ -2162,7 +2190,7 @@ With `verbatimMarkdown` only the common indentation is removed.
 
 > `protected` **targetedAst**(`input`, `options`, `target?`): [`Program`](https://getpromptscript.dev/api-reference/core/src/interfaces/Program/index.md)
 
-Defined in: [formatters/src/base-formatter.ts:760](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L760)
+Defined in: [formatters/src/base-formatter.ts:760](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L760)
 
 `applyAgentTargeting` with the text values resolved.
 
@@ -2194,7 +2222,7 @@ Defined in: [formatters/src/base-formatter.ts:760](https://github.com/mrwogu/pro
 
 > **transformInjectedSkillContent**(`content`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:1736](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1736)
+Defined in: [formatters/src/base-formatter.ts:1744](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1744)
 
 Default pass-through for injected skill content. Formatters whose target
 tools restrict skill frontmatter (e.g. Factory AI) override this hook to
@@ -2220,7 +2248,7 @@ filter unsupported fields before the compiler writes the file.
 
 > `protected` **truncate**(`str`, `max`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:439](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L439)
+Defined in: [formatters/src/base-formatter.ts:439](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L439)
 
 Truncate string to max length with ellipsis.
 
@@ -2248,7 +2276,7 @@ Truncate string to max length with ellipsis.
 
 > `protected` **valueToString**(`value`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:546](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L546)
+Defined in: [formatters/src/base-formatter.ts:546](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L546)
 
 Convert value to string representation.
 
@@ -2272,7 +2300,7 @@ Convert value to string representation.
 
 > `protected` **withSkillExamples**(`body`, `examples`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:1658](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1658)
+Defined in: [formatters/src/base-formatter.ts:1666](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1666)
 
 Add the examples of a skill to the end of the body of its skill file. A SKILL.md which
 is its own source is read back with the examples, so they must not be added again:
@@ -2302,7 +2330,7 @@ copies at the end are replaced by one, and a section elsewhere in the body stays
 
 > `protected` **yamlDoubleQuoted**(`value`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:1837](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1837)
+Defined in: [formatters/src/base-formatter.ts:1845](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1845)
 
 A double quoted YAML scalar. JSON leaves some characters raw that YAML rejects.
 
@@ -2326,7 +2354,7 @@ A double quoted YAML scalar. JSON leaves some characters raw that YAML rejects.
 
 > `protected` **yamlKeptIfExact**(`written`, `value`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:1842](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1842)
+Defined in: [formatters/src/base-formatter.ts:1850](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1850)
 
 `written` when it reads back as `value`, else `value` double quoted.
 
@@ -2354,7 +2382,7 @@ Defined in: [formatters/src/base-formatter.ts:1842](https://github.com/mrwogu/pr
 
 > `protected` **yamlPlain**(`value`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:1847](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1847)
+Defined in: [formatters/src/base-formatter.ts:1855](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1855)
 
 Unquoted, or double quoted when it does not read back as written.
 
@@ -2378,7 +2406,7 @@ Unquoted, or double quoted when it does not read back as written.
 
 > `protected` **yamlPreferredQuoted**(`value`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:1852](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1852)
+Defined in: [formatters/src/base-formatter.ts:1860](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1860)
 
 Single quoted, or double quoted for an apostrophe, escaped only when needed.
 
@@ -2402,7 +2430,7 @@ Single quoted, or double quoted for an apostrophe, escaped only when needed.
 
 > `protected` **yamlQuoted**(`value`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:615](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L615)
+Defined in: [formatters/src/base-formatter.ts:615](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L615)
 
 Escape a value for use inside a double-quoted YAML scalar. A raw line break would
 fold into a space, or end the frontmatter in front of a `---` line.
@@ -2427,7 +2455,7 @@ fold into a space, or end the frontmatter in front of a `---` line.
 
 > `protected` **yamlSingleQuoted**(`value`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:1832](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1832)
+Defined in: [formatters/src/base-formatter.ts:1840](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1840)
 
 A single quoted YAML scalar, double quoted when it needs an escape.
 
@@ -2451,7 +2479,7 @@ A single quoted YAML scalar, double quoted when it needs an escape.
 
 > `protected` **yamlString**(`value`): `string`
 
-Defined in: [formatters/src/base-formatter.ts:1801](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/base-formatter.ts#L1801)
+Defined in: [formatters/src/base-formatter.ts:1809](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/base-formatter.ts#L1809)
 
 Serialize a string as a YAML scalar, quoting only when required.
 
@@ -2475,7 +2503,7 @@ Serialize a string as a YAML scalar, quoting only when required.
 
 > `static` **getSupportedVersions**(): `object`
 
-Defined in: [formatters/src/formatters/claude.ts:247](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/formatters/src/formatters/claude.ts#L247)
+Defined in: [formatters/src/formatters/claude.ts:252](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/formatters/claude.ts#L252)
 
 Get supported versions for this formatter.
 

@@ -6,7 +6,7 @@
 
 # Interface: EvalJudgeRefV1
 
-Defined in: [core/src/types/eval.ts:711](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/eval.ts#L711)
+Defined in: [core/src/types/eval.ts:711](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/eval.ts#L711)
 
 A judge rubric the run used.
 
@@ -16,7 +16,7 @@ A judge rubric the run used.
 
 > **contentHash**: `string`
 
-Defined in: [core/src/types/eval.ts:718](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/eval.ts#L718)
+Defined in: [core/src/types/eval.ts:718](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/eval.ts#L718)
 
 Content hash of the rubric bundle.
 
@@ -30,6 +30,6 @@ Content hash of the rubric bundle.
 
 > **rubric**: `string`
 
-Defined in: [core/src/types/eval.ts:713](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/eval.ts#L713)
+Defined in: [core/src/types/eval.ts:713](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/eval.ts#L713)
 
 Rubric prompt id

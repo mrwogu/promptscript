@@ -6,7 +6,7 @@
 
 # Interface: SuggestionAction
 
-Defined in: [core/src/types/manifest.ts:99](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/manifest.ts#L99)
+Defined in: [core/src/types/manifest.ts:99](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/manifest.ts#L99)
 
 What to suggest when a condition matches.
 
@@ -16,7 +16,7 @@ What to suggest when a condition matches.
 
 > `optional` **inherit?**: `string`
 
-Defined in: [core/src/types/manifest.ts:101](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/manifest.ts#L101)
+Defined in: [core/src/types/manifest.ts:101](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/manifest.ts#L101)
 
 Configuration to inherit
 
@@ -26,7 +26,7 @@ Configuration to inherit
 
 > `optional` **skills?**: `string`[]
 
-Defined in: [core/src/types/manifest.ts:105](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/manifest.ts#L105)
+Defined in: [core/src/types/manifest.ts:105](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/manifest.ts#L105)
 
 Skills to include
 
@@ -36,6 +36,6 @@ Skills to include
 
 > `optional` **use?**: `string`[]
 
-Defined in: [core/src/types/manifest.ts:103](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/manifest.ts#L103)
+Defined in: [core/src/types/manifest.ts:103](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/manifest.ts#L103)
 
 Fragments to use

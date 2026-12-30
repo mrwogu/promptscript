@@ -8,7 +8,7 @@
 
 > **repositoryAddress**(`url`): `string`
 
-Defined in: [resolver/src/git-url-utils.ts:114](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/git-url-utils.ts#L114)
+Defined in: [resolver/src/git-url-utils.ts:114](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/git-url-utils.ts#L114)
 
 A repository address with its scheme: `host.tld/path` means `https://host.tld/path`.
 Every other form, such as `git@host:path` or `file://`, is returned as written.

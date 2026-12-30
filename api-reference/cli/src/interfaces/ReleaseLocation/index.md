@@ -6,7 +6,7 @@
 
 # Interface: ReleaseLocation
 
-Defined in: [cli/src/utils/release-report.ts:104](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/release-report.ts#L104)
+Defined in: [cli/src/utils/release-report.ts:104](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/utils/release-report.ts#L104)
 
 ## Properties
 
@@ -14,7 +14,7 @@ Defined in: [cli/src/utils/release-report.ts:104](https://github.com/mrwogu/prom
 
 > `optional` **column?**: `number`
 
-Defined in: [cli/src/utils/release-report.ts:107](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/release-report.ts#L107)
+Defined in: [cli/src/utils/release-report.ts:107](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/utils/release-report.ts#L107)
 
 ***
 
@@ -22,7 +22,7 @@ Defined in: [cli/src/utils/release-report.ts:107](https://github.com/mrwogu/prom
 
 > `optional` **file?**: `string`
 
-Defined in: [cli/src/utils/release-report.ts:105](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/release-report.ts#L105)
+Defined in: [cli/src/utils/release-report.ts:105](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/utils/release-report.ts#L105)
 
 ***
 
@@ -30,4 +30,4 @@ Defined in: [cli/src/utils/release-report.ts:105](https://github.com/mrwogu/prom
 
 > `optional` **line?**: `number`
 
-Defined in: [cli/src/utils/release-report.ts:106](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/utils/release-report.ts#L106)
+Defined in: [cli/src/utils/release-report.ts:106](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/utils/release-report.ts#L106)

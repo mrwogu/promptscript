@@ -6,7 +6,7 @@
 
 # Interface: ScoredSection
 
-Defined in: [importer/src/confidence.ts:7](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/importer/src/confidence.ts#L7)
+Defined in: [importer/src/confidence.ts:7](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/importer/src/confidence.ts#L7)
 
 ## Extended by
 
@@ -18,7 +18,7 @@ Defined in: [importer/src/confidence.ts:7](https://github.com/mrwogu/promptscrip
 
 > **confidence**: `number`
 
-Defined in: [importer/src/confidence.ts:15](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/importer/src/confidence.ts#L15)
+Defined in: [importer/src/confidence.ts:15](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/importer/src/confidence.ts#L15)
 
 ***
 
@@ -26,7 +26,7 @@ Defined in: [importer/src/confidence.ts:15](https://github.com/mrwogu/promptscri
 
 > **content**: `string`
 
-Defined in: [importer/src/confidence.ts:9](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/importer/src/confidence.ts#L9)
+Defined in: [importer/src/confidence.ts:9](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/importer/src/confidence.ts#L9)
 
 ***
 
@@ -34,7 +34,7 @@ Defined in: [importer/src/confidence.ts:9](https://github.com/mrwogu/promptscrip
 
 > **heading**: `string`
 
-Defined in: [importer/src/confidence.ts:8](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/importer/src/confidence.ts#L8)
+Defined in: [importer/src/confidence.ts:8](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/importer/src/confidence.ts#L8)
 
 ***
 
@@ -42,7 +42,7 @@ Defined in: [importer/src/confidence.ts:8](https://github.com/mrwogu/promptscrip
 
 > `optional` **headingLine?**: `string`
 
-Defined in: [importer/src/confidence.ts:11](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/importer/src/confidence.ts#L11)
+Defined in: [importer/src/confidence.ts:11](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/importer/src/confidence.ts#L11)
 
 The heading to write above the content, when the block is text.
 
@@ -52,7 +52,7 @@ The heading to write above the content, when the block is text.
 
 > `optional` **isTitle?**: `boolean`
 
-Defined in: [importer/src/confidence.ts:13](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/importer/src/confidence.ts#L13)
+Defined in: [importer/src/confidence.ts:13](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/importer/src/confidence.ts#L13)
 
 Set for the title of a file, which stands above its other sections.
 
@@ -62,7 +62,7 @@ Set for the title of a file, which stands above its other sections.
 
 > **level**: [`ConfidenceLevel`](https://getpromptscript.dev/api-reference/importer/src/enumerations/ConfidenceLevel/index.md)
 
-Defined in: [importer/src/confidence.ts:16](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/importer/src/confidence.ts#L16)
+Defined in: [importer/src/confidence.ts:16](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/importer/src/confidence.ts#L16)
 
 ***
 
@@ -70,7 +70,7 @@ Defined in: [importer/src/confidence.ts:16](https://github.com/mrwogu/promptscri
 
 > `optional` **metadata?**: `Record`\<`string`, `unknown`\>
 
-Defined in: [importer/src/confidence.ts:18](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/importer/src/confidence.ts#L18)
+Defined in: [importer/src/confidence.ts:18](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/importer/src/confidence.ts#L18)
 
 Optional metadata propagated from parser.
 
@@ -80,4 +80,4 @@ Optional metadata propagated from parser.
 
 > **targetBlock**: `string`
 
-Defined in: [importer/src/confidence.ts:14](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/importer/src/confidence.ts#L14)
+Defined in: [importer/src/confidence.ts:14](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/importer/src/confidence.ts#L14)

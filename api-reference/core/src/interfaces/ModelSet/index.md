@@ -6,7 +6,7 @@
 
 # Interface: ModelSet
 
-Defined in: [core/src/model-catalog.ts:469](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/model-catalog.ts#L469)
+Defined in: [core/src/model-catalog.ts:469](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/model-catalog.ts#L469)
 
 Model set from `models.supported`, resolved against a catalog.
 
@@ -16,7 +16,7 @@ Model set from `models.supported`, resolved against a catalog.
 
 > `readonly` **floatingAliases**: `ReadonlySet`\<`string`\>
 
-Defined in: [core/src/model-catalog.ts:473](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/model-catalog.ts#L473)
+Defined in: [core/src/model-catalog.ts:473](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/model-catalog.ts#L473)
 
 Floating aliases in the set
 
@@ -26,7 +26,7 @@ Floating aliases in the set
 
 > `readonly` **profileIds**: `ReadonlySet`\<`string`\>
 
-Defined in: [core/src/model-catalog.ts:471](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/model-catalog.ts#L471)
+Defined in: [core/src/model-catalog.ts:471](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/model-catalog.ts#L471)
 
 Profile ids in the set, including the releases behind floating aliases
 
@@ -36,6 +36,6 @@ Profile ids in the set, including the releases behind floating aliases
 
 > `readonly` **unknown**: readonly `string`[]
 
-Defined in: [core/src/model-catalog.ts:475](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/model-catalog.ts#L475)
+Defined in: [core/src/model-catalog.ts:475](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/model-catalog.ts#L475)
 
 Entries that match no catalog model

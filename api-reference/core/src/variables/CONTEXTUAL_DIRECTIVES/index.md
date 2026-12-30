@@ -8,6 +8,6 @@
 
 > `const` **CONTEXTUAL\_DIRECTIVES**: readonly \[`"@header"`\]
 
-Defined in: [core/src/section-registry.ts:4](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/section-registry.ts#L4)
+Defined in: [core/src/section-registry.ts:4](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/section-registry.ts#L4)
 
 Browser-safe contract for a generated human-readable section.

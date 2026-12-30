@@ -6,7 +6,7 @@
 
 # Interface: EvalBudgetV1
 
-Defined in: [core/src/types/eval.ts:460](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/eval.ts#L460)
+Defined in: [core/src/types/eval.ts:460](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/eval.ts#L460)
 
 Budget of a run.
 
@@ -16,7 +16,7 @@ Budget of a run.
 
 > **maxUsd**: `number`
 
-Defined in: [core/src/types/eval.ts:465](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/eval.ts#L465)
+Defined in: [core/src/types/eval.ts:465](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/eval.ts#L465)
 
 Spending limit in USD.
 
@@ -30,7 +30,7 @@ Spending limit in USD.
 
 > **spentUsd**: `number`
 
-Defined in: [core/src/types/eval.ts:470](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/eval.ts#L470)
+Defined in: [core/src/types/eval.ts:470](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/eval.ts#L470)
 
 Amount spent in USD.
 

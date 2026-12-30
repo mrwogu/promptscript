@@ -6,7 +6,7 @@
 
 # Class: VendorRegistry
 
-Defined in: [resolver/src/vendor-registry.ts:25](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/vendor-registry.ts#L25)
+Defined in: [resolver/src/vendor-registry.ts:25](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/vendor-registry.ts#L25)
 
 Registry that reads from a local vendor directory (e.g. .promptscript/vendor/).
 Used for offline/CI builds where network access is restricted.
@@ -22,7 +22,7 @@ Takes priority over network registries when placed first in a CompositeRegistry.
 
 > **new VendorRegistry**(`vendorDir`): `VendorRegistry`
 
-Defined in: [resolver/src/vendor-registry.ts:26](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/vendor-registry.ts#L26)
+Defined in: [resolver/src/vendor-registry.ts:26](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/vendor-registry.ts#L26)
 
 #### Parameters
 
@@ -40,7 +40,7 @@ Defined in: [resolver/src/vendor-registry.ts:26](https://github.com/mrwogu/promp
 
 > **exists**(`path`): `Promise`\<`boolean`\>
 
-Defined in: [resolver/src/vendor-registry.ts:46](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/vendor-registry.ts#L46)
+Defined in: [resolver/src/vendor-registry.ts:46](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/vendor-registry.ts#L46)
 
 Check if a file exists in the vendor directory.
 
@@ -72,7 +72,7 @@ When the vendor directory cannot be read
 
 > **fetch**(`path`): `Promise`\<`string`\>
 
-Defined in: [resolver/src/vendor-registry.ts:35](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/vendor-registry.ts#L35)
+Defined in: [resolver/src/vendor-registry.ts:35](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/vendor-registry.ts#L35)
 
 Fetch the content of a vendored file.
 
@@ -104,7 +104,7 @@ FileNotFoundError if the file is not in the vendor directory
 
 > **list**(`path`): `Promise`\<`string`[]\>
 
-Defined in: [resolver/src/vendor-registry.ts:57](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/resolver/src/vendor-registry.ts#L57)
+Defined in: [resolver/src/vendor-registry.ts:57](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/vendor-registry.ts#L57)
 
 List entries in a vendor subdirectory.
 

@@ -8,7 +8,7 @@
 
 > **GovernanceOwner** = `string` & `object`
 
-Defined in: [core/src/types/config.ts:319](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/core/src/types/config.ts#L319)
+Defined in: [core/src/types/config.ts:319](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/config.ts#L319)
 
 Git host identity of an owner, in a form CODEOWNERS accepts: a user (`@jane`),
 a team (`@acme/legal`, GitLab subgroups allowed) or an email address. A user may

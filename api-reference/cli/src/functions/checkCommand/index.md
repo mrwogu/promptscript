@@ -8,7 +8,7 @@
 
 > **checkCommand**(`_options`): `Promise`\<`void`\>
 
-Defined in: [cli/src/commands/check.ts:99](https://github.com/mrwogu/promptscript/blob/b6f61931c7720016deaa297a19b7bb31028bbc96/packages/cli/src/commands/check.ts#L99)
+Defined in: [cli/src/commands/check.ts:99](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/commands/check.ts#L99)
 
 Check configuration and dependencies health.
 Verifies:
