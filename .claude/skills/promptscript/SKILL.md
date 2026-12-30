@@ -1,5 +1,5 @@
 ---
-# promptscript-generated: 2026-11-03T15:58:24.434Z | source: .promptscript/project.prs | target: claude
+# promptscript-generated: 2026-12-28T17:27:59.685Z | source: .promptscript/project.prs | target: claude
 name: promptscript
 description: >-
   PromptScript language expert for reading, writing, modifying, and
@@ -96,6 +96,25 @@ PromptScript has four canonical content shapes inside blocks:
 Use triple quotes (three double-quote characters) to wrap multiline text.
 Text is automatically dedented - leading whitespace from source indentation is stripped.
 Use for prose, markdown, or freeform content.
+
+Text that holds three quotes needs a long fence (syntax `1.7.0`): open with four
+or more quotes at the end of a line and close with a line that starts with the
+same number of quotes, after optional spaces or tabs. A text line that starts
+with the same number of quotes closes the block, even when indented or followed
+by text, so take a longer fence: use four quotes, if the text holds four use
+five, if it holds five use seven. A run whose
+length is a multiple of three is not a fence. Declare syntax `1.7.0` in `@meta`
+to be sure the fence is read as a fence: without it, a file that is also valid
+with only `"""` blocks keeps that meaning. Older compiler releases cannot read
+this form.
+
+```promptscript
+@context {
+  """"
+  Use `"""` for docstrings.
+  """"
+}
+```
 
 Example: `@identity` with a text block describing an AI persona starting with "You are..."
 
@@ -261,8 +280,8 @@ The `references` property attaches external files to the skill's context:
   architecture-review: {
     description: "Review architecture decisions"
     references: [
-      ./references/architecture.md
-      ./references/modules.md
+      "./references/architecture.md"
+      "./references/modules.md"
     ]
     content: (triple-quoted text)
   }
@@ -270,7 +289,16 @@ The `references` property attaches external files to the skill's context:
 ```
 
 Allowed file types: `.md`, `.json`, `.yaml`, `.yml`, `.txt`, `.csv`. Paths are resolved relative
-to the `.prs` file. Formatters emit referenced files alongside SKILL.md in the output directory.
+to the `.prs` file which lists them, also for an `@extend` and a phase. Formatters emit referenced
+files alongside SKILL.md in the output directory, at the same path. A missing file is an error, and
+so are two different files with the same path in one skill.
+
+### Skills with a SKILL.md
+
+A field of a skill in a `.prs` file always wins over the frontmatter of its SKILL.md, also through
+`@extend`, `@override` and inheritance: `allowedTools` over `allowed-tools`, `userInvocable` over
+`user-invocable`, and so on. The value replaces the whole one of SKILL.md, and the compiler warns when
+the two differ. A field which SKILL.md does not have is added.
 
 ### Parameterized Skills
 
@@ -543,6 +571,7 @@ Portable events:
 | `post-tool-use`        | After a tool invocation   |
 | `session-start`        | Agent session start       |
 | `setup`                | Session setup             |
+| `user-prompt-submit`   | User sends a message      |
 | `subagent-start`       | Subagent start            |
 | `notification`         | Agent notification        |
 | `stop`                 | Agent stop                |
@@ -570,6 +599,13 @@ Codex `Bash`, Windsurf `pre_run_command`, Cursor `run_terminal_cmd`, Gemini
 `run_shell_command`, and VS Code `run_in_terminal`. Override a native tool name
 with `targets.<name>.matcher`. Cursor, Gemini, and VS Code report best-effort
 `PS4002` warnings. GitHub and Grok omit the event with `PS4002`.
+
+`user-prompt-submit` output reaches the model as plain stdout on Claude Code,
+Factory, and Codex. Gemini needs a JSON object with
+`hookSpecificOutput.additionalContext`. GitHub, Cursor, VS Code, and Grok run the
+hook but report `PS4002` because the output does not reach the model or this is
+not documented. Windsurf and OpenCode omit the hook with `PS4002`. A matcher has
+no effect on this event, and the root guard exits `1` so the prompt is not blocked.
 
 Target overrides may change `event`, `matcher`, `timeoutMs`, `statusMessage`,
 `continueOnFailure`, `enabled`, or `cwd`. Native hook files are emitted only in
@@ -839,7 +875,7 @@ Example — extending a base skill to add references and override content:
 @extend skills.code-review {
   content: (triple-quoted text with overridden instructions)
   references: [
-    ./extra-context.md
+    "./extra-context.md"
   ]
 }
 ```
@@ -865,7 +901,7 @@ on `references` and `requires`. Validator PS028 warns about `!` in base definiti
 
 #### Overlay consistency warnings
 
-The resolver emits warnings during compile when an overlay drifts from its base. Always shown
+The resolver emits warnings when an overlay drifts from its base. Always shown
 (not gated by `--verbose`):
 
 - **Orphaned extend** — `@extend target "X" not found — overlay will be ignored.` Triggered when
@@ -875,12 +911,12 @@ The resolver emits warnings during compile when an overlay drifts from its base.
 - **Negation orphan** — `Negation "!path" did not match any base entry — it may be stale.`
   Triggered when a `!entry` in references/requires doesn't match anything in the base.
 
-These come from the resolver, not the validator (PS0XX rules). They appear during `prs compile`,
-not `prs validate`.
+These come from the resolver, not the validator (PS0XX rules). `prs compile` and `prs validate`
+show them, and `prs validate --strict` does not fail because of them.
 
 #### Sealed properties
 
-Prevent `@extend` from overriding specified replace-strategy properties:
+Prevent higher layers from changing specified replace-strategy properties:
 
 ```
 @skills {
@@ -892,8 +928,11 @@ Prevent `@extend` from overriding specified replace-strategy properties:
 ```
 
 `sealed: true` seals all replace-strategy properties. Attempting to override a sealed
-property is a hard compilation error. Only the base skill author can set `sealed` —
-overlays cannot add or modify it. Append-strategy properties remain extendable.
+property is a hard compilation error, also for a local skill with the same name or a
+`SKILL.md` which changes what an imported file seals. The project can change what it seals
+itself with its own `SKILL.md`. A `SKILL.md` from `@skills` in
+the registry is ignored there. `@extend` and `@override` cannot set `sealed`. A local skill can seal
+more properties, but not fewer. Append-strategy properties remain extendable.
 Validator PS029 warns about invalid entries in `sealed`.
 
 #### Skill composition (inline @use)
@@ -913,8 +952,12 @@ Import sub-skills within a `@skills` block to compose multi-phase workflows:
 ```
 
 Each `@use` resolves the referenced `.prs` file, extracts its skill definition and context
-blocks, and flattens them as numbered phase sections into the parent skill's content. The
-`as alias` form controls the phase display name. Validator PS027 checks composition validity.
+blocks, and flattens them as numbered phase sections into the content of each skill that the same
+block names. A skill which is only a text, such as `ops: "Run operations"`, gets a warning and no
+phases: write the text in its `content` field. An inherited skill gets the phases only when the block
+names it, such as `ops: {}`. For
+a skill from a top-level `@use`, do this in syntax 1.5.0 or later, below the `@use`. The `as alias`
+form controls the phase display name. Validator PS027 checks composition validity.
 
 ### Parameterized Inheritance (Template Variables)
 
@@ -1023,7 +1066,7 @@ policies:
     layers: ['@core', '@team', '@project']
     maxDistance: 1
 models:
-  supported: [opus, sonnet, gpt-5.3-codex]  # PS041 reports models outside this set
+  supported: [opus, sonnet, gpt-6.2-sol]  # PS041 reports models outside this set
   profiles:                                 # add models or override built-in profiles
     claude-opus-9:
       provider: anthropic
@@ -1073,6 +1116,8 @@ policies:
 
 Policy kinds: `layer-boundary` (controls layer distance), `property-protection`
 (prevents overriding specific properties), `registry-allowlist` (restricts extension sources).
+A policy knows a registry file by where the resolver got it, by `@name` or repository address, not by
+the folders of its disk path.
 Severity: `error` (fails validation) or `warning` (reported only).
 Skip with `--skip-policies` during development (never in CI).
 
@@ -1125,6 +1170,7 @@ The `syntax` field in `@meta` declares the PromptScript language version (semver
 | `1.4.0` | Adds `@hooks`, `@mcpServers`, and `@plugins`                                                                            |
 | `1.5.0` | Adds `@header` section titles, `@override` replacement, and unquoted `${VAR}` values                                    |
 | `1.6.0` | Adds validated `@prompts` entries with typed inputs and runtime slots; coding agent targets skip them                   |
+| `1.7.0` | Adds long text fences (opt-in; `prs upgrade` stays at `1.6.0`)                                                          |
 
 ### Block Version Requirements
 
@@ -1144,6 +1190,7 @@ Generated section title overrides with `@header` require syntax `1.5.0`.
 Atomic replacement with `@override` requires syntax `1.5.0`.
 Unquoted `${VAR}` references as values require syntax `1.5.0`.
 Entries in `@prompts` require syntax `1.6.0`.
+Long text fences require syntax `1.7.0`.
 
 ### Generated Section Headers
 
@@ -1248,6 +1295,7 @@ prs pull                    # Update registry
 prs diff --target claude    # Show compilation diff
 prs diff --all --format json # Machine-readable diff report for CI
 prs diff --format json --include-content # Include generated content in the report
+prs diff --check            # Exit 1 if a generated file is out of date (CI)
 prs lock                    # Generate/update promptscript.lock
 prs lock --dry-run          # Preview lockfile changes
 prs update                  # Re-resolve all remote imports to latest
@@ -1283,8 +1331,8 @@ writes when no candidates are detected.
 | Cursor      | .cursor/rules/project.mdc       | .agents/skills/\*/SKILL.md                         |
 | Antigravity | .agent/rules/project.md         | -                                                  |
 | Factory     | AGENTS.md                       | .factory/skills/\*/SKILL.md, .factory/droids/\*.md |
-| OpenCode    | OPENCODE.md                     | .opencode/skills/\*/SKILL.md                       |
-| Gemini      | GEMINI.md                       | .agents/skills/\*/skill.md                         |
+| OpenCode    | AGENTS.md                       | .opencode/skills/\*/SKILL.md                       |
+| Gemini      | GEMINI.md                       | .gemini/skills/\*/SKILL.md                         |
 | Windsurf    | .windsurf/rules/project.md      | .windsurf/skills/\*/SKILL.md                       |
 | Cline       | .clinerules                     | -                                                  |
 | Roo Code    | .roorules                       | -                                                  |
@@ -1313,9 +1361,12 @@ fetches `$schema`. `prompt-text` is a preview, not an approved artifact. See
 `docs/guides/application-prompts.md`.
 
 Targets that share an output path (for example Factory, Codex, and every AGENTS.md target) are
-reconciled in one output plan before anything is written. Identical content merges silently;
-differing content reports `PS4001`, where a formatter output replaces an earlier one and a
-resource or the auto-injected PromptScript skill keeps the file already planned. Paths are compared
+reconciled in one output plan before anything is written. Identical content merges silently, and most
+AGENTS.md targets write the same file while no option such as `convention` changes one. Differing
+content reports `PS4001`: `factory` and `grok` win over the shared file in any order, between equal
+ones the last target wins, and a resource or the auto-injected PromptScript skill keeps the file
+already planned. Set `output` of one target to keep both files, but not of `grok`: it always writes
+`AGENTS.md`, so move the other one. `--strict` fails when two main files differ. Paths are compared
 case-insensitively and NFC-normalized on every platform.
 
 ### Formatter Documentation

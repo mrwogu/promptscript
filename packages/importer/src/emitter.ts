@@ -1,36 +1,196 @@
-import { ConfidenceLevel, type ScoredSection } from './confidence.js';
+import { ConfidenceLevel, sectionText, type ScoredSection } from './confidence.js';
 import type { MergedBlock } from './merger.js';
+import { oneLine } from './one-line.js';
+import { trimBlankLines } from './parsers/markdown.js';
+import { createScopeIds, itemTexts, splitItemUnits } from './text-units.js';
 
 export interface EmitOptions {
   projectName: string;
 }
 
+/** The syntax version that reads a long fence. */
+const LONG_FENCE_SYNTAX = '1.7.0';
+
 /**
- * Determine the appropriate triple-quote delimiter for a content string.
- * If the content contains sequences of double quotes, the delimiter is
- * extended to be one quote longer than the longest run, preventing the
- * content from prematurely closing the enclosing block.
+ * The quotes around a text block. Text that holds three quotes needs a long fence: four or more
+ * quotes that no line of the text starts with. A multiple of three would be empty blocks.
  */
-function resolveQuoteDelimiter(content: string): string {
-  const matches = content.match(/"+/g);
-  if (!matches) return '"""';
-  const maxRun = matches.reduce((max, m) => Math.max(max, m.length), 0);
-  return '"'.repeat(Math.max(3, maxRun + 1));
+function textFence(content: string): string {
+  if (!content.includes('"""')) return '"""';
+  const starts = new Set(
+    content.split('\n').map((line) => /^"*/.exec(line.trimStart())![0].length)
+  );
+  let length = 4;
+  while (length % 3 === 0 || starts.has(length)) length++;
+  return '"'.repeat(length);
+}
+
+/** Only a long fence line starts with four quotes. */
+function hasLongFence(lines: string[]): boolean {
+  return lines.some((line) => line.trimStart().startsWith('""""'));
+}
+
+const STRING_ESCAPES: Record<string, string> = {
+  '\\': String.raw`\\`,
+  '"': String.raw`\"`,
+  '\n': String.raw`\n`,
+  '\t': String.raw`\t`,
+  '\r': String.raw`\r`,
+};
+
+function quoteStringLiteral(value: string): string {
+  return `"${value.replaceAll(/["\\\n\t\r]/g, (ch) => STRING_ESCAPES[ch]!)}"`;
+}
+
+function appendTextBlockLines(lines: string[], content: string, indent = '  '): void {
+  const fence = textFence(content);
+  lines.push(`${indent}${fence}`);
+  for (const contentLine of content.split('\n')) {
+    lines.push(`    ${contentLine}`);
+  }
+  lines.push(`${indent}${fence}`);
+}
+
+/** A guard body is a property, so a string can hold what a text block cannot. */
+function guardContentLines(content: string): string[] {
+  if (content.includes('"""')) {
+    return [`    content: ${quoteStringLiteral(trimBlankLines(content))}`];
+  }
+  const lines: string[] = [];
+  appendTextBlockLines(lines, content, '    ');
+  lines[0] = '    content: """';
+  return lines;
+}
+
+function itemsOf(contents: string[]): string[] {
+  const ids = createScopeIds();
+  const units = contents.flatMap((content) => splitItemUnits(content, ids));
+  return itemTexts(units).filter((text) => text !== null);
+}
+
+function standardsLines(items: string[]): string[] {
+  const entries = items.map((item, index) => {
+    const suffix = index < items.length - 1 ? ',' : '';
+    return `    ${quoteStringLiteral(item)}${suffix}`;
+  });
+  return ['  code: [', ...entries, '  ]'];
+}
+
+function blockBody(blockName: string, contents: string[]): string[] {
+  if (blockName === 'restrictions') {
+    return itemsOf(contents).map((item) => `  - ${quoteStringLiteral(item)}`);
+  }
+  // Text @standards would be dropped by the compiler, so it is always a list.
+  if (blockName === 'standards') {
+    const items = itemsOf(contents);
+    return items.length > 0 ? standardsLines(items) : [];
+  }
+  const text = contents.filter((content) => content.trim() !== '').join('\n\n');
+  const lines: string[] = [];
+  if (text) appendTextBlockLines(lines, text);
+  return lines;
+}
+
+/** Keys of `@guards` that the formatters read as settings, not as a named entry. */
+const RESERVED_GUARD_NAMES = new Set(['globs', 'glob', 'files', 'activation']);
+
+/** The parser refuses `__proto__` as a key, and an empty name says nothing. */
+function guardName(name: string): string {
+  if (name === '__proto__') return 'proto';
+  if (RESERVED_GUARD_NAMES.has(name)) return `${name}-rules`;
+  return name || 'rules';
+}
+
+/** Two files can have the same name, and every entry needs its own key. */
+function uniqueName(name: string, taken: Set<string>): string {
+  let unique = name;
+  let count = 1;
+  while (taken.has(unique)) {
+    unique = `${name}-${++count}`;
+  }
+  taken.add(unique);
+  return unique;
+}
+
+function guardsLines(sections: ScoredSection[]): string[] {
+  const taken = new Set<string>();
+  const lines = ['@guards {'];
+  for (const section of sections) {
+    const meta = section.metadata;
+    const entryName = (meta?.['entryName'] as string) ?? section.heading;
+    const applyTo = (meta?.['applyTo'] as string[]) ?? [];
+    const description = (meta?.['description'] as string) ?? `${entryName} rules`;
+    const name = uniqueName(guardName(entryName), taken);
+    if (meta?.['assumedApplyTo'] === true) {
+      lines.push(`  # REVIEW: ${oneLine(name)} has no usable applyTo, so it applies to every file`);
+    }
+    lines.push(
+      // Always quoted: a bare `true`, `use` or `meta` does not parse.
+      `  ${quoteStringLiteral(name)}: {`,
+      `    applyTo: [${applyTo.map(quoteStringLiteral).join(', ')}]`,
+      `    description: ${quoteStringLiteral(description)}`,
+      ...guardContentLines(section.content),
+      '  }'
+    );
+  }
+  lines.push('}');
+  return lines;
+}
+
+/** The lines of a block, or none when there is nothing to write. */
+function renderBlock(blockName: string, contents: string[]): string[] {
+  const body = blockBody(blockName, contents);
+  return body.length > 0 ? [`@${blockName} {`, ...body, '}'] : [];
+}
+
+function metaLines(projectName: string, syntax: string): string[] {
+  return ['@meta {', `  id: ${quoteStringLiteral(projectName)}`, `  syntax: "${syntax}"`, '}'];
+}
+
+/**
+ * From syntax 1.5.0 a `## Heading` that starts a text block becomes the section
+ * title. Below it, the heading is part of the text.
+ */
+const TITLE_SYNTAX = '1.5.0';
+
+/** The blocks whose first text can give the section title. */
+const TITLED_BLOCKS = new Set(['identity', 'context', 'shortcuts', 'knowledge']);
+
+function isOlder(version: string, than: string): boolean {
+  return version.localeCompare(than, 'en', { numeric: true }) < 0;
+}
+
+/**
+ * Put an empty text before a heading that starts a block of a file that moves to
+ * a newer syntax. Only the first text can give the title, so the output stays as
+ * it was. An `@header` would change how some targets print the section.
+ */
+function keepHeadings(lines: string[]): string[] {
+  return lines.flatMap((line, index) => {
+    const block = /^@(\w+) \{$/.exec(line)?.[1] ?? '';
+    const first = lines.slice(index + 2).find((text) => text.trim() !== '');
+    return TITLED_BLOCKS.has(block) && /^##[ \t]/.test(first?.trimStart() ?? '')
+      ? [
+          line,
+          '  # Empty on purpose: without it, the heading below becomes the section title',
+          '  """',
+          '  """',
+        ]
+      : [line];
+  });
 }
 
 export function emitPrs(sections: ScoredSection[], options: EmitOptions): string {
   const lines: string[] = [];
 
-  // Emit @meta block
-  lines.push('@meta {');
-  lines.push(`  id: "${options.projectName}"`);
-  lines.push('  syntax: "1.0.0"');
-  lines.push('}');
-
   // Group sections by target block, preserving order of first occurrence
   const grouped = groupByBlock(sections);
 
   for (const [block, blockSections] of grouped) {
+    const contents = blockSections.map(sectionText);
+    const rendered = block === 'guards' ? [] : renderBlock(block, contents);
+    if (block !== 'guards' && rendered.length === 0) continue;
+
     lines.push('');
 
     // Add REVIEW comments for non-HIGH confidence sections
@@ -38,50 +198,22 @@ export function emitPrs(sections: ScoredSection[], options: EmitOptions): string
     if (needsReview) {
       const headings = blockSections
         .filter((s) => s.level !== ConfidenceLevel.HIGH)
-        .map((s) => `"${s.heading}" (${Math.round(s.confidence * 100)}%)`)
+        .map((s) => `"${oneLine(s.heading)}" (${Math.round(s.confidence * 100)}%)`)
         .join(', ');
       lines.push(`# REVIEW: ${headings} — verify this block classification`);
     }
 
     if (block === 'guards') {
-      lines.push(`@guards {`);
-      for (const section of blockSections) {
-        const meta = section.metadata as Record<string, unknown> | undefined;
-        const entryName = (meta?.['entryName'] as string) ?? section.heading;
-        const applyTo = (meta?.['applyTo'] as string[]) ?? [];
-        const description = (meta?.['description'] as string) ?? `${entryName} rules`;
-        const applyToStr = applyTo.map((p) => `"${p}"`).join(', ');
-        lines.push(`  ${entryName}: {`);
-        lines.push(`    applyTo: [${applyToStr}]`);
-        lines.push(`    description: "${description}"`);
-        const contentDelimiter = resolveQuoteDelimiter(section.content);
-        lines.push(`    content: ${contentDelimiter}`);
-        for (const contentLine of section.content.split('\n')) {
-          lines.push(`    ${contentLine}`);
-        }
-        lines.push(`    ${contentDelimiter}`);
-        lines.push(`  }`);
-      }
-      lines.push(`}`);
-      lines.push('');
+      lines.push(...guardsLines(blockSections), '');
       continue;
     }
 
-    lines.push(`@${block} {`);
-
-    // Merge content from all sections in this block
-    const mergedContent = blockSections.map((s) => s.content).join('\n\n');
-    const contentDelimiter = resolveQuoteDelimiter(mergedContent);
-    lines.push(`  ${contentDelimiter}`);
-    for (const contentLine of mergedContent.split('\n')) {
-      lines.push(`    ${contentLine}`);
-    }
-    lines.push(`  ${contentDelimiter}`);
-    lines.push('}');
+    lines.push(...rendered);
   }
 
-  lines.push('');
-  return lines.join('\n');
+  const raised = hasLongFence(lines);
+  const meta = metaLines(options.projectName, raised ? LONG_FENCE_SYNTAX : '1.0.0');
+  return [...meta, ...(raised ? keepHeadings(lines) : lines), ''].join('\n');
 }
 
 function groupByBlock(sections: ScoredSection[]): Map<string, ScoredSection[]> {
@@ -97,8 +229,23 @@ function groupByBlock(sections: ScoredSection[]): Map<string, ScoredSection[]> {
   return grouped;
 }
 
-export interface ModularEmitOptions {
-  projectName: string;
+/** The lines of one block of a modular file, with its comments. */
+function mergedBlockLines(block: MergedBlock): string[] {
+  const rendered =
+    block.targetBlock === 'guards'
+      ? guardsLines(block.entries ?? [])
+      : renderBlock(block.targetBlock, [block.content]);
+  if (rendered.length === 0) return [];
+
+  const lines = [...block.reviewComments];
+  if (block.confidence < 0.5) {
+    lines.push('# REVIEW: low confidence -- verify this mapping');
+  }
+  lines.push(...rendered, '');
+  return lines;
+}
+
+export interface ModularEmitOptions extends EmitOptions {
   syntaxVersion?: string;
 }
 
@@ -109,12 +256,14 @@ export function emitModularFiles(
   const files = new Map<string, string>();
   const syntaxVersion = options.syntaxVersion ?? '1.0.0';
   const useDirectives: string[] = [];
+  let needsLongFence = false;
 
   const fileBlockMapping: Record<string, string[]> = {
     'context.prs': ['context'],
     'standards.prs': ['standards'],
     'restrictions.prs': ['restrictions'],
     'commands.prs': ['shortcuts', 'knowledge'],
+    'guards.prs': ['guards'],
   };
 
   for (const [filename, blockNames] of Object.entries(fileBlockMapping)) {
@@ -123,23 +272,12 @@ export function emitModularFiles(
       .filter((b): b is MergedBlock => b !== undefined);
     if (relevantBlocks.length === 0) continue;
 
-    const lines: string[] = [];
-    for (const block of relevantBlocks) {
-      for (const comment of block.reviewComments) {
-        lines.push(comment);
-      }
-      if (block.confidence < 0.5) {
-        lines.push('# REVIEW: low confidence -- verify this mapping');
-      }
-      lines.push(`@${block.targetBlock} {`);
-      const blockDelimiter = resolveQuoteDelimiter(block.content);
-      lines.push(`  ${blockDelimiter}`);
-      for (const contentLine of block.content.split('\n')) {
-        lines.push(`    ${contentLine}`);
-      }
-      lines.push(`  ${blockDelimiter}`);
-      lines.push('}');
-      lines.push('');
+    let lines = relevantBlocks.flatMap(mergedBlockLines);
+    if (lines.length === 0) continue;
+    // A file with a long fence declares the version that reads it
+    if (hasLongFence(lines)) {
+      needsLongFence = true;
+      lines = [...metaLines(options.projectName, LONG_FENCE_SYNTAX), '', ...keepHeadings(lines)];
     }
 
     const useName = filename.replace('.prs', '');
@@ -147,31 +285,24 @@ export function emitModularFiles(
     files.set(filename, lines.join('\n'));
   }
 
-  const projectLines: string[] = [];
-  projectLines.push('@meta {');
-  projectLines.push(`  id: "${options.projectName}"`);
-  projectLines.push(`  syntax: "${syntaxVersion}"`);
-  projectLines.push('}');
-  projectLines.push('');
-  for (const dir of useDirectives) {
-    projectLines.push(dir);
+  const identityLines: string[] = [];
+  const identity = blocks.get('identity');
+  if (identity?.content.trim()) {
+    identityLines.push('', ...identity.reviewComments, '@identity {');
+    appendTextBlockLines(identityLines, identity.content);
+    identityLines.push('}');
   }
 
-  const identity = blocks.get('identity');
-  if (identity) {
-    projectLines.push('');
-    for (const comment of identity.reviewComments) {
-      projectLines.push(comment);
-    }
-    projectLines.push('@identity {');
-    const identityDelimiter = resolveQuoteDelimiter(identity.content);
-    projectLines.push(`  ${identityDelimiter}`);
-    for (const line of identity.content.split('\n')) {
-      projectLines.push(`    ${line}`);
-    }
-    projectLines.push(`  ${identityDelimiter}`);
-    projectLines.push('}');
-  }
+  // The validator takes the version of the whole program from the project file
+  needsLongFence ||= hasLongFence(identityLines);
+  const raised = needsLongFence && isOlder(syntaxVersion, LONG_FENCE_SYNTAX);
+  const titled = raised && isOlder(syntaxVersion, TITLE_SYNTAX);
+  const projectLines = [
+    ...metaLines(options.projectName, raised ? LONG_FENCE_SYNTAX : syntaxVersion),
+    '',
+    ...useDirectives,
+    ...(titled ? keepHeadings(identityLines) : identityLines),
+  ];
 
   projectLines.push('');
   files.set('project.prs', projectLines.join('\n'));

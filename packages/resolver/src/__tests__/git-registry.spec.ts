@@ -14,6 +14,7 @@ import {
   validateRemoteAccess,
   versionSatisfiesRange,
 } from '../git-registry.js';
+import { NULL_DEVICE } from '../vendor-manifest.js';
 
 // Define mock object at module level
 const mockGit = {
@@ -36,19 +37,42 @@ vi.mock('simple-git', () => {
   };
 });
 
+const originalPlatform = process.platform;
+
+function setPlatform(platform: NodeJS.Platform): void {
+  Object.defineProperty(process, 'platform', { value: platform, configurable: true });
+}
+
+/**
+ * Ambient GIT_* variables change the environment and allow lists under test, and
+ * on Windows the client options also name the Git binary.
+ */
+function isolateGit(): void {
+  setPlatform('linux');
+  for (const name of Object.keys(process.env)) {
+    if (name.startsWith('GIT_') || name === 'SSH_ASKPASS') vi.stubEnv(name, undefined);
+  }
+}
+
+function restoreGit(): void {
+  vi.unstubAllEnvs();
+  setPlatform(originalPlatform);
+}
+
 describe('GitRegistry', () => {
   let testCacheDir: string;
   let testRepoDir: string;
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    isolateGit();
 
-    // Reset mock implementations
+    // Reset mock implementations, and the results no test has used
     mockGit.init.mockResolvedValue(undefined);
     mockGit.addRemote.mockResolvedValue(undefined);
     mockGit.clone.mockResolvedValue(undefined);
-    mockGit.fetch.mockResolvedValue(undefined);
-    mockGit.checkout.mockResolvedValue(undefined);
+    mockGit.fetch.mockReset().mockResolvedValue(undefined);
+    mockGit.checkout.mockReset().mockResolvedValue(undefined);
     mockGit.reset.mockResolvedValue(undefined);
     mockGit.revparse.mockResolvedValue('abc123def456');
     mockGit.raw.mockResolvedValue('');
@@ -77,6 +101,7 @@ describe('GitRegistry', () => {
   });
 
   afterEach(async () => {
+    restoreGit();
     // Clean up test directories
     for (const dir of [testCacheDir, testRepoDir]) {
       if (existsSync(dir)) {
@@ -234,16 +259,19 @@ describe('GitRegistry', () => {
       expect(exists).toBe(false);
     });
 
-    it('should return false on clone error', async () => {
-      mockGit.clone.mockRejectedValueOnce(new Error('Network error'));
+    it.each([
+      ['https://github.com/org/repo.git', 'Network error', GitCloneError],
+      ['https://github.com/org/repo.git', 'Authentication failed', GitAuthError],
+      ['https://github.com/org/repo.git', "couldn't find remote ref main", GitRefNotFoundError],
+      ['https://github.com/pathspec/repo.git', 'Network error', GitCloneError],
+    ])('should throw the clone error for %s: %s', async (url, message, expected) => {
+      mockGit.clone.mockRejectedValue(new Error(`${message} (${url})`));
 
-      const registry = new GitRegistry({
-        url: 'https://github.com/org/repo.git',
-        cacheDir: testCacheDir,
-      });
+      const registry = new GitRegistry({ url, cacheDir: testCacheDir });
 
-      const exists = await registry.exists('@company/base');
-      expect(exists).toBe(false);
+      const error = await registry.exists('@company/base').catch((thrown: unknown) => thrown);
+      expect(error).toBeInstanceOf(expected);
+      expect((error as Error).name).toBe(expected.name);
     });
 
     it('should rethrow typed timeout errors', async () => {
@@ -284,7 +312,7 @@ describe('GitRegistry', () => {
       expect(files).toEqual([]);
     });
 
-    it('should return empty array on error', async () => {
+    it('should throw the clone error', async () => {
       mockGit.clone.mockRejectedValueOnce(new Error('Network error'));
 
       const registry = new GitRegistry({
@@ -292,8 +320,7 @@ describe('GitRegistry', () => {
         cacheDir: testCacheDir,
       });
 
-      const files = await registry.list('@company');
-      expect(files).toEqual([]);
+      await expect(registry.list('@company')).rejects.toThrow(GitCloneError);
     });
 
     it('should rethrow typed timeout errors', async () => {
@@ -410,6 +437,102 @@ describe('GitRegistry', () => {
     });
   });
 
+  describe('credentials in raw Git errors', () => {
+    const url = 'http://tok3nvalue@git.example/org/repo.git';
+    const failure = (): Error =>
+      new Error(
+        "fatal: could not read Password for 'http://tok3nvalue@git.example': terminal prompts disabled"
+      );
+    const registry = (): GitRegistry => new GitRegistry({ url, cacheDir: testCacheDir });
+    /** `raw` calls succeed `before` times, then fail. */
+    const failRaw = (before: number): void => {
+      for (let call = 0; call < before; call++) mockGit.raw.mockResolvedValueOnce('');
+      mockGit.raw.mockRejectedValue(failure());
+    };
+    const cases: [string, () => Promise<unknown>][] = [
+      [
+        'listTags',
+        () => {
+          mockGit.listRemote.mockRejectedValue(failure());
+          return registry().listTags(url);
+        },
+      ],
+      [
+        'checkoutCommit config',
+        () => {
+          failRaw(0);
+          return registry().checkoutCommit(testRepoDir, 'abc');
+        },
+      ],
+      [
+        'checkoutCommit fetch',
+        () => {
+          mockGit.fetch.mockRejectedValue(failure());
+          return registry().checkoutCommit(testRepoDir, 'abc');
+        },
+      ],
+      [
+        'checkoutCommit checkout',
+        () => {
+          mockGit.checkout.mockRejectedValue(failure());
+          return registry().checkoutCommit(testRepoDir, 'abc');
+        },
+      ],
+      [
+        'removeRemote',
+        () => {
+          failRaw(0);
+          return registry().removeRemote(testRepoDir);
+        },
+      ],
+      [
+        'disableSparseCheckout',
+        () => {
+          failRaw(0);
+          return registry().disableSparseCheckout(testRepoDir);
+        },
+      ],
+      [
+        'addSparsePaths',
+        () => {
+          failRaw(0);
+          return registry().addSparsePaths(testRepoDir, ['a']);
+        },
+      ],
+      [
+        'getCommitHash',
+        () => {
+          mockGit.revparse.mockResolvedValueOnce('abc123def456').mockRejectedValueOnce(failure());
+          return registry().getCommitHash();
+        },
+      ],
+      [
+        'getCommitHash of a new clone',
+        () => {
+          mockGit.revparse.mockRejectedValueOnce(failure());
+          return registry().getCommitHash();
+        },
+      ],
+    ];
+
+    afterEach(() => {
+      mockGit.raw.mockReset().mockResolvedValue('');
+      mockGit.listRemote.mockReset().mockResolvedValue('');
+      mockGit.revparse.mockReset().mockResolvedValue('abc123def456');
+    });
+
+    it.each(cases)('are redacted by %s', async (_name, run) => {
+      const error = await run().then(
+        () => undefined,
+        (reason: unknown) => reason as Error
+      );
+
+      expect(error?.message).toContain('could not read Password');
+      expect(error?.message).not.toContain('tok3nvalue');
+      expect(error?.stack).not.toContain('tok3nvalue');
+    });
+  });
+
   describe('authentication', () => {
     it('should use token authentication', async () => {
       const registry = new GitRegistry({
@@ -429,8 +552,7 @@ describe('GitRegistry', () => {
         expect.any(Array)
       );
       expect(mockGit.env).toHaveBeenCalledWith(
-        'GIT_CONFIG_VALUE_0',
-        'Authorization: Basic Z2hwX3Rlc3RfdG9rZW46'
+        expect.objectContaining({ GIT_CONFIG_VALUE_1: 'Authorization: Basic Z2hwX3Rlc3RfdG9rZW46' })
       );
     });
 
@@ -454,8 +576,9 @@ describe('GitRegistry', () => {
         expect.any(Array)
       );
       expect(mockGit.env).toHaveBeenCalledWith(
-        'GIT_CONFIG_VALUE_0',
-        `Authorization: Basic ${Buffer.from('env_token_value:').toString('base64')}`
+        expect.objectContaining({
+          GIT_CONFIG_VALUE_1: `Authorization: Basic ${Buffer.from('env_token_value:').toString('base64')}`,
+        })
       );
 
       delete process.env['TEST_GIT_TOKEN'];
@@ -479,16 +602,21 @@ describe('GitRegistry', () => {
         expect.any(Array)
       );
       expect(mockGit.env).toHaveBeenCalledWith(
-        'GIT_SSH_COMMAND',
-        expect.stringContaining('/path/to/key')
+        expect.objectContaining({ GIT_SSH_COMMAND: expect.stringContaining('/path/to/key') })
       );
       expect(mockGit.env).not.toHaveBeenCalledWith(
-        'GIT_SSH_COMMAND',
-        expect.stringContaining('StrictHostKeyChecking=no')
+        expect.objectContaining({
+          GIT_SSH_COMMAND: expect.stringContaining('StrictHostKeyChecking=no'),
+        })
       );
       expect(simpleGit).toHaveBeenCalledWith(
         expect.objectContaining({
-          allowEnvironment: ['GIT_TERMINAL_PROMPT', 'GIT_SSH_COMMAND'],
+          allowEnvironment: [
+            'GIT_ASKPASS',
+            'GIT_LFS_SKIP_SMUDGE',
+            'GIT_SSH_COMMAND',
+            'GIT_TERMINAL_PROMPT',
+          ],
           unsafe: { allowUnsafeConfigEnvCount: false, allowUnsafeSshCommand: true },
         })
       );
@@ -502,8 +630,12 @@ describe('GitRegistry', () => {
 
       await registry.fetch('@company/base');
 
-      expect(mockGit.env).toHaveBeenCalledWith('GIT_TERMINAL_PROMPT', '0');
-      expect(mockGit.env).toHaveBeenCalledWith('GCM_INTERACTIVE', 'never');
+      expect(mockGit.env).toHaveBeenCalledWith(
+        expect.objectContaining({ GIT_TERMINAL_PROMPT: '0' })
+      );
+      expect(mockGit.env).toHaveBeenCalledWith(
+        expect.objectContaining({ GCM_INTERACTIVE: 'never' })
+      );
     });
 
     it('should apply a hard timeout to every registry Git client', async () => {
@@ -562,7 +694,10 @@ describe('GitRegistry', () => {
         cacheDir: testCacheDir,
       });
 
-      await expect(registry.fetch('@company/base')).rejects.toThrow(GitRefNotFoundError);
+      await expect(registry.fetch('@company/base')).rejects.toMatchObject({
+        name: 'GitRefNotFoundError',
+        cause: { message: 'Could not find remote branch nonexistent' },
+      });
     });
 
     it('should throw GitCloneError on general clone failure', async () => {
@@ -668,6 +803,28 @@ describe('GitRegistry', () => {
       await expect(registry.fetch('@company/base')).rejects.toThrow(GitAuthError);
     });
 
+    it('should detect the Azure DevOps access error as auth error', async () => {
+      mockGit.clone.mockRejectedValueOnce(
+        new Error(
+          'remote: TF401019: The Git repository with name or identifier r does not exist or you do ' +
+            'not have permissions for the operation you are attempting.\n' +
+            "fatal: repository 'https://dev.azure.com/o/p/_git/r/' not found"
+        )
+      );
+      const registry = new GitRegistry({ url: 'https://dev.azure.com/o/p/_git/r' });
+
+      await expect(registry.fetch('@company/base')).rejects.toThrow(GitAuthError);
+    });
+
+    it('should not take a time of 403 ms for an auth error', async () => {
+      mockGit.clone.mockRejectedValueOnce(
+        new Error('Failed to connect to example.com port 443 after 403 ms: Could not connect')
+      );
+      const registry = new GitRegistry({ url: 'https://github.com/org/repo.git' });
+
+      await expect(registry.fetch('@company/base')).rejects.toThrow(GitCloneError);
+    });
+
     it('should detect 403 as auth error', async () => {
       mockGit.clone.mockRejectedValueOnce(new Error('HTTP 403 Forbidden'));
 
@@ -736,9 +893,13 @@ describe('GitRegistry', () => {
         expect.any(Array)
       );
       expect(simpleGit).not.toHaveBeenCalledWith(
-        expect.objectContaining({ allowEnvironment: ['GIT_TERMINAL_PROMPT'] })
+        expect.objectContaining({
+          allowEnvironment: ['GIT_ASKPASS', 'GIT_LFS_SKIP_SMUDGE', 'GIT_TERMINAL_PROMPT'],
+        })
       );
-      expect(mockGit.env).toHaveBeenCalledWith('GIT_SSH_COMMAND', "ssh -i '/path/to/key'");
+      expect(mockGit.env).toHaveBeenCalledWith(
+        expect.objectContaining({ GIT_SSH_COMMAND: "ssh -o IdentitiesOnly=yes -i '/path/to/key'" })
+      );
     });
 
     it('should throw combined auth error when both primary and fallback fail', async () => {
@@ -759,6 +920,62 @@ describe('GitRegistry', () => {
         expect(err).toBeInstanceOf(GitAuthError);
         expect((err as GitAuthError).message).toContain('both');
       }
+    });
+
+    const PRIMARY = 'bot:pwsecret@gitlab/org/repo';
+
+    it.each([
+      ['the fallback is refused too', 'Permission denied (publickey)'],
+      ['the fallback fails otherwise', `unable to access ${PRIMARY}`],
+    ])('hides every password of a combined message when %s', async (_case, fallbackError) => {
+      for (const clone of [
+        (registry: GitRegistry): Promise<unknown> =>
+          registry.cloneAtTag(PRIMARY, 'v1', join(testCacheDir, 'a'), 'git@host.example:o/r'),
+        (registry: GitRegistry): Promise<unknown> =>
+          registry.cloneSparse(PRIMARY, 'v1', join(testCacheDir, 'b'), 'x', 'git@host.example:o/r'),
+        (registry: GitRegistry): Promise<unknown> => registry.fetch('file.prs'),
+      ]) {
+        mockGit.clone.mockReset();
+        mockGit.clone
+          .mockRejectedValueOnce(new Error('Authentication failed'))
+          .mockRejectedValueOnce(new Error(fallbackError));
+        const registry = new GitRegistry({
+          url: PRIMARY,
+          fallbackUrl: 'git@host.example:o/r',
+          cacheDir: testCacheDir,
+        });
+
+        const error = await clone(registry).then(
+          () => undefined,
+          (err: unknown) => err
+        );
+
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message).not.toContain('pwsecret');
+      }
+    });
+
+    it('hides the password without a fallback and without a ref', async () => {
+      const url = 'bot:pwsecret@gitlab/org/repo';
+      const registry = new GitRegistry({ url, cacheDir: testCacheDir });
+      const messageOf = (run: Promise<unknown>): Promise<string> =>
+        run.then(
+          () => '',
+          (err: unknown) => (err as Error).message
+        );
+
+      mockGit.clone.mockRejectedValueOnce(new Error('Authentication failed'));
+      const sparse = await messageOf(registry.cloneSparse(url, 'v1', join(testCacheDir, 'c'), 'x'));
+      mockGit.clone
+        .mockRejectedValueOnce(new Error('Authentication failed'))
+        .mockRejectedValueOnce(new Error('unreachable'));
+      const tagless = await messageOf(
+        registry.cloneAtTag(url, undefined, join(testCacheDir, 'd'), 'git@host.example:o/r')
+      );
+
+      expect(sparse).toContain('Authentication failed for gitlab/org/repo');
+      expect(tagless).toContain('at default branch');
+      expect(`${sparse}${tagless}`).not.toContain('pwsecret');
     });
 
     it('should not try fallback on non-auth errors', async () => {
@@ -816,7 +1033,10 @@ describe('GitRegistry', () => {
         cacheDir: testCacheDir,
       });
 
-      await expect(registry.fetch('@company/base')).rejects.toThrow(GitRefNotFoundError);
+      await expect(registry.fetch('@company/base')).rejects.toMatchObject({
+        name: 'GitRefNotFoundError',
+        cause: { message: 'Could not find remote branch nonexistent' },
+      });
     });
 
     it('should throw GitCloneError when fallback ref-recovery fetch fails with non-ref error', async () => {
@@ -837,6 +1057,113 @@ describe('GitRegistry', () => {
       });
 
       await expect(registry.fetch('@company/base')).rejects.toThrow(GitCloneError);
+    });
+  });
+
+  describe('a ref whose name has a word of another error', () => {
+    const PRIMARY = 'https://github.com/org/repo.git';
+    const FALLBACK = 'git@github.com:org/repo.git';
+    const REFS = ['fix-authentication', 'timeout-403', 'timeout', 'repository', 'v9'];
+
+    const calls = {
+      cloneAtTag: (registry: GitRegistry, ref: string, fallback?: string): Promise<unknown> =>
+        registry.cloneAtTag(PRIMARY, ref, join(testCacheDir, 'tag'), fallback),
+      cloneSparse: (registry: GitRegistry, ref: string, fallback?: string): Promise<unknown> =>
+        registry.cloneSparse(PRIMARY, ref, join(testCacheDir, 'sparse'), 'src', fallback),
+      fetch: (registry: GitRegistry): Promise<unknown> => registry.fetch('@company/base'),
+    };
+    const METHODS = Object.keys(calls) as (keyof typeof calls)[];
+    const CASES = METHODS.flatMap((method) => REFS.map((ref) => [method, ref] as const));
+
+    const registryFor = (ref: string, fallbackUrl?: string): GitRegistry =>
+      new GitRegistry({
+        url: PRIMARY,
+        ref,
+        cacheDir: testCacheDir,
+        cache: { enabled: true, ttl: 1 },
+        ...(fallbackUrl ? { fallbackUrl } : {}),
+      });
+
+    /** Git as it answers when the ref is not there, and `refused` for the first URL. */
+    const mockMissingRef = (ref: string, refused?: string): void => {
+      mockGit.clone.mockImplementation(async (url: string, _path: string, options: string[]) => {
+        if (refused && url === PRIMARY) throw new Error(refused);
+        if (options.some((option) => option.startsWith('--branch='))) {
+          throw new Error(
+            `warning: Could not find remote branch ${ref} to clone.\n` +
+              `fatal: Remote branch ${ref} not found in upstream origin`
+          );
+        }
+      });
+      mockGit.fetch.mockRejectedValue(new Error(`fatal: couldn't find remote ref ${ref}`));
+    };
+
+    it.each(CASES)('is a missing ref on the first URL: %s %s', async (method, ref) => {
+      mockMissingRef(ref);
+
+      const attempt = calls[method](registryFor(ref, FALLBACK), ref, FALLBACK);
+
+      await expect(attempt).rejects.toMatchObject({ code: 'PS2006', ref, url: PRIMARY });
+      expect(mockGit.clone.mock.calls.every(([url]) => url === PRIMARY)).toBe(true);
+    });
+
+    it.each(CASES)('is a missing ref on the fallback: %s %s', async (method, ref) => {
+      mockMissingRef(ref, 'remote: Repository not found.');
+
+      const attempt = calls[method](registryFor(ref, FALLBACK), ref, FALLBACK);
+
+      await expect(attempt).rejects.toMatchObject({ code: 'PS2006', ref, url: FALLBACK });
+    });
+
+    it.each(REFS)('is a missing ref when a cached copy is updated: %s', async (ref) => {
+      const registry = registryFor(ref);
+      await registry.fetch('@company/base');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      mockGit.clone.mockClear();
+      mockMissingRef(ref);
+
+      await expect(registry.fetch('@company/base')).rejects.toMatchObject({ code: 'PS2006', ref });
+
+      // The failed update is followed by a new clone, for every name
+      expect(mockGit.clone).toHaveBeenCalled();
+    });
+
+    it.each([
+      ['fatal: Authentication failed', 'PS2005'],
+      ['fatal: early EOF', 'PS2004'],
+    ])('gives the error of the fetch of the ref from the fallback: %s', async (message, code) => {
+      const ref = 'fix-authentication';
+      mockMissingRef(ref, 'remote: Repository not found.');
+      mockGit.fetch.mockReset().mockRejectedValue(new Error(message));
+
+      const attempt = registryFor(ref, FALLBACK).fetch('@company/base');
+
+      await expect(attempt).rejects.toMatchObject({ code, url: FALLBACK, cause: { message } });
+    });
+
+    it('gives the error of the fetch of the ref when it is only a text', async () => {
+      mockMissingRef('v9', 'remote: Repository not found.');
+      mockGit.fetch.mockReset().mockRejectedValue('early EOF');
+
+      const attempt = registryFor('v9', FALLBACK).fetch('@company/base');
+
+      await expect(attempt).rejects.toMatchObject({
+        code: 'PS2004',
+        message: 'Failed to clone repository: early EOF',
+      });
+    });
+
+    it.each(CASES)('still gives the error of a refused login: %s %s', async (method, ref) => {
+      mockGit.clone.mockRejectedValue(new Error('fatal: Authentication failed'));
+
+      for (const fallback of [undefined, FALLBACK]) {
+        const attempt = calls[method](registryFor(ref, fallback), ref, fallback);
+
+        await expect(attempt).rejects.toMatchObject({
+          code: 'PS2005',
+          cause: { message: 'fatal: Authentication failed' },
+        });
+      }
     });
   });
 
@@ -888,7 +1215,7 @@ describe('GitRegistry', () => {
       expect(mockGit.clone).toHaveBeenCalledTimes(2);
     });
 
-    it('should try tag fetch when update with branch fails', async () => {
+    it('should clone again when the repository no longer has the ref', async () => {
       const registry = new GitRegistry({
         url: 'https://github.com/org/repo.git',
         cacheDir: testCacheDir,
@@ -900,14 +1227,11 @@ describe('GitRegistry', () => {
 
       await new Promise((resolve) => setTimeout(resolve, 10));
 
-      // Branch fetch fails with ref error, tag fetch succeeds
-      mockGit.fetch
-        .mockRejectedValueOnce(new Error('Could not find remote branch'))
-        .mockResolvedValueOnce(undefined);
-      mockGit.checkout.mockResolvedValue(undefined);
+      // The copy still has the ref, but only the repository decides about it
+      mockGit.fetch.mockRejectedValueOnce(new Error("couldn't find remote ref main"));
 
       await registry.fetch('@company/security');
-      expect(mockGit.fetch).toHaveBeenCalledWith(['origin', '--tags', '--depth=1']);
+      expect(mockGit.clone).toHaveBeenCalledTimes(2);
     });
 
     it('should preserve timeout errors while refreshing a stale cache', async () => {
@@ -920,26 +1244,6 @@ describe('GitRegistry', () => {
       await registry.fetch('@company/base');
       await new Promise((resolve) => setTimeout(resolve, 10));
       mockGit.fetch.mockRejectedValueOnce(new Error('operation timed out'));
-
-      await expect(registry.fetch('@company/security')).rejects.toMatchObject({
-        name: 'GitCloneError',
-        message: expect.stringContaining('timed out'),
-      });
-      expect(mockGit.clone).toHaveBeenCalledTimes(1);
-    });
-
-    it('should report timeout during tag fallback while refreshing a stale cache', async () => {
-      const registry = new GitRegistry({
-        url: 'https://github.com/org/repo.git',
-        cacheDir: testCacheDir,
-        cache: { enabled: true, ttl: 1 },
-      });
-
-      await registry.fetch('@company/base');
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      mockGit.fetch
-        .mockRejectedValueOnce(new Error('Could not find remote branch'))
-        .mockRejectedValueOnce(new Error('operation timed out'));
 
       await expect(registry.fetch('@company/security')).rejects.toMatchObject({
         name: 'GitCloneError',
@@ -1014,8 +1318,11 @@ describe('GitRegistry', () => {
 describe('validateRemoteAccess', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    isolateGit();
     mockGit.listRemote.mockResolvedValue('');
   });
+
+  afterEach(restoreGit);
 
   it('should return accessible: true with commit hash when ls-remote succeeds', async () => {
     // Arrange
@@ -1058,6 +1365,7 @@ describe('validateRemoteAccess', () => {
     const result = await validateRemoteAccess('https://github.com/org/repo.git', 'v2.0.0');
 
     expect(mockGit.listRemote).toHaveBeenCalledWith([
+      '--',
       'https://github.com/org/repo.git',
       'v2.0.0',
       'v2.0.0^{}',
@@ -1188,10 +1496,19 @@ describe('validateRemoteAccess', () => {
     expect(result.error).toContain('https://github.com/org/repo.git');
     expect(simpleGit).toHaveBeenCalledWith({
       timeout: { block: 25, stdErr: false, stdOut: false },
-      allowEnvironment: ['GIT_TERMINAL_PROMPT'],
+      config: [
+        'core.autocrlf=false',
+        'core.eol=lf',
+        'core.longpaths=true',
+        'clone.defaultRemoteName=origin',
+        `core.hooksPath=${NULL_DEVICE}`,
+        'core.fsmonitor=false',
+      ],
+      allowConfig: ['core.hooksPath', 'core.fsmonitor'],
+      allowEnvironment: ['GIT_ASKPASS', 'GIT_LFS_SKIP_SMUDGE', 'GIT_TERMINAL_PROMPT'],
     });
-    expect(mockGit.env).toHaveBeenCalledWith('GIT_TERMINAL_PROMPT', '0');
-    expect(mockGit.env).toHaveBeenCalledWith('GCM_INTERACTIVE', 'never');
+    expect(mockGit.env).toHaveBeenCalledWith(expect.objectContaining({ GIT_TERMINAL_PROMPT: '0' }));
+    expect(mockGit.env).toHaveBeenCalledWith(expect.objectContaining({ GCM_INTERACTIVE: 'never' }));
   });
 
   it('should bound a stalled commit probe and report an actionable timeout', async () => {
@@ -1207,7 +1524,16 @@ describe('validateRemoteAccess', () => {
     expect(result.error).toContain('https://github.com/org/repo.git');
     expect(simpleGit).toHaveBeenCalledWith(expect.any(String), {
       timeout: { block: 25, stdErr: false, stdOut: false },
-      allowEnvironment: ['GIT_TERMINAL_PROMPT'],
+      config: [
+        'core.autocrlf=false',
+        'core.eol=lf',
+        'core.longpaths=true',
+        'clone.defaultRemoteName=origin',
+        `core.hooksPath=${NULL_DEVICE}`,
+        'core.fsmonitor=false',
+      ],
+      allowConfig: ['core.hooksPath', 'core.fsmonitor'],
+      allowEnvironment: ['GIT_ASKPASS', 'GIT_LFS_SKIP_SMUDGE', 'GIT_TERMINAL_PROMPT'],
     });
   });
 
@@ -1261,7 +1587,16 @@ describe('validateRemoteAccess', () => {
     expect(result.error).toContain('Timed out after 60000ms');
     expect(simpleGit).toHaveBeenCalledWith({
       timeout: { block: 60_000, stdErr: false, stdOut: false },
-      allowEnvironment: ['GIT_TERMINAL_PROMPT'],
+      config: [
+        'core.autocrlf=false',
+        'core.eol=lf',
+        'core.longpaths=true',
+        'clone.defaultRemoteName=origin',
+        `core.hooksPath=${NULL_DEVICE}`,
+        'core.fsmonitor=false',
+      ],
+      allowConfig: ['core.hooksPath', 'core.fsmonitor'],
+      allowEnvironment: ['GIT_ASKPASS', 'GIT_LFS_SKIP_SMUDGE', 'GIT_TERMINAL_PROMPT'],
     });
   });
 });
@@ -1296,5 +1631,88 @@ describe('versionSatisfiesRange', () => {
   it('should enforce exact zero-major caret bounds', () => {
     expect(versionSatisfiesRange('0.0.5', '^0.0.5')).toBe(true);
     expect(versionSatisfiesRange('0.0.6', '^0.0.5')).toBe(false);
+  });
+});
+
+describe('Git error messages', () => {
+  it.each(['bot:pwsecret@gitlab/org/r', 'https://bot:pw secret@host.example/org/r'])(
+    'hide the password of the URL they are about, %s',
+    (url) => {
+      const error = new GitCloneError(`Failed to clone ${url}`, url);
+
+      expect(error.message).not.toContain('secret');
+    }
+  );
+
+  it('keeps a message that has no URL to be about', () => {
+    expect(new GitCloneError('Failed to clone', '').message).toBe('Failed to clone');
+  });
+});
+
+// Git before 2.31 does not read GIT_CONFIG_COUNT
+describe('redirects turned off with -c too', () => {
+  const URL = 'https://example.com/org/repo.git';
+  const LOGIN_URL = 'https://bot:dummy-secret@example.com/org/repo.git';
+  let testCacheDir: string;
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    isolateGit();
+    mockGit.listRemote.mockResolvedValue('');
+    testCacheDir = await fs.mkdtemp(join(tmpdir(), 'prs-redirect-args-'));
+  });
+
+  afterEach(async () => {
+    restoreGit();
+    await fs.rm(testCacheDir, { recursive: true, force: true });
+  });
+
+  const given = (): string[] =>
+    vi
+      .mocked(simpleGit)
+      .mock.calls.flatMap((call) => (call as unknown as [{ config: string[] }])[0].config);
+
+  const redirects = (): string[] => given().filter((entry) => /followRedirects/.test(entry));
+
+  it('does so for an address with a login, without the login', async () => {
+    await new GitRegistry({ url: LOGIN_URL, cacheDir: testCacheDir }).listTags(LOGIN_URL);
+
+    expect(redirects()).toContain('http.followRedirects=false');
+    expect(redirects()).toContain(`http.${URL}.followRedirects=false`);
+    expect(given().join(' ')).not.toContain('dummy-secret');
+  });
+
+  it('does so for the URL of a token, and keeps the header out', async () => {
+    const auth = { type: 'token' as const, token: 'dummy-token' };
+
+    await new GitRegistry({ url: URL, cacheDir: testCacheDir, auth }).listTags(URL);
+
+    expect(redirects()).toContain(`http.${URL}.followRedirects=false`);
+    expect(redirects()).not.toContain('http.followRedirects=false');
+    expect(given().join(' ')).not.toMatch(/extraHeader|Authorization/);
+  });
+
+  it('does so for the check of the access', async () => {
+    await validateRemoteAccess(LOGIN_URL);
+
+    expect(redirects()).toContain('http.followRedirects=false');
+    expect(given().join(' ')).not.toContain('dummy-secret');
+  });
+
+  it('leaves a public address alone', async () => {
+    await new GitRegistry({ url: URL, cacheDir: testCacheDir }).listTags(URL);
+    await validateRemoteAccess(URL);
+
+    expect(given().length).toBeGreaterThan(0);
+    expect(redirects()).toEqual([]);
+  });
+
+  it('leaves out a key which -c can not take', async () => {
+    const url = `${LOGIN_URL}?a=b`;
+
+    await validateRemoteAccess(url);
+
+    expect(redirects()).toContain('http.followRedirects=false');
+    expect(redirects().filter((entry) => entry.includes('?'))).toEqual([]);
   });
 });

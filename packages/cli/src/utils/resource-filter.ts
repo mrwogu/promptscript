@@ -40,6 +40,14 @@ export function parseResourceSelection(values: readonly string[] | undefined): {
   return { kinds, invalid };
 }
 
+/** The error for resource kinds that {@link parseResourceSelection} does not know. */
+export function unknownResourceKindsMessage(invalid: readonly string[]): string {
+  return (
+    `Unknown resource kind(s): ${invalid.join(', ')}. ` +
+    'Valid kinds: agents, skills, commands, mcp, hooks, plugins, main.'
+  );
+}
+
 export interface ResourceFilteredOutputs {
   /** Outputs whose resource kind is selected. */
   readonly outputs: Map<string, FormatterOutput>;
@@ -47,6 +55,20 @@ export interface ResourceFilteredOutputs {
   readonly kept: number;
   /** How many planned files the selection dropped. */
   readonly dropped: number;
+}
+
+/**
+ * Base directory of skills per target. A configured `skillBaseDir` relocates
+ * skill outputs off the catalog default path, so classification needs it.
+ */
+export function collectSkillBaseDirs(
+  targets: ReadonlyArray<{ name: string; config?: { skillBaseDir?: string } }>
+): Map<string, string> {
+  const skillBaseDirs = new Map<string, string>();
+  for (const target of targets) {
+    if (target.config?.skillBaseDir) skillBaseDirs.set(target.name, target.config.skillBaseDir);
+  }
+  return skillBaseDirs;
 }
 
 /**

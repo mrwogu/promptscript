@@ -2,19 +2,37 @@ import Fastify from 'fastify';
 import fastifyCors from '@fastify/cors';
 import fastifyRateLimit from '@fastify/rate-limit';
 import fastifyWebsocket from '@fastify/websocket';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { registerHealthRoute } from './routes/health.js';
 import { registerConfigRoute } from './routes/config.js';
 import { registerRoutes } from './routes/files.js';
 import { createFileWatcher, type FileWatchEvent } from './watcher.js';
 import { resolveWatchPaths } from './source-dirs.js';
+import { closeRefusedUpgrade, createHostGuard, isLoopbackHost } from './host-guard.js';
 import type { ServerOptions } from './types.js';
 
 export async function createServer(options: ServerOptions): Promise<FastifyInstance> {
-  const app = Fastify({ bodyLimit: 1_048_576 });
+  const app = Fastify({
+    bodyLimit: 1_048_576,
+    // A malformed URL is refused before any hook runs.
+    frameworkErrors: (error, request, reply) => {
+      // The reply type here is generic, which send() cannot take.
+      const refused: FastifyReply = reply;
+      closeRefusedUpgrade(request, refused);
+      refused.status(error.statusCode ?? 400).send({ error: error.message });
+    },
+  });
+
+  // Registered before the plugins, so it also covers preflight requests and
+  // WebSocket upgrades.
+  app.addHook('onRequest', createHostGuard(options.host));
 
   await app.register(fastifyCors, {
+    // The playground sends the ETag of a file back as If-Match
+    exposedHeaders: ['ETag'],
     origin: options.corsOrigin,
+    // The default leaves out PUT and DELETE, so the browser blocked every save.
+    methods: options.readOnly ? ['GET', 'HEAD'] : ['GET', 'HEAD', 'POST', 'PUT', 'DELETE'],
   });
 
   await app.register(fastifyRateLimit, { max: 1000, timeWindow: '1 minute' });
@@ -78,9 +96,13 @@ export async function startServer(options: ServerOptions): Promise<void> {
     // Force exit after 3s if graceful close hangs (e.g. polling watcher)
     const forceTimer = setTimeout(() => process.exit(0), 3000);
     forceTimer.unref();
+    const exit = (code: number): void => {
+      clearTimeout(forceTimer);
+      process.exit(code);
+    };
     app.close().then(
-      () => process.exit(0),
-      () => process.exit(1)
+      () => exit(0),
+      () => exit(1)
     );
   };
   process.on('SIGINT', shutdown);
@@ -98,6 +120,17 @@ export async function startServer(options: ServerOptions): Promise<void> {
       process.exit(1);
     }
     throw err;
+  }
+
+  if (!isLoopbackHost(options.host)) {
+    const access = options.readOnly ? 'can read' : 'can read and change';
+    const advice = options.readOnly
+      ? 'Bind to 127.0.0.1 if you do not need remote access.'
+      : 'Use --read-only or bind to 127.0.0.1.';
+    console.warn(
+      `\nWARNING: prs serve has no authentication. Anyone who can reach ` +
+        `${options.host}:${options.port} ${access} your source files. ${advice}`
+    );
   }
 
   const displayHost = options.host === '0.0.0.0' ? 'localhost' : options.host;

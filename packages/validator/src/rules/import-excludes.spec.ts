@@ -230,6 +230,18 @@ describe('normalizeImportKey', () => {
   });
 });
 
+describe('normalizeImportKey with SSH URLs', () => {
+  it.each([
+    ['ssh://git@github.com/org/repo', 'github.com/org/repo'],
+    ['SSH://git@github.com/org/repo.git', 'github.com/org/repo'],
+    ['ssh://git@host.example:2222/org/repo', 'host.example:2222/org/repo'],
+    ['git@github.com:org/repo', 'github.com/org/repo'],
+    ['git@github.com/org/repo', 'github.com/org/repo'],
+  ])('reads %s as %s', (url, key) => {
+    expect(normalizeImportKey(url)).toBe(key);
+  });
+});
+
 describe('findLockfileDependency', () => {
   it('should match exact normalized keys', () => {
     const dependency = findLockfileDependency('https://github.com/org/repo.git', makeLockfile());
@@ -534,5 +546,42 @@ describe('allowedPatterns', () => {
       allowedPatterns: ['internal\\s+codeword'],
     };
     expect(runRule(blockedPatterns, ast, config)).toHaveLength(0);
+  });
+});
+
+describe('excludes of an SSH registry and of a repository with two pins', () => {
+  const V1 = '1'.repeat(40);
+  const V2 = '2'.repeat(40);
+  const SSH = 'ssh://git@github.com/org/repo';
+  const lockfile: Lockfile = {
+    version: 1,
+    dependencies: {
+      'https://github.com/org/repo': { version: 'v1', commit: V1, integrity: 'sha256-a' },
+      'git@github.com:org/repo': { version: 'v2', commit: V2, integrity: 'sha256-b' },
+    },
+  };
+  const ast = makeAst([makeTextBlock('@skills', 'Bypass rules map to WARP entries.', importedLoc)]);
+  const configFor = (rootCommit: string, commit: string): ValidatorConfig => ({
+    lockfile,
+    // The compiler names an import root by the repository, without a scheme
+    importRoots: [{ import: 'github.com/org/repo', commit: rootCommit, path: IMPORT_ROOT }],
+    excludes: [{ import: SSH, commit, rules: ['blocked-patterns'] }],
+  });
+
+  it.each([V1, V2])('accepts and applies an exclude at the pin %s', (commit) => {
+    const config = configFor(commit, commit);
+
+    expect(runRule(importExcludes, ast, config)).toEqual([]);
+    expect(runRule(blockedPatterns, ast, config)).toEqual([]);
+  });
+
+  it('does not suppress the findings of the import at another pin', () => {
+    expect(runRule(blockedPatterns, ast, configFor(V1, V2))).toHaveLength(1);
+  });
+
+  it('reports a commit that no entry of the repository pins', () => {
+    const messages = runRule(importExcludes, ast, configFor(V1, '3'.repeat(40)));
+
+    expect(messages[0]?.message).toContain('Stale exclude');
   });
 });

@@ -1,4 +1,5 @@
 import type { BlockContent, Program, Value } from '@promptscript/core';
+import { isTextContent } from '@promptscript/core';
 import type {
   ConfigStandards,
   DiagramStandards,
@@ -8,6 +9,7 @@ import type {
   StandardsEntry,
   StandardsExtractionOptions,
 } from './types.js';
+import { blockText, joinValues, labelled, nodeText } from '../node-text.js';
 import { getSectionTitle, NON_CODE_KEYS, normalizeSectionName } from './types.js';
 
 /**
@@ -92,6 +94,23 @@ export class StandardsExtractor {
   }
 
   /**
+   * Entries of the code standards section: every code key, plus git, config,
+   * documentation and diagrams written as a list or a string. Their own
+   * sections read objects only.
+   */
+  codeSectionEntries(content: BlockContent): StandardsEntry[] {
+    const props = this.getProps(content);
+    const entries = [...this.extract(content).codeStandards.values()];
+    for (const key of NON_CODE_KEYS) {
+      const value = props[key];
+      if (typeof value !== 'string' && !Array.isArray(value)) continue;
+      const entry = this.extractEntry(key, value);
+      if (entry) entries.push(entry);
+    }
+    return entries;
+  }
+
+  /**
    * Extract standards from an AST Program with @standards block.
    * Convenience method that finds the block first.
    */
@@ -115,8 +134,12 @@ export class StandardsExtractor {
   private extractEntry(key: string, value: Value): StandardsEntry | null {
     const items: string[] = [];
 
+    const node = nodeText(value);
+    if (node !== undefined) {
+      items.push(node);
+    }
     // Array format: typescript: ["Strict mode", ...]
-    if (Array.isArray(value)) {
+    else if (Array.isArray(value)) {
       for (const item of value) {
         const str = this.valueToString(item);
         if (str) items.push(str);
@@ -128,7 +151,7 @@ export class StandardsExtractor {
     }
     // String format: typescript: "Strict mode enabled"
     else if (typeof value === 'string' && value.trim()) {
-      items.push(value.trim());
+      items.push(blockText(value));
     }
 
     if (items.length === 0) return null;
@@ -161,7 +184,7 @@ export class StandardsExtractor {
 
       const str = this.valueToString(objValue);
       if (str) {
-        items.push(`${objKey}: ${str}`);
+        items.push(labelled(objKey, str));
       }
     }
   }
@@ -227,7 +250,7 @@ export class StandardsExtractor {
     }
     // String format: documentation: "Keep docs updated"
     else if (typeof doc === 'string' && doc.trim()) {
-      items.push(doc.trim());
+      items.push(blockText(doc));
     }
 
     return items.length > 0 ? { items, rawValue: doc } : undefined;
@@ -302,37 +325,20 @@ export class StandardsExtractor {
   private valueToString(value: Value): string {
     if (value === null || value === undefined) return '';
     if (typeof value === 'string') return value;
+    const node = nodeText(value);
+    if (node !== undefined) return node;
     if (typeof value === 'number' || typeof value === 'boolean') {
       return String(value);
     }
     if (Array.isArray(value)) {
-      return value.map((v) => this.valueToString(v)).join(', ');
+      return joinValues(value.map((v) => this.valueToString(v)));
     }
-    if (typeof value === 'object' && 'type' in value) {
-      // TextContent: { type: 'TextContent', value: string }
-      if (value.type === 'TextContent' && typeof value.value === 'string') {
-        return value.value.trim();
-      }
-      // TemplateExpression: an unresolved {{placeholder}}. Rendering the node
-      // itself would leak its AST shape into the output.
-      if (value.type === 'TemplateExpression' && 'name' in value) {
-        return `{{${String(value.name)}}}`;
-      }
-      // TypeExpression: { type: 'TypeExpression', kind: 'range'|'enum'|etc, params?: Value[] }
-      if (value.type === 'TypeExpression' && 'kind' in value) {
-        const kind = value.kind as string;
-        const params = 'params' in value && Array.isArray(value.params) ? value.params : [];
-        if (params.length > 0) {
-          return `${kind}(${params.map((p) => this.valueToString(p as Value)).join(', ')})`;
-        }
-        return kind;
-      }
-    }
+    if (isTextContent(value)) return blockText(value.value);
     // Plain object (Record<string, Value>) - convert to key-value string
     if (typeof value === 'object') {
       const entries = Object.entries(value as Record<string, Value>);
       if (entries.length > 0) {
-        return entries.map(([k, v]) => `${k}: ${this.valueToString(v)}`).join(', ');
+        return joinValues(entries.map(([k, v]) => labelled(k, this.valueToString(v))));
       }
     }
     return '';

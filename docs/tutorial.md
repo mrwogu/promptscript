@@ -355,7 +355,7 @@ jobs:
           node-version: '24'
 
       - name: Install PromptScript
-        run: npm install -g @promptscript/cli
+        run: npm install -g @promptscript/cli@2
 
       - name: Validate
         run: prs validate --strict
@@ -383,7 +383,7 @@ prs compile
 # 4. Review the generated diff, then commit
 git status
 git diff
-git add .promptscript/project.prs CLAUDE.md .github .cursor
+git add .promptscript/project.prs .promptscript-generated.json CLAUDE.md .github .cursor
 git commit -m "update agent instructions"
 ```
 

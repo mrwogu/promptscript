@@ -81,10 +81,11 @@ async function formatOutput(
   let config: import('prettier').Options | null = null;
   try {
     config = await prettier.resolveConfig(absPath);
-  } catch (err) {
-    const warning = `Could not resolve Prettier config for ${output.path}: ${
-      err instanceof Error ? err.message : String(err)
-    }`;
+  } catch {
+    // Prettier's parser quotes the config file in its message, which can hold a token
+    const warning =
+      `Could not resolve Prettier config for ${output.path}. ` +
+      'Check the syntax of the Prettier config file.';
     warnings.push(warning);
     logger.verbose(warning);
   }

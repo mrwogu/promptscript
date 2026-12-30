@@ -46,9 +46,9 @@ Ordinary `header` and `headers` fields remain domain properties.
 | --------------- | --------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@identity`     | `text`    | `object`, `mixed`                 | Text becomes the assistant introduction. Structured fields are formatter-sensitive.                                                          |
 | `@context`      | `mixed`   | `text`, `object`                  | Formatters consume known metadata and optional prose independently.                                                                          |
-| `@standards`    | `object`  | `mixed`, `text`                   | Category fields render broadly. Free-form text currently renders only on Factory.                                                            |
+| `@standards`    | `object`  | `mixed`, `text`                   | Category fields render broadly. Free-form text renders under the code standards heading.                                                     |
 | `@restrictions` | `array`   | `text`, `object`, `mixed`         | Dash lists are preferred. Legacy text and `items` arrays remain supported.                                                                   |
-| `@knowledge`    | `text`    | `object`, `mixed`                 | Text renders as reference material. Structured fields are formatter-sensitive.                                                               |
+| `@knowledge`    | `text`    | `object`, `mixed`                 | Text renders as reference material. Fields render as a `Label: value` list.                                                                  |
 | `@shortcuts`    | `object`  | Scalar and multiline entry values | Explicit `content` removes target-dependent multiline command ambiguity.                                                                     |
 | `@commands`     | `object`  | Same as `@shortcuts`              | Backwards-compatible alias. Prefer `@shortcuts` in new files.                                                                                |
 | `@guards`       | `object`  | `mixed`                           | Named fields drive target-native path rules. Free-form text is not portable.                                                                 |
@@ -289,6 +289,12 @@ PS038 reports:
   `content`.
 - An error when shortcut names collide, cannot form a safe file name, or use an
   unsupported value, `description`, or `content` type.
+- An error when an entry of `@agents` or `@shortcuts` has a free text next to its
+  fields, which an `@extend` with both adds. Put the text in `content`.
+- An error when an entry of `@agents` is not an object, such as a text.
+
+An `@extend` which replaces a shortcut that has fields with a text is not a PS038
+finding. The resolver warns about it.
 
 Each message includes the observed shape, expected shape, and a minimal
 replacement. The rule ignores custom block names:

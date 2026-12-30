@@ -851,6 +851,18 @@ describe('YAML skill frontmatter', () => {
     }
   });
 
+  it('does not quote the file in a YAML value resolution failure', () => {
+    const toJsSpy = vi.spyOn(Document.prototype, 'toJS').mockImplementation(() => {
+      throw new ReferenceError('Unresolved alias (the anchor must be set before the alias): dummy');
+    });
+
+    try {
+      expect(() => parseSkillMd('---\nname: example\n---\nBody')).toThrow(/before the alias\)$/);
+    } finally {
+      toJsSpy.mockRestore();
+    }
+  });
+
   it('rejects unsupported parameter default values after YAML conversion', () => {
     const toJsSpy = vi.spyOn(Document.prototype, 'toJS').mockReturnValue({
       params: {

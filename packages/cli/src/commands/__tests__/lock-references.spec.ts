@@ -9,7 +9,8 @@ const { mockResolve, mockGetCachePath, mockResolveRegistryPath, mockCollectRegis
     mockCollectRegistryReferences: vi.fn(),
   }));
 
-vi.mock('@promptscript/resolver', () => ({
+vi.mock('@promptscript/resolver', async (importOriginal) => ({
+  ...(await import('./lock-resolver-exports.js')).lockExports(await importOriginal()),
   Resolver: class {
     resolve = mockResolve;
   },
@@ -110,6 +111,31 @@ describe('generateLockfileReferences', () => {
         []
       )
     ).rejects.toThrow('Remote import failed');
+  });
+
+  it('should keep the place of each resolution error', async () => {
+    const location = { file: '/project/a.prs', line: 3, column: 1 };
+    mockResolve.mockResolvedValue({
+      ast,
+      sources: [],
+      errors: [{ message: 'Bad extension', location }, { message: 'No place' }],
+    });
+
+    const failure: unknown = await generateLockfileReferences(
+      { id: 'test', syntax: '1.6.0', targets: [] },
+      '/project/.promptscript/project.prs',
+      '/project/.promptscript',
+      { version: 1, dependencies: {} },
+      []
+    ).catch((error: unknown) => error);
+
+    expect(failure).toMatchObject({
+      message: 'Cannot resolve project references: Bad extension; No place',
+      errors: [
+        { message: 'Cannot resolve project references: Bad extension', location },
+        { message: 'Cannot resolve project references: No place', location: undefined },
+      ],
+    });
   });
 
   it('should reject a missing AST without error details', async () => {

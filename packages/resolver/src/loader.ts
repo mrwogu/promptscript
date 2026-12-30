@@ -1,7 +1,23 @@
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { resolve, dirname, basename, isAbsolute, relative } from 'node:path';
+import { resolve, dirname, basename, isAbsolute } from 'node:path';
+import {
+  assertVersionPlace,
+  ErrorCode,
+  FileNotFoundError,
+  ResolveError,
+  splitImportVersion,
+} from '@promptscript/core';
 import type { PathReference, RegistriesConfig, Lockfile } from '@promptscript/core';
-import { FileNotFoundError } from '@promptscript/core';
+import { assertSafeRepoUrl } from './git-url-utils.js';
+import {
+  assertPathIsOpen,
+  isMissingFile,
+  isWithin,
+  mayReadPath,
+  projectRefusal,
+  registryBoundOf,
+} from './repository-files.js';
 import type { Registry } from './registry.js';
 import { expandAlias } from './alias-resolver.js';
 
@@ -51,6 +67,7 @@ export function parseRegistryMarker(
  * @internal
  */
 export function buildRegistryMarker(repoUrl: string, path: string, version: string): string {
+  assertSafeRepoUrl(repoUrl);
   return `${REGISTRY_MARKER_PREFIX}${repoUrl}${MARKER_SEP}${path}${MARKER_SEP}${version}`;
 }
 
@@ -101,14 +118,48 @@ export class FileLoader {
    * @throws FileNotFoundError if file doesn't exist
    */
   async load(path: string): Promise<string> {
+    const refusal = this.refusal(path);
+    if (refusal !== undefined) {
+      throw new ResolveError(refusal, undefined, ErrorCode.FILE_NOT_FOUND);
+    }
+    if (!this.mayRead(path)) {
+      assertPathIsOpen(path);
+      const reason = existsSync(path)
+        ? 'is not a file of the registry'
+        : 'is a link and its target is missing';
+      throw new ResolveError(
+        `Path traversal detected: ${path} ${reason}.`,
+        undefined,
+        ErrorCode.FILE_NOT_FOUND
+      );
+    }
     try {
       return await readFile(path, 'utf-8');
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+      if (isMissingFile(err)) {
         throw new FileNotFoundError(path);
       }
       throw err;
     }
+  }
+
+  /**
+   * Whether a file or folder may be read: in the registry folder, only the files
+   * of the registry.
+   *
+   * @internal
+   */
+  mayRead(path: string): boolean {
+    return mayReadPath(path, this.registryPath, this.projectRoot);
+  }
+
+  /**
+   * Why a file of the project may not be read, when it is a link out of its repository.
+   *
+   * @internal
+   */
+  refusal(path: string): string | undefined {
+    return projectRefusal(path, this.registryPath, this.projectRoot);
   }
 
   /**
@@ -130,13 +181,20 @@ export class FileLoader {
 
     // Registry path: @namespace/path[@version]
     if (path.startsWith('@')) {
-      const match = path.match(/^@([a-zA-Z_][a-zA-Z0-9_-]*)\/(.+?)(?:@[\d.]+)?$/);
+      const match = /^@([a-zA-Z_][a-zA-Z0-9_-]*)\/(.+)$/.exec(splitImportVersion(path).path);
       if (match && match[1] && match[2]) {
         const namespace = match[1];
         const segments = match[2];
         const fileName =
           segments.endsWith('.prs') || segments.endsWith('.md') ? segments : `${segments}.prs`;
-        return resolve(this.registryPath, `@${namespace}`, fileName);
+        const resolved = resolve(this.registryPath, `@${namespace}`, fileName);
+        if (!isWithin(this.registryPath, resolved)) {
+          throw new Error(`Path traversal outside the registry is not allowed: ${path}`);
+        }
+        if (!isWithin(resolve(this.registryPath, `@${namespace}`), resolved)) {
+          throw new Error(`Path traversal outside the namespace is not allowed: ${path}`);
+        }
+        return resolved;
       }
     }
 
@@ -153,23 +211,7 @@ export class FileLoader {
    * @returns Absolute filesystem path
    */
   resolveRef(ref: PathReference, fromFile: string): string {
-    if (ref.isRelative) {
-      const dir = dirname(fromFile);
-      // Use the raw path which preserves .. and . components
-      const rawPath =
-        ref.raw.endsWith('.prs') || ref.raw.endsWith('.md') ? ref.raw : `${ref.raw}.prs`;
-      const resolved = resolve(dir, rawPath);
-
-      // Path traversal check: resolved path must remain under the project root.
-      // Uses relative() instead of startsWith() so the check works with both
-      // forward-slash (Unix) and backslash (Windows) path separators.
-      const rel = relative(this.projectRoot, resolved);
-      if (rel.startsWith('..') || isAbsolute(rel)) {
-        throw new Error(`Path traversal outside project root is not allowed: ${ref.raw}`);
-      }
-
-      return resolved;
-    }
+    if (ref.isRelative) return this.resolveRelative(ref, fromFile);
 
     // Registry alias path: @alias/subpath[@version]
     // Only intercept when a registries config is provided and the alias is known
@@ -181,6 +223,8 @@ export class FileLoader {
         return buildRegistryMarker(expanded.repoUrl, expanded.path, expanded.version ?? '');
       }
     }
+
+    assertVersionPlace(ref.raw);
 
     // SCP-style Git path: git@host:org/repo[/path][@version]
     if (ref.raw.startsWith('git@')) {
@@ -207,7 +251,32 @@ export class FileLoader {
       }
     }
 
-    return this.toAbsolutePath(ref.raw);
+    return this.assertRegistryBound(this.toAbsolutePath(ref.raw), fromFile, ref.raw);
+  }
+
+  /**
+   * The path of a relative reference. A file of a registry folder which has a bound stays
+   * in it, every other file stays in the project.
+   */
+  private resolveRelative(ref: PathReference, fromFile: string): string {
+    // Use the raw path which preserves .. and . components
+    const rawPath =
+      ref.raw.endsWith('.prs') || ref.raw.endsWith('.md') ? ref.raw : `${ref.raw}.prs`;
+    const path = this.assertRegistryBound(resolve(dirname(fromFile), rawPath), fromFile, ref.raw);
+    const bounded = registryBoundOf(fromFile, this.registryPath, this.projectRoot) !== undefined;
+    if (!bounded && !isWithin(this.projectRoot, path)) {
+      throw new Error(`Path traversal outside project root is not allowed: ${ref.raw}`);
+    }
+    return path;
+  }
+
+  /** A file of the registry must not import a file from outside its bound. */
+  private assertRegistryBound(path: string, fromFile: string, raw: string): string {
+    const bound = registryBoundOf(fromFile, this.registryPath, this.projectRoot);
+    if (bound && !isWithin(bound, path)) {
+      throw new Error(`Path traversal outside the registry is not allowed: ${raw}`);
+    }
+    return path;
   }
 
   /**

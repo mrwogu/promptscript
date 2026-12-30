@@ -83,6 +83,11 @@ export interface ModelProfileInput {
    *   github: Claude Opus 9 (Preview)
    */
   targets?: Record<string, string>;
+  /**
+   * Whether the provider rejects the sampling parameters `temperature`, `topP`
+   * and `topK`. Validation warns about a prompt that sets one of them.
+   */
+  rejectsSampling?: boolean;
   /** List price per million tokens, for cost estimates */
   pricing?: ModelPricing;
 }
@@ -115,6 +120,11 @@ export interface ModelProfile {
   readonly retirementDate?: string;
   /** Native model names per target, overriding the target naming scheme */
   readonly targets: Readonly<Record<string, string>>;
+  /**
+   * Whether the provider rejects the sampling parameters `temperature`, `topP`
+   * and `topK`. Validation warns about a prompt that sets one of them.
+   */
+  readonly rejectsSampling?: boolean;
   /** List price per million tokens, absent when unknown */
   readonly pricing?: ModelPricing;
 }

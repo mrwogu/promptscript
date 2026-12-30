@@ -5,6 +5,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { existsSync, promises as fs } from 'node:fs';
 import { join } from 'node:path';
+import { inspect } from 'node:util';
 import { tmpdir } from 'node:os';
 import {
   GitRegistry,
@@ -13,6 +14,7 @@ import {
   GitAuthError,
   GIT_TIMEOUT_ENV_VAR,
 } from '../git-registry.js';
+import { NULL_DEVICE } from '../vendor-manifest.js';
 import { simpleGit } from 'simple-git';
 import { RegistryCache } from '../registry-cache.js';
 
@@ -55,12 +57,20 @@ function buildLsRemoteOutput(tags: string[]): string {
 // Test suite
 // ---------------------------------------------------------------------------
 
+const originalPlatform = process.platform;
+
 describe('GitRegistry — extended methods', () => {
   let testCacheDir: string;
   let registry: GitRegistry;
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    // Ambient GIT_* variables change the environment and allow lists under test,
+    // and on Windows the client options also name the Git binary.
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
+    for (const name of Object.keys(process.env)) {
+      if (name.startsWith('GIT_') || name === 'SSH_ASKPASS') vi.stubEnv(name, undefined);
+    }
 
     mockGit.clone.mockResolvedValue(undefined);
     mockGit.fetch.mockResolvedValue(undefined);
@@ -79,6 +89,8 @@ describe('GitRegistry — extended methods', () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
+    Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
     if (existsSync(testCacheDir)) {
       await fs.rm(testCacheDir, { recursive: true, force: true });
     }
@@ -133,22 +145,28 @@ describe('GitRegistry — extended methods', () => {
         '--branch=v1.0.0',
         '--single-branch',
       ]);
-      expect(mockGit.env).toHaveBeenCalledWith('GIT_CONFIG_COUNT', '1');
+      expect(mockGit.env).toHaveBeenCalledWith(expect.objectContaining({ GIT_CONFIG_COUNT: '3' }));
       expect(mockGit.env).toHaveBeenCalledWith(
-        'GIT_CONFIG_KEY_0',
-        'http.https://github.com/org/repo.git.extraHeader'
+        expect.objectContaining({
+          GIT_CONFIG_KEY_1: 'http.https://github.com/org/repo.git.extraHeader',
+        })
       );
       expect(mockGit.env).toHaveBeenCalledWith(
-        'GIT_CONFIG_VALUE_0',
-        'Authorization: Basic dGVzdC10b2tlbjo='
+        expect.objectContaining({ GIT_CONFIG_VALUE_1: 'Authorization: Basic dGVzdC10b2tlbjo=' })
       );
       expect(simpleGit).toHaveBeenCalledWith(
         expect.objectContaining({
           allowEnvironment: [
-            'GIT_TERMINAL_PROMPT',
+            'GIT_ASKPASS',
             'GIT_CONFIG_COUNT',
             'GIT_CONFIG_KEY_0',
+            'GIT_CONFIG_KEY_1',
+            'GIT_CONFIG_KEY_2',
             'GIT_CONFIG_VALUE_0',
+            'GIT_CONFIG_VALUE_1',
+            'GIT_CONFIG_VALUE_2',
+            'GIT_LFS_SKIP_SMUDGE',
+            'GIT_TERMINAL_PROMPT',
           ],
           unsafe: { allowUnsafeConfigEnvCount: true, allowUnsafeSshCommand: false },
         })
@@ -175,7 +193,10 @@ describe('GitRegistry — extended methods', () => {
       // Act / Assert
       await expect(
         registry.cloneAtTag('https://github.com/org/repo.git', 'v9.9.9', join(testCacheDir, 't'))
-      ).rejects.toThrow(GitRefNotFoundError);
+      ).rejects.toMatchObject({
+        name: 'GitRefNotFoundError',
+        cause: { message: 'Could not find remote branch v9.9.9' },
+      });
     });
 
     it('throws GitCloneError on generic clone failure', async () => {
@@ -413,7 +434,16 @@ describe('GitRegistry — extended methods', () => {
 
       expect(simpleGit).toHaveBeenCalledWith({
         timeout: { block: 12_345, stdErr: false, stdOut: false },
-        allowEnvironment: ['GIT_TERMINAL_PROMPT'],
+        config: [
+          'core.autocrlf=false',
+          'core.eol=lf',
+          'core.longpaths=true',
+          'clone.defaultRemoteName=origin',
+          `core.hooksPath=${NULL_DEVICE}`,
+          'core.fsmonitor=false',
+        ],
+        allowConfig: ['core.hooksPath', 'core.fsmonitor'],
+        allowEnvironment: ['GIT_ASKPASS', 'GIT_LFS_SKIP_SMUDGE', 'GIT_TERMINAL_PROMPT'],
         unsafe: { allowUnsafeConfigEnvCount: false, allowUnsafeSshCommand: false },
       });
     });
@@ -431,7 +461,16 @@ describe('GitRegistry — extended methods', () => {
 
       expect(simpleGit).toHaveBeenCalledWith({
         timeout: { block: 999, stdErr: false, stdOut: false },
-        allowEnvironment: ['GIT_TERMINAL_PROMPT'],
+        config: [
+          'core.autocrlf=false',
+          'core.eol=lf',
+          'core.longpaths=true',
+          'clone.defaultRemoteName=origin',
+          `core.hooksPath=${NULL_DEVICE}`,
+          'core.fsmonitor=false',
+        ],
+        allowConfig: ['core.hooksPath', 'core.fsmonitor'],
+        allowEnvironment: ['GIT_ASKPASS', 'GIT_LFS_SKIP_SMUDGE', 'GIT_TERMINAL_PROMPT'],
         unsafe: { allowUnsafeConfigEnvCount: false, allowUnsafeSshCommand: false },
       });
     });
@@ -448,7 +487,16 @@ describe('GitRegistry — extended methods', () => {
 
       expect(simpleGit).toHaveBeenCalledWith({
         timeout: { block: 60_000, stdErr: false, stdOut: false },
-        allowEnvironment: ['GIT_TERMINAL_PROMPT'],
+        config: [
+          'core.autocrlf=false',
+          'core.eol=lf',
+          'core.longpaths=true',
+          'clone.defaultRemoteName=origin',
+          `core.hooksPath=${NULL_DEVICE}`,
+          'core.fsmonitor=false',
+        ],
+        allowConfig: ['core.hooksPath', 'core.fsmonitor'],
+        allowEnvironment: ['GIT_ASKPASS', 'GIT_LFS_SKIP_SMUDGE', 'GIT_TERMINAL_PROMPT'],
         unsafe: { allowUnsafeConfigEnvCount: false, allowUnsafeSshCommand: false },
       });
     });
@@ -548,6 +596,7 @@ describe('GitRegistry — extended methods', () => {
 
       // Assert
       expect(mockGit.listRemote).toHaveBeenCalledTimes(1);
+      expect(mockGit.listRemote).toHaveBeenCalledWith(['--tags', '--', repoUrl]);
       expect(tags).toContain('v3.0.0');
 
       // Verify cache was populated
@@ -728,7 +777,10 @@ describe('GitRegistry — extended methods', () => {
           join(testCacheDir, 'sparse-t'),
           'src/'
         )
-      ).rejects.toThrow(GitRefNotFoundError);
+      ).rejects.toMatchObject({
+        name: 'GitRefNotFoundError',
+        cause: { message: "couldn't find remote ref v9.9.9" },
+      });
     });
 
     it('throws GitCloneError on generic failure', async () => {
@@ -766,6 +818,26 @@ describe('GitRegistry — extended methods', () => {
   // -------------------------------------------------------------------------
   // fallbackUrl — cloneAtTag
   // -------------------------------------------------------------------------
+
+  describe('the cause of a clone error', () => {
+    it('has the message and the code of the Git error', async () => {
+      const gitError = Object.assign(new Error('fatal: early EOF'), {
+        code: 'EPIPE',
+        task: { method: 'clone' },
+      });
+      mockGit.clone.mockRejectedValue(gitError);
+
+      const error: unknown = await registry
+        .cloneAtTag('https://github.com/org/repo.git', 'v1.0.0', join(testCacheDir, 'cause'))
+        .catch((thrown: unknown) => thrown);
+
+      expect(error).toMatchObject({
+        code: 'PS2004',
+        cause: { message: 'fatal: early EOF', code: 'EPIPE' },
+      });
+      expect(Object.keys((error as Error).cause as Error)).toEqual(['code']);
+    });
+  });
 
   describe('cloneAtTag() — fallbackUrl', () => {
     /** Assert a two-step clone failure: primary fails, fallback fails too. */
@@ -806,6 +878,16 @@ describe('GitRegistry — extended methods', () => {
         expect.any(String),
         ['--depth=1', '--branch=v1.0.0', '--single-branch']
       );
+    });
+
+    it('retries with fallback URL when there is no repository, which is no auth error', async () => {
+      const noRepository =
+        "fatal: '/srv/repo' does not appear to be a git repository\n" +
+        'fatal: Could not read from remote repository.';
+
+      await expectFallbackFailure(noRepository, noRepository, 'Failed to clone git@github.com');
+
+      expect(mockGit.clone).toHaveBeenCalledTimes(2);
     });
 
     it('retries with fallback URL on auth error', async () => {
@@ -953,6 +1035,39 @@ describe('GitRegistry — extended methods', () => {
       // Assert
       expect(mockGit.clone).toHaveBeenCalledTimes(2);
     });
+
+    it.each(['cloneAtTag', 'cloneSparse'] as const)(
+      'throws GitRefNotFoundError with its cause when the fallback has no such ref: %s',
+      async (method) => {
+        const primary = 'https://github.com/org/repo.git';
+        const fallback = 'https://bot:dummy-secret@b.example/org/repo.git';
+        const target = join(testCacheDir, method);
+        const missing = Object.assign(
+          new Error(`fatal: couldn't find remote ref v9 at ${fallback}`),
+          { code: 'EGIT', task: { commands: [fallback] } }
+        );
+        mockGit.clone
+          .mockRejectedValueOnce(new Error('Authentication failed'))
+          .mockRejectedValueOnce(missing);
+
+        const attempt =
+          method === 'cloneAtTag'
+            ? registry.cloneAtTag(primary, 'v9', target, fallback)
+            : registry.cloneSparse(primary, 'v9', target, 'src', fallback);
+        const error = (await attempt.catch((thrown: unknown) => thrown)) as GitRefNotFoundError;
+
+        expect(error).toMatchObject({
+          name: 'GitRefNotFoundError',
+          code: 'PS2006',
+          url: 'https://b.example/org/repo.git',
+          cause: {
+            message: "fatal: couldn't find remote ref v9 at https://b.example/org/repo.git",
+            code: 'EGIT',
+          },
+        });
+        expect(inspect(error, { depth: null })).not.toContain('dummy-secret');
+      }
+    );
 
     it('throws combined GitAuthError when both sparse URLs fail with auth', async () => {
       // Arrange

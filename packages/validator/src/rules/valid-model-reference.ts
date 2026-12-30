@@ -12,6 +12,7 @@ import {
   type Value,
 } from '@promptscript/core';
 import type { RuleContext, ValidationRule } from '../types.js';
+import { textOf } from './skill-fields.js';
 
 interface ModelReference {
   /** Owner label used in messages, e.g. `Agent "reviewer"` */
@@ -54,7 +55,7 @@ function collectReferences(ctx: RuleContext): ModelReference[] {
     if (!spec) continue;
     for (const [name, entry] of blockEntries(block)) {
       for (const field of spec.fields) {
-        const value = readField(entry, field);
+        const value = textOf(readField(entry, field));
         if (typeof value === 'string' && value.trim().length > 0) {
           references.push({
             owner: `${spec.label} "${name}"`,

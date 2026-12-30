@@ -400,6 +400,12 @@ normative matrix and resolved declaration-order examples.
 @use @fragments/testing
 ```
 
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH34IVhwYahMBXUxWRwB6VTYOT3507Jzitzg7fhZqGHqexjdKrEcunoFVDS1Teo44LFL1EHy6dGw8RBA+5jIMOsbXdk5xKloQBhZTrh2+AGU3NHIIaVl5W14iUnI7ag8ynKAwovAAcswsPYMNQocwwApyrxxMwRnNsBA2HQxJ5eKxIWJeAMMFBoYwANYaGAUYpCES8QJWEIpXY1Q4NJq3cRtHKdEBxOAJETJcIgdJZXL8pkkCCEUphLAAmA+Qq+JaHcQw8TKRnBFhSMLICIABSgGEYMBwzCgUmoshEni1EQAunFFstWOpDSazRarTaKvaNU6QK6CsUBktKoxlmwdXEALSi03my3W21E+CKiAxzGsPL5NYbECYXD4fgzTScebulYXehMZrVni8J4vKBvGRyRF2H7Rf6A3jA6nggmYWGGBFfFFo6sYrE4mT4qGiYmkzAUqk03x0gJxCChUUVtRV9hwBZZlZ5YKCxIitKZPlxGVy1gKpUq4rqx3UbUMuL6jA3ogCmfrpoG36ar+LpupenrAaBaYBnakEhmGqr8JG2a5nG-5MkmPqpv6GZYdGsb5lKhb5M6DDVtQjj4H2fz1lcIAAG4VHAeb4KkaxAA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
 ### When to Use Local Fragments
 
 - **Project-specific**: Only relevant to this project

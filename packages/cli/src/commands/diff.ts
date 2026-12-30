@@ -2,30 +2,59 @@ import { resolve } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import type { DiffOptions } from '../types.js';
-import type { Logger } from '@promptscript/core';
+import { collectSkillResourcePaths, type Logger } from '@promptscript/core';
 import type { FormatterOutput } from '@promptscript/compiler';
-import { loadEffectiveConfig } from '../config/loader.js';
+import { loadEffectiveConfig, findConfigFile } from '../config/loader.js';
 import { createSpinner, ConsoleOutput, isVerbose, isDebug } from '../output/console.js';
 import { createPager, Pager } from '../output/pager.js';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
-import { stripMarkers } from '../utils/markers.js';
+import { isSameOutput, stripMarkers, type OutputComparison } from '../utils/markers.js';
 import { resolvePrettierOptions } from '../prettier/loader.js';
 import {
   buildCompilationDiff,
+  createDiffOwnershipCheck,
   createCompilationDiffErrorReport,
+  getOutdatedChanges,
   getPlannedContent,
+  type CompilationDiffChange,
+  type CompilationDiffReport,
 } from '../utils/diff-report.js';
+import { isExecutableBitDrift } from '../utils/file-mode.js';
+import {
+  findStaleManifestFiles,
+  keepsGeneratedManifest,
+  manifestProject,
+  readRecords,
+  universalSkillsKeys,
+  withRecordedHashes,
+  unmarkSkillSources,
+} from '../utils/generated-manifest.js';
+import { removeStaleGeneratedFiles, unreadableMergeNote } from '../utils/managed-output-cleanup.js';
+import { loadProjectLockfile, resolveProjectPath } from '../utils/project-config.js';
+import { trackSkillSources } from '../utils/skill-sources.js';
+import { formatEditedStaleHint, formatKeptFilesHint } from '../utils/output-ownership.js';
 import { loadBundledSkillContent } from '../utils/bundled-skill.js';
 import {
   getFactoryHooksFile,
   prepareLegacyFactoryMigration,
 } from '../utils/legacy-factory-hooks.js';
 import { finalizeOutputPlan } from '../utils/output-plan.js';
-import { getBuildProfile } from '../utils/build-profile.js';
+import {
+  collectSkillBaseDirs,
+  filterOutputsByResources,
+  parseResourceSelection,
+  unknownResourceKindsMessage,
+} from '../utils/resource-filter.js';
+import { getBuildProfile, getSharedSettings } from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
-import { loadProjectLockfile } from '../utils/project-config.js';
 import { createProjectCompiler } from '../utils/project-compiler.js';
 import chalk from 'chalk';
+import { printError, printErrors } from '../utils/located-errors.js';
+import { printableWarning } from '../utils/resolver-warnings.js';
+import { diffLines, type LineDiffEntry } from '../utils/line-diff.js';
+
+/** Changed lines of one file which are printed without `--full`. */
+const MAX_CHANGES_TO_SHOW = 20;
 
 /**
  * Configure chalk color level based on options.
@@ -62,10 +91,11 @@ export function createDiffLogger(machineReadable = false): Logger {
       }
     },
     warn: (message: string) => {
+      const text = printableWarning(message);
       if (machineReadable) {
-        console.error(message);
+        console.error(text);
       } else {
-        ConsoleOutput.warn(message);
+        ConsoleOutput.warn(text);
       }
     },
   };
@@ -95,7 +125,19 @@ async function compareOutput(
   output: FormatterOutput,
   outputRoot: string,
   showFull: boolean,
-  pager: Pager
+  pager: Pager,
+  {
+    isOwnedContent,
+    header,
+    overwrite,
+    isShared,
+    ...comparison
+  }: OutputComparison & {
+    isOwnedContent: (content: string) => boolean;
+    header?: string;
+    overwrite?: boolean;
+    isShared?: boolean;
+  }
 ): Promise<boolean> {
   const outputPath = resolve(outputRoot, output.path);
   const newContent = output.content;
@@ -109,13 +151,22 @@ async function compareOutput(
     return true;
   }
 
-  // File exists - compare content (strip markers to ignore timestamp-only changes)
   const existingContent = await readFile(outputPath, 'utf-8');
-  const existingStripped = stripMarkers(existingContent);
-  const plannedContent = getPlannedContent(output, existingContent).content;
-  const newStripped = stripMarkers(plannedContent);
+  const plannedContent = getPlannedContent(
+    output,
+    existingContent,
+    header,
+    overwrite,
+    isShared
+  ).content;
 
-  if (existingStripped === newStripped) {
+  const isOwned = (): boolean => isOwnedContent(existingContent);
+  if (isSameOutput(output, existingContent, plannedContent, { ...comparison, isOwned })) {
+    if (isExecutableBitDrift(output.mode, outputPath)) {
+      pager.write(chalk.yellow(`~ ${outputPath} (executable bit differs)`));
+      pager.write('');
+      return true;
+    }
     pager.write(chalk.gray(`  ${outputPath} (no changes)`));
     return false;
   }
@@ -123,12 +174,80 @@ async function compareOutput(
   pager.write(chalk.yellow(`~ ${outputPath} (modified)`));
   pager.write('');
 
-  const existingLines = existingStripped.split('\n');
-  const newLines = newStripped.split('\n');
-  printSimpleDiff(existingLines, newLines, showFull, pager);
+  // Line endings are one note, not a change of every line.
+  const existingNorm = existingContent.replaceAll('\r\n', '\n');
+  const plannedNorm = plannedContent.replaceAll('\r\n', '\n');
+  const isSameText = isSameOutput(output, existingNorm, plannedNorm, comparison);
+  if (isSameText || existingContent.includes('\r\n') !== plannedContent.includes('\r\n')) {
+    pager.write(chalk.gray('  (line endings differ: CRLF vs LF)'));
+  }
+  if (!isSameText) {
+    // Markers are noise in the diff, unless they are all that differs.
+    const stripped = [stripMarkers(existingNorm), stripMarkers(plannedNorm)] as const;
+    const [before, after] = stripped[0] === stripped[1] ? [existingNorm, plannedNorm] : stripped;
+    printSimpleDiff(before.split('\n'), after.split('\n'), showFull, pager);
+  }
   pager.write('');
 
   return true;
+}
+
+/** Say how to get past the files that compile keeps, as `compile --check` does. */
+function reportKeptFiles(changes: CompilationDiffChange[]): void {
+  // An unreadable file has unknown ownership, and --force does not help there.
+  const kept = changes.filter(
+    (change) => change.kind === 'user-owned' && change.ownership !== 'unknown'
+  );
+  if (kept.length === 0) return;
+  ConsoleOutput.error(formatKeptFilesHint(new Set(kept.map((change) => change.path)).size));
+}
+
+/**
+ * Name the merged settings files which could not be read, since `--force` would replace them
+ * as a whole. Written to stderr, so the JSON report on stdout stays as it is.
+ */
+async function reportUnreadableSettings(
+  outputs: Iterable<FormatterOutput>,
+  outputRoot: string
+): Promise<void> {
+  for (const output of outputs) {
+    const outputPath = resolve(outputRoot, output.path);
+    // A file which cannot be opened has its own warning in the report.
+    const existing = await readFile(outputPath, 'utf-8').catch(() => undefined);
+    const note = existing === undefined ? undefined : unreadableMergeNote(output.path, existing);
+    if (note) ConsoleOutput.error(`${outputPath}${note}`);
+  }
+}
+
+/**
+ * Name the files whose only difference is the marker or marker-like text, which the report
+ * cannot show. Written to stderr, so the JSON report on stdout stays as it is.
+ */
+function reportMarkerDrift(paths: Set<string>, overwrite = false): void {
+  if (paths.size === 0) return;
+  for (const path of paths) {
+    ConsoleOutput.error(`marker differs: ${path}`);
+  }
+  const kept = overwrite
+    ? ''
+    : ' A file whose marker was removed is not overwritten: delete it or run prs compile --force.';
+  ConsoleOutput.error(
+    `${paths.size} file(s) differ only in the marker or in marker-like text. Run prs compile.${kept}`
+  );
+  process.exitCode = 1;
+}
+
+/**
+ * Name the stale files which compile keeps, because they were edited. Compile does not change
+ * them, so they are not in the report. Written to stderr like {@link reportMarkerDrift}.
+ */
+function reportEditedStaleFiles(paths: readonly string[]): void {
+  if (paths.length === 0) return;
+  for (const path of paths) {
+    ConsoleOutput.error(`stale, edited: ${path}`);
+  }
+  ConsoleOutput.error(formatEditedStaleHint(paths.length));
+  process.exitCode = 1;
 }
 
 /**
@@ -196,7 +315,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       return;
     }
 
-    const lockfile = await loadProjectLockfile(projectRoot);
+    const lockfile = await loadProjectLockfile(projectRoot, config);
     const vendorDir = resolve(projectRoot, '.promptscript/vendor');
 
     if (!isJsonFormat) spinner.text = 'Resolving registry...';
@@ -214,6 +333,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       config.includePromptScriptSkill === false ? undefined : await loadBundledSkillContent(logger);
     const outputRoot = resolve(projectRoot, buildProfile?.output ?? config.output?.baseDir ?? '.');
 
+    const skills = await trackSkillSources(outputRoot, projectRoot);
     const compiler = createProjectCompiler(config, {
       projectRoot,
       registry,
@@ -223,9 +343,10 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       logger,
       prettier: prettierOptions,
       skillContent,
+      skillHooks: skills.hooks,
     });
 
-    const entryPath = resolve(
+    const entryPath = resolveProjectPath(
       projectRoot,
       buildProfile?.entry ?? config.input?.entry ?? './.promptscript/project.prs'
     );
@@ -276,17 +397,41 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         spinner.fail('Compilation failed');
         ConsoleOutput.newline();
 
-        for (const err of result.errors) {
-          ConsoleOutput.error(err.message);
-        }
+        printErrors(result.errors);
       }
 
       process.exitCode = 1;
       return;
     }
 
+    // A resource-only run plans a part of the outputs, so it removes nothing.
+    const resourceSelection = parseResourceSelection(config.output?.resources);
+    if (resourceSelection.invalid.length > 0) {
+      const message = unknownResourceKindsMessage(resourceSelection.invalid);
+      if (isJsonFormat) {
+        console.log(
+          JSON.stringify(
+            createCompilationDiffErrorReport(
+              [{ name: 'ResourceError', code: 'DIFF0004', message }],
+              [],
+              projectRoot,
+              options.includeContent
+            ),
+            null,
+            2
+          )
+        );
+      } else {
+        spinner.fail('Invalid resource selection');
+        ConsoleOutput.error(message);
+      }
+      process.exitCode = 1;
+      return;
+    }
+    const resourceKinds = new Set(resourceSelection.kinds);
+    const partial = resourceKinds.size > 0;
     const hasFactoryTarget = targets.some((target) => target.name === 'factory');
-    if (hasFactoryTarget) {
+    if (hasFactoryTarget && !partial) {
       await prepareLegacyFactoryMigration(result.outputs, outputRoot, {
         hooksFile: getFactoryHooksFile(targets),
       });
@@ -299,12 +444,79 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       postFormat: config.formatting?.postFormat,
     });
 
-    if (isJsonFormat) {
-      const report = await buildCompilationDiff({
+    const outputs = partial
+      ? filterOutputsByResources(
+          finalized.outputPlan,
+          finalized.outputs,
+          resourceKinds,
+          collectSkillBaseDirs(targets)
+        ).outputs
+      : finalized.outputs;
+    await unmarkSkillSources(outputs, skills.read, outputRoot);
+
+    // Files that compile would remove because the manifest lists them and no target writes them.
+    const keepsManifest = keepsGeneratedManifest(config.output);
+    const project = manifestProject(
+      outputRoot,
+      findConfigFile() ?? resolve(projectRoot, 'promptscript.yaml')
+    );
+    const plannedPaths = new Set(outputs.keys());
+    const scope = {
+      ...(options.build ? { build: options.build } : {}),
+      ...(options.target ? { targets: new Set([options.target]) } : {}),
+      project,
+      builds: Object.keys(config.builds ?? {}),
+      partial,
+    };
+    const manifest = await readRecords(outputRoot, outputs, scope);
+    const stale = await findStaleManifestFiles(
+      keepsManifest ? manifest : undefined,
+      plannedPaths,
+      outputRoot,
+      { ...scope, ...(partial ? { targets: new Set<string>() } : {}) },
+      {
+        directories: universalSkillsKeys(config.universalDir),
+        read: skills.read,
+        inline: skills.inline(),
+        from: skills.from,
+        written: new Set(),
+      }
+    );
+
+    // Compile keeps some of them, for example below a symlinked directory.
+    const { removed } = await removeStaleGeneratedFiles(
+      withRecordedHashes(manifest, stale.unchanged),
+      { outputRoot, dryRun: true }
+    );
+    const removable = new Set(removed);
+    const staleFiles = stale.unchanged.filter((path) => removable.has(resolve(outputRoot, path)));
+
+    // The cleanup of a managed directory removes a file which differs only in CRLF line endings
+    const findKeptStale = (report: CompilationDiffReport): string[] => {
+      const changed = new Set(report.changes.map((change) => resolve(outputRoot, change.path)));
+      return stale.edited
+        .map((path) => resolve(outputRoot, path))
+        .filter((path) => !changed.has(path));
+    };
+
+    const check = options.check === true;
+    const sharedSettings = getSharedSettings(config, options.build);
+    const markerDrift = new Set<string>();
+    const buildReport = (): Promise<CompilationDiffReport> =>
+      buildCompilationDiff({
+        skillSources: { read: skills.read, inline: skills.inline(), from: skills.from },
+        staleFiles,
+        partial,
+        keepsManifest,
+        manifest,
+        scope,
+        header: config.output?.header,
+        overwrite: config.output?.overwrite,
+        sharedSettings,
         projectRoot,
         outputRoot,
         entryPath,
-        outputs: finalized.outputs,
+        outputs: outputs,
         warnings: [
           ...result.warnings,
           ...finalized.warnings.map((message) => ({
@@ -316,8 +528,20 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         ],
         includeContent: options.includeContent,
         omittedDirectories: result.outputPlan?.omittedManagedDirectories,
+        markers: config.output?.markers,
+        onMarkerDrift: (path) => markerDrift.add(path),
       });
+
+    if (isJsonFormat) {
+      const report = await buildReport();
       console.log(JSON.stringify(report, null, 2));
+      await reportUnreadableSettings(outputs.values(), outputRoot);
+      if (!check) return;
+      const outdated = getOutdatedChanges(report);
+      if (outdated.length > 0) process.exitCode = 1;
+      reportKeptFiles(outdated);
+      reportEditedStaleFiles(findKeptStale(report));
+      reportMarkerDrift(markerDrift, config.output?.overwrite);
       return;
     }
 
@@ -325,24 +549,87 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     ConsoleOutput.newline();
     let hasDiff = false;
     const showFull = options.full ?? false;
-    const usePager = options.noPager !== true;
+    const usePager = options.pager !== false;
     const pager = createPager(usePager);
 
     // Compare outputs with existing files
-    for (const output of finalized.outputs.values()) {
-      const hasChanges = await compareOutput(output, outputRoot, showFull, pager);
+    const skillResources = collectSkillResourcePaths(outputs.keys());
+    const isOwned = await createDiffOwnershipCheck(
+      {
+        outputs,
+        skillSources: { read: skills.read, inline: skills.inline(), from: skills.from },
+        keepsManifest,
+        markers: config.output?.markers,
+        header: config.output?.header,
+      },
+      outputRoot,
+      manifest
+    );
+    for (const output of outputs.values()) {
+      const hasChanges = await compareOutput(output, outputRoot, showFull, pager, {
+        markers: config.output?.markers,
+        resource: skillResources.has(output.path),
+        isOwnedContent: (content) => isOwned(output.path, content),
+        header: config.output?.header,
+        overwrite: config.output?.overwrite,
+        isShared: sharedSettings.has(output.path),
+      });
       if (hasChanges) {
         hasDiff = true;
       }
     }
 
-    if (!hasDiff) {
+    for (const path of staleFiles) {
+      pager.write(chalk.red(`- ${resolve(outputRoot, path)} (removed)`));
+      hasDiff = true;
+    }
+
+    // Compile also rewrites and removes files which no target writes any more.
+    const report = await buildReport();
+    const listed = new Set(
+      [...[...outputs.values()].map((output) => output.path), ...staleFiles].map((path) =>
+        resolve(outputRoot, path)
+      )
+    );
+    for (const change of report.changes) {
+      const path = resolve(outputRoot, change.path);
+      if (listed.has(path)) continue;
+      if (change.kind === 'removed') pager.write(chalk.red(`- ${path} (removed)`));
+      else if (change.kind === 'changed') pager.write(chalk.yellow(`~ ${path} (modified)`));
+      else continue;
+      hasDiff = true;
+    }
+
+    const outdated = check ? getOutdatedChanges(report) : [];
+    const keptStale = check ? findKeptStale(report) : [];
+
+    if (
+      !hasDiff &&
+      outdated.length === 0 &&
+      keptStale.length === 0 &&
+      (!check || markerDrift.size === 0)
+    ) {
       pager.write('');
       pager.write(chalk.green('  ✓ All files are up to date'));
     }
 
     // Flush output through pager
     await pager.flush();
+    await reportUnreadableSettings(outputs.values(), outputRoot);
+
+    if (outdated.length > 0) {
+      for (const change of outdated) {
+        ConsoleOutput.muted(`${change.kind}: ${change.path}`);
+      }
+      const count = new Set(outdated.map((change) => change.path)).size;
+      ConsoleOutput.error(
+        `${count} generated file(s) out of date. Run prs compile to update them.`
+      );
+      reportKeptFiles(outdated);
+      process.exitCode = 1;
+    }
+    reportEditedStaleFiles(keptStale);
+    if (check) reportMarkerDrift(markerDrift, config.output?.overwrite);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (isJsonFormat) {
@@ -360,15 +647,33 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       );
     } else {
       spinner.fail('Error');
-      ConsoleOutput.error(message);
+      printError(error);
     }
     process.exitCode = 1;
   }
 }
 
 /**
+ * Keep the first changed lines, up to MAX_CHANGES_TO_SHOW.
+ * Removed lines come before added ones, so each side gets half of the limit:
+ * a rewritten file would otherwise show only removed lines. What one side does
+ * not need goes to the other.
+ */
+function shortenDiff(entries: LineDiffEntry[]): LineDiffEntry[] {
+  const half = MAX_CHANGES_TO_SHOW / 2;
+  const removedCount = entries.filter((entry) => entry.kind === 'removed').length;
+  const addedCount = entries.length - removedCount;
+  const left = {
+    removed: Math.max(half, MAX_CHANGES_TO_SHOW - addedCount),
+    added: Math.max(half, MAX_CHANGES_TO_SHOW - removedCount),
+  };
+  return entries.filter((entry) => left[entry.kind]-- > 0);
+}
+
+/**
  * Print a simple diff between two sets of lines.
- * This is a basic implementation - could be enhanced with a proper diff algorithm.
+ * Lines are matched by content (see diffLines), so inserting or removing a
+ * line does not report every line below it as changed.
  */
 function printSimpleDiff(
   existingLines: string[],
@@ -376,36 +681,18 @@ function printSimpleDiff(
   showFull: boolean,
   pager: Pager
 ): void {
-  const maxLines = Math.max(existingLines.length, newLines.length);
-  let changesShown = 0;
-  const maxChangesToShow = showFull ? Infinity : 20;
+  const entries = diffLines(existingLines, newLines);
+  const shown = showFull ? entries : shortenDiff(entries);
 
-  for (let i = 0; i < maxLines && changesShown < maxChangesToShow; i++) {
-    const existingLine = existingLines[i];
-    const newLine = newLines[i];
-
-    if (existingLine === newLine) {
-      // Lines are the same - skip unless we're in context
-      continue;
-    }
-
-    if (existingLine !== undefined && newLine === undefined) {
-      // Line was removed
-      pager.write(chalk.red(`  - ${existingLine}`));
-      changesShown++;
-    } else if (existingLine === undefined && newLine !== undefined) {
-      // Line was added
-      pager.write(chalk.green(`  + ${newLine}`));
-      changesShown++;
-    } else if (existingLine !== newLine) {
-      // Line was modified
-      pager.write(chalk.red(`  - ${existingLine}`));
-      pager.write(chalk.green(`  + ${newLine}`));
-      changesShown += 2;
+  for (const entry of shown) {
+    if (entry.kind === 'removed') {
+      pager.write(chalk.red(`  - ${entry.line}`));
+    } else {
+      pager.write(chalk.green(`  + ${entry.line}`));
     }
   }
 
-  if (!showFull && changesShown >= maxChangesToShow) {
+  if (shown.length < entries.length) {
     pager.write(chalk.gray(`  ... (more changes not shown)`));
   }
 }

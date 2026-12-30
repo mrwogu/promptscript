@@ -8,7 +8,9 @@ import {
   buildCompilationDiff,
   createCompilationDiffErrorReport,
   DIFF_SCHEMA_URL,
+  getOutdatedChanges,
 } from '../diff-report.js';
+import { hashContent } from '../generated-manifest.js';
 
 const MARKER = (timestamp: string, target: string): string =>
   `<!-- PromptScript ${timestamp} | source: .promptscript/project.prs | target: ${target} - do not edit -->`;
@@ -249,6 +251,34 @@ describe('buildCompilationDiff', () => {
         ownership: 'promptscript',
       }),
     ]);
+  });
+
+  it.each([
+    ['an owned skill', `${MARKER('static', 'claude')}\nold\n`, 'changed', 'promptscript'],
+    ['a skill of the user', 'my own skill\n', 'user-owned', 'user'],
+  ])('reports a changed resource of %s', async (_name, skill, kind, ownership) => {
+    const projectRoot = await createProject();
+    await mkdir(join(projectRoot, 'skills/a'), { recursive: true });
+    await writeFile(join(projectRoot, 'skills/a/SKILL.md'), skill);
+    await writeFile(join(projectRoot, 'skills/a/ref.md'), 'old\n');
+
+    const report = await buildCompilationDiff({
+      projectRoot,
+      outputRoot: projectRoot,
+      entryPath: join(projectRoot, '.promptscript/project.prs'),
+      outputs: new Map([
+        [
+          'skills/a/SKILL.md',
+          createOutput('skills/a/SKILL.md', `${MARKER('static', 'claude')}\nnew\n`),
+        ],
+        ['skills/a/ref.md', createOutput('skills/a/ref.md', 'new\n')],
+      ]),
+      warnings: [],
+    });
+
+    expect(report.changes).toContainEqual(
+      expect.objectContaining({ path: 'skills/a/ref.md', kind, ownership })
+    );
   });
 
   it('reports unreadable existing outputs and deduplicates warnings', async () => {
@@ -538,6 +568,69 @@ describe('buildCompilationDiff', () => {
       ])
     );
   });
+
+  it('reports the hook groups which compile would take out of the Codex config', async () => {
+    const projectRoot = await createProject();
+    await mkdir(join(projectRoot, '.codex'), { recursive: true });
+    await writeFile(
+      join(projectRoot, '.codex/config.toml'),
+      'max_threads = 8\n\n[[hooks.PreToolUse]]\n[[hooks.PreToolUse.hooks]]\n' +
+        'type = "command"\ncommand = "echo generated # promptscript-generated:owned"\n'
+    );
+
+    const report = await buildCompilationDiff({
+      projectRoot,
+      outputRoot: projectRoot,
+      entryPath: join(projectRoot, '.promptscript/project.prs'),
+      outputs: new Map([
+        [
+          'AGENTS.md',
+          {
+            ...createOutput('AGENTS.md', 'current\n', 'codex'),
+            managedOutputFiles: ['.codex/config.toml'],
+          },
+        ],
+      ]),
+      warnings: [],
+      includeContent: true,
+    });
+
+    const change = report.changes.find((entry) => entry.path === '.codex/config.toml');
+    expect(change).toMatchObject({ kind: 'changed', ownership: 'user' });
+    expect(change?.content).toContain('max_threads = 8');
+    expect(change?.content).not.toContain('echo generated');
+  });
+
+  it('plans a hook file which is only ours as compile writes it', async () => {
+    const projectRoot = await createProject();
+    const hooks = (name: string): string =>
+      JSON.stringify({
+        version: 1,
+        hooks: {
+          preToolUse: [{ type: 'command', command: `echo ${name} # promptscript-generated:owned` }],
+        },
+      });
+    await mkdir(join(projectRoot, '.github/hooks'), { recursive: true });
+    await writeFile(join(projectRoot, '.github/hooks/promptscript.json'), hooks('old'));
+
+    const report = await buildCompilationDiff({
+      projectRoot,
+      outputRoot: projectRoot,
+      entryPath: join(projectRoot, '.promptscript/project.prs'),
+      outputs: new Map([
+        [
+          '.github/hooks/promptscript.json',
+          createOutput('.github/hooks/promptscript.json', hooks('new')),
+        ],
+      ]),
+      warnings: [],
+      includeContent: true,
+    });
+
+    expect(report.changes).toEqual([
+      expect.objectContaining({ kind: 'changed', content: expect.stringContaining('echo new') }),
+    ]);
+  });
 });
 
 describe('createCompilationDiffErrorReport', () => {
@@ -717,6 +810,26 @@ describe('createCompilationDiffErrorReport', () => {
     ]);
   });
 
+  it('counts every change but unsupported ones as out of date', () => {
+    const report = createCompilationDiffErrorReport([], [], '/project');
+    const kinds = ['added', 'changed', 'removed', 'user-owned', 'unsupported'] as const;
+    const changes = kinds.map((kind) => ({
+      target: 'github',
+      path: `${kind}.md`,
+      source: 'project.prs',
+      kind,
+      ownership: 'promptscript' as const,
+      contentHash: 'hash',
+    }));
+
+    expect(getOutdatedChanges({ ...report, changes }).map((change) => change.kind)).toEqual([
+      'added',
+      'changed',
+      'removed',
+      'user-owned',
+    ]);
+  });
+
   it('attributes removed managed files to their formatter', async () => {
     const projectRoot = await mkdtemp(join(tmpdir(), 'promptscript-diff-owner-'));
     try {
@@ -815,5 +928,74 @@ describe('createCompilationDiffErrorReport', () => {
     } finally {
       await rm(projectRoot, { recursive: true });
     }
+  });
+});
+
+describe('buildCompilationDiff ownership', () => {
+  const temporaryDirectories: string[] = [];
+
+  afterEach(async () => {
+    await Promise.all(
+      temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true }))
+    );
+  });
+
+  async function diffOf(
+    files: Record<string, string>,
+    planned: Record<string, string>,
+    manifest?: string[]
+  ): Promise<Record<string, string>> {
+    const root = await mkdtemp(join(tmpdir(), 'promptscript-diff-owner-'));
+    temporaryDirectories.push(root);
+    for (const [path, content] of Object.entries(files)) {
+      await mkdir(join(root, path, '..'), { recursive: true });
+      await writeFile(join(root, path), content);
+    }
+    const entries = manifest?.map((path) => [path, { sha256: hashContent(files[path]!) }]);
+    const report = await buildCompilationDiff({
+      projectRoot: root,
+      outputRoot: root,
+      entryPath: join(root, '.promptscript/project.prs'),
+      outputs: new Map(
+        Object.entries(planned).map(([path, content]) => [path, createOutput(path, content)])
+      ),
+      warnings: [],
+      ...(entries
+        ? {
+            markers: 'none' as const,
+            manifest: { version: 1 as const, files: Object.fromEntries(entries) },
+          }
+        : {}),
+    });
+    return Object.fromEntries(
+      report.changes.map((change) => [change.path, `${change.kind} ${change.ownership}`])
+    );
+  }
+
+  const skill = '.claude/skills/alpha/SKILL.md';
+  const resource = '.claude/skills/alpha/references/r.md';
+
+  it('owns a changed resource of a generated skill', async () => {
+    const marked = `${MARKER('2026-01-01T00:00:00.000Z', 'claude')}\nskill\n`;
+
+    const changes = await diffOf(
+      { [skill]: marked, [resource]: 'old\n' },
+      { [skill]: marked, [resource]: 'new\n' }
+    );
+
+    expect(changes).toEqual({ [resource]: 'changed promptscript' });
+  });
+
+  it('owns a file the generated manifest lists unchanged', async () => {
+    const changes = await diffOf(
+      { 'CLAUDE.md': 'old\n', 'mine.md': 'old\n' },
+      { 'CLAUDE.md': 'new\n', 'mine.md': 'new\n' },
+      ['CLAUDE.md']
+    );
+
+    expect(changes).toEqual({
+      'CLAUDE.md': 'changed promptscript',
+      'mine.md': 'user-owned user',
+    });
   });
 });

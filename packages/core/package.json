@@ -1,6 +1,6 @@
 {
   "name": "@promptscript/core",
-  "version": "1.29.1",
+  "version": "2.0.0",
   "description": "Core types, errors and utilities for PromptScript",
   "keywords": [
     "cli",

@@ -21,27 +21,27 @@ export type OpenCodeVersion = 'simple' | 'multifile' | 'full';
 export const OPENCODE_VERSIONS: SimpleFormatterVersions = {
   simple: {
     name: 'simple',
-    description: 'Single OPENCODE.md file',
-    outputPath: 'OPENCODE.md',
+    description: 'Single AGENTS.md file',
+    outputPath: 'AGENTS.md',
   },
   multifile: {
     name: 'multifile',
     description:
-      'OPENCODE.md + .opencode/commands/<name>.md + .opencode/plugins/promptscript.ts (skills via full mode)',
-    outputPath: 'OPENCODE.md',
+      'AGENTS.md + .opencode/commands/<name>.md + .opencode/plugins/promptscript.ts (skills via full mode)',
+    outputPath: 'AGENTS.md',
   },
   full: {
     name: 'full',
     description:
       'Multifile + .opencode/skills/<name>/SKILL.md + .opencode/commands/<name>.md + .opencode/agents/<name>.md + .opencode/plugins/promptscript.ts',
-    outputPath: 'OPENCODE.md',
+    outputPath: 'AGENTS.md',
   },
 } as const;
 
 /**
  * Formatter for OpenCode instructions.
  *
- * OpenCode reads OPENCODE.md as its main instruction file, with native
+ * OpenCode reads AGENTS.md as its main instruction file, with native
  * commands (`.opencode/commands/`), skills (`.opencode/skills/`), and agents
  * (`.opencode/agents/`).
  *
@@ -55,10 +55,10 @@ export class OpenCodeFormatter extends MarkdownInstructionFormatter {
   constructor() {
     super({
       name: 'opencode',
-      outputPath: 'OPENCODE.md',
-      description: 'OpenCode instructions (Markdown)',
+      outputPath: 'AGENTS.md',
+      description: 'OpenCode instructions (AGENTS.md)',
       defaultConvention: 'markdown',
-      mainFileHeader: '# OPENCODE.md',
+      mainFileHeader: '',
       dotDir: '.opencode',
       skillFileName: 'SKILL.md',
       hasAgents: true,

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   deepMerge,
+  mergeNamedFields,
   isTextContent,
   isPlainObject,
   deepClone,
@@ -164,6 +165,26 @@ describe('deepMerge reserved keys', () => {
     );
   });
 
+  it('merges fields of an author called "constructor" and "prototype"', () => {
+    const loc = { file: 'x.prs', line: 1, column: 1 };
+    const parent = { constructor: { a: 1 } } as Record<string, unknown>;
+    const child = { constructor: { b: 2 }, prototype: { c: 3 } } as Record<string, unknown>;
+
+    const merged = mergeNamedFields(parent, child, loc);
+
+    expect(Object.entries(merged)).toEqual([
+      ['constructor', { a: 1, b: 2 }],
+      ['prototype', { c: 3 }],
+    ]);
+    expect(Object.getPrototypeOf(merged)).toBe(Object.prototype);
+    expect(() => mergeNamedFields({}, parsed('{"__proto__":{"a":1}}'), loc)).toThrow(
+      'The key "__proto__" at the top level is reserved'
+    );
+    expect(() =>
+      mergeNamedFields(parsed('{"a":{"b":1}}'), { a: { constructor: {} } }, loc)
+    ).toThrow('The key "constructor" under "a" is reserved');
+  });
+
   it('reads only own properties of the parent', () => {
     const parent = Object.create({ inherited: { a: 1 } }) as Record<string, unknown>;
     parent['own'] = { b: 2 };
@@ -278,5 +299,16 @@ describe('deepClone', () => {
     expect(Object.keys(cloned)).toEqual(['__proto__', 'a']);
     expect(cloned['output']).toBeUndefined();
     expect(JSON.stringify(cloned)).toBe(JSON.stringify(value));
+  });
+});
+
+describe('deepMerge of texts without a position', () => {
+  it('should add none to the joined text', () => {
+    const bare = (value: string): TextContent =>
+      ({ type: 'TextContent', value }) as unknown as TextContent;
+
+    const merged = deepMerge({ a: bare('one') }, { a: bare('two') });
+
+    expect(merged.a).not.toHaveProperty('loc');
   });
 });

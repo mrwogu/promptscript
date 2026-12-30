@@ -3,6 +3,7 @@ import {
   getLatestSyntaxVersion,
   type PromptScriptConfig,
   type RegistryManifest,
+  type TargetEntry,
 } from '@promptscript/core';
 import { stringify as stringifyYaml } from 'yaml';
 import { type CliServices, createDefaultServices } from '../services.js';
@@ -23,6 +24,9 @@ import {
   type MigrationCandidate,
 } from '../utils/ai-tools-detector.js';
 import { copyToClipboard } from '../utils/clipboard.js';
+import { assertCompleteImport } from '../utils/import-result.js';
+import { parseTargetEntries } from '../utils/target-config.js';
+import { scopedRuleWarning, withRuleVersions, type ScopedRule } from '../utils/scoped-rules.js';
 import { isGitRepo, createBackup } from '../utils/backup.js';
 import { generateMigrationPrompt } from '../utils/migration-prompt.js';
 import {
@@ -61,6 +65,9 @@ import {
   parseSelectedChoices,
   formatSuggestionResult,
 } from '../utils/suggestion-engine.js';
+import { redactRepoUrl } from '@promptscript/resolver';
+import { addressWithoutLogin } from '../utils/address-without-login.js';
+import { GENERATED_MANIFEST_FILE } from '../utils/generated-manifest.js';
 
 /**
  * Registry configuration - either local path or remote git.
@@ -173,7 +180,7 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     }
 
     // Resolve configuration (interactive or from CLI args)
-    const config = await resolveConfig(
+    const resolved = await resolveConfig(
       options,
       projectInfo,
       aiToolsDetection,
@@ -181,6 +188,7 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
       manifest,
       services
     );
+    const config = withoutLogins(resolved);
     config.targets = Array.from(new Set(config.targets));
     validateTargets(config.targets);
     validateProjectMetadata(config);
@@ -191,12 +199,14 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     ];
     let importedFiles: Map<string, string> | undefined;
     if (migrationMode === 'static') {
-      importedFiles = await handleStaticMigration(
+      const imported = await handleStaticMigration(
         aiToolsDetection.migrationCandidates,
         config,
         options,
         services
       );
+      importedFiles = imported.files;
+      writes[0]!.content = configForImport(config, imported.scopedRules, services.cwd);
       for (const [fileName, content] of importedFiles) {
         if (
           fileName.includes('/') ||
@@ -322,7 +332,9 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     }
     if (config.registry) {
       if (config.registry.type === 'git') {
-        ConsoleOutput.muted(`  Registry: ${config.registry.url} (${config.registry.ref})`);
+        ConsoleOutput.muted(
+          `  Registry: ${redactRepoUrl(String(config.registry.url))} (${config.registry.ref})`
+        );
       } else {
         ConsoleOutput.muted(`  Registry: ${config.registry.path} (local)`);
       }
@@ -340,6 +352,11 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
       ConsoleOutput.muted('No Prettier config found');
       ConsoleOutput.muted('  Default formatting options added to config (tabWidth: 2)');
     }
+
+    ConsoleOutput.newline();
+    ConsoleOutput.muted(
+      `prs compile records its files in ${GENERATED_MANIFEST_FILE}. Commit it with them, do not add it to .gitignore.`
+    );
 
     ConsoleOutput.newline();
     ConsoleOutput.stats('Next steps:');
@@ -456,7 +473,7 @@ async function handleStaticMigration(
   config: ResolvedConfig,
   options: InitOptions,
   services: CliServices
-): Promise<Map<string, string>> {
+): Promise<Awaited<ReturnType<typeof importMultipleFiles>>> {
   // If specific files were requested (prs migrate --files), filter candidates
   const effectiveCandidates =
     options._migrateFiles && options._migrateFiles.length > 0
@@ -490,13 +507,7 @@ async function handleStaticMigration(
       }
     );
 
-    if (
-      result.perFileReports.length !== selectedPaths.length ||
-      result.perFileReports.some((report) => report.sectionCount === 0)
-    ) {
-      const details = result.warnings.length > 0 ? ` ${result.warnings.join(' ')}` : '';
-      throw new Error(`Not all selected instruction files could be imported.${details}`);
-    }
+    assertCompleteImport(result, selectedPaths.length);
   } catch (error) {
     spinner.fail?.('Instruction import failed');
     throw error;
@@ -507,6 +518,15 @@ async function handleStaticMigration(
   ConsoleOutput.newline();
   ConsoleOutput.stats('Import Summary:');
   for (const report of result.perFileReports) {
+    if (report.pointsTo) {
+      const targets = report.pointsTo.map((file) => basename(file)).join(', ');
+      ConsoleOutput.muted(`  ${basename(report.file)} -> only references ${targets}, skipped`);
+      continue;
+    }
+    if (report.empty) {
+      ConsoleOutput.muted(`  ${basename(report.file)} -> no text, skipped`);
+      continue;
+    }
     const pct = Math.round(report.confidence * 100);
     ConsoleOutput.muted(`  ${basename(report.file)} -> ${report.sectionCount} sections (${pct}%)`);
   }
@@ -518,7 +538,7 @@ async function handleStaticMigration(
     ConsoleOutput.warn(w);
   }
 
-  return result.files;
+  return result;
 }
 
 function prepareLlmMigration(candidates: MigrationCandidate[], options: InitOptions): string {
@@ -1000,15 +1020,65 @@ function getTargetSkillDir(
   return { dir, path: `${dir}/${fileName}` };
 }
 
+/** The new config, with the versions that write the imported scoped rules. */
+function configForImport(config: ResolvedConfig, rules: ScopedRule[], cwd: string): string {
+  const targets = rules.length > 0 ? withRuleVersions(config.targets) : config.targets;
+  for (const warning of scopedRuleWarning(rules, cwd, parseTargetEntries(targets))) {
+    ConsoleOutput.warn(warning);
+  }
+  return generateConfig(config, targets);
+}
+
+/** An import path or a folder is no address of a repository. */
+function isRepositoryAddress(value: string): boolean {
+  return /^[a-z][a-z\d+.-]*:\/\//i.test(value) || /^[^@./~\\][^/\\]*@/.test(value);
+}
+
+/**
+ * The config without the logins of its addresses. The files of the project are shared, and an
+ * address can come from the user config, where a login is allowed.
+ */
+function withoutLogins(config: ResolvedConfig): ResolvedConfig {
+  const changed = new Set<string>();
+  const clean = (value: string): string => {
+    const address = addressWithoutLogin(value);
+    if (address !== value.trim()) changed.add(redactRepoUrl(address));
+    return address;
+  };
+  const cleanPath = (value: string): string =>
+    isRepositoryAddress(value.trim()) ? clean(value) : value;
+
+  const { registry, inherit, use, skills } = config;
+  const result: ResolvedConfig = {
+    ...config,
+    inherit: inherit && cleanPath(inherit),
+    use: use?.map(cleanPath),
+    skills: skills?.map(cleanPath),
+    registry: registry && {
+      ...registry,
+      url: registry.url && clean(registry.url),
+      path: registry.path && cleanPath(registry.path),
+    },
+  };
+  if (changed.size > 0) {
+    ConsoleOutput.warn(
+      `The files of the project get no login, so it is left out of: ${[...changed].join(', ')}. ` +
+        'Give the login with a Git credential helper. For an https:// address in registry.git.url ' +
+        'you can also set registry.git.auth next to the same address in ~/.promptscript/config.yaml.'
+    );
+  }
+  return result;
+}
+
 /**
  * Generate the config file content.
  */
-function generateConfig(config: ResolvedConfig): string {
+function generateConfig(config: ResolvedConfig, targets: TargetEntry[] = config.targets): string {
   const syntaxVersion = getLatestSyntaxVersion();
   const output: PromptScriptConfig = {
     id: config.projectId,
     syntax: syntaxVersion,
-    targets: config.targets,
+    targets,
     validation: {
       rules: {
         'empty-block': 'warning',
@@ -1089,7 +1159,7 @@ ${contextLines.join('\n')}
 }
 
 @restrictions {
-  - "Follow security best practices"
+  - "Never commit secrets or credentials"
 }
 `;
 }

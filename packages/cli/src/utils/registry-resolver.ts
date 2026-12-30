@@ -8,18 +8,33 @@
 import { homedir } from 'node:os';
 import { existsSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import type { Lockfile, PromptScriptConfig } from '@promptscript/core';
 import {
+  FileNotFoundError,
+  wrapResolveError,
+  type Lockfile,
+  type PromptScriptConfig,
+} from '@promptscript/core';
+import {
+  CheckoutTakenOverError,
+  assertLinksStayInRepository,
   createGitRegistry,
+  folderIdentity,
   GitCacheManager,
+  GitRefNotFoundError,
   loadVendorManifest,
+  normalizeGitTimeout,
   normalizeGitUrl,
+  readReplaceable,
+  findLockedDependency,
   getCacheKey,
   isSemverRange,
   isRealPathInside,
   resolveVendoredRepository,
   verifyGitRepositoryCheckout,
   versionSatisfiesRange,
+  waitForCheckout,
+  redactUrl,
+  redactRepoUrl,
 } from '@promptscript/resolver';
 
 /**
@@ -65,6 +80,48 @@ async function resolveRegistrySubPath(
   return result;
 }
 
+/** Run a clone or an update of the registry, and name the registry in its error. */
+async function loadRegistry<T>(url: string, load: () => Promise<T>): Promise<T> {
+  try {
+    return await load();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const advice =
+      error instanceof GitRefNotFoundError
+        ? 'Please check registry.git.ref.'
+        : 'Please check your network connection and registry configuration.';
+    const shown = redactUrl(message.replaceAll(url, () => redactRepoUrl(url)));
+    const reason = shown.endsWith('.') ? shown : `${shown}.`;
+    // This error has its own advice, and the network is fine
+    const text = error instanceof CheckoutTakenOverError ? reason : `${reason} ${advice}`;
+    throw wrapResolveError(error, `Failed to clone registry from ${redactRepoUrl(url)}: ${text}`);
+  }
+}
+
+/** Clone the registry, or update an expired copy. */
+async function updateRegistry(registry: ReturnType<typeof createGitRegistry>): Promise<void> {
+  try {
+    // Any file does
+    await registry.fetch('registry-manifest.yaml');
+  } catch (error) {
+    // A registry without a manifest is still valid
+    if (!(error instanceof FileNotFoundError)) throw error;
+  }
+}
+
+/** Compare the cached copy with the commit. It is a full checkout, so it must have all files. */
+const verifyCommit = (cachePath: string, commit: string): Promise<void> =>
+  verifyGitRepositoryCheckout(cachePath, '.git', commit, new Set(['.prs-cache-meta.json']));
+
+async function isAtCommit(cachePath: string, commit: string): Promise<boolean> {
+  try {
+    await verifyCommit(cachePath, commit);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Resolve the registry configuration to a local path.
  *
@@ -81,20 +138,24 @@ export async function resolveRegistryPath(
   // Priority 1: Git registry
   if (config.registry?.git) {
     const gitConfig = config.registry.git;
-    const ref = gitConfig.ref ?? 'main';
+    const configuredRef = gitConfig.ref ?? 'main';
     const normalizedUrl = normalizeGitUrl(gitConfig.url);
-    const lockedRepository = Object.entries(options.lockfile?.dependencies ?? {}).find(
-      ([repoUrl, dependency]) =>
-        normalizeGitUrl(repoUrl) === normalizedUrl ||
-        (dependency.gitUrl !== undefined && normalizeGitUrl(dependency.gitUrl) === normalizedUrl)
+    const lockedRepository = findLockedDependency(
+      options.lockfile?.dependencies ?? {},
+      gitConfig.url,
+      // Lock generation resolves such a repository again, and reports it there
+      { gitUrl: true, ...(options.allowMissingLockEntry ? { onConflict: () => undefined } : {}) }
     );
     if (
       lockedRepository &&
-      lockedRepository[1].version !== ref &&
-      !(isSemverRange(ref) && versionSatisfiesRange(lockedRepository[1].version, ref))
+      lockedRepository[1].version !== configuredRef &&
+      !(
+        isSemverRange(configuredRef) &&
+        versionSatisfiesRange(lockedRepository[1].version, configuredRef)
+      )
     ) {
       throw new Error(
-        `Locked registry version ${lockedRepository[1].version} does not match configured ref ${ref}`
+        `Locked registry version ${lockedRepository[1].version} does not match configured ref ${configuredRef}`
       );
     }
     const vendorManifest = options.vendorDir ? await loadVendorManifest(options.vendorDir) : null;
@@ -103,14 +164,14 @@ export async function resolveRegistryPath(
     }
     if (options.lockfile && !lockedRepository && !options.allowMissingLockEntry) {
       throw new Error(
-        `Git registry is not pinned by the lockfile: ${gitConfig.url}. ` +
+        `Git registry is not pinned by the lockfile: ${redactRepoUrl(gitConfig.url)}. ` +
           `Run 'prs lock' to pin it, then re-run this command.`
       );
     }
     if (options.vendorDir && vendorManifest) {
       if (!lockedRepository) {
         throw new Error(
-          `Vendored registry is not pinned by the lockfile: ${gitConfig.url}. ` +
+          `Vendored registry is not pinned by the lockfile: ${redactRepoUrl(gitConfig.url)}. ` +
             `Run 'prs lock' to pin it, then re-run this command.`
         );
       }
@@ -122,7 +183,7 @@ export async function resolveRegistryPath(
         dependency.commit
       );
       if (!repositoryPath) {
-        throw new Error(`Vendored registry is missing: ${gitConfig.url}`);
+        throw new Error(`Vendored registry is missing: ${redactRepoUrl(gitConfig.url)}`);
       }
       return {
         path: await resolveRegistrySubPath(repositoryPath, gitConfig.path),
@@ -138,108 +199,98 @@ export async function resolveRegistryPath(
       ttl: config.registry.cache?.ttl,
     });
 
+    // A lockfile holds the name which was found. Without one, a version is looked up,
+    // unless the cache already has a folder for it.
+    const ref =
+      lockedRepository?.[1].version ??
+      (options.readOnly ? configuredRef : await refToFetch(gitConfig, configuredRef, cacheManager));
+
     const cachePath = cacheManager.getCachePath(normalizedUrl, ref);
 
-    // Check if cache exists and is valid
-    const isValid = await cacheManager.isValid(normalizedUrl, ref);
+    const lockedCommit = lockedRepository?.[1].commit;
+    // The folder which had the locked commit at the last look
+    let verifiedFolder: string | undefined;
 
-    if (isValid) {
-      if (!lockedRepository) {
-        return {
-          path: await resolveRegistrySubPath(cachePath, gitConfig.path),
-          isRemote: true,
-          source: 'git',
-          repositoryUrl: gitConfig.url,
-          repositoryPath: cachePath,
-        };
+    const provideCopy = async (): Promise<string> => {
+      let entry = await cacheManager.get(normalizedUrl, ref);
+      if (!entry && options.readOnly) {
+        // Another run can replace the copy, and there is no folder for a moment
+        await waitForCheckout(cachePath, normalizeGitTimeout(gitConfig.timeout));
+        entry = await cacheManager.get(normalizedUrl, ref);
       }
-      try {
-        await verifyGitRepositoryCheckout(
-          cachePath,
-          '.git',
-          lockedRepository[1].commit,
-          new Set(['.prs-cache-meta.json']),
-          { allowPartial: true }
-        );
-        return {
-          path: await resolveRegistrySubPath(cachePath, gitConfig.path),
-          isRemote: true,
-          source: 'git',
-          repositoryUrl: lockedRepository[0],
-          repositoryPath: cachePath,
-        };
-      } catch {
+      verifiedFolder = undefined;
+      if (entry && lockedCommit !== undefined) {
+        let folder = await folderIdentity(cachePath);
+        let isLocked = await isAtCommit(cachePath, lockedCommit);
+        const isReplaced = folder === undefined || folder !== (await folderIdentity(cachePath));
+        if (!isLocked && isReplaced && options.readOnly) {
+          await waitForCheckout(cachePath, normalizeGitTimeout(gitConfig.timeout));
+          folder = await folderIdentity(cachePath);
+          isLocked = await isAtCommit(cachePath, lockedCommit);
+        }
+        // The files of a commit do not change, so the age of the copy does not matter
+        if (isLocked) {
+          verifiedFolder = folder;
+          return cachePath;
+        }
         if (options.readOnly) {
           throw new Error(
-            `Cached Git registry does not match locked commit ${lockedRepository[1].commit}: ${cachePath}. ` +
+            `Cached Git registry does not match locked commit ${lockedCommit}: ${cachePath}. ` +
               'Diff mode is read-only and cannot repair registry caches. Run `prs vendor sync` or `prs compile` first.'
           );
         }
-        await cacheManager.remove(normalizedUrl, ref);
+      } else if (entry && !entry.isStale) {
+        return cachePath;
       }
-    }
 
-    if (options.readOnly) {
-      throw new Error(
-        `Git registry is not available in the existing cache: ${gitConfig.url} (${ref}). ` +
-          'Diff mode is read-only and cannot clone or update registries. Run `prs vendor sync` or `prs compile` first.'
-      );
-    }
-
-    // Need to clone/update - use GitRegistry
-    // Note: GitRegistry creates its own cache manager internally, so the cache
-    // will be written by ensureCloned() when we call fetch().
-    const registry = createGitRegistry({
-      url: gitConfig.url,
-      fallbackUrl: gitConfig.fallbackUrl,
-      ref,
-      path: gitConfig.path,
-      auth: gitConfig.auth,
-      timeout: gitConfig.timeout,
-      cache: {
-        enabled: config.registry.cache?.enabled ?? true,
-        ttl: config.registry.cache?.ttl,
-      },
-    });
-
-    // Trigger a fetch to ensure the repo is cloned
-    // We fetch registry-manifest.yaml which should always exist in a valid registry.
-    // This propagates clone errors (unlike exists() which swallows them).
-    try {
-      await registry.fetch('registry-manifest.yaml');
-    } catch (error) {
-      // If manifest doesn't exist, registry might still be valid (no manifest)
-      // but if it's a clone error, we should propagate it
-      const message = error instanceof Error ? error.message : String(error);
-      if (!message.includes('not found') && !message.includes('FileNotFoundError')) {
+      if (options.readOnly) {
         throw new Error(
-          `Failed to clone registry from ${gitConfig.url}: ${message}. ` +
-            `Please check your network connection and registry configuration.`,
-          { cause: error }
+          `Git registry is not available in the existing cache: ${redactRepoUrl(gitConfig.url)} (${ref}). ` +
+            'Diff mode is read-only and cannot clone or update registries. Run `prs vendor sync` or `prs compile` first.'
         );
       }
-      // Manifest not found is OK - just means registry doesn't have one
-    }
-    if (lockedRepository) {
-      await registry.checkoutCommit(cachePath, lockedRepository[1].commit);
-      await cacheManager.touch(normalizedUrl, ref, lockedRepository[1].commit);
-      await verifyGitRepositoryCheckout(
-        cachePath,
-        '.git',
-        lockedRepository[1].commit,
-        new Set(['.prs-cache-meta.json']),
-        { allowPartial: true }
-      );
-    }
 
-    // Return the cache path
-    return {
-      path: await resolveRegistrySubPath(cachePath, gitConfig.path),
-      isRemote: true,
-      source: 'git',
-      repositoryUrl: lockedRepository?.[0] ?? gitConfig.url,
-      repositoryPath: cachePath,
+      // Need to clone/update - use GitRegistry
+      // Note: GitRegistry creates its own cache manager internally, so the cache
+      // will be written by ensureCloned() when we call fetch().
+      const registry = createGitRegistry({
+        url: gitConfig.url,
+        fallbackUrl: gitConfig.fallbackUrl,
+        ref,
+        path: gitConfig.path,
+        auth: gitConfig.auth,
+        timeout: gitConfig.timeout,
+        cache: {
+          enabled: config.registry?.cache?.enabled ?? true,
+          ttl: config.registry?.cache?.ttl,
+        },
+      });
+      await loadRegistry<unknown>(gitConfig.url, () =>
+        lockedCommit === undefined ? updateRegistry(registry) : registry.cloneAtCommit(lockedCommit)
+      );
+      return cachePath;
     };
+
+    return readReplaceable(
+      provideCopy,
+      async () => {
+        // Also a copy which another run put there after the look
+        const isVerified =
+          verifiedFolder !== undefined && (await folderIdentity(cachePath)) === verifiedFolder;
+        if (lockedCommit !== undefined && !isVerified) await verifyCommit(cachePath, lockedCommit);
+        // The compiler reads the checkout as a plain folder, so its links are checked here
+        await assertLinksStayInRepository(cachePath, gitConfig.url);
+        // The path is checked when the repository is there
+        return {
+          path: await resolveRegistrySubPath(cachePath, gitConfig.path),
+          isRemote: true,
+          source: 'git',
+          repositoryUrl: lockedRepository?.[0] ?? gitConfig.url,
+          repositoryPath: cachePath,
+        };
+      },
+      true
+    );
   }
 
   // Priority 2: HTTP registry (not fully supported for compile yet)
@@ -262,6 +313,28 @@ export async function resolveRegistryPath(
     isRemote: false,
     source: 'local',
   };
+}
+
+/**
+ * The ref to fetch without a lockfile: a version is looked up, unless the cache already has a
+ * folder for it.
+ */
+async function refToFetch(
+  git: NonNullable<NonNullable<PromptScriptConfig['registry']>['git']>,
+  ref: string,
+  cacheManager: GitCacheManager
+): Promise<string> {
+  if (!isSemverRange(ref) || (await cacheManager.isValid(normalizeGitUrl(git.url), ref))) {
+    return ref;
+  }
+  return loadRegistry(git.url, () =>
+    createGitRegistry({
+      url: git.url,
+      fallbackUrl: git.fallbackUrl,
+      auth: git.auth,
+      timeout: git.timeout,
+    }).findVersion(ref)
+  );
 }
 
 /**

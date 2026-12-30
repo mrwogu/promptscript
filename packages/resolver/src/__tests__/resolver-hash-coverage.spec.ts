@@ -71,6 +71,48 @@ describe('Resolver.verifyReferenceHashes', () => {
     }
   });
 
+  it('checks the file in the cache folder of the locked commit', async () => {
+    const stale = 'https://bot:PW1@host.example/org/repo';
+    const current = 'https://bot:PW2@host.example/org/repo';
+    const cache = new RegistryCache(testCacheDir);
+    const commits: string[] = [];
+    for (const [url, content] of [
+      [stale, 'one'],
+      [current, 'two'],
+    ] as const) {
+      const cachePath = cache.getCachePath(url, 'latest');
+      await fs.mkdir(cachePath, { recursive: true });
+      await fs.writeFile(join(cachePath, 'r.md'), content);
+      await execFileAsync('git', ['init', cachePath]);
+      await execFileAsync('git', ['-C', cachePath, 'config', 'core.autocrlf', 'false']);
+      await execFileAsync('git', ['-C', cachePath, 'add', '.']);
+      const author = ['-c', 'user.name=t', '-c', 'user.email=t@t.invalid'];
+      await execFileAsync('git', ['-C', cachePath, ...author, 'commit', '-m', content]);
+      const head = await execFileAsync('git', ['-C', cachePath, 'rev-parse', 'HEAD']);
+      commits.push(head.stdout.trim());
+    }
+    const shared = new Resolver({
+      registryPath: testCacheDir,
+      localPath: testCacheDir,
+      cacheDir: testCacheDir,
+      registries: { '@x': stale, '@y': current },
+    });
+    const lockfile = (commit: string, content: string): Lockfile => ({
+      version: 1,
+      dependencies: { [stale]: { version: 'latest', commit, integrity: 'sha256-x' } },
+      references: {
+        [`${stale}\0r.md\0latest`]: {
+          hash: hashContent(Buffer.from(content)),
+          lockedAt: '2026-01-01T00:00:00Z',
+        },
+      },
+    });
+
+    expect(await shared.verifyReferenceHashes(lockfile(commits[1]!, 'two'))).toEqual([]);
+    // A matching hash in another folder does not count
+    expect(await shared.verifyReferenceHashes(lockfile(commits[1]!, 'one'))).toHaveLength(1);
+  });
+
   it('returns empty array when lockfile has no references', async () => {
     const lockfile: Lockfile = { version: 1, dependencies: {}, references: {} };
     const errors = await resolver.verifyReferenceHashes(lockfile);

@@ -15,9 +15,9 @@ Output formatters for 50 AI coding targets and two prompt targets.
 | Cursor             | `.cursor/rules/*.mdc`             |
 | Google Antigravity | `.agent/rules/*.md`               |
 | Factory AI         | `AGENTS.md`                       |
-| OpenCode           | `OPENCODE.md`                     |
+| OpenCode           | `AGENTS.md`                       |
 | Gemini CLI         | `GEMINI.md`                       |
-| Grok               | `AGENTS.md`                       |
+| Grok Build         | `AGENTS.md`                       |
 
 **Tier 1 -- High priority agents** (via `MarkdownInstructionFormatter`):
 
@@ -45,23 +45,23 @@ Output formatters for 50 AI coding targets and two prompt targets.
 
 | Formatter    | Output Path                     |
 | :----------- | :------------------------------ |
-| Cortex       | `.cortex/rules/project.md`      |
+| Cortex Code  | `.cortex/rules/project.md`      |
 | Crush        | `AGENTS.md`                     |
 | Command Code | `.commandcode/rules/project.md` |
-| Kode         | `.kode/rules/project.md`        |
+| Kode         | `AGENTS.md`                     |
 | MCPJam       | `.mcpjam/rules/project.md`      |
-| Mistral Vibe | `.vibe/rules/project.md`        |
-| Mux          | `.mux/rules/project.md`         |
-| OpenHands    | `.openhands/rules/project.md`   |
-| Pi           | `.pi/rules/project.md`          |
+| Mistral Vibe | `AGENTS.md`                     |
+| Mux          | `AGENTS.md`                     |
+| OpenHands    | `AGENTS.md`                     |
+| Pi           | `AGENTS.md`                     |
 | Qoder        | `.qoder/rules/project.md`       |
 | Qwen Code    | `.qwen/rules/project.md`        |
 | Zencoder     | `.zencoder/rules/project.md`    |
-| Neovate      | `.neovate/rules/project.md`     |
-| Pochi        | `.pochi/rules/project.md`       |
+| Neovate      | `AGENTS.md`                     |
+| Pochi        | `AGENTS.md`                     |
 | AdaL         | `.adal/rules/project.md`        |
-| iFlow        | `.iflow/rules/project.md`       |
-| OpenClaw     | `INSTRUCTIONS.md`               |
+| iFlow CLI    | `.iflow/rules/project.md`       |
+| OpenClaw     | `AGENTS.md`                     |
 | CodeBuddy    | `.codebuddy/rules/project.md`   |
 | GitLab Duo   | `AGENTS.md`                     |
 
@@ -76,8 +76,8 @@ Output formatters for 50 AI coding targets and two prompt targets.
 | ForgeCode    | `AGENTS.md` |
 | Hermes Agent | `AGENTS.md` |
 | Jules        | `AGENTS.md` |
-| Kimi         | `AGENTS.md` |
-| Mimo         | `AGENTS.md` |
+| Kimi CLI     | `AGENTS.md` |
+| MiMo Code    | `AGENTS.md` |
 | Warp         | `AGENTS.md` |
 | Zed          | `AGENTS.md` |
 

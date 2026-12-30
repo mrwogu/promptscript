@@ -6,6 +6,8 @@ New identity
 
 ## Code Style
 
+Required engineering rules.
+
 - Use Vitest
 - Document failures
 

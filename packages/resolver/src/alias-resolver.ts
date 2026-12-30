@@ -9,7 +9,8 @@
  */
 
 import type { RegistriesConfig, RegistryAliasEntry } from '@promptscript/core';
-import { UnknownAliasError } from '@promptscript/core';
+import { UnknownAliasError, assertVersionPlace, splitImportVersion } from '@promptscript/core';
+import { repositoryAddress } from './git-url-utils.js';
 
 /**
  * Result of expanding a registry alias path.
@@ -152,19 +153,8 @@ export function validateRegistriesConfig(registries: RegistriesConfig): Registri
  * @internal
  */
 export function expandAlias(aliasPath: string, registries: RegistriesConfig): ExpandedAlias {
-  // Extract version suffix — find the first '@' after the initial alias segment
-  // e.g., '@acme/standards/security@1.2.0' → version = '1.2.0', rest = '@acme/standards/security'
-  let version: string | undefined;
-  let pathWithoutVersion = aliasPath;
-
-  const firstSlash = aliasPath.indexOf('/');
-  if (firstSlash !== -1) {
-    const atAfterAlias = aliasPath.indexOf('@', firstSlash);
-    if (atAfterAlias !== -1) {
-      version = aliasPath.slice(atAfterAlias + 1);
-      pathWithoutVersion = aliasPath.slice(0, atAfterAlias);
-    }
-  }
+  assertVersionPlace(aliasPath);
+  const { path: pathWithoutVersion, version } = splitImportVersion(aliasPath);
 
   // Extract alias name (everything up to the first '/')
   const slashIndex = pathWithoutVersion.indexOf('/');
@@ -205,7 +195,14 @@ export function expandAlias(aliasPath: string, registries: RegistriesConfig): Ex
     }
   }
 
-  return { repoUrl, path: resolvedPath, version, fallbackUrl };
+  return {
+    repoUrl: repositoryAddress(repoUrl),
+    path: resolvedPath,
+    version,
+    ...(fallbackUrl === undefined
+      ? { fallbackUrl }
+      : { fallbackUrl: repositoryAddress(fallbackUrl) }),
+  };
 }
 
 /**
@@ -230,13 +227,14 @@ export function expandAlias(aliasPath: string, registries: RegistriesConfig): Ex
  * @internal
  */
 export function findFallbackUrl(repoUrl: string, registries: RegistriesConfig): string | undefined {
+  const address = repositoryAddress(repoUrl);
   for (const entry of Object.values(registries)) {
     if (typeof entry === 'string') {
-      if (entry === repoUrl) return undefined;
+      if (repositoryAddress(entry) === address) return undefined;
     } else {
       const extEntry = entry as RegistryAliasEntry;
-      if (extEntry.url === repoUrl) {
-        return extEntry.fallbackUrl;
+      if (repositoryAddress(extEntry.url) === address) {
+        return extEntry.fallbackUrl && repositoryAddress(extEntry.fallbackUrl);
       }
     }
   }
@@ -268,8 +266,9 @@ export function findRegistryEntry(
   repoUrl: string,
   registries: RegistriesConfig
 ): RegistryAliasEntry | undefined {
+  const address = repositoryAddress(repoUrl);
   for (const entry of Object.values(registries)) {
-    if (typeof entry !== 'string' && entry.url === repoUrl) {
+    if (typeof entry !== 'string' && repositoryAddress(entry.url) === address) {
       return entry;
     }
   }

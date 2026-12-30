@@ -761,9 +761,14 @@ async function main(): Promise<void> {
     assert(lock.code === 0, `lock failed: ${lock.stderr}`);
     assert(existsSync(join(projectDir, 'promptscript.lock')), 'promptscript.lock was not written');
 
-    // Vendoring is not exercised against the local registry: vendor paths are
-    // derived from git URLs as host/owner/repo, which file:// URLs cannot
-    // express. The git child-process surface is already covered by pull.
+    const sync = await denoRun(projectDir, ['vendor', 'sync']);
+    assert(sync.code === 0, `vendor sync failed: ${sync.stderr}`);
+    const check = await denoRun(projectDir, ['vendor', 'check']);
+    assert(check.code === 0, `vendor check failed: ${check.stderr}`);
+    assert(
+      existsSync(join(projectDir, '.promptscript', 'vendor', '.vendor-manifest.json')),
+      'vendor manifest was not written'
+    );
 
     const compiled = await denoRun(projectDir, ['compile', '--force']);
     assert(compiled.code === 0, `compile with registry content failed: ${compiled.stderr}`);

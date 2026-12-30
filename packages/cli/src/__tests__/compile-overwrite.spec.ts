@@ -11,6 +11,7 @@ const {
   mockMkdir,
   mockReadFile,
   mockExistsSync,
+  mockLstatSync,
   mockIsTTY,
   mockCreateHookOutputSafely,
   mockRewriteHookOutputIfUnchanged,
@@ -26,6 +27,7 @@ const {
   const mockMkdir = vi.fn();
   const mockReadFile = vi.fn();
   const mockExistsSync = vi.fn();
+  const mockLstatSync = vi.fn();
   const mockIsTTY = vi.fn();
   const mockCreateHookOutputSafely = vi.fn();
   const mockRewriteHookOutputIfUnchanged = vi.fn();
@@ -46,6 +48,7 @@ const {
     mockMkdir,
     mockReadFile,
     mockExistsSync,
+    mockLstatSync,
     mockIsTTY,
     mockCreateHookOutputSafely,
     mockRewriteHookOutputIfUnchanged,
@@ -65,6 +68,7 @@ vi.mock('@promptscript/compiler', () => ({
 vi.mock('../config/loader.js', () => ({
   loadConfig: () => mockLoadConfig(),
   loadEffectiveConfig: () => mockLoadConfig(),
+  findConfigFile: () => null,
   CONFIG_FILES: [
     'promptscript.yaml',
     'promptscript.yml',
@@ -73,13 +77,15 @@ vi.mock('../config/loader.js', () => ({
   ],
 }));
 
+// The manifest is written with it, and the project folder does not exist
+vi.mock('../utils/write-file-atomic.js', () => ({ writeFileAtomic: vi.fn(() => true) }));
+
 // Mock fs/promises
-vi.mock('node:fs/promises', () => ({
+vi.mock('node:fs/promises', async () => ({
   writeFile: (...args: unknown[]) => mockWriteFile(...args),
   chmod: (...args: unknown[]) => mockChmod(...args),
   mkdir: (...args: unknown[]) => mockMkdir(...args),
-  readFile: (...args: unknown[]) => mockReadFile(...args),
-  readdir: vi.fn().mockResolvedValue([]),
+  ...(await import('./no-manifest-fs.js')).projectWithoutManifest(mockReadFile),
 }));
 
 // Mock prettier loader
@@ -132,6 +138,7 @@ vi.mock('node:fs', async (importOriginal) => {
     existsSync: (path: string) =>
       path.endsWith('promptscript.lock') ? false : mockExistsSync(path),
     readFileSync: vi.fn().mockReturnValue(''),
+    lstatSync: mockLstatSync.mockImplementation(actual.lstatSync),
   };
 });
 
@@ -484,34 +491,48 @@ describe('compile command - overwrite protection', () => {
       );
     });
 
-    it('should report a guarded mode update failure for unchanged output', async () => {
-      const outputs = new Map([
-        [
-          'script.sh',
-          {
-            ...createMockOutput('script.sh', 'same content'),
-            mode: 0o755,
-          },
-        ],
-      ]);
-      mockCompile.mockResolvedValue({
-        success: true,
-        outputs,
-        stats: { totalTime: 100, resolveTime: 50, validateTime: 25, formatTime: 25 },
-        warnings: [],
-        errors: [],
-      });
-      mockExistsSync.mockReturnValue(true);
-      mockReadFile.mockResolvedValue('same content');
-      mockRewriteHookOutputIfUnchanged.mockResolvedValueOnce(false);
+    // Windows has no executable bit, so compile never updates the mode there.
+    it.skipIf(process.platform === 'win32')(
+      'should report a guarded mode update failure for unchanged output',
+      async () => {
+        const outputs = new Map([
+          [
+            'script.sh',
+            {
+              ...createMockOutput('script.sh', 'same content'),
+              mode: 0o755,
+            },
+          ],
+        ]);
+        mockCompile.mockResolvedValue({
+          success: true,
+          outputs,
+          stats: { totalTime: 100, resolveTime: 50, validateTime: 25, formatTime: 25 },
+          warnings: [],
+          errors: [],
+        });
+        mockExistsSync.mockReturnValue(true);
+        mockReadFile.mockResolvedValue('same content');
+        const realLstat = mockLstatSync.getMockImplementation()!;
+        mockLstatSync.mockImplementation((path: string, options?: object) =>
+          // Only the mode check asks for a missing file without an error.
+          options && path.endsWith('script.sh')
+            ? { isFile: () => true, isSymbolicLink: () => false, mode: 0o100644 }
+            : realLstat(path, options)
+        );
+        mockRewriteHookOutputIfUnchanged.mockResolvedValueOnce(false);
 
-      await compileCommand({}, mockServices);
+        await compileCommand({}, mockServices);
 
-      expect(process.exitCode).toBe(1);
-      expect(consoleErrorSpy).toHaveBeenCalledWith(
-        expect.stringContaining('changed or became unsafe while PromptScript was updating its mode')
-      );
-    });
+        expect(process.exitCode).toBe(1);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          expect.stringContaining(
+            'changed or became unsafe while PromptScript was updating its mode'
+          )
+        );
+        mockLstatSync.mockImplementation(realLstat);
+      }
+    );
 
     it('should overwrite a fully owned generated hook file', async () => {
       const path = '.github/hooks/promptscript.json';
@@ -642,44 +663,73 @@ describe('compile command - overwrite protection', () => {
       });
     });
 
-    it('should migrate owned Codex TOML hooks without a prompt', async () => {
+    it('should say what to do with a hand-written Codex config.toml', async () => {
       const path = '.codex/config.toml';
-      const outputs = new Map([[path, createMockOutput(path, 'max_threads = 8\n')]]);
+      const outputs = new Map([[path, createMockOutput(path, '[mcp_servers.s]\n')]]);
       mockCompile.mockResolvedValue({
         success: true,
         outputs,
-        stats: {
-          totalTime: 100,
-          resolveTime: 50,
-          validateTime: 25,
-          formatTime: 25,
-        },
+        stats: { totalTime: 100, resolveTime: 50, validateTime: 25, formatTime: 25 },
         warnings: [],
         errors: [],
       });
       mockExistsSync.mockReturnValue(true);
-      mockReadFile.mockResolvedValue(`max_threads = 8
-model = "gpt-5"
+      mockReadFile.mockResolvedValue('model = "x"\n# promptscript-generated: quoted\n');
 
-[[hooks.PreToolUse]]
+      mockIsTTY.mockReturnValue(false);
+
+      await compileCommand({}, mockServices);
+
+      expect(process.exitCode).toBe(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        expect.stringContaining('Move your settings to ~/.codex/config.toml')
+      );
+      expect(mockRewriteHookOutputIfUnchanged).not.toHaveBeenCalled();
+    });
+
+    it('should say what Codex reads when it asks about config.toml', async () => {
+      const path = '.codex/config.toml';
+      const outputs = new Map([[path, createMockOutput(path, '[mcp_servers.s]\n')]]);
+      mockCompile.mockResolvedValue({
+        success: true,
+        outputs,
+        stats: { totalTime: 100, resolveTime: 50, validateTime: 25, formatTime: 25 },
+        warnings: [],
+        errors: [],
+      });
+      mockExistsSync.mockReturnValue(true);
+      mockReadFile.mockResolvedValue('model = "x"\n');
+      mockIsTTY.mockReturnValue(true);
+      mockPrompts.select.mockResolvedValue('no');
+
+      await compileCommand({}, mockServices);
+
+      expect(mockPrompts.select).toHaveBeenCalledWith(
+        expect.objectContaining({ message: expect.stringContaining('answer No to keep it') })
+      );
+      expect(mockRewriteHookOutputIfUnchanged).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        'owned',
+        `[[hooks.PreToolUse]]
 [[hooks.PreToolUse.hooks]]
 type = "command"
 command = "echo old # promptscript-generated:owned"
-`);
-
-      await compileCommand({}, mockServices);
-
-      expect(mockPrompts.select).not.toHaveBeenCalled();
-      expect(mockWriteFile).toHaveBeenCalledWith(
-        resolve(path),
-        'max_threads = 8\n\nmodel = "gpt-5"\n',
-        'utf-8'
-      );
-    });
-
-    it('should migrate unmarked Codex TOML hooks emitted before 1.16', async () => {
+`,
+      ],
+      [
+        'unmarked pre-1.16',
+        `[[hooks.post_tool_use]]
+id = "fmt"
+command = ["pnpm", "format"]
+matcher = "Edit"
+`,
+      ],
+    ])('should migrate %s Codex TOML hooks without a prompt', async (_name, hooks) => {
       const path = '.codex/config.toml';
-      const outputs = new Map([[path, createMockOutput(path, 'max_threads = 8\n')]]);
+      const outputs = new Map([[path, createMockOutput(path, '[agents]\nmax_threads = 8\n')]]);
       mockCompile.mockResolvedValue({
         success: true,
         outputs,
@@ -696,25 +746,21 @@ command = "echo old # promptscript-generated:owned"
       mockReadFile.mockResolvedValue(`max_threads = 8
 model = "gpt-5"
 
-[[hooks.post_tool_use]]
-id = "fmt"
-command = ["pnpm", "format"]
-matcher = "Edit"
-`);
+${hooks}`);
 
       await compileCommand({}, mockServices);
 
       expect(mockPrompts.select).not.toHaveBeenCalled();
       expect(mockWriteFile).toHaveBeenCalledWith(
         resolve(path),
-        'max_threads = 8\n\nmodel = "gpt-5"\n',
+        'model = "gpt-5"\n\n[agents]\nmax_threads = 8 # set by PromptScript\n',
         'utf-8'
       );
     });
 
     it('should replace empty Codex config after removing owned hooks', async () => {
       const path = '.codex/config.toml';
-      const outputs = new Map([[path, createMockOutput(path, 'max_threads = 8\n')]]);
+      const outputs = new Map([[path, createMockOutput(path, '[agents]\nmax_threads = 8\n')]]);
       mockCompile.mockResolvedValue({
         success: true,
         outputs,
@@ -739,7 +785,11 @@ command = "echo old # promptscript-generated:owned"
 
       expect(process.exitCode).toBeUndefined();
       expect(mockPrompts.select).not.toHaveBeenCalled();
-      expect(mockWriteFile).toHaveBeenCalledWith(resolve(path), 'max_threads = 8\n', 'utf-8');
+      expect(mockWriteFile).toHaveBeenCalledWith(
+        resolve(path),
+        '[agents]\nmax_threads = 8\n',
+        'utf-8'
+      );
     });
   });
 
@@ -929,6 +979,193 @@ command = "echo old # promptscript-generated:owned"
         );
         expect(mockWriteFile).not.toHaveBeenCalled();
         expect(mockPrompts.select).not.toHaveBeenCalled();
+      });
+
+      it('should explain a config.toml which changes during the run', async () => {
+        const path = '.codex/config.toml';
+        mockCompile.mockResolvedValue({
+          success: true,
+          outputs: new Map([[path, createMockOutput(path, 'a = 1\n')]]),
+          stats: { totalTime: 100, resolveTime: 50, validateTime: 25, formatTime: 25 },
+          warnings: [],
+          errors: [],
+        });
+        mockExistsSync.mockReturnValue(true);
+        // The check before the writes sees the file as planned, the write loop does not
+        let reads = 0;
+        mockReadFile.mockImplementation((file: string) =>
+          Promise.resolve(file.endsWith('config.toml') && ++reads > 1 ? 'b = 2\n' : 'a = 1\n')
+        );
+
+        await compileCommand({}, mockServices);
+
+        expect(process.exitCode).toBe(1);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          expect.stringContaining('would not write now: b.')
+        );
+        expect(mockWriteFile).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        { name: 'only unprovable files', paths: ['.mcp.json'], what: 'these files' },
+        { name: 'mixed files', paths: ['CLAUDE.md', '.mcp.json'], what: 'these files' },
+        {
+          name: 'no unprovable file',
+          paths: ['CLAUDE.md'],
+          what: 'files not generated by PromptScript',
+        },
+      ])('should head the refusal of $name', async ({ paths, what }) => {
+        mockCompile.mockResolvedValue({
+          success: true,
+          outputs: new Map(paths.map((path) => [path, createMockOutput(path, 'new')])),
+          stats: { totalTime: 100, resolveTime: 50, validateTime: 25, formatTime: 25 },
+          warnings: [],
+          errors: [],
+        });
+        mockExistsSync.mockReturnValue(true);
+        mockReadFile.mockResolvedValue('{}');
+
+        await compileCommand({}, mockServices);
+
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          expect.stringContaining(`Cannot overwrite ${what} in non-interactive mode:`)
+        );
+      });
+
+      it('should give no JSON advice for a hook file', async () => {
+        const path = '.claude/settings.json';
+        mockCompile.mockResolvedValue({
+          success: true,
+          outputs: new Map([[path, createMockOutput(path, '{}')]]),
+          stats: { totalTime: 100, resolveTime: 50, validateTime: 25, formatTime: 25 },
+          warnings: [],
+          errors: [],
+        });
+        mockExistsSync.mockReturnValue(true);
+        mockReadFile.mockResolvedValue('// mine\n{ "permissions": {} }');
+
+        await compileCommand({}, mockServices);
+
+        expect(process.exitCode).toBe(1);
+        expect(consoleErrorSpy).not.toHaveBeenCalledWith(
+          expect.stringContaining('JSON files cannot carry a marker')
+        );
+      });
+
+      it('should name only the JSON files which the advice means', async () => {
+        // The advice is for a project which turned the manifest off
+        mockLoadConfig.mockResolvedValue({ ...defaultConfig, output: { manifest: false } });
+        const paths = ['.claude/settings.json', '.mcp.json'];
+        mockCompile.mockResolvedValue({
+          success: true,
+          outputs: new Map(paths.map((path) => [path, createMockOutput(path, '{}')])),
+          stats: { totalTime: 100, resolveTime: 50, validateTime: 25, formatTime: 25 },
+          warnings: [],
+          errors: [],
+        });
+        mockExistsSync.mockReturnValue(true);
+        mockReadFile.mockResolvedValue('// mine\n{ "a": 1 }');
+
+        await compileCommand({}, mockServices);
+
+        const note = consoleErrorSpy.mock.calls
+          .flat()
+          .join('\n')
+          .split('JSON files cannot carry a marker')[1]!;
+        expect(note).toContain('.mcp.json');
+        expect(note).not.toContain('settings.json');
+      });
+
+      it('should ask about a JSON file without saying who did not write it', async () => {
+        // The advice is for a project which turned the manifest off
+        mockLoadConfig.mockResolvedValue({ ...defaultConfig, output: { manifest: false } });
+        mockIsTTY.mockReturnValue(true);
+        mockCompile.mockResolvedValue({
+          success: true,
+          outputs: new Map([['.mcp.json', createMockOutput('.mcp.json', 'new')]]),
+          stats: { totalTime: 100, resolveTime: 50, validateTime: 25, formatTime: 25 },
+          warnings: [],
+          errors: [],
+        });
+        mockExistsSync.mockReturnValue(true);
+        mockReadFile.mockResolvedValue('{}');
+        mockPrompts.select.mockResolvedValue('no');
+
+        await compileCommand({}, mockServices);
+
+        expect(mockPrompts.select).toHaveBeenCalledWith(
+          expect.objectContaining({
+            message: expect.stringContaining('PromptScript cannot tell if it generated this file'),
+          })
+        );
+      });
+
+      it('should name the cause for a JSON file which changes during the run', async () => {
+        // The advice is for a project which turned the manifest off
+        mockLoadConfig.mockResolvedValue({ ...defaultConfig, output: { manifest: false } });
+        const outputs = new Map([['.mcp.json', createMockOutput('.mcp.json', 'new')]]);
+        mockCompile.mockResolvedValue({
+          success: true,
+          outputs,
+          stats: { totalTime: 100, resolveTime: 50, validateTime: 25, formatTime: 25 },
+          warnings: [],
+          errors: [],
+        });
+        mockExistsSync.mockReturnValue(true);
+        // The check before the writes sees the file as planned, the write loop does not
+        let reads = 0;
+        mockReadFile.mockImplementation((path: string) =>
+          Promise.resolve(path.endsWith('.mcp.json') && ++reads > 1 ? '{}' : 'new')
+        );
+
+        await compileCommand({}, mockServices);
+
+        expect(process.exitCode).toBe(1);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          expect.stringContaining('JSON files cannot carry a marker')
+        );
+        expect(mockWriteFile).not.toHaveBeenCalled();
+      });
+
+      it('should keep a foreign JSON file which appears while an earlier output is written', async () => {
+        // Outputs are written in the order of their paths
+        const earlier = '.claude/rules/first.md';
+        const earlierPath = resolve(earlier);
+        const mcpPath = resolve('.mcp.json');
+        const foreign = '{ "mcpServers": { "mine": {} } }';
+        const disk = new Map<string, string>();
+        mockCompile.mockResolvedValue({
+          success: true,
+          outputs: new Map([
+            [earlier, createMockOutput(earlier, 'new content')],
+            ['.mcp.json', createMockOutput('.mcp.json', '{ "mcpServers": {} }')],
+          ]),
+          stats: { totalTime: 100, resolveTime: 50, validateTime: 25, formatTime: 25 },
+          warnings: [],
+          errors: [],
+        });
+        mockExistsSync.mockImplementation(
+          (path: string) => path.includes('project.prs') || disk.has(path)
+        );
+        mockReadFile.mockImplementation((path: string) => Promise.resolve(disk.get(path) ?? ''));
+        mockWriteFile.mockImplementation((path: string, content: string) => {
+          disk.set(path, content);
+          // The check before the writes has passed, another program is faster than the loop
+          if (path === earlierPath) disk.set(mcpPath, foreign);
+          return Promise.resolve();
+        });
+
+        await compileCommand({}, mockServices);
+
+        expect(disk.get(earlierPath)).toBe('new content');
+        expect(disk.get(mcpPath)).toBe(foreign);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          expect.stringContaining(
+            `Cannot overwrite these files in non-interactive mode:\n  - ${mcpPath}`
+          )
+        );
+        expect(mockPrompts.select).not.toHaveBeenCalled();
+        expect(process.exitCode).toBe(1);
       });
     });
 
@@ -2571,6 +2808,73 @@ command = "echo old # promptscript-generated:owned"
 
       await compileCommand({ cwd: '/nonexistent' }, mockServices);
       expect(process.exitCode).toBe(1);
+    });
+  });
+
+  describe('when another compile writes the output during this run', () => {
+    const path = 'CLAUDE.md';
+    const oldContent = `# Header\n${PROMPTSCRIPT_MARKER}\n\nOld content`;
+    let realLstat: (path: string, options?: object) => unknown;
+
+    beforeEach(() => {
+      realLstat = mockLstatSync.getMockImplementation()!;
+      mockCompile.mockResolvedValue({
+        success: true,
+        outputs: new Map([[path, createMockOutput(path, 'new content')]]),
+        stats: { totalTime: 100, resolveTime: 50, validateTime: 25, formatTime: 25 },
+        warnings: [],
+        errors: [],
+      });
+    });
+
+    afterEach(() => {
+      mockLstatSync.mockImplementation(realLstat);
+    });
+
+    // The other run replaces the file and the guarded write of this run is refused.
+    const otherRunWrites = (content: string) => async (): Promise<boolean> => {
+      mockReadFile.mockResolvedValue(content);
+      mockLstatSync.mockImplementation((value: string, options?: object) =>
+        value === resolve(path)
+          ? { isFile: () => true, isSymbolicLink: () => false, mode: 0o100644 }
+          : realLstat(value, options)
+      );
+      return false;
+    };
+
+    it('should accept a new file which already holds the content', async () => {
+      mockExistsSync.mockImplementation((value: string) => value.includes('project.prs'));
+      mockCreateHookOutputSafely.mockImplementationOnce(otherRunWrites('new content'));
+
+      await compileCommand({}, mockServices);
+
+      expect(process.exitCode).not.toBe(1);
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+      expect(vi.mocked(console.log).mock.calls.flat().join('\n')).toContain(`○ ${resolve(path)}`);
+    });
+
+    it('should accept a rewritten file which already holds the content', async () => {
+      mockExistsSync.mockReturnValue(true);
+      mockReadFile.mockResolvedValue(oldContent);
+      mockRewriteHookOutputIfUnchanged.mockImplementationOnce(otherRunWrites('new content'));
+
+      await compileCommand({}, mockServices);
+
+      expect(process.exitCode).not.toBe(1);
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+      expect(vi.mocked(console.log).mock.calls.flat().join('\n')).toContain(`○ ${resolve(path)}`);
+    });
+
+    it('should report a new file which holds other content', async () => {
+      mockExistsSync.mockImplementation((value: string) => value.includes('project.prs'));
+      mockCreateHookOutputSafely.mockImplementationOnce(otherRunWrites('other content'));
+
+      await compileCommand({}, mockServices);
+
+      expect(process.exitCode).toBe(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        expect.stringContaining('its output path was not safe to create')
+      );
     });
   });
 });

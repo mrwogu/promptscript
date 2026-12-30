@@ -31,6 +31,8 @@ vi.mock('node:crypto', () => ({
 vi.mock('@promptscript/core', () => ({
   compareVersions: mocks.compareVersions,
   getLatestSyntaxVersion: () => '2.0.0',
+  getMinimumVersionForFeature: () => undefined,
+  SYNTAX_FEATURES: { PROMPT_DEFINITIONS: 'prompt-definitions' },
 }));
 
 vi.mock('@promptscript/parser', () => ({
@@ -40,6 +42,10 @@ vi.mock('@promptscript/parser', () => ({
 vi.mock('../validate.js', () => ({
   discoverPrsFiles: mocks.discoverPrsFiles,
   fixSyntaxVersion: mocks.fixSyntaxVersion,
+}));
+
+vi.mock('../../utils/link-leaves-project.js', () => ({
+  linkLeavesCurrentProject: () => false,
 }));
 
 vi.mock('../../output/console.js', () => ({

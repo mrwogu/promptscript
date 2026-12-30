@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import { GrokFormatter } from '../formatters/grok.js';
 import { ClaudeFormatter } from '../formatters/claude.js';
-import type { Program } from '@promptscript/core';
+import type { Block, Program, SourceLocation, Value } from '@promptscript/core';
 import type { FormatterOutput } from '../types.js';
 import { createAstBuilders } from './ast-builders.js';
 
@@ -100,6 +100,40 @@ describe('GrokFormatter', () => {
     });
   });
 
+  describe('default version', () => {
+    it('should emit the same files as full when no version is set', () => {
+      const program = createTestProgram();
+
+      const result = formatter.format(program);
+
+      expect(result).toEqual(formatter.format(program, { version: 'full' }));
+    });
+
+    it('should write authored skills when no version is set', () => {
+      const program: Program = {
+        ...createTestProgram(),
+        blocks: [
+          {
+            type: 'Block',
+            name: 'skills',
+            content: {
+              type: 'ObjectContent',
+              properties: { inline: { description: 'Inline skill', content: 'Body.' } },
+              loc: createLoc(),
+            },
+            loc: createLoc(),
+          },
+        ],
+      };
+
+      const result = formatter.format(program);
+
+      expect(result.additionalFiles?.map((file) => file.path)).toContain(
+        '.claude/skills/inline/SKILL.md'
+      );
+    });
+  });
+
   describe('simple version', () => {
     it('should emit AGENTS.md as the primary file', () => {
       const result = formatter.format(createTestProgram(), { version: 'simple' });
@@ -187,6 +221,57 @@ describe('GrokFormatter', () => {
       );
     });
 
+    it('should warn at the block of a too short agent timeout and of a hook', () => {
+      const agentsLoc = { file: 'test.prs', line: 5, column: 0 };
+      const hooksLoc = { file: 'test.prs', line: 9, column: 0 };
+      const block = (
+        name: 'agents' | 'hooks',
+        properties: Record<string, Value>,
+        loc: SourceLocation
+      ): Block => ({
+        type: 'Block',
+        name,
+        content: { type: 'ObjectContent', properties, loc },
+        loc,
+      });
+      const agent = (timeoutMs: number): Record<string, Value> => ({
+        description: 'Works',
+        content: 'Work.',
+        mcpServers: { own: { command: ['run'], timeoutMs } },
+      });
+      const program: Program = {
+        ...createTestProgram(),
+        blocks: [
+          block('agents', { short: agent(999), enough: agent(1000) }, agentsLoc),
+          block(
+            'hooks',
+            { remind: { event: 'user-prompt-submit', command: ['echo', 'hi'] } },
+            hooksLoc
+          ),
+        ],
+      };
+
+      const result = formatter.format(program, { version: 'full' });
+
+      expect(result.warnings?.map(({ message, location }) => ({ message, location }))).toEqual([
+        {
+          message:
+            'Agent "short": MCP server "own" field "timeoutMs" is below 1000, the shortest "timeout" of ".claude/agents", and will be omitted.',
+          location: agentsLoc,
+        },
+        {
+          message:
+            'Hook "remind" runs on user-prompt-submit, but grok does not document passing its output to the model.',
+          location: hooksLoc,
+        },
+      ]);
+      const agentFile = (name: string): string | undefined =>
+        result.additionalFiles?.find(({ path }) => path === `.claude/agents/${name}.md`)?.content;
+      expect(agentFile('short')).toContain('command: run');
+      expect(agentFile('short')).not.toContain('timeout');
+      expect(agentFile('enough')).toContain('timeout: 1000');
+    });
+
     it('should not retain excluded Claude settings through nested files', () => {
       const result = formatter.format(createHookProgram(), { version: 'full' });
       const claudeFile = result.additionalFiles?.find((file) => file.path === 'CLAUDE.md');
@@ -235,11 +320,13 @@ describe('GrokFormatter', () => {
   });
 
   describe('Claude delegation byte-for-byte', () => {
-    it('simple version AGENTS.md content should match Claude simple content', () => {
+    it('simple version AGENTS.md content should match Claude simple content below the title', () => {
       const ast = createTestProgram();
       const grokResult = formatter.format(ast, { version: 'simple' });
       const claudeResult = claudeFormatter.format(ast, { version: 'simple' });
-      expect(grokResult.content).toBe(claudeResult.content);
+      expect(grokResult.content).toBe(
+        claudeResult.content.replace(/^# CLAUDE\.md\n/, '# AGENTS.md\n')
+      );
     });
 
     it('multifile delegated files should match Claude multifile output', () => {

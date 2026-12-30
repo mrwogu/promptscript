@@ -13,8 +13,8 @@ Extract inline logic into a named function
 **Input:**
 ```
 const result = users
-.filter(u => u.active && u.role === 'admin')
-.map(u => u.email);
+  .filter(u => u.active && u.role === 'admin')
+  .map(u => u.email);
 ```
 
 **Output:**

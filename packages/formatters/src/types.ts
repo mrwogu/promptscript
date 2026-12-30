@@ -8,6 +8,7 @@ import type {
   PromptComposition,
   ProvenanceTrace,
   SourceLocation,
+  SharedFileRank,
 } from '@promptscript/core';
 
 export interface FormatterWarning {
@@ -99,6 +100,11 @@ export interface Formatter {
   readonly description: string;
   /** Default convention for this formatter */
   readonly defaultConvention: string;
+  /**
+   * Which file wins when targets with different content share one path: 1 for the whole
+   * content in an own layout, 2 for the usual file, 3 for a part of the content. Default 2.
+   */
+  readonly sharedFileRank?: SharedFileRank;
   /** Transform AST to target format */
   format(ast: Program, options?: FormatOptions): FormatterOutput;
   /**
@@ -145,6 +151,14 @@ export interface CanonicalFormatter extends Formatter {
   formatCanonical(ast: CanonicalProgram, options?: FormatOptions): FormatterOutput;
 }
 
+/** An example with its input and output, from `@examples` or a skill. */
+export interface SkillExample {
+  name: string;
+  input: string;
+  output: string;
+  description?: string;
+}
+
 /**
  * Configuration for a single generated skill file.
  */
@@ -169,7 +183,7 @@ export interface SkillFileConfig {
   /** License identifier from SKILL.md frontmatter */
   license?: string;
   /** Pre-extracted examples from the skill's nested examples property */
-  examples?: Array<{ name: string; input: string; output: string; description?: string }>;
+  examples?: SkillExample[];
   /**
    * Relative output directory underneath the target's skill folder.
    * Overrides the default `<skillBasePath>/<name>` layout when provided.

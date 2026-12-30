@@ -1,4 +1,4 @@
-import type { TargetSettingsConfig } from '@promptscript/core';
+import { ErrorCode, PSError, type TargetSettingsConfig } from '@promptscript/core';
 import type { FormatterWarning } from './types.js';
 
 type SettingsKey = keyof TargetSettingsConfig;
@@ -33,9 +33,7 @@ export function pickTargetSettings(
       continue;
     }
     if (key === 'permissions') {
-      const permissions = Object.fromEntries(
-        Object.entries(value as Record<string, unknown>).filter(([, rules]) => rules !== undefined)
-      );
+      const permissions = readPermissions(value);
       if (Object.keys(permissions).length > 0) settings[key] = permissions;
       continue;
     }
@@ -43,4 +41,36 @@ export function pickTargetSettings(
   }
 
   return { settings, warnings };
+}
+
+const PERMISSION_LISTS: ReadonlySet<string> = new Set([
+  'allow',
+  'ask',
+  'deny',
+  'additionalDirectories',
+]);
+
+/** The configured permissions. An empty key such as `allow:` is a list without rules. */
+function readPermissions(value: unknown): Record<string, unknown> {
+  if (value === null) return {};
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    throw invalidSetting('settings.permissions', 'an object');
+  }
+  const entries = Object.entries(value)
+    .filter(([, rules]) => rules !== undefined)
+    .map(([name, rules]): [string, unknown] => [
+      name,
+      rules === null && PERMISSION_LISTS.has(name) ? [] : rules,
+    ]);
+  for (const [name, rules] of entries) {
+    const isList = Array.isArray(rules) && rules.every((rule) => typeof rule === 'string');
+    if (PERMISSION_LISTS.has(name) && !isList) {
+      throw invalidSetting(`settings.permissions.${name}`, 'a list of strings');
+    }
+  }
+  return Object.fromEntries(entries);
+}
+
+function invalidSetting(key: string, expected: string): PSError {
+  return new PSError(`"${key}" in the config must be ${expected}.`, ErrorCode.RESOLVE_ERROR);
 }

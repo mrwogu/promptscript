@@ -155,25 +155,25 @@ export interface TargetConfig {
 
   /**
    * Codex: maximum number of parallel agent threads.
-   * Positive integer. Maps to Codex config, never to AGENTS.md.
+   * Positive integer. Written as `[agents] max_threads` to `.codex/config.toml`.
    */
   maxThreads?: number;
 
   /**
    * Codex: maximum nesting depth for agent delegation.
-   * Positive integer. Maps to Codex config, never to AGENTS.md.
+   * Positive integer. Written as `[agents] max_depth` to `.codex/config.toml`.
    */
   maxDepth?: number;
 
   /**
-   * Codex: override the agents file name for scoped build profiles.
-   * Defaults to `AGENTS.md`. Use `AGENTS.override.md` only for scoped builds.
+   * Codex has no setting for this, so it is not written and `prs compile` warns.
+   * Set `output` to write `AGENTS.override.md`.
    */
   agentsFile?: string;
 
   /**
    * AGENTS.md v1.1 frontmatter mode.
-   * - `experimental`: emit YAML frontmatter with `description` and `tags` from @meta
+   * - `experimental`: emit YAML frontmatter with the `description` and `tags` of the meta block
    * - omitted: no frontmatter (default, byte-compatible with existing output)
    *
    * Only valid for targets whose fixture accepts frontmatter.
@@ -565,9 +565,15 @@ export interface PromptScriptConfig {
    * Settings for `prs compile --watch`.
    */
   watch?: {
-    /** Glob patterns for files to watch (defaults to '**\/*.prs') */
+    /**
+     * Glob patterns for files to watch (defaults to `.prs` files, `.promptscript/`,
+     * `.agents/`, `registry/`, the config files and `promptscript.lock`)
+     */
     include?: string[];
-    /** Glob patterns for files to ignore */
+    /**
+     * Glob patterns for files to ignore (defaults to `node_modules/`, `.git/`,
+     * `.promptscript/vendor/` and `.promptscript/releases/`)
+     */
     exclude?: string[];
     /** Debounce time in milliseconds before recompiling */
     debounce?: number;
@@ -607,9 +613,10 @@ export interface PromptScriptConfig {
      * Write a manifest of generated files (`.promptscript-generated.json`) in
      * the output directory. The next compile removes files that are listed in
      * the old manifest but no longer generated, when they were not edited
-     * since. `prs compile --check` also reports them. Always on when
-     * `markers` is `none`.
-     * @default false
+     * since, and `prs compile --check` also reports them. Commit the file.
+     * Always on when `markers` is `none`.
+     *
+     * @default true
      */
     manifest?: boolean;
   };
@@ -799,6 +806,11 @@ export interface UserConfig {
     };
   };
   registries?: RegistriesConfig;
+  /**
+   * Registry hosts, such as `https://gitlab.example.com`, to which a project
+   * config may send values of environment variables. Not read from a project.
+   */
+  trustedRegistryHosts?: string[];
   defaults?: {
     targets?: string[];
     team?: string;

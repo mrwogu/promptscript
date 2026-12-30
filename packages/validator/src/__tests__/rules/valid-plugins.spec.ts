@@ -80,12 +80,43 @@ describe('PS036: valid-plugins', () => {
     expect(messages[0]!.message).toContain('must be an object');
   });
 
+  it('should read a text block as its string', () => {
+    const block = (value: string): Value => ({ type: 'TextContent', value, loc });
+
+    expect(validate({ good: { version: block('1.0.0'), skills: [block('s')] } })).toEqual([]);
+    const messages = validate({ bad: { version: block('x'), hooks: [block(' ')] } });
+    expect(messages.map(({ message }) => message)).toEqual([
+      'Plugin "bad": invalid version "x"',
+      'Plugin "bad": hooks must contain non-empty strings',
+    ]);
+  });
+
   it('should reject invalid version format', () => {
     const messages = validate({
       bad: { version: 'not-semver' },
     });
     expect(messages.length).toBeGreaterThan(0);
     expect(messages[0]!.message).toContain('invalid version');
+  });
+
+  it.each<[string, Value]>([
+    ['a number', 1],
+    ['a boolean', true],
+    ['null', null],
+    ['a list', ['1.0.0']],
+    ['an object', { major: '1' }],
+  ])('should reject a version which is %s', (_, version) => {
+    const messages = validate({ bad: { version } });
+
+    expect(messages.map(({ message, severity }) => [message, severity])).toEqual([
+      ['Plugin "bad": version must be a string', 'error'],
+    ]);
+  });
+
+  it('should accept a version which is a placeholder not filled yet', () => {
+    const version: Value = { type: 'TemplateExpression', name: 'version', loc };
+
+    expect(validate({ good: { version } })).toEqual([]);
   });
 
   it('should accept valid semver with prerelease', () => {

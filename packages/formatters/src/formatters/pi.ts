@@ -4,8 +4,8 @@ export type PiVersion = 'simple' | 'multifile' | 'full';
 
 export const { Formatter: PiFormatter, VERSIONS: PI_VERSIONS } = createSimpleMarkdownFormatter({
   name: 'pi',
-  outputPath: '.pi/rules/project.md',
-  description: 'Pi rules (Markdown)',
-  mainFileHeader: '# Project Rules',
+  outputPath: 'AGENTS.md',
+  description: 'Pi instructions (AGENTS.md)',
+  mainFileHeader: '',
   dotDir: '.pi',
 });

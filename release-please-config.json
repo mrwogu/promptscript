@@ -25,7 +25,8 @@
     { "type": "feat", "section": "Features" },
     { "type": "fix", "section": "Bug Fixes" },
     { "type": "perf", "section": "Performance Improvements" },
-    { "type": "revert", "section": "Reverts" }
+    { "type": "revert", "section": "Reverts" },
+    { "type": "docs", "section": "Documentation", "hidden": true }
   ],
   "pull-request-title-pattern": "chore${scope}: release ${version}",
   "include-v-in-tag": true

@@ -11,6 +11,17 @@ import type { Formatter } from '@promptscript/formatters';
 import type { CanonicalProgram, OutputConvention } from '@promptscript/core';
 
 describe('compile', () => {
+  it('compiles a file that starts with a byte order mark', async () => {
+    const result = await compile(
+      { 'project.prs': '\uFEFF@meta { id: "a" syntax: "1.0.0" }\n@identity { """x""" }' },
+      'project.prs',
+      { formatters: [{ name: 'claude' }] }
+    );
+
+    expect(result.errors).toEqual([]);
+    expect(result.success).toBe(true);
+  });
+
   it('compiles identical composed skill text from different virtual roots', async () => {
     const outputs: string[] = [];
     for (const root of ['first/project', 'second/project']) {

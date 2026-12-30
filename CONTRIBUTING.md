@@ -304,7 +304,8 @@ describe('parseVersion', () => {
 - Update README.md when adding features
 - Add JSDoc comments to public APIs
 - Include examples for complex functionality
-- Update CHANGELOG.md following Keep a Changelog format
+- Do not edit CHANGELOG.md, release-please writes it from the commit messages, see
+  [Release Process](#release-process)
 
 ### Docs Site
 
@@ -334,9 +335,10 @@ Update them when a provider releases, deprecates, or retires a model.
 A weekly workflow drafts the mechanical part: it reads
 [OpenRouter](https://openrouter.ai)'s model list, adds new releases of
 known families to `model-profiles.ts` (id, display name, listing date,
-and the successor on the release each one displaces), and opens a pull
+`rejectsSampling` copied from the release before, and the successor on
+the release each one displaces), and opens a pull
 request with the checklist above the manual work: release and retirement
-dates, API ids, successors across families, floating aliases, and
+dates, API ids, `rejectsSampling`, successors across families, floating aliases, and
 target-specific names. A drafted release uses its id as the API id;
 OpenRouter's `canonical_slug` is its own snapshot name, so set `apiId` by
 hand only when the provider page lists a different one. The pull request merges itself when every check
@@ -373,6 +375,9 @@ local testing.
 6. Regenerate the reference page with `pnpm docs:models`.
 7. When a floating alias (`opus`, `sonnet`, `haiku`, or `fable`) moves to a new
    release, also:
+   - update the model tables of the home page
+     (`apps/docs/src/components/home.html`) and the README; a spec in
+     `scripts/` compares them with the catalog
    - search for the display name of the replaced release, such as
      `rg "Claude Sonnet 5" docs skills`, and update hand-written examples
    - run `./scripts/sync-skill.sh` if `skills/promptscript/SKILL.md` changed
@@ -462,7 +467,7 @@ Checklist for the PR that really publishes them:
 - Mark the old API with a TSDoc `@deprecated` tag that names the replacement.
 - Keep it for at least one minor release and at least 90 days. Both must pass before removal.
 - Remove it only in a major release.
-- Mention the deprecation in the changelog.
+- Name the deprecation in the subject of a `feat` or `fix` commit, so it reaches the changelog. With more than one commit in the pull request, the pull request title must be that `feat` or `fix` subject.
 
 JSON schemas follow their own rules, see [Schema versioning](docs/reference/json-output.md#schema-versioning).
 

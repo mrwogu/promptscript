@@ -1,18 +1,33 @@
 import { createHash } from 'node:crypto';
+import { withoutInjectedHeader } from './output-plan.js';
 import { existsSync } from 'node:fs';
-import { lstat, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { CompileError, CompileResult, FormatterOutput } from '@promptscript/compiler';
-import type { OmittedManagedDirectory } from '@promptscript/core';
+import {
+  collectSkillResourcePaths,
+  type MarkerMode,
+  type OmittedManagedDirectory,
+} from '@promptscript/core';
+import { isExecutableBitDrift } from './file-mode.js';
 import {
   cleanupManagedOutputs,
   isPromptScriptOwnedHookOutput,
-  mergePromptScriptCodexConfig,
+  migrateCodexConfig,
   mergePromptScriptHookOutput,
-  removePromptScriptOwnedCodexHooks,
+  replacesHookOutput,
+  removeObsoleteCodexContent,
   removePromptScriptOwnedHooks,
 } from './managed-output-cleanup.js';
-import { stripMarkers } from './markers.js';
+import { isSameOutput, stripMarkers } from './markers.js';
+import {
+  createOwnershipCheck,
+  type GeneratedManifest,
+  type ManifestScope,
+  cleanupRecords,
+  withoutReplacedSources,
+  type ReadSources,
+} from './generated-manifest.js';
 import { isPromptScriptOwnedOutput } from './output-ownership.js';
 
 export const DIFF_SCHEMA_VERSION = 1 as const;
@@ -95,6 +110,28 @@ export interface BuildCompilationDiffOptions {
   includeContent?: boolean;
   /** Directories of omitted outputs, from the compiler plan, so removed files are reported */
   omittedDirectories?: readonly OmittedManagedDirectory[];
+  /** Marker mode of the project, which decides how files are compared */
+  markers?: MarkerMode;
+  /** Called for a changed file that differs only in its marker or in marker-like text */
+  onMarkerDrift?: (path: string) => void;
+  /** Compile writes the generated files manifest for this project */
+  keepsManifest?: boolean;
+  /** The generated files manifest, read as compile reads it */
+  manifest?: GeneratedManifest;
+  /** What this run covers, as in the manifest */
+  scope?: ManifestScope;
+  /** Which sources supplied the skills */
+  skillSources?: ReadSources;
+  /** Files that compile would remove by the manifest, relative to the output root */
+  staleFiles?: readonly string[];
+  /** A resource-only run, which compile gives no managed cleanup */
+  partial?: boolean;
+  /** The configured header. The planned content holds it, and older versions wrote it into JSON hook files */
+  header?: string;
+  /** Compile replaces files of the user, as `output.overwrite` says */
+  overwrite?: boolean;
+  /** Settings files which another build of the config can write too */
+  sharedSettings?: ReadonlySet<string>;
 }
 
 interface MarkerMetadata {
@@ -165,6 +202,18 @@ function contentHash(content: string): string {
   return `sha256-${createHash('sha256').update(canonicalContent(content), 'utf8').digest('hex')}`;
 }
 
+/** The hash of a removed file, and its content when asked. None when it was not read. */
+function removedContent(
+  content: string | undefined,
+  includeContent: boolean
+): { contentHash?: string; content?: string } {
+  if (content === undefined) return {};
+  return {
+    contentHash: contentHash(content),
+    ...(includeContent ? { content: canonicalContent(content) } : {}),
+  };
+}
+
 function normalizeLocation(
   location: { file?: string; line?: number; column?: number } | undefined,
   projectRoot: string
@@ -221,44 +270,45 @@ function outputIdentity(
   };
 }
 
-function isOwnedOutput(path: string, content: string): boolean {
-  return isPromptScriptOwnedOutput(path, content);
-}
-
 /**
  * Reproduce compile's safe merge decision without writing the merged result.
  *
  * Hook and Codex settings outputs can preserve user-owned configuration while
  * still being safely updated by `prs compile`. Diff must compare that merged
- * candidate, not the formatter's generated fragment.
+ * candidate, not the formatter's generated fragment. With `output.overwrite`
+ * compile replaces every file, a Codex config without the merge.
  */
 export function getPlannedContent(
   output: FormatterOutput,
-  existingContent: string | undefined
+  existingContent: string | undefined,
+  header?: string,
+  overwrite = false,
+  isShared = false
 ): { content: string; safelyWritable: boolean } {
   if (existingContent === undefined) {
     return { content: output.content, safelyWritable: true };
   }
 
   const existingHookOutputOwned = isPromptScriptOwnedHookOutput(output.path, existingContent);
-  const prunedCodexConfig = removePromptScriptOwnedCodexHooks(output.path, existingContent);
-  const migratedCodexContent =
-    prunedCodexConfig === undefined
-      ? undefined
-      : prunedCodexConfig.empty
-        ? output.content
-        : mergePromptScriptCodexConfig(prunedCodexConfig.content, output.content);
-  const mergedHookContent = existingHookOutputOwned
+  const migratedCodexContent = overwrite
     ? undefined
-    : (mergePromptScriptHookOutput(output.path, existingContent, output.content) ??
-      migratedCodexContent);
+    : migrateCodexConfig(output.path, existingContent, output.content);
+  const mergedHookContent = replacesHookOutput(output, existingContent, isShared)
+    ? undefined
+    : (mergePromptScriptHookOutput(
+        output.path,
+        withoutInjectedHeader(output.path, existingContent, header),
+        output.content,
+        isShared
+      ) ?? migratedCodexContent);
 
   return {
     content: mergedHookContent ?? output.content,
     safelyWritable:
+      overwrite ||
       existingHookOutputOwned ||
       mergedHookContent !== undefined ||
-      isOwnedOutput(output.path, existingContent),
+      isPromptScriptOwnedOutput(output.path, existingContent),
   };
 }
 
@@ -409,6 +459,36 @@ export function createCompilationDiffErrorReport(
   );
 }
 
+/**
+ * The changes that make generated files out of date. An `unsupported` entry reports a target
+ * limit, which stays after every compile, so it does not count.
+ */
+export function getOutdatedChanges(report: CompilationDiffReport): CompilationDiffChange[] {
+  return report.changes.filter((change) => change.kind !== 'unsupported');
+}
+
+/**
+ * The ownership check of both diff formats. Like compile, it does not take the
+ * entries of a replaced source for proof of ownership.
+ */
+export async function createDiffOwnershipCheck(
+  options: Pick<
+    BuildCompilationDiffOptions,
+    'outputs' | 'skillSources' | 'keepsManifest' | 'markers' | 'header'
+  >,
+  outputRoot: string,
+  manifest: GeneratedManifest | undefined
+): Promise<(path: string, content: string) => boolean> {
+  const sources = options.skillSources ?? { read: [], inline: new Set(), from: new Map() };
+  return createOwnershipCheck(
+    options.outputs,
+    outputRoot,
+    manifest && (await withoutReplacedSources(manifest, sources, outputRoot)),
+    options.keepsManifest,
+    options
+  );
+}
+
 export async function buildCompilationDiff(
   options: BuildCompilationDiffOptions
 ): Promise<CompilationDiffReport> {
@@ -418,6 +498,9 @@ export async function buildCompilationDiff(
   const changes: CompilationDiffChange[] = [];
   const warnings = options.warnings.map((warning) => normalizeWarning(warning, projectRoot));
   const warningKeys = new Set(warnings.map(warningKey));
+  const skillResources = collectSkillResourcePaths(options.outputs.keys());
+  const { manifest } = options;
+  const isOwned = await createDiffOwnershipCheck(options, outputRoot, manifest);
   let unchanged = 0;
 
   for (const output of options.outputs.values()) {
@@ -439,13 +522,8 @@ export async function buildCompilationDiff(
       changes.push({ ...common, kind: 'added' });
     } else {
       let existingContent: string | undefined;
-      let existingMode: number | undefined;
       try {
         existingContent = await readFile(outputPath, 'utf8');
-        const existingStat = await lstat(outputPath);
-        if (existingStat.isFile() && !existingStat.isSymbolicLink()) {
-          existingMode = existingStat.mode & 0o777;
-        }
       } catch (error) {
         changes.push({
           ...common,
@@ -462,22 +540,37 @@ export async function buildCompilationDiff(
         });
       }
 
-      const planned = getPlannedContent(output, existingContent);
-      const modeChanged =
-        existingMode !== undefined &&
-        output.mode !== undefined &&
-        existingMode !== (output.mode & 0o777);
+      const planned = getPlannedContent(
+        output,
+        existingContent,
+        options.header,
+        options.overwrite,
+        options.sharedSettings?.has(output.path)
+      );
+      const modeChanged = isExecutableBitDrift(output.mode, outputPath);
       const contentMatches =
         existingContent !== undefined &&
-        canonicalContent(existingContent) === canonicalContent(planned.content);
+        isSameOutput(output, existingContent, planned.content, {
+          markers: options.markers,
+          resource: skillResources.has(output.path),
+          isOwned: () => isOwned(output.path, existingContent),
+        });
+      if (
+        existingContent !== undefined &&
+        !contentMatches &&
+        canonicalContent(existingContent) === canonicalContent(planned.content)
+      ) {
+        options.onMarkerDrift?.(path);
+      }
       if (contentMatches && !modeChanged) {
         unchanged++;
       } else if (existingContent !== undefined) {
-        const owned = planned.safelyWritable || (contentMatches && modeChanged);
+        const ownFile = isOwned(output.path, existingContent);
+        const owned = ownFile || planned.safelyWritable || (contentMatches && modeChanged);
         changes.push({
           ...common,
           kind: owned ? 'changed' : 'user-owned',
-          ownership: owned && isOwnedOutput(output.path, existingContent) ? 'promptscript' : 'user',
+          ownership: ownFile ? 'promptscript' : 'user',
         });
       }
     }
@@ -500,26 +593,26 @@ export async function buildCompilationDiff(
   }
 
   const hasManagedMetadata =
-    (options.omittedDirectories?.length ?? 0) > 0 ||
-    [...options.outputs.values()].some(
-      (output) =>
-        (output.managedOutputDirectories?.length ?? 0) > 0 ||
-        (output.managedOutputFiles?.length ?? 0) > 0
-    );
+    !options.partial &&
+    ((options.omittedDirectories?.length ?? 0) > 0 ||
+      [...options.outputs.values()].some(
+        (output) =>
+          (output.managedOutputDirectories?.length ?? 0) > 0 ||
+          (output.managedOutputFiles?.length ?? 0) > 0
+      ));
   if (hasManagedMetadata) {
     const cleanup = await cleanupManagedOutputs(options.outputs, {
       outputRoot,
       dryRun: true,
       omittedDirectories: options.omittedDirectories,
+      recorded: manifest?.files,
+      ...cleanupRecords(manifest, options.scope ?? {}, options.keepsManifest),
+      header: options.header,
     });
     for (const removedPath of cleanup.removed) {
-      let existingContent = '';
-      try {
-        existingContent = await readFile(removedPath, 'utf8');
-      } catch {
-        // A file can disappear between the read-only cleanup scan and report.
-      }
-      const marker = parseMarkerMetadata(existingContent);
+      // A file can disappear between the read-only cleanup scan and report.
+      const existingContent = await readFile(removedPath, 'utf8').catch(() => undefined);
+      const marker = parseMarkerMetadata(existingContent ?? '');
       const owner = findManagedOutputOwner(
         removedPath,
         options.outputs,
@@ -533,10 +626,7 @@ export async function buildCompilationDiff(
         source: reportSource(projectRoot, marker.source ?? owner?.source ?? options.entryPath),
         kind: 'removed',
         ownership: 'promptscript',
-        ...(existingContent ? { contentHash: contentHash(existingContent) } : {}),
-        ...(includeContent && existingContent
-          ? { content: canonicalContent(existingContent) }
-          : {}),
+        ...removedContent(existingContent, includeContent),
       });
     }
     for (const rewrittenPath of cleanup.rewritten ?? []) {
@@ -547,8 +637,10 @@ export async function buildCompilationDiff(
         // A file can disappear between the read-only cleanup scan and report.
       }
       const prunedHooks =
-        removePromptScriptOwnedHooks(rewrittenPath, existingContent) ??
-        removePromptScriptOwnedCodexHooks(rewrittenPath, existingContent);
+        removePromptScriptOwnedHooks(
+          rewrittenPath,
+          withoutInjectedHeader(rewrittenPath, existingContent, options.header)
+        ) ?? removeObsoleteCodexContent(rewrittenPath, existingContent);
       if (!prunedHooks || prunedHooks.empty) continue;
 
       const marker = parseMarkerMetadata(existingContent);
@@ -570,6 +662,20 @@ export async function buildCompilationDiff(
         ...(includeContent ? { content: canonicalContent(cleanedContent) } : {}),
       });
     }
+  }
+
+  for (const stale of options.staleFiles ?? []) {
+    const path = reportPath(outputRoot, stale);
+    if (changes.some((change) => change.path === path)) continue;
+    const content = await readFile(resolve(outputRoot, stale), 'utf8').catch(() => undefined);
+    changes.push({
+      target: 'unknown',
+      path,
+      source: reportSource(projectRoot, options.entryPath),
+      kind: 'removed',
+      ownership: 'promptscript',
+      ...removedContent(content, includeContent),
+    });
   }
 
   return createReport(true, changes, warnings, [], includeContent, unchanged);

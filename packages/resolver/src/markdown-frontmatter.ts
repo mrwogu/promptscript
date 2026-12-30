@@ -77,7 +77,7 @@ function readStringField(value: unknown, field: string, sourceFile: string): str
 function readListField(value: unknown, field: string, sourceFile: string): string[] | undefined {
   const tools = readToolsField(value, field, sourceFile);
   if (tools === undefined) return undefined;
-  return typeof tools === 'string' ? [tools] : tools;
+  return typeof tools === 'string' ? splitToolList(tools) : tools;
 }
 
 function readTargetOverrides(

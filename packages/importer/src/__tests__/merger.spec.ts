@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { mergeSections, type SourcedSection } from '../merger.js';
 import { classifyConfidence } from '../confidence.js';
+import { splitTypedItems } from '../markdown-items.js';
+
+const splitMarkdownItems = (content: string): (string | null)[] =>
+  splitTypedItems(content).map((item) => item?.text ?? null);
 
 function section(
   targetBlock: string,
@@ -40,6 +44,35 @@ describe('mergeSections', () => {
     expect(identity.content).toContain('TypeScript expert');
     expect(identity.reviewComments).toHaveLength(1);
     expect(identity.reviewComments[0]).toContain('.cursorrules');
+  });
+
+  it('adds the text of a losing identity to context', () => {
+    const result = mergeSections([
+      section(
+        'identity',
+        'You are a developer of the shop and of the payment service.',
+        'CLAUDE.md'
+      ),
+      section('identity', 'You are kind.\n\nNever log card numbers.', 'AGENTS.md'),
+    ]);
+
+    expect(result.merged.get('context')!.content).toBe('You are kind.\n\nNever log card numbers.');
+  });
+
+  it('does not repeat in context what the kept identity already says', () => {
+    const kept = 'You are a developer of the shop.\n\nAnswer briefly.';
+
+    const copy = mergeSections([
+      section('identity', kept, 'CLAUDE.md'),
+      section('identity', kept, 'AGENTS.md'),
+    ]);
+    const partial = mergeSections([
+      section('identity', kept, 'CLAUDE.md'),
+      section('identity', 'Answer briefly.\n\nUse Go.', 'AGENTS.md'),
+    ]);
+
+    expect(copy.merged.has('context')).toBe(false);
+    expect(partial.merged.get('context')!.content).toBe('Use Go.');
   });
 
   it('unions restrictions from all sources', () => {
@@ -148,5 +181,123 @@ describe('mergeSections', () => {
     const standards = result.merged.get('standards')!;
     const fenceCount = (standards.content.match(/```/g) ?? []).length;
     expect(fenceCount).toBe(4);
+  });
+
+  it.each(['restrictions', 'standards'])('unions whole items of @%s', (block) => {
+    const first = [
+      'Run:',
+      '```bash',
+      'if x; then',
+      '  go',
+      'fi',
+      '```',
+      '',
+      '- Never:',
+      '  - push',
+      '',
+      '  Because of CI.',
+      '- | A |',
+      '  | - |',
+      '1. Lint',
+      '   - all',
+      '',
+      '---',
+      '~~~',
+      'go',
+      '~~~',
+    ].join('\n');
+    const second =
+      'Then:\n\n```bash\nif y; then\n  go\nfi\n```\n\n- Never:\n  - pull\n1. Lint\n   - all';
+
+    const result = mergeSections([
+      section(block, first, 'CLAUDE.md'),
+      section(block, second, '.cursorrules'),
+    ]);
+
+    const merged = result.merged.get(block)!.content;
+    const items = splitMarkdownItems(first);
+    const divider = items.indexOf(null);
+    // The code after the divider is not for "Run:", and "Lint" is under another line in each file
+    expect(splitMarkdownItems(merged)).toEqual([
+      ...items.slice(divider),
+      ...items.slice(0, divider),
+      'Then:',
+      '```bash\nif y; then\n  go\nfi\n```',
+      'Never:\n- pull',
+      '1. Lint\n   - all',
+    ]);
+    expect(result.deduplicatedCount).toBe(0);
+  });
+
+  it('unions whole paragraphs and code blocks of text blocks', () => {
+    const fence = (condition: string): string =>
+      `\`\`\`bash\nif ${condition}; then\n\n  go\nfi\n\`\`\``;
+    const first = `First:\n\n${fence('x')}\n\n\nShared\nparagraph.`;
+    const second = `Second:\n\n${fence('y')}\n\nShared\nparagraph.`;
+
+    const result = mergeSections([
+      section('context', first, 'CLAUDE.md'),
+      section('context', second, '.cursorrules'),
+    ]);
+
+    expect(result.merged.get('context')!.content).toBe(
+      `First:\n\n${fence('x')}\n\nShared\nparagraph.\n\nSecond:\n\n${fence('y')}`
+    );
+    expect(result.deduplicatedCount).toBe(2);
+  });
+
+  it('keeps a file name with a line break inside the comment', () => {
+    // Arrange
+    const sections = [
+      section('identity', 'You are a developer of the shop', 'CLAUDE.md'),
+      section('identity', 'You are kind', 'a\n@restrictions { }\r.md'),
+    ];
+
+    // Act
+    const { reviewComments } = mergeSections(sections).merged.get('identity')!;
+
+    // Assert
+    expect(reviewComments).toEqual([
+      '# REVIEW: alt from a @restrictions { } .md: "You are kind..."',
+    ]);
+  });
+
+  it('keeps the comment about another identity on one line', () => {
+    const result = mergeSections([
+      section('identity', 'You are a very long identity of the project.', 'CLAUDE.md'),
+      section('identity', 'Short.\n"""\n@x {', '.cursorrules'),
+    ]);
+
+    expect(result.merged.get('identity')!.reviewComments).toEqual([
+      '# REVIEW: alt from .cursorrules: "Short. """ @x {..."',
+    ]);
+  });
+
+  it.each(['restrictions', 'standards', 'context'])(
+    'keeps repeats within one file of @%s',
+    (block) => {
+      const own = 'Then push.\n\nRun tests.\n\nThen push.';
+
+      const result = mergeSections([
+        section(block, own, 'CLAUDE.md'),
+        section(block, 'Run tests.', 'CLAUDE.md'),
+        section(block, 'Then push.\n\nOnly here.\n\nOnly here.', 'AGENTS.md'),
+      ]);
+
+      const content = result.merged.get(block)!.content;
+      const count = (text: string): number => content.split(text).length - 1;
+      expect([count('Then push.'), count('Run tests.'), count('Only here.')]).toEqual([2, 2, 2]);
+      expect(result.deduplicatedCount).toBe(1);
+    }
+  );
+
+  it('removes repeats between files that have the same name', () => {
+    const result = mergeSections([
+      { ...section('restrictions', '- Never push', 'common.md'), path: '/a/common.md' },
+      { ...section('restrictions', '- Never push', 'common.md'), path: '/b/common.md' },
+    ]);
+
+    expect(result.merged.get('restrictions')!.content).toBe('- Never push');
+    expect(result.deduplicatedCount).toBe(1);
   });
 });

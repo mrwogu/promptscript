@@ -117,12 +117,12 @@ describe('registry consistency', () => {
 
 describe('getHighestKnownSyntaxVersion', () => {
   it('returns the highest registered version', () => {
-    expect(getHighestKnownSyntaxVersion()).toBe('1.6.0');
+    expect(getHighestKnownSyntaxVersion()).toBe('1.7.0');
   });
 });
 
 describe('getLatestSyntaxVersion', () => {
-  it('should return the highest known version', () => {
+  it('should stay at the version new files declare', () => {
     expect(getLatestSyntaxVersion()).toBe('1.6.0');
   });
 });
@@ -188,6 +188,11 @@ describe('syntax feature capabilities', () => {
       SYNTAX_FEATURES.PROMPT_DEFINITIONS,
     ]);
     expect(getBlocksForVersion('1.6.0')).toEqual(getBlocksForVersion('1.5.0'));
+    expect(getFeaturesForVersion('1.7.0')).toEqual([
+      ...getFeaturesForVersion('1.6.0')!,
+      SYNTAX_FEATURES.LONG_TEXT_FENCE,
+    ]);
+    expect(getBlocksForVersion('1.7.0')).toEqual(getBlocksForVersion('1.6.0'));
     expect(getFeaturesForVersion('9.9.9')).toBeUndefined();
   });
 
@@ -197,6 +202,7 @@ describe('syntax feature capabilities', () => {
     expect(getMinimumVersionForFeature(SYNTAX_FEATURES.EXPLICIT_OVERRIDE)).toBe('1.5.0');
     expect(getMinimumVersionForFeature(SYNTAX_FEATURES.ENV_VAR_VALUE)).toBe('1.5.0');
     expect(getMinimumVersionForFeature(SYNTAX_FEATURES.PROMPT_DEFINITIONS)).toBe('1.6.0');
+    expect(getMinimumVersionForFeature(SYNTAX_FEATURES.LONG_TEXT_FENCE)).toBe('1.7.0');
     expect(getMinimumVersionForFeature('unknown-feature' as SyntaxFeature)).toBeUndefined();
   });
 

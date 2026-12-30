@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, win32 } from 'node:path';
 import { homedir } from 'node:os';
-import { parse as parseYaml } from 'yaml';
+import { parseYaml } from '../utils/yaml.js';
 import type { UserConfig } from '@promptscript/core';
 
 /**
@@ -13,14 +13,18 @@ export const USER_CONFIG_PATH = join(homedir(), '.promptscript', 'config.yaml');
 /**
  * Path to the system-level PromptScript config file, provisioned by IT.
  * The platform and ProgramData are parameters so both branches can be tested.
+ * Without an absolute ProgramData the path would depend on the current folder.
  */
 export function resolveSystemConfigPath(
   platform: NodeJS.Platform = process.platform,
   programData: string | undefined = process.env['ProgramData']
 ): string {
-  return platform === 'win32'
-    ? join(programData ?? String.raw`C:\ProgramData`, 'promptscript', 'config.yaml')
-    : '/etc/promptscript/config.yaml';
+  if (platform !== 'win32') return '/etc/promptscript/config.yaml';
+  const folder =
+    programData !== undefined && win32.isAbsolute(programData)
+      ? programData
+      : String.raw`C:\ProgramData`;
+  return win32.join(folder, 'promptscript', 'config.yaml');
 }
 
 export const SYSTEM_CONFIG_PATH = resolveSystemConfigPath();
@@ -74,6 +78,9 @@ export function mergeUserConfigs(system: UserConfig, user: UserConfig): UserConf
   }
   if (system.registries && user.registries) {
     merged.registries = { ...system.registries, ...user.registries };
+  }
+  if (Array.isArray(system.trustedRegistryHosts) && Array.isArray(user.trustedRegistryHosts)) {
+    merged.trustedRegistryHosts = [...system.trustedRegistryHosts, ...user.trustedRegistryHosts];
   }
   if (system.defaults && user.defaults) {
     merged.defaults = { ...system.defaults, ...user.defaults };

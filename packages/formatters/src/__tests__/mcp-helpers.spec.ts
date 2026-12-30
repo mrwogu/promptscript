@@ -215,7 +215,7 @@ describe('mcp-helpers', () => {
       );
       const toml = serializeMcpServersToToml(servers);
       expect(toml).toContain('[mcp_servers.fs]');
-      expect(toml).toContain('command = ["node", "fs.mjs"]');
+      expect(toml).toContain('command = "node"\nargs = ["fs.mjs"]');
     });
 
     it('should serialize http server with url, env, and headers', () => {
@@ -347,5 +347,34 @@ describe('mcp-helpers', () => {
       );
       expect(getMcpServerNames(servers)).toEqual(['fs', 'api']);
     });
+  });
+});
+
+describe('YAML scalars of MCP servers', () => {
+  it('should quote text which a YAML reader takes as another type', () => {
+    const yaml = serializeMcpServersToYamlInline([
+      {
+        name: 'docs',
+        transport: 'stdio',
+        command: ['true', '8080', '-y', 'a b\u007f'],
+        env: { '1': '2024-01-01', PLAIN: 'plain' },
+      },
+    ]);
+
+    expect(yaml).toContain('command: "true"');
+    expect(yaml).toContain('- "8080"');
+    expect(yaml).toContain('- -y\n');
+    expect(yaml).toContain(String.raw`- "a b\u007f"`);
+    expect(yaml).toContain('"1": "2024-01-01"');
+    expect(yaml).toContain('PLAIN: plain');
+  });
+
+  it.each([
+    { command: undefined, lines: [] },
+    { command: ['run'], lines: ['    type: local', '    command: run'] },
+  ])('should write no args for the command $command', ({ command, lines }) => {
+    const yaml = serializeMcpServersToYamlInline([{ name: 'docs', transport: 'stdio', command }]);
+
+    expect(yaml).toBe(['  docs:', ...lines].join('\n'));
   });
 });

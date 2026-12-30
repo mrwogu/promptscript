@@ -119,7 +119,7 @@ Hand-crafted output logic for agents with unique file formats, skills, agents, a
     <span class="formatter-card__name">OpenCode</span>
     <span class="formatter-card__tier formatter-card__tier--custom">Custom</span>
   </div>
-  <code class="formatter-card__output">OPENCODE.md</code>
+  <code class="formatter-card__output">AGENTS.md + .opencode/</code>
   <div class="formatter-card__features">
     <span class="formatter-card__tag formatter-card__tag--yes">Skills</span>
     <span class="formatter-card__tag formatter-card__tag--yes">Agents</span>
@@ -168,7 +168,7 @@ Hand-crafted output logic for agents with unique file formats, skills, agents, a
 | [Factory AI](factory.md)        | Custom | `AGENTS.md`                       | Yes    | Yes    | No    | Yes      |
 | [Gemini CLI](gemini.md)         | Custom | `GEMINI.md`                       | Yes    | No     | No    | Yes      |
 | [GitHub Copilot](github.md)     | Custom | `.github/copilot-instructions.md` | Yes    | Yes    | No    | Yes      |
-| [OpenCode](opencode.md)         | Custom | `OPENCODE.md`                     | Yes    | Yes    | No    | Yes      |
+| [OpenCode](opencode.md)         | Custom | `AGENTS.md`                       | Yes    | Yes    | No    | Yes      |
 | [Cline](cline.md)               | Tier 1 | `.clinerules`                     | No     | No     | No    | No       |
 | [Codex](codex.md)               | Tier 1 | `AGENTS.md`                       | Yes    | Yes    | No    | No       |
 | [Continue](continue.md)         | Tier 1 | `.continue/rules/project.md`      | No     | No     | No    | No       |
@@ -181,32 +181,32 @@ Hand-crafted output logic for agents with unique file formats, skills, agents, a
 | [Kilo Code](kilo.md)            | Tier 2 | `.kilocode/rules/project.md`      | Yes    | No     | No    | No       |
 | [Kiro CLI](kiro.md)             | Tier 2 | `.kiro/steering/project.md`       | Yes    | No     | No    | No       |
 | [Trae](trae.md)                 | Tier 2 | `.trae/rules/project_rules.md`    | Yes    | No     | No    | No       |
-| [Adal](adal.md)                 | Tier 3 | `.adal/rules/project.md`          | Yes    | No     | No    | No       |
+| [AdaL](adal.md)                 | Tier 3 | `.adal/rules/project.md`          | Yes    | No     | No    | No       |
 | [Aider](aider.md)               | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
 | [Amazon Q](amazon-q.md)         | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
 | [CodeBuddy](codebuddy.md)       | Tier 3 | `.codebuddy/rules/project.md`     | Yes    | No     | No    | No       |
 | [Command Code](command-code.md) | Tier 3 | `.commandcode/rules/project.md`   | Yes    | No     | No    | Yes      |
-| [Cortex](cortex.md)             | Tier 3 | `.cortex/rules/project.md`        | Yes    | No     | No    | No       |
+| [Cortex Code](cortex.md)        | Tier 3 | `.cortex/rules/project.md`        | Yes    | No     | No    | No       |
 | [Crush](crush.md)               | Tier 3 | `AGENTS.md`                       | Yes    | No     | No    | No       |
 | [Deep Agents](deep-agents.md)   | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
 | [Devin](devin.md)               | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
 | [ForgeCode](forgecode.md)       | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
 | [GitLab Duo](gitlab-duo.md)     | Tier 3 | `AGENTS.md`                       | Yes    | No     | No    | No       |
-| [Grok](grok.md)                 | Tier 3 | `AGENTS.md`                       | Yes    | Yes    | No    | Yes      |
+| [Grok Build](grok.md)           | Tier 3 | `AGENTS.md`                       | Yes    | Yes    | No    | Yes      |
 | [Hermes Agent](hermes.md)       | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
-| [iFlow](iflow.md)               | Tier 3 | `.iflow/rules/project.md`         | Yes    | No     | No    | No       |
+| [iFlow CLI](iflow.md)           | Tier 3 | `.iflow/rules/project.md`         | Yes    | No     | No    | No       |
 | [Jules](jules.md)               | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
-| [Kimi](kimi.md)                 | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
-| [Kode](kode.md)                 | Tier 3 | `.kode/rules/project.md`          | Yes    | No     | No    | No       |
+| [Kimi CLI](kimi.md)             | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
+| [Kode](kode.md)                 | Tier 3 | `AGENTS.md`                       | Yes    | No     | No    | No       |
 | [MCPJam](mcpjam.md)             | Tier 3 | `.mcpjam/rules/project.md`        | Yes    | No     | No    | No       |
-| [Mimo](mimo.md)                 | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
-| [Mistral Vibe](mistral-vibe.md) | Tier 3 | `.vibe/rules/project.md`          | Yes    | No     | No    | No       |
-| [Mux](mux.md)                   | Tier 3 | `.mux/rules/project.md`           | No     | No     | No    | No       |
-| [Neovate](neovate.md)           | Tier 3 | `.neovate/rules/project.md`       | No     | No     | No    | No       |
-| [OpenClaw](openclaw.md)         | Tier 3 | `INSTRUCTIONS.md`                 | Yes    | No     | No    | No       |
-| [OpenHands](openhands.md)       | Tier 3 | `.openhands/rules/project.md`     | Yes    | No     | No    | No       |
-| [Pi](pi.md)                     | Tier 3 | `.pi/rules/project.md`            | Yes    | No     | No    | No       |
-| [Pochi](pochi.md)               | Tier 3 | `.pochi/rules/project.md`         | Yes    | No     | No    | No       |
+| [MiMo Code](mimo.md)            | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
+| [Mistral Vibe](mistral-vibe.md) | Tier 3 | `AGENTS.md`                       | Yes    | No     | No    | No       |
+| [Mux](mux.md)                   | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
+| [Neovate](neovate.md)           | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
+| [OpenClaw](openclaw.md)         | Tier 3 | `AGENTS.md`                       | Yes    | No     | No    | No       |
+| [OpenHands](openhands.md)       | Tier 3 | `AGENTS.md`                       | Yes    | No     | No    | No       |
+| [Pi](pi.md)                     | Tier 3 | `AGENTS.md`                       | Yes    | No     | No    | No       |
+| [Pochi](pochi.md)               | Tier 3 | `AGENTS.md`                       | Yes    | No     | No    | No       |
 | [Qoder](qoder.md)               | Tier 3 | `.qoder/rules/project.md`         | No     | No     | No    | No       |
 | [Qwen Code](qwen-code.md)       | Tier 3 | `.qwen/rules/project.md`          | Yes    | No     | No    | No       |
 | [Warp](warp.md)                 | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
@@ -226,7 +226,7 @@ PromptScript emits `@mcpServers`, `@hooks`, and `@plugins` blocks (syntax 1.4.0+
 | Claude Code    | `.mcp.json`                      | `.claude/settings.json`           | -                       |
 | Cursor         | `.cursor/mcp.json`               | `.cursor/hooks.json`              | `.cursor/plugins.json`  |
 | Factory Droid  | `.factory/mcp.json`              | `.factory/hooks.json`             | `.factory/plugins.json` |
-| Codex          | `.codex/mcp.json`                | `.codex/hooks.json`               | `.codex/plugins.json`   |
+| Codex          | `.codex/config.toml`             | `.codex/hooks.json`               | `.codex/plugins.json`   |
 | Grok Build     | `.mcp.json` (via Claude)         | `.grok/hooks/promptscript.json`   | `.grok/plugins.json`    |
 | GitHub Copilot | `.vscode/mcp.json`               | `.github/hooks/promptscript.json` | -                       |
 | Antigravity    | `.agents/mcp_config.json`        | -                                 | -                       |

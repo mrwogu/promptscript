@@ -163,7 +163,8 @@ An `allow` entry needs a deterministic assertion in the suite (`PS6213`), so the
 through is still checked by something other than a model.
 
 Know the limits. The scan reads one string at a time, so an instruction split over two inputs is not
-seen. The Unicode rule `PS014` also flags zero-width characters, which some emoji sequences contain.
+seen. The Unicode rule `PS014` also flags zero-width characters, which some emoji sequences contain,
+and the directional marks LRM, RLM and ALM, which are common in Hebrew and Arabic customer text.
 Personal data in free text, such as names and postal addresses, is not detected. Read a dataset that
 came from production before you commit it.
 

@@ -1,13 +1,17 @@
 import { lstatSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   compareVersions,
   getHighestKnownSyntaxVersion,
   getLatestSyntaxVersion,
+  getMinimumVersionForFeature,
   isKnownSyntaxVersion,
+  SYNTAX_FEATURES,
 } from '@promptscript/core';
 import { parse } from '@promptscript/parser';
 import { fixSyntaxVersion, discoverPrsFiles } from './validate.js';
 import { ConsoleOutput } from '../output/console.js';
+import { linkLeavesCurrentProject } from '../utils/link-leaves-project.js';
 import { writeFileAtomic } from '../utils/write-file-atomic.js';
 
 export interface UpgradeOptions {
@@ -19,6 +23,20 @@ interface UpgradePlan {
   originalContent: string;
   content: string;
   declaredVersion: string;
+}
+
+/** PS045 starts with the version that added prompt definitions, see its rule in the validator. */
+const TEMPLATE_VARIABLE_CHECK_VERSION = getMinimumVersionForFeature(
+  SYNTAX_FEATURES.PROMPT_DEFINITIONS
+);
+
+/** True when the upgrade moves a file from a version without PS045 to one that has it. */
+function startsTemplateVariableCheck(from: string, to: string): boolean {
+  return (
+    TEMPLATE_VARIABLE_CHECK_VERSION !== undefined &&
+    compareVersions(from, TEMPLATE_VARIABLE_CHECK_VERSION) < 0 &&
+    compareVersions(to, TEMPLATE_VARIABLE_CHECK_VERSION) >= 0
+  );
 }
 
 /**
@@ -45,6 +63,11 @@ export async function upgradeCommand(options: UpgradeOptions): Promise<void> {
       const stats = lstatSync(filePath);
       if (stats.isSymbolicLink()) {
         ConsoleOutput.warning(`Skipped symbolic link: ${filePath}`);
+        skippedCount++;
+        continue;
+      }
+      if (linkLeavesCurrentProject(resolve(filePath))) {
+        ConsoleOutput.warning(`Skipped ${filePath}: a link leads out of the project`);
         skippedCount++;
         continue;
       }
@@ -157,4 +180,10 @@ export async function upgradeCommand(options: UpgradeOptions): Promise<void> {
 
   const verb = options.dryRun ? 'would be upgraded' : 'upgraded';
   console.log(`\n${upgradedCount} file(s) ${verb}, ${skippedCount} skipped.`);
+  if (plans.some((plan) => startsTemplateVariableCheck(plan.declaredVersion, latest))) {
+    console.log(
+      `From ${TEMPLATE_VARIABLE_CHECK_VERSION}, PS045 warns about {{name}} left in text. ` +
+        'Run `prs validate` to see where.'
+    );
+  }
 }

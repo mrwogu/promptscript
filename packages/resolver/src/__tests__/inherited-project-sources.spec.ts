@@ -66,7 +66,11 @@ Help.
   );
 
   await putWorkspace(workspace, '@inherit ../tool/.promptscript/project');
-  if (linkTool) await symlink(tool, join(workspace, 'tool'));
+  if (linkTool) {
+    // A link of project files has to stay inside the repository
+    await put(join(root, '.git/HEAD'), 'ref: refs/heads/main\n');
+    await symlink(tool, join(workspace, 'tool'));
+  }
 
   return { workspace, tool };
 }

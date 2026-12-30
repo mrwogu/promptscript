@@ -7,32 +7,16 @@ import {
   readFileSync,
   statSync,
 } from 'node:fs';
-import { extname, join, relative, resolve } from 'node:path';
-import { parseCanonical, printProgram } from '@promptscript/parser';
+import { extname, join, relative } from 'node:path';
+import { parseCanonical, printProgram, programKey } from '@promptscript/parser';
 import type { FmtOptions } from '../types.js';
 import { ConsoleOutput } from '../output/console.js';
+import { resolveProjectPath } from '../utils/project-config.js';
+import { linkLeavesCurrentProject } from '../utils/link-leaves-project.js';
 import { writeFileAtomic } from '../utils/write-file-atomic.js';
 
 /** Directories holding third-party sources that must never be rewritten. */
 const SKIPPED_DIRS = new Set(['node_modules', 'vendor', '.cache']);
-
-/** Keys that hold a source position; they legitimately change when the layout does. */
-const POSITION_KEYS = new Set(['loc', 'titleLoc', 'sectionLoc', 'location']);
-
-/**
- * The program as JSON without source positions. Syntax feature usages are reduced to the
- * set of feature names: a rewrite may change how often a feature occurs, but not which ones.
- */
-function programKey(program: unknown): string {
-  return JSON.stringify(program, (key, value: unknown) => {
-    if (key === 'syntaxFeatures' && Array.isArray(value)) {
-      const names = value.map((usage: { feature?: unknown }) => usage.feature);
-      return [...new Set(names)].sort((a, b) => String(a).localeCompare(String(b)));
-    }
-    const isPosition = typeof value === 'object' && value !== null && 'line' in value;
-    return POSITION_KEYS.has(key) && isPosition ? undefined : value;
-  });
-}
 
 /** Path relative to the working directory, as reported in messages. */
 function displayName(file: string): string {
@@ -81,7 +65,7 @@ function isSymbolicLink(path: string): boolean {
 function collectFiles(paths: string[], failures: string[]): string[] {
   const files = new Set<string>();
   for (const input of paths) {
-    const target = resolve(input);
+    const target = resolveProjectPath(process.cwd(), input);
     if (isSymbolicLink(target)) {
       // A linked path can lead outside the project, so it is never followed.
       ConsoleOutput.warning(`Skipped ${input}: symbolic link`);
@@ -106,8 +90,7 @@ type ParseErrors = ReturnType<typeof parseCanonical>['errors'];
 function describeParseFailure(name: string, errors: ParseErrors): string {
   const first = errors[0];
   const loc = first?.location;
-  // The parser reports -1:-1 for errors at end of input.
-  const where = loc && loc.line > 0 ? `:${loc.line}:${loc.column}` : '';
+  const where = loc ? `:${loc.line}:${loc.column}` : '';
   const message = first?.message.split('\n')[0] ?? 'Parse failed';
   return `${name}${where} ${message}`;
 }
@@ -135,6 +118,10 @@ function formatOne(file: string, name: string, check: boolean, failures: string[
       ConsoleOutput.warning(`Skipped ${name}: symbolic link`);
       return 'skipped';
     }
+    if (linkLeavesCurrentProject(file)) {
+      ConsoleOutput.warning(`Skipped ${name}: a link leads out of the project`);
+      return 'skipped';
+    }
     const source = readFileSync(file, 'utf-8');
     const { ast, errors, comments } = parseCanonical(source, { filename: name });
     if (!ast || errors.length > 0) {
@@ -142,7 +129,9 @@ function formatOne(file: string, name: string, check: boolean, failures: string[
       return 'failed';
     }
 
-    const formatted = printProgram(ast, comments);
+    // The byte order mark of the file stays.
+    const bom = source.startsWith('\uFEFF') ? '\uFEFF' : '';
+    const formatted = bom + printProgram(ast, comments);
     if (formatted === source) return 'unchanged';
     const reparsed = parseCanonical(formatted, { filename: name });
     if (reparsed.errors.length > 0) {

@@ -190,14 +190,14 @@
           "items": {
             "type": "string"
           },
-          "description": "Glob patterns for files to watch (defaults to '**\\/*.prs')"
+          "description": "Glob patterns for files to watch (defaults to `.prs` files, `.promptscript/`, `.agents/`, `registry/`, the config files and `promptscript.lock`)"
         },
         "exclude": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "Glob patterns for files to ignore"
+          "description": "Glob patterns for files to ignore (defaults to `node_modules/`, `.git/`, `.promptscript/vendor/` and `.promptscript/releases/`)"
         },
         "debounce": {
           "type": "number",
@@ -245,8 +245,8 @@
         },
         "manifest": {
           "type": "boolean",
-          "description": "Write a manifest of generated files (`.promptscript-generated.json`) in the output directory. The next compile removes files that are listed in the old manifest but no longer generated, when they were not edited since. `prs compile --check` also reports them. Always on when `markers` is `none`.",
-          "default": false
+          "description": "Write a manifest of generated files (`.promptscript-generated.json`) in the output directory. The next compile removes files that are listed in the old manifest but no longer generated, when they were not edited since, and `prs compile --check` also reports them. Commit the file. Always on when `markers` is `none`.",
+          "default": true
         }
       },
       "additionalProperties": false,
@@ -799,20 +799,20 @@
         },
         "maxThreads": {
           "type": "number",
-          "description": "Codex: maximum number of parallel agent threads. Positive integer. Maps to Codex config, never to AGENTS.md."
+          "description": "Codex: maximum number of parallel agent threads. Positive integer. Written as `[agents] max_threads` to `.codex/config.toml`."
         },
         "maxDepth": {
           "type": "number",
-          "description": "Codex: maximum nesting depth for agent delegation. Positive integer. Maps to Codex config, never to AGENTS.md."
+          "description": "Codex: maximum nesting depth for agent delegation. Positive integer. Written as `[agents] max_depth` to `.codex/config.toml`."
         },
         "agentsFile": {
           "type": "string",
-          "description": "Codex: override the agents file name for scoped build profiles. Defaults to `AGENTS.md`. Use `AGENTS.override.md` only for scoped builds."
+          "description": "Codex has no setting for this, so it is not written and `prs compile` warns. Set `output` to write `AGENTS.override.md`."
         },
         "agentsFrontmatter": {
           "type": "string",
           "const": "experimental",
-          "description": "AGENTS.md v1.1 frontmatter mode.\n- `experimental`: emit YAML frontmatter with `description` and `tags` from",
+          "description": "AGENTS.md v1.1 frontmatter mode.\n- `experimental`: emit YAML frontmatter with the `description` and `tags` of the meta block\n- omitted: no frontmatter (default, byte-compatible with existing output)\n\nOnly valid for targets whose fixture accepts frontmatter.",
           "default": "undefined (no frontmatter)"
         },
         "autoMode": {
@@ -1188,6 +1188,10 @@
           },
           "description": "Native model names per target. A target listed here always receives this name, even when its naming scheme or provider list would not map the model. Keys are target names, matched case-insensitively. Only targets that write a native model field use them; validation reports other keys.",
           "example": "targets:\n  github: Claude Opus 9 (Preview)"
+        },
+        "rejectsSampling": {
+          "type": "boolean",
+          "description": "Whether the provider rejects the sampling parameters `temperature`, `topP` and `topK`. Validation warns about a prompt that sets one of them."
         },
         "pricing": {
           "$ref": "#/definitions/ModelPricing",
@@ -1571,7 +1575,7 @@
           "items": {
             "type": "string"
           },
-          "description": "Ordered list of layers from base to leaf"
+          "description": "Registry names or addresses, ordered from base to leaf"
         },
         "maxDistance": {
           "type": "number",
@@ -1624,7 +1628,7 @@
         },
         "targetPattern": {
           "type": "string",
-          "description": "Glob pattern for target skills (e.g., '@core/*'). If omitted, applies to all."
+          "description": "Glob for the files whose skills are protected, by registry name, address or project path (e.g., '@core/*'). Braces are allowed, \"!\" is not. If omitted, applies to all."
         }
       },
       "required": [
@@ -1661,7 +1665,7 @@
           "items": {
             "type": "string"
           },
-          "description": "List of allowed registry prefixes"
+          "description": "Allowed registry names (e.g., '@core') or repository addresses"
         }
       },
       "required": [

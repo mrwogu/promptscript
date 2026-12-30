@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { compile } from '@promptscript/browser-compiler';
-import { EXAMPLES, ExampleGallery } from '../ExampleGallery';
+import { EXAMPLES, ExampleGallery, applyExample, type Example } from '../ExampleGallery';
 import { usePlaygroundStore } from '../../store';
 
 /** Load one gallery example as the compile input files plus entry path. */
@@ -23,6 +23,11 @@ async function compileExample(id: string, options: Parameters<typeof compile>[2]
   expect(result.success, `Example "${id}" failed to compile`).toBe(true);
   return result;
 }
+
+const pick = (example: Example): boolean => {
+  applyExample(example);
+  return true;
+};
 
 describe('ExampleGallery — gallery examples compile', () => {
   it('uses current syntax for every PromptScript file', () => {
@@ -243,7 +248,7 @@ describe('ExampleGallery — rendering', () => {
   });
 
   it('renders the section headers grouped by complexity', () => {
-    render(<ExampleGallery />);
+    render(<ExampleGallery onPick={pick} />);
     // 'Intermediate'/'Advanced' also appear as per-card complexity badges,
     // so use getAllByText where the label is duplicated.
     expect(screen.getByText('Getting Started')).toBeTruthy();
@@ -252,7 +257,7 @@ describe('ExampleGallery — rendering', () => {
   });
 
   it('renders the new Skill Overlays example with overlay badge', () => {
-    render(<ExampleGallery />);
+    render(<ExampleGallery onPick={pick} />);
     expect(screen.getByText('Skill Overlays (@extend)')).toBeTruthy();
     // The 'overlay' badge tag fires when any file content includes @extend
     const overlayBadges = screen.getAllByText('overlay');
@@ -260,14 +265,14 @@ describe('ExampleGallery — rendering', () => {
   });
 
   it('renders the Sealed & Negation example with both new badges', () => {
-    render(<ExampleGallery />);
+    render(<ExampleGallery onPick={pick} />);
     expect(screen.getByText('Sealed & Negation')).toBeTruthy();
     expect(screen.getAllByText('sealed').length).toBeGreaterThan(0);
     expect(screen.getAllByText('negation').length).toBeGreaterThan(0);
   });
 
   it('renders the post-release platform examples with capability badges', () => {
-    render(<ExampleGallery />);
+    render(<ExampleGallery onPick={pick} />);
     expect(screen.getByText('Regular Field Replacement')).toBeTruthy();
     expect(screen.getByText('Composition & Declaration Order')).toBeTruthy();
     expect(screen.getByText('Custom Section Headers')).toBeTruthy();
@@ -282,7 +287,7 @@ describe('ExampleGallery — rendering', () => {
   });
 
   it('loads an example into the store on click and closes the modal', () => {
-    render(<ExampleGallery />);
+    render(<ExampleGallery onPick={pick} />);
     fireEvent.click(screen.getByText('Hello World'));
     const state = usePlaygroundStore.getState();
     expect(state.showExamples).toBe(false);
@@ -295,7 +300,7 @@ describe('ExampleGallery — rendering', () => {
     store.setTargetEnabled('bundle', false);
     store.setTargetEnabled('prompt-text', false);
     const before = { ...usePlaygroundStore.getState().config.targets };
-    render(<ExampleGallery />);
+    render(<ExampleGallery onPick={pick} />);
 
     fireEvent.click(screen.getByText('Support Refund Reply'));
 
@@ -309,7 +314,7 @@ describe('ExampleGallery — rendering', () => {
   });
 
   it('closes the modal when the close button is clicked', () => {
-    render(<ExampleGallery />);
+    render(<ExampleGallery onPick={pick} />);
     fireEvent.click(screen.getByLabelText('Close'));
     expect(usePlaygroundStore.getState().showExamples).toBe(false);
   });

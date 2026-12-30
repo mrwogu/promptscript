@@ -8,7 +8,12 @@ import { join, resolve, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { ResolveError, type PathReference, type RegistriesConfig } from '@promptscript/core';
+import {
+  ResolveError,
+  type Logger,
+  type PathReference,
+  type RegistriesConfig,
+} from '@promptscript/core';
 import {
   FileLoader,
   REGISTRY_MARKER_PREFIX,
@@ -449,7 +454,8 @@ describe('Resolver — registry marker handling', () => {
   async function resolveWithClonedStandards(
     name: string,
     project: string[],
-    standards: string[]
+    standards: string[],
+    logger?: Logger
   ): Promise<ResolvedAST> {
     const tempDir = join(testCacheDir, name);
     await fs.mkdir(tempDir, { recursive: true });
@@ -465,6 +471,7 @@ describe('Resolver — registry marker handling', () => {
       registries: TEST_REGISTRIES,
       cache: false,
       cacheDir: join(testCacheDir, `regcache-${name}`),
+      logger,
     });
     return resolver.resolve(prsFile);
   }
@@ -580,12 +587,18 @@ describe('Resolver — registry marker handling', () => {
         '  syntax: "1.0.0"',
         '}',
         '',
+        '@use ./extra',
+        '',
         '@context {',
         '  """',
         '  Vendored standards',
         '  """',
         '}',
       ].join('\n')
+    );
+    await fs.writeFile(
+      join(repositoryDir, 'extra.prs'),
+      '@meta { id: "extra" syntax: "1.0.0" }\n@standards { extra: "Vendored extra" }'
     );
     const commit = await initializeVendoredGitRepository(repositoryDir);
     const integrity = await hashVendorRepository(repositoryDir);
@@ -631,7 +644,7 @@ describe('Resolver — registry marker handling', () => {
     const result = await resolver.resolve(entryPath);
 
     expect(result.errors).toHaveLength(0);
-    expect(result.ast).not.toBeNull();
+    expect(JSON.stringify(result.canonicalAst)).toContain('Vendored extra');
     expect(mockGit.clone).not.toHaveBeenCalled();
   });
 
@@ -1072,6 +1085,78 @@ describe('Resolver — registry marker handling', () => {
     expect(result.errors.length).toBeGreaterThan(0);
   });
 
+  it('reports a diagnostic of a .prs file in registry import that still parses', async () => {
+    // Arrange
+    const tempDir = join(testCacheDir, 'project-diagnostic');
+    await fs.mkdir(tempDir, { recursive: true });
+    const prsFile = join(tempDir, 'test.prs');
+    await fs.writeFile(
+      prsFile,
+      '@meta { id: "t" syntax: "1.0.0" }\n@use @acme/reserved\n@identity { """x""" }\n'
+    );
+    mockGit.clone.mockImplementation(async (_url: string, targetDir: string) => {
+      await fs.mkdir(targetDir, { recursive: true });
+      await fs.writeFile(
+        join(targetDir, 'reserved.prs'),
+        '@meta { id: "r" syntax: "1.0.0" }\n@standards { loc: { line: 1 } }\n'
+      );
+    });
+    const resolver = new Resolver({
+      registryPath: resolve(FIXTURES_DIR, 'registry'),
+      localPath: tempDir,
+      registries: TEST_REGISTRIES,
+      cache: false,
+      cacheDir: join(testCacheDir, 'regcache-diagnostic'),
+    });
+
+    // Act
+    const result = await resolver.resolve(prsFile);
+
+    // Assert
+    expect(result.errors.map((error) => error.message).join()).toContain(
+      'reserved for source positions'
+    );
+  });
+
+  it.each([
+    ['a .prs file with a diagnostic', '@standards { loc: { line: 1 } }', 'reserved'],
+    ['a broken .prs file', 'not valid {{{', 'Expected'],
+  ])('reports %s to every entry that imports it from the cache', async (name, body, message) => {
+    // Arrange
+    const tempDir = join(testCacheDir, `project-cached-${name.length}`);
+    await fs.mkdir(tempDir, { recursive: true });
+    const entries = ['one.prs', 'two.prs'].map((file) => join(tempDir, file));
+    for (const entry of entries) {
+      await fs.writeFile(
+        entry,
+        '@meta { id: "t" syntax: "1.0.0" }\n@use @acme/reserved\n@identity { """x""" }\n'
+      );
+    }
+    mockGit.clone.mockImplementation(async (_url: string, targetDir: string) => {
+      await fs.mkdir(targetDir, { recursive: true });
+      await fs.writeFile(
+        join(targetDir, 'reserved.prs'),
+        `@meta { id: "r" syntax: "1.0.0" }\n${body}\n`
+      );
+    });
+    const resolver = new Resolver({
+      registryPath: resolve(FIXTURES_DIR, 'registry'),
+      localPath: tempDir,
+      registries: TEST_REGISTRIES,
+      cacheDir: join(testCacheDir, `regcache-cached-${name.length}`),
+    });
+
+    // Act
+    const results = [await resolver.resolve(entries[0]!), await resolver.resolve(entries[1]!)];
+
+    // Assert
+    for (const result of results) {
+      const found = result.errors.filter((error) => error.message.includes(message));
+      expect(found).toHaveLength(results[0]!.errors.length);
+      expect(found.length).toBeGreaterThan(0);
+    }
+  });
+
   it('returns error for invalid registry marker', async () => {
     // Arrange - verify the invalid marker branch directly.
     const parsed = parseRegistryMarker('not-a-registry-marker');
@@ -1123,11 +1208,12 @@ describe('Resolver — registry marker handling', () => {
       registryPath: resolve(FIXTURES_DIR, 'registry'),
       localPath: tempDir,
       registries: {
-        '@acme': 'https://example.com/repo\0unexpected',
+        '@acme': 'https://example.com/repo',
       },
       cache: false,
       cacheDir: join(testCacheDir, 'malformed-marker-cache'),
     });
+    vi.spyOn(resolver.getLoader(), 'resolveRef').mockReturnValue(`${REGISTRY_MARKER_PREFIX}bad`);
 
     // Act
     const result = await resolver.resolve(prsFile);
@@ -1259,6 +1345,130 @@ describe('Resolver — registry marker handling', () => {
     expect(result.ast).not.toBeNull();
     const identityBlock = result.ast?.blocks.find((b) => b.name === 'identity');
     expect(identityBlock).toBeDefined();
+  });
+
+  it('keeps URL credentials out of provenance and template errors', async () => {
+    // Arrange
+    const tempDir = join(testCacheDir, 'project-provenance-credentials');
+    const prsFile = await writeProject(
+      tempDir,
+      [
+        '@meta {',
+        '  id: "test-provenance-credentials"',
+        '  syntax: "1.0.0"',
+        '}',
+        '',
+        '@inherit @x/base',
+        '',
+        '@use @x/extra',
+        '@use @x/typed(unknown: "x")',
+      ].join('\n')
+    );
+    mockGit.clone.mockImplementation(async (_url: string, targetDir: string) => {
+      await fs.mkdir(targetDir, { recursive: true });
+      for (const [name, meta] of [
+        ['base', ''],
+        ['extra', ''],
+        ['typed', '  params: { wanted: string }\n'],
+      ]) {
+        await fs.writeFile(
+          join(targetDir, `${name}.prs`),
+          `@meta {\n  id: "${name}"\n  syntax: "1.0.0"\n${meta}}\n\n@standards {\n  ${name}: ["a"]\n}\n`
+        );
+      }
+    });
+    const resolver = new Resolver({
+      registryPath: resolve(FIXTURES_DIR, 'registry'),
+      localPath: tempDir,
+      registries: { '@x': 'http://bot:pwsecret@127.0.0.1:7603/org/A.git' },
+      cache: false,
+      cacheDir: join(testCacheDir, 'regcache-provenance-credentials'),
+    });
+
+    // Act
+    const result = await resolver.resolve(prsFile);
+
+    // Assert
+    expect(result.errors.length).toBeGreaterThan(0);
+    const messages = result.errors.map((error) => error.message).join('\n');
+    expect(messages).not.toContain('pwsecret');
+    const provenance = JSON.stringify(result.provenance);
+    expect(provenance).toContain('__registry__:http://127.0.0.1:7603/org/A.git');
+    expect(provenance).not.toContain('pwsecret');
+  });
+
+  it('gives no sub-path hint when a sub-path already has nothing to import', async () => {
+    // Arrange
+    const tempDir = join(testCacheDir, 'project-empty-sub-path');
+    const prsFile = await writeProject(
+      tempDir,
+      '@meta {\n  id: "test-empty-sub-path"\n  syntax: "1.0.0"\n}\n\n@use @acme/empty\n'
+    );
+    mockGit.clone.mockImplementation(async (_url: string, targetDir: string) => {
+      await fs.mkdir(join(targetDir, 'empty'), { recursive: true });
+    });
+    const resolver = new Resolver({
+      registryPath: resolve(FIXTURES_DIR, 'registry'),
+      localPath: tempDir,
+      registries: TEST_REGISTRIES,
+      cache: false,
+      cacheDir: join(testCacheDir, 'regcache-empty-sub-path'),
+    });
+
+    // Act
+    const result = await resolver.resolve(prsFile);
+
+    // Assert
+    const messages = result.errors.map((error) => error.message).join('\n');
+    expect(messages).toContain('no .prs file, .md file, or native content');
+    expect(messages).not.toContain('Specify a sub-path');
+  });
+
+  it('keeps URL credentials out of the verbose and debug log', async () => {
+    // Arrange
+    const tempDir = join(testCacheDir, 'project-log-credentials');
+    const prsFile = await writeProject(
+      tempDir,
+      [
+        '@meta {',
+        '  id: "test-log-credentials"',
+        '  syntax: "1.0.0"',
+        '}',
+        '',
+        '@inherit @x/base',
+        '',
+        '@use @x/extra',
+        '@use @x/extra as again',
+      ].join('\n')
+    );
+    mockGit.clone.mockImplementation(async (_url: string, targetDir: string) => {
+      await fs.mkdir(targetDir, { recursive: true });
+      for (const name of ['base', 'extra']) {
+        await fs.writeFile(
+          join(targetDir, `${name}.prs`),
+          `@meta {\n  id: "${name}"\n  syntax: "1.0.0"\n}\n`
+        );
+      }
+    });
+    const messages: string[] = [];
+    const log = (message: string): void => {
+      messages.push(message);
+    };
+    const resolver = new Resolver({
+      registryPath: resolve(FIXTURES_DIR, 'registry'),
+      localPath: tempDir,
+      registries: { '@x': 'http://bot:pwsecret=, "x@127.0.0.1:7603/org/A.git' },
+      cacheDir: join(testCacheDir, 'regcache-log-credentials'),
+      logger: { verbose: log, debug: log, warn: log },
+    });
+
+    // Act
+    const result = await resolver.resolve(prsFile);
+
+    // Assert
+    expect(result.errors).toEqual([]);
+    expect(messages.join('\n')).toContain('__registry__:http://127.0.0.1:7603/org/A.git');
+    expect(messages.join('\n')).not.toContain('pwsecret');
   });
 
   it('resolves registry import when .md skill file exists in cloned repo', async () => {
@@ -1421,6 +1631,31 @@ describe('Resolver — registry marker handling', () => {
     expect(review?.['__baseSource']).toEqual(
       expect.stringMatching(/regcache-base-source.*standards\.prs$/)
     );
+  });
+
+  it.each([
+    '@use @acme/standards',
+    '@inherit @acme/standards',
+    '@use @acme/standards into "skills/x"',
+  ])('cleans the skills of a registry file too: %s', async (statement) => {
+    const warn = vi.fn();
+    const result = await resolveWithClonedStandards(
+      `internal-keys-${statement.replace(/\W+/g, '-')}`,
+      ['@meta { id: "internal-keys" syntax: "1.6.0" }', statement],
+      [
+        '@meta { id: "acme-standards" syntax: "1.6.0" }',
+        '@skills { review: { description: "Review code" __rawFrontmatter: "name: other" } }',
+      ],
+      { warn, verbose: vi.fn(), debug: vi.fn() }
+    );
+
+    expect(result.errors).toEqual([]);
+    const content = result.ast?.blocks.find((b) => b.name === 'skills')?.content;
+    expect(content).toMatchObject({ properties: { review: { description: 'Review code' } } });
+    expect(content).not.toHaveProperty('properties.review.__rawFrontmatter');
+    expect(warn.mock.calls).toEqual([
+      [expect.stringMatching(/"__rawFrontmatter" at .*standards\.prs:2 is ignored/)],
+    ]);
   });
 
   it('resolves a root-level registry import via auto-discovery (no sub-path)', async () => {
@@ -1741,6 +1976,7 @@ describe('Resolver — registry marker handling', () => {
     const result = await resolveRegistryImport(marker, errors, {
       resolving: new Set<string>(),
       preflightRegistryImports: new Map(),
+      registryFileImports: new Map(),
     });
 
     expect(result.ast).toBeNull();
@@ -1860,7 +2096,8 @@ describe('Resolver — registry marker handling', () => {
 
     // A subpath import outside the cone widens it in place.
     const widenDir = join(testCacheDir, 'sparse-widen');
-    mockGit.raw.mockResolvedValueOnce('true');
+    // Asked before and after it has the lock
+    mockGit.raw.mockResolvedValueOnce('true').mockResolvedValueOnce('true');
     const widened = await makeLockedSparseResolver(cacheDir, repoUrl, commit, widenDir).resolve(
       await writeProject(
         widenDir,
@@ -1875,7 +2112,8 @@ describe('Resolver — registry marker handling', () => {
 
     // A root import needs the whole tree, so sparse mode is disabled.
     const rootDir = join(testCacheDir, 'sparse-root');
-    mockGit.raw.mockResolvedValueOnce('true');
+    // Asked before and after it has the lock
+    mockGit.raw.mockResolvedValueOnce('true').mockResolvedValueOnce('true');
     await makeLockedSparseResolver(cacheDir, repoUrl, commit, rootDir).resolve(
       await writeProject(
         rootDir,
@@ -1886,7 +2124,7 @@ describe('Resolver — registry marker handling', () => {
     expect(mockGit.raw).toHaveBeenCalledWith(['sparse-checkout', 'disable']);
   });
 
-  it('adds a single-segment directory import to a sparse cached cone', async () => {
+  it('does not widen a sparse cached cone for a file at the root', async () => {
     const repoUrl = 'https://github.com/org/repo';
     const cacheDir = join(testCacheDir, 'sparse-segment-registry');
     const { commit, cachePath } = await seedSparseCache(cacheDir, repoUrl, 'sparse-segment');
@@ -1900,10 +2138,9 @@ describe('Resolver — registry marker handling', () => {
       )
     );
 
-    // `standards` has no parent directory, so the segment itself is the cone.
-    expect(mockGit.raw).toHaveBeenCalledWith(['sparse-checkout', 'add', 'standards']);
-    expect(mockGit.clone).not.toHaveBeenCalled();
     // standards.prs sits at the cache root, already materialized by cone mode.
+    expect(mockGit.raw).not.toHaveBeenCalledWith(expect.arrayContaining(['add']));
+    expect(mockGit.clone).not.toHaveBeenCalled();
     expect(resolved.errors).toEqual([]);
     expect(existsSync(join(cachePath, 'standards.prs'))).toBe(true);
   });
@@ -1994,6 +2231,7 @@ describe('Resolver — registry marker handling', () => {
     const cacheDir = join(testCacheDir, 'regcache-read-only-mismatch');
     const registryCache = new RegistryCache(cacheDir);
     await registryCache.set(repoUrl, 'latest', 'b'.repeat(40));
+    await fs.mkdir(join(registryCache.getCachePath(repoUrl, 'latest'), '.git'));
     await fs.writeFile(
       join(registryCache.getCachePath(repoUrl, 'latest'), 'standards.prs'),
       '@meta { id: "stale-standards" syntax: "1.0.0" }'
@@ -2153,11 +2391,20 @@ describe('Resolver — registry marker handling', () => {
       },
     });
 
+    const getCachePath = vi.spyOn(RegistryCache.prototype, 'getCachePath');
+
     await resolver.resolve(prsFile);
 
+    const url = 'https://github.com/acme/prs-standards.git';
+    expect(new Set(getCachePath.mock.calls.map(([, version]) => version))).toEqual(
+      new Set(['main'])
+    );
+    getCachePath.mockRestore();
+    // The clone is made next to the folder of the version
+    const parent = dirname(new RegistryCache(cacheDir).getCachePath(url, 'main'));
     expect(mockGit.clone).toHaveBeenCalledWith(
-      'https://github.com/acme/prs-standards.git',
-      new RegistryCache(cacheDir).getCachePath('https://github.com/acme/prs-standards.git', 'main'),
+      url,
+      expect.stringContaining(join(parent, '.prs-new-')),
       ['--depth=1', '--branch=main', '--single-branch']
     );
   });

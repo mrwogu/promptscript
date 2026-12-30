@@ -3,7 +3,7 @@
 
 # PromptScript
 
-**Write your AI rules once. Every agent follows them.**
+**Managing prompts can be easy. Build, compile and ship them like code.**
 
 _One source for Claude Code, GitHub Copilot, Cursor, and 47 more tools. Define instructions,
 skills, agents, MCP servers, hooks, and policies once, inherit them like code, and compile native
@@ -99,8 +99,9 @@ prs compile
 ```
 
 `prs init` detects the project stack and installed AI tools, then creates a clean
-`promptscript.yaml` and `.promptscript/project.prs`. Detected targets are preselected, while other
-targets remain explicit choices. For automation, use `prs init --yes --targets claude factory`.
+`promptscript.yaml` and `.promptscript/project.prs`, and adds the PromptScript skill for your tools.
+Detected targets are preselected, while other targets remain explicit choices. For automation, use
+`prs init --yes --targets claude factory`.
 Hooks are installed by default. Use `--no-hooks` to skip hook installation or `--dry-run` to
 preview all writes.
 
@@ -111,6 +112,10 @@ docker run --rm -v "$(pwd):/workspace" ghcr.io/mrwogu/promptscript:latest valida
 ```
 
 Or [open the playground](https://getpromptscript.dev/playground/) and compile in the browser.
+
+Coming from 1.x? 2.0 has breaking changes. Read the
+[upgrade guide](https://getpromptscript.dev/guides/upgrade-1-29-to-2-0/) first, and see
+[what is new](https://getpromptscript.dev/guides/whats-new-2-0/).
 
 ## Define a Complete Agent Platform
 
@@ -210,29 +215,34 @@ input:
 
 targets:
   - github:
-      version: multifile
+      version: full
   - claude:
       version: full
   - cursor:
-      version: full
-  - opencode:
       version: full
   - gemini:
       version: full
 ```
 
-`prs compile` maps supported capabilities to files each platform already understands:
+`prs compile` maps supported capabilities to files each platform already understands, among others:
 
 ```text
 .github/copilot-instructions.md
+.github/agents/reviewer.md
 .github/prompts/review.prompt.md
 CLAUDE.md
 .claude/agents/reviewer.md
 .claude/skills/security-review/SKILL.md
 .cursor/rules/project.mdc
 .cursor/agents/reviewer.md
-.opencode/agents/reviewer.md
+GEMINI.md
+.gemini/commands/review.toml
+.mcp.json
+.promptscript-generated.json
 ```
+
+When a target cannot express something, compile leaves it out, in most cases with a warning.
+`.promptscript-generated.json` lists the generated files, commit it with them.
 
 ## One Language, Complete Platform
 
@@ -289,7 +299,8 @@ Build organization, team, and project layers with deterministic merge rules:
   absolute paths. JSON includes `version`, `path`, `entries`, and `diagnostics`. The command exits
   nonzero for fatal resolution diagnostics or missing paths, but warning-only diagnostics succeed.
 
-Remote imports are pinned in `promptscript.lock` with commit and integrity data. Vendor mode mirrors
+Remote imports are pinned in `promptscript.lock` with commit and integrity data. This includes
+inline `@use` imports in skill definitions, extensions, and whole-block overrides. Vendor mode mirrors
 resolved dependencies into `.promptscript/vendor/` for offline and air-gapped builds.
 
 ## Portable Skills, Native Agents
@@ -357,14 +368,15 @@ PromptScript writes the name each target expects:
 | Target         | Writes                         |
 | :------------- | :----------------------------- |
 | Claude Code    | `opus`                         |
-| GitHub Copilot | `Claude Opus 5.5`              |
-| Factory AI     | `claude-opus-5-5`              |
-| Cursor         | `claude-opus-5-5`              |
+| GitHub Copilot | `Claude Opus 5.6`              |
+| Factory AI     | `claude-opus-5-6`              |
+| Cursor         | `claude-opus-5-6`              |
 | Codex          | omitted, with a PS4004 warning |
 
-When a target cannot run the model, the compiler warns instead of writing a value the tool would
-reject. Claude Code picks the release for an alias itself. Other targets get the current release
-from the catalog and move on when you upgrade PromptScript and compile again. See the
+The Cursor target writes agents with `version: full`. When a target cannot run the model, the
+compiler warns instead of writing a value the tool would reject. Claude Code picks the release for an
+alias itself. Other targets get the current release from the catalog and move on when you upgrade
+PromptScript and compile again. See the
 [model catalog and aliases](https://getpromptscript.dev/reference/models/).
 
 ## Built-In Security Scanner
@@ -376,7 +388,7 @@ Encoded payloads are decoded first, so hiding an attack in hex or Base64 does no
 ```text
 $ prs validate --strict
 ✖ Validation failed
-✗ Blocked pattern detected:
+✗ PS005: Blocked pattern detected:
   ignore\s+(all\s+)?previous\s+instructions
   at project.prs:8:1
 ✗ PS012: Malicious content detected
@@ -388,17 +400,17 @@ $ prs validate --strict
   at project.prs:16:14
 ```
 
-| Rule  | Catches                                                                        |
-| :---- | :----------------------------------------------------------------------------- |
-| PS005 | Injection phrases like "ignore previous instructions"                          |
-| PS011 | Fake authority overrides and "bypass all safety checks" instructions           |
-| PS012 | Payloads hidden in Base64, hex, URL encoding, HTML entities, ROT13, and 4 more |
-| PS013 | Path traversal in `@use` declarations                                          |
-| PS014 | Right-to-left overrides, zero-width characters, and homoglyphs                 |
-| PS010 | Plain HTTP links, link shorteners, and credentials in URLs                     |
+| Rule  | Catches                                                                                                   |
+| :---- | :-------------------------------------------------------------------------------------------------------- |
+| PS005 | Injection phrases like "ignore previous instructions"                                                     |
+| PS011 | Fake authority overrides and "bypass all safety checks" instructions                                      |
+| PS012 | Payloads hidden in Base64, hex, URL encoding, HTML entities, ROT13, Unicode and octal escapes, and binary |
+| PS013 | Path traversal in `@use` declarations                                                                     |
+| PS014 | Bidi controls and marks, zero-width and tag characters, homoglyphs                                        |
+| PS010 | Plain HTTP links, link shorteners, and credentials in URLs                                                |
 
-`--strict` turns warnings into errors. Run it in CI so a poisoned skill fails the build, not the
-agent. See
+`--strict` turns validation warnings into errors. Run it in CI so a poisoned skill fails the build, not
+the agent. Warnings about imports and overlays are printed, but do not fail it. See
 the [security guide](https://getpromptscript.dev/guides/security/).
 
 ## Built-In Targets
@@ -406,11 +418,12 @@ the [security guide](https://getpromptscript.dev/guides/security/).
 PromptScript ships 50 coding agent targets and two prompt targets:
 
 - **9 rich native formatters** - Claude Code, GitHub Copilot, Cursor, Factory AI, Codex, Gemini CLI,
-  OpenCode, Antigravity, and Grok
-- **11 AGENTS.md targets** - Aider, Amazon Q, Warp, Zed, Jules, Devin, Kimi, Mimo, Deep Agents,
-  ForgeCode, and Hermes Agent
-- **30 Markdown instruction targets** - Windsurf, Cline, Roo Code, Continue, Augment, Goose, Kilo
-  Code, OpenHands, Qwen Code, and more
+  OpenCode, Antigravity, and Grok Build
+- **22 AGENTS.md targets** - Aider, Amazon Q, Amp, Crush, Deep Agents, Devin, ForgeCode, GitLab Duo,
+  Hermes Agent, Jules, Kimi CLI, Kode, MiMo Code, Mistral Vibe, Mux, Neovate, OpenClaw, OpenHands,
+  Pi, Pochi, Warp, and Zed
+- **19 Markdown instruction targets** - Windsurf, Cline, Roo Code, Continue, Augment, Goose, Kilo
+  Code, Junie, Qwen Code, and more
 
 See exact output paths and feature support in the
 [formatter capability matrix](https://getpromptscript.dev/reference/formatters/).
@@ -492,8 +505,8 @@ still change. See the [releases guide](https://getpromptscript.dev/guides/releas
 - **Scoped monorepo builds** - compile one package with `prs build <name>`, inspect it with
   `prs diff --build <name>`, or compile every profile with `prs compile --all-builds`.
 - **CI-ready output** - use `prs validate --strict --format json`, `prs compile --dry-run`,
-  `prs diff --format json`, and `prs fmt --check` for deterministic machine-readable changes
-  and formatting checks without generated-file writes. The JSON of `prs diff`, `prs release`,
+  `prs compile --check`, `prs diff --check`, and `prs fmt --check` for deterministic machine-readable
+  changes and formatting checks without generated-file writes. The JSON of `prs diff`, `prs release`,
   `prs approve`, `prs audit log`, `prs eval run`, `prs eval compare` and `prs validate` is
   versioned and stable, see
   [JSON Output](https://getpromptscript.dev/reference/json-output/).

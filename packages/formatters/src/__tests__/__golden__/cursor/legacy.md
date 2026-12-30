@@ -72,7 +72,7 @@ Git Commits:
 
 Config:
 - eslint: inherit from eslint.base.config.cjs
-- viteRoot: __dirname (not import.meta.dirname)
+- viteRoot: \_\_dirname (not import.meta.dirname)
 
 Commands:
 /review - Review code for quality, type safety, and best practices
@@ -114,12 +114,12 @@ Diagrams:
 ### ESLint
 
 - All package configs inherit from `eslint.base.config.cjs`
-- Use `createBaseConfig(\_\_dirname)` from base config
+- Use `createBaseConfig(__dirname)` from base config
 - Modify base config instead of duplicating rules
 
 ### Vite/Vitest
 
-- Use `\_\_dirname` for root option
+- Use `__dirname` for root option
 - Do NOT use `import.meta.dirname` (causes TS errors)
 
 Never:

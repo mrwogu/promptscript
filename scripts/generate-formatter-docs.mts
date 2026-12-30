@@ -85,32 +85,6 @@ function parseTiersFromIndex(indexSource: string): Record<string, FormatterInfo[
   return tiers;
 }
 
-/** Display names for formatters that differ from auto-generated title case. */
-const DISPLAY_NAME_OVERRIDES: Record<string, string> = {
-  github: 'GitHub Copilot',
-  claude: 'Claude Code',
-  opencode: 'OpenCode',
-  antigravity: 'Antigravity',
-  factory: 'Factory AI',
-  gemini: 'Gemini CLI',
-  roo: 'Roo Code',
-  kilo: 'Kilo Code',
-  kiro: 'Kiro CLI',
-  'command-code': 'Command Code',
-  'mistral-vibe': 'Mistral Vibe',
-  openhands: 'OpenHands',
-  'qwen-code': 'Qwen Code',
-  openclaw: 'OpenClaw',
-  codebuddy: 'CodeBuddy',
-  mcpjam: 'MCPJam',
-  iflow: 'iFlow',
-  forgecode: 'ForgeCode',
-  hermes: 'Hermes Agent',
-  'gitlab-duo': 'GitLab Duo',
-  bundle: 'Prompt Bundle',
-  'prompt-text': 'Prompt Text',
-};
-
 const DEDICATED_PAGES = new Set([
   'claude',
   'github',
@@ -141,21 +115,19 @@ function buildFormatterRegistry(): FormatterInfo[] {
   const tiers = parseTiersFromIndex(indexSource);
   const formatters = Object.values(TARGET_DEFINITIONS).map((definition): FormatterInfo => {
     const name = definition.name;
-    const displayName =
-      DISPLAY_NAME_OVERRIDES[definition.name] ??
-      definition.name
-        .split('-')
-        .map((word) => word[0].toUpperCase() + word.slice(1))
-        .join(' ');
     const skillBasePath = definition.skillPath.basePath;
     const outputRoot = definition.outputPath.split('/')[0];
+    const skillRoot = skillBasePath?.split('/')[0];
     // Placeholder fallback for AGENTS.md-only targets; retained for latent generic docs paths.
-    const dotDir = outputRoot.startsWith('.') ? outputRoot : `.${name}`;
+    const dotDir =
+      [outputRoot, skillRoot].find(
+        (root) => root?.startsWith('.') && root !== '.agents' && root !== '.claude'
+      ) ?? `.${name}`;
     const hookMetadata = getHookMetadata(definition.name);
 
     return {
       name: definition.name,
-      displayName,
+      displayName: definition.displayName,
       tier: definition.family === 'prompt' ? 'prompt' : (tiers[definition.name] ?? 'tier-3'),
       outputPath: definition.outputPath,
       dotDir,
@@ -609,6 +581,87 @@ function generatePromptTargetPage(f: FormatterInfo): string {
   ].join('\n');
 }
 
+/** Text a target page adds below its output files. */
+const MAIN_FILE_NOTES: Record<string, string> = {
+  openclaw: [
+    'OpenClaw reads `AGENTS.md` of its agent workspace, by default `~/.openclaw/workspace`.',
+    'So the file of a project counts when the project is the workspace.',
+  ].join('\n'),
+  neovate: 'Neovate also reads `CLAUDE.md`. With the `claude` target it gets the text twice.',
+  kode: 'Kode also reads `CLAUDE.md`. With the `claude` target it gets the text twice.',
+  openhands: [
+    'OpenHands also reads `CLAUDE.md`. With the `claude` target it gets the text twice.',
+    'A `CLAUDE.md` which is a link to `AGENTS.md` is read once.',
+  ].join('\n'),
+};
+
+/** Text a target page adds below its MCP and hooks table. */
+const INTEGRATION_NOTES: Record<string, string> = {
+  codex: [
+    'An agent that names `@mcpServers` entries gets them as `[mcp_servers.<name>]`',
+    'tables in its `.codex/agents/<name>.toml`. `enabledTools` and `disabledTools`',
+    'are written as `enabled_tools` and `disabled_tools`, `disabled: true` as',
+    '`enabled = false`, and `timeoutMs` as both `startup_timeout_sec` and',
+    '`tool_timeout_sec`, in seconds. An agent entry with one of these two keys keeps its',
+    'value. The command is written as `command` and `args`.',
+    'The `env` of an `http` or `sse` server is omitted with `PS4003`, because Codex',
+    'refuses it. Codex does not let an agent file override MCP servers, so an agent gets the',
+    'servers of the session. The tables stay for older versions, and a limit or an inline',
+    'server of an agent is reported with `PS4003`.',
+    '',
+    'The `headers` of an `http` or `sse` server are written like this:',
+    '',
+    '| Header value | Codex key |',
+    '|--------------|-----------|',
+    '| `Authorization: "Bearer ${NAME}"` | `bearer_token_env_var = "NAME"` |',
+    '| `"${NAME}"` as the whole value | `env_http_headers` |',
+    '| Any other value | `http_headers` |',
+    '',
+    'Codex does not expand variables in `http_headers`. A value there with another',
+    'reference, such as `$NAME` or `${NAME:-default}`, is sent as text and reported',
+    'with `PS4003`. PromptScript reads no environment variable. The `headers` of a',
+    '`stdio` server are omitted with `PS4003`.',
+    '',
+    'Each `@mcpServers` entry is written as a `[mcp_servers.<name>]` table in',
+    '`.codex/config.toml`, below the `[agents]` table. Codex reads this file and starts',
+    'the servers in a trusted project. They are open to every agent. A server which',
+    'only one agent writes inline is not added there. A value which Codex cannot hold',
+    'is reported with `PS4002`, and a server without a command or url is left out.',
+    'The `cwd` of a `stdio` server, its working directory, is written too.',
+    '',
+    'Codex connects to stdio and streamable HTTP servers only, so an `sse` server',
+    'is left out, also of agent files. A `${NAME}` in `env`, `command` or `url` is',
+    'sent as text. `env` with',
+    '`KEY: "${KEY}"` or `{ fromEnv: "KEY" }` passes the variable through `env_vars`.',
+    '',
+    'PromptScript writes a header of two lines into the file, with a hash of the',
+    'content. It rewrites and removes the file only while the content matches. Once',
+    'you edit the file, `prs compile` asks in a terminal and fails without one, and a',
+    'run which has nothing to write there keeps the file and says so. With `markers:',
+    'none` the generated files manifest holds the hash. If that manifest is lost, the',
+    'next change of the servers needs you to delete the file, or `--force`. Keep your',
+    'own settings in `~/.codex/config.toml`. `--force` and `output.overwrite` replace',
+    'the file.',
+    '',
+    'The `maxThreads` and `maxDepth` options of the target are written as',
+    '`[agents] max_threads` and `max_depth`. Codex 0.145 and later reads `max_threads`',
+    'as `max_concurrent_threads_per_session`, and its newer agent backend ignores',
+    '`max_depth`. Codex has no setting for `agentsFile`, so it is reported with',
+    '`PS4002` and not written.',
+    '',
+    'When `prs compile` takes the old hooks of PromptScript out of a file of yours, it',
+    'merges `maxThreads` and `maxDepth` into the `[agents]` table. Each merged line ends',
+    'with `# set by PromptScript`, follows the config and is removed when the config no',
+    'longer has the limit. Top-level `max_threads`, `max_depth` and `agents_file`, where',
+    'earlier releases wrote them, move there too or are removed. A single `agents_file`',
+    'beside your settings can stay, Codex ignores it. Every other line is yours and is',
+    'not changed: with another value in your table, `prs compile` does not write the',
+    'file.',
+    '',
+    'Native MCP reference: <https://developers.openai.com/codex/mcp>',
+  ].join('\n'),
+};
+
 /** Full page for a target without a hand-written page. */
 function generateTargetPage(f: FormatterInfo): string {
   if (f.tier === 'prompt') return generatePromptTargetPage(f);
@@ -651,7 +704,7 @@ function generateTargetPage(f: FormatterInfo): string {
     '',
     '## Output Files',
     '',
-    generateOutputFiles(f),
+    [generateOutputFiles(f), MAIN_FILE_NOTES[f.name]].filter(Boolean).join('\n\n'),
     '',
     '## Output Versions',
     '',
@@ -659,7 +712,7 @@ function generateTargetPage(f: FormatterInfo): string {
     '',
     '## MCP and Hooks',
     '',
-    generateIntegrations(f) + hookDocs,
+    [generateIntegrations(f), INTEGRATION_NOTES[f.name]].filter(Boolean).join('\n\n') + hookDocs,
     '',
     '## Supported Features',
     '',

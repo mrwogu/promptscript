@@ -212,6 +212,61 @@ describe('collectRemoteImports', () => {
     ]);
   });
 
+  it('should collect inline @use imports from @extend and @override of skills', async () => {
+    const loc = { file: 'test.prs', line: 1, column: 1 };
+    const use = (name: string): InlineUseDeclaration =>
+      inlineUseDecl(`github.com/org/repo/${name}`, {
+        segments: ['github.com', 'org', 'repo', name],
+      });
+    const extend = (targetPath: string, name: string): Program['extends'][number] => ({
+      type: 'ExtendBlock',
+      targetPath,
+      content: skillsBlock([use(name)]).content,
+      loc,
+    });
+    const override = (targetPath: string, name: string) => ({
+      type: 'OverrideBlock',
+      targetPath,
+      replacement: {
+        type: 'BlockReplacement',
+        body: {
+          type: 'BlockBody',
+          entries: [
+            { type: 'InlineUseEntry', declaration: use(name), loc },
+            { type: 'TextEntry', value: { type: 'TextContent', value: 'x', loc }, loc },
+          ],
+          loc,
+        },
+        loc,
+      },
+      loc,
+    });
+    mockExistsSync.mockReturnValue(true);
+    mockReadFile.mockResolvedValue('source');
+    mockParse.mockReturnValue({
+      ast: {
+        ...program([]),
+        extends: [
+          extend('skills', 'all'),
+          extend('skills.review', 'one'),
+          extend('base.skills.review', 'alias'),
+          extend('skills.review.metadata', 'field'),
+          extend('context', 'context'),
+        ],
+        overrides: [
+          override('skills', 'override'),
+          override('context', 'context'),
+          { type: 'OverrideBlock', targetPath: 'skills.a', replacement: 'text', loc },
+        ],
+      },
+      errors: [],
+    });
+
+    const result = await collectRemoteImports('/project/project.prs', { localPath: LOCAL_PATH });
+
+    expect(result.map(({ path }) => path)).toEqual(['all', 'one', 'alias', 'override']);
+  });
+
   it('should follow local @use imports recursively', async () => {
     // project.prs -> ./remote-skills (local) -> github.com/org/repo/skills (remote)
     const knownFiles = new Set(['/project/project.prs', '/project/remote-skills.prs']);
@@ -309,7 +364,7 @@ describe('collectRemoteImports', () => {
 
     expect(result).toHaveLength(1);
     expect(result[0]).toEqual({
-      repoUrl: 'github.com/company/promptscript',
+      repoUrl: 'https://github.com/company/promptscript',
       path: 'guards',
       version: '',
     });
@@ -398,7 +453,10 @@ describe('collectRemoteImports', () => {
         localPath: LOCAL_PATH,
         strict: true,
       })
-    ).rejects.toThrow("Cannot resolve import '../../../../etc/passwd'");
+    ).rejects.toMatchObject({
+      message: expect.stringContaining("Cannot resolve import '../../../../etc/passwd'"),
+      location: { line: expect.any(Number) },
+    });
   });
 
   it('should handle circular local imports without infinite loop', async () => {
@@ -518,7 +576,12 @@ describe('collectRemoteImports', () => {
     mockReadFile.mockResolvedValue('@use ???');
     mockParse.mockReturnValue({
       ast: program([]),
-      errors: [{ message: 'invalid import' }],
+      errors: [
+        {
+          message: 'invalid import',
+          location: { file: '/project/project.prs', line: 1, column: 6 },
+        },
+      ],
     });
 
     await expect(
@@ -526,7 +589,10 @@ describe('collectRemoteImports', () => {
         localPath: LOCAL_PATH,
         strict: true,
       })
-    ).rejects.toThrow('invalid PromptScript file');
+    ).rejects.toMatchObject({
+      message: expect.stringContaining('invalid PromptScript file'),
+      location: { file: '/project/project.prs', line: 1, column: 6 },
+    });
   });
 
   it('should retain duplicate imports and locations when requested', async () => {

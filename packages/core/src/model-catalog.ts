@@ -148,6 +148,7 @@ function optionalFields(input: ModelProfileInput): Partial<ModelProfile> {
   if (releaseDate) fields.releaseDate = releaseDate;
   const retirementDate = nonEmptyString(input.retirementDate);
   if (retirementDate) fields.retirementDate = retirementDate;
+  if (typeof input.rejectsSampling === 'boolean') fields.rejectsSampling = input.rejectsSampling;
   const pricing = modelPricing(input.pricing);
   if (pricing) fields.pricing = pricing;
   return fields;
