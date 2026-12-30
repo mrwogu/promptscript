@@ -266,11 +266,17 @@ const YAML_FRONTMATTER_OPTIONS = {
  *
  * @param content - Raw SKILL.md file content
  * @param sourceFile - Optional source path used in resolver diagnostics
+ * @param onIgnored - Gets a warning for each metadata value which is no string, and the
+ *   value is left out. Without it such a value is an error.
  * @returns Parsed skill metadata and content
  *
  * @internal
  */
-export function parseSkillMd(content: string, sourceFile = '<skill>'): ParsedSkillMd {
+export function parseSkillMd(
+  content: string,
+  sourceFile = '<skill>',
+  onIgnored?: (warning: string) => void
+): ParsedSkillMd {
   const frontmatter = extractSkillFrontmatter(content, sourceFile);
 
   if (frontmatter !== null) {
@@ -285,7 +291,8 @@ export function parseSkillMd(content: string, sourceFile = '<skill>'): ParsedSki
       frontmatter.location,
       yamlFrontmatter.fieldLocations,
       yamlFrontmatter.fieldItemLocations,
-      yamlFrontmatter.fieldValueLocations
+      yamlFrontmatter.fieldValueLocations,
+      onIgnored
     );
 
     const bodyContent = dedentText(stripLeadingHtmlMarker(frontmatter.body));
@@ -319,6 +326,9 @@ export function parseSkillMd(content: string, sourceFile = '<skill>'): ParsedSki
     content: dedentText(stripLeadingHtmlMarker(content)),
   };
 }
+
+/** For a skill file which is read again, or which another file replaces. */
+const alreadyWarned = (): void => {};
 
 /**
  * Derive a skill name from a file path by stripping the .md extension.
@@ -791,7 +801,8 @@ function parseFrontmatterFields(
   fallbackLocation: SourceLocation,
   fieldLocations: ReadonlyMap<string, SourceLocation>,
   fieldItemLocations: ReadonlyMap<string, readonly SourceLocation[]>,
-  fieldValueLocations: ReadonlyMap<string, ReadonlyMap<string, SourceLocation>>
+  fieldValueLocations: ReadonlyMap<string, ReadonlyMap<string, SourceLocation>>,
+  onIgnored?: (warning: string) => void
 ): ParsedSkillFrontmatter {
   const name = readOptionalString(
     fields,
@@ -851,7 +862,8 @@ function parseFrontmatterFields(
     fields,
     sourceFile,
     getFieldLocation('metadata', fieldLocations, fallbackLocation),
-    fieldValueLocations.get('metadata')
+    fieldValueLocations.get('metadata'),
+    onIgnored
   );
   const allowedTools = parseAllowedToolsField(
     fields,
@@ -1230,7 +1242,8 @@ function parseMetadataField(
   fields: Record<string, unknown>,
   sourceFile: string,
   location: SourceLocation,
-  valueLocations: ReadonlyMap<string, SourceLocation> | undefined
+  valueLocations: ReadonlyMap<string, SourceLocation> | undefined,
+  onIgnored?: (warning: string) => void
 ): Record<string, string> | undefined {
   if (!Object.hasOwn(fields, 'metadata')) return undefined;
   const value = fields['metadata'];
@@ -1240,6 +1253,13 @@ function parseMetadataField(
 
   const metadata = createSafeRecord<string>();
   for (const [key, item] of Object.entries(value)) {
+    if (typeof item !== 'string' && onIgnored) {
+      const { line } = valueLocations?.get(key) ?? location;
+      onIgnored(
+        `${sourceFile}:${line}: metadata value "${key}" is not a string, so PromptScript does not read it.`
+      );
+      continue;
+    }
     if (typeof item !== 'string') {
       throw frontmatterError(
         `metadata value "${key}" must be a string; quote scalar values (for example, 16 as "16")`,
@@ -3354,7 +3374,7 @@ async function refillImportedSkill(
   const file = recordedFile(skill);
   if (!file || !(await fileExists(file.path))) return undefined;
   const raw = await readFile(file.path, 'utf-8');
-  const source = { path: file.path, raw, parsed: parseSkillMd(raw, file.path) };
+  const source = { path: file.path, raw, parsed: parseSkillMd(raw, file.path, alreadyWarned) };
   return fillFromFile(skill, source, options, { takesBody: file.hasBody });
 }
 
@@ -3948,7 +3968,7 @@ async function frontmatterSource(
   const file = parsed.rawFrontmatter === undefined ? recordedFile(skill)?.path : undefined;
   if (file === undefined || file === path || !(await fileExists(file))) return undefined;
   const raw = await readFile(file, 'utf-8');
-  return { path: file, raw, parsed: parseSkillMd(raw, file) };
+  return { path: file, raw, parsed: parseSkillMd(raw, file, alreadyWarned) };
 }
 
 type SkillValues = Record<string, Value>;
@@ -4505,7 +4525,8 @@ async function sealErrorOf(
   const before = isSameFile
     ? valuesOutside(ownSkill, place.path, (key) => pass.valueNode(skillName, key))
     : replaceValues(ownSkill, skill['__rawFrontmatter']);
-  const replaced = sourceText === undefined ? undefined : parseSkillMd(sourceText, replacedFile!);
+  const replaced =
+    sourceText === undefined ? undefined : parseSkillMd(sourceText, replacedFile!, alreadyWarned);
   const isFill = hasParamsOf(replaced, parsed, extractSkillArgs(skill));
   // The same body with other arguments is no other text
   const isSameBody = isSameText(replaced?.content, parsed.content);
@@ -4688,7 +4709,7 @@ async function importedBodies(
   const rawContent = await readSkillFile(source, pass.logger);
   if (rawContent === undefined) return [];
   try {
-    const parsed = parseSkillMd(rawContent, source);
+    const parsed = parseSkillMd(rawContent, source, alreadyWarned);
     const { fillBody, waits } = fillOfFile(skill, parsed, fillOptionsOf(skillName, pass));
     const loc = { file: source, line: 1, column: 1 };
     return [parsed.content, waits ? '' : fillBody(source)({ text: parsed.content, loc }).text];
@@ -4714,7 +4735,11 @@ async function fillFromSkillFile(
   }
 
   options.onSkillSource?.(path, skillName, appendedContent(skill) !== undefined);
-  const parsed = parseSkillMd(rawContent, path);
+  // An imported skill was read before, and its warnings are given
+  const isReadAgain = nativeSkillFile(skill) === path;
+  const parsed = parseSkillMd(rawContent, path, (warning) => {
+    if (!isReadAgain) pass.warnings.warn(warning);
+  });
   const ignoreForSeal = (): undefined => {
     logger.verbose(`Ignoring SKILL.md for sealed skill '${skillName}': ${path}`);
   };

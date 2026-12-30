@@ -2271,7 +2271,7 @@ export class Resolver {
     // skill or raw -> synthesize Program with @skills block
     let parsed: ReturnType<typeof parseSkillMd>;
     try {
-      parsed = parseSkillMd(source, absPath);
+      parsed = parseSkillMd(source, absPath, (warning) => this.logger.warn(warning));
     } catch (error: unknown) {
       errors.push(
         error instanceof ResolveError
@@ -3510,7 +3510,7 @@ export class Resolver {
     fallbackName: string,
     errors: ResolveError[]
   ): Promise<[string, Record<string, Value>]> {
-    const parsed = parseSkillMd(source, skillMdPath);
+    const parsed = parseSkillMd(source, skillMdPath, (warning) => this.logger.warn(warning));
     const skillName = parsed.name ?? fallbackName;
 
     const skillProps: Record<string, Value> = {};

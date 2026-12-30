@@ -78,7 +78,7 @@ async function buildDiscoveredSkill(
     throw new LinkRefusedError(skillMdPath);
   }
   const raw = await readFile(skillMdPath, 'utf-8');
-  const parsed = parseSkillMd(raw, skillMdPath);
+  const parsed = parseSkillMd(raw, skillMdPath, (warning) => logger?.warn(warning));
 
   const skillProps: Record<string, Value> = {};
   if (parsed.description) {
