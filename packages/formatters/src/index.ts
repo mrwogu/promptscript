@@ -38,6 +38,14 @@ export type {
   OutputPlanCollisionResolution,
 } from '@promptscript/core';
 export { getOnlyForFileWarnings, type FormattedTarget } from './only-for-warnings.js';
+// Shared by the compilers of Node and the browser
+export {
+  getOtherTargets,
+  getProjectTargets,
+  loadFormatters,
+  toWarningMessage,
+  type LoadedFormatter,
+} from './loaded-formatters.js';
 export { formatProgram, isCanonicalFormatter, isLegacyFormatter } from './formatter-adapter.js';
 
 // Structured output merge types and helpers

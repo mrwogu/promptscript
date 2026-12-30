@@ -28,8 +28,12 @@ import {
   FormatterRegistry,
   formatProgram,
   getOnlyForFileWarnings,
+  getOtherTargets,
+  getProjectTargets,
+  loadFormatters,
+  toWarningMessage,
   type FormattedTarget,
-  type FormatterWarning,
+  type LoadedFormatter,
   PromptFormatError,
   type Formatter,
   type FormatterOutput,
@@ -162,42 +166,6 @@ export interface CompileResult {
 }
 
 /**
- * Internal representation of a loaded formatter with its config.
- */
-interface LoadedFormatter {
-  formatter: Formatter;
-  config?: TargetConfig;
-  /** Makes another formatter like this one. Not set for an instance of the caller. */
-  create?: () => Formatter;
-}
-
-function toValidationWarning(warning: FormatterWarning): ValidationMessage {
-  return {
-    ruleId: warning.code,
-    ruleName: warning.ruleName ?? 'target-hook-compatibility',
-    severity: 'warning',
-    message: warning.message,
-    ...(warning.suggestion ? { suggestion: warning.suggestion } : {}),
-    ...(warning.location ? { location: warning.location } : {}),
-  };
-}
-
-/** The targets of the project and the ones of this compile, which can be others. */
-function validatorTargets(
-  loaded: readonly LoadedFormatter[],
-  configured: readonly ValidatorTarget[] = []
-): ValidatorTarget[] {
-  const names = new Set(configured.map(({ name }) => name));
-  const compiled = loaded.map(({ formatter, config }) => ({ ...config, name: formatter.name }));
-  return [...configured, ...compiled.filter(({ name }) => !names.has(name))];
-}
-
-/**
- * Formatter class constructor type.
- */
-type FormatterConstructor = new () => Formatter;
-
-/**
  * Browser-compatible compiler for PromptScript.
  *
  * @internal
@@ -205,7 +173,7 @@ type FormatterConstructor = new () => Formatter;
 export class BrowserCompiler {
   private readonly resolver: BrowserResolver;
   private readonly validator: Validator;
-  private readonly loadedFormatters: LoadedFormatter[];
+  private readonly loadedFormatters: LoadedFormatter<TargetConfig>[];
   private readonly projectTargets: ValidatorTarget[];
   private readonly logger: Logger;
   private readonly fs: VirtualFileSystem;
@@ -232,8 +200,8 @@ export class BrowserCompiler {
 
     // Load all formatters by default if none specified
     const formatters = options.formatters ?? FormatterRegistry.listDefault();
-    this.loadedFormatters = this.loadFormatters(formatters);
-    this.projectTargets = validatorTargets(this.loadedFormatters, options.validator?.targets);
+    this.loadedFormatters = loadFormatters(formatters);
+    this.projectTargets = getProjectTargets(this.loadedFormatters, options.validator?.targets);
     this.validator.updateConfig({ targets: this.projectTargets });
     this.assertPromptTargetsWithoutEnv(options.envVars);
 
@@ -391,7 +359,7 @@ export class BrowserCompiler {
         this.logger.verbose(`  → ${output.path} (${formatterTime}ms)`);
 
         for (const warning of output.warnings ?? []) {
-          formatWarnings.push(toValidationWarning(warning));
+          formatWarnings.push(toWarningMessage(warning));
         }
 
         planCandidates.push({
@@ -452,9 +420,14 @@ export class BrowserCompiler {
     formatWarnings.push(
       ...getOnlyForFileWarnings(
         canonicalAst,
-        [...formattedTargets, ...this.otherTargets()],
+        [
+          ...formattedTargets,
+          ...getOtherTargets(this.loadedFormatters, this.projectTargets, (name, config) =>
+            this.getFormatOptionsForTarget(name, config)
+          ),
+        ],
         outputPlan
-      ).map(toValidationWarning)
+      ).map(toWarningMessage)
     );
 
     const outputOwners = outputPlan.owners;
@@ -557,70 +530,6 @@ export class BrowserCompiler {
         'Prompt targets keep ${VAR} as text, but the browser compiler interpolates environment variables while parsing, ' +
         'so the bundle would differ from the one the CLI writes. Compile prompt targets in a separate BrowserCompiler without envVars.',
       { file: 'BrowserCompiler options (envVars)', line: 1, column: 1 }
-    );
-  }
-
-  /**
-   * Load and instantiate formatters from options.
-   */
-  private loadFormatters(
-    formatters: (Formatter | string | { name: string; config?: TargetConfig })[]
-  ): LoadedFormatter[] {
-    return formatters.map((f) => {
-      // String name
-      if (typeof f === 'string') {
-        return this.loadedFrom(() => this.loadFormatterByName(f));
-      }
-
-      // Check if it's a constructor (function)
-      if (typeof f === 'function') {
-        return this.loadedFrom(() => new (f as unknown as FormatterConstructor)());
-      }
-
-      // Object with name and config (not a Formatter instance)
-      if (
-        'name' in f &&
-        typeof f.name === 'string' &&
-        !('format' in f) &&
-        !('formatCanonical' in f)
-      ) {
-        const configObj = f as { name: string; config?: TargetConfig };
-        return {
-          ...this.loadedFrom(() => this.loadFormatterByName(configObj.name)),
-          config: configObj.config,
-        };
-      }
-
-      // Already a Formatter instance
-      return { formatter: f as Formatter };
-    });
-  }
-
-  private loadedFrom(create: () => Formatter): LoadedFormatter {
-    return { formatter: create(), create };
-  }
-
-  /** The targets of the project which this compile leaves out. Their tools can read its files. */
-  private otherTargets(): FormattedTarget[] {
-    const loaded = new Set(this.loadedFormatters.map(({ formatter }) => formatter.name));
-    return this.projectTargets
-      .filter(({ name }) => !loaded.has(name) && FormatterRegistry.has(name))
-      .map(({ name, ...config }) => ({
-        ...this.loadedFrom(() => this.loadFormatterByName(name)),
-        options: this.getFormatOptionsForTarget(name, config),
-      }));
-  }
-
-  /**
-   * Dynamically load a formatter by name.
-   */
-  private loadFormatterByName(name: string): Formatter {
-    const formatter = FormatterRegistry.get(name);
-    if (formatter) {
-      return formatter;
-    }
-    throw new Error(
-      `Unknown formatter: '${name}'. Available formatters: ${FormatterRegistry.list().join(', ')}`
     );
   }
 

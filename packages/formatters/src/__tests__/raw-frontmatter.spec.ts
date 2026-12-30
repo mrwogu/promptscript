@@ -168,23 +168,27 @@ describe('withoutOnlyFor', () => {
       'name: a\n"only-for":\n# why\n- claude\n- cursor\n# notes\nnotes: |\n  only-for: text\ntools:\n- Read',
       'name: a\n# notes\nnotes: |\n  only-for: text\ntools:\n- Read',
     ],
-    ['a key which starts with a dash', 'only-for: [claude]\n-x: Hello', '-x: Hello'],
-    ['a list over several lines', 'only-for: [\n  claude,\n  cursor\n  ]\nname: a', 'name: a'],
-    ['a space before the colon', 'name: a\nonly-for : claude # why', 'name: a'],
-    ['indented fields', '  name: a\n  only-for: claude\n  x: 1', '  name: a\n  x: 1'],
-    ['line ends of Windows', 'name: a\r\nonly-for: claude\r\nx: 1', 'name: a\r\nx: 1'],
     [
       'a flow mapping',
       '{name: found, description: Hello, only-for: claude}',
       'name: found\ndescription: Hello',
     ],
+    ['a key which starts with a dash', 'only-for: [claude]\n-x: Hello', '-x: Hello'],
+    ['a list over several lines', 'only-for: [\n  claude,\n  cursor\n  ]\nname: a', 'name: a'],
+    ['a space before the colon', 'name: a\nonly-for : claude # why', 'name: a'],
+    ['indented fields', '  name: a\n  only-for: claude\n  x: 1', '  name: a\n  x: 1'],
+    ['line ends of Windows', 'name: a\r\nonly-for: claude\r\nx: 1', 'name: a\r\nx: 1'],
     ['an explicit key', 'name: a\n? only-for\n: claude\nx: 1', 'name: a\nx: 1'],
-    ['no other field', 'only-for: claude', ''],
-    ['no other field in a flow mapping', '{only-for: claude}', ''],
-    ['no other field with an explicit key', '? only-for\n: claude', ''],
   ])('removes the field with %s', (_name, frontmatter, expected) => {
     expect(withoutOnlyFor(frontmatter)).toBe(expected);
   });
+
+  it.each(['only-for: claude', '{only-for: claude}', '? only-for\n: claude'])(
+    'leaves nothing of %j',
+    (frontmatter) => {
+      expect(withoutOnlyFor(frontmatter)).toBe('');
+    }
+  );
 
   it.each([
     ['no such field', '{name: a, x: 1}'],
