@@ -59,6 +59,7 @@ describe('utils/ai-tools-detector', () => {
         dev: 1,
         ino: 2,
         isFile: () => true,
+        isDirectory: () => false,
         isSymbolicLink: () => false,
       }) as unknown as NonNullable<CliServices['fs']['lstat']>;
 
@@ -101,6 +102,7 @@ describe('utils/ai-tools-detector', () => {
       mockFs.existsSync.mockImplementation((path: string) => path === 'CLAUDE.md');
       mockServices.fs.lstat = vi.fn().mockResolvedValue({
         isFile: () => false,
+        isDirectory: () => false,
         isSymbolicLink: () => true,
       }) as unknown as NonNullable<CliServices['fs']['lstat']>;
 
@@ -112,6 +114,7 @@ describe('utils/ai-tools-detector', () => {
       mockFs.existsSync.mockImplementation((path: string) => path === 'CLAUDE.md');
       mockServices.fs.lstat = vi.fn().mockResolvedValue({
         isFile: () => true,
+        isDirectory: () => false,
         isSymbolicLink: () => false,
       }) as unknown as NonNullable<CliServices['fs']['lstat']>;
       mockServices.fs.realpath = vi.fn(async (path: unknown) =>

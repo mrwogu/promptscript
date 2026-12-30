@@ -201,7 +201,9 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     if (foreign && migrationMode === 'llm') printRulesOnly(foreign);
     if (foreign && migrationMode === 'static') printForeignNotes(foreign);
     const taken = migrationMode === 'static' ? foreign : undefined;
-    const known = withForeignTargets(options, aiToolsDetection, taken);
+    // Off stays off, also when only the rules or nothing of the other tool is taken
+    const offTargets = aiToolsDetection.foreign?.offTargets ?? [];
+    const known = withForeignTargets(options, aiToolsDetection, taken, offTargets);
 
     // Resolve configuration (interactive or from CLI args)
     const resolved = await resolveConfig(
@@ -211,7 +213,7 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
       prettierConfigPath,
       manifest,
       services,
-      taken?.offTargets
+      offTargets
     );
     const config = withoutLogins(resolved);
     config.targets = Array.from(new Set(config.targets));
@@ -503,12 +505,12 @@ export async function selectMigrationStrategy(services: CliServices): Promise<'s
 function withForeignTargets(
   options: InitOptions,
   detection: AIToolsDetection,
-  foreign: ForeignSource | undefined
+  foreign: ForeignSource | undefined,
+  offTargets: readonly string[]
 ): { options: InitOptions; detection: AIToolsDetection } {
-  if (!foreign) return { options, detection };
-  const targets = targetNames(foreign);
+  const targets = foreign ? targetNames(foreign) : [];
   if (targets.length === 0) {
-    const detected = detection.detected.filter((name) => !foreign.offTargets.includes(name));
+    const detected = detection.detected.filter((name) => !offTargets.includes(name));
     return { options, detection: { ...detection, detected } };
   }
   return {
