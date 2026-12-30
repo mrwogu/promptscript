@@ -8,7 +8,7 @@ import type {
   FileOrigin,
   OriginRecord,
 } from '@promptscript/core';
-import { definitionBases, trimSlashes, extractRegistry } from '@promptscript/core';
+import { definitionBases, trimSlashes } from '@promptscript/core';
 import { braceExpand, minimatch } from 'minimatch';
 import { blockEntries } from '../rules/skill-fields.js';
 import {
@@ -21,7 +21,7 @@ import {
   type PolicyOrigins,
 } from './registry-match.js';
 
-export { extractRegistry };
+export { extractRegistry } from '@promptscript/core';
 
 // ============================================================
 // Internal type guards

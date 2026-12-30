@@ -208,9 +208,6 @@ function assertTexts({ urls, sent, tokenVariable }: HostUse, file: string): void
   if (wrong) throw invalidConfig(`${nameOf(wrong)} must be a text.`, file);
 }
 
-/** A value which `assertTexts` let through, so a text, a number or a boolean. */
-const textOf = (value: unknown): string => String(value);
-
 /** What a use sends and may not leave the trusted places, by the name to print. */
 function sentNames(
   { sent, tokenVariable, looseToken }: HostUse,
@@ -220,7 +217,8 @@ function sentNames(
     .filter(({ value }) => value !== undefined && value !== null)
     .flatMap(({ path }) => variableAt(variables, path)?.names ?? []);
   const token = tokenVariable?.value;
-  if (token && process.env[textOf(token)]) names.push(textOf(token));
+  // `assertTexts` let only a text, a number or a boolean through
+  if (token && process.env[String(token)]) names.push(String(token));
   if (looseToken) names.push(looseToken);
   return names;
 }
@@ -255,7 +253,7 @@ export function assertTrustedHosts(
 
     for (const url of urls) {
       if (url.value === undefined || url.value === null) continue;
-      const text = textOf(url.value);
+      const text = String(url.value);
       if (LOCAL_URL.test(text) || trusted.has(text)) continue;
       const places = registryPlaces(text) ?? [undefined];
       const untrusted = places.findIndex((place) => !trusted.has(place));
