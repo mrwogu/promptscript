@@ -1,18 +1,22 @@
 import {
   canLimitEntries,
+  droppedTargets,
   findClosestMatch,
   hasTargetLists,
+  isAgentIncluded,
   isEntryFor,
   isKnownTarget,
+  isSkillIncluded,
   KNOWN_TARGETS,
   limitedEntryFields,
   narrowingImport,
   ONLY_FOR_FIELD,
   onlyForTargets,
+  textField,
   type Block,
   type Value,
 } from '@promptscript/core';
-import type { RuleContext, ValidationRule } from '../types.js';
+import type { RuleContext, ValidationRule, ValidatorTarget } from '../types.js';
 import { blockEntries, textsOf } from './skill-fields.js';
 
 /** Where an entry names other entries, by block and field. */
@@ -36,7 +40,8 @@ function quoted(names: readonly string[]): string {
  * Whether a field `onlyFor` of a block is a list for the whole block. An entry can have this name
  * too, for example a shortcut with a text.
  */
-function isListOfBlock(ctx: RuleContext, value: Value): boolean {
+function isListOfBlock(ctx: RuleContext, { name: blockName }: Block, value: Value): boolean {
+  if (blockName === 'shortcuts' && textField(value) !== undefined) return false;
   if (Array.isArray(value)) return true;
   const [name] = onlyForTargets({ [ONLY_FOR_FIELD]: value }) ?? [];
   if (name === undefined || limitedEntryFields(value)) return false;
@@ -116,11 +121,12 @@ function checkConfigured(
   }
 
   const importedFrom = narrowingImport(entry);
-  if (importedFrom !== undefined && leftOut.length > 0) {
+  const losing = leftOut.filter((target) => isInConfig(target, block.name, name));
+  if (importedFrom !== undefined && losing.length > 0) {
     ctx.report({
       message:
         `${label}: the ${ONLY_FOR_FIELD} list comes from the import "${importedFrom}", ` +
-        `so these targets do not get the entry: ${leftOut.map((target) => target.name).join(', ')}`,
+        `so these targets do not get the entry: ${losing.map((target) => target.name).join(', ')}`,
       severity: 'warning',
       location: block.loc,
       suggestion: `Write ${ONLY_FOR_FIELD} in an @extend with every target which needs it.`,
@@ -128,7 +134,7 @@ function checkConfigured(
   }
 
   const listField = { skills: 'includeSkills', agents: 'includeAgents' }[block.name];
-  for (const target of listField ? leftOut : []) {
+  for (const target of listField ? losing : []) {
     const listed = target[listField as 'includeSkills' | 'includeAgents'];
     if (!Array.isArray(listed) || !listed.includes(name)) continue;
     ctx.report({
@@ -138,6 +144,24 @@ function checkConfigured(
       suggestion: `Add "${target.name}" to ${ONLY_FOR_FIELD}, or remove the name from ${listField}.`,
     });
   }
+}
+
+/** Whether the filters of a target in the config let the entry through. */
+function isInConfig(target: ValidatorTarget, blockName: string, name: string): boolean {
+  if (blockName === 'agents') return isAgentIncluded(name, target);
+  return blockName !== 'skills' || isSkillIncluded(name, target);
+}
+
+/** A list which an `@override` dropped, so the entry goes to every target now. */
+function checkDropped(ctx: RuleContext, block: Block, label: string, entry: Value): void {
+  const dropped = droppedTargets(entry);
+  if (!dropped) return;
+  ctx.report({
+    message: `${label}: an @override drops its ${ONLY_FOR_FIELD} list ${quoted(dropped)}, so every target gets the entry`,
+    severity: 'warning',
+    location: block.loc,
+    suggestion: `Write ${ONLY_FOR_FIELD} in the @override, with every target which needs the entry.`,
+  });
 }
 
 /** What an entry names in a field for one target. An agent can name others in `targets`. */
@@ -152,7 +176,7 @@ function namedFor(blockName: string, entry: Value, field: string, target: string
 }
 
 function checkReferences(ctx: RuleContext): void {
-  const configured = (ctx.config.targets ?? []).map(({ name }) => name);
+  const configured = ctx.config.targets ?? [];
   const blockOf = (name: string): Block | undefined =>
     ctx.ast.blocks.find((block) => block.name === name);
   for (const [blockName, field, referencedBlock] of REFERENCES) {
@@ -160,7 +184,10 @@ function checkReferences(ctx: RuleContext): void {
     const referenced = blockEntries(blockOf(referencedBlock));
     for (const [name, entry] of Object.entries(blockEntries(block))) {
       const missing = new Map<string, string[]>();
-      for (const target of configured.filter((item) => isEntryFor(entry, item))) {
+      const getting = configured
+        .filter((target) => isEntryFor(entry, target.name) && isInConfig(target, blockName, name))
+        .map((target) => target.name);
+      for (const target of getting) {
         const leftOut = namedFor(blockName, entry, field, target).filter(
           (reference) =>
             Object.hasOwn(referenced, reference) && !isEntryFor(referenced[reference], target)
@@ -196,7 +223,7 @@ export const validOnlyFor: ValidationRule = {
     if (!hasTargetLists(ctx.ast)) return;
     for (const block of ctx.ast.blocks.filter(({ name }) => canLimitEntries(name))) {
       for (const [name, entry] of Object.entries(blockEntries(block))) {
-        if (name === ONLY_FOR_FIELD && isListOfBlock(ctx, entry)) {
+        if (name === ONLY_FOR_FIELD && isListOfBlock(ctx, block, entry)) {
           ctx.report({
             message: `@${block.name}: ${ONLY_FOR_FIELD} belongs into an entry, not into the block`,
             location: block.loc,
@@ -207,6 +234,7 @@ export const validOnlyFor: ValidationRule = {
         const label = `@${block.name} "${name}"`;
         const targets = onlyForTargets(entry);
         checkOverrides(ctx, block, label, entry, targets);
+        checkDropped(ctx, block, label, entry);
         if (!targets) continue;
         checkValue(ctx, block, label, limitedEntryFields(entry)![ONLY_FOR_FIELD]!);
         checkConfigured(ctx, block, name, entry, targets);

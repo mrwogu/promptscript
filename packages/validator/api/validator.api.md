@@ -396,6 +396,7 @@ export interface ValidatorConfig {
 
 // @public
 export interface ValidatorTarget {
+    excludeAgents?: string[];
     includeAgents?: boolean | string[];
     includeSkills?: boolean | string[];
     name: string;

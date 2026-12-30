@@ -1,13 +1,10 @@
 import type { RuleContext, ValidationRule } from '../types.js';
 import {
-  hasTargetLists,
   isPortableHookInterpreter,
   isPortableHookScriptPath,
   isPortablePathSegment,
   isTargetListField,
   KNOWN_TARGETS,
-  ONLY_FOR_FIELD,
-  type Program,
   type SourceLocation,
   type Value,
 } from '@promptscript/core';
@@ -41,8 +38,8 @@ const HOOK_FIELDS = new Set([
   'targets',
 ]);
 
-function isHookField(name: string, ast: Program): boolean {
-  if (name === ONLY_FOR_FIELD) return hasTargetLists(ast);
+/** With an older syntax `onlyFor` has no effect, which PS018 reports, but it is a known field. */
+function isHookField(name: string): boolean {
   return HOOK_FIELDS.has(name) || isTargetListField(name);
 }
 const SCRIPT_FIELDS = new Set(['path', 'interpreter', 'args']);
@@ -115,7 +112,7 @@ export const validHooks: ValidationRule = {
 
       const hook = hookValue as Record<string, Value>;
       for (const field of Object.keys(hook)) {
-        if (!isHookField(field, ctx.ast)) {
+        if (!isHookField(field)) {
           ctx.report({
             message: `Hook "${hookId}": unknown field "${field}"`,
             location: hooksBlock.loc,

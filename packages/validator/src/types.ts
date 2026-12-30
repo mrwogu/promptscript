@@ -100,6 +100,8 @@ export interface ValidatorTarget {
   includeSkills?: boolean | string[];
   /** `includeAgents` of the target */
   includeAgents?: boolean | string[];
+  /** `excludeAgents` of the target */
+  excludeAgents?: string[];
 }
 
 /**
@@ -112,7 +114,7 @@ export interface ValidatorConfig {
   requiredGuards?: string[];
   /**
    * The targets of the project, to check `onlyFor` lists. A compile of one target needs all of
-   * them too. Without them the compiler takes its own targets.
+   * them too. The compiler adds the targets which it compiles.
    */
   targets?: ValidatorTarget[];
   /** Patterns to block in content (strings are converted to RegExp) */

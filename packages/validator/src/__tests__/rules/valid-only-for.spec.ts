@@ -99,11 +99,57 @@ describe('PS051: valid-only-for', () => {
   it('takes an entry with the name onlyFor as an entry', () => {
     expect(messages({ shortcuts: { onlyFor: 'Build the project' } }, { targets })).toEqual([]);
     expect(messages({ skills: { onlyFor: { content: 'x' } } }, { targets })).toEqual([]);
+    // A shortcut can be the text of any command, also one with the name of a target
+    expect(messages({ shortcuts: { onlyFor: 'claude' } }, { targets })).toEqual([]);
+    expect(messages({ shortcuts: { onlyFor: ['cluade'] } }, { targets })).toHaveLength(1);
     for (const value of ['claude', ['cluade'], 'own']) {
       expect(
-        messages({ shortcuts: { onlyFor: value } }, { targets: [...targets, { name: 'own' }] })
-      ).toEqual(['PS051 error: @shortcuts: onlyFor belongs into an entry, not into the block']);
+        messages({ guards: { onlyFor: value } }, { targets: [...targets, { name: 'own' }] })
+      ).toEqual(['PS051 error: @guards: onlyFor belongs into an entry, not into the block']);
     }
+  });
+
+  it.each<[string, Partial<ValidatorTarget>, boolean]>([
+    ['no filter', {}, true],
+    ['the agent in excludeAgents', { excludeAgents: ['a'] }, false],
+    ['another agent in excludeAgents', { excludeAgents: ['b'] }, true],
+    ['includeAgents: false', { includeAgents: false }, false],
+    ['another agent in includeAgents', { includeAgents: ['b'] }, false],
+    ['the agent in includeAgents', { includeAgents: ['a'] }, true],
+  ])('checks the skills of an agent with %s', (_name, filter, isWarned) => {
+    const blocks: Blocks = {
+      agents: { a: { description: 'A', skills: ['s'] } },
+      skills: { s: { onlyFor: 'claude' } },
+    };
+    const config = { targets: [{ name: 'claude' }, { name: 'cursor', ...filter }] };
+
+    expect(messages(blocks, config)).toHaveLength(isWarned ? 1 : 0);
+  });
+
+  it.each<[boolean | string[], number]>([
+    [true, 1],
+    [['s'], 1],
+    [['other'], 0],
+    [false, 0],
+  ])('checks what a skill requires with includeSkills: %j', (includeSkills, count) => {
+    const blocks: Blocks = {
+      skills: { s: { content: 'x', requires: ['r'] }, r: { content: 'x', onlyFor: 'claude' } },
+    };
+    const config = { targets: [{ name: 'claude' }, { name: 'cursor', includeSkills }] };
+
+    expect(messages(blocks, config)).toHaveLength(count);
+  });
+
+  it('says nothing about an imported list to a target which filters the entry out', () => {
+    const agents = {
+      a: { onlyFor: ['claude'], __onlyForFrom: './base', __onlyForNarrows: true },
+    };
+    const config = (excludeAgents: string[]): ValidatorConfig => ({
+      targets: [{ name: 'claude' }, { name: 'cursor', excludeAgents }],
+    });
+
+    expect(messages({ agents }, config([]))).toHaveLength(1);
+    expect(messages({ agents }, config(['a']))).toEqual([]);
   });
 
   it('checks nothing with an older syntax version', () => {
