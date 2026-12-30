@@ -44,10 +44,10 @@ export function messageWithCode(error: unknown): string {
 }
 
 /**
- * Print an error on stderr, and its place below it when the error has one. An
- * error which holds several errors is printed as these. A message and a path
- * come from project files, so the characters that could rewrite terminal output
- * are removed from them.
+ * Print an error on stderr, and below it its place and its suggestion when the
+ * error has them. An error which holds several errors is printed as these. The
+ * texts come from project files, so the characters that could rewrite terminal
+ * output are removed from them.
  */
 export function printError(error: unknown, options: PrintErrorOptions = {}): void {
   if (error instanceof AggregateError && error.errors.length > 0) {
@@ -58,9 +58,14 @@ export function printError(error: unknown, options: PrintErrorOptions = {}): voi
   ConsoleOutput.error(printableWarning(`${prefix}${cleanText(messageWithCode(error))}`));
 
   const location = locationOf(error);
-  if (!location) return;
-  const file = printableWarning(cleanPath(location.file)).replaceAll('\n', '');
-  console.error(`    at ${file}:${location.line}:${location.column}`);
+  if (location) {
+    const file = printableWarning(cleanPath(location.file)).replaceAll('\n', '');
+    console.error(`    at ${file}:${location.line}:${location.column}`);
+  }
+  const suggestion = isRecord(error) ? error['suggestion'] : undefined;
+  if (typeof suggestion === 'string' && suggestion !== '') {
+    console.error(`    suggestion: ${printableWarning(cleanText(suggestion))}`);
+  }
 }
 
 /** Print each error with its place, see `printError`. */

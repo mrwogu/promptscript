@@ -2109,6 +2109,30 @@ describe('compile command - createCliLogger warn path', () => {
     expect(mockError).toHaveBeenCalledWith('PS020: Duplicate skill name "a"');
   });
 
+  it('should print the suggestion of an error below its place', async () => {
+    mockLoadConfig.mockResolvedValue({ targets: ['claude'] });
+    mockCompile.mockResolvedValue({
+      success: false,
+      outputs: new Map(),
+      stats: { totalTime: 10, resolveTime: 5, validateTime: 3, formatTime: 2 },
+      warnings: [],
+      errors: [
+        {
+          name: 'ValidationError',
+          code: 'PS011',
+          message: 'Bad block',
+          suggestion: 'Fix the block',
+          location: { file: '/a.prs', line: 2, column: 3 },
+        },
+        { name: 'ValidationError', code: 'PS020', message: 'No suggestion' },
+      ],
+    });
+
+    await compileCommand({ cwd: '/repo/promptscript' }, mockServices);
+
+    expect(mockMuted.mock.calls).toEqual([['at /a.prs:2:3'], ['suggestion: Fix the block']]);
+  });
+
   it.each([{}, { allBuilds: true }])(
     'should print the code of an error which stops the run with %o',
     async (options) => {

@@ -674,6 +674,7 @@ An error of the resolver says what went wrong: `PS1003` for an import with its v
 that wraps another PromptScript error keeps its code, and the optional `cause` field has that code
 too. A parse error is different: it carries the resolve code `PS2000`, and `cause` has the parser
 code, such as `PS1000`. `cause` is absent on errors that do not wrap another PromptScript error.
+An error and a warning have a `suggestion` when the rule knows how to fix it.
 A location has `file`, `line`, `column` and, on some warnings,
 `offset`. A parse error without a position reports `-1` for `line` and `column`. Paths are as the
 compiler reports them, usually absolute. With several files, `errors` and `warnings` hold the
