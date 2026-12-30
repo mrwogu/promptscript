@@ -3810,6 +3810,7 @@ export interface OutputArtifact {
     path: string;
     rank?: SharedFileRank;
     retiredOutputFiles?: RetiredOutputFile[];
+    truncatedFromBytes?: number;
 }
 
 // @public

@@ -498,6 +498,33 @@ describe('main files with one path', () => {
     expect(describeOverlongOutputs({ files: plan.files, readLimits: [limit] })).toEqual([]);
   });
 
+  it('reports a truncated file with its uncut byte count even when the cut content fits', () => {
+    const cut = named('codex', 4, 'a'.repeat(7));
+    cut.output.maxBytes = 7;
+    cut.output.truncatedFromBytes = 20;
+
+    expect(describeOverlongOutputs(createOutputPlan([cut]))).toEqual([
+      {
+        message:
+          "'codex' reads only the first 7 bytes of 'AGENTS.md'. " +
+          "The file of 'codex' was cut from 20 bytes.",
+        suggestion:
+          'Make the instructions shorter. Another `output` path does not change the limit.',
+      },
+    ]);
+
+    const full = named('kode', 2, 'a'.repeat(20));
+    expect(describeOverlongOutputs(createOutputPlan([cut, full]))).toEqual([
+      {
+        message:
+          "'codex' reads only the first 7 bytes of 'AGENTS.md'. " +
+          "The file of 'kode' is used, and it has 20 bytes.",
+        suggestion:
+          'Make the instructions shorter. Another `output` path does not change the limit.',
+      },
+    ]);
+  });
+
   it('keeps the cleanup folders of the file which is not written', () => {
     const [file] = createOutputPlan([main('whole', 1), main('usual')]).files;
 

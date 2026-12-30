@@ -41,6 +41,8 @@ export interface OutputArtifact {
   rank?: SharedFileRank;
   /** The tool of the target reads only so many bytes of this file. */
   maxBytes?: number;
+  /** Full UTF-8 byte length before the formatter cut `content` to fit `maxBytes`. */
+  truncatedFromBytes?: number;
 }
 
 /** Role an artifact plays in collision resolution. */
@@ -346,6 +348,9 @@ function toPlanFile(
     ...(managed.directories !== undefined ? { managedOutputDirectories: managed.directories } : {}),
     ...(managed.files !== undefined ? { managedOutputFiles: managed.files } : {}),
     ...(output.retiredOutputFiles && { retiredOutputFiles: output.retiredOutputFiles }),
+    ...(output.truncatedFromBytes !== undefined
+      ? { truncatedFromBytes: output.truncatedFromBytes }
+      : {}),
     owner,
     role,
     ...(resourceOf !== undefined ? { resourceOf } : {}),
@@ -428,9 +433,12 @@ export function describeOutputCollision(collision: OutputPlanCollision): {
   };
 }
 
+const UTF8_ENCODER = new TextEncoder();
+
 /**
- * What `PS4002` says about each file which is longer than the tool of a target reads.
- * Call it with the final content, because a marker counts too.
+ * What `PS4002` says about each file which is longer than the tool of a target reads,
+ * or was cut by a formatter to fit that limit.
+ * Call it with the final content, because markers, headers, and formatting count too.
  */
 export function describeOverlongOutputs({
   files,
@@ -438,8 +446,20 @@ export function describeOverlongOutputs({
 }: Pick<OutputPlan, 'files' | 'readLimits'>): { message: string; suggestion: string }[] {
   return readLimits.flatMap(({ path, target, maxBytes }) => {
     const file = files.find((candidate) => candidate.path === path);
-    const bytes = new TextEncoder().encode(file?.content).length;
-    if (!file || bytes <= maxBytes) return [];
+    if (!file) return [];
+    if (file.truncatedFromBytes !== undefined && file.truncatedFromBytes > maxBytes) {
+      return [
+        {
+          message:
+            `'${target}' reads only the first ${maxBytes} bytes of '${path}'. ` +
+            `The file of '${file.owner}' was cut from ${file.truncatedFromBytes} bytes.`,
+          suggestion:
+            'Make the instructions shorter. Another `output` path does not change the limit.',
+        },
+      ];
+    }
+    const bytes = UTF8_ENCODER.encode(file.content).length;
+    if (bytes <= maxBytes) return [];
     return [
       {
         message:

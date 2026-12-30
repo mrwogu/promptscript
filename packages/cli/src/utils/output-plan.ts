@@ -170,6 +170,9 @@ function outputFromPlanFile(file: OutputPlanFile, provenance?: FormatterOutput):
       ? { managedOutputFiles: file.managedOutputFiles }
       : {}),
     ...(file.retiredOutputFiles && { retiredOutputFiles: file.retiredOutputFiles }),
+    ...(file.truncatedFromBytes !== undefined
+      ? { truncatedFromBytes: file.truncatedFromBytes }
+      : {}),
   };
 }
 
@@ -203,6 +206,9 @@ function mergeOutputWithPlan(
         ? { managedOutputFiles: file.managedOutputFiles }
         : {}),
     ...(file.retiredOutputFiles && { retiredOutputFiles: file.retiredOutputFiles }),
+    ...(file.truncatedFromBytes !== undefined
+      ? { truncatedFromBytes: file.truncatedFromBytes }
+      : {}),
   };
 }
 
@@ -285,6 +291,9 @@ export async function finalizeOutputPlan(
     createFinalCandidates(flattenedOutputs, result.outputPlan, options.additionalOutputPaths ?? [])
   );
   const priorCollisions = result.outputPlan?.collisions ?? [];
+  const priorReadLimits = (result.outputPlan?.readLimits ?? []).filter((limit) =>
+    outputPlan.outputs.has(limit.path)
+  );
   const finalOutputs = new Map<string, FormatterOutput>();
   for (const file of outputPlan.files) {
     finalOutputs.set(file.path, outputFromPlanFile(file, flattenedOutputs.get(file.path)));
@@ -295,6 +304,7 @@ export async function finalizeOutputPlan(
     outputPlan: {
       ...outputPlan,
       collisions: [...priorCollisions, ...outputPlan.collisions],
+      ...(priorReadLimits.length > 0 ? { readLimits: priorReadLimits } : {}),
     },
     warnings,
   };

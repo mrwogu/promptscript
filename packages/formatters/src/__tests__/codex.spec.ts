@@ -812,10 +812,64 @@ describe('CodexFormatter', () => {
       };
       const result = formatter.format(program, { version: 'multifile' });
       // Content should be truncated to 32 KiB
-      expect(result.content.length).toBeLessThanOrEqual(32768);
+      expect(Buffer.byteLength(result.content, 'utf8')).toBeLessThanOrEqual(32768);
+      expect(result.truncatedFromBytes).toBeGreaterThan(40000);
       // The whole file of another target wins over the cut one
       expect(result.rank).toBe(4);
       expect(result.maxBytes).toBe(32768);
+    });
+
+    it('should truncate AGENTS.md by UTF-8 bytes without splitting multi-byte characters or surrogates', () => {
+      // 20,000 two-byte Polish letters = 40,000 UTF-8 bytes (> 32 KiB), even though length <= 32,768
+      const multiByteProgram: Program = {
+        type: 'Program',
+        blocks: [
+          {
+            type: 'Block',
+            name: 'identity',
+            content: {
+              type: 'TextContent',
+              value: 'ż'.repeat(20000),
+              loc: createLoc(),
+            },
+            loc: createLoc(),
+          },
+        ],
+        uses: [],
+        extends: [],
+        loc: createLoc(),
+      };
+      const multiByteResult = formatter.format(multiByteProgram, { version: 'full' });
+      expect(Buffer.byteLength(multiByteResult.content, 'utf8')).toBeLessThanOrEqual(32768);
+      expect(multiByteResult.truncatedFromBytes).toBeGreaterThan(40000);
+      expect(multiByteResult.rank).toBe(4);
+
+      // 10,000 four-byte emoji = 40,000 UTF-8 bytes; must not end on a lone surrogate
+      const emojiProgram: Program = {
+        type: 'Program',
+        blocks: [
+          {
+            type: 'Block',
+            name: 'identity',
+            content: {
+              type: 'TextContent',
+              value: '🚀'.repeat(10000),
+              loc: createLoc(),
+            },
+            loc: createLoc(),
+          },
+        ],
+        uses: [],
+        extends: [],
+        loc: createLoc(),
+      };
+      const emojiResult = formatter.format(emojiProgram, { version: 'multifile' });
+      expect(Buffer.byteLength(emojiResult.content, 'utf8')).toBeLessThanOrEqual(32768);
+      expect(emojiResult.truncatedFromBytes).toBeGreaterThan(40000);
+      // Must not end on a lone UTF-16 surrogate (TextEncoder replaces lone surrogates with U+FFFD)
+      expect(new TextDecoder().decode(new TextEncoder().encode(emojiResult.content))).toBe(
+        emojiResult.content
+      );
     });
 
     it('should emit dedicated hooks.json when @hooks block present', () => {

@@ -17,6 +17,7 @@ import { openLockfile } from '../utils/lock-credentials.js';
 import {
   classifyOutputResource,
   collectSkillResourcePaths,
+  describeOverlongOutputs,
   ErrorCode,
   isValidLockfile,
   PSError,
@@ -1778,6 +1779,22 @@ async function compileCommandWithResult(
       additionalOutputPaths: legacyMigration ? ['.factory/hooks.json'] : [],
       postFormat: config.formatting?.postFormat,
     });
+    const priorOverlong = new Set(
+      result.outputPlan ? describeOverlongOutputs(result.outputPlan).map((w) => w.message) : []
+    );
+    if (priorOverlong.size > 0) {
+      result.warnings = result.warnings.filter(
+        (warning) => !(warning.ruleId === 'PS4002' && priorOverlong.has(warning.message))
+      );
+    }
+    for (const overlong of describeOverlongOutputs(finalized.outputPlan)) {
+      result.warnings.push({
+        ruleId: 'PS4002',
+        ruleName: 'target-compatibility',
+        severity: 'warning',
+        ...overlong,
+      });
+    }
     let effectiveOutputs = finalized.outputs;
     if (legacyMigration?.settingsFolded) {
       // The migration rewrites settings.json with the generated keys already merged.
