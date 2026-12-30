@@ -270,11 +270,11 @@ async function copySkill(
   services: CliServices,
   notes: string[]
 ): Promise<ForeignProject['files']> {
-  const environment = files.filter(isEnvironmentFile);
-  if (environment.length > 0) {
-    notes.push(`Files with environment values were not copied: ${environment.join(', ')}.`);
+  const secret = files.filter(isSecretFile);
+  if (secret.length > 0) {
+    notes.push(`Files which can hold secrets were not copied: ${secret.join(', ')}.`);
   }
-  const kept = files.filter((file) => !isEnvironmentFile(file));
+  const kept = files.filter((file) => !isSecretFile(file));
   const copies: ForeignProject['files'] = [];
   for (const file of kept) {
     const to = `.promptscript/skills/${basename(folder)}/${file.slice(folder.length + 1)}`;
@@ -284,9 +284,18 @@ async function copySkill(
   return copies;
 }
 
-/** A `.env` holds secrets, and Git may ignore it only in its old place. */
-function isEnvironmentFile(file: string): boolean {
-  return /\/\.env(?:\.(?!example$|sample$|template$)[^/]*)?$/.test(file);
+const SECRET_FILES = [
+  /^\.env(?:\.(?!example$|sample$|template$).*)?$/,
+  /^\.(?:envrc|npmrc|netrc|pypirc|git-credentials)$/,
+  /^credentials(?:\.json)?$/,
+  /^id_(?:rsa|dsa|ecdsa|ed25519)$/,
+  /\.(?:env|pem|key|p12|pfx)$/,
+];
+
+/** Files such as `.env` and private keys. Git may ignore them only in their old place. */
+function isSecretFile(file: string): boolean {
+  const name = basename(file).toLowerCase();
+  return SECRET_FILES.some((pattern) => pattern.test(name));
 }
 
 /** The files beside a SKILL.md which a compile takes. */

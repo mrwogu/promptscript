@@ -4,6 +4,7 @@ import {
   chmod,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   rename,
   rm,
@@ -457,6 +458,23 @@ describe('migrate a Ruler project', () => {
     expectWarning('.ruler is a symbolic link and was not followed');
   });
 
+  it('writes no copy through a link which leads out of the project', async () => {
+    const outside = await mkdtemp(join(tmpdir(), 'promptscript-outside-'));
+    await put('.ruler/a.md', '# A\n\nRule of a.\n');
+    await put('.ruler/skills/review/SKILL.md', SKILL);
+    await mkdir('.promptscript');
+    await symlink(outside, '.promptscript/skills');
+    const error = vi.spyOn(ConsoleOutput, 'error').mockImplementation(() => {});
+
+    await migrateCommand({ static: true, targets: ['claude'] });
+
+    expect(process.exitCode).toBe(1);
+    expect(error.mock.calls.flat().join('\n')).toContain('escapes the project');
+    expect(await readdir(outside)).toEqual([]);
+    expect(existsSync('promptscript.yaml')).toBe(false);
+    await rm(outside, { recursive: true });
+  });
+
   it('copies no skills when ruler.toml turns them off, and names them', async () => {
     await put('.ruler/a.md', '# A\n\nRule of a.\n');
     await put('.ruler/skills/review/SKILL.md', SKILL);
@@ -475,6 +493,15 @@ describe('migrate a Ruler project', () => {
     await put(`${folder}/.git/config`, 'url = https://s3cret@example.com');
     await put(`${folder}/.env`, 'KEY=s3cret');
     await put(`${folder}/.env.example`, 'KEY=');
+    const others = [
+      '.envrc',
+      'prod.env',
+      '.npmrc',
+      'credentials.json',
+      'certs/Server.KEY',
+      'id_rsa',
+    ];
+    for (const file of others) await put(`${folder}/${file}`, 's3cret');
     await put(`${folder}/big.txt`, 'x'.repeat(3_000_000));
     await put(`${folder}/logo.bin`, Buffer.from([1, 0, 2]));
     await put(`${folder}/guide.md`, 'Read me.');
@@ -485,7 +512,12 @@ describe('migrate a Ruler project', () => {
     expect(existsSync(`${copy}/.git`)).toBe(false);
     expect(existsSync(`${copy}/.env`)).toBe(false);
     expect(existsSync(`${copy}/.env.example`)).toBe(true);
-    expectWarning('environment values', `${folder}/.env`);
+    for (const file of others) expect(existsSync(`${copy}/${file}`), file).toBe(false);
+    expectWarning(
+      'can hold secrets',
+      `${folder}/.env`,
+      ...others.map((file) => `${folder}/${file}`)
+    );
     expectWarning('prs compile does not write them', `${folder}/big.txt`, `${folder}/logo.bin`);
     expect(warnings.join('\n')).not.toContain('guide.md');
   });

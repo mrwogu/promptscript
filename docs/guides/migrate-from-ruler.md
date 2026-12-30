@@ -63,8 +63,10 @@ Every change and everything that is left out is printed as a warning. These are 
   warning names them.
 - **Subagents which are not turned on.** They are copied, delete the ones you do not want. MCP
   servers which are turned off get `enabled: false`.
-- **Files of a skill.** `.env` files and `.git` folders are not copied. Binary files and files over
-  1 MB are copied, but `prs compile` does not write them, and the warning names them.
+- **Files of a skill.** `.git` folders are not copied, and no files which usually hold a secret: `.env`,
+  `.envrc`, `.npmrc`, `.netrc`, `.pypirc`, `.git-credentials`, `credentials.json` and key files such as
+  `id_rsa` or `*.pem`. A secret in another file is copied with it. Binary files and files over 1 MB are
+  copied, but `prs compile` does not write them, and the warning names them.
 - **Symbolic links.** They are not followed, also not `.ruler` or `ruler.toml` itself.
 - **`readonly` and OpenCode permissions of a subagent.** Use `tools` or `disallowedTools`.
 - **`timeout` of an MCP server.** Set `timeoutMs`, which is in milliseconds.
