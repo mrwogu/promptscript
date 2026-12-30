@@ -490,56 +490,67 @@ export function withDroppedTargetLists(before: Block, after: Block): Block {
   return noted === after ? after : reconciled(noted);
 }
 
+function composedPhases(skill: Value): ComposedPhase[] {
+  const phases = limitedEntryFields(skill)?.['__composedFrom'];
+  return Array.isArray(phases) ? (phases as unknown as ComposedPhase[]) : [];
+}
+
+/**
+ * The phases of a skill whose lists need a check, when the skill is a phase itself.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function limitedPhases(skill: Readonly<Record<string, Value>>): ComposedPhase[] {
+  return composedPhases(skill as Record<string, Value>)
+    .filter(({ onlyFor, phases }) => onlyFor || phases)
+    .map(({ name, source, loc, onlyFor, hasTargetLists: isActive, phases }) => ({
+      name,
+      source,
+      composedBlocks: [],
+      ...(loc && { loc }),
+      ...(onlyFor && { onlyFor, hasTargetLists: isActive }),
+      ...(phases && { phases }),
+    }));
+}
+
 /**
  * An error for each phase whose list is not the one of the skill which it went into. The skill is
  * one file, so a target gets all of its phases or none. An `@extend` can still change the list
- * after the composition, so this needs a program which nothing changes further.
+ * after the composition, and only the compiled file says whether lists count. So this needs the
+ * compiled file, after its last statement. With an older syntax there, only a phase counts which
+ * has the feature itself, or gets it from the file which uses it.
  *
  * @internal Shared by the resolvers.
  */
 export function findPhaseTargetErrors(program: Program): ResolveError[] {
+  const isActive = hasTargetLists(program);
   return program.blocks
     .filter(({ name }) => name === 'skills')
     .flatMap(entriesOf)
-    .flatMap(([name, skill]) => {
-      const phases = limitedEntryFields(skill)?.['__composedFrom'];
-      if (!Array.isArray(phases)) return [];
-      return phaseTargetErrors(name, onlyForTargets(skill), phases as unknown as ComposedPhase[]);
-    });
-}
-
-/**
- * The list of a phase. It is undefined when neither the file of the phase nor the composing file
- * has a syntax with `onlyFor`. A `SKILL.md` has no syntax, so there the composing file decides.
- *
- * @throws ResolveError when the phase has phases itself, with another list
- * @internal Shared by the resolvers.
- */
-export function phaseTargets(
-  file: Program,
-  onlyFor: string[] | undefined,
-  isComposerActive = false
-): string[] | undefined {
-  const [error] = findPhaseTargetErrors(file);
-  if (error) throw error;
-  return isComposerActive || (file.meta && hasTargetLists(file)) ? onlyFor : undefined;
+    .flatMap(([name, skill]) =>
+      phaseTargetErrors(name, onlyForTargets(skill), composedPhases(skill), isActive)
+    );
 }
 
 function phaseTargetErrors(
   skillName: string,
   own: readonly string[] | undefined,
-  phases: readonly ComposedPhase[]
+  phases: readonly ComposedPhase[],
+  isActive: boolean
 ): ResolveError[] {
   const named = (targets: readonly string[]): string =>
     targets.map((name) => `"${name}"`).join(', ');
-  return phases.flatMap(({ name, loc, onlyFor }) => {
-    if (!onlyFor) return [];
+  return phases.flatMap((phase) => {
+    const { name, loc, onlyFor } = phase;
+    const inner = phaseTargetErrors(name, onlyFor, phase.phases ?? [], isActive);
+    if (!onlyFor || !(isActive || phase.hasTargetLists)) return inner;
     const isSame =
       own !== undefined &&
       own.every((target) => onlyFor.includes(target)) &&
       onlyFor.every((target) => own.includes(target));
-    if (isSame) return [];
+    if (isSame) return inner;
     return [
+      ...inner,
       new ResolveError(
         `The phase "${name}" is only for ${named(onlyFor)}, but the skill "${skillName}" which uses it ` +
           `is for ${own ? named(own) : 'every target'}. Give both the same ${ONLY_FOR_FIELD} list, ` +

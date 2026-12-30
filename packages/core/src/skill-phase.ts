@@ -1,9 +1,10 @@
-import { onlyForTargets } from './only-for.js';
+import { limitedPhases, onlyForTargets } from './only-for.js';
 import { equalCopies, type EqualSkillCopies } from './equal-skills.js';
 import type {
   Block,
   BlockContent,
   BlockBody,
+  ComposedPhase,
   FieldEntry,
   MixedContent,
   ObjectContent,
@@ -132,6 +133,8 @@ export interface SkillPhaseFields {
   outputs?: Record<string, Value>;
   /** The targets which get the skill. Undefined means every target. */
   onlyFor?: string[];
+  /** The phases of the skill itself which have an `onlyFor` list, or a phase with one. */
+  phases?: ComposedPhase[];
   /** The equal definitions which the skill keeps. */
   equalDefinitions?: EqualSkillCopies[];
 }
@@ -148,6 +151,7 @@ function ownText(value: Value | undefined): string | undefined {
  * @internal Shared by the resolvers.
  */
 export function skillPhaseFields(skill: Readonly<Record<string, Value>>): SkillPhaseFields {
+  const phases = limitedPhases(skill);
   return {
     description: textField(skill['description']),
     content: ownText(skill['content']),
@@ -157,6 +161,7 @@ export function skillPhaseFields(skill: Readonly<Record<string, Value>>): SkillP
     inputs: authoredFields(skill['inputs']),
     outputs: authoredFields(skill['outputs']),
     onlyFor: onlyForTargets(skill),
+    ...(phases.length > 0 && { phases }),
     ...(equalCopies(skill).length > 0 && {
       equalDefinitions: equalCopies(skill),
     }),

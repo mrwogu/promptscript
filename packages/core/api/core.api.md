@@ -623,11 +623,13 @@ export interface ComposedPhase {
     alias?: string;
     composedBlocks: string[];
     definitionLoc?: SourceLocation;
+    hasTargetLists?: boolean;
     inputs?: Record<string, SkillContractField>;
     loc?: SourceLocation;
     name: string;
     onlyFor?: string[];
     outputs?: Record<string, SkillContractField>;
+    phases?: ComposedPhase[];
     provenance?: ProvenanceTrace;
     source: string;
 }
@@ -3343,6 +3345,9 @@ export interface LimitedEntry {
 export function limitedEntryFields(entry: Value | undefined): Readonly<Record<string, Value>> | undefined;
 
 // @internal
+export function limitedPhases(skill: Readonly<Record<string, Value>>): ComposedPhase[];
+
+// @internal
 export type LineReader = (line: string, index: number) => {
     kind: 'open' | 'close' | 'code' | 'text';
     inList: boolean;
@@ -4081,9 +4086,6 @@ export function phaseContextBlocks(ast: Program): PlacedSkillPhase['contextBlock
 
 // @internal
 export function phaseContract(fields: Record<string, Value>): Record<string, SkillContractField>;
-
-// @internal
-export function phaseTargets(file: Program, onlyFor: string[] | undefined, isComposerActive?: boolean): string[] | undefined;
 
 // @internal
 export interface PlacedSkillPhase extends SkillPhaseContent {
@@ -4869,6 +4871,7 @@ export interface ResolvedPhase extends PlacedSkillPhase, Omit<SkillPhaseFields, 
     alias?: string;
     changes?: SkillLayerEntry[];
     definitionLoc?: SourceLocation;
+    hasTargetLists?: boolean;
     label: string;
     listPlaces?: SkillListPlaces;
     provenance?: ProvenanceTrace;
@@ -5150,6 +5153,7 @@ export interface SkillPhaseFields {
     onlyFor?: string[];
     // (undocumented)
     outputs?: Record<string, Value>;
+    phases?: ComposedPhase[];
     // (undocumented)
     references: string[];
     // (undocumented)

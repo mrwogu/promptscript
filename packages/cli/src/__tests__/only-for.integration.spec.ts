@@ -349,6 +349,90 @@ describe('a composed skill', () => {
     expect(result.errors).toEqual([expect.stringContaining(refused)]);
   });
 
+  describe.each([
+    ['1.7.0', '1.7.0', '1.8.0'],
+    ['1.8.0', '1.8.0', '1.8.0'],
+    ['1.7.0', '1.7.0', '1.7.0'],
+  ])(
+    'with a phase of %s and a base of %s in a project of %s',
+    (phaseSyntax, baseSyntax, syntax) => {
+      const at = (version: string, body: string): string =>
+        `@meta { id: "t" syntax: "${version}" }\n${body}`;
+      const files = (
+        ofPhase: string,
+        ofBase: string,
+        extension: string
+      ): Record<string, string> => ({
+        'phase.prs': at(phaseSyntax, phase(ofPhase)),
+        'base.prs': at(baseSyntax, project(ofBase)),
+        'project.prs': at(syntax, `@inherit ./base\n${extension}`),
+      });
+      const hasLists = syntax === '1.8.0';
+
+      it.each([
+        ['no list', '', '', 'every target'],
+        [
+          'another list from an @extend',
+          '',
+          '@extend skills.ops { onlyFor: "cursor" }',
+          '"cursor"',
+        ],
+        ['another list in the base', 'onlyFor: "cursor"', '', '"cursor"'],
+      ])('checks a skill with %s', async (_name, ofBase, extension, named) => {
+        const result = await compile(files('onlyFor: "claude"', ofBase, extension));
+
+        if (hasLists) {
+          expect(result.files.size).toBe(0);
+          expect(result.errors).toEqual([
+            expect.stringContaining(
+              `The phase "phase" is only for "claude", but the skill "ops" which uses it is for ${named}.`
+            ),
+          ]);
+          return;
+        }
+        expect(result.errors).toEqual([]);
+        expect(result.warnings).toEqual(
+          expect.arrayContaining([expect.stringContaining('PS018: Syntax feature "only-for"')])
+        );
+        expect(allText(result, '.claude')).toContain('Phase text');
+        expect(allText(result, '.agents')).toContain('Phase text');
+      });
+
+      it('keeps equal lists', async () => {
+        const result = await compile(files('onlyFor: "claude"', 'onlyFor: ["claude"]', ''));
+
+        expect(result.errors).toEqual([]);
+        expect(allText(result, '.claude')).toContain('Phase text');
+        expect(allText(result, '.agents').includes('Phase text')).toBe(!hasLists);
+      });
+
+      it('checks the phase of a phase', async () => {
+        const result = await compile({
+          ...files('', '', ''),
+          'inner.prs': at(
+            phaseSyntax,
+            '@skills { inner: { description: "I" content: "Inner text." onlyFor: "claude" } }'
+          ),
+          'phase.prs': at(
+            phaseSyntax,
+            '@skills {\n  phase: { description: "P" content: "P." }\n  @use ./inner\n}'
+          ),
+        });
+
+        expect(result.errors).toEqual(
+          hasLists
+            ? [
+                expect.stringContaining(
+                  'The phase "inner" is only for "claude", but the skill "phase"'
+                ),
+              ]
+            : []
+        );
+        expect(allText(result, '.agents').includes('Inner text')).toBe(!hasLists);
+      });
+    }
+  );
+
   it('is refused as a phase when its own phase has another list', async () => {
     const result = await compile({
       'inner.prs': '@skills { inner: { description: "I" content: "I." onlyFor: "claude" } }',

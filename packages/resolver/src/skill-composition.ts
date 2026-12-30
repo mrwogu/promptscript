@@ -23,7 +23,6 @@ import {
   interpolateAST,
   composeSkill,
   composeSkills,
-  phaseTargets,
   phaseChanges,
   type SkillLayerEntry,
   phaseContextBlocks,
@@ -32,6 +31,7 @@ import {
   skillContentParts,
   skillListPlaces,
   skillPhaseFields,
+  type ComposedPhase,
   type SkillPhaseFields,
   textList,
   skillReferenceFiles,
@@ -342,7 +342,10 @@ async function resolveInlineUse(
     changes: skillDef.changes,
     inputs: skillDef.inputs,
     outputs: skillDef.outputs,
-    onlyFor: phaseTargets(subAst, skillDef.onlyFor, options.hasTargetLists),
+    onlyFor: skillDef.onlyFor,
+    phases: skillDef.phases,
+    // A SKILL.md has no syntax version, so there the composing file decides
+    hasTargetLists: options.hasTargetLists || (subAst.meta !== undefined && hasTargetLists(subAst)),
     contextBlocks,
     syntaxFeatures: getSyntaxFeatureUsages(subAst),
     ...(childProvenance ? { provenance: childProvenance } : {}),
@@ -381,6 +384,7 @@ interface ExtractedSkillDef {
   inputs?: Record<string, Value>;
   outputs?: Record<string, Value>;
   onlyFor?: string[];
+  phases?: ComposedPhase[];
 }
 
 /**
