@@ -273,6 +273,41 @@ describe('validateCommand', () => {
     });
   });
 
+  it('should print the suggestion of an error below its place', async () => {
+    // Arrange
+    mockLoadConfig.mockResolvedValue({ targets: [], validation: {} });
+    mockResolveRegistryPath.mockResolvedValue({
+      path: './registry',
+      isRemote: false,
+      source: 'local',
+    });
+    mockExistsSync.mockImplementation((path) => !String(path).endsWith('promptscript.lock'));
+    mockCompile.mockResolvedValue({
+      success: false,
+      errors: [
+        {
+          name: 'ValidationError',
+          code: 'PS011',
+          message: 'Bad block',
+          suggestion: 'Fix the block',
+          location: { file: '/a.prs', line: 2, column: 3 },
+        },
+        { name: 'ValidationError', code: 'PS020', message: 'No suggestion' },
+      ],
+      warnings: [],
+      outputs: new Map(),
+    });
+
+    // Act
+    await validateCommand({});
+
+    // Assert
+    expect(vi.mocked(ConsoleOutput.muted).mock.calls).toEqual([
+      ['at /a.prs:2:3'],
+      ['suggestion: Fix the block'],
+    ]);
+  });
+
   it.each(['EACCES', 'EISDIR'])('should leave out the %s code of a failed read', async (code) => {
     // Arrange
     mockLoadConfig.mockResolvedValue({ targets: [], validation: {} });

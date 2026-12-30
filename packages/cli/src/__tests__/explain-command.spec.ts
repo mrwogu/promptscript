@@ -598,6 +598,16 @@ describe('commands/explain', () => {
       expect(process.exitCode).toBe(1);
       expect(printedErrors()).toMatch(/Resolution failed\n.*Bad extension.*\n +at a\.prs:3:1$/);
     });
+
+    it('should print its suggestion below the place', async () => {
+      const errors = [{ ...error, suggestion: 'See /project/b.prs' }];
+      mockResolve.mockResolvedValue({ canonicalAst: null, sources: [], errors });
+
+      const { explainCommand } = await import('../commands/explain.js');
+      await explainCommand('skills', { cwd: '/project' });
+
+      expect(printedErrors()).toMatch(/\n +at a\.prs:3:1\n +suggestion: See \.\/b\.prs$/);
+    });
   });
 
   it('should index string values for numeric path tokens', async () => {

@@ -55,6 +55,31 @@ describe('located errors', () => {
     expect(lines).toEqual([expect.stringContaining(message)]);
   });
 
+  it('should print the suggestion below the place', () => {
+    const suggestion = 'Remove secret-token\u001b[2J';
+
+    printError(
+      { message: 'Bad', location: LOCATION, suggestion },
+      { cleanText: (text) => text.replaceAll('secret-token', '***') }
+    );
+
+    expect(lines).toEqual([
+      expect.stringContaining('✗ Bad'),
+      '    at /project/a.prs:3:5',
+      '    suggestion: Remove ***[2J',
+    ]);
+  });
+
+  it.each([
+    ['prints one without a place', 'Fix it', ['    suggestion: Fix it']],
+    ['leaves out an empty one', '', []],
+    ['leaves out one which is not a text', 5, []],
+  ])('should handle a suggestion: %s', (_name, suggestion, rest) => {
+    printError({ message: 'Bad', suggestion });
+
+    expect(lines).toEqual([expect.stringContaining('✗ Bad'), ...rest]);
+  });
+
   it('should remove control characters and keep the lines of a message', () => {
     const location = { ...LOCATION, file: '/project/\u001b[2J\na.prs' };
 
