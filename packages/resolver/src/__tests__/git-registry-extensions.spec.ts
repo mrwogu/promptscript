@@ -133,7 +133,12 @@ describe('GitRegistry — extended methods', () => {
         '--branch=v1.0.0',
         '--single-branch',
       ]);
-      expect(mockGit.env).toHaveBeenCalledWith('GIT_CONFIG_COUNT', '1');
+      // The header, and no redirect for the URL which gets it
+      expect(mockGit.env).toHaveBeenCalledWith('GIT_CONFIG_COUNT', '2');
+      expect(mockGit.env).toHaveBeenCalledWith(
+        'GIT_CONFIG_KEY_1',
+        'http.https://github.com/org/repo.git.followRedirects'
+      );
       expect(mockGit.env).toHaveBeenCalledWith(
         'GIT_CONFIG_KEY_0',
         'http.https://github.com/org/repo.git.extraHeader'
@@ -150,6 +155,8 @@ describe('GitRegistry — extended methods', () => {
             'GIT_CONFIG_COUNT',
             'GIT_CONFIG_KEY_0',
             'GIT_CONFIG_VALUE_0',
+            'GIT_CONFIG_KEY_1',
+            'GIT_CONFIG_VALUE_1',
           ],
           unsafe: { allowUnsafeConfigEnvCount: true, allowUnsafeSshCommand: false },
         })

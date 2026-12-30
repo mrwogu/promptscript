@@ -478,8 +478,12 @@ function secretsOf(url: string): string[] {
   // A user name without a password is a token, except the plain SSH user
   const password = colon < 0 ? userInfo : userInfo.slice(colon + 1);
   const found = password === 'git' ? [] : [password];
-  for (const [, name = '', value = ''] of url.matchAll(/[?&]([^=&#]*)=([^&#]*)/g)) {
-    if (SECRET_NAME.test(name)) found.push(value);
+  // Not with one pattern, which takes quadratic time on a long row of `?`
+  for (const part of url.split(/(?=[&#])/)) {
+    const start = part.search(/[?&]/);
+    const equals = start < 0 ? -1 : part.indexOf('=', start);
+    if (equals < 0) continue;
+    if (SECRET_NAME.test(part.slice(start + 1, equals))) found.push(part.slice(equals + 1));
   }
   return found
     .flatMap((value) => [value, decoded(value), encodeURIComponent(value)])

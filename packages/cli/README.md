@@ -188,23 +188,6 @@ CLAUDE.md
     description: "Review payment changes for security risks"
     allowedTools: ["Read", "Grep", "Bash"]
     content: "Inspect authentication, authorization, secrets, and payment data handling."
-    inputs: {
-      targetPath: {
-        description: "Path to review"
-        type: "string"
-      }
-    }
-    outputs: {
-      report: {
-        description: "Review report"
-        type: "string"
-      }
-      highestSeverity: {
-        description: "Highest detected severity"
-        type: "enum"
-        options: [low, medium, high, critical]
-      }
-    }
   }
 }
 
@@ -329,7 +312,7 @@ See the [evals guide](https://getpromptscript.dev/guides/evals/).
 `prs approve` records that a person approved one exact bundle hash in a role from
 `governance.roles`, as a JSON file under `.promptscript/approvals/`. The record is a claim; the
 review of the pull request that adds it is what binds it. See
-[approvals](https://getpromptscript.dev/guides/releases/#approvals). Promote, rollback and
+[approvals](https://getpromptscript.dev/guides/releases/#approvals). Promote, split, rollback and
 `status --base` run the prompt policies as release gates: a `required-approvals` policy refuses a
 version until a committed record approves that hash for the environment. A record binds only with
 code owner review of its role directory. See
@@ -453,7 +436,6 @@ builds:
     targets:
       - codex:
           output: AGENTS.override.md
-          agentsFile: AGENTS.override.md
   web:
     entry: .promptscript/packages/web.prs
     output: packages/web
@@ -533,14 +515,14 @@ $ prs validate --strict
   at project.prs:16:14
 ```
 
-| Rule  | Catches                                                                        |
-| :---- | :----------------------------------------------------------------------------- |
-| PS005 | Injection phrases like "ignore previous instructions"                          |
-| PS011 | Fake authority overrides and "bypass all safety checks" instructions           |
-| PS012 | Payloads hidden in Base64, hex, URL encoding, HTML entities, ROT13, and 4 more |
-| PS013 | Path traversal in `@use` declarations                                          |
-| PS014 | Right-to-left overrides, zero-width characters, and homoglyphs                 |
-| PS010 | Plain HTTP links, link shorteners, and credentials in URLs                     |
+| Rule  | Catches                                                                                                   |
+| :---- | :-------------------------------------------------------------------------------------------------------- |
+| PS005 | Injection phrases like "ignore previous instructions"                                                     |
+| PS011 | Fake authority overrides and "bypass all safety checks" instructions                                      |
+| PS012 | Payloads hidden in Base64, hex, URL encoding, HTML entities, ROT13, Unicode and octal escapes, and binary |
+| PS013 | Path traversal in `@use` declarations                                                                     |
+| PS014 | Right-to-left overrides, zero-width characters, and homoglyphs                                            |
+| PS010 | Plain HTTP links, link shorteners, and credentials in URLs                                                |
 
 `--strict` turns warnings into errors. Run `prs validate --strict` in CI so a poisoned skill fails
 the build, not the agent. See the
@@ -551,38 +533,38 @@ the build, not the agent. See the
 
 ## CLI Commands
 
-| Command                                             | Purpose                                                   |
-| :-------------------------------------------------- | :-------------------------------------------------------- |
-| `prs init`                                          | Detect project context and initialize PromptScript        |
-| `prs compile`                                       | Compile all configured targets                            |
-| `prs compile --watch`                               | Recompile when source changes                             |
-| `prs build <name>`                                  | Compile one named build profile                           |
-| `prs compile --all-builds`                          | Compile every named profile                               |
-| `prs validate --strict`                             | Validate source, references, policies, and capabilities   |
-| `prs validate --fix`                                | Upgrade outdated syntax declarations when possible        |
-| `prs fmt [paths...]`                                | Rewrite `.prs` files in canonical form (`--check` for CI) |
-| `prs check`                                         | Check config, entries, lockfile, registry, and imports    |
-| `prs diff --all`                                    | Preview compiled output differences                       |
-| `prs inspect <skill>`                               | Show skill layers and property provenance                 |
-| `prs explain <path>`                                | Show source and composition provenance                    |
-| `prs hooks install [tool]`                          | Integrate supported AI tools and protect generated files  |
-| `prs hook <action>`                                 | Low-level handler called by AI tool hooks                 |
-| `prs skills <add\|remove\|list\|update>`            | Manage remote and local skills                            |
-| `prs registry <init\|validate\|publish\|list\|add>` | Manage registries and aliases                             |
-| `prs pull`                                          | Pull updates from the registry                            |
-| `prs release <build\|promote\|rollback\|status>`    | Release prompt bundles through environments               |
-| `prs eval <run\|compare\|import>`                   | Run eval suites, compare reports, import samples          |
-| `prs approve <id>@<hash>` / `prs approve --list`    | Record or list approvals of one prompt version            |
-| `prs governance codeowners`                         | Write CODEOWNERS lines from the governance config         |
-| `prs audit log`                                     | List approvals, promotions, experiments and changes       |
-| `prs lock` / `prs update`                           | Pin or refresh remote dependencies                        |
-| `prs vendor sync` / `prs vendor check`              | Prepare and verify offline dependencies                   |
-| `prs resolve <import>`                              | Explain import resolution                                 |
-| `prs import <file>` / `prs migrate`                 | Adopt existing instruction files                          |
-| `prs upgrade`                                       | Upgrade `.prs` syntax versions                            |
-| `prs update-check`                                  | Check npm for a newer CLI version                         |
-| `prs telemetry <status\|enable\|disable>`           | Inspect or change anonymous telemetry settings            |
-| `prs serve`                                         | Connect local files to the online playground              |
+| Command                                                 | Purpose                                                   |
+| :------------------------------------------------------ | :-------------------------------------------------------- |
+| `prs init`                                              | Detect project context and initialize PromptScript        |
+| `prs compile`                                           | Compile all configured targets                            |
+| `prs compile --watch`                                   | Recompile when source changes                             |
+| `prs build <name>`                                      | Compile one named build profile                           |
+| `prs compile --all-builds`                              | Compile every named profile                               |
+| `prs validate --strict`                                 | Validate source, references, policies, and capabilities   |
+| `prs validate --fix`                                    | Upgrade outdated syntax declarations when possible        |
+| `prs fmt [paths...]`                                    | Rewrite `.prs` files in canonical form (`--check` for CI) |
+| `prs check`                                             | Check config, entries, lockfile, registry, and imports    |
+| `prs diff --all`                                        | Preview compiled output differences                       |
+| `prs inspect <skill>`                                   | Show skill layers and property provenance                 |
+| `prs explain <path>`                                    | Show source and composition provenance                    |
+| `prs hooks install [tool]`                              | Integrate supported AI tools and protect generated files  |
+| `prs hook <action>`                                     | Low-level handler called by AI tool hooks                 |
+| `prs skills <add\|remove\|list\|update>`                | Manage remote and local skills                            |
+| `prs registry <init\|validate\|publish\|list\|add>`     | Manage registries and aliases                             |
+| `prs pull`                                              | Pull updates from the registry                            |
+| `prs release <build\|promote\|split\|rollback\|status>` | Release prompt bundles through environments               |
+| `prs eval <run\|compare\|import>`                       | Run eval suites, compare reports, import samples          |
+| `prs approve <id>@<hash>` / `prs approve --list`        | Record or list approvals of one prompt version            |
+| `prs governance codeowners`                             | Write CODEOWNERS lines from the governance config         |
+| `prs audit log`                                         | List approvals, promotions, experiments and changes       |
+| `prs lock` / `prs update`                               | Pin or refresh remote dependencies                        |
+| `prs vendor sync` / `prs vendor check`                  | Prepare and verify offline dependencies                   |
+| `prs resolve <import>`                                  | Explain import resolution                                 |
+| `prs import <file>` / `prs migrate`                     | Adopt existing instruction files                          |
+| `prs upgrade`                                           | Upgrade `.prs` syntax versions                            |
+| `prs update-check`                                      | Check npm for a newer CLI version                         |
+| `prs telemetry <status\|enable\|disable>`               | Inspect or change anonymous telemetry settings            |
+| `prs serve`                                             | Connect local files to the online playground              |
 
 `prs explain` emits project-relative source paths by default. Pass
 `--absolute-paths` to opt in to host filesystem paths. JSON output contains

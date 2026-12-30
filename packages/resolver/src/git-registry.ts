@@ -11,14 +11,15 @@
  * @packageDocumentation
  */
 
-import { existsSync, promises as fs } from 'node:fs';
+import { existsSync, promises as fs, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { SimpleGit, SimpleGitOptions } from 'simple-git';
-import { simpleGit } from 'simple-git';
+import { GitError, simpleGit } from 'simple-git';
 import { FileNotFoundError, isGitTimeoutError } from '@promptscript/core';
 import type { Registry } from './registry.js';
 import { GitCacheManager } from './git-cache-manager.js';
+import { secretForms, withoutSecrets } from './git-secrets.js';
 import { isRepositoryTarget, LinkRefusedError } from './repository-files.js';
 import type { RegistryCache } from './registry-cache.js';
 import {
@@ -141,16 +142,156 @@ function redactAbout(message: string, ...urls: string[]): string {
 }
 
 /**
- * Rewrites the text of every failed Git command, so no error which is made from it
- * names a secret of these URLs, or of a URL which Git prints.
+ * Rewrites the text of every failed Git command, so no error which is made from it names a
+ * secret of these URLs or the token, or a URL which Git prints.
  */
-function withoutSecrets(...urls: string[]): NonNullable<SimpleGitOptions['errors']> {
+function withoutGitSecrets(
+  addresses: readonly string[],
+  token?: string
+): NonNullable<SimpleGitOptions['errors']> {
+  const secrets = secretForms(addresses, token);
   return (error, result) => {
     if (!error) return error;
     const text = error instanceof Error ? error.message : error.toString('utf-8');
     const all = text || Buffer.concat([...result.stdErr, ...result.stdOut]).toString('utf-8');
-    return Buffer.from(redactMessage(all, ...urls));
+    return withoutSecrets(Buffer.from(all), addresses, secrets);
   };
+}
+
+/** The errors of redirects which are written here. A server can write the same words. */
+const redirectErrors = new WeakSet<Error>();
+
+/** A login in an http(s) address. Git itself sends it on to where a redirect leads. */
+const ADDRESS_LOGIN = /^(https?:\/\/)[^/?#]*@/i;
+
+/** The keys of the config which turns redirects off, for simple-git to allow them. */
+const REDIRECT_CONFIG = ['http.followRedirects', 'http.*.followRedirects'];
+
+/** The same HTTP URL with `.git`, or `undefined` when there is nothing to add. */
+function dotGitUrl(url: string): string | undefined {
+  let end = url.length;
+  while (url[end - 1] === '/') end--;
+  const path = url.slice(0, end);
+  const hasPath = /^https?:\/\/[^/?#]+\/[^?#]+$/i.test(path);
+  return !hasPath || path.endsWith('.git') ? undefined : `${path}.git`;
+}
+
+/**
+ * Whether Git may not follow a redirect of an address. This is the one rule for every Git call.
+ * `withToken` are the addresses which get the token of the config.
+ */
+function mustNotRedirect(address: string, withToken: readonly string[]): boolean {
+  return ADDRESS_LOGIN.test(address) || withToken.includes(address);
+}
+
+/**
+ * The Git config which turns redirects off for the addresses which may not follow one. None of
+ * the entries holds a login or the token.
+ */
+function noRedirectEntries(
+  addresses: readonly string[],
+  withToken: readonly string[] = []
+): [string, string][] {
+  const plain = [...addresses, ...withToken]
+    .filter((address) => mustNotRedirect(address, withToken))
+    .map((address) => address.replace(ADDRESS_LOGIN, '$1'));
+  const urls = new Set([...plain, ...plain.map((url) => dotGitUrl(url) ?? url)]);
+  const keys = [...urls].map((url) => `http.${url}.followRedirects`);
+  // For a spelling which no key of the address matches. Not for the login of a fallback
+  // alone, as it would hold the redirects of the first address too.
+  if (ADDRESS_LOGIN.test(addresses[0] ?? '')) keys.push('http.followRedirects');
+  return keys.map((key) => [key, 'false']);
+}
+
+/**
+ * The same entries for `-c`, as Git before 2.31 does not read the variables. Arguments show
+ * in the process list, so this is only for entries without a secret.
+ */
+function configArguments(entries: readonly [string, string][]): string[] {
+  // Git ends the name at the first "=", and fails on what is left of such a key
+  return entries.filter(([key]) => !key.includes('=')).map(([key, value]) => `${key}=${value}`);
+}
+
+/** Give Git config in the variables of its environment. */
+function setConfigVariables(git: SimpleGit, entries: readonly [string, string][]): void {
+  if (entries.length === 0) return;
+  git.env('GIT_CONFIG_COUNT', String(entries.length));
+  for (const [index, [key, value]] of entries.entries()) {
+    git.env(`GIT_CONFIG_KEY_${index}`, key);
+    git.env(`GIT_CONFIG_VALUE_${index}`, value);
+  }
+}
+
+/** The names of the variables of `setConfigVariables`, for simple-git to allow them. */
+function configVariableNames(count: number): string[] {
+  if (count === 0) return [];
+  const names = Array.from({ length: count }, (_, index) => [
+    `GIT_CONFIG_KEY_${index}`,
+    `GIT_CONFIG_VALUE_${index}`,
+  ]);
+  return ['GIT_CONFIG_COUNT', ...names.flat()];
+}
+
+/** The addresses of the remotes of a clone, none when there is no clone. */
+function remoteAddresses(folder: string): string[] {
+  let config: string;
+  try {
+    config = readFileSync(join(folder, '.git', 'config'), 'utf-8');
+  } catch {
+    return [];
+  }
+  // Line by line, as a long row of spaces takes quadratic time in one pass over the whole text
+  return config.split(/[\r\n]+/).flatMap((line) => {
+    // Git quotes a value with `#` or `;`
+    return /^\s*url\s*=\s*"?([^\s"]+)/.exec(line)?.slice(1) ?? [];
+  });
+}
+
+/** A clear error for a redirect that Git did not follow, else `undefined`. */
+function redirectExplanation(
+  stdErr: Buffer[],
+  addresses: readonly string[],
+  secret: 'token' | 'login'
+): Error | undefined {
+  const text = Buffer.concat(stdErr).toString('utf-8');
+  const status = /(?:returned error: |RPC failed; HTTP )(30[12378])\b/.exec(text)?.[1];
+  if (!status) return undefined;
+  // Name the address which Git asked, such as the fallback one
+  const [first = ''] = addresses;
+  const shown = text.replace(/(https?:\/\/)[^/?#\s']*@/gi, '$1');
+  const address =
+    addresses.find((url) => shown.includes(`'${url.replace(ADDRESS_LOGIN, '$1')}/`)) ?? first;
+  const error = new GitError(
+    undefined,
+    `The registry URL ${redactRepoUrl(address)} answers with a redirect (HTTP ${status}). ` +
+      `Redirects are not followed, so that the ${secret} stays on this URL. Set the registry URL ` +
+      'to the address it redirects to'
+  );
+  redirectErrors.add(error);
+  return error;
+}
+
+/** Also true for an error which was made from a redirect error. */
+function isRedirectError(error: unknown): boolean {
+  return error instanceof Error && (redirectErrors.has(error) || isRedirectError(error.cause));
+}
+
+/** Ask again with `.git` when the server redirects the URL without it. */
+async function followingDotGit<T>(url: string, run: (url: string) => Promise<T>): Promise<T> {
+  try {
+    return await run(url);
+  } catch (error) {
+    const retryUrl = dotGitUrl(url);
+    if (!retryUrl || !isRedirectError(error)) throw error;
+    try {
+      return await run(retryUrl);
+    } catch (retryError) {
+      const missing =
+        retryError instanceof Error && /repository .* not found/i.test(retryError.message);
+      if (isRedirectError(retryError) || missing) throw error;
+      throw retryError;
+    }
+  }
 }
 
 /**
@@ -287,6 +428,7 @@ export class GitRegistry implements Registry {
       if (isGitTimeoutError(error)) {
         throw createGitTimeoutError(this.url, this.timeout, error);
       }
+      if (isRedirectError(error)) throw error;
       return false;
     }
   }
@@ -316,6 +458,7 @@ export class GitRegistry implements Registry {
       if (isGitTimeoutError(error)) {
         throw createGitTimeoutError(this.url, this.timeout, error);
       }
+      if (isRedirectError(error)) throw error;
       return [];
     }
   }
@@ -457,10 +600,12 @@ export class GitRegistry implements Registry {
     }
     await fs.mkdir(targetDir, { recursive: true });
 
-    const git = this.createGit();
     const cloneUrl = this.auth ? this.transportUrl : repoUrl;
+    const git = this.createGit(undefined, cloneUrl, fallbackRepoUrl);
     try {
-      await this.performClone(git, cloneUrl, targetDir, tag, sparsePath);
+      await followingDotGit(cloneUrl, (url) =>
+        this.performClone(git, url, targetDir, tag, sparsePath)
+      );
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
       if (isGitTimeoutError(error)) {
@@ -472,7 +617,9 @@ export class GitRegistry implements Registry {
       if (this.isAccessError(error)) {
         if (fallbackRepoUrl) {
           try {
-            await this.performClone(git, fallbackRepoUrl, targetDir, tag, sparsePath);
+            await followingDotGit(fallbackRepoUrl, (url) =>
+              this.performClone(git, url, targetDir, tag, sparsePath)
+            );
             return;
           } catch (fallbackErr) {
             throw this.classifyFallbackCloneError(
@@ -632,10 +779,11 @@ export class GitRegistry implements Registry {
       }
     }
 
-    const git = this.createGit();
+    const address = this.auth ? this.transportUrl : repoUrl;
+    const git = this.createGit(undefined, address);
     let raw: string;
     try {
-      raw = await git.listRemote(['--tags', this.auth ? this.transportUrl : repoUrl]);
+      raw = await followingDotGit(address, (url) => git.listRemote(['--tags', url]));
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
       if (isGitTimeoutError(error)) {
@@ -703,10 +851,12 @@ export class GitRegistry implements Registry {
     }
     await fs.mkdir(targetDir, { recursive: true });
 
-    const git = this.createGit();
     const cloneUrl = this.auth ? this.transportUrl : repoUrl;
+    const git = this.createGit(undefined, cloneUrl, fallbackRepoUrl);
     try {
-      await this.performClone(git, cloneUrl, targetDir, ref, sparsePath);
+      await followingDotGit(cloneUrl, (url) =>
+        this.performClone(git, url, targetDir, ref, sparsePath)
+      );
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
       if (isGitTimeoutError(error)) {
@@ -714,7 +864,9 @@ export class GitRegistry implements Registry {
       }
       if (this.isAccessError(error) && fallbackRepoUrl) {
         try {
-          await this.performClone(git, fallbackRepoUrl, targetDir, ref, sparsePath);
+          await followingDotGit(fallbackRepoUrl, (url) =>
+            this.performClone(git, url, targetDir, ref, sparsePath)
+          );
           return;
         } catch (fallbackErr) {
           throw this.classifyFallbackCloneError(
@@ -832,7 +984,9 @@ export class GitRegistry implements Registry {
 
     try {
       // Clone with shallow depth for efficiency
-      await git.clone(cloneUrl, targetPath, ['--depth=1', `--branch=${ref}`, '--single-branch']);
+      await followingDotGit(cloneUrl, (url) =>
+        git.clone(url, targetPath, ['--depth=1', `--branch=${ref}`, '--single-branch'])
+      );
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
 
@@ -845,7 +999,7 @@ export class GitRegistry implements Registry {
       if (this.isRefError(error)) {
         // Try cloning without branch specification and checkout afterward
         try {
-          await git.clone(cloneUrl, targetPath, ['--depth=1']);
+          await followingDotGit(cloneUrl, (url) => git.clone(url, targetPath, ['--depth=1']));
           const repoGit = this.createGit(targetPath);
           await repoGit.fetch(['origin', ref, '--depth=1']);
           await repoGit.checkout(ref);
@@ -914,7 +1068,9 @@ export class GitRegistry implements Registry {
     await fs.mkdir(targetPath, { recursive: true });
 
     try {
-      await git.clone(url, targetPath, ['--depth=1', `--branch=${ref}`, '--single-branch']);
+      await followingDotGit(url, (address) =>
+        git.clone(address, targetPath, ['--depth=1', `--branch=${ref}`, '--single-branch'])
+      );
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
       if (isGitTimeoutError(error)) {
@@ -922,7 +1078,7 @@ export class GitRegistry implements Registry {
       }
       if (this.isRefError(error)) {
         try {
-          await git.clone(url, targetPath, ['--depth=1']);
+          await followingDotGit(url, (address) => git.clone(address, targetPath, ['--depth=1']));
           const repoGit = this.createGit(targetPath);
           await repoGit.fetch(['origin', ref, '--depth=1']);
           await repoGit.checkout(ref);
@@ -1003,7 +1159,8 @@ export class GitRegistry implements Registry {
    */
   private resolveToken(): string | undefined {
     if (this.auth?.token) {
-      return this.auth.token;
+      // YAML gives a number for an unquoted token of digits
+      return String(this.auth.token);
     }
 
     if (this.auth?.tokenEnvVar) {
@@ -1016,7 +1173,7 @@ export class GitRegistry implements Registry {
   /**
    * Create a simple-git instance.
    */
-  private createGit(baseDir?: string): SimpleGit {
+  private createGit(baseDir?: string, ...addresses: (string | undefined)[]): SimpleGit {
     const options: Partial<SimpleGitOptions> = {
       timeout: {
         block: this.timeout,
@@ -1037,20 +1194,48 @@ export class GitRegistry implements Registry {
     // simple-git rejects GIT_* variables set with env() unless they are
     // allowed here, and the config count and ssh command also need their
     // unsafe flag.
-    const allowEnvironment = ['GIT_TERMINAL_PROMPT'];
+    // The addresses which this client can ask, the one for a message first
+    const asked = [
+      ...addresses,
+      this.transportUrl,
+      this.originalUrl,
+      this.fallbackUrl,
+      ...(baseDir ? remoteAddresses(baseDir) : []),
+    ].filter((address): address is string => Boolean(address));
+    // Git requests the transport URL, which can lack the ".git" of the normalized
+    // one. `url` can stay http:// and then the token goes over http to it.
+    const withToken = token
+      ? [this.url, this.transportUrl].filter((url) => url === this.url || /^https:\/\//i.test(url))
+      : [];
+    const noRedirect = noRedirectEntries(asked, withToken);
+    const entries: [string, string][] = [...noRedirect];
     if (token) {
-      allowEnvironment.push('GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0');
+      const login = Buffer.from(`${token}:`).toString('base64');
+      const header = `Authorization: Basic ${login}`;
+      // And the ".git" form, for the retry after a redirect
+      const urls = [this.url, dotGitUrl(this.url)].filter((url): url is string => Boolean(url));
+      entries.unshift(...urls.map((url): [string, string] => [`http.${url}.extraHeader`, header]));
     }
+
+    const allowEnvironment = ['GIT_TERMINAL_PROMPT', ...configVariableNames(entries.length)];
     if (sshKeyPath) {
       allowEnvironment.push('GIT_SSH_COMMAND');
     }
     options.allowEnvironment = allowEnvironment;
     options.unsafe = {
-      allowUnsafeConfigEnvCount: Boolean(token),
+      allowUnsafeConfigEnvCount: entries.length > 0,
       allowUnsafeSshCommand: Boolean(sshKeyPath),
     };
 
-    options.errors = withoutSecrets(this.url, this.transportUrl, this.fallbackUrl ?? '');
+    const hideSecrets = withoutGitSecrets([this.url, ...asked], token);
+    options.errors = hideSecrets;
+    if (noRedirect.length > 0) {
+      options.config = configArguments(noRedirect);
+      options.allowConfig = REDIRECT_CONFIG;
+      options.errors = (error, result) =>
+        (error && redirectExplanation(result.stdErr, asked, token ? 'token' : 'login')) ||
+        hideSecrets(error, result);
+    }
 
     const git = simpleGit(options);
 
@@ -1061,14 +1246,7 @@ export class GitRegistry implements Registry {
     git.env('GIT_TERMINAL_PROMPT', '0');
     git.env('GCM_INTERACTIVE', 'never');
 
-    if (token) {
-      git.env('GIT_CONFIG_COUNT', '1');
-      git.env('GIT_CONFIG_KEY_0', `http.${this.url}.extraHeader`);
-      git.env(
-        'GIT_CONFIG_VALUE_0',
-        `Authorization: Basic ${Buffer.from(`${token}:`).toString('base64')}`
-      );
-    }
+    setConfigVariables(git, entries);
 
     if (sshKeyPath) {
       const keyPath = sshKeyPath.replaceAll("'", String.raw`'\''`);
@@ -1125,6 +1303,8 @@ export class GitRegistry implements Registry {
    * Check if an error is an authentication error.
    */
   private isAuthError(error: Error): boolean {
+    // Its URL can hold "401" or "403"
+    if (isRedirectError(error)) return false;
     const message = error.message.toLowerCase();
     return (
       message.includes('authentication') ||
@@ -1357,19 +1537,34 @@ export interface RemoteValidationOptions {
 /**
  * Create a non-interactive Git client with a hard operation timeout.
  */
-function createRemoteValidationGit(baseDir: string | undefined, timeout: number): SimpleGit {
+function createRemoteValidationGit(
+  baseDir: string | undefined,
+  timeout: number,
+  address: string
+): SimpleGit {
+  const entries = noRedirectEntries([address]);
   const options: Partial<SimpleGitOptions> = {
     timeout: {
       block: timeout,
       stdErr: false,
       stdOut: false,
     },
-    allowEnvironment: ['GIT_TERMINAL_PROMPT'],
-    errors: withoutSecrets(),
+    allowEnvironment: ['GIT_TERMINAL_PROMPT', ...configVariableNames(entries.length)],
+    errors: withoutGitSecrets([address]),
   };
+  if (entries.length > 0) {
+    const hideSecrets = withoutGitSecrets([address]);
+    options.config = configArguments(entries);
+    options.allowConfig = REDIRECT_CONFIG;
+    options.unsafe = { allowUnsafeConfigEnvCount: true };
+    options.errors = (error, result) =>
+      (error && redirectExplanation(result.stdErr, [address], 'login')) ||
+      hideSecrets(error, result);
+  }
   const git = baseDir ? simpleGit(baseDir, options) : simpleGit(options);
   git.env('GIT_TERMINAL_PROMPT', '0');
   git.env('GCM_INTERACTIVE', 'never');
+  setConfigVariables(git, entries);
   return git;
 }
 
@@ -1384,6 +1579,51 @@ function createGitTimeoutError(url: string, timeout: number, cause: Error): GitC
     url,
     cause
   );
+}
+
+/** Ask one address for the commit of `ref`, or of its default branch. */
+async function probeRemote(
+  repoUrl: string,
+  ref: string | undefined,
+  timeout: number
+): Promise<RemoteValidation> {
+  const git = createRemoteValidationGit(undefined, timeout, repoUrl);
+  const isCommit = ref !== undefined && /^[0-9a-f]{40}$/i.test(ref);
+  if (isCommit) {
+    const probeDir = await fs.mkdtemp(join(tmpdir(), 'promptscript-ref-'));
+    try {
+      const probe = createRemoteValidationGit(probeDir, timeout, repoUrl);
+      await probe.init();
+      await probe.addRemote('origin', repoUrl);
+      await probe.fetch(['origin', ref, '--depth=1']);
+      const fetchedCommit = (await probe.revparse(['FETCH_HEAD'])).trim();
+      const matches = fetchedCommit.toLowerCase() === ref.toLowerCase();
+      return {
+        accessible: matches,
+        headCommit: matches ? ref : undefined,
+      };
+    } finally {
+      await fs.rm(probeDir, { recursive: true, force: true });
+    }
+  }
+
+  const result = await git.listRemote(ref ? [repoUrl, ref, `${ref}^{}`] : [repoUrl]);
+
+  // Parse HEAD commit from ls-remote output
+  const lines = result.split('\n').filter(Boolean);
+  const peeledTagLine = lines.find((l) => l.endsWith('^{}'));
+  const headLine = lines.find((l) => l.endsWith('\tHEAD'));
+  const mainLine = lines.find((l) => l.includes('refs/heads/main'));
+  const masterLine = lines.find((l) => l.includes('refs/heads/master'));
+  const commitLine = ref
+    ? (peeledTagLine ?? lines[0])
+    : (headLine ?? mainLine ?? masterLine ?? lines[0]);
+  const commitHash = commitLine?.split('\t')[0]?.trim();
+
+  return {
+    accessible: true,
+    headCommit: commitHash && /^[0-9a-f]{40}$/.test(commitHash) ? commitHash : undefined,
+  };
 }
 
 /**
@@ -1403,44 +1643,8 @@ export async function validateRemoteAccess(
   options: RemoteValidationOptions = {}
 ): Promise<RemoteValidation> {
   const timeout = normalizeGitTimeout(options.timeout);
-  const git = createRemoteValidationGit(undefined, timeout);
   try {
-    const isCommit = ref !== undefined && /^[0-9a-f]{40}$/i.test(ref);
-    if (isCommit) {
-      const probeDir = await fs.mkdtemp(join(tmpdir(), 'promptscript-ref-'));
-      try {
-        const probe = createRemoteValidationGit(probeDir, timeout);
-        await probe.init();
-        await probe.addRemote('origin', repoUrl);
-        await probe.fetch(['origin', ref, '--depth=1']);
-        const fetchedCommit = (await probe.revparse(['FETCH_HEAD'])).trim();
-        const matches = fetchedCommit.toLowerCase() === ref.toLowerCase();
-        return {
-          accessible: matches,
-          headCommit: matches ? ref : undefined,
-        };
-      } finally {
-        await fs.rm(probeDir, { recursive: true, force: true });
-      }
-    }
-
-    const result = await git.listRemote(ref ? [repoUrl, ref, `${ref}^{}`] : [repoUrl]);
-
-    // Parse HEAD commit from ls-remote output
-    const lines = result.split('\n').filter(Boolean);
-    const peeledTagLine = lines.find((l) => l.endsWith('^{}'));
-    const headLine = lines.find((l) => l.endsWith('\tHEAD'));
-    const mainLine = lines.find((l) => l.includes('refs/heads/main'));
-    const masterLine = lines.find((l) => l.includes('refs/heads/master'));
-    const commitLine = ref
-      ? (peeledTagLine ?? lines[0])
-      : (headLine ?? mainLine ?? masterLine ?? lines[0]);
-    const commitHash = commitLine?.split('\t')[0]?.trim();
-
-    return {
-      accessible: true,
-      headCommit: commitHash && /^[0-9a-f]{40}$/.test(commitHash) ? commitHash : undefined,
-    };
+    return await followingDotGit(repoUrl, (url) => probeRemote(url, ref, timeout));
   } catch (err) {
     const error = err instanceof Error ? err : new Error(String(err));
     const msg = error.message.toLowerCase();
@@ -1450,6 +1654,10 @@ export async function validateRemoteAccess(
         accessible: false,
         error: `Timed out after ${timeout}ms while contacting ${redactRepoUrl(repoUrl)}. Check your network connection and VPN settings.`,
       };
+    }
+
+    if (isRedirectError(error)) {
+      return { accessible: false, error: redactMessage(error.message, repoUrl) };
     }
 
     if (
