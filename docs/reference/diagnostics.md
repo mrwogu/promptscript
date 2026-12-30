@@ -1019,7 +1019,7 @@ Two targets write the same file with different content. The message says which f
 
 The code is also used for a file which does not fit an `onlyFor` list. One target writes such a file and
 its view decides. The warning names the entry, and the target which does not get it or which reads it
-although the list leaves it out.
+although the list leaves it out. The target can also be one which `--target` or `includeSkills` leaves out.
 
 **Fix:** Set `output` of one target to another path, or remove one. `grok` always writes `AGENTS.md`, so set `output` of the other target. For an `onlyFor` list, add the target which the warning names.
 

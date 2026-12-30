@@ -132,7 +132,7 @@ frontmatter has the `.prs` value, and the rest of the frontmatter stays as it is
   the frontmatter, because their paths are relative to the `.prs` file.
 - When an imported `SKILL.md` has the skill too, your own `SKILL.md` replaces its frontmatter. Only
   what `.prs` files write is used next to the one of your file.
-- `only-for` is never written to an output. When your own `SKILL.md` replaces an imported one and has no
+- `only-for` is not written to an output. When your own `SKILL.md` replaces an imported one and has no
   `only-for`, the list of the imported file stays.
 - A blank text does not count as a value, and a blank name in `allowedTools` is left out.
 - The tools of an inline `@use` are added to the ones of `SKILL.md`, see

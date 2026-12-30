@@ -2007,7 +2007,7 @@ PS045 skips fenced code blocks, inline code spans and escaped `\{{`. PS043 and P
 
 With `onlyFor` an entry is written only for the targets in the list. Without it, every target gets the
 entry. The names are the target names from `promptscript.yaml`. One name does not need a list. It needs
-syntax `1.8.0`. An older compiler ignores the field and writes the entry for every target.
+syntax `1.8.0`.
 
 ```promptscript
 @meta { id: "project" syntax: "1.8.0" }
@@ -2028,16 +2028,25 @@ syntax `1.8.0`. An older compiler ignores the field and writes the entry for eve
 <!-- playground-link-end -->
 
 `onlyFor` works on the entries of `@guards`, `@skills`, `@agents`, `@shortcuts`, `@commands`,
-`@mcpServers` and `@hooks`. It is not a way to hide something: the text stays in your source files.
+`@mcpServers` and `@hooks`. It chooses where an entry is written, it is not a secrecy feature.
 
 In a `SKILL.md`, agent or command file the field is `only-for` in the frontmatter. A `.prs` file wins over
-it, and it is never written to an output. A file has no `syntax`, so the version of the project counts.
+it, and it is not written to an output. A file has no `syntax`, so the version of the project counts.
+
+**Older syntax.** The `syntax` of the file which you compile decides, also for the files which it inherits or
+imports. With a version before `1.8.0`, `onlyFor` is a field without a meaning. The entry goes to every
+target, and PS018 names the version which it needs. An older compiler ignores the field too.
 
 **Several layers.** Lists are not joined. The strongest layer which writes `onlyFor` decides, also when
 another layer writes the other fields. This is the same for `@inherit`, `@use` and `@extend`. To give an
 entry to more targets, or to all targets again, write the full list in the child. When an import limits
 an entry which your file writes without a list, you get a warning with the targets which lose it.
-Add `onlyFor` to `sealed` of a skill, or use `sealed: true`, to stop a child from changing the list.
+The list also stays when one layer writes the entry as a text, such as `build: "Build it"`, and the other one
+as an object. An `@override` replaces the whole entry, so write the list in it again. Add `onlyFor` to
+`sealed` of a skill, or use `sealed: true`, to stop a child from changing the list.
+
+**Composed skills.** A [phase](../guides/skill-composition.md) with `onlyFor` needs a skill with the same
+targets. Any other list, or none, stops the build, because all phases are one file.
 
 **Required guards.** A guard in `validation.requiredGuards`, or one which it needs through `requires`, must
 reach every configured target. PS004 reports the targets which its list leaves out.
@@ -2047,8 +2056,10 @@ reach every configured target. PS004 reports the targets which its list leaves o
 can only take more entries away.
 
 **Shared files.** Some targets use the same file, such as `AGENTS.md` or a skill in `.agents/skills/`.
-One target writes it, and the list of the entry is checked for that target. `prs compile` warns with
-`PS4001` when a target in the list does not get the entry, or when another target reads it too.
+One target writes it, and the list of the entry is checked for that target. So a tool can read an entry which
+is not for it. `prs compile` warns with `PS4001` when a target in the list does not get the entry, or when
+another target of `promptscript.yaml` reads it too. This also counts for a target which `--target` leaves out
+now, or whose `includeSkills` leaves the skill out, as its tool reads the folder anyway.
 
 `prs validate --strict` and `prs compile --strict` fail on these warnings. The warnings about shared files
 come only from `prs compile`.
