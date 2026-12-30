@@ -41,9 +41,16 @@ interface Scope {
   warnings: string[];
 }
 
+/** An item of a list is one glob, also with a comma in the name of a folder. */
+function globsOf(value: unknown): string[] {
+  if (!Array.isArray(value)) return parseGlobs(value);
+  const items: unknown[] = value.filter((item) => !isEmptyItem(item));
+  return items.every((item) => typeof item === 'string') ? items.map((item) => item.trim()) : [];
+}
+
 /** In rulesync only `AGENTS.md` knows the folder, so the globs of a rule go first. */
 function scopeOf(fields: Fields): Scope {
-  const all = parseGlobs(fields['globs']);
+  const all = globsOf(fields['globs']);
   const globs = all.some((glob) => EVERY_FILE.has(glob)) ? [] : all;
   const folder = subproject(fields);
   const key = `agentsmd.subprojectPath "${folder}"`;

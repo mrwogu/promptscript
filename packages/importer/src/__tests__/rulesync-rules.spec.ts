@@ -46,6 +46,12 @@ describe('rulesync rules', () => {
       'globs: ["packages/api/**"]\nagentsmd:\n  subprojectPath: auto',
       ['packages/api/**'],
     ],
+    [
+      'a folder with a comma in its name',
+      'globs: ["docs/Smith, John/**", "", " src/** "]',
+      ['docs/Smith, John/**', 'src/**'],
+    ],
+    ['globs in one text', 'globs: "a/**, b/**"', ['a/**', 'b/**']],
   ])('makes a guard for %s', (_name, header, applyTo) => {
     const sections = rulesyncParser.parse(rule(header), FILE);
 
