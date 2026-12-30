@@ -1,6 +1,8 @@
 import {
+  isKnownTarget,
   limitedEntries,
   normalizeOutputCollisionKey,
+  TARGET_DEFINITIONS,
   withTargetList,
   type LimitedEntry,
   type OutputArtifact,
@@ -68,9 +70,21 @@ function filesWithEntry(
   );
 }
 
+/** Whether the target catalog says that the tool of a target reads a file. */
+function isReadByTarget(target: string, path: string): boolean {
+  if (!isKnownTarget(target)) return false;
+  return TARGET_DEFINITIONS[target].readPaths.some((pattern) => {
+    const parts = normalizeOutputCollisionKey(pattern).split('<name>');
+    if (parts.length === 1) return path === parts[0];
+    const [start, end] = parts as [string, string];
+    const name = path.slice(start.length, path.length - end.length);
+    return path.startsWith(start) && path.endsWith(end) && name !== '' && !name.includes('/');
+  });
+}
+
 /**
- * Whether the tool of a target reads a file. It reads the files which PromptScript can write for
- * it, also when the version, an own output path or a filter such as `includeSkills` leaves them out.
+ * Whether the tool of a target reads a file. It reads the files in the target catalog, and the ones
+ * which PromptScript can write for it, also when an own path or a filter leaves them out.
  */
 function readerOf(
   program: ProgramInput,
@@ -89,7 +103,10 @@ function readerOf(
   }
   const skills = entry.block === 'skills' ? formatter.getSkillBasePath() : null;
   const skillFolder = skills === null ? undefined : `${normalizeOutputCollisionKey(skills)}/`;
-  return (path) => paths.has(path) || (skillFolder !== undefined && path.startsWith(skillFolder));
+  return (path) =>
+    paths.has(path) ||
+    isReadByTarget(formatter.name, path) ||
+    (skillFolder !== undefined && path.startsWith(skillFolder));
 }
 
 function lostWarning(
