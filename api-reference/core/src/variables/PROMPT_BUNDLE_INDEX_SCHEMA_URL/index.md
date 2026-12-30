@@ -8,6 +8,6 @@
 
 > `const` **PROMPT\_BUNDLE\_INDEX\_SCHEMA\_URL**: `"https://getpromptscript.dev/schema/prompt-bundle-index/v1.json"` = `'https://getpromptscript.dev/schema/prompt-bundle-index/v1.json'`
 
-Defined in: [core/src/prompt-bundle-hash.ts:8](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/prompt-bundle-hash.ts#L8)
+Defined in: [core/src/prompt-bundle-hash.ts:8](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/prompt-bundle-hash.ts#L8)
 
 Schema URL of a prompt bundle index.

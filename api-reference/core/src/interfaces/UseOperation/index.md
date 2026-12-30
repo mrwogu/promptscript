@@ -6,7 +6,7 @@
 
 # Interface: UseOperation
 
-Defined in: [core/src/types/ast.ts:693](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L693)
+Defined in: [core/src/types/ast.ts:693](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L693)
 
 Canonical top-level import operation.
 
@@ -20,7 +20,7 @@ Canonical top-level import operation.
 
 > `readonly` **declaration**: `object`
 
-Defined in: [core/src/types/ast.ts:695](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L695)
+Defined in: [core/src/types/ast.ts:695](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L695)
 
 #### alias?
 
@@ -156,7 +156,7 @@ Node type discriminator
 
 > `readonly` **loc**: `object`
 
-Defined in: [core/src/types/ast.ts:504](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L504)
+Defined in: [core/src/types/ast.ts:504](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L504)
 
 #### column
 
@@ -192,7 +192,7 @@ Byte offset from start of file
 
 > `readonly` **sourceLayerId**: `string`
 
-Defined in: [core/src/types/ast.ts:696](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L696)
+Defined in: [core/src/types/ast.ts:696](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L696)
 
 ***
 
@@ -200,7 +200,7 @@ Defined in: [core/src/types/ast.ts:696](https://github.com/mrwogu/promptscript/b
 
 > `readonly` **type**: `"UseOperation"`
 
-Defined in: [core/src/types/ast.ts:694](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L694)
+Defined in: [core/src/types/ast.ts:694](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L694)
 
 #### Overrides
 

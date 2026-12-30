@@ -8,7 +8,7 @@
 
 > **createGitRegistry**(`options`): [`GitRegistry`](https://getpromptscript.dev/api-reference/resolver/src/classes/GitRegistry/index.md)
 
-Defined in: [resolver/src/git-registry.ts:1333](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L1333)
+Defined in: [resolver/src/git-registry.ts:1513](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L1513)
 
 Create a new GitRegistry instance.
 

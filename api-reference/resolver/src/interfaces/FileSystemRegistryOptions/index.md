@@ -6,7 +6,7 @@
 
 # Interface: FileSystemRegistryOptions
 
-Defined in: [resolver/src/registry.ts:38](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/registry.ts#L38)
+Defined in: [resolver/src/registry.ts:38](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/registry.ts#L38)
 
 Options for FileSystemRegistry.
 
@@ -16,6 +16,6 @@ Options for FileSystemRegistry.
 
 > **rootPath**: `string`
 
-Defined in: [resolver/src/registry.ts:40](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/registry.ts#L40)
+Defined in: [resolver/src/registry.ts:40](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/registry.ts#L40)
 
 Root directory for the registry

@@ -6,7 +6,7 @@
 
 # Interface: OutputPlanManagedPaths
 
-Defined in: [core/src/output-plan.ts:86](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/output-plan.ts#L86)
+Defined in: [core/src/output-plan.ts:86](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/output-plan.ts#L86)
 
 Managed paths captured by an output plan.
 
@@ -16,7 +16,7 @@ Managed paths captured by an output plan.
 
 > **directories**: `string`[]
 
-Defined in: [core/src/output-plan.ts:88](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/output-plan.ts#L88)
+Defined in: [core/src/output-plan.ts:88](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/output-plan.ts#L88)
 
 Normalized managed directories.
 
@@ -26,6 +26,6 @@ Normalized managed directories.
 
 > **files**: `string`[]
 
-Defined in: [core/src/output-plan.ts:90](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/output-plan.ts#L90)
+Defined in: [core/src/output-plan.ts:90](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/output-plan.ts#L90)
 
 Normalized managed files.

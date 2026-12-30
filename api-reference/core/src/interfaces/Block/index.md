@@ -6,7 +6,7 @@
 
 # Interface: Block
 
-Defined in: [core/src/types/ast.ts:320](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L320)
+Defined in: [core/src/types/ast.ts:320](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L320)
 
 A content block in PromptScript.
 
@@ -30,7 +30,7 @@ A content block in PromptScript.
 
 > `optional` **canonicalBody?**: [`BlockBody`](https://getpromptscript.dev/api-reference/core/src/interfaces/BlockBody/index.md)
 
-Defined in: [core/src/types/ast.ts:327](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L327)
+Defined in: [core/src/types/ast.ts:327](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L327)
 
 Ordered compatibility metadata retained for canonical consumers
 
@@ -40,7 +40,7 @@ Ordered compatibility metadata retained for canonical consumers
 
 > **content**: [`BlockContent`](https://getpromptscript.dev/api-reference/core/src/type-aliases/BlockContent/index.md)
 
-Defined in: [core/src/types/ast.ts:325](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L325)
+Defined in: [core/src/types/ast.ts:325](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L325)
 
 Block content
 
@@ -50,7 +50,7 @@ Block content
 
 > **loc**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
 
-Defined in: [core/src/types/ast.ts:16](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L16)
+Defined in: [core/src/types/ast.ts:16](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L16)
 
 Source location
 
@@ -64,7 +64,7 @@ Source location
 
 > **name**: `string`
 
-Defined in: [core/src/types/ast.ts:323](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L323)
+Defined in: [core/src/types/ast.ts:323](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L323)
 
 Block name (e.g., "identity", "context")
 
@@ -74,7 +74,7 @@ Block name (e.g., "identity", "context")
 
 > `readonly` **type**: `"Block"`
 
-Defined in: [core/src/types/ast.ts:321](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L321)
+Defined in: [core/src/types/ast.ts:321](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L321)
 
 Node type discriminator
 

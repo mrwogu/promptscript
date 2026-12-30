@@ -8,7 +8,7 @@
 
 > **createProviderFactory**(`options`): [`EvalProviderLookup`](https://getpromptscript.dev/api-reference/eval/src/interfaces/EvalProviderLookup/index.md)
 
-Defined in: [eval/src/provider-setup.ts:159](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/eval/src/provider-setup.ts#L159)
+Defined in: [eval/src/provider-setup.ts:159](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/eval/src/provider-setup.ts#L159)
 
 Build the provider lookup of a run from the `eval` config, the environment
 and the host flags. `anthropic` and `openai` have built-in URLs and key

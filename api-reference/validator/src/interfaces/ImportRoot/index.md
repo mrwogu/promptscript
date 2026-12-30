@@ -6,7 +6,7 @@
 
 # Interface: ImportRoot
 
-Defined in: [validator/src/types.ts:167](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/validator/src/types.ts#L167)
+Defined in: [validator/src/types.ts:167](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/validator/src/types.ts#L167)
 
 Root directory of imported content for one lockfile dependency.
 
@@ -16,7 +16,7 @@ Root directory of imported content for one lockfile dependency.
 
 > **commit**: `string`
 
-Defined in: [validator/src/types.ts:171](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/validator/src/types.ts#L171)
+Defined in: [validator/src/types.ts:171](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/validator/src/types.ts#L171)
 
 Commit SHA the lockfile pins for the import
 
@@ -26,7 +26,7 @@ Commit SHA the lockfile pins for the import
 
 > **import**: `string`
 
-Defined in: [validator/src/types.ts:169](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/validator/src/types.ts#L169)
+Defined in: [validator/src/types.ts:169](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/validator/src/types.ts#L169)
 
 Normalized import key (matches promptscript.lock dependency keys)
 
@@ -36,6 +36,6 @@ Normalized import key (matches promptscript.lock dependency keys)
 
 > **path**: `string`
 
-Defined in: [validator/src/types.ts:173](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/validator/src/types.ts#L173)
+Defined in: [validator/src/types.ts:173](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/validator/src/types.ts#L173)
 
 Absolute path holding the import's resolved content

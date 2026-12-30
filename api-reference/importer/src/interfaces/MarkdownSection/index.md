@@ -6,7 +6,7 @@
 
 # Interface: MarkdownSection
 
-Defined in: [importer/src/parsers/markdown.ts:3](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/importer/src/parsers/markdown.ts#L3)
+Defined in: [importer/src/parsers/markdown.ts:3](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/importer/src/parsers/markdown.ts#L3)
 
 ## Properties
 
@@ -14,7 +14,7 @@ Defined in: [importer/src/parsers/markdown.ts:3](https://github.com/mrwogu/promp
 
 > **content**: `string`
 
-Defined in: [importer/src/parsers/markdown.ts:6](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/importer/src/parsers/markdown.ts#L6)
+Defined in: [importer/src/parsers/markdown.ts:6](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/importer/src/parsers/markdown.ts#L6)
 
 ***
 
@@ -22,7 +22,7 @@ Defined in: [importer/src/parsers/markdown.ts:6](https://github.com/mrwogu/promp
 
 > **heading**: `string`
 
-Defined in: [importer/src/parsers/markdown.ts:4](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/importer/src/parsers/markdown.ts#L4)
+Defined in: [importer/src/parsers/markdown.ts:4](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/importer/src/parsers/markdown.ts#L4)
 
 ***
 
@@ -30,7 +30,7 @@ Defined in: [importer/src/parsers/markdown.ts:4](https://github.com/mrwogu/promp
 
 > **level**: `number`
 
-Defined in: [importer/src/parsers/markdown.ts:5](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/importer/src/parsers/markdown.ts#L5)
+Defined in: [importer/src/parsers/markdown.ts:5](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/importer/src/parsers/markdown.ts#L5)
 
 ***
 
@@ -38,7 +38,7 @@ Defined in: [importer/src/parsers/markdown.ts:5](https://github.com/mrwogu/promp
 
 > `optional` **metadata?**: `Record`\<`string`, `unknown`\>
 
-Defined in: [importer/src/parsers/markdown.ts:9](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/importer/src/parsers/markdown.ts#L9)
+Defined in: [importer/src/parsers/markdown.ts:9](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/importer/src/parsers/markdown.ts#L9)
 
 Optional metadata for specialized parsers.
 
@@ -48,4 +48,4 @@ Optional metadata for specialized parsers.
 
 > **rawLines**: `string`[]
 
-Defined in: [importer/src/parsers/markdown.ts:7](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/importer/src/parsers/markdown.ts#L7)
+Defined in: [importer/src/parsers/markdown.ts:7](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/importer/src/parsers/markdown.ts#L7)

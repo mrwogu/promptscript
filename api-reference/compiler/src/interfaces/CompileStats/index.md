@@ -6,7 +6,7 @@
 
 # Interface: CompileStats
 
-Defined in: [compiler/src/types.ts:243](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/compiler/src/types.ts#L243)
+Defined in: [compiler/src/types.ts:243](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/compiler/src/types.ts#L243)
 
 Statistics about the compilation process.
 
@@ -16,7 +16,7 @@ Statistics about the compilation process.
 
 > **formatTime**: `number`
 
-Defined in: [compiler/src/types.ts:249](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/compiler/src/types.ts#L249)
+Defined in: [compiler/src/types.ts:249](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/compiler/src/types.ts#L249)
 
 Time spent formatting (ms)
 
@@ -26,7 +26,7 @@ Time spent formatting (ms)
 
 > **resolveTime**: `number`
 
-Defined in: [compiler/src/types.ts:245](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/compiler/src/types.ts#L245)
+Defined in: [compiler/src/types.ts:245](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/compiler/src/types.ts#L245)
 
 Time spent resolving (ms)
 
@@ -36,7 +36,7 @@ Time spent resolving (ms)
 
 > **totalTime**: `number`
 
-Defined in: [compiler/src/types.ts:251](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/compiler/src/types.ts#L251)
+Defined in: [compiler/src/types.ts:251](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/compiler/src/types.ts#L251)
 
 Total compilation time (ms)
 
@@ -46,6 +46,6 @@ Total compilation time (ms)
 
 > **validateTime**: `number`
 
-Defined in: [compiler/src/types.ts:247](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/compiler/src/types.ts#L247)
+Defined in: [compiler/src/types.ts:247](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/compiler/src/types.ts#L247)
 
 Time spent validating (ms)

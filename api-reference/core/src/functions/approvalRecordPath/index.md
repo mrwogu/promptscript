@@ -8,7 +8,7 @@
 
 > **approvalRecordPath**(`record`): `string`
 
-Defined in: [core/src/types/approval.ts:240](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/approval.ts#L240)
+Defined in: [core/src/types/approval.ts:240](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/approval.ts#L240)
 
 Path of an approval record relative to the project root, with `/` separators:
 `.promptscript/approvals/<role>/<prompt id>/<contentHash>.<approver slug>.json`.

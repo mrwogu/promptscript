@@ -8,7 +8,7 @@
 
 > **formatProgram**(`formatter`, `ast`, `options?`): [`FormatterOutput`](https://getpromptscript.dev/api-reference/formatters/src/interfaces/FormatterOutput/index.md)
 
-Defined in: [formatters/src/formatter-adapter.ts:33](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/formatter-adapter.ts#L33)
+Defined in: [formatters/src/formatter-adapter.ts:33](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/formatter-adapter.ts#L33)
 
 Format a program, resolve `{{prs.*}}` path tokens for the target, and
 report authored resource blocks the target drops.

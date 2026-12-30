@@ -8,7 +8,7 @@
 
 > **serializeApprovalRecord**(`record`): `string`
 
-Defined in: [core/src/types/approval.ts:191](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/approval.ts#L191)
+Defined in: [core/src/types/approval.ts:191](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/approval.ts#L191)
 
 The exact bytes of an approval record file: fixed key order, two-space indent,
 one trailing newline.

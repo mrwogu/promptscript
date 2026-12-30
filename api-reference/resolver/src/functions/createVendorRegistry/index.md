@@ -8,7 +8,7 @@
 
 > **createVendorRegistry**(`vendorDir`): [`VendorRegistry`](https://getpromptscript.dev/api-reference/resolver/src/classes/VendorRegistry/index.md)
 
-Defined in: [resolver/src/vendor-registry.ts:89](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/vendor-registry.ts#L89)
+Defined in: [resolver/src/vendor-registry.ts:89](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/vendor-registry.ts#L89)
 
 Create a VendorRegistry backed by the given directory.
 

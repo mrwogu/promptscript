@@ -6,7 +6,7 @@
 
 # Interface: DefaultFeatureProfile
 
-Defined in: [core/src/target-catalog.ts:51](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/target-catalog.ts#L51)
+Defined in: [core/src/target-catalog.ts:51](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/target-catalog.ts#L51)
 
 Default feature profile for a target.
 Used by the Playground to initialize target settings.
@@ -17,7 +17,7 @@ Used by the Playground to initialize target settings.
 
 > **defaultEnabled**: `boolean`
 
-Defined in: [core/src/target-catalog.ts:53](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/target-catalog.ts#L53)
+Defined in: [core/src/target-catalog.ts:53](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/target-catalog.ts#L53)
 
 Whether the target is enabled by default in the Playground
 
@@ -27,7 +27,7 @@ Whether the target is enabled by default in the Playground
 
 > **defaultVersion**: `string`
 
-Defined in: [core/src/target-catalog.ts:55](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/target-catalog.ts#L55)
+Defined in: [core/src/target-catalog.ts:55](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/target-catalog.ts#L55)
 
 Default version string for the Playground
 
@@ -37,7 +37,7 @@ Default version string for the Playground
 
 > **hasAgents**: `boolean`
 
-Defined in: [core/src/target-catalog.ts:59](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/target-catalog.ts#L59)
+Defined in: [core/src/target-catalog.ts:59](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/target-catalog.ts#L59)
 
 Whether the target supports agent definitions
 
@@ -47,7 +47,7 @@ Whether the target supports agent definitions
 
 > **hasCommands**: `boolean`
 
-Defined in: [core/src/target-catalog.ts:61](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/target-catalog.ts#L61)
+Defined in: [core/src/target-catalog.ts:61](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/target-catalog.ts#L61)
 
 Whether the target supports slash commands
 
@@ -57,6 +57,6 @@ Whether the target supports slash commands
 
 > **hasSkills**: `boolean`
 
-Defined in: [core/src/target-catalog.ts:57](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/target-catalog.ts#L57)
+Defined in: [core/src/target-catalog.ts:57](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/target-catalog.ts#L57)
 
 Whether the target supports skills

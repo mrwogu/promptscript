@@ -6,7 +6,7 @@
 
 # Class: GitRefNotFoundError
 
-Defined in: [resolver/src/git-registry.ts:193](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L193)
+Defined in: [resolver/src/git-registry.ts:334](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L334)
 
 Git ref not found error.
 
@@ -20,7 +20,7 @@ Git ref not found error.
 
 > **new GitRefNotFoundError**(`ref`, `url`): `GitRefNotFoundError`
 
-Defined in: [resolver/src/git-registry.ts:194](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L194)
+Defined in: [resolver/src/git-registry.ts:335](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L335)
 
 #### Parameters
 
@@ -46,7 +46,7 @@ Defined in: [resolver/src/git-registry.ts:194](https://github.com/mrwogu/prompts
 
 > `readonly` **ref**: `string`
 
-Defined in: [resolver/src/git-registry.ts:195](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L195)
+Defined in: [resolver/src/git-registry.ts:336](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L336)
 
 ***
 
@@ -54,4 +54,4 @@ Defined in: [resolver/src/git-registry.ts:195](https://github.com/mrwogu/prompts
 
 > `readonly` **url**: `string`
 
-Defined in: [resolver/src/git-registry.ts:196](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L196)
+Defined in: [resolver/src/git-registry.ts:337](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L337)

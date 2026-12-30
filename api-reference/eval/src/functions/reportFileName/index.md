@@ -8,7 +8,7 @@
 
 > **reportFileName**(`suite`): `string`
 
-Defined in: [eval/src/format.ts:418](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/eval/src/format.ts#L418)
+Defined in: [eval/src/format.ts:418](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/eval/src/format.ts#L418)
 
 File name of the report of one suite in a report directory:
 `<suite>.<first 12 hex characters of the prompt content hash>.json`.

@@ -6,7 +6,7 @@
 
 # Interface: ValidationExclude
 
-Defined in: [core/src/types/config.ts:274](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/config.ts#L274)
+Defined in: [core/src/types/config.ts:274](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/config.ts#L274)
 
 Per-import validation exclusion, bound to the commit pinned in promptscript.lock.
 
@@ -21,7 +21,7 @@ fails, so the consumer consciously re-reviews the new content.
 
 > `optional` **commit?**: `string`
 
-Defined in: [core/src/types/config.ts:278](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/config.ts#L278)
+Defined in: [core/src/types/config.ts:278](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/config.ts#L278)
 
 Commit SHA the exclude was reviewed at; must match the lockfile pin
 
@@ -31,7 +31,7 @@ Commit SHA the exclude was reviewed at; must match the lockfile pin
 
 > **import**: `string`
 
-Defined in: [core/src/types/config.ts:276](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/config.ts#L276)
+Defined in: [core/src/types/config.ts:276](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/config.ts#L276)
 
 Import source as declared in `@use` or as pinned in promptscript.lock
 
@@ -41,6 +41,6 @@ Import source as declared in `@use` or as pinned in promptscript.lock
 
 > **rules**: `string`[]
 
-Defined in: [core/src/types/config.ts:280](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/config.ts#L280)
+Defined in: [core/src/types/config.ts:280](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/config.ts#L280)
 
 Rule names (e.g. `blocked-patterns`) or IDs (e.g. `PS005`) to skip for this import

@@ -30199,6 +30199,25 @@ registry:
 | `cache.enabled`        | boolean | `true`    | Enable caching                       |
 | `cache.ttl`            | number  | `3600000` | Cache TTL in milliseconds            |
 
+Redirects are not followed when a token of `git.auth` is used, or when the address of a repository
+has a login (`https://user:password@host`, or a name alone, which can be a token), in `git.url`,
+`git.fallbackUrl` or an alias of `registries`: Git would send the token or the login to wherever the
+redirect leads. A redirected HTTP URL without `.git` is tried once more with it, on the same host.
+Any other redirect makes the command fail: set the address to the one the server redirects to. Other
+HTTP addresses follow redirects.
+
+To find the new address of a public repository, run
+`curl -sI "<address>/info/refs?service=git-upload-pack"` and read the `location:` line. Do not put a
+login into this command. For a private repository, open its web page.
+
+A credential helper which you write yourself, for example in CI, must check the `host` which Git asks
+for and answer only for your registry: after a redirect Git can ask it for the login of another host.
+A login which Git adds itself, from `url.<base>.insteadOf` or `.netrc`, is not covered: `prs` does
+not see it, and Git can send it on after a redirect.
+
+Use Git 2.32 or newer: an older Git does not read all settings which `prs` gives it, a registry token
+for example is not sent.
+
 :::tip[Version-tagged imports]
 With Git registry, you can pin imports to specific versions using Git tags:
 :::

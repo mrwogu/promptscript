@@ -8,7 +8,7 @@
 
 > **runEvalDetailed**(`options`): `Promise`\<[`EvalRun`](https://getpromptscript.dev/api-reference/eval/src/interfaces/EvalRun/index.md)\>
 
-Defined in: [eval/src/run.ts:953](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/eval/src/run.ts#L953)
+Defined in: [eval/src/run.ts:953](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/eval/src/run.ts#L953)
 
 Run suites: check them, read and scan every dataset, render every row,
 look up the cache and check the budget plan, all before the first call.

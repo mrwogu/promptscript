@@ -8,7 +8,7 @@
 
 > **getSecurityPreset**(`environment`): [`ValidatorConfig`](https://getpromptscript.dev/api-reference/validator/src/interfaces/ValidatorConfig/index.md)
 
-Defined in: [validator/src/presets.ts:274](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/validator/src/presets.ts#L274)
+Defined in: [validator/src/presets.ts:274](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/validator/src/presets.ts#L274)
 
 Get the recommended security preset based on environment.
 

@@ -8,6 +8,6 @@
 
 > **PathTokenValues** = `Partial`\<`Record`\<[`PathTokenName`](https://getpromptscript.dev/api-reference/core/src/type-aliases/PathTokenName/index.md), `string`\>\>
 
-Defined in: [core/src/utils/path-tokens.ts:15](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/utils/path-tokens.ts#L15)
+Defined in: [core/src/utils/path-tokens.ts:15](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/utils/path-tokens.ts#L15)
 
 Values for the path tokens of one output file. A missing value leaves the token as written.

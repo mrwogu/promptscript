@@ -57,7 +57,7 @@
 		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
 	})();</script></div></div></div></sl-sidebar-pane></nav><div class="main-frame" data-astro-cid-6s5zrzwp><script type="module">var e=document.getElementById(`starlight__sidebar`),t=e?.querySelector(`sl-sidebar-state-persist`),n=`sl-sidebar-state`,r=()=>{let r=[],i=t?.dataset.hash||``;try{let e=sessionStorage.getItem(n),t=JSON.parse(e||`{}`);Array.isArray(t.open)&&t.hash===i&&(r=t.open)}catch{}return{hash:i,open:r,scroll:e?.scrollTop||0}},i=e=>{try{sessionStorage.setItem(n,JSON.stringify(e))}catch{}},a=()=>i(r()),o=(e,t)=>{let n=r();n.open[t]=e,i(n)};t?.addEventListener(`click`,e=>{if(!(e.target instanceof Element))return;let t=e.target.closest(`summary`)?.closest(`details`);if(!t)return;let n=t.querySelector(`sl-sidebar-restore`),r=parseInt(n?.dataset.index||``);isNaN(r)||o(!t.open,r)}),addEventListener(`visibilitychange`,()=>{document.visibilityState===`hidden`&&a()});</script><div class="lg:sl-flex" data-astro-cid-gvkkkjqt><aside class="right-sidebar-container print:hidden" data-astro-cid-gvkkkjqt><div class="right-sidebar" data-astro-cid-gvkkkjqt><div class="lg:sl-hidden" data-astro-cid-y4s7w4eg><mobile-starlight-toc data-min-h="2" data-max-h="3" data-astro-cid-jzoc5pyt="true"><nav aria-labelledby="starlight__on-this-page--mobile" data-astro-cid-jzoc5pyt><details id="starlight__mobile-toc" data-astro-cid-jzoc5pyt><summary id="starlight__on-this-page--mobile" class="sl-flex" data-astro-cid-jzoc5pyt><span class="toggle sl-flex" data-astro-cid-jzoc5pyt>On this page<svg class="caret" data-astro-cid-jzoc5pyt="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1rem;" data-astro-cid-pha4k6n5><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></span><span class="display-current" data-astro-cid-jzoc5pyt></span></summary><div class="dropdown" data-astro-cid-jzoc5pyt><ul class="isMobile" style="--depth: 0;" data-astro-cid-7yfethac><li style="--depth: 0;" data-astro-cid-7yfethac><a href="#_top" style="--depth: 0;" data-astro-cid-7yfethac><span style="--depth: 0;" data-astro-cid-7yfethac>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-7yfethac><a href="#extended-by" style="--depth: 0;" data-astro-cid-7yfethac><span style="--depth: 0;" data-astro-cid-7yfethac>Extended by</span></a></li><li style="--depth: 0;" data-astro-cid-7yfethac><a href="#properties" style="--depth: 0;" data-astro-cid-7yfethac><span style="--depth: 0;" data-astro-cid-7yfethac>Properties</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-7yfethac><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#defaultconvention" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>defaultConvention</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#description" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>description</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#name" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>name</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#outputpath" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>outputPath</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-7yfethac><a href="#methods" style="--depth: 0;" data-astro-cid-7yfethac><span style="--depth: 0;" data-astro-cid-7yfethac>Methods</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-7yfethac><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#format" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>format()</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#formatcanonical" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>formatCanonical()?</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#getdotdir" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>getDotDir()?</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#getskillbasepath" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>getSkillBasePath()</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#getskillfilename" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>getSkillFileName()</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#referencesmode" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>referencesMode()</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#transforminjectedskillcontent" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>transformInjectedSkillContent()?</span></a></li></ul></li></ul></div></details></nav></mobile-starlight-toc><script type="module" src="/_astro/MobileTableOfContents.astro_astro_type_script_index_0_lang.C3fM4Kra.js"></script></div><div class="right-sidebar-panel sl-hidden lg:sl-block" data-astro-cid-y4s7w4eg><div class="sl-container" data-astro-cid-y4s7w4eg><starlight-toc data-min-h="2" data-max-h="3"><nav aria-labelledby="starlight__on-this-page"><h2 id="starlight__on-this-page">On this page</h2><ul style="--depth: 0;" data-astro-cid-7yfethac><li style="--depth: 0;" data-astro-cid-7yfethac><a href="#_top" style="--depth: 0;" data-astro-cid-7yfethac><span style="--depth: 0;" data-astro-cid-7yfethac>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-7yfethac><a href="#extended-by" style="--depth: 0;" data-astro-cid-7yfethac><span style="--depth: 0;" data-astro-cid-7yfethac>Extended by</span></a></li><li style="--depth: 0;" data-astro-cid-7yfethac><a href="#properties" style="--depth: 0;" data-astro-cid-7yfethac><span style="--depth: 0;" data-astro-cid-7yfethac>Properties</span></a><ul style="--depth: 1;" data-astro-cid-7yfethac><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#defaultconvention" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>defaultConvention</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#description" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>description</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#name" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>name</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#outputpath" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>outputPath</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-7yfethac><a href="#methods" style="--depth: 0;" data-astro-cid-7yfethac><span style="--depth: 0;" data-astro-cid-7yfethac>Methods</span></a><ul style="--depth: 1;" data-astro-cid-7yfethac><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#format" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>format()</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#formatcanonical" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>formatCanonical()?</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#getdotdir" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>getDotDir()?</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#getskillbasepath" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>getSkillBasePath()</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#getskillfilename" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>getSkillFileName()</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#referencesmode" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>referencesMode()</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#transforminjectedskillcontent" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>transformInjectedSkillContent()?</span></a></li></ul></li></ul></nav></starlight-toc><script type="module" src="/_astro/TableOfContents.astro_astro_type_script_index_0_lang.BpJaGz7G.js"></script></div></div></div></aside><div class="main-pane" data-astro-cid-gvkkkjqt><main data-pagefind-body lang="en" dir="ltr" data-astro-cid-ahggfanc><div class="content-panel" data-astro-cid-nlqexogo><div class="sl-container" data-astro-cid-nlqexogo><h1 id="_top" data-astro-cid-uiwzs3xx>Formatter</h1><script type="module">document.querySelectorAll(`[data-copy-page]`).forEach(e=>{let t=e.textContent;e.addEventListener(`click`,async()=>{try{let t=new URL(e.dataset.copyPage??``).pathname,n=await fetch(t);if(!n.ok)throw Error(`HTTP ${n.status}`);await navigator.clipboard.writeText(await n.text()),e.textContent=`Copied`}catch{e.textContent=`Copy failed`}setTimeout(()=>e.textContent=t,2e3)})});</script></div></div><div class="content-panel" data-astro-cid-nlqexogo><div class="sl-container" data-astro-cid-nlqexogo><div class="sl-markdown-content"><p><a href="/api-reference/"><strong>PromptScript API</strong></a></p>
 <hr>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/types.ts#L93">formatters/src/types.ts:93</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L93">formatters/src/types.ts:93</a></p>
 <p>Common interface for all formatters.</p>
 <h2 id="extended-by">Extended by</h2>
 <ul>
@@ -68,35 +68,35 @@
 <blockquote>
 <p><code>readonly</code> <strong>defaultConvention</strong>: <code>string</code></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/types.ts#L101">formatters/src/types.ts:101</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L101">formatters/src/types.ts:101</a></p>
 <p>Default convention for this formatter</p>
 <hr>
 <h3 id="description">description</h3>
 <blockquote>
 <p><code>readonly</code> <strong>description</strong>: <code>string</code></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/types.ts#L99">formatters/src/types.ts:99</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L99">formatters/src/types.ts:99</a></p>
 <p>Human-readable description</p>
 <hr>
 <h3 id="name">name</h3>
 <blockquote>
 <p><code>readonly</code> <strong>name</strong>: <code>string</code></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/types.ts#L95">formatters/src/types.ts:95</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L95">formatters/src/types.ts:95</a></p>
 <p>Unique formatter identifier</p>
 <hr>
 <h3 id="outputpath">outputPath</h3>
 <blockquote>
 <p><code>readonly</code> <strong>outputPath</strong>: <code>string</code></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/types.ts#L97">formatters/src/types.ts:97</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L97">formatters/src/types.ts:97</a></p>
 <p>Default output file path</p>
 <h2 id="methods">Methods</h2>
 <h3 id="format">format()</h3>
 <blockquote>
 <p><strong>format</strong>(<code>ast</code>, <code>options?</code>): <a href="/api-reference/formatters/src/interfaces/FormatterOutput/"><code>FormatterOutput</code></a></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/types.ts#L103">formatters/src/types.ts:103</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L103">formatters/src/types.ts:103</a></p>
 <p>Transform AST to target format</p>
 <h4 id="parameters">Parameters</h4>
 <h5 id="ast">ast</h5>
@@ -110,7 +110,7 @@
 <blockquote>
 <p><code>optional</code> <strong>formatCanonical</strong>(<code>ast</code>, <code>options?</code>): <a href="/api-reference/formatters/src/interfaces/FormatterOutput/"><code>FormatterOutput</code></a></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/types.ts#L111">formatters/src/types.ts:111</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L111">formatters/src/types.ts:111</a></p>
 <p>Optional canonical entry point.</p>
 <p>Implementations that do not provide this method are legacy formatters.
 The formatter adapter creates a detached compatibility projection before
@@ -127,7 +127,7 @@ invoking their <code>format</code> method.</p>
 <blockquote>
 <p><code>optional</code> <strong>getDotDir</strong>(): <code>string</code> | <code>null</code></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/types.ts#L120">formatters/src/types.ts:120</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L120">formatters/src/types.ts:120</a></p>
 <p>Dot directory of the target (e.g., ‘.claude’), used for the <code>{{prs.dotDir}}</code>
 path token. Null or not implemented leaves the token as written.</p>
 <h4 id="returns-2">Returns</h4>
@@ -137,7 +137,7 @@ path token. Null or not implemented leaves the token as written.</p>
 <blockquote>
 <p><strong>getSkillBasePath</strong>(): <code>string</code> | <code>null</code></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/types.ts#L113">formatters/src/types.ts:113</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L113">formatters/src/types.ts:113</a></p>
 <p>Base path for skills (e.g., ‘.claude/skills’), or null if no skill support</p>
 <h4 id="returns-3">Returns</h4>
 <p><code>string</code> | <code>null</code></p>
@@ -146,7 +146,7 @@ path token. Null or not implemented leaves the token as written.</p>
 <blockquote>
 <p><strong>getSkillFileName</strong>(): <code>string</code> | <code>null</code></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/types.ts#L115">formatters/src/types.ts:115</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L115">formatters/src/types.ts:115</a></p>
 <p>Skill file name (e.g., ‘SKILL.md’ or ‘skill.md’), or null if no skill support</p>
 <h4 id="returns-4">Returns</h4>
 <p><code>string</code> | <code>null</code></p>
@@ -155,7 +155,7 @@ path token. Null or not implemented leaves the token as written.</p>
 <blockquote>
 <p><strong>referencesMode</strong>(): <code>"none"</code> | <code>"directory"</code> | <code>"inline"</code></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/types.ts#L122">formatters/src/types.ts:122</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L122">formatters/src/types.ts:122</a></p>
 <p>How this formatter handles skill references: ‘directory’, ‘inline’, or ‘none’</p>
 <h4 id="returns-5">Returns</h4>
 <p><code>"none"</code> | <code>"directory"</code> | <code>"inline"</code></p>
@@ -164,7 +164,7 @@ path token. Null or not implemented leaves the token as written.</p>
 <blockquote>
 <p><code>optional</code> <strong>transformInjectedSkillContent</strong>(<code>content</code>): <code>string</code></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/types.ts#L131">formatters/src/types.ts:131</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/types.ts#L131">formatters/src/types.ts:131</a></p>
 <p>Transform the raw content of a pass-through skill file (e.g. the bundled
 PromptScript SKILL.md injected by the compiler) before it is written to
 disk. Formatters whose target tools enforce frontmatter schemas (such as

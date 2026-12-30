@@ -8,7 +8,7 @@
 
 > **checkDatasetRow**(`record`, `context`): [`EvalFinding`](https://getpromptscript.dev/api-reference/eval/src/interfaces/EvalFinding/index.md)[]
 
-Defined in: [eval/src/dataset/check.ts:73](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/eval/src/dataset/check.ts#L73)
+Defined in: [eval/src/dataset/check.ts:73](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/eval/src/dataset/check.ts#L73)
 
 Check one dataset row against the prompt contract and the suite: no
 undeclared inputs, an `expected` value that fits the output contract, and

@@ -8,7 +8,7 @@
 
 > **missingFromCandidate**(`baseline`, `candidate`): `string`[]
 
-Defined in: [eval/src/compare.ts:255](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/eval/src/compare.ts#L255)
+Defined in: [eval/src/compare.ts:255](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/eval/src/compare.ts#L255)
 
 Suites and models the baseline has and the candidate lacks: `suite` for a
 whole suite, `suite/model` for a model entry of a suite both have. A

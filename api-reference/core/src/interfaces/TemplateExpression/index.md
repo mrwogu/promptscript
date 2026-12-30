@@ -6,7 +6,7 @@
 
 # Interface: TemplateExpression
 
-Defined in: [core/src/types/ast.ts:95](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L95)
+Defined in: [core/src/types/ast.ts:95](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L95)
 
 Template expression for variable interpolation.
 
@@ -28,7 +28,7 @@ Template expression for variable interpolation.
 
 > **loc**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
 
-Defined in: [core/src/types/ast.ts:16](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L16)
+Defined in: [core/src/types/ast.ts:16](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L16)
 
 Source location
 
@@ -42,7 +42,7 @@ Source location
 
 > **name**: `string`
 
-Defined in: [core/src/types/ast.ts:98](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L98)
+Defined in: [core/src/types/ast.ts:98](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L98)
 
 Variable name to interpolate
 
@@ -52,7 +52,7 @@ Variable name to interpolate
 
 > `readonly` **type**: `"TemplateExpression"`
 
-Defined in: [core/src/types/ast.ts:96](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L96)
+Defined in: [core/src/types/ast.ts:96](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L96)
 
 Node type discriminator
 

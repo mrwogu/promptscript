@@ -8,7 +8,7 @@
 
 > **cleanText**(`text`): `string`
 
-Defined in: [eval/src/sanitize.ts:17](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/eval/src/sanitize.ts#L17)
+Defined in: [eval/src/sanitize.ts:17](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/eval/src/sanitize.ts#L17)
 
 Normalize a string that comes from a model, a provider or a dataset before
 it is shown or written: line breaks become a space, control and bidi

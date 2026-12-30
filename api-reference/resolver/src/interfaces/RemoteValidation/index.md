@@ -6,7 +6,7 @@
 
 # Interface: RemoteValidation
 
-Defined in: [resolver/src/git-registry.ts:1340](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L1340)
+Defined in: [resolver/src/git-registry.ts:1520](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L1520)
 
 Result of validating remote repository accessibility.
 
@@ -16,7 +16,7 @@ Result of validating remote repository accessibility.
 
 > **accessible**: `boolean`
 
-Defined in: [resolver/src/git-registry.ts:1342](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L1342)
+Defined in: [resolver/src/git-registry.ts:1522](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L1522)
 
 Whether the remote repository is accessible
 
@@ -26,7 +26,7 @@ Whether the remote repository is accessible
 
 > `optional` **error?**: `string`
 
-Defined in: [resolver/src/git-registry.ts:1346](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L1346)
+Defined in: [resolver/src/git-registry.ts:1526](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L1526)
 
 Error message describing why the repository is not accessible
 
@@ -36,6 +36,6 @@ Error message describing why the repository is not accessible
 
 > `optional` **headCommit?**: `string`
 
-Defined in: [resolver/src/git-registry.ts:1344](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L1344)
+Defined in: [resolver/src/git-registry.ts:1524](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L1524)
 
 HEAD or default branch commit hash (only present when accessible)

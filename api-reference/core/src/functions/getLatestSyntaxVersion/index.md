@@ -8,7 +8,7 @@
 
 > **getLatestSyntaxVersion**(): `string`
 
-Defined in: [core/src/syntax-versions.ts:213](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/syntax-versions.ts#L213)
+Defined in: [core/src/syntax-versions.ts:213](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/syntax-versions.ts#L213)
 
 Get the latest known syntax version.
 

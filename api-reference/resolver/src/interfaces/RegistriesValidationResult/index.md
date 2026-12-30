@@ -6,7 +6,7 @@
 
 # Interface: RegistriesValidationResult
 
-Defined in: [resolver/src/alias-resolver.ts:36](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/alias-resolver.ts#L36)
+Defined in: [resolver/src/alias-resolver.ts:36](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/alias-resolver.ts#L36)
 
 Result of validating the registries config.
 
@@ -16,7 +16,7 @@ Result of validating the registries config.
 
 > **errors**: `string`[]
 
-Defined in: [resolver/src/alias-resolver.ts:40](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/alias-resolver.ts#L40)
+Defined in: [resolver/src/alias-resolver.ts:40](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/alias-resolver.ts#L40)
 
 Validation error messages (empty when valid)
 
@@ -26,6 +26,6 @@ Validation error messages (empty when valid)
 
 > **valid**: `boolean`
 
-Defined in: [resolver/src/alias-resolver.ts:38](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/alias-resolver.ts#L38)
+Defined in: [resolver/src/alias-resolver.ts:38](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/alias-resolver.ts#L38)
 
 Whether the config is valid

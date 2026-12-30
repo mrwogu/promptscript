@@ -8,7 +8,7 @@
 
 > **detectFormat**(`filepath`): [`DetectedFormat`](https://getpromptscript.dev/api-reference/importer/src/type-aliases/DetectedFormat/index.md)
 
-Defined in: [importer/src/detector.ts:18](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/importer/src/detector.ts#L18)
+Defined in: [importer/src/detector.ts:18](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/importer/src/detector.ts#L18)
 
 ## Parameters
 

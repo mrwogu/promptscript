@@ -6,7 +6,7 @@
 
 # Interface: OverrideBlock
 
-Defined in: [core/src/types/ast.ts:379](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L379)
+Defined in: [core/src/types/ast.ts:379](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L379)
 
 Explicit replacement of an existing block or nested value.
 
@@ -20,7 +20,7 @@ Explicit replacement of an existing block or nested value.
 
 > **loc**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
 
-Defined in: [core/src/types/ast.ts:16](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L16)
+Defined in: [core/src/types/ast.ts:16](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L16)
 
 Source location
 
@@ -34,7 +34,7 @@ Source location
 
 > **replacement**: [`OverrideReplacement`](https://getpromptscript.dev/api-reference/core/src/type-aliases/OverrideReplacement/index.md)
 
-Defined in: [core/src/types/ast.ts:384](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L384)
+Defined in: [core/src/types/ast.ts:384](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L384)
 
 Complete replacement value
 
@@ -44,7 +44,7 @@ Complete replacement value
 
 > **targetPath**: `string`
 
-Defined in: [core/src/types/ast.ts:382](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L382)
+Defined in: [core/src/types/ast.ts:382](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L382)
 
 Dot-separated path to an existing target
 
@@ -54,7 +54,7 @@ Dot-separated path to an existing target
 
 > `readonly` **type**: `"OverrideBlock"`
 
-Defined in: [core/src/types/ast.ts:380](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L380)
+Defined in: [core/src/types/ast.ts:380](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L380)
 
 Node type discriminator
 

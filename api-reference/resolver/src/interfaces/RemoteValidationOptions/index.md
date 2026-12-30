@@ -6,7 +6,7 @@
 
 # Interface: RemoteValidationOptions
 
-Defined in: [resolver/src/git-registry.ts:1352](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L1352)
+Defined in: [resolver/src/git-registry.ts:1532](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L1532)
 
 Options for validating remote repository accessibility.
 
@@ -16,6 +16,6 @@ Options for validating remote repository accessibility.
 
 > `optional` **timeout?**: `number`
 
-Defined in: [resolver/src/git-registry.ts:1354](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L1354)
+Defined in: [resolver/src/git-registry.ts:1534](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L1534)
 
 Maximum wall-clock time for each Git operation in milliseconds

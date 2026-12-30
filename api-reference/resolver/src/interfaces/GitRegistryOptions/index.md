@@ -6,7 +6,7 @@
 
 # Interface: GitRegistryOptions
 
-Defined in: [resolver/src/git-registry.ts:101](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L101)
+Defined in: [resolver/src/git-registry.ts:102](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L102)
 
 Options for GitRegistry.
 
@@ -16,7 +16,7 @@ Options for GitRegistry.
 
 > `optional` **auth?**: [`GitAuthOptions`](https://getpromptscript.dev/api-reference/resolver/src/interfaces/GitAuthOptions/index.md)
 
-Defined in: [resolver/src/git-registry.ts:117](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L117)
+Defined in: [resolver/src/git-registry.ts:118](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L118)
 
 Authentication options
 
@@ -26,7 +26,7 @@ Authentication options
 
 > `optional` **cache?**: `object`
 
-Defined in: [resolver/src/git-registry.ts:119](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L119)
+Defined in: [resolver/src/git-registry.ts:120](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L120)
 
 Cache configuration
 
@@ -48,7 +48,7 @@ Cache TTL in milliseconds. Defaults to 1 hour
 
 > `optional` **cacheDir?**: `string`
 
-Defined in: [resolver/src/git-registry.ts:115](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L115)
+Defined in: [resolver/src/git-registry.ts:116](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L116)
 
 Cache directory override
 
@@ -58,7 +58,7 @@ Cache directory override
 
 > `optional` **fallbackUrl?**: `string`
 
-Defined in: [resolver/src/git-registry.ts:109](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L109)
+Defined in: [resolver/src/git-registry.ts:110](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L110)
 
 Fallback Git URL to try when the primary `url` fails with an auth error.
 Useful when the registry references an HTTPS URL but the user authenticates
@@ -70,7 +70,7 @@ via SSH (or vice versa).
 
 > `optional` **path?**: `string`
 
-Defined in: [resolver/src/git-registry.ts:113](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L113)
+Defined in: [resolver/src/git-registry.ts:114](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L114)
 
 Subdirectory within the repository to use as registry root
 
@@ -80,7 +80,7 @@ Subdirectory within the repository to use as registry root
 
 > `optional` **ref?**: `string`
 
-Defined in: [resolver/src/git-registry.ts:111](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L111)
+Defined in: [resolver/src/git-registry.ts:112](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L112)
 
 Git ref to checkout (branch/tag/commit). Defaults to 'main'
 
@@ -90,7 +90,7 @@ Git ref to checkout (branch/tag/commit). Defaults to 'main'
 
 > `optional` **timeout?**: `number`
 
-Defined in: [resolver/src/git-registry.ts:126](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L126)
+Defined in: [resolver/src/git-registry.ts:127](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L127)
 
 Request timeout in milliseconds for Git operations. Defaults to 60000 (1 minute)
 
@@ -100,6 +100,6 @@ Request timeout in milliseconds for Git operations. Defaults to 60000 (1 minute)
 
 > **url**: `string`
 
-Defined in: [resolver/src/git-registry.ts:103](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L103)
+Defined in: [resolver/src/git-registry.ts:104](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L104)
 
 Git repository URL

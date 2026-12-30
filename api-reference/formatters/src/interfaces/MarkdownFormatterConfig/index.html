@@ -57,63 +57,63 @@
 		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
 	})();</script></div></div></div></sl-sidebar-pane></nav><div class="main-frame" data-astro-cid-6s5zrzwp><script type="module">var e=document.getElementById(`starlight__sidebar`),t=e?.querySelector(`sl-sidebar-state-persist`),n=`sl-sidebar-state`,r=()=>{let r=[],i=t?.dataset.hash||``;try{let e=sessionStorage.getItem(n),t=JSON.parse(e||`{}`);Array.isArray(t.open)&&t.hash===i&&(r=t.open)}catch{}return{hash:i,open:r,scroll:e?.scrollTop||0}},i=e=>{try{sessionStorage.setItem(n,JSON.stringify(e))}catch{}},a=()=>i(r()),o=(e,t)=>{let n=r();n.open[t]=e,i(n)};t?.addEventListener(`click`,e=>{if(!(e.target instanceof Element))return;let t=e.target.closest(`summary`)?.closest(`details`);if(!t)return;let n=t.querySelector(`sl-sidebar-restore`),r=parseInt(n?.dataset.index||``);isNaN(r)||o(!t.open,r)}),addEventListener(`visibilitychange`,()=>{document.visibilityState===`hidden`&&a()});</script><div class="lg:sl-flex" data-astro-cid-gvkkkjqt><aside class="right-sidebar-container print:hidden" data-astro-cid-gvkkkjqt><div class="right-sidebar" data-astro-cid-gvkkkjqt><div class="lg:sl-hidden" data-astro-cid-y4s7w4eg><mobile-starlight-toc data-min-h="2" data-max-h="3" data-astro-cid-jzoc5pyt="true"><nav aria-labelledby="starlight__on-this-page--mobile" data-astro-cid-jzoc5pyt><details id="starlight__mobile-toc" data-astro-cid-jzoc5pyt><summary id="starlight__on-this-page--mobile" class="sl-flex" data-astro-cid-jzoc5pyt><span class="toggle sl-flex" data-astro-cid-jzoc5pyt>On this page<svg class="caret" data-astro-cid-jzoc5pyt="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1rem;" data-astro-cid-pha4k6n5><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></span><span class="display-current" data-astro-cid-jzoc5pyt></span></summary><div class="dropdown" data-astro-cid-jzoc5pyt><ul class="isMobile" style="--depth: 0;" data-astro-cid-7yfethac><li style="--depth: 0;" data-astro-cid-7yfethac><a href="#_top" style="--depth: 0;" data-astro-cid-7yfethac><span style="--depth: 0;" data-astro-cid-7yfethac>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-7yfethac><a href="#properties" style="--depth: 0;" data-astro-cid-7yfethac><span style="--depth: 0;" data-astro-cid-7yfethac>Properties</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-7yfethac><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#defaultconvention" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>defaultConvention</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#description" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>description</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#dotdir" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>dotDir</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#hasagents" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>hasAgents</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#hascommands" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>hasCommands</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#hasskills" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>hasSkills</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#hookadaptertarget" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>hookAdapterTarget?</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#hooksconfigpath" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>hooksConfigPath?</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#mainfileheader" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>mainFileHeader</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#mcpconfigformat" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>mcpConfigFormat?</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#mcpconfigpath" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>mcpConfigPath?</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#name" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>name</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#outputpath" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>outputPath</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#restrictionstransform" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>restrictionsTransform?</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#sectionnames" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>sectionNames?</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#skillfilename" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>skillFileName</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#skillsdir" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>skillsDir?</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#skillsinmultifile" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>skillsInMultifile?</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#unsupportedblocks" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>unsupportedBlocks?</span></a></li></ul></li></ul></div></details></nav></mobile-starlight-toc><script type="module" src="/_astro/MobileTableOfContents.astro_astro_type_script_index_0_lang.C3fM4Kra.js"></script></div><div class="right-sidebar-panel sl-hidden lg:sl-block" data-astro-cid-y4s7w4eg><div class="sl-container" data-astro-cid-y4s7w4eg><starlight-toc data-min-h="2" data-max-h="3"><nav aria-labelledby="starlight__on-this-page"><h2 id="starlight__on-this-page">On this page</h2><ul style="--depth: 0;" data-astro-cid-7yfethac><li style="--depth: 0;" data-astro-cid-7yfethac><a href="#_top" style="--depth: 0;" data-astro-cid-7yfethac><span style="--depth: 0;" data-astro-cid-7yfethac>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-7yfethac><a href="#properties" style="--depth: 0;" data-astro-cid-7yfethac><span style="--depth: 0;" data-astro-cid-7yfethac>Properties</span></a><ul style="--depth: 1;" data-astro-cid-7yfethac><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#defaultconvention" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>defaultConvention</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#description" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>description</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#dotdir" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>dotDir</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#hasagents" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>hasAgents</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#hascommands" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>hasCommands</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#hasskills" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>hasSkills</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#hookadaptertarget" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>hookAdapterTarget?</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#hooksconfigpath" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>hooksConfigPath?</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#mainfileheader" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>mainFileHeader</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#mcpconfigformat" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>mcpConfigFormat?</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#mcpconfigpath" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>mcpConfigPath?</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#name" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>name</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#outputpath" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>outputPath</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#restrictionstransform" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>restrictionsTransform?</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#sectionnames" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>sectionNames?</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#skillfilename" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>skillFileName</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#skillsdir" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>skillsDir?</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#skillsinmultifile" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>skillsInMultifile?</span></a></li><li style="--depth: 1;" data-astro-cid-7yfethac><a href="#unsupportedblocks" style="--depth: 1;" data-astro-cid-7yfethac><span style="--depth: 1;" data-astro-cid-7yfethac>unsupportedBlocks?</span></a></li></ul></li></ul></nav></starlight-toc><script type="module" src="/_astro/TableOfContents.astro_astro_type_script_index_0_lang.BpJaGz7G.js"></script></div></div></div></aside><div class="main-pane" data-astro-cid-gvkkkjqt><main data-pagefind-body lang="en" dir="ltr" data-astro-cid-ahggfanc><div class="content-panel" data-astro-cid-nlqexogo><div class="sl-container" data-astro-cid-nlqexogo><h1 id="_top" data-astro-cid-uiwzs3xx>MarkdownFormatterConfig</h1><script type="module">document.querySelectorAll(`[data-copy-page]`).forEach(e=>{let t=e.textContent;e.addEventListener(`click`,async()=>{try{let t=new URL(e.dataset.copyPage??``).pathname,n=await fetch(t);if(!n.ok)throw Error(`HTTP ${n.status}`);await navigator.clipboard.writeText(await n.text()),e.textContent=`Copied`}catch{e.textContent=`Copy failed`}setTimeout(()=>e.textContent=t,2e3)})});</script></div></div><div class="content-panel" data-astro-cid-nlqexogo><div class="sl-container" data-astro-cid-nlqexogo><div class="sl-markdown-content"><p><a href="/api-reference/"><strong>PromptScript API</strong></a></p>
 <hr>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/markdown-instruction-formatter.ts#L101">formatters/src/markdown-instruction-formatter.ts:101</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/markdown-instruction-formatter.ts#L101">formatters/src/markdown-instruction-formatter.ts:101</a></p>
 <p>Configuration for a markdown instruction formatter.</p>
 <h2 id="properties">Properties</h2>
 <h3 id="defaultconvention">defaultConvention</h3>
 <blockquote>
 <p><strong>defaultConvention</strong>: <code>string</code></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/markdown-instruction-formatter.ts#L109">formatters/src/markdown-instruction-formatter.ts:109</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/markdown-instruction-formatter.ts#L109">formatters/src/markdown-instruction-formatter.ts:109</a></p>
 <p>Default output convention</p>
 <hr>
 <h3 id="description">description</h3>
 <blockquote>
 <p><strong>description</strong>: <code>string</code></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/markdown-instruction-formatter.ts#L107">formatters/src/markdown-instruction-formatter.ts:107</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/markdown-instruction-formatter.ts#L107">formatters/src/markdown-instruction-formatter.ts:107</a></p>
 <p>Human-readable description</p>
 <hr>
 <h3 id="dotdir">dotDir</h3>
 <blockquote>
 <p><strong>dotDir</strong>: <code>string</code></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/markdown-instruction-formatter.ts#L113">formatters/src/markdown-instruction-formatter.ts:113</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/markdown-instruction-formatter.ts#L113">formatters/src/markdown-instruction-formatter.ts:113</a></p>
 <p>Dot directory for additional files (e.g. ‘.opencode’)</p>
 <hr>
 <h3 id="hasagents">hasAgents</h3>
 <blockquote>
 <p><strong>hasAgents</strong>: <code>boolean</code></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/markdown-instruction-formatter.ts#L117">formatters/src/markdown-instruction-formatter.ts:117</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/markdown-instruction-formatter.ts#L117">formatters/src/markdown-instruction-formatter.ts:117</a></p>
 <p>Whether this formatter supports agents</p>
 <hr>
 <h3 id="hascommands">hasCommands</h3>
 <blockquote>
 <p><strong>hasCommands</strong>: <code>boolean</code></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/markdown-instruction-formatter.ts#L119">formatters/src/markdown-instruction-formatter.ts:119</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/markdown-instruction-formatter.ts#L119">formatters/src/markdown-instruction-formatter.ts:119</a></p>
 <p>Whether this formatter supports commands</p>
 <hr>
 <h3 id="hasskills">hasSkills</h3>
 <blockquote>
 <p><strong>hasSkills</strong>: <code>boolean</code></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/markdown-instruction-formatter.ts#L121">formatters/src/markdown-instruction-formatter.ts:121</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/markdown-instruction-formatter.ts#L121">formatters/src/markdown-instruction-formatter.ts:121</a></p>
 <p>Whether this formatter supports skills</p>
 <hr>
 <h3 id="hookadaptertarget">hookAdapterTarget?</h3>
 <blockquote>
 <p><code>optional</code> <strong>hookAdapterTarget?</strong>: <code>"claude"</code> | <code>"cursor"</code> | <code>"factory"</code> | <code>"codex"</code></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/markdown-instruction-formatter.ts#L137">formatters/src/markdown-instruction-formatter.ts:137</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/markdown-instruction-formatter.ts#L137">formatters/src/markdown-instruction-formatter.ts:137</a></p>
 <p>Hook adapter target name (default: same as formatter name)</p>
 <hr>
 <h3 id="hooksconfigpath">hooksConfigPath?</h3>
 <blockquote>
 <p><code>optional</code> <strong>hooksConfigPath?</strong>: <code>string</code></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/markdown-instruction-formatter.ts#L135">formatters/src/markdown-instruction-formatter.ts:135</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/markdown-instruction-formatter.ts#L135">formatters/src/markdown-instruction-formatter.ts:135</a></p>
 <p>Hook settings file path (e.g. ‘.cursor/hooks.json’). If set,</p>
 <h4 id="hooks">Hooks</h4>
 <p>block is emitted to this path.</p>
@@ -122,21 +122,21 @@
 <blockquote>
 <p><strong>mainFileHeader</strong>: <code>string</code></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/markdown-instruction-formatter.ts#L111">formatters/src/markdown-instruction-formatter.ts:111</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/markdown-instruction-formatter.ts#L111">formatters/src/markdown-instruction-formatter.ts:111</a></p>
 <p>Main file header (e.g. ’# OPENCODE.md’)</p>
 <hr>
 <h3 id="mcpconfigformat">mcpConfigFormat?</h3>
 <blockquote>
 <p><code>optional</code> <strong>mcpConfigFormat?</strong>: <code>"json"</code> | <code>"toml"</code></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/markdown-instruction-formatter.ts#L133">formatters/src/markdown-instruction-formatter.ts:133</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/markdown-instruction-formatter.ts#L133">formatters/src/markdown-instruction-formatter.ts:133</a></p>
 <p>MCP config format (default: ‘json’)</p>
 <hr>
 <h3 id="mcpconfigpath">mcpConfigPath?</h3>
 <blockquote>
 <p><code>optional</code> <strong>mcpConfigPath?</strong>: <code>string</code></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/markdown-instruction-formatter.ts#L131">formatters/src/markdown-instruction-formatter.ts:131</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/markdown-instruction-formatter.ts#L131">formatters/src/markdown-instruction-formatter.ts:131</a></p>
 <p>MCP config file path (e.g. ‘.windsurf/mcp_config.json’). If set,</p>
 <h4 id="mcp-servers">Mcp Servers</h4>
 <p>block is emitted to this path.</p>
@@ -145,21 +145,21 @@
 <blockquote>
 <p><strong>name</strong>: <code>string</code></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/markdown-instruction-formatter.ts#L103">formatters/src/markdown-instruction-formatter.ts:103</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/markdown-instruction-formatter.ts#L103">formatters/src/markdown-instruction-formatter.ts:103</a></p>
 <p>Formatter name (e.g. ‘opencode’, ‘gemini’)</p>
 <hr>
 <h3 id="outputpath">outputPath</h3>
 <blockquote>
 <p><strong>outputPath</strong>: <code>string</code></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/markdown-instruction-formatter.ts#L105">formatters/src/markdown-instruction-formatter.ts:105</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/markdown-instruction-formatter.ts#L105">formatters/src/markdown-instruction-formatter.ts:105</a></p>
 <p>Default output file path (e.g. ‘OPENCODE.md’)</p>
 <hr>
 <h3 id="restrictionstransform">restrictionsTransform?</h3>
 <blockquote>
 <p><code>optional</code> <strong>restrictionsTransform?</strong>: (<code>s</code>) => <code>string</code></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/markdown-instruction-formatter.ts#L129">formatters/src/markdown-instruction-formatter.ts:129</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/markdown-instruction-formatter.ts#L129">formatters/src/markdown-instruction-formatter.ts:129</a></p>
 <p>Transform function for restriction items</p>
 <h4 id="parameters">Parameters</h4>
 <h5 id="s">s</h5>
@@ -171,33 +171,33 @@
 <blockquote>
 <p><code>optional</code> <strong>sectionNames?</strong>: <code>Partial</code>&#x3C;<code>Record</code>&#x3C;<a href="/api-reference/formatters/src/type-aliases/SectionNameKey/"><code>SectionNameKey</code></a>, <code>string</code>>></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/markdown-instruction-formatter.ts#L127">formatters/src/markdown-instruction-formatter.ts:127</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/markdown-instruction-formatter.ts#L127">formatters/src/markdown-instruction-formatter.ts:127</a></p>
 <p>Custom section header names</p>
 <hr>
 <h3 id="skillfilename">skillFileName</h3>
 <blockquote>
 <p><strong>skillFileName</strong>: <code>string</code></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/markdown-instruction-formatter.ts#L115">formatters/src/markdown-instruction-formatter.ts:115</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/markdown-instruction-formatter.ts#L115">formatters/src/markdown-instruction-formatter.ts:115</a></p>
 <p>Skill file name (e.g. ‘SKILL.md’ or ‘skill.md’)</p>
 <hr>
 <h3 id="skillsdir">skillsDir?</h3>
 <blockquote>
 <p><code>optional</code> <strong>skillsDir?</strong>: <code>string</code></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/markdown-instruction-formatter.ts#L125">formatters/src/markdown-instruction-formatter.ts:125</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/markdown-instruction-formatter.ts#L125">formatters/src/markdown-instruction-formatter.ts:125</a></p>
 <p>Skill directory override (default: <code>&#x3C;dotDir>/skills</code>)</p>
 <hr>
 <h3 id="skillsinmultifile">skillsInMultifile?</h3>
 <blockquote>
 <p><code>optional</code> <strong>skillsInMultifile?</strong>: <code>boolean</code></p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/markdown-instruction-formatter.ts#L123">formatters/src/markdown-instruction-formatter.ts:123</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/markdown-instruction-formatter.ts#L123">formatters/src/markdown-instruction-formatter.ts:123</a></p>
 <p>Whether skills are included in multifile mode (default: false, only in full)</p>
 <hr>
 <h3 id="unsupportedblocks">unsupportedBlocks?</h3>
 <blockquote>
 <p><code>optional</code> <strong>unsupportedBlocks?</strong>: readonly <code>string</code>[]</p>
 </blockquote>
-<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/formatters/src/markdown-instruction-formatter.ts#L139">formatters/src/markdown-instruction-formatter.ts:139</a></p>
+<p>Defined in: <a href="https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/formatters/src/markdown-instruction-formatter.ts#L139">formatters/src/markdown-instruction-formatter.ts:139</a></p>
 <p>PromptScript blocks omitted by this target with compatibility warnings.</p></div><script type="module" src="/_astro/MarkdownContent.astro_astro_type_script_index_0_lang.CqxL05vy.js"></script><footer class="sl-flex" data-astro-cid-yz2sn3u4><div class="meta sl-flex" data-astro-cid-yz2sn3u4></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-7ymbhxd2></div></footer><div class="ps-footer" data-astro-cid-jo6i4kqk><p class="ps-footer__love" data-astro-cid-jo6i4kqk>Loved by a growing community of developers and AI enthusiasts around the world.</p><p data-astro-cid-jo6i4kqk>Created by <a href="https://github.com/mrwogu" rel="author" data-astro-cid-jo6i4kqk>Wojciech Guziak</a> - Released under the <a href="https://github.com/mrwogu/promptscript/blob/main/LICENSE" data-astro-cid-jo6i4kqk>MIT License</a></p><p class="ps-footer__links" data-astro-cid-jo6i4kqk><a href="https://github.com/mrwogu/promptscript" data-astro-cid-jo6i4kqk>GitHub</a><a href="https://www.linkedin.com/in/wojciechguziak/" rel="author" data-astro-cid-jo6i4kqk>LinkedIn</a><a href="https://www.npmjs.com/org/promptscript" data-astro-cid-jo6i4kqk>npm</a><a href="https://github.com/mrwogu/promptscript/releases" data-astro-cid-jo6i4kqk>Changelog</a><a href="/playground/" data-astro-cid-jo6i4kqk>Playground</a></p></div></div></div></main></div></div></div></div></body></html>

@@ -8,7 +8,7 @@
 
 > **buildAuthenticatedUrl**(`url`, `token`): `string`
 
-Defined in: [resolver/src/git-url-utils.ts:216](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-url-utils.ts#L216)
+Defined in: [resolver/src/git-url-utils.ts:216](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-url-utils.ts#L216)
 
 Build an authenticated Git URL with a token.
 

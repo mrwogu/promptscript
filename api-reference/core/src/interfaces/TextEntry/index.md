@@ -6,7 +6,7 @@
 
 # Interface: TextEntry
 
-Defined in: [core/src/types/ast.ts:588](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L588)
+Defined in: [core/src/types/ast.ts:588](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L588)
 
 Canonical free-form text entry.
 
@@ -20,7 +20,7 @@ Canonical free-form text entry.
 
 > `readonly` **loc**: `object`
 
-Defined in: [core/src/types/ast.ts:504](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L504)
+Defined in: [core/src/types/ast.ts:504](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L504)
 
 #### column
 
@@ -56,7 +56,7 @@ Byte offset from start of file
 
 > `readonly` **text**: `string`
 
-Defined in: [core/src/types/ast.ts:590](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L590)
+Defined in: [core/src/types/ast.ts:590](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L590)
 
 ***
 
@@ -64,7 +64,7 @@ Defined in: [core/src/types/ast.ts:590](https://github.com/mrwogu/promptscript/b
 
 > `readonly` **type**: `"TextEntry"`
 
-Defined in: [core/src/types/ast.ts:589](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L589)
+Defined in: [core/src/types/ast.ts:589](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L589)
 
 #### Overrides
 

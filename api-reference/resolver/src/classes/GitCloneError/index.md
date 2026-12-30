@@ -6,7 +6,7 @@
 
 # Class: GitCloneError
 
-Defined in: [resolver/src/git-registry.ts:159](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L159)
+Defined in: [resolver/src/git-registry.ts:300](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L300)
 
 Git clone error.
 
@@ -20,7 +20,7 @@ Git clone error.
 
 > **new GitCloneError**(`message`, `url`, `cause?`): `GitCloneError`
 
-Defined in: [resolver/src/git-registry.ts:162](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L162)
+Defined in: [resolver/src/git-registry.ts:303](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L303)
 
 #### Parameters
 
@@ -50,7 +50,7 @@ Defined in: [resolver/src/git-registry.ts:162](https://github.com/mrwogu/prompts
 
 > `readonly` `optional` **cause?**: `Error`
 
-Defined in: [resolver/src/git-registry.ts:160](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L160)
+Defined in: [resolver/src/git-registry.ts:301](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L301)
 
 #### Overrides
 
@@ -62,4 +62,4 @@ Defined in: [resolver/src/git-registry.ts:160](https://github.com/mrwogu/prompts
 
 > `readonly` **url**: `string`
 
-Defined in: [resolver/src/git-registry.ts:164](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L164)
+Defined in: [resolver/src/git-registry.ts:305](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L305)

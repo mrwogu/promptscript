@@ -8,7 +8,7 @@
 
 > `const` **FLOATING\_MODEL\_ALIASES**: `Readonly`\<`Record`\<`string`, `string`\>\>
 
-Defined in: [core/src/model-catalog.ts:25](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/model-catalog.ts#L25)
+Defined in: [core/src/model-catalog.ts:25](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/model-catalog.ts#L25)
 
 Short names that always point at the newest release of a model family.
 Claude Code understands them natively; other targets get the release.

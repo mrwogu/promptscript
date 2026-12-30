@@ -8,7 +8,7 @@
 
 > **createHttpRegistry**(`options`): [`HttpRegistry`](https://getpromptscript.dev/api-reference/resolver/src/classes/HttpRegistry/index.md)
 
-Defined in: [resolver/src/registry.ts:435](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/registry.ts#L435)
+Defined in: [resolver/src/registry.ts:435](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/registry.ts#L435)
 
 Create an HTTP-based registry.
 

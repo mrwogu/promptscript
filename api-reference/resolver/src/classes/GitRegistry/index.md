@@ -6,7 +6,7 @@
 
 # Class: GitRegistry
 
-Defined in: [resolver/src/git-registry.ts:206](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L206)
+Defined in: [resolver/src/git-registry.ts:347](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L347)
 
 Git-based registry implementation.
 
@@ -20,7 +20,7 @@ Git-based registry implementation.
 
 > **new GitRegistry**(`options`): `GitRegistry`
 
-Defined in: [resolver/src/git-registry.ts:219](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L219)
+Defined in: [resolver/src/git-registry.ts:360](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L360)
 
 #### Parameters
 
@@ -38,7 +38,7 @@ Defined in: [resolver/src/git-registry.ts:219](https://github.com/mrwogu/prompts
 
 > **addSparsePaths**(`targetDir`, `paths`): `Promise`\<`void`\>
 
-Defined in: [resolver/src/git-registry.ts:593](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L593)
+Defined in: [resolver/src/git-registry.ts:740](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L740)
 
 Add paths to an existing sparse checkout so their blobs are fetched
 on demand. Used when a cached partial clone needs a subdirectory that
@@ -64,7 +64,7 @@ readonly `string`[]
 
 > **checkoutCommit**(`targetDir`, `commit`): `Promise`\<`void`\>
 
-Defined in: [resolver/src/git-registry.ts:342](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L342)
+Defined in: [resolver/src/git-registry.ts:485](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L485)
 
 Checkout a specific commit in an already-cloned repository.
 Used to enforce lockfile pinning: after cloning at a tag/branch,
@@ -94,7 +94,7 @@ Commit hash to checkout
 
 > **cloneAtTag**(`repoUrl`, `tag`, `targetDir`, `fallbackRepoUrl?`, `sparsePath?`): `Promise`\<`void`\>
 
-Defined in: [resolver/src/git-registry.ts:448](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L448)
+Defined in: [resolver/src/git-registry.ts:591](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L591)
 
 Clone a repo at a specific Git tag (shallow, depth=1).
 When a `fallbackRepoUrl` is provided, auth errors trigger an automatic
@@ -145,7 +145,7 @@ Optional subdirectory to limit the checkout to.
 
 > **cloneSparse**(`repoUrl`, `ref`, `targetDir`, `sparsePath`, `fallbackRepoUrl?`): `Promise`\<`void`\>
 
-Defined in: [resolver/src/git-registry.ts:694](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L694)
+Defined in: [resolver/src/git-registry.ts:842](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L842)
 
 Clone with sparse checkout — only fetch the requested path within the repo.
 When a `fallbackRepoUrl` is provided, auth errors trigger an automatic
@@ -193,7 +193,7 @@ Optional fallback URL to try on auth failure
 
 > **disableSparseCheckout**(`targetDir`): `Promise`\<`void`\>
 
-Defined in: [resolver/src/git-registry.ts:559](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L559)
+Defined in: [resolver/src/git-registry.ts:706](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L706)
 
 Disable sparse-checkout, materializing the full working tree.
 Used when a root-level import needs the whole repository but the
@@ -215,7 +215,7 @@ cached clone is partial.
 
 > **exists**(`path`): `Promise`\<`boolean`\>
 
-Defined in: [resolver/src/git-registry.ts:276](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L276)
+Defined in: [resolver/src/git-registry.ts:417](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L417)
 
 Check if a file exists in the registry.
 
@@ -243,7 +243,7 @@ True if the file exists
 
 > **fetch**(`path`): `Promise`\<`string`\>
 
-Defined in: [resolver/src/git-registry.ts:247](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L247)
+Defined in: [resolver/src/git-registry.ts:388](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L388)
 
 Fetch the content of a file from the registry.
 
@@ -283,7 +283,7 @@ GitRefNotFoundError if the ref doesn't exist
 
 > **getCommitHash**(`ref?`): `Promise`\<`string`\>
 
-Defined in: [resolver/src/git-registry.ts:417](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L417)
+Defined in: [resolver/src/git-registry.ts:560](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L560)
 
 Get the current commit hash for a ref.
 
@@ -307,7 +307,7 @@ Commit hash
 
 > **isSparseCheckout**(`targetDir`): `Promise`\<`boolean`\>
 
-Defined in: [resolver/src/git-registry.ts:544](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L544)
+Defined in: [resolver/src/git-registry.ts:691](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L691)
 
 Check whether the checkout at `targetDir` uses sparse-checkout.
 
@@ -327,7 +327,7 @@ Check whether the checkout at `targetDir` uses sparse-checkout.
 
 > **list**(`path`): `Promise`\<`string`[]\>
 
-Defined in: [resolver/src/git-registry.ts:300](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L300)
+Defined in: [resolver/src/git-registry.ts:442](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L442)
 
 List files in a directory.
 
@@ -355,7 +355,7 @@ Array of file/directory names
 
 > **listTags**(`repoUrl`, `cache?`): `Promise`\<`string`[]\>
 
-Defined in: [resolver/src/git-registry.ts:626](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L626)
+Defined in: [resolver/src/git-registry.ts:773](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L773)
 
 List all semver tags from a remote repo.
 Results are cached via RegistryCache to avoid repeated ls-remote calls.
@@ -386,7 +386,7 @@ Sorted semver tag strings
 
 > **refresh**(`ref?`): `Promise`\<`void`\>
 
-Defined in: [resolver/src/git-registry.ts:328](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L328)
+Defined in: [resolver/src/git-registry.ts:471](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L471)
 
 Force refresh the cache for a specific ref.
 
@@ -408,7 +408,7 @@ Git ref to refresh (defaults to defaultRef)
 
 > **removeRemote**(`targetDir`): `Promise`\<`void`\>
 
-Defined in: [resolver/src/git-registry.ts:399](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L399)
+Defined in: [resolver/src/git-registry.ts:542](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L542)
 
 Remove clone transport metadata before a repository is vendored.
 
@@ -428,7 +428,7 @@ Remove clone transport metadata before a repository is vendored.
 
 > **resolveVersion**(`repoUrl`, `range`, `cache?`): `Promise`\<`string` \| `null`\>
 
-Defined in: [resolver/src/git-registry.ts:674](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/resolver/src/git-registry.ts#L674)
+Defined in: [resolver/src/git-registry.ts:822](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/resolver/src/git-registry.ts#L822)
 
 Resolve a semver range against available tags from a remote repo.
 

@@ -8,7 +8,7 @@
 
 > **promptPolicyMatches**(`match`, `subject`, `risk`): `boolean`
 
-Defined in: [validator/src/policy/prompt-evaluator.ts:215](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/validator/src/policy/prompt-evaluator.ts#L215)
+Defined in: [validator/src/policy/prompt-evaluator.ts:215](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/validator/src/policy/prompt-evaluator.ts#L215)
 
 Whether a policy's `match` selects a prompt at the given policy risk.
 

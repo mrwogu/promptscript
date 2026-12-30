@@ -6,7 +6,7 @@
 
 # Interface: TypeExpression
 
-Defined in: [core/src/types/ast.ts:481](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L481)
+Defined in: [core/src/types/ast.ts:481](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L481)
 
 Type expression for parameter definitions.
 
@@ -20,7 +20,7 @@ Type expression for parameter definitions.
 
 > `optional` **constraints?**: `object`
 
-Defined in: [core/src/types/ast.ts:488](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L488)
+Defined in: [core/src/types/ast.ts:488](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L488)
 
 Constraints
 
@@ -42,7 +42,7 @@ Constraints
 
 > **kind**: `"string"` \| `"number"` \| `"boolean"` \| `"list"` \| `"enum"` \| `"range"`
 
-Defined in: [core/src/types/ast.ts:484](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L484)
+Defined in: [core/src/types/ast.ts:484](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L484)
 
 Type kind
 
@@ -52,7 +52,7 @@ Type kind
 
 > **loc**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
 
-Defined in: [core/src/types/ast.ts:16](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L16)
+Defined in: [core/src/types/ast.ts:16](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L16)
 
 Source location
 
@@ -66,7 +66,7 @@ Source location
 
 > `optional` **params?**: [`Value`](https://getpromptscript.dev/api-reference/core/src/type-aliases/Value/index.md)[]
 
-Defined in: [core/src/types/ast.ts:486](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L486)
+Defined in: [core/src/types/ast.ts:486](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L486)
 
 Type parameters
 
@@ -76,7 +76,7 @@ Type parameters
 
 > `readonly` **type**: `"TypeExpression"`
 
-Defined in: [core/src/types/ast.ts:482](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L482)
+Defined in: [core/src/types/ast.ts:482](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L482)
 
 Node type discriminator
 

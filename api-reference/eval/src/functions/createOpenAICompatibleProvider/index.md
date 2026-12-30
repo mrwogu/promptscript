@@ -8,7 +8,7 @@
 
 > **createOpenAICompatibleProvider**(`config`, `deps?`): [`EvalProvider`](https://getpromptscript.dev/api-reference/eval/src/type-aliases/EvalProvider/index.md)
 
-Defined in: [eval/src/http-provider.ts:392](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/eval/src/http-provider.ts#L392)
+Defined in: [eval/src/http-provider.ts:392](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/eval/src/http-provider.ts#L392)
 
 Create a provider for an OpenAI-compatible Chat Completions API, with the
 same transport rules as [createAnthropicProvider](https://getpromptscript.dev/api-reference/eval/src/functions/createAnthropicProvider/index.md). The request body

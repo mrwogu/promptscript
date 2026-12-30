@@ -8,7 +8,7 @@
 
 > **isInModelSet**(`resolution`, `set`): `boolean`
 
-Defined in: [core/src/model-catalog.ts:502](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/model-catalog.ts#L502)
+Defined in: [core/src/model-catalog.ts:502](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/model-catalog.ts#L502)
 
 Whether a resolved reference belongs to a model set. `inherit` always
 does: it defers to whatever model the tool already runs.

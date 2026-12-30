@@ -6,7 +6,7 @@
 
 # Interface: PromptOutputSchema
 
-Defined in: [core/src/types/prompts.ts:85](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/prompts.ts#L85)
+Defined in: [core/src/types/prompts.ts:85](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/prompts.ts#L85)
 
 Output contract of a prompt.
 
@@ -16,6 +16,6 @@ Output contract of a prompt.
 
 > **fields**: `Record`\<`string`, [`PromptOutputField`](https://getpromptscript.dev/api-reference/core/src/interfaces/PromptOutputField/index.md)\>
 
-Defined in: [core/src/types/prompts.ts:87](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/prompts.ts#L87)
+Defined in: [core/src/types/prompts.ts:87](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/prompts.ts#L87)
 
 Fields by name

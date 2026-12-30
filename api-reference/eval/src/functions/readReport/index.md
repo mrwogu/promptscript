@@ -8,7 +8,7 @@
 
 > **readReport**(`text`, `label`): [`EvalReportV1`](https://getpromptscript.dev/api-reference/core/src/interfaces/EvalReportV1/index.md)
 
-Defined in: [eval/src/compare.ts:101](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/eval/src/compare.ts#L101)
+Defined in: [eval/src/compare.ts:101](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/eval/src/compare.ts#L101)
 
 Parse a report file and check what a comparison reads: the schema URL,
 suites with names, dataset hashes, models with a pass rate and p95

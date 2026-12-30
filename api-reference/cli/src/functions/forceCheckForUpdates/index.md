@@ -8,7 +8,7 @@
 
 > **forceCheckForUpdates**(`currentVersion`): `Promise`\<\{ `error`: `boolean`; `info`: [`UpdateInfo`](https://getpromptscript.dev/api-reference/cli/src/interfaces/UpdateInfo/index.md) \| `null`; \}\>
 
-Defined in: [cli/src/utils/version-check.ts:276](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/cli/src/utils/version-check.ts#L276)
+Defined in: [cli/src/utils/version-check.ts:276](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/cli/src/utils/version-check.ts#L276)
 
 Force check for updates (ignores cache).
 Used by the update-check command.

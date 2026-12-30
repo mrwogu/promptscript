@@ -6,7 +6,7 @@
 
 # Interface: MergedBlock
 
-Defined in: [importer/src/merger.ts:24](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/importer/src/merger.ts#L24)
+Defined in: [importer/src/merger.ts:24](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/importer/src/merger.ts#L24)
 
 ## Properties
 
@@ -14,7 +14,7 @@ Defined in: [importer/src/merger.ts:24](https://github.com/mrwogu/promptscript/b
 
 > **confidence**: `number`
 
-Defined in: [importer/src/merger.ts:28](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/importer/src/merger.ts#L28)
+Defined in: [importer/src/merger.ts:28](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/importer/src/merger.ts#L28)
 
 ***
 
@@ -22,7 +22,7 @@ Defined in: [importer/src/merger.ts:28](https://github.com/mrwogu/promptscript/b
 
 > **content**: `string`
 
-Defined in: [importer/src/merger.ts:26](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/importer/src/merger.ts#L26)
+Defined in: [importer/src/merger.ts:26](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/importer/src/merger.ts#L26)
 
 ***
 
@@ -30,7 +30,7 @@ Defined in: [importer/src/merger.ts:26](https://github.com/mrwogu/promptscript/b
 
 > `optional` **entries?**: [`SourcedSection`](https://getpromptscript.dev/api-reference/importer/src/interfaces/SourcedSection/index.md)[]
 
-Defined in: [importer/src/merger.ts:31](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/importer/src/merger.ts#L31)
+Defined in: [importer/src/merger.ts:31](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/importer/src/merger.ts#L31)
 
 Sections of @guards. Each one is an entry with its own metadata.
 
@@ -40,7 +40,7 @@ Sections of @guards. Each one is an entry with its own metadata.
 
 > **reviewComments**: `string`[]
 
-Defined in: [importer/src/merger.ts:29](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/importer/src/merger.ts#L29)
+Defined in: [importer/src/merger.ts:29](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/importer/src/merger.ts#L29)
 
 ***
 
@@ -48,7 +48,7 @@ Defined in: [importer/src/merger.ts:29](https://github.com/mrwogu/promptscript/b
 
 > **sources**: `string`[]
 
-Defined in: [importer/src/merger.ts:27](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/importer/src/merger.ts#L27)
+Defined in: [importer/src/merger.ts:27](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/importer/src/merger.ts#L27)
 
 ***
 
@@ -56,4 +56,4 @@ Defined in: [importer/src/merger.ts:27](https://github.com/mrwogu/promptscript/b
 
 > **targetBlock**: `string`
 
-Defined in: [importer/src/merger.ts:25](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/importer/src/merger.ts#L25)
+Defined in: [importer/src/merger.ts:25](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/importer/src/merger.ts#L25)

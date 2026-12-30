@@ -6,7 +6,7 @@
 
 # Interface: LoadSuitesResult
 
-Defined in: [eval/src/suite/load.ts:34](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/eval/src/suite/load.ts#L34)
+Defined in: [eval/src/suite/load.ts:34](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/eval/src/suite/load.ts#L34)
 
 Suites that loaded and the problems of those that did not.
 
@@ -16,7 +16,7 @@ Suites that loaded and the problems of those that did not.
 
 > **findings**: [`EvalFinding`](https://getpromptscript.dev/api-reference/eval/src/interfaces/EvalFinding/index.md)[]
 
-Defined in: [eval/src/suite/load.ts:38](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/eval/src/suite/load.ts#L38)
+Defined in: [eval/src/suite/load.ts:38](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/eval/src/suite/load.ts#L38)
 
 Errors, reported together so one run shows every broken suite
 
@@ -26,6 +26,6 @@ Errors, reported together so one run shows every broken suite
 
 > **suites**: [`LoadedSuite`](https://getpromptscript.dev/api-reference/eval/src/interfaces/LoadedSuite/index.md)[]
 
-Defined in: [eval/src/suite/load.ts:36](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/eval/src/suite/load.ts#L36)
+Defined in: [eval/src/suite/load.ts:36](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/eval/src/suite/load.ts#L36)
 
 Valid suites sorted by name

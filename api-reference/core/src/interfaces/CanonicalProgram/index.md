@@ -6,7 +6,7 @@
 
 # Interface: CanonicalProgram
 
-Defined in: [core/src/types/ast.ts:735](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L735)
+Defined in: [core/src/types/ast.ts:735](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L735)
 
 Immutable canonical program. Legacy collection fields are derived projections.
 
@@ -20,7 +20,7 @@ Immutable canonical program. Legacy collection fields are derived projections.
 
 > `readonly` `optional` **agentProvenance?**: readonly `object`[]
 
-Defined in: [core/src/types/ast.ts:743](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L743)
+Defined in: [core/src/types/ast.ts:743](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L743)
 
 ***
 
@@ -28,7 +28,7 @@ Defined in: [core/src/types/ast.ts:743](https://github.com/mrwogu/promptscript/b
 
 > `readonly` **blocks**: readonly [`CanonicalBlock`](https://getpromptscript.dev/api-reference/core/src/interfaces/CanonicalBlock/index.md)[]
 
-Defined in: [core/src/types/ast.ts:740](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L740)
+Defined in: [core/src/types/ast.ts:740](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L740)
 
 ***
 
@@ -36,7 +36,7 @@ Defined in: [core/src/types/ast.ts:740](https://github.com/mrwogu/promptscript/b
 
 > `readonly` **extends**: readonly [`CanonicalExtendBlock`](https://getpromptscript.dev/api-reference/core/src/interfaces/CanonicalExtendBlock/index.md)[]
 
-Defined in: [core/src/types/ast.ts:741](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L741)
+Defined in: [core/src/types/ast.ts:741](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L741)
 
 ***
 
@@ -44,7 +44,7 @@ Defined in: [core/src/types/ast.ts:741](https://github.com/mrwogu/promptscript/b
 
 > `readonly` `optional` **inherit?**: `object`
 
-Defined in: [core/src/types/ast.ts:738](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L738)
+Defined in: [core/src/types/ast.ts:738](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L738)
 
 #### loc
 
@@ -166,7 +166,7 @@ Node type discriminator
 
 > `readonly` **loc**: `object`
 
-Defined in: [core/src/types/ast.ts:504](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L504)
+Defined in: [core/src/types/ast.ts:504](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L504)
 
 #### column
 
@@ -202,7 +202,7 @@ Byte offset from start of file
 
 > `readonly` `optional` **meta?**: `object`
 
-Defined in: [core/src/types/ast.ts:737](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L737)
+Defined in: [core/src/types/ast.ts:737](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L737)
 
 #### fieldLocs?
 
@@ -273,7 +273,7 @@ Node type discriminator
 
 > `readonly` **operations**: readonly [`ProgramOperation`](https://getpromptscript.dev/api-reference/core/src/type-aliases/ProgramOperation/index.md)[]
 
-Defined in: [core/src/types/ast.ts:745](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L745)
+Defined in: [core/src/types/ast.ts:745](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L745)
 
 ***
 
@@ -281,7 +281,7 @@ Defined in: [core/src/types/ast.ts:745](https://github.com/mrwogu/promptscript/b
 
 > `readonly` `optional` **overrides?**: readonly [`CanonicalOverrideBlock`](https://getpromptscript.dev/api-reference/core/src/interfaces/CanonicalOverrideBlock/index.md)[]
 
-Defined in: [core/src/types/ast.ts:742](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L742)
+Defined in: [core/src/types/ast.ts:742](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L742)
 
 ***
 
@@ -289,7 +289,7 @@ Defined in: [core/src/types/ast.ts:742](https://github.com/mrwogu/promptscript/b
 
 > `readonly` `optional` **syntaxFeatures?**: readonly `object`[]
 
-Defined in: [core/src/types/ast.ts:744](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L744)
+Defined in: [core/src/types/ast.ts:744](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L744)
 
 ***
 
@@ -297,7 +297,7 @@ Defined in: [core/src/types/ast.ts:744](https://github.com/mrwogu/promptscript/b
 
 > `readonly` **type**: `"CanonicalProgram"`
 
-Defined in: [core/src/types/ast.ts:736](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L736)
+Defined in: [core/src/types/ast.ts:736](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L736)
 
 #### Overrides
 
@@ -309,4 +309,4 @@ Defined in: [core/src/types/ast.ts:736](https://github.com/mrwogu/promptscript/b
 
 > `readonly` **uses**: readonly `object`[]
 
-Defined in: [core/src/types/ast.ts:739](https://github.com/mrwogu/promptscript/blob/45185ae7e3aa9a1410b4350e93b0059a7cafca3a/packages/core/src/types/ast.ts#L739)
+Defined in: [core/src/types/ast.ts:739](https://github.com/mrwogu/promptscript/blob/d183d16d15b233ca5ad008aafa795f6174e73624/packages/core/src/types/ast.ts#L739)
