@@ -49,6 +49,21 @@ function isSecret(name: string, value: string): boolean {
   return isSecretName(name);
 }
 
+/** `${NAME}`, `${env:NAME}`, `$NAME`, `{{ NAME }}` and `${{ secrets.NAME }}` */
+const VARIABLE = /(?:\$\{?|\{\{ *)(?:env:|\{ *(?:secrets|vars)\.)?([a-z_]\w*)/gi;
+
+/** The names of the variables which a text reads, in upper case. */
+export function variablesIn(text: string): string[] {
+  return [...text.matchAll(VARIABLE)].map(([, name]) => name!.toUpperCase());
+}
+
+/** The text of a URL part. A part which is not encoded well stays readable. */
+function decoded(text: string): string {
+  return text
+    .replaceAll('+', ' ')
+    .replaceAll(/%([0-9a-f]{2})/gi, (_, code: string) => String.fromCharCode(parseInt(code, 16)));
+}
+
 function variableName(text: string): string {
   const name = text.replaceAll(/_?\W+/g, '_').toUpperCase();
   return /^\d/.test(name) ? `_${name}` : name;
@@ -61,7 +76,11 @@ function variableName(text: string): string {
 export class SecretVariables {
   private readonly values = new Map<string, string>();
 
-  constructor(private readonly notes: string[]) {}
+  /** The reserved names already stand for another value */
+  constructor(
+    private readonly notes: string[],
+    private readonly reserved: ReadonlySet<string> = new Set()
+  ) {}
 
   /** The entries of `env` or `headers` */
   entries(
@@ -136,7 +155,7 @@ export class SecretVariables {
     const rest = text.slice(start + user.length);
     const hostAndPath = rest.split(/[?#]/, 1).join('');
     // A key in the path has no name, so its form is the only sign
-    if (SECRET_VALUES.some((pattern) => pattern.test(hostAndPath))) {
+    if (SECRET_VALUES.some((pattern) => pattern.test(decoded(hostAndPath)))) {
       return this.replace(server, place, variable, text);
     }
     const query = rest
@@ -144,8 +163,9 @@ export class SecretVariables {
       .map((part) => {
         const [key = '', ...values] = part.split('=');
         const value = values.join('=');
-        if (!isSecret(key, value)) return part;
-        const taken = this.replace(server, `${place} (${key})`, `${variable}_${key}`, value);
+        const name = decoded(key);
+        if (!isSecret(name, value) && !isSecret('', decoded(value))) return part;
+        const taken = this.replace(server, `${place} (${name})`, `${variable}_${name}`, value);
         return `${key}=${taken}`;
       })
       .join('');
@@ -190,9 +210,10 @@ export class SecretVariables {
     return `${scheme}\${${variable}}`;
   }
 
-  /** Two servers can have different keys with one name. */
+  /** Two servers can have different keys with one name, and a reference has a value already. */
   private freeName(server: string, wanted: string, secret: string): string {
-    const isFree = (name: string): boolean => (this.values.get(name) ?? secret) === secret;
+    const isFree = (name: string): boolean =>
+      !this.reserved.has(name) && (this.values.get(name) ?? secret) === secret;
     if (isFree(wanted)) return wanted;
     const own = variableName(`${server}_${wanted}`);
     let count = 1;

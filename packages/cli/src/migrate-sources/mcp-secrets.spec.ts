@@ -198,4 +198,17 @@ describe('SecretVariables', () => {
     expect(taken).toEqual(['${API_KEY}', '${API_KEY}', '${S_API_KEY}', '${S_API_KEY_2}']);
     expect(notes[2]).toContain('Set the variable S_API_KEY to it.');
   });
+
+  it.each([
+    'https://example.test/mcp?api%5Fkey=s3cret&page=2',
+    'https://example.test/mcp?%61pi_key=s3cret',
+    'https://example.test/mcp?api%5Fkey%zz=s3cret',
+    'https://example.test/mcp?q=%67hp_s3cret0123456789',
+    'https://example.test/x?u=https%3A%2F%2Fhooks.slack.com%2Fservices%2Fs3cret',
+  ])('reads the encoded text of %s', (url) => {
+    const notes: string[] = [];
+    const cleaned = new SecretVariables(notes).url('web', url);
+    expect(cleaned).toContain('${WEB_URL_');
+    expect(cleaned + notes.join('\n')).not.toContain('s3cret');
+  });
 });
