@@ -994,7 +994,17 @@ export interface FormatOptions {
 }
 
 // @public
-export function formatProgram(formatter: Formatter, ast: ProgramInput, options?: FormatOptions): FormatterOutput;
+export function formatProgram(formatter: Formatter, input: ProgramInput, options?: FormatOptions): FormatterOutput;
+
+// @public
+export interface FormattedTarget {
+    create?: () => Formatter;
+    // (undocumented)
+    formatter: Formatter;
+    // (undocumented)
+    options?: FormatOptions;
+    output?: FormatterOutput;
+}
 
 // @public
 export interface Formatter {
@@ -1158,10 +1168,25 @@ export function getFormatter(name: string): Formatter;
 export function getHookCompatibilityWarnings(hooks: HookDefinition[], target: HookTarget): FormatterWarning[];
 
 // @public
+export function getOnlyForFileWarnings(program: ProgramInput, targets: readonly FormattedTarget[], plan: OutputPlan): FormatterWarning[];
+
+// @public
 export function getOptionalSections(formatter: FormatterName): SectionSpec[];
+
+// @internal
+export function getOtherTargets<T extends {
+    name: string;
+}>(loaded: readonly LoadedFormatter<unknown>[], projectTargets: readonly T[], optionsFor: (name: string, config: Omit<T, 'name'>) => FormatOptions): FormattedTarget[];
 
 // @public
 export function getPlannedFeatures(tool: ToolName): FeatureSpec[];
+
+// @internal
+export function getProjectTargets<T extends {
+    name: string;
+}, C extends object>(loaded: readonly LoadedFormatter<C>[], configured?: readonly T[]): (T | (Partial<C> & {
+    name: string;
+}))[];
 
 // @public
 export function getRequiredSections(formatter: FormatterName): SectionSpec[];
@@ -1464,6 +1489,21 @@ export type LegacyFormatter = Omit<Formatter, 'formatCanonical'>;
 
 // @public
 export function listFormatters(): string[];
+
+// @internal
+export interface LoadedFormatter<C> {
+    // (undocumented)
+    config?: C;
+    create?: () => Formatter;
+    // (undocumented)
+    formatter: Formatter;
+}
+
+// @internal
+export function loadFormatters<C>(formatters: readonly (Formatter | string | {
+    name: string;
+    config?: C;
+})[]): LoadedFormatter<C>[];
 
 // @internal
 export function mapEvent(event: PortableHookEvent, target: HookTarget): string | null;
@@ -1846,7 +1886,7 @@ abstract class PromptFormatter implements Formatter {
     // (undocumented)
     readonly description: string;
     // (undocumented)
-    format(ast: Program, options?: FormatOptions): FormatterOutput;
+    format(input: Program, options?: FormatOptions): FormatterOutput;
     // (undocumented)
     getSkillBasePath(): string | null;
     // (undocumented)
@@ -2086,6 +2126,16 @@ export type ToolName = KnownTarget;
 
 // @public
 export function toolSupportsFeature(tool: ToolName, featureId: string): boolean;
+
+// @internal
+export function toWarningMessage(warning: FormatterWarning): {
+    ruleId: string;
+    ruleName: string;
+    severity: 'warning';
+    message: string;
+    suggestion?: string;
+    location?: SourceLocation;
+};
 
 // @public (undocumented)
 export const TRAE_VERSIONS: SimpleFormatterVersions;

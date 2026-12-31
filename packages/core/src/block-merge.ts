@@ -25,6 +25,7 @@ import {
 } from './canonical-ast.js';
 import { selectPresentationEntries } from './presentation.js';
 import { textField } from './utils/text-field.js';
+import { withOneTargetList } from './only-for.js';
 
 /** @internal Used by the resolver for block merging. */
 export interface BlockMergePolicy {
@@ -624,6 +625,17 @@ function withSealedList(block: Block, other: Block): Block {
   return { ...block, content: { ...content, properties: Object.fromEntries(skills) } };
 }
 
+/** Both layers with one `onlyFor` list for each entry, the one of the layer whose values win. */
+function withoutSecondList(
+  base: Block,
+  incoming: Block,
+  winner: BlockMergePolicy['valuePrecedence']
+): [Block, Block] {
+  if (winner === 'base') return withOneTargetList(base, incoming);
+  const [strong, weak] = withOneTargetList(incoming, base);
+  return [weak, strong];
+}
+
 /**
  * Compose one matching block across source layers while preserving same-layer duplicates.
  *
@@ -655,8 +667,11 @@ export function mergeBlockCollections(
     const secondaryBlock = secondary[secondaryIndex]!;
     const primaryLayer = withSealedList(primaryBlock, secondaryBlock);
     const secondaryLayer = withSealedList(secondaryBlock, primaryBlock);
-    const baseBlock = policy.outputOrder === 'base' ? primaryLayer : secondaryLayer;
-    const incomingBlock = policy.outputOrder === 'base' ? secondaryLayer : primaryLayer;
+    const [baseBlock, incomingBlock] = withoutSecondList(
+      policy.outputOrder === 'base' ? primaryLayer : secondaryLayer,
+      policy.outputOrder === 'base' ? secondaryLayer : primaryLayer,
+      policy.content.valuePrecedence
+    );
     const mergedContent = mergeBlockContent(
       withLocalText(baseBlock.content, incomingBlock.content, policy.localFile),
       withLocalText(incomingBlock.content, baseBlock.content, policy.localFile),

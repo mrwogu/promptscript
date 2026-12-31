@@ -40,6 +40,7 @@ import {
   ensureAgentProvenance,
   findAgentConflicts,
   applyOverride,
+  findPhaseTargetErrors,
   recordRedefinedSkills,
   keepMergedReferenceSources,
   recordOverrideReferenceSources,
@@ -86,6 +87,8 @@ import {
   resolveUseImport,
   resolveAgentTargetPath,
   SKILL_REPLACE_PROPERTY_NAMES,
+  withKeptTargetLists,
+  withoutReplacedTargetLists,
   assertNotSealed,
   type TemplateContext,
   authoredFields,
@@ -305,10 +308,16 @@ interface InheritOptions {
   readonly onParent?: (blocks: Block[]) => void;
 }
 
+/** A result whose program is changed for the callers of the resolver. */
+type EntryResult = Omit<ResolvedAST, 'ast'> & { ast: Program | null };
+
 /** The result for the caller of the resolver. The cache keeps the seals for an importing file. */
-function resultWithoutSeals<T extends { readonly ast: Program | null }>(result: T): T {
-  const ast = result.ast && withoutSeals(result.ast);
-  return ast === result.ast ? result : { ...result, ast };
+function entryResult(result: EntryResult): EntryResult {
+  if (!result.ast) return result;
+  const errors = findPhaseTargetErrors(result.ast);
+  const ast = withoutSeals(result.ast);
+  if (ast === result.ast && errors.length === 0) return result;
+  return { ...result, ast, errors: [...result.errors, ...errors] };
 }
 
 /** The registry or the installed package which has the file, or undefined for the project. */
@@ -396,7 +405,7 @@ export class BrowserResolver {
     if (this.cacheEnabled && this.cache.has(absPath)) {
       this.logger.debug(`Cache hit: ${absPath}`);
       const cached = this.cache.get(absPath)!;
-      return isEntry ? resultWithoutSeals(cached) : cached;
+      return isEntry ? entryResult(cached) : cached;
     }
     this.resolving.add(absPath);
     this.logger.verbose(`Parsing ${absPath}`);
@@ -409,7 +418,7 @@ export class BrowserResolver {
         this.cache.set(absPath, result);
       }
 
-      return isEntry ? resultWithoutSeals(result) : result;
+      return isEntry ? entryResult(result) : result;
     } finally {
       this.resolving.delete(absPath);
     }
@@ -1407,13 +1416,14 @@ export class BrowserResolver {
       return blocks;
     }
 
-    const target = blocks[idx];
-    if (!target) {
+    const found = blocks[idx];
+    if (!found) {
       return blocks;
     }
 
     const extension = skillContext ? withoutInternalSkillKeys(ext, deepPath, this.logger) : ext;
     if (!extension) return blocks;
+    const target = withoutReplacedTargetLists(found, deepPath, extension);
 
     if (skillContext) {
       this.assertSkillPathCanExtend(target.content, deepPath, extension);
@@ -1432,7 +1442,7 @@ export class BrowserResolver {
     assertEntryTexts(target.name, target.content, merged.content, ext.loc);
     warnAboutReplacedShortcuts(target, merged, ext.loc, this.logger);
 
-    return [...blocks.slice(0, idx), merged, ...blocks.slice(idx + 1)];
+    return [...blocks.slice(0, idx), withKeptTargetLists(found, merged), ...blocks.slice(idx + 1)];
   }
 
   private assertSkillPathCanExtend(content: BlockContent, path: string[], ext: ExtendBlock): void {

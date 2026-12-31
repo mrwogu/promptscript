@@ -39,6 +39,11 @@ export interface OutputArtifact {
    * for example a prompt target in a program without prompts.
    */
   omit?: boolean;
+  /**
+   * All text of this additional file is in the main file of its target too, so nothing is lost
+   * when the main file of another target replaces it.
+   */
+  repeatsMainFile?: boolean;
   /** Rank of this main file, when it is not the one of its target. */
   rank?: SharedFileRank;
   /** The tool of the target reads only so many bytes of this file. */
@@ -116,6 +121,8 @@ export interface OutputPlanCollision {
   usedOwner?: string;
   /** Whether write semantics are identical. */
   identical: boolean;
+  /** The file which is not written only repeats the main file of its target. */
+  lossless?: boolean;
   /** Deterministic resolution applied by the planner. */
   resolution: OutputPlanCollisionResolution;
 }
@@ -350,6 +357,7 @@ function toPlanFile(
     ...(managed.directories !== undefined ? { managedOutputDirectories: managed.directories } : {}),
     ...(managed.files !== undefined ? { managedOutputFiles: managed.files } : {}),
     ...(output.retiredOutputFiles && { retiredOutputFiles: output.retiredOutputFiles }),
+    ...(output.repeatsMainFile ? { repeatsMainFile: true } : {}),
     owner,
     role,
     ...(resourceOf !== undefined ? { resourceOf } : {}),
@@ -468,10 +476,12 @@ interface RankedFile {
 
 /**
  * Two equal files stay the one of the first owner. It is a main file when one of the two is,
- * with the better rank of the main files.
+ * with the better rank of the main files. It repeats the main file of its target only when both do.
  */
 function mergeIdentical(existing: RankedFile, incoming: RankedFile): RankedFile {
-  const file = mergeManagedMetadata(existing.file, incoming.file);
+  const { repeatsMainFile, ...merged } = mergeManagedMetadata(existing.file, incoming.file);
+  const file =
+    repeatsMainFile && incoming.file.repeatsMainFile ? { ...merged, repeatsMainFile } : merged;
   if (incoming.file.role !== 'primary') return { file, rank: existing.rank };
   if (existing.file.role !== 'primary') {
     return { file: { ...file, role: 'primary', resourceOf: undefined }, rank: incoming.rank };
@@ -500,6 +510,30 @@ function settleCollision(
     selected: { file: mergeManagedMetadata(incoming.file, existing.file), rank: incoming.rank },
     resolution: 'replace-existing',
   };
+}
+
+/** The file which only repeats the main file of its target, when another main file replaces it. */
+function findReplacedCopy(left: OutputPlanFile, right: OutputPlanFile): OutputPlanFile | undefined {
+  if (hasIdenticalWriteSemantics(left, right)) return undefined;
+  const [main, other] = left.role === 'primary' ? [left, right] : [right, left];
+  const isCopy = other.role === 'resource' && other.repeatsMainFile === true;
+  return main.role === 'primary' && isCopy ? other : undefined;
+}
+
+/**
+ * Whether the plan still has the main file which a replaced file repeats. When both have one
+ * path, the collision of the main file already says what is lost.
+ */
+function isMainFileUsed(
+  copy: OutputPlanFile | undefined,
+  selected: ReadonlyMap<string, RankedFile>
+): boolean {
+  if (copy?.resourceOf === undefined) return false;
+  const mainKey = normalizeOutputCollisionKey(copy.resourceOf);
+  return (
+    mainKey === normalizeOutputCollisionKey(copy.path) ||
+    selected.get(mainKey)?.file.owner === copy.owner
+  );
 }
 
 function findOmittedManagedDirectories(
@@ -537,6 +571,7 @@ function findReadLimits(
 export function createOutputPlan(candidates: readonly OutputPlanCandidate[]): OutputPlan {
   const selected = new Map<string, RankedFile>();
   const collisions: OutputPlanCollision[] = [];
+  const replacedCopies = new Map<OutputPlanCollision, OutputPlanFile | undefined>();
 
   for (const candidate of candidates) {
     const rank = candidate.output.rank ?? candidate.rank ?? DEFAULT_SHARED_FILE_RANK;
@@ -549,7 +584,7 @@ export function createOutputPlan(candidates: readonly OutputPlanCandidate[]): Ou
       }
       const settled = settleCollision(existing, { file, rank });
       selected.set(collisionKey, settled.selected);
-      collisions.push({
+      const collision: OutputPlanCollision = {
         path: file.path,
         existingOwner: existing.file.owner,
         incomingOwner: file.owner,
@@ -557,12 +592,15 @@ export function createOutputPlan(candidates: readonly OutputPlanCandidate[]): Ou
         incomingRole: file.role,
         identical: settled.resolution === 'merge-identical',
         resolution: settled.resolution,
-      });
+      };
+      collisions.push(collision);
+      replacedCopies.set(collision, findReplacedCopy(existing.file, file));
     }
   }
 
   for (const collision of collisions) {
     collision.usedOwner = selected.get(normalizeOutputCollisionKey(collision.path))?.file.owner;
+    collision.lossless = isMainFileUsed(replacedCopies.get(collision), selected) || undefined;
   }
 
   const readLimits = findReadLimits(candidates, selected);

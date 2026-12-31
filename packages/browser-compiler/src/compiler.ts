@@ -27,12 +27,24 @@ import {
 import {
   FormatterRegistry,
   formatProgram,
+  getOnlyForFileWarnings,
+  getOtherTargets,
+  getProjectTargets,
+  loadFormatters,
+  toWarningMessage,
+  type FormattedTarget,
+  type LoadedFormatter,
   PromptFormatError,
   type Formatter,
   type FormatterOutput,
   type FormatOptions,
 } from '@promptscript/formatters';
-import { Validator, type ValidatorConfig, type ValidationMessage } from '@promptscript/validator';
+import {
+  Validator,
+  type ValidatorConfig,
+  type ValidationMessage,
+  type ValidatorTarget,
+} from '@promptscript/validator';
 import { BrowserResolver, type ResolvedAST } from './resolver.js';
 import { VirtualFileSystem } from './virtual-fs.js';
 import { validateBrowserHookScriptResources } from './hook-script-validator.js';
@@ -154,19 +166,6 @@ export interface CompileResult {
 }
 
 /**
- * Internal representation of a loaded formatter with its config.
- */
-interface LoadedFormatter {
-  formatter: Formatter;
-  config?: TargetConfig;
-}
-
-/**
- * Formatter class constructor type.
- */
-type FormatterConstructor = new () => Formatter;
-
-/**
  * Browser-compatible compiler for PromptScript.
  *
  * @internal
@@ -174,7 +173,8 @@ type FormatterConstructor = new () => Formatter;
 export class BrowserCompiler {
   private readonly resolver: BrowserResolver;
   private readonly validator: Validator;
-  private readonly loadedFormatters: LoadedFormatter[];
+  private readonly loadedFormatters: LoadedFormatter<TargetConfig>[];
+  private readonly projectTargets: ValidatorTarget[];
   private readonly logger: Logger;
   private readonly fs: VirtualFileSystem;
   private readonly projectRoot?: string;
@@ -200,7 +200,9 @@ export class BrowserCompiler {
 
     // Load all formatters by default if none specified
     const formatters = options.formatters ?? FormatterRegistry.listDefault();
-    this.loadedFormatters = this.loadFormatters(formatters);
+    this.loadedFormatters = loadFormatters(formatters);
+    this.projectTargets = getProjectTargets(this.loadedFormatters, options.validator?.targets);
+    this.validator.updateConfig({ targets: this.projectTargets });
     this.assertPromptTargetsWithoutEnv(options.envVars);
 
     this.logger.debug(
@@ -331,6 +333,7 @@ export class BrowserCompiler {
       role: 'primary';
       rank?: SharedFileRank;
     }> = [];
+    const formattedTargets: FormattedTarget[] = [];
     // Only the prompt targets read provenance, so the other targets never see a path.
     let safeProvenance: ProvenanceTrace | undefined;
     const promptProvenance = (): ProvenanceTrace => {
@@ -341,7 +344,7 @@ export class BrowserCompiler {
       return safeProvenance;
     };
 
-    for (const { formatter, config } of this.loadedFormatters) {
+    for (const { formatter, config, create } of this.loadedFormatters) {
       const formatterStart = Date.now();
       this.logger.verbose(`Formatting for ${formatter.name}`);
 
@@ -359,14 +362,7 @@ export class BrowserCompiler {
         this.logger.verbose(`  → ${output.path} (${formatterTime}ms)`);
 
         for (const warning of output.warnings ?? []) {
-          formatWarnings.push({
-            ruleId: warning.code,
-            ruleName: warning.ruleName ?? 'target-hook-compatibility',
-            severity: 'warning',
-            message: warning.message,
-            ...(warning.suggestion ? { suggestion: warning.suggestion } : {}),
-            ...(warning.location ? { location: warning.location } : {}),
-          });
+          formatWarnings.push(toWarningMessage(warning));
         }
 
         planCandidates.push({
@@ -375,6 +371,7 @@ export class BrowserCompiler {
           role: 'primary',
           rank: formatter.sharedFileRank,
         });
+        formattedTargets.push({ formatter, options: formatOptions, output, create });
       } catch (err) {
         formatErrors.push({
           name: 'FormatterError',
@@ -400,7 +397,7 @@ export class BrowserCompiler {
       });
     }
     for (const collision of outputPlan.collisions) {
-      if (collision.identical) continue;
+      if (collision.identical || collision.lossless) continue;
       formatWarnings.push({
         ruleId: 'PS4001',
         ruleName: 'output-path-collision',
@@ -422,6 +419,19 @@ export class BrowserCompiler {
         ...overlong,
       });
     }
+
+    formatWarnings.push(
+      ...getOnlyForFileWarnings(
+        canonicalAst,
+        [
+          ...formattedTargets,
+          ...getOtherTargets(this.loadedFormatters, this.projectTargets, (name, config) =>
+            this.getFormatOptionsForTarget(name, config)
+          ),
+        ],
+        outputPlan
+      ).map(toWarningMessage)
+    );
 
     const outputOwners = outputPlan.owners;
     for (const file of outputPlan.files) {
@@ -523,55 +533,6 @@ export class BrowserCompiler {
         'Prompt targets keep ${VAR} as text, but the browser compiler interpolates environment variables while parsing, ' +
         'so the bundle would differ from the one the CLI writes. Compile prompt targets in a separate BrowserCompiler without envVars.',
       { file: 'BrowserCompiler options (envVars)', line: 1, column: 1 }
-    );
-  }
-
-  /**
-   * Load and instantiate formatters from options.
-   */
-  private loadFormatters(
-    formatters: (Formatter | string | { name: string; config?: TargetConfig })[]
-  ): LoadedFormatter[] {
-    return formatters.map((f) => {
-      // String name
-      if (typeof f === 'string') {
-        return { formatter: this.loadFormatterByName(f) };
-      }
-
-      // Check if it's a constructor (function)
-      if (typeof f === 'function') {
-        return { formatter: new (f as unknown as FormatterConstructor)() };
-      }
-
-      // Object with name and config (not a Formatter instance)
-      if (
-        'name' in f &&
-        typeof f.name === 'string' &&
-        !('format' in f) &&
-        !('formatCanonical' in f)
-      ) {
-        const configObj = f as { name: string; config?: TargetConfig };
-        return {
-          formatter: this.loadFormatterByName(configObj.name),
-          config: configObj.config,
-        };
-      }
-
-      // Already a Formatter instance
-      return { formatter: f as Formatter };
-    });
-  }
-
-  /**
-   * Dynamically load a formatter by name.
-   */
-  private loadFormatterByName(name: string): Formatter {
-    const formatter = FormatterRegistry.get(name);
-    if (formatter) {
-      return formatter;
-    }
-    throw new Error(
-      `Unknown formatter: '${name}'. Available formatters: ${FormatterRegistry.list().join(', ')}`
     );
   }
 
