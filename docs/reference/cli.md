@@ -317,7 +317,8 @@ are used.
 `@identity` holds the longest identity. Paragraphs that only another identity has go to
 `@context`, so no text is lost.
 
-No detected candidates means success with zero writes. An empty interactive selection cancels
+Neither a detected candidate nor anything to take from a Ruler or rulesync project means success
+with zero writes. An empty interactive selection cancels
 successfully with zero writes. Unknown `--files`, unreadable inputs, or conflicting outputs fail
 before any project file is changed. Human-readable output uses stderr. Explicit `--llm` writes the
 generated prompt to stdout for shell pipelines.

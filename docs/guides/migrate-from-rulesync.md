@@ -155,10 +155,10 @@ with the name of an own `@guards` entry gets a new name. After the migration the
 project again, and a warning names each line of the rules which is not in it. With `--dry-run` there is
 no such check, and also not when the project does not resolve.
 
-`--files` imports only the rule files you name, also with the targets which they have in rulesync. Only
-when the project has neither a config nor a file of a known tool, its targets are those of
-`rulesync.jsonc`. `--llm` covers the rule files only, and not
-those which only some targets have. A warning names them.
+`--files` imports only the rule files you name, also with the targets which they have in rulesync.
+`--llm` covers the rule files only, and not those which only some targets have. A warning names them.
+With both flags the targets of the project are those of `rulesync.jsonc` only when it has neither a config
+nor a file of a known tool.
 
 ## What Changes
 
@@ -272,10 +272,13 @@ next run can ask for `--force` once although no text has changed.
 ## Skills Which Are Already in .agents/skills
 
 PromptScript also reads the skills in `.agents/skills`, for example those which `npx skills` has
-installed. Then `prs compile` can stop for two reasons which have nothing to do with rulesync:
+installed. This has nothing to do with rulesync:
 
-- `PS2000`, when the frontmatter of such a skill is not valid, for example a list in `metadata`.
-- `PS1003` "traverses a symbolic link", when `.claude/skills/<name>` is a link to `.agents/skills/<name>`.
+- `prs compile` stops with `PS2000` when the frontmatter of such a skill is not valid YAML. A list in
+  `metadata` only gives a warning.
+- When `.claude/skills/<name>` is a link to `.agents/skills/<name>`, the link stays, see
+  [Skills Installed by Another Tool](local-skills.md#skills-installed-by-another-tool). Another link in
+  an output path stops the compile with `PS1003`.
 
 When the other tool should go on managing these skills, add `universalDir: false` to
 `promptscript.yaml`. PromptScript then leaves them alone.

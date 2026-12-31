@@ -62,9 +62,9 @@ the targets which only Ruler had, and the targets which need `version: full`.
 - `@mcpServers` needs syntax 1.4.0. An older entry file is raised to it.
 - With `--backup` the files which are replaced are first copied to `.prs-backup/`, byte for byte.
 
-`--files` imports only the rule files you name, without skills, agents, servers and targets. Only when
-the project has neither a config nor a file of a known tool, the targets are those of `ruler.toml`. Servers
-of an earlier migration stay. `--llm` covers the rule files only.
+`--files` imports only the rule files you name, without skills, agents, servers and targets. Servers of
+an earlier migration stay. `--llm` covers the rule files only. With both flags the targets are those of
+`ruler.toml` only when the project has neither a config nor a file of a known tool.
 
 ### A Second Run
 
@@ -117,7 +117,8 @@ is printed as a warning. These are the common ones:
   targets, so they get `enabled: false`. Change these lines when the target may have them.
 - **Fields of a subagent.** Only the fields which Ruler writes are taken: `name`, `description`,
   `tools`, `model`, `readonly`, `is_background` and `targets`, and also `disallowedTools`, which only
-  takes tools away. A warning names the others, for example `permissionMode`, `hooks` or `mcpServers`.
+  takes tools away. In `targets` these are `model` and `permission` of `opencode`. A warning names the
+  others, for example `permissionMode`, `hooks` or `mcpServers`.
 - **Unknown agents.** A warning names the agents in `ruler.toml` which PromptScript does not know.
 - **Output paths.** A path outside of the project or with `${` in it is left out, and a warning names it.
 - **Subagents.** Ruler writes them only with `enabled = true` in `[agents]`. Without it they are not
@@ -139,7 +140,7 @@ is printed as a warning. These are the common ones:
 - **Symbolic links.** They are not followed, also not `.ruler`, `ruler.toml`, `.gitignore` or the
   `.skillignore` of a skill.
 - **Limits of a subagent.** Some targets have no place for `tools`, `disallowedTools`, `readonly` or
-  the OpenCode permissions, and an empty `tools` list has none in any target. The subagent would get
+  the OpenCode permissions, and only GitHub Copilot keeps an empty `tools` list. The subagent would get
   more there than before, so a new config has it in `excludeAgents` of these targets. With an existing
   config the subagent is left out until you add that line. Claude Code never got `readonly` from
   Ruler, so there the subagent stays, and `tools` limits it.
@@ -155,10 +156,13 @@ paths, so Git would not show them. Remove the block between `# START Ruler Gener
 ## Skills Which Are Already in .agents/skills
 
 PromptScript also reads the skills in `.agents/skills`, for example those which `npx skills` has
-installed. Then `prs compile` can stop for two reasons which have nothing to do with Ruler:
+installed. This has nothing to do with Ruler:
 
-- `PS2000`, when the frontmatter of such a skill is not valid, for example a list in `metadata`.
-- `PS1003` "traverses a symbolic link", when `.claude/skills/<name>` is a link to `.agents/skills/<name>`.
+- `prs compile` stops with `PS2000` when the frontmatter of such a skill is not valid YAML. A list in
+  `metadata` only gives a warning.
+- When `.claude/skills/<name>` is a link to `.agents/skills/<name>`, the link stays, see
+  [Skills Installed by Another Tool](local-skills.md#skills-installed-by-another-tool). Another link in
+  an output path stops the compile with `PS1003`.
 
 When the other tool should go on managing these skills, add `universalDir: false` to
 `promptscript.yaml`. PromptScript then leaves them alone.
