@@ -11,5 +11,8 @@ cat >/dev/null 2>&1 || true
 
 git rev-parse --git-dir >/dev/null 2>&1 || exit 0
 command -v code-review-graph >/dev/null 2>&1 || exit 0
+# The first build takes longer than the timeout of the hook, so it would start again each time.
+[ -f .code-review-graph/graph.db ] || exit 0
 
-code-review-graph update --skip-flows --repo . >/dev/null 2>&1 || true
+# One worker: this runs after each edit and command, by default it starts up to 8 processes.
+CRG_PARSE_WORKERS=1 code-review-graph update --skip-flows --repo . >/dev/null 2>&1 || true

@@ -75,7 +75,9 @@ import {
   otherFields,
   findSealedMergeErrors,
 } from '@promptscript/core';
+import { compileGlob } from './glob-match.js';
 import type { SkillOwners } from './skill-owners.js';
+import { skillFileWarnings } from './skill-file-warnings.js';
 import { hasLostExecutableBit } from './vendor-manifest.js';
 import { isReservedKey, reservedKeyMessage } from './reserved-keys.js';
 import {
@@ -283,11 +285,17 @@ const YAML_FRONTMATTER_OPTIONS = {
  *
  * @param content - Raw SKILL.md file content
  * @param sourceFile - Optional source path used in resolver diagnostics
+ * @param onIgnored - Gets a warning for each metadata value which is no string, and the
+ *   value is left out. Without it such a value is an error.
  * @returns Parsed skill metadata and content
  *
  * @internal
  */
-export function parseSkillMd(content: string, sourceFile = '<skill>'): ParsedSkillMd {
+export function parseSkillMd(
+  content: string,
+  sourceFile = '<skill>',
+  onIgnored?: (warning: string) => void
+): ParsedSkillMd {
   const frontmatter = extractSkillFrontmatter(content, sourceFile);
 
   if (frontmatter !== null) {
@@ -302,7 +310,8 @@ export function parseSkillMd(content: string, sourceFile = '<skill>'): ParsedSki
       frontmatter.location,
       yamlFrontmatter.fieldLocations,
       yamlFrontmatter.fieldItemLocations,
-      yamlFrontmatter.fieldValueLocations
+      yamlFrontmatter.fieldValueLocations,
+      onIgnored
     );
 
     const bodyContent = dedentText(stripLeadingHtmlMarker(frontmatter.body));
@@ -337,6 +346,9 @@ export function parseSkillMd(content: string, sourceFile = '<skill>'): ParsedSki
     content: dedentText(stripLeadingHtmlMarker(content)),
   };
 }
+
+/** For a skill file which is read again, or which another file replaces. */
+const alreadyWarned = (): void => {};
 
 /**
  * Derive a skill name from a file path by stripping the .md extension.
@@ -809,7 +821,8 @@ function parseFrontmatterFields(
   fallbackLocation: SourceLocation,
   fieldLocations: ReadonlyMap<string, SourceLocation>,
   fieldItemLocations: ReadonlyMap<string, readonly SourceLocation[]>,
-  fieldValueLocations: ReadonlyMap<string, ReadonlyMap<string, SourceLocation>>
+  fieldValueLocations: ReadonlyMap<string, ReadonlyMap<string, SourceLocation>>,
+  onIgnored?: (warning: string) => void
 ): ParsedSkillFrontmatter {
   const name = readOptionalString(
     fields,
@@ -869,7 +882,8 @@ function parseFrontmatterFields(
     fields,
     sourceFile,
     getFieldLocation('metadata', fieldLocations, fallbackLocation),
-    fieldValueLocations.get('metadata')
+    fieldValueLocations.get('metadata'),
+    onIgnored
   );
   const allowedTools = parseAllowedToolsField(
     fields,
@@ -1245,11 +1259,17 @@ function readOptionalStringFromRecord(
   return value;
 }
 
+/** A name of a file somebody else wrote, without what could change the lines of a terminal. */
+function oneLine(text: string): string {
+  return text.replaceAll(/[\p{C}\p{Zl}\p{Zp}]/gu, '');
+}
+
 function parseMetadataField(
   fields: Record<string, unknown>,
   sourceFile: string,
   location: SourceLocation,
-  valueLocations: ReadonlyMap<string, SourceLocation> | undefined
+  valueLocations: ReadonlyMap<string, SourceLocation> | undefined,
+  onIgnored?: (warning: string) => void
 ): Record<string, string> | undefined {
   if (!Object.hasOwn(fields, 'metadata')) return undefined;
   const value = fields['metadata'];
@@ -1259,9 +1279,16 @@ function parseMetadataField(
 
   const metadata = createSafeRecord<string>();
   for (const [key, item] of Object.entries(value)) {
+    if (typeof item !== 'string' && onIgnored) {
+      const { line } = valueLocations?.get(key) ?? location;
+      onIgnored(
+        `${oneLine(sourceFile)}:${line}: metadata value "${oneLine(key)}" is not a string, so PromptScript does not read it.`
+      );
+      continue;
+    }
     if (typeof item !== 'string') {
       throw frontmatterError(
-        `metadata value "${key}" must be a string; quote scalar values (for example, 16 as "16")`,
+        `metadata value "${oneLine(key)}" must be a string; quote scalar values (for example, 16 as "16")`,
         sourceFile,
         valueLocations?.get(key) ?? location
       );
@@ -1741,76 +1768,14 @@ const SKIP_DIRS = new Set([
 ]);
 
 /**
- * Convert a simple gitignore-style glob pattern to a RegExp.
- *
- * Supports: `*` (any non-slash chars), `**` (any path), `?` (single char),
- * trailing `/` (directory match), and character classes `[abc]`.
- *
- * Patterns without a `/` match against the basename only.
- * Patterns with a `/` match against the full relative path.
- */
-function globToRegex(pattern: string): { regex: RegExp; matchPath: boolean } {
-  // If pattern ends with /, it matches directories (we match path prefixes)
-  const isDirPattern = pattern.endsWith('/');
-  const cleanPattern = isDirPattern ? pattern.slice(0, -1) : pattern;
-
-  // Determine if pattern should match against full path or just basename
-  const matchPath = cleanPattern.includes('/');
-
-  let regexStr = '';
-  let i = 0;
-  while (i < cleanPattern.length) {
-    const char = cleanPattern[i]!;
-    if (char === '*') {
-      if (cleanPattern[i + 1] === '*') {
-        // ** matches any path segment(s)
-        if (cleanPattern[i + 2] === '/') {
-          regexStr += '(?:.+/)?';
-          i += 3;
-        } else {
-          regexStr += '.*';
-          i += 2;
-        }
-      } else {
-        // * matches anything except /
-        regexStr += '[^/]*';
-        i++;
-      }
-    } else if (char === '?') {
-      regexStr += '[^/]';
-      i++;
-    } else if (char === '[') {
-      // Character class - pass through until ]
-      const closeIdx = cleanPattern.indexOf(']', i + 1);
-      if (closeIdx > i) {
-        regexStr += cleanPattern.slice(i, closeIdx + 1);
-        i = closeIdx + 1;
-      } else {
-        regexStr += '\\[';
-        i++;
-      }
-    } else if ('.+^${}()|\\'.includes(char)) {
-      regexStr += '\\' + char;
-      i++;
-    } else {
-      regexStr += char;
-      i++;
-    }
-  }
-
-  if (isDirPattern) {
-    // Directory pattern matches the dir name or anything under it
-    return { regex: new RegExp(`^${regexStr}(?:/|$)`), matchPath: true };
-  }
-
-  return { regex: new RegExp(`^${regexStr}$`), matchPath };
-}
-
-/**
  * A compiled set of .skillignore rules for matching relative paths.
  */
 interface SkillIgnoreRules {
-  patterns: Array<{ regex: RegExp; matchPath: boolean; negated: boolean }>;
+  patterns: Array<{
+    matches: (name: string) => boolean;
+    matchPath: boolean;
+    negated: boolean;
+  }>;
 }
 
 /**
@@ -1833,8 +1798,8 @@ function parseSkillIgnore(content: string): SkillIgnoreRules {
     const pattern = negated ? line.slice(1) : line;
     if (!pattern) continue;
 
-    const { regex, matchPath } = globToRegex(pattern);
-    patterns.push({ regex, matchPath, negated });
+    // A pattern with a slash, a trailing one too, is matched against the whole path
+    patterns.push({ matches: compileGlob(pattern), matchPath: pattern.includes('/'), negated });
   }
 
   return { patterns };
@@ -1848,9 +1813,9 @@ function isIgnoredByRules(relPath: string, rules: SkillIgnoreRules): boolean {
   const basename = relPath.split('/').pop() ?? relPath;
   let ignored = false;
 
-  for (const { regex, matchPath, negated } of rules.patterns) {
+  for (const { matches, matchPath, negated } of rules.patterns) {
     const target = matchPath ? relPath : basename;
-    if (regex.test(target)) {
+    if (matches(target)) {
       ignored = !negated;
     }
   }
@@ -3404,7 +3369,7 @@ async function refillImportedSkill(
   const file = recordedFile(skill);
   if (!file || !(await fileExists(file.path))) return undefined;
   const raw = await readFile(file.path, 'utf-8');
-  const source = { path: file.path, raw, parsed: parseSkillMd(raw, file.path) };
+  const source = { path: file.path, raw, parsed: parseSkillMd(raw, file.path, alreadyWarned) };
   return fillFromFile(skill, source, options, { takesBody: file.hasBody });
 }
 
@@ -4000,7 +3965,7 @@ async function frontmatterSource(
   const file = parsed.rawFrontmatter === undefined ? recordedFile(skill)?.path : undefined;
   if (file === undefined || file === path || !(await fileExists(file))) return undefined;
   const raw = await readFile(file, 'utf-8');
-  return { path: file, raw, parsed: parseSkillMd(raw, file) };
+  return { path: file, raw, parsed: parseSkillMd(raw, file, alreadyWarned) };
 }
 
 type SkillValues = Record<string, Value>;
@@ -4571,7 +4536,8 @@ async function sealErrorOf(
   const before = isSameFile
     ? valuesOutside(ownSkill, place.path, (key) => pass.valueNode(skillName, key))
     : replaceValues(ownSkill, skill['__rawFrontmatter']);
-  const replaced = sourceText === undefined ? undefined : parseSkillMd(sourceText, replacedFile!);
+  const replaced =
+    sourceText === undefined ? undefined : parseSkillMd(sourceText, replacedFile!, alreadyWarned);
   const isFill = hasParamsOf(replaced, parsed, extractSkillArgs(skill));
   // The same body with other arguments is no other text
   const isSameBody = isSameText(replaced?.content, parsed.content);
@@ -4755,7 +4721,7 @@ async function importedBodies(
   const rawContent = await readSkillFile(source, pass.logger);
   if (rawContent === undefined) return [];
   try {
-    const parsed = parseSkillMd(rawContent, source);
+    const parsed = parseSkillMd(rawContent, source, alreadyWarned);
     const { fillBody, waits } = fillOfFile(skill, parsed, fillOptionsOf(skillName, pass));
     const loc = { file: source, line: 1, column: 1 };
     return [parsed.content, waits ? '' : fillBody(source)({ text: parsed.content, loc }).text];
@@ -4781,7 +4747,7 @@ async function fillFromSkillFile(
   }
 
   options.onSkillSource?.(path, skillName, appendedContent(skill) !== undefined);
-  const parsed = parseSkillMd(rawContent, path);
+  const parsed = parseSkillMd(rawContent, path, skillFileWarnings(logger));
   const ignoreForSeal = (): undefined => {
     logger.verbose(`Ignoring SKILL.md for sealed skill '${skillName}': ${path}`);
   };

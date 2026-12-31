@@ -1,6 +1,6 @@
 import { readFile, readdir, access, lstat } from 'node:fs/promises';
 import { resolve, basename } from 'node:path';
-import { dedentText, ResolveError } from '@promptscript/core';
+import { dedentText, noopLogger, ResolveError } from '@promptscript/core';
 import type { Logger, Program, Block, TextContent, Value } from '@promptscript/core';
 import {
   commandValueFromFile,
@@ -12,6 +12,7 @@ import {
   rememberMarkdownSource,
   rememberSkillSource,
 } from './skills.js';
+import { skillFileWarnings } from './skill-file-warnings.js';
 import type { MarkdownFrontmatter } from './skills.js';
 import { agentPropsFromFrontmatter } from './markdown-frontmatter.js';
 import { collectSkillResources, toSkillResourceValues } from './skill-resources.js';
@@ -80,7 +81,7 @@ async function buildDiscoveredSkill(
     throw new LinkRefusedError(skillMdPath);
   }
   const raw = await readFile(skillMdPath, 'utf-8');
-  const parsed = parseSkillMd(raw, skillMdPath);
+  const parsed = parseSkillMd(raw, skillMdPath, skillFileWarnings(logger ?? noopLogger));
 
   const skillProps: Record<string, Value> = {};
   if (parsed.description) {

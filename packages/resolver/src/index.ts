@@ -120,6 +120,7 @@ export {
   VENDOR_MANIFEST_FILE,
   VENDOR_GIT_DIR,
   getVendorRepositoryRelativePath,
+  getVendoredRepositoryPath,
   hashVendorRepository,
   isValidVendorManifest,
   loadVendorManifest,
