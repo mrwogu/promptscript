@@ -1,11 +1,12 @@
 ---
 title: VS Code Extension
-description: Install the PromptScript extension for VS Code, see what it highlights in .prs files, and check and compile your files while you edit.
+description: Install the PromptScript extension for VS Code, see what it highlights in .prs files, and get errors, formatting and an outline while you edit.
 ---
 
 # VS Code Extension
 
-The PromptScript extension adds syntax highlighting for `.prs` files to VS Code 1.75 or later.
+The PromptScript extension adds syntax highlighting, diagnostics, formatting and an outline for
+`.prs` files to VS Code 1.82 or later.
 
 ## Install
 
@@ -27,11 +28,40 @@ code --install-extension promptscript.promptscript-language
 - Comments with `Cmd+/` or `Ctrl+/`
 - An icon for `.prs` files
 
-## Check and Compile While You Edit
+## Diagnostics, Format and Outline
 
-The extension does not check your files, and it has no completion. Use the CLI next to it. This
-compiles once, then again when a file which matches the [watch settings](../reference/config.md#watch)
-changes, and prints the errors it finds:
+The extension checks the file which you edit, with the parser and the validator built into it. You do
+not need the CLI for this.
+
+- **Errors and warnings** show up while you type, with the [code of the rule](../reference/diagnostics.md)
+  and its suggestion. When a file has syntax errors, you see only those.
+- **Format Document** gives the same result as [`prs fmt`](../reference/cli.md), with the same safety
+  check. A file with errors is not formatted.
+- **Outline** lists the blocks, and the entries of `@skills`, `@agents`, `@commands`, `@guards` and
+  `@prompts`.
+
+To turn errors and warnings off, set `promptscript.diagnostics.enable` to `false`.
+
+### What Runs Only in the CLI
+
+The editor reads one file. It does not follow `@inherit` and `@use`, and it does not read
+`promptscript.yaml` or the lockfile. So these checks run only with `prs validate`:
+
+- required guards, policies, governance values and import exclusions of `promptscript.yaml`
+- hashes of registry references in the lockfile, and the content of reference files
+- template variables which no file binds, and skills without content
+
+Some other rules say less when the file imports, because the missing part can come from the other
+file. The editor uses the default severity of each rule, also when `promptscript.yaml` changes it.
+
+The extension starts no program of your project, does not use the network and sends no telemetry. It
+works the same in a folder which you do not trust. On vscode.dev you get the highlighting only.
+
+## Compile While You Edit
+
+The extension has no completion and does not compile. Use the CLI for it. This compiles once, then
+again when a file which matches the [watch settings](../reference/config.md#watch) changes, and
+prints the errors it finds:
 
 ```bash
 prs compile --watch
