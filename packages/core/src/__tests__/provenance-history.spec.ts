@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createValueNode, normalizeProgram } from '../canonical-ast.js';
 import { collectExtensionEvents } from '../extension-provenance.js';
 import { normalizeProvenanceFiles } from '../provenance-files.js';
-import { ProvenanceHistory } from '../provenance-history.js';
+import { ProvenanceHistory, type ChangedBlocks } from '../provenance-history.js';
 import { collectProvenance } from '../provenance.js';
 import type {
   Block,
@@ -339,6 +339,58 @@ describe('ProvenanceHistory', () => {
     ]);
   });
 
+  describe('with the same file imported two times', () => {
+    const old = block([fieldOf('f', 'old', 2)]);
+    // The AST keeps the place of the field, the @override of the other file is at line 9
+    const changed = block([fieldOf('f', 'new', 2)]);
+    const contributions = traceOf([changed]);
+    const provenance: ProvenanceTrace = {
+      ...contributions,
+      entries: contributions.entries.map((entry) =>
+        entry.path === 's.f' ? { ...entry, source: at(9) } : entry
+      ),
+    };
+    const importInto = (
+      history: ProvenanceHistory,
+      isNew: boolean,
+      blocks: ChangedBlocks
+    ): void => {
+      const [value, trace] = isNew
+        ? [changed, { provenance, contributions }]
+        : [old, { provenance: traceOf([old]) }];
+      history.addImport(trace, USE);
+      history.mergeImport([value], blocks);
+      history.follow(blocks, statement('UseOperation', 4));
+    };
+    const line = (history: ProvenanceHistory, value: Block): number | undefined =>
+      lineOf(history.collect(program([value]), 'p.prs').provenance, 's.f');
+
+    it.each([
+      ['the changed value comes later and is left', false, changed, 9],
+      ['the changed value comes later and is dropped', false, old, 2],
+      ['the changed value comes first and is left', true, changed, 9],
+      ['the changed value comes first and is replaced', true, old, 2],
+    ])('has the right place when %s', (_, isChangedFirst, left, expected) => {
+      const history = new ProvenanceHistory([]);
+      const first = isChangedFirst ? changed : old;
+      importInto(history, isChangedFirst, { before: [], after: [first] });
+      importInto(history, !isChangedFirst, { before: [first], after: [{ ...left }] });
+
+      expect(line(history, left)).toBe(expected);
+    });
+
+    it('names the right place when a statement takes the value away', () => {
+      const history = new ProvenanceHistory([]);
+      const empty = block([]);
+      importInto(history, true, { before: [], after: [changed] });
+      history.follow({ before: [changed], after: [empty] }, statement('OverrideOperation', 5));
+
+      const { entries } = history.collect(program([empty]), 'p.prs').provenance;
+
+      expect(entries[0]!.history.at(-1)!.removed).toEqual({ path: 's.f', source: at(9) });
+    });
+  });
+
   it('reads a block as often for a long list as for a short one', () => {
     const readsFor = (count: number): number => {
       const items = Array.from({ length: count }, (_, index): Item => [`i${index}`, index + 2]);
@@ -419,6 +471,24 @@ describe('collectExtensionEvents', () => {
 
     expect(events).toContain('skills.s.description replaced replace');
     expect(events).toContain('skills.s.references appended append');
+  });
+
+  it('replaces the target list of an entry only when it had one', () => {
+    const guards = (entry: Value): Block => ({
+      ...block([fieldOf('g', entry, 2)], 'guards'),
+      content: { type: 'ObjectContent', properties: { g: entry }, loc: at(1) },
+    });
+    const written = block([fieldOf('g', { onlyFor: ['cursor'] }, 6)]);
+    const run = (entry: Value): string[] =>
+      kinds(
+        collectExtensionEvents(extend('guards', written), 'guards', {
+          before: [guards(entry)],
+          after: [guards({ onlyFor: ['cursor'] })],
+        })
+      );
+
+    expect(run({ onlyFor: ['claude'] })).toContain('guards.g.onlyFor replaced replace');
+    expect(run({ content: 'x' })).toContain('guards.g.onlyFor appended merge');
   });
 
   it('takes the kind from the layer which the merge recorded', () => {

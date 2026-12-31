@@ -4676,7 +4676,7 @@ export class ProvenanceHistory {
         contributions?: ProvenanceTrace;
     }, link: ProvenanceLink): void;
     collect(input: ProgramInput, entry: string, orderedFile?: string): CollectedProvenance;
-    declare(written: readonly Pick<CanonicalBlock, 'name' | 'body'>[], after: readonly Block[]): void;
+    declare(written: readonly Pick<CanonicalBlock, 'name' | 'body' | 'loc'>[], after: readonly Block[]): void;
     follow(blocks: ChangedBlocks, statement: ProgramOperation): void;
     followBlocks(input: ChangedBlocks): void;
     followExtension(blocks: ChangedBlocks, source: SourceLocation, body?: Block['canonicalBody']): void;
