@@ -24,9 +24,9 @@ const TEXT = `@use ./base as b
 `;
 
 /** The hover `shift` characters behind the start of `word` in the line with `line`. */
-function hover(line: string, word: string, shift = 1) {
-  const document = TextDocument.create('file:///a.prs', 'promptscript', 1, TEXT);
-  const offset = TEXT.indexOf(word, TEXT.indexOf(line)) + shift;
+function hover(line: string, word: string, shift = 1, text = TEXT) {
+  const document = TextDocument.create('file:///a.prs', 'promptscript', 1, text);
+  const offset = text.indexOf(word, text.indexOf(line)) + shift;
   const found = hoverAt(document, document.positionAt(offset));
   return (
     found && { text: (found.contents as MarkupContent).value, on: document.getText(found.range) }
@@ -61,6 +61,22 @@ describe('hoverAt', () => {
     });
     expect(hover('    paths', 'paths')?.text).toContain(guards.entryFields!['paths']!.description);
     expect(hover('  description', 'description', 11)?.on).toBe('description');
+  });
+
+  it('shows nothing behind an alias with the name of a block', () => {
+    const text = `@use ./base as skills
+@extend skills.review {
+  description: "x"
+}
+@extend skills {
+  a: 1
+}
+`;
+
+    expect(hover('@extend skills.', 'skills', 1, text)).toBeNull();
+    expect(hover('  description', 'description', 1, text)).toBeNull();
+    expect(hover('@extend skills.', 'extend', 1, text)?.on).toBe('extend');
+    expect(hover('@extend skills {', 'skills', 1, text)?.on).toBe('skills');
   });
 
   it.each([

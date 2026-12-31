@@ -69,8 +69,10 @@ behind `@use` and `@inherit`, and none inside strings, `"""` texts and comments.
 - the block, field, skill or alias which an `@extend` or `@override` names, when it is in the same
   file
 
-**Find All References** lists the places of such a name in the open file. While the file has a syntax
-error, the names in the parts which you did not change stay known.
+**Find All References** lists the places of such a name in the open file. When you make a syntax
+error, the names and imports in the lines which you did not change stay known. This needs a state
+without errors since you opened the file. In a file which is broken from the start, names can be
+missing, and so are the imports below the first error or below the first text of several lines.
 
 An import leads nowhere when it comes from a registry, is a folder, or does not exist. The same is
 true for a path out of the workspace folder, and for a link out of the Git repository of the project.

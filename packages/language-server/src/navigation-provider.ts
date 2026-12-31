@@ -75,11 +75,15 @@ export function provideNavigation(
   connection.onDefinition(async ({ textDocument, position }) => {
     const document = documents.get(textDocument.uri);
     if (!document) return [];
+    const { version } = document;
     const read = navigationOf(document);
     const offset = document.offsetAt(position);
     const found = placeAt(read.imports, offset);
     if (!found) return definitionsAt(read, offset).map((place) => locationIn(document, place));
-    const uri = targetOf(found, document, await foldersNow());
+    const folders = await foldersNow();
+    // The text can change during the wait, and then the place is another one
+    if (document.version !== version) return [];
+    const uri = targetOf(found, document, folders);
     return uri ? [{ uri, range: FILE_START }] : [];
   });
 
@@ -96,16 +100,15 @@ export function provideNavigation(
   connection.onDocumentLinks(async ({ textDocument }) => {
     const document = documents.get(textDocument.uri);
     if (!document) return [];
-    // Read before the wait: the text can change while the folders are asked for
-    const places = navigationOf(document).imports.map((place) => ({
-      place,
-      range: rangeIn(document, place),
-    }));
-    if (places.length === 0) return [];
+    const { version } = document;
+    const { imports } = navigationOf(document);
+    if (imports.length === 0) return [];
     const folders = await foldersNow();
-    return places.flatMap(({ place, range }) => {
+    // The client asks again for the new text
+    if (document.version !== version) return [];
+    return imports.flatMap((place) => {
       const target = targetOf(place, document, folders);
-      return target ? [{ range, target }] : [];
+      return target ? [{ range: rangeIn(document, place), target }] : [];
     });
   });
 

@@ -45,6 +45,8 @@ describe('navigation over LSP', () => {
   let baseUri: string;
   let client: ProtocolConnection;
   let messages: unknown[];
+  /** Runs while the server waits for the workspace folders. */
+  let beforeFolders: () => Promise<void>;
 
   async function connect({ withFolders = true, rootUri = null as string | null } = {}) {
     const [toServer, toClient] = [new PassThrough(), new PassThrough()];
@@ -56,6 +58,7 @@ describe('navigation over LSP', () => {
       new StreamMessageWriter(toServer)
     );
     messages = [];
+    beforeFolders = () => Promise.resolve();
     client.onNotification(ShowMessageNotification.type, (message) => {
       messages.push(message);
     });
@@ -66,9 +69,10 @@ describe('navigation over LSP', () => {
       messages.push(message);
       return null;
     });
-    client.onRequest(WorkspaceFoldersRequest.type, () => [
-      { uri: pathToFileURL(join(root, 'project')).href, name: 'project' },
-    ]);
+    client.onRequest(WorkspaceFoldersRequest.type, async () => {
+      await beforeFolders();
+      return [{ uri: pathToFileURL(join(root, 'project')).href, name: 'project' }];
+    });
     client.listen();
     return client.sendRequest(InitializeRequest.type, {
       capabilities: { workspace: { workspaceFolders: withFolders } },
@@ -143,6 +147,21 @@ describe('navigation over LSP', () => {
     ]);
   });
 
+  it('gives no answer for a text which changed during the wait', async () => {
+    await connect();
+    await open(TEXT);
+    let version = 1;
+    beforeFolders = () =>
+      client.sendNotification(DidChangeTextDocumentNotification.type, {
+        textDocument: { uri, version: ++version },
+        contentChanges: [{ text: '@use ./base as c\n' }],
+      });
+
+    expect(await definition(0, 8)).toEqual([]);
+    expect(await links()).toEqual([]);
+    expect(version).toBe(3);
+  });
+
   it('has no links in a file without imports', async () => {
     await connect();
     await open('@identity {\n}\n');
@@ -198,21 +217,22 @@ describe('navigation over LSP', () => {
 
   it('keeps the names while the text is broken and forgets them when it is closed', async () => {
     await connect();
-    await open(TEXT);
+    const text = `${TEXT}@extend standards.code {\n}\n`;
+    await open(text);
     await links();
-    // The parser does not know where this text ends, so it leaves out what is behind it
-    const broken = `@a {\n  """\nSee:\n}\n@evil {\n}\nOutput:\n  """\n  na}\n${TEXT}`;
+    // Without its "{" the parser does not see the fields of the block
+    const broken = text.replace('@standards {', '# new\n@standards');
     await client.sendNotification(DidChangeTextDocumentNotification.type, {
       textDocument: { uri, version: 2 },
       contentChanges: [{ text: broken }],
     });
-    const found = await definition(15, 10);
-    expect(found).toMatchObject([{ range: { start: { line: 12, character: 1 } } }]);
+    const found = await definition(10, 19);
+    expect(found).toMatchObject([{ range: { start: { line: 5, character: 2 } } }]);
 
     await client.sendNotification(DidCloseTextDocumentNotification.type, { textDocument: { uri } });
     await open(broken);
 
-    expect(await definition(15, 10)).toEqual([]);
+    expect(await definition(10, 19)).toEqual([]);
   });
 
   it('shows the short text of a block', async () => {

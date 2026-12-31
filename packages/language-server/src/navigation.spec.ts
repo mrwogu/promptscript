@@ -134,11 +134,8 @@ describe('readNavigation', () => {
 });
 
 describe('readNavigation of a broken text', () => {
-  // The words of the text look like blocks, so the parser leaves out everything behind it
-  const broken = FILE.replace(
-    '@standards {',
-    '@knowledge {\n  """\nSee:\n}\n@evil {\n  x: 1\n}\nOutput:\n  """\n}\n@standards {\n  na'
-  );
+  // The block has no "{", so the parser does not see its fields
+  const broken = FILE.replace('@standards {', '# new\n@standards');
 
   it('keeps the names behind the mistake at their new place', () => {
     const good = readNavigation(FILE);
@@ -149,8 +146,17 @@ describe('readNavigation of a broken text', () => {
     expect(alone.complete).toBe(false);
     expect(definitionsAt(alone, at(broken, '@extend standards', 'code'))).toEqual([]);
     const found = definitionsAt(read, at(broken, '@extend standards', 'code'));
-    expect(cut(read, found)).toEqual(['15:code']);
-    expect(cut(read, read.imports)).toEqual(['1:./parent', '2:./base', '20:./phases/one']);
+    expect(cut(read, found)).toEqual(['5:code']);
+    expect(cut(alone, alone.imports)).toEqual(['1:./parent', '2:./base']);
+    expect(cut(read, read.imports)).toEqual(['1:./parent', '2:./base', '10:./phases/one']);
+  });
+
+  it('keeps an import in the first line below new lines', () => {
+    const good = readNavigation('@use ./base\n');
+
+    const read = readNavigation('@bad { na }\n@use ./base\n', good);
+
+    expect(cut(read, read.imports)).toEqual(['2:./base']);
   });
 
   it('drops an old name whose text has changed', () => {
@@ -159,6 +165,38 @@ describe('readNavigation of a broken text', () => {
     const read = readNavigation('@a {\n  onetwo\n}\n@extend a.one {\n  b: 1\n}\n', good);
 
     expect(cut(read, read.names)).toEqual(['1:a', '4:a', '4:one']);
+  });
+
+  it.each([
+    ['a comment', '@bad { na }\n# '],
+    ['a text', '@bad { na }\n@b {\n  """"\n'],
+  ])('forgets the names and imports which are in %s now', (_, before) => {
+    // The quotes in the comment close the text
+    const text = '@skills { review: {} } @use ./base\n@extend skills.review {}\n# """"\n';
+    const good = readNavigation(text);
+
+    const changed = before + text;
+    const read = readNavigation(changed, good);
+
+    expect(good.imports).toHaveLength(1);
+    expect(definitionsAt(read, at(changed, '@extend', 'review'))).toEqual([]);
+    expect(read.imports).toEqual([]);
+  });
+
+  it('forgets a field when the block around it is gone', () => {
+    const text = '@skills {\n  review: {}\n}\n@extend skills.review {\n}\n';
+    const good = readNavigation(text);
+
+    const changed = `na\n# ${text}`;
+    const read = readNavigation(changed, good);
+
+    expect(definitionsAt(read, at(changed, '@extend', 'review'))).toEqual([]);
+  });
+
+  it('forgets an import whose line has another start', () => {
+    const good = readNavigation('@a {\n}\n@use ./base\n');
+
+    expect(readNavigation('@a {\n}\n@us ./base\n', good).imports).toEqual([]);
   });
 
   it('has each name once', () => {

@@ -19,6 +19,8 @@ import {
 export interface NamePlace extends OffsetRange {
   /** The same for each place of one block, field or alias. */
   readonly key: string;
+  /** The key of the block or field around a definition. */
+  readonly parent?: string;
   /** False in the target of `@extend` and `@override`. */
   readonly isDefinition: boolean;
 }
@@ -72,13 +74,13 @@ function readImports({ ast, ranges }: EditorParseResult): ImportPlace[] {
 /** The names which this file gives: aliases, blocks and their fields. */
 function readDefinitions({ ast, ranges }: EditorParseResult): NamePlace[] {
   const places: NamePlace[] = [];
-  const add = (range: OffsetRange | undefined, key: string): void => {
-    if (range) places.push({ ...range, key, isDefinition: true });
+  const add = (range: OffsetRange | undefined, key: string, parent?: string): void => {
+    if (range) places.push({ ...range, key, parent, isDefinition: true });
   };
   const addFields = (fields: readonly Field[], parent: readonly string[]): void => {
     for (const { name, value, loc } of fields) {
       const path = [...parent, name];
-      add(ranges.get(loc.offset!)?.name, blockKey(path));
+      add(ranges.get(loc.offset!)?.name, blockKey(path), blockKey(parent));
       if (value.type === 'ObjectValueNode') addFields(value.fields, path);
     }
   };
@@ -154,23 +156,34 @@ function moverBetween(before: string, after: string): (range: OffsetRange) => nu
   while (same < shortest && before[same] === after[same]) same++;
   let sameEnd = 0;
   while (
-    sameEnd < shortest - same &&
+    sameEnd < shortest &&
     before[before.length - 1 - sameEnd] === after[after.length - 1 - sameEnd]
   ) {
     sameEnd++;
   }
   return ({ start, end }) => {
-    // A name which touches the change can be another one now
     if (end < same) return 0;
-    return start > before.length - sameEnd ? after.length - before.length : undefined;
+    // What stands before a name on its line says what the name is, so the whole line has to be there
+    const shift = after.length - before.length;
+    const line = before.lastIndexOf('\n', start - 1) + 1;
+    const isLineStart = line + shift === 0 || after[line + shift - 1] === '\n';
+    return line >= before.length - sameEnd && isLineStart ? shift : undefined;
   };
 }
 
-/** The new places, and the older ones in the parts which did not change. */
+/** Whether a place still is code. In a comment or a text no token starts and ends there. */
+function codeIn(tokens: readonly EditorToken[]): (range: OffsetRange) => boolean {
+  const starts = new Set(tokens.map(({ start }) => start));
+  const ends = new Set(tokens.map(({ end }) => end));
+  return ({ start, end }) => starts.has(start) && ends.has(end);
+}
+
+/** The new places, and the older ones which are still code in the lines which did not change. */
 function withKept<Place extends OffsetRange>(
   places: readonly Place[],
   older: readonly Place[],
-  move: (range: OffsetRange) => number | undefined
+  move: (range: OffsetRange) => number | undefined,
+  isCode: (range: OffsetRange) => boolean
 ): Place[] {
   const sorted = [...places].sort(byStart);
   const kept: Place[] = [];
@@ -181,9 +194,20 @@ function withKept<Place extends OffsetRange>(
     const [start, end] = [place.start + shift, place.end + shift];
     while (next < sorted.length && sorted[next]!.end <= start) next++;
     const isNew = next === sorted.length || sorted[next]!.start >= end;
-    if (isNew) kept.push({ ...place, start, end });
+    if (isNew && isCode({ start, end })) kept.push({ ...place, start, end });
   }
   return [...sorted, ...kept].sort(byStart);
+}
+
+/** Leave out the fields of which the block or the field around them is gone. */
+function withParents(names: readonly NamePlace[]): NamePlace[] {
+  const known = new Set<string>();
+  return names.filter(({ key, parent, isDefinition }) => {
+    if (!isDefinition) return true;
+    if (parent !== undefined && !known.has(parent)) return false;
+    known.add(key);
+    return true;
+  });
 }
 
 /**
@@ -201,10 +225,11 @@ export function readNavigation(text: string, good?: Navigation): Navigation {
   if (complete || !good) return { text, names, imports, complete };
 
   const move = moverBetween(good.text, text);
+  const isCode = codeIn(result.tokens);
   return {
     text,
-    names: withKept(names, good.names, move),
-    imports: withKept(imports, good.imports, move),
+    names: withParents(withKept(names, good.names, move, isCode)),
+    imports: withKept(imports, good.imports, move, isCode),
     complete,
   };
 }
