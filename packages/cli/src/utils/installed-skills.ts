@@ -2,7 +2,13 @@ import { existsSync, realpathSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import type { FormatterOutput } from '@promptscript/compiler';
-import { collectSkillResourcePaths, ErrorCode, PSError, type MarkerMode } from '@promptscript/core';
+import {
+  collectSkillResourcePaths,
+  compareCodeUnits,
+  ErrorCode,
+  PSError,
+  type MarkerMode,
+} from '@promptscript/core';
 import { parseSkillMd } from '@promptscript/resolver';
 import { isBelowLink } from './linked-skills.js';
 import { isSameOutput, stripMarkers, withLf } from './markers.js';
@@ -235,7 +241,7 @@ export function describeSkillsWithoutFiles(
     const name = basename(folder);
     return [
       `The skill "${name}" in ${folder} is installed, so compile adds no files to it, and it ` +
-        `does not have: ${missing.sort().join(', ')}. To have them there, move the folder to ` +
+        `does not have: ${[...missing].sort(compareCodeUnits).join(', ')}. To have them there, move the folder to ` +
         `.promptscript/skills/${name}, delete links to it and compile again. An update by the ` +
         'installer does not reach it there any more.',
     ];
@@ -257,6 +263,6 @@ export function describeOldSkillFiles(
   if (files.length === 0) return undefined;
   return (
     'An earlier compile wrote these files into installed skills. Compile does not change them ' +
-    `any more, and you can delete them: ${files.sort().join(', ')}`
+    `any more, and you can delete them: ${[...files].sort(compareCodeUnits).join(', ')}`
   );
 }
