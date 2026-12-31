@@ -290,6 +290,10 @@ tmp/
 draft-*.md
 ```
 
+A skill with one reference file per framework is one way to keep framework rules apart. See
+[Instructions per Framework](inheritance.md#instructions-per-framework) for when it is better than
+separate `.prs` files.
+
 ## Parameterized Skills
 
 Make skills reusable across projects with `{{variable}}` templates:

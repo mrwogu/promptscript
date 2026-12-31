@@ -307,6 +307,16 @@ function withoutMarker(content: string, source: string | undefined): string {
   return lines.join('\n').trimEnd();
 }
 
+/**
+ * A text without a frontmatter with the one which compile makes for it, where the name of the
+ * skill stands for both fields.
+ */
+function withMadeFrontmatter(text: string, desired: string, skill: string): string {
+  if (text.startsWith('---\n')) return text;
+  const head = /^---\nname: ("?)(.+)\1\ndescription: ("?)(.+)\3\n---\n\n/.exec(desired);
+  return head?.[2] === skill && head[4] === skill ? head[0] + text.trimStart() : text;
+}
+
 /** The forms in which the target of a link can have a planned resource. */
 function resourceForms({ path, content, target }: FormatterOutput, place: string): string[] {
   const text = withLf(content);
@@ -325,6 +335,8 @@ const PLACEHOLDER = '\uE000';
 
 export interface LinkedSkillComparison {
   outputRoot: string;
+  /** SKILL.md files of the user which have another text, and which the user knows about */
+  named?: readonly string[];
   /** Files which this run writes, but has not written. Without them the disk counts. */
   planned?: ReadonlyMap<string, FormatterOutput>;
   /** Lays a text of the user out as compile does it with the planned one */
@@ -360,9 +372,16 @@ async function isSameInTarget(
   output: FormatterOutput,
   folder: string,
   target: string,
-  { outputRoot, planned, format, isResource }: LinkedSkillComparison & { isResource: boolean }
+  {
+    outputRoot,
+    named,
+    planned,
+    format,
+    isResource,
+  }: LinkedSkillComparison & { isResource: boolean }
 ): Promise<boolean> {
   const path = target + output.path.slice(folder.length);
+  if (named?.includes(path)) return true;
   const { source } = output;
   const desired = withoutMarker(output.content, source);
   const isSame = (content: string): boolean =>
@@ -380,7 +399,7 @@ async function isSameInTarget(
   if (content === undefined) return false;
   if (isSame(content)) return true;
   if (isResource || content.includes(PLACEHOLDER)) return false;
-  const text = withoutMarker(content, source);
+  const text = withMadeFrontmatter(withoutMarker(content, source), desired, basename(folder));
   return isSame(await format({ ...output, content: text }, output.content));
 }
 

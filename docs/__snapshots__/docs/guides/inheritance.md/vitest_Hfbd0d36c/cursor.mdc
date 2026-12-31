@@ -1,0 +1,10 @@
+---
+description: "Project-specific rules"
+alwaysApply: true
+---
+
+You are working on the project.
+
+Code style:
+- Write unit tests with Vitest in *.spec.ts next to the source file
+- Use vi.mock() only for network and file system

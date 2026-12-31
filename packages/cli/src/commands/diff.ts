@@ -28,7 +28,6 @@ import {
   readRecords,
   universalSkillsKeys,
   withRecordedHashes,
-  unmarkSkillSources,
 } from '../utils/generated-manifest.js';
 import {
   cleanupManagedOutputs,
@@ -52,6 +51,7 @@ import {
   isBelowLink,
   isInLinkedSkill,
 } from '../utils/linked-skills.js';
+import { describeKeptSkill, keepSkillSources } from '../utils/installed-skills.js';
 import {
   collectSkillBaseDirs,
   filterOutputsByResources,
@@ -467,7 +467,21 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
           collectSkillBaseDirs(targets)
         ).outputs
       : finalized.outputs;
-    await unmarkSkillSources(outputs, skills.read, outputRoot);
+    const layOut = (output: FormatterOutput, planned: string): Promise<string> =>
+      layOutAsPlanned(output, planned, {
+        header: config.output?.header,
+        projectRoot,
+        logger,
+        postFormat: config.formatting?.postFormat,
+      });
+    const keptSkills = await keepSkillSources(outputs, {
+      outputRoot,
+      read: skills.read,
+      from: skills.from,
+      appended: skills.appended(),
+      format: layOut,
+    });
+    const keptSkillNotes = keptSkills.map(describeKeptSkill);
 
     // Files that compile would remove because the manifest lists them and no target writes them.
     const keepsManifest = keepsGeneratedManifest(config.output);
@@ -543,14 +557,9 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     for (const { path } of leftOut) outputs.delete(path);
     const changedLinks = await findChangedLinkedSkills(leftOut, linkedSkills, {
       outputRoot,
+      named: keptSkills,
       planned: outputs,
-      format: (output, planned) =>
-        layOutAsPlanned(output, planned, {
-          header: config.output?.header,
-          projectRoot,
-          logger,
-          postFormat: config.formatting?.postFormat,
-        }),
+      format: layOut,
     });
     const linkWarning =
       changedLinks.length > 0 ? describeChangedLinkedSkills(changedLinks) : undefined;
@@ -585,12 +594,18 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
             ? []
             : [
                 {
-                  ruleId: 'DIFF0006',
+                  ruleId: 'DIFF0007',
                   ruleName: 'linked-skill',
                   severity: 'warning' as const,
                   message: linkWarning,
                 },
               ]),
+          ...keptSkillNotes.map((message) => ({
+            ruleId: 'DIFF0006',
+            ruleName: 'installed-skill',
+            severity: 'warning' as const,
+            message,
+          })),
         ],
         includeContent: options.includeContent,
         omittedDirectories: result.outputPlan?.omittedManagedDirectories,
@@ -614,6 +629,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     spinner.succeed('Diff computed');
     for (const line of describeLinkedSkills(linkedSkills)) ConsoleOutput.info(line);
     if (linkWarning) ConsoleOutput.warning(linkWarning);
+    keptSkillNotes.forEach((text) => ConsoleOutput.warning(text));
     ConsoleOutput.newline();
     let hasDiff = false;
     const showFull = options.full ?? false;

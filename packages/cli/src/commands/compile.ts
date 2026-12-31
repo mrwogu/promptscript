@@ -63,7 +63,6 @@ import {
   buildGeneratedManifest,
   createOwnershipCheck,
   withoutReplacedSources,
-  unmarkSkillSources,
   universalSkillsKeys,
   withRecordedHashes,
   type SkillSources,
@@ -114,6 +113,7 @@ import {
   isInLinkedSkill,
   type LinkedSkills,
 } from '../utils/linked-skills.js';
+import { describeKeptSkill, keepSkillSources } from '../utils/installed-skills.js';
 import {
   collectSkillBaseDirs,
   filterOutputsByResources,
@@ -1641,6 +1641,8 @@ async function compileAllBuilds(options: CompileOptions, services: CliServices):
   let failed = 0;
   let succeeded = 0;
 
+  // Kept skill files which had their warning in an earlier build
+  const namedSkills = new Set<string>();
   for (const buildName of buildNames) {
     ConsoleOutput.info(`Compiling build profile: ${buildName}`);
     try {
@@ -1651,7 +1653,8 @@ async function compileAllBuilds(options: CompileOptions, services: CliServices):
           allBuilds: false,
           watch: false,
         },
-        services
+        services,
+        namedSkills
       );
       if (successful) {
         succeeded++;
@@ -1691,7 +1694,8 @@ export async function compileCommand(
 
 async function compileCommandWithResult(
   options: CompileOptions,
-  services: CliServices
+  services: CliServices,
+  namedSkills = new Set<string>()
 ): Promise<boolean> {
   if (options.target && options.format && options.target !== options.format) {
     ConsoleOutput.error('Cannot use --target and --format with different values');
@@ -1953,7 +1957,25 @@ async function compileCommandWithResult(
     }
     const markerMode = config.output?.markers ?? 'timestamp';
     skills.warnKept();
-    await unmarkSkillSources(effectiveOutputs, skills.read, effectiveOptions.output);
+    const layOut = (output: FormatterOutput, planned: string): Promise<string> =>
+      layOutAsPlanned(output, planned, {
+        header: config.output?.header,
+        projectRoot,
+        logger,
+        postFormat: config.formatting?.postFormat,
+      });
+    const keptSkills = await keepSkillSources(effectiveOutputs, {
+      outputRoot: effectiveOptions.output,
+      read: skills.read,
+      from: skills.from,
+      appended: skills.appended(),
+      format: layOut,
+    });
+    for (const path of keptSkills) {
+      const file = resolve(effectiveOptions.output, path);
+      if (!namedSkills.has(file)) ConsoleOutput.warning(describeKeptSkill(path));
+      namedSkills.add(file);
+    }
     const { useManifest, scope, previousManifest } = await openManifest(
       config,
       effectiveOptions,
@@ -2066,15 +2088,10 @@ async function compileCommandWithResult(
     );
     const changedLinks = await findChangedLinkedSkills(writeResult.linked, linkedSkills, {
       outputRoot: effectiveOptions.output,
+      named: keptSkills,
       // Nothing was written, so the files of this run are not there yet
       ...(effectiveOptions.dryRun ? { planned: effectiveOutputs } : {}),
-      format: (output, planned) =>
-        layOutAsPlanned(output, planned, {
-          header: config.output?.header,
-          projectRoot,
-          logger,
-          postFormat: config.formatting?.postFormat,
-        }),
+      format: layOut,
     });
     // With --check it is an error at the end
     if (changedLinks.length > 0 && !check) {

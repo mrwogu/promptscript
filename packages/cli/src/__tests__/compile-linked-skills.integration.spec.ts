@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync, lstatSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, realpath, rm, symlink } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rename, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { diffCommand } from '../commands/diff.js';
@@ -111,6 +111,114 @@ describe('compile with a skill folder which is a link', () => {
 
     expect(output()).toContain('another content than the project: .claude/skills/x.');
     expect(await read(SKILL)).toBe(SOURCE);
+  });
+
+  describe('to an installed skill which another target would write', () => {
+    const BOTH = '  - codex\n  - claude\n';
+
+    async function diffText(options: Parameters<typeof diffCommand>[0] = {}): Promise<string> {
+      vi.mocked(console.log).mockClear();
+      await diffCommand({ check: true, pager: false, ...options });
+      expect(process.exitCode).toBeUndefined();
+      return output();
+    }
+
+    it.each([
+      ['content', '@extend skills.x { content: """Added.""" }\n'],
+      ['a description', '@extend skills.x { description: "Does x and y." }\n'],
+    ])('gives one warning for a change of %s, for the real folder', async (_name, prs) => {
+      await project(prs);
+      await config(BOTH);
+      await link('../../.agents/skills/x');
+
+      for (const options of [{}, { force: true }, { dryRun: true }, { check: true }]) {
+        [console.log, console.warn, console.error].forEach((it) => vi.mocked(it).mockClear());
+        expect(await compile(options)).toBeUndefined();
+        const text = output();
+        expect(text.split('Kept .agents/skills/x/SKILL.md')).toHaveLength(2);
+        expect(text).toContain('move the folder .agents/skills/x to .promptscript/skills/x');
+        expect(text).not.toContain('Kept .claude/skills/x/SKILL.md');
+        expect(text).not.toContain('another content');
+        expect(text).toContain(NOTE);
+      }
+
+      [console.log, console.warn, console.error].forEach((it) => vi.mocked(it).mockClear());
+      expect((await diffText()).split('does not change a SKILL.md')).toHaveLength(2);
+      const json = await diffText({ format: 'json' });
+      expect(json).toContain('DIFF0006');
+      expect(json).not.toContain('DIFF0007');
+      expect(lstatSync(LINK).isSymbolicLink()).toBe(true);
+      expect(await read(SKILL)).toBe(SOURCE);
+    });
+
+    it('takes the change in both when the folder is moved as the warning says', async () => {
+      await project('@extend skills.x { content: """Added.""" }\n');
+      await config(BOTH);
+      await link('../../.agents/skills/x');
+      await compile();
+      await mkdir('.promptscript/skills', { recursive: true });
+      await rename('.agents/skills/x', '.promptscript/skills/x');
+      await rm(LINK);
+      vi.mocked(console.log).mockClear();
+
+      const code = await compile();
+
+      expect(code).toBeUndefined();
+      expect(await read(SKILL)).toContain('Added.');
+      expect(await read(`${LINK}/SKILL.md`)).toContain('Added.');
+    });
+
+    it.each(['claude', 'codex and claude'])(
+      'says nothing without a change for %s',
+      async (names) => {
+        const files = [
+          'Do x.\n',
+          '---\ndescription: Does x.\n---\n\nDo x.\n',
+          '---\nname: x\n---\n\nDo x.\n',
+          `\uFEFF${SOURCE}`,
+          SOURCE.replaceAll('\n', '\r\n'),
+          '---\nname: x\ndescription: >\n  Does\n  x.\nx-key: [1, 2]\nallowed-tools: Read, Bash\n---\nDo x.\n',
+        ];
+        const seen: string[] = [];
+        for (const file of files) {
+          await project();
+          await write(SKILL, file);
+          await config(names === 'claude' ? '  - claude\n' : BOTH);
+          await link('../../.agents/skills/x');
+          [console.log, console.warn, console.error].forEach((it) => vi.mocked(it).mockClear());
+          await compile();
+          if (/another content|does not change/.test(output())) seen.push(file);
+        }
+        expect(seen).toEqual([]);
+      }
+    );
+  });
+
+  it('names a skill with parameters, because the tool reads it without their values', async () => {
+    await project();
+    const params = 'params:\n  lang:\n    type: string\n    default: ts\n---\n\nUse {{lang}}\n';
+    await write(SKILL, `---\nname: x\ndescription: D\n${params}`);
+    await link('../../.agents/skills/x');
+
+    expect(await compile()).toBeUndefined();
+
+    expect(output()).toContain('another content than the project: .claude/skills/x.');
+  });
+
+  it.each([
+    ['another body', 'Do z.\n', ''],
+    ['a description of the project', 'Do x.\n', '@extend skills.x { description: "D" }\n'],
+  ])('names a skill without a frontmatter and with %s', async (_name, body, prs) => {
+    await project(prs);
+    await write(SKILL, body);
+    await link('../../.agents/skills/x');
+    if (prs === '') {
+      await write('.promptscript/skills/x/SKILL.md', 'Do x.\n');
+    }
+
+    expect(await compile()).toBeUndefined();
+
+    expect(output()).toContain('another content than the project: .claude/skills/x.');
   });
 
   describe('to a skill which PromptScript generated', () => {
@@ -295,7 +403,7 @@ describe('compile with a skill folder which is a link', () => {
       };
       expect(report.warnings).toContainEqual(
         expect.objectContaining({
-          code: 'DIFF0006',
+          code: 'DIFF0007',
           message: expect.stringContaining('.claude/skills/x'),
         })
       );
