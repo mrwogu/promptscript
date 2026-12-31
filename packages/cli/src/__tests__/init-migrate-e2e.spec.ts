@@ -104,14 +104,21 @@ describe('init and migrate filesystem contract', () => {
 
     await migrateCommand({ static: true });
     const first = await readFile('.promptscript/project.prs', 'utf-8');
+    const firstMigrated = await readFile('.promptscript/migrated/context.prs', 'utf-8');
     await migrateCommand({ static: true });
 
+    expect(process.exitCode).toBeUndefined();
+    expect(await readFile('.promptscript/migrated/context.prs', 'utf-8')).toBe(firstMigrated);
     expect(await readFile('.promptscript/project.prs', 'utf-8')).toBe(first);
     expect(first.match(/@use \.\/migrated\/project/g)).toHaveLength(1);
 
-    const firstMigrated = await readFile('.promptscript/migrated/context.prs', 'utf-8');
     await writeFile('AGENTS.md', '# Updated instructions\n\nRequire integration tests.\n');
     await migrateCommand({ static: true });
+    expect(process.exitCode).toBe(1);
+    expect(await readFile('.promptscript/migrated/context.prs', 'utf-8')).toBe(firstMigrated);
+
+    process.exitCode = undefined;
+    await migrateCommand({ static: true, force: true });
 
     expect(await readFile('.promptscript/project.prs', 'utf-8')).toBe(first);
     expect(await readFile('.promptscript/migrated/context.prs', 'utf-8')).not.toBe(firstMigrated);

@@ -5,8 +5,8 @@ import type { CliServices } from '../services.js';
 export interface PlannedWrite {
   path: string;
   content: string;
-  /** The text which the plan was made from, when the file was there */
-  before?: string;
+  /** The text which the plan was made from, null when there was no file */
+  before?: string | null;
 }
 
 /** A write which can also be a copy with its bytes and its file mode. */
@@ -14,15 +14,15 @@ export interface PlannedFile {
   path: string;
   content: string | Buffer;
   mode?: number;
-  before?: string;
+  before?: string | Buffer | null;
 }
 
 export interface WritePlanOptions {
   dryRun?: boolean;
   force?: boolean;
   canOverwrite?: (path: string, content: string) => boolean;
-  /** Whether a file is unchanged since it was written. Undefined when its marker is enough. */
-  isOwn?: (path: string, content: string) => boolean | undefined;
+  /** Whether a file with our marker is replaced without a question. Default: each one. */
+  trustsMarker?: (path: string) => boolean;
 }
 
 export interface WritePlanResult {
@@ -111,16 +111,19 @@ async function writeInPlace(write: PlannedFile, services: CliServices): Promise<
   await services.fs.writeFile(write.path, write.content, isText ? 'utf-8' : writeOptions(write));
 }
 
-function isSameContent(current: string | Buffer, next: string | Buffer): boolean {
+type FileContent = string | Buffer | undefined;
+
+function isSameContent(current: FileContent, next: FileContent): boolean {
+  if (current === undefined || next === undefined) return current === next;
   if (typeof current === 'string' || typeof next === 'string') return current === next;
   return current.equals(next);
 }
 
 /** What is at the path now, in the form of the planned content. */
-async function readCurrent(
+export async function readCurrent(
   { path, content }: PlannedFile,
   services: CliServices
-): Promise<string | Buffer | undefined> {
+): Promise<FileContent> {
   if (!services.fs.existsSync(path)) return undefined;
   return typeof content === 'string'
     ? await services.fs.readFile(path, 'utf-8')
@@ -128,18 +131,9 @@ async function readCurrent(
 }
 
 /** Stops when somebody else has written to the file, so that this text is not lost. */
-async function assertStill(
-  write: PlannedFile,
-  expected: string | Buffer | undefined,
-  services: CliServices
-): Promise<void> {
-  const current = await readCurrent(write, services);
-  const isSame =
-    current === undefined || expected === undefined
-      ? current === expected
-      : isSameContent(current, expected);
-  if (isSame) return;
-  throw new Error(`${write.path} was changed while the command was running. Run the command again`);
+function assertUnchanged(path: string, current: FileContent, expected: FileContent): void {
+  if (isSameContent(current, expected)) return;
+  throw new Error(`${path} was changed while the command was running. Run the command again`);
 }
 
 export async function executeWritePlan(
@@ -160,8 +154,8 @@ export async function executeWritePlan(
   const pendingWrites: PlannedFile[] = [];
 
   for (const write of writes) {
-    if (write.before !== undefined) await assertStill(write, write.before, services);
     const content = await readCurrent(write, services);
+    if (write.before !== undefined) assertUnchanged(write.path, content, write.before ?? undefined);
     if (content === undefined) {
       created.push(write.path);
       pendingWrites.push(write);
@@ -178,7 +172,7 @@ export async function executeWritePlan(
     const text = content.toString();
     const canOverwrite =
       options.force === true ||
-      (options.isOwn?.(write.path, text) ?? isManagedPromptScriptContent(text)) ||
+      (isManagedPromptScriptContent(text) && options.trustsMarker?.(write.path) !== false) ||
       options.canOverwrite?.(write.path, text) === true;
     if (!canOverwrite) {
       conflicts.push(write.path);
@@ -222,7 +216,8 @@ export async function executeWritePlan(
         if (!tempPath) {
           throw new Error(`Missing temporary file for ${write.path}`);
         }
-        await assertStill(write, originals.get(write.path), services);
+        const current = await readCurrent(write, services);
+        assertUnchanged(write.path, current, originals.get(write.path));
         await services.fs.rename(tempPath, write.path);
         committed.push(write);
       }
@@ -249,9 +244,13 @@ export async function executeWritePlan(
       const { path } = write;
       try {
         // A rename writes a file as a whole, so another text is from somebody else
-        if (services.fs.rename) await assertStill(write, write.content, services);
-      } catch (changed) {
-        rollbackErrors.push(changed instanceof Error ? changed : new Error(String(changed)));
+        if (services.fs.rename) {
+          assertUnchanged(path, await readCurrent(write, services), write.content);
+        }
+      } catch (rollbackError) {
+        rollbackErrors.push(
+          rollbackError instanceof Error ? rollbackError : new Error(String(rollbackError))
+        );
         continue;
       }
       const original = originals.get(path);

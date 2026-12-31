@@ -287,6 +287,8 @@ For an initialized project:
 - Every effective top-level or build-profile entry gains one idempotent `@use` for the migrated
   project.
 - AI-assisted mode writes `.promptscript/migration-prompt.md` and installs the PromptScript skill.
+- Static import stops before it writes when it would change another existing file. `--force` or
+  `--backup` replaces it.
 - Existing instruction files remain unchanged.
 - No hooks are installed.
 

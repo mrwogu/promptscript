@@ -1,7 +1,5 @@
-import { parse } from '@promptscript/parser';
-import type { CliServices } from '../services.js';
 import type { PlannedFile } from '../utils/write-plan.js';
-import { blockPath, namesIn, type ProjectFacts } from './project-facts.js';
+import type { ProjectFacts } from './project-facts.js';
 
 export interface ForeignEntry {
   /** The lines of the entry in its block */
@@ -62,25 +60,4 @@ export function withoutOwnEntries(
     const entries = Object.entries(block.entries).filter(([name]) => !own.has(name));
     return entries.length > 0 ? [{ ...block, entries: Object.fromEntries(entries) }] : [];
   });
-}
-
-/** Names the entries of an earlier migration which are not in the new text of their file. */
-export async function goneEntries(
-  toolName: string,
-  blocks: readonly ForeignBlock[],
-  services: CliServices
-): Promise<string[]> {
-  const notes: string[] = [];
-  for (const { name, label, entries } of blocks) {
-    const path = blockPath(name);
-    if (!services.fs.existsSync(path)) continue;
-    const { ast } = parse(await services.fs.readFile(path, 'utf-8'), { filename: path });
-    const gone = ast ? namesIn(ast, name).filter((entry) => !(entry in entries)) : [];
-    if (gone.length === 0) continue;
-    notes.push(
-      `${label} ${gone.join(', ')} of an earlier migration is removed from ${path}, because ` +
-        `the ${toolName} project no longer has it or it was left out.`
-    );
-  }
-  return notes;
 }

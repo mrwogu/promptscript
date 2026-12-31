@@ -143,7 +143,7 @@ describe('a migration keeps every line of the rules', () => {
 
       // A second run replaces the output of the first one
       await put(`${source.folder}/a.md`, RULES['a.md']!.replace(OLD_LINE, NEW_LINE));
-      await migrateCommand({ static: true });
+      await migrateCommand({ static: true, force: true });
       await compileCommand({});
       await expectAllLines([OLD_LINE, NEW_LINE]);
       expect(await outputText()).not.toContain(OLD_LINE);

@@ -2,7 +2,7 @@ import { existsSync, statSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import type {
   BlockContent,
-  Program,
+  CanonicalProgram,
   PromptScriptConfig,
   ProvenanceTrace,
 } from '@promptscript/core';
@@ -38,7 +38,7 @@ export const NO_FACTS: ProjectFacts = {
 };
 
 /** The names in a block of a program. */
-export function namesIn(program: Program, blockName: string): string[] {
+function namesIn(program: ResolvedEntry['ast'], blockName: string): string[] {
   const content = program.blocks.find(({ name }) => name === blockName)?.content;
   const isMap = content?.type === 'ObjectContent' || content?.type === 'MixedContent';
   return isMap ? Object.keys(content.properties) : [];
@@ -79,7 +79,7 @@ async function variablesOf(files: Iterable<string>, services: CliServices): Prom
 }
 
 interface ResolvedEntry {
-  ast: Program;
+  ast: Pick<CanonicalProgram, 'blocks'>;
   files: string[];
   provenance: ProvenanceTrace;
 }
@@ -95,7 +95,8 @@ async function resolvedEntries(
   const resolver = await createProjectResolver(config, services.cwd, undefined, true);
   const entries: ResolvedEntry[] = [];
   for (const path of existing) {
-    const { ast, errors, provenance, sources, dependencies = [] } = await resolver.resolve(path);
+    const resolved = await resolver.resolve(path);
+    const { canonicalAst: ast, errors, provenance, sources, dependencies = [] } = resolved;
     if (!ast || errors.length > 0) throw new Error(errors[0]?.message ?? `${path} does not parse`);
     entries.push({ ast, provenance, files: [path, ...sources, ...dependencies] });
   }

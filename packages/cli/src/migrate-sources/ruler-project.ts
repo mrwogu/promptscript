@@ -307,7 +307,12 @@ function selectedAgents(config: Table, notes: string[]): RulerAgent[] {
   const isNamed = ({ id, label }: RulerAgent, name: string): boolean =>
     AGENTS.some((known) => known.id === name) ? id === name : label.includes(name);
   const matches = (entry: RulerAgent): boolean => names.some((name) => isNamed(entry, name));
-  const unknown = names.filter((name) => !AGENTS.some((entry) => isNamed(entry, name)));
+  // A table of an agent selects it too, beside the settings for all of them
+  const tables = Object.entries(tableOf(config['agents'])).flatMap(([name, value]) =>
+    isTable(value) && !AGENTS.some(({ id }) => id === name) ? [name] : []
+  );
+  const left = names.filter((name) => !AGENTS.some((entry) => isNamed(entry, name)));
+  const unknown = [...new Set([...left, ...tables])];
   if (unknown.length > 0) {
     notes.push(
       `PromptScript does not know these agents of ruler.toml, so they were left out: ` +

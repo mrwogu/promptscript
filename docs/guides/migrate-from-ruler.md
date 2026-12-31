@@ -67,29 +67,21 @@ of an earlier migration stay. `--llm` covers the rule files only.
 
 ### A Second Run
 
-A second run writes the rules and servers which Ruler has now to `.promptscript/migrated/` again. It only
-replaces a file which is exactly as the command wrote it. Each has a line at the start with a hash of its
-text. When one is different, or the line is gone, the command stops before it writes anything and names
-all such files. Move your text to a file of your own, then use `--force`, or `--backup` to keep a copy.
+The command writes a file which does not exist yet, and leaves one alone which already has the same text.
+For every other file which it would change, it stops before it writes anything and names all of them. Use
+`--force` to replace them, or `--backup` to keep a copy. Only an `@use` line and a newer syntax version
+are added to your entry file without a question. The command deletes no file, and a file which it
+replaces keeps its own `@use` lines. A warning names an `@use` inside a block which is not in the new text.
 
-It also stops after `prs fmt`, when this has changed such a file, and for files of an older version of
-PromptScript, which have no hash. Skills, subagents and the files beside them are copies without a hash. When one has
-changed in Ruler, you need `--force` or `--backup` to replace the copy.
-
-It stops too when a rule file of the earlier run does not exist any more and other rules would take the
-place of its text, and when somebody changes a file while the command is running.
-
-The command never deletes a file or an `@use` line. When a file in `.promptscript/migrated/` has no source
-in Ruler any more, it stays active, and a warning on each run names it. Delete it and its `@use` line when
-you do not need it. When this line was in `.promptscript/migrated/project.prs`, the next run needs
-`--force` once. An old copy stays too, without a warning.
-
-With `--files` only the rules of the named files are written, and there is no such warning.
+A last warning names the files in `.promptscript/migrated/` which this run did not write, for example
+because their rule is gone. They stay as they are. Delete them and their `@use` line when you do not
+need them. With `--files` there is no such warning.
 
 ## What Changes
 
-When `ruler.toml` or `.ruler/mcp.json` cannot be read, the command stops and writes nothing. Else every
-change and everything that is left out is printed as a warning. These are the common ones:
+When `ruler.toml` or `.ruler/mcp.json` cannot be read, the command stops and writes nothing. With
+`--files` and `--llm` it does not read `.ruler/mcp.json`. Every change and everything that is left out
+is printed as a warning. These are the common ones:
 
 - **Secrets of MCP servers.** A literal secret which is a whole value of `env` or `headers`, also after
   `Bearer`, is replaced by a new variable with the names of the server and the key, for example
@@ -122,7 +114,7 @@ change and everything that is left out is printed as a warning. These are the co
 - **Fields of a subagent.** Only the fields which Ruler writes are taken: `name`, `description`,
   `tools`, `model`, `readonly`, `is_background` and `targets`, and also `disallowedTools`, which only
   takes tools away. A warning names the others, for example `permissionMode`, `hooks` or `mcpServers`.
-- **Unknown agents.** A warning names the entries of `default_agents` which PromptScript does not know.
+- **Unknown agents.** A warning names the agents in `ruler.toml` which PromptScript does not know.
 - **Output paths.** A path outside of the project or with `${` in it is left out, and a warning names it.
 - **Subagents.** Ruler writes them only with `enabled = true` in `[agents]`. Without it they are not
   copied, and the warning names them.
