@@ -59,7 +59,9 @@ The editor reads one file. It does not follow `@inherit` and `@use`, and it does
 A file with `@inherit`, `@use` or `@extend` can get a part from the other file. There the editor
 leaves out the findings about a part which is not there, such as a required field of a hook or an MCP
 server, the options of an enum, an empty block or a template variable which the file does not bind.
-A wrong value which stands in the file is still reported, and so is an empty `onlyFor`. A missing
+A wrong value which stands in the file is still reported, and so is an empty `onlyFor`. An unknown
+target name in `onlyFor` is the exception: `promptscript.yaml` can add targets, so only
+`prs validate` reports it. A missing
 `id` or `syntax` of `@meta` is left out only with `@inherit`. A missing `id` is also left out in a
 file without `@meta` which is not `project.prs`.
 
