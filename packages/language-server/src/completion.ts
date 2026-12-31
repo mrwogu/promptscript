@@ -1,6 +1,7 @@
 import {
   BLOCK_TYPES,
   EDITOR_CATALOGUE,
+  getCanonicalBlockName,
   MCP_TRANSPORTS,
   RISK_LEVELS,
   SYNTAX_VERSIONS,
@@ -39,6 +40,27 @@ interface Word {
   readonly end: number;
   /** The rest of the line behind the word. */
   readonly rest: string;
+}
+
+/** The text behind a word, from the next character which is not a space or in a comment. */
+function significantAfter({ text }: Cursor, { end }: Word): string {
+  let at = end;
+  while (at < text.length) {
+    if (/\s/.test(text.charAt(at))) at++;
+    else if (text.charAt(at) === '#') {
+      const next = text.indexOf('\n', at);
+      at = next < 0 ? text.length : next;
+    } else break;
+  }
+  return text.slice(at);
+}
+
+/** Whether something is written as the value already. A next field or directive is not one. */
+function hasValue(cursor: Cursor, word: Word): boolean {
+  const after = significantAfter(cursor, word);
+  if (!after || /^[,}\]@]/.test(after)) return false;
+  const name = /^(?:[\w-]+|"[^"\n]*")/.exec(after)?.[0];
+  return !name || !hasFieldSeparator(after.slice(name.length));
 }
 
 /** Directives which can stand inside of a block. */
@@ -89,7 +111,7 @@ function directiveItems(
   const hasAt = cursor.text.charAt(typed.start - 1) === '@';
   const word = hasAt ? { ...typed, start: typed.start - 1 } : typed;
   // In front of other text only the name fits, the rest of a snippet would double it
-  const whole = snippets && !word.rest.trim();
+  const whole = snippets && !word.rest.trim() && !significantAfter(cursor, word).startsWith('{');
   return directives.map((directive) => {
     const label = `@${directive.name}`;
     const newText = whole ? directive.snippet : label;
@@ -112,7 +134,8 @@ function fieldsOf({ block, scope }: FieldContext): Readonly<Record<string, Edito
 
 function fieldItems(cursor: Cursor, context: FieldContext, snippets: boolean): CompletionItem[] {
   const word = wordAt(cursor, /[\w-]/);
-  const separator = hasFieldSeparator(word.rest) ? '' : ': ';
+  // The colon can stand on a later line
+  const separator = hasFieldSeparator(significantAfter(cursor, word)) ? '' : ': ';
   const fields = Object.entries(fieldsOf(context)).map(([name, field]) => ({
     ...itemOf(
       cursor,
@@ -165,8 +188,7 @@ function keyBefore(cursor: Cursor, start: number): { name: string; offset: numbe
 function valueItems(cursor: Cursor): CompletionItem[] {
   const word = wordAt(cursor, /[\w.-]/);
   const key = keyBefore(cursor, word.start);
-  // A quote behind the word starts a value which is there already
-  if (!key?.name || /^["']/.test(word.rest)) return [];
+  if (!key?.name || hasValue(cursor, word)) return [];
   // The place of the key tells the block, and that neither is in a text or a comment
   const context = getCompletionContext(cursor.text, key.offset);
   if (context.kind !== 'field') return [];
@@ -215,8 +237,12 @@ function entryItems(cursor: Cursor): CompletionItem[] {
   const [, directive, block] = target;
   const context = getCompletionContext(cursor.text, cursor.lineStart + directive!.length);
   if (context.kind !== 'block') return [];
-  const names = (blocksOf(cursor)?.blocks ?? [])
-    .filter(({ name }) => name === block)
+  const ast = blocksOf(cursor);
+  // Behind an alias stand the blocks of the other file, as the resolver reads it
+  if (ast?.uses.some(({ alias }) => alias === block)) return [];
+  const canonical = getCanonicalBlockName(block!);
+  const names = (ast?.blocks ?? [])
+    .filter(({ name }) => getCanonicalBlockName(name) === canonical)
     .flatMap(({ canonicalBody }) => canonicalBody?.entries ?? [])
     // Another name cannot be written behind a dot
     .flatMap((entry) => (entry.type === 'FieldEntry' && /^[\w-]+$/.test(entry.name) ? [entry] : []))
