@@ -55,6 +55,11 @@ export interface TargetCapability {
   readonly featureSupport: Readonly<Record<string, TargetFeatureStatus>>;
   readonly hooks: HookCapability;
   readonly resources: readonly TargetResourceCapability[];
+  /**
+   * Files which the tool reads, also when the configured version does not write them. `<name>`
+   * denotes an entry name. It has only documented files, so a tool can read more.
+   */
+  readonly readPaths: readonly string[];
   readonly unsupportedBlocks: readonly string[];
   readonly mcpConfigPath: string | null;
   readonly mcpConfigFormat: 'json' | 'toml' | null;
@@ -567,6 +572,19 @@ const NATIVE_RESOURCE_PATHS: Readonly<Partial<Record<KnownTarget, NativeResource
     commands: '.claude/commands/<name>.md',
     plugins: '.grok/plugins.json',
   },
+};
+
+/** Files which a tool reads and which are no resource of its target. */
+const MORE_READ_PATHS: Readonly<Partial<Record<KnownTarget, readonly string[]>>> = {
+  github: ['.github/instructions/<name>.instructions.md', 'AGENTS.md'],
+  claude: ['.claude/rules/<name>.md'],
+  cursor: ['.cursor/rules/<name>.mdc'],
+  antigravity: ['.agent/rules/<name>.md'],
+  factory: ['.factory/rules/<name>.md'],
+  grok: ['CLAUDE.md', '.claude/rules/<name>.md'],
+  neovate: ['CLAUDE.md'],
+  kode: ['CLAUDE.md'],
+  openhands: ['CLAUDE.md'],
 };
 
 const SKILLS_IN_MULTIFILE: ReadonlySet<KnownTarget> = new Set(['factory', 'gemini']);
@@ -1608,6 +1626,9 @@ export function createTargetCapability(
     ),
     hooks: HOOK_CAPABILITIES[target],
     resources,
+    readPaths: [
+      ...new Set([...resources.map(({ path }) => path), ...(MORE_READ_PATHS[target] ?? [])]),
+    ],
     unsupportedBlocks: UNSUPPORTED_BLOCKS[target] ?? [],
     mcpConfigPath: mcpConfig?.path ?? null,
     mcpConfigFormat: mcpConfig?.format ?? null,

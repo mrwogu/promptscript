@@ -14,6 +14,7 @@ import {
   type MixedContent,
   type Program,
   type SourceLocation,
+  type Value,
 } from '../index.js';
 
 const LOC = { file: 'agents.prs', line: 1, column: 1, offset: 0 };
@@ -131,6 +132,21 @@ describe('agent names', () => {
     ]);
 
     expect(findAgentConflicts(target, source, './shared')).toEqual([]);
+  });
+
+  it('compares the onlyFor list, but not where it comes from', () => {
+    const agents = (fields: Record<string, Value>): Program =>
+      program([
+        block('agents', {
+          type: 'ObjectContent',
+          properties: { reviewer: { description: 'Review', ...fields } },
+          loc: LOC,
+        }),
+      ]);
+    const first = agents({ onlyFor: ['claude'], __onlyForFrom: './shared' });
+
+    expect(findAgentConflicts(first, agents({ onlyFor: ['claude'] }), './b')).toEqual([]);
+    expect(findAgentConflicts(first, agents({ onlyFor: ['cursor'] }), './b')).toHaveLength(1);
   });
 
   it('ignores property order when comparing equal agent values', () => {
