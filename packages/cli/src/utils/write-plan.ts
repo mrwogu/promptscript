@@ -119,6 +119,12 @@ function isSameContent(current: FileContent, next: FileContent): boolean {
   return current.equals(next);
 }
 
+/** Like above, but a checkout on Windows can have other line ends in a text. */
+function isSameText(current: string | Buffer, next: string | Buffer): boolean {
+  if (typeof current !== 'string' || typeof next !== 'string') return isSameContent(current, next);
+  return current.replaceAll('\r\n', '\n') === next.replaceAll('\r\n', '\n');
+}
+
 /** What is at the path now, in the form of the planned content. */
 export async function readCurrent(
   { path, content }: PlannedFile,
@@ -162,7 +168,7 @@ export async function executeWritePlan(
       continue;
     }
     originals.set(write.path, content);
-    if (isSameContent(content, write.content)) {
+    if (isSameText(content, write.content)) {
       unchanged.push(write.path);
       continue;
     }

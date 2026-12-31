@@ -194,6 +194,32 @@ describe('executeWritePlan', () => {
     expect(writeFile).not.toHaveBeenCalled();
   });
 
+  it('leaves a file which differs only in its line ends', async () => {
+    const files = { 'crlf.md': 'a\r\nb\r\n', 'lf.md': 'a\nb\n' };
+    const { services, writeFile } = createServices(files);
+
+    const result = await executeWritePlan(
+      [
+        { path: 'crlf.md', content: 'a\nb\n' },
+        { path: 'lf.md', content: 'a\r\nb\r\n' },
+      ],
+      services
+    );
+
+    expect(result.unchanged).toEqual(['crlf.md', 'lf.md']);
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it('compares a copy byte for byte', async () => {
+    const { services } = createServices({});
+    services.fs.existsSync = vi.fn().mockReturnValue(true);
+    services.fs.readFile = vi.fn().mockResolvedValue(Buffer.from('a\r\n'));
+
+    await expect(
+      executeWritePlan([{ path: 'copy.sh', content: Buffer.from('a\n') }], services)
+    ).rejects.toThrow('copy.sh. Use --force');
+  });
+
   it('rolls back earlier writes when a later write fails', async () => {
     const files: Record<string, string> = { 'first.md': 'old' };
     const { services, writeFile, rm } = createServices(files);

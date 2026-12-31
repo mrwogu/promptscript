@@ -467,9 +467,12 @@ describe('migrate a Ruler project', () => {
 
     await rename('.ruler', 'elsewhere');
     await symlink('elsewhere', '.ruler');
+    await put('GEMINI.md', '<!-- Source: .ruler/a.md -->\n\nOwn text.\n');
     warnings = [];
-    await migrateCommand({ static: true });
+    await migrateCommand({ static: true, force: true });
     expectWarning('.ruler is a symbolic link and was not followed');
+    // Without its sources nobody knows that a file is only an output
+    expect(await program()).toContain('Own text.');
   });
 
   it('writes no copy through a link which leads out of the project', async () => {
@@ -1275,7 +1278,11 @@ describe('migrate a Ruler project', () => {
       process.exitCode = undefined;
     }
 
-    it('writes nothing when nothing has changed', async () => {
+    it.each(['\n', '\r\n'])('writes nothing when nothing has changed, line end %j', async (end) => {
+      // As a checkout on Windows can write them
+      for (const path of [ENTRY, PROJECT, TEXT, SERVERS]) {
+        await put(path, (await read(path)).replaceAll('\n', end));
+      }
       const before = await program();
 
       await migrateCommand({ static: true });

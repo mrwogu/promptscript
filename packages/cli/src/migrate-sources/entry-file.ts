@@ -112,9 +112,11 @@ function withEarlierUses(content: string, before: string, path: string): string 
     readImports(text, path)
       .uses.filter((use) => use.topLevel === topLevel)
       .map(({ start, end }) => text.slice(start, end).trim());
+  // A checkout on Windows can have other line ends
+  const old = before.replaceAll('\r\n', '\n');
   const missing = (topLevel: boolean): string[] => {
     const known = new Set(usesOf(content, topLevel));
-    return usesOf(before, topLevel).filter((line) => !known.has(line));
+    return usesOf(old, topLevel).filter((line) => !known.has(line));
   };
   const inside = missing(false);
   if (inside.length > 0) {
