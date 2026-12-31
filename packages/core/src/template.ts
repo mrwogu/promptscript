@@ -5,6 +5,7 @@ import { findNodeOfType, isNodeOfType } from './utils/content-nodes.js';
 import { valueText } from './utils/plain-value.js';
 import { isPlainObject } from './utils/index.js';
 import { SEALED_BY_KEY, skillSeals } from './skill-seals.js';
+import { FilledText } from './filled-text.js';
 import type {
   Program,
   ParamDefinition,
@@ -56,6 +57,13 @@ export interface TemplateContext {
   trustFileValues?: boolean;
   /** The arguments which were written, so that a filled parameter keeps its place */
   args?: readonly ParamArgument[];
+  /** Counts what the whole resolution fills. Without it, each call has its own count */
+  filled?: FilledText;
+}
+
+/** The context with a count of what is filled. */
+function counted(ctx: TemplateContext): TemplateContext {
+  return ctx.filled ? ctx : { ...ctx, filled: new FilledText() };
 }
 
 /**
@@ -283,7 +291,7 @@ export const TEMPLATE_VARIABLE_PATTERN = /\{\{([a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*)\
  * @throws UndefinedVariableError if a variable is used but not defined
  */
 export function interpolateText(text: string, ctx: TemplateContext): string {
-  return replaceVariables(text, ctx, false);
+  return replaceVariables(text, counted(ctx), false);
 }
 
 /** `keepUnknown` leaves a name without a value as it is written. */
@@ -291,6 +299,11 @@ function replaceVariables(text: string, ctx: TemplateContext, keepUnknown: boole
   return text.replaceAll(TEMPLATE_VARIABLE_PATTERN, (match, varName: string) =>
     variableText(match, varName, ctx, keepUnknown)
   );
+}
+
+function countFilled(text: string, name: string, ctx: TemplateContext): string {
+  ctx.filled?.add(text, name, ctx.sourceFile, placeOf(name, ctx));
+  return text;
 }
 
 /** The text which replaces one variable. */
@@ -308,7 +321,7 @@ function variableText(
     if (keepUnknown) return match;
     throw new UndefinedVariableError(varName, ctx.sourceFile);
   }
-  return valueToText(value);
+  return countFilled(valueToText(value), varName, ctx);
 }
 
 /** Where the argument of a parameter is written, when it was not left to its default. */
@@ -476,6 +489,7 @@ function interpolateValue(value: Value, ctx: TemplateContext): Value {
     if (resolved === undefined) {
       throw new UndefinedVariableError(value.name, ctx.sourceFile, { location: value.loc });
     }
+    if (typeof resolved === 'string') countFilled(resolved, value.name, ctx);
     return resolved;
   }
 
@@ -715,7 +729,7 @@ function interpolatePaths(sources: Value, ctx: TemplateContext): Value {
  * @internal Used by the resolver.
  */
 export function interpolateContent(content: BlockContent, ctx: TemplateContext): BlockContent {
-  return fillContent(content, ctx, interpolateValue);
+  return fillContent(content, counted(ctx), interpolateValue);
 }
 
 /** Interpolate block content, and each of its properties with `fill`. */
@@ -903,16 +917,17 @@ function recordArgumentValues(raw: Block, filled: Block, ctx: TemplateContext): 
  * Interpolate the entire AST with template parameters.
  *
  * @param ast - The AST to interpolate
- * @param ctx - Template context with bound parameters
+ * @param context - Template context with bound parameters
  * @returns A new AST with all template variables interpolated
  *
  * @internal Used by the resolver and the browser compiler.
  */
-export function interpolateAST(ast: Program, ctx: TemplateContext): Program {
+export function interpolateAST(ast: Program, context: TemplateContext): Program {
   // Skip if no params to interpolate
-  if (ctx.params.size === 0) {
+  if (context.params.size === 0) {
     return ast;
   }
+  const ctx = counted(context);
 
   return {
     ...ast,

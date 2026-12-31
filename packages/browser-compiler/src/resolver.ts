@@ -64,6 +64,7 @@ import {
   inheritedSkills,
   mergeBlockCollections,
   bindParams,
+  FilledText,
   getCanonicalBlockName,
   interpolateAST,
   getSyntaxFeatureUsages,
@@ -377,6 +378,8 @@ export class BrowserResolver {
   private readonly fs: VirtualFileSystem;
   private readonly cache: Map<string, ResolvedAST>;
   private readonly resolving: Set<string>;
+  /** Counts what parameters fill, for each entry */
+  private filled = new FilledText();
   private readonly cacheEnabled: boolean;
   private readonly logger: Logger;
   private readonly envVars?: Record<string, string>;
@@ -411,6 +414,7 @@ export class BrowserResolver {
 
     const isEntry = this.resolving.size === 0;
     if (isEntry) {
+      this.filled = new FilledText();
       const entryDir = this.dirname(absPath);
       // Composed skill markers are relative to the entry directory when no
       // project root is set, so cached results from another entry are stale.
@@ -1002,6 +1006,7 @@ export class BrowserResolver {
                 params,
                 sourceFile: parentPath,
                 args: ast.inherit.params,
+                filled: this.filled,
               };
               resolvedParent = interpolateAST(parent.ast, ctx);
               this.logger.debug(`Interpolated ${params.size} parameter(s)`);
@@ -1123,6 +1128,7 @@ export class BrowserResolver {
                   params,
                   sourceFile: importPath,
                   args: remaining,
+                  filled: this.filled,
                 };
                 resolvedImport = interpolateAST(imported.ast, ctx);
                 this.logger.debug(`Interpolated ${params.size} parameter(s)`);
@@ -1203,6 +1209,7 @@ export class BrowserResolver {
         currentFile: absPath,
         projectRoot: this.projectRoot ?? this.entryDir,
         skillNames,
+        filled: this.filled,
         resolvePath: (ref: string, fromFile: string): string => {
           // Build a PathReference-like object matching the parser's shape
           const isRelative = ref.startsWith('./') || ref.startsWith('../');

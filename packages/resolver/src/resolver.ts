@@ -23,6 +23,7 @@ import {
   FileNotFoundError,
   ErrorCode,
   bindParams,
+  FilledText,
   applyOverride,
   findPhaseTargetErrors,
   interpolateAST,
@@ -537,6 +538,8 @@ interface ParsedFile {
 
 interface ResolutionContext {
   readonly resolving: Set<string>;
+  /** Counts what parameters fill, for the whole resolution */
+  readonly filled: FilledText;
   readonly preflightRegistryImports: Map<string, PreflightRegistryImport>;
   readonly operationModeCache: Map<string, boolean>;
   readonly parsedFiles: Map<string, ParsedFile>;
@@ -629,6 +632,7 @@ function createResolutionContext(): ResolutionContext {
     inlineRegistryImports: new Map(),
     registryFileImports: new Map(),
     resolving: new Set(),
+    filled: new FilledText(),
     preflightRegistryImports: new Map(),
     operationModeCache: new Map(),
     parsedFiles: new Map(),
@@ -1397,6 +1401,7 @@ export class Resolver {
         // An inherited project has its own SKILL.md files, which the entry does not read
         deferSealErrors: errors.length > 0 || isReadAgain,
         isReadAgain,
+        filled: context.filled,
         owners: this.skillOwners(discovery),
       }
     );
@@ -2427,6 +2432,7 @@ export class Resolver {
                 sourceFile: redactRef(parentPath),
                 args: ast.inherit.params,
                 trustFileValues: true,
+                filled: context.filled,
               };
               resolvedParent = interpolateAST(resolvedParent, ctx);
               this.logger.debug(`Interpolated ${params.size} parameter(s)`);
@@ -2561,6 +2567,7 @@ export class Resolver {
                   sourceFile: redactRef(importPath),
                   args: remaining,
                   trustFileValues: true,
+                  filled: context.filled,
                 };
                 resolvedImport = interpolateAST(resolvedImport, ctx);
                 this.logger.debug(`Interpolated ${params.size} parameter(s)`);
@@ -2679,6 +2686,7 @@ export class Resolver {
       ast = await resolveSkillComposition(ast, {
         currentFile: absPath,
         projectRoot: this.loader.getProjectRoot(),
+        filled: context.filled,
         ...composition,
         resolvePath: (ref: string, fromFile: string): string => {
           // Build a PathReference from the raw string, matching how the parser does it
