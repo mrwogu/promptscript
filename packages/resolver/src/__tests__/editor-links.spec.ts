@@ -1,4 +1,6 @@
+import * as fs from 'node:fs';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import * as fsPromises from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import * as core from '@promptscript/core';
@@ -10,6 +12,21 @@ import { getVendorRepositoryRelativePath, VENDOR_MANIFEST_FILE } from '../vendor
 vi.mock('@promptscript/core', async (original) => {
   const actual = await original<typeof core>();
   return { ...actual, portableRealpathSync: vi.fn(actual.portableRealpathSync) };
+});
+
+vi.mock('node:fs', async (original) => {
+  const actual = await original<typeof fs>();
+  return { ...actual, existsSync: vi.fn(actual.existsSync) };
+});
+
+vi.mock('node:fs/promises', async (original) => {
+  const { access, readdir, realpath, ...actual } = await original<typeof fsPromises>();
+  return {
+    ...actual,
+    access: vi.fn(access),
+    readdir: vi.fn(readdir),
+    realpath: vi.fn(realpath),
+  };
 });
 
 const META = '@meta { id: "t" syntax: "1.6.0" }';
@@ -34,9 +51,22 @@ describe.skipIf(process.platform === 'win32')('the links which an editor finds',
     writeFileSync(join(root, name), text);
   }
 
+  /** The calls which follow a link. */
+  const lookups = [
+    core.portableRealpathSync,
+    fs.existsSync,
+    fsPromises.access,
+    fsPromises.readdir,
+    fsPromises.realpath,
+  ].map((call) => vi.mocked(call as (path: string) => unknown));
+
   async function errorsOf(use: string, options: Partial<ResolverOptions> = {}): Promise<string> {
-    write('project/project.prs', `${META}\n@use ${use}\n`);
-    vi.mocked(core.portableRealpathSync).mockClear();
+    return errorsIn(`@use ${use}`, options);
+  }
+
+  async function errorsIn(text: string, options: Partial<ResolverOptions> = {}): Promise<string> {
+    write('project/project.prs', `${META}\n${text}\n`);
+    lookups.forEach((lookup) => lookup.mockClear());
     const { errors } = await createEditorResolver({
       registryPath: join(project, 'registry'),
       localPath: project,
@@ -48,7 +78,7 @@ describe.skipIf(process.platform === 'win32')('the links which an editor finds',
   }
 
   const followed = (): string[] =>
-    vi.mocked(core.portableRealpathSync).mock.calls.map(([path]) => String(path));
+    lookups.flatMap(({ mock }) => mock.calls.map(([path]) => String(path)));
 
   it.each([
     ['a file', './link', 'link.prs', 'Link not allowed'],
@@ -67,6 +97,39 @@ describe.skipIf(process.platform === 'win32')('the links which an editor finds',
     expect(await errorsOf(use)).toContain(message);
     expect(followed().filter((path) => path.startsWith(join(project, name)))).toEqual([]);
   });
+
+  it.each(['skills', 'skills/s/SKILL.md', 'shared', 'commands', 'agents'])(
+    'should not look into what the project finds itself: %s',
+    async (name) => {
+      write('elsewhere/file.md', '---\nname: file\ndescription: d\ntools: Read\n---\nText\n');
+      mkdirSync(dirname(join(project, name)), { recursive: true });
+      const target = name.endsWith('.md') ? 'elsewhere/file.md' : 'elsewhere';
+      symlinkSync(join(root, target), join(project, name));
+
+      const errors = await errorsIn('@skills { s: { description: "d" content: "Text" } }');
+
+      expect(errors).toContain('Link not allowed');
+      expect(errors).not.toContain('elsewhere');
+      expect(followed().filter((path) => path.startsWith(join(project, name)))).toEqual([]);
+    }
+  );
+
+  it.each(['skills', 'commands', 'agents'])(
+    'should leave out a folder of the universal directory: %s',
+    async (name) => {
+      write('elsewhere/s/SKILL.md', '---\nname: s\ndescription: d\n---\nText\n');
+      mkdirSync(join(project, '.agents'));
+      symlinkSync(join(root, 'elsewhere'), join(project, '.agents', name));
+
+      const errors = await errorsIn('@identity { """x""" }', {
+        skills: { universalDir: '.agents' },
+      });
+
+      expect(errors).toBe('');
+      const folder = join(project, '.agents', name);
+      expect(followed().filter((path) => path.startsWith(folder))).toEqual([]);
+    }
+  );
 
   it('should still say that the target of one in the project is missing', async () => {
     symlinkSync('absent', join(project, 'link.prs'));

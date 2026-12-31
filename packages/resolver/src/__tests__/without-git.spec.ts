@@ -15,6 +15,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
+import { parse } from '@promptscript/parser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEditorResolver } from '../editor-resolver.js';
 import { RegistryCache } from '../registry-cache.js';
@@ -535,6 +536,22 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
       expect(errors).toContain('Circular dependency detected');
       expect(result.ast).toBeNull();
       expect(result.unverified).toEqual([ACME]);
+    });
+
+    it('should leave no files of imports from earlier calls', async () => {
+      const text = `${META}\n@use ./a\n`;
+      write(project, { 'project.prs': `${META}\n@use ./b\n`, 'b.prs': text, 'a.prs': META });
+      const resolver = editorResolver();
+      const { imports } = await resolver.resolve(join(project, 'project.prs'));
+      const written = parse(text, { filename: join(project, 'b.prs') }).ast!.uses[0]!.path;
+      const before = imports?.targetOf(written);
+      write(project, { 'project.prs': `${META}\n@use ./project\n` });
+      resolver.invalidate([join(project, 'project.prs')]);
+
+      await resolver.resolve(join(project, 'project.prs'));
+
+      expect(before).toBe(join(project, 'a.prs'));
+      expect(imports?.targetOf(written)).toBeUndefined();
     });
 
     it('should not name the folder where a link leads', async () => {

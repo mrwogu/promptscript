@@ -111,6 +111,7 @@ import {
   isMissingFile,
 } from './repository-files.js';
 import {
+  checkEditorTime,
   countFoundSkill,
   EditorLimitError,
   isEditorWork,
@@ -2407,6 +2408,7 @@ async function resolveUniversalDiscoveryDir(
 
   const root = universalRoot(localPath, options.projectRoot);
   const candidate = resolve(root, ...segments, contentDir);
+  if (isClosedToEditor(candidate, options.registryProjectRoot)) return null;
 
   try {
     const [realRoot, realCandidate] = await Promise.all([realpath(root), realpath(candidate)]);
@@ -2460,6 +2462,11 @@ function isClosedToEditor(filePath: string, projectRoot: string | undefined): bo
   return isEditorWork() && projectRefusal(filePath, undefined, projectRoot) !== undefined;
 }
 
+/** Whether there is a SKILL.md. For an editor a link out of the project is one, see above. */
+async function hasSkillFile(path: string, options: NativeSkillOptions): Promise<boolean> {
+  return isClosedToEditor(path, options.registryProjectRoot) || (await fileExists(path));
+}
+
 /** Whether a discovered SKILL.md is a copy of another source. */
 async function isCopy(
   filePath: string,
@@ -2509,6 +2516,7 @@ async function discoverSkillDirs(
   basePath: string,
   options: NativeSkillOptions
 ): Promise<Map<string, string>> {
+  if (isEditorWork()) assertProjectRead(basePath, options.registryProjectRoot);
   const result = new Map<string, string>();
 
   // BFS: process all entries at each depth level before going deeper
@@ -2518,9 +2526,11 @@ async function discoverSkillDirs(
     const { dir, depth } = queue.shift()!;
 
     for (const name of await skillSubdirectories(dir)) {
+      checkEditorTime();
       const subDir = resolve(dir, name);
       const skillMd = resolve(subDir, 'SKILL.md');
-      const isSkill = (await fileExists(skillMd)) && !(await isGeneratedOutput(skillMd, options));
+      const isSkill =
+        (await hasSkillFile(skillMd, options)) && !(await isGeneratedOutput(skillMd, options));
       // Shallower skills win — only set if not already discovered
       if (isSkill && !result.has(name)) {
         countFoundSkill(skillMd);
@@ -4397,8 +4407,8 @@ async function findSharedResources(
 ): Promise<SkillResource[]> {
   if (!localPath) return [];
   const sharedDir = resolve(localPath, 'shared');
-  if (!(await fileExists(sharedDir))) return [];
   assertProjectRead(sharedDir, projectRoot, registryPath);
+  if (!(await fileExists(sharedDir))) return [];
   try {
     const resources = await discoverSkillResources(
       sharedDir,
@@ -4426,13 +4436,13 @@ async function projectSkillFile(
   if (discoveredDir) return resolve(discoveredDir, 'SKILL.md');
 
   const localCandidate = localPath ? resolve(localPath, 'skills', skillName, 'SKILL.md') : null;
-  if (localCandidate && (await fileExists(localCandidate))) return localCandidate;
+  if (localCandidate && (await hasSkillFile(localCandidate, options))) return localCandidate;
 
   if (!folders.universalDir || folders.copies.has(skillName)) return null;
   const universalCandidate = resolve(folders.universalDir, skillName, 'SKILL.md');
   // A generated file is no source, so it must not hide the registry.
   const isSource =
-    (await fileExists(universalCandidate)) &&
+    (await hasSkillFile(universalCandidate, options)) &&
     !(await isGeneratedOutput(universalCandidate, options));
   return isSource ? universalCandidate : null;
 }
@@ -4500,7 +4510,7 @@ async function placeOfSkillFile(
   const other = native ?? registryCandidate;
   // The copy is the last source left, unless the file writes the skill itself.
   const copy = isUnwritten(skill) ? pass.folders.copies.get(skillName) : undefined;
-  return place(copy && !(await fileExists(other)) ? copy : other, false);
+  return place(copy && !(await hasSkillFile(other, pass.options)) ? copy : other, false);
 }
 
 /** A SKILL.md which was read for a skill. */
@@ -5016,7 +5026,7 @@ async function findSkillFile(
   pass: NativeSkillPass
 ): Promise<{ place: SkillFilePlace; rawContent: string } | undefined> {
   const place = await placeOfSkillFile(skillName, skill, pass);
-  if (!place || !(await fileExists(place.path))) return undefined;
+  if (!place || !(await hasSkillFile(place.path, pass.options))) return undefined;
   if (!mayReadPath(place.path, pass.registryPath, pass.options.registryProjectRoot)) {
     assertProjectRead(place.path, pass.options.registryProjectRoot, pass.registryPath);
     throw new ResolveError(
@@ -5614,6 +5624,7 @@ async function discoverCommandFiles(
   assertRead: (path: string) => void,
   logger: Logger = noopLogger
 ): Promise<Record<string, Value>> {
+  if (isEditorWork()) assertRead(dir);
   const commands: Record<string, Value> = {};
   try {
     const entries = await readdir(dir, { withFileTypes: true });
@@ -5897,6 +5908,7 @@ async function discoverAgentFiles(
   assertRead: (path: string) => void,
   logger: Logger = noopLogger
 ): Promise<Record<string, { value: Value; source: string }>> {
+  if (isEditorWork()) assertRead(dir);
   const agents: Record<string, { value: Value; source: string }> = {};
   try {
     const entries = await readdir(dir, { withFileTypes: true });

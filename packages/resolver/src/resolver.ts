@@ -1117,6 +1117,7 @@ export class Resolver {
     } catch (error) {
       // A call which stopped in the middle can leave results which are not complete
       this.cache.clear();
+      this.imports.clear();
       const message = error instanceof Error ? error.message : String(error);
       return {
         ast: null,
@@ -1163,7 +1164,9 @@ export class Resolver {
     { dependencies = [] }: ResolvedAST
   ): void {
     if (!this.withoutGit) return;
-    const read = dependencies.filter((path) => isAbsolute(path) && existsSync(path));
+    // A refused link is not followed, also not to look whether it has a target
+    const isRead = (path: string): boolean => this.loader.mayRead(path) && existsSync(path);
+    const read = dependencies.filter((path) => isAbsolute(path) && isRead(path));
     for (const path of read) this.noteUnverified(context, this.unverifiedOrigin(path));
   }
 
