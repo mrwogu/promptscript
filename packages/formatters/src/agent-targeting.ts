@@ -1,7 +1,7 @@
 import {
+  isAgentIncluded,
   splitToolList,
   toolListItem,
-  toNativeAgentName,
   type Program,
   type TargetConfig,
   type Value,
@@ -101,16 +101,7 @@ function mapToolValue(value: Value, target: string): Value {
  * the source name (`team.reviewer`) or the native file name (`team-reviewer`).
  */
 export function shouldIncludeAgent(name: string, targetConfig?: TargetConfig): boolean {
-  const names = new Set([name, toNativeAgentName(name)]);
-  const matches = (list: readonly string[]): boolean => list.some((entry) => names.has(entry));
-
-  const includeAgents = targetConfig?.includeAgents;
-  if (includeAgents === false) return false;
-  if (Array.isArray(includeAgents) && !matches(includeAgents)) return false;
-
-  const excludeAgents = targetConfig?.excludeAgents;
-  if (Array.isArray(excludeAgents) && matches(excludeAgents)) return false;
-  return true;
+  return isAgentIncluded(name, targetConfig);
 }
 
 /**

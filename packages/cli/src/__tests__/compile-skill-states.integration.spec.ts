@@ -172,6 +172,37 @@ describe('a clone with CRLF line endings', () => {
     expect(await read(`${CLAUDE}/references/r.md`)).toContain('Second.');
   });
 
+  it.each(['static', 'none', 'timestamp'] as const)(
+    'passes --check before a compile: markers %s',
+    async (mode) => {
+      await createProject(['claude'], mode, true);
+      await expectSettled();
+      const files = [`${CLAUDE}/SKILL.md`, `${CLAUDE}/references/r.md`, 'CLAUDE.md'];
+      for (const path of [...files, GENERATED_MANIFEST_FILE]) {
+        await write(path, (await read(path)).replaceAll('\n', '\r\n'));
+      }
+
+      expect(await compile({ check: true })).toBeUndefined();
+
+      await write(files[1]!, (await read(files[1]!)).replace('Reference.', 'Edited.'));
+      expect(await compile({ check: true })).toBe(1);
+    }
+  );
+
+  it.each(['static', 'none'] as const)(
+    'passes --check when Git stored a CRLF resource with LF: markers %s',
+    async (mode) => {
+      await createProject(['claude'], mode, true);
+      await write(`${LOCAL}/references/r.md`, 'First.\r\nSecond.\r\n');
+      await expectSettled();
+      const path = `${CLAUDE}/references/r.md`;
+      expect(await read(path)).toContain('\r\n');
+      await write(path, (await read(path)).replaceAll('\r\n', '\n'));
+
+      expect(await compile({ check: true })).toBeUndefined();
+    }
+  );
+
   it('updates a resource of which only the copy has CRLF', async () => {
     await createProject(['claude'], 'static', true);
     await expectSettled();

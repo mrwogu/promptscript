@@ -314,6 +314,50 @@ describe('the copy of a deleted skill without markers', () => {
     for (const copy of COPIES) expect(await read(`${copy}/SKILL.md`)).toContain('Updated alpha');
   });
 
+  it.each(['a user edit', 'an older manifest'] as const)(
+    'refreshes a recovered copy until it has %s',
+    async (change) => {
+      await createProject();
+      await deleteSource();
+      const path = `${UNIVERSAL}/SKILL.md`;
+      const description = (text: string): Promise<void> =>
+        project(`@extend skills.alpha { description: "${text}" }\n`);
+      await description('Retained alpha');
+      await expectSettled();
+      const recovered = await read(path);
+
+      await description('Updated alpha');
+      expect(await compile({ check: true })).toBe(1);
+      printed();
+      await diffCommand({ check: true, format: 'json', pager: false });
+      const report = JSON.parse(String(vi.mocked(console.log).mock.calls[0]?.[0])) as {
+        changes: { path: string; kind: string }[];
+      };
+      expect(report.changes).toContainEqual(expect.objectContaining({ path, kind: 'changed' }));
+      expect(await read(path)).toBe(recovered);
+      await expectSettled();
+
+      const updated = await read(path);
+      expect(updated).toContain('Updated alpha');
+      const own = change === 'a user edit' ? updated.replace('Text.', 'User text.') : updated;
+      if (change === 'a user edit') {
+        await write(path, own);
+      } else {
+        const manifest = JSON.parse(await read(GENERATED_MANIFEST_FILE)) as {
+          files: Record<string, { recovered?: true }>;
+        };
+        expect(manifest.files[path]?.recovered).toBe(true);
+        delete manifest.files[path]?.recovered;
+        await write(GENERATED_MANIFEST_FILE, JSON.stringify(manifest));
+      }
+      await description('Later alpha');
+      await expectSettled();
+
+      expect(await read(path)).toBe(own);
+      expect(await read(`${CLAUDE}/SKILL.md`)).toContain('Later alpha');
+    }
+  );
+
   it.each(['./alpha-info', './wrapper'])(
     'goes when the import of %s excludes the skill',
     async (path) => {

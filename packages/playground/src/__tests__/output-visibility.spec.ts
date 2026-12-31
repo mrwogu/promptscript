@@ -144,6 +144,24 @@ describe('Output tabs report files another target replaced', () => {
     expect(replacedFor('aider')).toEqual([{ path: 'AGENTS.md', owner: 'zed' }]);
   });
 
+  it('does not report a file which only repeats the main file of its target', () => {
+    const github = primary('github', '.github/copilot-instructions.md', 'copilot text');
+    github.output.additionalFiles = [
+      { path: 'AGENTS.md', content: 'short', repeatsMainFile: true },
+    ];
+    const opencode = primary('opencode', 'AGENTS.md', 'opencode text');
+
+    for (const candidates of [
+      [github, opencode],
+      [opencode, github],
+    ]) {
+      showPlanned(candidates);
+
+      expect(replacedFor('github')).toEqual([]);
+      expect(pathsFor('github')).toEqual(['.github/copilot-instructions.md']);
+    }
+  });
+
   it('reports a resource file that lost to an earlier file', () => {
     showPlanned([
       primary('claude', 'CLAUDE.md', 'claude'),

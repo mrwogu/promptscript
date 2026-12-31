@@ -45,6 +45,8 @@ export interface GeneratedManifestEntry extends GeneratedFileUser {
   origin?: SkillOrigin;
   /** The SKILL.md a `copy` was generated from, when it lies in the output directory */
   source?: string;
+  /** An unedited generated copy that became its own source. */
+  recovered?: true;
   /** Its config or build does not exist any more. Found by {@link readRecords}, never written. */
   isGone?: boolean;
 }
@@ -66,6 +68,8 @@ export interface ReadSources {
 export interface SkillSources extends ReadSources {
   /** Universal skill directories, relative to the output directory */
   directories: readonly string[];
+  /** Manifest-owned copies read as their own sources in this run. */
+  recovered?: readonly string[];
   /** Absolute paths of the files this run wrote */
   written: ReadonlySet<string>;
 }
@@ -134,7 +138,7 @@ function isSameUser(
  * manifest does not change between two equal runs.
  */
 function withUsers(
-  { sha256, origin, source }: GeneratedManifestEntry,
+  { sha256, origin, source, recovered }: GeneratedManifestEntry,
   users: readonly GeneratedFileUser[]
 ): GeneratedManifestEntry {
   const [first, ...also] = users
@@ -144,7 +148,14 @@ function withUsers(
         compareCodeUnits(a.project ?? '', b.project ?? '') ||
         compareCodeUnits(a.build ?? '', b.build ?? '')
     );
-  return { sha256, ...first, origin, source, ...(also.length === 0 ? {} : { also }) };
+  return {
+    sha256,
+    ...first,
+    origin,
+    source,
+    ...(recovered ? { recovered } : {}),
+    ...(also.length === 0 ? {} : { also }),
+  };
 }
 
 /** Whether PromptScript wrote its own skill to this file. */
@@ -213,7 +224,16 @@ export async function readRecords(
   outputs: ReadonlyMap<string, FormatterOutput>,
   scope: ManifestScope
 ): Promise<GeneratedManifest | undefined> {
-  const recorded = await readGeneratedManifest(outputRoot);
+  return recordsOf(await readGeneratedManifest(outputRoot), outputRoot, outputs, scope);
+}
+
+/** Like {@link readRecords}, for a manifest which was read already. */
+export async function recordsOf(
+  recorded: GeneratedManifest | undefined,
+  outputRoot: string,
+  outputs: ReadonlyMap<string, FormatterOutput>,
+  scope: ManifestScope
+): Promise<GeneratedManifest | undefined> {
   if (!recorded) return undefined;
   const missing = await missingConfigs(recorded, outputRoot);
   const claimed = withClaimedEntries(recorded, missing, scope.project);
@@ -348,7 +368,8 @@ export async function findManifestProblem(
   }
 }
 
-function manifestProblem(raw: string): ManifestProblem | undefined {
+/** Like {@link findManifestProblem}, for a text which was read already. */
+export function manifestProblem(raw: string): ManifestProblem | undefined {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!isRecord(parsed)) return 'corrupt';
@@ -389,6 +410,11 @@ export async function readGeneratedManifest(
   } catch {
     return undefined;
   }
+  return parseGeneratedManifest(raw);
+}
+
+/** The manifest in a text, undefined when this release cannot use it. */
+export function parseGeneratedManifest(raw: string): GeneratedManifest | undefined {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!isRecord(parsed) || parsed['version'] !== 1 || !isRecord(parsed['files'])) {
@@ -418,6 +444,7 @@ function readEntry(value: unknown): GeneratedManifestEntry | undefined {
     ...readUser(value),
     ...(isSkillOrigin(value['origin']) ? { origin: value['origin'] } : {}),
     ...(typeof source === 'string' && isInside(source) ? { source } : {}),
+    ...(value['origin'] === 'file' && value['recovered'] === true ? { recovered: true } : {}),
     ...(also.length === 0 ? {} : { also }),
   };
 }
@@ -494,6 +521,7 @@ export function renderGeneratedManifest(
       ...(entry.project === undefined ? {} : { project: entry.project }),
       ...(entry.origin === undefined ? {} : { origin: entry.origin }),
       ...(entry.source === undefined ? {} : { source: entry.source }),
+      ...(entry.recovered ? { recovered: true } : {}),
       ...(entry.also === undefined
         ? {}
         : { also: entry.also.map(({ target, build, project }) => ({ target, build, project })) }),
@@ -588,6 +616,8 @@ export interface GeneratedSkillCopies {
   isCopyOfSource: (path: string, content: string) => boolean;
   /** Copy of another file in a folder which nobody changed: it goes with its source */
   isUneditedCopy: (path: string, content: string) => boolean;
+  /** An unedited generated copy that can become or remain its own source. */
+  isUneditedGeneratedSource: (path: string, content: string) => boolean;
 }
 
 /**
@@ -611,7 +641,11 @@ export async function findGeneratedSkillCopies(
     const key = manifestKey(root, path);
     return isOwnedByManifest(manifest, key, content) ? manifest.files[key] : undefined;
   };
-  const unedited = await findUneditedCopies(manifest, root);
+  const unedited = await findUneditedCopies(manifest, root, true);
+  const isUneditedGeneratedSource = (path: string, content: string): boolean => {
+    const key = manifestKey(root, path);
+    return unedited.has(key) && isOwnedByManifest(manifest, key, content);
+  };
   return {
     isGeneratedCopy: (path, content) => {
       const entry = unchanged(path, content);
@@ -619,7 +653,9 @@ export async function findGeneratedSkillCopies(
     },
     isCopyOfSource: (path, content) => unchanged(path, content)?.origin === 'copy',
     isUneditedCopy: (path, content) =>
-      unedited.has(manifestKey(root, path)) && unchanged(path, content) !== undefined,
+      manifest.files[manifestKey(root, path)]?.origin === 'copy' &&
+      isUneditedGeneratedSource(path, content),
+    isUneditedGeneratedSource,
   };
 }
 
@@ -629,11 +665,12 @@ const SYSTEM_FILES = new Set(['.DS_Store', 'Thumbs.db']);
 /** The SKILL.md of each copy whose folder has only the files which compile wrote, unchanged. */
 async function findUneditedCopies(
   manifest: GeneratedManifest,
-  outputRoot: string
+  outputRoot: string,
+  includeRecovered = false
 ): Promise<Set<string>> {
-  const copies = Object.keys(manifest.files).filter(
-    (path) => manifest.files[path]?.origin === 'copy'
-  );
+  const copies = Object.entries(manifest.files)
+    .filter(([, entry]) => entry.origin === 'copy' || (includeRecovered && entry.recovered))
+    .map(([path]) => path);
   const unedited = await Promise.all(
     copies.map((path) => isUneditedSkill(manifest, path, outputRoot))
   );
@@ -1126,28 +1163,6 @@ async function isMarked(path: string): Promise<boolean> {
   return content !== undefined && isGeneratedByPromptScript(content);
 }
 
-/**
- * Remove the marker from planned skill files that are their own source. A marker
- * would make the file of the user look generated, so later edits would be
- * ignored and the file could be removed.
- *
- * @param outputs - Planned outputs by path, changed in place
- * @param read - Skill files that were read as sources
- * @param outputRoot - Output directory
- */
-export async function unmarkSkillSources(
-  outputs: Map<string, FormatterOutput>,
-  read: readonly string[],
-  outputRoot: string
-): Promise<void> {
-  const keys = new Set(await sourceKeys(read, outputRoot));
-  for (const [path, output] of outputs) {
-    if (!keys.has(path)) continue;
-    const content = output.content.replace(/^---\n# promptscript-generated:[^\n]*\n/, '---\n');
-    outputs.set(path, { ...output, content });
-  }
-}
-
 /** Manifest keys of the skill files that were read as sources. */
 async function sourceKeys(read: readonly string[], outputRoot: string): Promise<string[]> {
   if (read.length === 0) return [];
@@ -1226,6 +1241,7 @@ export async function buildGeneratedManifest(
     })
   );
   const originOf = await skillOriginRule(previous, sources, outputRoot, marked);
+  const recovered = new Set(await sourceKeys(sources?.recovered ?? [], outputRoot));
   // Discovery reports resolved paths.
   const root = sources ? await realpath(outputRoot).catch(() => outputRoot) : outputRoot;
   const skillResources = collectSkillResourcePaths(generated.map((output) => output.path));
@@ -1263,11 +1279,16 @@ export async function buildGeneratedManifest(
       project: scope.project,
     };
     const origin = originOf(output, sha256, last);
+    const isRecovered =
+      origin === 'file' &&
+      recovered.has(output.path) &&
+      hashText(output.content, sha256) === sha256;
     const entry = withUsers(
       {
         sha256,
         origin,
         ...(origin === 'copy' ? copySource(sources!, output.path, root, last) : {}),
+        ...(isRecovered ? { recovered: true } : {}),
       },
       [user, ...users]
     );
@@ -1339,10 +1360,13 @@ async function hashFileOnDisk(path: string, expected?: string): Promise<string |
   return hashText(await readFile(path), expected);
 }
 
-/** Hash of the content, or the expected one when only CRLF line endings differ. */
+/**
+ * Hash of the content with LF line endings, so that it holds in a checkout where Git changed
+ * them. A record of the bytes as they are, which an earlier release wrote, stays.
+ */
 function hashText(content: string | Buffer, expected?: string): string {
-  if (expected !== undefined && isSameText(content, expected)) return expected;
-  return hashContent(content);
+  const exact = hashContent(content);
+  return exact === expected ? exact : hashContent(crlfToLf(content));
 }
 
 function isSkillOrigin(value: unknown): value is SkillOrigin {

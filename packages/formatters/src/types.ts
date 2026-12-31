@@ -177,6 +177,7 @@ export interface SkillFileConfig {
     content: string;
     origin?: string;
     executable?: boolean;
+    modeAdvisory?: boolean;
   }>;
   /** Raw frontmatter from source SKILL.md for pass-through */
   rawFrontmatter?: string;
