@@ -258,7 +258,7 @@ for (const name of names) {
   if (deep?.code !== 'ERR_PACKAGE_PATH_NOT_EXPORTED') throw new Error(name + ' allows deep imports');
 }
 const { parseForEditor } = await import('${SCOPE}/parser/editor');
-const { ast, errors } = parseForEditor('@identity { a: 1 }\\n@');
+const { ast, errors } = parseForEditor('@identity { a: 1 } @');
 if (ast.blocks[0]?.name !== 'identity' || errors.length !== 1) throw new Error('parser/editor: parseForEditor failed');
 const { compile } = await import('${SCOPE}/compiler');
 const nodeResult = await compile('project.prs');

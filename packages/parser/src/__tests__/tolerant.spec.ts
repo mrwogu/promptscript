@@ -449,6 +449,23 @@ describe('tolerant parse of a source which is being typed', () => {
     }
   });
 
+  it.each(['@use', '@inherit'])('gives no %s behind a string of several lines', (directive) => {
+    const source = `@a { x: "a\nb" }\n${directive} ./x\n`;
+
+    expect(importsOf(parseCanonical(`${source}@bad`, { tolerant: true }).ast!)).toEqual([]);
+    // Here only the visitor has an error, so the quotes are right
+    const refused = parseCanonical(`${source}@override a {}`, { tolerant: true });
+    expect(refused.errors).toHaveLength(1);
+    expect(importsOf(refused.ast!)).toEqual(['./x']);
+  });
+
+  it('gives no import on the top level behind an open block', () => {
+    const { ast } = parseCanonical('@a {\n@use ./x', { tolerant: true });
+
+    expect(ast!.uses).toEqual([]);
+    expect(importsOf(ast!)).toEqual(['./x']);
+  });
+
   it('keeps only the imports in front of the first error', () => {
     const { ast } = parseCanonical('@use ./a\n@b {\n  @use ./c\n  na\n}\n@use ./d\n', {
       tolerant: true,
@@ -609,8 +626,8 @@ describe('tolerant parse of a source which is being typed', () => {
     ['@identity {\n  a: 1\n@extend b {\n  c: 1\n}\n', ['BlockOperation', 'ExtendOperation']],
     ['@identity {\n  a: 1\n@override b {\n  c: 1\n}\n', ['BlockOperation', 'OverrideOperation']],
     ['@identity {\n  a: 1\n@use ./b\n}\n@re\n', ['BlockOperation', 'BlockOperation']],
-    ['@identity {\n  a: 1\n@use ./b\n@re\n', ['BlockOperation', 'UseOperation', 'BlockOperation']],
-    ['@identity {\n@use ./b(x: {})\n', ['BlockOperation', 'UseOperation']],
+    ['@identity {\n  a: 1\n@use ./b\n@re\n', ['BlockOperation']],
+    ['@identity {\n@use ./b(x: {})\n', ['BlockOperation']],
   ])('finds the declaration behind an open block in %j', (source, types) => {
     const { ast } = parseCanonical(source, { tolerant: true });
 

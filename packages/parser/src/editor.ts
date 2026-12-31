@@ -151,7 +151,8 @@ function addTitledTexts(ast: CanonicalProgram, ranges: Map<number, NodeRanges>):
       const title = body.entries[index - 1];
       if (entry.type !== 'TextEntry' || title?.type !== 'PresentationEntry') return;
       const text = title.source === 'legacy' && ranges.get(title.loc.offset!);
-      if (text) ranges.set(entry.loc.offset!, text);
+      // The text behind a heading alone is another one, which has its range
+      if (text && !ranges.has(entry.loc.offset!)) ranges.set(entry.loc.offset!, text);
     });
   }
 }

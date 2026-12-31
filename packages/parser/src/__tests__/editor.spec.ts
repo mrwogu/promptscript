@@ -245,6 +245,15 @@ describe('parseForEditor', () => {
     });
   });
 
+  it('has the range of the text behind a text which is only a heading', () => {
+    const source = '@meta { syntax: "1.5.0" }\n@knowledge { """## Title""" """Body""" }';
+
+    const result = parseForEditor(source);
+
+    const text = result.ast.blocks[0]!.body.entries.find(({ type }) => type === 'TextEntry');
+    expect(partsAt(source, result, text!.loc.offset)).toEqual({ full: '"""Body"""' });
+  });
+
   it('gives one error for each line', () => {
     const source = '@identity {\n  na\n  a: "b"\n}\n@use ./\n@standards {\n  $\n}\n';
 
