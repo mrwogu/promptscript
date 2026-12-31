@@ -161,13 +161,8 @@ async function loadProject(
     const answered = !(err instanceof FileChangeError && err.reason === 'unreachable');
     if (!isCurrent()) return;
     // Whatever was on the screen is not the project
-    if (answered && !show([])) return;
-    reportFailure(
-      'the project',
-      'load',
-      err,
-      answered ? 'No file is shown.' : 'Nothing is loaded.'
-    );
+    const shown = answered ? show([]) : false;
+    reportFailure('the project', 'load', err, shown ? 'No file is shown.' : 'Nothing is loaded.');
   } finally {
     if (isCurrent()) setLoading(false);
   }
