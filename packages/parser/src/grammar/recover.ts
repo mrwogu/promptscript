@@ -356,9 +356,8 @@ function parseDeclaration(tokens: IToken[], source: string): ParsedDeclaration {
   }
   const parser = acquireParser();
   try {
-    parser.input = tokens;
-    const cst = parser.program();
-    if (parser.errors.length === 0) return { cst, isWhole: true };
+    const cst = parser.parseUpTo(0, tokens);
+    if (cst) return { cst, isWhole: true };
     parser.input = dropUnfinished(finishPaths(tokens, source));
     return repaired(parser.program());
   } catch {

@@ -459,6 +459,17 @@ describe('tolerant parse of a source which is being typed', () => {
     expect(importsOf(refused.ast!)).toEqual(['./x']);
   });
 
+  it('stops to look for errors after many of them', () => {
+    const source = `@a {\n${'a\n'.repeat(3000)}}\n@b {\n}\n`;
+
+    const { ast, errors } = parseCanonical(source, { tolerant: true });
+
+    expect(errors).toHaveLength(1000);
+    expect(errors.at(-1)!.location!.line).toBe(2001);
+    expect(ast!.blocks.map(({ name }) => name)).toEqual(['a', 'b']);
+    expect(parseCanonical(source).errors).toHaveLength(1500);
+  });
+
   it('gives no import on the top level behind an open block', () => {
     const { ast } = parseCanonical('@a {\n@use ./x', { tolerant: true });
 
