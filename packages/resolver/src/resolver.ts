@@ -144,6 +144,7 @@ import { hashContent, isInsideCachePath, isRealPathInside } from './reference-ha
 import { discoverNativeContent } from './auto-discovery.js';
 import { isWithoutGit } from './without-git.js';
 import {
+  checkEditorTime,
   countResolvedFile,
   readSourceBytes,
   readSourceText,
@@ -1355,7 +1356,7 @@ export class Resolver {
 
     const firstUnverified = context.unverified.length;
     this.noteUnverified(context, this.unverifiedOrigin(absPath));
-    countResolvedFile();
+    countResolvedFile(context.resolving.size);
     context.resolving.add(absPath);
     this.logger.verbose(`Parsing ${absPath}`);
 
@@ -1367,6 +1368,7 @@ export class Resolver {
         isEntry,
         viaInherit
       );
+      checkEditorTime();
       this.noteDefaultRegistry(context, result);
       this.keepUnverified(result, context, firstUnverified);
 
@@ -3033,7 +3035,7 @@ export class Resolver {
       return cached;
     }
     const firstUnverified = context.unverified.length;
-    countResolvedFile();
+    countResolvedFile(context.resolving.size);
 
     const written = context.registryFileImports.get(marker);
     if (written) await this.assertKnownRepository(repoUrl, subPath, written, context);

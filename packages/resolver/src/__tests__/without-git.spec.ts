@@ -606,6 +606,44 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
       expect(small.errors).toEqual([]);
     });
 
+    const chain = (count: number): Record<string, string> =>
+      Object.fromEntries(
+        Array.from({ length: count }, (_, index) => [
+          index ? `f${index}.prs` : 'project.prs',
+          `${META}\n${index + 1 < count ? `@use ./f${index + 1}` : '@context { a: "1" }'}\n`,
+        ])
+      );
+
+    it('should stop when the imports are too deep', async () => {
+      write(project, chain(EDITOR_LIMITS.depth + 1));
+
+      const { errors } = await resolve();
+      const { errors: errorsOfOneLess } = await editorResolver().resolve(join(project, 'f1.prs'));
+
+      expect(errors).toContain('imports which are more than 50 files deep');
+      expect(errorsOfOneLess).toEqual([]);
+    });
+
+    it('should stop when it takes too long, also after the last file is read', async () => {
+      write(project, chain(3));
+      let now = 0;
+      vi.spyOn(performance, 'now').mockImplementation(() => now);
+      const resolver = editorResolver();
+      const { loader } = resolver as unknown as { loader: { load(path: string): Promise<string> } };
+      const load = loader.load.bind(loader);
+      vi.spyOn(loader, 'load').mockImplementation(async (path) => {
+        const text = await load(path);
+        if (path.endsWith('f2.prs')) now = EDITOR_LIMITS.milliseconds + 1;
+        return text;
+      });
+
+      const { errors, result } = await resolve({}, resolver);
+      vi.restoreAllMocks();
+
+      expect(errors).toBe('Too much work for an editor: more than 10000 ms.');
+      expect(result.ast).toBeNull();
+    });
+
     it('should stop when the files are too large together', async () => {
       const count = Math.floor(EDITOR_LIMITS.totalBytes / EDITOR_LIMITS.fileBytes) + 1;
       const names = Array.from({ length: count }, (_, index) => `f${index}`);

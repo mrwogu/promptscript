@@ -11,6 +11,10 @@ import { ResolveError } from '@promptscript/core';
 export const EDITOR_LIMITS = {
   /** How often a file is resolved. A file which is used in two places counts two times. */
   files: 500,
+  /** How deep imports go. The history of each value is copied once for each level. */
+  depth: 50,
+  /** The time of one call. It is looked at between two files, so one file can still take longer. */
+  milliseconds: 10_000,
   /** The size of one file, in bytes */
   fileBytes: 1024 * 1024,
   /** The size of all files which are read, in bytes */
@@ -19,6 +23,7 @@ export const EDITOR_LIMITS = {
 
 /** What one call has done so far. */
 interface EditorWork {
+  readonly end: number;
   files: number;
   bytes: number;
   /** Why the call has to stop. The steps on the way can catch the error, so it is kept */
@@ -38,7 +43,11 @@ export function isEditorWork(): boolean {
  * @throws ResolveError when the call reached a limit, also when a step has caught the error
  */
 export async function runWithEditorLimits<T>(run: () => Promise<T>): Promise<T> {
-  const work: EditorWork = { files: 0, bytes: 0 };
+  const work: EditorWork = {
+    end: performance.now() + EDITOR_LIMITS.milliseconds,
+    files: 0,
+    bytes: 0,
+  };
   return currentWork.run(work, async () => {
     try {
       return await run();
@@ -58,12 +67,27 @@ function stop(work: EditorWork, reason: string): never {
   throw work.stopped;
 }
 
-/** Count a file which is resolved. Does nothing for `prs`. */
-export function countResolvedFile(): void {
+/** Stop a call which takes too long. Does nothing for `prs`. */
+export function checkEditorTime(): void {
   const work = currentWork.getStore();
   if (!work) return;
   if (work.stopped) throw work.stopped;
+  if (performance.now() > work.end) stop(work, `more than ${EDITOR_LIMITS.milliseconds} ms`);
+}
+
+/**
+ * Count a file which is resolved. Does nothing for `prs`.
+ *
+ * @param depth - How many files wait for this one
+ */
+export function countResolvedFile(depth: number): void {
+  const work = currentWork.getStore();
+  if (!work) return;
+  checkEditorTime();
   work.files++;
+  if (depth >= EDITOR_LIMITS.depth) {
+    stop(work, `imports which are more than ${EDITOR_LIMITS.depth} files deep`);
+  }
   if (work.files > EDITOR_LIMITS.files) {
     stop(work, `more than ${EDITOR_LIMITS.files} files to resolve, counted for each use`);
   }
