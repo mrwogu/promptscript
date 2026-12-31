@@ -3,19 +3,41 @@ name: VS Code Extension
 on:
   push:
     branches: [main]
-    paths: ['apps/vscode/**', 'packages/parser/src/lexer/**']
+    # The extension bundles these packages
+    paths:
+      - 'apps/vscode/**'
+      - 'packages/language-server/**'
+      - 'packages/core/src/**'
+      - 'packages/parser/src/**'
+      - 'packages/validator/src/**'
+      - 'pnpm-lock.yaml'
+      - 'tsconfig.base.json'
+      - '.github/workflows/vscode-extension.yml'
     tags: ['v*']
   pull_request:
-    paths: ['apps/vscode/**', 'packages/parser/src/lexer/**']
+    paths:
+      - 'apps/vscode/**'
+      - 'packages/language-server/**'
+      - 'packages/core/src/**'
+      - 'packages/parser/src/**'
+      - 'packages/validator/src/**'
+      - 'pnpm-lock.yaml'
+      - 'tsconfig.base.json'
+      - '.github/workflows/vscode-extension.yml'
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   package:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with:
           version: 10
 
@@ -28,6 +50,8 @@ jobs:
 
       - run: pnpm grammar:check
 
+      - run: pnpm nx bundle vscode
+
       - run: pnpm nx package vscode
 
       - uses: actions/upload-artifact@v7
@@ -35,20 +59,60 @@ jobs:
           name: promptscript-vsix
           path: apps/vscode/*.vsix
 
-  publish:
+  # A red run blocks publish. The download is retried twice, then use "Re-run failed jobs".
+  smoke:
     needs: package
+    runs-on: ubuntu-latest
+    # A new VS Code which breaks it must not block a tag, a re-run would not help
+    continue-on-error: ${{ matrix.vscode-version == 'stable' && startsWith(github.ref, 'refs/tags/') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The lowest version of engines.vscode and the current one
+        vscode-version: ['1.82.0', 'stable']
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.x
+          cache: 'pnpm'
+
+      - run: pnpm install --frozen-lockfile
+
+      # The VSIX which gets published, not a new build
+      - uses: actions/download-artifact@v8
+        with:
+          name: promptscript-vsix
+          path: apps/vscode/
+
+      - name: Start the extension in VS Code
+        run: xvfb-run -a node apps/vscode/smoke/run.mjs
+        env:
+          VSCODE_VERSION: ${{ matrix.vscode-version }}
+
+  publish:
+    needs: [package, smoke]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     environment: vscode-marketplace
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/download-artifact@v8
         with:
           name: promptscript-vsix
           path: apps/vscode/
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with:
           version: 10
 
@@ -65,3 +129,21 @@ jobs:
           npx vsce publish --packagePath "$VSIX_FILE"
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
+
+      # Cursor, Windsurf and others install from Open VSX. It gets the same VSIX.
+      # Installed before the step which has the token, so that no download runs with it
+      - name: Install the Open VSX client
+        continue-on-error: true
+        run: npm install --global --ignore-scripts ovsx@1.5.0
+
+      - name: Publish to Open VSX
+        continue-on-error: true
+        run: |
+          if [ -z "$OVSX_PAT" ]; then
+            echo "OVSX_PAT is not set, Open VSX is skipped"
+            exit 0
+          fi
+          VSIX_FILE=$(ls apps/vscode/*.vsix | head -1)
+          ovsx publish "$VSIX_FILE" --skip-duplicate
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
