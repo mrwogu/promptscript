@@ -10,17 +10,19 @@
 export {
   parse,
   parseOrThrow,
-  parseFile,
-  parseFileOrThrow,
   parseCanonical,
   parseCanonicalOrThrow,
+  maskLongFences,
+  readTokens,
+} from './parse.js';
+export {
+  parseFile,
+  parseFileOrThrow,
   parseCanonicalFile,
   parseCanonicalFileOrThrow,
   parseFileCanonical,
   parseFileCanonicalOrThrow,
-  maskLongFences,
-  readTokens,
-} from './parse.js';
+} from './parse-file.js';
 export type { CanonicalParseResult, ParseOptions, ParseResult } from './parse.js';
 
 export {
@@ -29,6 +31,17 @@ export {
   type CompletionContext,
 } from './completion-context.js';
 export type { Comment } from './comments.js';
+
+// Editor support, without file access also as '@promptscript/parser/editor'
+export { EDITOR_TOKEN_TYPES, parseForEditor } from './editor.js';
+export type {
+  EditorError,
+  EditorParseResult,
+  EditorToken,
+  EditorTokenType,
+  NodeRanges,
+  OffsetRange,
+} from './editor.js';
 
 // Printer
 export { printProgram } from './printer.js';

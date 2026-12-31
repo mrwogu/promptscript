@@ -154,7 +154,10 @@ function unexpected(token: IToken, source: string): string {
     : `Unexpected ${found(token, source)}. Expected a block such as "@identity { ... }".`;
 }
 
-/** The texts of the parser for mistakes which need no look at the other tokens. */
+/**
+ * The texts of the parser for mistakes which need no look at the other tokens. `sourceOf` is
+ * called once for each of them.
+ */
 export function createErrorMessages(sourceOf: () => string): IParserErrorMessageProvider {
   return {
     ...defaultParserErrorProvider,
@@ -163,10 +166,11 @@ export function createErrorMessages(sourceOf: () => string): IParserErrorMessage
         ? unexpected(actual, sourceOf())
         : `Expected ${wanted(expected)} but found ${found(actual, sourceOf())}.`,
     buildNoViableAltMessage: ({ actual, previous, ruleName }) => {
-      const text = found(actual[0]!, sourceOf());
+      const source = sourceOf();
+      const text = found(actual[0]!, source);
       if (ruleName === 'value') return `Expected a value but found ${text}.`;
       if (ruleName === 'pathRef') {
-        return `Expected a path after ${nameOf(previous, sourceOf())} but found ${text}.`;
+        return `Expected a path after ${nameOf(previous, source)} but found ${text}.`;
       }
       return `Unexpected ${text}.`;
     },
