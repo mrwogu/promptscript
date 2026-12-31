@@ -5860,6 +5860,21 @@ export function parseMarkdownFrontmatter(
 }
 
 /**
+ * Read an agent file as a compile does. Undefined for a file without frontmatter, and an error for
+ * a field which cannot be read. The logger gets a warning when the header is no valid YAML.
+ *
+ * @internal
+ */
+export function parseAgentMd(
+  content: string,
+  sourceFile = '<agent>',
+  logger?: Logger
+): Record<string, Value> | undefined {
+  const parsed = parseMarkdownFrontmatter(content, sourceFile, logger);
+  return parsed ? agentPropsFromFrontmatter(parsed.fields, sourceFile) : undefined;
+}
+
+/**
  * Discover agent .md files from a directory.
  * Reads files with YAML frontmatter (name, description, tools, model)
  * and returns them as ObjectContent property entries for the @agents block.

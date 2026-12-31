@@ -164,6 +164,7 @@ export type { GuardRequiresOptions } from '@promptscript/core';
 export {
   resolveNativeSkills,
   resolveNativeCommands,
+  parseAgentMd,
   parseSkillMd,
   extractSkillFrontmatter,
   getSkillFrontmatterLocations,
