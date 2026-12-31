@@ -683,7 +683,9 @@ code, such as `PS1000`. `cause` is absent on errors that do not wrap another Pro
 An error and a warning have a `suggestion` when the rule knows how to fix it.
 A location has `file`, `line`, `column` and, on some warnings,
 `offset`. A parse error without a position reports `-1` for `line` and `column`. Paths are as the
-compiler reports them, usually absolute. With several files, `errors` and `warnings` hold the
+compiler reports them, usually absolute. An import which cannot be read has the location of the import.
+In a file of a registry, its `file` is the name of the registry and the path in it, such as
+`@acme/base.prs`. With several files, `errors` and `warnings` hold the
 results of all of them in file order.
 `--fix` cannot be combined with `--format json`: the command prints an error to stderr and exits 1.
 

@@ -66,6 +66,9 @@ import {
   recordRedefinedSkills,
   sourceUrls,
   OriginRecord,
+  type InheritDeclaration,
+  type UseDeclaration,
+  PSError,
 } from '@promptscript/core';
 import { missingReferenceFolders } from './reference-checkout.js';
 import {
@@ -84,6 +87,7 @@ import {
   filterSkillsBlock,
 } from './imports.js';
 import { applyExtend } from './extensions.js';
+import { shownPlace, withPlace, withShownPlaces } from './import-place.js';
 import {
   findUndeclaredSkillNames,
   withFileFlags,
@@ -663,7 +667,7 @@ export class Resolver {
     this.loader = new FileLoader(options);
     this.cache = new Map();
     this.cacheEnabled = options.cache !== false;
-    this.logger = options.logger ?? noopLogger;
+    this.logger = withShownPlaces(options.logger ?? noopLogger, () => this.origins);
     const defaultCacheDir = join(
       process.env['HOME'] ?? process.env['USERPROFILE'] ?? '/tmp',
       '.promptscript',
@@ -1476,6 +1480,19 @@ export class Resolver {
     return target;
   }
 
+  /** Where an import leads. An error about its path has the place of the import. */
+  private importPath(
+    { path, loc }: InheritDeclaration | UseDeclaration,
+    fromFile: string,
+    context: ResolutionContext
+  ): string {
+    try {
+      return this.resolveRef(path, fromFile, context);
+    } catch (error) {
+      throw error instanceof PSError ? withPlace(error, shownPlace(loc, this.origins)) : error;
+    }
+  }
+
   /** A file of the configured registry or of another repository, not of the project. */
   private isRegistryFile(path: string, context: ResolutionContext): boolean {
     return (
@@ -2213,17 +2230,16 @@ export class Resolver {
       return ast;
     }
 
-    const parentPath = this.resolveRef(ast.inherit.path, absPath, context);
+    const parentPath = this.importPath(ast.inherit, absPath, context);
     this.logger.verbose(`Resolving inherit: ${ast.inherit.path.raw}`);
     this.logger.verbose(`  → ${redactRef(parentPath)}`);
 
     try {
-      let parent: ResolvedAST;
-      if (parentPath.startsWith(REGISTRY_MARKER_PREFIX)) {
-        parent = await this.resolveRegistryImport(parentPath, errors, context);
-      } else {
-        parent = await this.resolveWithContext(parentPath, context, undefined, true);
-      }
+      const parent = await this.withImportPlace(ast.inherit.loc, errors, () =>
+        parentPath.startsWith(REGISTRY_MARKER_PREFIX)
+          ? this.resolveRegistryImport(parentPath, errors, context)
+          : this.resolveWithContext(parentPath, context, undefined, true)
+      );
       sources.push(...parent.sources);
       addDependencyPaths(dependencies, parent.dependencies ?? []);
       errors.push(...parent.errors);
@@ -2314,7 +2330,8 @@ export class Resolver {
       errors.push(
         wrapResolveError(
           err,
-          `Failed to resolve parent: ${err instanceof Error ? err.message : String(err)}`
+          `Failed to resolve parent: ${err instanceof Error ? err.message : String(err)}`,
+          shownPlace(ast.inherit.loc, this.origins)
         )
       );
     }
@@ -2337,19 +2354,16 @@ export class Resolver {
     let result = ast;
 
     for (const use of ast.uses) {
-      const importPath = this.resolveRef(use.path, absPath, context);
+      const importPath = this.importPath(use, absPath, context);
       this.logger.verbose(`Resolving import: ${use.path.raw}`);
       this.logger.verbose(`  → ${redactRef(importPath)}`);
 
       try {
-        let imported: ResolvedAST;
-
-        if (importPath.startsWith(REGISTRY_MARKER_PREFIX)) {
-          // Remote registry import — handle async Git resolution
-          imported = await this.resolveRegistryImport(importPath, errors, context);
-        } else {
-          imported = await this.resolveWithContext(importPath, context);
-        }
+        const imported = await this.withImportPlace(use.loc, errors, () =>
+          importPath.startsWith(REGISTRY_MARKER_PREFIX)
+            ? this.resolveRegistryImport(importPath, errors, context)
+            : this.resolveWithContext(importPath, context)
+        );
 
         sources.push(...imported.sources);
         addDependencyPaths(dependencies, imported.dependencies ?? []);
@@ -2456,7 +2470,8 @@ export class Resolver {
         errors.push(
           wrapResolveError(
             err,
-            `Failed to resolve import: ${err instanceof Error ? err.message : String(err)}`
+            `Failed to resolve import: ${err instanceof Error ? err.message : String(err)}`,
+            shownPlace(use.loc, this.origins)
           )
         );
       }
@@ -2508,6 +2523,7 @@ export class Resolver {
         .flatMap(
           (block) => block.content.inlineUses?.map((declaration) => ({ block, declaration })) ?? []
         );
+      const writtenPaths = new Map<string, string>();
       ast = await resolveSkillComposition(ast, {
         currentFile: absPath,
         projectRoot: this.loader.getProjectRoot(),
@@ -2528,16 +2544,23 @@ export class Resolver {
             loc: { file: fromFile, line: 1, column: 1, offset: 0 },
           };
 
-          return this.compositionPath(pathRef, fromFile, context);
+          const target = this.compositionPath(pathRef, fromFile, context);
+          writtenPaths.set(target, ref);
+          return target;
         },
         resolveFile: async (
           subPath: string,
           childContext?: CompositionResolutionContext
         ): Promise<ResolvedCompositionFile> => {
           const marker = context.inlineRegistryImports.get(subPath);
-          const subResult = marker
-            ? await this.resolveRegistryImport(marker, errors, context, childContext)
-            : await this.resolveWithContext(subPath, context, childContext);
+          const written = inlineUses.find(
+            ({ declaration }) => declaration.path.raw === writtenPaths.get(subPath)
+          );
+          const subResult = await this.withImportPlace(written?.declaration.loc, errors, () =>
+            marker
+              ? this.resolveRegistryImport(marker, errors, context, childContext)
+              : this.resolveWithContext(subPath, context, childContext)
+          );
           if (subResult.sources.length > 0) {
             sources.push(...subResult.sources);
           }
@@ -2582,6 +2605,28 @@ export class Resolver {
     }
 
     return ast;
+  }
+
+  /**
+   * Resolve an import, and give its errors the place where it is written when it has no text to
+   * read. An error of a file which it imports itself has a place already.
+   *
+   * @param errors - The list to which an import of a repository adds its errors itself
+   */
+  private async withImportPlace(
+    written: SourceLocation | undefined,
+    errors: ResolveError[],
+    resolveImport: () => Promise<ResolvedAST>
+  ): Promise<ResolvedAST> {
+    const first = errors.length;
+    const imported = await resolveImport();
+    if (imported.canonicalAst || !written) return imported;
+    const location = shownPlace(written, this.origins);
+    const added = errors.splice(first).map((error) => withPlace(error, location));
+    errors.push(...added);
+    // It can be the same list, with the errors of other imports in it
+    if (imported.errors === errors) return imported;
+    return { ...imported, errors: imported.errors.map((error) => withPlace(error, location)) };
   }
 
   private configuredFallback(repoUrl: string): string | undefined {
