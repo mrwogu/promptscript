@@ -236,13 +236,13 @@ function ownedHooksJson(): string {
 
 /** As Node.js does: the file numbers are rounded numbers unless bigint is asked for. */
 function asNode(stat: MockStat, options?: { bigint?: boolean }): MockStat {
-  return options?.bigint ? stat : { ...stat, ino: Number(stat.ino) };
+  return options?.bigint ? stat : { ...stat, dev: Number(stat.dev), ino: Number(stat.ino) };
 }
 
 function createStat(dev: number, ino: number | bigint, type: 'directory' | 'file'): MockStat {
   return {
-    dev,
-    ino,
+    dev: BigInt(dev),
+    ino: BigInt(ino),
     isDirectory: () => type === 'directory',
     isFile: () => type === 'file',
     isSymbolicLink: () => false,
