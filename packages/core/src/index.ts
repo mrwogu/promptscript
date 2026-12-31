@@ -30,6 +30,8 @@ export * from './template.js';
 // Canonical AST compatibility layer
 export * from './canonical-ast.js';
 export * from './provenance.js';
+export * from './provenance-history.js';
+export * from './extension-provenance.js';
 export * from './skill-references.js';
 export * from './skill-internal-keys.js';
 export * from './shortcut-extend.js';

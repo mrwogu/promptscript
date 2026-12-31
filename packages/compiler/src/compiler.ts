@@ -862,7 +862,7 @@ export class Compiler {
     let safeProvenance: ProvenanceTrace | undefined;
     const promptProvenance = (): ProvenanceTrace => {
       safeProvenance ??= normalizeProvenanceFiles(
-        resolved.provenance,
+        resolved.contributions ?? resolved.provenance,
         inferProjectRoot(
           this.options.resolver.localPath,
           this.options.resolver.projectRoot,
