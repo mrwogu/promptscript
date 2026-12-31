@@ -135,7 +135,7 @@ function registryUses(config: PromptScriptConfig, userConfig: UserConfig): HostU
 function aliasUses(registries: PromptScriptConfig['registries']): HostUse[] {
   return Object.entries(registries ?? {}).map(([alias, entry]) => {
     const path = ['registries', alias];
-    if (typeof entry === 'string') {
+    if (typeof entry !== 'object') {
       const url = { path, value: entry };
       return { urls: [url], sent: [url] };
     }
@@ -200,10 +200,13 @@ function untrustedHostError(
   );
 }
 
-/** A list or an object would be turned into text when it is sent. */
+/**
+ * Only a text, or a number or boolean which is one when it is sent. YAML can also give a list, a
+ * map or a symbol, and the check of the host does not read these.
+ */
 function assertTexts({ urls, sent, tokenVariable }: HostUse, file: string): void {
   const wrong = [...urls, ...sent, ...(tokenVariable ? [tokenVariable] : [])].find(
-    ({ value }) => typeof value === 'object' && value !== null
+    ({ value }) => value !== undefined && value !== null && textOf(value) === undefined
   );
   if (wrong) throw invalidConfig(`${nameOf(wrong)} must be a text.`, file);
 }

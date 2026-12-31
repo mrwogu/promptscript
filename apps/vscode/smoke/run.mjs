@@ -41,6 +41,9 @@ writeFileSync(
   join(workspace, 'project.prs'),
   '@meta{id:"a" syntax:"1.4.0"}\n@identty { a: "b" }\n'
 );
+writeFileSync(join(workspace, 'base.prs'), '@identity {\n}\n');
+writeFileSync(join(workspace, 'imports.prs'), '@use ./base\n@use ../outside\n');
+writeFileSync(join(root, 'outside.prs'), '@identity {\n}\n');
 writeFileSync(
   join(harness, 'package.json'),
   JSON.stringify({ name: 'harness', version: '0.0.0', publisher: 'ps', engines: { vscode: '*' } })

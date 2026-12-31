@@ -397,6 +397,9 @@ importers:
       '@promptscript/parser':
         specifier: workspace:*
         version: link:../parser
+      '@promptscript/resolver':
+        specifier: workspace:*
+        version: link:../resolver
       '@promptscript/validator':
         specifier: workspace:*
         version: link:../validator
