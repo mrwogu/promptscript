@@ -514,6 +514,7 @@ function settleCollision(
 
 /** Whether a main file is used in place of a file which only repeats another main file. */
 function isLossless(left: OutputPlanFile, right: OutputPlanFile): boolean {
+  if (hasIdenticalWriteSemantics(left, right)) return false;
   const [main, other] = left.role === 'primary' ? [left, right] : [right, left];
   return main.role === 'primary' && other.role === 'resource' && other.repeatsMainFile === true;
 }
@@ -564,7 +565,6 @@ export function createOutputPlan(candidates: readonly OutputPlanCandidate[]): Ou
         continue;
       }
       const settled = settleCollision(existing, { file, rank });
-      const identical = settled.resolution === 'merge-identical';
       selected.set(collisionKey, settled.selected);
       collisions.push({
         path: file.path,
@@ -572,8 +572,8 @@ export function createOutputPlan(candidates: readonly OutputPlanCandidate[]): Ou
         incomingOwner: file.owner,
         existingRole: existing.file.role,
         incomingRole: file.role,
-        identical,
-        ...(!identical && isLossless(existing.file, file) ? { lossless: true } : {}),
+        identical: settled.resolution === 'merge-identical',
+        lossless: isLossless(existing.file, file) || undefined,
         resolution: settled.resolution,
       });
     }
