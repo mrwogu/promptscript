@@ -25,6 +25,7 @@ import {
   withoutRepeated,
   describeOutputCollision,
   describeOverlongOutputs,
+  truncateToUtf8Bytes,
 } from '@promptscript/core';
 import {
   FormatterRegistry,
@@ -229,8 +230,15 @@ function addMarkerToOutput(
       : { ...output, content: `${generateYamlMarker(source, target, mode)}\n${content}` };
   }
 
-  // Skip if marker already present (check for both HTML and YAML patterns)
-  if (content.includes('<!-- PromptScript') || content.includes('# promptscript-generated:')) {
+  // Skip if marker already present within the portion that survives truncation
+  const searchable =
+    output.truncateToMaxBytes && output.maxBytes !== undefined
+      ? truncateToUtf8Bytes(content, output.maxBytes)
+      : content;
+  if (
+    searchable.includes('<!-- PromptScript') ||
+    searchable.includes('# promptscript-generated:')
+  ) {
     return output;
   }
 
@@ -1022,6 +1030,8 @@ export class Compiler {
               ? { managedOutputFiles: file.managedOutputFiles }
               : {}),
             ...(file.retiredOutputFiles && { retiredOutputFiles: file.retiredOutputFiles }),
+            maxBytes: file.maxBytes,
+            truncateToMaxBytes: file.truncateToMaxBytes,
           },
           labelFor(target),
           target,
