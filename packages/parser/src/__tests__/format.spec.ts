@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatSource } from '../format.js';
+import { findSourceLoss } from '../source-loss.js';
 
 const printOverride = vi.hoisted(() => ({ output: undefined as string | undefined }));
 
@@ -144,5 +145,22 @@ describe('formatSource', () => {
     '# a\n@meta{syntax:"1.6.0"} # b\n# a',
   ])('formats a source which only changes its spelling: %s', (source) => {
     expect(formatSource(source)).toMatchObject({ ok: true });
+  });
+});
+
+describe('a loss behind a joined title', () => {
+  it('names the place of the loss, not of the title', () => {
+    const source =
+      '@meta{syntax:"1.6.0"}\n@identity{ """## A""" """b""" }\n@context{n: 9007199254740993}';
+
+    expect(formatSource(source)).toMatchObject({ ok: false, problem: 'lossy', line: 3 });
+  });
+});
+
+describe('a printed text which only has more', () => {
+  it('has lost nothing', () => {
+    const read = (text: string): { text: string; comments: [] } => ({ text, comments: [] });
+
+    expect(findSourceLoss(read('@context{a: 1}'), read('@context{a: 1 b: 2}'))).toBeUndefined();
   });
 });
