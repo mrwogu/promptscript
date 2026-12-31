@@ -171,6 +171,7 @@ export interface ResolvedAST {
     // @deprecated
     ast: Program | null;
     canonicalAst: CanonicalProgram | null;
+    contributions?: ProvenanceTrace;
     errors: ResolveError[];
     provenance: ProvenanceTrace;
     sources: string[];
