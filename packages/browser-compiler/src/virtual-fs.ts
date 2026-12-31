@@ -5,6 +5,8 @@
  * operations for the browser environment.
  */
 
+import { reachedPositions, wildcardParts } from '@promptscript/core';
+
 /**
  * Virtual file system for storing and retrieving files in memory.
  */
@@ -97,31 +99,9 @@ export class VirtualFileSystem {
    */
   glob(pattern: string): string[] {
     const normalizedPattern = this.normalizePath(pattern);
-    const regex = this.patternToRegex(normalizedPattern);
+    const parts = wildcardParts(normalizedPattern);
 
-    return Array.from(this.files.keys()).filter((path) => regex.test(path));
-  }
-
-  /**
-   * Convert a glob pattern to a regular expression.
-   */
-  private patternToRegex(pattern: string): RegExp {
-    // First, escape special regex characters (except * and ?)
-    let regexStr = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&');
-
-    // Convert ** to a placeholder that won't be affected by * conversion
-    regexStr = regexStr.replace(/\*\*/g, '\0DOUBLESTAR\0');
-
-    // Convert * to match any characters except /
-    regexStr = regexStr.replace(/\*/g, '[^/]*');
-
-    // Convert the placeholder back to match any characters including /
-    regexStr = regexStr.replace(/\0DOUBLESTAR\0/g, '.*');
-
-    // Convert ? to match any single character except /
-    regexStr = regexStr.replace(/\?/g, '[^/]');
-
-    return new RegExp(`^${regexStr}$`);
+    return Array.from(this.files.keys()).filter((path) => reachedPositions(parts, path).at(-1));
   }
 
   /**

@@ -2,8 +2,10 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   createProtocolConnection,
+  DefinitionRequest,
   DidOpenTextDocumentNotification,
   DocumentFormattingRequest,
   DocumentSymbolRequest,
@@ -73,6 +75,34 @@ describe('bundled language server over stdio', () => {
     expect(read('server.js')).toContain('Object.groupBy??=');
     expect(read('extension.js')).not.toContain('Object.groupBy??=');
     expect(read('web.js')).not.toContain('Object.groupBy??=');
+  });
+
+  it('has no Git and no child processes of the resolver', () => {
+    const server = read('server.js');
+
+    expect(server).toContain('The language server starts no program');
+    expect(server).not.toContain('ls-remote');
+    expect(read('THIRD-PARTY-NOTICES.txt')).not.toContain('simple-git@');
+  });
+
+  it('opens a local import', async () => {
+    const { client } = await start();
+    const uri = pathToFileURL(join(outdir, 'project.prs')).href;
+    const target = join(outdir, 'base.prs');
+    writeFileSync(target, '@identity {\n}\n');
+    await client.sendNotification(DidOpenTextDocumentNotification.type, {
+      textDocument: { uri, languageId: 'promptscript', version: 1, text: '@use ./base\n' },
+    });
+
+    const found = await client.sendRequest(DefinitionRequest.type, {
+      textDocument: { uri },
+      position: { line: 0, character: 7 },
+    });
+
+    expect(found).toMatchObject([{ uri: pathToFileURL(target).href }]);
+    await client.sendRequest(ShutdownRequest.type);
+    client.dispose();
+    server.kill();
   });
 
   it('ships the licence and the third party notices of the bundled packages', () => {
