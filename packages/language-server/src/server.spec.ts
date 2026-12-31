@@ -85,6 +85,13 @@ async function connect(initializationOptions?: unknown, capabilities: object = {
   };
 }
 
+function requestFormat({ client }: Awaited<ReturnType<typeof connect>>) {
+  return client.sendRequest(DocumentFormattingRequest.type, {
+    textDocument: { uri: URI },
+    options: { tabSize: 2, insertSpaces: true },
+  });
+}
+
 describe('startServer', () => {
   let session: Awaited<ReturnType<typeof connect>> | undefined;
 
@@ -225,17 +232,56 @@ describe('startServer', () => {
 
     expect(edits).toEqual([]);
     await vi.waitFor(() => expect(session!.warnings).toHaveLength(1));
-    expect(session.warnings[0]).toContain('"id"');
+    expect(session.warnings[0]).toContain('line 1, column');
+  });
+
+  it('keeps the text of the file out of the warning', async () => {
+    session = await connect();
+    await session.open('@meta{syntax:"1.4.0" "[Fix](x:y)":"a" "[Fix](x:y)":"b"}');
+
+    await requestFormat(session);
+
+    await vi.waitFor(() => expect(session!.warnings).toHaveLength(1));
+    expect(session.warnings[0]).not.toMatch(/Fix|x:y|\[|\]/);
+  });
+
+  it('answers for a file address with a wrong percent code', async () => {
+    session = await connect();
+    const uri = 'file:///%E0%A4%A/x.prs';
+    await session.client.sendNotification(DidOpenTextDocumentNotification.type, {
+      textDocument: { uri, languageId: 'promptscript', version: 1, text: META },
+    });
+
+    await expect(
+      session.client.sendRequest(DocumentSymbolRequest.type, { textDocument: { uri } })
+    ).resolves.toHaveLength(1);
+    await expect(
+      session.client.sendRequest(DocumentFormattingRequest.type, {
+        textDocument: { uri },
+        options: { tabSize: 2, insertSpaces: true },
+      })
+    ).resolves.toEqual([]);
+  });
+
+  it('warns again after the file was closed', async () => {
+    session = await connect();
+    const lossy = '@meta{id:"keep" id:"replace" syntax:"1.4.0"}';
+
+    await session.open(lossy);
+    await requestFormat(session);
+    await session.client.sendNotification(DidCloseTextDocumentNotification.type, {
+      textDocument: { uri: URI },
+    });
+    await session.open(lossy);
+    await requestFormat(session);
+
+    await vi.waitFor(() => expect(session!.warnings).toHaveLength(2));
   });
 
   it('warns once per file until a format works or the message changes', async () => {
     session = await connect();
     const lossy = '@meta{id:"keep" id:"replace" syntax:"1.4.0"}';
-    const format = () =>
-      session!.client.sendRequest(DocumentFormattingRequest.type, {
-        textDocument: { uri: URI },
-        options: { tabSize: 2, insertSpaces: true },
-      });
+    const format = () => requestFormat(session!);
     const warned = async (count: number): Promise<void> => {
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(session!.warnings).toHaveLength(count);
@@ -285,8 +331,8 @@ describe('startServer', () => {
         })
       )?.map((symbol) => symbol.name);
 
-    await session.open('@identity {\n  id: "');
-    expect(await symbols()).toEqual(['@identity']);
+    await session.open('"""');
+    expect(await symbols()).toEqual([]);
     await session.change(2, META);
     expect(await symbols()).toEqual(['@meta']);
     await session.change(3, `${META}@identity {\n  id: "`);

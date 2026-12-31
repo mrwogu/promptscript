@@ -87,6 +87,12 @@ describe('formatSource', () => {
     });
   });
 
+  it('joins a title although numbers as keys change the order', () => {
+    const source = '@meta{syntax:"1.6.0" x:{z:1 "1":"a"}}\n@identity{ """## A""" """b""" }';
+
+    expect(formatSource(source)).toMatchObject({ ok: true });
+  });
+
   it('refuses lost texts which no title joins', () => {
     const source = '@meta{syntax:"1.6.0" x:{a:["""p""", """r"""] a:["""q"""]}}';
 

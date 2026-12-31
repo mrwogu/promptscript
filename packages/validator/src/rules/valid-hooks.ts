@@ -474,7 +474,13 @@ function validateScript(
   }
 
   const path = script['path'];
-  if (typeof path !== 'string' || !isPortableHookScriptPath(path)) {
+  if (path === undefined) {
+    report({
+      message: `${subject}: missing required script field "path"`,
+      location,
+      severity: 'error',
+    });
+  } else if (typeof path !== 'string' || !isPortableHookScriptPath(path)) {
     report({
       message: `${subject}: script path must be a safe file under ".promptscript/scripts/"`,
       location,
@@ -483,7 +489,13 @@ function validateScript(
   }
 
   const interpreter = script['interpreter'];
-  if (typeof interpreter !== 'string' || !isPortableHookInterpreter(interpreter)) {
+  if (interpreter === undefined) {
+    report({
+      message: `${subject}: missing required script field "interpreter"`,
+      location,
+      severity: 'error',
+    });
+  } else if (typeof interpreter !== 'string' || !isPortableHookInterpreter(interpreter)) {
     report({
       message: `${subject}: script interpreter is required and must be portable`,
       location,

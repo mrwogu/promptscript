@@ -12,11 +12,15 @@ export interface Formatting {
   refusal?: string;
 }
 
-// The diagnostics show the syntax errors, so they get no message
+// The diagnostics show the syntax errors, so they get no message. The refusal goes into a
+// notification, so it has our own words only and no text of the file.
 function refusalOf(
   result: Exclude<Extract<FormatResult, { ok: false }>, { problem: 'syntax' }>
 ): string {
-  if (result.problem === 'lossy') return result.message;
+  if (result.problem === 'lossy') {
+    const at = `line ${result.line}, column ${result.column}`;
+    return `Something at ${at} would get lost. Run prs fmt to see what it is.`;
+  }
   return 'The formatted text would not mean the same as this one.';
 }
 

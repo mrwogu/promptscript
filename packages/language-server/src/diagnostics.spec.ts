@@ -76,7 +76,7 @@ describe('diagnose', () => {
 
     expect(codes(meta + block)).toContain(code);
     expect(codes(`${meta}@use ./other\n${block}`)).not.toContain(code);
-    expect(codes(`${meta}@extend identity {\n  "x"\n}\n${block}`)).not.toContain(code);
+    expect(codes(`${meta}@extend identity {\n  """\n  x\n  """\n}\n${block}`)).not.toContain(code);
   });
 
   it('treats a @use inside a block as an import', () => {
@@ -108,7 +108,7 @@ describe('diagnose', () => {
     expect(codes(meta + block)).toContain(code);
     expect(codes(`${meta}@use ./base\n${block}`)).not.toContain(code);
     expect(codes(`@meta {\n  syntax: "1.6.0"\n}\n@inherit ./base\n${block}`)).not.toContain(code);
-    expect(codes(`${meta}@extend identity {\n  "x"\n}\n${block}`)).not.toContain(code);
+    expect(codes(`${meta}@extend identity {\n  """\n  x\n  """\n}\n${block}`)).not.toContain(code);
   });
 
   it.each([
