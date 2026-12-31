@@ -57,6 +57,7 @@ vi.mock('@promptscript/resolver', () => ({
 const mockExistsSync = vi.fn();
 vi.mock('node:fs', () => ({
   existsSync: (path: string) => mockExistsSync(path),
+  realpathSync: (path: string) => path,
 }));
 
 const LOC = { file: '/project/test.prs', line: 1, column: 1 };

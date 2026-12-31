@@ -9,15 +9,18 @@ import { RegistryCache } from '../registry-cache.js';
 import { createResolver, type ResolverOptions } from '../resolver.js';
 import { getVendorRepositoryRelativePath } from '../vendor-manifest.js';
 import { expectNoGit } from './no-git.js';
+import { editorWithEveryFile } from './editor-text.js';
 
 const META = '@meta { id: "t" syntax: "1.6.0" }';
 const KEPT = 'KEPT-OUT';
 const skill = (name: string): string => `---\nname: ${name}\ndescription: d\n---\nBODY-${name}\n`;
 
 describe.each([
-  ['with Git', false],
-  ['without Git', true],
-] as const)('the bounds of a registry folder, %s', (_git, withoutGit) => {
+  ['with the text on the disk', false, undefined],
+  ['with the text of an editor', false, editorWithEveryFile(KEPT)],
+  ['without Git', true, undefined],
+  ['without Git, with the text of an editor', true, editorWithEveryFile(KEPT)],
+] as const)('the bounds of a registry folder, %s', (_run, withoutGit, unsavedText) => {
   let root: string;
   let project: string;
   let registry: string;
@@ -77,6 +80,7 @@ describe.each([
         debug: () => {},
         warn: (message: string) => warnings.push(message),
       },
+      unsavedText,
       ...options,
     });
     try {

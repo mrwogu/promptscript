@@ -784,6 +784,33 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
       expect(result.ast).toBeNull();
     });
 
+    it('should refuse an unsaved text which is too large', async () => {
+      write(project, { 'big.prs': META, 'project.prs': `${META}\n@use ./big\n` });
+      const large = '#'.repeat(EDITOR_LIMITS.fileBytes + 1);
+
+      const { errors } = await resolve({
+        unsavedText: (path) => (path.endsWith('big.prs') ? large : undefined),
+      });
+
+      expect(errors).toContain('File is too large for an editor');
+    });
+
+    it('should stop when the unsaved texts are too large together', async () => {
+      const count = Math.floor(EDITOR_LIMITS.totalBytes / EDITOR_LIMITS.fileBytes) + 1;
+      const names = Array.from({ length: count }, (_, index) => `f${index}`);
+      const text = `${META}\n#`.padEnd(EDITOR_LIMITS.fileBytes, ' ');
+      write(project, {
+        ...Object.fromEntries(names.map((name) => [`${name}.prs`, META])),
+        'project.prs': `${META}\n${names.map((name) => `@use ./${name}`).join('\n')}\n`,
+      });
+
+      const { errors } = await resolve({
+        unsavedText: (path) => (path.endsWith('project.prs') ? undefined : text),
+      });
+
+      expect(errors).toContain('bytes to read');
+    });
+
     it('should stop when the files are too large together', async () => {
       const count = Math.floor(EDITOR_LIMITS.totalBytes / EDITOR_LIMITS.fileBytes) + 1;
       const names = Array.from({ length: count }, (_, index) => `f${index}`);

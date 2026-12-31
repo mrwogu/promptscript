@@ -113,6 +113,30 @@ function assertFileCount(work: EditorWork): void {
   }
 }
 
+function assertFileSize(path: string, size: number): void {
+  if (size <= EDITOR_LIMITS.fileBytes) return;
+  throw new EditorLimitError(
+    `File is too large for an editor: ${path} has ${size} bytes, ` +
+      `the limit is ${EDITOR_LIMITS.fileBytes}.`
+  );
+}
+
+function countBytes(work: EditorWork, size: number): void {
+  work.bytes += size;
+  if (work.bytes > EDITOR_LIMITS.totalBytes) {
+    stop(work, `more than ${EDITOR_LIMITS.totalBytes} bytes to read`);
+  }
+}
+
+/** Give an unsaved text the same limits as a file on the disk. Does nothing for `prs`. */
+export function countUnsavedText(path: string, text: string): void {
+  const work = currentWork.getStore();
+  if (!work) return;
+  const size = Buffer.byteLength(text);
+  assertFileSize(path, size);
+  countBytes(work, size);
+}
+
 /**
  * Read a file of a project or of a registry copy. For an editor it has to be a regular file which
  * is not too large. A link is followed, so check before where it leads.
@@ -126,18 +150,10 @@ export async function readSourceBytes(path: string): Promise<Buffer> {
   try {
     const stat = await handle.stat();
     if (!stat.isFile()) throw new EditorLimitError(`Not a regular file: ${path}`);
-    if (stat.size > EDITOR_LIMITS.fileBytes) {
-      throw new EditorLimitError(
-        `File is too large for an editor: ${path} has ${stat.size} bytes, ` +
-          `the limit is ${EDITOR_LIMITS.fileBytes}.`
-      );
-    }
+    assertFileSize(path, stat.size);
     // Not more than the size above, also when the file grows
     const content = await readUpTo(handle, stat.size);
-    work.bytes += content.length;
-    if (work.bytes > EDITOR_LIMITS.totalBytes) {
-      stop(work, `more than ${EDITOR_LIMITS.totalBytes} bytes to read`);
-    }
+    countBytes(work, content.length);
     return content;
   } finally {
     await handle.close();
