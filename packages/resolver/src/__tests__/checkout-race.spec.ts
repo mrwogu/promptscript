@@ -268,27 +268,27 @@ describe('a cached checkout which another run replaces', { timeout: 30_000 }, ()
         registry as unknown as { updateCopy(): Promise<string> },
         'updateCopy'
       ).mockRejectedValue(new Error('no update'));
-      let published = 0;
+      let published = 0n;
       publishDuring(look, async () => {
         await createRegistry(ttl).refresh();
         await writtenAt(await cached(), Date.now() - age);
-        published = (await fs.stat(await cached())).ino;
+        published = (await fs.stat(await cached(), { bigint: true })).ino;
       });
 
       expect(await registry.fetch('a/one')).toBe('a/one.prs');
 
-      expect(published).not.toBe(0);
-      expect((await fs.stat(await cached())).ino).toBe(published);
+      expect(published).not.toBe(0n);
+      expect((await fs.stat(await cached(), { bigint: true })).ino).toBe(published);
     });
 
     it('still replaces a fresh copy on refresh', async () => {
       const registry = createRegistry();
       await registry.fetch('a/one');
-      const before = (await fs.stat(await cached())).ino;
+      const before = (await fs.stat(await cached(), { bigint: true })).ino;
 
       await registry.refresh();
 
-      expect((await fs.stat(await cached())).ino).not.toBe(before);
+      expect((await fs.stat(await cached(), { bigint: true })).ino).not.toBe(before);
     });
   });
 });

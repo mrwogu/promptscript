@@ -13,6 +13,7 @@ import {
   applyAgentTargeting,
 } from '../agent-targeting.js';
 import { appendSkillInvocationWarnings } from '../skill-invocation-warnings.js';
+import { entriesForTarget } from '../target-entries.js';
 
 /**
  * Supported Grok Build output format versions.
@@ -86,7 +87,11 @@ export class GrokFormatter extends BaseFormatter {
 
   format(input: Program, options?: FormatOptions): FormatterOutput {
     this.startFormat(options);
-    const ast = applyAgentTargeting(input, this.name, options?.targetConfig);
+    const ast = applyAgentTargeting(
+      entriesForTarget(input, this.name),
+      this.name,
+      options?.targetConfig
+    );
     const version = (options?.version ?? 'full') as GrokVersion;
     let output: FormatterOutput;
 

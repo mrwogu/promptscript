@@ -20,6 +20,7 @@ organization version.
 | `1.5.0` | Contextual section headers, atomic `@override`, declaration-order operations, unquoted `${VAR}` values                                                        |
 | `1.6.0` | Prompt definitions: validated `@prompts` entries with typed inputs and runtime slots; coding agent targets skip them, `bundle` and `prompt-text` compile them |
 | `1.7.0` | Long text fences: a text block opened by four or more quotes can hold `"""`                                                                                   |
+| `1.8.0` | `onlyFor` lists: an entry is written only for the named targets                                                                                               |
 
 Use the minimum required version for reusable published fragments. Use current
 syntax for new project entry files.
@@ -27,7 +28,8 @@ syntax for new project entry files.
 The current syntax, which `prs init` writes and `prs upgrade` upgrades to, is
 `1.6.0`. `1.7.0` is opt-in and only needed for
 [long text fences](../language.md#text-that-holds-triple-quotes). Compiler
-releases from before `1.7.0` cannot read them.
+releases from before `1.7.0` cannot read them. `1.8.0` is opt-in too and only
+needed for [`onlyFor`](../language.md#entries-for-some-targets).
 
 Operation semantics follow the complete reachable composition graph. An
 inherited, imported, inline-composed, or extension-carried source declaring
@@ -128,6 +130,7 @@ Every code has an entry with an example in [Diagnostic codes](../diagnostics.md)
 | PS047      | Owner, reviewer or data class off the config                                                           | Use a Git host identity or a listed class                              |
 | PS048      | Second block with the same name in one file                                                            | Merge the blocks into one                                              |
 | PS049      | Declared skill has no SKILL.md and no content                                                          | Add the SKILL.md next to the declaring project or set content          |
+| PS051      | `onlyFor` with an unknown target, or a list which does not fit the project                             | Use a known target or change the list                                  |
 | PS2023     | Registry reference has no hash in the lockfile, or its path leaves the repository                      | Run `prs lock` and commit the lockfile, or correct the path            |
 | PS4002     | Target cannot preserve requested capability                                                            | Use documented target fallback                                         |
 | PS4003     | Target cannot keep or use a part of `@agents`, such as a field, a tool or an MCP setting, or all of it | Do what the warning suggests, see [Agents](../../features/agents.md)   |
