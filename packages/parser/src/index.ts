@@ -41,6 +41,7 @@ export type {
 // Printer
 export { printProgram } from './printer.js';
 export { programKey } from './program-key.js';
+export { formatSource, type FormatResult } from './format.js';
 
 // Lexer components
 export { PSLexer, tokenize } from './lexer/index.js';

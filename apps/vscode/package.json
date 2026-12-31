@@ -1,18 +1,28 @@
 {
   "name": "promptscript-language",
   "displayName": "PromptScript",
-  "description": "Syntax highlighting for PromptScript (.prs) files",
+  "description": "Syntax highlighting, diagnostics, formatting and outline for PromptScript (.prs) files",
   "version": "2.0.1",
   "publisher": "promptscript",
   "license": "MIT",
   "repository": "https://github.com/mrwogu/promptscript",
   "engines": {
-    "vscode": "^1.75.0"
+    "vscode": "^1.82.0"
   },
   "categories": [
-    "Programming Languages"
+    "Programming Languages",
+    "Linters",
+    "Formatters"
   ],
   "icon": "icons/prs-icon.png",
+  "main": "./dist/extension.js",
+  "browser": "./dist/web.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": true
+  },
   "contributes": {
     "languages": [
       {
@@ -37,6 +47,22 @@
         "scopeName": "source.promptscript",
         "path": "./syntaxes/promptscript.tmLanguage.json"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "PromptScript",
+      "properties": {
+        "promptscript.diagnostics.enable": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Show errors and warnings of .prs files while you type."
+        }
+      }
+    }
+  },
+  "devDependencies": {
+    "@types/vscode": "1.82.0",
+    "@vscode/test-electron": "3.1.0",
+    "vscode-languageclient": "9.0.1"
   }
 }

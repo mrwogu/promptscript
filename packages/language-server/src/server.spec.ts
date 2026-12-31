@@ -1,0 +1,265 @@
+import { PassThrough } from 'node:stream';
+import {
+  createConnection,
+  createProtocolConnection,
+  DidChangeConfigurationNotification,
+  DidChangeTextDocumentNotification,
+  DidCloseTextDocumentNotification,
+  DidOpenTextDocumentNotification,
+  DocumentFormattingRequest,
+  DocumentSymbolRequest,
+  InitializeRequest,
+  PublishDiagnosticsNotification,
+  ShowMessageRequest,
+  ShutdownRequest,
+  StreamMessageReader,
+  StreamMessageWriter,
+  type DocumentSymbol,
+  type InitializeParams,
+  type PublishDiagnosticsParams,
+} from 'vscode-languageserver/node.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as diagnostics from './diagnostics.js';
+import { startServer } from './server.js';
+
+const URI = 'file:///work/project.prs';
+const META = '@meta {\n  id: "a"\n  syntax: "1.4.0"\n}\n';
+
+async function connect(initializationOptions?: unknown) {
+  const toServer = new PassThrough();
+  const toClient = new PassThrough();
+  const server = createConnection(
+    new StreamMessageReader(toServer),
+    new StreamMessageWriter(toClient)
+  );
+  const errors = vi.spyOn(server.console, 'error');
+  startServer(server);
+
+  const client = createProtocolConnection(
+    new StreamMessageReader(toClient),
+    new StreamMessageWriter(toServer)
+  );
+  const published: PublishDiagnosticsParams[] = [];
+  client.onNotification(PublishDiagnosticsNotification.type, (params) => {
+    published.push(params);
+  });
+  const warnings: string[] = [];
+  client.onRequest(ShowMessageRequest.type, ({ message }) => {
+    warnings.push(message);
+    return null;
+  });
+  client.listen();
+  const { capabilities } = await client.sendRequest(InitializeRequest.type, {
+    capabilities: {},
+    processId: null,
+    rootUri: null,
+    initializationOptions,
+  } as InitializeParams);
+
+  const open = (text: string): Promise<void> =>
+    client.sendNotification(DidOpenTextDocumentNotification.type, {
+      textDocument: { uri: URI, languageId: 'promptscript', version: 1, text },
+    });
+  const change = (version: number, text: string): Promise<void> =>
+    client.sendNotification(DidChangeTextDocumentNotification.type, {
+      textDocument: { uri: URI, version },
+      contentChanges: [{ text }],
+    });
+  const next = async (count: number): Promise<PublishDiagnosticsParams> => {
+    await vi.waitFor(() => expect(published.length).toBeGreaterThanOrEqual(count), 5000);
+    return published[count - 1]!;
+  };
+  return { client, capabilities, published, warnings, errors, open, change, next };
+}
+
+describe('startServer', () => {
+  let session: Awaited<ReturnType<typeof connect>> | undefined;
+
+  afterEach(async () => {
+    await session?.client.sendRequest(ShutdownRequest.type);
+    session?.client.dispose();
+    session = undefined;
+    vi.restoreAllMocks();
+  });
+
+  it('offers outline and format', async () => {
+    session = await connect();
+
+    expect(session.capabilities).toMatchObject({
+      documentSymbolProvider: true,
+      documentFormattingProvider: true,
+    });
+  });
+
+  it('publishes once for the newest text of fast changes', async () => {
+    session = await connect();
+    await session.open('@meta {');
+    await session.change(2, META);
+    await session.change(3, `${META}@identty { a: "b" }\n`);
+
+    const params = await session.next(1);
+
+    expect(params.version).toBe(3);
+    expect(params.diagnostics.map((found) => found.code)).toEqual(['PS019']);
+    expect(session.published).toHaveLength(1);
+  });
+
+  it('clears the diagnostics of a closed file and drops its pending run', async () => {
+    session = await connect();
+    await session.open('@meta {');
+    await session.client.sendNotification(DidCloseTextDocumentNotification.type, {
+      textDocument: { uri: URI },
+    });
+    await session.next(1);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    expect(session.published).toEqual([{ uri: URI, diagnostics: [] }]);
+  });
+
+  it('turns diagnostics off and on with the setting', async () => {
+    session = await connect({ diagnostics: { enable: false } });
+    await session.open('@meta {');
+    expect((await session.next(1)).diagnostics).toEqual([]);
+
+    const configure = (enable: boolean): Promise<void> =>
+      session!.client.sendNotification(DidChangeConfigurationNotification.type, {
+        settings: { promptscript: { diagnostics: { enable } } },
+      });
+    await configure(false);
+    await configure(true);
+    expect((await session.next(2)).diagnostics).toHaveLength(1);
+    await configure(false);
+    expect((await session.next(3)).diagnostics).toEqual([]);
+  });
+
+  it('keeps running and checks again after the analysis threw', async () => {
+    session = await connect();
+    vi.spyOn(diagnostics, 'diagnose').mockImplementationOnce(() => {
+      throw new Error('boom');
+    });
+    await session.open('@meta {');
+
+    expect((await session.next(1)).diagnostics).toEqual([]);
+    expect(session.errors).toHaveBeenCalledWith(expect.stringContaining('boom'));
+    await session.change(2, '@meta {');
+    expect((await session.next(2)).diagnostics).toHaveLength(1);
+  });
+
+  it('drops the findings of a text which changed while they were computed', async () => {
+    session = await connect();
+    const changes: Promise<void>[] = [];
+    vi.spyOn(diagnostics, 'diagnose').mockImplementationOnce(() => {
+      changes.push(session!.change(2, META));
+      return [];
+    });
+    await session.open('@meta {');
+
+    expect((await session.next(1)).version).toBe(2);
+    await Promise.all(changes);
+    expect(session.published).toHaveLength(1);
+  });
+
+  it('formats a document', async () => {
+    session = await connect();
+    await session.open('@meta{id:"a" syntax:"1.4.0"}');
+
+    const edits = await session.client.sendRequest(DocumentFormattingRequest.type, {
+      textDocument: { uri: URI },
+      options: { tabSize: 2, insertSpaces: true },
+    });
+
+    expect(edits).toEqual([expect.objectContaining({ newText: META })]);
+  });
+
+  it('says why a document was not formatted', async () => {
+    session = await connect();
+    await session.open('@meta{id:"keep" id:"replace" syntax:"1.4.0"}');
+
+    const edits = await session.client.sendRequest(DocumentFormattingRequest.type, {
+      textDocument: { uri: URI },
+      options: { tabSize: 2, insertSpaces: true },
+    });
+
+    expect(edits).toEqual([]);
+    await vi.waitFor(() => expect(session!.warnings).toHaveLength(1));
+    expect(session.warnings[0]).toContain('"id"');
+  });
+
+  it('warns once per file until a format works or the message changes', async () => {
+    session = await connect();
+    const lossy = '@meta{id:"keep" id:"replace" syntax:"1.4.0"}';
+    const format = () =>
+      session!.client.sendRequest(DocumentFormattingRequest.type, {
+        textDocument: { uri: URI },
+        options: { tabSize: 2, insertSpaces: true },
+      });
+    const warned = async (count: number): Promise<void> => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(session!.warnings).toHaveLength(count);
+    };
+
+    await session.open(lossy);
+    await format();
+    await format();
+    await warned(1);
+    await session.change(2, `\n${lossy}`);
+    await format();
+    await warned(2);
+    await session.change(3, META);
+    await format();
+    await session.change(4, `\n${lossy}`);
+    await format();
+    await warned(3);
+  });
+
+  it('keeps the positions of an old outline inside the document', async () => {
+    session = await connect();
+    await session.open(`${META}@identity {\n  a: "b"\n}\n@standards {\n  a: "b"\n}\n`);
+    const symbols = () =>
+      session!.client.sendRequest(DocumentSymbolRequest.type, { textDocument: { uri: URI } });
+    await symbols();
+    await session.change(2, '@meta {\n  id: "');
+
+    const kept = (await symbols()) as DocumentSymbol[];
+
+    expect(kept.map((symbol) => symbol.name)).toEqual(['@meta', '@identity', '@standards']);
+    for (const { range, selectionRange } of kept) {
+      for (const position of [range.start, range.end, selectionRange.start, selectionRange.end]) {
+        expect(position.line).toBeLessThanOrEqual(1);
+        expect(position.character).toBeLessThanOrEqual(7);
+      }
+    }
+  });
+
+  it('keeps the last good outline while the text is broken', async () => {
+    session = await connect();
+    const symbols = async (): Promise<unknown> =>
+      (
+        await session!.client.sendRequest(DocumentSymbolRequest.type, {
+          textDocument: { uri: URI },
+        })
+      )?.map((symbol) => symbol.name);
+
+    await session.open('@meta {\n  id: "');
+    expect(await symbols()).toEqual([]);
+    await session.change(2, META);
+    expect(await symbols()).toEqual(['@meta']);
+    await session.change(3, `${META}@identity {\n  id: "`);
+    expect(await symbols()).toEqual(['@meta']);
+  });
+
+  it('answers with nothing for a document which is not open', async () => {
+    session = await connect();
+    const textDocument = { uri: 'file:///gone.prs' };
+
+    expect(await session.client.sendRequest(DocumentSymbolRequest.type, { textDocument })).toEqual(
+      []
+    );
+    expect(
+      await session.client.sendRequest(DocumentFormattingRequest.type, {
+        textDocument,
+        options: { tabSize: 2, insertSpaces: true },
+      })
+    ).toEqual([]);
+  });
+});

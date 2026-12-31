@@ -88,6 +88,11 @@ const moduleBoundaryRules = [
     sourceTag: 'scope:eval',
     onlyDependOnLibsWithTags: ['scope:core', 'scope:validator', 'scope:runtime'],
   },
+  // Language server analyses the text of one file, it never compiles
+  {
+    sourceTag: 'scope:language-server',
+    onlyDependOnLibsWithTags: ['scope:core', 'scope:parser', 'scope:validator'],
+  },
   // Compiler depends on core, resolver, validator, formatters
   {
     sourceTag: 'scope:compiler',
@@ -114,6 +119,7 @@ const moduleBoundaryRules = [
       'scope:telemetry',
       'scope:runtime',
       'scope:eval',
+      'scope:language-server',
     ],
   },
   // Browser compiler depends on core, parser, validator, formatters
