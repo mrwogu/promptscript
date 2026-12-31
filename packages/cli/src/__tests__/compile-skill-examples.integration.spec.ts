@@ -44,6 +44,7 @@ describe('examples of a skill file which is its own source', () => {
       expect(await read(SKILL)).toBe(OWN);
       expect(await read(CLAUDE)).toBe(first);
       expect(first.match(/^## Examples$/gm)).toHaveLength(1);
+      expect(first).toMatch(/\*\*Input:\*\*\s+```\s+a\s+```\s+\*\*Output:\*\*\s+```\s+b\s+```/);
     }
   );
 });

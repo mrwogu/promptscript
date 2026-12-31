@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { chmod, readFile, rename, rm, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { chmod, readFile, rename, rm, stat, symlink } from 'node:fs/promises';
 import { diffCommand } from '../commands/diff.js';
 import { GENERATED_MANIFEST_FILE } from '../utils/generated-manifest.js';
 import { compile, enterDirectory, read, useCompileHooks, write } from './skill-compile-harness.js';
@@ -114,7 +115,7 @@ describe('an installed skill which a target would write to the same place', () =
     await createProject();
     await chmod(INSTALLED, 0o600);
 
-    await compile({ force: true });
+    await expectUntouched();
 
     if (process.platform !== 'win32') expect((await stat(INSTALLED)).mode & 0o777).toBe(0o600);
   });
@@ -148,6 +149,41 @@ describe('an installed skill which a .prs file changes', () => {
     expect(await diff({ format: 'json', check: true })).toBeUndefined();
     expect(printed()).toContain('"code": "DIFF0006"');
   });
+
+  it('gives the warning once for all builds', async () => {
+    await createProject({
+      prs: CONTENT,
+      yaml: 'builds:\n  a:\n    targets: [codex]\n  b:\n    targets: [codex, claude]\n',
+    });
+    printed();
+
+    expect(await compile({ allBuilds: true })).toBeUndefined();
+
+    expect(warnings(printed())).toBe(1);
+  });
+
+  it.each(['', 'universalDir: false\n'])(
+    'gives another way out when the source is in .promptscript/skills (%j)',
+    async (yaml) => {
+      const local = '.promptscript/skills/alpha/SKILL.md';
+      await enterDirectory();
+      await writeProject({
+        prs: CONTENT,
+        targets: ['{ claude: { version: full, skillBaseDir: .promptscript/skills } }'],
+        yaml,
+      });
+      await write(local, SKILL);
+      printed();
+
+      expect(await compile({ force: true })).toBeUndefined();
+
+      const text = printed();
+      expect(warnings(text)).toBe(1);
+      expect(text).toContain('set another skillBaseDir');
+      expect(text).not.toContain('move the folder');
+      expect(await read(local)).toBe(SKILL);
+    }
+  );
 
   it('takes the change when the folder is moved as the warning says', async () => {
     await createProject({ prs: CONTENT });
@@ -232,6 +268,115 @@ describe('the other files of an installed skill', () => {
   );
 });
 
+describe('a generated file in the folder of an installed skill', () => {
+  const SHARED = '.promptscript/shared/r.txt';
+  const COPY = '.agents/skills/alpha/@shared/r.txt';
+
+  async function manifestFiles(): Promise<Record<string, unknown>> {
+    const { files } = JSON.parse(await read(GENERATED_MANIFEST_FILE)) as {
+      files: Record<string, unknown>;
+    };
+    return files;
+  }
+
+  async function shared(text: string): Promise<void> {
+    await createProject();
+    await write(REFERENCE, 'Installed\n');
+    await write(SHARED, text);
+    expect(await compile()).toBeUndefined();
+    expect(await read(COPY)).toBe(text);
+  }
+
+  it.each(['new old\n', 'other\n'])('takes a new text of its source (%j)', async (text) => {
+    await shared('old\n');
+
+    await write(SHARED, text);
+    expect(await compile({ check: true })).toBe(1);
+    expect(await diff({ check: true })).toBe(1);
+    expect(await compile()).toBeUndefined();
+
+    expect(await read(COPY)).toBe(text);
+    expect(await compile({ check: true })).toBeUndefined();
+    await expectUntouched();
+    expect(await read(REFERENCE)).toBe('Installed\n');
+  });
+
+  it('is not deleted after an edit, when only the SKILL.md goes away', async () => {
+    await shared('old\n');
+    await write(COPY, 'Text of the user\n');
+
+    await compile();
+    await rm(INSTALLED);
+    await compile();
+
+    expect(await read(COPY)).toBe('Text of the user\n');
+  });
+
+  it('gives no record for a file of the user, and keeps the one of a generated file', async () => {
+    await shared('old\n');
+    const before = await manifestFiles();
+    expect(before[INSTALLED]).toBeUndefined();
+    expect(before[REFERENCE]).toBeUndefined();
+
+    // The copy is now the only source of the file
+    await rm('.promptscript/shared', { recursive: true });
+    await write(COPY, 'Text of the user\n');
+    expect(await compile({ force: true })).toBeUndefined();
+
+    expect((await manifestFiles())[COPY]).toEqual(before[COPY]);
+    await rm(INSTALLED);
+    await compile();
+    expect(await read(COPY)).toBe('Text of the user\n');
+  });
+
+  it('names only the changed file, not a reference with the line of the target', async () => {
+    await createProject({
+      targets: ['{ claude: { version: full, skillBaseDir: .agents/skills } }'],
+    });
+    await write(REFERENCE, 'Installed\n');
+    await write('.promptscript/project.prs', (await read('.promptscript/project.prs')) + CONTENT);
+    printed();
+
+    expect(await compile()).toBeUndefined();
+
+    const text = printed();
+    expect(text).toContain('Kept .agents/skills/alpha/SKILL.md: compile');
+    expect(await read(REFERENCE)).toBe('Installed\n');
+  });
+});
+
+describe('another output in the place of a source', () => {
+  async function expectStop(path: string, text: string): Promise<void> {
+    for (const options of [{}, { force: true }, { check: true }, { dryRun: true }]) {
+      printed();
+      expect(await compile(options)).toBe(1);
+      expect(printed()).toContain('would replace a file which this run reads as a source');
+      expect(await read(path)).toBe(text);
+    }
+    expect(await diff()).toBe(1);
+    expect(existsSync(GENERATED_MANIFEST_FILE)).toBe(false);
+  }
+
+  it.each([
+    ['a reference', REFERENCE, 'Installed\n'],
+    ['the SKILL.md', INSTALLED, SKILL],
+  ])('stops for the main file of a target on %s', async (_name, path, text) => {
+    await createProject({ targets: [`{ claude: { output: ${path} } }`] });
+    await write(REFERENCE, 'Installed\n');
+
+    await expectStop(path, text);
+  });
+
+  it.skipIf(process.platform === 'win32')('stops for the file behind a link', async () => {
+    await createProject({ targets: ['{ claude: { output: original.md } }'] });
+    await rm(INSTALLED);
+    await write('original.md', SKILL);
+    await symlink('../../../original.md', INSTALLED);
+
+    await expectStop('original.md', SKILL);
+  });
+});
+
 describe('a skill which compile has generated', () => {
   const LOCAL = '.promptscript/skills/alpha/SKILL.md';
   const inPrs = (text: string): string =>
@@ -257,12 +402,15 @@ describe('a skill which compile has generated', () => {
       ['static markers and no manifest', `${markers('static')}  manifest: false\n`, false],
       ['static markers in a clone without the manifest', markers('static'), true],
       ['no markers', markers('none'), false],
-      ['no markers and no manifest', `${markers('none')}  manifest: false\n`, false],
+      // Without markers there is always a manifest
+      ['no markers and the manifest turned off', `${markers('none')}  manifest: false\n`, false],
     ])('takes a new text without --force with %s', async (_name, yaml, isClone) => {
       await enterDirectory();
       await writeSource(kind, yaml, 'First');
       expect(await compile()).toBeUndefined();
       await expectText('First');
+      const hasManifest = !yaml.includes('manifest: false') || yaml.includes('markers: none');
+      expect(existsSync(GENERATED_MANIFEST_FILE)).toBe(hasManifest);
       if (isClone) await rm(GENERATED_MANIFEST_FILE);
 
       await writeSource(kind, yaml, 'Second');

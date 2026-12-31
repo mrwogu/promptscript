@@ -23,7 +23,7 @@ export function resolveUniversalDir(
   universalDir: string | boolean | undefined,
   hooks: Pick<
     NativeSkillOptions,
-    'isGeneratedCopy' | 'isCopyOfSource' | 'onSkillSource' | 'onInlineSkill'
+    'isGeneratedCopy' | 'isCopyOfSource' | 'onSkillSource' | 'onInlineSkill' | 'onSkillResources'
   > = {}
 ): NativeSkillOptions | undefined {
   if (universalDir === false) return undefined;
@@ -50,6 +50,8 @@ export interface ProjectResolverContext {
   lockfile?: Lockfile;
   /** How skill files are told apart and reported, see {@link resolveUniversalDir} */
   skillHooks?: NonNullable<Parameters<typeof resolveUniversalDir>[1]>;
+  /** Report the files of skills also without a universal directory */
+  fileHooks?: Pick<NativeSkillOptions, 'onSkillSource' | 'onSkillResources'>;
 }
 
 /**
@@ -80,7 +82,7 @@ export function projectResolverOptions(
       ...(config ? getEffectiveEntryPaths(config) : []),
     ].map((entry) => resolve(projectRoot, entry)),
     skillTargets: config?.skillTargets,
-    skills: resolveUniversalDir(config?.universalDir, context.skillHooks),
+    skills: resolveUniversalDir(config?.universalDir, context.skillHooks) ?? context.fileHooks,
   };
 }
 

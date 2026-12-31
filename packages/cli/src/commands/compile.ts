@@ -416,6 +416,8 @@ interface ManifestSyncOptions {
   ownLineEndings: ReadonlySet<string>;
   /** Absolute paths the user chose not to overwrite */
   skipped: ReadonlySet<string>;
+  /** Absolute paths of the files of installed skills, which are no output */
+  installedFiles: ReadonlySet<string>;
   /** Output paths where a file on disk replaced the injected skill in the plan */
   displacedSkills: ReadonlySet<string>;
   outputRoot: string;
@@ -801,6 +803,10 @@ async function applyManifest(options: ManifestSyncOptions): Promise<ManifestSync
   const kept = [
     ...stale.edited,
     ...(stale.goneSkillFiles ?? []),
+    // The bytes of the user must not become a record, so an old one stays as it is
+    ...Object.keys(previous?.files ?? {}).filter((path) =>
+      options.installedFiles.has(resolve(outputRoot, path))
+    ),
     ...stale.unchanged.filter((path) => !removedPaths.has(resolve(outputRoot, path))),
   ];
   // A file the user chose to keep is theirs, so it never goes into the manifest.
@@ -1594,6 +1600,8 @@ async function compileAllBuilds(options: CompileOptions, services: CliServices):
   let failed = 0;
   let succeeded = 0;
 
+  // Folders of installed skills which had their warning in an earlier build
+  const warnedSkills = new Set<string>();
   for (const buildName of buildNames) {
     ConsoleOutput.info(`Compiling build profile: ${buildName}`);
     try {
@@ -1604,7 +1612,8 @@ async function compileAllBuilds(options: CompileOptions, services: CliServices):
           allBuilds: false,
           watch: false,
         },
-        services
+        services,
+        warnedSkills
       );
       if (successful) {
         succeeded++;
@@ -1644,7 +1653,8 @@ export async function compileCommand(
 
 async function compileCommandWithResult(
   options: CompileOptions,
-  services: CliServices
+  services: CliServices,
+  warnedSkills = new Set<string>()
 ): Promise<boolean> {
   if (options.target && options.format && options.target !== options.format) {
     ConsoleOutput.error('Cannot use --target and --format with different values');
@@ -1771,6 +1781,7 @@ async function compileCommandWithResult(
       vendorDir,
       lockfile,
       skillHooks: skills.hooks,
+      fileHooks: skills.fileHooks,
     });
     const compiler = new Compiler({
       resolver: resolverOptions,
@@ -1915,8 +1926,8 @@ async function compileCommandWithResult(
     );
     const installedSkills = await keepInstalledSkills(effectiveOutputs, {
       outputRoot: effectiveOptions.output,
-      read: skills.read,
-      appended: skills.appended(),
+      plan: finalized.outputPlan,
+      sources: skills,
       format: (output, planned) =>
         layOutAsPlanned(output, planned, {
           header: config.output?.header,
@@ -1925,7 +1936,11 @@ async function compileCommandWithResult(
           postFormat: config.formatting?.postFormat,
         }),
     });
-    describeInstalledSkills(installedSkills.changed).forEach((text) => ConsoleOutput.warning(text));
+    for (const [folder, text] of describeInstalledSkills(installedSkills.changed)) {
+      const path = resolve(effectiveOptions.output, folder);
+      if (!warnedSkills.has(path)) ConsoleOutput.warning(text);
+      warnedSkills.add(path);
+    }
     const writeResult = createWriteResult();
     const manifestRun = (): ManifestSyncOptions => {
       // A mode update changes no content, so it gives no ownership of the file.
@@ -1944,7 +1959,8 @@ async function compileCommandWithResult(
         // Only what this run wrote or left unchanged can be listed. A resource compile
         // plans more than it writes, and the rest can hold files of the user.
         outputs,
-        skipped: new Set([...writeResult.skipped, ...writeResult.merged]),
+        skipped: new Set([...writeResult.skipped, ...writeResult.merged, ...installedSkills.kept]),
+        installedFiles: installedSkills.kept,
         written: contentWritten,
         markedBefore: new Set(writeResult.markedBefore),
         ownLineEndings: new Set(writeResult.ownLineEndings),

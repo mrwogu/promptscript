@@ -346,6 +346,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       prettier: prettierOptions,
       skillContent,
       skillHooks: skills.hooks,
+      fileHooks: skills.fileHooks,
     });
 
     const entryPath = resolveProjectPath(
@@ -472,8 +473,8 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     const manifest = await readRecords(outputRoot, outputs, scope);
     const installedSkills = await keepInstalledSkills(outputs, {
       outputRoot,
-      read: skills.read,
-      appended: skills.appended(),
+      plan: finalized.outputPlan,
+      sources: skills,
       format: (output, planned) =>
         layOutAsPlanned(output, planned, {
           header: config.output?.header,
@@ -482,7 +483,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
           postFormat: config.formatting?.postFormat,
         }),
     });
-    const installedNotes = describeInstalledSkills(installedSkills.changed);
+    const installedNotes = [...describeInstalledSkills(installedSkills.changed).values()];
     const stale = await findStaleManifestFiles(
       keepsManifest ? manifest : undefined,
       plannedPaths,

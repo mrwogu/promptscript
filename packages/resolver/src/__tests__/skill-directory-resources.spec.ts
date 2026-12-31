@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { ObjectContent, Program, Value } from '@promptscript/core';
 import { Resolver } from '../resolver.js';
@@ -471,6 +471,47 @@ describe('collectSkillResources', () => {
     expect(collected.errors).toEqual([]);
     expect(messages.some((message) => message.includes('Failed to discover skill resources'))).toBe(
       true
+    );
+  });
+});
+
+describe('the report of the files of a skill', () => {
+  it('should name the source of each file, and the shared one for a copy in the folder', async () => {
+    const root = await createTempDir('skill-report-');
+    const skillDir = join(root, '.agents', 'skills', 'design');
+    const shared = join(root, '.promptscript', 'shared', 'note.txt');
+    await writeSkillDirectory(skillDir, 'design');
+    for (const path of [shared, join(skillDir, '@shared', 'note.txt')]) {
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, basename(dirname(path)));
+    }
+    const entry = join(root, '.promptscript', 'project.prs');
+    await writeFile(entry, '@meta { id: "t" syntax: "1.4.0" }\n');
+    const reported = new Map<string, Record<string, string | undefined>>();
+
+    const { errors } = await new Resolver({
+      registryPath: join(root, 'registry'),
+      localPath: join(root, '.promptscript'),
+      skills: {
+        universalDir: '.agents',
+        onSkillResources: (name, files) => {
+          const origins = files.map(({ relativePath, origin }) => [relativePath, origin]);
+          reported.set(name, Object.fromEntries(origins) as Record<string, string | undefined>);
+        },
+      },
+    }).resolve(entry);
+
+    expect(errors).toEqual([]);
+    const files = reported.get('design')!;
+    expect(Object.keys(files).sort()).toEqual([
+      '@shared/note.txt',
+      'data/colors.csv',
+      'references/rules.md',
+      'scripts/search.py',
+    ]);
+    expect(await realpath(files['@shared/note.txt']!)).toBe(await realpath(shared));
+    expect(await realpath(files['references/rules.md']!)).toBe(
+      await realpath(join(skillDir, 'references', 'rules.md'))
     );
   });
 });

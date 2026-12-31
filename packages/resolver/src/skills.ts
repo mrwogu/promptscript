@@ -2352,6 +2352,11 @@ export interface NativeSkillOptions {
   onSkillSource?: (skillMdPath: string, skillName: string, takesAppendedText?: boolean) => void;
   /** Called with each skill whose content is written in a `.prs` file. */
   onInlineSkill?: (skillName: string) => void;
+  /** Called at the end for each skill of the entry file, with the files which it has. */
+  onSkillResources?: (
+    skillName: string,
+    resources: readonly Pick<SkillResource, 'relativePath' | 'origin'>[]
+  ) => void;
 }
 
 /**
@@ -4580,7 +4585,8 @@ function skillToCompare(
   return isCheckedLater(pass) ? skill : withoutOwnPhases(skill, pass.sourceFile);
 }
 
-function readResourceValues(values: Value | undefined): SkillResource[] {
+/** The resources in the value which a skill has for them. */
+export function readResourceValues(values: Value | undefined): SkillResource[] {
   const resources: SkillResource[] = [];
   if (!Array.isArray(values)) return resources;
   for (const value of values) {
