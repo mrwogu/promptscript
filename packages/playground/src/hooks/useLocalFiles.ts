@@ -11,6 +11,12 @@ import { LocalFileProvider, type ProjectConfig } from '../providers/local-file-p
 import { FileChangeError } from '../providers/file-provider';
 import { ONLY_IN_BROWSER, reportFailure } from '../utils/save-error';
 import { computerOf } from '../utils/server-address';
+import {
+  clearApprovedUnkept,
+  editedAfterDisconnect,
+  isApprovedUnkept,
+  UNKEPT_QUESTION,
+} from '../utils/after-disconnect';
 import { keepUnsaved, setKeptOrigin } from '../utils/unsaved-copy';
 import {
   askAbout,
@@ -112,16 +118,25 @@ async function loadProject(
   host: string,
   isCurrent: () => boolean,
   /** The files on the page are about to be replaced. */
-  onShow: () => void
+  onShow: () => void,
+  /** Called if the user declines to lose unkept text typed while loading. */
+  onReject?: () => void
 ): Promise<void> {
   const { server, setFiles, setServer, setEnvVars, setSaved, setLoading } =
     usePlaygroundStore.getState();
-  const show = (files: FileState[]): void => {
+  const show = (files: FileState[]): boolean => {
+    const needsConfirm = editedAfterDisconnect() && !isApprovedUnkept();
+    clearApprovedUnkept();
+    if (needsConfirm && !window.confirm(UNKEPT_QUESTION)) {
+      onReject?.();
+      return false;
+    }
     onShow();
     setFiles(files);
     setServer(host);
     // Variables of another project, maybe secrets, must not stay for this one
     if (server !== host) setEnvVars({});
+    return true;
   };
   setLoading(true);
   try {
@@ -137,15 +152,16 @@ async function loadProject(
       if (read.status === 'fulfilled') files.push({ path, content: read.value });
       else reportFailure(path, 'load', read.reason, 'It is not shown here.');
     });
-    show(files);
-    setSaved(Object.fromEntries(files.map((f) => [f.path, f.content])));
+    if (show(files)) {
+      setSaved(Object.fromEntries(files.map((f) => [f.path, f.content])));
+    }
   } catch (err) {
     console.error('Failed to load files from server:', err);
     // Without an answer the connection fails as a whole, and the work of the user stays
     const answered = !(err instanceof FileChangeError && err.reason === 'unreachable');
     if (!isCurrent()) return;
     // Whatever was on the screen is not the project
-    if (answered) show([]);
+    if (answered && !show([])) return;
     reportFailure(
       'the project',
       'load',
@@ -254,7 +270,8 @@ interface UseLocalFilesResult {
 
 export function useLocalFiles(
   serverHost: string | null,
-  onFileEvent: (handler: (event: FileEvent) => void) => void
+  onFileEvent: (handler: (event: FileEvent) => void) => void,
+  onReject?: () => void
 ): UseLocalFilesResult {
   const setConfig = usePlaygroundStore((s) => s.setConfig);
   const setActiveFormatter = usePlaygroundStore((s) => s.setActiveFormatter);
@@ -352,11 +369,12 @@ export function useLocalFiles(
           if (providerRef.current !== provider) return;
           reportFailure('the project', 'load', err, 'The page may not show what is on the disk.');
         })
-      : loadProject(provider, serverHost, () => providerRef.current === provider, onShow);
+      : loadProject(provider, serverHost, () => providerRef.current === provider, onShow, onReject);
     loadConfig();
 
     // Every way out of a connection ends here
     return () => {
+      clearApprovedUnkept();
       keepUnsaved();
       leave(provider);
       left.set(serverHost, provider);
