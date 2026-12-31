@@ -58,7 +58,7 @@ import {
   parseResourceSelection,
   unknownResourceKindsMessage,
 } from '../utils/resource-filter.js';
-import { getBuildProfile, getSharedSettings } from '../utils/build-profile.js';
+import { getBuildProfile, getOutputFolders, getSharedSettings } from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
 import { createProjectCompiler } from '../utils/project-compiler.js';
 import chalk from 'chalk';
@@ -531,6 +531,9 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     const linkedSkills = await findLinkedSkills(outputs, {
       plan: finalized.outputPlan,
       skillBaseDirs: collectSkillBaseDirs(targets),
+      outputFolders: getOutputFolders(config, projectRoot),
+      selected: { build: options.build, target: options.target },
+      targets: targets.map(({ name }) => name),
       outputRoot,
       manifest,
       read: skills.read,

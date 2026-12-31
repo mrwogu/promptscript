@@ -121,7 +121,12 @@ import {
   unknownResourceKindsMessage,
 } from '../utils/resource-filter.js';
 import { describeProtectedUserFile } from '../utils/global-output-safety.js';
-import { getBuildProfile, getBuildProfiles, getSharedSettings } from '../utils/build-profile.js';
+import {
+  getBuildProfile,
+  getBuildProfiles,
+  getOutputFolders,
+  getSharedSettings,
+} from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
 import {
   projectResolverOptions,
@@ -2025,6 +2030,9 @@ async function compileCommandWithResult(
     const linkedSkills = await findLinkedSkills(effectiveOutputs, {
       plan: finalized.outputPlan,
       skillBaseDirs: collectSkillBaseDirs(targets),
+      outputFolders: getOutputFolders(config, projectRoot),
+      selected: { build: options.build, target: selectedTarget },
+      targets: targets.map(({ name }) => name),
       outputRoot: effectiveOptions.output,
       manifest: previousManifest,
       read: skills.read,

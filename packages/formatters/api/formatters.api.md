@@ -1908,6 +1908,12 @@ export const QwenCodeFormatter: {
 export type QwenCodeVersion = 'simple' | 'multifile' | 'full';
 
 // @public
+export const REFERENCE_PROVENANCE_TARGETS: readonly string[];
+
+// @public
+export function referenceProvenance(path: string): string;
+
+// @public
 export function registerFormatter(name: string, ctorOrFactory: FormatterClass | FormatterFactory): void;
 
 // @internal

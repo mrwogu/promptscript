@@ -1,4 +1,5 @@
 import type { FormatterOutput } from '@promptscript/compiler';
+import { REFERENCE_PROVENANCE_TARGETS, referenceProvenance } from '@promptscript/formatters';
 import {
   classifyOutputResource,
   collectSkillResourcePaths,
@@ -7,12 +8,12 @@ import {
   TARGET_CAPABILITIES,
   type OutputPlan,
 } from '@promptscript/core';
-import { constants, lstatSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
+import { constants, existsSync, lstatSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { stripControlCharacters } from '../commands/release/git.js';
 import type { GeneratedManifest } from './generated-manifest.js';
-import { stripMarkers, withLf } from './markers.js';
+import { withLf } from './markers.js';
 import { hasPromptScriptMarker } from './output-ownership.js';
 
 /** Name of the folder in which a tool has its skills. */
@@ -22,10 +23,15 @@ const SKILL_FILE = 'SKILL.md';
 /** Skill folders which are links, with the folder each one leads to. */
 export type LinkedSkills = ReadonlyMap<string, string>;
 
+/** The path as the disk has it. The other form of this function keeps the given letter case. */
+function realPath(path: string): string {
+  return realpathSync.native(path);
+}
+
 /**
  * Where a skill folder leads, when it is one link to the folder of the same skill in the same
  * root. Undefined for everything else: a real folder, a link out of the root, a link to
- * another link, or a target which is no skill.
+ * another link, a target which is no skill, or a name in another letter case than on the disk.
  */
 function linkedSkillTarget(root: string, folder: string): string | undefined {
   try {
@@ -40,9 +46,9 @@ function linkedSkillTarget(root: string, folder: string): string | undefined {
       basename(target) === basename(link) && basename(dirname(target)) === SKILLS_FOLDER;
     if (!isSameSkill) return undefined;
     // No other link on the way to it or on the way to the link
-    const realRoot = realpathSync(root);
-    if (realpathSync(dirname(link)) !== join(realRoot, dirname(folder))) return undefined;
-    if (realpathSync(link) !== join(realRoot, path)) return undefined;
+    const realRoot = realPath(root);
+    if (realPath(dirname(link)) !== join(realRoot, dirname(folder))) return undefined;
+    if (realPath(link) !== join(realRoot, path)) return undefined;
     if (!lstatSync(join(target, SKILL_FILE)).isFile()) return undefined;
     return path.replaceAll('\\', '/');
   } catch {
@@ -57,12 +63,34 @@ export interface LinkedSkillOptions {
   /** Configured skill folder of a target, by target */
   skillBaseDirs: ReadonlyMap<string, string>;
   outputRoot: string;
+  /** Folders into which all builds write. Each has records of its own. */
+  outputFolders: readonly string[];
+  /** The build or the target which the run was started for */
+  selected: { build?: string; target?: string };
+  /** Names of the targets of this run */
+  targets: readonly string[];
   /** Records of the last runs */
   manifest?: GeneratedManifest;
   /** Skill files which this run has read as sources */
   read: readonly string[];
   /** The files which the cleanup of this run would remove, as absolute paths */
   findRemovals: () => Promise<readonly string[]>;
+}
+
+/**
+ * Whether a folder belongs to another build, which has its own records of it. Of two folders
+ * around it the inner one counts.
+ */
+function isOfAnotherBuild(
+  folder: string,
+  { outputRoot, outputFolders }: LinkedSkillOptions
+): boolean {
+  const own = realPath(outputRoot);
+  const path = join(own, folder);
+  return outputFolders.some((other) => {
+    const root = existsSync(other) ? realPath(other) : resolve(other);
+    return root.startsWith(own + sep) && path.startsWith(root + sep);
+  });
 }
 
 /** The folders in which the plan has a skill of a target, for example `.claude/skills/x`. */
@@ -105,7 +133,7 @@ function linksOnDisk(root: string, options: LinkedSkillOptions): Map<string, str
     for (const name of linkNames(resolve(root, parent))) {
       const folder = join(parent, name).replaceAll('\\', '/');
       const target = linkedSkillTarget(root, folder);
-      if (target !== undefined) links.set(folder, target);
+      if (target !== undefined && !isOfAnotherBuild(target, options)) links.set(folder, target);
     }
   }
   return links;
@@ -121,14 +149,23 @@ function linkNames(directory: string): string[] {
   }
 }
 
+/** Whether a path of a source leads to a file, whose path is the one on the disk. */
+function isSamePath(source: string, file: string): boolean {
+  try {
+    return realPath(source) === file;
+  } catch {
+    return false;
+  }
+}
+
 /** Whether PromptScript wrote the skill in a folder, and the skill is no source of its own. */
 async function isGeneratedSkill(
   folder: string,
   { manifest, outputRoot, read }: LinkedSkillOptions
 ): Promise<boolean> {
   const path = `${folder}/${SKILL_FILE}`;
-  const file = join(realpathSync(outputRoot), path);
-  if (read.some((source) => resolve(source) === file)) return false;
+  const file = join(realPath(outputRoot), path);
+  if (read.some((source) => isSamePath(source, file))) return false;
   const record = manifest?.files[path];
   if (record !== undefined) return record.origin !== 'file';
   // Nobody knows what is in a file which cannot be read
@@ -153,7 +190,7 @@ export async function findLinkedSkills(
   const isWritten = (folder: string): boolean => outputs.has(`${folder}/${SKILL_FILE}`);
   for (const folder of plannedSkillFolders(outputs, options)) {
     const target = linkedSkillTarget(root, folder);
-    if (target === undefined) continue;
+    if (target === undefined || isOfAnotherBuild(target, options)) continue;
     const isKept = isWritten(target) || !(await isGeneratedSkill(target, options));
     (isKept ? linked : lost).set(folder, target);
   }
@@ -163,18 +200,37 @@ export async function findLinkedSkills(
     const start = resolve(root, target) + sep;
     if (removals.some((path) => path.startsWith(start))) lost.set(folder, target);
   }
-  if (lost.size > 0) throw lostSkillsError(lost);
+  if (lost.size > 0) throw lostSkillsError(lost, options);
   return linked;
 }
 
-function lostSkillsError(lost: LinkedSkills): PSError {
+function lostSkillsError(
+  lost: LinkedSkills,
+  { selected: { build, target }, targets }: LinkedSkillOptions
+): PSError {
   const list = [...lost]
-    .map(([folder, target]) => `  - ${printable(folder)} -> ${printable(target)}`)
+    .map(([folder, place]) => `  - ${printable(folder)} -> ${printable(place)}`)
     .join('\n');
+  const names = targets.join(', ');
+  const advice = [
+    ...(target === undefined
+      ? []
+      : [
+          `This run writes only ${names}. To keep the links, run prs compile without --target, or ` +
+            'with the target which writes the skill.',
+        ]),
+    ...(build === undefined
+      ? []
+      : [
+          `The build "${build}" writes only ${names}. To keep the links, add the target which ` +
+            'writes the skill to this build.',
+        ]),
+  ];
   return new PSError(
     'These links lead to a skill which PromptScript generated and which this run does not ' +
-      `write:\n${list}\n\nNothing was written or removed. Delete the links and run prs compile ` +
-      'again. It then writes a folder where a target needs the skill.',
+      `write:\n${list}\n\n${build === undefined ? 'Nothing was written or removed.' : 'This build wrote and removed nothing.'}` +
+      ` ${[...advice, advice.length > 0 ? 'Or delete' : 'Delete'].join(' ')} the ` +
+      'links and run prs compile again. It then writes a folder where a target needs the skill.',
     ErrorCode.INVALID_PATH
   );
 }
@@ -232,10 +288,40 @@ async function readRegularFile(path: string): Promise<string | undefined> {
   }
 }
 
-/** The content without what compile adds to a file. */
-function plainText(content: string): string {
-  return stripMarkers(withLf(content)).trim();
+/** Whether a line is the marker which compile writes for this source, and nothing more. */
+function isMarker(line: string | undefined, source: string): boolean {
+  const [stamp, target] = line?.split(` | source: ${source} | target: `) ?? [];
+  return (
+    /^# promptscript-generated: (?:static|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)$/.test(
+      stamp ?? ''
+    ) && Object.hasOwn(TARGET_CAPABILITIES, target ?? '')
+  );
 }
+
+/** The text of a SKILL.md without its marker, which has one place and one form. */
+function withoutMarker(content: string, source: string | undefined): string {
+  const lines = withLf(content)
+    .replace(/^\uFEFF/, '')
+    .split('\n');
+  if (source !== undefined && lines[0] === '---' && isMarker(lines[1], source)) lines.splice(1, 1);
+  return lines.join('\n').trimEnd();
+}
+
+/** The forms in which the target of a link can have a planned resource. */
+function resourceForms({ path, content, target }: FormatterOutput, place: string): string[] {
+  const text = withLf(content);
+  const isReference = (file: string): boolean => file.includes('/references/');
+  const line = (file: string): string => `${referenceProvenance(file)}\n\n`;
+  const hasLine =
+    REFERENCE_PROVENANCE_TARGETS.includes(target ?? '') &&
+    isReference(path) &&
+    text.startsWith(line(path));
+  const body = hasLine ? text.slice(line(path).length) : text;
+  return isReference(place) ? [body, line(place) + body] : [body];
+}
+
+/** Prettier runs with this character in place of some others, so a text with it can change. */
+const PLACEHOLDER = '\uE000';
 
 export interface LinkedSkillComparison {
   outputRoot: string;
@@ -277,26 +363,31 @@ async function isSameInTarget(
   { outputRoot, planned, format, isResource }: LinkedSkillComparison & { isResource: boolean }
 ): Promise<boolean> {
   const path = target + output.path.slice(folder.length);
-  // A resource has no marker, so a line which looks like one is a part of it
-  const plain = isResource ? withLf : plainText;
-  const desired = plain(output.content);
+  const { source } = output;
+  const desired = withoutMarker(output.content, source);
+  const isSame = (content: string): boolean =>
+    isResource
+      ? resourceForms(output, path).includes(withLf(content))
+      : withoutMarker(content, source) === desired;
   const written = planned?.get(path);
-  if (written) return plain(written.content) === desired;
+  if (written) return isSame(written.content);
   const root = resolve(outputRoot);
   // The link can lead to another place since the run has looked at it
   if (linkedSkillTarget(root, folder) !== target) return false;
-  const file = join(realpathSync(root), path);
+  const file = join(realPath(root), path);
   if (!isRealPath(file)) return false;
   const content = await readRegularFile(file);
   if (content === undefined) return false;
-  if (plain(content) === desired) return true;
-  return !isResource && plain(await format({ ...output, content }, output.content)) === desired;
+  if (isSame(content)) return true;
+  if (isResource || content.includes(PLACEHOLDER)) return false;
+  const text = withoutMarker(content, source);
+  return isSame(await format({ ...output, content: text }, output.content));
 }
 
 /** Whether no part of an absolute path is a link. */
 function isRealPath(path: string): boolean {
   try {
-    return realpathSync(path) === path;
+    return realPath(path) === path;
   } catch {
     return false;
   }
