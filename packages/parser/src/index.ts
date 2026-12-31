@@ -23,6 +23,7 @@ export {
 } from './parse.js';
 export type { CanonicalParseResult, ParseOptions, ParseResult } from './parse.js';
 
+export { getCompletionContext, type CompletionContext } from './completion-context.js';
 export type { Comment } from './comments.js';
 
 // Printer

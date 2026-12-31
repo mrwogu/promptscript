@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { compile } from '@promptscript/browser-compiler';
-import { BLOCK_TYPES, LATEST_SYNTAX_VERSION } from '@promptscript/core';
+import { BLOCK_TYPES, EDITOR_CATALOGUE } from '@promptscript/core';
 import { createPrsCompletionProvider } from '../utils/prs-language';
 
 interface Suggestion {
@@ -11,7 +11,7 @@ interface Suggestion {
 
 const monaco = {
   languages: {
-    CompletionItemKind: { Keyword: 14 },
+    CompletionItemKind: { Keyword: 14, Field: 3 },
     CompletionItemInsertTextRule: { InsertAsSnippet: 4 },
   },
 };
@@ -43,9 +43,6 @@ function expand(snippet: string): string {
   );
 }
 
-const META = `@meta {\n  id: "test"\n  syntax: "${LATEST_SYNTAX_VERSION}"\n}\n`;
-const IMPORTED = `${META}@standards {\n  testing: ["Jest"]\n}\n`;
-
 describe('PRS completion', () => {
   const suggestions = complete('');
 
@@ -57,8 +54,12 @@ describe('PRS completion', () => {
     expect(new Set(labels).size).toBe(labels.length);
   });
 
-  for (const { label, insertText } of suggestions) {
+  for (const { name, snippet: insertText, snippetVersion } of EDITOR_CATALOGUE) {
+    const label = `@${name}`;
+    const META = `@meta { id: "test" syntax: "${snippetVersion}" }\n`;
+    const IMPORTED = `${META}@standards { testing: ["Jest"] }\n`;
     it(`inserts a ${label} which compiles`, async () => {
+      expect(suggestions.find((item) => item.label === label)?.insertText).toBe(insertText);
       const snippet = expand(insertText);
       expect(snippet).not.toContain('${');
       const sources: Record<string, string> = {
@@ -83,6 +84,37 @@ describe('PRS completion', () => {
       expect(result.errors).toEqual([]);
     });
   }
+
+  it.each([
+    '@meta { id: "a" }\n\n@',
+    '@context {\n  @',
+    '@use ./rules\n@',
+    '@extend standards.testing { a: 1 }\n@',
+  ])('offers each directive after an @ in the middle of a file: %j', (text) => {
+    expect(complete(text).map((item) => item.label)).toEqual(suggestions.map((s) => s.label));
+  });
+
+  it('offers fields at the right level', () => {
+    expect(complete('@meta { sy')).toContainEqual(
+      expect.objectContaining({ label: 'syntax', insertText: 'syntax: ', detail: 'string' })
+    );
+    expect(complete('@guards { ')).toContainEqual(expect.objectContaining({ label: 'globs' }));
+    expect(complete('@guards { api: { ')).toContainEqual(
+      expect.objectContaining({ label: 'applyTo' })
+    );
+    expect(complete('@hooks { lint: { ev')).toContainEqual(
+      expect.objectContaining({ label: 'event' })
+    );
+    expect(complete('@hooks { ').map((item) => item.label)).toEqual(
+      suggestions.map((s) => s.label)
+    );
+  });
+
+  it('inserts just the target after @extend and leaves paths alone', () => {
+    expect(complete('@extend st').map((item) => item.insertText)).toEqual(BLOCK_TYPES);
+    expect(complete('@inherit @')).toEqual([]);
+    expect(complete('@use ./')).toEqual([]);
+  });
 
   it('replaces a typed "@" with the directive, so it is not doubled', () => {
     for (const text of ['@', '@me', '  @me']) {
