@@ -467,7 +467,13 @@ describe('tolerant parse of a source which is being typed', () => {
     expect(errors).toHaveLength(1000);
     expect(errors.at(-1)!.location!.line).toBe(2001);
     expect(ast!.blocks.map(({ name }) => name)).toEqual(['a', 'b']);
-    expect(parseCanonical(source).errors).toHaveLength(1500);
+    expect(parseCanonical(source).errors).toHaveLength(3000);
+  });
+
+  it('gives at most 1000 errors when the missing colons are more', () => {
+    const source = `@a {\n${'  na\n'.repeat(1500)}}\n`;
+
+    expect(parseCanonical(source, { tolerant: true }).errors).toHaveLength(1000);
   });
 
   it('gives no import on the top level behind an open block', () => {

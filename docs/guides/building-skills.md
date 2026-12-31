@@ -6,8 +6,9 @@ description: Create custom skills for PromptScript - from simple instructions to
 # Building Skills
 
 `metadata` values must be YAML strings. Quote numeric and boolean values, for example
-`version: "16"` instead of `version: 16`. Invalid values produce a diagnostic with the
-`SKILL.md` path and line.
+`version: "16"` instead of `version: 16`. PromptScript does not read other values, for example a
+list, and prints a warning with the `SKILL.md` path, line and key. The compile goes on, and a target
+which copies the frontmatter still gets the value as it is written.
 
 Skills are reusable units of AI instructions. Each skill is a directory with a `SKILL.md` file and optional resource files. PromptScript compiles them to all your AI coding agents.
 
