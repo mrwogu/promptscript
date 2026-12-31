@@ -152,6 +152,31 @@ export async function readCurrent(
     : await services.fs.readFile(path);
 }
 
+/** The rights of a file, or undefined when nobody can say. */
+async function modeOf(path: string, services: CliServices): Promise<number | undefined> {
+  const stats = await services.fs.lstat?.(path);
+  return stats?.mode === undefined ? undefined : Number(stats.mode) & 0o777;
+}
+
+const CAN_RUN = 0o100;
+
+/** Whether a file has to be a program and is none. Windows does not know the difference. */
+function lacksRunMode(write: PlannedFile, current: number | undefined): boolean {
+  if (process.platform === 'win32' || current === undefined) return false;
+  return ((write.mode ?? 0) & CAN_RUN) !== 0 && (current & CAN_RUN) === 0;
+}
+
+/** Put a file back as it was. The new one can have come with other rights. */
+async function restore(
+  path: string,
+  original: string | Buffer,
+  mode: number | undefined,
+  services: CliServices
+): Promise<void> {
+  await services.fs.writeFile(path, original, 'utf-8');
+  if (mode !== undefined) await services.fs.chmod?.(path, mode);
+}
+
 /** Stops when somebody else has written to the file, so that this text is not lost. */
 function assertUnchanged(path: string, current: FileContent, expected: FileContent): void {
   if (isSameContent(current, expected)) return;
@@ -169,6 +194,7 @@ export async function executeWritePlan(
   }
 
   const originals = new Map<string, string | Buffer>();
+  const modes = new Map<string, number | undefined>();
   const created: string[] = [];
   const updated: string[] = [];
   const unchanged: string[] = [];
@@ -184,7 +210,9 @@ export async function executeWritePlan(
       continue;
     }
     originals.set(write.path, content);
-    if (isSameText(content, write.content)) {
+    const mode = await modeOf(write.path, services);
+    modes.set(write.path, mode);
+    if (isSameText(content, write.content) && !lacksRunMode(write, mode)) {
       unchanged.push(write.path);
       continue;
     }
@@ -278,7 +306,7 @@ export async function executeWritePlan(
       const original = originals.get(path);
       if (original !== undefined) {
         try {
-          await services.fs.writeFile(path, original, 'utf-8');
+          await restore(path, original, modes.get(path), services);
         } catch (rollbackError) {
           rollbackErrors.push(
             new Error(

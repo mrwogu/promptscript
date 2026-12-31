@@ -1,5 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
-import type { CliServices } from '../../services.js';
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createDefaultServices, type CliServices } from '../../services.js';
 import { executeWritePlan } from '../write-plan.js';
 
 function createServices(files: Record<string, string>): {
@@ -363,5 +366,69 @@ describe('executeWritePlan', () => {
     await expect(
       executeWritePlan([{ path: 'partial.md', content: 'new' }], services)
     ).rejects.toThrow('disk full. Rollback failed for 1 operation(s).');
+  });
+});
+
+// Windows has no bit for programs
+describe.skipIf(process.platform === 'win32')('executeWritePlan with file modes', () => {
+  const originalCwd = process.cwd();
+  const script = Buffer.from('#!/bin/sh\necho old\n');
+  let projectDir: string;
+
+  beforeEach(async () => {
+    projectDir = await mkdtemp(join(tmpdir(), 'promptscript-modes-'));
+    process.chdir(projectDir);
+  });
+
+  afterEach(async () => {
+    process.chdir(originalCwd);
+    await rm(projectDir, { recursive: true, force: true });
+  });
+
+  async function modeOf(path: string): Promise<number> {
+    return (await stat(path)).mode & 0o777;
+  }
+
+  it('restores the mode of a script after a failed write', async () => {
+    await writeFile('run.sh', script);
+    await chmod('run.sh', 0o755);
+    const services = createDefaultServices();
+    const { rename } = services.fs;
+    const failing: typeof rename = async (from, to) => {
+      if (to === 'second.md') throw new Error('disk full');
+      await rename!(from, to);
+    };
+
+    const run = executeWritePlan(
+      [
+        { path: 'run.sh', content: Buffer.from('new') },
+        { path: 'second.md', content: 'new' },
+      ],
+      { ...services, fs: { ...services.fs, rename: failing } },
+      { force: true }
+    );
+
+    await expect(run).rejects.toThrow('disk full');
+    expect(await readFile('run.sh')).toEqual(script);
+    expect(await modeOf('run.sh')).toBe(0o755);
+  });
+
+  it('counts a script which cannot run as a changed file', async () => {
+    await writeFile('run.sh', script);
+    await chmod('run.sh', 0o644);
+    const plan = [{ path: 'run.sh', content: script, mode: 0o755 }];
+    const services = createDefaultServices();
+
+    await expect(executeWritePlan(plan, services)).rejects.toThrow(
+      'Refusing to overwrite existing files: run.sh'
+    );
+    expect(await modeOf('run.sh')).toBe(0o644);
+
+    const forced = await executeWritePlan(plan, services, { force: true });
+    expect(forced.updated).toEqual(['run.sh']);
+    expect(await modeOf('run.sh')).toBe(0o755);
+
+    const again = await executeWritePlan(plan, services);
+    expect(again.unchanged).toEqual(['run.sh']);
   });
 });

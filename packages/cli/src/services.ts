@@ -12,6 +12,7 @@ export interface FileSystem {
   readFileSync: typeof readFileSync;
   rename?: typeof import('node:fs/promises').rename;
   rm?: typeof import('node:fs/promises').rm;
+  chmod?: typeof import('node:fs/promises').chmod;
   /** Bigint, because a file number on NTFS can be too large for a number. */
   lstat?: (path: PathLike) => Promise<BigIntStats>;
   realpath?: (path: PathLike) => Promise<string>;
@@ -44,6 +45,10 @@ export const defaultFileSystem: FileSystem = {
   rm: async (...args) => {
     const { rm } = await import('node:fs/promises');
     return rm(...args);
+  },
+  chmod: async (...args) => {
+    const { chmod } = await import('node:fs/promises');
+    return chmod(...args);
   },
   lstat: async (path) => {
     const { lstat } = await import('node:fs/promises');
