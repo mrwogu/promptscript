@@ -63,7 +63,6 @@ import {
   buildGeneratedManifest,
   createOwnershipCheck,
   withoutReplacedSources,
-  unmarkSkillSources,
   universalSkillsKeys,
   withRecordedHashes,
   type SkillSources,
@@ -98,7 +97,12 @@ import {
   formatKeptFilesHint,
   isPromptScriptOwnedOutput,
 } from '../utils/output-ownership.js';
-import { finalizeOutputPlan, withoutInjectedHeader } from '../utils/output-plan.js';
+import {
+  finalizeOutputPlan,
+  layOutAsPlanned,
+  withoutInjectedHeader,
+} from '../utils/output-plan.js';
+import { describeInstalledSkills, keepInstalledSkills } from '../utils/installed-skills.js';
 import {
   collectSkillBaseDirs,
   filterOutputsByResources,
@@ -864,6 +868,8 @@ interface WriteOwnership {
   recorded?: GeneratedManifest;
   /** SKILL.md files which an `@extend` appends a text to, never written */
   appendedSources?: readonly string[];
+  /** Files of installed skills which this run read, never written */
+  installedFiles?: ReadonlySet<string>;
   /** Only a grok target without a `version` writes the Claude files, see {@link isGrokWithoutVersion} */
   grokWithoutVersion?: boolean;
   /** Settings files which another build of the config can write too */
@@ -1182,7 +1188,7 @@ async function writeOutputs(
       const outputPath = options.output
         ? resolve(options.output, output.path)
         : resolve(output.path);
-      if (!existsSync(outputPath)) continue;
+      if (!existsSync(outputPath) || ownership.installedFiles?.has(outputPath)) continue;
       const existingContent = await readFileOrUndefined(outputPath);
       const contentMatches =
         existingContent !== undefined && sameContent(output, existingContent, output.content);
@@ -1292,6 +1298,13 @@ async function writeOutputs(
 
   for (const output of plannedOutputs) {
     const outputPath = options.output ? resolve(options.output, output.path) : resolve(output.path);
+
+    if (ownership.installedFiles?.has(outputPath)) {
+      if (options.dryRun) ConsoleOutput.dryRun(`Unchanged: ${outputPath}`);
+      else ConsoleOutput.unchanged(outputPath);
+      result.unchanged.push(outputPath);
+      continue;
+    }
 
     // Check if file exists
     const fileExists = existsSync(outputPath);
@@ -1893,7 +1906,6 @@ async function compileCommandWithResult(
     }
     const markerMode = config.output?.markers ?? 'timestamp';
     skills.warnKept();
-    await unmarkSkillSources(effectiveOutputs, skills.read, effectiveOptions.output);
     const { useManifest, scope, previousManifest } = await openManifest(
       config,
       effectiveOptions,
@@ -1901,6 +1913,19 @@ async function compileCommandWithResult(
       effectiveOutputs,
       { selectedTarget, partial: resourceKinds.size > 0 }
     );
+    const installedSkills = await keepInstalledSkills(effectiveOutputs, {
+      outputRoot: effectiveOptions.output,
+      read: skills.read,
+      appended: skills.appended(),
+      format: (output, planned) =>
+        layOutAsPlanned(output, planned, {
+          header: config.output?.header,
+          projectRoot,
+          logger,
+          postFormat: config.formatting?.postFormat,
+        }),
+    });
+    describeInstalledSkills(installedSkills.changed).forEach((text) => ConsoleOutput.warning(text));
     const writeResult = createWriteResult();
     const manifestRun = (): ManifestSyncOptions => {
       // A mode update changes no content, so it gives no ownership of the file.
@@ -1948,6 +1973,7 @@ async function compileCommandWithResult(
       markers: markerMode,
       keepsManifest: useManifest,
       appendedSources: skills.appended(),
+      installedFiles: installedSkills.kept,
       grokWithoutVersion: isGrokWithoutVersion(targets),
       sharedSettings: getSharedSettings(config, options.build, options.output),
       ...(previousManifest ? { recorded: previousManifest } : {}),

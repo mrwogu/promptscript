@@ -27,7 +27,6 @@ import {
   readRecords,
   universalSkillsKeys,
   withRecordedHashes,
-  unmarkSkillSources,
 } from '../utils/generated-manifest.js';
 import { removeStaleGeneratedFiles, unreadableMergeNote } from '../utils/managed-output-cleanup.js';
 import { loadProjectLockfile, resolveProjectPath } from '../utils/project-config.js';
@@ -38,7 +37,8 @@ import {
   getFactoryHooksFile,
   prepareLegacyFactoryMigration,
 } from '../utils/legacy-factory-hooks.js';
-import { finalizeOutputPlan } from '../utils/output-plan.js';
+import { finalizeOutputPlan, layOutAsPlanned } from '../utils/output-plan.js';
+import { describeInstalledSkills, keepInstalledSkills } from '../utils/installed-skills.js';
 import {
   collectSkillBaseDirs,
   filterOutputsByResources,
@@ -454,7 +454,6 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
           collectSkillBaseDirs(targets)
         ).outputs
       : finalized.outputs;
-    await unmarkSkillSources(outputs, skills.read, outputRoot);
 
     // Files that compile would remove because the manifest lists them and no target writes them.
     const keepsManifest = keepsGeneratedManifest(config.output);
@@ -471,6 +470,19 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       partial,
     };
     const manifest = await readRecords(outputRoot, outputs, scope);
+    const installedSkills = await keepInstalledSkills(outputs, {
+      outputRoot,
+      read: skills.read,
+      appended: skills.appended(),
+      format: (output, planned) =>
+        layOutAsPlanned(output, planned, {
+          header: config.output?.header,
+          projectRoot,
+          logger,
+          postFormat: config.formatting?.postFormat,
+        }),
+    });
+    const installedNotes = describeInstalledSkills(installedSkills.changed);
     const stale = await findStaleManifestFiles(
       keepsManifest ? manifest : undefined,
       plannedPaths,
@@ -527,6 +539,12 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
             severity: 'warning' as const,
             message,
           })),
+          ...installedNotes.map((message) => ({
+            ruleId: 'DIFF0006',
+            ruleName: 'installed-skill',
+            severity: 'warning' as const,
+            message,
+          })),
         ],
         includeContent: options.includeContent,
         omittedDirectories: result.outputPlan?.omittedManagedDirectories,
@@ -548,6 +566,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     }
 
     spinner.succeed('Diff computed');
+    installedNotes.forEach((text) => ConsoleOutput.warning(text));
     ConsoleOutput.newline();
     let hasDiff = false;
     const showFull = options.full ?? false;
