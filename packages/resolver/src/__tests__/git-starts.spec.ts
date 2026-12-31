@@ -24,13 +24,21 @@ describe('the files of the resolver which reach out of it', () => {
   });
 
   it('should be the known ones for the network', () => {
-    expect(filesWith(/['"](?:node:)?(?:https?|http2|net|tls|dgram|undici)['"]/)).toEqual([
+    expect(
+      filesWith(/['"](?:node:)?(?:https?|http2|net|tls|dgram|dns(?:\/promises)?|undici)['"]/)
+    ).toEqual([
       // Only `isIP`
       'git-url-utils.ts',
     ]);
     expect(filesWith(/(?<![.\w])(?:globalThis\.)?fetch\((?!path: string)/)).toEqual([
       'registry.ts',
     ]);
+  });
+
+  it('should be none for other threads, sockets and imports at run time', () => {
+    expect(filesWith(/['"](?:node:)?(?:worker_threads|cluster|inspector)['"]/)).toEqual([]);
+    expect(filesWith(/\b(?:WebSocket|EventSource|XMLHttpRequest)\b/)).toEqual([]);
+    expect(filesWith(/(?<![.\w])(?:import|require|createRequire)\(/)).toEqual([]);
   });
 
   it('should be the known ones which import these files', () => {

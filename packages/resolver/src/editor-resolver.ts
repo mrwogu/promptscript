@@ -6,7 +6,14 @@ import { withoutGit } from './without-git.js';
  * registry is read only from the vendor folder or from the cache.
  *
  * Every result has the list `unverified`: the repositories whose files were read, but not
- * compared with the locked commit. Show it, and never write such a result to the disk.
+ * compared with the locked commit. Show it, and never write such a result to the disk. Only
+ * `Compiler` refuses the options of this resolver. Nothing stops a caller which gives the AST of a
+ * result to a formatter, so do not do this.
+ *
+ * `registryPath` has to be in the Git repository of the project, in the cache or in a checkout
+ * of `registryRepository` or `referenceRoots`. A file has to be a regular one of at most 1 MB, and one call resolves
+ * at most 500 files with 20 MB together. What is refused is an error in the result, `resolve` does
+ * not throw it.
  *
  * @param options - Resolver options. `readOnly` is always on.
  * @returns A new Resolver instance

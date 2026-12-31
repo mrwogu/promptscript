@@ -18,6 +18,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEditorResolver } from '../editor-resolver.js';
 import { RegistryCache } from '../registry-cache.js';
+import { isEditorRegistry } from '../repository-files.js';
 import { createResolver } from '../resolver.js';
 import type { ResolvedAST, Resolver, ResolverOptions } from '../resolver.js';
 import {
@@ -27,6 +28,7 @@ import {
   VENDOR_GIT_DIR,
   VENDOR_MANIFEST_FILE,
 } from '../vendor-manifest.js';
+import { EDITOR_LIMITS } from '../editor-limits.js';
 import { assertVerifiedResolution, isWithoutGit, withoutGit } from '../without-git.js';
 
 const META = '@meta { id: "t" syntax: "1.6.0" }';
@@ -119,7 +121,7 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
 
   function projectOptions(options: Partial<ResolverOptions> = {}): ResolverOptions {
     return {
-      registryPath: join(root, 'registry'),
+      registryPath: join(project, 'registry'),
       localPath: project,
       projectRoot: project,
       registries: { '@acme': ACME },
@@ -420,6 +422,203 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
     expect(errors).toContain('The vendor folder leads out of the project');
     expect(errors).not.toContain('elsewhere');
     expect(result.unverified).toEqual([]);
+  });
+
+  describe('the registry folder', () => {
+    const FILES = { '@core/base.prs': `${META}\n@context { a: "${SECRET}" }` };
+    const place = {
+      outside: (): string => join(root, 'elsewhere'),
+      linked: (): string => {
+        symlinkSync(join(root, 'elsewhere'), join(project, 'linked'));
+        return join(project, 'linked');
+      },
+    };
+
+    beforeEach(() => {
+      write(join(root, 'elsewhere'), FILES);
+      write(project, { 'project.prs': `${META}\n@inherit @core/base\n` });
+    });
+
+    it.each(['outside', 'linked'] as const)('should not be read when it is %s', async (kind) => {
+      const { errors, output, result } = await resolve({ registryPath: place[kind]() });
+
+      expect(errors).toContain('The registry folder is outside of the project');
+      expect(output).not.toContain(SECRET);
+      expect(result.ast).toBeNull();
+      expect(result.unverified).toEqual([]);
+    });
+
+    it.each([
+      ['a folder of the project', (): Partial<ResolverOptions> => ({})],
+      [
+        'the checkout of the registry',
+        (): Partial<ResolverOptions> => ({
+          registryRepository: { directory: place.outside(), urls: ['https://github.com/a/b'] },
+        }),
+      ],
+      ['in the cache', (): Partial<ResolverOptions> => ({ cacheDir: root })],
+    ])('should be read when it is %s', async (name, options) => {
+      const registryPath = name.includes('project') ? join(project, 'own') : place.outside();
+      write(registryPath, FILES);
+
+      const { errors, output, result } = await resolve({ registryPath, ...options() });
+
+      expect(errors).toBe('');
+      expect(output).toContain(SECRET);
+      expect(result.unverified).toEqual(
+        name.includes('checkout') ? ['https://github.com/a/b'] : []
+      );
+    });
+
+    it.each(['//host/share', '\\\\host\\share'])('should not be on the network: %s', (path) => {
+      expect(isEditorRegistry(path, project, [cacheDir])).toBe(false);
+      expect(isEditorRegistry(`${path}/registry`, path, [])).toBe(process.platform !== 'win32');
+    });
+  });
+
+  it('should keep its own list of the repositories which are not verified', async () => {
+    const resolver = editorResolver();
+    const { result } = await resolve({}, resolver);
+
+    expect(() => (result.unverified as string[]).push('https://x.example')).toThrow(TypeError);
+    result.unverified = [];
+    const { result: again } = await resolve({}, resolver);
+
+    expect(again).toBe(result);
+    expect(again.unverified).toEqual([ACME]);
+  });
+
+  it('should not tell whether a file outside is there', async () => {
+    write(root, { 'cache/there.md': 'x' });
+    const reference = { hash: 'sha256-x', size: 1, lockedAt: '2026-01-01T00:00:00Z' };
+    const messages = await Promise.all(
+      ['../there.md', '../not-there.md'].map(async (path) => {
+        const locked = { ...lockfile()!, references: { [`${ACME}\0${path}\0v1.0.0`]: reference } };
+        const errors = await editorResolver().verifyReferenceHashes(locked);
+        return errors.map(({ message }) => message.replace(path, 'PATH'));
+      })
+    );
+
+    expect(messages[0]).toEqual(['Reference path escapes its repository: PATH']);
+    expect(messages[1]).toEqual(messages[0]);
+  });
+
+  describe('an error which stops the resolution', () => {
+    it('should be in the result', async () => {
+      write(project, {
+        'project.prs': `${META}\n@use @acme/a@v1.0.0\n@use ./loop\n`,
+        'loop.prs': `${META}\n@use ./project\n`,
+      });
+
+      const { errors, result } = await resolve();
+
+      expect(errors).toContain('Circular dependency detected');
+      expect(result.ast).toBeNull();
+      expect(result.unverified).toEqual([ACME]);
+    });
+
+    it('should not name the folder where a link leads', async () => {
+      write(root, { 'elsewhere/SKILL.md': `---\nname: s\n---\n${SECRET}\n` });
+      symlinkSync(join(root, 'elsewhere'), join(project, 'folder'));
+      write(project, { 'project.prs': `${META}\n@use ./folder/SKILL.md\n` });
+
+      const { errors } = await resolve();
+      const plain = await createResolver(projectOptions()).resolve(join(project, 'project.prs'));
+
+      expect(errors).toContain('Link not allowed');
+      expect(errors).not.toContain('elsewhere');
+      expect(plain.errors.map(({ message }) => message).join()).toContain('elsewhere');
+    });
+  });
+
+  it.each([
+    ['a local skill', 'skills/s/SKILL.md'],
+    ['a universal skill', '.agents/skills/s/SKILL.md'],
+  ])('should not open the file outside to which %s links', async (_name, file) => {
+    write(root, { secret: `---\nname: s\ndescription: d\n---\n${SECRET}\n` });
+    mkdirSync(dirname(join(project, file)), { recursive: true });
+    symlinkSync(join(root, 'secret'), join(project, file));
+    write(project, { 'project.prs': `${META}\n@skills { s: { description: "d" } }\n` });
+    const looked: string[] = [];
+    const isGeneratedCopy = (path: string): boolean => looked.push(path) < 0;
+
+    const { errors } = await resolve({ skills: { universalDir: '.agents', isGeneratedCopy } });
+
+    expect(errors).toContain('Link not allowed');
+    expect(looked).toEqual([]);
+  });
+
+  describe('the limits', () => {
+    it.each([
+      ['a .prs file', 'big.prs', '@use ./big'],
+      ['a skill', 'big/SKILL.md', '@use ./big/SKILL.md'],
+      ['a folder with a skill', 'big/SKILL.md', '@use ./big'],
+    ])('should refuse %s which is too large', async (_name, file, source) => {
+      write(project, {
+        [file]: '#'.repeat(EDITOR_LIMITS.fileBytes + 1),
+        'project.prs': `${META}\n${source}\n`,
+      });
+
+      const { errors } = await resolve();
+
+      expect(errors).toContain('File is too large for an editor');
+    });
+
+    it.each([
+      ['a .prs file', 'pipe.prs', '@use ./pipe'],
+      ['a skill', 'pipe/SKILL.md', '@use ./pipe/SKILL.md'],
+      ['a folder with a skill', 'pipe/SKILL.md', '@use ./pipe'],
+    ])('should not wait for %s which is a pipe', async (_name, file, source) => {
+      mkdirSync(dirname(join(project, file)), { recursive: true });
+      execFileSync('mkfifo', [join(project, file)]);
+      write(project, { 'project.prs': `${META}\n${source}\n` });
+
+      const { errors } = await resolve();
+
+      expect(errors).toContain('Not a regular file');
+    });
+
+    it('should stop when too many files are resolved', async () => {
+      const uses = Array.from({ length: 9 }, (_, index) => index);
+      const layer = (next: string): string =>
+        `${META}\n@skills {\n  s: { description: "d" content: "x" }\n${
+          next ? uses.map((index) => `  @use ./${next}${index} as p${index}`).join('\n') : ''
+        }\n}\n`;
+      write(project, {
+        'project.prs': layer('a'),
+        ...Object.fromEntries(
+          uses.flatMap((index) => [
+            [`a${index}.prs`, layer('b')],
+            [`b${index}.prs`, layer('c')],
+            [`c${index}.prs`, layer('')],
+          ])
+        ),
+      });
+      const resolver = editorResolver();
+
+      const { errors, result } = await resolve({}, resolver);
+      const small = await resolver.resolve(join(project, 'b0.prs'));
+
+      expect(errors).toBe(
+        `Too much work for an editor: more than ${EDITOR_LIMITS.files} files to resolve, counted for each use.`
+      );
+      expect(result.ast).toBeNull();
+      expect(small.errors).toEqual([]);
+    });
+
+    it('should stop when the files are too large together', async () => {
+      const count = Math.floor(EDITOR_LIMITS.totalBytes / EDITOR_LIMITS.fileBytes) + 1;
+      const names = Array.from({ length: count }, (_, index) => `f${index}`);
+      const text = `${META}\n@context { a: "1" }\n#`.padEnd(EDITOR_LIMITS.fileBytes, ' ');
+      write(project, {
+        ...Object.fromEntries(names.map((name) => [`${name}.prs`, text])),
+        'project.prs': `${META}\n${names.map((name) => `@use ./${name}`).join('\n')}\n`,
+      });
+
+      const { errors } = await resolve();
+
+      expect(errors).toContain('bytes to read');
+    });
   });
 
   it('should have the commit of a clone without a locked one', async () => {

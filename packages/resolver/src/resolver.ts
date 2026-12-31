@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { lstat, readdir, readFile, readlink, realpath } from 'node:fs/promises';
+import { lstat, readdir, readlink, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parse } from '@promptscript/parser';
@@ -144,8 +144,17 @@ import { hashContent, isInsideCachePath, isRealPathInside } from './reference-ha
 import { discoverNativeContent } from './auto-discovery.js';
 import { isWithoutGit } from './without-git.js';
 import {
+  countResolvedFile,
+  readSourceBytes,
+  readSourceText,
+  runWithEditorLimits,
+} from './editor-limits.js';
+import {
   hasGitSegment,
+  isEditorRegistry,
+  isNetworkPath,
   isRepositoryTarget,
+  isWithin,
   leavesProject,
   LinkRefusedError,
   registryBoundOf,
@@ -817,6 +826,8 @@ export class Resolver {
   private readonly withoutGit: boolean;
   /** The repositories which `verifyReferenceHashes` read without Git. */
   private readonly unverifiedReferences = new Set<string>();
+  /** The repositories which were read without Git for a cached result. */
+  private readonly unverifiedOf = new WeakMap<ResolvedAST, readonly string[]>();
 
   constructor(options: ResolverOptions) {
     this.withoutGit = isWithoutGit(options);
@@ -1180,13 +1191,66 @@ export class Resolver {
     compositionContext?: CompositionResolutionContext
   ): Promise<ResolvedAST> {
     const context = createResolutionContext();
-    const result = await this.resolveWithContext(entryPath, context, compositionContext);
+    const result = this.withoutGit
+      ? await this.resolveForEditor(entryPath, context, compositionContext)
+      : await this.resolveWithContext(entryPath, context, compositionContext);
     // The result object is the cached one, so a cache hit returns the same object
     result.origins = this.origins;
     if (this.withoutGit) {
-      result.unverified = [...new Set([...context.unverified, ...this.unverifiedReferences])];
+      result.unverified = Object.freeze([
+        ...new Set([...context.unverified, ...this.unverifiedReferences]),
+      ]);
     }
     return result;
+  }
+
+  /** Resolve with the limits of an editor. An error is in the result, so the list is there too. */
+  private async resolveForEditor(
+    entryPath: string,
+    context: ResolutionContext,
+    compositionContext?: CompositionResolutionContext
+  ): Promise<ResolvedAST> {
+    try {
+      this.assertEditorRegistry();
+      return await runWithEditorLimits(() =>
+        this.resolveWithContext(entryPath, context, compositionContext)
+      );
+    } catch (error) {
+      // A call which stopped in the middle can leave results which are not complete
+      this.cache.clear();
+      const message = error instanceof Error ? error.message : String(error);
+      return {
+        ast: null,
+        canonicalAst: null,
+        sources: [],
+        errors: [error instanceof ResolveError ? error : wrapResolveError(error, message)],
+        provenance: emptyProvenance(this.loader.toAbsolutePath(entryPath)),
+      };
+    }
+  }
+
+  /** The config of a project names the registry folder, so it can be any folder of the disk. */
+  private assertEditorRegistry(): void {
+    if (!this.withoutGit) return;
+    const { registryPath, registryRepository, referenceRoots = {} } = this.options;
+    const copies = [
+      this.cacheDir,
+      ...(registryRepository ? [registryRepository.directory] : []),
+      ...Object.values(referenceRoots).flat(),
+    ];
+    if (isEditorRegistry(registryPath, this.loader.getProjectRoot(), copies)) return;
+    throw new ResolveError(
+      `The registry folder is outside of the project, so an editor does not read it: ${registryPath}`
+    );
+  }
+
+  /** Keep what a result read. The list of the result can be changed by a caller. */
+  private keepUnverified(
+    result: ResolvedAST,
+    context: ResolutionContext,
+    firstUnverified: number
+  ): void {
+    if (this.withoutGit) this.unverifiedOf.set(result, context.unverified.slice(firstUnverified));
   }
 
   /** Tell the results that nobody compares the files of a repository with their commit. */
@@ -1201,8 +1265,15 @@ export class Resolver {
   ): void {
     if (!this.withoutGit) return;
     const read = dependencies.filter((path) => isAbsolute(path) && existsSync(path));
-    for (const path of read)
-      this.noteUnverified(context, this.defaultRegistryOrigin(path)?.repoUrl);
+    for (const path of read) this.noteUnverified(context, this.unverifiedOrigin(path));
+  }
+
+  /** The repository of the default registry which holds a file. */
+  private unverifiedOrigin(path: string): string | undefined {
+    const origin = this.defaultRegistryOrigin(path);
+    if (origin) return origin.repoUrl;
+    const { registryRepository: registry } = this.options;
+    return registry && path && isWithin(registry.directory, path) ? registry.urls[0] : undefined;
   }
 
   /** Every way to Git in this class goes through here. */
@@ -1278,12 +1349,13 @@ export class Resolver {
     if (!compositionContext && this.cacheEnabled && this.cache.has(cacheKey)) {
       this.logger.debug(`Cache hit: ${absPath}`);
       const cached = this.cache.get(cacheKey)!;
-      context.unverified.push(...(cached.unverified ?? []));
+      context.unverified.push(...(this.unverifiedOf.get(cached) ?? []));
       return cached;
     }
 
     const firstUnverified = context.unverified.length;
-    this.noteUnverified(context, this.defaultRegistryOrigin(absPath)?.repoUrl);
+    this.noteUnverified(context, this.unverifiedOrigin(absPath));
+    countResolvedFile();
     context.resolving.add(absPath);
     this.logger.verbose(`Parsing ${absPath}`);
 
@@ -1296,7 +1368,7 @@ export class Resolver {
         viaInherit
       );
       this.noteDefaultRegistry(context, result);
-      if (this.withoutGit) result.unverified = context.unverified.slice(firstUnverified);
+      this.keepUnverified(result, context, firstUnverified);
 
       if (!compositionContext && this.cacheEnabled) {
         this.logger.debug(`Cache store: ${absPath}`);
@@ -2957,10 +3029,11 @@ export class Resolver {
     if (this.cacheEnabled && isReusable() && this.cache.has(marker)) {
       this.logger.debug(`Cache hit (AST): ${redactRef(marker)}`);
       const cached = this.cache.get(marker)!;
-      context.unverified.push(...(cached.unverified ?? []));
+      context.unverified.push(...(this.unverifiedOf.get(cached) ?? []));
       return cached;
     }
     const firstUnverified = context.unverified.length;
+    countResolvedFile();
 
     const written = context.registryFileImports.get(marker);
     if (written) await this.assertKnownRepository(repoUrl, subPath, written, context);
@@ -3168,7 +3241,7 @@ export class Resolver {
         // Found a .md file — route through content detection
         this.logger.debug(`Found .md file: ${resolvedFullPath}`);
         dependencies.add(resolvedFullPath);
-        const source = await readFile(resolvedFullPath, 'utf-8');
+        const source = await readSourceText(resolvedFullPath);
         const mdResult = await this.loadAndParseMd(resolvedFullPath, source, errors);
         resolvedAST =
           mdResult.ast &&
@@ -3317,11 +3390,13 @@ export class Resolver {
         collectDependencyPaths(resolvedAST, dependencies);
         result.dependencies = [...dependencies];
       }
-      if (this.withoutGit) result.unverified = context.unverified.slice(firstUnverified);
+      this.keepUnverified(result, context, firstUnverified);
 
       // A caller reports the errors of a cached result, since a cache hit does not parse again.
       if (this.cacheEnabled && isReusable()) {
-        this.cache.set(marker, { ...result, errors: errors.slice(firstDiagnostic) });
+        const stored = { ...result, errors: errors.slice(firstDiagnostic) };
+        this.keepUnverified(stored, context, firstUnverified);
+        this.cache.set(marker, stored);
       }
 
       return result;
@@ -3562,7 +3637,7 @@ export class Resolver {
     } else if (!(await mayRead(path))) {
       throw new LinkRefusedError(path, this.loader.refusal(path));
     }
-    return readFile(path, 'utf-8');
+    return readSourceText(path);
   }
 
   /**
@@ -3655,7 +3730,9 @@ export class Resolver {
   private async readVendorManifest(): Promise<VendorManifest | null> {
     const { vendorDir } = this.options;
     if (!vendorDir) return null;
-    if (this.withoutGit && leavesProject(vendorDir, this.loader.getProjectRoot())) {
+    const projectRoot = this.loader.getProjectRoot();
+    const isOnNetwork = isNetworkPath(vendorDir) && !isWithin(projectRoot, vendorDir);
+    if (this.withoutGit && (isOnNetwork || leavesProject(vendorDir, projectRoot))) {
       throw new Error('The vendor folder leads out of the project, so it is not read.');
     }
     return loadVendorManifest(vendorDir);
@@ -3670,6 +3747,15 @@ export class Resolver {
    * @returns Array of errors for mismatched references
    */
   async verifyReferenceHashes(lockfile: Lockfile): Promise<ResolveError[]> {
+    if (!this.withoutGit) return this.compareReferenceHashes(lockfile);
+    try {
+      return await runWithEditorLimits(() => this.compareReferenceHashes(lockfile));
+    } catch (error) {
+      return [wrapResolveError(error, error instanceof Error ? error.message : String(error))];
+    }
+  }
+
+  private async compareReferenceHashes(lockfile: Lockfile): Promise<ResolveError[]> {
     if (!lockfile.references) return [];
     const errors: ResolveError[] = [];
     let hasVendorManifest: boolean;
@@ -3728,6 +3814,10 @@ export class Resolver {
             this.registryCache.getCachePath(repoUrl, version);
         }
         const fullPath = join(repositoryPath, relativePath);
+        // Before a look at the disk, else the error tells if a file outside is there
+        if (!isInsideCachePath(fullPath, repositoryPath)) {
+          throw new Error(`Reference path escapes its repository: ${relativePath}`);
+        }
         if (!existsSync(fullPath)) {
           throw new Error(
             `${hasVendorManifest ? 'Vendored reference' : 'Reference'} file is missing: ${relativePath}`
@@ -3738,7 +3828,7 @@ export class Resolver {
         }
 
         if (this.withoutGit) this.unverifiedReferences.add(redactRepoUrl(repoUrl));
-        const content = await readFile(fullPath);
+        const content = await readSourceBytes(fullPath);
         const actualHash = hashContent(content);
         if (actualHash !== entry.hash) {
           errors.push(

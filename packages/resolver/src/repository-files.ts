@@ -9,6 +9,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { isGitCacheFile } from './git-cache-manager.js';
 import { redactRepoUrl } from './git-url-utils.js';
+import { isEditorWork } from './editor-limits.js';
 import { CACHE_METADATA_FILE } from './registry-cache.js';
 
 /** A link which leads to a file that may not be read. */
@@ -141,8 +142,9 @@ export function projectRefusal(
   const place = boundary === project ? 'the project' : 'the Git repository of the project';
   const where = isWithin(boundary, target) ? 'in the Git data of' : 'outside';
   return (
-    `Link not allowed: ${linkOf(written, resolve(path))} leads to a file in ${dirname(target)}, ` +
-    `${where} ${place}. Copy the file into the project, or put it in a registry folder ` +
+    `Link not allowed: ${linkOf(written, resolve(path))} leads to a file ` +
+    // An editor shows the message without a command of the user, so it does not name the folder
+    `${isEditorWork() ? '' : `in ${dirname(target)}, `}${where} ${place}. Copy the file into the project, or put it in a registry folder ` +
     '(registry.path).'
   );
 }
@@ -199,6 +201,31 @@ export function assertWriteStaysInProject(path: string, projectRoot: string): vo
 export function leavesProject(path: string, projectRoot: string): boolean {
   const boundary = projectBoundary(realOf(projectRoot));
   return !isRepositoryTarget(targetOf(resolve(path)), boundary);
+}
+
+/** Whether a path names a computer of the network. Only to look at it can open a connection. */
+export function isNetworkPath(path: string): boolean {
+  return /^[\\/]{2}/.test(path);
+}
+
+/**
+ * Whether an editor may read a registry folder: one in the Git repository of the project or in
+ * the project, or one in a folder where PromptScript keeps its copies.
+ *
+ * @param copies - The folders of the copies
+ */
+export function isEditorRegistry(
+  registry: string,
+  projectRoot: string,
+  copies: readonly string[]
+): boolean {
+  const folders = [projectRoot, ...copies].map((folder) => resolve(folder));
+  const isListed = folders.some((folder) => isWithin(folder, registry));
+  if (isNetworkPath(registry) && !isListed) return false;
+  const target = targetOf(resolve(registry));
+  const boundary = projectBoundary(realOf(projectRoot));
+  if (target === boundary || isRepositoryTarget(target, boundary)) return true;
+  return copies.some((folder) => isWithin(realOf(folder), target));
 }
 
 /**

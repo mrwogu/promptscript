@@ -1,4 +1,4 @@
-import { readFile, readdir, access, lstat } from 'node:fs/promises';
+import { readdir, access, lstat } from 'node:fs/promises';
 import { resolve, basename } from 'node:path';
 import { dedentText, ResolveError } from '@promptscript/core';
 import type { Logger, Program, Block, TextContent, Value } from '@promptscript/core';
@@ -17,6 +17,7 @@ import { agentPropsFromFrontmatter } from './markdown-frontmatter.js';
 import { collectSkillResources, toSkillResourceValues } from './skill-resources.js';
 import { fileLoc, makeBlock, makeObjectContent, makeTextContent } from './ast-factory.js';
 import { hasGitSegment, LinkRefusedError } from './repository-files.js';
+import { readSourceText } from './editor-limits.js';
 
 /** Context file names to look for when synthesizing a @context block. */
 const CONTEXT_FILES = ['CLAUDE.md', '.clinerules', '.cursorrules'] as const;
@@ -77,7 +78,7 @@ async function buildDiscoveredSkill(
   if (!(await mayRead(skillMdPath))) {
     throw new LinkRefusedError(skillMdPath);
   }
-  const raw = await readFile(skillMdPath, 'utf-8');
+  const raw = await readSourceText(skillMdPath);
   const parsed = parseSkillMd(raw, skillMdPath);
 
   const skillProps: Record<string, Value> = {};
@@ -211,7 +212,7 @@ async function readMarkdownFiles(dir: string, logger?: Logger): Promise<Markdown
 async function readPlainFile(path: string): Promise<string | undefined> {
   try {
     if ((await lstat(path)).isSymbolicLink()) return undefined;
-    return await readFile(path, 'utf-8');
+    return await readSourceText(path);
   } catch {
     return undefined;
   }
@@ -306,7 +307,7 @@ async function discoverContext(
     }
 
     try {
-      const content = await readFile(fullPath, 'utf-8');
+      const content = await readSourceText(fullPath);
       if (content.trim()) {
         return makeTextContent(dedentText(content), fullPath, content);
       }

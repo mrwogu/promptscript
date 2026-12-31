@@ -70,7 +70,10 @@ describe.each([
   ): Promise<{ errors: string; output: string }> {
     write(project, { 'project.prs': `${META}\n${source}\n` });
     const create = withoutGit ? createEditorResolver : createResolver;
+    // An editor reads a registry folder outside of the project only when it is a checkout
+    const directory = options.registryPath ?? join(project, 'registry');
     const resolver = create({
+      ...(withoutGit && { registryRepository: { directory, urls: ['https://github.com/a/b'] } }),
       registryPath: join(project, 'registry'),
       localPath: project,
       registries: { '@acme': ACME },

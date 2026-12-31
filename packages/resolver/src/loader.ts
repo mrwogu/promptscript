@@ -1,5 +1,4 @@
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
 import { resolve, dirname, basename, isAbsolute } from 'node:path';
 import {
   assertVersionPlace,
@@ -19,6 +18,7 @@ import {
   registryBoundOf,
 } from './repository-files.js';
 import type { Registry } from './registry.js';
+import { readSourceText } from './editor-limits.js';
 import { expandAlias } from './alias-resolver.js';
 
 /**
@@ -134,7 +134,7 @@ export class FileLoader {
       );
     }
     try {
-      return await readFile(path, 'utf-8');
+      return await readSourceText(path);
     } catch (err) {
       if (isMissingFile(err)) {
         throw new FileNotFoundError(path);
