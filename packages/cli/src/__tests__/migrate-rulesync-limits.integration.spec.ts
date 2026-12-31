@@ -222,6 +222,17 @@ describe('what the import of a rulesync project never makes wider', () => {
       expectWarning('allow rules were not taken', group, lost);
     });
 
+    it('says why the rules of other MCP servers are gone', async () => {
+      const result = await permissions({
+        mcp__docs__search: LOST,
+        mcp__files__read: 'allow',
+        bash: { 'ls *': 'allow' },
+      });
+
+      expect(result).toEqual({ allow: ['Bash(ls *)'] });
+      expectWarning('mcp__files__read', 'mcp__docs__search', 'also removes', 'other MCP servers');
+    });
+
     it('names the group and prints no secret', async () => {
       const result = await permissions({
         write: { 'src/**': 'allow' },

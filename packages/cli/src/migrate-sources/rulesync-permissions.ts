@@ -43,6 +43,11 @@ function groupOf(category: string): string {
   return group?.[0] ?? TOOLS.get(name) ?? category;
 }
 
+/** Nobody expects that the rules of another server are gone too. */
+const MCP_REASON =
+  ' This also removes the rules for other MCP servers, because a rule can be for one tool, a whole ' +
+  'server or all of them. Add those which you still want to settings.permissions of the claude target.';
+
 function groupLabel(group: string): string {
   if (group === MCP_GROUP) return 'all MCP tools (mcp__*)';
   const categories = GROUPS.get(group);
@@ -178,7 +183,8 @@ function noteWideRules(
     notes.push(
       `These allow rules were not taken: ${rules.join(', ')}. A deny or ask rule of ` +
         `${lost.join(', ')} has no place, and Claude Code checks it together with ` +
-        `${groupLabel(group)}. Without it they would allow more than before.`
+        `${groupLabel(group)}. Without it they would allow more than before.` +
+        (group === MCP_GROUP ? MCP_REASON : '')
     );
   }
 }
