@@ -193,6 +193,68 @@ function targetOf(path: string, links = 0): string {
   return targetOf(isAbsolute(link) ? link : `${dirname(place)}${sep}${link}`, links + 1);
 }
 
+/** A real folder, and the names which lead on from it, the next one at the end. */
+interface Way {
+  folder: string;
+  names: string[];
+}
+
+/** The way to an absolute path from the first of the written folders which holds it. */
+function wayTo(
+  path: string,
+  folders: readonly { written: string; real: string }[]
+): Way | undefined {
+  const start = folders.find(({ written }) => isWithin(written, path));
+  return start && { folder: start.real, names: relative(start.written, path).split(sep).reverse() };
+}
+
+/**
+ * Whether the way to a file of the project stays in its Git repository, or in the project when
+ * there is none, and out of the Git data. Each link is read and not followed, so nothing outside
+ * is looked at, for example a network share. An absolute link has to be written with the real
+ * path of the repository or with the given one of the project.
+ *
+ * @internal Used by the language server, which opens no file of a project.
+ */
+export function isReachedInRepository(path: string, projectRoot: string): boolean {
+  const real = realOf(projectRoot);
+  const boundary = projectBoundary(real);
+  const folders = [
+    { written: resolve(projectRoot), real },
+    { written: boundary, real: boundary },
+  ];
+  const way = wayTo(resolve(path), folders);
+  if (!way) return false;
+
+  let links = 0;
+  for (let name = way.names.pop(); name !== undefined; name = way.names.pop()) {
+    const next = join(way.folder, name);
+    if (['', '.', '..'].includes(name)) {
+      way.folder = next;
+      continue;
+    }
+    if (!isWithin(boundary, next) || hasGitSegment(name)) return false;
+    const stat = lstatSync(next, { throwIfNoEntry: false });
+    if (!stat) return false;
+    if (!stat.isSymbolicLink()) {
+      way.folder = next;
+      continue;
+    }
+    const step = links++ < MAX_LINKS && wayOfLink(next, folders);
+    if (!step) return false;
+    way.folder = step.folder;
+    way.names.push(...step.names);
+  }
+  return true;
+}
+
+/** The way which the text of a link names. */
+function wayOfLink(link: string, folders: Parameters<typeof wayTo>[1]): Way | undefined {
+  const target = readlinkSync(link);
+  if (isAbsolute(target)) return wayTo(target, folders);
+  return { folder: dirname(link), names: target.split(sep === '/' ? '/' : /[\\/]/).reverse() };
+}
+
 /**
  * Stop before a write which a link of the project takes out of its Git repository, or out of
  * the project when there is none. A path which is written as outside is left to the caller.
@@ -237,6 +299,18 @@ export function isNetworkPath(path: string): boolean {
   return /^[\\/]{2}/.test(path);
 }
 
+/** `isReachedInRepository`, also for a folder of the project which does not exist. */
+function isPlaceInProject(path: string, projectRoot: string): boolean {
+  let place = resolve(projectRoot);
+  for (const name of relative(place, resolve(path)).split(sep)) {
+    place = join(place, name);
+    // The way to its folder is checked, so this looks at nothing outside
+    if (!lstatSync(place, { throwIfNoEntry: false })) return true;
+    if (!isReachedInRepository(place, projectRoot)) return false;
+  }
+  return true;
+}
+
 /**
  * Whether an editor may read a registry folder: one in the Git repository of the project or in
  * the project, or one in a folder where PromptScript keeps its copies.
@@ -248,9 +322,9 @@ export function isEditorRegistry(
   projectRoot: string,
   copies: readonly string[]
 ): boolean {
-  const folders = [projectRoot, ...copies].map((folder) => resolve(folder));
-  const isListed = folders.some((folder) => isWithin(folder, registry));
-  if (isNetworkPath(registry) && !isListed) return false;
+  const isCopy = copies.some((folder) => isWithin(folder, registry));
+  if (!isCopy && isWithin(projectRoot, registry)) return isPlaceInProject(registry, projectRoot);
+  if (!isCopy && isNetworkPath(registry)) return false;
   const target = targetOf(resolve(registry));
   const boundary = projectBoundary(realOf(projectRoot));
   if (target === boundary || isRepositoryTarget(target, boundary)) return true;

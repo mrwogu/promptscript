@@ -107,7 +107,12 @@ import {
   readableTarget,
   isMissingFile,
 } from './repository-files.js';
-import { isEditorWork, readSourceText } from './editor-limits.js';
+import {
+  countFoundSkill,
+  EditorLimitError,
+  isEditorWork,
+  readSourceText,
+} from './editor-limits.js';
 import {
   MAX_SMALL_FILE_BYTES,
   NotReadableFileError,
@@ -2538,7 +2543,10 @@ async function discoverSkillDirs(
       const skillMd = resolve(subDir, 'SKILL.md');
       const isSkill = (await fileExists(skillMd)) && !(await isGeneratedOutput(skillMd, options));
       // Shallower skills win — only set if not already discovered
-      if (isSkill && !result.has(name)) result.set(name, subDir);
+      if (isSkill && !result.has(name)) {
+        countFoundSkill(skillMd);
+        result.set(name, subDir);
+      }
 
       // Queue subdirectories for later processing (but not too deep)
       if (depth < 3) {
@@ -4292,7 +4300,8 @@ function composedPlace(skillsBlock: Block | undefined): string {
 async function readSkillFile(skillMdPath: string, logger: Logger): Promise<string | undefined> {
   try {
     return await readSourceText(skillMdPath);
-  } catch {
+  } catch (error) {
+    if (error instanceof EditorLimitError) throw error;
     logger.verbose(`Failed to read skill file: ${skillMdPath}`);
     return undefined;
   }

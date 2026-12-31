@@ -1687,6 +1687,7 @@ export class Resolver {
     }
     let extended: Program = { ...ast, syntaxFeatures: getSyntaxFeatureUsages(ast) };
     for (const written of ast.extends) {
+      checkEditorTime();
       const { blocks: blocksBefore } = extended;
       const declared = declareFound.declare(
         extended.blocks,
@@ -2009,6 +2010,7 @@ export class Resolver {
     );
 
     for (const operation of operations) {
+      checkEditorTime();
       const before = skillsText(result);
       const { blocks: blocksBefore } = result;
       switch (operation.type) {

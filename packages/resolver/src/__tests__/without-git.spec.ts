@@ -448,6 +448,23 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
       expect(result.unverified).toEqual([]);
     });
 
+    it('should not be followed when a link names the network', () => {
+      symlinkSync('//host/share', join(project, 'network'));
+      symlinkSync('network', join(project, 'linked'));
+
+      expect(isEditorRegistry(join(project, 'network'), project, [cacheDir])).toBe(false);
+      expect(isEditorRegistry(join(project, 'linked/sub'), project, [cacheDir])).toBe(false);
+    });
+
+    it('should be allowed as a link to a folder of the project, and when it is missing', () => {
+      mkdirSync(join(project, 'own'));
+      symlinkSync('own', join(project, 'linked'));
+
+      expect(isEditorRegistry(join(project, 'linked'), project, [])).toBe(true);
+      expect(isEditorRegistry(join(project, 'missing/sub'), project, [])).toBe(true);
+      expect(isEditorRegistry(project, project, [])).toBe(true);
+    });
+
     it.each([
       ['a folder of the project', (): Partial<ResolverOptions> => ({})],
       [
@@ -470,10 +487,13 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
       );
     });
 
-    it.each(['//host/share', '\\\\host\\share'])('should not be on the network: %s', (path) => {
-      expect(isEditorRegistry(path, project, [cacheDir])).toBe(false);
-      expect(isEditorRegistry(`${path}/registry`, path, [])).toBe(process.platform !== 'win32');
-    });
+    it.each(['//host/share', String.raw`\\host\share`])(
+      'should not be on the network: %s',
+      (path) => {
+        expect(isEditorRegistry(path, project, [cacheDir])).toBe(false);
+        expect(isEditorRegistry(`${path}/registry`, path, [])).toBe(process.platform !== 'win32');
+      }
+    );
   });
 
   it('should keep its own list of the repositories which are not verified', async () => {
@@ -666,6 +686,73 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
           `${META}\n${index + 1 < count ? `@use ./f${index + 1}` : '@context { a: "1" }'}\n`,
         ])
       );
+
+    it('should count the skills which are found in folders once', async () => {
+      const skill = (name: string): [string, string] => [
+        `skills/${name}/SKILL.md`,
+        `---\nname: ${name}\ndescription: d\n---\nS\n`,
+      ];
+      const names = Array.from({ length: EDITOR_LIMITS.files - 2 }, (_, index) => `s${index}`);
+      write(project, {
+        ...Object.fromEntries(names.map(skill)),
+        'project.prs': `${META}\n@use ./a\n`,
+        'a.prs': `${META}\n@skills { s0: { description: "d" } }\n`,
+      });
+
+      const { errors } = await resolve();
+      write(project, Object.fromEntries([skill('more')]));
+      const { errors: errorsOfOneMore } = await resolve();
+
+      expect(errors).toBe('');
+      expect(errorsOfOneMore).toContain('files to resolve');
+    });
+
+    it.each([
+      ['too large', 'File is too large for an editor'],
+      ['a pipe', 'Not a regular file'],
+    ])('should tell that a found SKILL.md is %s', async (kind, message) => {
+      const file = join(project, 'skills/s/SKILL.md');
+      write(project, { 'project.prs': META, 'skills/s/SKILL.md': '' });
+      if (kind === 'a pipe') {
+        rmSync(file);
+        execFileSync('mkfifo', [file]);
+      } else {
+        writeFileSync(file, '#'.repeat(EDITOR_LIMITS.fileBytes + 1));
+      }
+
+      const { errors } = await resolve();
+
+      expect(errors).toContain(message);
+    });
+
+    it.each(['1.6.0', '1.4.0'])(
+      'should look at the time between the statements of a file with syntax %s',
+      async (syntax) => {
+        write(project, {
+          'project.prs': `@meta { id: "t" syntax: "${syntax}" }\n@context { a: "1" }\n@extend context { a: "2" }\n`,
+        });
+        let now = 0;
+        vi.spyOn(performance, 'now').mockImplementation(() => now);
+        const resolver = editorResolver();
+        const internals = resolver as unknown as {
+          resolveStatements(...args: unknown[]): Promise<unknown>;
+        };
+        const statements = internals.resolveStatements.bind(resolver);
+        let isLeft = false;
+        vi.spyOn(internals, 'resolveStatements').mockImplementation(async (...args) => {
+          now = EDITOR_LIMITS.milliseconds + 1;
+          const result = await statements(...args);
+          isLeft = true;
+          return result;
+        });
+
+        const { errors } = await resolve({}, resolver);
+        vi.restoreAllMocks();
+
+        expect(errors).toContain('ms.');
+        expect(isLeft).toBe(false);
+      }
+    );
 
     it('should stop when the imports are too deep', async () => {
       write(project, chain(EDITOR_LIMITS.depth + 1));

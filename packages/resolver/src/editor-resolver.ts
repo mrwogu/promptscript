@@ -12,7 +12,7 @@ import { withoutGit } from './without-git.js';
  *
  * `registryPath` has to be in the Git repository of the project, in the cache or in a checkout
  * of `registryRepository` or `referenceRoots`. A file has to be a regular one of at most 1 MB, and one call resolves
- * at most 500 files with 20 MB together, 50 levels deep, in 10 seconds. The limits are for normal
+ * at most 500 files and found skills with 20 MB together, 50 levels deep, in 10 seconds. The limits are for normal
  * mistakes. One large step can still take long, so run it in a process which can be stopped. What is refused is an error in the result, `resolve` does
  * not throw it.
  *

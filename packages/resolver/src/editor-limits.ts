@@ -22,6 +22,9 @@ export const EDITOR_LIMITS = {
   totalBytes: 20 * 1024 * 1024,
 } as const;
 
+/** A file which `prs` reads and an editor does not, or a call which had too much to do. */
+export class EditorLimitError extends ResolveError {}
+
 /** What one call has done so far. */
 interface EditorWork {
   readonly end: number;
@@ -29,6 +32,8 @@ interface EditorWork {
   bytes: number;
   /** Why the call has to stop. The steps on the way can catch the error, so it is kept */
   stopped?: ResolveError;
+  /** The skills which were found in folders. Each file which is resolved looks for them again */
+  readonly skills: Set<string>;
 }
 
 const currentWork = new AsyncLocalStorage<EditorWork>();
@@ -48,6 +53,7 @@ export async function runWithEditorLimits<T>(run: () => Promise<T>): Promise<T> 
     end: performance.now() + EDITOR_LIMITS.milliseconds,
     files: 0,
     bytes: 0,
+    skills: new Set(),
   };
   return currentWork.run(work, async () => {
     try {
@@ -64,7 +70,7 @@ function throwError(error: Error): never {
 }
 
 function stop(work: EditorWork, reason: string): never {
-  work.stopped ??= new ResolveError(`Too much work for an editor: ${reason}.`);
+  work.stopped ??= new EditorLimitError(`Too much work for an editor: ${reason}.`);
   throw work.stopped;
 }
 
@@ -86,10 +92,23 @@ export function countResolvedFile(depth: number): void {
   if (!work) return;
   checkEditorTime();
   work.files++;
+  assertFileCount(work);
   if (depth >= EDITOR_LIMITS.depth) {
     stop(work, `imports which are more than ${EDITOR_LIMITS.depth} files deep`);
   }
-  if (work.files > EDITOR_LIMITS.files) {
+}
+
+/** Count a skill which was found in a folder, once. Does nothing for `prs`. */
+export function countFoundSkill(path: string): void {
+  const work = currentWork.getStore();
+  if (!work) return;
+  checkEditorTime();
+  work.skills.add(path);
+  assertFileCount(work);
+}
+
+function assertFileCount(work: EditorWork): void {
+  if (work.files + work.skills.size > EDITOR_LIMITS.files) {
     stop(work, `more than ${EDITOR_LIMITS.files} files to resolve, counted for each use`);
   }
 }
@@ -101,14 +120,14 @@ export function countResolvedFile(depth: number): void {
 export async function readSourceBytes(path: string): Promise<Buffer> {
   const work = currentWork.getStore();
   if (!work) return readFile(path);
-  if (work.stopped) throw work.stopped;
+  checkEditorTime();
   // Without O_NONBLOCK a pipe waits for its other end
   const handle = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
   try {
     const stat = await handle.stat();
-    if (!stat.isFile()) throw new ResolveError(`Not a regular file: ${path}`);
+    if (!stat.isFile()) throw new EditorLimitError(`Not a regular file: ${path}`);
     if (stat.size > EDITOR_LIMITS.fileBytes) {
-      throw new ResolveError(
+      throw new EditorLimitError(
         `File is too large for an editor: ${path} has ${stat.size} bytes, ` +
           `the limit is ${EDITOR_LIMITS.fileBytes}.`
       );
