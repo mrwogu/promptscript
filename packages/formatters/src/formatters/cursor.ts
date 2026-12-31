@@ -278,16 +278,10 @@ export class CursorFormatter extends BaseFormatter {
    * Generate inline references section from @skills block.
    * Finds all skills with resources in a references/ subdirectory and
    * appends them as a ## References section.
-   *
-   * @param writesSkills - The version writes skill files, so a skill it skips gives no references
    */
-  private inlineSkillReferences(
-    ast: Program,
-    options?: FormatOptions,
-    writesSkills = false
-  ): string {
-    const sections = this.getReferenceSkills(ast, options, writesSkills).flatMap(
-      ([skillName, skill]) => this.renderSkillReferences(skillName, skill['resources'])
+  private inlineSkillReferences(ast: Program, options?: FormatOptions): string {
+    const sections = this.getReferenceSkills(ast, options).flatMap(([skillName, skill]) =>
+      this.renderSkillReferences(skillName, skill['resources'])
     );
 
     if (sections.length === 0) return '';
@@ -297,8 +291,7 @@ export class CursorFormatter extends BaseFormatter {
   /** The skills whose references go into the main file. */
   private getReferenceSkills(
     ast: Program,
-    options: FormatOptions | undefined,
-    writesSkills: boolean
+    options: FormatOptions | undefined
   ): [string, Record<string, Value>][] {
     const skillsBlock = this.findBlock(ast, 'skills');
     if (!skillsBlock) return [];
@@ -306,7 +299,6 @@ export class CursorFormatter extends BaseFormatter {
     return Object.entries(this.getProps(skillsBlock.content)).filter(
       (entry): entry is [string, Record<string, Value>] => {
         const [skillName, value] = entry;
-        if (writesSkills && !this.isSafeSkillName(skillName)) return false;
         return this.shouldIncludeSkill(skillName, options) && isObjectValue(value);
       }
     );
@@ -431,7 +423,7 @@ export class CursorFormatter extends BaseFormatter {
     mainSections.push(this.frontmatter(ast));
     this.addCommonSections(ast, mainSections);
 
-    const inlineRefs = this.inlineSkillReferences(ast, options, writesSkills);
+    const inlineRefs = writesSkills ? '' : this.inlineSkillReferences(ast, options);
 
     return {
       path: options?.outputPath ?? CURSOR_VERSIONS.modern.outputPath,
