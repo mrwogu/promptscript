@@ -24,6 +24,22 @@ function checkPackedFiles() {
   }
 }
 
+/** Ctrl+click on a local import, and none on a path out of the workspace. */
+async function checkImports(folder) {
+  const uri = vscode.Uri.joinPath(folder.uri, 'imports.prs');
+  await vscode.workspace.openTextDocument(uri);
+  const targetsAt = async (line) => {
+    const found = await vscode.commands.executeCommand(
+      'vscode.executeDefinitionProvider',
+      uri,
+      new vscode.Position(line, 8)
+    );
+    return found.map((location) => (location.uri ?? location.targetUri).path.split('/').pop());
+  };
+  assert.deepStrictEqual(await targetsAt(0), ['base.prs']);
+  assert.deepStrictEqual(await targetsAt(1), []);
+}
+
 exports.run = async function run() {
   checkPackedFiles();
   const [folder] = vscode.workspace.workspaceFolders;
@@ -50,6 +66,16 @@ exports.run = async function run() {
     insertSpaces: true,
   });
   assert.ok(edits.length > 0, 'Format Document gave no edit');
+
+  const completion = await vscode.commands.executeCommand(
+    'vscode.executeCompletionItemProvider',
+    uri,
+    new vscode.Position(2, 0)
+  );
+  const offered = completion.items.map((item) => item.label);
+  assert.ok(offered.includes('@identity'), `Completion offered ${offered.join(', ')}`);
+
+  await checkImports(folder);
 
   await vscode.workspace
     .getConfiguration('promptscript')

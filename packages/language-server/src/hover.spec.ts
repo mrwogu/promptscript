@@ -1,0 +1,94 @@
+import { EDITOR_CATALOGUE } from '@promptscript/core';
+import { TextDocument } from 'vscode-languageserver-textdocument';
+import type { MarkupContent } from 'vscode-languageserver';
+import { describe, expect, it } from 'vitest';
+import { hoverAt } from './hover.js';
+
+const TEXT = `@use ./base as b
+@guards {
+  globs: ["globs"]
+  api: {
+    paths: ["x"]
+    constructor: 1
+  }
+  @header "T"
+}
+@extend skills.review {
+  description: "x"
+}
+@custom {
+  """
+  @guards
+  """
+}
+`;
+
+/** The hover `shift` characters behind the start of `word` in the line with `line`. */
+function hover(line: string, word: string, shift = 1, text = TEXT) {
+  const document = TextDocument.create('file:///a.prs', 'promptscript', 1, text);
+  const offset = text.indexOf(word, text.indexOf(line)) + shift;
+  const found = hoverAt(document, document.positionAt(offset));
+  return (
+    found && { text: (found.contents as MarkupContent).value, on: document.getText(found.range) }
+  );
+}
+
+const blockText = (name: string): string =>
+  EDITOR_CATALOGUE.find((item) => item.name === name)!.description;
+
+describe('hoverAt', () => {
+  it.each([
+    ['@guards', 'guards', 'guards'],
+    ['@guards', '@guards', 'guards'],
+    ['@use', 'use', 'use'],
+    ['@header', 'header', 'header'],
+    ['@extend', 'extend', 'extend'],
+    ['@extend', 'skills', 'skills'],
+  ])('shows the text of the catalogue in %s at %s', (line, word, name) => {
+    const found = hover(line, word, word.startsWith('@') ? 0 : 1);
+
+    expect(found?.on).toBe(name);
+    expect(found?.text).toContain(blockText(name));
+    expect(found?.text).toContain('[Language reference](https://');
+  });
+
+  it('shows the type and the text of a field of a block and of an entry', () => {
+    const guards = EDITOR_CATALOGUE.find(({ name }) => name === 'guards')!;
+
+    expect(hover('  globs', 'globs')).toEqual({
+      on: 'globs',
+      text: `\`globs: string[]\`\n\n${guards.fields!['globs']!.description}`,
+    });
+    expect(hover('    paths', 'paths')?.text).toContain(guards.entryFields!['paths']!.description);
+    expect(hover('  description', 'description', 11)?.on).toBe('description');
+  });
+
+  it('shows nothing behind an alias with the name of a block', () => {
+    const text = `@use ./base as skills
+@extend skills.review {
+  description: "x"
+}
+@extend skills {
+  a: 1
+}
+`;
+
+    expect(hover('@extend skills.', 'skills', 1, text)).toBeNull();
+    expect(hover('  description', 'description', 1, text)).toBeNull();
+    expect(hover('@extend skills.', 'extend', 1, text)?.on).toBe('extend');
+    expect(hover('@extend skills {', 'skills', 1, text)?.on).toBe('skills');
+  });
+
+  it.each([
+    ['the name of an entry', '  api', 'api'],
+    ['a string', '  globs', '"globs"'],
+    ['a name of Object', '    constructor', 'constructor'],
+    ['the target of a skill', '@extend', 'review'],
+    ['an own block', '@custom', 'custom'],
+    ['a text', '  @guards', 'guards'],
+    ['a path', '@use', 'base'],
+    ['a bracket', '@custom', '{'],
+  ])('shows nothing for %s', (_, line, word) => {
+    expect(hover(line, word, word.startsWith('"') ? 3 : 1)).toBeNull();
+  });
+});

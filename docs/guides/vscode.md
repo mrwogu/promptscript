@@ -1,12 +1,12 @@
 ---
 title: VS Code Extension
-description: Install the PromptScript extension for VS Code, see what it highlights in .prs files, and get errors, formatting and an outline while you edit.
+description: Install the PromptScript extension for VS Code, see what it highlights in .prs files, and get errors, completion, navigation, formatting and an outline while you edit.
 ---
 
 # VS Code Extension
 
-The PromptScript extension adds syntax highlighting, diagnostics, formatting and an outline for
-`.prs` files to VS Code 1.82 or later.
+The PromptScript extension adds syntax highlighting, diagnostics, completion, navigation, formatting
+and an outline for `.prs` files to VS Code 1.82 or later.
 
 ## Install
 
@@ -28,13 +28,15 @@ code --install-extension promptscript.promptscript-language
 - Comments with `Cmd+/` or `Ctrl+/`
 - An icon for `.prs` files
 
-## Diagnostics, Format and Outline
+## Diagnostics, Completion, Navigation, Format and Outline
 
 The extension checks the file which you edit, with the parser and the validator built into it. You do
 not need the CLI for this.
 
 - **Errors and warnings** show up while you type, with the [code of the rule](../reference/diagnostics.md)
   and its suggestion. When a file has syntax errors, you see only those.
+- **Completion**, see [below](#completion).
+- **Go to Definition, Find All References and Hover**, see [below](#navigation-and-hover).
 - **Format Document** writes the form of [`prs fmt`](../reference/cli.md), with the same safety check.
   A file with syntax errors is not formatted, other errors and warnings do not stop it. When
   formatting would lose something you wrote, the file stays as it is and a message says where. The
@@ -45,9 +47,46 @@ not need the CLI for this.
 
 To turn errors and warnings off, set `promptscript.diagnostics.enable` to `false`.
 
+### Completion
+
+The list opens while you type, after `@` and `.`, and with `Ctrl+Space`. It offers:
+
+- directives and blocks, each with a short text, a link to the
+  [language reference](../reference/language.md) and a snippet
+- the fields of a block or of a named entry which it does not have yet, with their type. The colon is
+  added when there is none
+- the values of fields with a fixed list: `true` and `false`, `syntax` in `@meta`, `transport` of an
+  MCP server and `risk`. Press `Ctrl+Space` behind the colon
+- after `@extend` and `@override`, the block names, and behind `skills.` the entries of this block
+
+Names of your own blocks and entries come from the open file only. Behind an alias of `@use` there are
+no names, because they come from the other file. A value is offered only when none is written yet.
+There is no completion of paths behind `@use` and `@inherit`, and none inside strings, `"""` texts
+and comments.
+
+### Navigation and Hover
+
+`F12`, `Ctrl+click` or `Cmd+click` opens:
+
+- the file of a relative `@use` or `@inherit`, such as `./base` or `../shared/rules.md`
+- the block, field, skill or alias which an `@extend` or `@override` names, when it is in the same
+  file
+
+**Find All References** lists the places of such a name in the open file. When you make a syntax
+error, the names and imports in the lines which you did not change stay known. This needs a state
+without errors since you opened the file. In a file which is broken from the start, names can be
+missing, and so are the imports below the first error or below the first text of several lines.
+
+An import leads nowhere when it comes from a registry, is a folder, or does not exist. The same is
+true for a path out of the workspace folder, and for a link out of the Git repository of the project.
+A file which you open without a folder can only lead to files next to it or below. The extension does
+not follow a name into another file.
+
+Hover shows the short text of a block, a directive or a known field, and the type of the field.
+
 ### What Runs Only in the CLI
 
-The editor reads one file. It does not follow `@inherit` and `@use`, and it does not read
+The checks of the editor read one file. They do not follow `@inherit` and `@use`, and they do not read
 `promptscript.yaml` or the lockfile. So these checks run only with `prs validate`:
 
 - required guards, policies, governance values and import exclusions of `promptscript.yaml`
@@ -73,7 +112,7 @@ works the same in a folder which you do not trust. On vscode.dev you get the hig
 
 ## Compile While You Edit
 
-The extension has no completion and does not compile. Use the CLI for it. This compiles once, then
+The extension does not compile. Use the CLI for it. This compiles once, then
 again when a file which matches the [watch settings](../reference/config.md#watch) changes, and
 prints the errors it finds:
 
@@ -86,6 +125,3 @@ ended. A later error does not stop it.
 
 Run `prs validate --strict` before you commit. The [CI guide](ci.md#pre-commit-hooks) has a
 pre-commit hook for it.
-
-The editor of the [online playground](https://getpromptscript.dev/playground/) completes the names of
-blocks.
