@@ -91,14 +91,23 @@ describe('outline', () => {
     expect(outline('@meta {\n  id: "', 'a.prs')).toEqual({ symbols: [], complete: false });
   });
 
-  it('outlines a file with very many entries fast', { timeout: 120_000 }, () => {
-    const entries = Array.from({ length: 60_000 }, (_, i) => `  s${i}: "x"`).join('\n');
-    const started = performance.now();
+  it('outlines a file with very many entries in linear time', { timeout: 120_000 }, () => {
+    // A fixed limit would measure the runner, so two sizes are compared
+    const time = (count: number): number => {
+      const entries = Array.from({ length: count }, (_, i) => `  s${i}: "x"`).join('\n');
+      const text = `@skills {\n${entries}\n}\n@identity {\n  a: "b"\n}\n`;
+      const runs = [0, 1].map(() => {
+        const started = performance.now();
+        const { symbols } = outline(text, 'a.prs');
+        const passed = performance.now() - started;
+        expect(symbols[0]?.children).toHaveLength(count);
+        return passed;
+      });
+      return Math.min(...runs);
+    };
 
-    const { symbols } = outline(`@skills {\n${entries}\n}\n@identity {\n  a: "b"\n}\n`, 'a.prs');
-
-    expect(symbols[0]?.children).toHaveLength(60_000);
-    expect(performance.now() - started).toBeLessThan(3000);
+    // Four times the entries: about 4 when linear, about 16 when quadratic
+    expect(time(60_000) / time(15_000)).toBeLessThan(10);
   });
 
   it('shows no entry without a name and ends a block before an import', () => {
