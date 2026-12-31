@@ -14,6 +14,7 @@ import { appendModelCompatibilityWarnings } from './model-mapping.js';
 import { findMcpServersBlock, extractMcpServers, serializeMcpFile } from './mcp-helpers.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
 import { joinValues, labelled } from './node-text.js';
+import { entriesForTarget } from './target-entries.js';
 
 /**
  * Configuration for a markdown-based command file.
@@ -189,7 +190,7 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
 
   format(input: Program, options?: FormatOptions): FormatterOutput {
     this.startFormat(options);
-    const ast = this.targetedAst(input, options);
+    const ast = this.targetedAst(entriesForTarget(input, this.name), options);
     const version = this.resolveVersion(options?.version);
     let output: FormatterOutput;
 

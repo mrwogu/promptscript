@@ -114,7 +114,8 @@ function recoveredErrors(source: string, lexResult: ILexingResult, file: string)
   const lastLine = certain.at(-1)!.endLine!;
   const known = errors.filter(({ location }) => location!.line <= lastLine);
   if (known.length > 0) return known;
-  return errors.sort((left, right) => left.location!.line - right.location!.line).slice(0, 1);
+  errors.sort((left, right) => left.location!.line - right.location!.line);
+  return errors.slice(0, 1);
 }
 
 /** Turns errors into ranges, one for each line, because one mistake can make several errors. */

@@ -29,74 +29,311 @@ function print(ast: CanonicalProgram, operation: ProgramOperation): string {
 
 const STANDARDS = NEXT.trim();
 
+/** What is missing, the source which is being typed, and how its AST is printed. */
+const UNFINISHED = `
+## a key
+@identity {
+  name: "a"
+  na
+}
+---
+@identity {
+  name: "a"
+}
+## a key with a mark
+@identity {
+  name: "a"
+  na?
+}
+---
+@identity {
+  name: "a"
+}
+## a value
+@identity {
+  role:
+  name: "a"
+}
+---
+@identity {
+  name: "a"
+}
+## a value before a list
+@identity {
+  role:
+  @use ./a
+}
+---
+@identity {
+  @use ./a
+}
+## a key above a field
+@identity {
+  na
+  name: "a"
+}
+---
+@identity {
+  name: "a"
+}
+## a keyword as a key
+@identity {
+  as
+  name: "a"
+}
+---
+@identity {
+  name: "a"
+}
+## a key below a keyword
+@identity {
+  as: 1
+  na
+}
+---
+@identity {
+  "as": 1
+}
+## a list item
+@identity {
+  -
+  - "a"
+}
+---
+@identity {
+  - "a"
+}
+## an item above a quoted key
+@identity {
+  -
+  "a": 1
+}
+---
+@identity {
+  a: 1
+}
+## a directive
+@identity {
+  @he
+  name: "a"
+}
+---
+@identity {
+  name: "a"
+}
+## a name behind "@"
+@identity {
+  @true
+  name: "a"
+}
+---
+@identity {
+  name: "a"
+}
+## a lone "@" at the end
+@identity {
+  name: "a"
+  @
+}
+---
+@identity {
+  name: "a"
+}
+## a lone "@"
+@identity {
+  @
+  name: "a"
+}
+---
+@identity {
+  name: "a"
+}
+## a @header
+@identity {
+  @header
+  name: "a"
+}
+---
+@identity {
+  name: "a"
+}
+## a @header behind a whole one
+@identity {
+  @header "T"
+  @header a "T"
+  @header b
+}
+---
+@identity {
+  @header "T"
+  @header a "T"
+}
+## a string
+@identity {
+  role: "ab
+  name: "a"
+}
+---
+@identity {
+  role: "ab"
+  name: "a"
+}
+## a ' string
+@identity {
+  role: 'ab
+  name: 'a'
+}
+---
+@identity {
+  role: "ab"
+  name: "a"
+}
+## a string item
+@identity {
+  - "ab
+  - "a"
+}
+---
+@identity {
+  - "ab"
+  - "a"
+}
+## a list value
+@identity {
+  a: ["b", 
+}
+---
+@identity {
+  a: ["b"]
+}
+## a nested map
+@identity {
+  a: {
+    b: 1
+    c
+  }
+}
+---
+@identity {
+  a: {
+    b: 1
+  }
+}
+## a type
+@identity {
+  a: range(1..
+  b: 1
+}
+---
+@identity {
+  b: 1
+}
+## an enum
+@identity {
+  b: 1
+  a: enum(
+}
+---
+@identity {
+  b: 1
+}
+## a template
+@identity {
+  b: 1
+  a: {{
+}
+---
+@identity {
+  b: 1
+}
+## the closing brace
+@identity {
+  name: "a"
+---
+@identity {
+  name: "a"
+}
+## the braces of a map
+@identity {
+  a: {
+    b: 1
+---
+@identity {
+  a: {
+    b: 1
+  }
+}
+## a block name
+@re
+---
+@re {
+}
+## a block name with more
+@re foo
+---
+@re {
+}
+## a relative path
+@use ./
+---
+@use ./
+## a relative path up
+@use ..
+---
+@use ..
+## a registry path
+@use @core
+---
+@use @core
+## a url path
+@inherit github.com
+---
+@inherit github.com
+## the arguments
+@use ./a(x: 1, y:
+---
+@use ./a(x: 1)
+## the alias
+@use ./a as
+---
+@use ./a
+## an inline path
+@skills {
+  @use ./
+  a: 1
+}
+---
+@skills {
+  @use ./
+  a: 1
+}
+## the target of @extend
+@extend standards.
+---
+@extend standards {
+}
+## the body of @override
+@override standards.code
+---
+@override standards.code {
+}
+## the value of @override
+@override standards.code { 1
+---
+@override standards.code {
+  1
+}
+`
+  .split(/^## /m)
+  .slice(1)
+  .map((example) => {
+    const [name, ...source] = example.split('\n');
+    const [broken, known] = source.join('\n').split('---\n');
+    return [name!, broken!, known!.trimEnd()];
+  });
+
 describe('tolerant parse of a source which is being typed', () => {
-  it.each([
-    ['a key', '@identity {\n  name: "a"\n  na\n}\n', '@identity {\n  name: "a"\n}'],
-    ['a key with a mark', '@identity {\n  name: "a"\n  na?\n}\n', '@identity {\n  name: "a"\n}'],
-    ['a value', '@identity {\n  role:\n  name: "a"\n}\n', '@identity {\n  name: "a"\n}'],
-    [
-      'a value before a list',
-      '@identity {\n  role:\n  @use ./a\n}\n',
-      '@identity {\n  @use ./a\n}',
-    ],
-    ['a key above a field', '@identity {\n  na\n  name: "a"\n}\n', '@identity {\n  name: "a"\n}'],
-    ['a keyword as a key', '@identity {\n  as\n  name: "a"\n}\n', '@identity {\n  name: "a"\n}'],
-    ['a key below a keyword', '@identity {\n  as: 1\n  na\n}\n', '@identity {\n  "as": 1\n}'],
-    ['a list item', '@identity {\n  -\n  - "a"\n}\n', '@identity {\n  - "a"\n}'],
-    ['an item above a quoted key', '@identity {\n  -\n  "a": 1\n}\n', '@identity {\n  a: 1\n}'],
-    ['a directive', '@identity {\n  @he\n  name: "a"\n}\n', '@identity {\n  name: "a"\n}'],
-    ['a name behind "@"', '@identity {\n  @true\n  name: "a"\n}\n', '@identity {\n  name: "a"\n}'],
-    ['a lone "@" at the end', '@identity {\n  name: "a"\n  @\n}\n', '@identity {\n  name: "a"\n}'],
-    ['a lone "@"', '@identity {\n  @\n  name: "a"\n}\n', '@identity {\n  name: "a"\n}'],
-    ['a @header', '@identity {\n  @header\n  name: "a"\n}\n', '@identity {\n  name: "a"\n}'],
-    [
-      'a @header behind a whole one',
-      '@identity {\n  @header "T"\n  @header a "T"\n  @header b\n}\n',
-      '@identity {\n  @header "T"\n  @header a "T"\n}',
-    ],
-    [
-      'a string',
-      '@identity {\n  role: "ab\n  name: "a"\n}\n',
-      '@identity {\n  role: "ab"\n  name: "a"\n}',
-    ],
-    [
-      "a ' string",
-      "@identity {\n  role: 'ab\n  name: 'a'\n}\n",
-      '@identity {\n  role: "ab"\n  name: "a"\n}',
-    ],
-    ['a string item', '@identity {\n  - "ab\n  - "a"\n}\n', '@identity {\n  - "ab"\n  - "a"\n}'],
-    ['a list value', '@identity {\n  a: ["b", \n}\n', '@identity {\n  a: ["b"]\n}'],
-    [
-      'a nested map',
-      '@identity {\n  a: {\n    b: 1\n    c\n  }\n}\n',
-      '@identity {\n  a: {\n    b: 1\n  }\n}',
-    ],
-    ['a type', '@identity {\n  a: range(1..\n  b: 1\n}\n', '@identity {\n  b: 1\n}'],
-    ['an enum', '@identity {\n  b: 1\n  a: enum(\n}\n', '@identity {\n  b: 1\n}'],
-    ['a template', '@identity {\n  b: 1\n  a: {{\n}\n', '@identity {\n  b: 1\n}'],
-    ['the closing brace', '@identity {\n  name: "a"\n', '@identity {\n  name: "a"\n}'],
-    [
-      'the braces of a map',
-      '@identity {\n  a: {\n    b: 1\n',
-      '@identity {\n  a: {\n    b: 1\n  }\n}',
-    ],
-    ['a block name', '@re\n', '@re {\n}'],
-    ['a block name with more', '@re foo\n', '@re {\n}'],
-    ['a relative path', '@use ./\n', '@use ./'],
-    ['a relative path up', '@use ..\n', '@use ..'],
-    ['a registry path', '@use @core\n', '@use @core'],
-    ['a url path', '@inherit github.com\n', '@inherit github.com'],
-    ['the arguments', '@use ./a(x: 1, y:\n', '@use ./a(x: 1)'],
-    ['the alias', '@use ./a as\n', '@use ./a'],
-    ['an inline path', '@skills {\n  @use ./\n  a: 1\n}\n', '@skills {\n  @use ./\n  a: 1\n}'],
-    ['the target of @extend', '@extend standards.\n', '@extend standards {\n}'],
-    ['the body of @override', '@override standards.code\n', '@override standards.code {\n}'],
-    [
-      'the value of @override',
-      '@override standards.code { 1\n',
-      '@override standards.code {\n  1\n}',
-    ],
-  ])('keeps the declarations around one without %s', (_, broken, known) => {
+  it.each(UNFINISHED)('keeps the declarations around one without %s', (_, broken, known) => {
     const before = '@context {\n  a: "b"\n}\n';
 
     const read = readTolerant(before + broken + NEXT);
@@ -216,12 +453,13 @@ describe('tolerant parse of a source which is being typed', () => {
     ['strings of several lines', 'k: "a\nb"\n'],
     ['texts', '"""\na\n"""\n'],
     ['inline imports', '@use ./a\n'],
-  ])('reads many %s in linear time', (_, entry) => {
+    ['quotes in an open text', '""""', '""""\n  x'],
+  ])('reads many %s in linear time', (_, entry, start = '') => {
     const timeOf = (count: number): number => {
-      const source = `@a {\n${entry.repeat(count)}na\n}\n`;
-      const start = performance.now();
+      const source = `@a {\n${start}${entry.repeat(count)}na\n}\n`;
+      const before = performance.now();
       parseCanonical(source, { tolerant: true });
-      return performance.now() - start;
+      return performance.now() - before;
     };
     timeOf(2000);
 

@@ -231,6 +231,7 @@ The `syntax` field in `@meta` declares which version of the PromptScript languag
 | `1.5.0` | Stable  | All 1.4.0 features + `@header` section titles, `@override` replacement, declaration order, unquoted `${VAR}` values                                            |
 | `1.6.0` | Current | All 1.5.0 features + validated `@prompts` entries with typed inputs and runtime slots; coding agent targets skip them, `bundle` and `prompt-text` compile them |
 | `1.7.0` | Opt-in  | All 1.6.0 features + [long text fences](#text-that-holds-triple-quotes) for text that holds `"""`                                                              |
+| `1.8.0` | Opt-in  | All 1.7.0 features + [`onlyFor`](#entries-for-some-targets) lists                                                                                              |
 
 :::note[Block Availability]
 `@workflows` emits workflow files such as `.claude/workflows/<name>.md`.
@@ -270,7 +271,7 @@ prs upgrade                 # Upgrade all .prs files to the latest syntax versio
 
 `prs validate --fix` rewrites the `syntax: "..."` line in each `@meta` block to the minimum version required by resolved blocks and syntax features. It follows inheritance, imports, and skill composition. It skips a file without a `syntax` field. It also leaves a file as it is, with a warning, when the new version would change how its quote fences are read. If you meant a long fence, declare syntax `1.7.0` by hand and do not run `prs fmt` before, because it writes the old reading. Otherwise run `prs fmt` on that file, then fix it again.
 
-`prs upgrade` upgrades all files to the current syntax version, `1.6.0`, regardless of what blocks they use. `1.7.0` is opt-in: declare it yourself in files that use a long text fence. `prs validate --fix` cannot do it for a file without `syntax`, or for a file that is also valid with only `"""` blocks.
+`prs upgrade` upgrades all files to the current syntax version, `1.6.0`, regardless of what blocks they use. `1.7.0` and `1.8.0` are opt-in: declare them yourself in files that use a long text fence or `onlyFor`. `prs validate --fix` raises a file with `onlyFor` to `1.8.0`, and from then on its lists count. It cannot do it for a file without `syntax`, and it does not raise a file to `1.7.0` that is also valid with only `"""` blocks.
 
 ## @inherit Declaration
 
@@ -2002,6 +2003,76 @@ PS045 and PS018 also apply, see [Versions and Diagnostics](language/versions-and
 PS045 skips fenced code blocks, inline code spans and escaped `\{{`. PS043 and PS045 also skip the
 `= value` default of a field, which no target prints and no prompt composes.
 
+## Entries for Some Targets
+
+With `onlyFor` an entry is written only for the targets in the list. Without it, every target gets the
+entry. The names are the target names from `promptscript.yaml`. One name does not need a list. It needs
+syntax `1.8.0`.
+
+```promptscript
+@meta { id: "project" syntax: "1.8.0" }
+
+@guards {
+  claude-memory: {
+    applyTo: ["**/*.md"]
+    onlyFor: ["claude"]
+    content: "Keep long notes in a skill, not in CLAUDE.md."
+  }
+}
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMEEQAJokEAdEDWYArGIywzBcAJ7sMhSTICMFABwUADKoC+U1le4BzAK4ZqYuMKuDBjKBntiYAWj4SZmp1SWB3D0EMNHJ1ABVmSWQZACpUgHpUihIxGQBdSI82KHUAMRDkmS8fPwKizzYOdl0QAGkYGDRBKDZbQVZmDlcIVmi1AGtoKDoBodExgGEAGQBBAFUAEQBRHLEKGUjLVnMQc3yGTixQ-CJSchgqWhAGADcYWgg2fD0zoA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
+`onlyFor` works on the entries of `@guards`, `@skills`, `@agents`, `@shortcuts`, `@commands`,
+`@mcpServers` and `@hooks`. It chooses where an entry is written, it is not a secrecy feature.
+
+In a `SKILL.md`, agent or command file the field is `only-for` in the frontmatter. A `.prs` file wins over
+it, and it is not written to an output. A file has no `syntax`, so the version of the project counts. The
+playground does not read `only-for` from these files, write `onlyFor` in the `.prs` file there.
+
+**Older syntax.** The `syntax` of the file which you compile decides, also for the files which it inherits or
+imports. With a version before `1.8.0`, `onlyFor` is a field without a meaning. The entry goes to every
+target, and PS018 names the version which it needs. An older compiler ignores the field too, but not in
+`@hooks`: there an unknown field is the error PS034. A phase of a composed skill which has syntax `1.8.0` itself
+still needs a skill with the same list, also when the compiled file is older.
+
+**Several layers.** Lists are not joined. With `@inherit`, `@use` and `@extend` the strongest layer which
+writes `onlyFor` decides, also when another layer writes the other fields. To give an
+entry to more targets, or to all targets again, write the full list in the child. When an import limits
+an entry which your file writes without a list, you get a warning with the targets which lose it.
+The list also stays when one layer writes the entry as a text, such as `build: "Build it"`, and the other one
+as an object. An `@override` replaces the whole entry with its list, so write the list in it again to keep it. Without one every target
+gets the entry, and PS051 warns with the list which is lost. Add `onlyFor` to
+`sealed` of a skill, or use `sealed: true`, to stop a child from changing the list.
+
+**Composed skills.** A [phase](../guides/skill-composition.md) with `onlyFor` needs a skill with the same
+targets. Any other list, or none, stops the build, because all phases are one file. The lists count as they
+are at the end, after every `@extend` and in the project which inherits the skill.
+
+**Required guards.** A guard in `validation.requiredGuards`, or one which it needs through `requires`, must
+reach every target which its entry file is compiled for: the ones of the top level or of its builds, and the one
+of `--target` when it is not in the config. The prompt targets `bundle` and `prompt-text` do not count, as they
+write no guards. PS004 reports the targets which its list leaves out.
+
+**With other filters.** `targets` in `@agents` and `@hooks` changes how an entry looks for a target.
+`onlyFor` decides if the target gets it. `includeSkills`, `includeAgents` and `excludeAgents` of the config
+can only take more entries away.
+
+**Shared files.** Some targets use the same file, such as `AGENTS.md` or a skill in `.agents/skills/`.
+One target writes it, and the list of the entry is checked for that target. So a tool can read an entry which
+is not for it. `prs compile` warns with `PS4001` when a target in the list does not get the entry, or when
+another target of `promptscript.yaml` reads it too. This also counts for a target which `--target` leaves out
+now, or whose `includeSkills` leaves the skill out, as its tool reads the folder anyway. A tool can read a file
+which its target does not write, for example Cursor reads `AGENTS.md`. The warning knows only the documented
+files of each tool, so no warning does not prove that a tool reads nothing else.
+
+`prs validate --strict` and `prs compile --strict` fail on these warnings. The warnings about shared files
+come only from `prs compile`. The PS018 of an older syntax fails only `prs validate --strict`.
+
 ## @extend Block
 
 Modify inherited or existing blocks:
@@ -2204,11 +2275,11 @@ because a replacement and a fallback default are mutually exclusive.
 
 When `@extend` targets a skill definition inside `@skills`, properties follow dedicated merge strategies:
 
-| Strategy          | Properties                                                                                                                    |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| **Replace**       | `content`, `description`, `trigger`, `userInvocable`, `allowedTools`, `disableModelInvocation`, `context`, `agent`, `license` |
-| **Append**        | `references`, `examples`, `requires`                                                                                          |
-| **Shallow merge** | `params`, `inputs`, `outputs`                                                                                                 |
+| Strategy          | Properties                                                                                                                               |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| **Replace**       | `content`, `description`, `trigger`, `userInvocable`, `allowedTools`, `disableModelInvocation`, `context`, `agent`, `license`, `onlyFor` |
+| **Append**        | `references`, `examples`, `requires`                                                                                                     |
+| **Shallow merge** | `params`, `inputs`, `outputs`                                                                                                            |
 
 The text at the content path, `@extend skills.<name>.content`, appends to the content the skill has.
 For a skill with a `SKILL.md`, that is its body, or the text an earlier layer replaced it with. See [Skills Found on Disk](../guides/skill-overlays.md#skills-found-on-disk).

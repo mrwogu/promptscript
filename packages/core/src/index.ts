@@ -38,6 +38,7 @@ export * from './skill-layers.js';
 export * from './equal-skills.js';
 export * from './file-origin.js';
 export * from './guard-requires.js';
+export * from './only-for.js';
 export * from './value-fields.js';
 export * from './provenance-files.js';
 export * from './block-merge.js';
@@ -63,6 +64,7 @@ export * from './section-registry.js';
 // Target catalog
 export * from './target-catalog.js';
 export * from './target-capabilities.js';
+export * from './target-filters.js';
 
 // Agent field capability matrix
 export * from './agent-capabilities.js';
