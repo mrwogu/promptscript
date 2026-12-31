@@ -1978,6 +1978,7 @@ describe('Resolver — registry marker handling', () => {
       preflightRegistryImports: new Map(),
       registryFileImports: new Map(),
       unverified: [],
+      limited: new Map(),
     });
 
     expect(result.ast).toBeNull();

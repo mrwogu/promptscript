@@ -474,7 +474,8 @@ export function isMixedContentNode(node: ObjectValueNode): boolean {
 export function reconcileValueNode(node: ValueNode, value: Value): ValueNode {
   if (node.type === 'ArrayValueNode' && Array.isArray(value)) {
     return deepFreeze<ArrayValueNode>({
-      ...deepClone(node),
+      // The children are set below, a copy of them on each level takes long
+      ...deepClone({ ...node, elements: [] }),
       elements: value.map((item, index) => {
         const existing = node.elements[index];
         if (!existing) {
@@ -552,7 +553,8 @@ export function reconcileValueNode(node: ValueNode, value: Value): ValueNode {
       });
     }
     return deepFreeze<ObjectValueNode>({
-      ...deepClone(node),
+      // The children are set below, a copy of them on each level takes long
+      ...deepClone({ ...node, fields: [] }),
       fields,
     });
   }
