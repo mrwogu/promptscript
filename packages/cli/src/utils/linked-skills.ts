@@ -14,7 +14,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { stripControlCharacters } from '../commands/release/git.js';
 import type { GeneratedManifest } from './generated-manifest.js';
 import { withLf } from './markers.js';
-import { hasPromptScriptMarker } from './output-ownership.js';
+import { isMarkedSkillFile, isPromptScriptOwnedOutput } from './output-ownership.js';
 
 /** Name of the folder in which a tool has its skills. */
 const SKILLS_FOLDER = 'skills';
@@ -170,7 +170,7 @@ async function isGeneratedSkill(
   if (record !== undefined) return record.origin !== 'file';
   // Nobody knows what is in a file which cannot be read
   const content = await readRegularFile(file);
-  return content === undefined || hasPromptScriptMarker(content);
+  return content === undefined || isMarkedSkillFile(content);
 }
 
 /**
@@ -243,6 +243,18 @@ function linkedFolderOf(outputPath: string, linked: LinkedSkills): string | unde
 /** Whether an output lies in one of the linked skill folders. */
 export function isInLinkedSkill(outputPath: string, linked: LinkedSkills): boolean {
   return linkedFolderOf(outputPath, linked) !== undefined;
+}
+
+/**
+ * Whether a file has the marker of PromptScript. Where a link leads, only the SKILL.md can have
+ * one, as a whole and in its place: the folder can hold a skill of the user.
+ */
+export function isMarkedOutput(path: string, content: string, linked?: LinkedSkills): boolean {
+  const isLinkTarget = [...(linked?.values() ?? [])].some((folder) =>
+    path.startsWith(`${folder}/`)
+  );
+  if (!isLinkTarget) return isPromptScriptOwnedOutput(path, content);
+  return basename(path) === SKILL_FILE && isMarkedSkillFile(content);
 }
 
 /** Names of folders come from the project, and a terminal must not act on them. */

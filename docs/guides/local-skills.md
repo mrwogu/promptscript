@@ -317,6 +317,9 @@ place, the configured header, the line `<!-- from: ... -->` which some targets h
 file, line endings and the layout of Prettier do not count. Replace the link with a folder
 if you want PromptScript to write it.
 
+When PromptScript wrote the folder before it became a link, `prs compile --check` and `prs diff --check`
+ask for one more compile. It takes the old files out of `.promptscript-generated.json`.
+
 The folder which the link leads to can also be written by PromptScript, for example when the project has
 the targets `claude` and `codex`. When no target of the run writes the skill there any more, the compile
 stops before it changes anything and names the link. Delete the link and compile again. A run with

@@ -37,6 +37,11 @@ function plainText(content: string): string {
   return stripMarkers(withLf(content)).trim();
 }
 
+/** The resolver has warned about the metadata of the file, so here it does not count. */
+function parseSkill(content: string): ReturnType<typeof parseSkillMd> {
+  return parseSkillMd(withLf(content), undefined, () => undefined);
+}
+
 /**
  * Whether a file has the description and the body which are planned for its skill. The rest does
  * not count: compile adds a name, leaves out keys and lays the text out in its own way.
@@ -47,10 +52,10 @@ async function hasPlannedText(
   format: SkillSourceOptions['format']
 ): Promise<boolean> {
   const planned = withLf(output.content);
-  const own = parseSkillMd(withLf(existing));
+  const own = parseSkill(existing);
   // A skill without a description gets its name as one
   const description = own.description ?? basename(dirname(output.path));
-  if (parseSkillMd(planned).description?.trim() !== description.trim()) return false;
+  if (parseSkill(planned).description?.trim() !== description.trim()) return false;
   const frontmatter = /^---\n[\s\S]*?\n---\n/.exec(planned)?.[0] ?? '';
   const content = `${withoutMarker(frontmatter)}\n${own.content}\n`;
   return plainText(await format({ ...output, content }, output.content)) === plainText(planned);
@@ -58,7 +63,7 @@ async function hasPlannedText(
 
 /** Compile fills the parameters of a skill in, so such a file never has the planned text. */
 function hasFilledPlaces(content: string): boolean {
-  const { params = [] } = parseSkillMd(withLf(content));
+  const { params = [] } = parseSkill(content);
   return params.length > 0 && /\{\{ *\w+ *\}\}/.test(content);
 }
 

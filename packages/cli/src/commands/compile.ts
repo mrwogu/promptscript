@@ -93,11 +93,7 @@ import {
   type LegacyFactoryMigrationPlan,
 } from '../utils/legacy-factory-hooks.js';
 import { loadBundledSkillContent } from '../utils/bundled-skill.js';
-import {
-  formatEditedStaleHint,
-  formatKeptFilesHint,
-  isPromptScriptOwnedOutput,
-} from '../utils/output-ownership.js';
+import { formatEditedStaleHint, formatKeptFilesHint } from '../utils/output-ownership.js';
 import {
   finalizeOutputPlan,
   layOutAsPlanned,
@@ -111,6 +107,7 @@ import {
   findLinkedSkills,
   isBelowLink,
   isInLinkedSkill,
+  isMarkedOutput,
   type LinkedSkills,
 } from '../utils/linked-skills.js';
 import { describeKeptSkill, keepSkillSources } from '../utils/installed-skills.js';
@@ -1181,7 +1178,8 @@ async function writeOutputs(
     outputRoot,
     ownership.manifest,
     ownership.keepsManifest,
-    config.output
+    config.output,
+    linkedSkills
   );
   const escaping = plannedOutputs
     .flatMap((output) => [
@@ -1378,7 +1376,7 @@ async function writeOutputs(
       result.merged.push(outputPath);
     }
     if (output.path.endsWith('/SKILL.md') && existingContent !== undefined) {
-      if (isPromptScriptOwnedOutput(output.path, existingContent)) {
+      if (isMarkedOutput(output.path, existingContent, linkedSkills)) {
         result.markedBefore.push(outputPath);
       }
     }

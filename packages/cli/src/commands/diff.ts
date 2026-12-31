@@ -23,6 +23,7 @@ import { isExecutableBitDrift } from '../utils/file-mode.js';
 import {
   cleanupRecords,
   findStaleManifestFiles,
+  isRecordedFor,
   keepsGeneratedManifest,
   manifestProject,
   readRecords,
@@ -498,11 +499,13 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       partial,
     };
     const manifest = await readRecords(outputRoot, outputs, scope);
+    // Compile of single resources keeps every record it does not write
+    const covered = partial ? { ...scope, targets: new Set<string>() } : scope;
     const stale = await findStaleManifestFiles(
       keepsManifest ? manifest : undefined,
       plannedPaths,
       outputRoot,
-      { ...scope, ...(partial ? { targets: new Set<string>() } : {}) },
+      covered,
       {
         directories: universalSkillsKeys(config.universalDir),
         read: skills.read,
@@ -555,6 +558,11 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     });
     const leftOut = [...outputs.values()].filter(({ path }) => isInLinkedSkill(path, linkedSkills));
     for (const { path } of leftOut) outputs.delete(path);
+    // The files below a link belong to another place, so compile takes their records out
+    const dropsRecords =
+      keepsManifest &&
+      (leftOut.some(({ path }) => isRecordedFor(covered, manifest, path)) ||
+        [...stale.edited, ...stale.unchanged].some((path) => isBelowLink(outputRoot, path)));
     const changedLinks = await findChangedLinkedSkills(leftOut, linkedSkills, {
       outputRoot,
       named: keptSkills,
@@ -571,6 +579,8 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       buildCompilationDiff({
         skillSources: { read: skills.read, inline: skills.inline(), from: skills.from },
         staleFiles,
+        linkedSkills,
+        dropsRecords,
         partial,
         keepsManifest,
         manifest,
@@ -645,6 +655,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         keepsManifest,
         markers: config.output?.markers,
         header: config.output?.header,
+        linkedSkills,
       },
       outputRoot,
       manifest

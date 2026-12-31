@@ -610,7 +610,7 @@ describe('compile with a skill folder which is a link', () => {
     await link('../../.agents/skills/x');
 
     await diffCommand({ pager: false, check: true });
-    expect(process.exitCode).toBeUndefined();
+    expect(process.exitCode).toBe(1);
     expect(await compile()).toBeUndefined();
 
     expect(output()).toContain('a folder above it is a link now');
@@ -766,5 +766,89 @@ describe('compile with metadata of a skill which is no string', () => {
     expect(await compile()).toBeUndefined();
 
     expect(output().split('metadata value "tags" is not a string')).toHaveLength(2);
+  });
+
+  it('compares an installed skill which a target would write too', async () => {
+    await project();
+    await config('  - codex\n  - claude\n');
+    await write(SKILL, TAGS);
+    await link('../../.agents/skills/x');
+
+    for (const options of [{}, { check: true }]) {
+      vi.mocked(console.warn).mockClear();
+      vi.mocked(console.log).mockClear();
+      expect(await compile(options)).toBeUndefined();
+      expect(output().split('metadata value "tags" is not a string')).toHaveLength(2);
+    }
+    await diffCommand({ check: true, pager: false });
+
+    expect(process.exitCode).toBeUndefined();
+    expect(await read(SKILL)).toBe(TAGS);
+  });
+});
+
+describe('compile with a user file where a link leads', () => {
+  const MENTION = 'Explain `# promptscript-generated:` to users.\n';
+  const STAMPED = '# promptscript-generated: static | source: a.prs | target: codex';
+
+  async function linkedProject(existing: string, more = ''): Promise<void> {
+    await project();
+    await config('  - codex\n  - claude\n', more);
+    await write('.promptscript/skills/x/SKILL.md', SOURCE);
+    await write('.promptscript/skills/x/notes.md', 'New notes.\n');
+    await write(SKILL, existing);
+    await link('../../.agents/skills/x');
+  }
+
+  it.each([
+    ['names the marker in a sentence', SOURCE + MENTION, ''],
+    ['has the marker as a line of its text', `${SOURCE}\n${STAMPED}\n`, ''],
+    [
+      'has a part of the marker in its place',
+      SOURCE.replace('---\n', `---\n# promptscript-generated: x\n`),
+      '',
+    ],
+    ['names the marker and has no record', SOURCE + MENTION, 'output:\n  manifest: false\n'],
+  ])('keeps a skill which %s', async (_name, existing, more) => {
+    await linkedProject(existing, more);
+    await write('.agents/skills/x/notes.md', 'My notes.\n');
+
+    expect(await compile()).toBe(1);
+
+    expect(await read(SKILL)).toBe(existing);
+    expect(await read('.agents/skills/x/notes.md')).toBe('My notes.\n');
+  });
+
+  it('updates a skill with the marker in its place', async () => {
+    await linkedProject(SOURCE.replace('---\n', `---\n${STAMPED}\n`).replace('Do x.', 'Do y.'));
+
+    expect(await compile()).toBeUndefined();
+
+    expect(await read(SKILL)).toContain('Do x.');
+  });
+});
+
+describe('checks after a folder became a link', () => {
+  it.each([
+    ['of a skill which is planned', ''],
+    ['of a skill which no target writes any more', 'x'],
+  ])('ask for a compile in the same way, %s', async (_name, gone) => {
+    await project();
+    expect(await compile()).toBeUndefined();
+    await rm(LINK, { recursive: true });
+    await link('../../.agents/skills/x');
+    if (gone) await config('  - cursor\n');
+
+    expect(await compile({ check: true })).toBe(1);
+    vi.mocked(console.log).mockClear();
+    await diffCommand({ check: true, pager: false });
+
+    expect(process.exitCode).toBe(1);
+    expect(output()).toContain('.promptscript-generated.json');
+    process.exitCode = undefined;
+    expect(await compile()).toBeUndefined();
+    await diffCommand({ check: true, pager: false });
+    expect(process.exitCode).toBeUndefined();
+    expect(await compile({ check: true })).toBeUndefined();
   });
 });
