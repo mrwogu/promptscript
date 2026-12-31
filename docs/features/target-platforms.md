@@ -88,7 +88,7 @@ layout of their own. When you combine one of them with another target, one file 
 says which. See [the output plan](../reference/cli.md#prs-compile).
 
 GitHub Copilot with `version: full` writes a short `AGENTS.md` next to `.github/copilot-instructions.md`.
-With another `AGENTS.md` target the file of that target is used, and `PS4001` says so. Copilot loses
+With another `AGENTS.md` target the file of that target is used, without a warning. Copilot loses
 nothing, because `.github/copilot-instructions.md` has the same text.
 
 Some tools read more than one file. Neovate, Kode and OpenHands also read `CLAUDE.md`, so with the
