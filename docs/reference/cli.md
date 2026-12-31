@@ -393,7 +393,7 @@ prs compile [options]
 | `--registry <path>`          | Override the configured registry path                   |
 | `-c, --config <path>`        | Path to config file                                     |
 | `--force`                    | Force overwrite existing files without prompts          |
-| `--strict`                   | Treat output path conflicts as errors                   |
+| `--strict`                   | Fail on output path conflicts and `onlyFor` warnings    |
 | `--ignore-hashes`            | Skip reference integrity hash verification              |
 | `--cwd <dir>`                | Set the project working directory                       |
 | `--verbose`                  | Show detailed compilation progress                      |
@@ -453,16 +453,20 @@ two targets that resolve to the same path are reconciled once instead of racing 
   Make the text shorter. Another `output` of `codex` only ends the collision, Codex does not read the
   rest there either.
 - A main file replaces an additional file, such as the short `AGENTS.md` of `github` with
-  `version: full`. `PS4001` names both. Copilot loses nothing there, its text is also in
-  `.github/copilot-instructions.md`. An additional file or the auto-injected PromptScript skill
-  preserves the file that is already planned, so a hand-written skill always wins over the bundled one.
+  `version: full`. There is no `PS4001` for this one, only a line with `--debug`, because Copilot
+  loses nothing: its text is also in `.github/copilot-instructions.md`. An additional file or the
+  auto-injected PromptScript skill preserves the file that is already planned, so a hand-written
+  skill always wins over the bundled one.
 - Paths are compared case-insensitively and Unicode-normalized (NFC) on every platform, so
   `.agents/skills/Review/SKILL.md` and `.agents/skills/review/SKILL.md` collide on Linux too, and
   the plan stays identical across macOS, Windows, and Linux.
 
 `--strict` fails the run before anything is written when the main files of two targets have one path
 and different content. Targets with an identical file pass, and so does an additional file which a main
-file replaces, for example `github` with `opencode`.
+file replaces, for example `github` with `opencode`. It also fails, before anything is written, on every
+warning about an [`onlyFor`](language.md#entries-for-some-targets) list which counts. With a syntax before
+`1.8.0` the list has no effect, and PS018 stays a warning. With `--all-builds` this counts for each build:
+the one which fails writes nothing, but builds before it can have written their files.
 
 When compiling the Factory target and `.factory/hooks.json` is absent,
 `prs compile` migrates unambiguous hooks from `.factory/settings.json` before

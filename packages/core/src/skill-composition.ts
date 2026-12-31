@@ -46,6 +46,8 @@ export interface ResolvedPhase extends PlacedSkillPhase, Omit<SkillPhaseFields, 
   label: string;
   /** Alias if specified. */
   alias?: string;
+  /** Whether the phase or the composing file has a syntax version with `onlyFor`. */
+  hasTargetLists?: boolean;
   /** The files which each path in `references` is relative to. */
   referenceFiles?: ReadonlyMap<string, string[]>;
   /** Where the items of its lists are written. */
@@ -98,6 +100,8 @@ function composedPhase(phase: ResolvedPhase): ComposedPhase {
     ...(phase.definitionLoc && { definitionLoc: phase.definitionLoc }),
     composedBlocks: phase.contextBlocks.map((block) => block.blockType),
     ...(phase.alias && { alias: phase.alias }),
+    ...(phase.onlyFor && { onlyFor: phase.onlyFor, hasTargetLists: phase.hasTargetLists }),
+    ...(phase.phases?.length && { phases: phase.phases }),
     ...(phase.inputs && { inputs: phaseContract(phase.inputs) }),
     ...(phase.outputs && { outputs: phaseContract(phase.outputs) }),
     ...(phase.provenance && { provenance: phase.provenance }),

@@ -27,6 +27,7 @@ export type {
   RuleContext,
   ValidationRule,
   ValidatorConfig,
+  ValidatorTarget,
   ValidateOptions,
   ImportRoot,
 } from './types.js';

@@ -63,7 +63,6 @@ import {
   buildGeneratedManifest,
   createOwnershipCheck,
   withoutReplacedSources,
-  unmarkSkillSources,
   universalSkillsKeys,
   withRecordedHashes,
   type SkillSources,
@@ -98,7 +97,12 @@ import {
   formatKeptFilesHint,
   isPromptScriptOwnedOutput,
 } from '../utils/output-ownership.js';
-import { finalizeOutputPlan, withoutInjectedHeader } from '../utils/output-plan.js';
+import {
+  finalizeOutputPlan,
+  layOutAsPlanned,
+  withoutInjectedHeader,
+} from '../utils/output-plan.js';
+import { describeKeptSkill, keepSkillSources } from '../utils/installed-skills.js';
 import {
   collectSkillBaseDirs,
   filterOutputsByResources,
@@ -108,6 +112,7 @@ import {
 import { describeProtectedUserFile } from '../utils/global-output-safety.js';
 import { getBuildProfile, getBuildProfiles, getSharedSettings } from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
+import { validatorTargets } from '../utils/validator-config.js';
 import {
   projectResolverOptions,
   type ProjectResolverContext,
@@ -1581,6 +1586,8 @@ async function compileAllBuilds(options: CompileOptions, services: CliServices):
   let failed = 0;
   let succeeded = 0;
 
+  // Kept skill files which had their warning in an earlier build
+  const namedSkills = new Set<string>();
   for (const buildName of buildNames) {
     ConsoleOutput.info(`Compiling build profile: ${buildName}`);
     try {
@@ -1591,7 +1598,8 @@ async function compileAllBuilds(options: CompileOptions, services: CliServices):
           allBuilds: false,
           watch: false,
         },
-        services
+        services,
+        namedSkills
       );
       if (successful) {
         succeeded++;
@@ -1629,9 +1637,32 @@ export async function compileCommand(
   await compileCommandWithResult(options, services);
 }
 
+/** What `--strict` refuses before a write: two main files with one path, or a wrong onlyFor list. */
+function findStrictFailure(
+  result: CompileResult
+): { title: string; messages: string[] } | undefined {
+  const collisions = result.outputPlan?.collisions.filter(isMainFileCollision) ?? [];
+  if (collisions.length > 0) {
+    const messages = collisions.map((collision) => {
+      const { message, suggestion } = describeOutputCollision(collision);
+      return `${message} ${suggestion}`;
+    });
+    return { title: 'Output path conflict detected', messages };
+  }
+  const warnings = result.warnings.filter(({ ruleName }) => ruleName.includes('only-for'));
+  if (warnings.length === 0) return undefined;
+  return {
+    title: 'An onlyFor list does not fit the targets',
+    messages: warnings.map(({ ruleId, message, suggestion }) =>
+      [`${ruleId}: ${message}`, suggestion].filter(Boolean).join(' ')
+    ),
+  };
+}
+
 async function compileCommandWithResult(
   options: CompileOptions,
-  services: CliServices
+  services: CliServices,
+  namedSkills = new Set<string>()
 ): Promise<boolean> {
   if (options.target && options.format && options.target !== options.format) {
     ConsoleOutput.error('Cannot use --target and --format with different values');
@@ -1761,7 +1792,7 @@ async function compileCommandWithResult(
     });
     const compiler = new Compiler({
       resolver: resolverOptions,
-      validator: config.validation,
+      validator: { ...config.validation, targets: validatorTargets(parsedTargets) },
       formatters: targets,
       customConventions: config.customConventions,
       prettier: prettierOptions,
@@ -1798,13 +1829,10 @@ async function compileCommandWithResult(
       return false;
     }
 
-    const mainFileCollisions = result.outputPlan?.collisions.filter(isMainFileCollision) ?? [];
-    if (options.strict && mainFileCollisions.length > 0) {
-      spinner.fail('Output path conflict detected');
-      for (const collision of mainFileCollisions) {
-        const { message, suggestion } = describeOutputCollision(collision);
-        ConsoleOutput.error(`${message} ${suggestion}`);
-      }
+    const strictFailure = options.strict ? findStrictFailure(result) : undefined;
+    if (strictFailure) {
+      spinner.fail(strictFailure.title);
+      strictFailure.messages.forEach((message) => ConsoleOutput.error(message));
       process.exitCode = 1;
       return false;
     }
@@ -1893,7 +1921,24 @@ async function compileCommandWithResult(
     }
     const markerMode = config.output?.markers ?? 'timestamp';
     skills.warnKept();
-    await unmarkSkillSources(effectiveOutputs, skills.read, effectiveOptions.output);
+    const keptSkills = await keepSkillSources(effectiveOutputs, {
+      outputRoot: effectiveOptions.output,
+      read: skills.read,
+      from: skills.from,
+      appended: skills.appended(),
+      format: (output, planned) =>
+        layOutAsPlanned(output, planned, {
+          header: config.output?.header,
+          projectRoot,
+          logger,
+          postFormat: config.formatting?.postFormat,
+        }),
+    });
+    for (const path of keptSkills) {
+      const file = resolve(effectiveOptions.output, path);
+      if (!namedSkills.has(file)) ConsoleOutput.warning(describeKeptSkill(path));
+      namedSkills.add(file);
+    }
     const { useManifest, scope, previousManifest } = await openManifest(
       config,
       effectiveOptions,

@@ -58,13 +58,13 @@ describe('PS018: syntax-version-compat', () => {
     const messages = validate(makeAst('1.5.7'));
     expect(messages).toHaveLength(1);
     expect(messages[0]!.message).toContain('Unknown syntax version "1.5.7"');
-    expect(messages[0]!.message).toContain('1.7.0');
+    expect(messages[0]!.message).toContain('1.8.0');
   });
 
   it('names the highest known version for a version above all known ones', () => {
-    const messages = validate(makeAst('1.8.0'));
+    const messages = validate(makeAst('1.9.0'));
     expect(messages).toHaveLength(1);
-    expect(messages[0]!.message).toContain('Latest known version is "1.7.0"');
+    expect(messages[0]!.message).toContain('Latest known version is "1.8.0"');
   });
 
   it('should warn about a long text fence below 1.7.0', () => {

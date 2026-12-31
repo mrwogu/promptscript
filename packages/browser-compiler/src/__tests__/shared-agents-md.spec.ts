@@ -95,6 +95,35 @@ describe('targets which share one AGENTS.md', () => {
     expect(collisions(result)[0]).toContain(`The file of '${used}' is used`);
   });
 
+  it.each([
+    ...[...SAME_FILE, 'factory', 'grok', 'hermes'].map((name) => ({ name })),
+    { name: 'antigravity', version: 'agents-md' },
+    { name: 'cursor', version: 'agents-md' },
+  ])('$name replaces the short file of github and has all of its text', async (target) => {
+    const github = { name: 'github' };
+    const compileAll = (...formatters: { name: string; version?: string }[]) =>
+      new BrowserCompiler({
+        fs: new VirtualFileSystem({ 'project.prs': SOURCE }),
+        formatters: formatters.map(({ name, version }) => ({ name, config: { version } })),
+      }).compile('project.prs');
+    const short = (await compileAll(github)).outputs.get('AGENTS.md')?.content;
+
+    for (const targets of [
+      [github, target],
+      [target, github],
+    ]) {
+      const result = await compileAll(...targets);
+
+      expect(collisions(result)).toEqual([]);
+      expect(result.outputOwners?.get('AGENTS.md')).toBe(target.name);
+      // Some targets write "Never push" as "Don't push"
+      for (const text of ['You are an expert.', 'Notes.', 'push']) {
+        expect(short).toContain(text);
+        expect(result.outputs.get('AGENTS.md')?.content).toContain(text);
+      }
+    }
+  });
+
   it.each([[['hermes', 'codex']], [['codex', 'hermes']]])(
     'keeps the file which %j share when a file with less content comes last',
     async (names) => {

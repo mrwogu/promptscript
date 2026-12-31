@@ -74,9 +74,14 @@ const VALUES: Record<string, Field> = {
   compatibility: { base: '"a"', mine: '"b"', yaml: ['compatibility', 'a', 'b'] },
   argumentHint: { base: '"a"', mine: '"b"', yaml: ['argument-hint', 'a', 'b'] },
   model: { base: '"a"', mine: '"b"', yaml: ['model', 'a', 'b'] },
+  onlyFor: {
+    base: '["claude"]',
+    mine: '["claude", "codex"]',
+    yaml: ['only-for', '[claude]', '[claude, codex]'],
+  },
 };
 
-const META = '@meta { id: "x" syntax: "1.7.0" }\n';
+const META = '@meta { id: "x" syntax: "1.8.0" }\n';
 const directories: string[] = [];
 
 afterAll(() => {

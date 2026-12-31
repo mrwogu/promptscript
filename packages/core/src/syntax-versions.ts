@@ -1,5 +1,6 @@
 import { compareVersions, isValidVersion } from './utils/version.js';
 import type { Block, Program, SourceLocation } from './types/index.js';
+import { targetListLocations } from './only-for.js';
 
 /**
  * Syntax features that are versioned independently from block availability.
@@ -12,6 +13,7 @@ export const SYNTAX_FEATURES = {
   ENV_VAR_VALUE: 'env-var-value',
   PROMPT_DEFINITIONS: 'prompt-definitions',
   LONG_TEXT_FENCE: 'long-text-fence',
+  ONLY_FOR: 'only-for',
 } as const;
 
 export type SyntaxFeature = (typeof SYNTAX_FEATURES)[keyof typeof SYNTAX_FEATURES];
@@ -64,6 +66,11 @@ const SYNTAX_1_6_0: SyntaxVersionDef = {
     SYNTAX_FEATURES.ENV_VAR_VALUE,
     SYNTAX_FEATURES.PROMPT_DEFINITIONS,
   ],
+};
+
+const SYNTAX_1_7_0: SyntaxVersionDef = {
+  blocks: SYNTAX_1_6_0.blocks,
+  features: [...SYNTAX_1_6_0.features, SYNTAX_FEATURES.LONG_TEXT_FENCE],
 };
 
 /**
@@ -198,9 +205,10 @@ export const SYNTAX_VERSIONS: Readonly<Record<string, SyntaxVersionDef>> = {
     ],
   },
   '1.6.0': SYNTAX_1_6_0,
-  '1.7.0': {
-    blocks: SYNTAX_1_6_0.blocks,
-    features: [...SYNTAX_1_6_0.features, SYNTAX_FEATURES.LONG_TEXT_FENCE],
+  '1.7.0': SYNTAX_1_7_0,
+  '1.8.0': {
+    blocks: SYNTAX_1_7_0.blocks,
+    features: [...SYNTAX_1_7_0.features, SYNTAX_FEATURES.ONLY_FOR],
   },
 };
 
@@ -340,6 +348,10 @@ export function getSyntaxFeatureUsages(ast: Program): SyntaxFeatureUsage[] {
       feature: SYNTAX_FEATURES.PROMPT_DEFINITIONS,
       location: prompts.loc,
     });
+  }
+
+  for (const location of targetListLocations(ast)) {
+    usages.push({ feature: SYNTAX_FEATURES.ONLY_FOR, location });
   }
 
   const seen = new Set<string>();
