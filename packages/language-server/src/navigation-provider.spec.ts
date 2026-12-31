@@ -221,7 +221,7 @@ describe('navigation over LSP', () => {
     await open(text);
     await links();
     // Without its "{" the parser does not see the fields of the block
-    const broken = text.replace('@standards {', '# new\n@standards');
+    const broken = text.replaceAll('@standards {', '# new\n@standards');
     await client.sendNotification(DidChangeTextDocumentNotification.type, {
       textDocument: { uri, version: 2 },
       contentChanges: [{ text: broken }],

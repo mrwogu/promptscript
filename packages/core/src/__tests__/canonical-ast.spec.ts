@@ -3443,6 +3443,53 @@ describe('the places of dash entries which a path writes', () => {
   });
 });
 
+describe('reconcileValueNode with nested values', () => {
+  const loc: SourceLocation = { file: 'p.prs', line: 1, column: 1 };
+
+  /** How often a call reads a text which is in as many lists and maps. */
+  function readsAtDepth(depth: number): number {
+    let reads = 0;
+    let node: ValueNode = Object.defineProperty({ type: 'ScalarValueNode', loc }, 'value', {
+      enumerable: true,
+      get: () => {
+        reads++;
+        return 'old';
+      },
+    }) as ValueNode;
+    let value: Value = 'new';
+    for (let level = 0; level < depth; level++) {
+      if (level % 2 === 0) {
+        const field: ObjectFieldNode = { type: 'ObjectFieldNode', name: 'a', value: node, loc };
+        node = { type: 'ObjectValueNode', fields: [field], loc };
+        value = { a: value };
+      } else {
+        const elements = [{ type: 'ArrayElementNode' as const, value: node, loc }];
+        node = { type: 'ArrayValueNode', elements, loc };
+        value = [value];
+      }
+    }
+    reconcileValueNode(node, value);
+    return reads;
+  }
+
+  it('copies a value once, however deep it is', () => {
+    const [flat, deep] = [readsAtDepth(2), readsAtDepth(20)];
+
+    expect(deep).toBe(flat);
+    expect(deep).toBeGreaterThan(0);
+  });
+
+  it('gives the same nodes as a new value has', () => {
+    const before = createValueNode({ a: [{ b: 'old', c: ['x'] }], d: 1 }, loc);
+    const value: Value = { a: [{ b: 'new', c: ['x', 'y'] }], d: 2 };
+
+    const result = reconcileValueNode(before, value);
+
+    // As texts, so the order of the keys counts too
+    expect(JSON.stringify(result)).toBe(JSON.stringify(createValueNode(value, loc)));
+  });
+});
+
 describe('withUniqueEntries', () => {
   const ext = (content: BlockContent): ExtendBlock => ({
     type: 'ExtendBlock',

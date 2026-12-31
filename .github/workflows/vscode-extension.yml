@@ -136,7 +136,7 @@ jobs:
       # Installed before the step which has the token, so that no download runs with it
       - name: Install the Open VSX client
         continue-on-error: true
-        run: npm install --global ovsx@1.5.0
+        run: npm install --global --ignore-scripts ovsx@1.5.0
 
       - name: Publish to Open VSX
         continue-on-error: true

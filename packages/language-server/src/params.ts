@@ -1,53 +1,62 @@
-import { isTemplateExpression, type Program } from '@promptscript/core';
+import { isNodeOfType, isTemplateExpression, type Program } from '@promptscript/core';
 
-/** Marks a value which is left out. */
-const LEFT_OUT = Symbol('left out');
+/** Marks a parameter which gets no value. */
+const NOTHING = Symbol('nothing');
+
+/** Marks a parameter which takes the whole value around it with it. */
+const NO_VALUE = Symbol('no value');
 
 /** What stands in the place of a parameter. */
-export type StandIn = string | number | typeof LEFT_OUT;
+export type StandIn = string | number | typeof NOTHING | typeof NO_VALUE;
 
 /** A parameter has no value in its own file, so each of these can stand for it. */
-const STAND_INS: readonly StandIn[] = ['x', 1, LEFT_OUT];
+const STAND_INS: readonly StandIn[] = ['x', 1, 'https://x', NOTHING, NO_VALUE];
 
 const PLACEHOLDER = /\{\{([^{}]*)\}\}/g;
 
+/**
+ * A copy of a value with the stand-in in the place of each parameter. With `NOTHING` a
+ * value which is one parameter is left out, and a text loses only the placeholder. A
+ * value around it stays, so the findings about the rest of it stay too. With `NO_VALUE`
+ * a value with a parameter is left out also when it has more than that, such as a path
+ * or a name. Prose stays, it has spaces and can hold findings of its own.
+ */
 function fill(
   node: unknown,
   params: ReadonlySet<string>,
   standIn: StandIn,
   used: { any: boolean }
 ): unknown {
-  const filled = standIn === LEFT_OUT ? 'x' : String(standIn);
+  const leftOut = standIn === NOTHING || standIn === NO_VALUE;
   const inText = (text: string): string =>
     text.replace(PLACEHOLDER, (written, name: string) => {
       if (!params.has(name.trim())) return written;
       used.any = true;
-      return filled;
+      return leftOut ? '' : String(standIn);
     });
   const visit = (value: unknown): unknown => {
     if (typeof value === 'string') {
       const text = inText(value);
-      if (text === value) return value;
-      return standIn === LEFT_OUT ? LEFT_OUT : text;
+      const whole = text === '' && value.lastIndexOf('{{') === 0;
+      const part = standIn === NO_VALUE && text !== value && !/\s/.test(text);
+      return whole || part ? NOTHING : text;
     }
     if (Array.isArray(value)) {
-      return value.map(visit).filter((item) => item !== LEFT_OUT);
+      return value.map(visit).filter((item) => item !== NOTHING);
     }
     if (typeof value !== 'object' || value === null) return value;
-    if (isTemplateExpression(value as never)) {
-      const { name } = value as { name: string };
-      if (!params.has(name)) return value;
+    if (isTemplateExpression(value)) {
+      if (!params.has(value.name)) return value;
       used.any = true;
-      return standIn;
+      return leftOut ? NOTHING : standIn;
     }
-    const entries = Object.entries(value).map(([key, child]): [string, unknown] => {
-      // Prose stays, so that a finding about the rest of it stays too
-      const isProse = key === 'value' && (value as { type?: string }).type === 'TextContent';
-      return [key, isProse ? inText(child as string) : visit(child)];
-    });
-    // A node without its value, such as a field of a block, goes with it
-    if (entries.some(([key, child]) => key === 'value' && child === LEFT_OUT)) return LEFT_OUT;
-    return Object.fromEntries(entries.filter(([, child]) => child !== LEFT_OUT));
+    // A text node cannot be without its text
+    if (isNodeOfType(value, 'TextContent')) return { ...value, value: inText(value.value) };
+    return Object.fromEntries(
+      Object.entries(value)
+        .map(([key, child]): [string, unknown] => [key, visit(child)])
+        .filter(([, child]) => child !== NOTHING)
+    );
   };
   return visit(node);
 }

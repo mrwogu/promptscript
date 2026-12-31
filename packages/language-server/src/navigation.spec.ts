@@ -135,7 +135,7 @@ describe('readNavigation', () => {
 
 describe('readNavigation of a broken text', () => {
   // The block has no "{", so the parser does not see its fields
-  const broken = FILE.replace('@standards {', '# new\n@standards');
+  const broken = FILE.replaceAll('@standards {', '# new\n@standards');
 
   it('keeps the names behind the mistake at their new place', () => {
     const good = readNavigation(FILE);
