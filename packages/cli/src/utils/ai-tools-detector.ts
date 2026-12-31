@@ -299,13 +299,17 @@ async function isFolder(path: string, services: CliServices): Promise<boolean> {
   return (await services.fs.lstat?.(path))?.isDirectory() === true;
 }
 
-async function discoverInstructionFiles(services: CliServices): Promise<string[]> {
-  // Cline takes a file or a folder with this name
-  const folder = (await isFolder(CLINE_RULES, services)) ? CLINE_RULES : undefined;
+async function discoverInstructionFiles(
+  services: CliServices,
+  foreign: ForeignSource | undefined
+): Promise<string[]> {
+  // Ruler and others write a folder with the name of the file of Cline
+  const folder = foreign && (await isFolder(CLINE_RULES, services)) ? CLINE_RULES : undefined;
   const files = INSTRUCTION_FILES.filter((file) => file !== folder);
 
   for (const pattern of INSTRUCTION_DIRECTORY_PATTERNS) {
     if (!services.fs.existsSync(pattern.directory)) continue;
+    if (pattern.directory === CLINE_RULES && folder === undefined) continue;
     try {
       const entries = await services.fs.readdir(pattern.directory);
       for (const entry of entries) {
@@ -366,7 +370,10 @@ export async function detectAITools(
   const foreign = await readRulerProject(services);
   const foreignRules = new Set(foreign?.ruleFiles);
   const unsure: string[] = [];
-  const instructionFiles = inForeignOrder(await discoverInstructionFiles(services), foreign);
+  const instructionFiles = inForeignOrder(
+    await discoverInstructionFiles(services, foreign),
+    foreign
+  );
   const seenInstructionFiles = new Set<string>();
   for (const file of instructionFiles) {
     if (services.fs.existsSync(file)) {

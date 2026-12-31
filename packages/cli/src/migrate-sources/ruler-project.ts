@@ -128,7 +128,7 @@ export async function readRulerProject(services: CliServices): Promise<ForeignSo
   if (stat && !stat.isDirectory()) return undefined;
 
   const { files, links } = await listFiles(RULER_DIR, services);
-  const config = await readConfig(files, services, notes);
+  const config = await readConfig(files, services);
   if (links.length > 0) {
     notes.push(`Symbolic links were not followed: ${links.join(', ')}.`);
   }
@@ -218,15 +218,18 @@ function linkedProject(): ForeignSource {
   };
 }
 
-async function readConfig(files: string[], services: CliServices, notes: string[]): Promise<Table> {
+async function readConfig(files: string[], services: CliServices): Promise<Table> {
   if (!files.includes(CONFIG_FILE)) return {};
   const text = await readSource(CONFIG_FILE, services);
+  let place: string;
   try {
     return parseToml(text);
   } catch (error) {
-    notes.push(`${CONFIG_FILE} is no valid TOML${errorPlace(error)}, so its settings are missing.`);
-    return {};
+    // The message of the parser quotes the source and with it a secret
+    place = errorPlace(error);
   }
+  // Without its settings something could be taken which is off
+  throw new Error(`Nothing was written, because ${CONFIG_FILE} is no valid TOML${place}.`);
 }
 
 function agentTable(config: Table, id: string): Table {
@@ -664,7 +667,7 @@ async function readMcpServers(
   notes: string[]
 ): Promise<Record<string, McpServer>> {
   const own = tableOf(config['mcp_servers']);
-  const legacy = files.includes(LEGACY_MCP_FILE) ? await readMcpJson(services, notes) : {};
+  const legacy = files.includes(LEGACY_MCP_FILE) ? await readMcpJson(services) : {};
   const sources = { ...legacy, ...own };
   if (Object.keys(sources).length === 0) return {};
   const context = { variables: usedVariables(sources, facts), notes };
@@ -719,14 +722,13 @@ function serversTurnedOff(
   return off;
 }
 
-async function readMcpJson(services: CliServices, notes: string[]): Promise<Table> {
+async function readMcpJson(services: CliServices): Promise<Table> {
   const text = await readSource(LEGACY_MCP_FILE, services);
   try {
     const json = tableOf(parseJsonc(text));
     return tableOf(json['mcpServers'] ?? json['servers']);
   } catch {
-    notes.push(`${LEGACY_MCP_FILE} is no valid JSON, so its servers are missing.`);
-    return {};
+    throw new Error(`Nothing was written, because ${LEGACY_MCP_FILE} is no valid JSON.`);
   }
 }
 

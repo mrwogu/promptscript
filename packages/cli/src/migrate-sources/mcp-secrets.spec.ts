@@ -126,6 +126,23 @@ describe('canCommandHaveSecret', () => {
   });
 });
 
+describe('a short option for a password', () => {
+  it.each(['db-mcp -u bob -p demo', 'db-mcp -p=demo'])('is found in %s', (line) => {
+    expect(canCommandHaveSecret(line.split(' '))).toBe(true);
+  });
+
+  it.each([
+    'docker run -p 8080:80 x',
+    'server -p 3000',
+    'db-mcp -p $PASS',
+    'npx -y -p @scope/tool tool',
+    'npx -p tool run',
+    'serve -p ./docs',
+  ])('is not seen in %s', (line) => {
+    expect(canCommandHaveSecret(line.split(' '))).toBe(false);
+  });
+});
+
 describe('entryValue', () => {
   it.each([
     ['MAX_TOKENS', '4096'],
@@ -141,11 +158,15 @@ describe('entryValue', () => {
     ['BYPASS', 'on'],
     ['IMAGE', `node:20@sha256:${'a1'.repeat(32)}`],
     ['PACKAGE', 'npm:tool@1.2.3'],
+    ['LOGIN', 'bob'],
+    ['LOGIN', '${USER}:${PASS}'],
   ])('keeps %s with "%s"', (name, text) => {
     expect(entryValue(name, text)).toBe('plain');
   });
 
   it.each([
+    ['X-Access', 'demo'],
+    ['LOGIN', 'bob:demo'],
     ['PASSWORD', '1234'],
     ['SSHPASS', 'demo'],
     ['DBPWD', 'demo'],

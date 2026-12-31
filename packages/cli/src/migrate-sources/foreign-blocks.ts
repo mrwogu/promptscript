@@ -1,7 +1,7 @@
 import { parse } from '@promptscript/parser';
 import type { CliServices } from '../services.js';
 import type { PlannedFile } from '../utils/write-plan.js';
-import { BLOCK_NAMES, blockPath, namesIn, type ProjectFacts } from './project-facts.js';
+import { blockPath, namesIn, type ProjectFacts } from './project-facts.js';
 
 export interface ForeignEntry {
   /** The lines of the entry in its block */
@@ -64,24 +64,21 @@ export function withoutOwnEntries(
   });
 }
 
-const LABELS: Record<ForeignBlock['name'], string> = { mcpServers: 'MCP server' };
-
-/** Names the entries of an earlier migration which this one does not write any more. */
+/** Names the entries of an earlier migration which are not in the new text of their file. */
 export async function goneEntries(
   toolName: string,
   blocks: readonly ForeignBlock[],
   services: CliServices
 ): Promise<string[]> {
   const notes: string[] = [];
-  for (const name of BLOCK_NAMES) {
+  for (const { name, label, entries } of blocks) {
     const path = blockPath(name);
     if (!services.fs.existsSync(path)) continue;
-    const entries = blocks.find((block) => block.name === name)?.entries ?? {};
     const { ast } = parse(await services.fs.readFile(path, 'utf-8'), { filename: path });
     const gone = ast ? namesIn(ast, name).filter((entry) => !(entry in entries)) : [];
     if (gone.length === 0) continue;
     notes.push(
-      `${LABELS[name]} ${gone.join(', ')} of an earlier migration is removed from ${path}, because ` +
+      `${label} ${gone.join(', ')} of an earlier migration is removed from ${path}, because ` +
         `the ${toolName} project no longer has it or it was left out.`
     );
   }

@@ -22,6 +22,7 @@ import { migrateCommand } from '../commands/migrate.js';
 import { validateCommand } from '../commands/validate.js';
 import * as userConfig from '../config/user-config.js';
 import { ConsoleOutput } from '../output/console.js';
+import { createDefaultServices } from '../services.js';
 
 vi.mock('ora', () => ({
   default: vi.fn().mockReturnValue({
@@ -329,7 +330,7 @@ describe('migrate a Ruler project', () => {
       '---\nname: limited\ndescription: d\ntargets:\n  opencode:\n    permission:\n      edit: deny\n---\nText\n'
     );
     await put('.ruler/agents/a+b.md', '---\nname: a+b\ndescription: d\n---\nText\n');
-    await put('.ruler/mcp.json', '{ broken');
+    await put('.ruler/mcp.json', '{}');
     await put('packages/api/.ruler/a.md', 'Rule of the package.\n');
     await put('node_modules/x/.ruler/a.md', 'Rule of a dependency.\n');
     await put(
@@ -381,7 +382,6 @@ describe('migrate a Ruler project', () => {
     expectWarning('.ruler/agents/other.md', 'not the file name');
     expectWarning('.ruler/agents/a+b.md', 'no valid file name');
     expectWarning('include_in_rules');
-    expectWarning('.ruler/mcp.json is no valid JSON');
     expectWarning('gitignore', 'agents.cleanup_orphaned');
     expectWarning('for claude', 'a b, empty, events, key', 'off everywhere');
     expectWarning('"a b" was left out');
@@ -393,32 +393,24 @@ describe('migrate a Ruler project', () => {
     expect(infos.join('\n')).toContain('Ruler block in .gitignore');
   });
 
-  it('warns about a config which it cannot read and still takes the rules', async () => {
+  it.each([
+    [
+      'ruler.toml',
+      '[mcp_servers.a]\nenv = { KEY = "s3cret" \n',
+      'ruler.toml is no valid TOML (line',
+    ],
+    ['mcp.json', '{"mcpServers": {"a": {"env": {"KEY": s3cret}}}}', 'mcp.json is no valid JSON'],
+  ])('stops at a broken %s and prints no text of it', async (file, text, message) => {
+    const error = vi.spyOn(ConsoleOutput, 'error').mockImplementation(() => undefined);
     await put('.ruler/a.md', '# A\n\nRule of a.\n');
-    await put('.ruler/ruler.toml', 'default_agents = [');
+    await put(`.ruler/${file}`, text);
 
-    vi.spyOn(ConsoleOutput, 'error').mockImplementation(() => undefined);
-    await migrateCommand({ static: true });
+    await migrateCommand({ static: true, targets: ['claude'] });
+
     expect(process.exitCode).toBe(1);
-    expectWarning('ruler.toml is no valid TOML (line 1, column');
-    expectWarning('no default_agents', '--targets');
-
-    process.exitCode = undefined;
-    await migrateCommand({ static: true, targets: ['claude'] });
-    expect(process.exitCode).toBeUndefined();
-    expect(await read('.promptscript/migrated/context.prs')).toContain('Rule of a.');
-  });
-
-  it('prints no text of a broken config, which can hold a secret', async () => {
-    await put('.ruler/a.md', '# A\n\nRule of a.\n');
-    await put('.ruler/ruler.toml', '[mcp_servers.a]\nenv = { KEY = "s3cret-toml" \n');
-    await put('.ruler/mcp.json', '{"mcpServers": {"a": {"env": {"KEY": s3cret-json}}}}');
-
-    await migrateCommand({ static: true, targets: ['claude'] });
-
-    expectWarning('ruler.toml is no valid TOML');
-    expectWarning('.ruler/mcp.json is no valid JSON');
-    expect(warnings.join('\n')).not.toContain('s3cret');
+    expect(error).toHaveBeenCalledWith(expect.stringContaining(message));
+    expect(error.mock.calls.join() + warnings.join()).not.toContain('s3cret');
+    expect(existsSync('.promptscript')).toBe(false);
   });
 
   it('takes no server which has a literal secret in its command or address', async () => {
@@ -619,8 +611,10 @@ describe('migrate a Ruler project', () => {
       await put('.ruler/ruler.toml', '[mcp_servers.files]\ncommand = "npx"\n');
 
       await migrateCommand({ static: true });
+      await put('.ruler/a.md', '# A\n\nNew rule.\n');
       await migrateCommand({ static: true, files: ['.ruler/a.md'] });
 
+      expect(await read('.promptscript/migrated/context.prs')).toContain('New rule.');
       expect(await servers()).toHaveProperty('files');
     });
 
@@ -1075,6 +1069,17 @@ describe('migrate a Ruler project', () => {
     expect(output).toContain('Never edit them.');
   });
 
+  it('refuses a .clinerules folder without another tool', async () => {
+    const error = vi.spyOn(ConsoleOutput, 'error').mockImplementation(() => undefined);
+    await put('.clinerules/style.md', 'Use tabs.\n');
+
+    await migrateCommand({ static: true });
+
+    expect(process.exitCode).toBe(1);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('.clinerules'));
+    expect(existsSync('.promptscript')).toBe(false);
+  });
+
   it('reads the rules of a .clinerules folder', async () => {
     await put('.clinerules/style.md', '# Style\n\nUse tabs.\n');
     await put('.ruler/a.md', '# A\n\nRule of a.\n');
@@ -1289,7 +1294,7 @@ describe('migrate a Ruler project', () => {
         await put(path, (await read(path)).replaceAll('\n', '\r\n'));
       }
       await put('.ruler/a.md', '# A\n\nUse spaces.\n');
-      await rm('.ruler/b.md');
+      await put('.ruler/b.md', '# B\n\nAsk first.\n');
       await put('.ruler/ruler.toml', CONFIG + DOCS);
 
       for (let run = 0; run < 2; run++) {
@@ -1305,7 +1310,6 @@ describe('migrate a Ruler project', () => {
         expect((await read(ENTRY)).match(/@use/g)).toHaveLength(2);
       }
       expectWarning('MCP server old of an earlier migration is removed from', SERVERS);
-      expectWarning('The rules of .ruler/b.md are no longer in .promptscript/migrated');
     });
 
     it.each([
@@ -1326,9 +1330,10 @@ describe('migrate a Ruler project', () => {
       await put('.ruler/a.md', '# A\n\nUse spaces.\n');
 
       await expectStop(TEXT);
+      errors = [];
       await rename('promptscript.yaml', 'old.yaml');
       await migrateCommand({ static: true, targets: ['claude'] });
-      expect(errors.at(-1)).toContain(TEXT);
+      expect(errors.join('\n')).toContain(TEXT);
       expect(await read(TEXT)).toBe(text);
       expect(existsSync('promptscript.yaml')).toBe(false);
 
@@ -1343,46 +1348,117 @@ describe('migrate a Ruler project', () => {
       expect(await read(join('.prs-backup', copy))).toBe(text);
     });
 
-    it('deletes files without a source, with their @use', async () => {
-      await rm('.ruler/a.md');
+    it('stops when the file of a rule is gone, whose text would go too', async () => {
       await rm('.ruler/b.md');
-      await put(TEXT, `${await read(TEXT)}# mine\n`);
-      await expectStop(TEXT);
-      await put(TEXT, (await read(TEXT)).replace('# mine\n', ''));
-      const dryRun = vi.spyOn(ConsoleOutput, 'dryRun').mockImplementation(() => undefined);
-      await migrateCommand({ static: true, dryRun: true });
-      expect(dryRun).toHaveBeenCalledWith(`remove ${TEXT}`);
-      await put('.promptscript/migrated/own.prs', '@knowledge { """Mine.""" }\n');
+      const before = await program();
 
       await migrateCommand({ static: true });
-      await compileCommand({});
 
+      expect(process.exitCode).toBe(1);
+      expect(errors.join('\n')).toMatch(/do not exist any more: \.ruler\/b\.md\. .*--force/);
+      expect(await program()).toBe(before);
+
+      process.exitCode = undefined;
+      await migrateCommand({ static: true, backup: true });
       expect(process.exitCode).toBeUndefined();
-      expect(new Set(await readdir('.promptscript/migrated'))).toEqual(
-        new Set(['mcp-servers.prs', 'own.prs'])
-      );
-      expect((await read(ENTRY)).match(/@use .*/g)).toEqual(['@use ./migrated/mcp-servers']);
-      expectWarning('The rules of .ruler/a.md, .ruler/b.md are no longer in');
+      expectWarning('An earlier migration also had the rules of .ruler/b.md');
+      expect(await program()).not.toContain('Ask before a release.');
+    });
+
+    it('stops when a file is changed while the question is open', async () => {
+      const text = `${await read(ENTRY)}\n@knowledge { note: "Mine." }\n`;
+      await put('.ruler/a.md', '## Restrictions\n\n- Do not use any\n');
+      const services = createDefaultServices();
+      const prompts = {
+        ...services.prompts,
+        select: vi.fn().mockResolvedValue('static'),
+        checkbox: vi.fn().mockResolvedValue(['.ruler/a.md', '.ruler/b.md']),
+        input: vi.fn().mockResolvedValue('demo'),
+        confirm: vi.fn(async () => {
+          await put(ENTRY, text);
+          return false;
+        }),
+      };
+      // Then the entry gets a new line
+      await put(ENTRY, (await read(ENTRY)).replace('@use ./migrated/mcp-servers\n', ''));
+
+      await migrateCommand({}, { ...services, prompts } as unknown as typeof services);
+
+      expect(process.exitCode).toBe(1);
+      expect(errors.join('\n')).toContain(`${ENTRY} was changed while the command was running`);
+      expect(await read(ENTRY)).toBe(text);
+    });
+
+    it('keeps files without a source and names them on each run', async () => {
+      await rm('.ruler/a.md');
+      await rm('.ruler/b.md');
+      await put('.ruler/ruler.toml', CONFIG + DOCS);
+      const before = [await read(PROJECT), await read(TEXT), await read(ENTRY)];
+
+      for (let run = 0; run < 2; run++) {
+        warnings.length = 0;
+        await migrateCommand({ static: true });
+
+        expect(process.exitCode).toBeUndefined();
+        expectWarning(
+          'no source in the Ruler project any more',
+          PROJECT,
+          TEXT,
+          `line in ${ENTRY}.`
+        );
+        expect(warnings.join('\n')).not.toContain('also had the rules');
+      }
+      await compileCommand({});
+      expect([await read(PROJECT), await read(TEXT), await read(ENTRY)]).toEqual(before);
+      expect(await read('CLAUDE.md')).toContain('Use tabs.');
 
       await put('.ruler/a.md', '# A\n\nUse spaces.\n');
       await put('.ruler/ruler.toml', CONFIG);
-      await migrateCommand({ static: true });
+      warnings.length = 0;
+      await migrateCommand({ static: true, force: true });
       await compileCommand({});
 
-      expect((await read(ENTRY)).match(/@use .*/g)).toEqual(['@use ./migrated/project']);
-      expect(existsSync(SERVERS)).toBe(false);
+      expectWarning('no source', `they are: ${SERVERS}.`, `line in ${ENTRY}.`);
       expect(await read('CLAUDE.md')).toContain('Use spaces.');
+      expect(await read('.mcp.json')).toContain('docs');
     });
 
-    it('never deletes a file which the user has added to the folder', async () => {
-      const own = '.promptscript/migrated/own.prs';
-      await put(own, '@knowledge { note: "Mine." }\n');
-      await put(PROJECT, `${await read(PROJECT)}@use ./own\n`);
+    it('keeps the part of a rule which is gone, with its import', async () => {
+      const part = '.promptscript/migrated/restrictions.prs';
+      await put('.ruler/b.md', '## Restrictions\n\n- Do not use any\n');
+      await migrateCommand({ static: true });
+      expect(await read(part)).toContain('Do not use any');
+      await rm('.ruler/b.md');
 
-      await migrateCommand({ static: true, force: true });
+      for (let run = 0; run < 2; run++) {
+        warnings.length = 0;
+        await migrateCommand({ static: true, force: run === 0 });
+        await compileCommand({});
+
+        expect(process.exitCode).toBeUndefined();
+        expectWarning('no source', `they are: ${part}.`, `line in ${PROJECT}.`);
+        expect(await read('CLAUDE.md')).toContain('Do not use any');
+      }
+    });
+
+    it.each([false, true])('keeps every file and import of the user, force: %s', async (force) => {
+      const copy = '.promptscript/migrated/keep.prs';
+      await put(copy, await read(TEXT));
+      const uses = '@use ./migrated/keep\n@use ./migrated/context as mine\n';
+      await put(ENTRY, `${await read(ENTRY)}${uses}`);
+      if (force) await put(PROJECT, `${await read(PROJECT)}@use ./keep\n`);
+      await put('.ruler/b.md', '# B\n\nAsk first.\n');
+
+      await migrateCommand({ static: true, force });
+      await rm('.ruler/a.md');
+      await rm('.ruler/b.md');
+      await migrateCommand({ static: true, force });
 
       expect(process.exitCode).toBeUndefined();
-      expect(await read(own)).toContain('Mine.');
+      expect(await read(ENTRY)).toContain(uses);
+      expect(existsSync(copy)).toBe(true);
+      expect((await read(PROJECT)).includes('@use ./keep')).toBe(force);
+      expect(warnings.join('\n')).not.toContain(copy);
     });
 
     it('names the files which stay when no source is left', async () => {
@@ -1393,38 +1469,44 @@ describe('migrate a Ruler project', () => {
 
       await migrateCommand({ static: true });
 
-      expectWarning('Ruler project has nothing to import', TEXT, SERVERS, PROJECT);
+      expectWarning('no source in the Ruler project', TEXT, SERVERS, PROJECT, ENTRY);
       expect(await program()).toBe(before);
     });
 
     it('takes only the named files, and leaves the servers', async () => {
+      await put('.ruler/a.md', '# A\n\nUse spaces.\n');
       await migrateCommand({ static: true, files: ['./.ruler/a.md'] });
       await compileCommand({});
 
       expect(process.exitCode).toBeUndefined();
-      expectWarning('The rules of .ruler/b.md are no longer in .promptscript/migrated');
+      expectWarning('An earlier migration also had the rules of .ruler/b.md');
+      expect(warnings.join('\n')).not.toContain('no source');
+      expect(await read('CLAUDE.md')).toContain('Use spaces.');
       expect(await read('CLAUDE.md')).not.toContain('Ask before a release.');
       expect(await read('.mcp.json')).toContain('old');
     });
 
-    it('makes the project again when only the config is gone', async () => {
-      await rm('promptscript.yaml');
-      await put('.ruler/a.md', '# A\n\nUse spaces.\n');
-      await put('.ruler/ruler.toml', CONFIG);
-      const dryRun = vi.spyOn(ConsoleOutput, 'dryRun').mockImplementation(() => undefined);
-      const options = { static: true, targets: ['claude' as const], force: hasConfig };
+    it.each([undefined, ['.ruler/a.md']])(
+      'keeps all files and imports when only the config is gone, files: %s',
+      async (files) => {
+        await rm('promptscript.yaml');
+        await put(ENTRY, `${await read(ENTRY)}@use ./migrated/context as mine\n`);
+        await put('.ruler/a.md', '# A\n\nUse spaces.\n');
+        await put('.ruler/ruler.toml', CONFIG);
 
-      await migrateCommand({ ...options, dryRun: true });
-      expect(dryRun).toHaveBeenCalledWith(`remove ${SERVERS}`);
-      expect(existsSync(SERVERS)).toBe(true);
-      await migrateCommand(options);
-      await compileCommand({});
+        await migrateCommand({ static: true, targets: ['claude'], force: true, files });
+        await compileCommand({});
 
-      expect(process.exitCode).toBeUndefined();
-      expect(existsSync(SERVERS)).toBe(false);
-      expect(await read('CLAUDE.md')).toContain('Use spaces.');
-      expect(await read('CLAUDE.md')).not.toContain('Use tabs.');
-    });
+        expect(process.exitCode).toBeUndefined();
+        expect(await read(ENTRY)).toMatch(/\/mcp-servers\n[^]*context as mine\n/);
+        expect(await read('.mcp.json')).toContain('docs');
+        expect(await read('CLAUDE.md')).toContain('Use spaces.');
+        expect(await read('CLAUDE.md')).not.toContain('Use tabs.');
+        const text = warnings.join('\n');
+        expect(text.includes(`they are: ${SERVERS}.`)).toBe(files === undefined);
+        if (files) expect(text).toContain('also had the rules of .ruler/b.md');
+      }
+    );
 
     it.each(['', '# sources: [\n', '# sources: 1\n'])(
       'works without a list of sources (%j)',
@@ -1435,7 +1517,7 @@ describe('migrate a Ruler project', () => {
         await migrateCommand({ static: true, force: true });
 
         expect(process.exitCode).toBeUndefined();
-        expect(warnings.join('\n')).not.toContain('are no longer in');
+        expect(warnings.join('\n')).not.toContain('also had');
       }
     );
 

@@ -1,10 +1,12 @@
 import { dirname, relative } from 'node:path';
+import { readDeclaredSyntax } from '../utils/declared-syntax.js';
 import { neededSyntax, raisedSyntax } from '../utils/needed-syntax.js';
 import { readImports, type UseImport } from '../utils/use-imports.js';
+import type { CliServices } from '../services.js';
 import type { PlannedWrite } from '../utils/write-plan.js';
 import { withBlocks, type ForeignBlock } from './foreign-blocks.js';
 import { markedMigration, withSources } from './earlier-migration.js';
-import { BLOCK_NAMES, blockPath, MIGRATED_DIR } from './project-facts.js';
+import { blockPath, MIGRATED_DIR } from './project-facts.js';
 
 /** A program which starts with its `@meta`. */
 function withMeta(body: string, id: string, syntax: string): string {
@@ -26,7 +28,7 @@ export function blockFiles(
 
 /** An entry with nothing but the imports of the migrated files. */
 export function newEntry(id: string, syntax: string, usePaths: readonly string[]): string {
-  return markedMigration(withMeta(usePaths.map((path) => `@use ${path}\n`).join(''), id, syntax));
+  return withMeta(usePaths.map((path) => `@use ${path}\n`).join(''), id, syntax);
 }
 
 /** The entry of a project which a migration makes, and the file with its imported rules */
@@ -39,35 +41,43 @@ const RULES_ENTRY = 'project.prs';
  *
  * @param program - The files of the program: the imported ones, or only an entry without sources
  */
-export function migratedProject(
+export async function migratedProject(
   program: ReadonlyMap<string, string>,
   sources: readonly string[],
   blocks: readonly ForeignBlock[],
-  { id, syntax }: { id: string; syntax: string }
-): PlannedWrite[] {
+  { id, syntax }: { id: string; syntax: string },
+  services: CliServices
+): Promise<PlannedWrite[]> {
   const rules = sources.length > 0 ? [...program] : [];
+  const ownBlocks = blockFiles(blocks, id, syntax);
   const files = [
     ...rules.map(([name, content]) => ({
       path: `${MIGRATED_DIR}/${name}`,
       content: name === RULES_ENTRY ? withSources(content, sources) : content,
     })),
-    ...blockFiles(blocks, id, syntax),
-  ].map(({ path, content }) => ({ path, content: markedMigration(content) }));
-  const uses = files
-    .map(({ path }) => path)
-    .filter(
-      (path) =>
-        path === `${MIGRATED_DIR}/${RULES_ENTRY}` ||
-        BLOCK_NAMES.some((name) => blockPath(name) === path)
-    )
-    .map((path) => toUsePath(NEW_ENTRY, path));
+    ...ownBlocks,
+  ];
+  const uses = [
+    ...(rules.length > 0 ? [`${MIGRATED_DIR}/${RULES_ENTRY}`] : []),
+    ...ownBlocks.map(({ path }) => path),
+  ].map((path) => toUsePath(NEW_ENTRY, path));
   // The validator reads the version of the entry, also for the text in the other files
-  const needed = raisedSyntax(syntax, neededSyntax(files.map(({ content }) => content)));
+  const needed = raisedSyntax(
+    await earlierSyntax(syntax, services),
+    neededSyntax(files.map(({ content }) => content))
+  );
   const entry =
     rules.length > 0
       ? newEntry(id, needed, uses)
-      : markedMigration(withImports(program.get(RULES_ENTRY)!, NEW_ENTRY, uses));
-  return [...files, { path: NEW_ENTRY, content: entry }];
+      : withImports(program.get(RULES_ENTRY)!, NEW_ENTRY, uses);
+  return markedFiles([...files, { path: NEW_ENTRY, content: entry }], services);
+}
+
+/** The version for a new entry. The files which an old one imports can need its version. */
+async function earlierSyntax(syntax: string, services: CliServices): Promise<string> {
+  if (!services.fs.existsSync(NEW_ENTRY)) return syntax;
+  const before = await services.fs.readFile(NEW_ENTRY, 'utf-8');
+  return raisedSyntax(readDeclaredSyntax(before, NEW_ENTRY)?.syntax, syntax);
 }
 
 export function toUsePath(entryPath: string, targetPath: string): string {
@@ -87,12 +97,25 @@ export function withImports(content: string, path: string, usePaths: readonly st
   return lines.length > 0 ? `${content.trimEnd()}\n\n${lines.join('\n')}\n` : content;
 }
 
-/** The entry without the imports of files which are gone. */
-export function withoutImports(content: string, path: string, usePaths: readonly string[]): string {
-  return topLevelUses(content, path)
-    .filter((use) => usePaths.includes(use.path))
-    .reduceRight(
-      (text, { start, end }) => text.slice(0, start) + text.slice(end).replace(/^[ \t]*\r?\n/, ''),
-      content
-    );
+/** The new text of a file with the imports which only the old one has. An import is never lost. */
+export function withEarlierUses(content: string, before: string, path: string): string {
+  const usesOf = (text: string): string[] =>
+    topLevelUses(text, path).map(({ start, end }) => text.slice(start, end).trim());
+  const known = new Set(usesOf(content));
+  const lines = usesOf(before).filter((line) => !known.has(line));
+  return lines.length > 0 ? `${content.trimEnd()}\n\n${lines.join('\n')}\n` : content;
+}
+
+/** The files as a migration writes them, each with its marker and the imports which it had. */
+export async function markedFiles(
+  files: readonly PlannedWrite[],
+  services: CliServices
+): Promise<PlannedWrite[]> {
+  return Promise.all(
+    files.map(async ({ path, content }) => {
+      if (!services.fs.existsSync(path)) return { path, content: markedMigration(content) };
+      const before = await services.fs.readFile(path, 'utf-8');
+      return { path, content: markedMigration(withEarlierUses(content, before, path)), before };
+    })
+  );
 }

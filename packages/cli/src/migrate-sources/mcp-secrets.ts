@@ -4,6 +4,7 @@ const SECRET_NAMES = [
   /auth(?!or(?!iz))|dsn|webhook|mnemonic|keys?\d*(?:$|[_.-])/i,
   /(?:^|[_.-])(?:pat|pwd|pass|pw|jwt|sid|sig|otp|pin|salt|creds?)\d*(?:$|[_.-])/i,
   /(?<!by|com|tres|sur)pass\d*$|(?:pwd|pw)\d*$/i,
+  /(?:^|[_.-])access$/i,
 ];
 /** Names which say that there is no secret: a place, a number of tokens or a switch */
 const PLAIN_NAMES = [
@@ -61,8 +62,13 @@ function isSecretName(name: string): boolean {
   );
 }
 
+/** A login can be a name alone, and a secret is only the part after a colon */
+const LOGIN = /(?:^|[_.-])login$/i;
+const NAME_AND_PASSWORD = /^[^\s:\0]+:[^\s\0]/;
+
 /** Only the name counts. What the value looks like says nothing about a password. */
 function isSecretPair(name: string, value: string): boolean {
+  if (LOGIN.test(name) && NAME_AND_PASSWORD.test(value.trim())) return true;
   return value.trim() !== '' && !ONLY_REFERENCES.test(value.trim()) && isSecretName(name);
 }
 
@@ -130,9 +136,15 @@ export function canHaveSecret(text: string): boolean {
 const NAMED_ARGUMENT = /^([\w.-]+)[=:]([\s\S]*)$/;
 const NAME_ARGUMENT = /^(?:-[\w.-]+|(?:api[_-]?)?(?:key|token|secret|password))$/i;
 
+/** `-p` with a word. For some commands it is a package or a folder, and a number is a port. */
+const SHORT_PASSWORD = /(?<!\S)-p(?:=| +)(?![\d:]+(?:\s|$)|[\0@./~-])\S/;
+const OTHER_P_COMMANDS = /\b(?:npx|npm|pnpm|yarn|bunx?|mkdir|cp)\b/;
+
 /** Whether a command can have a literal secret. The whole of an argument is a value. */
 export function canCommandHaveSecret(parts: readonly string[]): boolean {
-  if (canHaveSecret(parts.join(' '))) return true;
+  const line = parts.join(' ');
+  if (canHaveSecret(line)) return true;
+  if (SHORT_PASSWORD.test(masked(line)) && !OTHER_P_COMMANDS.test(line)) return true;
   return parts.some((part, index) => {
     const [, name = part, own] = NAMED_ARGUMENT.exec(part) ?? [];
     const value = own ?? (NAME_ARGUMENT.test(part) ? parts[index + 1] : undefined) ?? '';

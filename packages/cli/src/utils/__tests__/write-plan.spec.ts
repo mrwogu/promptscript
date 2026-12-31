@@ -155,37 +155,33 @@ describe('executeWritePlan', () => {
     expect(writeFile).not.toHaveBeenCalled();
   });
 
-  it('deletes own files, and names those which are not', async () => {
-    const files: Record<string, string> = { 'a.prs': 'mine', 'b.prs': 'own' };
-    const { services } = createServices(files);
-    const isOwn = (_path: string, content: string): boolean => content === 'own';
+  it('stops when a file is not the one of the plan any more', async () => {
+    const files: Record<string, string> = { 'a.md': 'new text' };
+    const { services, writeFile } = createServices(files);
 
     await expect(
-      executeWritePlan([], services, { removes: ['a.prs', 'b.prs'], isOwn })
-    ).rejects.toThrow('files: a.prs. Use');
-    expect(files).toEqual({ 'a.prs': 'mine', 'b.prs': 'own' });
-
-    const result = await executeWritePlan([], services, { removes: ['b.prs'], isOwn });
-    expect(result.removed).toEqual(['b.prs']);
-    expect(files).toEqual({ 'a.prs': 'mine' });
-  });
-
-  it('brings all files back when one can not be deleted', async () => {
-    const files: Record<string, string> = { 'a.prs': 'a', 'b.prs': 'b', 'c.prs': 'c' };
-    const { services, rm } = createServices(files);
-    rm.mockImplementation(async (path: string) => {
-      if (path === 'c.prs') throw new Error('in use');
-      delete files[path];
-    });
-
-    await expect(
-      executeWritePlan([{ path: 'a.prs', content: 'new' }], services, {
-        removes: ['b.prs', 'c.prs'],
+      executeWritePlan([{ path: 'a.md', content: 'x', before: 'old text' }], services, {
         force: true,
       })
-    ).rejects.toThrow('in use');
+    ).rejects.toThrow('a.md was changed while the command was running');
+    expect(writeFile).not.toHaveBeenCalled();
+  });
 
-    expect(files).toEqual({ 'a.prs': 'a', 'b.prs': 'b', 'c.prs': 'c' });
+  it('keeps what somebody else writes between the renames', async () => {
+    const files: Record<string, string> = { 'a.md': 'a', 'b.md': 'b', 'c.md': 'c' };
+    const { services } = createServices(files);
+    services.fs.rename = vi.fn(async (from, to) => {
+      files[String(to)] = files[String(from)]!;
+      delete files[String(from)];
+      if (to === 'b.md') Object.assign(files, { 'b.md': 'other b', 'c.md': 'other c' });
+    });
+    const writes = ['a.md', 'b.md', 'c.md'].map((path) => ({ path, content: 'new' }));
+
+    await expect(executeWritePlan(writes, services, { force: true })).rejects.toThrow(
+      /^c\.md was changed.*Rollback failed for 1 operation/
+    );
+
+    expect(files).toEqual({ 'a.md': 'a', 'b.md': 'other b', 'c.md': 'other c' });
   });
 
   it('skips byte-identical files', async () => {
