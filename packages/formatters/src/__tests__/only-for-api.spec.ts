@@ -39,14 +39,7 @@ describe('a formatter which is called directly', () => {
     const other = name === 'claude' ? 'cursor' : 'claude';
 
     for (const options of [undefined, { version: 'full' }]) {
-      const run = (input: Program): string => {
-        try {
-          return textOf(formatter.format(input, options));
-        } catch (error) {
-          // A target without this version
-          return String(error);
-        }
-      };
+      const run = (input: Program): string => textOf(formatter.format(input, options));
       expect(run(program(other))).not.toContain('SECRET');
       expect(run(program(name))).not.toContain('onlyFor');
     }

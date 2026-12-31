@@ -164,11 +164,13 @@ export function getOnlyForFileWarnings(
     const [named, leftOut] = [true, false].map((isNamed) =>
       targets.filter(({ formatter }) => entry.targets.includes(formatter.name) === isNamed)
     ) as [FormattedTarget[], FormattedTarget[]];
-    const holders = new Map(
-      named
-        .filter(({ output }) => output !== undefined)
-        .map((target) => [target.formatter.name, filesWithEntry(program, entry, target)])
-    );
+    // A target can be there several times, each time with another config
+    const holders = new Map<string, Set<string>>();
+    for (const target of named.filter(({ output }) => output !== undefined)) {
+      const { name } = target.formatter;
+      const paths = filesWithEntry(program, entry, target);
+      holders.set(name, new Set([...(holders.get(name) ?? []), ...paths]));
+    }
     const filesInUse = [...written].filter(([key, { owner }]) => holders.get(owner)?.has(key));
 
     const lost = [...holders].flatMap(([target, paths]) =>

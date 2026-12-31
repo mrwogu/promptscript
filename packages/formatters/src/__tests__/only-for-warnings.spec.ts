@@ -110,6 +110,14 @@ describe('getOnlyForFileWarnings', () => {
     ]);
   });
 
+  it('knows the files of every config of a target', () => {
+    const targets = [target('a', 'one.md'), target('a', 'two.md'), target('b', 'one.md')];
+
+    expect(messages(['a'], targets)).toEqual([
+      expect.stringContaining(`is for 'a', but 'b' writes 'one.md'`),
+    ]);
+  });
+
   it('is quiet when each target has what its list says', () => {
     expect(messages(['a', 'b'], [a, b])).toEqual([]);
     expect(messages(['c'], [a, b])).toEqual([]);
