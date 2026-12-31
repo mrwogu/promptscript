@@ -1,4 +1,4 @@
-import { basename, resolve } from 'node:path';
+import { basename, relative, resolve } from 'node:path';
 import {
   getLatestSyntaxVersion,
   type PromptScriptConfig,
@@ -45,6 +45,7 @@ import {
   type ForeignProject,
   type ForeignSource,
 } from '../migrate-sources/foreign-project.js';
+import { markedRules } from '../migrate-sources/earlier-migration.js';
 import { filesOfBlocks, withBlocks } from '../migrate-sources/foreign-blocks.js';
 import {
   agentLimitNotes,
@@ -238,9 +239,13 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
       importedFiles = imported.files;
       writes[0]!.content = configForImport(config, imported.scopedRules, services.cwd, project);
       if (project) {
-        const program = importedFiles.get('project.prs') ?? '';
-        importedFiles.set('project.prs', withBlocks(program, project.blocks));
+        const program = withBlocks(importedFiles.get('project.prs') ?? '', project.blocks);
+        importedFiles.set('project.prs', program);
         writes.push(...project.files, ...filesOfBlocks(project.blocks));
+      }
+      // A second migration has to know what it may replace
+      if (aiToolsDetection.foreign && imported.sources.length > 0) {
+        importedFiles = markedRules(importedFiles, imported.sources);
       }
       for (const [fileName, content] of importedFiles) {
         if (
@@ -526,12 +531,21 @@ async function importProject(
   projectInfo: ProjectInfo,
   options: InitOptions,
   services: CliServices
-): Promise<Pick<MultiImportResult, 'files' | 'scopedRules'>> {
+): Promise<Pick<MultiImportResult, 'files' | 'scopedRules'> & { sources: string[] }> {
   if (detection.migrationCandidates.length > 0) {
-    return handleStaticMigration(detection.migrationCandidates, config, options, services);
+    const result = await handleStaticMigration(
+      detection.migrationCandidates,
+      config,
+      options,
+      services
+    );
+    const sources = result.perFileReports.map(({ file }) =>
+      relative(services.cwd, file).replaceAll('\\', '/')
+    );
+    return { ...result, sources };
   }
   const project = generateProjectPs(config, projectInfo);
-  return { files: new Map([['project.prs', project]]), scopedRules: [] };
+  return { files: new Map([['project.prs', project]]), scopedRules: [], sources: [] };
 }
 
 /**

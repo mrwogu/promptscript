@@ -26,7 +26,8 @@ const RULES: Record<string, string> = {
   'b.md':
     'Prefer TypeScript.\n\n## Commands\n\npnpm verify\n\n## Architecture\n\nThree layers only.\n\n' +
     '### Storage\n\nOne schema for each service.\n',
-  'c.md': '# Role\n\nYou are a careful reviewer.\n\n## Tech Stack\n\n- Node and Nx\n',
+  'c.md':
+    '# Role\n\nYou are a careful reviewer.\n\nGreet {{name}} with `<b>`, 100% of the time.\n\n## Tech Stack\n\n- Node and Nx\n',
   'sub/d.md': '## Code Style\n\n1. Read the diff\n2. Write a spec\n\n```sh\nmake all\n```\n',
 };
 
@@ -61,11 +62,11 @@ async function put(path: string, content: string): Promise<void> {
 }
 
 /** Headings which are the name of `@restrictions`, and each target has its own title for it */
-const LIST_TITLES = new Set(['Restrictions', 'Don ts']);
+const LIST_TITLES = new Set(['Restrictions', "Don'ts"]);
 
-/** The words of a line, because a compile can change marks and spaces. */
-function wordsOf(text: string): string {
-  return text.replaceAll(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** A line without the mark of its list or heading, which a compile can write in another way. */
+function textOf(line: string): string {
+  return line.trim().replace(/^(?:[-*]|\d+\.|#+) +/, '');
 }
 
 async function outputText(): Promise<string> {
@@ -106,10 +107,11 @@ describe('a migration keeps every line of the rules', () => {
 
   async function expectAllLines(): Promise<void> {
     expect(process.exitCode).toBeUndefined();
-    const known = wordsOf([await outputText(), ...warnings].join('\n'));
-    const lines = Object.values(RULES).flatMap((text) => text.split('\n').map(wordsOf));
-    const lost = lines.filter((line) => !known.includes(line) && !LIST_TITLES.has(line));
+    const output = await outputText();
+    const lines = Object.values(RULES).flatMap((text) => text.split('\n').map(textOf));
+    const lost = lines.filter((line) => !output.includes(line) && !LIST_TITLES.has(line));
     expect(lost).toEqual([]);
+    expect(warnings.join('\n')).not.toContain('do not reach the output');
   }
 
   const cases = Object.entries(TOOLS).flatMap(([tool, source]) =>
