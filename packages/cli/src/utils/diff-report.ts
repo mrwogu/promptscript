@@ -20,15 +20,16 @@ import {
   removePromptScriptOwnedHooks,
 } from './managed-output-cleanup.js';
 import { isSameOutput, stripMarkers } from './markers.js';
+import type { LinkedSkills } from './linked-skills.js';
 import {
   createOwnershipCheck,
+  GENERATED_MANIFEST_FILE,
   type GeneratedManifest,
   type ManifestScope,
   cleanupRecords,
   withoutReplacedSources,
   type ReadSources,
 } from './generated-manifest.js';
-import { isPromptScriptOwnedOutput } from './output-ownership.js';
 
 export const DIFF_SCHEMA_VERSION = 1 as const;
 export const DIFF_SCHEMA_URL = 'https://getpromptscript.dev/schema/diff/v1.json';
@@ -124,6 +125,10 @@ export interface BuildCompilationDiffOptions {
   skillSources?: ReadSources;
   /** Files that compile would remove by the manifest, relative to the output root */
   staleFiles?: readonly string[];
+  /** Skill folders which are links */
+  linkedSkills?: LinkedSkills;
+  /** Compile takes records out of the manifest, as their files are below a link now */
+  dropsRecords?: boolean;
   /** A resource-only run, which compile gives no managed cleanup */
   partial?: boolean;
   /** The configured header. The planned content holds it, and older versions wrote it into JSON hook files */
@@ -304,11 +309,7 @@ export function getPlannedContent(
 
   return {
     content: mergedHookContent ?? output.content,
-    safelyWritable:
-      overwrite ||
-      existingHookOutputOwned ||
-      mergedHookContent !== undefined ||
-      isPromptScriptOwnedOutput(output.path, existingContent),
+    safelyWritable: overwrite || existingHookOutputOwned || mergedHookContent !== undefined,
   };
 }
 
@@ -474,7 +475,7 @@ export function getOutdatedChanges(report: CompilationDiffReport): CompilationDi
 export async function createDiffOwnershipCheck(
   options: Pick<
     BuildCompilationDiffOptions,
-    'outputs' | 'skillSources' | 'keepsManifest' | 'markers' | 'header'
+    'outputs' | 'skillSources' | 'keepsManifest' | 'markers' | 'header' | 'linkedSkills'
   >,
   outputRoot: string,
   manifest: GeneratedManifest | undefined
@@ -485,7 +486,8 @@ export async function createDiffOwnershipCheck(
     outputRoot,
     manifest && (await withoutReplacedSources(manifest, sources, outputRoot)),
     options.keepsManifest,
-    options
+    options,
+    options.linkedSkills
   );
 }
 
@@ -679,6 +681,16 @@ export async function buildCompilationDiff(
       kind: 'removed',
       ownership: 'promptscript',
       ...removedContent(content, includeContent),
+    });
+  }
+
+  if (options.dropsRecords) {
+    changes.push({
+      target: 'unknown',
+      path: reportPath(outputRoot, GENERATED_MANIFEST_FILE),
+      source: reportSource(projectRoot, options.entryPath),
+      kind: 'changed',
+      ownership: 'promptscript',
     });
   }
 
