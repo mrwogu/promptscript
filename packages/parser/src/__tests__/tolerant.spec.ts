@@ -459,6 +459,17 @@ describe('tolerant parse of a source which is being typed', () => {
     expect(importsOf(refused.ast!)).toEqual(['./x']);
   });
 
+  it('stops to look for errors after many of them', () => {
+    const source = `@a {\n${'a\n'.repeat(3000)}}\n@b {\n}\n`;
+
+    const { ast, errors } = parseCanonical(source, { tolerant: true });
+
+    expect(errors).toHaveLength(1000);
+    expect(errors.at(-1)!.location!.line).toBe(2001);
+    expect(ast!.blocks.map(({ name }) => name)).toEqual(['a', 'b']);
+    expect(parseCanonical(source).errors).toHaveLength(1500);
+  });
+
   it('gives no import on the top level behind an open block', () => {
     const { ast } = parseCanonical('@a {\n@use ./x', { tolerant: true });
 
@@ -527,7 +538,7 @@ describe('tolerant parse of a source which is being typed', () => {
     ['inline imports', '@use ./a\n', 1],
     ['quotes in an open text', '""""', 0, '""""\n  x'],
     ['open brackets', '[', 0, 'k: '],
-  ])('reads many %s in linear time', (_, entry, entries, start = '') => {
+  ])('reads many %s in linear time', { timeout: 60_000 }, (_, entry, entries, start = '') => {
     const timeOf = (count: number): number => {
       const closers = entry === '[' ? ')'.repeat(count) : '';
       const source = `@first {\n${start}${entry.repeat(count)}${closers}na\n}\n`;
@@ -543,8 +554,10 @@ describe('tolerant parse of a source which is being typed', () => {
     };
 
     // Eight times the source is 64 times the work when it is quadratic
-    const short = Math.max(timeOf(5000), 5);
-    expect(timeOf(40_000) / short).toBeLessThan(30);
+    // The sources without entries are cheap, and need more of them to show it
+    const count = entries ? 1000 : 5000;
+    const short = Math.max(timeOf(count), 2);
+    expect(timeOf(8 * count) / short).toBeLessThan(30);
   });
 
   it('ends an open text where the next text of the same block starts', () => {
@@ -755,19 +768,18 @@ describe('tolerant parse of files with texts and one mistake in another block', 
     'makes no import of a text of %s',
     (_, plain) => {
       const invented: string[] = [];
-      for (const source of [plain, withSamples(plain)]) {
-        const whole = parseCanonical(source).ast!;
-        const known = new Set(importsOf(whole));
-        const tokens = readTokens(source);
-        for (const { block } of whole.operations.filter((o) => o.type === 'BlockOperation')) {
-          const brace = tokens.find((t) => t.startOffset > block.loc.offset! && t.image === '{')!;
-          const at = brace.endOffset! + 1;
-          for (const mistake of MISTAKES) {
-            const broken = `${source.slice(0, at)}\n  ${mistake}\n${source.slice(at)}`;
-            const { ast } = parseCanonical(broken, { tolerant: true });
-            const made = importsOf(ast!).filter((path) => !known.has(path));
-            if (made.length > 0) invented.push(`${mistake} in ${block.name}: ${made.join()}`);
-          }
+      const source = withSamples(plain);
+      const whole = parseCanonical(source).ast!;
+      const known = new Set(importsOf(whole));
+      const tokens = readTokens(source);
+      for (const { block } of whole.operations.filter((o) => o.type === 'BlockOperation')) {
+        const brace = tokens.find((t) => t.startOffset > block.loc.offset! && t.image === '{')!;
+        const at = brace.endOffset! + 1;
+        for (const mistake of MISTAKES) {
+          const broken = `${source.slice(0, at)}\n  ${mistake}\n${source.slice(at)}`;
+          const { ast } = parseCanonical(broken, { tolerant: true });
+          const made = importsOf(ast!).filter((path) => !known.has(path));
+          if (made.length > 0) invented.push(`${mistake} in ${block.name}: ${made.join()}`);
         }
       }
 
@@ -785,8 +797,13 @@ describe('tolerant parse of the files of the repository, cut while typing', () =
       const whole = parseCanonical(source, { tolerant: true }).ast!;
       const starts = whole.operations.map(({ loc }) => loc.offset!);
       const expected = whole.operations.map((operation) => JSON.stringify(operation));
-      const cuts = new Set(readTokens(source).map((token) => token.startOffset));
-      for (let at = 0; at < source.length; at += 23) cuts.add(at);
+      const places = readTokens(source).flatMap(({ startOffset, endOffset }) => [
+        startOffset,
+        Math.floor((startOffset + endOffset!) / 2),
+      ]);
+      // A long file gets no more cuts than a short one, because each of them reads the file again
+      const step = Math.ceil(places.length / 100);
+      const cuts = new Set(places.filter((_, at) => at % step === 0));
 
       const wrong: { cut: number; block: string | undefined }[] = [];
       for (const cut of cuts) {

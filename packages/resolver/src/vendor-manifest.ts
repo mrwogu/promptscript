@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
-import { constants, existsSync, lstatSync } from 'node:fs';
-import { lstat, mkdir, open, readFile, readdir, readlink, realpath } from 'node:fs/promises';
+import { existsSync, lstatSync } from 'node:fs';
+import { lstat, mkdir, readFile, readdir, readlink, realpath } from 'node:fs/promises';
 import { basename, dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { getGitCommand } from './git-executable.js';
@@ -15,6 +15,7 @@ import {
 } from './git-url-utils.js';
 import { lockRepositoryUrl } from './lock-credentials.js';
 import { isRepositoryTarget } from './repository-files.js';
+import { MAX_SMALL_FILE_BYTES, readBoundedRegularFile } from './regular-file.js';
 
 export const VENDOR_MANIFEST_FILE = '.vendor-manifest.json';
 export const VENDOR_GIT_DIR = '.promptscript-git';
@@ -22,7 +23,7 @@ const execFileAsync = promisify(execFile);
 export const NULL_DEVICE = process.platform === 'win32' ? 'NUL' : '/dev/null';
 const MAX_GIT_STDERR_BYTES = 64 * 1024;
 const MAX_GIT_TREE_RECORD_BYTES = 1024 * 1024;
-const MAX_GIT_CONFIG_BYTES = 1024 * 1024;
+const MAX_VENDOR_MANIFEST_BYTES = 8 * 1024 * 1024;
 
 export interface VendorManifestEntry {
   commit: string;
@@ -51,42 +52,12 @@ function hashGitBlob(content: Buffer): string {
   return createHash('sha1').update(`blob ${content.length}\0`).update(content).digest('hex');
 }
 
-async function readBoundedRegularFile(
-  filePath: string,
-  maxBytes: number,
-  description: string
-): Promise<Buffer> {
-  const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
-  const handle = await open(filePath, flags);
-  try {
-    const metadata = await handle.stat();
-    if (!metadata.isFile()) {
-      throw new Error(`${description} is not a regular file: ${filePath}`);
-    }
-    const content = Buffer.alloc(maxBytes + 1);
-    let offset = 0;
-    while (offset < content.length) {
-      const { bytesRead } = await handle.read(content, offset, content.length - offset, null);
-      if (bytesRead === 0) {
-        break;
-      }
-      offset += bytesRead;
-    }
-    if (offset > maxBytes) {
-      throw new Error(`${description} exceeds ${maxBytes} bytes: ${filePath}`);
-    }
-    return content.subarray(0, offset);
-  } finally {
-    await handle.close();
-  }
-}
-
 async function readOptionalBoundedRegularFile(
   filePath: string,
   description: string
 ): Promise<Buffer> {
   try {
-    return await readBoundedRegularFile(filePath, MAX_GIT_CONFIG_BYTES, description);
+    return await readBoundedRegularFile(filePath, MAX_SMALL_FILE_BYTES, description);
   } catch (error) {
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT') {
       return Buffer.alloc(0);
@@ -422,7 +393,7 @@ async function rejectExternalGitSources(
     );
   const configPath = join(gitDir, 'config');
   const localConfig = (
-    await readBoundedRegularFile(configPath, MAX_GIT_CONFIG_BYTES, 'Vendor Git config')
+    await readBoundedRegularFile(configPath, MAX_SMALL_FILE_BYTES, 'Vendor Git config')
   ).toString('utf-8');
   if (include.test(localConfig)) {
     throw externalGitSourcesError();
@@ -805,7 +776,12 @@ export async function verifyVendoredGitRepository(
 
 export async function loadVendorManifest(vendorDir: string): Promise<VendorManifest | null> {
   try {
-    const raw = await readFile(join(vendorDir, VENDOR_MANIFEST_FILE), 'utf-8');
+    const content = await readBoundedRegularFile(
+      join(vendorDir, VENDOR_MANIFEST_FILE),
+      MAX_VENDOR_MANIFEST_BYTES,
+      'Vendor manifest'
+    );
+    const raw = content.toString('utf-8');
     let parsed: unknown;
     try {
       parsed = JSON.parse(raw);

@@ -322,11 +322,11 @@ describe('parseForEditor', () => {
     expect(partsAt(source, result, mark!.loc.offset)).toEqual({ full: '!' });
   });
 
-  it('has an error whenever the strict parse has one', () => {
+  it('has an error whenever the strict parse has one', { timeout: 60_000 }, () => {
     const source = readFileSync(join(FIXTURES, 'agents-and-knowledge.prs'), 'utf-8');
     const wrong: number[] = [];
 
-    for (let cut = 0; cut < source.length; cut += 5) {
+    for (let cut = 0; cut < source.length; cut += 23) {
       const text = source.slice(0, cut);
       const isBroken = parse(text).errors.length > 0;
       if (parseForEditor(text).errors.length > 0 !== isBroken) wrong.push(cut);

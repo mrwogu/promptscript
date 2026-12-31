@@ -580,6 +580,8 @@ export function programKey(program: unknown): string;
 // @public
 export class PromptScriptParser extends CstParser {
     constructor();
+    // @internal
+    parseUpTo(limit: number, tokens: IToken[]): CstNode | undefined;
     program: ParserMethod<[], CstNode>;
     // @internal
     source: string;
