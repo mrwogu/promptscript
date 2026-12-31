@@ -33,6 +33,37 @@ function isBefore(left: Position, right: Position): boolean {
   return left.line < right.line || (left.line === right.line && left.character < right.character);
 }
 
+/** The first of the sorted positions behind `start`. A file can have thousands of them. */
+function firstAfter(positions: readonly Position[], start: Position): Position | undefined {
+  let low = 0;
+  let high = positions.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (isBefore(start, positions[middle]!)) high = middle;
+    else low = middle + 1;
+  }
+  return positions[low];
+}
+
+/** Move the positions of an older text into the given one. */
+export function clampSymbols(
+  symbols: readonly DocumentSymbol[],
+  lines: readonly string[]
+): DocumentSymbol[] {
+  const clamp = ({ line, character }: Position): Position => {
+    const last = lines.length - 1;
+    if (line > last) return { line: last, character: lines[last]!.length };
+    return { line, character: Math.min(character, lines[line]!.length) };
+  };
+  const clampRange = ({ start, end }: Range): Range => ({ start: clamp(start), end: clamp(end) });
+  return symbols.map((symbol) => ({
+    ...symbol,
+    range: clampRange(symbol.range),
+    selectionRange: clampRange(symbol.selectionRange),
+    children: clampSymbols(symbol.children ?? [], lines),
+  }));
+}
+
 /**
  * From the start of a declaration to the next one, without the empty lines and
  * comments in between. The parser gives no end position yet.
@@ -57,7 +88,7 @@ function toSymbols(
 ): DocumentSymbol[] {
   return declarations.map(({ name, node, entries }) => {
     const selectionRange = toRange(node.loc, lines);
-    const next = boundaries.find((position) => isBefore(selectionRange.start, position)) ?? limit;
+    const next = firstAfter(boundaries, selectionRange.start) ?? limit;
     const range = extent(selectionRange, next, lines);
     const children = entries.map((entry) => ({ ...entry, entries: [] }));
     const starts = children.map((child) => toRange(child.node.loc, lines).start);

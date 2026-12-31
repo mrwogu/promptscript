@@ -37,29 +37,8 @@ describe('bundled language server over stdio', () => {
     rmSync(outdir, { recursive: true, force: true });
   });
 
-  const read = (file: string): string => readFileSync(join(outdir, file), 'utf-8');
-
-  it('adds the Object.groupBy shim to the server only', () => {
-    // The extension host is shared with other extensions, and the web one is a browser
-    expect(read('server.js')).toContain('Object.groupBy??=');
-    expect(read('extension.js')).not.toContain('Object.groupBy??=');
-    expect(read('web.js')).not.toContain('Object.groupBy??=');
-  });
-
-  it('ships the licence and the third party notices of the bundled packages', () => {
-    const notices = read('THIRD-PARTY-NOTICES.txt');
-
-    expect(notices).toContain('vscode-jsonrpc@');
-    expect(notices).toContain('NOTICES AND INFORMATION');
-    expect(notices).toContain('chevrotain@');
-  });
-
-  it.skipIf(process.platform === 'win32')('ships the script which ends a hung server', () => {
-    expect(statSync(join(outdir, 'terminateProcess.sh')).mode & 0o111).not.toBe(0);
-  });
-
-  it('answers real requests, also without Object.groupBy', async () => {
-    // VS Code 1.82 runs the server on Node.js 18, which does not have it
+  const start = async () => {
+    // VS Code 1.82 runs the server on Node.js 18, which does not have Object.groupBy
     const oldNode = join(outdir, 'old-node.cjs');
     writeFileSync(oldNode, 'delete Object.groupBy;');
     server = spawn(process.execPath, ['--require', oldNode, join(outdir, 'server.js'), '--stdio']);
@@ -84,6 +63,32 @@ describe('bundled language server over stdio', () => {
         text: '@meta{id:"a" syntax:"1.4.0"}\n@identty { a: "b" }\n',
       },
     });
+    return { client, published };
+  };
+
+  const read = (file: string): string => readFileSync(join(outdir, file), 'utf-8');
+
+  it('adds the Object.groupBy shim to the server only', () => {
+    // The extension host is shared with other extensions, and the web one is a browser
+    expect(read('server.js')).toContain('Object.groupBy??=');
+    expect(read('extension.js')).not.toContain('Object.groupBy??=');
+    expect(read('web.js')).not.toContain('Object.groupBy??=');
+  });
+
+  it('ships the licence and the third party notices of the bundled packages', () => {
+    const notices = read('THIRD-PARTY-NOTICES.txt');
+
+    expect(notices).toContain('vscode-jsonrpc@');
+    expect(notices).toContain('NOTICES AND INFORMATION');
+    expect(notices).toContain('chevrotain@');
+  });
+
+  it.skipIf(process.platform === 'win32')('ships the script which ends a hung server', () => {
+    expect(statSync(join(outdir, 'terminateProcess.sh')).mode & 0o111).not.toBe(0);
+  });
+
+  it('answers real requests, also without Object.groupBy', async () => {
+    const { client, published } = await start();
 
     expect((await published).diagnostics.map((found) => found.code)).toEqual(['PS019']);
     const textDocument = { uri: URI };
@@ -100,5 +105,20 @@ describe('bundled language server over stdio', () => {
     await client.sendNotification(ExitNotification.type);
     expect(await exited).toBe(0);
     client.dispose();
+  });
+
+  it('checks again in a new process after the old one was killed', async () => {
+    const first = await start();
+    await first.published;
+    const died = new Promise((done) => server.once('exit', done));
+    server.kill('SIGKILL');
+    await died;
+    first.client.dispose();
+
+    const second = await start();
+
+    expect((await second.published).diagnostics.map((found) => found.code)).toEqual(['PS019']);
+    await second.client.sendRequest(ShutdownRequest.type);
+    second.client.dispose();
   });
 });

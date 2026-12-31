@@ -29,6 +29,16 @@ describe('toRange', () => {
     expect(toRange(at(2, 1), lines)).toEqual(span(1, 0, 1));
   });
 
+  it('covers both halves of a character outside the basic plane', () => {
+    expect(toRange(at(1, 1), ['\u{1F600}'])).toEqual(span(0, 0, 2));
+    expect(toRange(at(1, 9), ['a \u{1F600}'])).toEqual(span(0, 2, 4));
+  });
+
+  it('skips the byte order mark, which the columns of the parser do not count', () => {
+    expect(toRange(at(1, 1), ['\uFEFF@meta {', '}'])).toEqual(span(0, 1, 6));
+    expect(toRange(at(2, 1), ['\uFEFF@meta {', '}'])).toEqual(span(1, 0, 1));
+  });
+
   it('takes the first line without a location', () => {
     expect(toRange(undefined, lines)).toEqual(span(0, 0, 5));
   });

@@ -10,9 +10,11 @@ import {
   DocumentSymbolRequest,
   InitializeRequest,
   PublishDiagnosticsNotification,
+  ShowMessageRequest,
   ShutdownRequest,
   StreamMessageReader,
   StreamMessageWriter,
+  type DocumentSymbol,
   type InitializeParams,
   type PublishDiagnosticsParams,
 } from 'vscode-languageserver/node.js';
@@ -41,6 +43,11 @@ async function connect(initializationOptions?: unknown) {
   client.onNotification(PublishDiagnosticsNotification.type, (params) => {
     published.push(params);
   });
+  const warnings: string[] = [];
+  client.onRequest(ShowMessageRequest.type, ({ message }) => {
+    warnings.push(message);
+    return null;
+  });
   client.listen();
   const { capabilities } = await client.sendRequest(InitializeRequest.type, {
     capabilities: {},
@@ -62,7 +69,7 @@ async function connect(initializationOptions?: unknown) {
     await vi.waitFor(() => expect(published.length).toBeGreaterThanOrEqual(count), 5000);
     return published[count - 1]!;
   };
-  return { client, capabilities, published, errors, open, change, next };
+  return { client, capabilities, published, warnings, errors, open, change, next };
 }
 
 describe('startServer', () => {
@@ -125,7 +132,7 @@ describe('startServer', () => {
     expect((await session.next(3)).diagnostics).toEqual([]);
   });
 
-  it('keeps running when the analysis throws', async () => {
+  it('keeps running and checks again after the analysis threw', async () => {
     session = await connect();
     vi.spyOn(diagnostics, 'diagnose').mockImplementationOnce(() => {
       throw new Error('boom');
@@ -134,6 +141,22 @@ describe('startServer', () => {
 
     expect((await session.next(1)).diagnostics).toEqual([]);
     expect(session.errors).toHaveBeenCalledWith(expect.stringContaining('boom'));
+    await session.change(2, '@meta {');
+    expect((await session.next(2)).diagnostics).toHaveLength(1);
+  });
+
+  it('drops the findings of a text which changed while they were computed', async () => {
+    session = await connect();
+    const changes: Promise<void>[] = [];
+    vi.spyOn(diagnostics, 'diagnose').mockImplementationOnce(() => {
+      changes.push(session!.change(2, META));
+      return [];
+    });
+    await session.open('@meta {');
+
+    expect((await session.next(1)).version).toBe(2);
+    await Promise.all(changes);
+    expect(session.published).toHaveLength(1);
   });
 
   it('formats a document', async () => {
@@ -146,6 +169,39 @@ describe('startServer', () => {
     });
 
     expect(edits).toEqual([expect.objectContaining({ newText: META })]);
+  });
+
+  it('says why a document was not formatted', async () => {
+    session = await connect();
+    await session.open('@meta{id:"keep" id:"replace" syntax:"1.4.0"}');
+
+    const edits = await session.client.sendRequest(DocumentFormattingRequest.type, {
+      textDocument: { uri: URI },
+      options: { tabSize: 2, insertSpaces: true },
+    });
+
+    expect(edits).toEqual([]);
+    await vi.waitFor(() => expect(session!.warnings).toHaveLength(1));
+    expect(session.warnings[0]).toContain('"id"');
+  });
+
+  it('keeps the positions of an old outline inside the document', async () => {
+    session = await connect();
+    await session.open(`${META}@identity {\n  a: "b"\n}\n@standards {\n  a: "b"\n}\n`);
+    const symbols = () =>
+      session!.client.sendRequest(DocumentSymbolRequest.type, { textDocument: { uri: URI } });
+    await symbols();
+    await session.change(2, '@meta {\n  id: "');
+
+    const kept = (await symbols()) as DocumentSymbol[];
+
+    expect(kept.map((symbol) => symbol.name)).toEqual(['@meta', '@identity', '@standards']);
+    for (const { range, selectionRange } of kept) {
+      for (const position of [range.start, range.end, selectionRange.start, selectionRange.end]) {
+        expect(position.line).toBeLessThanOrEqual(1);
+        expect(position.character).toBeLessThanOrEqual(7);
+      }
+    }
   });
 
   it('keeps the last good outline while the text is broken', async () => {

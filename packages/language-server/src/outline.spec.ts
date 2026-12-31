@@ -90,4 +90,14 @@ describe('outline', () => {
   it('is empty when there is no tree at all', () => {
     expect(outline('@meta {\n  id: "', 'a.prs')).toEqual({ symbols: [], complete: false });
   });
+
+  it('outlines a file with very many entries fast', { timeout: 120_000 }, () => {
+    const entries = Array.from({ length: 60000 }, (_, i) => `  s${i}: "x"`).join('\n');
+    const started = performance.now();
+
+    const { symbols } = outline(`@skills {\n${entries}\n}\n@identity {\n  a: "b"\n}\n`, 'a.prs');
+
+    expect(symbols[0]?.children).toHaveLength(60000);
+    expect(performance.now() - started).toBeLessThan(3000);
+  });
 });

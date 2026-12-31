@@ -7,9 +7,12 @@ import {
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { diagnose } from './diagnostics.js';
 import { formatEdits } from './format.js';
-import { outline } from './outline.js';
+import { clampSymbols, outline } from './outline.js';
+import { splitLines } from './range.js';
 
 const DEBOUNCE_MS = 200;
+/** Long enough to read the changes which arrived while the findings were computed. */
+const SETTLE_MS = 20;
 
 interface Settings {
   diagnostics?: { enable?: boolean };
@@ -45,7 +48,12 @@ export function startServer(connection: Connection): void {
         connection.console.error(`Diagnostics of ${uri} failed: ${String(error)}`);
       }
     }
-    connection.sendDiagnostics({ uri, version: document.version, diagnostics });
+    const { version } = document;
+    // Sent later, so that a waiting change cancels them: the client ignores the version
+    timers.set(
+      uri,
+      setTimeout(() => connection.sendDiagnostics({ uri, version, diagnostics }), SETTLE_MS)
+    );
   };
 
   // Every change cancels the pending run, so only the newest text is analysed
@@ -89,14 +97,22 @@ export function startServer(connection: Connection): void {
     const document = documents.get(textDocument.uri);
     if (!document) return [];
     const { symbols, complete } = outline(document.getText(), fileNameOf(document.uri));
-    if (!complete) return outlines.get(document.uri) ?? symbols;
+    if (!complete) {
+      const kept = outlines.get(document.uri);
+      return kept ? clampSymbols(kept, splitLines(document.getText())) : symbols;
+    }
     outlines.set(document.uri, symbols);
     return symbols;
   });
 
   connection.onDocumentFormatting(({ textDocument }) => {
     const document = documents.get(textDocument.uri);
-    return document ? formatEdits(document.getText(), fileNameOf(document.uri)) : [];
+    if (!document) return [];
+    const { edits, refusal } = formatEdits(document.getText(), fileNameOf(document.uri));
+    if (refusal) {
+      connection.window.showWarningMessage(`PromptScript did not format this file. ${refusal}`);
+    }
+    return edits;
   });
 
   connection.onShutdown(() => {
