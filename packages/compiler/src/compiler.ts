@@ -26,6 +26,7 @@ import {
   describeOutputCollision,
   describeOverlongOutputs,
   hasMarkerHeader,
+  truncateToUtf8Bytes,
 } from '@promptscript/core';
 import {
   FormatterRegistry,
@@ -39,7 +40,8 @@ import {
   type LoadedFormatter,
 } from '@promptscript/formatters';
 import {
-  getVendorRepositoryRelativePath,
+  getVendoredRepositoryPath,
+  loadVendorManifest,
   RegistryCache,
   Resolver,
   type ResolvedAST,
@@ -229,8 +231,13 @@ function addMarkerToOutput(
       : { ...output, content: `${generateYamlMarker(source, target, mode)}\n${content}` };
   }
 
-  // A marker which the text only mentions is not the one of this file
-  if (hasMarkerHeader(content)) {
+  // Skip if a marker header is within the portion that survives truncation. A marker which the
+  // text only mentions is not the one of this file
+  const searchable =
+    output.truncateToMaxBytes && output.maxBytes !== undefined
+      ? truncateToUtf8Bytes(content, output.maxBytes)
+      : content;
+  if (hasMarkerHeader(searchable)) {
     return output;
   }
 
@@ -625,6 +632,8 @@ export class Compiler {
       externalRoots.push(...roots);
     }
 
+    const vendorRoots = await this.findVendorRoots();
+
     // Map each lockfile dependency to the roots holding its resolved content,
     // so consumer-declared validation excludes can bind findings to an import
     // and verify the exclude against the pinned commit.
@@ -647,19 +656,13 @@ export class Compiler {
         } catch {
           // Invalid cache keys are reported by reference hash verification.
         }
-        if (this.options.resolver.vendorDir) {
-          try {
-            importRoots.push({
-              import: importKey,
-              commit: dependency.commit,
-              path: resolve(
-                this.options.resolver.vendorDir,
-                getVendorRepositoryRelativePath(repoUrl)
-              ),
-            });
-          } catch {
-            // Non-vendor repository URLs can still use configured reference roots.
-          }
+        const vendorRoot = vendorRoots.get(repoUrl);
+        if (vendorRoot !== undefined) {
+          importRoots.push({
+            import: importKey,
+            commit: dependency.commit,
+            path: vendorRoot,
+          });
         }
         const configuredRoots = Object.entries(this.options.resolver.referenceRoots ?? {}).find(
           ([configuredRepoUrl]) => repositoryKey(configuredRepoUrl) === repositoryKey(repoUrl)
@@ -696,19 +699,13 @@ export class Compiler {
         } catch {
           // Invalid cache keys are reported by reference hash verification.
         }
-        if (this.options.resolver.vendorDir) {
-          try {
-            referenceRoots.push({
-              repoUrl,
-              version: dependency.version,
-              path: resolve(
-                this.options.resolver.vendorDir,
-                getVendorRepositoryRelativePath(repoUrl)
-              ),
-            });
-          } catch {
-            // Non-vendor repository URLs can still use configured reference roots.
-          }
+        const vendorRoot = vendorRoots.get(repoUrl);
+        if (vendorRoot !== undefined) {
+          referenceRoots.push({
+            repoUrl,
+            version: dependency.version,
+            path: vendorRoot,
+          });
         }
         const configuredRoots = Object.entries(this.options.resolver.referenceRoots ?? {}).find(
           ([configuredRepoUrl]) => repositoryKey(configuredRepoUrl) === repositoryKey(repoUrl)
@@ -1032,6 +1029,8 @@ export class Compiler {
               ? { managedOutputFiles: file.managedOutputFiles }
               : {}),
             ...(file.retiredOutputFiles && { retiredOutputFiles: file.retiredOutputFiles }),
+            maxBytes: file.maxBytes,
+            truncateToMaxBytes: file.truncateToMaxBytes,
           },
           labelFor(target),
           target,
@@ -1415,6 +1414,23 @@ export class Compiler {
     return {
       close,
     };
+  }
+
+  /** The folder in the vendor directory of each repository in the lockfile. */
+  private async findVendorRoots(): Promise<Map<string, string>> {
+    const { vendorDir, lockfile } = this.options.resolver;
+    const roots = new Map<string, string>();
+    if (!vendorDir || !lockfile) return roots;
+    // The resolver reports a manifest which cannot be read when it needs a vendored repository.
+    const manifest = await loadVendorManifest(vendorDir).catch(() => null);
+    for (const repoUrl of Object.keys(lockfile.dependencies)) {
+      try {
+        roots.set(repoUrl, resolve(vendorDir, getVendoredRepositoryPath(manifest, repoUrl)));
+      } catch {
+        // Non-vendor repository URLs can still use configured reference roots.
+      }
+    }
+    return roots;
   }
 
   /**

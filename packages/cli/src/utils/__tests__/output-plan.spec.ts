@@ -1,4 +1,4 @@
-import { createOutputPlan, noopLogger } from '@promptscript/core';
+import { createOutputPlan, describeOverlongOutputs, noopLogger } from '@promptscript/core';
 import type { CompileResult, FormatterOutput } from '@promptscript/compiler';
 import {
   applyConfiguredHeader,
@@ -158,6 +158,67 @@ describe('finalizeOutputPlan', () => {
     expect(finalized.outputs.get('AGENTS.md')?.retiredOutputFiles).toEqual(
       output.retiredOutputFiles
     );
+  });
+
+  it('preserves readLimits and truncatedFromBytes after headers and Prettier', async () => {
+    const marker = '<!-- PromptScript static | source: p.prs | target: codex - do not edit -->';
+    const output: FormatterOutput = {
+      path: 'AGENTS.md',
+      content: `${marker}\n\nshort`,
+      maxBytes: 100,
+    };
+    const outputs = new Map([[output.path, { ...output }]]);
+    const outputPlan = createOutputPlan([{ output, owner: 'codex' }]);
+
+    expect(describeOverlongOutputs(outputPlan)).toEqual([]);
+
+    const finalized = await finalizeOutputPlan(
+      { outputs, outputPlan },
+      {
+        header: 'Custom header that pushes this file over the 100 byte limit',
+        projectRoot: '/tmp',
+        logger: noopLogger,
+        postFormat: false,
+      }
+    );
+
+    expect(finalized.outputPlan.readLimits).toEqual([
+      { path: 'AGENTS.md', target: 'codex', maxBytes: 100 },
+    ]);
+    const finalBytes = Buffer.byteLength(finalized.outputs.get('AGENTS.md')?.content ?? '', 'utf8');
+    expect(finalBytes).toBeGreaterThan(100);
+    expect(describeOverlongOutputs(finalized.outputPlan)).toEqual([
+      {
+        message:
+          `'codex' reads only the first 100 bytes of 'AGENTS.md'. ` +
+          `The file of 'codex' is used, and it has ${finalBytes} bytes.`,
+        suggestion:
+          'Make the instructions shorter. Another `output` path does not change the limit.',
+      },
+    ]);
+
+    const cutOutput: FormatterOutput = {
+      path: 'AGENTS.md',
+      content: 'short',
+      maxBytes: 100,
+      truncatedFromBytes: 250,
+    };
+    const cutFinalized = await finalizeOutputPlan(
+      {
+        outputs: new Map([[cutOutput.path, { ...cutOutput }]]),
+        outputPlan: createOutputPlan([{ output: cutOutput, owner: 'codex' }]),
+      },
+      { projectRoot: '/tmp', logger: noopLogger, postFormat: false }
+    );
+    expect(describeOverlongOutputs(cutFinalized.outputPlan)).toEqual([
+      {
+        message:
+          "'codex' reads only the first 100 bytes of 'AGENTS.md'. " +
+          "The file of 'codex' was cut from 250 bytes.",
+        suggestion:
+          'Make the instructions shorter. Another `output` path does not change the limit.',
+      },
+    ]);
   });
 });
 

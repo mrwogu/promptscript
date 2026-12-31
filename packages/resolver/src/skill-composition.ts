@@ -17,6 +17,7 @@ import {
   hasTargetLists,
   blocksWithInlineUses,
   bindParams,
+  type FilledText,
   composedBody,
   getSkillPhaseSourceLabel,
   getSyntaxFeatureUsages,
@@ -70,6 +71,8 @@ export interface CompositionOptions {
   hasTargetLists?: boolean;
   /** The skills which get the phases. Every skill of the block when it is not set. */
   skillNames?: ReadonlySet<string>;
+  /** Counts what parameters fill, for the whole resolution. */
+  filled?: FilledText;
 }
 
 /**
@@ -208,14 +211,21 @@ async function resolveSkillsBlockComposition(
 function bindSubSkillParams(
   subAst: Program,
   inlineUse: InlineUseDeclaration,
-  absPath: string
+  absPath: string,
+  filled: FilledText | undefined
 ): Program {
   if (!subAst.meta?.params && !inlineUse.params?.length) {
     return subAst;
   }
   try {
     const params = bindParams(inlineUse.params, subAst.meta?.params, absPath, inlineUse.loc);
-    const ctx = { params, sourceFile: absPath, args: inlineUse.params, trustFileValues: true };
+    const ctx = {
+      params,
+      sourceFile: absPath,
+      args: inlineUse.params,
+      trustFileValues: true,
+      filled,
+    };
     return params.size > 0 ? interpolateAST(subAst, ctx) : subAst;
   } catch (err) {
     throw wrapResolveError(
@@ -310,7 +320,7 @@ async function resolveInlineUse(
     );
   }
 
-  subAst = bindSubSkillParams(subAst, inlineUse, absPath);
+  subAst = bindSubSkillParams(subAst, inlineUse, absPath, options.filled);
   rejectUnfilledArguments(subAst, absPath);
 
   // Extract skill definition from the sub-skill's @skills block

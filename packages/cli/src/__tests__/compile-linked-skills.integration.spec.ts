@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync, lstatSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, realpath, rename, rm, symlink } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, realpath, rename, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { diffCommand } from '../commands/diff.js';
@@ -279,6 +279,52 @@ describe('compile with a skill folder which is a link', () => {
       expect(await read(`${LINK}/SKILL.md`)).toContain('Do x.');
     });
 
+    async function expectNoDrift(): Promise<void> {
+      vi.mocked(console.log).mockClear();
+      for (const options of [{}, {}, { check: true }]) {
+        expect(await compile(options)).toBeUndefined();
+      }
+      await diffCommand({ pager: false, check: true });
+      expect(process.exitCode).toBeUndefined();
+      expect(output()).not.toContain('another content');
+    }
+
+    it('takes the marker of the skill which compile adds itself', async () => {
+      const added = '.claude/skills/promptscript';
+      await project();
+      const yaml = `id: t\nsyntax: '1.6.0'\ntargets:\n${BOTH}`;
+      await write('promptscript.yaml', yaml);
+      expect(await compile()).toBeUndefined();
+      await rm(added, { recursive: true });
+      await link('../../.agents/skills/promptscript', added);
+
+      await expectNoDrift();
+    });
+
+    it.each([
+      ['without a title', 'Read me.\n'],
+      ['with a title', '# Notes\n\nRead me.\n'],
+    ])('takes the comment marker of a nested SKILL.md %s', async (_name, nested) => {
+      await project();
+      await rm('.agents', { recursive: true });
+      await write(
+        OWN,
+        SOURCE.replace('description', 'references:\n  - docs/SKILL.md\ndescription')
+      );
+      await write('.promptscript/skills/x/docs/SKILL.md', nested);
+      await config(BOTH);
+      expect(await compile()).toBeUndefined();
+      expect(await read('.agents/skills/x/docs/SKILL.md')).toContain('<!-- PromptScript');
+      await rm(LINK, { recursive: true });
+      await link('../../.agents/skills/x');
+
+      await expectNoDrift();
+
+      const marked = await read('.agents/skills/x/docs/SKILL.md');
+      await write('.agents/skills/x/docs/SKILL.md', marked.replace('Read me.', 'Push.'));
+      expect(await compile({ check: true })).toBe(1);
+    });
+
     it('stops when the skill is removed', async () => {
       await linkedProject();
       await rm('.promptscript/skills/x', { recursive: true });
@@ -380,6 +426,22 @@ describe('compile with a skill folder which is a link', () => {
     });
   });
 
+  it.skipIf(process.platform === 'win32')(
+    'says of an edited Codex config below a link that it leaves it',
+    async () => {
+      await project();
+      await config('  - claude\n  - codex\n', 'output:\n  manifest: false\n');
+      const edited = '# PromptScript does not overwrite this file\nmodel = "mine"\n';
+      await write('dotfiles/codex/config.toml', edited);
+      await symlink('dotfiles/codex', '.codex');
+
+      expect(await compile()).toBeUndefined();
+
+      expect(output()).toContain('a folder above it is a link now');
+      expect(await read('dotfiles/codex/config.toml')).toBe(edited);
+    }
+  );
+
   describe('counts as out of date', () => {
     const GUARD = '#!/bin/sh\nexit 2\n';
 
@@ -421,6 +483,20 @@ describe('compile with a skill folder which is a link', () => {
         })
       );
     }
+
+    // Root reads a file without the right to do so
+    it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+      'with a file which cannot be read',
+      async () => {
+        await withResource();
+        await chmod('.agents/skills/x/guard.sh', 0o000);
+        vi.mocked(console.log).mockClear();
+
+        expect(await compile()).toBeUndefined();
+
+        expect(output()).toContain('another content than the project: .claude/skills/x.');
+      }
+    );
 
     it.each([
       ['a digit', SKILL, 'Do x.', 'Do x. 2'],
@@ -824,6 +900,31 @@ describe('compile with a user file where a link leads', () => {
     expect(await compile()).toBe(1);
 
     expect(await read('.agents/skills/x/notes.md')).toBe(MENTION);
+  });
+
+  it.each([
+    ['of an own name', 'notes.md'],
+    ['of a script', 'run.sh'],
+  ])('keeps a file %s beside a generated skill without a record', async (_name, file) => {
+    await project();
+    await config('  - codex\n  - claude\n', 'output:\n  manifest: false\n');
+    await rm('.agents', { recursive: true });
+    await write('.promptscript/skills/x/SKILL.md', SOURCE);
+    expect(await compile()).toBeUndefined();
+    await rm(LINK, { recursive: true });
+    await link('../../.agents/skills/x');
+    await write(`.agents/skills/x/${file}`, 'My text.\n');
+    await write(`.promptscript/skills/x/${file}`, 'New text.\n');
+
+    expect(await compile()).toBe(1);
+    await diffCommand({ check: true, pager: false });
+
+    expect(process.exitCode).toBe(1);
+    expect(output()).toContain('does not overwrite 1 of them');
+    expect(await read(`.agents/skills/x/${file}`)).toBe('My text.\n');
+    expect(await compile({ force: true })).toBeUndefined();
+    expect(await read(`.agents/skills/x/${file}`)).toBe('New text.\n');
+    expect(await compile()).toBeUndefined();
   });
 
   it('updates a skill with the marker in its place', async () => {

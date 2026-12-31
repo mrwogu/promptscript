@@ -1,8 +1,11 @@
 import { extname } from 'node:path';
 import {
   createOutputPlan,
+  describeOverlongOutputs,
   hasMarkerHeader,
   isPromptTarget,
+  truncateOverlongPlan,
+  withoutRepeated,
   type Logger,
   type OutputPlan,
   type OutputPlanCandidate,
@@ -193,6 +196,9 @@ function outputFromPlanFile(file: OutputPlanFile, provenance?: FormatterOutput):
       ? { managedOutputFiles: file.managedOutputFiles }
       : {}),
     ...(file.retiredOutputFiles && { retiredOutputFiles: file.retiredOutputFiles }),
+    maxBytes: file.maxBytes,
+    truncateToMaxBytes: file.truncateToMaxBytes,
+    truncatedFromBytes: file.truncatedFromBytes,
   };
 }
 
@@ -227,6 +233,9 @@ function mergeOutputWithPlan(
         ? { managedOutputFiles: file.managedOutputFiles }
         : {}),
     ...(file.retiredOutputFiles && { retiredOutputFiles: file.retiredOutputFiles }),
+    maxBytes: file.maxBytes,
+    truncateToMaxBytes: file.truncateToMaxBytes,
+    truncatedFromBytes: file.truncatedFromBytes,
   };
 }
 
@@ -305,10 +314,19 @@ export async function finalizeOutputPlan(
       : await postFormatWithPrettier(result.outputs, options.projectRoot, options.logger);
 
   const flattenedOutputs = flattenOutputMap(result.outputs);
-  const outputPlan = createOutputPlan(
-    createFinalCandidates(flattenedOutputs, result.outputPlan, options.additionalOutputPaths ?? [])
+  const outputPlan = truncateOverlongPlan(
+    createOutputPlan(
+      createFinalCandidates(
+        flattenedOutputs,
+        result.outputPlan,
+        options.additionalOutputPaths ?? []
+      )
+    )
   );
   const priorCollisions = result.outputPlan?.collisions ?? [];
+  const priorReadLimits = (result.outputPlan?.readLimits ?? []).filter((limit) =>
+    outputPlan.outputs.has(limit.path)
+  );
   const finalOutputs = new Map<string, FormatterOutput>();
   for (const file of outputPlan.files) {
     finalOutputs.set(file.path, outputFromPlanFile(file, flattenedOutputs.get(file.path)));
@@ -319,7 +337,38 @@ export async function finalizeOutputPlan(
     outputPlan: {
       ...outputPlan,
       collisions: [...priorCollisions, ...outputPlan.collisions],
+      ...(priorReadLimits.length > 0 ? { readLimits: priorReadLimits } : {}),
     },
     warnings,
   };
+}
+
+/**
+ * Replace pre-finalization `PS4002` size-limit warnings with warnings computed
+ * from the finalized output plan, collapsing identical recalculated warnings
+ * (for example when a config lists two identical targets).
+ */
+export function replaceOverlongWarnings(
+  warnings: CompileResult['warnings'],
+  previousPlan: OutputPlan | undefined,
+  finalPlan: OutputPlan
+): CompileResult['warnings'] {
+  const priorOverlong = new Set(
+    previousPlan ? describeOverlongOutputs(previousPlan).map((warning) => warning.message) : []
+  );
+  const kept =
+    priorOverlong.size > 0
+      ? warnings.filter(
+          (warning) => !(warning.ruleId === 'PS4002' && priorOverlong.has(warning.message))
+        )
+      : [...warnings];
+  const recalculated = withoutRepeated(
+    describeOverlongOutputs(finalPlan).map((overlong) => ({
+      ruleId: 'PS4002',
+      ruleName: 'target-compatibility',
+      severity: 'warning' as const,
+      ...overlong,
+    }))
+  );
+  return [...kept, ...recalculated];
 }

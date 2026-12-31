@@ -151,11 +151,7 @@ function linkNames(directory: string): string[] {
 
 /** Whether a path of a source leads to a file, whose path is the one on the disk. */
 function isSamePath(source: string, file: string): boolean {
-  try {
-    return realPath(source) === file;
-  } catch {
-    return false;
-  }
+  return existsSync(source) && realPath(source) === file;
 }
 
 /** Whether PromptScript wrote the skill in a folder, and the skill is no source of its own. */
@@ -245,15 +241,17 @@ export function isInLinkedSkill(outputPath: string, linked: LinkedSkills): boole
   return linkedFolderOf(outputPath, linked) !== undefined;
 }
 
+/** Whether a path lies in a folder to which one of the links leads. */
+export function isInLinkTarget(path: string, linked?: LinkedSkills): boolean {
+  return [...(linked?.values() ?? [])].some((folder) => path.startsWith(`${folder}/`));
+}
+
 /**
  * Whether a file has the marker of PromptScript. Where a link leads, only the SKILL.md can have
  * one, as a whole and in its place: the folder can hold a skill of the user.
  */
 export function isMarkedOutput(path: string, content: string, linked?: LinkedSkills): boolean {
-  const isLinkTarget = [...(linked?.values() ?? [])].some((folder) =>
-    path.startsWith(`${folder}/`)
-  );
-  if (!isLinkTarget) return isPromptScriptOwnedOutput(path, content);
+  if (!isInLinkTarget(path, linked)) return isPromptScriptOwnedOutput(path, content);
   return basename(path) === SKILL_FILE && isMarkedSkillFile(content);
 }
 
@@ -300,24 +298,44 @@ async function readRegularFile(path: string): Promise<string | undefined> {
   }
 }
 
+const STAMP = /^(?:static|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)$/;
+const YAML_START = '# promptscript-generated: ';
+const HTML_START = '<!-- PromptScript ';
+const HTML_END = ' - do not edit -->';
+/** The target which compile names for the skills which it adds itself */
+const INJECTED_TARGET = 'promptscript';
+
 /** Whether a line is the marker which compile writes for this source, and nothing more. */
-function isMarker(line: string | undefined, source: string): boolean {
-  const [stamp, target, ...more] = line?.split(` | source: ${source} | target: `) ?? [];
+function isMarker(line: string | undefined, source: string, start: string, end = ''): boolean {
+  if (!line?.startsWith(start) || !line.endsWith(end)) return false;
+  const fields = line.slice(start.length, line.length - end.length);
+  const [stamp = '', target = '', ...more] = fields.split(` | source: ${source} | target: `);
   return (
     more.length === 0 &&
-    /^# promptscript-generated: (?:static|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)$/.test(
-      stamp ?? ''
-    ) &&
-    Object.hasOwn(TARGET_CAPABILITIES, target ?? '')
+    STAMP.test(stamp) &&
+    (target === INJECTED_TARGET || Object.hasOwn(TARGET_CAPABILITIES, target))
   );
 }
 
-/** The text of a SKILL.md without its marker, which has one place and one form. */
+/**
+ * The text of a skill file without its marker. Compile writes it as the first line of a
+ * frontmatter. Without one it writes a comment at the top, or below the title, with an empty line.
+ */
 function withoutMarker(content: string, source: string | undefined): string {
   const lines = withLf(content)
     .replace(/^\uFEFF/, '')
     .split('\n');
-  if (source !== undefined && lines[0] === '---' && isMarker(lines[1], source)) lines.splice(1, 1);
+  if (source !== undefined) {
+    const isComment = (line: string | undefined): boolean =>
+      isMarker(line, source, HTML_START, HTML_END);
+    if (lines[0] === '---') {
+      if (isMarker(lines[1], source, YAML_START)) lines.splice(1, 1);
+    } else if (isComment(lines[0]) && lines[1] === '') {
+      lines.splice(0, 2);
+    } else if (lines[0]?.startsWith('# ') && lines[1] === '' && isComment(lines[2])) {
+      lines.splice(1, 2);
+    }
+  }
   return lines.join('\n').trimEnd();
 }
 

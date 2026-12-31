@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BrowserResolver, type ResolvedAST } from '../resolver.js';
 import { VirtualFileSystem } from '../virtual-fs.js';
 
@@ -242,21 +242,20 @@ describe('BrowserResolver namespaced agents', () => {
   });
 
   it('normalizes unexpected inheritance errors', async () => {
-    class ThrowingResolver extends BrowserResolver {
-      override async resolve(entryPath: string): Promise<ResolvedAST> {
-        if (entryPath === 'parent.prs') {
-          throw new Error('synthetic parent failure');
-        }
-        return super.resolve(entryPath);
-      }
-    }
-
     const fs = new VirtualFileSystem({
       'project.prs': `@meta { id: "project" syntax: "1.5.0" }
 @inherit ./parent
 `,
     });
-    const resolver = new ThrowingResolver({ fs });
+    const resolver = new BrowserResolver({ fs });
+    const internals = resolver as unknown as {
+      resolveFile(path: string, resolution: unknown): Promise<ResolvedAST>;
+    };
+    const resolveFile = internals.resolveFile.bind(resolver);
+    vi.spyOn(internals, 'resolveFile').mockImplementation(async (path, resolution) => {
+      if (path === 'parent.prs') throw new Error('synthetic parent failure');
+      return resolveFile(path, resolution);
+    });
 
     const result = await resolver.resolve('project.prs');
 
