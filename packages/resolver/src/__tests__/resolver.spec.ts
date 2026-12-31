@@ -529,8 +529,7 @@ describe('Resolver', () => {
         '---',
         'name: remote-skill',
         'description: Use when testing imported metadata.',
-        'metadata:',
-        '  version: 16',
+        'metadata: 16',
         '---',
         'Body',
       ].join('\n');
@@ -551,9 +550,9 @@ describe('Resolver', () => {
             message: expect.stringContaining('Failed to resolve import'),
             location: {
               file: skillPath,
-              line: 5,
-              column: 12,
-              offset: skillContent.indexOf('16'),
+              line: 4,
+              column: 1,
+              offset: skillContent.indexOf('metadata: 16'),
             },
           })
         );

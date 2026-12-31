@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { hasPromptScriptMarker, isPromptScriptOwnedOutput } from './output-ownership.js';
+import {
+  hasPromptScriptMarker,
+  isMarkedSkillFile,
+  isPromptScriptOwnedOutput,
+} from './output-ownership.js';
 
 const OPENCODE_PLUGIN =
   '// promptscript-generated: opencode-plugin\nexport const PromptScriptHooks = {};\n';
@@ -24,5 +28,36 @@ describe('output ownership', () => {
         'export const PromptScriptHooks = {};\n'
       )
     ).toBe(false);
+  });
+});
+
+describe('isMarkedSkillFile', () => {
+  const TIME = '2026-12-31T08:00:00.000Z';
+  const FIELDS = ' | source: .promptscript/project.prs | target: codex';
+
+  it.each([
+    ['with a time', `---\n# promptscript-generated: ${TIME}${FIELDS}\nname: x\n---\n\nDo x.\n`],
+    ['without a time', `---\n# promptscript-generated: static${FIELDS}\nname: x\n---\n`],
+    ['with CRLF and a BOM', `\uFEFF---\r\n# promptscript-generated: static${FIELDS}\r\n---\r\n`],
+    [
+      'of an old release',
+      `---\nname: x\n---\n\n<!-- PromptScript ${TIME} - do not edit -->\n\nDo x.\n`,
+    ],
+    ['without a frontmatter', `<!-- PromptScript ${TIME}${FIELDS} - do not edit -->\n\nDo x.\n`],
+  ])('takes a marker %s', (_name, content) => {
+    expect(isMarkedSkillFile(content)).toBe(true);
+  });
+
+  it.each([
+    ['in a sentence', '---\nname: x\n---\n\nExplain `# promptscript-generated:` to users.\n'],
+    [
+      'below the text',
+      `---\nname: x\n---\n\nText.\n\n<!-- PromptScript ${TIME} - do not edit -->\n`,
+    ],
+    ['below another key', `---\nname: x\n# promptscript-generated: static${FIELDS}\n---\n`],
+    ['which is a note', '---\nname: x\n---\n\n<!-- PromptScript examples -->\n'],
+    ['with other words', '---\n# promptscript-generated: files are skipped\nname: x\n---\n'],
+  ])('takes no text %s', (_name, content) => {
+    expect(isMarkedSkillFile(content)).toBe(false);
   });
 });

@@ -43,6 +43,12 @@ the legacy parse functions.
 | `parseCanonicalFile(path)`        | Parse a `.prs` file from disk to a canonical AST                        |
 | `parseCanonicalFileOrThrow(path)` | Parse a `.prs` file from disk to a canonical AST, throwing on failure   |
 
+With `tolerant: true` (or its alias `recovery`) the AST is there for every
+source, next to the errors of the normal parse. Each declaration is then parsed
+on its own, so a broken one does not change the others. Such an AST misses parts
+of the source. Check `errors` before you compile it. Without the option a source
+with an error has the AST `null`.
+
 ### Lexer
 
 | Export            | Description                             |
@@ -69,6 +75,12 @@ The `parser` and `visitor` exports remain for backward compatibility but are
 deprecated: both accumulate request state, so sharing them across concurrent or
 reentrant calls cross-contaminates results. Use `createParser` and
 `createVisitor` instead.
+
+### Editor
+
+| Export                  | Description                                                     |
+| :---------------------- | :-------------------------------------------------------------- |
+| `parseForEditor(input)` | Tokens, comments, errors, ranges and an AST also of broken text |
 
 ### Types
 
@@ -106,6 +118,58 @@ const fileResult = await parseFile('./project.prs');
 
 Use `parseCanonical` or `parseCanonicalOrThrow` for new integrations that need
 exact top-level and block-body source order.
+
+## Editor support
+
+`parseForEditor(source, { filename? })` returns all an editor needs from one
+parse. It never throws and reads no files. `@promptscript/parser/editor` has the
+same function without the file helpers of the parser. A bundle for the browser
+still needs a stub for `node:fs`, because `@promptscript/core` imports it.
+
+```typescript
+import { parseForEditor } from '@promptscript/parser';
+
+const source = '@use ./base as b\n@identity {\n  role: "dev"\n  na\n}\n';
+const { ast, tokens, comments, errors, ranges } = parseForEditor(source);
+
+const use = ranges.get(ast.uses[0]!.loc.offset!)!;
+source.slice(use.path!.start, use.path!.end); // ./base
+
+const role = ranges.get(ast.blocks[0]!.body.entries[0]!.loc.offset!)!;
+source.slice(role.value!.start, role.value!.end); // "dev"
+
+errors[0]!.message; // Expected ":" and a value after "na".
+```
+
+| Field      | Description                                                                    |
+| :--------- | :----------------------------------------------------------------------------- |
+| `ast`      | Canonical AST, also of a broken source                                         |
+| `tokens`   | Type, `start` and `end` of each token, `isOpen` when its quotes are not closed |
+| `comments` | The same as in `ParseResult`                                                   |
+| `errors`   | Message, code and range, at most one for each line, empty for a good source    |
+| `ranges`   | Ranges of a node by its `loc.offset`                                           |
+
+The type of a token is one of `EDITOR_TOKEN_TYPES`.
+
+A node has the range `full` and, where they exist, `name`, `path`, `alias`,
+`value`, `defaultValue` and `body`.
+
+Ranges are 0-based offsets in UTF-16 code units, `end` is not included. They
+index the source as it is given, so a byte order mark and both characters of a
+CRLF count. `line` and `column` of a `loc` are 1-based, and a byte order mark has
+no column. The ranges are not part of the AST, so a `loc` is the same in every
+parse.
+
+In a broken source:
+
+- A field without a value and a list item without a text are left out of the AST.
+  Their tokens are in `tokens`.
+- `@use ./` is there with the typed part in `path.raw`, `@re` is an empty block.
+- An open string ends with its line. An open text ends before the next line which
+  starts a declaration.
+- A closed text stays whole. When it is not clear which quotes are open, the
+  declarations behind them are left out, so the words of a text do not become
+  imports or blocks.
 
 ## Printing
 

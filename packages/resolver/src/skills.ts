@@ -31,6 +31,7 @@ import {
   stripLeadingHtmlMarker,
   TEMPLATE_VARIABLE_PATTERN,
   valueToText,
+  FilledText,
   BOUND_NAMES_KEY,
   FILE_PATH_KEY,
   FILE_VALUES_KEY,
@@ -74,7 +75,9 @@ import {
   otherFields,
   findSealedMergeErrors,
 } from '@promptscript/core';
+import { compileGlob } from './glob-match.js';
 import type { SkillOwners } from './skill-owners.js';
+import { skillFileWarnings } from './skill-file-warnings.js';
 import { hasLostExecutableBit } from './vendor-manifest.js';
 import { isReservedKey, reservedKeyMessage } from './reserved-keys.js';
 import {
@@ -101,9 +104,18 @@ import {
   cacheFilesIn,
   hasGitSegment,
   isRepositoryTarget,
+  LinkRefusedError,
   mayReadPath,
   projectRefusal,
+  readableTarget,
+  isMissingFile,
 } from './repository-files.js';
+import {
+  MAX_SMALL_FILE_BYTES,
+  NotReadableFileError,
+  readBoundedRegularFile,
+  readRegularText,
+} from './regular-file.js';
 import {
   appendedContent,
   hasReplacedContent,
@@ -273,11 +285,17 @@ const YAML_FRONTMATTER_OPTIONS = {
  *
  * @param content - Raw SKILL.md file content
  * @param sourceFile - Optional source path used in resolver diagnostics
+ * @param onIgnored - Gets a warning for each metadata value which is no string, and the
+ *   value is left out. Without it such a value is an error.
  * @returns Parsed skill metadata and content
  *
  * @internal
  */
-export function parseSkillMd(content: string, sourceFile = '<skill>'): ParsedSkillMd {
+export function parseSkillMd(
+  content: string,
+  sourceFile = '<skill>',
+  onIgnored?: (warning: string) => void
+): ParsedSkillMd {
   const frontmatter = extractSkillFrontmatter(content, sourceFile);
 
   if (frontmatter !== null) {
@@ -292,7 +310,8 @@ export function parseSkillMd(content: string, sourceFile = '<skill>'): ParsedSki
       frontmatter.location,
       yamlFrontmatter.fieldLocations,
       yamlFrontmatter.fieldItemLocations,
-      yamlFrontmatter.fieldValueLocations
+      yamlFrontmatter.fieldValueLocations,
+      onIgnored
     );
 
     const bodyContent = dedentText(stripLeadingHtmlMarker(frontmatter.body));
@@ -327,6 +346,9 @@ export function parseSkillMd(content: string, sourceFile = '<skill>'): ParsedSki
     content: dedentText(stripLeadingHtmlMarker(content)),
   };
 }
+
+/** For a skill file which is read again, or which another file replaces. */
+const alreadyWarned = (): void => {};
 
 /**
  * Derive a skill name from a file path by stripping the .md extension.
@@ -799,7 +821,8 @@ function parseFrontmatterFields(
   fallbackLocation: SourceLocation,
   fieldLocations: ReadonlyMap<string, SourceLocation>,
   fieldItemLocations: ReadonlyMap<string, readonly SourceLocation[]>,
-  fieldValueLocations: ReadonlyMap<string, ReadonlyMap<string, SourceLocation>>
+  fieldValueLocations: ReadonlyMap<string, ReadonlyMap<string, SourceLocation>>,
+  onIgnored?: (warning: string) => void
 ): ParsedSkillFrontmatter {
   const name = readOptionalString(
     fields,
@@ -859,7 +882,8 @@ function parseFrontmatterFields(
     fields,
     sourceFile,
     getFieldLocation('metadata', fieldLocations, fallbackLocation),
-    fieldValueLocations.get('metadata')
+    fieldValueLocations.get('metadata'),
+    onIgnored
   );
   const allowedTools = parseAllowedToolsField(
     fields,
@@ -1235,11 +1259,17 @@ function readOptionalStringFromRecord(
   return value;
 }
 
+/** A name of a file somebody else wrote, without what could change the lines of a terminal. */
+function oneLine(text: string): string {
+  return text.replaceAll(/[\p{C}\p{Zl}\p{Zp}]/gu, '');
+}
+
 function parseMetadataField(
   fields: Record<string, unknown>,
   sourceFile: string,
   location: SourceLocation,
-  valueLocations: ReadonlyMap<string, SourceLocation> | undefined
+  valueLocations: ReadonlyMap<string, SourceLocation> | undefined,
+  onIgnored?: (warning: string) => void
 ): Record<string, string> | undefined {
   if (!Object.hasOwn(fields, 'metadata')) return undefined;
   const value = fields['metadata'];
@@ -1249,9 +1279,16 @@ function parseMetadataField(
 
   const metadata = createSafeRecord<string>();
   for (const [key, item] of Object.entries(value)) {
+    if (typeof item !== 'string' && onIgnored) {
+      const { line } = valueLocations?.get(key) ?? location;
+      onIgnored(
+        `${oneLine(sourceFile)}:${line}: metadata value "${oneLine(key)}" is not a string, so PromptScript does not read it.`
+      );
+      continue;
+    }
     if (typeof item !== 'string') {
       throw frontmatterError(
-        `metadata value "${key}" must be a string; quote scalar values (for example, 16 as "16")`,
+        `metadata value "${oneLine(key)}" must be a string; quote scalar values (for example, 16 as "16")`,
         sourceFile,
         valueLocations?.get(key) ?? location
       );
@@ -1341,7 +1378,8 @@ export function interpolateSkillContent(
 function skillReplacer(
   params: ParamDefinition[],
   args: Record<string, Value>,
-  { skill, deferred = false, composedIn }: SkillInterpolation
+  { skill, deferred = false, composedIn, filled = new FilledText() }: SkillInterpolation,
+  placeOf?: ArgumentPlace
 ): (match: string, name: string) => string {
   // Build bound values map: args override defaults
   const bound = new Map<string, Value>();
@@ -1378,7 +1416,11 @@ function skillReplacer(
         template.loc
       );
     }
-    return valueToText(value);
+    const text = valueToText(value);
+    const { loc } = params.find((param) => param.name === varName)!;
+    const place = placeOf?.(varName) ?? loc;
+    filled.add(text, varName, loc.file, 'loc' in place ? place.loc : place);
+    return text;
   };
 }
 
@@ -1398,12 +1440,12 @@ function skillPartFill(
   how: SkillInterpolation,
   placeOfArgument: ArgumentPlace
 ): { fillPart: PartFill; fillOwn: PartFill } {
-  const own = params?.length ? skillReplacer(params, args, how) : undefined;
   // A default is no argument, so it stays with SKILL.md
   const placeOf = (name: string): SourceLocation | TextPart | undefined =>
     params?.some((param) => param.name === name) && Object.hasOwn(args, name)
       ? placeOfArgument(name)
       : undefined;
+  const own = params?.length ? skillReplacer(params, args, how, placeOf) : undefined;
   const bound = boundNamesReplacer(skill);
   const fillOwn: PartFill = (part) =>
     own ? replacedText(part, SKILL_VARIABLE_PATTERN, own, placeOf) : part;
@@ -1452,6 +1494,8 @@ export interface SkillInterpolation {
   deferred?: boolean;
   /** Where to write an `@extend` for the skill of a composed file. */
   composedIn?: string;
+  /** Counts what parameters fill, for the whole resolution. */
+  filled?: FilledText;
 }
 
 /**
@@ -1724,76 +1768,14 @@ const SKIP_DIRS = new Set([
 ]);
 
 /**
- * Convert a simple gitignore-style glob pattern to a RegExp.
- *
- * Supports: `*` (any non-slash chars), `**` (any path), `?` (single char),
- * trailing `/` (directory match), and character classes `[abc]`.
- *
- * Patterns without a `/` match against the basename only.
- * Patterns with a `/` match against the full relative path.
- */
-function globToRegex(pattern: string): { regex: RegExp; matchPath: boolean } {
-  // If pattern ends with /, it matches directories (we match path prefixes)
-  const isDirPattern = pattern.endsWith('/');
-  const cleanPattern = isDirPattern ? pattern.slice(0, -1) : pattern;
-
-  // Determine if pattern should match against full path or just basename
-  const matchPath = cleanPattern.includes('/');
-
-  let regexStr = '';
-  let i = 0;
-  while (i < cleanPattern.length) {
-    const char = cleanPattern[i]!;
-    if (char === '*') {
-      if (cleanPattern[i + 1] === '*') {
-        // ** matches any path segment(s)
-        if (cleanPattern[i + 2] === '/') {
-          regexStr += '(?:.+/)?';
-          i += 3;
-        } else {
-          regexStr += '.*';
-          i += 2;
-        }
-      } else {
-        // * matches anything except /
-        regexStr += '[^/]*';
-        i++;
-      }
-    } else if (char === '?') {
-      regexStr += '[^/]';
-      i++;
-    } else if (char === '[') {
-      // Character class - pass through until ]
-      const closeIdx = cleanPattern.indexOf(']', i + 1);
-      if (closeIdx > i) {
-        regexStr += cleanPattern.slice(i, closeIdx + 1);
-        i = closeIdx + 1;
-      } else {
-        regexStr += '\\[';
-        i++;
-      }
-    } else if ('.+^${}()|\\'.includes(char)) {
-      regexStr += '\\' + char;
-      i++;
-    } else {
-      regexStr += char;
-      i++;
-    }
-  }
-
-  if (isDirPattern) {
-    // Directory pattern matches the dir name or anything under it
-    return { regex: new RegExp(`^${regexStr}(?:/|$)`), matchPath: true };
-  }
-
-  return { regex: new RegExp(`^${regexStr}$`), matchPath };
-}
-
-/**
  * A compiled set of .skillignore rules for matching relative paths.
  */
 interface SkillIgnoreRules {
-  patterns: Array<{ regex: RegExp; matchPath: boolean; negated: boolean }>;
+  patterns: Array<{
+    matches: (name: string) => boolean;
+    matchPath: boolean;
+    negated: boolean;
+  }>;
 }
 
 /**
@@ -1816,8 +1798,8 @@ function parseSkillIgnore(content: string): SkillIgnoreRules {
     const pattern = negated ? line.slice(1) : line;
     if (!pattern) continue;
 
-    const { regex, matchPath } = globToRegex(pattern);
-    patterns.push({ regex, matchPath, negated });
+    // A pattern with a slash, a trailing one too, is matched against the whole path
+    patterns.push({ matches: compileGlob(pattern), matchPath: pattern.includes('/'), negated });
   }
 
   return { patterns };
@@ -1831,9 +1813,9 @@ function isIgnoredByRules(relPath: string, rules: SkillIgnoreRules): boolean {
   const basename = relPath.split('/').pop() ?? relPath;
   let ignored = false;
 
-  for (const { regex, matchPath, negated } of rules.patterns) {
+  for (const { matches, matchPath, negated } of rules.patterns) {
     const target = matchPath ? relPath : basename;
-    if (regex.test(target)) {
+    if (matches(target)) {
       ignored = !negated;
     }
   }
@@ -1843,15 +1825,24 @@ function isIgnoredByRules(relPath: string, rules: SkillIgnoreRules): boolean {
 
 /**
  * Load and parse a .skillignore file from a skill directory.
- * Returns null if no .skillignore exists.
+ * Returns null if no .skillignore exists, or if it is a link without a target. One which can
+ * not be read is an error, since the files which it leaves out would come into the output.
  */
-async function loadSkillIgnore(skillDir: string): Promise<SkillIgnoreRules | null> {
+async function loadSkillIgnore(
+  skillDir: string,
+  roots: readonly string[]
+): Promise<SkillIgnoreRules | null> {
   const ignorePath = resolve(skillDir, '.skillignore');
   try {
-    const content = await readFile(ignorePath, 'utf-8');
-    return parseSkillIgnore(content);
-  } catch {
-    return null;
+    const target = await readableTarget(ignorePath, roots);
+    const content = await readBoundedRegularFile(target, MAX_SMALL_FILE_BYTES, 'Skill ignore file');
+    return parseSkillIgnore(content.toString('utf-8'));
+  } catch (error) {
+    if (error instanceof LinkRefusedError) throw error;
+    if (error instanceof NotReadableFileError) throw new ResolveError(error.message);
+    if (isMissingFile(error)) return null;
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new ResolveError(`Cannot read the skill ignore file ${ignorePath}: ${reason}`);
   }
 }
 
@@ -1900,17 +1891,18 @@ async function readFolderTree(folder: string): Promise<Dirent[]> {
  * @param skillDir - Absolute path to the skill directory
  * @param logger - Optional logger for reporting skipped files
  * @param excludedPaths - Absolute paths to skip before applying aggregate limits
+ * @param roots - Folders to which a linked `.skillignore` may lead, beside its own repository
  * @returns Array of resource files with relative paths and content
  */
 export async function discoverSkillResources(
   skillDir: string,
   logger: Logger = noopLogger,
-  excludedPaths: readonly string[] = []
+  excludedPaths: readonly string[] = [],
+  roots: readonly string[] = []
 ): Promise<SkillResource[]> {
-  // Load .skillignore rules if present
-  const ignoreRules = await loadSkillIgnore(skillDir);
-
+  // The listing comes first: a folder which can not be opened at all has no ignore file to report
   const entries = await readFolderTree(skillDir);
+  const ignoreRules = await loadSkillIgnore(skillDir, roots);
   const resources: SkillResource[] = [];
   let totalSize = 0;
 
@@ -2309,6 +2301,12 @@ async function fileExists(path: string): Promise<boolean> {
  */
 export interface NativeSkillOptions {
   /**
+   * Counts what parameters fill, for the whole resolution.
+   *
+   * @internal
+   */
+  filled?: FilledText;
+  /**
    * Path to the universal directory for auto-discovering skills and commands.
    * When set, skills are discovered from `<universalDir>/skills/` and commands from `<universalDir>/commands/`.
    * Defaults to undefined (disabled). Typically set to `.agents`.
@@ -2429,7 +2427,7 @@ async function isGeneratedOutput(
   isGeneratedCopy: NativeSkillOptions['isGeneratedCopy']
 ): Promise<boolean> {
   try {
-    return isGeneratedSkill(filePath, await readFile(filePath, 'utf-8'), isGeneratedCopy);
+    return isGeneratedSkill(filePath, await readRegularText(filePath), isGeneratedCopy);
   } catch {
     return false;
   }
@@ -2449,7 +2447,7 @@ async function isCopy(
   isCopyOfSource: NativeSkillOptions['isCopyOfSource']
 ): Promise<boolean> {
   if (!isCopyOfSource) return false;
-  const content = await readFile(filePath, 'utf-8').catch(() => undefined);
+  const content = await readRegularText(filePath).catch(() => undefined);
   return content !== undefined && isCopyOfSource(filePath, content);
 }
 
@@ -3293,6 +3291,8 @@ interface SkillFillOptions {
   deferParams: boolean;
   /** A file which uses this one can still fill a `{{template}}`. */
   deferTemplates: boolean;
+  /** Counts what parameters fill, for the whole resolution. */
+  filled: FilledText | undefined;
   /** A later file can add a removed reference again, so only the entry leaves its file out. */
   isFinal: boolean;
   /** The .prs value of a key. */
@@ -3323,10 +3323,10 @@ interface FileFill {
 function fillOfFile(
   skill: Record<string, Value>,
   { params }: ParsedSkillMd,
-  { skillName, extendIn, deferParams, deferTemplates, prsValue }: SkillFillOptions
+  { skillName, extendIn, deferParams, deferTemplates, filled, prsValue }: SkillFillOptions
 ): FileFill {
   const args = extractSkillArgs(skill);
-  const how = { skill: skillName, deferred: deferTemplates, composedIn: extendIn };
+  const how = { skill: skillName, deferred: deferTemplates, composedIn: extendIn, filled };
   const waits = deferParams && lacksArgument(params, args);
   const asWritten: PartFill = (part) => part;
   const { fillPart, fillOwn } = waits
@@ -3348,6 +3348,7 @@ function fillOptionsOf(
     extendIn: composed ? composedPlace(skillsBlock) : undefined,
     deferParams: options.deferParams === true && !composed,
     deferTemplates: options.deferTemplates === true,
+    filled: options.filled,
     isFinal: options.deferParams !== true,
     prsValue: (key) => valueNode(skillName, key),
     blockFile: skillsBlock?.loc.file ?? sourceFile,
@@ -3368,7 +3369,7 @@ async function refillImportedSkill(
   const file = recordedFile(skill);
   if (!file || !(await fileExists(file.path))) return undefined;
   const raw = await readFile(file.path, 'utf-8');
-  const source = { path: file.path, raw, parsed: parseSkillMd(raw, file.path) };
+  const source = { path: file.path, raw, parsed: parseSkillMd(raw, file.path, alreadyWarned) };
   return fillFromFile(skill, source, options, { takesBody: file.hasBody });
 }
 
@@ -3964,7 +3965,7 @@ async function frontmatterSource(
   const file = parsed.rawFrontmatter === undefined ? recordedFile(skill)?.path : undefined;
   if (file === undefined || file === path || !(await fileExists(file))) return undefined;
   const raw = await readFile(file, 'utf-8');
-  return { path: file, raw, parsed: parseSkillMd(raw, file) };
+  return { path: file, raw, parsed: parseSkillMd(raw, file, alreadyWarned) };
 }
 
 type SkillValues = Record<string, Value>;
@@ -4360,6 +4361,11 @@ function addUndeclaredSkills(
   return added.length > 0;
 }
 
+/** The folders of a project to which a link beside a skill may lead. */
+function knownRoots(registryPath: string, projectRoot: string | undefined): string[] {
+  return projectRoot === undefined ? [registryPath] : [registryPath, projectRoot];
+}
+
 /** The resources of the `shared` directory, which each skill of the project gets. */
 async function findSharedResources(
   localPath: string | undefined,
@@ -4372,12 +4378,18 @@ async function findSharedResources(
   if (!(await fileExists(sharedDir))) return [];
   assertProjectRead(sharedDir, projectRoot, registryPath);
   try {
-    const resources = await discoverSkillResources(sharedDir, logger);
+    const resources = await discoverSkillResources(
+      sharedDir,
+      logger,
+      [],
+      knownRoots(registryPath, projectRoot)
+    );
     if (resources.length > 0) {
       logger.verbose(`Discovered ${resources.length} shared resources from ${sharedDir}`);
     }
     return resources;
-  } catch {
+  } catch (error) {
+    if (error instanceof ResolveError) throw error;
     logger.verbose(`Failed to discover shared resources from ${sharedDir}`);
     return [];
   }
@@ -4524,7 +4536,8 @@ async function sealErrorOf(
   const before = isSameFile
     ? valuesOutside(ownSkill, place.path, (key) => pass.valueNode(skillName, key))
     : replaceValues(ownSkill, skill['__rawFrontmatter']);
-  const replaced = sourceText === undefined ? undefined : parseSkillMd(sourceText, replacedFile!);
+  const replaced =
+    sourceText === undefined ? undefined : parseSkillMd(sourceText, replacedFile!, alreadyWarned);
   const isFill = hasParamsOf(replaced, parsed, extractSkillArgs(skill));
   // The same body with other arguments is no other text
   const isSameBody = isSameText(replaced?.content, parsed.content);
@@ -4650,8 +4663,9 @@ async function addSkillResources(
   updatedSkill: Record<string, Value>,
   parsed: ParsedSkillMd,
   skillMdPath: string,
-  { options, sharedResources, logger }: NativeSkillPass
+  { options, registryPath, sharedResources, logger }: NativeSkillPass
 ): Promise<void> {
+  const roots = knownRoots(registryPath, options.registryProjectRoot);
   const locations = getSkillFrontmatterLocations(parsed);
   const kept =
     options.deferParams === true
@@ -4661,7 +4675,7 @@ async function addSkillResources(
   const resourcesByPath = new Map<string, SkillResource>();
   for (const resource of [
     ...readResourceValues(updatedSkill['resources']),
-    ...(await discoverSkillResources(skillDir, logger, [skillMdPath])),
+    ...(await discoverSkillResources(skillDir, logger, [skillMdPath], roots)),
     ...sharedResources.map((resource) => ({
       ...resource,
       relativePath: `@shared/${resource.relativePath}`,
@@ -4707,7 +4721,7 @@ async function importedBodies(
   const rawContent = await readSkillFile(source, pass.logger);
   if (rawContent === undefined) return [];
   try {
-    const parsed = parseSkillMd(rawContent, source);
+    const parsed = parseSkillMd(rawContent, source, alreadyWarned);
     const { fillBody, waits } = fillOfFile(skill, parsed, fillOptionsOf(skillName, pass));
     const loc = { file: source, line: 1, column: 1 };
     return [parsed.content, waits ? '' : fillBody(source)({ text: parsed.content, loc }).text];
@@ -4733,7 +4747,7 @@ async function fillFromSkillFile(
   }
 
   options.onSkillSource?.(path, skillName, appendedContent(skill) !== undefined);
-  const parsed = parseSkillMd(rawContent, path);
+  const parsed = parseSkillMd(rawContent, path, skillFileWarnings(logger));
   const ignoreForSeal = (): undefined => {
     logger.verbose(`Ignoring SKILL.md for sealed skill '${skillName}': ${path}`);
   };
@@ -4855,7 +4869,7 @@ async function listedInPrs(skill: Record<string, Value>): Promise<[string, strin
     for (const source of sources.filter((file) => isAbsolute(file))) {
       if (name === undefined) continue;
       try {
-        listed.push([name, await readFile(resolve(dirname(source), name), 'utf-8')]);
+        listed.push([name, await readRegularText(resolve(dirname(source), name))]);
       } catch {
         // The resolver reports a listed file which it cannot read
       }

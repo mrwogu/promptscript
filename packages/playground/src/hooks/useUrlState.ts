@@ -360,6 +360,13 @@ export function useUrlState() {
       setNotice('The kept project could not be read.');
       return;
     }
+    if (isDisconnected() && new URL(window.location.href).searchParams.has('server')) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('server');
+      window.history.replaceState(null, '', url.toString());
+      setServerParam(null);
+      addressRef.current = window.location.href;
+    }
     // Only an edit writes: this copy may be old by the time of one, in another tab
     settle();
   }, []);

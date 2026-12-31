@@ -52,6 +52,10 @@
         "types": "./src/index.d.ts",
         "default": "./src/index.js"
       },
+      "./editor": {
+        "types": "./src/editor.d.ts",
+        "default": "./src/editor.js"
+      },
       "./package.json": "./package.json"
     }
   }

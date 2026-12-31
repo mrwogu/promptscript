@@ -60,6 +60,7 @@ import {
 } from './node-text.js';
 import { mapParagraphs } from './paragraphs.js';
 import { blockFrontmatter } from './raw-frontmatter.js';
+import { referenceProvenance } from './reference-provenance.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
 import { textEntries } from './text-entries.js';
 import type {
@@ -1747,7 +1748,7 @@ export abstract class BaseFormatter implements Formatter {
    * Generate a provenance comment for a reference file.
    */
   protected referenceProvenance(sourcePath: string): string {
-    return `<!-- from: ${sourcePath} -->`;
+    return referenceProvenance(sourcePath);
   }
 
   /**

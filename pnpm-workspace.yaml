@@ -1,6 +1,7 @@
 packages:
   - packages/*
   - apps/docs
+  - apps/vscode
 
 allowBuilds:
   '@swc/core': true

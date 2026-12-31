@@ -443,7 +443,9 @@ two targets that resolve to the same path are reconciled once instead of racing 
   targets share, and last a file with less content (`hermes`, and `cursor` with
   `version: agents-md`). Between two of the same kind the last one in `targets` wins.
 - Codex reads only the first 32 KiB of its file. With `version: multifile` and `full` the `codex` target
-  cuts a longer one there, with `simple` it does not. Next to another target the whole file of that one
+  cuts a longer one there, with `simple` it does not. The CLI and browser compiler cut after path
+  tokens, markers, `output.header`, and Prettier; programmatic callers of `Compiler.compile()` receive
+  the uncut text and can call `truncateOverlongPlan()` from `@promptscript/core` afterward. Next to another target the whole file of that one
   is used, and `PS4002` says that Codex does not read all of it. It can come with `codex` alone too.
   Make the text shorter. Another `output` of `codex` only ends the collision, Codex does not read the
   rest there either.
@@ -745,7 +747,10 @@ reported the same way, and so is a directory that cannot be read during a walk (
 rest of the walk continues), a named path that is not a regular file, and a read-only
 file, which is never rewritten. Files are written atomically (temporary file, then rename,
 keeping the original mode), and the printed output is parsed again before writing;
-if it does not parse the file is left untouched and reported as failed. Other files
+if it does not parse the file is left untouched and reported as failed. A file
+is also left untouched when the printed text does not hold everything you wrote,
+for example a `@meta` field which stands twice or a number too long to be kept as it
+is. The message names the field, the number or the comment and its line and column. Other files
 are still processed. The last line summarizes how many files were formatted (or would
 change with `--check`), how many were unchanged and how many failed.
 
@@ -851,8 +856,9 @@ prs explain standards.code.frameworks[0]
 prs explain identity.text[0] --format json
 ```
 
-Text and JSON output use paths relative to the project root by default. Use
-`--absolute-paths` only when consumers require host filesystem paths.
+Text and JSON output use paths relative to the project root by default. A registry file has its
+registry name, such as `@org/base`, and another file outside of the project is
+`external:<file name>`. Use `--absolute-paths` only when consumers require host filesystem paths.
 
 JSON output has this shape:
 
@@ -903,8 +909,25 @@ Each entry reports `kind` as `block`, `field`, `value`, `list`, `text`, or `inli
 | `target`    | Resolved target of the operation, such as the extended block or the imported file           |
 | `reference` | Reference as written in the source, such as `./context` or `@company/platform`              |
 | `alias`     | Namespace alias from `@use <reference> as <alias>`                                          |
+| `removed`   | With the action `removed`: the `path` and the `source` of the value which was taken away    |
 | `chain`     | Import links to reach the source, outermost first. One path when a file has several         |
 | `trace`     | Nested provenance of a composed value, such as a skill body pulled in by a composition step |
+
+The history of a list item stays with the item when a statement moves it to another index. An item
+is found by its place and its value, then by its value alone, so two equal texts keep their own
+histories. An item with a changed text is a new item. A map stays the same item when one of its
+fields is still at its old place, or when it is at the same index and has a field of the same name.
+
+A value which is gone has no entry. The value which had it gets a `removed` step, for example when
+`field!`, `@override`, a `!` reference of a skill or a block of the same name takes a list item, a
+field or a text away. The text output shows it as `took away <path> <- <source>`. An equal text
+which a list has only once after a merge is not removed.
+
+When a `SKILL.md` file gives another value to a field of a skill, the step has the action `replaced`
+and names the place in this file.
+
+With the operation order of syntax `1.6.0` the steps are in the order of the statements in the file.
+Up to `1.5.x` they are in the order of the phases: imports, own blocks, then `@extend`.
 
 `prs explain` exits with status 0 when the path resolves and diagnostics are
 warnings only. It exits nonzero for a missing path, configuration failure,
@@ -2413,6 +2436,12 @@ Sync fails if any locked commit cannot be downloaded. After syncing, compilation
 
 A `file://` registry without a host is stored under `file/<name>-<hash>`. Its lockfile key is an
 absolute path, so the vendored copy is only used where that same URL is configured.
+
+A repository which is not `host/owner/repo`, such as `gitlab.com/group/team/base`, is stored under
+`_nested/<name>-<hash>`. So it can't lie inside the copy of another repository. Version 2.0.2 and older
+stored it under `gitlab.com/group/team/base`. Such a copy still works, and the next `prs vendor sync`
+moves it. An older version can't read the `_nested` folder, so after that sync the whole team needs
+the new version.
 
 Commit the directory with `git add --force .promptscript/vendor`, see [Committing the Vendor Directory](../guides/registry.md#committing-the-vendor-directory). Sync also writes a `.gitattributes` there, so that Git does not change line endings.
 

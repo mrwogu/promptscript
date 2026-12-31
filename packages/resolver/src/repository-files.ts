@@ -91,8 +91,37 @@ export function mayReadPath(path: string, registry: string, projectRoot?: string
  * project below it, since it would open all files of the user.
  */
 function projectBoundary(project: string): string {
-  const repository = checkoutOf(project, undefined);
-  return repository === undefined || repository === realOf(homedir()) ? project : repository;
+  return ownRepositoryOf(project) ?? project;
+}
+
+/** The Git repository which holds a folder, unless it is the one of the home folder. */
+function ownRepositoryOf(folder: string): string | undefined {
+  const repository = checkoutOf(folder, undefined);
+  return repository === realOf(homedir()) ? undefined : repository;
+}
+
+/**
+ * Where a small file beside a skill leads, when it may be read. A link may lead to a file of the
+ * Git repository which holds the skill, or else of the given folder which holds it.
+ *
+ * @param path - The file, which can be a link
+ * @param roots - The project and the registry folder, when they are known
+ * @throws LinkRefusedError for a link to another place
+ */
+export async function readableTarget(path: string, roots: readonly string[]): Promise<string> {
+  const target = await realpath(path);
+  const folder = dirname(path);
+  const place = realOf(folder);
+  const repository = ownRepositoryOf(place);
+  // Without a repository, the project or registry folder which holds the skill is the border
+  const holders = repository
+    ? [repository]
+    : roots.map(realOf).filter((root) => isWithin(root, place));
+  if ([place, ...holders].some((root) => isRepositoryTarget(target, root))) return target;
+  throw new LinkRefusedError(
+    path,
+    `Link not allowed: ${path} leads outside its repository. Replace the link with a file.`
+  );
 }
 
 /** The first link on the way from a folder to a path below it, or else the path. */
