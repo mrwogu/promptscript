@@ -19,7 +19,10 @@ describe('parseJsonc', () => {
     });
   });
 
-  it('throws for text which is no JSON', () => {
-    expect(() => parseJsonc('{ a: 1 }')).toThrow(SyntaxError);
-  });
+  it.each(['{ a: 1 }', '{ "a": 1 /* open', '"' + String.raw`\"`.repeat(200_000)])(
+    'throws for text which is no JSON',
+    (text) => {
+      expect(() => parseJsonc(text)).toThrow(SyntaxError);
+    }
+  );
 });

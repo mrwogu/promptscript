@@ -8,6 +8,9 @@ export interface Frontmatter {
   end: number;
 }
 
+/** The validator refuses a longer header too, and to read one takes very long */
+const MAX_LENGTH = 64 * 1024;
+
 /** The YAML header of a Markdown file, or undefined when there is no valid one. */
 export function parseFrontmatter(text: string): Frontmatter | undefined {
   const open = /^\uFEFF?---[ \t]*\r?\n/.exec(text);
@@ -16,8 +19,12 @@ export function parseFrontmatter(text: string): Frontmatter | undefined {
   const close = /^---[ \t]*$/m.exec(text.slice(start).replaceAll('\r', ' '));
   if (!close) return undefined;
   const end = start + close.index;
+  if (close.index > MAX_LENGTH) return undefined;
   try {
-    const fields: unknown = parseYaml(text.slice(start, end));
+    // A warning of the parser would print the source, and with it a secret
+    const fields: unknown = parseYaml(text.slice(start, end), { logLevel: 'error' });
+    // Throws for an alias which holds itself
+    JSON.stringify(fields);
     return isTable(fields) ? { fields, start, end } : undefined;
   } catch {
     return undefined;

@@ -43,6 +43,7 @@ describe('canHaveSecret', () => {
 
   it.each([
     'https://abc@example.com/x',
+    `echo ${'://a:b'.repeat(20_000)}`,
     'https://bob:abc@example.com/x',
     'redis://bob:a/b?c@db/0',
     'https://example.com/#access_token=abc',
@@ -92,10 +93,10 @@ describe('canHaveSecret', () => {
     expect(canHaveSecret(text)).toBe(true);
   });
 
-  it('reads a very long text in a short time', () => {
-    expect(canHaveSecret('a='.repeat(50_000))).toBe(false);
-    expect(canHaveSecret('a'.repeat(100_000))).toBe(false);
-    expect(canHaveSecret('mysql '.repeat(20_000))).toBe(false);
+  it('takes no text which is too long to check', () => {
+    expect(canHaveSecret('a='.repeat(50_000))).toBe(true);
+    expect(canHaveSecret('a'.repeat(100_000))).toBe(true);
+    expect(canHaveSecret('mysql '.repeat(20_000))).toBe(true);
   });
 });
 
@@ -137,12 +138,22 @@ describe('entryValue', () => {
     ['Authorization', 'Bearer ${env:TOKEN}'],
     ['DATABASE_URL', 'postgres://bob:${PASS}@db/x'],
     ['OPTIONS', '-a b'],
+    ['BYPASS', 'on'],
+    ['IMAGE', `node:20@sha256:${'a1'.repeat(32)}`],
+    ['PACKAGE', 'npm:tool@1.2.3'],
   ])('keeps %s with "%s"', (name, text) => {
     expect(entryValue(name, text)).toBe('plain');
   });
 
   it.each([
     ['PASSWORD', '1234'],
+    ['SSHPASS', 'demo'],
+    ['DBPWD', 'demo'],
+    ['ADMINPW', 'demo'],
+    ['KEY1', 'demo'],
+    ['OPENAI_KEY2', 'demo'],
+    ['DSN', 'root:demo@tcp(db:3306)/x'],
+    ['OTHER', 'app:demo@db:5432/x'],
     ['PASSWORD', 'true'],
     ['PASSWORD', '&Kite9!'],
     ['TOKEN_LIMIT', '12'],
