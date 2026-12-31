@@ -8,7 +8,7 @@ import { CrushFormatter } from '../formatters/crush.js';
 import { FactoryFormatter } from '../formatters/factory.js';
 import { GitHubFormatter } from '../formatters/github.js';
 import { WindsurfFormatter } from '../formatters/windsurf.js';
-import { blockFrontmatter } from '../raw-frontmatter.js';
+import { blockFrontmatter, withoutOnlyFor } from '../raw-frontmatter.js';
 
 const loc = { file: 'test.prs', line: 1, column: 1 };
 
@@ -158,5 +158,55 @@ describe('skills of a SKILL.md with a { } mapping or an end marker', () => {
     const raw = 'name: s, description: d, model: gpt-5, params: { a: { type: string } }';
     const fields = writtenFields(new ClaudeFormatter(), { __rawFrontmatter: `{ ${raw} }` });
     expect(fields).toEqual({ name: 's', description: 'd' });
+  });
+});
+
+describe('withoutOnlyFor', () => {
+  it.each([
+    [
+      'a block list with comments',
+      'name: a\n"only-for":\n# why\n- claude\n- cursor\n# notes\nnotes: |\n  only-for: text\ntools:\n- Read',
+      'name: a\n# notes\nnotes: |\n  only-for: text\ntools:\n- Read',
+    ],
+    [
+      'a flow mapping',
+      '{name: found, description: Hello, only-for: claude}',
+      'name: found\ndescription: Hello',
+    ],
+    ['a key which starts with a dash', 'only-for: [claude]\n-x: Hello', '-x: Hello'],
+    ['a list over several lines', 'only-for: [\n  claude,\n  cursor\n  ]\nname: a', 'name: a'],
+    ['a space before the colon', 'name: a\nonly-for : claude # why', 'name: a'],
+    ['indented fields', '  name: a\n  only-for: claude\n  x: 1', '  name: a\n  x: 1'],
+    ['line ends of Windows', 'name: a\r\nonly-for: claude\r\nx: 1', 'name: a\r\nx: 1'],
+    ['an explicit key', 'name: a\n? only-for\n: claude\nx: 1', 'name: a\nx: 1'],
+  ])('removes the field with %s', (_name, frontmatter, expected) => {
+    expect(withoutOnlyFor(frontmatter)).toBe(expected);
+  });
+
+  it.each([
+    ['before the field', 'notes: |+\n  Hello\n\nonly-for: claude'],
+    ['after a field with an explicit key', '? only-for\n: claude\nnotes: |+\n  Hello\n\n'],
+  ])('keeps the empty lines of a text %s', (_name, frontmatter) => {
+    const raw = `name: s\ndescription: d\n${frontmatter}`;
+    const skill = { onlyFor: ['codex'], __rawFrontmatter: raw };
+
+    expect(parseDocument(withoutOnlyFor(raw)).toJS()).toHaveProperty('notes', 'Hello\n\n');
+    expect(writtenFields(new CodexFormatter(), skill)).toHaveProperty('notes', 'Hello\n\n');
+  });
+
+  it.each(['only-for: claude', '{only-for: claude}', '? only-for\n: claude'])(
+    'leaves nothing of %j',
+    (frontmatter) => {
+      expect(withoutOnlyFor(frontmatter)).toBe('');
+    }
+  );
+
+  it.each([
+    ['no such field', '{name: a, x: 1}'],
+    ['the name in a nested mapping', 'metadata:\n  only-for: claude'],
+    ['a value which is no mapping', 'only-for'],
+    ['a value which is not valid YAML', 'a: b: c\nonly-for: claude'],
+  ])('changes nothing with %s', (_name, frontmatter) => {
+    expect(withoutOnlyFor(frontmatter)).toBe(frontmatter);
   });
 });

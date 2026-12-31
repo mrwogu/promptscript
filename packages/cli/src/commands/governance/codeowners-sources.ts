@@ -93,7 +93,8 @@ async function resolveProject(
   }
   return {
     program: resolved.canonicalAst,
-    provenance: resolved.provenance,
+    // The generated file must not change with the history of a value
+    provenance: resolved.contributions ?? resolved.provenance,
     sources: resolved.sources,
     entry,
   };

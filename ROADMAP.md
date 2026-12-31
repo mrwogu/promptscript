@@ -100,10 +100,9 @@ GitHub Copilot, Claude Code, Cursor, Google Antigravity, Factory AI, OpenCode, G
 
 ### Parameterized Inheritance — Advanced Features
 
-**Goal:** Complete the template system with conditionals and loops.
+**Goal:** Let a parameter choose which files are imported.
 
-- [ ] **Conditionals** — `{{#if}}` / `{{#unless}}` blocks for conditional sections
-- [ ] **Loops** — `{{#each items}}` for dynamic lists
+- [ ] **`@use by`** - map the value of an enum parameter to a file, so validate, policies and the lockfile still know all the files
 
 ### VS Code Extension — Phase 1 (Syntax Highlighting)
 

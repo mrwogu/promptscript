@@ -55,6 +55,29 @@ function headerIndex(lines: readonly string[], markerIndex: number): number {
   return (frontmatterEnd === -1 ? markerIndex : frontmatterEnd) + 1;
 }
 
+/**
+ * A text of the user as compile would write it in place of an output: with its marker and
+ * header, laid out by Prettier. So a comparison does not depend on the layout.
+ */
+export async function layOutAsPlanned(
+  output: FormatterOutput,
+  planned: string,
+  options: { header?: string; projectRoot: string; logger: Logger; postFormat?: boolean }
+): Promise<string> {
+  const marker = planned.split('\n')[1] ?? '';
+  const lines = output.content.replaceAll('\r\n', '\n').split('\n');
+  if (lines[0] === '---' && isMarkerLine(marker, '# promptscript-generated:')) {
+    lines.splice(1, 0, marker);
+  }
+  const own: FormatterOutput = { path: output.path, content: lines.join('\n') };
+  const outputs = new Map([[own.path, own]]);
+  applyConfiguredHeader(outputs, options.header);
+  if (options.postFormat !== false) {
+    await postFormatWithPrettier(outputs, options.projectRoot, options.logger);
+  }
+  return own.content;
+}
+
 function isMarkerLine(line: string | undefined, start: string, end = ''): boolean {
   return (
     line !== undefined &&

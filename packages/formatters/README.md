@@ -187,6 +187,10 @@ compiler pipeline. `BaseFormatter.formatCanonical()` provides that compatibility
 implementation for existing formatter classes; new formatters should consume
 canonical entries directly when their output contract needs source order.
 
+`formatProgram()` and the `format()` method of every built-in formatter leave out the
+entries whose `onlyFor` list does not name the target. A custom formatter gets the
+filtered program from `formatProgram()`, but not when its `format()` is called directly.
+
 ## Status
 
 This is an internal package bundled into `@promptscript/cli`. It is not published to npm separately.
