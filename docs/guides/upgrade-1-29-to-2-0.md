@@ -864,7 +864,7 @@ To have both files, set `output` of one target. `grok` always writes `AGENTS.md`
 
 `github` writes a short `AGENTS.md` too, with its default `version: full`. Next to one of the 23 targets
 the shared file is used, in any order. This was so for `codex` before, and is new for the nine targets.
-`PS4001` names both, but `--strict` does not stop, because nothing is lost: the short file has only the
+There is no warning and `--strict` does not stop, because nothing is lost: the short file has only the
 identity, the notes of `@context` and the restrictions. Copilot has them in
 `.github/copilot-instructions.md`, and the shared `AGENTS.md` has them too.
 

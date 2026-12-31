@@ -149,7 +149,7 @@ function at(token: IToken, what: string, why = ''): SourceLoss {
 
 function describeLoss(written: Atom, printed: Atom | undefined): SourceLoss {
   const { token, owners } = written;
-  const twice = owners.filter(({ name, names }) => names.get(name)! > 1).at(-1);
+  const twice = [...owners].reverse().find(({ name, names }) => names.get(name)! > 1);
   if (twice) {
     return at(
       token,

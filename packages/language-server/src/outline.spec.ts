@@ -1,6 +1,6 @@
 import { SymbolKind, type DocumentSymbol } from 'vscode-languageserver';
 import { describe, expect, it } from 'vitest';
-import { outline } from './outline.js';
+import { clampSymbols, outline } from './outline.js';
 
 const TEXT = `@meta {
   id: "a"
@@ -92,12 +92,25 @@ describe('outline', () => {
   });
 
   it('outlines a file with very many entries fast', { timeout: 120_000 }, () => {
-    const entries = Array.from({ length: 60000 }, (_, i) => `  s${i}: "x"`).join('\n');
+    const entries = Array.from({ length: 60_000 }, (_, i) => `  s${i}: "x"`).join('\n');
     const started = performance.now();
 
     const { symbols } = outline(`@skills {\n${entries}\n}\n@identity {\n  a: "b"\n}\n`, 'a.prs');
 
-    expect(symbols[0]?.children).toHaveLength(60000);
+    expect(symbols[0]?.children).toHaveLength(60_000);
     expect(performance.now() - started).toBeLessThan(3000);
+  });
+
+  it('shows no entry without a name and ends a block before an import', () => {
+    const { symbols } = outline('@inherit ./base\n@skills {\n  "": "x"\n  a: "y"\n}\n', 'a.prs');
+
+    expect(symbols[0]?.children?.map((child) => child.name)).toEqual(['a']);
+  });
+
+  it('clamps a symbol without children', () => {
+    const at = { start: { line: 3, character: 0 }, end: { line: 3, character: 9 } };
+    const symbol = { name: 'a', kind: SymbolKind.Field, range: at, selectionRange: at };
+
+    expect(clampSymbols([symbol], ['ab'])[0]?.range.end).toEqual({ line: 0, character: 2 });
   });
 });

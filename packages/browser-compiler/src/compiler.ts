@@ -394,7 +394,7 @@ export class BrowserCompiler {
       });
     }
     for (const collision of outputPlan.collisions) {
-      if (collision.identical) continue;
+      if (collision.identical || collision.lossless) continue;
       formatWarnings.push({
         ruleId: 'PS4001',
         ruleName: 'output-path-collision',
