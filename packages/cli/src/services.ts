@@ -1,6 +1,6 @@
 import { writeFile, mkdir, readFile, readdir } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
-import type { PathLike, Stats } from 'node:fs';
+import type { BigIntStats, PathLike } from 'node:fs';
 import * as prompts from '@inquirer/prompts';
 
 export interface FileSystem {
@@ -12,7 +12,8 @@ export interface FileSystem {
   readFileSync: typeof readFileSync;
   rename?: typeof import('node:fs/promises').rename;
   rm?: typeof import('node:fs/promises').rm;
-  lstat?: (path: PathLike) => Promise<Stats>;
+  /** Bigint, because a file number on NTFS can be too large for a number. */
+  lstat?: (path: PathLike) => Promise<BigIntStats>;
   realpath?: (path: PathLike) => Promise<string>;
 }
 
@@ -46,7 +47,7 @@ export const defaultFileSystem: FileSystem = {
   },
   lstat: async (path) => {
     const { lstat } = await import('node:fs/promises');
-    return lstat(path);
+    return lstat(path, { bigint: true });
   },
   realpath: async (path) => {
     const { realpath } = await import('node:fs/promises');

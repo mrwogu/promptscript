@@ -1,4 +1,4 @@
-import { constants, existsSync } from 'node:fs';
+import { constants, existsSync, type BigIntStats } from 'node:fs';
 import { withoutInjectedHeader } from './output-plan.js';
 import { execFile, spawn, type ChildProcessByStdio } from 'node:child_process';
 import type { Readable, Writable } from 'node:stream';
@@ -289,9 +289,10 @@ interface DirectoryGuard {
   handle: FileHandle;
 }
 
+/** Read with `{ bigint: true }`: a file number on NTFS can be too large for a number. */
 interface FileIdentity {
-  dev: number | bigint;
-  ino: number | bigint;
+  dev: bigint;
+  ino: bigint;
 }
 
 /**
@@ -591,7 +592,7 @@ async function removeStaleIndex(
       const current = await safeLstat(filePath);
       if (!current?.isFile() || !isSameFile(fileStat, current)) return;
       if (!(await directoryGuardsMatch(guards))) return;
-      const directoryStat = await handle.stat();
+      const directoryStat = await handle.stat({ bigint: true });
       const unlinked = await guardedUnlink(
         index.directory,
         index.name,
@@ -1162,7 +1163,7 @@ async function visitDirectory(
         isSameFile(entryStat, currentStat) &&
         (await directoryGuardsMatch(guards))
       ) {
-        const directoryStat = await directoryHandle.stat();
+        const directoryStat = await directoryHandle.stat({ bigint: true });
         if (
           await guardedUnlink(
             directory,
@@ -1243,7 +1244,7 @@ export async function removeIfUnchanged(
   fileStat: FileIdentity
 ): Promise<boolean> {
   const current = await safeLstat(entryPath);
-  if (!current?.isFile() || current.isSymbolicLink() || !isSameIdentity(current, fileStat)) {
+  if (!current?.isFile() || current.isSymbolicLink() || !isSameFile(current, fileStat)) {
     return false;
   }
 
@@ -1308,7 +1309,7 @@ async function openOrCreateAncestorDirectories(
       await closeDirectoryGuards(guards);
       return undefined;
     }
-    const parentStat = await guards.at(-1)!.handle.stat();
+    const parentStat = await guards.at(-1)!.handle.stat({ bigint: true });
     if (!(await guardedMkdir(root, current, segment, parentStat))) {
       await closeDirectoryGuards(guards);
       return undefined;
@@ -1375,29 +1376,19 @@ async function directoryGuardsMatch(guards: DirectoryGuard[]): Promise<boolean> 
   for (const guard of guards) {
     const pathStat = await safeLstat(guard.path);
     if (!pathStat?.isDirectory() || pathStat.isSymbolicLink()) return false;
-    const handleStat = await guard.handle.stat();
+    const handleStat = await guard.handle.stat({ bigint: true });
     if (!isSameFile(pathStat, handleStat)) return false;
   }
   return true;
 }
 
-function isSameFile(
-  left: Awaited<ReturnType<typeof lstat>>,
-  right: Awaited<ReturnType<typeof lstat>>
-): boolean {
+function isSameFile(left: FileIdentity, right: FileIdentity): boolean {
   return left.dev === right.dev && left.ino === right.ino;
 }
 
-function isSameIdentity(
-  stat: { dev: number | bigint; ino: number | bigint },
-  identity: FileIdentity
-): boolean {
-  return stat.dev === identity.dev && stat.ino === identity.ino;
-}
-
-async function safeLstat(path: string): Promise<Awaited<ReturnType<typeof lstat>> | undefined> {
+async function safeLstat(path: string): Promise<BigIntStats | undefined> {
   try {
-    return await lstat(path);
+    return await lstat(path, { bigint: true });
   } catch (error: unknown) {
     if (isNodeError(error) && error.code === 'ENOENT') return undefined;
     throw error;

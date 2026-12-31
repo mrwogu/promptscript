@@ -84,7 +84,8 @@ function isEntryName(name: string): boolean {
  */
 function isPinnedDirectory(args: PinnedDirectoryArgs): boolean {
   if (!isEntryName(args.name)) return false;
-  const directory = statSync('.');
+  // Bigint, so that two file numbers never round to the same one
+  const directory = statSync('.', { bigint: true });
   return String(directory.dev) === args.directoryDev && String(directory.ino) === args.directoryIno;
 }
 
@@ -92,8 +93,8 @@ function isRegularFileIdentity(
   file: {
     isFile(): boolean;
     isSymbolicLink(): boolean;
-    dev: number | bigint;
-    ino: number | bigint;
+    dev: bigint;
+    ino: bigint;
   },
   fileDev: string | undefined,
   fileIno: string | undefined
@@ -124,7 +125,7 @@ function guardedUnlink(args: ManagedOutputOperationArgs): string {
   if (!isPinnedDirectory(args)) return WORKER_STATUSES.skipped;
   let file;
   try {
-    file = lstatSync(args.name);
+    file = lstatSync(args.name, { bigint: true });
   } catch (error: unknown) {
     if (isNodeError(error) && error.code === 'ENOENT') return WORKER_STATUSES.skipped;
     throw error;
@@ -205,7 +206,7 @@ function guardedRewrite(args: ManagedOutputOperationArgs, content: Buffer): stri
   if (!isPinnedDirectory(args)) return WORKER_STATUSES.skipped;
   let file;
   try {
-    file = lstatSync(args.name);
+    file = lstatSync(args.name, { bigint: true });
   } catch (error: unknown) {
     if (isNodeError(error) && error.code === 'ENOENT') return WORKER_STATUSES.skipped;
     throw error;
@@ -218,7 +219,7 @@ function guardedRewrite(args: ManagedOutputOperationArgs, content: Buffer): stri
   let temporaryCreated = false;
   try {
     const preserveMode = args.requestedMode === undefined || args.requestedMode === '';
-    const requestedMode = (preserveMode ? file.mode : Number(args.requestedMode)) & 0o777;
+    const requestedMode = Number(preserveMode ? file.mode : args.requestedMode) & 0o777;
     const descriptor = openSync(temporary, openFlagsForTempFile(), requestedMode);
     temporaryCreated = true;
     try {
@@ -232,7 +233,7 @@ function guardedRewrite(args: ManagedOutputOperationArgs, content: Buffer): stri
     // The file must still be the same regular file with the same content at
     // the moment of the swap, otherwise the race was lost.
     const isExpected = (): boolean => {
-      const latest = lstatSync(args.name);
+      const latest = lstatSync(args.name, { bigint: true });
       const latestHash = sha256(readFileSync(args.name));
       return (
         isRegularFileIdentity(latest, args.fileDev, args.fileIno) && latestHash === expectedHash

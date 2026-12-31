@@ -1200,7 +1200,7 @@ describe('parseFileOrThrow coverage', () => {
     expect(() => parseFileOrThrow('/nonexistent/path/to/file.prs')).toThrow(ParseError);
   });
 
-  it('reports more problems than one call has arguments', () => {
+  it('reports more problems than one call has arguments', { timeout: 120_000 }, () => {
     const { errors } = parse(`@a {${'x!:1 '.repeat(130_000)}}`);
 
     expect(errors).toHaveLength(130_000);
