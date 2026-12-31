@@ -1203,6 +1203,8 @@ Error: Type mismatch for parameter 'port': expected number, got string
 Error: Type mismatch for parameter 'mode': expected enum("dev", "prod"), got "staging"
 ```
 
+The message repeats a wrong value only when it is a plain word. For another value it has the type.
+
 ### Best Practices
 
 1. **Use descriptive parameter names** - `projectName` instead of `name`
