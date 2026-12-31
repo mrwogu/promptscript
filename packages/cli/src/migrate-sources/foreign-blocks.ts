@@ -1,8 +1,7 @@
 import { parse } from '@promptscript/parser';
 import type { CliServices } from '../services.js';
 import type { PlannedFile } from '../utils/write-plan.js';
-import type { ForeignProject } from './foreign-project.js';
-import { blockPath, namesIn, type ProjectFacts } from './project-facts.js';
+import { BLOCK_NAMES, blockPath, namesIn, type ProjectFacts } from './project-facts.js';
 
 export interface ForeignEntry {
   /** The lines of the entry in its block */
@@ -65,64 +64,28 @@ export function withoutOwnEntries(
   });
 }
 
-/** Names the entries of an earlier migration which the new one replaces or leaves behind. */
-export async function goneEntries(
-  toolName: string,
-  block: Pick<ForeignBlock, 'name' | 'label' | 'entries'>,
-  services: CliServices,
-  path = blockPath(block.name)
-): Promise<string[]> {
-  if (!services.fs.existsSync(path)) return [];
-  const { ast } = parse(await services.fs.readFile(path, 'utf-8'), { filename: path });
-  const gone = ast ? namesIn(ast, block.name).filter((name) => !(name in block.entries)) : [];
-  if (gone.length === 0) return [];
-  return [
-    `${block.label} ${gone.join(', ')} of an earlier migration is removed from ${path}, because ` +
-      `the ${toolName} project no longer has it or it was left out.`,
-  ];
-}
-
 const LABELS: Record<ForeignBlock['name'], string> = {
   mcpServers: 'MCP server',
   hooks: 'Hook',
 };
 
-/** Names the entries in the entry file of an earlier migration, which this one writes again. */
-export async function replacedEntries(
-  { toolName, blocks }: ForeignProject,
-  path: string,
+/** Names the entries of an earlier migration which this one does not write any more. */
+export async function goneEntries(
+  toolName: string,
+  blocks: readonly ForeignBlock[],
   services: CliServices
 ): Promise<string[]> {
   const notes: string[] = [];
-  for (const name of Object.keys(LABELS) as ForeignBlock['name'][]) {
-    const entries = blocks.find((block) => block.name === name)?.entries ?? {};
-    notes.push(
-      ...(await goneEntries(toolName, { name, label: LABELS[name], entries }, services, path))
-    );
-  }
-  return notes;
-}
-
-/**
- * Names the entries of an earlier migration which stay in the project, because this one writes no
- * such block. They are not deleted, because a user can have changed them.
- */
-export async function leftEntries(
-  { toolName, blocks }: ForeignProject,
-  written: readonly ForeignBlock[],
-  services: CliServices
-): Promise<string[]> {
-  const notes: string[] = [];
-  for (const name of Object.keys(LABELS) as ForeignBlock['name'][]) {
+  for (const name of BLOCK_NAMES) {
     const path = blockPath(name);
-    if (written.some((block) => block.name === name) || !services.fs.existsSync(path)) continue;
-    const known = blocks.find((block) => block.name === name)?.entries ?? {};
+    if (!services.fs.existsSync(path)) continue;
+    const entries = blocks.find((block) => block.name === name)?.entries ?? {};
     const { ast } = parse(await services.fs.readFile(path, 'utf-8'), { filename: path });
-    const left = ast ? namesIn(ast, name).filter((entry) => !(entry in known)) : [];
-    if (left.length === 0) continue;
+    const gone = ast ? namesIn(ast, name).filter((entry) => !(entry in entries)) : [];
+    if (gone.length === 0) continue;
     notes.push(
-      `${LABELS[name]} ${left.join(', ')} of an earlier migration stays in ${path}, although the ` +
-        `${toolName} project no longer has it or has it off. Delete it there if you do not want it.`
+      `${LABELS[name]} ${gone.join(', ')} of an earlier migration is removed from ${path}, because ` +
+        `the ${toolName} project no longer has it or it was left out.`
     );
   }
   return notes;

@@ -155,6 +155,39 @@ describe('executeWritePlan', () => {
     expect(writeFile).not.toHaveBeenCalled();
   });
 
+  it('deletes own files, and names those which are not', async () => {
+    const files: Record<string, string> = { 'a.prs': 'mine', 'b.prs': 'own' };
+    const { services } = createServices(files);
+    const isOwn = (_path: string, content: string): boolean => content === 'own';
+
+    await expect(
+      executeWritePlan([], services, { removes: ['a.prs', 'b.prs'], isOwn })
+    ).rejects.toThrow('files: a.prs. Use');
+    expect(files).toEqual({ 'a.prs': 'mine', 'b.prs': 'own' });
+
+    const result = await executeWritePlan([], services, { removes: ['b.prs'], isOwn });
+    expect(result.removed).toEqual(['b.prs']);
+    expect(files).toEqual({ 'a.prs': 'mine' });
+  });
+
+  it('brings all files back when one can not be deleted', async () => {
+    const files: Record<string, string> = { 'a.prs': 'a', 'b.prs': 'b', 'c.prs': 'c' };
+    const { services, rm } = createServices(files);
+    rm.mockImplementation(async (path: string) => {
+      if (path === 'c.prs') throw new Error('in use');
+      delete files[path];
+    });
+
+    await expect(
+      executeWritePlan([{ path: 'a.prs', content: 'new' }], services, {
+        removes: ['b.prs', 'c.prs'],
+        force: true,
+      })
+    ).rejects.toThrow('in use');
+
+    expect(files).toEqual({ 'a.prs': 'a', 'b.prs': 'b', 'c.prs': 'c' });
+  });
+
   it('skips byte-identical files', async () => {
     const files = { 'same.md': 'same' };
     const { services, writeFile } = createServices(files);
