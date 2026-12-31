@@ -29,6 +29,12 @@ export function neededSyntax(sources: Iterable<string>): string {
   return newest(versions);
 }
 
+/** The lowest syntax version for the blocks which a compile makes from these copied files. */
+export function syntaxOfCopies(paths: Iterable<string>): string {
+  const folders = new Set([...paths].map((path) => path.split('/')[1]!));
+  return newest([...folders].flatMap((folder) => getMinimumVersionForBlock(folder) ?? []));
+}
+
 /** The version from which a list in `onlyFor` or `only-for` counts. */
 export const TARGET_LIST_SYNTAX = getMinimumVersionForFeature(SYNTAX_FEATURES.ONLY_FOR)!;
 

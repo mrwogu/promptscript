@@ -1726,4 +1726,187 @@ describe('migrate a Ruler project', () => {
     expect(error).toHaveBeenCalledWith(expect.stringContaining('.promptscript/skills/a/SKILL.md'));
     expect(await read('.promptscript/skills/a/SKILL.md')).toBe(own);
   });
+
+  it('keeps an agent with a list of forbidden tools only where the list is written', async () => {
+    const agent = (name: string, list: string): string =>
+      `---\nname: ${name}\ndescription: Reads\ndisallowedTools: ${list}\n---\n\nRead.\n`;
+    await put('.ruler/agents/limited.md', agent('limited', '[Bash]'));
+    await put('.ruler/agents/free.md', agent('free', '[]'));
+    await put(
+      '.ruler/ruler.toml',
+      'default_agents = ["claude", "copilot", "opencode"]\n[agents]\nenabled = true\n'
+    );
+
+    await migrateCommand({ static: true });
+    await compileCommand({});
+
+    expect((await config()).targets).toEqual([
+      'claude',
+      { github: { excludeAgents: ['limited'] } },
+      { opencode: { excludeAgents: ['limited'] } },
+    ]);
+    expect(await read('.claude/agents/limited.md')).toContain('Bash');
+    expect(existsSync('.github/agents/limited.md')).toBe(false);
+    expect(existsSync('.github/agents/free.md')).toBe(true);
+  });
+
+  it('reads no tools for one target, which Ruler does not read either', async () => {
+    await put(
+      '.ruler/agents/helper.md',
+      '---\nname: helper\ndescription: Helps\ntools: [Read]\ntargets:\n  claude:\n    tools: [Read, Bash]\n' +
+        '  opencode:\n    model: own/model\n    tools: [Bash]\n---\n\nHelp.\n'
+    );
+    await put(
+      '.ruler/agents/broken.md',
+      '---\nname: broken\ndescription: d\ntargets: x\n---\n\nB.\n'
+    );
+    await put('.ruler/ruler.toml', 'default_agents = ["claude"]\n[agents]\nenabled = true\n');
+
+    await migrateCommand({ static: true });
+    await compileCommand({});
+
+    expectWarning('helper.md', 'left out: targets.claude, targets.opencode.tools.');
+    expectWarning('broken.md', 'left out: targets.');
+    const copy = await read('.promptscript/agents/helper.md');
+    expect(copy).toContain('model: own/model');
+    expect(copy).not.toContain('Bash');
+    const output = await read('.claude/agents/helper.md');
+    expect(output).toContain('Read');
+    expect(output).not.toContain('Bash');
+  });
+
+  it.each(['"is_background": true', "'is_background': true", '? is_background\n: true'])(
+    'takes the background field in the form %j',
+    async (line) => {
+      await put('.ruler/agents/tester.md', AGENT.replace('is_background: true', line));
+      await put('.ruler/ruler.toml', 'default_agents = ["claude"]\n[agents]\nenabled = true\n');
+
+      await migrateCommand({ static: true });
+      await compileCommand({});
+
+      expect(await read('.claude/agents/tester.md')).toContain('background: true');
+      expect(await read('.promptscript/agents/tester.md')).not.toContain('is_background');
+    }
+  );
+
+  it('says when the header of a skill was not checked for secrets', async () => {
+    const long = 'x'.repeat(35_000);
+    await put(
+      '.ruler/skills/review/SKILL.md',
+      `---\nname: review\ndescription: Review\nmetadata:\n  a: ${long}\n  b: ${long}\n---\n\nRead.\n`
+    );
+    await put('.ruler/skills/plain/SKILL.md', 'Only text.\n');
+    await put('.ruler/ruler.toml', 'default_agents = ["claude"]\n');
+
+    await migrateCommand({ static: true });
+
+    expectWarning('.ruler/skills/review/SKILL.md', 'was not checked for secrets');
+    expect(warnings.join('\n')).not.toContain('skills/plain/SKILL.md: ');
+  });
+
+  it('takes a skill with a list in its metadata', async () => {
+    const skill = SKILL.replace('\n---\n\n', '\nmetadata:\n  tags: [a, b]\n---\n\n');
+    await put('.ruler/skills/review/SKILL.md', skill);
+    await put('.ruler/ruler.toml', 'default_agents = ["claude"]\n');
+
+    await migrateCommand({ static: true });
+    await compileCommand({});
+
+    expect(process.exitCode).toBeUndefined();
+    expect(await read('.promptscript/skills/review/SKILL.md')).toBe(skill);
+    expect(await read('.claude/skills/review/SKILL.md')).toContain('tags:');
+  });
+
+  describe('with a config', () => {
+    const LIMITED = '---\nname: team.reviewer\ndescription: Reads\ntools: [Read]\n---\n\nRead.\n';
+
+    async function withConfig(targets: string, syntax = '1.7.0'): Promise<void> {
+      await put('promptscript.yaml', `id: own\nsyntax: "${syntax}"\ntargets:\n${targets}\n`);
+      await put('.promptscript/project.prs', `@meta {\n  id: "own"\n  syntax: "${syntax}"\n}\n`);
+    }
+
+    it.each([
+      ['includeAgents', false],
+      ['excludeAgents', true],
+    ])('knows the file name of an agent in %s', async (key, isTaken) => {
+      await withConfig(`  - claude\n  - opencode:\n      ${key}: [team-reviewer]`);
+      await put('.ruler/agents/team.reviewer.md', LIMITED);
+      await put('.ruler/ruler.toml', '[agents]\nenabled = true\n');
+
+      await migrateCommand({ static: true });
+
+      expect(existsSync('.promptscript/agents/team.reviewer.md')).toBe(isTaken);
+    });
+
+    it.each([
+      ['[]', true],
+      ['[other]', true],
+      ['[review]', false],
+    ])('keeps the skills for a target which takes %s: %s', async (list, isKept) => {
+      await withConfig(
+        `  - claude\n  - gemini:\n      includeSkills: ${list}\n      includeAgents: []`
+      );
+      await put('.ruler/skills/review/SKILL.md', SKILL);
+      await put('.ruler/skills/more/SKILL.md', SKILL.replace('review', 'more'));
+      await put('.ruler/agents/tester.md', AGENT);
+      await put('.ruler/ruler.toml', 'default_agents = ["claude"]\n[agents]\nenabled = true\n');
+
+      await migrateCommand({ static: true });
+
+      expect(existsSync('.promptscript/skills/review/SKILL.md')).toBe(isKept);
+      expect(existsSync('.promptscript/agents/tester.md')).toBe(true);
+    });
+
+    it.each(['', '# A\n\nKeep changes small.\n'])(
+      'raises the syntax for a copied agent, with the rule %j',
+      async (rule) => {
+        await withConfig('  - claude', '1.0.0');
+        if (rule) await put('.ruler/a.md', rule);
+        await put('.ruler/agents/tester.md', AGENT);
+        await put('.ruler/ruler.toml', 'default_agents = ["claude"]\n[agents]\nenabled = true\n');
+
+        await migrateCommand({ static: true });
+        await validateCommand({ strict: true });
+
+        expect(process.exitCode).toBeUndefined();
+        expect(await read('.promptscript/project.prs')).toContain('syntax: "1.1.0"');
+      }
+    );
+
+    it('writes no entry when it only copies an agent', async () => {
+      await put('promptscript.yaml', 'id: own\nsyntax: "1.0.0"\ntargets: [claude]\n');
+      await put('.ruler/agents/tester.md', AGENT);
+      await put('.ruler/ruler.toml', 'default_agents = ["claude"]\n[agents]\nenabled = true\n');
+
+      await migrateCommand({ static: true });
+
+      expect(existsSync('.promptscript/agents/tester.md')).toBe(true);
+      expect(existsSync('.promptscript/project.prs')).toBe(false);
+    });
+
+    it('does not use a variable of an own file beside the migrated ones', async () => {
+      await withConfig('  - claude');
+      await put(
+        '.promptscript/migrated/own.prs',
+        '@mcpServers {\n  b: {\n    transport: "http"\n    url: "https://b.example/mcp"\n' +
+          '    headers: { "Authorization": "Bearer ${A_API_KEY}" }\n  }\n}\n'
+      );
+      const entry = await read('.promptscript/project.prs');
+      await put('.promptscript/project.prs', `${entry}\n@use ./migrated/own\n`);
+      await put('.ruler/a.md', '# A\n\nSet ${A_TOKEN} before you start.\n');
+      await put(
+        '.ruler/ruler.toml',
+        'default_agents = ["claude"]\n[mcp_servers.a]\ncommand = "a"\n' +
+          'env = { API_KEY = "literal-a", TOKEN = "literal-b" }\n'
+      );
+
+      await migrateCommand({ static: true });
+      const first = await read('.promptscript/migrated/mcp-servers.prs');
+      await migrateCommand({ static: true });
+
+      expect(first).toContain('${A_API_KEY_2}');
+      expect(process.exitCode).toBeUndefined();
+      expect(await read('.promptscript/migrated/mcp-servers.prs')).toBe(first);
+    });
+  });
 });

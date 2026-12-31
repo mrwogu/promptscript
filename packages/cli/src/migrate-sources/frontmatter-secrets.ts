@@ -1,4 +1,4 @@
-import { parseFrontmatter } from './frontmatter.js';
+import { parseFrontmatter, readMarkdownSource } from './frontmatter.js';
 import { isTable, tableOf } from './foreign-project.js';
 import { canCommandHaveSecret, entryValue } from './mcp-secrets.js';
 
@@ -26,7 +26,14 @@ const FIELDS = [
  * file is copied as it is, so the notes name the place and never the value.
  */
 export function frontmatterSecretNotes(file: string, text: string, copy: string): string[] {
-  const fields = parseFrontmatter(text)?.fields ?? {};
+  const fields = parseFrontmatter(text)?.fields;
+  if (!fields) {
+    if (readMarkdownSource(text)) return [];
+    return [
+      `${file}: the header is too long or not valid, so it was not checked for secrets, and it ` +
+        `was copied as it is. Look for them in ${copy} before you compile or commit.`,
+    ];
+  }
   return FIELDS.flatMap(({ field, label }) => {
     const names = serversOf(fields[field])
       .filter(([, value]) => hasSecret('', value))

@@ -19,6 +19,13 @@ describe('parseJsonc', () => {
     });
   });
 
+  it.each(['{"a":1}/* open', '{"a":1}/*/', '{"a":1/* comment */2}', '{"a":tr/* comment */ue}'])(
+    'makes no valid text out of %s',
+    (text) => {
+      expect(() => parseJsonc(text)).toThrow(SyntaxError);
+    }
+  );
+
   it.each(['{ a: 1 }', '{ "a": 1 /* open', '"' + String.raw`\"`.repeat(200_000)])(
     'throws for text which is no JSON',
     (text) => {

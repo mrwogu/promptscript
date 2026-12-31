@@ -447,17 +447,53 @@ const AGENT_FIELDS = new Set([
   'targets',
 ]);
 
+/** What Ruler reads in `targets`. It has fields for OpenCode only. */
+const OPENCODE_FIELDS = new Set(['model', 'permission']);
+
+/** The part of `targets` which Ruler reads, and the names of the rest. */
+function ownTargets(targets: unknown): { kept?: Table; lost: string[] } {
+  if (!isTable(targets)) return { lost: ['targets'] };
+  const { opencode, ...others } = targets;
+  const lost = Object.keys(others).map((name) => `targets.${name}`);
+  if (opencode === undefined) return { lost };
+  if (!isTable(opencode)) return { lost: [...lost, 'targets.opencode'] };
+  const fields = Object.entries(opencode);
+  const foreign = fields.filter(([field]) => !OPENCODE_FIELDS.has(field));
+  return {
+    kept: { opencode: Object.fromEntries(fields.filter((it) => !foreign.includes(it))) },
+    lost: [...lost, ...foreign.map(([field]) => `targets.opencode.${field}`)],
+  };
+}
+
 /** The file without the fields which Ruler does not write, so that none of them gets active. */
 function agentFile(file: string, text: string, notes: string[]): string {
   const { fields, start, end } = parseFrontmatter(text)!;
-  const left = Object.keys(fields).filter((field) => !AGENT_FIELDS.has(field));
+  const targets = fields['targets'] === undefined ? undefined : ownTargets(fields['targets']);
+  const left = [
+    ...Object.keys(fields).filter((field) => !AGENT_FIELDS.has(field)),
+    ...(targets?.lost ?? []),
+  ];
   if (left.length === 0) return withPromptScriptNames(file, text, notes);
   notes.push(
     `Agent ${file}: Ruler does not write these fields, so they were left out: ${left.join(', ')}.`
   );
-  const kept = Object.entries(fields).filter(([field]) => AGENT_FIELDS.has(field));
+  const kept = Object.entries({ ...fields, targets: targets?.kept }).filter(
+    ([field, value]) => AGENT_FIELDS.has(field) && value !== undefined
+  );
   const header = stringify(Object.fromEntries(kept));
   return withPromptScriptNames(file, text.slice(0, start) + header + text.slice(end), notes);
+}
+
+/** The header with the PromptScript name of the background field. */
+function withBackground(header: string, fields: Table): string {
+  if (!Object.hasOwn(fields, 'is_background')) return header;
+  const renamed = header.replace(/^(["']?)is_background\1(?=[ \t]*:)/m, 'background');
+  if (renamed !== header) return renamed;
+  const names = Object.entries(fields).map(([name, value]) => [
+    name === 'is_background' ? 'background' : name,
+    value,
+  ]);
+  return stringify(Object.fromEntries(names));
 }
 
 /** The file as it is, with the PromptScript name of the background field. */
@@ -475,8 +511,7 @@ function withPromptScriptNames(file: string, text: string, notes: string[]): str
         'Limit the agent with tools or disallowedTools, which Claude Code and Grok have.'
     );
   }
-  const header = text.slice(start, end).replace(/^is_background(?=\s*:)/m, 'background');
-  return text.slice(0, start) + header + text.slice(end);
+  return text.slice(0, start) + withBackground(text.slice(start, end), fields) + text.slice(end);
 }
 
 /** The targets of the project, as Ruler knows them. */

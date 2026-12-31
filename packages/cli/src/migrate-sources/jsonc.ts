@@ -2,16 +2,19 @@
 const STRING = /"(?:[^"\\]|\\[\s\S])*"?/;
 const LINE_COMMENT = /\/\/.*/;
 const BLOCK_COMMENT = /\/\*[\s\S]*?(?:\*\/|$)/;
+const COMMENT = /^\/(?:\/|\*[\s\S]*\*\/$)/;
 const LAST_COMMA = /,(?=\s*[\]}])/;
-
-/** Remove the matches which are not inside of a string. */
-function without(text: string, ...patterns: RegExp[]): string {
-  const source = [STRING, ...patterns].map((pattern) => pattern.source).join('|');
-  return text.replaceAll(new RegExp(source, 'g'), (match) => (match.startsWith('"') ? match : ''));
-}
 
 /** Parse JSON which may have comments and a comma after the last entry. */
 export function parseJsonc(text: string): unknown {
-  const json = without(text.replace(/^\uFEFF/, ''), LINE_COMMENT, BLOCK_COMMENT);
-  return JSON.parse(without(json, LAST_COMMA));
+  const comments = new RegExp(
+    [STRING, LINE_COMMENT, BLOCK_COMMENT].map(({ source }) => source).join('|'),
+    'g'
+  );
+  // The space keeps the text on both sides apart. An open comment stays, so that the parse fails.
+  const plain = text
+    .replace(/^\uFEFF/, '')
+    .replaceAll(comments, (match) => (COMMENT.test(match) ? ' ' : match));
+  const commas = new RegExp(`${STRING.source}|${LAST_COMMA.source}`, 'g');
+  return JSON.parse(plain.replaceAll(commas, (match) => (match === ',' ? '' : match)));
 }

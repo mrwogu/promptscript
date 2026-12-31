@@ -1,6 +1,8 @@
 import {
   DEFAULT_OUTPUT_PATHS,
   getTargetDefinition,
+  isAgentIncluded,
+  isSkillIncluded,
   resolveTargetVersion,
   TARGET_CAPABILITIES,
   type KnownTarget,
@@ -38,12 +40,6 @@ function missedKinds({ name, config }: ParsedTarget, kinds: ReadonlySet<string>)
 
 function agentsOff(name: string, limits: ForeignProject['agentLimits']): string[] {
   return Object.keys(limits).filter((agent) => limits[agent]!.includes(name));
-}
-
-function getsAgent(agent: string, { config = {} }: ParsedTarget): boolean {
-  const { includeAgents, excludeAgents } = config;
-  if (includeAgents === false || excludeAgents?.includes(agent)) return false;
-  return !Array.isArray(includeAgents) || includeAgents.includes(agent);
 }
 
 /** The targets of a new config with what they need to write the other project as it was. */
@@ -146,7 +142,7 @@ export function withoutUnlimitedAgents(
   const left = new Set<string>();
   for (const [agent, limited] of Object.entries(foreign.agentLimits)) {
     const names = targets
-      .filter((target) => limited.includes(target.name) && getsAgent(agent, target))
+      .filter((target) => limited.includes(target.name) && isAgentIncluded(agent, target.config))
       .map(({ name }) => name);
     if (names.length === 0) continue;
     left.add(`.promptscript/agents/${agent}.md`);
@@ -161,9 +157,14 @@ export function withoutUnlimitedAgents(
 
 /** What a target setting turns off, with the folder and the word for the user. */
 const SWITCHES = [
-  { key: 'includeSkills', folder: 'skills' },
-  { key: 'includeAgents', folder: 'agents' },
+  { key: 'includeSkills', folder: 'skills', isIncluded: isSkillIncluded },
+  { key: 'includeAgents', folder: 'agents', isIncluded: isAgentIncluded },
 ] as const;
+
+/** The name of a skill or an agent from the path of its copy. */
+function copiedName(path: string): string {
+  return path.split('/')[2]!.replace(/\.md$/, '');
+}
 
 /**
  * The project for an existing config, without the skills or agents which a configured target
@@ -176,14 +177,17 @@ export function withoutOffKinds(
 ): ForeignProject {
   let { files, agentLimits } = foreign;
   const settings = parseTargetEntries(foreign.targets);
-  for (const { key, folder } of SWITCHES) {
+  for (const { key, folder, isIncluded } of SWITCHES) {
     const isIn = ({ path }: { path: string }): boolean =>
       path.startsWith(`.promptscript/${folder}/`);
     const off = new Set(
       settings.filter(({ config }) => config?.[key] === false).map(({ name }) => name)
     );
-    const open = targets.filter(({ name, config }) => off.has(name) && config?.[key] !== false);
-    if (open.length === 0 || !files.some(isIn)) continue;
+    const copied = [...new Set(files.filter(isIn).map(({ path }) => copiedName(path)))];
+    const open = targets.filter(
+      ({ name, config }) => off.has(name) && copied.some((it) => isIncluded(it, config))
+    );
+    if (open.length === 0) continue;
     files = files.filter((file) => !isIn(file));
     if (folder === 'agents') agentLimits = {};
     const names = [...new Set(open.map(({ name }) => name))].join(' and ');

@@ -22,8 +22,10 @@ const REFERENCES = [
 const COMMAND_START = /(?:\$\(|`)(?=<?[a-z._~/])/g;
 /** What can stand after a reference, such as the end of a command */
 const ONLY_REFERENCES = /^[)\]}`:/.@-]*\0[\0)\]}`:/.@-]*$/;
-/** The end of a reference in a line of shell or in an address */
+/** The end of a reference in a line of shell */
 const AFTER_REFERENCE = /^([^,;&|]*)[,;&|].*$/;
+/** The same in an address, where only `&` ends a value. The marks at the end are of the shell. */
+const AFTER_URL_REFERENCE = /^([^&]*?)(?:[,;|]{1,2}|&.*)$/;
 
 /** Forms which are or can be a secret, whatever name they have */
 const SECRET_FORMS = [
@@ -97,6 +99,12 @@ function hasRandomWord(text: string): boolean {
   return words.some((word) => /\d/.test(word) && /[a-z]/i.test(word));
 }
 
+/** Whether the word at a place of a text is an address up to there. */
+function isInUrl(text: string, index: number): boolean {
+  const before = text.slice(text.lastIndexOf(' ', index) + 1, index);
+  return before.split(/\s/).at(-1)!.includes('://');
+}
+
 /** `name=value`, `name: value` and `--name value`. In a shell `name=;` has no value. */
 function hasSecretPair(text: string): boolean {
   const pairs = [
@@ -105,9 +113,10 @@ function hasSecretPair(text: string): boolean {
     ),
     ...text.matchAll(/(?<!\S)-(-?[a-z][\w-]*) +(?=(\S{0,200}))/gi),
   ];
-  return pairs.some(([, name, value]) => {
+  return pairs.some(({ 1: name, 2: value, index }) => {
     if (value === ';') return false;
-    const first = value!.replace(AFTER_REFERENCE, '$1');
+    const end = isInUrl(text, index) ? AFTER_URL_REFERENCE : AFTER_REFERENCE;
+    const first = value!.replace(end, '$1');
     return isSecretPair(name!, ONLY_REFERENCES.test(first) ? first : value!);
   });
 }

@@ -1,5 +1,5 @@
 import { existsSync, statSync } from 'node:fs';
-import { resolve, sep } from 'node:path';
+import { resolve } from 'node:path';
 import type {
   BlockContent,
   CanonicalProgram,
@@ -67,11 +67,22 @@ export function blockPath(name: string): string {
   return `${MIGRATED_DIR}/${file}.prs`;
 }
 
+/** The files which the importer writes for the rules */
+const RULE_FILES = ['project', 'context', 'standards', 'restrictions', 'commands', 'guards'];
+
+/**
+ * The variables which the files read. The output of a migration does not count, or the next run
+ * would give other names to the same servers. An own file beside it does.
+ */
 async function variablesOf(files: Iterable<string>, services: CliServices): Promise<Set<string>> {
-  const migrated = resolve(services.cwd, MIGRATED_DIR) + sep;
+  const written = [
+    ...RULE_FILES.map((name) => `${MIGRATED_DIR}/${name}.prs`),
+    ...BLOCK_NAMES.map(blockPath),
+  ];
+  const migrated = new Set(written.map((path) => resolve(services.cwd, path)));
   const names = new Set<string>();
   for (const file of files) {
-    if (file.startsWith(migrated)) continue;
+    if (migrated.has(file)) continue;
     if (!statSync(file, { throwIfNoEntry: false })?.isFile()) continue;
     for (const name of variablesIn(await services.fs.readFile(file, 'utf-8'))) names.add(name);
   }

@@ -74,7 +74,12 @@ import { assertCompleteImport } from '../utils/import-result.js';
 import { getEffectiveEntryPaths } from '../utils/build-profile.js';
 import { isTargetConfig, parseTargetEntries, type ParsedTarget } from '../utils/target-config.js';
 import { scopedRuleWarning } from '../utils/scoped-rules.js';
-import { neededSyntax, raisedSyntax, TARGET_LIST_SYNTAX } from '../utils/needed-syntax.js';
+import {
+  neededSyntax,
+  raisedSyntax,
+  syntaxOfCopies,
+  TARGET_LIST_SYNTAX,
+} from '../utils/needed-syntax.js';
 import { readDeclaredSyntax, type DeclaredSyntax } from '../utils/declared-syntax.js';
 
 export async function migrateCommand(
@@ -483,11 +488,11 @@ async function createStaticMigrationWrites(
       : [];
   const files = [...rules, ...blocks];
   const hasTargetLists = foreign?.hasTargetLists === true && copies.length > 0;
-  if (files.length === 0 && !hasTargetLists) return copies;
+  const copiesSyntax = syntaxOfCopies(copies.map(({ path }) => path));
 
   // The validator reads the syntax version of the entry, and the new blocks can need a newer one
   const needed = raisedSyntax(
-    hasTargetLists ? TARGET_LIST_SYNTAX : undefined,
+    hasTargetLists ? TARGET_LIST_SYNTAX : copiesSyntax,
     neededSyntax(files.map(({ content }) => content))
   );
   await assertRaiseKeepsMeaning(entryPaths, needed, services);
@@ -496,7 +501,10 @@ async function createStaticMigrationWrites(
     ...(rules.length > 0 ? [`${MIGRATED_DIR}/project.prs`] : []),
     ...blocks.map(({ path }) => path),
   ];
+  // Copies alone need no entry, but one which is there has to allow them
+  const isEntryNeeded = files.length > 0 || hasTargetLists;
   for (const entryPath of entryPaths) {
+    if (!isEntryNeeded && !services.fs.existsSync(entryPath)) continue;
     const usePaths = imported.map((path) => toUsePath(entryPath, path));
     const content = await migratedEntry(entryPath, usePaths, config, needed, services);
     if (content !== undefined) writes.push({ path: entryPath, ...content });
