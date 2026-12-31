@@ -789,7 +789,7 @@ describe('CodexFormatter', () => {
       expect(additional.find((f) => f.path === '.codex/agents/second.toml')).toBeDefined();
     });
 
-    it('should truncate AGENTS.md when exceeding 32 KiB limit', () => {
+    it('should mark AGENTS.md for deferred 32 KiB UTF-8 truncation', () => {
       // Create a program with a very large identity block
       const hugeContent = 'A'.repeat(40000);
       const program: Program = {
@@ -811,11 +811,10 @@ describe('CodexFormatter', () => {
         loc: createLoc(),
       };
       const result = formatter.format(program, { version: 'multifile' });
-      // Content should be truncated to 32 KiB
-      expect(result.content.length).toBeLessThanOrEqual(32768);
-      // The whole file of another target wins over the cut one
-      expect(result.rank).toBe(4);
+      // Truncation is deferred until after path tokens, markers, headers, and Prettier
+      expect(Buffer.byteLength(result.content, 'utf8')).toBeGreaterThan(40000);
       expect(result.maxBytes).toBe(32768);
+      expect(result.truncateToMaxBytes).toBe(true);
     });
 
     it('should emit dedicated hooks.json when @hooks block present', () => {
