@@ -195,6 +195,56 @@ describe('completions', () => {
     expect(ask('@extend | {\n  k: "v"\n}\n@mine {\n  a: "b"\n}\n').labels).toContain('mine');
   });
 
+  it.each([
+    ['|@meta {}', '@meta', '@meta {}'],
+    ['|id: "a"', '@meta', undefined],
+    ['@meta { |id: "a" }', '@use', undefined],
+  ])('takes the word in front of the cursor in %j', (text, label, expected) => {
+    const { labels, apply } = ask(text, false);
+
+    if (expected === undefined) expect(labels).not.toContain(label);
+    else expect(apply(label)).toBe(expected);
+  });
+
+  it.each([
+    '@meta {| id: "a" }',
+    '@meta { |\n  id\n  : "a" }',
+    '@meta { id: "a" "syntax": "1.6.0" |',
+  ])('does not offer a field which the block has: %j', (text) => {
+    expect(ask(text).labels).toContain('org');
+    expect(ask(text).labels).not.toContain('id');
+  });
+
+  it('offers the field under the cursor and the fields of other objects', () => {
+    expect(ask('@meta { i|d: "a" }').labels).toContain('id');
+    expect(ask('@agents { a: { model: "x" }\n  b: { mo| } }').labels).toContain('model');
+    expect(ask('@guards { a: { paths: [] }\n|\n@meta { globs: [] }').labels).toContain('globs');
+  });
+
+  it.each(['@extend | skills.review {}', '@extend |\n  # c\n  skills.review {}'])(
+    'offers no second target in %j',
+    (text) => {
+      expect(ask(text).items).toEqual([]);
+    }
+  );
+
+  it.each([
+    ['@us|e\n# c\n\t./base', '@use'],
+    ['@inher|it\n@org/parent', '@inherit'],
+    ['@exte|nd\n  skills.review {}', '@extend'],
+  ])('inserts just the name in front of the argument in %j', (text, label) => {
+    expect(ask(text).apply(label)).toBe(text.replace('|', ''));
+  });
+
+  it.each([
+    '@use ./base as sk|ills',
+    '@use ./base as\n  |',
+    '@use ./base |as x',
+    '@context { @use ./base as | }',
+  ])('offers no name behind the path of a @use: %j', (text) => {
+    expect(ask(text).items).toEqual([]);
+  });
+
   it('answers a file of 2,000 lines fast', () => {
     const skill = '  s: {\n    description: "a"\n    content: """\n    b\n    """\n  }\n';
     const file = `@skills {\n${skill.repeat(333)}}\n`;

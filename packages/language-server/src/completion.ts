@@ -9,9 +9,13 @@ import {
   type EditorField,
 } from '@promptscript/core';
 import {
+  At,
   getCompletionContext,
   hasFieldSeparator,
+  LBrace,
   parse,
+  RBrace,
+  tokenize,
   type CompletionContext,
 } from '@promptscript/parser';
 import {
@@ -43,8 +47,8 @@ interface Word {
 }
 
 /** The text behind a word, from the next character which is not a space or in a comment. */
-function significantAfter({ text }: Cursor, { end }: Word): string {
-  let at = end;
+function significantAfter({ text }: Cursor, from: number): string {
+  let at = from;
   while (at < text.length) {
     if (/\s/.test(text.charAt(at))) at++;
     else if (text.charAt(at) === '#') {
@@ -57,10 +61,70 @@ function significantAfter({ text }: Cursor, { end }: Word): string {
 
 /** Whether something is written as the value already. A next field or directive is not one. */
 function hasValue(cursor: Cursor, word: Word): boolean {
-  const after = significantAfter(cursor, word);
+  const after = significantAfter(cursor, word.end);
+  // A registry path starts with an @ too
+  if (/^@[\w.-]+\//.test(after)) return true;
   if (!after || /^[,}\]@]/.test(after)) return false;
   const name = /^(?:[\w-]+|"[^"\n]*")/.exec(after)?.[0];
   return !name || !hasFieldSeparator(after.slice(name.length));
+}
+
+/** Whether a name stands behind the empty place, so another one would double it. */
+function hasNameBehind(cursor: Cursor, word: Word): boolean {
+  return word.start === word.end && /^["\w]/.test(significantAfter(cursor, word.end));
+}
+
+/** Whether the word is in a `@use` behind its path, on the same line or behind `as`. */
+function isInUse(cursor: Cursor, word: Word): boolean {
+  const { tokens } = tokenize(cursor.text.slice(0, word.start));
+  // The @ of the word itself is not a part of the @use
+  if (tokens.at(-1)?.tokenType === At) tokens.pop();
+  let at = tokens.length - 1;
+  while (at >= 0 && tokens[at]!.tokenType !== At) at--;
+  const statement = tokens.slice(at);
+  const isPathDone = at >= 0 && statement[1]?.image === 'use' && statement.length > 2;
+  if (!isPathDone || statement.some(({ tokenType }) => tokenType === RBrace)) return false;
+  return statement.at(-1)!.image === 'as' || statement[0]!.startLine === cursor.position.line + 1;
+}
+
+/** Words which close the block around a place, when they start a line. */
+const TOP_LEVEL: ReadonlySet<string> = new Set([
+  ...BLOCK_TYPES,
+  'meta',
+  'inherit',
+  'extend',
+  'override',
+]);
+
+/** Whether the token which ends here is the name of a field. */
+function isKey(cursor: Cursor, end: number): boolean {
+  return hasFieldSeparator(significantAfter(cursor, end));
+}
+
+/** Whether the token is the @ of a block which closes the one before it. */
+function startsBlock(tokens: ReturnType<typeof tokenize>['tokens'], index: number): boolean {
+  const { tokenType, startColumn } = tokens[index]!;
+  return tokenType === At && startColumn === 1 && TOP_LEVEL.has(tokens[index + 1]?.image ?? '');
+}
+
+/** The names of the fields which the object around the word has, without the word itself. */
+function fieldsAround(cursor: Cursor, word: Word): ReadonlySet<string> {
+  const { tokens } = tokenize(cursor.text);
+  const open: Set<string>[] = [];
+  let around: Set<string> | undefined;
+  for (const [index, { tokenType, startOffset, image }] of tokens.entries()) {
+    if (startOffset >= word.start) around ??= open.at(-1);
+    if (tokenType === LBrace) open.push(new Set());
+    // The end of the own object ends the search, another object only closes
+    else if (tokenType === RBrace && open.pop() === around && around) break;
+    else if (startsBlock(tokens, index)) {
+      if (around) break;
+      open.length = 0;
+    } else if (startOffset !== word.start && isKey(cursor, startOffset + image.length)) {
+      open.at(-1)?.add(image.replace(/^["']|["']$/g, ''));
+    }
+  }
+  return around ?? open.at(-1) ?? new Set();
 }
 
 /** Directives which can stand inside of a block. */
@@ -110,8 +174,10 @@ function directiveItems(
   const typed = wordAt(cursor, /[\w-]/);
   const hasAt = cursor.text.charAt(typed.start - 1) === '@';
   const word = hasAt ? { ...typed, start: typed.start - 1 } : typed;
+  // Here the word is the name of a field
+  if (hasFieldSeparator(significantAfter(cursor, word.end))) return [];
   // In front of other text only the name fits, the rest of a snippet would double it
-  const whole = snippets && !word.rest.trim() && !significantAfter(cursor, word).startsWith('{');
+  const whole = snippets && !word.rest.trim() && !hasValue(cursor, word);
   return directives.map((directive) => {
     const label = `@${directive.name}`;
     const newText = whole ? directive.snippet : label;
@@ -135,8 +201,10 @@ function fieldsOf({ block, scope }: FieldContext): Readonly<Record<string, Edito
 function fieldItems(cursor: Cursor, context: FieldContext, snippets: boolean): CompletionItem[] {
   const word = wordAt(cursor, /[\w-]/);
   // The colon can stand on a later line
-  const separator = hasFieldSeparator(significantAfter(cursor, word)) ? '' : ': ';
-  const fields = Object.entries(fieldsOf(context)).map(([name, field]) => ({
+  const separator = hasFieldSeparator(significantAfter(cursor, word.end)) ? '' : ': ';
+  const written = fieldsAround(cursor, word);
+  const missing = Object.entries(fieldsOf(context)).filter(([name]) => !written.has(name));
+  const fields = missing.map(([name, field]) => ({
     ...itemOf(
       cursor,
       word,
@@ -217,6 +285,7 @@ function blocksOf({ text, lineStart, lineEnd }: Cursor): ReturnType<typeof parse
 /** Targets of `@extend` and `@override`: the blocks of the language and the own ones. */
 function blockItems(cursor: Cursor): CompletionItem[] {
   const word = wordAt(cursor, /[\w-]/);
+  if (hasNameBehind(cursor, word)) return [];
   const known: ReadonlySet<string> = new Set(BLOCK_TYPES);
   const own = (blocksOf(cursor)?.blocks ?? [])
     .map(({ name }) => name)
@@ -233,7 +302,7 @@ function entryItems(cursor: Cursor): CompletionItem[] {
   const word = wordAt(cursor, /[\w-]/);
   const head = cursor.text.slice(cursor.lineStart, word.start);
   const target = /^([ \t]*@(?:extend|override)[ \t]+)([\w-]+)\.$/.exec(head);
-  if (!target) return [];
+  if (!target || hasNameBehind(cursor, word)) return [];
   const [, directive, block] = target;
   const context = getCompletionContext(cursor.text, cursor.lineStart + directive!.length);
   if (context.kind !== 'block') return [];
@@ -271,14 +340,20 @@ export function completions(
   snippets: boolean
 ): CompletionItem[] {
   const text = document.getText();
-  const offset = document.offsetAt(position);
+  const given = document.offsetAt(position);
+  // In front of an @ the cursor touches the directive, as behind it
+  const step = text.charAt(given) === '@' && !/[\w-]/.test(text.charAt(given - 1)) ? 1 : 0;
+  const offset = given + step;
   const lineStart = document.offsetAt({ line: position.line, character: 0 });
   const next = text.indexOf('\n', lineStart);
   let lineEnd = next < 0 ? text.length : next;
   if (text.charAt(lineEnd - 1) === '\r') lineEnd--;
-  const cursor: Cursor = { text, offset, lineStart, lineEnd, position };
+  const place = { line: position.line, character: position.character + step };
+  const cursor: Cursor = { text, offset, lineStart, lineEnd, position: place };
 
   const context = getCompletionContext(text, offset);
+  const names = context.kind === 'directive' || context.kind === 'field';
+  if (names && isInUse(cursor, wordAt(cursor, /[\w-]/))) return [];
   switch (context.kind) {
     case 'directive':
       return directiveItems(cursor, directivesAt(cursor), snippets);
