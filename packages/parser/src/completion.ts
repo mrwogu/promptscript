@@ -90,17 +90,13 @@ function hasNameBehind(cursor: Cursor, word: Word): boolean {
 function isInUse(cursor: Cursor, word: Word): boolean {
   const { tokens } = tokenize(cursor.text.slice(0, word.start));
   // The @ of the word itself is not a part of the @use
-  const hasAt = tokens.at(-1)?.tokenType === At;
-  if (hasAt) tokens.pop();
+  if (tokens.at(-1)?.tokenType === At) tokens.pop();
   let at = tokens.length - 1;
   while (at >= 0 && tokens[at]!.tokenType !== At) at--;
   const statement = tokens.slice(at);
   const isPathDone = at >= 0 && statement[1]?.image === 'use' && statement.length > 2;
   if (!isPathDone || statement.some(({ tokenType }) => tokenType === RBrace)) return false;
-  if (statement.at(-1)!.image === 'as') return true;
-  // An @ behind a space starts the next directive, without one it can be a version
-  if (hasAt && /\s/.test(cursor.text.charAt(word.start - 2))) return false;
-  return statement[0]!.startOffset >= cursor.lineStart;
+  return statement.at(-1)!.image === 'as' || statement[0]!.startOffset >= cursor.lineStart;
 }
 
 /** Words which close the block around a place, when they start a line. */
@@ -123,7 +119,10 @@ function startsBlock(tokens: ReturnType<typeof tokenize>['tokens'], index: numbe
   return tokenType === At && startColumn === 1 && TOP_LEVEL.has(tokens[index + 1]?.image ?? '');
 }
 
-/** The names of the fields which the object around the word has, without the word itself. */
+/**
+ * The names of the fields which the object around the word has, without the word itself. An empty
+ * word in front of a quoted name is not that name.
+ */
 function fieldsAround(cursor: Cursor, word: Word): ReadonlySet<string> {
   const { tokens } = tokenize(cursor.text);
   const open: Set<string>[] = [];
@@ -136,7 +135,10 @@ function fieldsAround(cursor: Cursor, word: Word): ReadonlySet<string> {
     else if (startsBlock(tokens, index)) {
       if (around) break;
       open.length = 0;
-    } else if (startOffset !== word.start && isKey(cursor, startOffset + image.length)) {
+    } else if (
+      (startOffset !== word.start || word.start === word.end) &&
+      isKey(cursor, startOffset + image.length)
+    ) {
       open.at(-1)?.add(image.replace(/^["']|["']$/g, ''));
     }
   }
@@ -273,11 +275,13 @@ function valueItems(cursor: Cursor): CompletionEntry[] {
   const field = Object.hasOwn(fields, key.name) ? fields[key.name] : undefined;
   if (!field) return [];
   const space = cursor.text.charAt(word.start - 1) === ':' ? ' ' : '';
+  // Only these lists have an order which means something
+  const isOrdered = (context.block === 'meta' && key.name === 'syntax') || key.name === 'risk';
   return valuesOf(context, key.name, field).map((value, index) => ({
     ...entryOf(word, value, 'value', `${space}${value}`, field.description),
     filterText: cursor.text.slice(word.start, cursor.offset) ? value.replaceAll('"', '') : value,
     // Editors sort by the label, which is not the order of the list
-    sortText: String(index).padStart(2, '0'),
+    ...(isOrdered && { sortText: String(index).padStart(2, '0') }),
   }));
 }
 

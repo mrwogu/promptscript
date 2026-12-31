@@ -26,6 +26,7 @@ const fake = vi.hoisted(() => ({
   focus: vi.fn(),
   pushUndoStop: vi.fn(),
   ready: true,
+  disposeProvider: vi.fn(),
 }));
 
 vi.mock('../../utils/prs-language', async (original) => ({
@@ -41,7 +42,7 @@ vi.mock('@monaco-editor/react', () => ({
       props.beforeMount({
         Uri: URI,
         editor: { getModels: () => fake.models },
-        languages: { registerCompletionItemProvider: vi.fn() },
+        languages: { registerCompletionItemProvider: () => ({ dispose: fake.disposeProvider }) },
       });
       if (fake.ready)
         props.onMount({
@@ -71,6 +72,7 @@ describe('Editor', () => {
     fake.shown = undefined;
     fake.ready = true;
     fake.pushUndoStop.mockClear();
+    fake.disposeProvider.mockClear();
     usePlaygroundStore.getState().setFiles(FILES);
   });
 
@@ -182,5 +184,14 @@ describe('Editor', () => {
     expect(stale.dispose).toHaveBeenCalled();
     expect(current.dispose).not.toHaveBeenCalled();
     expect(shown.dispose).not.toHaveBeenCalled();
+  });
+
+  it('takes its completion provider away with it', () => {
+    const { unmount } = render(<Editor />);
+    expect(fake.disposeProvider).not.toHaveBeenCalled();
+
+    unmount();
+
+    expect(fake.disposeProvider).toHaveBeenCalledTimes(1);
   });
 });

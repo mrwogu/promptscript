@@ -392,10 +392,23 @@ export function createPrsCompletionProvider(
       const entries = getCompletions(model.getValue(), model.getOffsetAt(position), {
         snippets: true,
       });
+      // The entries of one place replace the same word
+      let replaced: { start: number; end: number; range: Monaco.IRange } | undefined;
+      const rangeOf = ({ start, end }: CompletionEntry): Monaco.IRange => {
+        if (replaced?.start === start && replaced.end === end) return replaced.range;
+        const from = model.getPositionAt(start);
+        const to = model.getPositionAt(end);
+        const range = {
+          startLineNumber: from.lineNumber,
+          startColumn: from.column,
+          endLineNumber: to.lineNumber,
+          endColumn: to.column,
+        };
+        replaced = { start, end, range };
+        return range;
+      };
       return {
         suggestions: entries.map((entry) => {
-          const start = model.getPositionAt(entry.start);
-          const end = model.getPositionAt(entry.end);
           return {
             label: entry.label,
             kind: kinds[entry.kind],
@@ -404,12 +417,7 @@ export function createPrsCompletionProvider(
               insertTextRules: CompletionItemInsertTextRule.InsertAsSnippet,
             }),
             documentation: { value: entry.documentation },
-            range: {
-              startLineNumber: start.lineNumber,
-              startColumn: start.column,
-              endLineNumber: end.lineNumber,
-              endColumn: end.column,
-            },
+            range: rangeOf(entry),
             ...(entry.detail !== undefined && { detail: entry.detail }),
             ...(entry.filterText !== undefined && { filterText: entry.filterText }),
             ...(entry.sortText !== undefined && { sortText: entry.sortText }),

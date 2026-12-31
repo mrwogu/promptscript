@@ -1,8 +1,9 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { compile } from '@promptscript/browser-compiler';
 import { BLOCK_TYPES, EDITOR_CATALOGUE } from '@promptscript/core';
 import { getCompletions } from '@promptscript/parser/editor';
-import { modelOf, suggestAt, type Suggestion } from './monaco-model';
+import { createPrsCompletionProvider } from '../utils/prs-language';
+import { modelOf, monaco, suggestAt, type Suggestion } from './monaco-model';
 
 /** Ask for completions with the cursor behind the text. `after` is the rest of the file. */
 function complete(text: string, after = ''): Suggestion[] {
@@ -209,6 +210,23 @@ describe('PRS completion', () => {
         ])
       );
     }
+  });
+
+  it('asks the model for the place of the replaced word once', () => {
+    const model = modelOf('@');
+    const getPositionAt = vi.fn(model.getPositionAt);
+
+    const { suggestions: items } = createPrsCompletionProvider(
+      monaco as never
+    ).provideCompletionItems(
+      { ...model, getPositionAt } as never,
+      { lineNumber: 1, column: 2 } as never,
+      {} as never,
+      {} as never
+    ) as { suggestions: unknown[] };
+
+    expect(items.length).toBeGreaterThan(1);
+    expect(getPositionAt).toHaveBeenCalledTimes(2);
   });
 
   it('does not double the @ from in front of a directive', () => {

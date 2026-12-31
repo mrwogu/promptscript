@@ -16,7 +16,7 @@ export interface Suggestion {
   };
 }
 
-const monaco = {
+export const monaco = {
   languages: {
     CompletionItemKind: { Keyword: 14, Field: 3, EnumMember: 16, Module: 8, Reference: 17 },
     CompletionItemInsertTextRule: { InsertAsSnippet: 4 },

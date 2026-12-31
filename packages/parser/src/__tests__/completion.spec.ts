@@ -110,6 +110,13 @@ describe('completions', () => {
     }
   });
 
+  it.each(['@hooks { a: { enabled: |', '@mcpServers { a: { transport: |'])(
+    'leaves the order to the editor in %s',
+    (text) => {
+      expect(ask(text).items.every((item) => item.sortText === undefined)).toBe(true);
+    }
+  );
+
   it('puts a value in place of the typed part', () => {
     expect(ask('@meta { syntax: 1.|4 }').apply('"1.6.0"')).toBe('@meta { syntax: "1.6.0" }');
     expect(ask('@mcpServers { a: { transport:| } }').apply('"http"')).toBe(
@@ -263,16 +270,24 @@ describe('completions', () => {
   });
 
   it.each([
-    ['@use ./base as a @id|entity { a: 1 }', '@identity'],
-    ['@use ./base @id|', '@identity'],
-    ['@context { @use ./base @hea|der "T" }', '@header'],
-  ])('offers a directive which starts behind a @use on the line: %j', (text, label) => {
-    expect(ask(text).labels).toContain(label);
-  });
-
-  it.each(['@use ./base as @|', '@use ./base@|'])('offers no directive in %j', (text) => {
+    '@use ./base as @|',
+    '@use ./base@|',
+    '@use ./base @id|',
+    '@use ./base as a @id|entity { a: 1 }',
+    '@context { @use ./base @hea|der "T" }',
+  ])('offers no directive in %j', (text) => {
     expect(ask(text).items).toEqual([]);
   });
+
+  it.each(['@meta { |"id": "a" }', '@meta {\n  |\'id\': "a"\n}'])(
+    'counts a quoted name behind the cursor as a field of %j',
+    (text) => {
+      const { labels } = ask(text);
+
+      expect(labels).toContain('syntax');
+      expect(labels).not.toContain('id');
+    }
+  );
 
   it('inserts only the name in front of a line which ends with a CR alone', () => {
     expect(ask('@me|\r@identity {}').items[0]?.isSnippet).toBe(false);
