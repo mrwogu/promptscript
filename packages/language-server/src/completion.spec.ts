@@ -1,4 +1,4 @@
-import { getCompletions } from '@promptscript/parser/editor';
+import { getCompletions } from '@promptscript/parser';
 import {
   CompletionItemKind,
   InsertTextFormat,

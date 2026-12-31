@@ -1,4 +1,5 @@
-import { getCompletions, type CompletionEntry } from '@promptscript/parser/editor';
+// Not the editor subpath: TypeScript crashes on it when nx builds the library
+import { getCompletions, type CompletionEntry } from '@promptscript/parser';
 import {
   CompletionItemKind,
   InsertTextFormat,

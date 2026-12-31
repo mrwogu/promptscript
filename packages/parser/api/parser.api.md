@@ -131,6 +131,25 @@ export type CompletionContext = {
     kind: 'none';
 };
 
+// @internal
+export interface CompletionEntry {
+    readonly detail?: string;
+    readonly documentation: string;
+    // (undocumented)
+    readonly end: number;
+    // (undocumented)
+    readonly filterText?: string;
+    // (undocumented)
+    readonly insertText: string;
+    readonly isSnippet: boolean;
+    // (undocumented)
+    readonly kind: 'directive' | 'field' | 'value' | 'block' | 'entry';
+    // (undocumented)
+    readonly label: string;
+    readonly sortText?: string;
+    readonly start: number;
+}
+
 // @public
 export function createParser(): PromptScriptParser;
 
@@ -269,6 +288,11 @@ export function formatSource(source: string, filename?: string): FormatResult;
 
 // @internal
 export function getCompletionContext(source: string, offset: number): CompletionContext;
+
+// @internal
+export function getCompletions(source: string, offset: number, input: {
+    snippets: boolean;
+}): CompletionEntry[];
 
 // @internal
 export function hasFieldSeparator(textAfterName: string): boolean;
