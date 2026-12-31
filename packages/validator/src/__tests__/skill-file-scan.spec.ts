@@ -392,11 +392,22 @@ describe('URLs which are normal in the files of a skill', () => {
     expect(scanFile('PS010', SCRIPT, text).printed[0]!.length).toBeLessThan(400);
   });
 
-  it('checks the links of a long text in linear time', () => {
+  it.each<[string, (count: number) => void]>([
+    [
+      'the links of a long text',
+      (count) =>
+        scan('PS010', {
+          a: { content: Array.from({ length: count }, (_, i) => `http://h${i}:`).join('') },
+        }),
+    ],
+    [
+      'a link with many backslashes',
+      (count) => scanFile('PS010', SCRIPT, `http://localhost${'\\'.repeat(count)}`),
+    ],
+  ])('checks %s in linear time', (_name, check) => {
     const time = (count: number): number => {
-      const text = Array.from({ length: count }, (_, i) => `http://h${i}:`).join('');
       const start = performance.now();
-      scan('PS010', { a: { content: text } });
+      check(count);
       return performance.now() - start;
     };
     time(1000);

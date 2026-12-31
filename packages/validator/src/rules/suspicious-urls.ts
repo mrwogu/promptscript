@@ -301,8 +301,11 @@ const LICENSE_URL_PATTERN = /^http:\/\/www\.apache\.org\/licenses\//i;
 const LOCAL_HOST_PATTERN =
   /^(?:(?:[a-z0-9-]+\.)*localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1\])$/;
 
-/** A backslash before a login. Some programs read the host behind it, and some the one before. */
-const BACKSLASH_LOGIN_PATTERN = /^[^/?#]*\\[^/?#]*@/;
+/** The text before the first character of a class. */
+function upToFirst(text: string, stops: RegExp): string {
+  const end = text.search(stops);
+  return end === -1 ? text : text.slice(0, end);
+}
 
 /**
  * Whether a URL is only a name, or leads to no other computer. Both are normal in the files next
@@ -311,10 +314,10 @@ const BACKSLASH_LOGIN_PATTERN = /^[^/?#]*\\[^/?#]*@/;
 function isNoRequest(url: string): boolean {
   if (LICENSE_URL_PATTERN.test(url)) return true;
   const rest = url.replace(/^https?:\/\//i, '');
-  const authority = rest.replace(/[/?#\\].*$/s, '').toLowerCase();
-  // A login before the host could look like a host
-  if (authority.includes('@')) return false;
-  if (BACKSLASH_LOGIN_PATTERN.test(rest)) return false;
+  // A login before the host could look like a host, also behind a backslash: some programs read the
+  // host behind it, and some the one before
+  if (upToFirst(rest, /[/?#]/).includes('@')) return false;
+  const authority = upToFirst(rest, /[/?#\\]/).toLowerCase();
   // The text around a URL can follow its host, such as a bracket or a dot
   const host = /^(?:\[[\da-f:]+\]|[a-z\d-]+(?:\.[a-z\d-]+)*)(?![^\s:.,;()[\]{}`|*])/.exec(
     authority
