@@ -108,10 +108,10 @@ describe('completions', () => {
 
   it.each([
     '@identity { """mail @|""" }',
-    '@identity { """\n  enabled: |\n""" }',
+    '@meta { description: """\n  syntax: |\n""" }',
     '@meta { id: "a|" }',
     '@meta { id: "syntax: |" }',
-    '# syntax: |',
+    '@meta {\n# syntax: |',
     '@meta { # syntax: |',
     '@meta { syntax: |"1.6.0" }',
     '@meta { id: |',
@@ -120,11 +120,57 @@ describe('completions', () => {
     '@guards { globs: [|',
     '@use ./|',
     '@inherit |',
-    '# @extend skills.|',
-    '@context { """\n@extend skills.|\n""" }',
+    '@skills {\n  a: {}\n}\n# @extend skills.|',
+    '@skills {\n  a: {}\n}\n@context { """\n@extend skills.|\n""" }',
     '@guards { a: b.|',
   ])('offers nothing in %j', (text) => {
     expect(ask(text).items).toEqual([]);
+  });
+
+  it.each(['\n: "1.6.0" }', '\r\n\r\n  # why\r\n  : "1.6.0" }', ' # why\n?: string }'])(
+    'writes no second colon when it stands on a later line: %j',
+    (rest) => {
+      expect(ask(`@meta { syn|tax${rest}`).apply('syntax')).toBe(`@meta { syntax${rest}`);
+    }
+  );
+
+  it.each([
+    '@hooks { a: { enabled:| false } }',
+    '@hooks { a: { enabled: | false } }',
+    '@hooks { a: { enabled:|\n  false\n} }',
+    '@hooks { a: { enabled:| # why\n  false } }',
+    '@meta { syntax:| "1.6.0" }',
+  ])('offers no second value in %j', (text) => {
+    expect(ask(text).items).toEqual([]);
+  });
+
+  it.each([
+    '@hooks { a: { enabled:| } }',
+    '@hooks { a: { enabled:|, matcher: "x" } }',
+    '@hooks { a: { enabled:| matcher: "x" } }',
+    '@hooks { a: { enabled:|\n  matcher: "x"\n} }',
+    '@hooks { a: { enabled:| # why\n  } }',
+    '@hooks { a: { enabled:|\n@meta {}',
+  ])('offers the values where none stands yet: %j', (text) => {
+    expect(ask(text).labels).toEqual(['true', 'false']);
+  });
+
+  it('inserts just the name in front of the brace of the next line', () => {
+    expect(ask('@iden|\n{\n}').apply('@identity')).toBe('@identity\n{\n}');
+  });
+
+  it.each([
+    ['@shortcuts', 'commands'],
+    ['@commands', 'shortcuts'],
+    ['@commands', 'commands'],
+  ])('reads %s behind @extend %s. as the resolver does', (block, target) => {
+    expect(ask(`${block} {\n  a: "x"\n}\n@extend ${target}.|`).labels).toEqual(['a']);
+  });
+
+  it.each(['skills', 'commands'])('offers no local entry behind the alias %s', (alias) => {
+    const file = `@use ./base as ${alias}\n@skills {\n  a: {}\n}\n@shortcuts {\n  b: "x"\n}\n`;
+
+    expect(ask(`${file}@extend ${alias}.|`).labels).toEqual([]);
   });
 
   it('offers the block names and own blocks as targets', () => {
@@ -147,6 +193,56 @@ describe('completions', () => {
   it('offers names when the line of the cursor breaks the file', () => {
     expect(ask('@extend skills.| {\n  k: "v"\n}\n@skills {\n  a: {}\n}\n').labels).toEqual(['a']);
     expect(ask('@extend | {\n  k: "v"\n}\n@mine {\n  a: "b"\n}\n').labels).toContain('mine');
+  });
+
+  it.each([
+    ['|@meta {}', '@meta', '@meta {}'],
+    ['|id: "a"', '@meta', undefined],
+    ['@meta { |id: "a" }', '@use', undefined],
+  ])('takes the word in front of the cursor in %j', (text, label, expected) => {
+    const { labels, apply } = ask(text, false);
+
+    if (expected === undefined) expect(labels).not.toContain(label);
+    else expect(apply(label)).toBe(expected);
+  });
+
+  it.each([
+    '@meta {| id: "a" }',
+    '@meta { |\n  id\n  : "a" }',
+    '@meta { id: "a" "syntax": "1.6.0" |',
+  ])('does not offer a field which the block has: %j', (text) => {
+    expect(ask(text).labels).toContain('org');
+    expect(ask(text).labels).not.toContain('id');
+  });
+
+  it('offers the field under the cursor and the fields of other objects', () => {
+    expect(ask('@meta { i|d: "a" }').labels).toContain('id');
+    expect(ask('@agents { a: { model: "x" }\n  b: { mo| } }').labels).toContain('model');
+    expect(ask('@guards { a: { paths: [] }\n|\n@meta { globs: [] }').labels).toContain('globs');
+  });
+
+  it.each(['@extend | skills.review {}', '@extend |\n  # c\n  skills.review {}'])(
+    'offers no second target in %j',
+    (text) => {
+      expect(ask(text).items).toEqual([]);
+    }
+  );
+
+  it.each([
+    ['@us|e\n# c\n\t./base', '@use'],
+    ['@inher|it\n@org/parent', '@inherit'],
+    ['@exte|nd\n  skills.review {}', '@extend'],
+  ])('inserts just the name in front of the argument in %j', (text, label) => {
+    expect(ask(text).apply(label)).toBe(text.replace('|', ''));
+  });
+
+  it.each([
+    '@use ./base as sk|ills',
+    '@use ./base as\n  |',
+    '@use ./base |as x',
+    '@context { @use ./base as | }',
+  ])('offers no name behind the path of a @use: %j', (text) => {
+    expect(ask(text).items).toEqual([]);
   });
 
   it('answers a file of 2,000 lines fast', () => {

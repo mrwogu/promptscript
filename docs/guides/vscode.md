@@ -53,13 +53,16 @@ The list opens while you type, after `@` and `.`, and with `Ctrl+Space`. It offe
 
 - directives and blocks, each with a short text, a link to the
   [language reference](../reference/language.md) and a snippet
-- the fields of a block or of a named entry, with their type. The colon is added when there is none
+- the fields of a block or of a named entry which it does not have yet, with their type. The colon is
+  added when there is none
 - the values of fields with a fixed list: `true` and `false`, `syntax` in `@meta`, `transport` of an
   MCP server and `risk`. Press `Ctrl+Space` behind the colon
 - after `@extend` and `@override`, the block names, and behind `skills.` the entries of this block
 
-Names of your own blocks and entries come from the open file only. There is no completion of paths
-behind `@use` and `@inherit`, and none inside strings, `"""` texts and comments.
+Names of your own blocks and entries come from the open file only. Behind an alias of `@use` there are
+no names, because they come from the other file. A value is offered only when none is written yet.
+There is no completion of paths behind `@use` and `@inherit`, and none inside strings, `"""` texts
+and comments.
 
 ### Navigation and Hover
 
