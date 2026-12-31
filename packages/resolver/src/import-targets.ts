@@ -19,7 +19,8 @@ export class ImportTargets {
 
   /**
    * The file of an import, or the folder when it imports one. An import which the resolver
-   * did not find or refused has none.
+   * did not find or refused has none. It is a path of this machine, also in the cache of the
+   * registries, so it is for opening the file and not for the text of a message.
    */
   targetOf(path: WrittenImport): string | undefined {
     return this.importers.get(path.loc.file)?.get(placeOf(path));
@@ -32,13 +33,17 @@ export class ImportTargets {
   }
 
   /**
-   * Drop the imports which these files write, since their text changed.
+   * Drop the imports which a file writes: before it is resolved again, since one of them can be
+   * gone or refused now, and together with its cached result.
    *
    * @internal
    */
-  forget(isChanged: (file: string) => boolean): void {
-    for (const file of this.importers.keys()) {
-      if (isChanged(file)) this.importers.delete(file);
-    }
+  drop(file: string): void {
+    this.importers.delete(file);
+  }
+
+  /** @internal */
+  clear(): void {
+    this.importers.clear();
   }
 }

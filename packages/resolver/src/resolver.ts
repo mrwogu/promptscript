@@ -406,6 +406,8 @@ interface ResolutionContext {
   readonly filled: FilledText;
   /** Results after the limit of `filled`. Another resolution may not get them */
   readonly limited: Map<string, ResolvedAST>;
+  /** The files of the imports. Without a cache each resolution has its own */
+  readonly imports: ImportTargets;
   readonly preflightRegistryImports: Map<string, PreflightRegistryImport>;
   readonly operationModeCache: Map<string, boolean>;
   readonly parsedFiles: Map<string, ParsedFile>;
@@ -492,8 +494,9 @@ async function hasAbsentTarget(path: string, repository: string): Promise<boolea
   return false;
 }
 
-function createResolutionContext(): ResolutionContext {
+function createResolutionContext(imports: ImportTargets): ResolutionContext {
   return {
+    imports,
     registryFiles: new Map(),
     inlineRegistryImports: new Map(),
     registryFileImports: new Map(),
@@ -672,6 +675,7 @@ export class Resolver {
   private readonly abandonedLocks = new Set<string>();
   private readonly cacheDir: string;
   private readonly origins: OriginRecord;
+  /** The files of the imports of all cached results. */
   private readonly imports = new ImportTargets();
 
   constructor(options: ResolverOptions) {
@@ -1017,12 +1021,13 @@ export class Resolver {
     entryPath: string,
     compositionContext?: CompositionResolutionContext
   ): Promise<ResolvedAST> {
+    const context = createResolutionContext(this.cacheEnabled ? this.imports : new ImportTargets());
     const result = await withSkillFileWarnings(() =>
-      this.resolveWithContext(entryPath, createResolutionContext(), compositionContext)
+      this.resolveWithContext(entryPath, context, compositionContext)
     );
     // The result object is the cached one, so a cache hit returns the same object
     result.origins = this.origins;
-    result.imports = this.imports;
+    result.imports = context.imports;
     return result;
   }
 
@@ -1102,6 +1107,7 @@ export class Resolver {
     }
 
     context.resolving.add(absPath);
+    context.imports.drop(absPath);
     this.logger.verbose(`Parsing ${absPath}`);
 
     try {
@@ -1503,9 +1509,14 @@ export class Resolver {
   }
 
   /** Remember the file of an import, also when it has a syntax error. */
-  private recordImport(path: PathReference, target: string, { canonicalAst }: ResolvedAST): void {
-    if (canonicalAst) this.imports.add(path, canonicalAst.loc.file);
-    else if (existsSync(target) && this.loader.mayRead(target)) this.imports.add(path, target);
+  private recordImport(
+    path: PathReference,
+    target: string,
+    { canonicalAst }: ResolvedAST,
+    { imports }: ResolutionContext
+  ): void {
+    if (canonicalAst) imports.add(path, canonicalAst.loc.file);
+    else if (existsSync(target) && this.loader.mayRead(target)) imports.add(path, target);
   }
 
   /**
@@ -2285,7 +2296,7 @@ export class Resolver {
       } else {
         parent = await this.resolveWithContext(parentPath, context, undefined, true);
       }
-      this.recordImport(ast.inherit.path, parentPath, parent);
+      this.recordImport(ast.inherit.path, parentPath, parent, context);
       sources.push(...parent.sources);
       addDependencyPaths(dependencies, parent.dependencies ?? []);
       errors.push(...parent.errors);
@@ -2413,7 +2424,7 @@ export class Resolver {
           imported = await this.resolveWithContext(importPath, context);
         }
 
-        this.recordImport(use.path, importPath, imported);
+        this.recordImport(use.path, importPath, imported, context);
         sources.push(...imported.sources);
         addDependencyPaths(dependencies, imported.dependencies ?? []);
         errors.push(...imported.errors);
@@ -2606,7 +2617,7 @@ export class Resolver {
             : await this.resolveWithContext(subPath, context, childContext);
           for (const { declaration } of inlineUses) {
             if (declaration.path.raw !== writtenPaths.get(subPath)) continue;
-            this.recordImport(declaration.path, marker ?? subPath, subResult);
+            this.recordImport(declaration.path, marker ?? subPath, subResult, context);
           }
           if (subResult.sources.length > 0) {
             sources.push(...subResult.sources);
@@ -3133,6 +3144,7 @@ export class Resolver {
         }
         resolvingFile = resolvedFullPath;
         context.resolving.add(resolvingFile);
+        context.imports.drop(resolvingFile);
         context.registryFiles.set(resolvingFile, { repoUrl, version, root: cachePath });
         if (hasInlineUses(resolvedAST)) this.composingImports.add(marker);
         const imports: StatementImports = {
@@ -3474,7 +3486,7 @@ export class Resolver {
     this.completeFolders.clear();
     this.abandonedLocks.clear();
     this.cache.clear();
-    this.imports.forget(() => true);
+    this.imports.clear();
   }
 
   /**
@@ -3490,11 +3502,10 @@ export class Resolver {
     const normalizedChanges = changedPaths.map((path) =>
       isAbsolute(path) ? resolve(path) : resolve(this.loader.getProjectRoot(), path)
     );
-    this.imports.forget((file) => normalizedChanges.some((changed) => isWithin(changed, file)));
     for (const [cacheKey, result] of this.cache) {
       const dependencies = result.dependencies ?? result.sources;
       if (dependencies.length === 0) {
-        this.cache.delete(cacheKey);
+        this.dropResult(cacheKey, result);
         continue;
       }
 
@@ -3509,8 +3520,14 @@ export class Resolver {
           );
         });
       });
-      if (affected) this.cache.delete(cacheKey);
+      if (affected) this.dropResult(cacheKey, result);
     }
+  }
+
+  /** Drop a cached result. The files of its imports stay as long as the result. */
+  private dropResult(cacheKey: string, { canonicalAst }: ResolvedAST): void {
+    this.cache.delete(cacheKey);
+    if (canonicalAst) this.imports.drop(canonicalAst.loc.file);
   }
 
   /**
