@@ -216,14 +216,13 @@ describe('parseForEditor', () => {
     expect(open.map(({ start, end }) => source.slice(start, end))).toEqual([image]);
   });
 
-  it('gives one error behind quotes for which it is not clear whether they are closed', () => {
+  it('reads a closed text whole and gives the errors behind it', () => {
     const text = 'See:\n@a {\n  b: 1\n}\n@c {\n  d: 1\n}\nOutput:';
     const source = `@knowledge {\n  """\n${text}\n  """\n}\n@e {\n  f\n  g h\n}\n`;
 
-    expect(marked(source)).toHaveLength(1);
-    expect(marked(`@e {\n  f\n}\n@g {\n  h\n}\n${source}`)).toHaveLength(2);
+    expect(marked(source)).toHaveLength(2);
     const { ast } = parseForEditor(source);
-    expect(ast.blocks.map(({ name }) => name)).toEqual(['knowledge']);
+    expect(ast.blocks.map(({ name }) => name)).toEqual(['knowledge', 'e']);
     expect(ast.blocks[0]!.body.entries).toMatchObject([{ text }]);
   });
 
@@ -283,10 +282,35 @@ describe('parseForEditor', () => {
     expect(marked('@broken\n@identity { a!: 1 }')).toContainEqual(refused);
   });
 
+  it('does not report a missing body when its import was left out', () => {
+    expect(marked('@bad\n@override a.b {\n  @use ./c\n}\n')).toHaveLength(1);
+  });
+
   it('does not report what is only wrong because the recovery left it out', () => {
     const errors = marked('@meta { id: "a" }\n@override a.b {\n  c:\n}\n');
 
     expect(errors).toEqual([['}', expect.not.stringContaining('non-empty')]]);
+  });
+
+  it.each(['@a {}\n@override b { ${X} }', '@a { b: ${X} }'])(
+    'gives a placeholder its own place in %j',
+    (source) => {
+      const result = parseForEditor(source);
+
+      const entry = result.ast.blocks[0]!.body.entries[0];
+      const node = result.ast.overrides?.[0]?.replacement ?? entry;
+      const { value } = node as { value: { loc: { offset: number } } };
+      expect(partsAt(source, result, value.loc.offset)).toEqual({ full: '${X}' });
+    }
+  );
+
+  it('gives the range of the mark of a replaced field', () => {
+    const source = '@extend a { x!: 1 }';
+
+    const result = parseForEditor(source);
+
+    const [mark] = result.ast.extends[0]!.replacements!;
+    expect(partsAt(source, result, mark!.loc.offset)).toEqual({ full: '!' });
   });
 
   it('has an error whenever the strict parse has one', () => {

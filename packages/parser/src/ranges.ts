@@ -86,6 +86,8 @@ export function collectRanges(cst: CstNode): Map<number, NodeRanges> {
         const key = KEYS.map(first).find(Boolean);
         const [value, second] = [...(parts['paramType'] ?? []), ...(parts['value'] ?? [])];
         ranges.set(full.start, { full, ...present({ name: key, value, defaultValue: second }) });
+        const mark = first('Bang');
+        if (mark) ranges.set(mark.start, { full: mark });
         break;
       }
       case 'headerDirective':

@@ -22,8 +22,13 @@ function complete(text: string, after = ''): Suggestion[] {
   const line = lines[lines.length - 1]!;
   const column = line.length + 1;
   const word = line.split(/[^\w-]/).at(-1)!;
+  const tail = /^[\w-]*/.exec(after)![0];
   const model = {
     getWordUntilPosition: () => ({ word, startColumn: column - word.length, endColumn: column }),
+    getWordAtPosition: () =>
+      word || tail
+        ? { word: word + tail, startColumn: column - word.length, endColumn: column + tail.length }
+        : null,
     getValueInRange: () => text,
     getLineContent: () => line + after,
   };
@@ -108,6 +113,20 @@ describe('PRS completion', () => {
     const syntax = complete('@meta { syntax', ' }').find((item) => item.label === 'syntax');
 
     expect(syntax?.insertText).toBe('syntax: ');
+  });
+
+  it('replaces the whole word from the middle of it', () => {
+    const syntax = complete('@meta { syn', 'tax }').find((item) => item.label === 'syntax')!;
+
+    expect(syntax.insertText).toBe('syntax: ');
+    expect(syntax.range.endColumn).toBe('@meta { syntax'.length + 1);
+  });
+
+  it('inserts just the name of a directive in front of other text', () => {
+    const standards = complete('@sta', 'ndards {').find((item) => item.label === '@standards')!;
+
+    expect(standards.insertText).toBe('@standards');
+    expect(standards.range.endColumn).toBe('@standards'.length + 1);
   });
 
   it('offers fields at the right level', () => {

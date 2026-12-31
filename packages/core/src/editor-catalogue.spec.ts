@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BLOCK_SHAPE_CONTRACTS } from './block-shapes.js';
 import { EDITOR_CATALOGUE } from './editor-catalogue.js';
+import { canLimitEntries, ONLY_FOR_FIELD } from './only-for.js';
 import { PROMPT_ENTRY_KEYS } from './prompt-definitions.js';
 import { CONTEXTUAL_DIRECTIVES, CONTEXTUAL_OPERATION_DIRECTIVES } from './section-registry.js';
 import { getMinimumVersionForBlock, isKnownSyntaxVersion } from './syntax-versions.js';
@@ -54,6 +55,11 @@ describe('editor catalogue', () => {
     expect(item.description).toBeTruthy();
     expect(isKnownSyntaxVersion(item.minimumVersion)).toBe(true);
     expect(isKnownSyntaxVersion(item.snippetVersion)).toBe(true);
+  });
+
+  it.each(BLOCK_TYPES)('offers onlyFor in the entries of @%s only where it works', (name) => {
+    const { entryFields } = EDITOR_CATALOGUE.find((item) => item.name === name)!;
+    expect(Object.hasOwn(entryFields ?? {}, ONLY_FOR_FIELD)).toBe(canLimitEntries(name));
   });
 
   it('keeps named entry keys separate from block fields', () => {

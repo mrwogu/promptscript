@@ -1439,6 +1439,7 @@ class PromptScriptVisitor extends BaseVisitor {
       ctx.False?.[0] ??
       ctx.Null?.[0] ??
       ctx.TextBlock?.[0] ??
+      ctx.EnvVar?.[0] ??
       ctx.Identifier?.[0];
     if (token && token === ctx.StringLiteral?.[0]) {
       return this.stringLoc(token, value as string);

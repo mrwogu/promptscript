@@ -1,5 +1,5 @@
 import { createTokenInstance, type CstNode, type ILexingResult, type IToken } from 'chevrotain';
-import { certainTokens, lexOpenQuotes } from '../lexer/open-quotes.js';
+import { lexOpenQuotes } from '../lexer/open-quotes.js';
 import {
   At,
   BooleanType,
@@ -71,12 +71,33 @@ const typeOf = (token: IToken | undefined): TokenType | undefined => token?.toke
 const isBefore = (token: IToken | undefined, line: number): boolean =>
   token === undefined || token.endLine! < line;
 
-/** Follow the open brackets. A closer also closes the brackets inside which were left open. */
-function trackBrackets(open: TokenType[], token: IToken): void {
-  if (OPENERS.has(token.tokenType)) open.push(token.tokenType);
-  const opener = CLOSERS.get(token.tokenType);
-  const at = opener ? open.lastIndexOf(opener) : -1;
-  if (at >= 0) open.length = at;
+/** The open brackets. A closer also closes the brackets inside which were left open. */
+class OpenBrackets {
+  private readonly open: TokenType[] = [];
+  /** How many of each kind are open, so that a closer without an opener needs no search. */
+  private readonly counts = new Map<TokenType, number>();
+
+  get last(): TokenType | undefined {
+    return this.open.at(-1);
+  }
+
+  follow({ tokenType }: IToken): void {
+    if (OPENERS.has(tokenType)) {
+      this.open.push(tokenType);
+      this.count(tokenType, 1);
+    }
+    const opener = CLOSERS.get(tokenType);
+    if (!opener || !this.counts.get(opener)) return;
+    let closed: TokenType;
+    do {
+      closed = this.open.pop()!;
+      this.count(closed, -1);
+    } while (closed !== opener);
+  }
+
+  private count(type: TokenType, change: number): void {
+    this.counts.set(type, (this.counts.get(type) ?? 0) + change);
+  }
 }
 
 /** For each place, whether a "}" behind it closes an open block before the next block starts. */
@@ -131,23 +152,23 @@ function isPartOfHeader(tokens: readonly IToken[], at: number): boolean {
 function splitDeclarations(tokens: readonly IToken[]): IToken[][] {
   const declarations: IToken[][] = [];
   const isClosed = findClosedBlocks(tokens);
-  const open: TokenType[] = [];
+  let open = new OpenBrackets();
   let current: IToken[] | undefined;
   tokens.forEach((token, at) => {
     const starts =
       token.tokenType === At &&
-      (open.length === 0
+      (open.last === undefined
         ? !(current && isPartOfHeader(tokens, at))
         : endsOpenBlock(tokens, at, current!, isClosed));
     if (starts) {
       current = [];
       declarations.push(current);
-      open.length = 0;
+      open = new OpenBrackets();
     }
     if (!current) return;
     current.push(token);
-    trackBrackets(open, token);
-    if (token.tokenType === RBrace && open.length === 0) current = undefined;
+    open.follow(token);
+    if (token.tokenType === RBrace && open.last === undefined) current = undefined;
   });
   return declarations;
 }
@@ -202,11 +223,11 @@ function startsEntry(tokens: readonly IToken[], at: number): boolean {
 /** Leave out the entries of a block which are not finished, so that the ones behind them stay. */
 function dropUnfinished(tokens: readonly IToken[]): IToken[] {
   const kept: IToken[] = [];
-  const open: TokenType[] = [];
+  const open = new OpenBrackets();
   let skipTo = 0;
   tokens.forEach((token, at) => {
     if (at < skipTo) return;
-    const isEntry = open.at(-1) === LBrace && startsEntry(tokens, at);
+    const isEntry = open.last === LBrace && startsEntry(tokens, at);
     if (isEntry) skipTo = skipUnfinished(tokens, at);
     if (at < skipTo) return;
     const isKeyword = isEntry && isKey(token) && !KEYS.has(token.tokenType);
@@ -215,7 +236,7 @@ function dropUnfinished(tokens: readonly IToken[]): IToken[] {
         ? { ...token, tokenType: Identifier, tokenTypeIdx: Identifier.tokenTypeIdx! }
         : token
     );
-    trackBrackets(open, token);
+    open.follow(token);
   });
   return kept;
 }
@@ -236,7 +257,7 @@ function finishPaths(tokens: readonly IToken[], source: string): IToken[] {
     const isImport = [Use, Inherit].includes(token.tokenType) && typeOf(tokens[at - 1]) === At;
     if (!isImport || PATHS.has(typeOf(tokens[at + 1])!)) return;
     const behind = token.endOffset! + 1;
-    const [, space = '', raw = ''] = /^([ \t]*)([^\s(){}#]*)/.exec(
+    const [, space = '', raw = ''] = /^([ \t]*)([^\s(){}#"']*)/.exec(
       source.slice(behind, behind + 1000)
     )!;
     const start = behind + space.length;
@@ -281,12 +302,33 @@ const REQUIRED: Record<string, readonly string[]> = {
 /** Nodes which are one of several things, so one has to be there. */
 const CHOICES = new Set(['value', 'typeExpr', 'paramType', 'pathRef']);
 
-/** Remove what the parser made up or left without its needed parts. False when nothing is left. */
-function prune(node: CstNode): boolean {
+const IMPORT_WORDS = new Set<TokenType>([Use, Inherit]);
+const IMPORTS = new Set(['inheritDecl', 'useDecl', 'inlineUse']);
+
+/**
+ * The place up to which the source is read for sure: all in front of it is valid, and there is no
+ * text and no string of several lines. Behind it the words of a text can look like an import,
+ * because the quotes can be the other way round.
+ */
+function endOfCertain(source: string, { lexResult, brokenAt }: BrokenSource): number {
+  const isLong = ({ tokenType, image }: IToken): boolean =>
+    tokenType === TextBlock || (tokenType === StringLiteral && /[\r\n]/.test(image));
+  return Math.min(
+    brokenAt,
+    lexResult.errors[0]?.offset ?? source.length,
+    lexResult.tokens.find(isLong)?.startOffset ?? source.length
+  );
+}
+
+/**
+ * Remove the imports from `end` on, what the parser made up and what misses its needed parts.
+ * False when nothing is left.
+ */
+function prune(node: CstNode, end: number): boolean {
   const { name, children } = node;
   for (const [key, elements] of Object.entries(children)) {
     const kept = elements.filter((element) =>
-      'children' in element ? prune(element) : element.startOffset >= 0
+      'children' in element ? prune(element, end) : element.startOffset >= 0
     );
     if (kept.length > 0) children[key] = kept;
     else delete children[key];
@@ -294,6 +336,7 @@ function prune(node: CstNode): boolean {
   const isNameless = name === 'field' && Object.keys(children).every((key) => key === 'value');
   const isHalfRange = name === 'rangeType' && children['NumberLiteral']?.length !== 2;
   if (isNameless || isHalfRange) return false;
+  if (IMPORTS.has(name) && (children['At']?.[0] as IToken)?.startOffset >= end) return false;
   if (CHOICES.has(name) && Object.keys(children).length === 0) return false;
   return (REQUIRED[name] ?? []).every((key) => children[key]);
 }
@@ -347,6 +390,13 @@ function parseDeclaration(tokens: IToken[], source: string): ParsedDeclaration {
   }
 }
 
+/** What the strict parse of a broken source gives. */
+export interface BrokenSource {
+  lexResult: ILexingResult;
+  /** Offset of the first token which the parser does not take. */
+  brokenAt: number;
+}
+
 /** A broken source, read as far as it is known. */
 export interface RecoveredSource {
   lexResult: ILexingResult;
@@ -358,19 +408,27 @@ export interface RecoveredSource {
 
 /**
  * Read a source which does not parse. Each declaration is parsed on its own, so a broken one
- * does not change the others.
+ * does not change the others. Quotes are only read another way when the lexer misses some.
  */
-export function recoverSource(source: string): RecoveredSource {
-  const lexResult = lexOpenQuotes(source);
+export function recoverSource(source: string, strict: BrokenSource): RecoveredSource {
+  const isUnclosed = strict.lexResult.errors.some(({ offset, length }) =>
+    /["']/.test(source.slice(offset, offset + length))
+  );
+  const lexResult = isUnclosed ? lexOpenQuotes(source) : strict.lexResult;
+  const end = endOfCertain(source, strict);
   const cst = emptyNode('program');
   const broken: OffsetRange[] = [];
-  for (const tokens of splitDeclarations(certainTokens(lexResult.tokens))) {
+  for (const tokens of splitDeclarations(lexResult.tokens)) {
     const { cst: declaration, isWhole } = parseDeclaration(tokens, source);
-    if (!isWhole)
-      broken.push({ start: tokens[0]!.startOffset, end: tokens.at(-1)!.endOffset! + 1 });
+    const first = tokens[0]!.startOffset;
+    const last = tokens.at(-1)!.endOffset! + 1;
+    const losesImport =
+      last > end &&
+      tokens.some((token) => token.startOffset >= end && IMPORT_WORDS.has(token.tokenType));
+    if (!isWhole || losesImport) broken.push({ start: first, end: last });
     for (const [key, elements] of Object.entries(declaration.children)) {
       for (const element of elements) {
-        if (!('children' in element) || !prune(element)) continue;
+        if (!('children' in element) || !prune(element, end)) continue;
         addBody(element);
         cst.children[key] ??= [];
         cst.children[key].push(element);
