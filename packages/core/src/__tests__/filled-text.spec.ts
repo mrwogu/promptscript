@@ -47,6 +47,18 @@ describe('the limit for filled text', () => {
     expect(fill(501)).toThrow(TOO_MUCH);
   });
 
+  it('should count a triple-quoted argument which is the whole value', () => {
+    const params = new Map([['name', text('x'.repeat(1_000))]]);
+    const value = { type: 'TemplateExpression' as const, name: 'name', loc };
+    const content = { type: 'ObjectContent' as const, properties: { value }, loc };
+    const filled = new FilledText(1_000);
+
+    expect(() => interpolateContent(content, { params, sourceFile: 'a.prs', filled })).toThrow(
+      TOO_MUCH
+    );
+    expect(filled.isExceeded).toBe(true);
+  });
+
   it('should read a context whose fields are getters of its class', () => {
     class Context implements TemplateContext {
       get params(): TemplateContext['params'] {
