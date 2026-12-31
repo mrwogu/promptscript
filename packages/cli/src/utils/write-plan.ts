@@ -166,14 +166,19 @@ function lacksRunMode(write: PlannedFile, current: number | undefined): boolean 
   return ((write.mode ?? 0) & CAN_RUN) !== 0 && (current & CAN_RUN) === 0;
 }
 
+/** A file as it was. The bytes, because a text in another encoding would come back broken. */
+interface SavedFile {
+  bytes: string | Buffer;
+  mode: number | undefined;
+}
+
 /** Put a file back as it was. The new one can have come with other rights. */
 async function restore(
   path: string,
-  original: string | Buffer,
-  mode: number | undefined,
+  { bytes, mode }: SavedFile,
   services: CliServices
 ): Promise<void> {
-  await services.fs.writeFile(path, original, 'utf-8');
+  await services.fs.writeFile(path, bytes, 'utf-8');
   if (mode !== undefined) await services.fs.chmod?.(path, mode);
 }
 
@@ -194,7 +199,7 @@ export async function executeWritePlan(
   }
 
   const originals = new Map<string, string | Buffer>();
-  const modes = new Map<string, number | undefined>();
+  const saved = new Map<string, SavedFile>();
   const created: string[] = [];
   const updated: string[] = [];
   const unchanged: string[] = [];
@@ -211,12 +216,12 @@ export async function executeWritePlan(
     }
     originals.set(write.path, content);
     const mode = await modeOf(write.path, services);
-    modes.set(write.path, mode);
     if (isSameText(content, write.content) && !lacksRunMode(write, mode)) {
       unchanged.push(write.path);
       continue;
     }
     updated.push(write.path);
+    saved.set(write.path, { bytes: await services.fs.readFile(write.path), mode });
     pendingWrites.push(write);
 
     const text = content.toString();
@@ -303,10 +308,10 @@ export async function executeWritePlan(
         );
         continue;
       }
-      const original = originals.get(path);
+      const original = saved.get(path);
       if (original !== undefined) {
         try {
-          await restore(path, original, modes.get(path), services);
+          await restore(path, original, services);
         } catch (rollbackError) {
           rollbackErrors.push(
             new Error(
