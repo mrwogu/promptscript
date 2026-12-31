@@ -76,9 +76,7 @@ import {
 } from '@promptscript/core';
 import { missingReferenceFolders } from './reference-checkout.js';
 import {
-  asWarningStep,
-  keepSkillFileWarnings,
-  repeatSkillFileWarnings,
+  keepingSkillFileWarnings,
   skillFileWarnings,
   withSkillFileWarnings,
 } from './skill-file-warnings.js';
@@ -1227,17 +1225,15 @@ export class Resolver {
     // Check cache
     if (!compositionContext && this.cacheEnabled && this.cache.has(cacheKey)) {
       this.logger.debug(`Cache hit: ${absPath}`);
-      return repeatSkillFileWarnings(this.cache.get(cacheKey)!, this.logger);
+      return this.keepingWarnings(() => Promise.resolve(this.cache.get(cacheKey)!));
     }
 
     context.resolving.add(absPath);
     this.logger.verbose(`Parsing ${absPath}`);
 
     try {
-      const result = await asWarningStep(async () =>
-        keepSkillFileWarnings(
-          await this.doResolve(absPath, context, compositionContext, isEntry, viaInherit)
-        )
+      const result = await this.keepingWarnings(() =>
+        this.doResolve(absPath, context, compositionContext, isEntry, viaInherit)
       );
 
       if (!compositionContext && this.cacheEnabled) {
@@ -1249,6 +1245,11 @@ export class Resolver {
     } finally {
       context.resolving.delete(absPath);
     }
+  }
+
+  /** A cached result does not read its skill files again, so it keeps their warnings. */
+  private keepingWarnings(step: () => Promise<ResolvedAST>): Promise<ResolvedAST> {
+    return keepingSkillFileWarnings(this.logger, step, ({ provenance }) => provenance);
   }
 
   /** Where a file reads its native skills, commands and agents from, and how. */
@@ -1348,7 +1349,7 @@ export class Resolver {
     const provenanceEvents: ProvenanceEvent[] = [];
 
     // Load and parse file
-    const parseData = await this.loadAndParse(absPath, sources, dependencies, errors, context);
+    const parseData = await this.parseOnce(absPath, sources, dependencies, errors, context);
     if (!parseData.ast) {
       return {
         ast: null,
@@ -1771,20 +1772,20 @@ export class Resolver {
         if (dependencyPath.startsWith(REGISTRY_MARKER_PREFIX)) {
           const preflightErrors: ResolveError[] = [];
           const dependency = await this.resolveImportedBy(absPath, context, () =>
-            this.resolveRegistryImport(dependencyPath, preflightErrors, context)
+            this.importFromRegistry(dependencyPath, preflightErrors, context)
           );
           dependencyAst = dependency.ast;
           context.preflightRegistryImports.set(dependencyPath, {
             type: 'result',
             result:
               preflightErrors.length > 0 && dependency.errors.length === 0
-                ? keepSkillFileWarnings({ ...dependency, errors: preflightErrors }, dependency)
+                ? { ...dependency, errors: preflightErrors }
                 : dependency,
           });
         } else {
           // Mode inspection runs before resolution, so watch dependencies are
           // recorded by the real resolve pass rather than this probe.
-          dependencyAst = (await this.loadAndParse(dependencyPath, [], new Set(), [], context)).ast;
+          dependencyAst = (await this.parseOnce(dependencyPath, [], new Set(), [], context)).ast;
         }
       } catch (error) {
         if (dependencyPath.startsWith(REGISTRY_MARKER_PREFIX)) {
@@ -2156,8 +2157,23 @@ export class Resolver {
     return count;
   }
 
+  /** {@link loadAndParse}, where a file which is parsed already gives its warnings again. */
+  private parseOnce(
+    absPath: string,
+    sources: string[],
+    dependencies: Set<string>,
+    errors: ResolveError[],
+    context: ResolutionContext
+  ): Promise<{ ast: Program | null }> {
+    return keepingSkillFileWarnings(
+      this.logger,
+      () => this.loadAndParse(absPath, sources, dependencies, errors, context),
+      () => context.parsedFiles.get(absPath)
+    );
+  }
+
   /**
-   * Load and parse a file, once in a resolution.
+   * Load and parse a file.
    */
   private async loadAndParse(
     absPath: string,
@@ -2169,18 +2185,9 @@ export class Resolver {
     const cachedFile = context.parsedFiles.get(absPath);
     if (cachedFile) {
       errors.push(...cachedFile.errors);
-      return { ast: repeatSkillFileWarnings(cachedFile, this.logger).ast };
+      return { ast: cachedFile.ast };
     }
-    return asWarningStep(() => this.readAndParse(absPath, sources, dependencies, errors, context));
-  }
 
-  private async readAndParse(
-    absPath: string,
-    sources: string[],
-    dependencies: Set<string>,
-    errors: ResolveError[],
-    context: ResolutionContext
-  ): Promise<{ ast: Program | null }> {
     let source: string;
     try {
       source = await this.loader.load(absPath);
@@ -2199,10 +2206,10 @@ export class Resolver {
           if (dirResult) {
             errors.push(...dirErrors);
             if (dirResult.ast) {
-              context.parsedFiles.set(
-                absPath,
-                keepSkillFileWarnings({ ast: dirResult.ast, errors: dirErrors })
-              );
+              context.parsedFiles.set(absPath, {
+                ast: dirResult.ast,
+                errors: dirErrors,
+              });
             }
             return dirResult;
           }
@@ -2225,7 +2232,10 @@ export class Resolver {
       // Stamp here, not in doResolve: directory scans set their own per-skill path.
       const mdAst = result.ast && stampSkillBaseSource(result.ast, absPath, withoutContentChanges);
       if (mdAst) {
-        context.parsedFiles.set(absPath, keepSkillFileWarnings({ ast: mdAst, errors: mdErrors }));
+        context.parsedFiles.set(absPath, {
+          ast: mdAst,
+          errors: mdErrors,
+        });
       }
       return { ast: mdAst };
     }
@@ -2401,7 +2411,7 @@ export class Resolver {
     try {
       let parent: ResolvedAST;
       if (parentPath.startsWith(REGISTRY_MARKER_PREFIX)) {
-        parent = await this.resolveRegistryImport(parentPath, errors, context);
+        parent = await this.importFromRegistry(parentPath, errors, context);
       } else {
         parent = await this.resolveWithContext(parentPath, context, undefined, true);
       }
@@ -2527,7 +2537,7 @@ export class Resolver {
 
         if (importPath.startsWith(REGISTRY_MARKER_PREFIX)) {
           // Remote registry import — handle async Git resolution
-          imported = await this.resolveRegistryImport(importPath, errors, context);
+          imported = await this.importFromRegistry(importPath, errors, context);
         } else {
           imported = await this.resolveWithContext(importPath, context);
         }
@@ -2712,7 +2722,7 @@ export class Resolver {
         ): Promise<ResolvedCompositionFile> => {
           const marker = context.inlineRegistryImports.get(subPath);
           const subResult = marker
-            ? await this.resolveRegistryImport(marker, errors, context, childContext)
+            ? await this.importFromRegistry(marker, errors, context, childContext)
             : await this.resolveWithContext(subPath, context, childContext);
           if (subResult.sources.length > 0) {
             sources.push(...subResult.sources);
@@ -2851,6 +2861,18 @@ export class Resolver {
       : undefined;
   }
 
+  /** {@link resolveRegistryImport}, which keeps the warnings about the skill files it reads. */
+  private importFromRegistry(
+    marker: string,
+    errors: ResolveError[],
+    context: ResolutionContext,
+    compositionContext?: CompositionResolutionContext
+  ): Promise<ResolvedAST> {
+    return this.keepingWarnings(() =>
+      this.resolveRegistryImport(marker, errors, context, compositionContext)
+    );
+  }
+
   /**
    * Resolve a remote registry import from a `__registry__:` marker path.
    *
@@ -2863,18 +2885,7 @@ export class Resolver {
    * 6. If no .prs found: call discoverNativeContent() for auto-discovery
    * 7. Parse the result and return as ResolvedAST
    */
-  private resolveRegistryImport(
-    marker: string,
-    errors: ResolveError[],
-    context: ResolutionContext,
-    compositionContext?: CompositionResolutionContext
-  ): Promise<ResolvedAST> {
-    return asWarningStep(() =>
-      this.readRegistryImport(marker, errors, context, compositionContext)
-    );
-  }
-
-  private async readRegistryImport(
+  private async resolveRegistryImport(
     marker: string,
     errors: ResolveError[],
     context: ResolutionContext,
@@ -2888,7 +2899,7 @@ export class Resolver {
       if (preflightResult.type === 'error') {
         throw preflightResult.error;
       }
-      if (isReusable()) return repeatSkillFileWarnings(preflightResult.result, this.logger);
+      if (isReusable()) return preflightResult.result;
     }
 
     const parsed = parseRegistryMarker(marker);
@@ -2909,7 +2920,7 @@ export class Resolver {
     // Check internal AST cache
     if (this.cacheEnabled && isReusable() && this.cache.has(marker)) {
       this.logger.debug(`Cache hit (AST): ${redactRef(marker)}`);
-      return repeatSkillFileWarnings(this.cache.get(marker)!, this.logger);
+      return this.cache.get(marker)!;
     }
 
     const written = context.registryFileImports.get(marker);
@@ -3270,11 +3281,10 @@ export class Resolver {
 
       // A caller reports the errors of a cached result, since a cache hit does not parse again.
       if (this.cacheEnabled && isReusable()) {
-        const reusable = { ...result, errors: errors.slice(firstDiagnostic) };
-        this.cache.set(marker, keepSkillFileWarnings(reusable));
+        this.cache.set(marker, { ...result, errors: errors.slice(firstDiagnostic) });
       }
 
-      return keepSkillFileWarnings(result);
+      return result;
     } finally {
       if (resolvingFile) context.resolving.delete(resolvingFile);
     }
