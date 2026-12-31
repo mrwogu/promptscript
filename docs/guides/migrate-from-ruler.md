@@ -95,10 +95,9 @@ is printed as a warning. These are the common ones:
 - **Hooks and servers in a skill.** The file is copied as it is. When a hook or a server in
   its frontmatter can have a literal secret, a warning names the file and the hook. Read the secret from
   a variable there before you compile or commit. The rest of the text is not checked.
-- **No `default_agents`.** Ruler then writes files for every agent it knows. The targets are the
-  tools whose files are in the project, so check the list in `promptscript.yaml`. With no such files
-  it takes the default targets of your user config. Without those the command stops, and you name the
-  targets with `--targets`.
+- **No `default_agents`.** Ruler then writes files for every agent it knows. The targets are the default
+  ones of your user config, else the tools whose files are in the project, so check the list in
+  `promptscript.yaml`. With none of both the command stops, and you name the targets with `--targets`.
 - **Agents without a target.** PromptScript has no target for AgentsMd, Firebase Studio, Firebender
   and JetBrains AI Assistant. For a plain `AGENTS.md` choose a target which writes one, for example
   `codex`.
