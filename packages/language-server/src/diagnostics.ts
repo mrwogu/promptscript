@@ -41,6 +41,7 @@ function readFacts(ast: Program, fileName: string): FileFacts {
     imports: Boolean(ast.inherit) || ast.uses.length > 0 || ast.extends.length > 0 || usesInline,
     inherits: Boolean(ast.inherit),
     hasMeta: Boolean(ast.meta),
+    params: new Set(ast.meta?.params?.map(({ name }) => name)),
     isProjectFile: /(?:^|[/\\])project\.prs$/.test(fileName),
   };
 }

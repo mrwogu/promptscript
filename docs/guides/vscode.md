@@ -49,10 +49,13 @@ The editor reads one file. It does not follow `@inherit` and `@use`, and it does
 
 - required guards, policies, governance values and import exclusions of `promptscript.yaml`
 - hashes of registry references in the lockfile, and the content of reference files
-- template variables which no file binds, and skills without content
+- everything which depends on the model catalog of the project: unknown, retired and floating models,
+  and sampling parameters which a model rejects
+- skills without content
 
-Some other rules say less when the file imports, because the missing part can come from the other
-file. The editor uses the default severity of each rule, also when `promptscript.yaml` changes it.
+A file with `@inherit`, `@use` or `@extend` can get a part from the other file. There the editor says
+nothing about a missing field, an empty list or a template variable which the file does not bind. The
+editor uses the default severity of each rule, also when `promptscript.yaml` changes it.
 
 The extension starts no program of your project, does not use the network and sends no telemetry. It
 works the same in a folder which you do not trust. On vscode.dev you get the highlighting only.

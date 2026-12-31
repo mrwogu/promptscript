@@ -85,9 +85,74 @@ describe('diagnose', () => {
     ).not.toContain('PS008');
   });
 
+  it.each([
+    ['PS023', '@examples {\n  a: { output: "y" }\n}\n'],
+    ['PS023', '@examples {\n  a: { input: "" output: "y" }\n}\n'],
+    ['PS042', '@prompts {\n  p: { system: "S" }\n}\n'],
+    [
+      'PS042',
+      '@prompts {\n  p: { description: "D" system: "S" inputs: { a: { type: "enum" } } }\n}\n',
+    ],
+    ['PS015', '@skills {\n  a: { content: "c" params: { p: { type: "enum" } } }\n}\n'],
+    ['PS017', '@skills {\n  a: { content: "c" inputs: { p: { type: "enum" } } }\n}\n'],
+    ['PS024', '@guards {\n  a: { content: "x" requires: ["b"] }\n  b: "y"\n}\n'],
+    [
+      'PS033',
+      '@agents {\n  a: { description: "d" content: "c" targets: { claude: { tools: [] } } }\n}\n',
+    ],
+    ['PS034', '@hooks {\n  a: { event: "session-start" script: { interpreter: "node" } }\n}\n'],
+    ['PS035', '@mcpServers {\n  a: { transport: "stdio" command: [] }\n}\n'],
+  ])('reports %s only when no parent can give the other half', (code, block) => {
+    const meta = '@meta {\n  id: "a"\n  syntax: "1.6.0"\n}\n';
+
+    expect(codes(meta + block)).toContain(code);
+    expect(codes(`${meta}@use ./base\n${block}`)).not.toContain(code);
+    expect(codes(`@meta {\n  syntax: "1.6.0"\n}\n@inherit ./base\n${block}`)).not.toContain(code);
+    expect(codes(`${meta}@extend identity {\n  "x"\n}\n${block}`)).not.toContain(code);
+  });
+
+  it.each([
+    ['PS041', '@agents {\n  a: { description: "d" content: "c" model: "claude-3-7-sonnet" }\n}\n'],
+    ['PS042', '@prompts {\n  p: { description: "D" user: "U" model: { ref: "sonnet" } }\n}\n'],
+    [
+      'PS042',
+      '@prompts {\n  p: { description: "D" user: "U" model: { ref: "claude-sonnet-5-6" temperature: 1 } }\n}\n',
+    ],
+  ])('leaves %s which depends on the model catalog of the project out', (code, block) => {
+    expect(codes(`@meta {\n  id: "a"\n  syntax: "1.6.0"\n}\n${block}`)).not.toContain(code);
+  });
+
+  it('reports a template variable only in a file without imports', () => {
+    const meta = '@meta {\n  id: "a"\n  syntax: "1.6.0"\n}\n';
+    const block = '@identity {\n  """\n  {{name}} {{a.b}}\n  """\n}\n';
+
+    expect(codes(meta + block)).toEqual(['PS045', 'PS045']);
+    expect(codes(`${meta}@use ./base\n${block}`)).toEqual([]);
+  });
+
+  it('knows that a parameter of the file binds a template variable', () => {
+    const text =
+      '@meta {\n  id: "a"\n  syntax: "1.6.0"\n  params: { name: string }\n}\n' +
+      '@identity {\n  """\n  {{name}} {{other}}\n  """\n}\n';
+
+    expect(diagnose(text, 'base.prs').map((found) => found.message.split(' ')[0])).toEqual([
+      '{{other}}',
+    ]);
+  });
+
+  it('keeps reporting a slot with a wrong namespace in a file with imports', () => {
+    const text =
+      '@meta {\n  id: "a"\n  syntax: "1.6.0"\n}\n@use ./base\n' +
+      '@prompts {\n  p: { description: "D" user: "{{ns.message}} {{input.gone}}" }\n}\n';
+
+    const found = diagnose(text, 'project.prs').filter(({ code }) => code === 'PS043');
+
+    expect(found).toHaveLength(1);
+    expect(found[0]?.message).toContain('uses the namespace "ns"');
+  });
+
   it('does not run the rules which need the project', () => {
-    const block =
-      '@skills {\n  a: { description: "d" }\n}\n@identity {\n  """\n  {{name}}\n  """\n}\n';
+    const block = '@skills {\n  a: { description: "d" }\n}\n';
 
     expect(codes(META + block)).toEqual([]);
   });
