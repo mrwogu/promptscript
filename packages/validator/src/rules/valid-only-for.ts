@@ -13,6 +13,7 @@ import {
   ONLY_FOR_FIELD,
   onlyForTargets,
   textField,
+  toNativeAgentName,
   type Block,
   type Value,
 } from '@promptscript/core';
@@ -134,9 +135,10 @@ function checkConfigured(
   }
 
   const listField = { skills: 'includeSkills', agents: 'includeAgents' }[block.name];
+  const names = block.name === 'agents' ? [name, toNativeAgentName(name)] : [name];
   for (const target of listField ? losing : []) {
     const listed = target[listField as 'includeSkills' | 'includeAgents'];
-    if (!Array.isArray(listed) || !listed.includes(name)) continue;
+    if (!Array.isArray(listed) || !names.some((item) => listed.includes(item))) continue;
     ctx.report({
       message: `${label}: ${listField} of ${target.name} names it, but ${ONLY_FOR_FIELD} leaves ${target.name} out`,
       severity: 'warning',
@@ -164,6 +166,17 @@ function checkDropped(ctx: RuleContext, block: Block, label: string, entry: Valu
   });
 }
 
+/** The servers which an `mcpServers` object names. One with a command or url is not from the block. */
+function namedServers(servers: Value): string[] {
+  return Object.entries(limitedEntryFields(servers) ?? {}).flatMap(([name, value]) => {
+    const config = limitedEntryFields(value);
+    if (!config) return value === true ? [name] : [];
+    const isOff = config['disabled'] === true || config['enabled'] === false;
+    const isInline = config['command'] !== undefined || config['url'] !== undefined;
+    return isOff || isInline ? [] : [name];
+  });
+}
+
 /** What an entry names in a field for one target. An agent can name others in `targets`. */
 function namedFor(blockName: string, entry: Value, field: string, target: string): string[] {
   const fields = limitedEntryFields(entry);
@@ -172,7 +185,10 @@ function namedFor(blockName: string, entry: Value, field: string, target: string
       ? limitedEntryFields(limitedEntryFields(fields?.['targets'])?.[target])
       : undefined;
   const value = override && Object.hasOwn(override, field) ? override[field] : fields?.[field];
-  return value === undefined ? [] : textsOf([value].flat());
+  if (value === undefined) return [];
+  return field === 'mcpServers' && limitedEntryFields(value)
+    ? namedServers(value)
+    : textsOf([value].flat());
 }
 
 function checkReferences(ctx: RuleContext): void {

@@ -162,6 +162,36 @@ describe('PS051: valid-only-for', () => {
     expect(messages(blocks, config, '1.8.0')).not.toEqual([]);
   });
 
+  it.each(['team.reviewer', 'team-reviewer'])('knows the agent %s in includeAgents', (name) => {
+    const config = { targets: [{ name: 'claude' }, { name: 'cursor', includeAgents: [name] }] };
+    const agents = { 'team.reviewer': { content: 'x', onlyFor: ['claude'] } };
+
+    expect(messages({ agents }, config)).toEqual([
+      'PS051 warning: @agents "team.reviewer": includeAgents of cursor names it, but onlyFor leaves cursor out',
+    ]);
+  });
+
+  it.each<[string, Value, number]>([
+    ['true', true, 1],
+    ['limits', { tools: ['read'] }, 1],
+    ['false', false, 0],
+    ['disabled', { disabled: true }, 0],
+    ['enabled: false', { enabled: false }, 0],
+    ['an own command', { command: ['x'] }, 0],
+    ['an own url', { url: 'https://example.com' }, 0],
+  ])('reads a server with %s in an mcpServers object', (_name, api, count) => {
+    const blocks: Blocks = {
+      agents: { a: { content: 'x', mcpServers: { api } } },
+      mcpServers: { api: { command: ['x'], onlyFor: ['claude'] } },
+    };
+
+    expect(messages(blocks, { targets })).toEqual(
+      Array.from({ length: count }, () =>
+        expect.stringContaining('"api" in mcpServers is left out for cursor')
+      )
+    );
+  });
+
   it('warns when includeSkills names a skill which the target does not get', () => {
     const config = { targets: [{ name: 'claude' }, { name: 'cursor', includeSkills: ['s'] }] };
 
@@ -216,6 +246,21 @@ describe('PS004: a required guard with onlyFor', () => {
     expect(messages({ guards }, { requiredGuards, targets })).toEqual([
       'PS004 error: Required guard "g" is not written for: cursor',
     ]);
+  });
+
+  it('checks a guard with a text next to its fields, and what it needs', () => {
+    const mixed = (properties: Record<string, Value>): Value =>
+      ({
+        type: 'MixedContent',
+        text: { type: 'TextContent', value: 'x', loc },
+        properties,
+        loc,
+      }) as unknown as Value;
+    const entries = { g: mixed({ requires: ['other'] }), other: mixed({ onlyFor: ['claude'] }) };
+
+    expect(messages({ guards: entries }, { requiredGuards, targets })).toContain(
+      'PS004 error: Required guard "other" is not written for: cursor'
+    );
   });
 
   it('is an error when the targets are not known', () => {

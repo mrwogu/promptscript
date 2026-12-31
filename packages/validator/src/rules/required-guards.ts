@@ -1,4 +1,4 @@
-import { guardEntries, hasTargetLists, onlyForTargets } from '@promptscript/core';
+import { hasTargetLists, limitedEntryFields, onlyForTargets, type Value } from '@promptscript/core';
 import type { RuleContext, ValidationRule } from '../types.js';
 import { blockEntries, textsOf } from './skill-fields.js';
 
@@ -48,12 +48,12 @@ export const requiredGuards: ValidationRule = {
 /** The required guards and all guards which they name in `requires`. */
 function withNeededGuards(
   names: readonly string[],
-  guards: ReturnType<typeof guardEntries>
+  guards: Readonly<Record<string, Value>>
 ): Set<string> {
   const needed = new Set<string>();
   const open = [...names];
   for (let name = open.pop(); name !== undefined; name = open.pop()) {
-    const guard = guards.get(name);
+    const guard = Object.hasOwn(guards, name) ? limitedEntryFields(guards[name]) : undefined;
     if (!guard || needed.has(name)) continue;
     needed.add(name);
     const requires = guard['requires'];
@@ -65,14 +65,15 @@ function withNeededGuards(
 /** A required guard whose `onlyFor` leaves a target out is missing for this target. */
 function reportLeftOutTargets(ctx: RuleContext, required: readonly string[]): void {
   const block = ctx.ast.blocks.find(({ name }) => name === 'guards');
-  const guards = guardEntries(blockEntries(block));
+  const guards = blockEntries(block);
   const configured = ctx.config.targets ?? [];
   for (const name of withNeededGuards(required, guards)) {
-    const targets = onlyForTargets(guards.get(name));
+    const targets = onlyForTargets(guards[name]);
     if (!targets) continue;
-    const leftOut = configured
-      .map((target) => target.name)
-      .filter((target) => !targets.includes(target));
+    // Two builds can have the same target with another config
+    const leftOut = [...new Set(configured.map((target) => target.name))].filter(
+      (target) => !targets.includes(target)
+    );
     if (configured.length > 0 && leftOut.length === 0) continue;
     const missing = leftOut.length > 0 ? leftOut.join(', ') : 'every target outside its list';
     ctx.report({
