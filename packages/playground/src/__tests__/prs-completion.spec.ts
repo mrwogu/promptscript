@@ -16,12 +16,13 @@ const monaco = {
   },
 };
 
-/** Ask for completions with the cursor behind the text. `after` is the rest of its line. */
+/** Ask for completions with the cursor behind the text. `after` is the rest of the file. */
 function complete(text: string, after = ''): Suggestion[] {
   const lines = text.split('\n');
   const line = lines[lines.length - 1]!;
   const column = line.length + 1;
   const word = line.split(/[^\w-]/).at(-1)!;
+  const [rest, ...below] = after.split('\n');
   const tail = /^[\w-]*/.exec(after)![0];
   const model = {
     getWordUntilPosition: () => ({ word, startColumn: column - word.length, endColumn: column }),
@@ -30,7 +31,9 @@ function complete(text: string, after = ''): Suggestion[] {
         ? { word: word + tail, startColumn: column - word.length, endColumn: column + tail.length }
         : null,
     getValueInRange: () => text,
-    getLineContent: () => line + after,
+    getLineContent: (number: number) =>
+      number === lines.length ? line + rest : below[number - lines.length - 1],
+    getLineCount: () => lines.length + below.length,
   };
   const provider = createPrsCompletionProvider(monaco as never);
   const result = provider.provideCompletionItems(
@@ -128,6 +131,43 @@ describe('PRS completion', () => {
     expect(standards.insertText).toBe('@standards');
     expect(standards.range.endColumn).toBe('@standards'.length + 1);
   });
+
+  it.each(['\n: "1.6.0" }', '\n\n  # why\n  : "1.6.0" }', ' # why\n?: string }'])(
+    'inserts just the name of a field when the separator stands on a later line: %j',
+    (after) => {
+      const syntax = complete('@meta { syn', `tax${after}`).find((item) => item.label === 'syntax');
+
+      expect(syntax?.insertText).toBe('syntax');
+    }
+  );
+
+  it('adds the colon in front of a field on the next line', () => {
+    const syntax = complete('@meta { syn', '\n  id: "a" }').find((item) => item.label === 'syntax');
+
+    expect(syntax?.insertText).toBe('syntax: ');
+  });
+
+  it.each(['\n{\n}', '\n\n# why\n{ }'])(
+    'inserts just the name of a directive in front of a brace below: %j',
+    (after) => {
+      const identity = complete('@iden', after).find((item) => item.label === '@identity');
+
+      expect(identity?.insertText).toBe('@identity');
+    }
+  );
+
+  it('keeps the snippet when another block follows below', () => {
+    const identity = complete('@iden', '\n\n@meta { }').find((item) => item.label === '@identity');
+
+    expect(identity?.insertText).toContain('{');
+  });
+
+  it.each([' false } }', '\n  false\n} }'])(
+    'offers nothing where a value stands already: %j',
+    (after) => {
+      expect(complete('@hooks { a: { enabled:', after)).toEqual([]);
+    }
+  );
 
   it('offers fields at the right level', () => {
     expect(complete('@meta { sy')).toContainEqual(
