@@ -2157,7 +2157,7 @@ export class Resolver {
     return count;
   }
 
-  /** {@link loadAndParse}, where a file which is parsed already gives its warnings again. */
+  /** `loadAndParse`, where a file which is parsed already gives its warnings again. */
   private parseOnce(
     absPath: string,
     sources: string[],
@@ -2861,7 +2861,7 @@ export class Resolver {
       : undefined;
   }
 
-  /** {@link resolveRegistryImport}, which keeps the warnings about the skill files it reads. */
+  /** `resolveRegistryImport`, which keeps the warnings about the skill files it reads. */
   private importFromRegistry(
     marker: string,
     errors: ResolveError[],
