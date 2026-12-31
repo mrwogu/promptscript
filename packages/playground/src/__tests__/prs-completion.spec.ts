@@ -1,48 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { compile } from '@promptscript/browser-compiler';
 import { BLOCK_TYPES, EDITOR_CATALOGUE } from '@promptscript/core';
-import { createPrsCompletionProvider } from '../utils/prs-language';
-
-interface Suggestion {
-  label: string;
-  insertText: string;
-  range: { startColumn: number; endColumn: number };
-}
-
-const monaco = {
-  languages: {
-    CompletionItemKind: { Keyword: 14, Field: 3 },
-    CompletionItemInsertTextRule: { InsertAsSnippet: 4 },
-  },
-};
+import { getCompletions } from '@promptscript/parser/editor';
+import { modelOf, suggestAt, type Suggestion } from './monaco-model';
 
 /** Ask for completions with the cursor behind the text. `after` is the rest of the file. */
 function complete(text: string, after = ''): Suggestion[] {
-  const lines = text.split('\n');
-  const line = lines[lines.length - 1]!;
-  const column = line.length + 1;
-  const word = line.split(/[^\w-]/).at(-1)!;
-  const [rest, ...below] = after.split('\n');
-  const tail = /^[\w-]*/.exec(after)![0];
-  const model = {
-    getWordUntilPosition: () => ({ word, startColumn: column - word.length, endColumn: column }),
-    getWordAtPosition: () =>
-      word || tail
-        ? { word: word + tail, startColumn: column - word.length, endColumn: column + tail.length }
-        : null,
-    getValueInRange: () => text,
-    getLineContent: (number: number) =>
-      number === lines.length ? line + rest : below[number - lines.length - 1],
-    getLineCount: () => lines.length + below.length,
-  };
-  const provider = createPrsCompletionProvider(monaco as never);
-  const result = provider.provideCompletionItems(
-    model as never,
-    { lineNumber: lines.length, column } as never,
-    {} as never,
-    {} as never
-  ) as { suggestions: Suggestion[] };
-  return result.suggestions;
+  return suggestAt(text + after, text.length);
 }
 
 /** The text of a snippet when the user keeps all its placeholders. */
@@ -94,14 +58,12 @@ describe('PRS completion', () => {
     });
   }
 
-  it.each([
-    '@meta { id: "a" }\n\n@',
-    '@context {\n  @',
-    '@use ./rules\n@',
-    '@extend standards.testing { a: 1 }\n@',
-  ])('offers each directive after an @ in the middle of a file: %j', (text) => {
-    expect(complete(text).map((item) => item.label)).toEqual(suggestions.map((s) => s.label));
-  });
+  it.each(['@meta { id: "a" }\n\n@', '@use ./rules\n@', '@extend standards.testing { a: 1 }\n@'])(
+    'offers each directive after an @ in the middle of a file: %j',
+    (text) => {
+      expect(complete(text).map((item) => item.label)).toEqual(suggestions.map((s) => s.label));
+    }
+  );
 
   it.each([': "1.6.0" }', ' : "1.6.0"', '?: string', ' !: 1', ' = "1.6.0"'])(
     'inserts just the name of a field in front of %j',
@@ -111,6 +73,10 @@ describe('PRS completion', () => {
       expect(syntax?.insertText).toBe('syntax');
     }
   );
+
+  it('offers only what can stand in a block behind an indented @', () => {
+    expect(complete('@context {\n  @').map((item) => item.label)).toEqual(['@use', '@header']);
+  });
 
   it('adds the colon when no separator follows', () => {
     const syntax = complete('@meta { syntax', ' }').find((item) => item.label === 'syntax');
@@ -180,9 +146,7 @@ describe('PRS completion', () => {
     expect(complete('@hooks { lint: { ev')).toContainEqual(
       expect.objectContaining({ label: 'event' })
     );
-    expect(complete('@hooks { ').map((item) => item.label)).toEqual(
-      suggestions.map((s) => s.label)
-    );
+    expect(complete('@hooks { ').map((item) => item.label)).toEqual(['@use', '@header']);
   });
 
   it('inserts just the target after @extend and leaves paths alone', () => {
@@ -211,5 +175,60 @@ describe('PRS completion', () => {
 
   it('offers directives again after a text block', () => {
     expect(complete('@identity {\n  """\n  x\n  """\n}\n@').length).toBeGreaterThan(0);
+  });
+
+  it('replaces the same text as the shared function at each position', () => {
+    const source =
+      '@meta {\n  id: "a"\n  sy\n}\n@skills {\n  a: {}\n}\n@extend skills.a {}\n@use ./x as y\n@';
+    const model = modelOf(source);
+
+    for (let offset = 0; offset <= source.length; offset++) {
+      const replaced = suggestAt(source, offset).map(({ label, insertText, range }) => [
+        label,
+        insertText,
+        model.getOffsetAt({ lineNumber: range.startLineNumber, column: range.startColumn }),
+        model.getOffsetAt({ lineNumber: range.endLineNumber, column: range.endColumn }),
+      ]);
+
+      expect(replaced).toEqual(
+        getCompletions(source, offset, { snippets: true }).map((entry) => [
+          entry.label,
+          entry.insertText,
+          entry.start,
+          entry.end,
+        ])
+      );
+    }
+  });
+
+  it('does not double the @ from in front of a directive', () => {
+    const meta = suggestAt('@meta', 0).find((s) => s.label === '@meta')!;
+
+    expect([meta.range.startColumn, meta.range.endColumn]).toEqual([1, 6]);
+    expect(meta.insertText).toContain('@meta {');
+  });
+
+  it('offers no field which the block has', () => {
+    const labels = complete('@meta { id: "a" ', '}').map((item) => item.label);
+
+    expect(labels).toContain('syntax');
+    expect(labels).not.toContain('id');
+  });
+
+  it.each([
+    ['a second target of @extend', '@extend ', ' standards {}'],
+    ['a directive behind as', '@use ./x as ', ''],
+  ])('offers nothing for %s', (_, before, after) => {
+    expect(complete(before, after)).toEqual([]);
+  });
+
+  it('offers values and the entries of an own block', () => {
+    expect(complete('@hooks { a: { enabled: ').map((item) => item.label)).toEqual([
+      'true',
+      'false',
+    ]);
+    expect(complete('@skills {\n  review: {}\n}\n@extend skills.')).toEqual([
+      expect.objectContaining({ label: 'review', insertText: 'review' }),
+    ]);
   });
 });
