@@ -754,6 +754,7 @@ export interface ResolverOptions extends LoaderOptions {
     };
     skills?: NativeSkillOptions;
     skillTargets?: Record<string, string>;
+    unsavedText?: (path: string) => string | undefined;
     vendorDir?: string;
 }
 
