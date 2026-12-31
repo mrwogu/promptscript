@@ -118,6 +118,7 @@ export {
   VENDOR_MANIFEST_FILE,
   VENDOR_GIT_DIR,
   getVendorRepositoryRelativePath,
+  getVendoredRepositoryPath,
   hashVendorRepository,
   isValidVendorManifest,
   loadVendorManifest,
@@ -229,6 +230,7 @@ export {
 export {
   assertLinksStayInRepository,
   assertWriteStaysInProject,
+  isReachedInRepository,
   registryBoundOf,
 } from './repository-files.js';
 
