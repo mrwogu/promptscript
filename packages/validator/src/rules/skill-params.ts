@@ -56,7 +56,12 @@ export const skillParams: ValidationRule = {
           // Check enum has options
           if (typeVal === 'enum') {
             const options = defObj['options'];
-            if (!options || !Array.isArray(options) || options.length === 0) {
+            if (options !== undefined && !Array.isArray(options)) {
+              ctx.report({
+                message: `Skill "${skillName}": options of parameter "${paramName}" must be a list`,
+                location: skillsBlock.loc,
+              });
+            } else if (options === undefined || options.length === 0) {
               ctx.report({
                 message: `Skill "${skillName}": enum parameter "${paramName}" has no options defined`,
                 location: skillsBlock.loc,
