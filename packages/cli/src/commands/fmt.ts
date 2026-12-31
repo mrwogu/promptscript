@@ -88,17 +88,17 @@ type FileOutcome = 'changed' | 'unchanged' | 'skipped' | 'failed';
 type FormatFailure = Extract<FormatResult, { ok: false }>;
 
 function describeFailure(name: string, failure: FormatFailure): string {
+  if (failure.problem === 'syntax') {
+    const first = failure.errors[0];
+    const loc = first?.location;
+    const where = loc ? `:${loc.line}:${loc.column}` : '';
+    const message = first?.message.split('\n')[0] ?? 'Parse failed';
+    return `${name}${where} ${message}`;
+  }
   if (failure.problem === 'unparseable') {
     return `${name} printer produced unparseable output, file left untouched`;
   }
-  if (failure.problem === 'changed') {
-    return `${name} formatted output does not parse to the same program, file not written`;
-  }
-  const first = failure.errors[0];
-  const loc = first?.location;
-  const where = loc ? `:${loc.line}:${loc.column}` : '';
-  const message = first?.message.split('\n')[0] ?? 'Parse failed';
-  return `${name}${where} ${message}`;
+  return `${name} formatted output does not parse to the same program, file not written`;
 }
 
 function writeFormatted(
