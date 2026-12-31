@@ -4,6 +4,7 @@
  *
  * @packageDocumentation
  */
+export { completions } from './completion.js';
 export { diagnose } from './diagnostics.js';
 export { formatEdits } from './format.js';
 export {

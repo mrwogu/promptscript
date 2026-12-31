@@ -1,0 +1,162 @@
+import { BLOCK_TYPES, EDITOR_CATALOGUE, SYNTAX_VERSIONS } from '@promptscript/core';
+import { InsertTextFormat, type CompletionItem, type TextEdit } from 'vscode-languageserver';
+import { TextDocument } from 'vscode-languageserver-textdocument';
+import { describe, expect, it } from 'vitest';
+import { completions } from './completion.js';
+
+interface Asked {
+  items: CompletionItem[];
+  labels: string[];
+  /** The text after the entry with this label was chosen. */
+  apply: (label: string) => string;
+}
+
+/** Ask with the cursor at the `|` of the text. */
+function ask(marked: string, snippets = true): Asked {
+  const mark = marked.indexOf('|');
+  const text = marked.slice(0, mark) + marked.slice(mark + 1);
+  const document = TextDocument.create('file:///a.prs', 'promptscript', 1, text);
+  const items = completions(document, document.positionAt(mark), snippets);
+  return {
+    items,
+    labels: items.map(({ label }) => label),
+    apply: (label) => {
+      const { textEdit } = items.find((item) => item.label === label)!;
+      return TextDocument.applyEdits(document, [textEdit as TextEdit]);
+    },
+  };
+}
+
+const ALL = EDITOR_CATALOGUE.map(({ name }) => `@${name}`);
+
+describe('completions', () => {
+  it('offers each directive with its snippet and a text', () => {
+    const { items, labels } = ask('|');
+
+    expect(labels).toEqual(ALL);
+    expect(items.every((item) => item.insertTextFormat === InsertTextFormat.Snippet)).toBe(true);
+    expect(items.every((item) => item.documentation)).toBe(true);
+  });
+
+  it('replaces the typed @ and word', () => {
+    expect(ask('@me|', false).apply('@meta')).toBe('@meta');
+    expect(ask('@iden|').apply('@identity')).toBe(
+      EDITOR_CATALOGUE.find(({ name }) => name === 'identity')!.snippet
+    );
+  });
+
+  it('replaces the whole word and keeps what follows it', () => {
+    const { apply, items } = ask('@me|ta {\n}');
+
+    expect(apply('@meta')).toBe('@meta {\n}');
+    expect(items[0]!.insertTextFormat).toBeUndefined();
+  });
+
+  it('names the syntax version of a newer block', () => {
+    expect(ask('@|').items.find(({ label }) => label === '@identity')?.detail).toBeUndefined();
+    expect(ask('@|').items.find(({ label }) => label === '@hooks')?.detail).toMatch(/^Syntax 1\./);
+  });
+
+  it('offers the fields of a block, then the directives which can stand in it', () => {
+    const { labels, apply } = ask('@meta {\n  sy|\n}');
+
+    expect(labels).toContain('syntax');
+    expect(labels.slice(-2)).toEqual(['@use', '@header']);
+    expect(apply('syntax')).toBe('@meta {\n  syntax: \n}');
+  });
+
+  it('offers only what can stand in a block behind an indented @', () => {
+    expect(ask('@meta {\n  @|\n}').labels).toEqual(['@use', '@header']);
+    expect(ask('@skills { a: { b: { @| } } }').labels).toEqual(['@use', '@header']);
+    expect(ask('@meta {\n  id: "a"\n@|').labels).toEqual(ALL);
+  });
+
+  it('lets the client match a directive by its name without the @', () => {
+    const use = ask('@meta {\n  us|\n}').items.find(({ label }) => label === '@use');
+
+    expect(use?.filterText).toBe('use');
+  });
+
+  it('writes no second colon, also from the middle of a word', () => {
+    expect(ask('@meta {\n  syn|tax: "1.6.0"\n}').apply('syntax')).toBe(
+      '@meta {\n  syntax: "1.6.0"\n}'
+    );
+    expect(ask('@meta { i| : "a" }').apply('id')).toBe('@meta { id : "a" }');
+  });
+
+  it('offers the fields of a named entry, with CRLF lines too', () => {
+    expect(ask('@hooks {\r\n  a: {\r\n    ev|\r\n  }\r\n}').apply('event')).toBe(
+      '@hooks {\r\n  a: {\r\n    event: \r\n  }\r\n}'
+    );
+  });
+
+  it.each([
+    ['@meta { syntax: |', Object.keys(SYNTAX_VERSIONS).map((version) => `"${version}"`)],
+    ['@meta { risk?: |', ['"low"', '"medium"', '"high"', '"critical"']],
+    ['@mcpServers { a: { transport:|', ['"stdio"', '"http"', '"sse"']],
+    ['@hooks { a: { enabled: t|', ['true', 'false']],
+  ])('offers the closed list of values in %s', (text, values) => {
+    expect(ask(text).labels).toEqual(values);
+  });
+
+  it('puts a value in place of the typed part', () => {
+    expect(ask('@meta { syntax: 1.|4 }').apply('"1.6.0"')).toBe('@meta { syntax: "1.6.0" }');
+    expect(ask('@mcpServers { a: { transport:| } }').apply('"http"')).toBe(
+      '@mcpServers { a: { transport: "http" } }'
+    );
+  });
+
+  it.each([
+    '@identity { """mail @|""" }',
+    '@identity { """\n  enabled: |\n""" }',
+    '@meta { id: "a|" }',
+    '@meta { id: "syntax: |" }',
+    '# syntax: |',
+    '@meta { # syntax: |',
+    '@meta { syntax: |"1.6.0" }',
+    '@meta { id: |',
+    '@meta { unknown: |',
+    '@meta { constructor: |',
+    '@guards { globs: [|',
+    '@use ./|',
+    '@inherit |',
+    '# @extend skills.|',
+    '@context { """\n@extend skills.|\n""" }',
+    '@guards { a: b.|',
+  ])('offers nothing in %j', (text) => {
+    expect(ask(text).items).toEqual([]);
+  });
+
+  it('offers the block names and own blocks as targets', () => {
+    const { labels, apply } = ask('@mine {\n  a: "b"\n}\n@extend mi|ne {}');
+
+    expect(labels).toEqual([...BLOCK_TYPES, 'mine']);
+    expect(apply('skills')).toBe('@mine {\n  a: "b"\n}\n@extend skills {}');
+  });
+
+  it('offers the entries of the same file behind the dot of a target', () => {
+    const file = '@skills {\n  review: { content: "a" }\n  "my-skill": { content: "b" }\n}\n';
+
+    expect(ask(`${file}@extend skills.|`).labels).toEqual(['review', 'my-skill']);
+    expect(ask(`${file}@override skills.re|x`).apply('review')).toBe(
+      `${file}@override skills.review`
+    );
+    expect(ask(`${file}@extend agents.|`).labels).toEqual([]);
+  });
+
+  it('offers names when the line of the cursor breaks the file', () => {
+    expect(ask('@extend skills.| {\n  k: "v"\n}\n@skills {\n  a: {}\n}\n').labels).toEqual(['a']);
+    expect(ask('@extend | {\n  k: "v"\n}\n@mine {\n  a: "b"\n}\n').labels).toContain('mine');
+  });
+
+  it('answers a file of 2,000 lines fast', () => {
+    const skill = '  s: {\n    description: "a"\n    content: """\n    b\n    """\n  }\n';
+    const file = `@skills {\n${skill.repeat(333)}}\n`;
+    const places = ['@|', '@skills {\n  a: {\n    |', '@extend skills.|', '@meta { syntax: |'];
+    const started = performance.now();
+    for (const place of places) ask(file + place);
+
+    // Far above the measured time, so that a slow machine does not fail it
+    expect(performance.now() - started).toBeLessThan(4000);
+  });
+});

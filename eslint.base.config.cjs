@@ -127,10 +127,16 @@ const moduleBoundaryRules = [
     sourceTag: 'scope:browser-compiler',
     onlyDependOnLibsWithTags: ['scope:core', 'scope:parser', 'scope:validator', 'scope:formatters'],
   },
-  // Playground depends on browser-compiler, formatters (for types), and core (for target catalog)
+  // Playground depends on browser-compiler, formatters (for types), core (for target catalog)
+  // and parser (for completion)
   {
     sourceTag: 'scope:playground',
-    onlyDependOnLibsWithTags: ['scope:browser-compiler', 'scope:formatters', 'scope:core'],
+    onlyDependOnLibsWithTags: [
+      'scope:browser-compiler',
+      'scope:formatters',
+      'scope:core',
+      'scope:parser',
+    ],
   },
 ];
 

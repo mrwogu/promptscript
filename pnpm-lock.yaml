@@ -437,6 +437,9 @@ importers:
       '@promptscript/formatters':
         specifier: workspace:^
         version: link:../formatters
+      '@promptscript/parser':
+        specifier: workspace:^
+        version: link:../parser
       '@testing-library/jest-dom':
         specifier: ^7.0.1
         version: 7.0.1(@testing-library/dom@10.4.1)(vitest@4.1.11)

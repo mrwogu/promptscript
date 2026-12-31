@@ -5,6 +5,7 @@ import {
   type DocumentSymbol,
 } from 'vscode-languageserver';
 import { TextDocument } from 'vscode-languageserver-textdocument';
+import { completions } from './completion.js';
 import { diagnose } from './diagnostics.js';
 import { formatEdits } from './format.js';
 import { NAVIGATION_CAPABILITIES, provideNavigation } from './navigation-provider.js';
@@ -33,6 +34,7 @@ export function startServer(connection: Connection): void {
   const refusals = new Map<string, string>();
   const navigation = provideNavigation(connection, documents);
   let diagnosticsEnabled = true;
+  let snippets = false;
 
   const cancel = (uri: string): void => {
     clearTimeout(timers.get(uri));
@@ -71,13 +73,16 @@ export function startServer(connection: Connection): void {
 
   connection.onInitialize((params) => {
     navigation.initialize(params);
-    const settings = (params.initializationOptions ?? {}) as Settings;
+    const { capabilities, initializationOptions } = params;
+    snippets = capabilities.textDocument?.completion?.completionItem?.snippetSupport === true;
+    const settings = (initializationOptions ?? {}) as Settings;
     diagnosticsEnabled = settings.diagnostics?.enable !== false;
     return {
       capabilities: {
         textDocumentSync: TextDocumentSyncKind.Incremental,
         documentSymbolProvider: true,
         documentFormattingProvider: true,
+        completionProvider: { triggerCharacters: ['@', '.'] },
         ...NAVIGATION_CAPABILITIES,
       },
     };
@@ -109,6 +114,17 @@ export function startServer(connection: Connection): void {
     }
     outlines.set(document.uri, symbols);
     return symbols;
+  });
+
+  connection.onCompletion(({ textDocument, position }) => {
+    const document = documents.get(textDocument.uri);
+    if (!document) return [];
+    try {
+      return completions(document, position, snippets);
+    } catch (error) {
+      connection.console.error(`Completion in ${textDocument.uri} failed: ${String(error)}`);
+      return [];
+    }
   });
 
   connection.onDocumentFormatting(({ textDocument }) => {
