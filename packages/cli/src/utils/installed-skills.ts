@@ -62,6 +62,11 @@ function hasFilledPlaces(content: string): boolean {
   return params.length > 0 && /\{\{ *\w+ *\}\}/.test(content);
 }
 
+/** A linked folder has its own rule, and the file has another path which can be planned too. */
+function isPlainSkillFile(outputRoot: string, path: string): boolean {
+  return basename(path).toLowerCase() === 'skill.md' && !isBelowLink(outputRoot, path);
+}
+
 /**
  * Plan the text of the disk for each SKILL.md which is its own source, such as one that an
  * installer has put into `.agents/skills`. So compile finds nothing to change in it.
@@ -78,9 +83,7 @@ export async function keepSkillSources(
   const refused = new Set(appended.map(pathOnDisk));
   const changed: string[] = [];
   for (const [path, output] of outputs) {
-    if (basename(path).toLowerCase() !== 'skill.md') continue;
-    // A linked folder has its own rule, and the file has another path which can be planned too
-    if (isBelowLink(outputRoot, path)) continue;
+    if (!isPlainSkillFile(outputRoot, path)) continue;
     const file = pathOnDisk(resolve(outputRoot, path));
     if (!sources.has(file)) continue;
     // Another file with the same skill has replaced this one, so it is no source any more
