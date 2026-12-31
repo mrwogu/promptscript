@@ -358,7 +358,6 @@ function toPlanFile(
     ...(managed.directories !== undefined ? { managedOutputDirectories: managed.directories } : {}),
     ...(managed.files !== undefined ? { managedOutputFiles: managed.files } : {}),
     ...(output.retiredOutputFiles && { retiredOutputFiles: output.retiredOutputFiles }),
-    ...(output.retiredOutputFiles && { retiredOutputFiles: output.retiredOutputFiles }),
     ...(output.repeatsMainFile ? { repeatsMainFile: true } : {}),
     ...(output.maxBytes !== undefined ? { maxBytes: output.maxBytes } : {}),
     ...(output.truncateToMaxBytes !== undefined
