@@ -49,6 +49,18 @@ function unknownInSection(tool: string, section: unknown): string | undefined {
   return key && `${tool}.${key}`;
 }
 
+const CURATED = '/.curated/';
+
+/** Rulesync does not use the sections of the tools in a file which it has fetched. */
+function withoutSections(fields: Table, file: string, notes: string[]): Table {
+  const names = Object.keys(fields).filter((name) => targetOf(name) !== undefined);
+  if (names.length === 0) return fields;
+  notes.push(
+    `${file}: rulesync does not use these sections, so they were not taken: ${names.join(', ')}.`
+  );
+  return Object.fromEntries(Object.entries(fields).filter(([name]) => !names.includes(name)));
+}
+
 /** The header and the text of a file. Undefined when it is left out, because a limit can be lost. */
 export function readHeader(
   text: string,
@@ -62,13 +74,15 @@ export function readHeader(
     );
     return undefined;
   }
-  const { fields } = source;
+  const fields = file.includes(CURATED)
+    ? withoutSections(source.fields, file, notes)
+    : source.fields;
   const key =
     unknownValue(fields, SHARED_CHECKS) ??
     Object.keys(fields)
       .map((tool) => unknownInSection(tool, fields[tool]))
       .find((name) => name !== undefined);
-  if (key === undefined) return source;
+  if (key === undefined) return { ...source, fields };
   notes.push(
     `${file} was left out: its header was not understood, the value of "${key}" is unknown.`
   );

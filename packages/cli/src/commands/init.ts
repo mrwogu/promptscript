@@ -164,6 +164,12 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     const projectInfo = await detectProject(services);
     const aiToolsDetection = await detectAITools(services);
 
+    // Named files are taken also when the other rules tool writes them
+    const { migrationCandidates, outputs = [] } = aiToolsDetection;
+    migrationCandidates.push(
+      ...outputs.filter(({ path }) => options._migrateFiles?.includes(path))
+    );
+
     const foreign = options._migrateRulesOnly ? undefined : aiToolsDetection.foreign;
 
     let migrationMode: 'static' | 'llm' | 'skip' | 'none' = 'none';
@@ -836,7 +842,7 @@ async function resolveConfig(
 }
 
 /** The targets of the user, without those which another rules tool turns off in this project. */
-function defaultTargets(
+export function defaultTargets(
   { defaults }: UserConfig,
   offTargets: readonly string[]
 ): AIToolTarget[] | undefined {

@@ -112,7 +112,7 @@ describe('rulesync rules', () => {
     const [section] = rulesyncParser.parse(rule(header), FILE);
 
     expect(section!.metadata?.['applyTo']).toEqual(applyTo);
-    expect(section!.metadata?.warnings).toEqual([
+    expect(section!.metadata?.['warnings']).toEqual([
       `a value of "globs" is no text and was not used, ${text}`,
     ]);
   });
@@ -153,20 +153,14 @@ describe('rulesync rules', () => {
     expect(section!.metadata?.['description']).toBe('Title');
   });
 
-  it.each([
-    ['the only target', ['claude'], ['lib/**'], []],
-    [
-      'one of two',
-      ['claude', 'cursor'],
-      ['src/**'],
-      ['frontmatter key "claudecode.paths" was not imported'],
-    ],
-  ])('takes the paths of Claude Code when it is %s', (_name, onlyFor, applyTo, warnings) => {
-    const header =
-      'globs: ["src/**"]\nclaudecode:\n  enabled: true\n  paths: ["lib/**"]\ncursor:\n  enabled: false';
-    const [section] = rulesyncParser.parse(rule(header), FILE, onlyFor);
+  it('takes the shared globs also when Claude Code has its own paths', () => {
+    const header = 'globs: ["src/**"]\nclaudecode:\n  enabled: true\n  paths: ["lib/**"]';
+    const [section] = rulesyncParser.parse(rule(header), FILE, ['claude']);
 
-    expect(section!.metadata).toMatchObject({ applyTo, warnings });
+    expect(section!.metadata).toMatchObject({
+      applyTo: ['src/**'],
+      warnings: ['frontmatter key "claudecode.paths" was not imported'],
+    });
   });
 
   it.each(['description: ""', 'description:', 'description: [a]'])(

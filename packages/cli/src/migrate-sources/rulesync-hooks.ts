@@ -5,6 +5,7 @@ import { factoryMatcher, isUnclearList, opencodeMatcher, sharedMatcher } from '.
 import { isNameList } from './rulesync-header.js';
 import { targetOf, type RulesyncTools } from './rulesync-tools.js';
 
+/** Events which rulesync and PromptScript have with the same input for each tool */
 const EVENTS = new Map(
   Object.entries({
     sessionStart: 'session-start',
@@ -12,7 +13,6 @@ const EVENTS = new Map(
     postToolUse: 'post-tool-use',
     beforeSubmitPrompt: 'user-prompt-submit',
     subagentStart: 'subagent-start',
-    beforeShellExecution: 'pre-terminal-command',
     notification: 'notification',
     stop: 'stop',
   })
@@ -37,11 +37,8 @@ const CHANGING_KEYS = [
 const HOOK_TARGETS =
   'claude codex cursor factory gemini github grok opencode vscode windsurf'.split(' ');
 const TOOL_EVENTS = new Set(['pre-tool-use', 'post-tool-use']);
-const TERMINAL_EVENT = 'pre-terminal-command';
-/** Only for these rulesync writes hooks with the event `beforeShellExecution` */
-const TERMINAL_TARGETS = ['cursor', 'opencode'];
-/** Events with which a hook can block. The OpenCode plugin of PromptScript waits for no hook. */
-const BLOCKING_EVENTS = new Set(['pre-tool-use', TERMINAL_EVENT]);
+/** With this event a hook can block. The OpenCode plugin of PromptScript waits for no hook. */
+const BLOCKING_EVENT = 'pre-tool-use';
 
 const MIN_TIMEOUT_MS = 100;
 const MAX_TIMEOUT_MS = 600_000;
@@ -123,6 +120,7 @@ export function readRulesyncHooks(
   const entries: Record<string, ForeignEntry> = {};
   for (const [event, list] of Object.entries(tableOf(json['hooks']))) {
     const hooks = Array.isArray(list) ? list : [];
+    if (!Array.isArray(list)) notes.push(`The hooks of ${event} were not taken: they are no list.`);
     if (hooks.length === 0) continue;
     const replaced = toolsWithOwnHooks(json, event);
     const tools = withoutHooksFor([...switches, ...replaced], allTools);
@@ -194,15 +192,14 @@ function hookEntry(
     );
     return undefined;
   }
-  const problem =
-    hookProblem(hook) ?? (event === TERMINAL_EVENT ? terminalProblem(hook, tools) : undefined);
+  const problem = hookProblem(hook);
   if (problem) {
     notes.push(`The hook ${name} was not taken: ${problem}.`);
     return undefined;
   }
   const usedTargets = HOOK_TARGETS.filter((target) => tools.targets.includes(target));
   const off = offTargetsOf(event, tools);
-  if (BLOCKING_EVENTS.has(event) && usedTargets.includes('opencode')) {
+  if (event === BLOCKING_EVENT && usedTargets.includes('opencode')) {
     notes.push(
       `The hook ${name} was left out for OpenCode: rulesync can block a tool call with it, and the ` +
         'plugin which PromptScript writes cannot.'
@@ -237,7 +234,7 @@ function hookEntry(
     ...overrideLines(overridesOf({ name, event, matcher, timeoutMs }, off, tools, notes)),
     '  }',
   ];
-  return { lines, file: { path, content: `${line}\n`, mode: 0o755 } };
+  return { lines, file: { path, content: `${line}\n` } };
 }
 
 /** The file and line of a text. A text with other escapes than usual has only the file. */
@@ -285,17 +282,6 @@ const OPEN_QUOTE = String.raw`'\''`;
 function commandLine({ command, args = [] }: Table): string {
   const texts = (args as string[]).map((text) => `'${text.replaceAll("'", OPEN_QUOTE)}'`);
   return [command as string, ...texts].join(' ');
-}
-
-/** Why a hook for terminal commands has no place, if it has none. */
-function terminalProblem({ matcher }: Table, tools: RulesyncTools): string | undefined {
-  if (typeof matcher === 'string' && sharedMatcher(matcher) !== undefined) {
-    return 'its matcher is for the text of a command, and in PromptScript it is for the name of a tool';
-  }
-  const isUsed = TERMINAL_TARGETS.some((name) => tools.targets.includes(name));
-  return isUsed
-    ? undefined
-    : 'rulesync writes the event beforeShellExecution for none of your tools';
 }
 
 /** Rulesync has seconds. `@hooks` takes 100 ms to 10 minutes. */
@@ -355,8 +341,7 @@ function offTargetsOf(event: string, tools: RulesyncTools): string[] {
   return HOOK_TARGETS.filter(
     (name) =>
       without.includes(name) ||
-      (name === 'opencode' && BLOCKING_EVENTS.has(event) && tools.targets.includes(name)) ||
-      (event === TERMINAL_EVENT && tools.targets.includes(name) && !TERMINAL_TARGETS.includes(name))
+      (name === 'opencode' && event === BLOCKING_EVENT && tools.targets.includes(name))
   );
 }
 

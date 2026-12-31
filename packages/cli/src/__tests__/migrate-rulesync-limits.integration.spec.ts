@@ -6,8 +6,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { compileCommand } from '../commands/compile.js';
+import { importCommand } from '../commands/import.js';
 import { migrateCommand } from '../commands/migrate.js';
+import * as userConfig from '../config/user-config.js';
 import { ConsoleOutput } from '../output/console.js';
+
+vi.mock('../config/user-config.js', { spy: true });
 
 vi.mock('ora', () => ({
   default: vi.fn().mockReturnValue({
@@ -146,7 +150,7 @@ describe('what the import of a rulesync project never makes wider', () => {
       expect(await read('CLAUDE.md')).toContain('Rule of c.');
     });
 
-    it('imports no output which can have the text of such a rule', async () => {
+    it('imports no output also when a rule was left out', async () => {
       await config(['claudecode', 'cursor']);
       await put('.rulesync/rules/a.md', '---\ntargets: [claudecode]\nx: [\n---\n\nRule of a.\n');
       await put('.rulesync/rules/b.md', 'Rule of b.\n');
@@ -155,7 +159,7 @@ describe('what the import of a rulesync project never makes wider', () => {
       await migrate();
 
       expect(await outputs('.promptscript')).not.toContain('Rule of a.');
-      expectWarning('were not imported', 'CLAUDE.md', 'could not be read');
+      expectWarning('Not imported, because rulesync writes it: CLAUDE.md.');
     });
 
     it.each([
@@ -257,18 +261,15 @@ describe('what the import of a rulesync project never makes wider', () => {
 
   describe('--files', () => {
     it.each([false, true])(
-      'finds the text of a rule which was not named, with a config: %s',
+      'takes a named output as it is, with a config: %s',
       async (hasConfig) => {
         await config(['claudecode', 'cursor']);
         await put('.rulesync/rules/a.md', '---\ntargets: [claudecode]\n---\n\nPrivate rule.\n');
         await put('.rulesync/rules/b.md', 'Rule of b.\n');
-        await put('CLAUDE.md', 'Private rule.\n\nExtra.\n');
+        await put('CLAUDE.md', 'Extra.\n');
         if (hasConfig) {
           await put('promptscript.yaml', 'id: demo\nsyntax: "1.6.0"\ntargets: [claude, cursor]\n');
-          await put(
-            '.promptscript/project.prs',
-            '@meta {\n  id: "demo"\n  syntax: "1.6.0"\n}\n\n@identity {\n  """\n  Demo.\n  """\n}\n'
-          );
+          await put('.promptscript/project.prs', '@meta {\n  id: "demo"\n  syntax: "1.6.0"\n}\n');
         }
 
         await migrate({
@@ -278,8 +279,8 @@ describe('what the import of a rulesync project never makes wider', () => {
 
         const text = await outputs('.promptscript');
         expect(text).toContain('Rule of b.');
-        expect(text).not.toMatch(/Private rule|Extra/);
-        expectWarning('were not imported after all', 'CLAUDE.md');
+        expect(text).toContain('Extra.');
+        expect(text).not.toContain('Private rule');
         expect(warnings.join('\n')).not.toContain('rules/a.md');
       }
     );
@@ -308,22 +309,11 @@ describe('what the import of a rulesync project never makes wider', () => {
       return parseYaml((await read(path)).split('---')[1]!);
     }
 
-    const METADATA =
-      'description: X\nmetadata: { author: Team, version: 3 }\nclaudecode:\n  description: C\n  metadata: { version: 4 }';
-
-    it('takes a value of Claude Code when nobody else reads the file', async () => {
-      await files(['claudecode'], METADATA);
-
-      expect(await headerOf('.promptscript/skills/x/SKILL.md')).toEqual({
-        name: 'x',
-        description: 'C',
-        metadata: { version: '4' },
-      });
-      expect(await headerOf('.promptscript/commands/x.md')).toEqual({ description: 'C' });
-    });
-
-    it('gives a value of Claude Code to no other tool', async () => {
-      await files(['claudecode', 'cursor'], METADATA);
+    it('takes only the shared fields and names those of a section', async () => {
+      const header =
+        'description: X\nmetadata: { author: Team, version: 3 }\nother: 1\ncursor:\n  enabled: true\n' +
+        'claudecode:\n  description: C\n  model: opus\n  metadata: { version: 4 }';
+      await files(['claudecode'], header);
 
       expect(await headerOf('.promptscript/skills/x/SKILL.md')).toEqual({
         name: 'x',
@@ -331,19 +321,42 @@ describe('what the import of a rulesync project never makes wider', () => {
         metadata: { author: 'Team', version: '3' },
       });
       expect(await headerOf('.promptscript/commands/x.md')).toEqual({ description: 'X' });
-      expectWarning(
-        'skills/x/SKILL.md',
-        'claudecode.description, claudecode.metadata',
-        'one value'
-      );
-      expectWarning('commands/x.md', 'claudecode.description', 'one value');
+      const lost = 'other, claudecode.description, claudecode.model, claudecode.metadata.';
+      expectWarning('skills/x/SKILL.md', `not taken: ${lost}`);
+      expectWarning('commands/x.md', lost);
     });
 
-    it('names each key in the section of a tool', async () => {
-      await files(['claudecode', 'cursor'], 'cursor:\n  color: red\n  enabled: true\nother: 1');
+    it.each(['globs: ["lib/**"]', 'alwaysApply: false', 'channel: loop', 'trigger: manual'])(
+      'gives a rule not to the tool with its own %s',
+      async (field) => {
+        await config(['cursor']);
+        await put('.rulesync/rules/a.md', `---\ncursor:\n  ${field}\n---\n\nRule of a.\n`);
+        await put('.rulesync/rules/b.md', 'Rule of b.\n');
 
-      expectWarning('skills/x/SKILL.md', 'not taken: cursor.color, other.');
-      expectWarning('commands/x.md', 'not taken: cursor.color, other.');
+        await migrate();
+
+        expect(await outputs('.promptscript')).not.toContain('Rule of a.');
+        expectWarning('These rules were left out', 'rules/a.md (not for cursor)');
+      }
+    );
+
+    it('uses no section of a file which rulesync has fetched, and names it', async () => {
+      await config(['claudecode']);
+      const header = 'claudecode:\n  allowed-tools: [Bash]\n  enabled: false';
+      await put('.rulesync/commands/.curated/c.md', `---\n${header}\n---\n\nCommand.\n`);
+      await put(
+        '.rulesync/skills/.curated/s/SKILL.md',
+        `---\nname: s\ndescription: S\n${header}\n---\n\nSkill.\n`
+      );
+
+      await migrate();
+
+      expect(await read('.promptscript/commands/c.md')).toContain('Command.');
+      expect(await outputs('.promptscript/skills/s')).toContain('Skill.');
+      expect(await read('.promptscript/commands/c.md')).not.toContain('Bash');
+      expect(await outputs('.promptscript/skills/s')).not.toContain('Bash');
+      expectWarning('commands/.curated/c.md: rulesync does not use these sections', 'claudecode.');
+      expectWarning('skills/.curated/s/SKILL.md: rulesync does not use', 'claudecode.');
     });
 
     it('gives a skill to no tool which would lose a limit of it', async () => {
@@ -353,40 +366,20 @@ describe('what the import of a rulesync project never makes wider', () => {
       expectWarning('skills/x/SKILL.md', 'claudecode.disallowed-tools');
     });
 
-    const PATHS =
-      'globs: ["src/**"]\nclaudecode:\n  paths: ["lib/**"]\ncursor:\n  alwaysApply: true';
-
     it.each([
-      ['the only tool', ['claudecode'], PATHS, 'lib/**'],
-      [
-        'the only one of the rule',
-        ['claudecode', 'cursor'],
-        `targets: [claudecode]\n${PATHS}`,
-        'lib/**',
-      ],
-      ['one of two', ['claudecode', 'cursor'], PATHS, 'src/**'],
-    ])('takes claudecode.paths when Claude Code is %s', async (_name, names, header, glob) => {
-      await config(names);
+      ['lib/**', false],
+      ['src/**', true],
+      ['**', true],
+    ])('gives a rule to Claude Code with its own paths %s: %s', async (glob, isKept) => {
+      await config(['claudecode', 'cursor']);
+      const header = `globs: ["src/**"]\nclaudecode:\n  paths: ["${glob}"]`;
       await put('.rulesync/rules/a.md', `---\n${header}\n---\n\nRule of a.\n`);
 
       await migrateAndCompile();
 
-      expect(await read('.claude/rules/a.md')).toContain(glob);
-      expect((await read('.claude/rules/a.md')).includes('src/**')).toBe(glob === 'src/**');
-      expectWarning('rules/a.md', '"cursor.alwaysApply" was not imported');
-      const text = '"claudecode.paths" was not imported';
-      expect(warnings.some((warning) => warning.includes(text))).toBe(glob === 'src/**');
-    });
-
-    it('names a rule with paths of Claude Code which a prompt does not have', async () => {
-      await config(['claudecode']);
-      await put('.rulesync/rules/a.md', `---\n${PATHS}\n---\n\nRule of a.\n`);
-      await put('.rulesync/rules/b.md', 'Rule of b.\n');
-      vi.spyOn(console, 'log').mockImplementation(() => undefined);
-
-      await migrateCommand({ llm: true });
-
-      expectWarning('claudecode.paths', '.rulesync/rules/a.md');
+      expect(existsSync('.claude/rules/a.md')).toBe(isKept);
+      expect(await read('.cursor/rules/a.mdc')).toContain('src/**');
+      expectWarning('rules/a.md', '"claudecode.paths" was not imported');
     });
 
     it('leaves out a server with a limit which it cannot read, and names other fields', async () => {
@@ -518,46 +511,159 @@ describe('what the import of a rulesync project never makes wider', () => {
     expect(warnings.join('\n')).not.toContain('has the same name');
   });
 
-  describe('files which rulesync can have written', () => {
-    beforeEach(async () => {
-      await config(['copilot', 'claudecode']);
-      await put(
-        '.rulesync/rules/a.md',
-        '---\nglobs: ["src/**", "lib/**"]\n---\n\nUse strict mode.\n'
-      );
-      await put('.rulesync/rules/b.md', 'Rule of b.\n');
-    });
-
+  describe('files which rulesync writes', () => {
     it.each([
-      ['applyTo: "test/**"', true],
-      ['applyTo: "src/**"', true],
-      ['applyTo: "**"', true],
-      ['applyTo: "lib/**,src/**"', false],
-      ['applyTo: "src/**, lib/**"', false],
-    ])('compares also the files which a rule is for: %s', async (header, isOwn) => {
-      const file = '.github/instructions/strict.instructions.md';
-      await put(file, `---\n${header}\n---\n\nUse strict mode.\n`);
+      ['also with the root rule and own paths', 'claudecode:\n  paths: ["src/**"]', ['*']],
+      ['also of a rule for a folder', 'agentsmd:\n  subprojectPath: app', ['*']],
+      ['also when only another feature is on', 'targets: [claudecode]', ['skills']],
+    ])('are not imported, %s', async (_name, header, features) => {
+      await config(['claudecode', 'codexcli'], { features });
+      await put('.rulesync/rules/a.md', `---\n${header}\n---\n\nRule of a.\n`);
+      await put('.rulesync/skills/s/SKILL.md', '---\nname: s\ndescription: S\n---\n\nSkill.\n');
+      await put('AGENTS.md', 'Rule of a.\n');
+      await put('CLAUDE.md', 'Rule of a.\n');
 
       await migrate();
 
+      expectWarning('Not imported, because rulesync writes them: ', 'AGENTS.md', 'CLAUDE.md');
       const text = await outputs('.promptscript');
-      expect(text.split('Use strict mode.')).toHaveLength(isOwn ? 3 : 2);
-      expect(warnings.some((it) => it.includes('were imported') && it.includes(file))).toBe(isOwn);
+      expect(text.split('Rule of a.').length).toBeLessThan(3);
+      if (features[0] === 'skills') expect(text).not.toContain('Rule of a.');
     });
 
-    it('keeps an indented line after the list of the rules', async () => {
-      await put(
-        'AGENTS.md',
-        'Please also reference the following rules as needed.\n\nrules[1]:\n' +
-          '  - path: @.codex/memories/a.md\n    applyTo[1]: src/**\n\n' +
-          '    Run pnpm test before merging.\n\nRule of b.\n'
+    it('are all left out when rulesync.jsonc names no tools', async () => {
+      await put('.rulesync/rules/a.md', 'Rule of a.\n');
+      for (const file of [
+        'CLAUDE.md',
+        'GEMINI.md',
+        '.goosehints',
+        '.github/copilot-instructions.md',
+      ]) {
+        await put(file, 'Old.\n');
+      }
+
+      await migrate({ targets: ['claude'] });
+
+      expect(await outputs('.promptscript')).not.toContain('Old.');
+      expectWarning(
+        'writes them',
+        'CLAUDE.md',
+        'GEMINI.md',
+        '.goosehints',
+        '.github/copilot-instructions.md'
       );
+    });
+
+    it('stay the text of the user in a project without rules of rulesync', async () => {
+      await config(['claudecode']);
+      await put('.rulesync/commands/c.md', 'Run.\n');
+      await put('CLAUDE.md', 'My text.\n');
 
       await migrate();
 
-      expect(await outputs('.promptscript')).toContain('Run pnpm test before merging.');
-      expectWarning('were imported', 'AGENTS.md');
+      expect(await outputs('.promptscript')).toContain('My text.');
     });
+
+    it('come in with the command of the message, and no migrated file changes', async () => {
+      await config(['claudecode']);
+      await put('.rulesync/rules/a.md', 'Rule of a.\n');
+      await put('CLAUDE.md', 'Rule of a.\n\nMy text.\n');
+      await migrate();
+      const before = await outputs('.promptscript/migrated');
+      const file = /"prs import ([^"]+)"/.exec(warnings.join('\n'))![1]!;
+      const use = /add "(@use [^"]+)"/.exec(warnings.join('\n'))![1]!;
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+      await importCommand(file, {});
+      log.mockRestore();
+      const entry = '.promptscript/project.prs';
+      await put(entry, `${await read(entry)}\n${use}\n`);
+      await compileCommand({ force: true });
+
+      expect(errors).toEqual([]);
+      expect(process.exitCode).toBeUndefined();
+      expect(await outputs('.promptscript/migrated')).toBe(before);
+      expect(await read('CLAUDE.md')).toContain('My text.');
+    });
+  });
+
+  it('names each file of rulesync which it does not read', async () => {
+    await config(['claudecode']);
+    await put('.rulesync/rules/a.md', 'Rule of a.\n');
+    const others = [
+      // The name is the start of one which is in another message
+      '.rulesync/commands/bad',
+      '.rulesync/commands/format.txt',
+      '.rulesync/mcp.json',
+      '.rulesync/rules/x.mdx',
+      '.rulesync/subagents/a.MD',
+    ];
+    for (const file of others) await put(file, '{}');
+    await put('.rulesync/mcp.jsonc', '{"mcpServers":{}}');
+    await put('.rulesync/commands/bad.md', '---\nx: [\n---\n\nText.\n');
+    await put('.rulesync/hooks.json', '{"hooks":{"stop":{"command":"true"}}}');
+
+    await migrate();
+
+    for (const file of others) expectWarning('not read', file);
+    expectWarning('The hooks of stop were not taken', 'no list');
+    const unread = warnings.find((text) => text.startsWith('These files were not read'));
+    expect(unread).not.toMatch(/rules\/a\.md|bad\.md|mcp\.jsonc|hooks\.json/);
+  });
+
+  it('names an old migrated file in a folder', async () => {
+    await config(['claudecode']);
+    await put('.rulesync/rules/a.md', 'Rule of a.\n');
+    await put('.promptscript/migrated/old/a.prs', '# Old\n');
+
+    await migrate();
+
+    expectWarning('did not write', '.promptscript/migrated/old/a.prs');
+  });
+
+  it('leaves out a skill and an agent whose header a compile refuses', async () => {
+    await config(['claudecode']);
+    const entries = Array.from({ length: 2001 }, (_item, index) => `  k${index}: v`).join('\n');
+    await put(
+      '.rulesync/skills/big/SKILL.md',
+      `---\nname: big\ndescription: B\nmetadata:\n${entries}\n---\n\nText.\n`
+    );
+    const tools = Array.from({ length: 2001 }, (_item, index) => `t${index}`).join(', ');
+    await put(
+      '.rulesync/subagents/big.md',
+      `---\nname: big\ndescription: B\nclaudecode:\n  tools: [${tools}]\n---\n\nText.\n`
+    );
+    await put('.rulesync/rules/a.md', 'Rule of a.\n');
+
+    await migrateAndCompile();
+
+    expect(existsSync('.promptscript/skills/big')).toBe(false);
+    expect(existsSync('.promptscript/agents/big.md')).toBe(false);
+    expectWarning('.rulesync/subagents/big.md was left out', 'cannot read its header');
+    expectWarning('.rulesync/skills/big was left out', 'cannot read its header');
+  });
+
+  it('uses the targets of the user config when the project shows no tool', async () => {
+    vi.mocked(userConfig.loadUserAndSystemConfig).mockResolvedValue({
+      version: '1',
+      defaults: { targets: ['claude'] },
+    });
+    await put('rulesync.jsonc', '{"features":["*"]}');
+    await put('.rulesync/commands/c.md', 'Run.\n');
+
+    await migrate();
+
+    const { targets } = parseYaml(await read('promptscript.yaml')) as { targets: unknown[] };
+    expect(targets).toEqual(['claude']);
+  });
+
+  it('does not ask for --force when only the x bit of a hook script is missing', async () => {
+    await config(['claudecode']);
+    await put('.rulesync/hooks.json', '{"hooks":{"stop":[{"command":"true"}]}}');
+    await migrate();
+    await chmod('.promptscript/scripts/stop-1.sh', 0o644);
+
+    await migrate();
   });
 
   it('migrates a project which has commands and no rules', async () => {

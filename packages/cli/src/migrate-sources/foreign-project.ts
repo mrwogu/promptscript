@@ -16,28 +16,20 @@ import {
 } from './mcp-secrets.js';
 import type { ProjectFacts } from './project-facts.js';
 
-/**
- * Output of the tool is not imported. Without being sure, the text stays and there is a warning,
- * but not when it can have personal rules, which do not belong in Git.
- */
-export type Origin = 'user' | 'tool' | 'unsure' | 'personal';
-
 /** A project of another rules tool, as far as it can be read before the targets are known. */
 export interface ForeignSource {
   /** Name of the tool, as shown to the user */
   toolName: string;
   /** Rule files, in the order in which the tool joins them */
   ruleFiles: string[];
-  /** Who has written an instruction file */
-  originOf: (content: string) => Origin;
+  /** Whether the tool writes an instruction file, so that its text is not from the user */
+  isOutput: (path: string, content: string) => boolean;
   /** Targets which the config of the tool names, empty when it names none */
   targets: TargetEntry[];
   /** Targets which the config turns off, so nobody but the user can bring them back */
   offTargets: string[];
   /** What is changed or left out, for the user to read */
   notes: string[];
-  /** Files with text of the tool and other text, by path. The search for files fills it. */
-  mixedFiles: Map<string, string>;
   /** How those of the files which are rules reach only the targets which the tool gives them to */
   planRules(targets: readonly ParsedTarget[], files: readonly string[]): RulePlan;
   /**
@@ -117,15 +109,6 @@ export function errorPlace(error: unknown): string {
     : '';
 }
 
-/** What is left of a text without the given parts, each of them taken out once. */
-export function withoutParts(text: string, parts: readonly string[]): string {
-  const plain = (value: string): string => value.replaceAll('\r\n', '\n').trim();
-  // A short part can be a piece of a longer one
-  const sorted = parts.map(plain).sort((a, b) => b.length - a.length);
-  // A function, because a string can have patterns such as `$&`
-  return sorted.reduce((rest, part) => rest.replace(part, () => ''), plain(text)).trim();
-}
-
 /** An object drops a value which is set under this name. */
 const RESERVED_NAME = '__proto__';
 
@@ -145,8 +128,7 @@ export function linkedProject(toolName: string, dir: string): ForeignSource {
   return {
     toolName,
     ruleFiles: [],
-    originOf: () => 'user',
-    mixedFiles: new Map(),
+    isOutput: () => false,
     targets: [],
     offTargets: [],
     notes: [
@@ -187,6 +169,37 @@ export async function listFiles(dir: string, services: CliServices): Promise<Fil
   }
   found.files.sort((a, b) => a.localeCompare(b));
   return found;
+}
+
+/** The services, which also note each file that is read. */
+export function watched(services: CliServices, read: Set<string>): CliServices {
+  const readFile = ((path: string, ...rest: never[]) => {
+    read.add(path);
+    return services.fs.readFile(path, ...rest);
+  }) as CliServices['fs']['readFile'];
+  return { ...services, fs: { ...services.fs, readFile } };
+}
+
+/** Names the files of the other tool which nobody has read, apart from those in another message. */
+export function unreadNotes(
+  files: readonly string[],
+  read: ReadonlySet<string>,
+  notes: readonly string[]
+): string[] {
+  const text = notes.join(' ') + ' ';
+  // Of a folder which was left out, such as a skill, only the folder has a name in the message
+  const isNamed = (file: string): boolean => {
+    const parts = file.split('/');
+    return parts.some(
+      (_part, index) =>
+        index > 1 &&
+        [',', '. ', ' ', ':'].some((end) =>
+          text.includes(parts.slice(0, index + 1).join('/') + end)
+        )
+    );
+  };
+  const left = files.filter((file) => !read.has(file) && !isNamed(file));
+  return left.length > 0 ? [`These files were not read: ${left.join(', ')}.`] : [];
 }
 
 /** A copy with the same bytes. A script of a skill stays executable. */

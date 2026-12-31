@@ -42,6 +42,33 @@ export function targetOf(name: string): string | undefined {
   return SAME_NAME.has(name) ? name : RENAMED.get(name);
 }
 
+/** Instruction files with the tools of rulesync which write them */
+const OUTPUTS: readonly [RegExp, readonly string[]][] = [
+  [/^claude\.md$/i, ['claudecode', 'claudecode-legacy']],
+  [/^GEMINI\.md$/, ['geminicli']],
+  [/^\.goosehints$/, ['goose']],
+  [/^\.github\//, ['copilot', 'copilotcli']],
+  [/^\.cursor\/rules\//, ['cursor']],
+  [/^\.clinerules\//, ['cline']],
+  [/^\.roo\/rules\//, ['roo', 'zoocode']],
+  [/^\.windsurf\/rules\//, ['devin', 'windsurf']],
+];
+/** Tools with another file for the root rule. All others have AGENTS.md. */
+const WITHOUT_AGENTS_MD = new Set(
+  (
+    'claudecode claudecode-legacy geminicli copilot copilotcli cursor kiro kiro-cli kiro-ide trae ' +
+    'junie qwencode kimi-code deepagents gitlabduo codebuddy crush replit augmentcode augmentcode-legacy'
+  ).split(' ')
+);
+
+/** Whether rulesync writes an instruction file for one of the tools, or for any without names. */
+function isWritten(path: string, names: readonly string[]): boolean {
+  const isOpen = names.length === 0 || names.includes('*');
+  if (path === 'AGENTS.md') return isOpen || names.some((name) => !WITHOUT_AGENTS_MD.has(name));
+  const writers = OUTPUTS.find(([pattern]) => pattern.test(path))?.[1] ?? [];
+  return isOpen ? writers.length > 0 : writers.some((name) => names.includes(name));
+}
+
 /** All targets for which rulesync can write. */
 const KNOWN_TARGETS = new Set([...SAME_NAME, ...RENAMED.values()]);
 
@@ -77,6 +104,8 @@ export interface RulesyncConfig {
   targets: string[];
   /** Named tools for which nothing is on, so rulesync writes no file for them */
   offTargets: string[];
+  /** Whether rulesync writes an instruction file for one of the tools */
+  writes(path: string): boolean;
   toolsFor(targets: readonly string[]): RulesyncTools;
 }
 
@@ -168,6 +197,7 @@ export function readTools(config: Table, notes: string[]): RulesyncConfig {
   return {
     targets,
     offTargets,
+    writes: (path) => isWritten(path, names),
     toolsFor: (names) => {
       const isOff = (name: string, feature: string): boolean => !has(featuresOf(name), feature);
       return {

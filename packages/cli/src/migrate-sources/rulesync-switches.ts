@@ -1,6 +1,42 @@
 import { isTable, tableOf, type Table } from './foreign-project.js';
 import { targetOf } from './rulesync-tools.js';
 
+/** Fields with a limit, in the section of a tool. PromptScript has one value for all tools. */
+const LIMIT_KEYS = [
+  'tools',
+  'allowedTools',
+  'disallowed-tools',
+  'disallowedTools',
+  'permission',
+  'permissions',
+  'permissionMode',
+  'sandbox_mode',
+  'readonly',
+  'groups',
+  'excludeAgent',
+];
+const GLOB_KEYS = ['globs', 'paths', 'applyTo', 'fileMatchPattern'];
+const EVERY_FILE = new Set(['*', '**', '**/*']);
+/** Fields which say when a tool loads a rule */
+const MODE_KEYS = ['trigger', 'type', 'inclusion', 'apply'];
+/** The rule is always there, or for the globs which are checked on their own */
+const PLAIN_MODES = new Set([
+  'always_on',
+  'always',
+  'always_apply',
+  'glob',
+  'fileMatch',
+  'by file patterns',
+]);
+
+/** Whether the value of a field keeps a tool from something. */
+export function isLimit(value: unknown): boolean {
+  if (isTable(value)) return Object.values(value).some((item) => item !== true);
+  return ![undefined, null, false, 'danger-full-access', 'bypassPermissions'].includes(
+    value as string
+  );
+}
+
 /** A switch which keeps something on the disk, but the tool does not load it. */
 function isSwitchedOff(section: Table): boolean {
   return (
@@ -8,15 +44,35 @@ function isSwitchedOff(section: Table): boolean {
   );
 }
 
-/** Fields of a rule which a tool loads only when the user asks for it, or never. */
-const MODE_KEYS = ['trigger', 'type', 'inclusion', 'apply'];
-const NOT_LOADED = new Set(['manual', 'manually', 'off']);
+/** Whether the model or the user cannot start it. */
+function isHidden(fields: Table): boolean {
+  return (
+    fields['disable-model-invocation'] === true ||
+    fields['user-invocable'] === false ||
+    tableOf(fields['policy'])['allow_implicit_invocation'] === false
+  );
+}
 
-/** Whether a rule is no part of the instructions which a tool always has. */
-function isNoInstruction(section: Table): boolean {
+/** The globs of a field, and none when it is for every file. */
+function globsOf(value: unknown): string[] {
+  const items: unknown[] = typeof value === 'string' ? value.split(',') : [value ?? []].flat();
+  const globs = items.map((item) => String(item).trim()).filter((glob) => glob !== '');
+  return globs.some((glob) => EVERY_FILE.has(glob)) ? [] : globs;
+}
+
+/** Whether a section is for other files than the shared fields. */
+function hasOwnGlobs(section: Table, shared: readonly string[]): boolean {
+  return GLOB_KEYS.map((key) => globsOf(section[key])).some(
+    (globs) => globs.length > 0 && globs.join() !== shared.join()
+  );
+}
+
+/** Whether a tool loads a rule in another way than always or for its globs. */
+function isOnDemand(section: Table, shared: readonly string[]): boolean {
   // A channel makes it a prompt of /loop, an output style or another file with a use of its own
   if (section['channel'] !== undefined) return true;
-  return MODE_KEYS.some((key) => NOT_LOADED.has(String(section[key])));
+  if (section['alwaysApply'] === false && shared.length === 0) return true;
+  return MODE_KEYS.some((key) => isLimit(section[key]) && !PLAIN_MODES.has(String(section[key])));
 }
 
 /** The sections of a file for one target. Two tools of rulesync can be the same target. */
@@ -32,31 +88,6 @@ function isListed({ targets }: Table, target: string): boolean {
   return targets.some((name) => name === '*' || targetOf(String(name)) === target);
 }
 
-/** Limits in the section of a tool which no file of PromptScript has a place for. */
-const FILE_LIMITS = [
-  'disallowed-tools',
-  'disallowedTools',
-  'permission',
-  'permissions',
-  'sandbox_mode',
-  'readonly',
-];
-
-/** The targets where a skill or a command could do more without its limits. */
-export function targetsWithLimits(fields: Table, targets: readonly string[]): string[] {
-  return targets.filter((target) =>
-    sectionsOf(fields, target).some((section) => FILE_LIMITS.some((key) => isLimit(section[key])))
-  );
-}
-
-/** Whether the value of a field keeps a tool from something. */
-export function isLimit(value: unknown): boolean {
-  if (isTable(value)) return Object.values(value).some((item) => item !== true);
-  return ![undefined, null, false, 'danger-full-access', 'bypassPermissions'].includes(
-    value as string
-  );
-}
-
 /** The targets which do not get a file of rulesync, or get it switched off. */
 export function targetsWithout(fields: Table, targets: readonly string[]): string[] {
   return targets.filter(
@@ -64,66 +95,29 @@ export function targetsWithout(fields: Table, targets: readonly string[]): strin
   );
 }
 
-/** The same for a rule, which has more ways to be off. */
+/**
+ * The same, also with the targets whose section makes the file narrower. The section is not taken,
+ * so these would get more than from rulesync.
+ */
+export function targetsWithoutFile(fields: Table, targets: readonly string[]): string[] {
+  const shared = globsOf(fields['globs']);
+  const isNarrow = (section: Table): boolean =>
+    isSwitchedOff(section) ||
+    isHidden(section) ||
+    hasOwnGlobs(section, shared) ||
+    LIMIT_KEYS.some((key) => isLimit(section[key]));
+  return targets.filter(
+    (target) => !isListed(fields, target) || sectionsOf(fields, target).some(isNarrow)
+  );
+}
+
+/** The same for a rule, which a tool can also load on demand. */
 export function targetsWithoutRule(fields: Table, targets: readonly string[]): string[] {
+  const shared = globsOf(fields['globs']);
+  const without = targetsWithoutFile(fields, targets);
   return targets.filter(
     (target) =>
-      !isListed(fields, target) ||
-      sectionsOf(fields, target).some((it) => isSwitchedOff(it) || isNoInstruction(it))
+      without.includes(target) ||
+      sectionsOf(fields, target).some((section) => isOnDemand(section, shared))
   );
-}
-
-const MODEL_SWITCH = 'disable-model-invocation';
-const USER_SWITCH = 'user-invocable';
-
-/** The targets where a switch has a value. The section of a tool wins over the shared one. */
-function targetsWith(
-  fields: Table,
-  key: string,
-  off: boolean,
-  targets: readonly string[]
-): string[] {
-  return targets.filter((target) => {
-    const own = sectionsOf(fields, target)
-      .map((section) => section[key])
-      .filter((value) => value !== undefined);
-    return (own.length > 0 ? own : [fields[key]]).includes(off);
-  });
-}
-
-/** The targets where the model must not start a skill or a command by itself. */
-export function targetsWithoutModel(fields: Table, targets: readonly string[]): string[] {
-  const ofCodex = sectionsOf(fields, 'codex').map(
-    ({ policy }) => tableOf(policy)['allow_implicit_invocation']
-  );
-  // Codex has a file for this switch, and the policy in the section decides it
-  const policy = ofCodex.find((value) => typeof value === 'boolean');
-  const off = targetsWith(fields, MODEL_SWITCH, true, targets);
-  if (policy === undefined || !targets.includes('codex')) return off;
-  return [...off.filter((name) => name !== 'codex'), ...(policy ? [] : ['codex'])];
-}
-
-/** The two switches of a skill as one value for all targets, off when one target has it off. */
-export function sharedSwitches(
-  fields: Table,
-  targets: readonly string[],
-  file: string,
-  notes: string[]
-): Table {
-  const result: Table = {};
-  const switches = [
-    { key: MODEL_SWITCH, off: true },
-    { key: USER_SWITCH, off: false },
-  ];
-  for (const { key, off } of switches) {
-    const without = targetsWith(fields, key, off, targets);
-    if (without.length === 0) continue;
-    result[key] = off;
-    if (without.length === targets.length) continue;
-    notes.push(
-      `${file} has "${key}: ${off}" only for ${without.join(', ')}. PromptScript has one value ` +
-        'for all targets, so now it is so in each of them.'
-    );
-  }
-  return result;
 }

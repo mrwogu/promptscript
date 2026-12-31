@@ -317,7 +317,7 @@ describe('migrate a Ruler project', () => {
     expect(order[0]).toBeGreaterThan(-1);
     expect(context).not.toContain('Old');
     expect(context.match(/Rule of b\./g)).toHaveLength(1);
-    expect(warnings.join('\n')).not.toContain('CLAUDE.md');
+    expectWarning('Not imported, because Ruler writes it: CLAUDE.md.');
   });
 
   it('adds to an initialized project and leaves its config', async () => {
@@ -1126,17 +1126,18 @@ describe('migrate a Ruler project', () => {
     expect(context.match(/Answer in English\./g)).toHaveLength(1);
   });
 
-  it.each([
-    ['starts with a comment like that of Ruler', '<!-- Source: https://example.test/docs -->\n\n'],
-    ['has more than the sources', '<!-- Source: .ruler/a.md -->\n\n# A\n\nRule of a.\n\n'],
-  ])('keeps a file which %s, and says so', async (_name, start) => {
-    await put('AGENTS.md', `${start}# Team\n\nAnswer in English.\n`);
+  it('names a file with the comment of Ruler, also with other text, and takes it when asked', async () => {
+    await put('AGENTS.md', '<!-- Source: .ruler/a.md -->\n\n# A\n\nRule of a.\n\nMy text.\n');
     await put('.ruler/a.md', '# A\n\nRule of a.\n');
 
     await migrateCommand({ static: true, targets: ['claude'] });
 
-    expect(await read('.promptscript/migrated/context.prs')).toContain('Answer in English.');
-    expectWarning('were imported', 'not in the sources of Ruler: AGENTS.md', 'there twice');
+    expect(await program()).not.toContain('My text.');
+    expectWarning('Not imported, because Ruler writes it: AGENTS.md.', 'prs import AGENTS.md');
+
+    await migrateCommand({ static: true, files: ['AGENTS.md'], force: true });
+
+    expect(await program()).toContain('My text.');
   });
 
   it('does not take a disabled agent back from the files on disk', async () => {
@@ -1305,6 +1306,20 @@ describe('migrate a Ruler project', () => {
     expect(output).not.toMatch(/permissionMode|memory/);
   });
 
+  it('leaves out an agent whose header a compile refuses', async () => {
+    const tools = Array.from({ length: 2001 }, (_item, index) => `t${index}`).join(', ');
+    await put('.ruler/ruler.toml', 'default_agents = ["claude"]\n[agents]\nenabled = true\n');
+    await put('.ruler/a.md', '# A\n\nRule of a.\n');
+    await put('.ruler/agents/tester.md', AGENT.replace('Read, Bash', tools));
+
+    await migrateCommand({ static: true });
+    await compileCommand({});
+
+    expect(process.exitCode).toBeUndefined();
+    expectWarning('tester.md was left out', 'cannot read its header');
+    expect(existsSync('.promptscript/agents/tester.md')).toBe(false);
+  });
+
   it('prints no text of a header with a tag', async () => {
     const emitted = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
     const header = (name: string): string =>
@@ -1333,7 +1348,7 @@ describe('migrate a Ruler project', () => {
 
     await migrateCommand({ static: true });
 
-    expectWarning('were imported: .ruler/out.md.');
+    expectWarning('Not imported, because ruler.toml has it as an output path: .ruler/old.md.');
     expect(await program()).toContain('Keep this instruction.');
     expect(await program()).not.toContain('Source: .ruler/a.md');
   });

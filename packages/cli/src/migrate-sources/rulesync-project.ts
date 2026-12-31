@@ -4,8 +4,7 @@ import type { ParsedTarget } from '../utils/target-config.js';
 import type { PlannedFile } from '../utils/write-plan.js';
 import type { ForeignBlock } from './foreign-blocks.js';
 import type { ToolPermissions } from './foreign-permissions.js';
-import { parseFrontmatter, plainText, readMarkdownSource, withFrontmatter } from './frontmatter.js';
-import { scopeOfFile, scopesOfRule } from './rule-scopes.js';
+import { readMarkdownSource, withFrontmatter } from './frontmatter.js';
 import { isNameList, readHeader, unknownValue } from './rulesync-header.js';
 import { parseJsonc } from './jsonc.js';
 import {
@@ -19,12 +18,12 @@ import {
   toMcpServer,
   type FileList,
   type ForeignProject,
-  type Origin,
   type ForeignSource,
   type RulePlan,
   RULES_FOR_ALL,
+  unreadNotes,
   usedVariables,
-  withoutParts,
+  watched,
   type McpServer,
   type Table,
 } from './foreign-project.js';
@@ -32,7 +31,7 @@ import { hookSwitches, readRulesyncHooks, type JsonSource } from './rulesync-hoo
 import { writesKind } from './foreign-targets.js';
 import { NO_FACTS, type ProjectFacts } from './project-facts.js';
 import { readSkillCopies, takenBy, type TakenNames } from './skill-copies.js';
-import { readSource } from './source-files.js';
+import { canReadAgent, readSource, UNREADABLE } from './source-files.js';
 import { agentFields, commandFields, skillFile, type FileLimits } from './rulesync-fields.js';
 import { targetList, TargetListNotes } from './target-lists.js';
 import { targetsWithoutRule } from './rulesync-switches.js';
@@ -72,48 +71,39 @@ export async function readRulesyncProject(
   if (links.length > 0) {
     notes.push(`Symbolic links were not followed: ${links.join(', ')}.`);
   }
+  const read = new Set<string>();
+  const watching = watched(services, read);
   const { json: config } = await readJson([CONFIG_FILE], services, notes);
   const tools = readTools(config, notes);
   const named = tools.toolsFor(tools.targets);
   // The rules are for all targets, so they are read before it is known which ones there are
   const isWithRules = named.isOnForAny('rules');
-  // Also without the feature, because an old output can have a personal rule in it
-  const rules = await readRules({ files, links }, services, isWithRules ? notes : []);
+  const rules: Rules = isWithRules
+    ? await readRules(files, watching, notes)
+    : { files: [], sources: new Map() };
   noteSettings(config, notes);
-  noteOtherFiles(
-    [...files, ...OUTSIDE_FILES.filter((file) => services.fs.existsSync(file))],
-    notes
-  );
+  const all = [...files, ...OUTSIDE_FILES.filter((file) => services.fs.existsSync(file))];
+  const hasRules = [...files, ...links].some((file) => `${file}/`.startsWith(RULES_DIR));
 
-  const mixedFiles = new Map<string, string>();
   return {
     toolName: 'rulesync',
-    ruleFiles: isWithRules ? rules.files : [],
-    originOf: (content) => originOf(content, rules, isWithRules),
-    mixedFiles,
+    ruleFiles: rules.files,
+    isOutput: (path) => hasRules && tools.writes(path),
     targets: tools.targets,
     offTargets: tools.offTargets,
     notes,
     planRules: (targets, wanted) => {
       const names = [...new Set(targets.map(({ name }) => name))];
       if (!isWithRules) return RULES_FOR_ALL;
-      const plan = planRules(rules, tools.toolsFor(names), targets, new Set(wanted));
-      return withoutMixedFiles(plan, rules, mixedFiles, wanted);
+      return planRules(rules, tools.toolsFor(names), targets, new Set(wanted));
     },
-    read: (names, facts = NO_FACTS) =>
-      readParts({ files, links }, tools.targets, tools.toolsFor(names), facts, services),
+    read: async (names, facts = NO_FACTS) => {
+      const own = tools.toolsFor(names);
+      const project = await readParts({ files, links }, tools.targets, own, facts, watching);
+      project.notes.push(...unreadNotes(all, read, [...notes, ...project.notes]));
+      return project;
+    },
   };
-}
-
-interface LimitedRules extends RulePlan {
-  /** All rules which not every target gets */
-  limited: string[];
-}
-
-/** Whether the paths of the Claude Code section count, because no other target reads the rule. */
-function hasOwnPaths(isRoot: boolean, fields: Table, targets: readonly string[]): boolean {
-  const { paths } = tableOf(fields['claudecode']);
-  return !isRoot && paths !== undefined && targets.every((name) => name === 'claude');
 }
 
 /** What makes a rule reach only the targets which rulesync gives it to. */
@@ -122,25 +112,18 @@ function planRules(
   tools: RulesyncTools,
   targets: readonly ParsedTarget[],
   wanted: ReadonlySet<string>
-): LimitedRules {
+): RulePlan {
   const writers = new Set(targets.filter(writesScopedRules).map(({ name }) => name));
-  const plan: LimitedRules = { leftOut: [], onlyFor: {}, notes: [], limited: [] };
+  const plan: RulePlan = { leftOut: [], onlyFor: {}, notes: [] };
   const names: string[] = [];
   const limited: string[] = [];
-  const withPaths: string[] = [];
-  for (const file of files) {
+  for (const file of files.filter((it) => wanted.has(it))) {
     const { fields, ...rule } = sources.get(file)!;
     const off = new Set([...tools.withoutRule(rule), ...targetsWithoutRule(fields, tools.targets)]);
     const isWriter = (name: string): boolean => writers.has(name);
     const list = targetList({ kind: 'guards', targets: tools.targets, off, isWriter });
-    // Also of a rule which was not asked for, because another file can have its text
-    if (list !== undefined) plan.limited.push(file);
-    if (!wanted.has(file)) continue;
-    if (list === undefined) {
-      if (!hasOwnPaths(rule.isRoot, fields, tools.targets)) continue;
-      plan.onlyFor[file] = ['claude'];
-      withPaths.push(file);
-    } else if (list.length === 0) {
+    if (list === undefined) continue;
+    if (list.length === 0) {
       plan.leftOut.push(file);
       names.push(`${file} (not for ${[...off].join(', ')})`);
     } else {
@@ -155,12 +138,6 @@ function planRules(
         'other text goes to every target. A tool can load it later than text of the project.'
     );
   }
-  if (withPaths.length > 0) {
-    plan.notes.push(
-      `These rules have globs for Claude Code only (claudecode.paths), so each one is an entry of ` +
-        `@guards with onlyFor: ${withPaths.join(', ')}.`
-    );
-  }
   if (names.length > 0) {
     plan.notes.push(
       `These rules were left out: ${names.join(', ')}. The other targets of the project have no place ` +
@@ -169,68 +146,6 @@ function planRules(
     );
   }
   return plan;
-}
-
-function hasPart(content: string, texts: readonly string[]): boolean {
-  const whole = withoutParts(content, []);
-  return texts.some((text) => withoutParts(content, [text]) !== whole);
-}
-
-/** An imported file is for every target, so it must not have the text of a rule for some of them. */
-function withoutMixedFiles(
-  { limited, ...plan }: LimitedRules,
-  { sources }: Rules,
-  mixedFiles: ReadonlyMap<string, string>,
-  wanted: readonly string[]
-): RulePlan {
-  const texts = limited.map((file) => sources.get(file)!.text).filter((text) => text.trim() !== '');
-  const files = [...mixedFiles]
-    .filter(([file, content]) => wanted.includes(file) && hasPart(content, texts))
-    .map(([file]) => file);
-  if (files.length === 0) return plan;
-  const note =
-    `These files were not imported after all, because they have the text of a rule which only some ` +
-    `targets get: ${files.join(', ')}. Use "prs import <file>" for one with other text.`;
-  return { ...plan, leftOut: [...plan.leftOut, ...files], notes: [...plan.notes, note] };
-}
-
-/** How a rules file starts when it has a list of the other rules */
-const REFERENCES = 'Please also reference the following rules as needed';
-
-function isReference(line: string): boolean {
-  if (line.startsWith('rules[') || /^[ \t]/.test(line)) return true;
-  return line.startsWith('@') && line.includes(' description: ');
-}
-
-/** The text without the list of the other rules at its start, which ends at an empty line. */
-function withoutReferences(text: string): string {
-  if (!text.startsWith(REFERENCES)) return text;
-  const lines = text.split('\n').slice(1);
-  const start = lines.findIndex((line) => line !== '');
-  if (start === -1) return '';
-  const list = lines.slice(start);
-  const end = list.findIndex((line) => !isReference(line));
-  return end === -1 ? '' : list.slice(end).join('\n');
-}
-
-/**
- * Rulesync puts no mark into its files. One is its output when it has nothing but the list of the
- * rule files and the text of rules, and when it is for the same files as these rules.
- */
-function originOf(raw: string, { sources, hasPersonal }: Rules, isWithRules: boolean): Origin {
-  if (sources.size === 0 && !hasPersonal) return 'user';
-  const content = plainText(raw);
-  const header = parseFrontmatter(content);
-  const text = `${content.slice(header?.bodyStart ?? 0).trimStart()}\n`;
-  const scope = scopeOfFile(header?.fields ?? {});
-  const rules = [...sources.values()];
-  const texts = rules.map((rule) => rule.text);
-  const own = rules.filter((rule) => rule.scopes.has(scope)).map((rule) => rule.text);
-  const rest = withoutParts(withoutReferences(text), own);
-  if (rest === '') return 'tool';
-  if (hasPersonal) return 'personal';
-  // Without the feature rulesync writes no rules, but it can have done so before
-  return isWithRules || hasPart(text, texts) ? 'unsure' : 'user';
 }
 
 /** The commands, subagents, skills, servers, hooks and permissions. */
@@ -277,7 +192,7 @@ async function readParts(
   const ofAgents = limitsOf('subagents', 'agents');
   const agents = tools.isOn('subagents')
     ? await readMarkdown(files, AGENTS_DIR, services, notes, (name, fields, file) =>
-        agentFields(name, fields, tools, ofAgents, file, notes)
+        agentFields({ name, file, fields }, ofAgents, notes)
       )
     : [];
   notes.push(...lists.texts('rulesync'));
@@ -428,42 +343,27 @@ function markdownFiles(files: string[], dir: string, notes: string[]): string[] 
 interface Rules {
   files: string[];
   /** What decides which tools get a rule, by its file */
-  sources: Map<string, RuleName & { fields: Table; text: string; scopes: ReadonlySet<string> }>;
-  /** Whether a rule was left out which is personal, or which nobody could read */
-  hasPersonal: boolean;
+  sources: Map<string, RuleName & { fields: Table }>;
 }
 
-/** Also in a header which is not valid, because then nobody knows whose rule it is */
-const PERSONAL = /^[ \t]*["']?localRoot["']?[ \t]*:[ \t]*["']?(?!false)\w/m;
-
 /** Rules for the project. Git ignores personal ones, and `.promptscript/` is in Git. */
-async function readRules(
-  { files, links }: FileList,
-  services: CliServices,
-  notes: string[]
-): Promise<Rules> {
+async function readRules(files: string[], services: CliServices, notes: string[]): Promise<Rules> {
   const first: string[] = [];
   const others: string[] = [];
   const personal: string[] = [];
-  let hasUnread = false;
   const sources: Rules['sources'] = new Map();
   for (const file of markdownFiles(files, RULES_DIR, notes)) {
     const raw = await readSource(file, services);
-    const source = readMarkdownSource(raw);
-    if (source ? source.fields['localRoot'] === true : PERSONAL.test(plainText(raw))) {
+    if (readMarkdownSource(raw)?.fields['localRoot'] === true) {
       personal.push(file);
       continue;
     }
-    const known = readHeader(raw, file, notes);
-    if (!known) {
-      hasUnread = true;
-      continue;
-    }
-    const { fields, body } = known;
+    const fields = readHeader(raw, file, notes)?.fields;
+    if (!fields) continue;
     const isRoot = fields['root'] === true;
     (isRoot ? first : others).push(file);
     const name = file.slice(RULES_DIR.length, -'.md'.length).replace(CURATED, '');
-    sources.set(file, { name, isRoot, fields, text: body, scopes: scopesOfRule(fields) });
+    sources.set(file, { name, isRoot, fields });
   }
   if (personal.length > 0) {
     notes.push(
@@ -471,10 +371,7 @@ async function readRules(
         `${personal.join(', ')}. Keep them in a file which Git ignores, such as CLAUDE.local.md.`
     );
   }
-  // Nobody has read a rule behind a link
-  const isUnread = hasUnread || links.some((link) => link.startsWith(RULES_DIR));
-  const hasPersonal = personal.length > 0 || isUnread;
-  return { files: [...first, ...others], sources, hasPersonal };
+  return { files: [...first, ...others], sources };
 }
 
 /** Fields which limit a server, with the values which are understood. */
@@ -577,7 +474,14 @@ function toolsWithoutServer(name: string, json: Table): string[] {
 /** Undefined leaves the file out. */
 type Rewrite = (name: string, fields: Table, file: string) => Table | undefined;
 
-/** Copies of commands or subagents. Folders are flattened, because names have no folder. */
+/** Folders are flattened, because names have no folder. A subagent can have its own name. */
+function nameOf(file: string, dir: string, fields: Table): string {
+  const own = dir === AGENTS_DIR ? fields['name'] : undefined;
+  const path = file.slice(dir.length, -'.md'.length).replace(CURATED, '');
+  return typeof own === 'string' && own !== '' ? own : path.replaceAll('/', '-');
+}
+
+/** Copies of commands or subagents. */
 async function readMarkdown(
   files: string[],
   dir: string,
@@ -592,9 +496,7 @@ async function readMarkdown(
     const text = await readSource(file, services);
     const header = readHeader(text, file, notes);
     if (!header) continue;
-    const path = file.slice(dir.length, -'.md'.length).replace(CURATED, '');
-    const own = kind === 'agents' ? header.fields['name'] : undefined;
-    const name = typeof own === 'string' && own !== '' ? own : path.replaceAll('/', '-');
+    const name = nameOf(file, dir, header.fields);
     const problem = isSafeName(name) ? takenBy(name, taken) : `"${name}" is no valid name`;
     if (problem !== undefined) {
       notes.push(`${file} was left out: ${problem}.`);
@@ -602,11 +504,13 @@ async function readMarkdown(
     }
     const fields = rewrite(name, header.fields, file);
     if (!fields) continue;
+    const content = withFrontmatter(fields, header.body);
+    if (kind === 'agents' && !canReadAgent(content)) {
+      notes.push(`${file} was left out: ${UNREADABLE}.`);
+      continue;
+    }
     taken.set(name.toLowerCase(), { name, file });
-    copies.push({
-      path: `.promptscript/${kind}/${name}.md`,
-      content: withFrontmatter(fields, header.body),
-    });
+    copies.push({ path: `.promptscript/${kind}/${name}.md`, content });
   }
   return copies;
 }
@@ -632,14 +536,4 @@ function noteSettings(config: Table, notes: string[]): void {
   if (left.length > 0) {
     notes.push(`These settings of rulesync.jsonc were not taken: ${left.join(', ')}.`);
   }
-}
-
-/** Checks, models, workflows and ignore files have no place in PromptScript. */
-function noteOtherFiles(files: string[], notes: string[]): void {
-  const known = [RULES_DIR, COMMANDS_DIR, AGENTS_DIR, `${SKILLS_DIR}/`];
-  const names = new Set(['mcp', 'hooks', 'permissions'].flatMap(sourcesOf));
-  const left = files.filter(
-    (file) => !names.has(file) && !known.some((dir) => file.startsWith(dir))
-  );
-  if (left.length > 0) notes.push(`These files were not taken: ${left.join(', ')}.`);
 }

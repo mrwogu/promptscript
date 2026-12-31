@@ -206,6 +206,6 @@ function ruleProblem(category: string, pattern: string, action: unknown): string
       'reads that as a variable. Write the rule again without it.'
     );
   }
-  if (category !== '*' && ACTIONS.some((name) => name === action)) return undefined;
+  if (category !== '*' && ACTIONS.includes(action as (typeof ACTIONS)[number])) return undefined;
   return `The permission ${category} "${pattern}" was not taken, check it by hand.`;
 }

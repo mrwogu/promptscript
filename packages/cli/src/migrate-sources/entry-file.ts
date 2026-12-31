@@ -12,6 +12,7 @@ import {
   type PlannedWrite,
 } from '../utils/write-plan.js';
 import { withBlocks, type ForeignBlock } from './foreign-blocks.js';
+import { listFiles } from './foreign-project.js';
 import { blockPath, MIGRATED_DIR } from './project-facts.js';
 
 /** The text of a migration with the comment that tells where it is from. */
@@ -164,11 +165,8 @@ export async function staleNotes(
 ): Promise<string[]> {
   if (!services.fs.existsSync(MIGRATED_DIR)) return [];
   const written = new Set(writes.map(({ path }) => path));
-  const entries = await services.fs.readdir(MIGRATED_DIR, { withFileTypes: true });
-  const stale = entries
-    .filter((entry) => entry.isFile() && !written.has(`${MIGRATED_DIR}/${entry.name}`))
-    .map(({ name }) => `${MIGRATED_DIR}/${name}`)
-    .sort((a, b) => a.localeCompare(b));
+  const { files } = await listFiles(MIGRATED_DIR, services);
+  const stale = files.filter((file) => !written.has(file));
   if (stale.length === 0) return [];
   return [
     `This run did not write these files, so they stay as they are: ${stale.join(', ')}. ` +

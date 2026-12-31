@@ -67,8 +67,9 @@ import {
   withoutUnlimitedAgents,
 } from '../migrate-sources/foreign-targets.js';
 import { permissionWarnings } from '../migrate-sources/foreign-permissions.js';
-import { getSkillWrites, initCommand, selectMigrationStrategy } from './init.js';
+import { defaultTargets, getSkillWrites, initCommand, selectMigrationStrategy } from './init.js';
 import { CONFIG_FILES } from '../config/loader.js';
+import { loadUserAndSystemConfig } from '../config/user-config.js';
 import { parseConfigYaml } from '../config/env-yaml.js';
 import { assertCompleteImport } from '../utils/import-result.js';
 import { getEffectiveEntryPaths } from '../utils/build-profile.js';
@@ -100,7 +101,7 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
     validateOptions(options);
 
     const detection = await detectAITools(services);
-    const found = selectRequestedCandidates(detection.migrationCandidates, options.files);
+    const found = selectRequestedCandidates(detection, options.files);
     // Named files are all that the user wants
     const isWhole = !options.files?.length;
     const foreign = isWhole ? detection.foreign : undefined;
@@ -128,7 +129,7 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
     if (candidates.length === 0) {
       const names = foreign ? targetsAfter(foreign, ownConfig) : [];
       const project = await foreign?.read(
-        options.targets ?? (names.length > 0 ? names : detectedTargets(detection))
+        options.targets ?? (names.length > 0 ? names : await targetsOfInit(detection))
       );
       if (!foreign || !project || !hasExtras(project)) {
         if (foreign && project) [foreign, project].forEach(printForeignNotes);
@@ -305,12 +306,13 @@ function normalizeRequestedPath(path: string): string {
 }
 
 function selectRequestedCandidates(
-  candidates: MigrationCandidate[],
+  { migrationCandidates, outputs = [] }: AIToolsDetection,
   requestedFiles: string[] | undefined
 ): MigrationCandidate[] {
   if (!requestedFiles || requestedFiles.length === 0) {
-    return candidates;
+    return migrationCandidates;
   }
+  const candidates = [...migrationCandidates, ...outputs];
 
   const requested = requestedFiles.map(normalizeRequestedPath);
   const available = new Map(
@@ -550,8 +552,12 @@ function targetsAfter(foreign: ForeignSource, config: PromptScriptConfig | undef
 }
 
 /** What `init` takes when neither a config nor the other tool names a target. */
-function detectedTargets({ detected, foreign }: AIToolsDetection): string[] {
-  return detected.filter((name) => !foreign?.offTargets.includes(name));
+async function targetsOfInit({ detected, foreign }: AIToolsDetection): Promise<string[]> {
+  const offTargets = foreign?.offTargets ?? [];
+  return (
+    defaultTargets(await loadUserAndSystemConfig(), offTargets) ??
+    detected.filter((name) => !offTargets.includes(name))
+  );
 }
 
 /** The config stays as it is, so the user adds the other targets. */

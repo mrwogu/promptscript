@@ -4,7 +4,7 @@ import type { CliServices } from '../services.js';
 import type { PlannedFile } from '../utils/write-plan.js';
 import { frontmatterSecretNotes } from './frontmatter-secrets.js';
 import { copyOf, isSafeName, type FileList } from './foreign-project.js';
-import { readSource } from './source-files.js';
+import { canReadSkill, readSource, UNREADABLE } from './source-files.js';
 
 /** Gives the text of a SKILL.md with the fields that PromptScript reads, or nothing to leave it out. */
 export type SkillRewrite = (file: string, text: string, notes: string[]) => string | undefined;
@@ -115,6 +115,10 @@ async function copySkill(
   const main = `${folder}/SKILL.md`;
   const rewritten = rewrite?.(main, await readSource(main, services), notes);
   if (rewrite && rewritten === undefined) return [];
+  if (!canReadSkill(rewritten ?? (await readSource(main, services)))) {
+    notes.push(`Skill ${folder} was left out: ${UNREADABLE}.`);
+    return [];
+  }
   const copies: PlannedFile[] = [];
   for (const file of kept) {
     const to = `.promptscript/skills/${basename(folder)}/${file.slice(folder.length + 1)}`;
