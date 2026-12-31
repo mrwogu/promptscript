@@ -8,7 +8,7 @@
 
 > **resolveProjectPath**(`projectRoot`, `baseDir`, `value`): `string` \| `undefined`
 
-Defined in: [eval/src/paths.ts:46](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/eval/src/paths.ts#L46)
+Defined in: [eval/src/paths.ts:46](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/eval/src/paths.ts#L46)
 
 Resolve a relative path written in a suite against `baseDir` and return its
 real path. Returns undefined when the value is absolute, has a drive letter,

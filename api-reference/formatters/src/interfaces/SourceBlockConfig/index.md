@@ -6,7 +6,7 @@
 
 # Interface: SourceBlockConfig
 
-Defined in: [formatters/src/parity-matrix.ts:27](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/parity-matrix.ts#L27)
+Defined in: [formatters/src/parity-matrix.ts:27](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/parity-matrix.ts#L27)
 
 Source block configuration for section extraction.
 
@@ -16,7 +16,7 @@ Source block configuration for section extraction.
 
 > **block**: `string`
 
-Defined in: [formatters/src/parity-matrix.ts:29](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/parity-matrix.ts#L29)
+Defined in: [formatters/src/parity-matrix.ts:29](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/parity-matrix.ts#L29)
 
 Primary block name (e.g., 'context', 'standards')
 
@@ -26,7 +26,7 @@ Primary block name (e.g., 'context', 'standards')
 
 > `optional` **property?**: `string`
 
-Defined in: [formatters/src/parity-matrix.ts:31](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/parity-matrix.ts#L31)
+Defined in: [formatters/src/parity-matrix.ts:31](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/parity-matrix.ts#L31)
 
 Optional nested property path (e.g., 'git', 'typescript')
 
@@ -36,6 +36,6 @@ Optional nested property path (e.g., 'git', 'typescript')
 
 > `optional` **textPattern?**: `RegExp`
 
-Defined in: [formatters/src/parity-matrix.ts:33](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/parity-matrix.ts#L33)
+Defined in: [formatters/src/parity-matrix.ts:33](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/parity-matrix.ts#L33)
 
 Whether this is a text extraction (vs structured)

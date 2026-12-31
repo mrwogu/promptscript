@@ -8,7 +8,7 @@
 
 > **diffCommand**(`options`): `Promise`\<`void`\>
 
-Defined in: [cli/src/commands/diff.ts:258](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/commands/diff.ts#L258)
+Defined in: [cli/src/commands/diff.ts:258](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/commands/diff.ts#L258)
 
 Show diff between current output files and what would be generated.
 

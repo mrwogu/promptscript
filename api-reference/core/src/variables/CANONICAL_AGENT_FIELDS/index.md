@@ -8,6 +8,6 @@
 
 > `const` **CANONICAL\_AGENT\_FIELDS**: readonly \[`"description"`, `"content"`, `"tools"`, `"model"`, `"reasoningEffort"`, `"specModel"`, `"specReasoningEffort"`, `"disallowedTools"`, `"permissionMode"`, `"skills"`, `"mcpServers"`, `"sandboxMode"`, `"nicknameCandidates"`, `"handoffs"`, `"maxTurns"`, `"memory"`, `"background"`, `"isolation"`\]
 
-Defined in: [core/src/agent-capabilities.ts:17](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/agent-capabilities.ts#L17)
+Defined in: [core/src/agent-capabilities.ts:17](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/agent-capabilities.ts#L17)
 
 Canonical, portable `@agents` fields understood by the toolchain.

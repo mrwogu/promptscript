@@ -8,7 +8,7 @@
 
 > **createVisitor**(): `PromptScriptVisitor`
 
-Defined in: [parser/src/grammar/visitor.ts:1622](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/parser/src/grammar/visitor.ts#L1622)
+Defined in: [parser/src/grammar/visitor.ts:1622](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/parser/src/grammar/visitor.ts#L1622)
 
 Create an isolated visitor instance for one parse request.
 

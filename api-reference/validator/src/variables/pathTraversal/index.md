@@ -8,7 +8,7 @@
 
 > `const` **pathTraversal**: [`ValidationRule`](https://getpromptscript.dev/api-reference/validator/src/interfaces/ValidationRule/index.md)
 
-Defined in: [validator/src/rules/path-traversal.ts:88](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/validator/src/rules/path-traversal.ts#L88)
+Defined in: [validator/src/rules/path-traversal.ts:88](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/validator/src/rules/path-traversal.ts#L88)
 
 PS013: Detect path traversal attacks in path references.
 

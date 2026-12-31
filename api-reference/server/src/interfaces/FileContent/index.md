@@ -6,7 +6,7 @@
 
 # Interface: FileContent
 
-Defined in: [server/src/types.ts:25](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/server/src/types.ts#L25)
+Defined in: [server/src/types.ts:25](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/server/src/types.ts#L25)
 
 ## Properties
 
@@ -14,7 +14,7 @@ Defined in: [server/src/types.ts:25](https://github.com/mrwogu/promptscript/blob
 
 > **content**: `string`
 
-Defined in: [server/src/types.ts:27](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/server/src/types.ts#L27)
+Defined in: [server/src/types.ts:27](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/server/src/types.ts#L27)
 
 ***
 
@@ -22,4 +22,4 @@ Defined in: [server/src/types.ts:27](https://github.com/mrwogu/promptscript/blob
 
 > **path**: `string`
 
-Defined in: [server/src/types.ts:26](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/server/src/types.ts#L26)
+Defined in: [server/src/types.ts:26](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/server/src/types.ts#L26)

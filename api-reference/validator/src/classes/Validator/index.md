@@ -6,7 +6,7 @@
 
 # Class: Validator
 
-Defined in: [validator/src/validator.ts:43](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/validator/src/validator.ts#L43)
+Defined in: [validator/src/validator.ts:43](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/validator/src/validator.ts#L43)
 
 AST validator for PromptScript files.
 
@@ -36,7 +36,7 @@ if (!result.valid) {
 
 > **new Validator**(`config?`): `Validator`
 
-Defined in: [validator/src/validator.ts:54](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/validator/src/validator.ts#L54)
+Defined in: [validator/src/validator.ts:54](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/validator/src/validator.ts#L54)
 
 Create a new validator instance.
 
@@ -58,7 +58,7 @@ Validator configuration
 
 > **addRule**(`rule`): `void`
 
-Defined in: [validator/src/validator.ts:165](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/validator/src/validator.ts#L165)
+Defined in: [validator/src/validator.ts:165](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/validator/src/validator.ts#L165)
 
 Add a custom validation rule.
 
@@ -80,7 +80,7 @@ The rule to add
 
 > **getConfig**(): [`ValidatorConfig`](https://getpromptscript.dev/api-reference/validator/src/interfaces/ValidatorConfig/index.md)
 
-Defined in: [validator/src/validator.ts:187](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/validator/src/validator.ts#L187)
+Defined in: [validator/src/validator.ts:187](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/validator/src/validator.ts#L187)
 
 Get the current configuration.
 
@@ -94,7 +94,7 @@ Get the current configuration.
 
 > **getRules**(): [`ValidationRule`](https://getpromptscript.dev/api-reference/validator/src/interfaces/ValidationRule/index.md)[]
 
-Defined in: [validator/src/validator.ts:194](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/validator/src/validator.ts#L194)
+Defined in: [validator/src/validator.ts:194](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/validator/src/validator.ts#L194)
 
 Get all registered rules.
 
@@ -108,7 +108,7 @@ Get all registered rules.
 
 > **removeRule**(`ruleNameOrId`): `boolean`
 
-Defined in: [validator/src/validator.ts:175](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/validator/src/validator.ts#L175)
+Defined in: [validator/src/validator.ts:175](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/validator/src/validator.ts#L175)
 
 Remove a validation rule by name or id.
 
@@ -132,7 +132,7 @@ True if the rule was found and removed
 
 > **updateConfig**(`partial`): `void`
 
-Defined in: [validator/src/validator.ts:75](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/validator/src/validator.ts#L75)
+Defined in: [validator/src/validator.ts:75](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/validator/src/validator.ts#L75)
 
 Update validator configuration after construction.
 Allows the compiler to inject runtime data (registry references, lockfile, etc.)
@@ -154,7 +154,7 @@ that becomes available only after resolution.
 
 > **validate**(`input`, `origins?`): [`ValidationResult`](https://getpromptscript.dev/api-reference/validator/src/interfaces/ValidationResult/index.md)
 
-Defined in: [validator/src/validator.ts:91](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/validator/src/validator.ts#L91)
+Defined in: [validator/src/validator.ts:91](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/validator/src/validator.ts#L91)
 
 Validate an AST.
 

@@ -6,7 +6,7 @@
 
 # Interface: ExtendOperation
 
-Defined in: [core/src/types/ast.ts:720](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L720)
+Defined in: [core/src/types/ast.ts:720](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/ast.ts#L720)
 
 Canonical extension operation.
 
@@ -20,7 +20,7 @@ Canonical extension operation.
 
 > `readonly` **extension**: [`CanonicalExtendBlock`](https://getpromptscript.dev/api-reference/core/src/interfaces/CanonicalExtendBlock/index.md)
 
-Defined in: [core/src/types/ast.ts:722](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L722)
+Defined in: [core/src/types/ast.ts:722](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/ast.ts#L722)
 
 ***
 
@@ -28,7 +28,7 @@ Defined in: [core/src/types/ast.ts:722](https://github.com/mrwogu/promptscript/b
 
 > `readonly` **loc**: `object`
 
-Defined in: [core/src/types/ast.ts:511](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L511)
+Defined in: [core/src/types/ast.ts:511](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/ast.ts#L511)
 
 #### \[OTHER\_PLACES\]?
 
@@ -76,7 +76,7 @@ Byte offset from start of file
 
 > `readonly` **sourceLayerId**: `string`
 
-Defined in: [core/src/types/ast.ts:723](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L723)
+Defined in: [core/src/types/ast.ts:723](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/ast.ts#L723)
 
 ***
 
@@ -84,7 +84,7 @@ Defined in: [core/src/types/ast.ts:723](https://github.com/mrwogu/promptscript/b
 
 > `readonly` **type**: `"ExtendOperation"`
 
-Defined in: [core/src/types/ast.ts:721](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L721)
+Defined in: [core/src/types/ast.ts:721](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/ast.ts#L721)
 
 #### Overrides
 

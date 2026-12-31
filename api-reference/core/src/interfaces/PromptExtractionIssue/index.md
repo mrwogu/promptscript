@@ -6,7 +6,7 @@
 
 # Interface: PromptExtractionIssue
 
-Defined in: [core/src/prompt-definitions.ts:21](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/prompt-definitions.ts#L21)
+Defined in: [core/src/prompt-definitions.ts:21](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/prompt-definitions.ts#L21)
 
 One problem found while reading a `@prompts` entry.
 
@@ -16,7 +16,7 @@ One problem found while reading a `@prompts` entry.
 
 > **loc**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
 
-Defined in: [core/src/prompt-definitions.ts:29](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/prompt-definitions.ts#L29)
+Defined in: [core/src/prompt-definitions.ts:29](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/prompt-definitions.ts#L29)
 
 Location of the entry
 
@@ -26,7 +26,7 @@ Location of the entry
 
 > **message**: `string`
 
-Defined in: [core/src/prompt-definitions.ts:25](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/prompt-definitions.ts#L25)
+Defined in: [core/src/prompt-definitions.ts:25](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/prompt-definitions.ts#L25)
 
 Actionable message that names the entry
 
@@ -36,7 +36,7 @@ Actionable message that names the entry
 
 > **prompt**: `string`
 
-Defined in: [core/src/prompt-definitions.ts:23](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/prompt-definitions.ts#L23)
+Defined in: [core/src/prompt-definitions.ts:23](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/prompt-definitions.ts#L23)
 
 Entry key as authored
 
@@ -46,6 +46,6 @@ Entry key as authored
 
 > **suggestion**: `string`
 
-Defined in: [core/src/prompt-definitions.ts:27](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/prompt-definitions.ts#L27)
+Defined in: [core/src/prompt-definitions.ts:27](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/prompt-definitions.ts#L27)
 
 How to fix it

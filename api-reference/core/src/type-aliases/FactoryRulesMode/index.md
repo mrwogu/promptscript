@@ -8,7 +8,7 @@
 
 > **FactoryRulesMode** = `"monolith"` \| `"split"`
 
-Defined in: [core/src/types/config.ts:77](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/config.ts#L77)
+Defined in: [core/src/types/config.ts:77](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/config.ts#L77)
 
 Factory always-on rules output mode.
 - `monolith`: Keep all rule content in AGENTS.md

@@ -6,7 +6,7 @@
 
 # Interface: RiskFloorRow
 
-Defined in: [core/src/types/policy.ts:115](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/policy.ts#L115)
+Defined in: [core/src/types/policy.ts:115](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/policy.ts#L115)
 
 One row of a risk floor. The row matches when any of its conditions matches.
 
@@ -20,7 +20,7 @@ One row of a risk floor. The row matches when any of its conditions matches.
 
 > `optional` **dataClasses?**: `string`[]
 
-Defined in: [core/src/types/policy.ts:120](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/policy.ts#L120)
+Defined in: [core/src/types/policy.ts:120](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/policy.ts#L120)
 
 Any effective data class is one of these
 
@@ -34,7 +34,7 @@ Any effective data class is one of these
 
 > `optional` **domains?**: `string`[]
 
-Defined in: [core/src/types/policy.ts:125](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/policy.ts#L125)
+Defined in: [core/src/types/policy.ts:125](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/policy.ts#L125)
 
 Effective domain is one of these
 
@@ -48,7 +48,7 @@ Effective domain is one of these
 
 > `optional` **inputTypes?**: (`"string"` \| `"number"` \| `"boolean"` \| `"enum"`)[]
 
-Defined in: [core/src/types/policy.ts:130](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/policy.ts#L130)
+Defined in: [core/src/types/policy.ts:130](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/policy.ts#L130)
 
 Any input has one of these types
 
@@ -62,6 +62,6 @@ Any input has one of these types
 
 > **minimum**: [`RiskLevel`](https://getpromptscript.dev/api-reference/core/src/type-aliases/RiskLevel/index.md)
 
-Defined in: [core/src/types/policy.ts:132](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/policy.ts#L132)
+Defined in: [core/src/types/policy.ts:132](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/policy.ts#L132)
 
 Lowest policy risk of a matching prompt

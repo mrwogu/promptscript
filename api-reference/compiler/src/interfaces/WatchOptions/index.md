@@ -6,7 +6,7 @@
 
 # Interface: WatchOptions
 
-Defined in: [compiler/src/types.ts:291](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/compiler/src/types.ts#L291)
+Defined in: [compiler/src/types.ts:291](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/compiler/src/types.ts#L291)
 
 Options for watch mode.
 
@@ -16,7 +16,7 @@ Options for watch mode.
 
 > `optional` **debounce?**: `number`
 
-Defined in: [compiler/src/types.ts:297](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/compiler/src/types.ts#L297)
+Defined in: [compiler/src/types.ts:297](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/compiler/src/types.ts#L297)
 
 Debounce delay in milliseconds. Defaults to 300.
 
@@ -26,7 +26,7 @@ Debounce delay in milliseconds. Defaults to 300.
 
 > `optional` **exclude?**: `string`[]
 
-Defined in: [compiler/src/types.ts:295](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/compiler/src/types.ts#L295)
+Defined in: [compiler/src/types.ts:295](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/compiler/src/types.ts#L295)
 
 Glob patterns to exclude. Defaults to node_modules.
 
@@ -36,7 +36,7 @@ Glob patterns to exclude. Defaults to node_modules.
 
 > `optional` **include?**: `string`[]
 
-Defined in: [compiler/src/types.ts:293](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/compiler/src/types.ts#L293)
+Defined in: [compiler/src/types.ts:293](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/compiler/src/types.ts#L293)
 
 Glob patterns for primary files. Resolved dependencies are watched automatically.
 
@@ -46,7 +46,7 @@ Glob patterns for primary files. Resolved dependencies are watched automatically
 
 > `optional` **onCompile?**: [`WatchCallback`](https://getpromptscript.dev/api-reference/compiler/src/type-aliases/WatchCallback/index.md)
 
-Defined in: [compiler/src/types.ts:299](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/compiler/src/types.ts#L299)
+Defined in: [compiler/src/types.ts:299](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/compiler/src/types.ts#L299)
 
 Callback invoked on each recompilation
 
@@ -56,7 +56,7 @@ Callback invoked on each recompilation
 
 > `optional` **onError?**: (`error`) => `void`
 
-Defined in: [compiler/src/types.ts:301](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/compiler/src/types.ts#L301)
+Defined in: [compiler/src/types.ts:301](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/compiler/src/types.ts#L301)
 
 Callback invoked on errors
 

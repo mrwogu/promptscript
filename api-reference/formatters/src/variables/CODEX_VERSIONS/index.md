@@ -8,6 +8,6 @@
 
 > `const` **CODEX\_VERSIONS**: `Readonly`\<`Record`\<`string`, \{ `description`: `string`; `name`: `string`; `outputPath`: `string`; \}\>\>
 
-Defined in: [formatters/src/formatters/codex.ts:60](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/formatters/codex.ts#L60)
+Defined in: [formatters/src/formatters/codex.ts:60](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/formatters/codex.ts#L60)
 
 Codex formatter version information.

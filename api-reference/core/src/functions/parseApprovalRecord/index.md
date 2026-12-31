@@ -8,7 +8,7 @@
 
 > **parseApprovalRecord**(`content`): [`ApprovalRecordV1`](https://getpromptscript.dev/api-reference/core/src/interfaces/ApprovalRecordV1/index.md) \| `undefined`
 
-Defined in: [core/src/types/approval.ts:217](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/approval.ts#L217)
+Defined in: [core/src/types/approval.ts:217](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/approval.ts#L217)
 
 Read an approval record file. The bytes must be valid UTF-8, pass
 [isApprovalRecordV1](https://getpromptscript.dev/api-reference/core/src/functions/isApprovalRecordV1/index.md) and equal the UTF-8 bytes of

@@ -10181,6 +10181,10 @@ tmp/
 draft-*.md
 ```
 
+A skill with one reference file per framework is one way to keep framework rules apart. See
+[Instructions per Framework](https://getpromptscript.dev/guides/inheritance/index.md#instructions-per-framework) for when it is better than
+separate `.prs` files.
+
 ## Parameterized Skills
 
 Make skills reusable across projects with `{{variable}}` templates:
@@ -11879,6 +11883,10 @@ universalDir: false
 
 Skills from `.agents/skills/` are used as a fallback after `.promptscript/skills/` but before the registry. Commands from `.agents/commands/` are merged into `@shortcuts` (explicit declarations take precedence).
 
+Some targets, such as Codex, Amp and OpenClaw, write their skills to `.agents/skills/` too. A skill which is installed there is then already in its place. `prs compile` leaves its `SKILL.md` as it is, also with `--force`, and `prs compile --check` does not count it as out of date.
+
+When a `.prs` file changes such a skill, for example with `@extend skills.commit { content: ... }`, the change goes to the targets with another skill folder, such as `.claude/skills/`. The installed file does not get it, and compile gives a warning. To have the change in `.agents/skills/` too, move the folder to `.promptscript/skills/commit` and compile again. `.agents/skills/commit` is then generated from it.
+
 ## Parameterized Skills
 
 Skills can define parameters in their YAML frontmatter, making them reusable with different configurations. Parameters use `{{variable}}` syntax for interpolation.
@@ -13327,6 +13335,105 @@ flowchart TD
 </a>
 <!-- playground-link-end -->
 
+### Instructions per Framework
+
+A project often uses more than one framework, for example Vitest for unit tests and Playwright for
+end-to-end tests. There are two ways to keep the instructions of each one separate.
+
+**One file per framework.** Write a small file for each framework:
+
+```promptscript
+# .promptscript/frameworks/vitest.prs
+@meta {
+  id: "vitest"
+  syntax: "1.0.0"
+}
+
+@standards {
+  vitest: [
+    "Write unit tests with Vitest in *.spec.ts next to the source file",
+    "Use vi.mock() only for network and file system"
+  ]
+}
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEV1ZmSxxG1CGiwB6MNVIwA7s2oBrOFIBuEDnCwC4AHVYABEjCwZewI714QAJol4GQWnVhc3ecAJ7sMhE4uAIwUAAzhnqwAvkZGxroYrPYY1PZwVl5u8FhOyF62LgDq4hy8AK6s2rzuGQraOLwAato5dqy8AFQUcGgwjBQivKxEWDXMNTgw3szl1IzTkLAudAXOIACqcNNaFCTMjCoAFACUvGxQPrxgysPmSqq8SfbX0NO+ujAkUbYAukbREDRX4MThYag+fBEUjkGD6EAMDQwWgQNj4YJAoA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
+```promptscript
+# .promptscript/frameworks/playwright.prs
+@meta {
+  id: "playwright"
+  syntax: "1.0.0"
+}
+
+@standards {
+  playwright: [
+    "Write end-to-end tests with Playwright in e2e/",
+    "In Playwright tests find elements by role or label, not by CSS class"
+  ]
+}
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEV1ZmSxxG1CGiwB6MNVIwA7s2oBrOFPIYAngvEBzHFgFwAOqwACJGFgy9gZ3rwgATRLxMhNO-YY8PecFrsGIRuHgCMFAAM0X6sAL5mZuZwNqzOGNTOcHb+XroQBlhuyP6OHgDq4hy8nM4AtFjM9XW8HKk5ChC4vAAKUNoFRU6stQBMMFIedGXuIACSo-2DPlht8CK8kOm1sFbsOQBGWryCsLzKvAOHMFB0vKzMa8e8AMIAyu+8jANwpiD+AC6ZniIHigIYnCw1C0+CIpHIMGMIAYADcYLQIGx8OEwUA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
+Then add one `@use` line for each framework which the project has. Two or more at the same time is
+normal:
+
+<!-- playground-link-skip -->
+
+```promptscript
+# .promptscript/project.prs
+@meta {
+  id: "web-shop"
+  syntax: "1.0.0"
+}
+
+@use ./frameworks/vitest
+@use ./frameworks/playwright
+```
+
+**One skill with a reference file per framework.** Make one `testing` skill in your project:
+
+```
+.promptscript/skills/testing/
+├── SKILL.md
+└── references/
+    ├── vitest.md
+    └── playwright.md
+```
+
+```markdown
+---
+name: testing
+description: Use when you write, change or fix a test
+references:
+  - references/vitest.md
+  - references/playwright.md
+---
+
+Before you touch a test, read the file for the framework of that test:
+
+- unit tests (`*.spec.ts`): `references/vitest.md`
+- end-to-end tests (`e2e/`): `references/playwright.md`
+```
+
+Take separate files for short rules which the model must always have. Take the skill for long
+instructions which it needs only sometimes, but remember that the model can skip the skill or the
+reference file, and then it works without these rules.
+
+Cursor and Antigravity also copy the reference files into their main rule file
+(`.cursor/rules/project.mdc` for Cursor), so there the content of both frameworks is loaded anyway.
+Cursor writes the skill itself only with [`version: full`](https://getpromptscript.dev/reference/formatters/cursor/index.md), and
+Antigravity does not write it at all, so there the `SKILL.md` which picks the file is missing.
+
 ### Environment-Specific Extensions
 
 ```promptscript
@@ -13350,7 +13457,7 @@ flowchart TD
 
 ## Parameterized Inheritance (Templates)
 
-PromptScript supports parameterized inheritance, allowing you to create reusable templates with configurable values. This is similar to generics in programming languages or Handlebars-like templates.
+PromptScript supports parameterized inheritance, allowing you to create reusable templates with configurable values. This is similar to generics in programming languages. It only fills `{{name}}` placeholders with values, there are no conditions and no loops.
 
 ### Defining Parameters
 

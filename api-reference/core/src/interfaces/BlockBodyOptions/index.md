@@ -6,7 +6,7 @@
 
 # Interface: BlockBodyOptions
 
-Defined in: [core/src/canonical-ast.ts:63](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/canonical-ast.ts#L63)
+Defined in: [core/src/canonical-ast.ts:63](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/canonical-ast.ts#L63)
 
 ## Properties
 
@@ -14,7 +14,7 @@ Defined in: [core/src/canonical-ast.ts:63](https://github.com/mrwogu/promptscrip
 
 > `readonly` `optional` **projection?**: `"TextContent"` \| `"ObjectContent"` \| `"ArrayContent"` \| `"MixedContent"`
 
-Defined in: [core/src/canonical-ast.ts:64](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/canonical-ast.ts#L64)
+Defined in: [core/src/canonical-ast.ts:64](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/canonical-ast.ts#L64)
 
 ***
 
@@ -22,7 +22,7 @@ Defined in: [core/src/canonical-ast.ts:64](https://github.com/mrwogu/promptscrip
 
 > `readonly` `optional` **text?**: `object`
 
-Defined in: [core/src/canonical-ast.ts:65](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/canonical-ast.ts#L65)
+Defined in: [core/src/canonical-ast.ts:65](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/canonical-ast.ts#L65)
 
 #### loc
 

@@ -8,7 +8,7 @@
 
 > `const` **TEMPLATE\_VARIABLE\_PATTERN**: `RegExp`
 
-Defined in: [core/src/template.ts:275](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/template.ts#L275)
+Defined in: [core/src/template.ts:275](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/template.ts#L275)
 
 Matches `{{variable}}` and dotted `{{namespace.name}}` placeholders. Global,
 so use it with `replace` or `matchAll`, which do not share `lastIndex`.

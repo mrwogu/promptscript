@@ -8,7 +8,7 @@
 
 > **findConfigFile**(`customPath?`): `string` \| `null`
 
-Defined in: [cli/src/config/loader.ts:62](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/config/loader.ts#L62)
+Defined in: [cli/src/config/loader.ts:62](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/config/loader.ts#L62)
 
 Find the config file in the current directory.
 

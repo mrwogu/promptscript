@@ -8,7 +8,7 @@
 
 > **evaluatePolicies**(`policies`, `ast`, `record?`): [`PolicyViolation`](https://getpromptscript.dev/api-reference/core/src/interfaces/PolicyViolation/index.md)[]
 
-Defined in: [validator/src/policy/evaluator.ts:321](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/validator/src/policy/evaluator.ts#L321)
+Defined in: [validator/src/policy/evaluator.ts:321](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/validator/src/policy/evaluator.ts#L321)
 
 Evaluate a list of policy definitions against a resolved AST.
 

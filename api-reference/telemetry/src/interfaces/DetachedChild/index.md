@@ -6,7 +6,7 @@
 
 # Interface: DetachedChild
 
-Defined in: [telemetry/src/reporter.ts:26](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/telemetry/src/reporter.ts#L26)
+Defined in: [telemetry/src/reporter.ts:26](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/telemetry/src/reporter.ts#L26)
 
 ## Methods
 
@@ -14,7 +14,7 @@ Defined in: [telemetry/src/reporter.ts:26](https://github.com/mrwogu/promptscrip
 
 > **unref**(): `void`
 
-Defined in: [telemetry/src/reporter.ts:27](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/telemetry/src/reporter.ts#L27)
+Defined in: [telemetry/src/reporter.ts:27](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/telemetry/src/reporter.ts#L27)
 
 #### Returns
 

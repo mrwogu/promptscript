@@ -8,7 +8,7 @@
 
 > **isMainFileCollision**(`collision`): `boolean`
 
-Defined in: [core/src/output-plan.ts:384](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/output-plan.ts#L384)
+Defined in: [core/src/output-plan.ts:384](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L384)
 
 Whether two targets write their main file to one path with different content. Then the
 file of one target is not written.

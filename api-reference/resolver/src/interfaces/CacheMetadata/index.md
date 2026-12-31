@@ -6,7 +6,7 @@
 
 # Interface: CacheMetadata
 
-Defined in: [resolver/src/git-cache-manager.ts:23](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/git-cache-manager.ts#L23)
+Defined in: [resolver/src/git-cache-manager.ts:23](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/git-cache-manager.ts#L23)
 
 Cache metadata stored alongside cloned repositories.
 
@@ -16,7 +16,7 @@ Cache metadata stored alongside cloned repositories.
 
 > **commitHash**: `string`
 
-Defined in: [resolver/src/git-cache-manager.ts:29](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/git-cache-manager.ts#L29)
+Defined in: [resolver/src/git-cache-manager.ts:29](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/git-cache-manager.ts#L29)
 
 Current commit hash
 
@@ -26,7 +26,7 @@ Current commit hash
 
 > **createdAt**: `number`
 
-Defined in: [resolver/src/git-cache-manager.ts:33](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/git-cache-manager.ts#L33)
+Defined in: [resolver/src/git-cache-manager.ts:33](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/git-cache-manager.ts#L33)
 
 Timestamp when the cache was created
 
@@ -36,7 +36,7 @@ Timestamp when the cache was created
 
 > **lastUpdated**: `number`
 
-Defined in: [resolver/src/git-cache-manager.ts:31](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/git-cache-manager.ts#L31)
+Defined in: [resolver/src/git-cache-manager.ts:31](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/git-cache-manager.ts#L31)
 
 Timestamp when the cache was last updated
 
@@ -46,7 +46,7 @@ Timestamp when the cache was last updated
 
 > **ref**: `string`
 
-Defined in: [resolver/src/git-cache-manager.ts:27](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/git-cache-manager.ts#L27)
+Defined in: [resolver/src/git-cache-manager.ts:27](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/git-cache-manager.ts#L27)
 
 Git ref (branch/tag/commit) that was checked out
 
@@ -56,7 +56,7 @@ Git ref (branch/tag/commit) that was checked out
 
 > **url**: `string`
 
-Defined in: [resolver/src/git-cache-manager.ts:25](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/git-cache-manager.ts#L25)
+Defined in: [resolver/src/git-cache-manager.ts:25](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/git-cache-manager.ts#L25)
 
 Original Git URL
 
@@ -66,6 +66,6 @@ Original Git URL
 
 > **version**: `1`
 
-Defined in: [resolver/src/git-cache-manager.ts:35](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/git-cache-manager.ts#L35)
+Defined in: [resolver/src/git-cache-manager.ts:35](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/git-cache-manager.ts#L35)
 
 Version of the cache format

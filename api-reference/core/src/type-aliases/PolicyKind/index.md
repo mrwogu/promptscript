@@ -8,7 +8,7 @@
 
 > **PolicyKind** = `"layer-boundary"` \| `"property-protection"` \| `"registry-allowlist"` \| `"required-metadata"` \| `"risk-floor"` \| `"model-allowlist"` \| `"required-approvals"` \| `"required-evals"` \| `"content-rules"` \| `"max-experiment-weight"`
 
-Defined in: [core/src/types/policy.ts:17](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/policy.ts#L17)
+Defined in: [core/src/types/policy.ts:17](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/policy.ts#L17)
 
 Supported policy kinds.
 

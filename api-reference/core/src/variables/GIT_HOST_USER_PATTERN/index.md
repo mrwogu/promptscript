@@ -8,7 +8,7 @@
 
 > `const` **GIT\_HOST\_USER\_PATTERN**: `RegExp`
 
-Defined in: [core/src/types/approval.ts:91](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/approval.ts#L91)
+Defined in: [core/src/types/approval.ts:91](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/approval.ts#L91)
 
 A Git host user handle: `@`, a letter or digit, then letters, digits, `_`, `.` or `-`,
 with no two of `_.-` in a row and none at the end. GitLab users may hold `.` and `_`,

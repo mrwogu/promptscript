@@ -8,7 +8,7 @@
 
 > **parseVersionedPath**(`path`): [`ParsedVersionedPath`](https://getpromptscript.dev/api-reference/resolver/src/interfaces/ParsedVersionedPath/index.md)
 
-Defined in: [resolver/src/git-url-utils.ts:513](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/git-url-utils.ts#L513)
+Defined in: [resolver/src/git-url-utils.ts:513](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/git-url-utils.ts#L513)
 
 Parse a versioned path to extract path and version.
 

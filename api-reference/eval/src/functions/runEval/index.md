@@ -8,7 +8,7 @@
 
 > **runEval**(`options`): `Promise`\<[`EvalReportV1`](https://getpromptscript.dev/api-reference/core/src/interfaces/EvalReportV1/index.md)\>
 
-Defined in: [eval/src/run.ts:998](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/eval/src/run.ts#L998)
+Defined in: [eval/src/run.ts:998](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/eval/src/run.ts#L998)
 
 Run suites and return the report of the whole run.
 

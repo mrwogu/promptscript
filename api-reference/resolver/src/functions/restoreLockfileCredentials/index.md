@@ -8,7 +8,7 @@
 
 > **restoreLockfileCredentials**(`lockfile`, `configuredUrls`): [`Lockfile`](https://getpromptscript.dev/api-reference/core/src/interfaces/Lockfile/index.md)
 
-Defined in: [resolver/src/lock-credentials.ts:297](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/lock-credentials.ts#L297)
+Defined in: [resolver/src/lock-credentials.ts:297](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/lock-credentials.ts#L297)
 
 The lockfile to work with: a repository that the config names gets the URL
 from the config, so clones and cache folders use its credentials.

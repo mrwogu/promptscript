@@ -6,7 +6,7 @@
 
 # Interface: TargetSettingsConfig
 
-Defined in: [core/src/types/config.ts:229](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/config.ts#L229)
+Defined in: [core/src/types/config.ts:229](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/config.ts#L229)
 
 Settings keys PromptScript writes to the target project settings file.
 
@@ -16,7 +16,7 @@ Settings keys PromptScript writes to the target project settings file.
 
 > `optional` **enabledPlugins?**: `Record`\<`string`, `boolean`\>
 
-Defined in: [core/src/types/config.ts:240](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/config.ts#L240)
+Defined in: [core/src/types/config.ts:240](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/config.ts#L240)
 
 Enabled plugins as `plugin@marketplace` to `true` or `false` (Claude, Factory).
 
@@ -32,7 +32,7 @@ Enabled plugins as `plugin@marketplace` to `true` or `false` (Claude, Factory).
 
 > `optional` **env?**: `Record`\<`string`, `string`\>
 
-Defined in: [core/src/types/config.ts:235](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/config.ts#L235)
+Defined in: [core/src/types/config.ts:235](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/config.ts#L235)
 
 Environment variables for every session (Claude only).
 
@@ -42,7 +42,7 @@ Environment variables for every session (Claude only).
 
 > `optional` **model?**: `string`
 
-Defined in: [core/src/types/config.ts:231](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/config.ts#L231)
+Defined in: [core/src/types/config.ts:231](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/config.ts#L231)
 
 Default model ID (Claude, Factory).
 
@@ -52,6 +52,6 @@ Default model ID (Claude, Factory).
 
 > `optional` **permissions?**: [`TargetSettingsPermissions`](https://getpromptscript.dev/api-reference/core/src/interfaces/TargetSettingsPermissions/index.md)
 
-Defined in: [core/src/types/config.ts:233](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/config.ts#L233)
+Defined in: [core/src/types/config.ts:233](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/config.ts#L233)
 
 Permission rules (Claude only).

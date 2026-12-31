@@ -6,7 +6,7 @@
 
 # Interface: RetiredOutputFile
 
-Defined in: [core/src/output-plan.ts:5](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/output-plan.ts#L5)
+Defined in: [core/src/output-plan.ts:5](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L5)
 
 A file which an earlier release wrote in place of an artifact.
 
@@ -16,7 +16,7 @@ A file which an earlier release wrote in place of an artifact.
 
 > **content**: `string`
 
-Defined in: [core/src/output-plan.ts:9](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/output-plan.ts#L9)
+Defined in: [core/src/output-plan.ts:9](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L9)
 
 What that release would write now. A file with other content is not ours to remove.
 
@@ -26,6 +26,6 @@ What that release would write now. A file with other content is not ours to remo
 
 > **path**: `string`
 
-Defined in: [core/src/output-plan.ts:7](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/output-plan.ts#L7)
+Defined in: [core/src/output-plan.ts:7](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L7)
 
 Relative path.

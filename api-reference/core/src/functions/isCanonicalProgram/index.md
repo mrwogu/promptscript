@@ -8,7 +8,7 @@
 
 > **isCanonicalProgram**(`program`): `program is CanonicalProgram`
 
-Defined in: [core/src/canonical-ast.ts:2245](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/canonical-ast.ts#L2245)
+Defined in: [core/src/canonical-ast.ts:2245](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/canonical-ast.ts#L2245)
 
 ## Parameters
 

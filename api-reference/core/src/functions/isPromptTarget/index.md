@@ -8,7 +8,7 @@
 
 > **isPromptTarget**(`name`): `boolean`
 
-Defined in: [core/src/target-catalog.ts:921](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/target-catalog.ts#L921)
+Defined in: [core/src/target-catalog.ts:921](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/target-catalog.ts#L921)
 
 Whether a target name is a built-in prompt target (`bundle`, `prompt-text`).
 Prompt targets are opt-in: no "all formatters" default includes them.

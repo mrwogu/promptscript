@@ -8,7 +8,7 @@
 
 > **parsePolicies**(`input`, `context?`): [`ParsedPolicies`](https://getpromptscript.dev/api-reference/validator/src/interfaces/ParsedPolicies/index.md)
 
-Defined in: [validator/src/policy/parser.ts:691](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/validator/src/policy/parser.ts#L691)
+Defined in: [validator/src/policy/parser.ts:691](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/validator/src/policy/parser.ts#L691)
 
 Parse and validate policy definitions from config.
 

@@ -6,7 +6,7 @@
 
 # Interface: OutputPlanFile
 
-Defined in: [core/src/output-plan.ts:81](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/output-plan.ts#L81)
+Defined in: [core/src/output-plan.ts:81](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L81)
 
 One normalized file in an output plan.
 
@@ -20,7 +20,7 @@ One normalized file in an output plan.
 
 > **content**: `string`
 
-Defined in: [core/src/output-plan.ts:22](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/output-plan.ts#L22)
+Defined in: [core/src/output-plan.ts:22](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L22)
 
 File contents.
 
@@ -34,7 +34,7 @@ File contents.
 
 > `optional` **managedOutputDirectories?**: `string`[]
 
-Defined in: [core/src/output-plan.ts:32](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/output-plan.ts#L32)
+Defined in: [core/src/output-plan.ts:32](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L32)
 
 Relative directories managed by this artifact.
 
@@ -48,7 +48,7 @@ Relative directories managed by this artifact.
 
 > `optional` **managedOutputFiles?**: `string`[]
 
-Defined in: [core/src/output-plan.ts:34](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/output-plan.ts#L34)
+Defined in: [core/src/output-plan.ts:34](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L34)
 
 Relative files managed by this artifact.
 
@@ -62,7 +62,7 @@ Relative files managed by this artifact.
 
 > `optional` **merge?**: [`StructuredMergePlan`](https://getpromptscript.dev/api-reference/core/src/interfaces/StructuredMergePlan/index.md)
 
-Defined in: [core/src/output-plan.ts:28](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/output-plan.ts#L28)
+Defined in: [core/src/output-plan.ts:28](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L28)
 
 Optional structured merge instructions.
 
@@ -76,7 +76,7 @@ Optional structured merge instructions.
 
 > `optional` **mode?**: `number`
 
-Defined in: [core/src/output-plan.ts:24](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/output-plan.ts#L24)
+Defined in: [core/src/output-plan.ts:24](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L24)
 
 Optional Unix file mode.
 
@@ -90,7 +90,7 @@ Optional Unix file mode.
 
 > `optional` **modeAdvisory?**: `boolean`
 
-Defined in: [core/src/output-plan.ts:26](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/output-plan.ts#L26)
+Defined in: [core/src/output-plan.ts:26](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L26)
 
 Executable mode differences are informational when checking this output.
 
@@ -104,7 +104,7 @@ Executable mode differences are informational when checking this output.
 
 > `optional` **omit?**: `boolean`
 
-Defined in: [core/src/output-plan.ts:41](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/output-plan.ts#L41)
+Defined in: [core/src/output-plan.ts:41](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L41)
 
 Plan nothing for this artifact. A formatter sets it when it has no file to write,
 for example a prompt target in a program without prompts.
@@ -119,7 +119,7 @@ for example a prompt target in a program without prompts.
 
 > **originalPath**: `string`
 
-Defined in: [core/src/output-plan.ts:88](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/output-plan.ts#L88)
+Defined in: [core/src/output-plan.ts:88](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L88)
 
 Original formatter path before normalization.
 
@@ -129,7 +129,7 @@ Original formatter path before normalization.
 
 > **owner**: `string`
 
-Defined in: [core/src/output-plan.ts:90](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/output-plan.ts#L90)
+Defined in: [core/src/output-plan.ts:90](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L90)
 
 Formatter or adapter that owns the file.
 
@@ -139,7 +139,7 @@ Formatter or adapter that owns the file.
 
 > **path**: `string`
 
-Defined in: [core/src/output-plan.ts:86](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/output-plan.ts#L86)
+Defined in: [core/src/output-plan.ts:86](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L86)
 
 Normalized project-relative path.
 
@@ -153,7 +153,7 @@ Normalized project-relative path.
 
 > `optional` **resourceOf?**: `string`
 
-Defined in: [core/src/output-plan.ts:94](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/output-plan.ts#L94)
+Defined in: [core/src/output-plan.ts:94](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L94)
 
 Normalized parent path for nested resources.
 
@@ -163,7 +163,7 @@ Normalized parent path for nested resources.
 
 > `optional` **retiredOutputFiles?**: [`RetiredOutputFile`](https://getpromptscript.dev/api-reference/core/src/interfaces/RetiredOutputFile/index.md)[]
 
-Defined in: [core/src/output-plan.ts:36](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/output-plan.ts#L36)
+Defined in: [core/src/output-plan.ts:36](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L36)
 
 Files which cleanup removes while they still hold the given content.
 
@@ -177,6 +177,6 @@ Files which cleanup removes while they still hold the given content.
 
 > **role**: [`OutputPlanArtifactRole`](https://getpromptscript.dev/api-reference/core/src/type-aliases/OutputPlanArtifactRole/index.md)
 
-Defined in: [core/src/output-plan.ts:92](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/output-plan.ts#L92)
+Defined in: [core/src/output-plan.ts:92](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L92)
 
 Artifact role used for collision resolution.

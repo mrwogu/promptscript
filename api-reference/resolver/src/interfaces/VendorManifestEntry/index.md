@@ -6,7 +6,7 @@
 
 # Interface: VendorManifestEntry
 
-Defined in: [resolver/src/vendor-manifest.ts:27](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/vendor-manifest.ts#L27)
+Defined in: [resolver/src/vendor-manifest.ts:27](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/vendor-manifest.ts#L27)
 
 ## Properties
 
@@ -14,7 +14,7 @@ Defined in: [resolver/src/vendor-manifest.ts:27](https://github.com/mrwogu/promp
 
 > **commit**: `string`
 
-Defined in: [resolver/src/vendor-manifest.ts:28](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/vendor-manifest.ts#L28)
+Defined in: [resolver/src/vendor-manifest.ts:28](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/vendor-manifest.ts#L28)
 
 ***
 
@@ -22,7 +22,7 @@ Defined in: [resolver/src/vendor-manifest.ts:28](https://github.com/mrwogu/promp
 
 > **integrity**: `string`
 
-Defined in: [resolver/src/vendor-manifest.ts:29](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/vendor-manifest.ts#L29)
+Defined in: [resolver/src/vendor-manifest.ts:29](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/vendor-manifest.ts#L29)
 
 ***
 
@@ -30,7 +30,7 @@ Defined in: [resolver/src/vendor-manifest.ts:29](https://github.com/mrwogu/promp
 
 > **path**: `string`
 
-Defined in: [resolver/src/vendor-manifest.ts:30](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/vendor-manifest.ts#L30)
+Defined in: [resolver/src/vendor-manifest.ts:30](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/vendor-manifest.ts#L30)
 
 ***
 
@@ -38,4 +38,4 @@ Defined in: [resolver/src/vendor-manifest.ts:30](https://github.com/mrwogu/promp
 
 > **version**: `string`
 
-Defined in: [resolver/src/vendor-manifest.ts:31](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/vendor-manifest.ts#L31)
+Defined in: [resolver/src/vendor-manifest.ts:31](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/vendor-manifest.ts#L31)

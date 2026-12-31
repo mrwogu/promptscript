@@ -8,7 +8,7 @@
 
 > **findLockedReference**(`lockfile`, `repoUrl`, `relativePath`, `version`): `string` \| `undefined`
 
-Defined in: [resolver/src/lock-credentials.ts:249](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/lock-credentials.ts#L249)
+Defined in: [resolver/src/lock-credentials.ts:249](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/lock-credentials.ts#L249)
 
 The lockfile key of the hash of a reference file. `prs lock` can record it under another
 spelling of the repository than a reader asks for, so the repository is compared by

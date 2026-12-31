@@ -6,7 +6,7 @@
 
 # Interface: MarkdownSkillConfig
 
-Defined in: [formatters/src/markdown-instruction-formatter.ts:35](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/markdown-instruction-formatter.ts#L35)
+Defined in: [formatters/src/markdown-instruction-formatter.ts:35](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/markdown-instruction-formatter.ts#L35)
 
 Configuration for a markdown-based skill file.
 
@@ -16,7 +16,7 @@ Configuration for a markdown-based skill file.
 
 > `optional` **argumentHint?**: `string`
 
-Defined in: [formatters/src/markdown-instruction-formatter.ts:41](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/markdown-instruction-formatter.ts#L41)
+Defined in: [formatters/src/markdown-instruction-formatter.ts:41](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/markdown-instruction-formatter.ts#L41)
 
 Optional argument hint
 
@@ -26,7 +26,7 @@ Optional argument hint
 
 > **content**: `string`
 
-Defined in: [formatters/src/markdown-instruction-formatter.ts:43](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/markdown-instruction-formatter.ts#L43)
+Defined in: [formatters/src/markdown-instruction-formatter.ts:43](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/markdown-instruction-formatter.ts#L43)
 
 Skill content/instructions
 
@@ -36,7 +36,7 @@ Skill content/instructions
 
 > **description**: `string`
 
-Defined in: [formatters/src/markdown-instruction-formatter.ts:39](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/markdown-instruction-formatter.ts#L39)
+Defined in: [formatters/src/markdown-instruction-formatter.ts:39](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/markdown-instruction-formatter.ts#L39)
 
 Description
 
@@ -46,7 +46,7 @@ Description
 
 > `optional` **examples?**: `SkillExample`[]
 
-Defined in: [formatters/src/markdown-instruction-formatter.ts:57](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/markdown-instruction-formatter.ts#L57)
+Defined in: [formatters/src/markdown-instruction-formatter.ts:57](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/markdown-instruction-formatter.ts#L57)
 
 Pre-extracted examples from the skill's nested examples property
 
@@ -56,7 +56,7 @@ Pre-extracted examples from the skill's nested examples property
 
 > `optional` **license?**: `string`
 
-Defined in: [formatters/src/markdown-instruction-formatter.ts:55](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/markdown-instruction-formatter.ts#L55)
+Defined in: [formatters/src/markdown-instruction-formatter.ts:55](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/markdown-instruction-formatter.ts#L55)
 
 License identifier from SKILL.md frontmatter
 
@@ -66,7 +66,7 @@ License identifier from SKILL.md frontmatter
 
 > **name**: `string`
 
-Defined in: [formatters/src/markdown-instruction-formatter.ts:37](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/markdown-instruction-formatter.ts#L37)
+Defined in: [formatters/src/markdown-instruction-formatter.ts:37](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/markdown-instruction-formatter.ts#L37)
 
 Skill name
 
@@ -76,7 +76,7 @@ Skill name
 
 > `optional` **outputDir?**: `string`
 
-Defined in: [formatters/src/markdown-instruction-formatter.ts:62](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/markdown-instruction-formatter.ts#L62)
+Defined in: [formatters/src/markdown-instruction-formatter.ts:62](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/markdown-instruction-formatter.ts#L62)
 
 Relative output directory underneath the target's skill folder.
 Overrides the default `<dotDir>/skills/<name>` layout when provided.
@@ -87,7 +87,7 @@ Overrides the default `<dotDir>/skills/<name>` layout when provided.
 
 > `optional` **rawFrontmatter?**: `string`
 
-Defined in: [formatters/src/markdown-instruction-formatter.ts:53](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/markdown-instruction-formatter.ts#L53)
+Defined in: [formatters/src/markdown-instruction-formatter.ts:53](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/markdown-instruction-formatter.ts#L53)
 
 Raw frontmatter from source SKILL.md for pass-through
 
@@ -97,7 +97,7 @@ Raw frontmatter from source SKILL.md for pass-through
 
 > `optional` **resources?**: `object`[]
 
-Defined in: [formatters/src/markdown-instruction-formatter.ts:45](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/markdown-instruction-formatter.ts#L45)
+Defined in: [formatters/src/markdown-instruction-formatter.ts:45](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/markdown-instruction-formatter.ts#L45)
 
 Resource files to copy alongside the skill file
 

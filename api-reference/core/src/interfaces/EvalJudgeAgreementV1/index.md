@@ -6,7 +6,7 @@
 
 # Interface: EvalJudgeAgreementV1
 
-Defined in: [core/src/types/eval.ts:586](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/eval.ts#L586)
+Defined in: [core/src/types/eval.ts:586](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/eval.ts#L586)
 
 Agreement between a judge assertion and the human labels.
 
@@ -16,7 +16,7 @@ Agreement between a judge assertion and the human labels.
 
 > **agreed**: `number`
 
-Defined in: [core/src/types/eval.ts:600](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/eval.ts#L600)
+Defined in: [core/src/types/eval.ts:600](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/eval.ts#L600)
 
 Labelled cases where the judge agreed with the label.
 
@@ -34,7 +34,7 @@ integer
 
 > **assertion**: `string`
 
-Defined in: [core/src/types/eval.ts:588](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/eval.ts#L588)
+Defined in: [core/src/types/eval.ts:588](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/eval.ts#L588)
 
 Judge assertion id
 
@@ -44,7 +44,7 @@ Judge assertion id
 
 > **labelled**: `number`
 
-Defined in: [core/src/types/eval.ts:594](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/eval.ts#L594)
+Defined in: [core/src/types/eval.ts:594](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/eval.ts#L594)
 
 Cases with a human label.
 

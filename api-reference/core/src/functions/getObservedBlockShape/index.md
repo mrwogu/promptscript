@@ -8,7 +8,7 @@
 
 > **getObservedBlockShape**(`block`): `"object"` \| `"text"` \| `"array"` \| `"mixed"`
 
-Defined in: [core/src/block-shapes.ts:154](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/block-shapes.ts#L154)
+Defined in: [core/src/block-shapes.ts:154](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/block-shapes.ts#L154)
 
 Return the observed shape from canonical or compatibility AST input.
 

@@ -8,4 +8,4 @@
 
 > **BundleVersion** = `"v1"`
 
-Defined in: [formatters/src/formatters/bundle.ts:10](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/formatters/bundle.ts#L10)
+Defined in: [formatters/src/formatters/bundle.ts:10](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/formatters/bundle.ts#L10)

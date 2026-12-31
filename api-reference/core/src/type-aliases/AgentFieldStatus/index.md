@@ -8,7 +8,7 @@
 
 > **AgentFieldStatus** = `"emitted"` \| `"transformed"` \| `"not-supported"`
 
-Defined in: [core/src/agent-capabilities.ts:46](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/agent-capabilities.ts#L46)
+Defined in: [core/src/agent-capabilities.ts:46](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/agent-capabilities.ts#L46)
 
 How a target handles a canonical agent field:
 - `emitted`: written to the native agent file under the same name

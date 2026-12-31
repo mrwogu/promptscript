@@ -8,7 +8,7 @@
 
 > **compileFor**(`files`, `entryPath`, `formatter`): `Promise`\<[`CompileResult`](https://getpromptscript.dev/api-reference/browser-compiler/src/interfaces/CompileResult/index.md)\>
 
-Defined in: [browser-compiler/src/index.ts:198](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/browser-compiler/src/index.ts#L198)
+Defined in: [browser-compiler/src/index.ts:198](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/browser-compiler/src/index.ts#L198)
 
 Compile PromptScript files for a specific formatter.
 

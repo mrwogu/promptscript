@@ -6,7 +6,7 @@
 
 # Interface: ApprovalApproverV1
 
-Defined in: [core/src/types/approval.ts:9](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/approval.ts#L9)
+Defined in: [core/src/types/approval.ts:9](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/approval.ts#L9)
 
 Who approved, as the record states it.
 
@@ -16,7 +16,7 @@ Who approved, as the record states it.
 
 > **source**: `"asserted"`
 
-Defined in: [core/src/types/approval.ts:11](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/approval.ts#L11)
+Defined in: [core/src/types/approval.ts:11](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/approval.ts#L11)
 
 `asserted`: the identity is a claim, it binds through the review of the change that adds the record
 
@@ -26,7 +26,7 @@ Defined in: [core/src/types/approval.ts:11](https://github.com/mrwogu/promptscri
 
 > **value**: `string`
 
-Defined in: [core/src/types/approval.ts:18](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/approval.ts#L18)
+Defined in: [core/src/types/approval.ts:18](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/approval.ts#L18)
 
 Git host user handle, at most 100 characters after the `@`.
 

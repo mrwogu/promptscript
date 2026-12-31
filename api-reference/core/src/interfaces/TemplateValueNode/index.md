@@ -6,7 +6,7 @@
 
 # Interface: TemplateValueNode
 
-Defined in: [core/src/types/ast.ts:533](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L533)
+Defined in: [core/src/types/ast.ts:533](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/ast.ts#L533)
 
 Canonical template expression value.
 
@@ -20,7 +20,7 @@ Canonical template expression value.
 
 > `readonly` **loc**: `object`
 
-Defined in: [core/src/types/ast.ts:511](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L511)
+Defined in: [core/src/types/ast.ts:511](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/ast.ts#L511)
 
 #### \[OTHER\_PLACES\]?
 
@@ -68,7 +68,7 @@ Byte offset from start of file
 
 > `readonly` **name**: `string`
 
-Defined in: [core/src/types/ast.ts:535](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L535)
+Defined in: [core/src/types/ast.ts:535](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/ast.ts#L535)
 
 ***
 
@@ -76,7 +76,7 @@ Defined in: [core/src/types/ast.ts:535](https://github.com/mrwogu/promptscript/b
 
 > `readonly` **type**: `"TemplateValueNode"`
 
-Defined in: [core/src/types/ast.ts:534](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/ast.ts#L534)
+Defined in: [core/src/types/ast.ts:534](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/ast.ts#L534)
 
 #### Overrides
 

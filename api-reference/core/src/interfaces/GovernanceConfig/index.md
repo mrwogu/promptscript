@@ -6,7 +6,7 @@
 
 # Interface: GovernanceConfig
 
-Defined in: [core/src/types/config.ts:352](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/config.ts#L352)
+Defined in: [core/src/types/config.ts:352](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/config.ts#L352)
 
 Governance settings (`governance` in promptscript.yaml): who owns the setup and
 which teams review each approval role.
@@ -17,7 +17,7 @@ which teams review each approval role.
 
 > `optional` **admins?**: [`GovernanceOwner`](https://getpromptscript.dev/api-reference/core/src/type-aliases/GovernanceOwner/index.md)[]
 
-Defined in: [core/src/types/config.ts:359](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/config.ts#L359)
+Defined in: [core/src/types/config.ts:359](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/config.ts#L359)
 
 Owners of the config, the approvals root and the releases.
 Under `extends` the lists are joined and cannot shrink.
@@ -38,7 +38,7 @@ true
 
 > `optional` **codeowners?**: [`GovernanceCodeownersConfig`](https://getpromptscript.dev/api-reference/core/src/interfaces/GovernanceCodeownersConfig/index.md)
 
-Defined in: [core/src/types/config.ts:375](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/config.ts#L375)
+Defined in: [core/src/types/config.ts:375](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/config.ts#L375)
 
 Generated CODEOWNERS settings
 
@@ -48,7 +48,7 @@ Generated CODEOWNERS settings
 
 > `optional` **dataClasses?**: `string`[]
 
-Defined in: [core/src/types/config.ts:373](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/config.ts#L373)
+Defined in: [core/src/types/config.ts:373](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/config.ts#L373)
 
 Data class names the project uses.
 
@@ -68,7 +68,7 @@ true
 
 > `optional` **roles?**: `Record`\<`string`, [`GovernanceRoleOwners`](https://getpromptscript.dev/api-reference/core/src/type-aliases/GovernanceRoleOwners/index.md)\>
 
-Defined in: [core/src/types/config.ts:367](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/config.ts#L367)
+Defined in: [core/src/types/config.ts:367](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/config.ts#L367)
 
 Approval roles by name, each with the owners that review it. At most 32 roles.
 Under `extends` each role's list is joined with the base list and cannot shrink.

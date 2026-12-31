@@ -6,7 +6,7 @@
 
 # Interface: JudgeVerdict
 
-Defined in: [eval/src/judge.ts:69](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/eval/src/judge.ts#L69)
+Defined in: [eval/src/judge.ts:69](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/eval/src/judge.ts#L69)
 
 One valid verdict of a judge run.
 
@@ -16,7 +16,7 @@ One valid verdict of a judge run.
 
 > **reason**: `string`
 
-Defined in: [eval/src/judge.ts:71](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/eval/src/judge.ts#L71)
+Defined in: [eval/src/judge.ts:71](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/eval/src/judge.ts#L71)
 
 ***
 
@@ -24,4 +24,4 @@ Defined in: [eval/src/judge.ts:71](https://github.com/mrwogu/promptscript/blob/5
 
 > **verdict**: [`EvalVerdict`](https://getpromptscript.dev/api-reference/core/src/type-aliases/EvalVerdict/index.md)
 
-Defined in: [eval/src/judge.ts:70](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/eval/src/judge.ts#L70)
+Defined in: [eval/src/judge.ts:70](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/eval/src/judge.ts#L70)

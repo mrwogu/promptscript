@@ -8,7 +8,7 @@
 
 > **ReleaseEnvironmentName** = `string` & `object`
 
-Defined in: [core/src/types/config.ts:287](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/config.ts#L287)
+Defined in: [core/src/types/config.ts:287](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/config.ts#L287)
 
 Name of a release environment.
 

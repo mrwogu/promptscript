@@ -6,7 +6,7 @@
 
 # Interface: ParityReport
 
-Defined in: [formatters/src/parity-matrix.ts:364](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/parity-matrix.ts#L364)
+Defined in: [formatters/src/parity-matrix.ts:364](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/parity-matrix.ts#L364)
 
 Generate a parity report comparing formatter outputs.
 
@@ -16,7 +16,7 @@ Generate a parity report comparing formatter outputs.
 
 > **contentIssues**: `object`[]
 
-Defined in: [formatters/src/parity-matrix.ts:369](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/parity-matrix.ts#L369)
+Defined in: [formatters/src/parity-matrix.ts:369](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/parity-matrix.ts#L369)
 
 #### issue
 
@@ -32,7 +32,7 @@ Defined in: [formatters/src/parity-matrix.ts:369](https://github.com/mrwogu/prom
 
 > **extraSections**: `string`[]
 
-Defined in: [formatters/src/parity-matrix.ts:368](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/parity-matrix.ts#L368)
+Defined in: [formatters/src/parity-matrix.ts:368](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/parity-matrix.ts#L368)
 
 ***
 
@@ -40,7 +40,7 @@ Defined in: [formatters/src/parity-matrix.ts:368](https://github.com/mrwogu/prom
 
 > **formatter**: [`KnownTarget`](https://getpromptscript.dev/api-reference/core/src/type-aliases/KnownTarget/index.md)
 
-Defined in: [formatters/src/parity-matrix.ts:365](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/parity-matrix.ts#L365)
+Defined in: [formatters/src/parity-matrix.ts:365](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/parity-matrix.ts#L365)
 
 ***
 
@@ -48,7 +48,7 @@ Defined in: [formatters/src/parity-matrix.ts:365](https://github.com/mrwogu/prom
 
 > **missingSections**: `string`[]
 
-Defined in: [formatters/src/parity-matrix.ts:367](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/parity-matrix.ts#L367)
+Defined in: [formatters/src/parity-matrix.ts:367](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/parity-matrix.ts#L367)
 
 ***
 
@@ -56,4 +56,4 @@ Defined in: [formatters/src/parity-matrix.ts:367](https://github.com/mrwogu/prom
 
 > **presentSections**: `string`[]
 
-Defined in: [formatters/src/parity-matrix.ts:366](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/formatters/src/parity-matrix.ts#L366)
+Defined in: [formatters/src/parity-matrix.ts:366](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/parity-matrix.ts#L366)

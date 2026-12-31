@@ -8,7 +8,7 @@
 
 > **isToolSettingsTable**(`value`): `boolean`
 
-Defined in: [core/src/mcp-server.ts:28](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/mcp-server.ts#L28)
+Defined in: [core/src/mcp-server.ts:28](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/mcp-server.ts#L28)
 
 Whether `tools` holds the per-tool settings table of Codex, which is no allow
 list: an object with the settings of one tool under each name. Another key,

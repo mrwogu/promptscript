@@ -8,7 +8,7 @@
 
 > **isRealPathInside**(`filePath`, `cachePath`): `Promise`\<`boolean`\>
 
-Defined in: [resolver/src/reference-hasher.ts:40](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/resolver/src/reference-hasher.ts#L40)
+Defined in: [resolver/src/reference-hasher.ts:40](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/reference-hasher.ts#L40)
 
 ## Parameters
 

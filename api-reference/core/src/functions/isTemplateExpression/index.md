@@ -8,7 +8,7 @@
 
 > **isTemplateExpression**(`value`): `value is TemplateExpression`
 
-Defined in: [core/src/template.ts:108](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/template.ts#L108)
+Defined in: [core/src/template.ts:108](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/template.ts#L108)
 
 Type guard to check if a value is a TemplateExpression. A map of the author with
 `type: "TemplateExpression"` is none.

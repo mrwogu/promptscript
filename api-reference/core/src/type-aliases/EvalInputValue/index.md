@@ -8,6 +8,6 @@
 
 > **EvalInputValue** = `string` \| `number` \| `boolean`
 
-Defined in: [core/src/types/eval.ts:4](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/eval.ts#L4)
+Defined in: [core/src/types/eval.ts:4](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/eval.ts#L4)
 
 Scalar value of an eval case input.

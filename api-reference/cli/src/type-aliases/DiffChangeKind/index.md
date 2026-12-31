@@ -8,7 +8,7 @@
 
 > **DiffChangeKind** = `"added"` \| `"changed"` \| `"removed"` \| `"unsupported"` \| `"user-owned"`
 
-Defined in: [cli/src/utils/diff-report.ts:41](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/cli/src/utils/diff-report.ts#L41)
+Defined in: [cli/src/utils/diff-report.ts:41](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/utils/diff-report.ts#L41)
 
 What happens to one output file.
 

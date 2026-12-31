@@ -6,7 +6,7 @@
 
 # Interface: TextPart
 
-Defined in: [core/src/types/source.ts:34](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/source.ts#L34)
+Defined in: [core/src/types/source.ts:34](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/source.ts#L34)
 
 One source of a joined text.
 
@@ -16,7 +16,7 @@ One source of a joined text.
 
 > `readonly` `optional` **copies?**: readonly [`TextCopy`](https://getpromptscript.dev/api-reference/core/src/interfaces/TextCopy/index.md)[]
 
-Defined in: [core/src/types/source.ts:42](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/source.ts#L42)
+Defined in: [core/src/types/source.ts:42](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/source.ts#L42)
 
 The ranges of the text which repeat a value held elsewhere.
 
@@ -26,7 +26,7 @@ The ranges of the text which repeat a value held elsewhere.
 
 > `readonly` `optional` **from?**: `object`
 
-Defined in: [core/src/types/source.ts:40](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/source.ts#L40)
+Defined in: [core/src/types/source.ts:40](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/source.ts#L40)
 
 Set when `text` was made by replacing ranges of another part.
 
@@ -44,7 +44,7 @@ Set when `text` was made by replacing ranges of another part.
 
 > `readonly` **loc**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
 
-Defined in: [core/src/types/source.ts:36](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/source.ts#L36)
+Defined in: [core/src/types/source.ts:36](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/source.ts#L36)
 
 ***
 
@@ -52,7 +52,7 @@ Defined in: [core/src/types/source.ts:36](https://github.com/mrwogu/promptscript
 
 > `readonly` `optional` **reshaped?**: `boolean`
 
-Defined in: [core/src/types/source.ts:38](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/source.ts#L38)
+Defined in: [core/src/types/source.ts:38](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/source.ts#L38)
 
 Set when the lines of the text are not lines of the file.
 
@@ -62,4 +62,4 @@ Set when the lines of the text are not lines of the file.
 
 > `readonly` **text**: `string`
 
-Defined in: [core/src/types/source.ts:35](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/core/src/types/source.ts#L35)
+Defined in: [core/src/types/source.ts:35](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/source.ts#L35)

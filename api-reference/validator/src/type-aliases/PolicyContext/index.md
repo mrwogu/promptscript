@@ -8,7 +8,7 @@
 
 > **PolicyContext** = `Pick`\<[`ValidatorConfig`](https://getpromptscript.dev/api-reference/validator/src/interfaces/ValidatorConfig/index.md), `"governance"` \| `"releases"` \| `"models"` \| `"blockedPatterns"` \| `"allowedPatterns"`\>
 
-Defined in: [validator/src/policy/types.ts:19](https://github.com/mrwogu/promptscript/blob/5ec3ef27ec406a404320e77ede5a5959297b4efc/packages/validator/src/policy/types.ts#L19)
+Defined in: [validator/src/policy/types.ts:19](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/validator/src/policy/types.ts#L19)
 
 Project settings that policies are parsed and evaluated against: approval
 roles, release environments, the model catalog and the blocked-pattern setup
