@@ -3,6 +3,7 @@ import { parse as parseToml } from 'smol-toml';
 import type { TargetEntry } from '@promptscript/core';
 import type { CliServices } from '../services.js';
 import { parseFrontmatter } from './frontmatter.js';
+import { frontmatterSecretNotes } from './frontmatter-secrets.js';
 import { parseJsonc } from './jsonc.js';
 import {
   errorPlace,
@@ -344,7 +345,9 @@ async function readAgents(
       continue;
     }
     taken.set(name, file);
-    copies.push({ path: `.promptscript/agents/${name}.md`, content: agentFile(file, text, notes) });
+    const path = `.promptscript/agents/${name}.md`;
+    copies.push({ path, content: agentFile(file, text, notes) });
+    notes.push(...frontmatterSecretNotes(file, text, path));
     const without = limitedIn(parseFrontmatter(text)!.fields);
     if (without.length > 0) limits[name] = without;
   }

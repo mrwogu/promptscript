@@ -2,6 +2,7 @@ import { basename, dirname, resolve } from 'node:path';
 import { collectSkillResources, parseSkillMd } from '@promptscript/resolver';
 import type { CliServices } from '../services.js';
 import type { PlannedFile } from '../utils/write-plan.js';
+import { frontmatterSecretNotes } from './frontmatter-secrets.js';
 import { copyOf, isSafeName, type FileList } from './foreign-project.js';
 
 /** Gives the text of a SKILL.md with the fields that PromptScript reads. */
@@ -76,6 +77,7 @@ async function copySkill(
     const copy = await copyOf(file, to, services);
     const isMain = file === `${folder}/SKILL.md`;
     if (isMain && rewrite) copy.content = rewrite(file, copy.content.toString(), notes);
+    if (isMain) notes.push(...frontmatterSecretNotes(file, copy.content.toString(), to));
     copies.push(copy);
   }
   // The compile reads this file also through a link, which can lead out of the project
