@@ -9,6 +9,7 @@ import {
   TEXT_PARTS,
 } from '@promptscript/core';
 import type { SourceLocation, Value, ValueNode } from '@promptscript/core';
+import { readTargetList } from './markdown-frontmatter.js';
 
 /** The fields of a skill in a `.prs` file, with their names in the frontmatter of `SKILL.md`. */
 export const PRS_FIELDS: ReadonlyMap<string, string> = new Map([
@@ -105,7 +106,10 @@ function comparable(yamlKey: string, value: unknown): string {
     const names = new Set(skillTools(value as Value));
     return JSON.stringify([...names].sort((first, second) => first.localeCompare(second)));
   }
-  if (yamlKey === 'only-for') return JSON.stringify([value].flat());
+  if (yamlKey === 'only-for') {
+    const names = new Set(readTargetList({ [yamlKey]: value }));
+    return JSON.stringify([...names].sort((first, second) => first.localeCompare(second)));
+  }
   if (isRecord(value)) {
     const entries = Object.entries(value).map(([key, item]) => [key, comparable('', item)]);
     entries.sort(([first], [second]) => first!.localeCompare(second!));
