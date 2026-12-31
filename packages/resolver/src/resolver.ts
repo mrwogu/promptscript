@@ -68,7 +68,6 @@ import {
   OriginRecord,
   type InheritDeclaration,
   type UseDeclaration,
-  PSError,
 } from '@promptscript/core';
 import { missingReferenceFolders } from './reference-checkout.js';
 import {
@@ -92,7 +91,13 @@ import {
   filterSkillsBlock,
 } from './imports.js';
 import { applyExtend } from './extensions.js';
-import { shownPlace, withPlace, withShownPlaces } from './import-place.js';
+import {
+  ImportPathError,
+  importPathError,
+  shownPlace,
+  withPlace,
+  withShownPlaces,
+} from './import-place.js';
 import {
   findUndeclaredSkillNames,
   withFileFlags,
@@ -1511,7 +1516,7 @@ export class Resolver {
     try {
       return this.resolveRef(path, fromFile, context);
     } catch (error) {
-      throw error instanceof PSError ? withPlace(error, shownPlace(loc, this.origins)) : error;
+      throw importPathError(error, shownPlace(loc, this.origins));
     }
   }
 
@@ -2404,7 +2409,7 @@ export class Resolver {
         wrapResolveError(
           err,
           `Failed to resolve parent: ${err instanceof Error ? err.message : String(err)}`,
-          shownPlace(ast.inherit.loc, this.origins)
+          err instanceof ImportPathError ? err.location : shownPlace(ast.inherit.loc, this.origins)
         )
       );
     }
@@ -2545,7 +2550,7 @@ export class Resolver {
           wrapResolveError(
             err,
             `Failed to resolve import: ${err instanceof Error ? err.message : String(err)}`,
-            shownPlace(use.loc, this.origins)
+            err instanceof ImportPathError ? err.location : shownPlace(use.loc, this.origins)
           )
         );
       }

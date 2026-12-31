@@ -18,6 +18,22 @@ export function withPlace<E extends PSError>(error: E, location: SourceLocation)
   return Object.assign(copy as E, error, { location, stack: error.stack });
 }
 
+/** An error about the path of an import, which has no code, with the place of the import. */
+export class ImportPathError extends Error {
+  constructor(
+    error: Error,
+    readonly location: SourceLocation
+  ) {
+    super(error.message, { cause: error });
+  }
+}
+
+/** The error of an import path with the place of its import. */
+export function importPathError(error: unknown, location: SourceLocation): unknown {
+  if (error instanceof PSError) return withPlace(error, location);
+  return error instanceof Error ? new ImportPathError(error, location) : error;
+}
+
 /**
  * A place as a message shows it. A file of a repository has the name of its registry and its path
  * there, and not the folder of the copy or the address.

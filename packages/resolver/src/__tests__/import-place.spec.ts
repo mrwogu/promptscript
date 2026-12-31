@@ -82,6 +82,25 @@ describe('the place of an import which cannot be read', () => {
     }
   );
 
+  it.each(['@use', '@inherit'])(
+    'should be in the file which imports a file out of the project: %s',
+    async (directive) => {
+      const file = join(project, 'a.prs');
+      write({ 'project/a.prs': `${META}\n\n${directive} ../../outside\n` });
+
+      const errors = await errorsOf(`${directive} ./a`);
+
+      const kind = directive === '@use' ? 'import' : 'parent';
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toMatchObject({
+        code: ErrorCode.RESOLVE_ERROR,
+        message: `Failed to resolve ${kind}: Path traversal outside project root is not allowed: ../../outside`,
+        location: { file, line: 3, column: 1 },
+      });
+      expect(errors[0]?.cause).not.toHaveProperty('code');
+    }
+  );
+
   it('should be the one of an inline import', async () => {
     const text = '@skills {\n  one: { description: "d" content: "c" }\n  @use ./missing\n}';
 
