@@ -9,7 +9,7 @@ import {
   CONTEXTUAL_OPERATION_DIRECTIVES,
   EDITOR_CATALOGUE,
 } from '@promptscript/core';
-import { getCompletionContext } from '@promptscript/parser';
+import { getCompletionContext, hasFieldSeparator } from '@promptscript/parser';
 
 export const PRS_LANGUAGE_ID = 'promptscript';
 const CONTROL_DIRECTIVES = ['@meta', '@inherit', '@extend', '@use', ...CONTEXTUAL_DIRECTIVES];
@@ -425,10 +425,12 @@ export function createPrsCompletionProvider(
         case 'field': {
           const block = EDITOR_CATALOGUE.find((item) => item.name === context.block);
           const fields = context.scope === 'entry' ? block?.entryFields : block?.fields;
+          const rest = model.getLineContent(position.lineNumber).slice(word.endColumn - 1);
+          const separator = hasFieldSeparator(rest) ? '' : ': ';
           const suggestions = Object.entries(fields ?? {}).map(([name, field]) => ({
             label: name,
             kind: CompletionItemKind.Field,
-            insertText: `${name}: `,
+            insertText: `${name}${separator}`,
             detail: field.type,
             documentation: field.description,
             range,

@@ -215,6 +215,9 @@ interface FieldCstCtx {
 // @internal
 export function getCompletionContext(source: string, offset: number): CompletionContext;
 
+// @internal
+export function hasFieldSeparator(textAfterName: string): boolean;
+
 // @public (undocumented)
 interface HeaderDirectiveCstCtx {
     // (undocumented)

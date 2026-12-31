@@ -16,8 +16,8 @@ const monaco = {
   },
 };
 
-/** Ask for completions with the cursor at the end of the text. */
-function complete(text: string): Suggestion[] {
+/** Ask for completions with the cursor behind the text. `after` is the rest of its line. */
+function complete(text: string, after = ''): Suggestion[] {
   const lines = text.split('\n');
   const line = lines[lines.length - 1]!;
   const column = line.length + 1;
@@ -25,6 +25,7 @@ function complete(text: string): Suggestion[] {
   const model = {
     getWordUntilPosition: () => ({ word, startColumn: column - word.length, endColumn: column }),
     getValueInRange: () => text,
+    getLineContent: () => line + after,
   };
   const provider = createPrsCompletionProvider(monaco as never);
   const result = provider.provideCompletionItems(
@@ -92,6 +93,21 @@ describe('PRS completion', () => {
     '@extend standards.testing { a: 1 }\n@',
   ])('offers each directive after an @ in the middle of a file: %j', (text) => {
     expect(complete(text).map((item) => item.label)).toEqual(suggestions.map((s) => s.label));
+  });
+
+  it.each([': "1.6.0" }', ' : "1.6.0"', '?: string', ' !: 1', ' = "1.6.0"'])(
+    'inserts just the name of a field in front of %j',
+    (after) => {
+      const syntax = complete('@meta { syntax', after).find((item) => item.label === 'syntax');
+
+      expect(syntax?.insertText).toBe('syntax');
+    }
+  );
+
+  it('adds the colon when no separator follows', () => {
+    const syntax = complete('@meta { syntax', ' }').find((item) => item.label === 'syntax');
+
+    expect(syntax?.insertText).toBe('syntax: ');
   });
 
   it('offers fields at the right level', () => {

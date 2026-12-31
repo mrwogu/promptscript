@@ -2,6 +2,7 @@ import { BLOCK_TYPES } from '@promptscript/core';
 import type { IToken } from 'chevrotain';
 import {
   At,
+  Bang,
   Colon,
   COMMENT_GROUP,
   Dash,
@@ -10,6 +11,7 @@ import {
   LBrace,
   LBracket,
   LParen,
+  Question,
   RBrace,
   RBracket,
   RParen,
@@ -41,12 +43,15 @@ const TOP_LEVEL: ReadonlySet<string> = new Set([
   'override',
 ]);
 
-/** The place of the `@` when the word which ends at `offset` follows one. */
-function typedAt(source: string, offset: number): number | undefined {
-  // A walk back, because `/@[\w-]*$/` would scan the whole text before the cursor
+/** Tokens behind which only a value can be written, or the rest of one. */
+const BEFORE_VALUE = new Set([Colon, Equals, Dash, Dot, Question, Bang]);
+
+/** Where the word which ends at `offset` starts. */
+function wordStart(source: string, offset: number): number {
+  // A walk back, because `/[\w-]*$/` would scan the whole text before the cursor
   let start = offset;
   while (start > 0 && /[\w-]/.test(source.charAt(start - 1))) start--;
-  return source.charAt(start - 1) === '@' ? start - 1 : undefined;
+  return start;
 }
 
 /** What can stand behind the target of `@extend` or `@override`. */
@@ -141,16 +146,46 @@ function readToken(nesting: Nesting, token: IToken, next: string): void {
   tokens.push(token);
 }
 
-/** A field of the block, when the offset is at the place of a key and not of a value. */
-function fieldContext(nesting: Nesting, offset: number): CompletionContext {
-  const { tokens, open, block, entry } = nesting;
+/** Whether only a value can be written at `start`: in a list, or behind a key. */
+function isAtValue({ tokens, open }: Nesting, start: number): boolean {
+  if (open.some((t) => t.tokenType !== LBrace)) return true;
+  let index = tokens.length - 1;
+  while (index >= 0 && tokens[index]!.startOffset >= start) index--;
+  const previous = tokens[index];
+  return !!previous && BEFORE_VALUE.has(previous.tokenType);
+}
+
+/** A directive behind an `@` which stands at `at`. */
+function atContext(source: string, nesting: Nesting, at: number): CompletionContext {
+  // Behind other characters the @ is part of an address
+  if (at && !/[\s{}\uFEFF]/.test(source.charAt(at - 1))) return NONE;
+  return isAtValue(nesting, at) ? NONE : { kind: 'directive' };
+}
+
+/** A field of the block, when a key can start at `start`. */
+function fieldContext(
+  source: string,
+  nesting: Nesting,
+  start: number,
+  offset: number
+): CompletionContext {
+  const { open, block, entry } = nesting;
   if (!block || open.length + Number(entry) > 2) return NONE;
-  if (open.some((t) => t.tokenType !== LBrace)) return NONE;
-  const last = tokens.at(-1)!;
-  const partial = last.endOffset! + 1 >= offset && /^[\w-]+$/.test(last.image);
-  const previous = partial ? tokens.at(-2) : last;
-  if (!previous || [Colon, Equals, Dash].includes(previous.tokenType)) return NONE;
+  // A key starts with a letter and stands apart, so `15`, `./src` and `a.b` are values
+  if (start < offset && !/[A-Za-z_]/.test(source.charAt(start))) return NONE;
+  if (start && !/[\s{},\])\uFEFF]/.test(source.charAt(start - 1))) return NONE;
+  if (isAtValue(nesting, start)) return NONE;
   return { kind: 'field', block, scope: open.length === 2 || entry ? 'entry' : 'block' };
+}
+
+/**
+ * Whether the text behind the name of a field has its separator already, as in `name:`,
+ * `name?:` or `name !:`. An editor then inserts just the name.
+ *
+ * @internal
+ */
+export function hasFieldSeparator(textAfterName: string): boolean {
+  return /^[ \t]*[:?!=]/.test(textAfterName);
 }
 
 function isInCommentOrBrokenText(
@@ -180,10 +215,7 @@ export function getCompletionContext(source: string, offset: number): Completion
 
   const argument = argumentContext(source, nesting.tokens, offset);
   if (argument) return argument;
-  const at = typedAt(source, offset);
-  if (at !== undefined) {
-    // Behind other characters the @ is part of an address
-    return at && !/[\s{}\uFEFF]/.test(source.charAt(at - 1)) ? NONE : { kind: 'directive' };
-  }
-  return nesting.open.length ? fieldContext(nesting, offset) : { kind: 'directive' };
+  const start = wordStart(source, offset);
+  if (source.charAt(start - 1) === '@') return atContext(source, nesting, start - 1);
+  return nesting.open.length ? fieldContext(source, nesting, start, offset) : { kind: 'directive' };
 }

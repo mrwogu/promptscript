@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { getCompletionContext, type CompletionContext } from './completion-context.js';
+import {
+  getCompletionContext,
+  hasFieldSeparator,
+  type CompletionContext,
+} from './completion-context.js';
 
 function context(marked: string): CompletionContext {
   const offset = marked.indexOf('|');
@@ -134,6 +138,65 @@ describe('getCompletionContext', () => {
     getCompletionContext(source + word, source.length + word.length);
 
     expect(performance.now() - started).toBeLessThan(2000);
+  });
+
+  it.each([
+    '@guards { maxFileSize: 1.5|',
+    '@guards { maxFileSize: 15|',
+    '@guards { maxFileSize: -5|',
+    '@guards { maxFileSize: 1.|',
+    '@guards { maxFileSize: 1. |',
+    '@guards { maxFileSize: 1|5 }',
+    '@guards { maxFileSize: 15m|',
+    '@guards { maxFileSize: 1e5|',
+    '@hooks { a: { cwd: ./src|',
+    '@hooks { a: { cwd: ../src/a|',
+    '@standards { code: a.b|',
+    '@standards { code: a/b|',
+    '@meta { id? |',
+  ])('offers no field inside of a value in %s', (source) => {
+    expect(context(source)).toEqual({ kind: 'none' });
+  });
+
+  it.each([
+    '@guards { maxFileSize: 1.5 |',
+    '@guards { maxFileSize: -5\n  |',
+    '@guards { cwd: ./src |',
+    '@guards { a: b.c, gl|',
+  ])('offers fields behind a finished value in %s', (source) => {
+    expect(context(source)).toEqual({ kind: 'field', block: 'guards', scope: 'block' });
+  });
+
+  it.each([
+    '@guards { globs: @|',
+    '@guards { globs:\n  @he|',
+    '@guards { globs: [ @|',
+    '@guards { globs: ["a", @|',
+    '@restrictions { - @|',
+    '@context { a: {{ @|',
+  ])('offers no directive at the place of a value in %s', (source) => {
+    expect(context(source)).toEqual({ kind: 'none' });
+  });
+
+  it.each([
+    '@guards { @|',
+    '@guards { maxFileSize: 1 @|',
+    '@skills { a: { b: "c" }\n  @use|',
+    '@context { """text""" @he|',
+    '@restrictions { - "a"\n  @|',
+  ])('keeps the directives where one can stand in %s', (source) => {
+    expect(context(source)).toEqual({ kind: 'directive' });
+  });
+
+  it.each([':', ' : "1.6.0"', '?: string', '  !: 1', ' = 2'])(
+    'sees the separator of a field in %j',
+    (rest) => {
+      expect(hasFieldSeparator(rest)).toBe(true);
+    }
+  );
+
+  it.each(['', ' ', ' }', ' "x"', ', id: 1'])('sees no separator in %j', (rest) => {
+    expect(hasFieldSeparator(rest)).toBe(false);
   });
 
   it.each(['@extend |', '@extend sta|ndards {', '@override |'])(
