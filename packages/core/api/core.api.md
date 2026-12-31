@@ -4154,8 +4154,14 @@ export interface PlacedSkillPhase extends SkillPhaseContent {
 // @internal
 export function plainFields(input: ObjectContent): Record<string, Value>;
 
+// @public
+export function plainName(text: string): string | undefined;
+
 // @internal
 export function plainValue(value: Value): Value;
+
+// @public
+export function plainWord(text: string): string | undefined;
 
 // @public
 export const POLICY_SCOPE: unique symbol;
@@ -4752,6 +4758,9 @@ export function qualifyAgentProperties(content: ObjectContent | MixedContent, na
     content: ObjectContent | MixedContent;
     provenance: AgentProvenance[];
 };
+
+// @public
+export function quoteShown(text: string | undefined): string;
 
 // @public
 export class RateLimitError extends ResolveError {
@@ -5950,6 +5959,9 @@ export interface ValidationExclude {
 export type Value = PrimitiveValue | Value[] | {
     [key: string]: Value;
 } | TextContent | TypeExpression | TemplateExpression;
+
+// @public
+export function valueKind(value: unknown): string;
 
 // @public
 export type ValueNode = ScalarValueNode | TextValueNode | TemplateValueNode | TypeExpressionValueNode | ArrayValueNode | ObjectValueNode;

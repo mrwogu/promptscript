@@ -4,7 +4,9 @@ import {
   malformedToolLists,
   mergeToolLists,
   normalizeMcpServerConfig,
+  plainName,
   plainValue,
+  plainWord,
   type Block,
   type Program,
   type Value,
@@ -235,7 +237,10 @@ export interface AgentMcpEntry {
   otherKeys: string[];
   /** The `timeout` of an inline config, which is the native name of Claude. */
   nativeTimeout?: number;
-  /** A transport which no target has. The entry must not be written. */
+  /**
+   * A transport which no target has, as a message may repeat it, or an empty text. The entry must
+   * not be written.
+   */
   unknownTransport?: string;
 }
 
@@ -303,13 +308,25 @@ export function parseAgentMcpEntries(mcpServers: Value | undefined): AgentMcpEnt
   });
 }
 
-/** A value of the wrong type as text, an object as JSON and not as `[object Object]`. */
-function describeValue(value: unknown): string {
-  return typeof value === 'string' ? value : JSON.stringify(value);
+/** Tool names for a message, which only counts those that do not read like the name of a tool. */
+export function quoteToolNames(names: readonly string[]): string {
+  const shown = names.filter((name) => plainName(name) !== undefined);
+  const hidden = names.length - shown.length;
+  const quoted = shown.map((name) => `"${name}"`);
+  if (hidden === 1) quoted.push('an entry which is not shown');
+  if (hidden > 1) quoted.push(`${hidden} entries which are not shown`);
+  return quoted.join(', ');
 }
 
 function isText(value: unknown): value is string {
   return typeof value === 'string';
+}
+
+/** A transport which no target has, for {@link AgentMcpEntry.unknownTransport}. */
+function findUnknownTransport(transport: Value | undefined): string | undefined {
+  if (transport === undefined) return undefined;
+  if (!isText(transport)) return '';
+  return MCP_TRANSPORTS.includes(transport) ? undefined : (plainWord(transport) ?? '');
 }
 
 function parseEntry(name: string, config: Record<string, Value>): AgentMcpEntry {
@@ -317,10 +334,7 @@ function parseEntry(name: string, config: Record<string, Value>): AgentMcpEntry 
   const { transport, enabledTools, disabledTools } = properties;
   // Every tool is no limit
   if (Array.isArray(enabledTools) && enabledTools.includes('*')) delete properties['enabledTools'];
-  const unknownTransport =
-    transport === undefined || MCP_TRANSPORTS.includes(transport as string)
-      ? undefined
-      : describeValue(transport);
+  const unknownTransport = findUnknownTransport(transport);
 
   if (config['command'] === undefined && config['url'] === undefined) {
     const limits: McpServerLimits = {};

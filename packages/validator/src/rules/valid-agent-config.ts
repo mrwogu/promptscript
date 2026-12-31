@@ -1,6 +1,9 @@
 import type { ValidationRule } from '../types.js';
 import {
   isKnownTarget,
+  plainName,
+  plainWord,
+  quoteShown,
   splitToolList,
   textField,
   toolListItem,
@@ -46,14 +49,18 @@ function isName(name: string | undefined): name is string {
   return name !== undefined && name !== '' && !UNBOUND.test(name);
 }
 
-/** The text of the first item that names several tools, quoted and shortened. */
+/** The first item that names several tools, by its text when that has only plain names. */
 function itemWithSeveralNames(value: Value): string | undefined {
   if (!Array.isArray(value)) return undefined;
-  const text = value
-    .map((item) => textField(item) ?? '')
-    .find((item) => splitToolList(item).length > 1 && toolListItem(item) === undefined);
-  if (text === undefined) return undefined;
-  return JSON.stringify(text.length > 60 ? `${text.slice(0, 57)}...` : text);
+  const texts = value.map((item) => textField(item) ?? '');
+  const index = texts.findIndex(
+    (item) => splitToolList(item).length > 1 && toolListItem(item) === undefined
+  );
+  if (index < 0) return undefined;
+  const text = texts[index]!;
+  const names = splitToolList(text);
+  const isShown = names.length <= 3 && names.every((name) => plainName(name) !== undefined);
+  return isShown ? JSON.stringify(text) : `${index + 1}`;
 }
 
 /**
@@ -93,7 +100,8 @@ function checkChoice(
   if (text === undefined) {
     report(`${label} must be a string`);
   } else if (!valid.has(text)) {
-    report(`invalid ${label} "${text}"`, `Valid values: ${[...valid].join(', ')}`);
+    const word = plainWord(text);
+    report(`invalid ${label}${quoteShown(word)}`, `Valid values: ${[...valid].join(', ')}`);
   }
 }
 
@@ -221,8 +229,9 @@ export const validAgentConfig: ValidationRule = {
               break;
             }
             if (seen.has(candidate)) {
+              const word = plainWord(candidate);
               ctx.report({
-                message: `Agent "${agentName}": duplicate nicknameCandidate "${candidate}"`,
+                message: `Agent "${agentName}": duplicate nicknameCandidate${quoteShown(word)}`,
                 location: agentsBlock.loc,
                 severity: 'error',
               });

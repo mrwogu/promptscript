@@ -34,3 +34,4 @@ export {
   replacedText,
 } from './source-location.js';
 export { describeYamlError } from './yaml-reason.js';
+export { plainName, plainWord, quoteShown, valueKind } from './shown-value.js';

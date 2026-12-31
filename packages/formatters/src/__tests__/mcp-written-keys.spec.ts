@@ -87,6 +87,27 @@ describe('the reason for a tool which an agent loses', () => {
     );
   });
 
+  it('should name only tools which read like a name', () => {
+    const ast = program({}, { s: { enabledTools: ['q7w8e9r0t1y2', 'write', 'a1b2c3d4e5'] } }, [
+      'Read',
+    ]);
+
+    expect(warnings(ast)).toContain(
+      'Agent "worker": MCP server "s" does not get "write", 2 entries which are not shown, because the "tools" list of the agent does not allow it.'
+    );
+  });
+
+  it('should not repeat a pattern which does not read like a name', () => {
+    const ast = program({}, { s: { enabledTools: ['read', 'q7w8e9r0t1y2'] } }, [
+      'mcp__s__read',
+      'mcp__s__q7w8e9r0*',
+    ]);
+
+    expect(warnings(ast)).toContain(
+      'Agent "worker": MCP server "s" does not get an entry which is not shown, because the "tools" list of the agent has it only in a pattern, which cannot be kept.'
+    );
+  });
+
   it('should not count a tool of a server with a longer name', () => {
     const ast = program(
       { enabledTools: ['read'] },

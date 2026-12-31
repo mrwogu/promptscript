@@ -409,6 +409,31 @@ describe('PS033: small values', () => {
   });
 });
 
+describe('PS033: a value which is no plain word', () => {
+  const VALUE = 'q7w8e9r0t1y2';
+
+  it.each([
+    ['reasoningEffort', { reasoningEffort: VALUE }, 'invalid reasoningEffort'],
+    ['sandboxMode', { sandboxMode: VALUE }, 'invalid sandboxMode'],
+    [
+      'a field of a target',
+      { targets: { codex: { reasoningEffort: VALUE } } },
+      'invalid targets.codex.reasoningEffort',
+    ],
+    ['a nickname', { nicknameCandidates: [VALUE, VALUE] }, 'duplicate nicknameCandidate'],
+  ])('is not in the message for %s', (_, fields, message) => {
+    expect(validate({ reviewer: fields }).map((found) => found.message)).toEqual([
+      `Agent "reviewer": ${message}`,
+    ]);
+  });
+
+  it('leaves a plain word in the message', () => {
+    const [found] = validate({ reviewer: { sandboxMode: 'unrestricted' } });
+
+    expect(found?.message).toBe('Agent "reviewer": invalid sandboxMode "unrestricted"');
+  });
+});
+
 describe('PS033: list items that do not name one tool', () => {
   it.each(['\n,\n', '{{x}}\n-', 'Read, Write', '-', ','])('rejects %j', (item) => {
     expect(validate({ reviewer: { tools: [item] } })).toHaveLength(1);
@@ -425,11 +450,14 @@ describe('PS033: the message for an item with several names', () => {
     ]);
   });
 
-  it('shortens a long item', () => {
-    expect(messagesFor(`Read, ${'x'.repeat(100)}`)).toEqual([
-      `Agent "reviewer": disallowedTools item "Read, ${'x'.repeat(51)}..." must name one tool`,
-    ]);
-  });
+  it.each([`Read, ${'x'.repeat(100)}`, 'Read, q7w8e9r0t1y2', 'Read, Write, Grep, Glob'])(
+    'gives the position of %s',
+    (item) => {
+      expect(messagesFor(item)).toEqual([
+        'Agent "reviewer": disallowedTools item 2 must name one tool',
+      ]);
+    }
+  );
 
   it('accepts a parenthesis inside quotes', () => {
     expect(messagesFor("Bash(echo ':)', x)")).toEqual([]);

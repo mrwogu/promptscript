@@ -5,6 +5,8 @@ import {
   isPortablePathSegment,
   isTargetListField,
   KNOWN_TARGETS,
+  plainWord,
+  quoteShown,
   type SourceLocation,
   type Value,
 } from '@promptscript/core';
@@ -137,8 +139,9 @@ export const validHooks: ValidationRule = {
           severity: 'error',
         });
       } else if (!VALID_HOOK_EVENTS.has(event)) {
+        const word = plainWord(event);
         ctx.report({
-          message: `Hook "${hookId}": invalid event "${event}"`,
+          message: `Hook "${hookId}": invalid event${quoteShown(word)}`,
           location: hooksBlock.loc,
           suggestion: `Valid events: ${[...VALID_HOOK_EVENTS].join(', ')}`,
           severity: 'error',
