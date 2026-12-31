@@ -528,7 +528,7 @@ describe('extractPromptDefinitions', () => {
       [
         'a list with scalar items',
         { answer: { type: 'list', items: 'string' } },
-        'list without items',
+        'items must be an object',
       ],
       [
         'list items of an unknown type',
@@ -709,5 +709,21 @@ describe('effectiveGovernance', () => {
       reviewers: ['@a', '@b'],
     });
     expect(effectiveGovernance({}, {})).toEqual({});
+  });
+});
+
+describe('a prompt with a value of the wrong kind', () => {
+  it.each([
+    ['a model name which is a number', { model: { ref: 42 } }, 'model.ref must be a model name'],
+    ['a description which is a number', { description: 42 }, 'description must be'],
+    [
+      'a type which is a number',
+      { inputs: { a: { type: 42, description: 'D' } } },
+      'has a type which is no name',
+    ],
+  ])('says that %s is wrong, not missing', (_name, part, message) => {
+    const { issues } = extractBoth({ one: { description: 'D', user: 'U', ...part } });
+
+    expect(issues.map((issue) => issue.message)).toContainEqual(expect.stringContaining(message));
   });
 });
