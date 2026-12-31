@@ -642,6 +642,73 @@ describe('fields of a .prs file for a skill with a SKILL.md', () => {
         ]);
       });
 
+      it.each<[string, string, string, boolean]>([
+        ['@extend', '@extend skills.x { open: "false" }', 'true', true],
+        ['@extend with params', '@extend skills.x { params: { open: "false" } }', 'true', true],
+        ['@skills', '@skills { x: { open: "false" } }', 'true', true],
+        ['@skills with params', '@skills { x: { params: { open: "false" } } }', 'true', true],
+        ['@extend opening arg', '@extend skills.x { open: "true" }', 'false', false],
+        [
+          '@extend with params opening arg',
+          '@extend skills.x { params: { open: "true" } }',
+          'false',
+          false,
+        ],
+        ['@skills opening arg', '@skills { x: { open: "true" } }', 'false', false],
+        [
+          '@skills with params opening arg',
+          '@skills { x: { params: { open: "true" } } }',
+          'false',
+          false,
+        ],
+      ])(
+        'should use the passed parameter argument over the default (%s)',
+        async (_name, override, defaultValue, shouldWarn) => {
+          await project.add(
+            '.promptscript/ext/x/SKILL.md',
+            skillFile(
+              `params:\n  open:\n    type: string\n    default: "${defaultValue}"\nuser-invocable: "{{open}}"`
+            )
+          );
+          const path = await project.add(
+            '.promptscript/skills/x/SKILL.md',
+            skillFile('version: 1')
+          );
+
+          const { frontmatter, warnings } = await resolve(`@use ./ext/x/SKILL.md\n${override}`);
+
+          expect(frontmatter).not.toHaveProperty('user-invocable');
+          expect(warnings).toEqual(
+            shouldWarn
+              ? [
+                  'Skill \'x\': user-invocable in the imported skill is a string ("false"), not a boolean, ' +
+                    `so it was not kept. Write user-invocable: false in ${path} to keep it.`,
+                ]
+              : []
+          );
+        }
+      );
+
+      it('should use the passed parameter argument for disable-model-invocation', async () => {
+        await project.add(
+          '.promptscript/ext/x/SKILL.md',
+          skillFile(
+            'params:\n  closed:\n    type: string\n    default: "false"\ndisable-model-invocation: "{{closed}}"'
+          )
+        );
+        const path = await project.add('.promptscript/skills/x/SKILL.md', skillFile('version: 1'));
+
+        const { frontmatter, warnings } = await resolve(
+          '@use ./ext/x/SKILL.md\n@extend skills.x { closed: "true" }'
+        );
+
+        expect(frontmatter).not.toHaveProperty('disable-model-invocation');
+        expect(warnings).toEqual([
+          'Skill \'x\': disable-model-invocation in the imported skill is a string ("true"), not a boolean, ' +
+            `so it was not kept. Write disable-model-invocation: true in ${path} to keep it.`,
+        ]);
+      });
+
       it('should warn on the refill path when a child only replaces the body', async () => {
         await project.add('lib/.promptscript/ext/x/SKILL.md', skillFile("user-invocable: 'false'"));
         const libLocal = await project.add(

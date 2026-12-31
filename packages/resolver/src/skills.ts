@@ -4803,7 +4803,10 @@ async function fillFromSkillFile(
     ...lostNames(dropped, path),
   ];
   reportLostNames(lost, loaded.skill, fillOptions, options);
-  const quoted = [...recordedQuotedFlags(skill), ...quotedClosingFlags(skill, source.parsed, path)];
+  const quoted = [
+    ...recordedQuotedFlags(skill),
+    ...quotedClosingFlags(skill, source.parsed, path, options.deferWarnings === true),
+  ];
   reportQuotedFlags(quoted, loaded.skill, fillOptions, options);
   const files = readResourceValues(loaded.skill['resources']);
   await addSkillResources(loaded.skill, parsed, path, pass);
@@ -4994,6 +4997,8 @@ interface QuotedFlag {
   readonly raw: string;
   readonly value: boolean;
   readonly by: string;
+  /** The imported skill's parameter definitions, kept so deferred placeholders use final args. */
+  readonly params?: readonly ParamDefinition[];
 }
 
 function recordedQuotedFlags(skill: Record<string, Value>): readonly QuotedFlag[] {
@@ -5020,12 +5025,20 @@ function skillParamNames(
   return isRecord(frontmatter['params']) ? Object.keys(frontmatter['params']) : [];
 }
 
-/** Fill placeholders in a raw flag value using the imported skill's params, args, and bindings. */
-function substitutedClosingFlag(raw: string, skill: Record<string, Value>): string {
-  if (!raw.includes('{{')) return raw;
+function importedParamDefinitions(skill: Record<string, Value>): readonly ParamDefinition[] {
   const known = skill[FILE_VALUES_KEY] as Record<string, Value> | undefined;
   const rawParams = Array.isArray(skill['params']) ? skill['params'] : known?.['params'];
-  const params = Array.isArray(rawParams) ? (rawParams as unknown as ParamDefinition[]) : [];
+  return Array.isArray(rawParams) ? (rawParams as unknown as ParamDefinition[]) : [];
+}
+
+/** Fill placeholders in a raw flag value using the imported skill's params, args, and bindings. */
+function substitutedClosingFlag(
+  raw: string,
+  skill: Record<string, Value>,
+  importedParams?: readonly ParamDefinition[]
+): string {
+  if (!raw.includes('{{')) return raw;
+  const params = importedParams ?? importedParamDefinitions(skill);
   const args = extractSkillArgs(skill);
   const bound = new Map<string, Value>();
   for (const param of params) {
@@ -5045,7 +5058,8 @@ function substitutedClosingFlag(raw: string, skill: Record<string, Value>): stri
 function quotedClosingFlags(
   skill: Record<string, Value>,
   parsed: ParsedSkillMd,
-  by: string
+  by: string,
+  deferWarnings = false
 ): QuotedFlag[] {
   if (recordedFile(skill)?.path === by || parsed.rawFrontmatter === undefined) return [];
   const replaced = frontmatterValues(skill['__rawFrontmatter']);
@@ -5053,6 +5067,9 @@ function quotedClosingFlags(
   return Object.entries(KEPT_FLAGS).flatMap(([key, value]) => {
     const raw = replaced[key];
     if (typeof raw !== 'string' || (written[key] ?? '') !== '') return [];
+    if (deferWarnings && raw.includes('{{')) {
+      return [{ key, raw, value, by, params: importedParamDefinitions(skill) }];
+    }
     const filled = substitutedClosingFlag(raw, skill);
     if (filled.trim().toLowerCase() !== String(value)) return [];
     return [{ key, raw: filled, value, by }];
@@ -5071,15 +5088,17 @@ function reportQuotedFlags(
     return;
   }
   const frontmatter = frontmatterValues(skill['__rawFrontmatter']);
-  const params = skillParamNames(skill, frontmatter);
-  for (const { key, raw, value, by } of flags) {
+  const skillParams = skillParamNames(skill, frontmatter);
+  for (const { key, raw, value, by, params } of flags) {
     const skillKey = skillKeyOf(key);
     const hasPrsOverride =
-      !params.includes(skillKey) && isOtherValue(key, undefined, skill[skillKey]);
+      !skillParams.includes(skillKey) && isOtherValue(key, undefined, skill[skillKey]);
     if (hasPrsOverride || (frontmatter[key] ?? '') !== '') continue;
+    const filled = substitutedClosingFlag(raw, skill, params);
+    if (filled.trim().toLowerCase() !== String(value)) continue;
     logger.warn(
       `Skill '${skillName}': ${key} in the imported skill is a string ` +
-        `(${JSON.stringify(raw)}), not a boolean, so it was not kept. ` +
+        `(${JSON.stringify(filled)}), not a boolean, so it was not kept. ` +
         `Write ${key}: ${value} in ${by} to keep it.`
     );
   }
