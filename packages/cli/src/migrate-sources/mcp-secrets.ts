@@ -39,7 +39,8 @@ const SECRET_FORMS = [
   /:\/\/(?!git@|(?:[\w.-]*:)?\0@|\0:\0?@)[^\s/]*@/,
   /:\/\/[^\s/:@]*:(?!\d+(?:[/?#\s]|$)|\0)\S*@/,
   // `curl -u name:password`. Two numbers are the user and group of a container.
-  /(?:^|\s)(?:-[a-z]*u|--(?:proxy-)?user)[ =]?(?!\S*:\/\/|[^\s:]*:\0|\d+:\d+)[^\s:]+:\S/i,
+  /(?<!\S)-[a-z]{0,20}u[ =]?(?!\S*:\/\/)(?![^\s:]*:\0)(?!\d+:\d+)[^\s:]+:\S/i,
+  /(?<!\S)--(?:proxy-)?user[ =]?(?!\S*:\/\/)(?![^\s:]*:\0)(?!\d+:\d+)[^\s:]+:\S/i,
 ];
 /** Commands with a password in a short option or on their input */
 const PASSWORD_COMMANDS = /\b(?:sshpass|mysql\w*|mariadb\w*|mongo\w*|redis-cli|ldap\w+)\b/;
@@ -121,7 +122,7 @@ export function canHaveSecret(text: string): boolean {
 
 /** `--name=value`, `name:value`, or the name of an option or a setting before its value */
 const NAMED_ARGUMENT = /^([\w.-]+)[=:]([\s\S]*)$/;
-const NAME_ARGUMENT = /^(?:-+[\w.-]+|(?:api[_-]?)?(?:key|token|secret|password))$/i;
+const NAME_ARGUMENT = /^(?:-[\w.-]+|(?:api[_-]?)?(?:key|token|secret|password))$/i;
 
 /** Whether a command can have a literal secret. The whole of an argument is a value. */
 export function canCommandHaveSecret(parts: readonly string[]): boolean {
@@ -161,7 +162,11 @@ export function newVariable(server: string, key: string, taken: Set<string>): st
   const plain = `${server}_${key}`.replaceAll(/\W+/g, '_').toUpperCase();
   const name = /^\d/.test(plain) ? `_${plain}` : plain;
   let free = name;
-  for (let count = 2; taken.has(free); count++) free = `${name}_${count}`;
+  let count = 2;
+  while (taken.has(free)) {
+    free = `${name}_${count}`;
+    count += 1;
+  }
   taken.add(free);
   return free;
 }

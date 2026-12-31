@@ -3869,6 +3869,7 @@ export interface OutputArtifact {
     omit?: boolean;
     path: string;
     rank?: SharedFileRank;
+    repeatsMainFile?: boolean;
     retiredOutputFiles?: RetiredOutputFile[];
 }
 
@@ -3920,6 +3921,7 @@ export interface OutputPlanCollision {
     identical: boolean;
     incomingOwner: string;
     incomingRole: OutputPlanArtifactRole;
+    lossless?: boolean;
     path: string;
     resolution: OutputPlanCollisionResolution;
     usedOwner?: string;

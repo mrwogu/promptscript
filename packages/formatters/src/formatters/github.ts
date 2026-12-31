@@ -900,6 +900,7 @@ export class GitHubFormatter extends BaseFormatter {
     return {
       path: 'AGENTS.md',
       content: lines.join('\n') + '\n',
+      repeatsMainFile: true,
     };
   }
 

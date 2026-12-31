@@ -179,10 +179,10 @@ export function withoutOffKinds(
   for (const { key, folder } of SWITCHES) {
     const isIn = ({ path }: { path: string }): boolean =>
       path.startsWith(`.promptscript/${folder}/`);
-    const off = settings.filter(({ config }) => config?.[key] === false).map(({ name }) => name);
-    const open = targets.filter(
-      ({ name, config }) => off.includes(name) && config?.[key] !== false
+    const off = new Set(
+      settings.filter(({ config }) => config?.[key] === false).map(({ name }) => name)
     );
+    const open = targets.filter(({ name, config }) => off.has(name) && config?.[key] !== false);
     if (open.length === 0 || !files.some(isIn)) continue;
     files = files.filter((file) => !isIn(file));
     if (folder === 'agents') agentLimits = {};
