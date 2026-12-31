@@ -2040,12 +2040,12 @@ target, and PS018 names the version which it needs. An older compiler ignores th
 `@hooks`: there an unknown field is the error PS034. A phase of a composed skill which has syntax `1.8.0` itself
 still needs a skill with the same list, also when the compiled file is older.
 
-**Several layers.** Lists are not joined. The strongest layer which writes `onlyFor` decides, also when
-another layer writes the other fields. This is the same for `@inherit`, `@use` and `@extend`. To give an
+**Several layers.** Lists are not joined. With `@inherit`, `@use` and `@extend` the strongest layer which
+writes `onlyFor` decides, also when another layer writes the other fields. To give an
 entry to more targets, or to all targets again, write the full list in the child. When an import limits
 an entry which your file writes without a list, you get a warning with the targets which lose it.
 The list also stays when one layer writes the entry as a text, such as `build: "Build it"`, and the other one
-as an object. An `@override` replaces the whole entry, so write the list in it again. Without one every target
+as an object. An `@override` replaces the whole entry with its list, so write the list in it again to keep it. Without one every target
 gets the entry, and PS051 warns with the list which is lost. Add `onlyFor` to
 `sealed` of a skill, or use `sealed: true`, to stop a child from changing the list.
 
@@ -2055,7 +2055,8 @@ are at the end, after every `@extend` and in the project which inherits the skil
 
 **Required guards.** A guard in `validation.requiredGuards`, or one which it needs through `requires`, must
 reach every target which its entry file is compiled for: the ones of the top level or of its builds, and the one
-of `--target` when it is not in the config. PS004 reports the targets which its list leaves out.
+of `--target` when it is not in the config. The prompt targets `bundle` and `prompt-text` do not count, as they
+write no guards. PS004 reports the targets which its list leaves out.
 
 **With other filters.** `targets` in `@agents` and `@hooks` changes how an entry looks for a target.
 `onlyFor` decides if the target gets it. `includeSkills`, `includeAgents` and `excludeAgents` of the config
