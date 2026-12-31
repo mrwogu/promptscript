@@ -328,7 +328,8 @@ directory, written in the same letter case as on the disk. A link into the outpu
 build does not count. Any other link in an output path still stops the compile.
 
 When a target also writes the folder which the link leads to, an installed `SKILL.md` stays there as it
-is. A change in a `.prs` file then gives one warning, for the real folder, and `--check` passes.
+is. When a `.prs` file changes its description or text, compile gives one warning, for the real folder,
+and `--check` passes. A change of other fields, such as `allowedTools`, has no warning.
 
 ## Best Practices
 

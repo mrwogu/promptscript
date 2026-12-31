@@ -290,11 +290,13 @@ async function readRegularFile(path: string): Promise<string | undefined> {
 
 /** Whether a line is the marker which compile writes for this source, and nothing more. */
 function isMarker(line: string | undefined, source: string): boolean {
-  const [stamp, target] = line?.split(` | source: ${source} | target: `) ?? [];
+  const [stamp, target, ...more] = line?.split(` | source: ${source} | target: `) ?? [];
   return (
+    more.length === 0 &&
     /^# promptscript-generated: (?:static|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)$/.test(
       stamp ?? ''
-    ) && Object.hasOwn(TARGET_CAPABILITIES, target ?? '')
+    ) &&
+    Object.hasOwn(TARGET_CAPABILITIES, target ?? '')
   );
 }
 
@@ -388,19 +390,26 @@ async function isSameInTarget(
     isResource
       ? resourceForms(output, path).includes(withLf(content))
       : withoutMarker(content, source) === desired;
-  const written = planned?.get(path);
-  if (written) return isSame(written.content);
-  const root = resolve(outputRoot);
-  // The link can lead to another place since the run has looked at it
-  if (linkedSkillTarget(root, folder) !== target) return false;
-  const file = join(realPath(root), path);
-  if (!isRealPath(file)) return false;
-  const content = await readRegularFile(file);
+  const content =
+    planned?.get(path)?.content ?? (await readInTarget(resolve(outputRoot), folder, target, path));
   if (content === undefined) return false;
   if (isSame(content)) return true;
   if (isResource || content.includes(PLACEHOLDER)) return false;
   const text = withMadeFrontmatter(withoutMarker(content, source), desired, basename(folder));
   return isSame(await format({ ...output, content: text }, output.content));
+}
+
+/** The text of a file in the folder to which a link leads, if that is still the same one. */
+async function readInTarget(
+  root: string,
+  folder: string,
+  target: string,
+  path: string
+): Promise<string | undefined> {
+  // The link can lead to another place since the run has looked at it
+  if (linkedSkillTarget(root, folder) !== target) return undefined;
+  const file = join(realPath(root), path);
+  return isRealPath(file) ? readRegularFile(file) : undefined;
 }
 
 /** Whether no part of an absolute path is a link. */

@@ -1,5 +1,10 @@
 /** The targets which write {@link referenceProvenance} above each reference file of a skill. */
-export const REFERENCE_PROVENANCE_TARGETS: readonly string[] = ['claude', 'factory', 'github'];
+export const REFERENCE_PROVENANCE_TARGETS: readonly string[] = [
+  'claude',
+  'factory',
+  'github',
+  'grok',
+];
 
 /**
  * The line above a reference file of a skill, which names the file.

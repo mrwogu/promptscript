@@ -168,6 +168,19 @@ describe('compile with a skill folder which is a link', () => {
       expect(await read(`${LINK}/SKILL.md`)).toContain('Added.');
     });
 
+    it('takes the layout of Prettier for no other text', async () => {
+      await project();
+      const source = SOURCE.replace('Do x.', '1. Do x.\n1. Do y.\n\n* Do *z*.');
+      await write(SKILL, source);
+      await config(BOTH);
+      await link('../../.agents/skills/x');
+
+      expect(await compile()).toBeUndefined();
+      expect(await compile({ check: true })).toBeUndefined();
+      expect(await diffText()).not.toContain('another content');
+      expect(await read(SKILL)).toBe(source);
+    });
+
     it.each(['claude', 'codex and claude'])(
       'says nothing without a change for %s',
       async (names) => {
@@ -186,7 +199,7 @@ describe('compile with a skill folder which is a link', () => {
           await config(names === 'claude' ? '  - claude\n' : BOTH);
           await link('../../.agents/skills/x');
           [console.log, console.warn, console.error].forEach((it) => vi.mocked(it).mockClear());
-          await compile();
+          expect(await compile()).toBeUndefined();
           if (/another content|does not change/.test(output())) seen.push(file);
         }
         expect(seen).toEqual([]);
@@ -444,6 +457,7 @@ describe('compile with a skill folder which is a link', () => {
       [false, 'static | source: b.prs | target: codex'],
       [false, 'static | source: a.prs | target: push'],
       [false, 'static | source: a.prs | target: codex | push'],
+      [false, 'static | source: a.prs | target: codex | source: a.prs | target: push'],
     ])('or not (%s) with the first line "%s"', async (isSame, text) => {
       await project();
       await link('../../.agents/skills/x');
@@ -541,6 +555,7 @@ describe('compile with a skill folder which is a link', () => {
       ['claude', '.claude'],
       ['github', '.github'],
       ['factory', '.factory'],
+      ['grok', '.claude'],
     ])('is up to date right after compile for %s', async (target, folder) => {
       await withReference(
         `  - ${target}\n  - codex\n`,
@@ -735,5 +750,21 @@ describe('compile with metadata of a skill which is no string', () => {
     expect(output().split('metadata value "tags" is not a string')).toHaveLength(2);
     expect(output()).toContain(`${path}:5: metadata`);
     expect(await read('.claude/skills/x/SKILL.md')).toContain('tags: [a, b]');
+  });
+
+  it.each([
+    ['without a text', TAGS.replace('Do x.\n', ''), '@use ./skills/x/SKILL.md\n', ''],
+    ['of an imported file', TAGS, '@use ./part\n', '@skills { x: {} }\n'],
+  ])('warns once for a skill %s', async (_name, skill, use, part) => {
+    await project();
+    await rm('.agents', { recursive: true });
+    const meta = '@meta { id: "t" syntax: "1.6.0" }\n';
+    await write('.promptscript/project.prs', `${meta}${use}@identity { """Tester.""" }\n`);
+    await write('.promptscript/part.prs', `${meta}${part}`);
+    await write('.promptscript/skills/x/SKILL.md', skill);
+
+    expect(await compile()).toBeUndefined();
+
+    expect(output().split('metadata value "tags" is not a string')).toHaveLength(2);
   });
 });
