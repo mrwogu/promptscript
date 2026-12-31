@@ -166,8 +166,8 @@ GitHub Copilot, Claude Code, Cursor, Google Antigravity, Factory AI, OpenCode, G
 
 **Goal:** World-class editing experience in any editor.
 
-- [ ] **`@promptscript/language-server` package**
-  - Real-time diagnostics (errors, warnings)
+- [ ] **`@promptscript/language-server` package** (private, bundled in the VS Code extension)
+  - [x] Real-time diagnostics (errors, warnings) of one file, formatting and outline
   - Autocomplete for directives, sections, inherited values
   - Jump-to-definition for `@inherit` and `@use` references
   - Hover documentation
@@ -179,14 +179,15 @@ GitHub Copilot, Claude Code, Cursor, Google Antigravity, Factory AI, OpenCode, G
 **Goal:** Rich editing experience beyond syntax highlighting.
 
 - [ ] **Snippets** for common patterns (migrate from Monaco completions)
-- [ ] **LSP integration** (bundled language server using existing parser + validator)
-- [ ] **Real-time diagnostics** — validation errors as you type
+- [x] **LSP integration** (bundled language server using existing parser + validator)
+- [x] **Real-time diagnostics** - errors and warnings of one file as you type
+- [x] **Format Document** - the same result as `prs fmt`
 - [ ] **Go-to-definition** — jump to `@use` / `@inherit` targets
 - [ ] **Autocomplete** — directives, registry paths, block names
 - [ ] **Hover documentation** — inline help for directives
 - [ ] **Command palette** — compile, validate, migrate from VS Code
 - [ ] **Preview pane** — compiled output side-by-side
-- [ ] **Outline view** — navigate sections easily
+- [x] **Outline view** - navigate sections easily
 
 ### 6. Public Registry
 

@@ -128,3 +128,29 @@ describe('skill-contracts rule with a skill without fields', () => {
     expect(runRule(makeAST([makeSkillsBlock({ y: 'text', z: null })]))).toEqual([]);
   });
 });
+
+describe('skill-contracts rule with the options of an enum', () => {
+  const messages = (
+    field: Record<string, string | number | boolean | string[] | undefined>
+  ): string[] =>
+    runRule(makeAST([makeSkillsBlock({ y: { inputs: { mode: field } } })])).map(
+      (msg) => msg.message
+    );
+
+  it.each([false, 0, '', 'fast'])('reports options: %j as not a list', (options) => {
+    expect(messages({ type: 'enum', options })).toEqual([
+      'Skill "y": options of input "mode" must be a list',
+    ]);
+  });
+
+  it.each([{ type: 'enum' }, { type: 'enum', options: [] }])(
+    'reports an enum without options',
+    (field) => {
+      expect(messages(field)).toEqual(['Skill "y": enum input "mode" has no options defined']);
+    }
+  );
+
+  it('accepts a list with options', () => {
+    expect(messages({ type: 'enum', options: ['a'] })).toEqual([]);
+  });
+});

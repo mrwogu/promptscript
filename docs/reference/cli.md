@@ -745,7 +745,10 @@ reported the same way, and so is a directory that cannot be read during a walk (
 rest of the walk continues), a named path that is not a regular file, and a read-only
 file, which is never rewritten. Files are written atomically (temporary file, then rename,
 keeping the original mode), and the printed output is parsed again before writing;
-if it does not parse the file is left untouched and reported as failed. Other files
+if it does not parse the file is left untouched and reported as failed. A file
+is also left untouched when the printed text does not hold everything you wrote,
+for example a `@meta` field which stands twice or a number too long to be kept as it
+is. The message names the field, the number or the comment and its line and column. Other files
 are still processed. The last line summarizes how many files were formatted (or would
 change with `--check`), how many were unchanged and how many failed.
 
@@ -851,8 +854,9 @@ prs explain standards.code.frameworks[0]
 prs explain identity.text[0] --format json
 ```
 
-Text and JSON output use paths relative to the project root by default. Use
-`--absolute-paths` only when consumers require host filesystem paths.
+Text and JSON output use paths relative to the project root by default. A registry file has its
+registry name, such as `@org/base`, and another file outside of the project is
+`external:<file name>`. Use `--absolute-paths` only when consumers require host filesystem paths.
 
 JSON output has this shape:
 
@@ -903,8 +907,25 @@ Each entry reports `kind` as `block`, `field`, `value`, `list`, `text`, or `inli
 | `target`    | Resolved target of the operation, such as the extended block or the imported file           |
 | `reference` | Reference as written in the source, such as `./context` or `@company/platform`              |
 | `alias`     | Namespace alias from `@use <reference> as <alias>`                                          |
+| `removed`   | With the action `removed`: the `path` and the `source` of the value which was taken away    |
 | `chain`     | Import links to reach the source, outermost first. One path when a file has several         |
 | `trace`     | Nested provenance of a composed value, such as a skill body pulled in by a composition step |
+
+The history of a list item stays with the item when a statement moves it to another index. An item
+is found by its place and its value, then by its value alone, so two equal texts keep their own
+histories. An item with a changed text is a new item. A map stays the same item when one of its
+fields is still at its old place, or when it is at the same index and has a field of the same name.
+
+A value which is gone has no entry. The value which had it gets a `removed` step, for example when
+`field!`, `@override`, a `!` reference of a skill or a block of the same name takes a list item, a
+field or a text away. The text output shows it as `took away <path> <- <source>`. An equal text
+which a list has only once after a merge is not removed.
+
+When a `SKILL.md` file gives another value to a field of a skill, the step has the action `replaced`
+and names the place in this file.
+
+With the operation order of syntax `1.6.0` the steps are in the order of the statements in the file.
+Up to `1.5.x` they are in the order of the phases: imports, own blocks, then `@extend`.
 
 `prs explain` exits with status 0 when the path resolves and diagnostics are
 warnings only. It exits nonzero for a missing path, configuration failure,

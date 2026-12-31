@@ -1381,7 +1381,7 @@ command = "echo owned # promptscript-generated:owned"
       const directory = await createTemporaryDirectory('promptscript-remove-ok-');
       const file = join(directory, 'generated.md');
       await writeFile(file, `${GENERATED_MARKER}\n`);
-      const stat = await lstat(file);
+      const stat = await lstat(file, { bigint: true });
 
       await expect(removeIfUnchanged(file, { dev: stat.dev, ino: stat.ino })).resolves.toBe(true);
       await expect(readFile(file, 'utf-8')).rejects.toMatchObject({ code: 'ENOENT' });
@@ -1392,7 +1392,7 @@ command = "echo owned # promptscript-generated:owned"
       const file = join(directory, 'generated.md');
       await writeFile(file, `${GENERATED_MARKER}\n`);
 
-      await expect(removeIfUnchanged(file, { dev: 0, ino: 0 })).resolves.toBe(false);
+      await expect(removeIfUnchanged(file, { dev: 0n, ino: 0n })).resolves.toBe(false);
       await expect(readFile(file, 'utf-8')).resolves.toContain('PromptScript');
     });
 
@@ -1400,7 +1400,7 @@ command = "echo owned # promptscript-generated:owned"
       const directory = await createTemporaryDirectory('promptscript-remove-missing-');
 
       await expect(
-        removeIfUnchanged(join(directory, 'absent.md'), { dev: 1, ino: 1 })
+        removeIfUnchanged(join(directory, 'absent.md'), { dev: 1n, ino: 1n })
       ).resolves.toBe(false);
     });
 
@@ -1408,7 +1408,7 @@ command = "echo owned # promptscript-generated:owned"
       const directory = await createTemporaryDirectory('promptscript-remove-nonfile-');
       const nested = join(directory, 'nested');
       await mkdir(nested);
-      const directoryStat = await lstat(nested);
+      const directoryStat = await lstat(nested, { bigint: true });
       await expect(
         removeIfUnchanged(nested, { dev: directoryStat.dev, ino: directoryStat.ino })
       ).resolves.toBe(false);
@@ -1417,7 +1417,7 @@ command = "echo owned # promptscript-generated:owned"
       await writeFile(target, `${GENERATED_MARKER}\n`);
       const link = join(directory, 'link.md');
       await symlink(target, link, 'file');
-      const linkStat = await lstat(link);
+      const linkStat = await lstat(link, { bigint: true });
       await expect(removeIfUnchanged(link, { dev: linkStat.dev, ino: linkStat.ino })).resolves.toBe(
         false
       );
