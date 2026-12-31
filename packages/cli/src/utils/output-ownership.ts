@@ -10,7 +10,7 @@ import {
   isHookOutputPath,
   isPromptScriptOwnedHookOutput,
 } from './managed-output-cleanup.js';
-import { hasPromptBundleSchemaLine } from './prompt-bundle-ownership.js';
+import { hasPromptBundleSchemaLine, isUneditedPromptBundle } from './prompt-bundle-ownership.js';
 
 /**
  * Whether a file has a marker in the header. A file which only mentions a marker, in a
@@ -43,8 +43,11 @@ export function isPromptScriptOwnedOutput(path: string, content: string): boolea
     return isPromptScriptOwnedHookOutput(path, content);
   }
   // Only the first line counts: a string further down may quote a marker
-  if (isMarkedTomlPath(path)) return /^\uFEFF?# promptscript-generated: /.test(content);
-  if (path.endsWith('.json') && hasPromptBundleSchemaLine(content)) return true;
+  if (isMarkedTomlPath(path)) return hasMarkerHeader(content);
+  // A bundle has no comment: its hash tells whether it was edited
+  if (path.endsWith('.json') && hasPromptBundleSchemaLine(content)) {
+    return isUneditedPromptBundle(content);
+  }
   return hasPromptScriptMarker(content);
 }
 

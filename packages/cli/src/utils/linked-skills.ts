@@ -325,8 +325,11 @@ function takeOutHeader(lines: string[], header: string | undefined): void {
   const text = header?.trim();
   if (!text) return;
   const own = [...withLf(text).split('\n'), ''];
-  const at = lines[0]?.startsWith('# ') && lines[1] === '' ? 2 : 0;
-  if (own.every((line, index) => (lines[at + index] ?? '') === line)) lines.splice(at, own.length);
+  const startsAt = (at: number): boolean =>
+    own.every((line, index) => (lines[at + index] ?? '') === line);
+  // The header can look like a title, so the start of the text is read first
+  const at = !startsAt(0) && lines[0]?.startsWith('# ') && lines[1] === '' ? 2 : 0;
+  if (startsAt(at)) lines.splice(at, own.length);
 }
 
 /**
@@ -345,14 +348,14 @@ function withoutMarker(
   if (source !== undefined) {
     const isComment = (line: string | undefined): boolean =>
       isMarker(line, source, HTML_START, HTML_END);
+    // A text without a comment marker is the user's own, so its start stays as it is
     if (lines[0] === '---') {
       if (isMarker(lines[1], source, YAML_START)) lines.splice(1, 1);
-    } else {
-      if (isComment(lines[0]) && lines[1] === '') {
-        lines.splice(0, 2);
-      } else if (lines[0]?.startsWith('# ') && lines[1] === '' && isComment(lines[2])) {
-        lines.splice(1, 2);
-      }
+    } else if (isComment(lines[0]) && lines[1] === '') {
+      lines.splice(0, 2);
+      takeOutHeader(lines, header);
+    } else if (lines[0]?.startsWith('# ') && lines[1] === '' && isComment(lines[2])) {
+      lines.splice(1, 2);
       takeOutHeader(lines, header);
     }
   }

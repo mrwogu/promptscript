@@ -1791,6 +1791,9 @@ export interface GuardRequiresOptions {
     maxDepth: number;
 }
 
+// @internal
+export function hasCompiledMarkerHeader(content: string): boolean;
+
 // @public
 export function hashPromptBundle(bundle: object): string;
 

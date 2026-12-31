@@ -226,7 +226,7 @@ function addMarkerToOutput(
 
   // TOML takes a comment before the first key. A string further down may quote a marker.
   if (isMarkedTomlPath(path)) {
-    return content.startsWith('# promptscript-generated: ')
+    return hasMarkerHeader(content)
       ? output
       : { ...output, content: `${generateYamlMarker(source, target, mode)}\n${content}` };
   }

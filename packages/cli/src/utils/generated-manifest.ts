@@ -5,7 +5,7 @@ import type { FormatterOutput } from '@promptscript/compiler';
 import {
   collectSkillResourcePaths,
   compareCodeUnits,
-  isGeneratedByPromptScript,
+  hasMarkerHeader,
   isMarkedTomlPath,
   isPlainRulesPath,
   type PromptScriptConfig,
@@ -1070,13 +1070,13 @@ async function isFileOnDisk(path: string): Promise<boolean> {
 /** Whether a file exists and carries no generation marker. */
 async function isUnmarked(path: string): Promise<boolean> {
   const content = await readFile(path, 'utf-8').catch(() => undefined);
-  return content !== undefined && !isGeneratedByPromptScript(content);
+  return content !== undefined && !hasMarkerHeader(content);
 }
 
 /** Whether a file exists and carries a generation marker. */
 async function isMarked(path: string): Promise<boolean> {
   const content = await readFile(path, 'utf-8').catch(() => undefined);
-  return content !== undefined && isGeneratedByPromptScript(content);
+  return content !== undefined && hasMarkerHeader(content);
 }
 
 /** Manifest keys of the skill files that were read as sources. */

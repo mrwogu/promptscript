@@ -345,6 +345,30 @@ describe('compile with a skill folder which is a link', () => {
       expect(await compile({ check: true })).toBe(1);
     });
 
+    it.each([
+      [
+        'a header which only the linked text has',
+        'Notice',
+        'Read me.\n',
+        'Notice\n\nRead me.\n',
+        1,
+      ],
+      ['a header which both texts have', 'Notice', 'Notice\n\nRead me.\n', undefined, undefined],
+      ['a header like a title', '# Notice', 'Read me.\n', undefined, undefined],
+    ])('compares %s', async (_name, header, nested, linked, code) => {
+      const own = SOURCE.replace('description', 'references:\n  - docs/SKILL.md\ndescription');
+      await project();
+      await write(OWN, own);
+      await write('.promptscript/skills/x/docs/SKILL.md', nested);
+      await write(SKILL, own);
+      await write('.agents/skills/x/docs/SKILL.md', linked ?? nested);
+      await config('  - claude\n', `output:\n  header: "${header}"\n`);
+      await link('../../.agents/skills/x');
+
+      expect(await compile()).toBeUndefined();
+      expect(await compile({ check: true })).toBe(code);
+    });
+
     it('stops when the skill is removed', async () => {
       await linkedProject();
       await rm('.promptscript/skills/x', { recursive: true });

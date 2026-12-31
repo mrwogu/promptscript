@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { hashPromptBundle } from '@promptscript/core';
 import {
   hasPromptScriptMarker,
   isMarkedSkillFile,
@@ -83,5 +84,30 @@ describe('isMarkedSkillFile', () => {
     const content = `<!-- PromptScript ${stamp}${TWICE} - do not edit -->\n`;
 
     expect(hasPromptScriptMarker(content)).toBe(false);
+  });
+});
+
+describe('isPromptScriptOwnedOutput', () => {
+  const SCHEMA = 'https://getpromptscript.dev/schema/prompt-bundle/v1.json';
+  const fields = { $schema: SCHEMA, id: 'demo', description: 'Demo' };
+  const bundle = { ...fields, contentHash: hashPromptBundle(fields) };
+  const text = `${JSON.stringify(bundle, null, 2)}\n`;
+
+  it('takes a bundle which holds what its hash says, under any name', () => {
+    expect(isPromptScriptOwnedOutput('prompts/other.json', text)).toBe(true);
+    expect(isPromptScriptOwnedOutput('prompts/demo.json', `\uFEFF${text}`)).toBe(true);
+  });
+
+  it('takes no edited bundle', () => {
+    const edited = text.replace('"Demo"', '"Mine"');
+
+    expect(isPromptScriptOwnedOutput('prompts/demo.json', edited)).toBe(false);
+  });
+
+  it.each([
+    ['.claude/skills/x/SKILL.md', '---\n# promptscript-generated: false\nname: x\n---\nManual.\n'],
+    ['.opencode/plugins/x.ts', '// promptscript-generated: false\n'],
+  ])('takes no %s with a word which no release wrote', (path, content) => {
+    expect(isPromptScriptOwnedOutput(path, content)).toBe(false);
   });
 });
