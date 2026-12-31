@@ -206,6 +206,7 @@ describe('an installed skill which a .prs file changes', () => {
       '---\nname: alpha\ndescription: >\n  Alpha\n  skill\nlicense: MIT\nx-key: [1, 2]\n' +
         'allowed-tools: Read, Bash\nmetadata:\n  author: me\n---\nBody\n',
     ],
+    ['a placeholder which is no parameter', `${HEAD}Use {{lang}}\n`],
     [
       'a parameter',
       '---\nname: alpha\ndescription: Alpha\nparams:\n  lang:\n    type: string\n    default: ts\n---\n\nUse {{lang}}\n',
@@ -223,7 +224,7 @@ describe('an installed skill which a .prs file changes', () => {
     );
 
     it
-      .skipIf(skill.includes('{{'))
+      .skipIf(skill.includes('params:'))
       .each([CONTENT, '@extend skills.alpha { description: "New words" }\n'])(
       'has a warning with a change (%j)',
       async (prs) => {
@@ -232,6 +233,8 @@ describe('an installed skill which a .prs file changes', () => {
 
         expect(await compile()).toBeUndefined();
 
+        expect(warnings(printed())).toBe(1);
+        await diff();
         expect(warnings(printed())).toBe(1);
         expect(await read(INSTALLED)).toBe(skill);
       }
@@ -424,15 +427,23 @@ describe('a skill which compile has generated', () => {
     await expectText('Second');
   });
 
-  it('replaces the installed file when an own skill took its place', async () => {
-    await createProject({ prs: '@inherit ./base\n' });
-    await write('.promptscript/base.prs', '@meta { id: "b" syntax: "1.0.0" }\n');
+  it('replaces the installed file of an inherited project, which read it first', async () => {
+    const installed = `api/${INSTALLED}`;
+    await enterDirectory();
+    await writeProject({
+      prs: '@inherit ../api/.promptscript/project\n',
+      targets: ['{ claude: { version: full, skillBaseDir: api/.agents/skills } }'],
+    });
+    await write('api/.promptscript/project.prs', '@meta { id: "api" syntax: "1.0.0" }\n');
+    await write(installed, SKILL);
     await write(LOCAL, `${HEAD}Project text\n`);
     printed();
 
+    expect(await compile()).toBe(1);
+    expect(await read(installed)).toBe(SKILL);
     expect(await compile({ force: true })).toBeUndefined();
 
-    await expectText('Project text');
+    expect(await read(installed)).toContain('Project text');
     expect(warnings(printed())).toBe(0);
   });
 

@@ -55,8 +55,11 @@ async function hasPlannedText(
   return plainText(await format({ ...output, content }, output.content)) === plainText(planned);
 }
 
-/** Compile fills placeholders in, so such a file never has the planned text. */
-const PLACEHOLDER = /\{\{ *\w+ *\}\}/;
+/** Compile fills the parameters of a skill in, so such a file never has the planned text. */
+function hasFilledPlaces(content: string): boolean {
+  const { params = [] } = parseSkillMd(withLf(content));
+  return params.length > 0 && /\{\{ *\w+ *\}\}/.test(content);
+}
 
 /**
  * Plan the text of the disk for each SKILL.md which is its own source, such as one that an
@@ -86,7 +89,7 @@ export async function keepSkillSources(
     const isSame = await hasPlannedText(output, existing, format);
     const content = !isSame && refused.has(file) ? output.content : existing;
     outputs.set(path, { ...output, content: withoutMarker(content) });
-    if (!isSame && !refused.has(file) && !PLACEHOLDER.test(existing)) changed.push(path);
+    if (!isSame && !refused.has(file) && !hasFilledPlaces(existing)) changed.push(path);
   }
   return changed;
 }
