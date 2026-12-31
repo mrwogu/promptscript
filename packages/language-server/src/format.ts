@@ -6,13 +6,16 @@ const withoutCarriageReturns = (text: string): string => text.replaceAll('\r\n',
 
 export interface Formatting {
   edits: TextEdit[];
+  /** The file has syntax errors, so it was not formatted. */
+  broken?: true;
   /** Why a file without syntax errors was not formatted. */
   refusal?: string;
 }
 
-function refusalOf(result: Extract<FormatResult, { ok: false }>): string | undefined {
-  // The diagnostics show the syntax errors
-  if (result.problem === 'syntax') return undefined;
+// The diagnostics show the syntax errors, so they get no message
+function refusalOf(
+  result: Exclude<Extract<FormatResult, { ok: false }>, { problem: 'syntax' }>
+): string {
   if (result.problem === 'lossy') return result.message;
   return 'The formatted text would not mean the same as this one.';
 }
@@ -23,7 +26,11 @@ function refusalOf(result: Extract<FormatResult, { ok: false }>): string | undef
  */
 export function formatEdits(text: string, fileName: string): Formatting {
   const result = formatSource(text, fileName);
-  if (!result.ok) return { edits: [], refusal: refusalOf(result) };
+  if (!result.ok) {
+    return result.problem === 'syntax'
+      ? { edits: [], broken: true }
+      : { edits: [], refusal: refusalOf(result) };
+  }
   // The editor keeps the line endings of the document, so they are no change
   if (withoutCarriageReturns(result.formatted) === withoutCarriageReturns(text)) {
     return { edits: [] };

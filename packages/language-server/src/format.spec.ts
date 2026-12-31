@@ -25,7 +25,7 @@ describe('formatEdits', () => {
   });
 
   it('says nothing about a file with syntax errors, which the diagnostics show', () => {
-    expect(formatEdits('@meta {', 'a.prs')).toEqual({ edits: [] });
+    expect(formatEdits('@meta {', 'a.prs')).toEqual({ edits: [], broken: true });
   });
 
   it('says why output with another meaning is not used', () => {

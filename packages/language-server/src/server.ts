@@ -28,6 +28,8 @@ export function startServer(connection: Connection): void {
   const timers = new Map<string, NodeJS.Timeout>();
   /** The last outline without errors, kept while the text is broken. */
   const outlines = new Map<string, DocumentSymbol[]>();
+  /** The refusal to format which was shown last, so that format on save does not repeat it. */
+  const refusals = new Map<string, string>();
   let diagnosticsEnabled = true;
 
   const cancel = (uri: string): void => {
@@ -108,8 +110,11 @@ export function startServer(connection: Connection): void {
   connection.onDocumentFormatting(({ textDocument }) => {
     const document = documents.get(textDocument.uri);
     if (!document) return [];
-    const { edits, refusal } = formatEdits(document.getText(), fileNameOf(document.uri));
-    if (refusal) {
+    const { edits, refusal, broken } = formatEdits(document.getText(), fileNameOf(document.uri));
+    if (!refusal) {
+      if (!broken) refusals.delete(document.uri);
+    } else if (refusals.get(document.uri) !== refusal) {
+      refusals.set(document.uri, refusal);
       connection.window.showWarningMessage(`PromptScript did not format this file. ${refusal}`);
     }
     return edits;

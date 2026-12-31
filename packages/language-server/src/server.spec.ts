@@ -185,6 +185,33 @@ describe('startServer', () => {
     expect(session.warnings[0]).toContain('"id"');
   });
 
+  it('warns once per file until a format works or the message changes', async () => {
+    session = await connect();
+    const lossy = '@meta{id:"keep" id:"replace" syntax:"1.4.0"}';
+    const format = () =>
+      session!.client.sendRequest(DocumentFormattingRequest.type, {
+        textDocument: { uri: URI },
+        options: { tabSize: 2, insertSpaces: true },
+      });
+    const warned = async (count: number): Promise<void> => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(session!.warnings).toHaveLength(count);
+    };
+
+    await session.open(lossy);
+    await format();
+    await format();
+    await warned(1);
+    await session.change(2, `\n${lossy}`);
+    await format();
+    await warned(2);
+    await session.change(3, META);
+    await format();
+    await session.change(4, `\n${lossy}`);
+    await format();
+    await warned(3);
+  });
+
   it('keeps the positions of an old outline inside the document', async () => {
     session = await connect();
     await session.open(`${META}@identity {\n  a: "b"\n}\n@standards {\n  a: "b"\n}\n`);
