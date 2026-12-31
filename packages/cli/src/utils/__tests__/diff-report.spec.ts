@@ -220,12 +220,14 @@ describe('buildCompilationDiff', () => {
     );
   });
 
-  it('treats SKILL.md output with a late marker as PromptScript-owned', async () => {
+  it('treats SKILL.md output with a marker below a long frontmatter as PromptScript-owned', async () => {
     const projectRoot = await createProject();
-    const marker = '# promptscript-generated: 2026-01-01T00:00:00.000Z';
-    const existingContent = [...Array.from({ length: 29 }, () => '---'), marker, 'old\n'].join(
-      '\n'
-    );
+    const frontmatter = ['---', ...Array.from({ length: 60 }, () => 'key: value'), '---', ''];
+    const existingContent = [
+      ...frontmatter,
+      '<!-- PromptScript static - do not edit -->',
+      'old\n',
+    ].join('\n');
     await writeFile(join(projectRoot, 'SKILL.md'), existingContent);
 
     const report = await buildCompilationDiff({
@@ -237,7 +239,7 @@ describe('buildCompilationDiff', () => {
           'skill',
           createOutput(
             'SKILL.md',
-            [...Array.from({ length: 29 }, () => '---'), marker, 'new\n'].join('\n')
+            [...frontmatter, '<!-- PromptScript static - do not edit -->', 'new\n'].join('\n')
           ),
         ],
       ]),
