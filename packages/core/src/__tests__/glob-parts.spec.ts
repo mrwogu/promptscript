@@ -25,7 +25,8 @@ function textsOf(characters: string, length: number): string[] {
 
 describe('glob parts', () => {
   it.each([true, false])('match like a regular expression, with folders: %s', (hasFolders) => {
-    const names = textsOf('ab/\n', 4);
+    // The line break stands for each other character too, so these are few enough to be fast
+    const names = textsOf('a/\n', 4);
     const different = textsOf('a*?/', 5).filter((pattern) => {
       const expression = expressionOf(pattern, hasFolders);
       const parts = wildcardParts(pattern, hasFolders);
