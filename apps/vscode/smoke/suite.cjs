@@ -1,5 +1,7 @@
 // Runs inside VS Code. It proves that the client starts the server and that both talk.
 const assert = require('node:assert');
+const { readFileSync, statSync } = require('node:fs');
+const { join } = require('node:path');
 const vscode = require('vscode');
 
 async function waitFor(read) {
@@ -11,7 +13,19 @@ async function waitFor(read) {
   throw new Error('Timed out after 30 s');
 }
 
+/** What the VSIX has to hold beside the code which the rest of the suite runs. */
+function checkPackedFiles() {
+  const { extensionPath } = vscode.extensions.getExtension('promptscript.promptscript-language');
+  const notices = readFileSync(join(extensionPath, 'dist/THIRD-PARTY-NOTICES.txt'), 'utf-8');
+  assert.match(notices, /NOTICES AND INFORMATION/);
+  if (process.platform !== 'win32') {
+    const script = statSync(join(extensionPath, 'dist/terminateProcess.sh'));
+    assert.ok(script.mode & 0o111, 'terminateProcess.sh cannot be run');
+  }
+}
+
 exports.run = async function run() {
+  checkPackedFiles();
   const [folder] = vscode.workspace.workspaceFolders;
   const uri = vscode.Uri.joinPath(folder.uri, 'project.prs');
   await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));

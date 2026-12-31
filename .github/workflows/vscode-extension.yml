@@ -26,11 +26,16 @@ on:
       - '.github/workflows/vscode-extension.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   package:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: pnpm/action-setup@v6
         with:
@@ -54,7 +59,9 @@ jobs:
           name: promptscript-vsix
           path: apps/vscode/*.vsix
 
+  # A red run blocks publish. The download is retried twice, then use "Re-run failed jobs".
   smoke:
+    needs: package
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -63,6 +70,8 @@ jobs:
         vscode-version: ['1.82.0', 'stable']
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: pnpm/action-setup@v6
         with:
@@ -75,8 +84,14 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # The VSIX which gets published, not a new build
+      - uses: actions/download-artifact@v8
+        with:
+          name: promptscript-vsix
+          path: apps/vscode/
+
       - name: Start the extension in VS Code
-        run: xvfb-run -a pnpm nx smoke vscode
+        run: xvfb-run -a node apps/vscode/smoke/run.mjs
         env:
           VSCODE_VERSION: ${{ matrix.vscode-version }}
 
@@ -87,6 +102,8 @@ jobs:
     environment: vscode-marketplace
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/download-artifact@v8
         with:

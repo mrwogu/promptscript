@@ -12,6 +12,7 @@ module.exports = [
     files: ['**/*.{mjs,cjs}'],
     languageOptions: {
       globals: {
+        console: 'readonly',
         process: 'readonly',
         require: 'readonly',
         exports: 'writable',

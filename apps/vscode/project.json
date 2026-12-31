@@ -16,7 +16,7 @@
     "smoke": {
       "command": "node smoke/run.mjs",
       "options": { "cwd": "apps/vscode" },
-      "dependsOn": ["bundle"]
+      "dependsOn": ["package"]
     },
     "package": {
       "command": "npx vsce package --no-dependencies --allow-missing-repository",
