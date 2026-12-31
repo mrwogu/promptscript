@@ -55,9 +55,14 @@ describe('glob parts', () => {
   it('take time in line with the length of the name', () => {
     const time = (length: number): number => {
       const parts = wildcardParts(`${'**a'.repeat(8)}b`);
-      const start = performance.now();
-      reachedPositions(parts, 'a'.repeat(length));
-      return performance.now() - start;
+      const name = 'a'.repeat(length);
+      // The fastest of a few runs, a busy computer makes single ones slow
+      const runs = Array.from({ length: 5 }, () => {
+        const start = performance.now();
+        reachedPositions(parts, name);
+        return performance.now() - start;
+      });
+      return Math.min(...runs);
     };
     time(1000);
 
