@@ -89,7 +89,9 @@ describe('hoverAt', () => {
     }
   );
 
-  it.each(['skills', 'agents.skills', 'team.lead'])('reads @extend %s as an agent', (target) => {
+  const names = ['skills', 'agents.skills', 'team.lead', 'agents.team.lead'];
+
+  it.each(names)('reads @extend %s as an agent', (target) => {
     const text = `@agents {
   skills: { description: "x" }
   "team.lead": { description: "x" }
@@ -97,6 +99,7 @@ describe('hoverAt', () => {
 @extend ${target} {
   tools: []
   hooks: { tools: [] }
+  @use ./x
 }
 `;
     const agents = EDITOR_CATALOGUE.find(({ name }) => name === 'agents')!;
@@ -107,6 +110,7 @@ describe('hoverAt', () => {
     expect(hover('  hooks', 'tools', 1, text)).toBeNull();
     expect(hover('@extend', target.split('.').at(-1)!, 1, text)).toBeNull();
     expect(hover('@extend', 'extend', 1, text)?.on).toBe('extend');
+    expect(hover('  @use', 'use', 1, text)?.on).toBe('use');
   });
 
   it('shows the text of a field name in quotes, and nothing for its value', () => {

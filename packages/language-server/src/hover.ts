@@ -8,7 +8,7 @@ import {
 import { MarkupKind, type Hover, type Position } from 'vscode-languageserver';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { describe, fieldsOf } from './completion.js';
-import { targetAround } from './navigation.js';
+import { isBodyField, targetAround } from './navigation.js';
 
 interface Word extends OffsetRange {
   readonly name: string;
@@ -50,22 +50,20 @@ function fieldText(word: string, ...context: Parameters<typeof fieldsOf>): strin
 /** The text of the catalogue for a word. */
 function textOf(source: string, result: EditorParseResult, { start, name }: Word) {
   const context = getCompletionContext(source, start);
-  if (context.kind === 'path' || context.kind === 'none') return undefined;
+  if (context.kind === 'path') return undefined;
   // An own name can be the one of a block
   if ([...result.ranges.values()].some(({ alias }) => alias?.start === start)) return undefined;
   const target = targetAround(result, start);
   if (target?.isBehindAlias) return undefined;
 
-  if (context.kind === 'field') {
-    if (!target?.agentPath) return fieldText(name, context);
-    // The context takes the name of an agent without "agents." for a block
-    const isOfAgent =
-      target.agentPath.length === 1 &&
-      context.scope === (target.parts.length === 1 ? 'block' : 'entry');
-    return isOfAgent
+  // The context knows neither an agent without "agents." nor a name with dots
+  if (target?.agentPath && target.isInBody && context.kind !== 'directive') {
+    return target.agentPath.length === 1 && isBodyField(result, start)
       ? fieldText(name, { kind: 'field', block: 'agents', scope: 'entry' })
       : undefined;
   }
+  if (context.kind === 'none') return undefined;
+  if (context.kind === 'field') return fieldText(name, context);
   if (target?.agentPath && target.parts[0] !== 'agents' && !target.isInBody) return undefined;
   const directive = EDITOR_CATALOGUE.find((item) => item.name === name);
   return directive && describe(directive);

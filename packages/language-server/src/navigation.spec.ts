@@ -237,10 +237,10 @@ describe('readNavigation of a broken text', () => {
     expect(definitionsAt(read, at(text, '@extend', '.x'))).toEqual([]);
   });
 
-  it('keeps a field below an @use of its block', () => {
-    const good = readNavigation('@a {\n  @use ./one\n  x: 1\n}\n@extend a.x {}\n');
+  it.each(['@use ./one', '@ use ./one', '@ header "T"'])('keeps a field below %s', (inside) => {
+    const good = readNavigation(`@a {\n  ${inside}\n  x: 1\n}\n@extend a.x {}\n`);
 
-    const text = '@a\n  @use ./one\n  x: 1\n}\n@extend a.x {}\n';
+    const text = `@a\n  ${inside}\n  x: 1\n}\n@extend a.x {}\n`;
     const read = readNavigation(text, good);
 
     expect(cut(read, definitionsAt(read, at(text, '@extend', '.x')))).toEqual(['3:x']);

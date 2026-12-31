@@ -149,6 +149,13 @@ function bodiesOf({ blocks, extends: extensions, overrides = [] }: CanonicalProg
   ];
 }
 
+/** Whether the name of a field starts here which is directly in a body, not in another field. */
+export function isBodyField({ ast, ranges }: EditorParseResult, start: number): boolean {
+  return bodiesOf(ast)
+    .flatMap(fieldsOf)
+    .some(({ loc }) => ranges.get(loc.offset!)!.name!.start === start);
+}
+
 function readImports({ ast, ranges }: EditorParseResult): ImportPlace[] {
   const inline = bodiesOf(ast)
     .flat()
@@ -287,7 +294,10 @@ function withKept<Place extends OffsetRange>(
 /** Where the directives start which are not in a block, unlike `@use` and `@header`. */
 function sectionStarts(text: string, tokens: readonly EditorToken[]): number[] {
   return tokens
-    .filter(({ type, end }) => type === 'At' && !/^(?:use|header)\b/.test(text.slice(end, end + 7)))
+    .filter(({ type }, index) => {
+      const next = tokens[index + 1];
+      return type === 'At' && !(next && /^(?:use|header)$/.test(text.slice(next.start, next.end)));
+    })
     .map(({ start }) => start);
 }
 
