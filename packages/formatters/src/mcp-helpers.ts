@@ -49,6 +49,30 @@ export interface McpServerDefinition {
 }
 
 /**
+ * The keys of a server in `@mcpServers` which the extraction reads. A new property of the
+ * definition fails the type check until it is listed here.
+ *
+ * @internal Editors offer the same fields.
+ */
+export const MCP_SERVER_FIELDS = {
+  transport: true,
+  command: true,
+  args: true,
+  cwd: true,
+  url: true,
+  headers: true,
+  env: true,
+  enabled: true,
+  disabled: true,
+  enabledTools: true,
+  disabledTools: true,
+  timeoutMs: true,
+} satisfies Record<
+  Exclude<keyof McpServerDefinition, 'name' | 'envFrom'> | 'args' | 'enabled',
+  true
+>;
+
+/**
  * Find the @mcpServers block in an AST.
  */
 export function findMcpServersBlock(ast: Program): Block | undefined {
