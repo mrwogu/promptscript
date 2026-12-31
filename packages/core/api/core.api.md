@@ -70,6 +70,9 @@ export interface AgentProvenance {
 // @internal
 export function allPlaces(loc: SourceLocation): readonly SourceLocation[];
 
+// @internal
+export function anyCharacterPart(): GlobPart;
+
 // @public
 export function anyTransport(address: string): string;
 
@@ -1746,6 +1749,21 @@ export class GitRefNotFoundError extends ResolveError {
     readonly ref: string;
     readonly url: string;
 }
+
+// @internal
+export type GlobPart = {
+    kind: 'char';
+    fits: (character: string) => boolean;
+}
+/** `*` and `**` */
+| {
+    kind: 'star' | 'globstar';
+}
+/** `**` with the slash behind it, or nothing. `min` is how many characters are before the slash */
+| {
+    kind: 'folders';
+    min: 0 | 1;
+};
 
 // @public
 export interface GovernanceCodeownersConfig {
@@ -3447,6 +3465,9 @@ export function listSkillReferences<T extends {
 // @public
 export function listUnsupportedAgentFields(target: KnownTarget, fields: readonly string[]): CanonicalAgentField[];
 
+// @internal
+export function literalPart(expected: string): GlobPart;
+
 // @public
 export interface LocatedMessage {
     // (undocumented)
@@ -4771,6 +4792,9 @@ export class RateLimitError extends ResolveError {
     readonly retryAfterMinutes?: number;
 }
 
+// @internal
+export function reachedPositions(parts: readonly GlobPart[], name: string): boolean[];
+
 // @public
 export function readMetaGovernance(fields: Record<string, Value>): GovernanceMeta;
 
@@ -6036,6 +6060,9 @@ export function warnAboutReplacedShortcuts(before: Block, after: Block, loc: Sou
 
 // @internal
 export function widthOf(text: string, start?: number): number;
+
+// @internal
+export function wildcardParts(pattern: string, hasFolders?: boolean): GlobPart[];
 
 // @internal
 export function withDroppedTargetLists(before: Block, after: Block): Block;
