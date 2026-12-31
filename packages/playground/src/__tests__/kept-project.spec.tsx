@@ -840,3 +840,146 @@ describe('a delete from the bar', () => {
     expect(page.ui.queryByRole('button', { name: BACK })).toBeInTheDocument();
   });
 });
+
+describe('connecting while typing', () => {
+  function mockSlowServer(options?: { slowConfig?: boolean; failFiles?: boolean }) {
+    let releaseConfig!: () => void;
+    let releaseFiles!: () => void;
+    const sockets: { onopen: (() => void) | null; onclose: (() => void) | null }[] = [];
+    vi.stubGlobal('WebSocket', function FakeSocket() {
+      const socket = { onopen: null, onclose: null, onmessage: null, close: () => {} };
+      sockets.push(socket);
+      return socket;
+    });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/api/health')) return Response.json({});
+      if (url.endsWith('/api/config')) {
+        if (options?.slowConfig) {
+          await new Promise<void>((resolve) => {
+            releaseConfig = resolve;
+          });
+        }
+        return Response.json({ mode: 'readwrite', project: null });
+      }
+      if (url.endsWith('/api/files')) {
+        await new Promise<void>((resolve) => {
+          releaseFiles = resolve;
+        });
+        if (options?.failFiles) return new Response('boom', { status: 500 });
+        return Response.json({ files: [{ path: 'served.prs' }] });
+      }
+      return Response.json({ content: 'served content' });
+    });
+    return {
+      sockets,
+      openSocket: async () => {
+        act(() => sockets.at(-1)?.onopen?.());
+        await wait();
+      },
+      finishConfig: async () => {
+        releaseConfig();
+        await wait();
+      },
+      finishLoad: async () => {
+        releaseFiles();
+        await wait();
+      },
+    };
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('stores text typed while connecting via the button to a slow server', async () => {
+    const server = mockSlowServer();
+    const page = await tab();
+    await page.type('before connect');
+
+    await page.click('Connect to local server');
+    await page.click('Connect');
+    await server.openSocket();
+
+    // Address does not carry ?server= yet, so edits while loading still go to own project
+    expect(window.location.search).not.toContain('server=');
+    await page.type('before connect, typed while loading');
+
+    await server.finishLoad();
+    expect(page.text()).toBe('served content');
+    expect(window.location.search).toContain('server=');
+    expect(confirm).not.toHaveBeenCalled();
+
+    await page.click('Disconnect');
+    await page.click(BACK);
+    expect(page.text()).toBe('before connect, typed while loading');
+  });
+
+  it('asks before replacing text typed on a ?server= page while it loads', async () => {
+    const server = mockSlowServer();
+    const page = await tab('/?server=127.0.0.1:3000');
+    await server.openSocket();
+
+    await page.type('typed while loading');
+    confirm.mockReturnValue(false);
+
+    await server.finishLoad();
+
+    expect(confirm).toHaveBeenCalledWith(
+      'What you typed here is not stored and will be lost. Go on?'
+    );
+    expect(page.text()).toBe('typed while loading');
+    expect(asksBeforeClose()).toBe(true);
+  });
+
+  it('drops ?server= when clicking Go back or Open it on an unconnected ?server= page', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('down'));
+    const first = await tab();
+    await first.type('mine');
+    await first.pick('Hello World');
+    await first.type('edited example');
+    await first.click(BACK);
+    cleanup();
+
+    const page = await tab('/?server=127.0.0.1:3000');
+    expect(window.location.search).toBe('?server=127.0.0.1:3000');
+
+    await page.click('Open it');
+    expect(window.location.search).not.toContain('server=');
+    expect(page.text()).toBe('edited example');
+
+    await page.type('edited example, saved now');
+    expect(stored()).toContain('edited example, saved now');
+  });
+
+  it('stays disconnected with no socket when /api/config finishes after a no', async () => {
+    const server = mockSlowServer({ slowConfig: true });
+
+    const page = await tab('/?server=127.0.0.1:3000');
+    await page.type('typed while config is pending');
+    confirm.mockReturnValue(false);
+
+    await server.finishLoad();
+    await server.finishConfig();
+
+    expect(server.sockets).toHaveLength(0);
+    expect(page.ui.queryByRole('button', { name: 'Disconnect' })).toBeNull();
+    expect(page.text()).toBe('typed while config is pending');
+  });
+
+  it('still reports a file list load error after a no', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const server = mockSlowServer({ failFiles: true });
+
+    const page = await tab('/?server=127.0.0.1:3000');
+    await server.openSocket();
+
+    await page.type('typed before list failure');
+    confirm.mockReturnValue(false);
+
+    await server.finishLoad();
+
+    expect(page.text()).toBe('typed before list failure');
+    expect(page.store().fileErrors['the project']).toContain('Nothing is loaded.');
+  });
+});

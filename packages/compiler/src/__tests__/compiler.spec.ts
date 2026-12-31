@@ -49,7 +49,8 @@ vi.mock('@promptscript/resolver', async (importOriginal) => ({
       return `/cache/registries/${repoUrl}/${version}`;
     }
   },
-  getVendorRepositoryRelativePath: (repoUrl: string): string => {
+  loadVendorManifest: async () => null,
+  getVendoredRepositoryPath: (_manifest: unknown, repoUrl: string): string => {
     if (repoUrl === 'file:///') {
       throw new Error('Unsupported vendor URL');
     }

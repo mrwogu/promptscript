@@ -179,6 +179,36 @@ describe('targets which share one AGENTS.md', () => {
     }
   );
 
+  it.each([
+    ['simple', false],
+    ['multifile', true],
+    ['full', true],
+  ] as const)(
+    'cuts codex %s alone only when deferred truncation is enabled and reports uncut bytes',
+    async (version, shouldCut) => {
+      const result = await new BrowserCompiler({
+        fs: new VirtualFileSystem({
+          'project.prs': `@meta { id: "a" syntax: "1.6.0" }\n@identity { """${'A'.repeat(40_000)}""" }\n`,
+        }),
+        formatters: [{ name: 'codex', config: { version } }],
+      }).compile('project.prs');
+
+      const content = result.outputs.get('AGENTS.md')?.content ?? '';
+      const bytes = new TextEncoder().encode(content).length;
+      const warnings = result.warnings.filter(({ ruleId }) => ruleId === 'PS4002');
+      expect(warnings).toHaveLength(1);
+      if (shouldCut) {
+        expect(bytes).toBeLessThanOrEqual(32_768);
+        expect(warnings[0]?.message).toContain("The file of 'codex' was cut from ");
+      } else {
+        expect(bytes).toBeGreaterThan(40_000);
+        expect(warnings[0]?.message).toContain(
+          `The file of 'codex' is used, and it has ${bytes} bytes.`
+        );
+      }
+    }
+  );
+
   it('gives the AGENTS.md of grok its own title', async () => {
     const result = await compile(['grok'], 'simple');
 

@@ -8,6 +8,7 @@ import { RegistryCache } from '../registry-cache.js';
 import { isRealPathInside } from '../reference-hasher.js';
 import { Resolver, type ResolverOptions } from '../resolver.js';
 import { isTempInRepository } from './temp-repository.js';
+import { editorWithEveryFile } from './editor-text.js';
 
 const ACME = 'https://github.com/acme/standards';
 const META = '@meta { id: "t" syntax: "1.6.0" }';
@@ -15,7 +16,10 @@ const KEPT = 'KEPT-OUT';
 const skill = (name: string, extra = ''): string =>
   `---\nname: ${name}\ndescription: d\n${extra}---\nBODY-${name}\n`;
 
-describe('a registry checkout: reads only files of the registry', () => {
+describe.each([
+  ['with the text on the disk', undefined],
+  ['with the text of an editor', editorWithEveryFile(KEPT)],
+])('a registry checkout: reads only files of the registry, %s', (_text, unsavedText) => {
   let root: string;
   let checkout: string;
   let project: string;
@@ -64,6 +68,7 @@ describe('a registry checkout: reads only files of the registry', () => {
       registries: { '@acme': ACME },
       cacheDir: join(root, 'cache'),
       readOnly: true,
+      unsavedText,
       ...options,
     });
     // Resource errors of a skill are thrown.
@@ -259,7 +264,11 @@ describe('a registry checkout: reads only files of the registry', () => {
     'should check the file %s before the scan reads it',
     async (name) => {
       write(checkout, { [`found/${name}`]: skill('x') + KEPT });
-      const resolver = new Resolver({ registryPath: join(root, 'none'), localPath: project });
+      const resolver = new Resolver({
+        registryPath: join(root, 'none'),
+        localPath: project,
+        unsavedText,
+      });
       const scan = (
         resolver as unknown as {
           scanDirectoryForSkills(
