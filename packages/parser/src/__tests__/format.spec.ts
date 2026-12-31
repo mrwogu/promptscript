@@ -59,16 +59,32 @@ describe('formatSource', () => {
     expect(formatSource('@identity { a: "${A}" }')).toEqual({ ok: false, problem: 'changed' });
   });
 
+  const TWICE = 'A field which stands twice keeps only its last value';
+
   it.each([
     ['@meta{id:"keep" id:"replace" syntax:"1.6.0"}', 'id', 1, 10],
     ['@meta{id:"a" syntax:"1.6.0" x:{n:"one" n:"two"}}', 'n', 1, 34],
     ['@meta{id:"a" syntax:"1.6.0"}\n@use ./b(o: {a:1 b:2 a:1})', 'a', 2, 22],
-    ['@meta{id:"a" syntax:"1.6.0"}\n@use ./b(o: {a: 1 = 2})', 'a', 2, 19],
-  ])('refuses a source of which a value would get lost: %s', (source, field, line, column) => {
-    const result = formatSource(source);
+    ['@meta{syntax:"1.6.0"}\n@use ./b(o: {a:{n:1} a:{n:2}})', 'a', 2, 19],
+    ['@meta{syntax:"1.6.0"}\n@use ./b(o: {a:[1] a:[2]})', 'a', 2, 17],
+  ])('says which field stands twice: %s', (source, field, line, column) => {
+    expect(formatSource(source)).toEqual({
+      ok: false,
+      problem: 'lossy',
+      message: `A value of the field "${field}" at line ${line}, column ${column} would get lost. ${TWICE}.`,
+      line,
+      column,
+    });
+  });
 
-    expect(result).toMatchObject({ ok: false, problem: 'lossy', line, column });
-    expect(result).toHaveProperty('message', expect.stringContaining(`"${field}"`));
+  it.each([
+    ['@use ./b(o: {a: 1 = 2})', '`=`', 19],
+    ['@use ./b(o: {a?: 1})', '`?`', 15],
+  ])('only says what would get lost when no field stands twice: %s', (use, what, column) => {
+    expect(formatSource(`@meta{syntax:"1.6.0"}\n${use}`)).toMatchObject({
+      ok: false,
+      message: `${what} at line 2, column ${column} would get lost.`,
+    });
   });
 
   it('keeps a field which stands twice in a value of a block', () => {
@@ -109,6 +125,10 @@ describe('formatSource', () => {
     '@meta{syntax:"1.6.0"}\n@use ./b(x: 1) as c\n@use ./d()\n@identity{"""\n  ##   Title\n\n  Text\n"""}',
     '@meta{syntax:"1.6.0"}\n@restrictions { - "a" }\n@restrictions { - "a" }\n@context{a: {} b: [] "c d": 1}',
     '@meta{syntax:"1.6.0"}\n@context{o?: {a: 1}}',
+    '@meta{syntax:"1.6.0"}\n@identity{ """## A""" """b""" }',
+    '@meta{syntax:"1.6.0"}\n@extend identity{ """##  A""" """b""" }',
+    '@meta{syntax:"1.6.0"}\n@context{x: ["""## A""", """b"""]}',
+    '@meta{syntax:"1.6.0"}\n@use ./b(o: {z:1 "1": "a"})',
   ])('formats a source which only changes its spelling: %s', (source) => {
     expect(formatSource(source)).toMatchObject({ ok: true });
   });

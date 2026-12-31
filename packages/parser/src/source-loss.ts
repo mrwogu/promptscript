@@ -8,9 +8,14 @@ import {
   Dash,
   Enum,
   Equals,
+  LBrace,
+  LBracket,
+  LParen,
   NumberLiteral,
   NumberType,
   Question,
+  RBrace,
+  RBracket,
   RParen,
   StringLiteral,
   StringType,
@@ -30,9 +35,25 @@ export interface SourceLoss {
 interface Atom {
   readonly text: string;
   readonly token: IToken;
-  /** Name of the field it is, or follows. */
-  readonly field: string | undefined;
+  /** The fields it is in, the outermost first. */
+  readonly owners: readonly Owner[];
 }
+
+/** A field, with how often each name stands in the object which holds it. */
+interface Owner {
+  readonly name: string;
+  readonly names: ReadonlyMap<string, number>;
+}
+
+/** An object, list or argument list which is being read. */
+interface Scope {
+  readonly names: Map<string, number>;
+  /** The field whose value is being read. */
+  field: string | undefined;
+}
+
+const OPENERS = new Set([LBrace, LBracket, LParen]);
+const CLOSERS = new Set([RBrace, RBracket, RParen]);
 
 const ESCAPED: Record<string, string> = { n: '\n', t: '\t', r: '\r' };
 /** Layout and grouping are left to the comparison of the parsed programs. */
@@ -87,37 +108,87 @@ function isKey(tokens: readonly IToken[], index: number): boolean {
   return tokens[next]?.tokenType === Colon;
 }
 
+/** Keeps the stack of scopes, so that each atom knows its fields. */
 function atomsOf(source: string): Atom[] {
   const tokens = readTokens(source);
   const atoms: Atom[] = [];
-  let field: string | undefined;
+  const scopes: Scope[] = [{ names: new Map(), field: undefined }];
+  const endValue = (index: number): void => {
+    // A default still belongs to the field
+    if (tokens[index + 1]?.tokenType !== Equals) scopes.at(-1)!.field = undefined;
+  };
   tokens.forEach((token, index) => {
+    const { tokenType } = token;
+    if (OPENERS.has(tokenType)) scopes.push({ names: new Map(), field: undefined });
+    if (CLOSERS.has(tokenType) && scopes.length > 1) {
+      scopes.pop();
+      endValue(index);
+    }
     const text = spell(token);
     if (text === undefined || isImpliedMark(tokens, index)) return;
-    if (isKey(tokens, index)) field = text;
-    atoms.push({ text, token, field });
+    const isName = !MARKS.has(tokenType) && isKey(tokens, index);
+    if (isName) {
+      const scope = scopes.at(-1)!;
+      scope.field = text;
+      scope.names.set(text, (scope.names.get(text) ?? 0) + 1);
+    }
+    const owners = scopes.flatMap(({ names, field }) =>
+      field === undefined ? [] : [{ name: field, names }]
+    );
+    atoms.push({ text, token, owners });
+    if (!isName && !MARKS.has(tokenType)) endValue(index);
   });
   return atoms;
 }
 
-function at(token: IToken, what: string): SourceLoss {
+function at(token: IToken, what: string, why = ''): SourceLoss {
   const line = token.startLine!;
   const column = token.startColumn!;
-  return { message: `${what.replace('{at}', `at line ${line}, column ${column}`)}.`, line, column };
+  return { message: `${what} at line ${line}, column ${column} ${why}`, line, column };
 }
 
 function describeLoss(written: Atom, printed: Atom | undefined): SourceLoss {
-  const { token, field } = written;
-  const isNumber = token.tokenType === NumberLiteral;
-  if (isNumber && printed?.token.tokenType === NumberLiteral) {
-    return at(token, `The number ${token.image} {at} would be written as ${printed.token.image}`);
+  const { token, owners } = written;
+  const twice = owners.filter(({ name, names }) => names.get(name)! > 1).at(-1);
+  if (twice) {
+    return at(
+      token,
+      `A value of the field "${twice.name}"`,
+      'would get lost. A field which stands twice keeps only its last value.'
+    );
   }
-  if (field === undefined) return at(token, `\`${token.image.slice(0, 40)}\` {at} would get lost`);
-  return at(
-    token,
-    `A value of the field "${field}" {at} would get lost. ` +
-      'A field which stands twice keeps only its last value'
-  );
+  if (token.tokenType === NumberLiteral && printed?.token.tokenType === NumberLiteral) {
+    return at(token, `The number ${token.image}`, `would be written as ${printed.token.image}.`);
+  }
+  return at(token, `\`${token.image.slice(0, 40)}\``, 'would get lost.');
+}
+
+/**
+ * The printer puts a text into the title-only text before it, which parses to
+ * the same program.
+ */
+function isJoinedTitle(title: Atom, text: Atom | undefined, printed: Atom | undefined): boolean {
+  if (title.token.tokenType !== TextBlock || text?.token.tokenType !== TextBlock) return false;
+  if (!title.text.startsWith('## ') || title.text.includes('\n')) return false;
+  return printed?.text === [title.text, text.text].filter(Boolean).join('\n');
+}
+
+function firstLoss(written: readonly Atom[], kept: readonly Atom[]): SourceLoss | undefined {
+  let position = 0;
+  for (let index = 0; index < written.length; index++, position++) {
+    const atom = written[index]!;
+    if (atom.text === kept[position]?.text) continue;
+    if (!isJoinedTitle(atom, written[index + 1], kept[position])) {
+      return describeLoss(atom, kept[position]);
+    }
+    index++;
+  }
+  return undefined;
+}
+
+/** Equal when the printer only moved things, as it does with keys which are numbers. */
+function bag(atoms: readonly Atom[]): string {
+  return JSON.stringify(atoms.map(({ text }) => text).sort((a, b) => a.localeCompare(b)));
 }
 
 function lostComment(
@@ -153,7 +224,6 @@ export function findSourceLoss(
 ): SourceLoss | undefined {
   const written = atomsOf(source.text);
   const kept = atomsOf(printed.text);
-  const index = written.findIndex((atom, position) => atom.text !== kept[position]?.text);
-  if (index !== -1) return describeLoss(written[index]!, kept[index]);
-  return lostComment(source.comments, printed.comments);
+  const loss = bag(written) === bag(kept) ? undefined : firstLoss(written, kept);
+  return loss ?? lostComment(source.comments, printed.comments);
 }
