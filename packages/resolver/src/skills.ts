@@ -31,6 +31,7 @@ import {
   stripLeadingHtmlMarker,
   TEMPLATE_VARIABLE_PATTERN,
   valueToText,
+  FilledText,
   BOUND_NAMES_KEY,
   FILE_PATH_KEY,
   FILE_VALUES_KEY,
@@ -1350,7 +1351,8 @@ export function interpolateSkillContent(
 function skillReplacer(
   params: ParamDefinition[],
   args: Record<string, Value>,
-  { skill, deferred = false, composedIn }: SkillInterpolation
+  { skill, deferred = false, composedIn, filled = new FilledText() }: SkillInterpolation,
+  placeOf?: ArgumentPlace
 ): (match: string, name: string) => string {
   // Build bound values map: args override defaults
   const bound = new Map<string, Value>();
@@ -1387,7 +1389,11 @@ function skillReplacer(
         template.loc
       );
     }
-    return valueToText(value);
+    const text = valueToText(value);
+    const { loc } = params.find((param) => param.name === varName)!;
+    const place = placeOf?.(varName) ?? loc;
+    filled.add(text, varName, loc.file, 'loc' in place ? place.loc : place);
+    return text;
   };
 }
 
@@ -1407,12 +1413,12 @@ function skillPartFill(
   how: SkillInterpolation,
   placeOfArgument: ArgumentPlace
 ): { fillPart: PartFill; fillOwn: PartFill } {
-  const own = params?.length ? skillReplacer(params, args, how) : undefined;
   // A default is no argument, so it stays with SKILL.md
   const placeOf = (name: string): SourceLocation | TextPart | undefined =>
     params?.some((param) => param.name === name) && Object.hasOwn(args, name)
       ? placeOfArgument(name)
       : undefined;
+  const own = params?.length ? skillReplacer(params, args, how, placeOf) : undefined;
   const bound = boundNamesReplacer(skill);
   const fillOwn: PartFill = (part) =>
     own ? replacedText(part, SKILL_VARIABLE_PATTERN, own, placeOf) : part;
@@ -1461,6 +1467,8 @@ export interface SkillInterpolation {
   deferred?: boolean;
   /** Where to write an `@extend` for the skill of a composed file. */
   composedIn?: string;
+  /** Counts what parameters fill, for the whole resolution. */
+  filled?: FilledText;
 }
 
 /**
@@ -2327,6 +2335,12 @@ async function fileExists(path: string): Promise<boolean> {
  * Options for native skill resolution.
  */
 export interface NativeSkillOptions {
+  /**
+   * Counts what parameters fill, for the whole resolution.
+   *
+   * @internal
+   */
+  filled?: FilledText;
   /**
    * Path to the universal directory for auto-discovering skills and commands.
    * When set, skills are discovered from `<universalDir>/skills/` and commands from `<universalDir>/commands/`.
@@ -3312,6 +3326,8 @@ interface SkillFillOptions {
   deferParams: boolean;
   /** A file which uses this one can still fill a `{{template}}`. */
   deferTemplates: boolean;
+  /** Counts what parameters fill, for the whole resolution. */
+  filled: FilledText | undefined;
   /** A later file can add a removed reference again, so only the entry leaves its file out. */
   isFinal: boolean;
   /** The .prs value of a key. */
@@ -3342,10 +3358,10 @@ interface FileFill {
 function fillOfFile(
   skill: Record<string, Value>,
   { params }: ParsedSkillMd,
-  { skillName, extendIn, deferParams, deferTemplates, prsValue }: SkillFillOptions
+  { skillName, extendIn, deferParams, deferTemplates, filled, prsValue }: SkillFillOptions
 ): FileFill {
   const args = extractSkillArgs(skill);
-  const how = { skill: skillName, deferred: deferTemplates, composedIn: extendIn };
+  const how = { skill: skillName, deferred: deferTemplates, composedIn: extendIn, filled };
   const waits = deferParams && lacksArgument(params, args);
   const asWritten: PartFill = (part) => part;
   const { fillPart, fillOwn } = waits
@@ -3367,6 +3383,7 @@ function fillOptionsOf(
     extendIn: composed ? composedPlace(skillsBlock) : undefined,
     deferParams: options.deferParams === true && !composed,
     deferTemplates: options.deferTemplates === true,
+    filled: options.filled,
     isFinal: options.deferParams !== true,
     prsValue: (key) => valueNode(skillName, key),
     blockFile: skillsBlock?.loc.file ?? sourceFile,

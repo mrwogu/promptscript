@@ -26,6 +26,7 @@ export * from './logger.js';
 
 // Template interpolation
 export * from './template.js';
+export { FilledText } from './filled-text.js';
 
 // Canonical AST compatibility layer
 export * from './canonical-ast.js';
