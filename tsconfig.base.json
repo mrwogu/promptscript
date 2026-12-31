@@ -26,6 +26,7 @@
       "@promptscript/*": ["packages/*/src/index.ts"],
       "@promptscript/core": ["packages/core/src/index.ts"],
       "@promptscript/parser": ["packages/parser/src/index.ts"],
+      "@promptscript/parser/editor": ["packages/parser/src/editor.ts"],
       "@promptscript/resolver": ["packages/resolver/src/index.ts"],
       "@promptscript/validator": ["packages/validator/src/index.ts"],
       "@promptscript/compiler": ["packages/compiler/src/index.ts"],
