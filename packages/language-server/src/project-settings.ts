@@ -1,0 +1,146 @@
+import type { Lockfile, RegistriesConfig } from '@promptscript/core';
+import { isPlainObject, isValidLockfile } from '@promptscript/core';
+import { open } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { parse } from 'yaml';
+import { isInside, realPathIn, type ProjectPlace } from './project-place.js';
+
+/** The most bytes of a config or a lockfile. */
+const MAX_BYTES = 1024 * 1024;
+
+/** What the server has to know about a project to resolve it. */
+export interface ProjectSettings {
+  /** The entry files, also the ones of the builds. Absolute paths in the workspace */
+  readonly entries: readonly string[];
+  /** The folder of the registry, when it is one of the workspace */
+  readonly registryPath: string;
+  readonly registries: RegistriesConfig;
+  readonly skillTargets?: Record<string, string>;
+  readonly universalDir: string | false;
+  readonly lockfile?: Lockfile;
+  /**
+   * False when a part of the config is not known here: a base config, a variable of the
+   * environment or a registry which `prs` has to fetch. An import which is not found can be
+   * right then, so it is no finding.
+   */
+  readonly isComplete: boolean;
+}
+
+/** Reads the settings of a project. Throws when the config is broken. */
+export type ReadProjectSettings = (place: ProjectPlace) => Promise<ProjectSettings>;
+
+/** Read a file of the workspace, or nothing when there is none. */
+async function readText(place: ProjectPlace, path: string): Promise<string | undefined> {
+  const real = realPathIn(place.workspace, path);
+  if (real === undefined) return undefined;
+  const handle = await open(real, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size > MAX_BYTES) {
+      throw new Error('The config and the lockfile have to be regular files of at most 1 MB.');
+    }
+    return await handle.readFile('utf-8');
+  } finally {
+    await handle.close();
+  }
+}
+
+function parseYaml(text: string, what: string): unknown {
+  try {
+    return parse(text, { logLevel: 'error', maxAliasCount: 100 }) as unknown;
+  } catch {
+    // The error of the parser quotes the line, and a token can be on it
+    throw new Error(`${what} is no valid YAML.`);
+  }
+}
+
+/** Collects what the config says, and notes each value which the server cannot know. */
+class ConfigReader {
+  isComplete = true;
+
+  /** The text of a setting. One with a variable is not known. */
+  text(value: unknown): string | undefined {
+    if (typeof value !== 'string' || value.trim() === '') return undefined;
+    if (!value.includes('${')) return value;
+    this.isComplete = false;
+    return undefined;
+  }
+
+  /** The entries of a map whose values are known. */
+  known(value: unknown): Record<string, unknown> {
+    if (!isPlainObject(value)) return {};
+    return Object.fromEntries(
+      Object.entries(value).filter(([key, item]) => {
+        const isKnown = !JSON.stringify([key, item]).includes('${');
+        this.isComplete &&= isKnown;
+        return isKnown;
+      })
+    );
+  }
+}
+
+/** The entry files as `prs` counts them: the default one only when something is built from it. */
+function entriesOf(config: Record<string, unknown>, reader: ConfigReader): string[] {
+  const { input, targets, builds } = config;
+  const standard = isPlainObject(input) ? input['entry'] : undefined;
+  const builtEntries = Object.values(isPlainObject(builds) ? builds : {})
+    .filter(isPlainObject)
+    .filter(({ enabled }) => enabled !== false)
+    .map(({ entry }) => entry ?? standard);
+  const hasTargets = Array.isArray(targets) && targets.length > 0;
+  const written = [...(hasTargets || builtEntries.length === 0 ? [standard] : []), ...builtEntries];
+  const paths = written.map((entry) =>
+    entry === undefined ? '.promptscript/project.prs' : reader.text(entry)
+  );
+  return [...new Set(paths.filter((path) => path !== undefined))];
+}
+
+/**
+ * The folder of the default registry. A Git or HTTP registry is a copy which `prs` fetches, so it
+ * is not known here.
+ */
+function registryPathOf(registry: unknown, reader: ConfigReader): string {
+  const { git, url, path } = isPlainObject(registry) ? registry : {};
+  if (git !== undefined || url !== undefined) reader.isComplete = false;
+  return (git === undefined ? reader.text(path) : undefined) ?? './registry';
+}
+
+/**
+ * Read the settings from the config file alone, without variables of the environment and without
+ * the config of the user.
+ *
+ * The loader of the CLI takes its place when it is a package of its own. Until then a config with
+ * `extends` is not complete.
+ */
+export const readProjectSettings: ReadProjectSettings = async (place) => {
+  const config = parseYaml((await readText(place, place.configFile)) ?? '', 'The config');
+  if (!isPlainObject(config)) throw new Error('The config is empty or no YAML mapping.');
+  const reader = new ConfigReader();
+  if (config['extends'] !== undefined) reader.isComplete = false;
+
+  const inWorkspace = (path: string): string | undefined => {
+    const absolute = resolve(place.root, path);
+    return isInside(place.workspace, absolute) ? absolute : undefined;
+  };
+  const entries = entriesOf(config, reader).flatMap((entry) => inWorkspace(entry) ?? []);
+  const registryPath = inWorkspace(registryPathOf(config['registry'], reader));
+  if (registryPath === undefined) reader.isComplete = false;
+
+  const lockText = await readText(place, join(place.root, 'promptscript.lock'));
+  const lockfile = lockText === undefined ? undefined : parseYaml(lockText, 'The lockfile');
+  if (lockfile !== undefined && !isValidLockfile(lockfile)) {
+    throw new Error('The lockfile is not valid.');
+  }
+
+  const universalDir = config['universalDir'];
+  return {
+    entries,
+    registryPath: registryPath ?? join(place.root, 'registry'),
+    registries: reader.known(config['registries']) as RegistriesConfig,
+    skillTargets: reader.known(config['skillTargets']) as Record<string, string>,
+    universalDir: universalDir === false ? false : (reader.text(universalDir) ?? '.agents'),
+    lockfile,
+    isComplete: reader.isComplete,
+  };
+};
