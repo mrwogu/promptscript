@@ -28,7 +28,8 @@ type, and you do not need the CLI for it.
   `@inherit`, and the block, field, skill or alias which an `@extend` or `@override` of the same file
   names. In a trusted workspace also the file of an import from a registry or an alias, and the skills
   of a folder. **Find All References** lists these places in the open file.
-- **Hover** shows the short text of a block, a directive or a known field.
+- **Hover** shows the short text of a block, a directive or a known field. In a trusted workspace it
+  also tells which file and line sets a value, when more than one place has it.
 - **Format Document** writes the form of `prs fmt`, with the same safety check. A file with syntax
   errors is not formatted. It keeps the line endings of your file.
 - **Outline** of the blocks, and of the entries of skills, agents, commands, guards and prompts.

@@ -11,6 +11,7 @@ import { filePathOf } from './local-import.js';
 import type { OpenFileResult, ProjectImport } from './open-file-result.js';
 import { isInside, projectPlaceOf, realPathIn, type ProjectPlace } from './project-place.js';
 import { splitLines } from './range.js';
+import type { WhoSet } from './who-set.js';
 import type { ProjectJob, ProjectResult } from './resolve-project.js';
 import { WorkerHost, type StopReason, type WorkerLike } from './worker-host.js';
 
@@ -39,6 +40,8 @@ export interface ProjectAnswers {
   initialize(params: InitializeParams): void;
   findingsOf(document: TextDocument): Diagnostic[];
   linkOf(document: TextDocument, raw: string): ImportLink | undefined;
+  /** Only when no file changed since the result, since each change can move the places. */
+  whoSetAt(document: TextDocument, offset: number): WhoSet | undefined;
   close(): void;
 }
 
@@ -46,6 +49,8 @@ interface OpenFile {
   readonly document: TextDocument;
   readonly text: string;
   readonly place: ProjectPlace;
+  /** The number of changes in all files when the text was read */
+  readonly changes: number;
   /** The folder of the workspace as the client names it, which can be a link */
   readonly folder: string;
 }
@@ -61,19 +66,21 @@ export const NO_PROJECT: ProjectAnswers = {
   initialize: () => undefined,
   findingsOf: () => [],
   linkOf: () => undefined,
+  whoSetAt: () => undefined,
   close: () => undefined,
 };
 
 function readOpenFile(
   document: TextDocument,
-  folders: readonly string[]
+  folders: readonly string[],
+  changes: number
 ): (OpenFile & { real: string }) | undefined {
   const path = filePathOf(document.uri);
   const place = path && projectPlaceOf(path, folders);
   if (!path || !place) return undefined;
   for (const folder of folders) {
     const real = realPathIn(folder, path);
-    if (real) return { document, text: document.getText(), place, folder, real };
+    if (real) return { document, text: document.getText(), place, changes, folder, real };
   }
   return undefined;
 }
@@ -97,6 +104,7 @@ export function provideProjects(
   const stopped = new Set<string>();
   const told = new Set<string>();
   let timer: NodeJS.Timeout | undefined;
+  let changes = 0;
   let hasFolders = false;
   let isTrusted = false;
 
@@ -154,7 +162,7 @@ export function provideProjects(
     const folders = (opened ?? []).flatMap(({ uri }) => filePathOf(uri) ?? []);
     const projects = new Map<string, Map<string, OpenFile>>();
     for (const document of documents.all()) {
-      const file = readOpenFile(document, folders);
+      const file = readOpenFile(document, folders, changes);
       if (!file) {
         forget(document.uri);
         continue;
@@ -166,6 +174,7 @@ export function provideProjects(
   };
 
   const schedule = (): void => {
+    changes++;
     clearTimeout(timer);
     if (!isTrusted) return;
     timer = setTimeout(() => {
@@ -217,6 +226,11 @@ export function provideProjects(
       if (!found || found.targets.length === 0) return undefined;
       const uris = found.targets.map((target) => uriOf(target, last.file));
       return { uris, isVerified: found.isVerified };
+    },
+    whoSetAt(document, offset) {
+      const last = known.get(document.uri);
+      if (last?.file.document !== document || last.file.changes !== changes) return undefined;
+      return last.result.whoSet.find(({ start, end }) => start <= offset && offset < end);
     },
     close() {
       clearTimeout(timer);

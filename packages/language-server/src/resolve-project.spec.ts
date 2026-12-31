@@ -4,8 +4,16 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { projectPlaceOf } from './project-place.js';
 import { openFileResult, type ResolvedEntry } from './open-file-result.js';
+import { whoSet, whoSetText } from './who-set.js';
+import { createEditorResolver } from '@promptscript/resolver';
 import { readProjectSettings } from './project-settings.js';
 import { resolveProject, type ProjectResult } from './resolve-project.js';
+
+/** The origin of a file in a copy of a repository. */
+const repositoryOf = (path: string): object => ({
+  kind: 'repository',
+  repository: { addresses: ['https://me:word@example.com/r'], path },
+});
 
 const META = '@meta { id: "t" syntax: "1.6.0" }\n';
 
@@ -23,14 +31,18 @@ describe('resolving a project', () => {
     rmSync(base, { recursive: true, force: true });
   });
 
-  function resolve(
-    files: Record<string, string>,
-    texts: Record<string, string> = {}
-  ): Promise<ProjectResult> {
+  function write(files: Record<string, string>): void {
     for (const [name, text] of Object.entries(files)) {
       mkdirSync(dirname(join(root, name)), { recursive: true });
       writeFileSync(join(root, name), text);
     }
+  }
+
+  function resolve(
+    files: Record<string, string>,
+    texts: Record<string, string> = {}
+  ): Promise<ProjectResult> {
+    write(files);
     const open = Object.entries(texts).map(([name, text]) => [join(root, name), text] as const);
     const place = projectPlaceOf(join(root, 'main.prs'), [root])!;
     return resolveProject({ place, texts: new Map(open) }, readProjectSettings);
@@ -177,6 +189,103 @@ describe('resolving a project', () => {
 
       expect(files.get(file)?.imports).toEqual([]);
       expect(imports).toMatchObject([{ raw: '@acme/a', isVerified: false }]);
+    });
+  });
+
+  describe('who sets a value', () => {
+    const CONFIG = 'input: { entry: main.prs }';
+    const BASE = `${META}@standards {\n  code: "a"\n  deep: { x: 1, y: 1 }\n}\n`;
+
+    /** What the hover says about each field of a file, by its name. */
+    async function told(
+      name: string,
+      files: Record<string, string>,
+      config = CONFIG
+    ): Promise<Record<string, string>> {
+      const result = await resolve(
+        { 'promptscript.yaml': config, 'base.prs': BASE, ...files },
+        { [name]: files[name] ?? BASE }
+      );
+      const text = files[name] ?? BASE;
+      return Object.fromEntries(
+        result.files
+          .get(join(root, name))!
+          .whoSet.map((found) => [text.slice(found.start, found.end), whoSetText(found)])
+      );
+    }
+
+    it('should tell what a value replaces, but not for merged values', async () => {
+      const main = `${META}@inherit ./base\n@standards {\n  code: "b"\n  deep: { x: 2 }\n  own: "c"\n}\n`;
+
+      expect(await told('main.prs', { 'main.prs': main })).toEqual({
+        code: '**Set here.** It replaces `base.prs:3`.',
+        x: '**Set here.** It replaces `base.prs:4`.',
+      });
+    });
+
+    it('should tell which place wins', async () => {
+      const main = `${META}@use ./base\n@standards { code: "b" }\n@extend standards { code!: "c" }\n`;
+
+      expect(await told('base.prs', { 'main.prs': main })).toEqual({
+        code: '**Not used here.** The value comes from `main.prs:4`.',
+      });
+    });
+
+    it('should name the last replaced place first, and only some of many', async () => {
+      const extend = (value: number): string => `@extend standards { code!: "${value}" }\n`;
+      const main = `${META}@use ./base\n${[1, 2, 3, 4, 5, 6].map(extend).join('')}@extend standards { "code"!: "7" }\n`;
+
+      expect(await told('main.prs', { 'main.prs': main })).toMatchObject({
+        '"code"':
+          '**Set here.** It replaces `main.prs:8`, `main.prs:7`, `main.prs:6`, `main.prs:5`, `main.prs:4` and 2 more.',
+      });
+    });
+
+    it('should never have a value', async () => {
+      const base = `${META}@standards {\n  code: "https://user:pass@example.com/x"\n  token: "sk-old"\n}\n`;
+      const main = `${META}@inherit ./base\n@standards {\n  code: "https://me:word@example.com"\n  token: "sk-new"\n}\n`;
+
+      const all = await told('main.prs', { 'main.prs': main, 'base.prs': base });
+
+      expect(all).toEqual({
+        code: '**Set here.** It replaces `base.prs:3`.',
+        token: '**Set here.** It replaces `base.prs:4`.',
+      });
+    });
+
+    it('should tell nothing when it is not sure', async () => {
+      const main = `${META}@inherit ./base\n@standards {\n  code: "b"\n}\n`;
+      const other = `${META}@inherit ./base\n`;
+      const both = 'builds: { a: { entry: main.prs }, b: { entry: other.prs } }';
+
+      const entries = await told('base.prs', { 'main.prs': main, 'other.prs': other }, both);
+      const missing = await told('main.prs', { 'main.prs': `${main}@use ./missing\n` });
+      const config = await told('main.prs', { 'main.prs': main }, `${CONFIG}\nextends: ./x.yaml`);
+
+      expect([entries, missing, config]).toEqual([{}, {}, {}]);
+    });
+
+    it.each([
+      ['a repository', repositoryOf('base/a.prs'), '`base/a.prs:3` of a repository (not verified)'],
+      ['an unknown place', undefined, undefined],
+      ['a path with a login', repositoryOf('https:/me:word@host/a.prs'), undefined],
+      ['a path with Markdown', repositoryOf('a`[x](y).prs'), undefined],
+    ])('should not say more than the path in the repository: %s', async (_, origin, shown) => {
+      const main = `${META}@inherit ./base\n@standards {\n  code: "b"\n}\n`;
+      write({ 'promptscript.yaml': CONFIG, 'main.prs': main, 'base.prs': BASE });
+      const file = join(root, 'main.prs');
+      const result = await createEditorResolver({
+        registryPath: join(root, 'registry'),
+        localPath: join(root, '.promptscript'),
+        projectRoot: root,
+      }).resolve(file);
+      const origins = {
+        of: (path: string) => (path === file ? { kind: 'local', path: 'main.prs' } : origin),
+      } as unknown as typeof result.origins;
+
+      const found = whoSet(file, main, [{ ...result, origins }], projectPlaceOf(file, [root])!);
+
+      expect(found.map(({ replaced }) => replaced)).toEqual(shown ? [[shown]] : []);
     });
   });
 

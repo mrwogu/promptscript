@@ -8,6 +8,7 @@ import { readNavigation } from './navigation.js';
 import { realPathIn, type ProjectPlace } from './project-place.js';
 import type { ProjectSettings } from './project-settings.js';
 import { splitLines, toRange } from './range.js';
+import { whoSet, type WhoSet } from './who-set.js';
 
 /** The most files which a folder import offers. */
 const MAX_FOLDER_FILES = 50;
@@ -34,6 +35,7 @@ export interface ProjectFinding {
 export interface OpenFileResult {
   readonly imports: readonly ProjectImport[];
   readonly findings: readonly ProjectFinding[];
+  readonly whoSet: readonly WhoSet[];
 }
 
 /** A warning of the resolver with its place. */
@@ -44,7 +46,10 @@ export interface PlacedWarning {
 
 /** What the worker knows after it resolved one entry. */
 export interface ResolvedEntry {
-  readonly result: Pick<ResolvedAST, 'imports' | 'origins' | 'errors'>;
+  readonly result: Pick<
+    ResolvedAST,
+    'canonicalAst' | 'imports' | 'origins' | 'provenance' | 'errors'
+  >;
   readonly warnings: readonly PlacedWarning[];
 }
 
@@ -104,6 +109,14 @@ function isSurelyMissing(
   );
 }
 
+/** The results from which a value can be told. None when a part of the config is not known. */
+function completeResults(
+  entries: readonly ResolvedEntry[],
+  { isComplete }: ProjectSettings
+): ResolvedEntry['result'][] {
+  return isComplete ? entries.map(({ result }) => result) : [];
+}
+
 /**
  * What the resolved entries tell about one open file: where its imports lead, a missing file, and
  * an `@extend` without a target. Everything which another file, the config of the user or a copy
@@ -157,5 +170,9 @@ export function openFileResult(
       add({ range, severity: DiagnosticSeverity.Warning, message });
     }
   }
-  return { imports: [...imports.values()], findings: [...findings.values()] };
+  return {
+    imports: [...imports.values()],
+    findings: [...findings.values()],
+    whoSet: whoSet(file, text, completeResults(entries, settings), place),
+  };
 }

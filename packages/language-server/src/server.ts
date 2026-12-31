@@ -9,7 +9,7 @@ import { TextDocument } from 'vscode-languageserver-textdocument';
 import { completions } from './completion.js';
 import { diagnose } from './diagnostics.js';
 import { formatEdits } from './format.js';
-import { hoverAt } from './hover.js';
+import { hoverAt, withWhoSet } from './hover.js';
 import { NAVIGATION_CAPABILITIES, provideNavigation } from './navigation-provider.js';
 import { clampSymbols, outline } from './outline.js';
 import { NO_PROJECT, provideProjects } from './project-provider.js';
@@ -164,7 +164,10 @@ export function startServer(connection: Connection, startWorker?: () => WorkerLi
 
   connection.onHover(({ textDocument, position }) => {
     const document = documents.get(textDocument.uri);
-    return document && (hoverAt(document, position) ?? navigation.hoverAt(document, position));
+    if (!document) return undefined;
+    const hover = hoverAt(document, position) ?? navigation.hoverAt(document, position);
+    const found = projects.whoSetAt(document, document.offsetAt(position));
+    return found ? withWhoSet(document, hover, found) : hover;
   });
 
   connection.onDocumentFormatting(({ textDocument }) => {

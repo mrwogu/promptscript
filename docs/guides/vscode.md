@@ -99,6 +99,7 @@ entry reaches has no project. The results come a moment after you stop typing:
 - an error for an import whose file does not exist
 - a warning for an `@extend` whose target is in no file of the project
 - `F12` on an import from a registry or an alias, and on a folder of skills
+- in the hover of a field, [who sets its value](#who-sets-a-value)
 
 The extension uses only what is on your computer: the registry folder of the project, vendored files
 and the cache of `prs`. Run `prs install` or `prs compile` first to get a repository into the cache.
@@ -113,6 +114,21 @@ not know all of it, and then it reports only a relative import which is missing.
 
 A project which takes too long or needs too much memory is stopped. The output of the extension says
 so, and it is tried again when you save a file.
+
+### Who Sets a Value
+
+When a field has a value in more than one place, its hover tells which one is used:
+
+- **Set here**, with the file and line of each place which this one replaces
+- **Not used here**, with the file and line which the value comes from
+
+The hover shows places only, never the value of another file. For a file of a repository it has the path inside
+of the repository, without the address.
+
+This is only for a text, a number, `true` or `false`. Blocks, objects, lists and `"""` texts can be merged
+of parts from many places. There is also nothing when the project has errors, when the editor does
+not know all of its configuration, or when the entries of `builds` give different answers. For the
+whole history, also of merged values, use [`prs explain`](../reference/cli.md).
 
 ### What Runs Only in the CLI
 
