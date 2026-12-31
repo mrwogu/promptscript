@@ -635,13 +635,8 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
     const result = super.format(ast, options);
 
     result.maxBytes = MAX_AGENTS_MD_SIZE;
-    // Validate AGENTS.md against 32 KiB limit
-    if (result.content.length > MAX_AGENTS_MD_SIZE) {
-      // Truncate to prevent oversized output; the validator should catch this earlier
-      result.content = result.content.slice(0, MAX_AGENTS_MD_SIZE);
-      // The other targets of this path need the whole text
-      result.rank = 4;
-    }
+    // Defer the 32 KiB UTF-8 byte cut until after path tokens, markers, headers, and Prettier
+    result.truncateToMaxBytes = true;
 
     // Collect additional files (config + agents)
     const extraFiles: FormatterOutput[] = [];

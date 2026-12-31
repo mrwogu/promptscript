@@ -17,7 +17,12 @@ import { EnvVarsPanel } from './components/EnvVarsPanel';
 import { useCompiler } from './hooks/useCompiler';
 import { useUrlState } from './hooks/useUrlState';
 import { useLeaveWarning } from './hooks/useLeaveWarning';
-import { editedAfterDisconnect, UNKEPT_QUESTION } from './utils/after-disconnect';
+import {
+  approveUnkept,
+  clearApprovedUnkept,
+  editedAfterDisconnect,
+  UNKEPT_QUESTION,
+} from './utils/after-disconnect';
 import { useServerConnection } from './hooks/useServerConnection';
 import { useLocalFiles } from './hooks/useLocalFiles';
 import { usePlaygroundStore, selectShowFileTree } from './store';
@@ -40,8 +45,10 @@ function PlaygroundLayout() {
   useLeaveWarning();
 
   const { status, serverHost, error, connect, disconnect, onFileEvent } = useServerConnection();
-  const { saveFile, provider } = useLocalFiles(serverHost, onFileEvent);
+  const { saveFile, provider } = useLocalFiles(serverHost, onFileEvent, disconnect);
 
+  const activeServer = usePlaygroundStore((s) => s.server);
+  const hasSaved = usePlaygroundStore((s) => s.saved !== null);
   const showExamples = usePlaygroundStore((s) => s.showExamples);
   const setShowExamples = usePlaygroundStore((s) => s.setShowExamples);
   const showFileTree = usePlaygroundStore(selectShowFileTree);
@@ -85,20 +92,27 @@ function PlaygroundLayout() {
     }
   }, [serverParam, status, connect, openWithoutServer]);
 
-  // Sync server host into URL
+  // Sync server host into URL once the server's files are shown
   useEffect(() => {
-    const url = new URL(window.location.href);
     if (serverHost && status === 'connected') {
       allowServer(serverHost);
-      url.searchParams.set('server', serverHost);
-      window.history.replaceState(null, '', url.toString());
+      if (hasSaved || activeServer === serverHost) {
+        const url = new URL(window.location.href);
+        url.searchParams.set('server', serverHost);
+        window.history.replaceState(null, '', url.toString());
+      }
     }
-  }, [serverHost, status]);
+  }, [serverHost, status, hasSaved, activeServer]);
 
   const handleConnect = useCallback(
     (host: string) => {
       // The files of the server take the place of what only the page has
-      if (editedAfterDisconnect() && !window.confirm(UNKEPT_QUESTION)) return;
+      if (editedAfterDisconnect()) {
+        if (!window.confirm(UNKEPT_QUESTION)) return;
+        approveUnkept();
+      } else {
+        clearApprovedUnkept();
+      }
       if (mayConnect(host)) void connect(host);
     },
     [connect]

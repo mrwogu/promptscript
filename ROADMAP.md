@@ -168,7 +168,8 @@ GitHub Copilot, Claude Code, Cursor, Google Antigravity, Factory AI, OpenCode, G
 
 - [ ] **`@promptscript/language-server` package** (private, bundled in the VS Code extension)
   - [x] Real-time diagnostics (errors, warnings) of one file, formatting and outline
-  - Autocomplete for directives, sections, inherited values
+  - [x] Completion of directives, block names, fields and fixed values from one file
+  - Autocomplete of inherited values and names from other files
   - Jump-to-definition for `@inherit` and `@use` references
   - Hover documentation
   - Code actions (quick fixes)
@@ -178,7 +179,7 @@ GitHub Copilot, Claude Code, Cursor, Google Antigravity, Factory AI, OpenCode, G
 
 **Goal:** Rich editing experience beyond syntax highlighting.
 
-- [ ] **Snippets** for common patterns (migrate from Monaco completions)
+- [x] **Snippets** for common patterns (the same ones as in the playground)
 - [x] **LSP integration** (bundled language server using existing parser + validator)
 - [x] **Real-time diagnostics** - errors and warnings of one file as you type
 - [x] **Format Document** - the same result as `prs fmt`
