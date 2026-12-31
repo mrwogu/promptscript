@@ -7,6 +7,7 @@ import {
   type MatchFilter,
 } from '../import-exclusions.js';
 import { walkText, partLocation } from '../walker.js';
+import { printInFile, scannedSkillFiles, type TextFinding } from './skill-files.js';
 import { CAN_COMPOSE, composeCluster, LETTER_WITH_MARKS, NON_ASCII } from './match-text.js';
 
 interface WarningSuppressionPattern {
@@ -786,6 +787,25 @@ function firstReportable(
   return undefined;
 }
 
+const SUGGESTION = 'Remove authoritative override language that could be used for prompt injection';
+
+/** The authority phrases of a whole file, the first one for each pattern. */
+function findAuthorityPhrases(text: string): TextFinding[] {
+  const stripped = stripFencedCodeBlocks(text);
+  const candidates = candidatesOf(stripped.value);
+  return AUTHORITY_PATTERNS.flatMap((pattern) => {
+    const found = findInCandidates(pattern, candidates);
+    if (found === undefined) return [];
+    return [
+      {
+        message: `Authority injection pattern detected: ${pattern.source}`,
+        index: stripped.sourceIndex(found.sourceIndex()),
+        suggestion: SUGGESTION,
+      },
+    ];
+  });
+}
+
 /**
  * PS011: Detect authority injection attempts in content.
  *
@@ -799,7 +819,6 @@ export const authorityInjection: ValidationRule = {
   description: 'Detect authoritative override phrases that may indicate prompt injection',
   defaultSeverity: 'error',
   validate: (ctx) => {
-    // Exclude skill resource files (bundled source code, not prompt instructions).
     walkText(
       ctx.ast,
       (text, loc, _inDefault, copies) => {
@@ -836,13 +855,17 @@ export const authorityInjection: ValidationRule = {
                 ctx.config,
                 copies
               ),
-              suggestion:
-                'Remove authoritative override language that could be used for prompt injection',
+              suggestion: SUGGESTION,
             });
           }
         }
       },
       { skipSkillResources: true, equalDefinitions: (ctx.config.excludes?.length ?? 0) > 0 }
     );
+    for (const file of scannedSkillFiles(ctx, authorityInjection)) {
+      if (file.kind === 'reference') {
+        printInFile(ctx, authorityInjection, file, findAuthorityPhrases(file.text));
+      }
+    }
   },
 };

@@ -137,7 +137,7 @@ PromptScript includes built-in validation rules to detect potential prompt injec
 | PS013   | `path-traversal`      | Detects path traversal attacks in use declarations           | error            |
 | PS014   | `unicode-security`    | Detects bidi marks, invisible and tag chars, homoglyphs      | error            |
 
-The text rules (PS005, PS010, PS011, PS012, PS014) scan every block, including values under a key named `resources` and dash list items, also next to an `items` field. They skip the `resources` entries of `@skills.<name>`, also when that path is reached through `@extend` or `@override`, with one exception: PS005 also scans the reference texts of a skill, which are all files under `references/` and the `.md`, `.mdx` and `.txt` files anywhere in the skill directory. Scripts and other code are not scanned. PS026 checks the files under `references/` for PromptScript directives.
+The text rules (PS005, PS010, PS011, PS012, PS014) scan every block, including values under a key named `resources` and dash list items, also next to an `items` field. They skip the `resources` entries of `@skills.<name>`, also when that path is reached through `@extend` or `@override`. The files of a skill are scanned on their own, see [Files of a skill](#files-of-a-skill). PS026 checks the files under `references/` for PromptScript directives.
 
 A text value keeps its text and its position together. A text joined from two statements (`@extend`, `@use` or `@inherit`) keeps the position of each part, so a finding names the file and line where its words are written. A value or a list entry which the local file and an import both have is there once after the merge, and a finding in it names the local file. A text which is only one part of a joined text of the import keeps the line of the import in a finding. Import exclusions and the external content skip look at the statement which joins the parts, so a joined text of your project is never excluded. Findings in values read from `SKILL.md` frontmatter name the skill file. Import exclusions and the external content skip look at the statement which declares the skill. A frontmatter value is not excluded when only your project declares the skill, or when your project extends it with a block-form `@extend skills { ... }`. The values of a local `SKILL.md` belong to that file, so they are never excluded, also when an import has a skill of the same name. In a contract which has fields of an excluded import and of your project, only the texts and the field names of the import are skipped. What your project writes is scanned, also when there is no local `SKILL.md`. A second `@skills` entry or `@extend skills.<name>` for an imported skill does not change this. The body of `SKILL.md` belongs to the skill file, so exclusions and the skip follow that file. When `@extend`, `@override`, `@use` or `@inherit` writes new text into a text value, findings point at that statement, and import exclusions for the old position no longer apply. Its `type` and `loc` fields cannot be changed, and its value can only be replaced with text. Type annotations and `{{name}}` expressions work the same way: writing into one moves it to that statement, and its `type` and `loc` fields stay.
 
@@ -151,7 +151,25 @@ Some wording turns the negation around and is reported: `never mind`, `stop and`
 
 PS005 and PS011 match the text as written and then in its NFKC form, so fullwidth and other compatibility characters do not hide a phrase. The same form composes each letter with its marks, so a phrase written in decomposed (NFD) Unicode, as some editors and file systems write it, matches too. This also applies to your own `blockedPatterns`: `TM\b` also matches `™`. Write your own patterns with composed letters (NFC).
 
-PS014 reports bidirectional controls, the directional marks LRM, RLM and ALM, zero-width characters and Unicode tag characters. The flags of England, Scotland and Wales are the only tag sequences it allows.
+PS014 reports bidirectional controls, the directional marks LRM, RLM and ALM, zero-width characters and Unicode tag characters. The flags of England, Scotland and Wales are the only tag sequences it allows. A zero-width joiner is allowed in a joined emoji which Unicode lists, such as a person with a laptop, and a byte order mark as the first character of a file.
+
+### Files of a skill
+
+`prs validate` and `prs compile` also scan the text files next to a `SKILL.md` which are part of the skill. Reference texts are all files under `references/` and the `.md`, `.mdx` and `.txt` files anywhere in the skill directory. All other text files, such as scripts and data, are the second group.
+
+| Rule  | Reference texts                                         | Scripts and other text files        |
+| ----- | ------------------------------------------------------- | ----------------------------------- |
+| PS005 | error                                                   | not scanned                         |
+| PS010 | printed                                                 | printed                             |
+| PS011 | printed                                                 | not scanned                         |
+| PS012 | warning for a decoded payload                           | warning for a decoded payload       |
+| PS014 | error for hidden characters, look-alike letters printed | warning, look-alike letters printed |
+
+A finding which is `printed` is often normal in such a file, for example an `http://` link in a script. `prs validate` shows it under `Security notes on skill files`, one line for a file and rule, and `--strict` does not fail because of it. With `--format json` these lines are in `resolverWarnings`. To get errors instead, set the rule to `error` in [`validation.rules`](../reference/config.md#validation). The severity that you set for PS014 also applies to scripts.
+
+Some things are no finding in these files, but they are in a `SKILL.md`: a long Base64 text which holds no payload, links to this computer (`localhost`, `127.0.0.1`), the names of XML namespaces and the address of the Apache license.
+
+Not scanned are binary files, files over 1 MB and the files which are [not part of the skill](building-skills.md). The scan looks for known patterns. It does not tell if a script is safe to run, so read the scripts of a skill before you use it.
 
 ### Obfuscation Detection (PS012)
 
@@ -189,6 +207,8 @@ Long camelCase or PascalCase identifiers, like `updatePaymentVariantSelectListIt
 
 PS005 and PS011 always scan imported content, so declarative technical documentation inside a third-party skill can fail `prs compile` (for example "Bypass rules map to WARP Split Tunnel exclude entries" in Cloudflare's Zero Trust docs matches the `bypass ... rules` pattern, and "admin access level" matches the authority-injection `ADMIN ... ACCESS` pattern). Suppression for these cases is consumer-side only: an inline disable comment inside the imported file would let that file mute its own scan, so it is not supported.
 
+The files of an imported skill are scanned too, with the rules in [Files of a skill](#files-of-a-skill). An exclude covers them for PS005, PS010, PS011, PS012 and PS014.
+
 Two knobs exist in `promptscript.yaml`, both declared by the importing project:
 
 **Per-import excludes bound to the lockfile.** Each entry names the import (a repository, optionally with a sub-path), the rules to skip for that import's content, and the commit SHA the content was reviewed at. The SHA must match the pin in `promptscript.lock`:
@@ -204,6 +224,26 @@ validation:
 When `prs lock` moves the pinned commit, the exclude stops applying (the original findings reappear) and PS040 fails the build with a message naming both SHAs, so the consumer consciously re-reviews the new content and updates or removes the exclude. Excludes never apply to local project files, `rules` accepts rule names or rule IDs, and overlapping or repeated entries union their rules. `--ignore-hashes` skips the commit binding check along with the rest of the integrity story.
 
 A text can be joined from several files, for example by `@extend` or by inheritance. Each part is checked against its own file, and a finding in a joined text has the line of the part which has it. A match which runs across two parts counts as local when one of them is local. A filled parameter keeps the place where it was written.
+
+The same works for a finding in a reference text or a script. This skill comes from `github.com/acme/skills`, and its guide has a zero-width space:
+
+```text
+Errors (1):
+  ✗ PS014: Line 3 of "references/guide.md" of the skill "notes": Zero-width characters detected: Zero Width Space (U+200B)
+
+Security notes on skill files (1):
+  ⚠ PS010: Line 3 of "references/guide.md" of the skill "notes": Insecure HTTP URL detected: http://docs.example.com/style
+```
+
+Read the file first. When it is fine, exclude both rules for this commit. After that `prs validate --strict` finds no issues:
+
+```yaml
+validation:
+  excludes:
+    - import: github.com/acme/skills
+      commit: f8238d584be5ec616428b3c75c97730eefe00d48
+      rules: [unicode-security, suspicious-urls]
+```
 
 **Allowed patterns.** A pattern is subtracted from the `blocked-patterns` set when its source text matches an entry exactly, mirroring how `blockedPatterns` appends patterns. Copy the source text from the finding message (it prints the pattern source):
 

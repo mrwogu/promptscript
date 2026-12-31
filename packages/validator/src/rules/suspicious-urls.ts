@@ -1,5 +1,6 @@
 import type { ValidationRule } from '../types.js';
 import { walkText, partLocation } from '../walker.js';
+import { printInFile, scannedSkillFiles, type TextFinding } from './skill-files.js';
 
 /**
  * Patterns that indicate potentially suspicious URLs.
@@ -26,7 +27,7 @@ const URL_SHORTENER_PATTERNS = [
  * Query parameters that may indicate credential/token exfiltration.
  */
 const SUSPICIOUS_PARAM_PATTERN =
-  /\bhttps?:\/\/[^\s"'<>]*\?[^\s"'<>]*(?:session|token|auth|key|secret|password|credential|api_key|apikey|access_token|refresh_token)=[^\s"'<>&]+/gi;
+  /(?:session|token|auth|key|secret|password|credential|api_key|apikey|access_token|refresh_token)=[^&]+/gi;
 
 /**
  * Pattern to match URLs with punycode domains (IDN homograph attack vector).
@@ -276,6 +277,148 @@ function checkHomographAttack(domain: string): {
 }
 
 /**
+ * Hosts of XML namespaces and schemas. Such a name looks like a link, but nothing loads it, and
+ * only `http://` is right there.
+ */
+const NAMESPACE_HOSTS = new Set([
+  'docs.oasis-open.org',
+  'dublincore.org',
+  'openoffice.org',
+  'purl.oclc.org',
+  'purl.org',
+  'schemas.android.com',
+  'schemas.microsoft.com',
+  'schemas.openxmlformats.org',
+  'schemas.xmlsoap.org',
+  'www.sitemaps.org',
+  'www.w3.org',
+]);
+
+/** The text of the Apache license, and the header of a file under it, has this address */
+const LICENSE_URL_PATTERN = /^http:\/\/www\.apache\.org\/licenses\//i;
+
+/** A host which is this computer */
+const LOCAL_HOST_PATTERN =
+  /^(?:(?:[a-z0-9-]+\.)*localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1\])$/;
+
+/**
+ * Whether a URL is only a name, or leads to no other computer. Both are normal in the files next
+ * to a `SKILL.md`.
+ */
+function isNoRequest(url: string): boolean {
+  if (LICENSE_URL_PATTERN.test(url)) return true;
+  const authority = /^https?:\/\/([^/?#\\]*)/i.exec(url)?.[1]?.toLowerCase() ?? '';
+  // A login before the host could look like a host
+  if (authority.includes('@')) return false;
+  // The text around a URL can follow its host, such as a bracket or a dot
+  const host = /^(?:\[[\da-f:]+\]|[a-z\d-]+(?:\.[a-z\d-]+)*)(?![^\s:.,;()[\]{}`|*])/.exec(
+    authority
+  )?.[0];
+  return host !== undefined && (NAMESPACE_HOSTS.has(host) || LOCAL_HOST_PATTERN.test(host));
+}
+
+/**
+ * A URL up to the value of its last credential parameter, or `undefined` when it has none.
+ */
+function upToCredential(url: string): string | undefined {
+  const query = url.indexOf('?');
+  if (query === -1) return undefined;
+  const last = [...url.slice(query).matchAll(SUSPICIOUS_PARAM_PATTERN)].at(-1);
+  return last && url.slice(0, query + last.index + last[0].length);
+}
+
+type UrlIssue = Omit<TextFinding, 'index'>;
+
+function shortenerIssue(url: string): UrlIssue {
+  return {
+    message: `URL shortener detected: ${url}`,
+    suggestion: 'Use full URLs instead of shorteners to ensure destination transparency',
+  };
+}
+
+function httpIssue(url: string): UrlIssue {
+  return {
+    message: `Insecure HTTP URL detected: ${url}`,
+    suggestion: 'Use HTTPS instead of HTTP for secure communication',
+  };
+}
+
+function credentialIssue(url: string): UrlIssue | undefined {
+  const match = upToCredential(url);
+  return match === undefined
+    ? undefined
+    : {
+        message: `URL with suspicious credential parameter detected: ${match}`,
+        suggestion: 'Avoid embedding credentials or tokens in URLs',
+      };
+}
+
+/** A punycode URL, which can be an IDN homograph attack */
+function punycodeIssue(url: string): UrlIssue | undefined {
+  const domain = extractDomain(url);
+  if (!domain) return undefined;
+  const impersonatedService = detectImpersonatedService(domain);
+  if (impersonatedService) {
+    return {
+      message: `Potential IDN homograph attack detected: ${url} may be impersonating "${impersonatedService}"`,
+      suggestion:
+        'Punycode domains (xn--) can visually impersonate legitimate sites. Verify the actual domain carefully.',
+    };
+  }
+  // Flag all punycode with a lower-priority warning
+  return {
+    message: `Punycode domain detected: ${url}`,
+    suggestion:
+      'Punycode domains (xn--) can be legitimate international domains, but may also be used for homograph attacks. Verify the domain is intentional.',
+  };
+}
+
+/** A domain with mixed scripts or homoglyphs */
+function scriptIssue(url: string): UrlIssue | undefined {
+  const domain = extractDomain(url);
+  if (!domain) return undefined;
+  const { isAttack, impersonatedService, mixedScripts } = checkHomographAttack(domain);
+  if (isAttack && impersonatedService) {
+    const kind = mixedScripts
+      ? `mixed scripts (${mixedScripts.join('+')})`
+      : 'homoglyph characters';
+    return {
+      message: `IDN homograph attack detected: "${domain}" uses deceptive characters to impersonate "${impersonatedService}"`,
+      suggestion: `This domain uses ${kind} to visually mimic a legitimate service. Do not trust this URL.`,
+    };
+  }
+  // Mixed scripts without impersonation is still suspicious
+  if (!mixedScripts) return undefined;
+  return {
+    message: `Mixed script domain detected: "${domain}" uses ${mixedScripts.join(' + ')} characters`,
+    suggestion:
+      'Domains mixing different character scripts (e.g., Latin + Cyrillic) may be attempts to deceive users. Verify this is intentional.',
+  };
+}
+
+/** What each kind of URL can be, in the order of the messages */
+const URL_CHECKS: { pattern: RegExp; issueOf: (url: string) => UrlIssue | undefined }[] = [
+  { pattern: HTTP_URL_PATTERN, issueOf: httpIssue },
+  ...URL_SHORTENER_PATTERNS.map((pattern) => ({ pattern, issueOf: shortenerIssue })),
+  { pattern: ALL_URLS_PATTERN, issueOf: credentialIssue },
+  { pattern: PUNYCODE_URL_PATTERN, issueOf: punycodeIssue },
+  { pattern: ALL_URLS_PATTERN, issueOf: scriptIssue },
+];
+
+/** Find all suspicious URLs of a text, without those which `isSkipped` names. */
+function findSuspiciousUrls(
+  text: string,
+  isSkipped: (url: string) => boolean = () => false
+): TextFinding[] {
+  return URL_CHECKS.flatMap(({ pattern, issueOf }) =>
+    [...text.matchAll(pattern)].flatMap(({ 0: url, index }) => {
+      const issue = isSkipped(url) ? undefined : issueOf(url);
+      return issue ? [{ ...issue, index }] : [];
+    })
+  );
+}
+
+/**
  * PS010: Detect suspicious URLs that may indicate security risks.
  *
  * This rule flags:
@@ -295,83 +438,14 @@ export const suspiciousUrls: ValidationRule = {
     walkText(
       ctx.ast,
       (text, loc) => {
-        // Check for HTTP URLs (non-HTTPS)
-        for (const { 0: match, index } of text.matchAll(HTTP_URL_PATTERN)) {
-          ctx.report({
-            message: `Insecure HTTP URL detected: ${match}`,
-            location: partLocation(loc, text, index),
-            suggestion: 'Use HTTPS instead of HTTP for secure communication',
-          });
-        }
-
-        // Check for URL shorteners
-        for (const pattern of URL_SHORTENER_PATTERNS) {
-          for (const { 0: match, index } of text.matchAll(pattern)) {
-            ctx.report({
-              message: `URL shortener detected: ${match}`,
-              location: partLocation(loc, text, index),
-              suggestion: 'Use full URLs instead of shorteners to ensure destination transparency',
-            });
-          }
-        }
-
-        // Check for suspicious query parameters
-        for (const { 0: match, index } of text.matchAll(SUSPICIOUS_PARAM_PATTERN)) {
-          ctx.report({
-            message: `URL with suspicious credential parameter detected: ${match}`,
-            location: partLocation(loc, text, index),
-            suggestion: 'Avoid embedding credentials or tokens in URLs',
-          });
-        }
-
-        // Check for punycode URLs (potential IDN homograph attacks)
-        for (const { 0: match, index } of text.matchAll(PUNYCODE_URL_PATTERN)) {
-          const domain = extractDomain(match);
-          if (domain) {
-            const impersonatedService = detectImpersonatedService(domain);
-            if (impersonatedService) {
-              ctx.report({
-                message: `Potential IDN homograph attack detected: ${match} may be impersonating "${impersonatedService}"`,
-                location: partLocation(loc, text, index),
-                suggestion:
-                  'Punycode domains (xn--) can visually impersonate legitimate sites. Verify the actual domain carefully.',
-              });
-            } else {
-              // Flag all punycode with a lower-priority warning
-              ctx.report({
-                message: `Punycode domain detected: ${match}`,
-                location: partLocation(loc, text, index),
-                suggestion:
-                  'Punycode domains (xn--) can be legitimate international domains, but may also be used for homograph attacks. Verify the domain is intentional.',
-              });
-            }
-          }
-        }
-
-        // Check for mixed script domains and homoglyph attacks
-        for (const { 0: url, index } of text.matchAll(ALL_URLS_PATTERN)) {
-          const domain = extractDomain(url);
-          if (domain) {
-            const { isAttack, impersonatedService, mixedScripts } = checkHomographAttack(domain);
-            if (isAttack && impersonatedService) {
-              ctx.report({
-                message: `IDN homograph attack detected: "${domain}" uses deceptive characters to impersonate "${impersonatedService}"`,
-                location: partLocation(loc, text, index),
-                suggestion: `This domain uses ${mixedScripts ? `mixed scripts (${mixedScripts.join('+')})` : 'homoglyph characters'} to visually mimic a legitimate service. Do not trust this URL.`,
-              });
-            } else if (mixedScripts && mixedScripts.length > 1) {
-              // Mixed scripts without impersonation is still suspicious
-              ctx.report({
-                message: `Mixed script domain detected: "${domain}" uses ${mixedScripts.join(' + ')} characters`,
-                location: partLocation(loc, text, index),
-                suggestion:
-                  'Domains mixing different character scripts (e.g., Latin + Cyrillic) may be attempts to deceive users. Verify this is intentional.',
-              });
-            }
-          }
+        for (const { index, ...finding } of findSuspiciousUrls(text)) {
+          ctx.report({ ...finding, location: partLocation(loc, text, index) });
         }
       },
       { skipSkillResources: true }
     );
+    for (const file of scannedSkillFiles(ctx, suspiciousUrls)) {
+      printInFile(ctx, suspiciousUrls, file, findSuspiciousUrls(file.text, isNoRequest));
+    }
   },
 };

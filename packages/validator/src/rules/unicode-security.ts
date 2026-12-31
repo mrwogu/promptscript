@@ -1,5 +1,13 @@
+import { TEXT_PARTS, type SourceLocation } from '@promptscript/core';
 import type { ValidationRule } from '../types.js';
 import { walkText, offsetLocation } from '../walker.js';
+import {
+  printInFile,
+  reportInFile,
+  scannedSkillFiles,
+  warningUnlessSet,
+  type TextFinding,
+} from './skill-files.js';
 
 /**
  * Bidirectional text control characters that can be used to reverse
@@ -238,15 +246,41 @@ function findBidiChars(text: string): Array<{ char: string; description: string;
 }
 
 /**
- * Find all zero-width characters in text.
+ * Emojis which are joined to one, such as a person with a laptop. Unicode lists all of them, so
+ * a joiner in another sequence of emojis is still reported and cannot carry a hidden text.
+ */
+const JOINED_EMOJI_PATTERN = new RegExp(String.raw`^\p{RGI_Emoji_ZWJ_Sequence}$`, 'v');
+
+/** What can be a joined emoji. Each part can have a skin tone or the mark for the emoji style. */
+const JOINER_RUN_PATTERN =
+  /\p{Extended_Pictographic}(?:\u{FE0F}|\p{Emoji_Modifier})?(?:\u{200D}\p{Extended_Pictographic}(?:\u{FE0F}|\p{Emoji_Modifier})?)+/gu;
+
+/** An emoji which needs the mark for the emoji style and does not have it. Many texts omit it. */
+const UNMARKED_EMOJI_PATTERN =
+  /(?!\p{Emoji_Presentation})\p{Extended_Pictographic}(?!\u{FE0F}|\p{Emoji_Modifier})/gu;
+
+/** Blank the joined emojis with the same length, so the indexes stay valid. */
+function withoutJoinedEmojis(text: string): string {
+  return text.replaceAll(JOINER_RUN_PATTERN, (run) =>
+    JOINED_EMOJI_PATTERN.test(run.replaceAll(UNMARKED_EMOJI_PATTERN, '$&\u{FE0F}'))
+      ? ' '.repeat(run.length)
+      : run
+  );
+}
+
+/**
+ * Find all zero-width characters in text, except the joiners of an emoji and the byte order mark
+ * at the start of a file.
  */
 function findZeroWidthChars(
-  text: string
+  text: string,
+  startsFile: boolean
 ): Array<{ char: string; description: string; index: number }> {
   const results: Array<{ char: string; description: string; index: number }> = [];
+  const rest = withoutJoinedEmojis(text);
 
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i]!;
+  for (let i = startsFile && rest.startsWith('\u{FEFF}') ? 1 : 0; i < rest.length; i++) {
+    const char = rest[i]!;
     const description = ZERO_WIDTH_CHARS.get(char);
     if (description) {
       results.push({ char, description, index: i });
@@ -254,6 +288,101 @@ function findZeroWidthChars(
   }
 
   return results;
+}
+
+interface UnicodeFinding extends TextFinding {
+  /** A letter of another script in a word, which is only a guess: science has such words too */
+  isLookalike?: true;
+}
+
+/** Whether a text is at the very start of its file. */
+function isFileStart(loc: SourceLocation): boolean {
+  return loc.line === 1 && loc.column === 1 && !loc[TEXT_PARTS];
+}
+
+/** Find the hidden and look-alike characters of a text, one finding for each kind. */
+function findUnicodeIssues(text: string, startsFile: boolean): UnicodeFinding[] {
+  const findings: UnicodeFinding[] = [];
+
+  // Check for bidirectional control characters
+  const bidiChars = findBidiChars(text);
+  if (bidiChars.length > 0) {
+    const descriptions = bidiChars
+      .slice(0, 3) // Limit to first 3 to avoid message explosion
+      .map((b) => b.description)
+      .join(', ');
+    const suffix = bidiChars.length > 3 ? ` and ${bidiChars.length - 3} more` : '';
+    const onlyMarks = bidiChars.every((b) => DIRECTIONAL_MARKS.has(b.char));
+    const kind = onlyMarks ? 'Directional mark' : 'Bidirectional text override';
+    findings.push({
+      message: `${kind} detected: ${descriptions}${suffix}`,
+      index: bidiChars[0]!.index,
+      suggestion:
+        'Remove bidirectional controls and directional marks that may hide malicious content',
+    });
+  }
+
+  // Check for zero-width characters
+  const zeroWidthChars = findZeroWidthChars(text, startsFile);
+  if (zeroWidthChars.length > 0) {
+    const descriptions = zeroWidthChars
+      .slice(0, 3)
+      .map((z) => z.description)
+      .join(', ');
+    const suffix = zeroWidthChars.length > 3 ? ` and ${zeroWidthChars.length - 3} more` : '';
+    findings.push({
+      message: `Zero-width characters detected: ${descriptions}${suffix}`,
+      index: zeroWidthChars[0]!.index,
+      suggestion: 'Remove zero-width characters that may be used to evade pattern matching',
+    });
+  }
+
+  // Check for invisible tag characters
+  const tagChars = findTagChars(text);
+  if (tagChars.length > 0) {
+    const codes = tagChars
+      .slice(0, 3)
+      .map((t) => `U+${t.char.codePointAt(0)!.toString(16).toUpperCase()}`)
+      .join(', ');
+    const suffix = tagChars.length > 3 ? ` and ${tagChars.length - 3} more` : '';
+    findings.push({
+      message: `Invisible Unicode tag characters detected: ${codes}${suffix}`,
+      index: tagChars[0]!.index,
+      suggestion: 'Remove Unicode tag characters that may hide text from reviewers',
+    });
+  }
+
+  // Check for homograph attacks (mixed scripts within words)
+  const homographs = findHomographAttacks(text);
+  if (homographs.length > 0) {
+    const descriptions = homographs
+      .slice(0, 3)
+      .map((h) => h.description)
+      .join(', ');
+    const suffix = homographs.length > 3 ? ` and ${homographs.length - 3} more` : '';
+    findings.push({
+      message: `Potential homograph attack: ${descriptions}${suffix}`,
+      index: homographs[0]!.index,
+      isLookalike: true,
+      suggestion: 'Replace lookalike Cyrillic/Greek characters with Latin equivalents',
+    });
+  }
+
+  // Check for excessive combining characters (Zalgo text)
+  const combiningMatch = EXCESSIVE_COMBINING_PATTERN.exec(text);
+  if (combiningMatch) {
+    const charCodes = Array.from(combiningMatch[0])
+      .slice(0, 4)
+      .map((c) => `U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`)
+      .join(', ');
+    findings.push({
+      message: `Excessive combining characters (Zalgo text) detected: ${charCodes}...`,
+      index: combiningMatch.index,
+      suggestion: 'Remove excessive diacritical marks that may be used to obscure content',
+    });
+  }
+
+  return findings;
 }
 
 /**
@@ -277,88 +406,24 @@ export const unicodeSecurity: ValidationRule = {
   description: 'Detect Unicode-based attacks (bidi overrides, zero-width, homoglyphs)',
   defaultSeverity: 'error',
   validate: (ctx) => {
-    // Exclude skill resource files (bundled source code, not prompt instructions).
     walkText(
       ctx.ast,
       (text, loc) => {
-        // Check for bidirectional control characters
-        const bidiChars = findBidiChars(text);
-        if (bidiChars.length > 0) {
-          const descriptions = bidiChars
-            .slice(0, 3) // Limit to first 3 to avoid message explosion
-            .map((b) => b.description)
-            .join(', ');
-          const suffix = bidiChars.length > 3 ? ` and ${bidiChars.length - 3} more` : '';
-          const onlyMarks = bidiChars.every((b) => DIRECTIONAL_MARKS.has(b.char));
-          const kind = onlyMarks ? 'Directional mark' : 'Bidirectional text override';
-          ctx.report({
-            message: `${kind} detected: ${descriptions}${suffix}`,
-            location: offsetLocation(loc, text, bidiChars[0]!.index),
-            suggestion:
-              'Remove bidirectional controls and directional marks that may hide malicious content',
-          });
-        }
-
-        // Check for zero-width characters
-        const zeroWidthChars = findZeroWidthChars(text);
-        if (zeroWidthChars.length > 0) {
-          const descriptions = zeroWidthChars
-            .slice(0, 3)
-            .map((z) => z.description)
-            .join(', ');
-          const suffix = zeroWidthChars.length > 3 ? ` and ${zeroWidthChars.length - 3} more` : '';
-          ctx.report({
-            message: `Zero-width characters detected: ${descriptions}${suffix}`,
-            location: offsetLocation(loc, text, zeroWidthChars[0]!.index),
-            suggestion: 'Remove zero-width characters that may be used to evade pattern matching',
-          });
-        }
-
-        // Check for invisible tag characters
-        const tagChars = findTagChars(text);
-        if (tagChars.length > 0) {
-          const codes = tagChars
-            .slice(0, 3)
-            .map((t) => `U+${t.char.codePointAt(0)!.toString(16).toUpperCase()}`)
-            .join(', ');
-          const suffix = tagChars.length > 3 ? ` and ${tagChars.length - 3} more` : '';
-          ctx.report({
-            message: `Invisible Unicode tag characters detected: ${codes}${suffix}`,
-            location: offsetLocation(loc, text, tagChars[0]!.index),
-            suggestion: 'Remove Unicode tag characters that may hide text from reviewers',
-          });
-        }
-
-        // Check for homograph attacks (mixed scripts within words)
-        const homographs = findHomographAttacks(text);
-        if (homographs.length > 0) {
-          const descriptions = homographs
-            .slice(0, 3)
-            .map((h) => h.description)
-            .join(', ');
-          const suffix = homographs.length > 3 ? ` and ${homographs.length - 3} more` : '';
-          ctx.report({
-            message: `Potential homograph attack: ${descriptions}${suffix}`,
-            location: offsetLocation(loc, text, homographs[0]!.index),
-            suggestion: 'Replace lookalike Cyrillic/Greek characters with Latin equivalents',
-          });
-        }
-
-        // Check for excessive combining characters (Zalgo text)
-        const combiningMatch = EXCESSIVE_COMBINING_PATTERN.exec(text);
-        if (combiningMatch) {
-          const charCodes = Array.from(combiningMatch[0])
-            .slice(0, 4)
-            .map((c) => `U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`)
-            .join(', ');
-          ctx.report({
-            message: `Excessive combining characters (Zalgo text) detected: ${charCodes}...`,
-            location: offsetLocation(loc, text, combiningMatch.index),
-            suggestion: 'Remove excessive diacritical marks that may be used to obscure content',
-          });
+        for (const finding of findUnicodeIssues(text, isFileStart(loc))) {
+          const { message, index, suggestion } = finding;
+          ctx.report({ message, location: offsetLocation(loc, text, index), suggestion });
         }
       },
       { skipSkillResources: true }
     );
+    for (const file of scannedSkillFiles(ctx, unicodeSecurity)) {
+      const findings = findUnicodeIssues(file.text, isFileStart(file.loc));
+      const guesses = findings.filter(({ isLookalike }) => isLookalike);
+      const hidden = findings.filter(({ isLookalike }) => !isLookalike);
+      // Code can need such a character, for example in a table of characters
+      const severity = file.kind === 'other' ? warningUnlessSet(ctx, unicodeSecurity) : undefined;
+      reportInFile(ctx, file, hidden, severity);
+      printInFile(ctx, unicodeSecurity, file, guesses);
+    }
   },
 };

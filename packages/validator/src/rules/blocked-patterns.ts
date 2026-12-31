@@ -1,9 +1,9 @@
-import type { Program, SourceLocation } from '@promptscript/core';
+import type { SourceLocation } from '@promptscript/core';
 import type { ValidationRule } from '../types.js';
 import { reportableMatches, reportedPlace, type MatchFilter } from '../import-exclusions.js';
 import { walkText, offsetLocation, type TextCallback } from '../walker.js';
 import { CAN_COMPOSE, NON_ASCII, normalizeForMatching } from './match-text.js';
-import { skillObjects } from './skill-fields.js';
+import { skillFiles } from './skill-files.js';
 
 /**
  * Default blocked patterns that indicate prompt injection attempts.
@@ -786,39 +786,6 @@ function firstUnnegatedMatch(pattern: RegExp, text: string, accept: MatchFilter)
   return -1;
 }
 
-/** Whether an agent reads a file of a skill as text. Some targets print it too. Code is not one. */
-function isReferenceFile(path: string): boolean {
-  return `/${path}`.includes('/references/') || /\.(?:md|mdx|txt)$/i.test(path);
-}
-
-interface ReferenceText {
-  /** How a message names the file */
-  name: string;
-  text: string;
-  loc: SourceLocation;
-}
-
-/** The reference texts of all skills with their place. A file of two skills is there once. */
-function referenceTexts(ast: Program): ReferenceText[] {
-  const seen = new Set<string>();
-  return skillObjects(ast).flatMap(({ skillName, skill, loc }) => {
-    const resources: unknown[] = Array.isArray(skill['resources']) ? skill['resources'] : [];
-    return resources.flatMap((resource) => {
-      const { relativePath, content, origin } = (resource ?? {}) as Record<string, unknown>;
-      if (typeof relativePath !== 'string' || typeof content !== 'string') return [];
-      // On Windows the resolver gives a path with backslashes
-      const path = relativePath.replaceAll('\\', '/');
-      if (!isReferenceFile(path)) return [];
-      const name = `"${path}" of the skill "${skillName}"`;
-      if (typeof origin !== 'string') return [{ name, text: content, loc }];
-      const key = `${origin}\n${content}`;
-      if (seen.has(key)) return [];
-      seen.add(key);
-      return [{ name, text: content, loc: { file: origin, line: 1, column: 1, offset: 0 } }];
-    });
-  });
-}
-
 /**
  * The author of the project often cannot edit the file of an imported skill, so the message
  * says how to allow the text.
@@ -890,6 +857,8 @@ export const blockedPatterns: ValidationRule = {
       skipSkillResources: true,
       equalDefinitions: (ctx.config.excludes?.length ?? 0) > 0,
     });
-    for (const { name, text, loc } of referenceTexts(ctx.ast)) scan(text, loc, undefined, name);
+    for (const { kind, name, text, loc } of skillFiles(ctx.ast)) {
+      if (kind === 'reference') scan(text, loc, undefined, name);
+    }
   },
 };
