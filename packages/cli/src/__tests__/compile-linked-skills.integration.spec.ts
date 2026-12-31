@@ -795,7 +795,6 @@ describe('compile with a user file where a link leads', () => {
     await project();
     await config('  - codex\n  - claude\n', more);
     await write('.promptscript/skills/x/SKILL.md', SOURCE);
-    await write('.promptscript/skills/x/notes.md', 'New notes.\n');
     await write(SKILL, existing);
     await link('../../.agents/skills/x');
   }
@@ -811,12 +810,20 @@ describe('compile with a user file where a link leads', () => {
     ['names the marker and has no record', SOURCE + MENTION, 'output:\n  manifest: false\n'],
   ])('keeps a skill which %s', async (_name, existing, more) => {
     await linkedProject(existing, more);
-    await write('.agents/skills/x/notes.md', 'My notes.\n');
 
     expect(await compile()).toBe(1);
 
     expect(await read(SKILL)).toBe(existing);
-    expect(await read('.agents/skills/x/notes.md')).toBe('My notes.\n');
+  });
+
+  it('keeps the other files of such a skill without a record', async () => {
+    await linkedProject(SOURCE + MENTION, 'output:\n  manifest: false\n');
+    await write('.promptscript/skills/x/notes.md', 'New notes.\n');
+    await write('.agents/skills/x/notes.md', MENTION);
+
+    expect(await compile()).toBe(1);
+
+    expect(await read('.agents/skills/x/notes.md')).toBe(MENTION);
   });
 
   it('updates a skill with the marker in its place', async () => {

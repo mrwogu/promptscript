@@ -11,10 +11,12 @@ const SKILL = '---\nname: x\ndescription: X.\nmetadata:\n  tags: [a, b]\n---\n\n
 describe('warnings about values of a skill file', () => {
   let directory: string;
   let warn: ReturnType<typeof vi.fn<Logger['warn']>>;
+  let logger: Logger;
 
   beforeEach(async () => {
     directory = await mkdtemp(join(tmpdir(), 'skill-warnings-'));
     warn = vi.fn();
+    logger = { ...noopLogger, warn };
   });
 
   afterEach(async () => {
@@ -33,7 +35,7 @@ describe('warnings about values of a skill file', () => {
       registryPath: join(directory, 'registry'),
       localPath: join(directory, '.promptscript'),
       cache,
-      logger: { ...noopLogger, warn },
+      logger,
     });
   }
 
@@ -55,7 +57,7 @@ describe('warnings about values of a skill file', () => {
     }
   });
 
-  it('come once from each of two resolves at the same time', async () => {
+  it('come once from each of two resolves with one logger at the same time', async () => {
     await write('skills/x/SKILL.md', SKILL);
     const entry = await write('project.prs', `${META}@identity { """T.""" }\n`);
 
