@@ -388,7 +388,7 @@ prs compile [options]
 | `--registry <path>`          | Override the configured registry path                   |
 | `-c, --config <path>`        | Path to config file                                     |
 | `--force`                    | Force overwrite existing files without prompts          |
-| `--strict`                   | Treat output path conflicts as errors                   |
+| `--strict`                   | Fail on output path conflicts and `onlyFor` warnings    |
 | `--ignore-hashes`            | Skip reference integrity hash verification              |
 | `--cwd <dir>`                | Set the project working directory                       |
 | `--verbose`                  | Show detailed compilation progress                      |
@@ -458,7 +458,10 @@ two targets that resolve to the same path are reconciled once instead of racing 
 
 `--strict` fails the run before anything is written when the main files of two targets have one path
 and different content. Targets with an identical file pass, and so does an additional file which a main
-file replaces, for example `github` with `opencode`.
+file replaces, for example `github` with `opencode`. It also fails, before anything is written, on every
+warning about an [`onlyFor`](language.md#entries-for-some-targets) list which counts. With a syntax before
+`1.8.0` the list has no effect, and PS018 stays a warning. With `--all-builds` this counts for each build:
+the one which fails writes nothing, but builds before it can have written their files.
 
 When compiling the Factory target and `.factory/hooks.json` is absent,
 `prs compile` migrates unambiguous hooks from `.factory/settings.json` before

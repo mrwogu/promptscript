@@ -403,24 +403,25 @@ export async function validateCommand(options: ValidateOptions): Promise<void> {
 
     const root = process.cwd();
     const skills = await trackSkillSources(outputRoot(config, root), root);
-    const compiler = new Compiler({
-      resolver: projectResolverOptions(config, {
-        projectRoot: root,
-        registry,
-        vendorDir,
-        lockfile,
-        skillHooks: skills.hooks,
-      }),
-      validator: {
-        ...buildValidatorConfig(config),
-        policies: options.skipPolicies ? undefined : config.policies,
-        skipPolicies: options.skipPolicies,
-      },
-      models: config.models,
-      ignoreHashes: options.ignoreHashes,
-      formatters: [], // No formatters needed for validation only
-      logger: collected.logger,
-    });
+    const compilerFor = (entryPath: string): Compiler =>
+      new Compiler({
+        resolver: projectResolverOptions(config, {
+          projectRoot: root,
+          registry,
+          vendorDir,
+          lockfile,
+          skillHooks: skills.hooks,
+        }),
+        validator: {
+          ...buildValidatorConfig(config, entryPath),
+          policies: options.skipPolicies ? undefined : config.policies,
+          skipPolicies: options.skipPolicies,
+        },
+        models: config.models,
+        ignoreHashes: options.ignoreHashes,
+        formatters: [], // No formatters needed for validation only
+        logger: collected.logger,
+      });
 
     const entryPaths =
       options.files && options.files.length > 0
@@ -436,7 +437,7 @@ export async function validateCommand(options: ValidateOptions): Promise<void> {
 
     const results: ValidationResult[] = [];
     for (const entryPath of entryPaths) {
-      results.push(await compiler.compile(entryPath));
+      results.push(await compilerFor(entryPath).compile(entryPath));
     }
     const result: ValidationResult = {
       errors: results.flatMap((entry) => entry.errors),
