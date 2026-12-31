@@ -373,3 +373,31 @@ describe('the steps of a history', () => {
     expect(lines).toEqual([...lines].sort((left, right) => left - right));
   });
 });
+
+describe('the targets of an entry', () => {
+  it('belong to the file whose list is left after a merge', async () => {
+    const files = {
+      'base.prs': '@guards { g: { applyTo: ["a"] content: "x" onlyFor: ["claude"] } }\n',
+      'project.prs': '@inherit ./base\n@guards { g: { onlyFor: ["cursor"] } }\n',
+    };
+    const entries = await resolveEntries(files, '1.8.0');
+
+    expect(place(entries.get('guards.g.onlyFor[0]')!.source)).toBe('project.prs:3');
+    expect(steps(entries.get('guards.g.onlyFor'))?.at(-1)).toBe(
+      'declaration removed project.prs:3 - guards.g.onlyFor[0] base.prs:2'
+    );
+    expect([...entries.keys()].filter((path) => path.includes('__'))).toEqual([]);
+  });
+
+  it('are told as removed by an @override without a list', async () => {
+    const files = {
+      'base.prs': '@skills { s: { description: "d" content: "x" onlyFor: ["claude"] } }\n',
+      'project.prs': '@inherit ./base\n@override skills.s { description: "o" content: "y" }\n',
+    };
+    const entries = await resolveEntries(files, '1.8.0');
+
+    expect(steps(entries.get('skills.s'))).toContain(
+      'override removed project.prs:3 - skills.s.onlyFor base.prs:2'
+    );
+  });
+});
