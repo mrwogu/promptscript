@@ -71,11 +71,15 @@ describe('hoverAt', () => {
 @extend skills {
   a: 1
 }
+@extend skills.other {
+  @use ./other
+}
 `;
 
     expect(hover('@extend skills.', 'skills', 1, text)).toBeNull();
     expect(hover('  description', 'description', 1, text)).toBeNull();
     expect(hover('@extend skills.', 'extend', 1, text)?.on).toBe('extend');
+    expect(hover('  @use', 'use', 1, text)?.on).toBe('use');
     expect(hover('@extend skills {', 'skills', 1, text)?.on).toBe('skills');
   });
 
@@ -111,6 +115,16 @@ describe('hoverAt', () => {
     expect(hover('@extend', target.split('.').at(-1)!, 1, text)).toBeNull();
     expect(hover('@extend', 'extend', 1, text)?.on).toBe('extend');
     expect(hover('  @use', 'use', 1, text)?.on).toBe('use');
+  });
+
+  it.each([
+    ['dev', 'tools:'],
+    ['dev', 'tools'],
+    ['agents.dev', 'tools:'],
+  ])('shows the text of an unfinished field in @extend %s at %s', (target, field) => {
+    const text = `@agents { dev: {} }\n@extend ${target} {\n  ${field}\n}\n`;
+
+    expect(hover('  tools', 'tools', 1, text)?.on).toBe('tools');
   });
 
   it('shows the text of a field name in quotes, and nothing for its value', () => {

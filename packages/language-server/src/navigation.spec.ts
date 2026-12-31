@@ -110,6 +110,20 @@ describe('readNavigation', () => {
     expect(cut(read, definitionsAt(read, at(text, '@extend', word)))).toEqual([place]);
   });
 
+  it('reads the other name of a block before the name of an agent', () => {
+    const text = '@commands { a: "x" }\n@agents { commands: {} }\n@extend commands { b: "y" }\n';
+    const read = readNavigation(text);
+
+    expect(cut(read, definitionsAt(read, at(text, '@extend', 'commands')))).toEqual(['1:commands']);
+  });
+
+  it.each(['constructor', '__proto__'])('reads an own block with the name %s', (name) => {
+    const text = `@${name} { x: 1 }\n@extend ${name}.x {}\n`;
+    const read = readNavigation(text);
+
+    expect(cut(read, definitionsAt(read, at(text, '@extend', '.x')))).toEqual(['1:x']);
+  });
+
   it('leaves out a target which is broken in the middle', () => {
     const read = readNavigation('@extend agents."x" code : {');
 

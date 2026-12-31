@@ -2,13 +2,14 @@ import { EDITOR_CATALOGUE } from '@promptscript/core';
 import {
   getCompletionContext,
   parseForEditor,
+  type CompletionContext,
   type EditorParseResult,
   type OffsetRange,
 } from '@promptscript/parser';
 import { MarkupKind, type Hover, type Position } from 'vscode-languageserver';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { describe, fieldsOf } from './completion.js';
-import { isBodyField, targetAround } from './navigation.js';
+import { isBodyField, targetAround, type Target } from './navigation.js';
 
 interface Word extends OffsetRange {
   readonly name: string;
@@ -47,20 +48,37 @@ function fieldText(word: string, ...context: Parameters<typeof fieldsOf>): strin
   return field && `\`${word}: ${field.type}\`\n\n${field.description}`;
 }
 
+/**
+ * The text of a field of an agent. The context knows neither an agent without "agents." nor a name
+ * with dots, but only it knows a field which has no value yet.
+ */
+function agentFieldText(
+  { start, name }: Word,
+  result: EditorParseResult,
+  context: CompletionContext,
+  { parts, agentPath }: Target
+): string | undefined {
+  const scope = parts.length === 1 ? 'block' : 'entry';
+  const isUnfinished = context.kind === 'field' && context.scope === scope;
+  const isField = isUnfinished || isBodyField(result, start);
+  return isField && agentPath?.length === 1
+    ? fieldText(name, { kind: 'field', block: 'agents', scope: 'entry' })
+    : undefined;
+}
+
 /** The text of the catalogue for a word. */
-function textOf(source: string, result: EditorParseResult, { start, name }: Word) {
+function textOf(source: string, result: EditorParseResult, word: Word) {
+  const { start, name } = word;
   const context = getCompletionContext(source, start);
   if (context.kind === 'path') return undefined;
   // An own name can be the one of a block
   if ([...result.ranges.values()].some(({ alias }) => alias?.start === start)) return undefined;
   const target = targetAround(result, start);
-  if (target?.isBehindAlias) return undefined;
+  const isDirective = context.kind === 'directive';
+  if (target?.isBehindAlias && !isDirective) return undefined;
 
-  // The context knows neither an agent without "agents." nor a name with dots
-  if (target?.agentPath && target.isInBody && context.kind !== 'directive') {
-    return target.agentPath.length === 1 && isBodyField(result, start)
-      ? fieldText(name, { kind: 'field', block: 'agents', scope: 'entry' })
-      : undefined;
+  if (target?.agentPath && target.isInBody && !isDirective) {
+    return agentFieldText(word, result, context, target);
   }
   if (context.kind === 'none') return undefined;
   if (context.kind === 'field') return fieldText(name, context);

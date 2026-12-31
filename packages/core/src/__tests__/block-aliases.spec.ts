@@ -33,6 +33,13 @@ describe('block aliases', () => {
     expect(getCanonicalBlockName('team-domain')).toBe('team-domain');
   });
 
+  it.each(['constructor', '__proto__', 'toString'])('keeps an own block %s', (name) => {
+    const ast = program([block(name, { a: 'x' }, 1)]);
+
+    expect(getCanonicalBlockName(name)).toBe(name);
+    expect(normalizeBlockAliases(ast)).toBe(ast);
+  });
+
   it('normalizes commands to shortcuts', () => {
     const ast = program([block('commands', { '/test': 'Run tests' }, 1)]);
 

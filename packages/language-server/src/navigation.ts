@@ -97,7 +97,7 @@ function targetNames(table: KeyTable, definitions: readonly NamePlace[]): Target
 }
 
 /** The target of an `@extend` or `@override`, read as the resolver reads it. */
-interface Target {
+export interface Target {
   readonly parts: readonly string[];
   readonly isBehindAlias: boolean;
   /** The name of an agent and what follows it. "agents." before it can be left out. */
@@ -105,10 +105,12 @@ interface Target {
 }
 
 function readTarget(targetPath: string, { aliases, agents }: TargetNames): Target | undefined {
-  const parts = targetPath.split('.');
-  if (parts.length > MAX_TARGET_NAMES) return undefined;
+  const [root, ...rest] = targetPath.split('.');
+  if (rest.length >= MAX_TARGET_NAMES) return undefined;
+  // The other name of a block goes before the name of an agent, but not before an alias
+  const parts = [aliases.has(root!) ? root! : getCanonicalBlockName(root!), ...rest];
   // One name alone is a block, also when an alias has the same name
-  const isBehindAlias = parts.length > 1 && aliases.has(parts[0]!);
+  const isBehindAlias = parts.length > 1 && aliases.has(root!);
   const agentsAt = parts[0] === 'agents' ? 0 : -1;
   const agentPath = isBehindAlias ? undefined : resolveAgentTargetPath(parts, agentsAt, '', agents);
   return { parts, isBehindAlias, agentPath };
@@ -209,9 +211,7 @@ function readTargets(result: EditorParseResult, table: KeyTable, known: TargetNa
       });
     }
     // The name of an agent can have dots
-    const path = agentPath
-      ? ['agents', ...agentPath]
-      : [getCanonicalBlockName(root), ...parts.slice(1)];
+    const path = agentPath ? ['agents', ...agentPath] : parts;
     const places: NamePlace[] = [];
     let at = 0;
     let key = BLOCKS;

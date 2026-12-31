@@ -12,11 +12,16 @@ export const BLOCK_ALIASES: Readonly<Record<string, BlockName>> = {
   commands: 'shortcuts',
 };
 
+/** An own block can have the name of a property of each object, such as `constructor`. */
+function canonicalNameOf(name: string): BlockName | undefined {
+  return Object.hasOwn(BLOCK_ALIASES, name) ? BLOCK_ALIASES[name] : undefined;
+}
+
 /**
  * Return the canonical internal name for a built-in alias or custom name.
  */
 export function getCanonicalBlockName(name: string): string {
-  return BLOCK_ALIASES[name] ?? name;
+  return canonicalNameOf(name) ?? name;
 }
 
 const ALIAS_MERGE_POLICY: BlockCollectionMergePolicy = {
@@ -60,7 +65,7 @@ export function normalizeBlockAliases(
   const aliasNames = new Set<string>();
 
   for (const block of ast.blocks) {
-    const canonicalName = BLOCK_ALIASES[block.name];
+    const canonicalName = canonicalNameOf(block.name);
     const normalized = canonicalName ? { ...block, name: canonicalName } : block;
     if (canonicalName) changed = true;
 
@@ -109,7 +114,7 @@ export function normalizeBlockAliases(
   const extensions = ast.extends.map((extension) => {
     const [root, ...rest] = extension.targetPath.split('.');
     const canonicalName =
-      root && !isVisibleUseAlias(root, extension.loc) ? BLOCK_ALIASES[root] : undefined;
+      root && !isVisibleUseAlias(root, extension.loc) ? canonicalNameOf(root) : undefined;
     if (!canonicalName) return extension;
     changed = true;
     return {
@@ -120,7 +125,7 @@ export function normalizeBlockAliases(
   const overrides = (ast.overrides ?? []).map((override) => {
     const [root, ...rest] = override.targetPath.split('.');
     const canonicalName =
-      root && !isVisibleUseAlias(root, override.loc) ? BLOCK_ALIASES[root] : undefined;
+      root && !isVisibleUseAlias(root, override.loc) ? canonicalNameOf(root) : undefined;
     if (!canonicalName) return override;
     changed = true;
     return {
