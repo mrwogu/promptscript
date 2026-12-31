@@ -452,6 +452,9 @@ export function isInsideCachePath(filePath: string, cachePath: string): boolean;
 // @public
 export function isKnownGitHost(host: string): boolean;
 
+// @internal
+export function isReachedInRepository(path: string, projectRoot: string): boolean;
+
 // @public (undocumented)
 export function isRealPathInside(filePath: string, cachePath: string): Promise<boolean>;
 

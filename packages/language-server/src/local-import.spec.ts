@@ -70,6 +70,12 @@ describe('localImportTarget', () => {
     expect(target(raw)).toBeUndefined();
   });
 
+  it('gives nothing for a file in the Git data', () => {
+    write('project', 'prs', '.git', 'x.prs');
+
+    expect(target('./.git/x')).toBeUndefined();
+  });
+
   it.skipIf(process.platform === 'win32')('gives nothing for a link out of the project', () => {
     const outside = write('outside.prs');
     write('secret', 'base.prs');

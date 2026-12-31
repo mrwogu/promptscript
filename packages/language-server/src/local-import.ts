@@ -1,5 +1,5 @@
 import type { DeepReadonly, PathReference } from '@promptscript/core';
-import { FileLoader } from '@promptscript/resolver';
+import { FileLoader, isReachedInRepository } from '@promptscript/resolver';
 import { statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,13 +38,16 @@ export function localImportTarget(
   folders: readonly string[]
 ): string | undefined {
   if (!path.isRelative) return undefined;
+  const projectRoot = projectRootOf(fromFile, folders);
   const loader = new FileLoader({
     // No registry is known here. Nothing can be below a file, so no path counts as a part of one
     registryPath: join(fromFile, 'registry'),
-    projectRoot: projectRootOf(fromFile, folders),
+    projectRoot,
   });
   try {
     const target = loader.resolveRef(path as PathReference, fromFile);
+    // Before all other checks, because they follow the links
+    if (!isReachedInRepository(target, projectRoot)) return undefined;
     return loader.mayRead(target) && statSync(target).isFile() ? target : undefined;
   } catch {
     return undefined;

@@ -18,9 +18,9 @@ import {
 /** A name in the text: where it is written, and what it stands for. */
 export interface NamePlace extends OffsetRange {
   /** The same for each place of one block, field or alias. */
-  readonly key: string;
+  readonly key: number;
   /** The key of the block or field around a definition. */
-  readonly parent?: string;
+  readonly parent?: number;
   /** False in the target of `@extend` and `@override`. */
   readonly isDefinition: boolean;
 }
@@ -35,6 +35,8 @@ export interface Navigation {
   readonly text: string;
   readonly names: readonly NamePlace[];
   readonly imports: readonly ImportPlace[];
+  /** The keys of the names, which stay the same for a broken text. */
+  readonly keys: ReadonlyMap<string, number>;
   /** False when the text has errors, so blocks can be missing. */
   readonly complete: boolean;
 }
@@ -43,8 +45,32 @@ type Field = DeepReadonly<FieldEntry | ObjectFieldNode>;
 type Entries = DeepReadonly<readonly BlockEntry[]>;
 
 const byStart = (left: OffsetRange, right: OffsetRange): number => left.start - right.start;
-const blockKey = (path: readonly string[]): string => JSON.stringify(path);
-const aliasKey = (path: readonly string[]): string => `alias ${JSON.stringify(path)}`;
+
+/** The parents of names which are in no other one. */
+const BLOCKS = 0;
+const ALIASES = 1;
+
+/** Targets with more names lead nowhere. Nobody writes them, and each name costs time. */
+const MAX_TARGET_NAMES = 100;
+
+/**
+ * Gives each path of names a number. The text of a path would repeat the names above it, so a
+ * small file with deep or long names could fill the memory.
+ */
+class KeyTable {
+  readonly keys: Map<string, number>;
+
+  constructor(known: ReadonlyMap<string, number> = new Map()) {
+    this.keys = new Map(known);
+  }
+
+  keyOf(parent: number, name: string): number {
+    const id = `${parent} ${name}`;
+    const key = this.keys.get(id) ?? this.keys.size + 2;
+    this.keys.set(id, key);
+    return key;
+  }
+}
 
 const fieldsOf = (entries: Entries): Field[] =>
   entries.filter((entry) => entry.type === 'FieldEntry');
@@ -72,32 +98,32 @@ function readImports({ ast, ranges }: EditorParseResult): ImportPlace[] {
 }
 
 /** The names which this file gives: aliases, blocks and their fields. */
-function readDefinitions({ ast, ranges }: EditorParseResult): NamePlace[] {
+function readDefinitions({ ast, ranges }: EditorParseResult, table: KeyTable): NamePlace[] {
   const places: NamePlace[] = [];
-  const add = (range: OffsetRange | undefined, key: string, parent?: string): void => {
+  const add = (range: OffsetRange | undefined, key: number, parent?: number): void => {
     if (range) places.push({ ...range, key, parent, isDefinition: true });
   };
-  const addFields = (fields: readonly Field[], parent: readonly string[]): void => {
+  const addFields = (fields: readonly Field[], parent: number): void => {
     for (const { name, value, loc } of fields) {
-      const path = [...parent, name];
-      add(ranges.get(loc.offset!)?.name, blockKey(path), blockKey(parent));
-      if (value.type === 'ObjectValueNode') addFields(value.fields, path);
+      const key = table.keyOf(parent, name);
+      add(ranges.get(loc.offset!)?.name, key, parent);
+      if (value.type === 'ObjectValueNode') addFields(value.fields, key);
     }
   };
 
   for (const { alias, loc } of ast.uses) {
-    if (alias !== undefined) add(ranges.get(loc.offset!)?.alias, aliasKey([alias]));
+    if (alias !== undefined) add(ranges.get(loc.offset!)?.alias, table.keyOf(ALIASES, alias));
   }
   for (const { name, body, loc } of ast.blocks) {
-    const path = [getCanonicalBlockName(name)];
-    add(ranges.get(loc.offset!)?.name, blockKey(path));
-    addFields(fieldsOf(body.entries), path);
+    const key = table.keyOf(BLOCKS, getCanonicalBlockName(name));
+    add(ranges.get(loc.offset!)?.name, key);
+    addFields(fieldsOf(body.entries), key);
   }
   return places;
 }
 
 /** The names of `@extend` and `@override` targets, read as the resolver reads them. */
-function readTargets({ ast, tokens, ranges }: EditorParseResult): NamePlace[] {
+function readTargets({ ast, tokens, ranges }: EditorParseResult, table: KeyTable): NamePlace[] {
   const aliases = new Set(ast.uses.map(({ alias }) => alias));
   const agents = Object.fromEntries(
     ast.blocks
@@ -111,12 +137,11 @@ function readTargets({ ast, tokens, ranges }: EditorParseResult): NamePlace[] {
     const root = parts[0]!;
     // One name alone is a block, also when an alias has the same name
     if (parts.length > 1 && aliases.has(root)) {
-      return names.map(({ start, end }, at) => ({
-        start,
-        end,
-        key: aliasKey(parts.slice(0, at + 1)),
-        isDefinition: false,
-      }));
+      let key = ALIASES;
+      return names.map(({ start, end }, at) => {
+        key = table.keyOf(key, parts[at]!);
+        return { start, end, key, isDefinition: false };
+      });
     }
     const agentsAt = root === 'agents' ? 0 : -1;
     // The name of an agent can have dots, and "agents." before it can be left out
@@ -126,12 +151,15 @@ function readTargets({ ast, tokens, ranges }: EditorParseResult): NamePlace[] {
       : [getCanonicalBlockName(root), ...parts.slice(1)];
     const places: NamePlace[] = [];
     let at = 0;
-    for (let depth = agentPath && agentsAt < 0 ? 2 : 1; depth <= path.length; depth++) {
-      const width = path[depth - 1]!.split('.').length;
+    let key = BLOCKS;
+    for (const [depth, name] of path.entries()) {
+      key = table.keyOf(key, name);
+      if (depth === 0 && agentPath && agentsAt < 0) continue;
+      const width = name.split('.').length;
       const { start } = names[at]!;
       at += width;
       const { end } = names[at - 1]!;
-      places.push({ start, end, key: blockKey(path.slice(0, depth)), isDefinition: false });
+      places.push({ start, end, key, isDefinition: false });
     }
     return places;
   };
@@ -139,6 +167,7 @@ function readTargets({ ast, tokens, ranges }: EditorParseResult): NamePlace[] {
   return [...ast.extends, ...(ast.overrides ?? [])].flatMap(({ targetPath, loc }) => {
     const target = ranges.get(loc.offset!)?.name;
     const parts = targetPath.split('.');
+    if (parts.length > MAX_TARGET_NAMES) return [];
     const names: EditorToken[] = [];
     for (let at = tokenAt.get(target?.start ?? -1) ?? tokens.length; at < tokens.length; at++) {
       const token = tokens[at]!;
@@ -201,7 +230,7 @@ function withKept<Place extends OffsetRange>(
 
 /** Leave out the fields of which the block or the field around them is gone. */
 function withParents(names: readonly NamePlace[]): NamePlace[] {
-  const known = new Set<string>();
+  const known = new Set<number>();
   return names.filter(({ key, parent, isDefinition }) => {
     if (!isDefinition) return true;
     if (parent !== undefined && !known.has(parent)) return false;
@@ -219,10 +248,13 @@ function withParents(names: readonly NamePlace[]): NamePlace[] {
  */
 export function readNavigation(text: string, good?: Navigation): Navigation {
   const result = parseForEditor(text);
-  const names = [...readDefinitions(result), ...readTargets(result)].sort(byStart);
-  const imports = readImports(result).sort(byStart);
   const complete = result.errors.length === 0;
-  if (complete || !good) return { text, names, imports, complete };
+  // A kept name needs the same key as the new ones
+  const table = new KeyTable(complete ? undefined : good?.keys);
+  const names = [...readDefinitions(result, table), ...readTargets(result, table)].sort(byStart);
+  const imports = readImports(result).sort(byStart);
+  const { keys } = table;
+  if (complete || !good) return { text, names, imports, keys, complete };
 
   const move = moverBetween(good.text, text);
   const isCode = codeIn(result.tokens);
@@ -230,6 +262,7 @@ export function readNavigation(text: string, good?: Navigation): Navigation {
     text,
     names: withParents(withKept(names, good.names, move, isCode)),
     imports: withKept(imports, good.imports, move, isCode),
+    keys,
     complete,
   };
 }

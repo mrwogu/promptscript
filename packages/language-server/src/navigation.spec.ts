@@ -199,6 +199,26 @@ describe('readNavigation of a broken text', () => {
     expect(readNavigation('@a {\n}\n@us ./base\n', good).imports).toEqual([]);
   });
 
+  it('keeps no name more than once for the fields below it', () => {
+    const name = 'n'.repeat(5000);
+    const fields = Array.from({ length: 500 }, (_, i) => `f${i}: 1`).join('\n');
+    const text = `@a {\n${name}: {\n${fields}\n}\n}\n`;
+
+    const { keys, names } = readNavigation(text);
+
+    expect(names).toHaveLength(502);
+    expect([...keys.keys()].join('').length).toBeLessThan(2 * text.length);
+  });
+
+  it('leaves out a target with very many names', () => {
+    const targetOf = (count: number): string =>
+      `@extend ${new Array(count).fill('a').join('.')} {\n}\n`;
+
+    expect(readNavigation(targetOf(100)).names).toHaveLength(100);
+    expect(readNavigation(targetOf(101)).names).toEqual([]);
+    expect(readNavigation(targetOf(30_000)).names).toEqual([]);
+  });
+
   it('has each name once', () => {
     const good = readNavigation(FILE);
 
