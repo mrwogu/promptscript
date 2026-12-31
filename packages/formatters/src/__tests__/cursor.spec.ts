@@ -1547,6 +1547,36 @@ describe('CursorFormatter', () => {
       ]);
     });
 
+    it('should not inline skill references into project.mdc in full mode', () => {
+      const ast = skillsProgram({
+        testing: {
+          description: 'Testing skill',
+          content: 'Run tests.',
+          resources: [
+            { relativePath: 'references/vitest.md', content: 'Vitest guidance.' },
+            { relativePath: 'references/playwright.md', content: 'Playwright guidance.' },
+          ],
+        },
+      });
+
+      const result = formatter.format(ast, { version: 'full' });
+      const skillFile = result.additionalFiles?.find(
+        (f) => f.path === '.agents/skills/testing/SKILL.md'
+      );
+      const vitestRef = skillFile?.additionalFiles?.find(
+        (f) => f.path === '.agents/skills/testing/references/vitest.md'
+      );
+      const playwrightRef = skillFile?.additionalFiles?.find(
+        (f) => f.path === '.agents/skills/testing/references/playwright.md'
+      );
+
+      expect(vitestRef?.content).toBe('Vitest guidance.');
+      expect(playwrightRef?.content).toBe('Playwright guidance.');
+      expect(result.content).not.toContain('## References');
+      expect(result.content).not.toContain('Vitest guidance.');
+      expect(result.content).not.toContain('Playwright guidance.');
+    });
+
     it('should add required fields missing from raw skill frontmatter', () => {
       const ast = skillsProgram({
         deploy: {

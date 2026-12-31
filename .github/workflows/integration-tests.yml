@@ -28,6 +28,11 @@ on:
     - cron: '0 6 * * *'
   workflow_dispatch:
 
+# A newer commit of a pull request stops the run of the older one. Runs of main all finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   integration-test:
     name: Git Registry Integration

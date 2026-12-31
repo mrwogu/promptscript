@@ -919,10 +919,11 @@ Take separate files for short rules which the model must always have. Take the s
 instructions which it needs only sometimes, but remember that the model can skip the skill or the
 reference file, and then it works without these rules.
 
-Cursor and Antigravity also copy the reference files into their main rule file
-(`.cursor/rules/project.mdc` for Cursor), so there the content of both frameworks is loaded anyway.
-Cursor writes the skill itself only with [`version: full`](../reference/formatters/cursor.md), and
-Antigravity does not write it at all, so there the `SKILL.md` which picks the file is missing.
+With [`version: full`](../reference/formatters/cursor.md), Cursor writes the skill and its
+reference files under `.agents/skills/` without copying them into `.cursor/rules/project.mdc`. In
+the other Cursor versions, and in Antigravity, the reference files are copied into the main rule
+file instead (and the `SKILL.md` which picks the file is not written), so there the content of both
+frameworks is loaded anyway.
 
 ### Environment-Specific Extensions
 
@@ -1204,6 +1205,14 @@ Error: Type mismatch for parameter 'mode': expected enum("dev", "prod"), got "st
 ```
 
 The message repeats a wrong value only when it is a plain word. For another value it has the type.
+
+**Too much filled text:**
+
+```
+Error: Parameter 'body' fills too much text in '/work/project/template.prs'. All parameters together may fill 100,000,000 characters, and each place or list value counts as 100 more. Use a shorter value, or use the parameter in fewer places.
+```
+
+The limit counts everything that the parameters of templates and skills fill while one file is resolved. A text can be filled more than once on its way into the output, and each time counts. Normal projects stay far below it.
 
 ### Best Practices
 

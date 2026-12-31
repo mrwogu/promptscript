@@ -207,12 +207,15 @@ export const validAgentConfig: ValidationRule = {
             location: agentsBlock.loc,
             severity: 'error',
           });
-        } else if (
-          nicknameCandidates.length === 0 ||
-          nicknameCandidates.some((item) => textField(item)?.trim() === '')
-        ) {
+        } else if (nicknameCandidates.length === 0) {
           ctx.report({
             message: `Agent "${agentName}": nicknameCandidates must not be empty`,
+            location: agentsBlock.loc,
+            severity: 'error',
+          });
+        } else if (nicknameCandidates.some((item) => textField(item)?.trim() === '')) {
+          ctx.report({
+            message: `Agent "${agentName}": nicknameCandidates can not hold an empty name`,
             location: agentsBlock.loc,
             severity: 'error',
           });

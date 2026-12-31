@@ -13,7 +13,7 @@ import {
 import { CONFIG_FILES } from '../config/loader.js';
 import { crlfToLf, isCodexConfigPath, isHookOutputPath } from './managed-output-cleanup.js';
 import { withoutInsertedMarker } from './output-plan.js';
-import { isPromptScriptOwnedOutput } from './output-ownership.js';
+import { isInLinkTarget, isMarkedOutput, type LinkedSkills } from './linked-skills.js';
 
 /** File name of the generated files manifest, written in the output directory. */
 export const GENERATED_MANIFEST_FILE = '.promptscript-generated.json';
@@ -585,6 +585,16 @@ export function isOwnedByManifest(
   return listed !== undefined && (listed === hashContent(content) || isSameText(content, listed));
 }
 
+/** Whether the manifest has a file for one of the targets which a run covers. */
+export function isRecordedFor(
+  scope: ManifestScope,
+  manifest: GeneratedManifest | undefined,
+  path: string
+): boolean {
+  const entry = manifest?.files[path];
+  return entry !== undefined && usersOf(entry).some((user) => isUserInScope(user, scope));
+}
+
 /** Whether the content has that hash once a checkout with CRLF is undone. */
 function isSameText(content: string | Buffer, sha256: string): boolean {
   return hashContent(crlfToLf(content)) === sha256;
@@ -754,17 +764,14 @@ async function findOwnedSkillFiles(
   skillFiles: ReadonlySet<string>,
   outputs: Map<string, FormatterOutput>,
   outputRoot: string,
-  manifest: GeneratedManifest | undefined
+  isOwnFile: (path: string, content: string) => boolean
 ): Promise<Set<string>> {
   const owned = await Promise.all(
     [...skillFiles].map(async (skillFile) => {
       const path = resolve(outputRoot, skillFile);
       const content = await readFile(path, 'utf-8').catch(() => undefined);
       if (content === undefined) return undefined;
-      const isOwned =
-        content === outputs.get(skillFile)?.content ||
-        isPromptScriptOwnedOutput(skillFile, content) ||
-        isOwnedByManifest(manifest, skillFile, content);
+      const isOwned = content === outputs.get(skillFile)?.content || isOwnFile(skillFile, content);
       return isOwned ? skillFile : undefined;
     })
   );
@@ -817,7 +824,8 @@ function isFromEarlierRelease(
  * and `diff` share it. A file belongs to PromptScript when it has a marker or the
  * manifest lists it unchanged. Resource files carry no marker: a run that keeps
  * the manifest needs them listed, also when the manifest is new or lost. Without
- * a manifest the skill file next to them decides.
+ * a manifest the skill file next to them decides, but not where a link leads: there
+ * the folder can have files of the user.
  * A manifest left over from earlier settings is not kept up to date, so it
  * never makes the rule stricter.
  *
@@ -826,16 +834,18 @@ function isFromEarlierRelease(
  * @param manifest - Generated files manifest of the previous run
  * @param keepsManifest - Whether this run writes the manifest
  * @param added - Settings which added text to the planned content
+ * @param linked - Skill folders which are links
  */
 export async function createOwnershipCheck(
   outputs: Map<string, FormatterOutput>,
   outputRoot: string,
   manifest: GeneratedManifest | undefined,
   keepsManifest = false,
-  added: AddedText = {}
+  added: AddedText = {},
+  linked?: LinkedSkills
 ): Promise<(path: string, content: string) => boolean> {
   const isOwnFile = (path: string, content: string): boolean =>
-    isPromptScriptOwnedOutput(path, content) ||
+    isMarkedOutput(path, content, linked) ||
     isOwnedByManifest(manifest, path, content) ||
     isFromEarlierRelease(outputs.get(path), content, added);
   if (keepsManifest) return isOwnFile;
@@ -844,10 +854,11 @@ export async function createOwnershipCheck(
     new Set(skillResources.values()),
     outputs,
     outputRoot,
-    manifest
+    isOwnFile
   );
   return (path, content) => {
     if (isOwnFile(path, content)) return true;
+    if (isInLinkTarget(path, linked)) return false;
     const skillFile = skillResources.get(path);
     return skillFile !== undefined && ownedSkillFiles.has(skillFile);
   };

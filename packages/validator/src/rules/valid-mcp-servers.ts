@@ -170,7 +170,8 @@ function transportProblems(transport: Value | undefined): ServerProblem[] {
 function commandMessages(command: Value | undefined): string[] {
   if (command === undefined) return ['stdio transport requires "command" array'];
   if (typeof command === 'string') return ['command must be an array, not a shell string'];
-  if (!Array.isArray(command) || command.length === 0) return ['command must be a non-empty array'];
+  if (!Array.isArray(command)) return ['command must be a list of strings'];
+  if (command.length === 0) return ['command must be a non-empty array'];
   const isValid = command.every((arg) => typeof arg === 'string');
   return isValid ? [] : ['command arguments must be strings'];
 }

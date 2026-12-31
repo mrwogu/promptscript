@@ -740,3 +740,15 @@ describe('PS034: valid-hooks', () => {
     );
   });
 });
+
+describe('PS034: a script without a path', () => {
+  it('says that the path is missing', () => {
+    const messages = validate(
+      makeAst({ check: { event: 'pre-tool-use', script: { interpreter: 'node' } } })
+    );
+
+    expect(messages.map((message) => message.message)).toContainEqual(
+      expect.stringContaining('missing required script field "path"')
+    );
+  });
+});

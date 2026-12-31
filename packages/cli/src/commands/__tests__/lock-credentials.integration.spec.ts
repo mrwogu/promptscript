@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { type Server } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Lockfile } from '@promptscript/core';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
@@ -184,7 +184,8 @@ describe.skipIf(process.platform === 'win32')('registry passwords and the lockfi
 
     expect(process.exitCode).toBe(1);
     expect(printed()).toMatch(/1\.0\.0, 2\.0\.0/);
-    expect(printed()).not.toMatch(/PW1|PW2/);
+    // The random name of the project folder can hold a mark
+    expect(printed().replaceAll(basename(project), '')).not.toMatch(/PW1|PW2/);
   });
 
   it('verifies the references of a skill imported through the second registry', async () => {
