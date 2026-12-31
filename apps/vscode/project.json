@@ -3,13 +3,28 @@
   "name": "vscode",
   "projectType": "application",
   "tags": ["scope:vscode", "type:app"],
+  "implicitDependencies": ["language-server"],
   "targets": {
+    "bundle": {
+      "command": "node apps/vscode/esbuild.mjs",
+      "options": { "cwd": "{workspaceRoot}" }
+    },
+    "typecheck": {
+      "command": "tsc -p tsconfig.json --noEmit",
+      "options": { "cwd": "{projectRoot}" }
+    },
+    "smoke": {
+      "command": "node smoke/run.mjs",
+      "options": { "cwd": "apps/vscode" },
+      "dependsOn": ["bundle"]
+    },
     "package": {
-      "command": "npx vsce package --allow-missing-repository",
-      "options": { "cwd": "apps/vscode" }
+      "command": "npx vsce package --no-dependencies --allow-missing-repository",
+      "options": { "cwd": "apps/vscode" },
+      "dependsOn": ["bundle"]
     },
     "publish": {
-      "command": "npx vsce publish",
+      "command": "npx vsce publish --no-dependencies",
       "options": { "cwd": "apps/vscode" },
       "dependsOn": ["package"]
     }
