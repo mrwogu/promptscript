@@ -115,6 +115,22 @@ export interface Comment {
 // @internal
 export const COMMENT_GROUP = "comments";
 
+// @internal
+export type CompletionContext = {
+    kind: 'directive';
+} | {
+    kind: 'field';
+    block: string;
+    scope: 'block' | 'entry';
+} | {
+    kind: 'path';
+    directive: 'use' | 'inherit';
+} | {
+    kind: 'block';
+} | {
+    kind: 'none';
+};
+
 // @public
 export function createParser(): PromptScriptParser;
 
@@ -228,6 +244,12 @@ interface FieldCstCtx {
     // (undocumented)
     value: CstNode[];
 }
+
+// @internal
+export function getCompletionContext(source: string, offset: number): CompletionContext;
+
+// @internal
+export function hasFieldSeparator(textAfterName: string): boolean;
 
 // @public (undocumented)
 interface HeaderDirectiveCstCtx {

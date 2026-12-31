@@ -25,6 +25,11 @@ export {
 } from './parse-file.js';
 export type { CanonicalParseResult, ParseOptions, ParseResult } from './parse.js';
 
+export {
+  getCompletionContext,
+  hasFieldSeparator,
+  type CompletionContext,
+} from './completion-context.js';
 export type { Comment } from './comments.js';
 
 // Editor support, without file access also as '@promptscript/parser/editor'
