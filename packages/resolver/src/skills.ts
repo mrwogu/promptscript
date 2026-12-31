@@ -1351,7 +1351,8 @@ export function interpolateSkillContent(
 function skillReplacer(
   params: ParamDefinition[],
   args: Record<string, Value>,
-  { skill, deferred = false, composedIn, filled = new FilledText() }: SkillInterpolation
+  { skill, deferred = false, composedIn, filled = new FilledText() }: SkillInterpolation,
+  placeOf?: ArgumentPlace
 ): (match: string, name: string) => string {
   // Build bound values map: args override defaults
   const bound = new Map<string, Value>();
@@ -1389,7 +1390,9 @@ function skillReplacer(
       );
     }
     const text = valueToText(value);
-    filled.add(text, varName, skill ? `skill ${skill}` : 'SKILL.md');
+    const { loc } = params.find((param) => param.name === varName)!;
+    const place = placeOf?.(varName) ?? loc;
+    filled.add(text, varName, loc.file, 'loc' in place ? place.loc : place);
     return text;
   };
 }
@@ -1410,12 +1413,12 @@ function skillPartFill(
   how: SkillInterpolation,
   placeOfArgument: ArgumentPlace
 ): { fillPart: PartFill; fillOwn: PartFill } {
-  const own = params?.length ? skillReplacer(params, args, how) : undefined;
   // A default is no argument, so it stays with SKILL.md
   const placeOf = (name: string): SourceLocation | TextPart | undefined =>
     params?.some((param) => param.name === name) && Object.hasOwn(args, name)
       ? placeOfArgument(name)
       : undefined;
+  const own = params?.length ? skillReplacer(params, args, how, placeOf) : undefined;
   const bound = boundNamesReplacer(skill);
   const fillOwn: PartFill = (part) =>
     own ? replacedText(part, SKILL_VARIABLE_PATTERN, own, placeOf) : part;

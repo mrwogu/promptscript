@@ -63,7 +63,9 @@ export interface TemplateContext {
 
 /** The context with a count of what is filled. */
 function counted(ctx: TemplateContext): TemplateContext {
-  return ctx.filled ? ctx : { ...ctx, filled: new FilledText() };
+  if (ctx.filled) return ctx;
+  const { params, sourceFile, trustFileValues, args } = ctx;
+  return { params, sourceFile, trustFileValues, args, filled: new FilledText() };
 }
 
 /**
@@ -301,9 +303,9 @@ function replaceVariables(text: string, ctx: TemplateContext, keepUnknown: boole
   );
 }
 
-function countFilled(text: string, name: string, ctx: TemplateContext): string {
-  ctx.filled?.add(text, name, ctx.sourceFile, placeOf(name, ctx));
-  return text;
+function countFilled<T extends Value>(value: T, name: string, ctx: TemplateContext): T {
+  ctx.filled?.add(value, name, ctx.sourceFile, placeOf(name, ctx));
+  return value;
 }
 
 /** The text which replaces one variable. */
@@ -489,8 +491,7 @@ function interpolateValue(value: Value, ctx: TemplateContext): Value {
     if (resolved === undefined) {
       throw new UndefinedVariableError(value.name, ctx.sourceFile, { location: value.loc });
     }
-    if (typeof resolved === 'string') countFilled(resolved, value.name, ctx);
-    return resolved;
+    return countFilled(resolved, value.name, ctx);
   }
 
   if (isTextContent(value)) return interpolateTextNode(value, ctx);

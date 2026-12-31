@@ -36,6 +36,30 @@ describe('the limit for filled text', () => {
     );
   });
 
+  it('should count each value of a list', () => {
+    const params = new Map([['name', [['a'], { b: 'c' }]]]);
+    const value = { type: 'TemplateExpression' as const, name: 'name', loc };
+    const content = { type: 'ObjectContent' as const, properties: { value }, loc };
+    const fill = (limit: number) => (): unknown =>
+      interpolateContent(content, { params, sourceFile: 'a.prs', filled: new FilledText(limit) });
+
+    expect(fill(502)).not.toThrow();
+    expect(fill(501)).toThrow(TOO_MUCH);
+  });
+
+  it('should read a context whose fields are getters of its class', () => {
+    class Context implements TemplateContext {
+      get params(): TemplateContext['params'] {
+        return new Map([['name', 'ok']]);
+      }
+      get sourceFile(): string {
+        return 'a.prs';
+      }
+    }
+
+    expect(interpolateText('{{name}}', new Context())).toBe('ok');
+  });
+
   it('should count all texts of a file together', () => {
     const block = { type: 'Block' as const, name: 'context', content: text('{{name}}'), loc };
     const program: Program = {

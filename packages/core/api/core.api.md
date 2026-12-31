@@ -1498,7 +1498,8 @@ export type FileOrigin =
 // @public
 export class FilledText {
     constructor(limit?: number);
-    add(text: string, name: string, file: string, location?: SourceLocation): void;
+    add(value: Value, name: string, file: string, location?: SourceLocation): void;
+    get isExceeded(): boolean;
 }
 
 // @internal
