@@ -1238,6 +1238,11 @@ function readOptionalStringFromRecord(
   return value;
 }
 
+/** A name of a file somebody else wrote, without what could change the lines of a terminal. */
+function oneLine(text: string): string {
+  return text.replaceAll(/[\p{C}\p{Zl}\p{Zp}]/gu, '');
+}
+
 function parseMetadataField(
   fields: Record<string, unknown>,
   sourceFile: string,
@@ -1256,13 +1261,13 @@ function parseMetadataField(
     if (typeof item !== 'string' && onIgnored) {
       const { line } = valueLocations?.get(key) ?? location;
       onIgnored(
-        `${sourceFile}:${line}: metadata value "${key}" is not a string, so PromptScript does not read it.`
+        `${oneLine(sourceFile)}:${line}: metadata value "${oneLine(key)}" is not a string, so PromptScript does not read it.`
       );
       continue;
     }
     if (typeof item !== 'string') {
       throw frontmatterError(
-        `metadata value "${key}" must be a string; quote scalar values (for example, 16 as "16")`,
+        `metadata value "${oneLine(key)}" must be a string; quote scalar values (for example, 16 as "16")`,
         sourceFile,
         valueLocations?.get(key) ?? location
       );

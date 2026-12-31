@@ -507,6 +507,16 @@ describe('YAML skill frontmatter', () => {
     ]);
   });
 
+  it('names a metadata key with a line break on one line', () => {
+    const content = '---\nname: a\nmetadata:\n  "a\\n\\e[2Jb\\u2028": [c]\n---\nBody';
+    const warnings: string[] = [];
+
+    parseSkillMd(content, 'SKILL.md', (warning) => warnings.push(warning));
+
+    expect(warnings).toEqual([expect.stringMatching(/^SKILL\.md:4: metadata value "a\[2Jb" is/)]);
+    expect(() => parseSkillMd(content, 'SKILL.md')).toThrow('metadata value "a[2Jb" must be');
+  });
+
   it('propagates parsed metadata through native auto-discovery', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'skill-yaml-discovery-'));
     temporaryDirectories.push(directory);
