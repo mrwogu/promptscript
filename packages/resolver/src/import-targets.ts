@@ -37,7 +37,7 @@ export class ImportTargets {
    * @internal
    */
   forget(isChanged: (file: string) => boolean): void {
-    for (const file of [...this.importers.keys()]) {
+    for (const file of this.importers.keys()) {
       if (isChanged(file)) this.importers.delete(file);
     }
   }

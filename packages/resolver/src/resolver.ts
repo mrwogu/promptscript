@@ -1503,8 +1503,8 @@ export class Resolver {
   }
 
   /** Remember the file of an import, also when it has a syntax error. */
-  private recordImport(path: PathReference, target: string, ast: Program | null): void {
-    if (ast) this.imports.add(path, ast.loc.file);
+  private recordImport(path: PathReference, target: string, { canonicalAst }: ResolvedAST): void {
+    if (canonicalAst) this.imports.add(path, canonicalAst.loc.file);
     else if (existsSync(target) && this.loader.mayRead(target)) this.imports.add(path, target);
   }
 
@@ -2285,7 +2285,7 @@ export class Resolver {
       } else {
         parent = await this.resolveWithContext(parentPath, context, undefined, true);
       }
-      this.recordImport(ast.inherit.path, parentPath, parent.ast);
+      this.recordImport(ast.inherit.path, parentPath, parent);
       sources.push(...parent.sources);
       addDependencyPaths(dependencies, parent.dependencies ?? []);
       errors.push(...parent.errors);
@@ -2413,7 +2413,7 @@ export class Resolver {
           imported = await this.resolveWithContext(importPath, context);
         }
 
-        this.recordImport(use.path, importPath, imported.ast);
+        this.recordImport(use.path, importPath, imported);
         sources.push(...imported.sources);
         addDependencyPaths(dependencies, imported.dependencies ?? []);
         errors.push(...imported.errors);
@@ -2606,7 +2606,7 @@ export class Resolver {
             : await this.resolveWithContext(subPath, context, childContext);
           for (const { declaration } of inlineUses) {
             if (declaration.path.raw !== writtenPaths.get(subPath)) continue;
-            this.recordImport(declaration.path, marker ?? subPath, subResult.ast);
+            this.recordImport(declaration.path, marker ?? subPath, subResult);
           }
           if (subResult.sources.length > 0) {
             sources.push(...subResult.sources);
