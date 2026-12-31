@@ -12,8 +12,9 @@ import type { CliServices } from '../services.js';
 import { createProjectResolver } from '../utils/project-resolver.js';
 import { variablesIn } from './mcp-secrets.js';
 
-export const RULES_DIR = '.promptscript';
-export const MIGRATED_DIR = `${RULES_DIR}/migrated`;
+export const MIGRATED_DIR = '.promptscript/migrated';
+/** The blocks which get a file of their own */
+export const BLOCK_NAMES = ['mcpServers'] as const;
 
 type Shape = BlockContent['type'];
 
@@ -66,15 +67,11 @@ export function blockPath(name: string): string {
   return `${MIGRATED_DIR}/${file}.prs`;
 }
 
-async function variablesOf(
-  files: Iterable<string>,
-  replaced: ReadonlySet<string>,
-  services: CliServices
-): Promise<Set<string>> {
+async function variablesOf(files: Iterable<string>, services: CliServices): Promise<Set<string>> {
   const migrated = resolve(services.cwd, MIGRATED_DIR) + sep;
   const names = new Set<string>();
   for (const file of files) {
-    if (file.startsWith(migrated) || replaced.has(file)) continue;
+    if (file.startsWith(migrated)) continue;
     if (!statSync(file, { throwIfNoEntry: false })?.isFile()) continue;
     for (const name of variablesIn(await services.fs.readFile(file, 'utf-8'))) names.add(name);
   }
@@ -113,16 +110,11 @@ function shapesOf(entries: readonly ResolvedEntry[]): Map<string, Shape[]> {
   return shapes;
 }
 
-/**
- * Read what a migration has to know about the project, from every file which it resolves.
- *
- * @param replaces - The files of an earlier migration, entry included, which this one writes again
- */
+/** Read what a migration has to know about the project, from every file which it resolves. */
 export async function readProjectFacts(
   entryPaths: readonly string[],
   config: PromptScriptConfig,
-  services: CliServices,
-  replaces: readonly string[] = []
+  services: CliServices
 ): Promise<ProjectFacts> {
   let entries: ResolvedEntry[];
   try {
@@ -132,11 +124,8 @@ export async function readProjectFacts(
   }
   const files = new Set(entries.flatMap((entry) => entry.files));
   for (const path of CONFIG_FILES) files.add(resolve(services.cwd, path));
-  const replaced = new Set(replaces.map((path) => resolve(services.cwd, path)));
-  const variables = await variablesOf(files, replaced, services);
-  if (replaced.size > 0) return { ...NO_FACTS, variables };
   return {
-    variables,
+    variables: await variablesOf(files, services),
     shapes: shapesOf(entries),
     names: (blockName) => {
       const migrated = resolve(services.cwd, blockPath(blockName));

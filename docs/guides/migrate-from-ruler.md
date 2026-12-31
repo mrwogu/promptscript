@@ -29,7 +29,7 @@ revert, above all in nested folders. Compare them with `git status`, then use
 
 | Ruler                                            | PromptScript                                                           |
 | ------------------------------------------------ | ---------------------------------------------------------------------- |
-| Rules in `.ruler/**/*.md`                        | `.prs` files in `.promptscript/`                                       |
+| Rules in `.ruler/**/*.md`                        | `.prs` files in `.promptscript/migrated/`                              |
 | `AGENTS.md` in the project root                  | The same, before the other rules. A file which Ruler wrote is left out |
 | `.ruler/skills/**/SKILL.md` and files beside it  | `.promptscript/skills/<name>/`, groups are flattened                   |
 | `.ruler/agents/**/*.md`, when they are turned on | `.promptscript/agents/<name>.md`                                       |
@@ -41,13 +41,12 @@ Ruler starts each file which it writes with a comment such as `<!-- Source: .rul
 file is left out only when all of its text is in the sources. If it has other text, your own or that of
 an old run, it is imported and a warning names it. This is the same for an `output_path` inside of
 `.ruler/`. The same rules can be there twice then. When it is only an old output, delete it and run the
-command again. A file of PromptScript is known by its whole marker at the start, so a rule which only
-names the marker is imported.
+command again.
 
 ### In a Project with a Config
 
-A `promptscript.yaml` stays as it is. Rules go to `.promptscript/migrated/`, servers to
-`.promptscript/migrated/mcp-servers.prs`, and your entry file gets an `@use` for each. Warnings name
+A `promptscript.yaml` stays as it is, and your entry file gets an `@use` for the rules and one for the
+servers, which are in `.promptscript/migrated/mcp-servers.prs`. Warnings name
 the targets which only Ruler had, and the targets which need `version: full`.
 
 - A server with a name which your project already has is left out. A compile would join the two, and
@@ -68,23 +67,27 @@ of an earlier migration stay. `--llm` covers the rule files only.
 
 ### A Second Run
 
-When the first run made the project, a second one replaces the `.prs` files of the first in
-`.promptscript/`, with your entry file `project.prs`. It does so only when you have edited none of them.
-Else they stay as they are, the rules go to `.promptscript/migrated/`, and a warning names the files,
-because an old version of a rule can still be active. With `--files` they stay too. `promptscript.yaml`
-is not changed.
+A second run writes the files in `.promptscript/migrated/` again, with the rules and servers which
+Ruler has now. Files which are not needed any more are deleted, and their `@use` lines go too.
 
-In a project with an own entry, a second run writes the files in `.promptscript/migrated/` again. When
-you have edited one of them the command stops and names it, unless you use `--force` or `--backup`.
+This happens only to files which are exactly as the command wrote them. Each has a line at the start
+with a hash of its text. When you have edited one, or the line is gone, the command stops before it
+writes anything and names all such files. Move your text to a file of your own, then run it again with
+`--force`, or with `--backup` to keep a copy.
 
-Both write the rules of this run only. A
-warning names each rule file which an earlier run had and this one does not, for example with `--files`.
-Without any rule file the old ones stay, and a warning says so. A skill or a subagent which is not the
-same any more stops the command, unless you use `--force` or `--backup`.
+The command also stops in these cases, because it can not know whether a file is unchanged:
 
-Servers are written again as well, to `.promptscript/migrated/mcp-servers.prs`. When Ruler no longer has any server, or all of them are off, the ones
-of the earlier run stay active. A warning names them, and you delete them in
-`.promptscript/migrated/mcp-servers.prs`.
+- after `prs fmt`, when this has changed a file in `.promptscript/migrated/`
+- for a skill, a subagent or another copied file which is not the same as the one of Ruler any more. A
+  copy has no line with a hash
+- for files of an older version of PromptScript, which did not write the hash
+
+A copy of a skill or subagent which Ruler no longer has stays, and you delete it yourself.
+
+With `--files` only the rules of the named files are written, and the servers stay as they are. A
+warning names each rule file which an earlier run had and this one does not. When Ruler has nothing to
+import any more, nothing is changed and a warning names the files of the earlier run. `promptscript.yaml`
+is never changed by a second run.
 
 ## What Changes
 

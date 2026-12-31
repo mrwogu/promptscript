@@ -18,12 +18,17 @@ export interface WritePlanOptions {
   dryRun?: boolean;
   force?: boolean;
   canOverwrite?: (path: string, content: string) => boolean;
+  /** Whether a file is unchanged since it was written. Undefined when its marker is enough. */
+  isOwn?: (path: string, content: string) => boolean | undefined;
+  /** Files to delete, under the same conditions as those which are overwritten */
+  removes?: readonly string[];
 }
 
 export interface WritePlanResult {
   created: string[];
   updated: string[];
   unchanged: string[];
+  removed: string[];
 }
 
 function isManagedPromptScriptContent(content: string): boolean {
@@ -117,9 +122,14 @@ export async function executeWritePlan(
   options: WritePlanOptions = {}
 ): Promise<WritePlanResult> {
   validateWrites(writes);
-  for (const write of writes) {
-    await assertSafeWritePath(write.path, services);
+  const removed = [...(options.removes ?? [])];
+  for (const path of [...writes.map((write) => write.path), ...removed]) {
+    await assertSafeWritePath(path, services);
   }
+  const isReplaceable = (path: string, text: string): boolean =>
+    options.force === true ||
+    (options.isOwn?.(path, text) ?? isManagedPromptScriptContent(text)) ||
+    options.canOverwrite?.(path, text) === true;
 
   const originals = new Map<string, string | Buffer>();
   const created: string[] = [];
@@ -147,14 +157,12 @@ export async function executeWritePlan(
     updated.push(write.path);
     pendingWrites.push(write);
 
-    const text = content.toString();
-    const canOverwrite =
-      options.force === true ||
-      isManagedPromptScriptContent(text) ||
-      options.canOverwrite?.(write.path, text) === true;
-    if (!canOverwrite) {
-      conflicts.push(write.path);
-    }
+    if (!isReplaceable(write.path, content.toString())) conflicts.push(write.path);
+  }
+  for (const path of removed) {
+    const text = await services.fs.readFile(path, 'utf-8');
+    originals.set(path, text);
+    if (!isReplaceable(path, text)) conflicts.push(path);
   }
 
   if (conflicts.length > 0) {
@@ -164,7 +172,7 @@ export async function executeWritePlan(
   }
 
   if (options.dryRun) {
-    return { created, updated, unchanged };
+    return { created, updated, unchanged, removed };
   }
 
   const tempPaths: string[] = [];
@@ -197,6 +205,10 @@ export async function executeWritePlan(
         await services.fs.rename(tempPath, write.path);
         committed.push(write.path);
       }
+    }
+    for (const path of removed) {
+      await services.fs.rm?.(path, { force: true });
+      committed.push(path);
     }
   } catch (error) {
     const rollbackErrors: Error[] = [];
@@ -258,5 +270,5 @@ export async function executeWritePlan(
     throw error;
   }
 
-  return { created, updated, unchanged };
+  return { created, updated, unchanged, removed };
 }

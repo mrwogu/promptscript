@@ -31,6 +31,9 @@ const RULES: Record<string, string> = {
   'sub/d.md': '## Code Style\n\n1. Read the diff\n2. Write a spec\n\n```sh\nmake all\n```\n',
 };
 
+const OLD_LINE = 'Never deploy on Friday.';
+const NEW_LINE = 'Never deploy on Monday.';
+
 /** What a project can have before, in every shape of a block which the rules go to. */
 const PROJECTS: Record<string, string> = {
   nothing: '',
@@ -105,10 +108,12 @@ describe('a migration keeps every line of the rules', () => {
     await rm(projectDir, { recursive: true, force: true });
   });
 
-  async function expectAllLines(): Promise<void> {
+  async function expectAllLines([from, to] = ['', '']): Promise<void> {
     expect(process.exitCode).toBeUndefined();
     const output = await outputText();
-    const lines = Object.values(RULES).flatMap((text) => text.split('\n').map(textOf));
+    const lines = Object.values(RULES).flatMap((text) =>
+      text.replace(from!, to!).split('\n').map(textOf)
+    );
     const lost = lines.filter((line) => !output.includes(line) && !LIST_TITLES.has(line));
     expect(lost).toEqual([]);
     expect(warnings.join('\n')).not.toContain('do not reach the output');
@@ -137,9 +142,11 @@ describe('a migration keeps every line of the rules', () => {
       await expectAllLines();
 
       // A second run replaces the output of the first one
+      await put(`${source.folder}/a.md`, RULES['a.md']!.replace(OLD_LINE, NEW_LINE));
       await migrateCommand({ static: true });
       await compileCommand({});
-      await expectAllLines();
+      await expectAllLines([OLD_LINE, NEW_LINE]);
+      expect(await outputText()).not.toContain(OLD_LINE);
     }
   );
 

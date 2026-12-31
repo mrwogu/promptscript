@@ -45,8 +45,9 @@ import {
   type ForeignProject,
   type ForeignSource,
 } from '../migrate-sources/foreign-project.js';
-import { markedRules } from '../migrate-sources/earlier-migration.js';
-import { filesOfBlocks, withBlocks } from '../migrate-sources/foreign-blocks.js';
+import { earlierFiles, ownImports } from '../migrate-sources/earlier-migration.js';
+import { migratedProject } from '../migrate-sources/entry-file.js';
+import { filesOfBlocks } from '../migrate-sources/foreign-blocks.js';
 import {
   agentLimitNotes,
   unwrittenNotes,
@@ -228,6 +229,8 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
       { path: existingConfigPath ?? 'promptscript.yaml', content: generateConfig(config) },
     ];
     let importedFiles: Map<string, string> | undefined;
+    let removes: string[] = [];
+    let isOwn: ReturnType<typeof ownImports> | undefined;
     if (migrationMode === 'static') {
       const imported = await importProject(
         aiToolsDetection,
@@ -238,16 +241,8 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
       );
       importedFiles = imported.files;
       writes[0]!.content = configForImport(config, imported.scopedRules, services.cwd, project);
-      if (project) {
-        const program = withBlocks(importedFiles.get('project.prs') ?? '', project.blocks);
-        importedFiles.set('project.prs', program);
-        writes.push(...project.files, ...filesOfBlocks(project.blocks));
-      }
-      // A second migration has to know what it may replace
-      if (aiToolsDetection.foreign && imported.sources.length > 0) {
-        importedFiles = markedRules(importedFiles, imported.sources);
-      }
-      for (const [fileName, content] of importedFiles) {
+      if (project) writes.push(...project.files, ...filesOfBlocks(project.blocks));
+      for (const fileName of importedFiles.keys()) {
         if (
           fileName.includes('/') ||
           fileName.includes('\\') ||
@@ -256,8 +251,11 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
         ) {
           throw new Error(`Importer returned unsafe output path: ${fileName}`);
         }
-        writes.push({ path: `.promptscript/${fileName}`, content });
       }
+      const program = await programWrites(imported, aiToolsDetection, project, config, services);
+      writes.push(...program.writes);
+      removes = program.removes;
+      isOwn = ownImports(writes.concat(removes.map((path) => ({ path, content: '' }))));
     } else {
       writes.push({
         path: '.promptscript/project.prs',
@@ -275,7 +273,9 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     const skillWrites = getSkillWrites(config.targets);
     writes.push(...skillWrites);
 
-    const existingPaths = writes.map((write) => write.path).filter((path) => fs.existsSync(path));
+    const existingPaths = [...writes.map((write) => write.path), ...removes].filter((path) =>
+      fs.existsSync(path)
+    );
     let shouldBackup = options.backup === true;
     if (
       !options.dryRun &&
@@ -305,6 +305,8 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     const writeResult = await executeWritePlan(writes, services, {
       dryRun: options.dryRun,
       force: options.force === true || shouldBackup,
+      removes,
+      ...(isOwn ? { isOwn } : {}),
     });
 
     if (options.dryRun) {
@@ -359,6 +361,9 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     }
     for (const path of writeResult.updated) {
       ConsoleOutput.success(`${path} (updated)`);
+    }
+    for (const path of writeResult.removed) {
+      ConsoleOutput.success(`${path} (removed)`);
     }
     ConsoleOutput.newline();
     ConsoleOutput.stats('Configuration:');
@@ -807,6 +812,28 @@ function defaultTargets(
   return targets?.length === 0 ? undefined : targets;
 }
 
+/** The files of the program, and those of an earlier migration which have to go. */
+async function programWrites(
+  imported: Awaited<ReturnType<typeof importProject>>,
+  detection: AIToolsDetection,
+  project: ForeignProject | undefined,
+  config: ResolvedConfig,
+  services: CliServices
+): Promise<{ writes: PlannedFile[]; removes: string[] }> {
+  if (!detection.foreign) {
+    const files = [...imported.files];
+    const writes = files.map(([name, content]) => ({ path: `.promptscript/${name}`, content }));
+    return { writes, removes: [] };
+  }
+  const writes = migratedProject(imported.files, imported.sources, project?.blocks ?? [], {
+    id: config.projectId,
+    syntax: getLatestSyntaxVersion(),
+  });
+  const written = new Set(writes.map(({ path }) => path));
+  const earlier = await earlierFiles(services);
+  return { writes, removes: earlier.filter((path) => !written.has(path)) };
+}
+
 /**
  * Run interactive prompts to gather configuration.
  */
@@ -1076,6 +1103,9 @@ function showWritePlan(result: WritePlanResult): void {
   }
   for (const path of result.updated) {
     ConsoleOutput.dryRun(`update ${path}`);
+  }
+  for (const path of result.removed) {
+    ConsoleOutput.dryRun(`remove ${path}`);
   }
   for (const path of result.unchanged) {
     ConsoleOutput.unchanged(path);

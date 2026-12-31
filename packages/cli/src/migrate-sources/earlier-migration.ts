@@ -1,12 +1,16 @@
-import { dirname } from 'node:path';
 import { editGuard, isUneditedGeneratedFile } from '@promptscript/core';
 import type { CliServices } from '../services.js';
-import { MIGRATED_DIR, RULES_DIR } from './project-facts.js';
+import { readImports } from '../utils/use-imports.js';
+import { BLOCK_NAMES, blockPath, MIGRATED_DIR } from './project-facts.js';
 
 const RULES_PATH = `${MIGRATED_DIR}/project.prs`;
+/** The files which the importer makes beside the entry of the rules */
+const PARTS = ['context', 'standards', 'restrictions', 'commands', 'guards'].map(
+  (name) => `${MIGRATED_DIR}/${name}.prs`
+);
 const MARKER = '# promptscript-generated: migration';
-/** The guard without its hash, which says that the file has one */
-const GUARD = editGuard('').slice(0, -8);
+/** The marker with the line that tells an edit */
+const HEADER = /^\uFEFF?# promptscript-generated: migration\r?\n[^\n]*\n/;
 const SOURCES = '# sources: ';
 
 /** The rules of a migration, with the files they came from, so that a later run can compare them. */
@@ -14,14 +18,13 @@ export function withSources(content: string, sources: readonly string[]): string
   return `${SOURCES}${JSON.stringify(sources)}\n${content}`;
 }
 
-function sourcesIn(content: string): string[] | undefined {
+function sourcesIn(content: string): string[] {
   const line = content.split(/\r?\n/, 3).find((text) => text.startsWith(SOURCES));
-  if (line === undefined) return undefined;
   try {
-    const sources: unknown = JSON.parse(line.slice(SOURCES.length));
-    return Array.isArray(sources) ? sources.map(String) : undefined;
+    const sources: unknown = JSON.parse(line?.slice(SOURCES.length) ?? '[]');
+    return Array.isArray(sources) ? sources.map(String) : [];
   } catch {
-    return undefined;
+    return [];
   }
 }
 
@@ -30,122 +33,73 @@ export function markedMigration(content: string): string {
   return `${MARKER}\n${editGuard(content)}\n${content}`;
 }
 
-/** The files with rules, where the entry names the sources of all of them. */
-export function markedRules(
-  files: ReadonlyMap<string, string>,
-  sources: readonly string[]
-): Map<string, string> {
-  return new Map(
-    [...files].map(([name, content]) => [
-      name,
-      markedMigration(name === 'project.prs' ? withSources(content, sources) : content),
-    ])
-  );
+/** Whether a file is what a migration has written, with nothing changed since. */
+export function isUnedited(content: string): boolean {
+  return HEADER.test(content) && isUneditedGeneratedFile(content);
 }
 
-function hasMarker(content: string): boolean {
-  return content.split(/\r?\n/, 1)[0] === MARKER;
+/** The new text of a file, marked again when nobody but a migration has changed it. */
+export function markedAgain(before: string, after: string): string {
+  return isUnedited(before) ? markedMigration(after.replace(HEADER, '')) : after;
 }
 
-function isEdited(content: string): boolean {
-  const [marker, guard] = content.split(/\r?\n/, 2);
-  return (
-    marker === MARKER && guard?.startsWith(GUARD) === true && !isUneditedGeneratedFile(content)
-  );
+/** For the files which an import writes. A marker alone does not say that one is not edited. */
+export function ownImports(
+  files: readonly { path: string }[]
+): (path: string, content: string) => boolean | undefined {
+  const paths = new Set(files.map(({ path }) => path));
+  return (path, content) => (paths.has(path) ? isUnedited(content) : undefined);
 }
 
-/** Those of the files which a migration wrote and a user has edited since. */
-export async function editedFiles(
-  paths: readonly string[],
-  services: CliServices
-): Promise<string[]> {
-  const edited: string[] = [];
+/** The files with rules and blocks which an earlier migration has left. */
+export async function earlierFiles(services: CliServices): Promise<string[]> {
+  if (!services.fs.existsSync(MIGRATED_DIR)) return [];
+  const blocks = BLOCK_NAMES.map(blockPath);
+  const marked: string[] = [];
+  const imported = new Set<string>();
+  const entries = await services.fs.readdir(MIGRATED_DIR, { withFileTypes: true });
+  const paths = entries
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.prs'))
+    .map(({ name }) => `${MIGRATED_DIR}/${name}`);
   for (const path of paths) {
-    if (!services.fs.existsSync(path)) continue;
-    if (isEdited(await services.fs.readFile(path, 'utf-8'))) edited.push(path);
+    const content = await services.fs.readFile(path, 'utf-8');
+    if (content.includes(MARKER)) marked.push(path);
+    if (path !== RULES_PATH) continue;
+    for (const use of readImports(content, path).uses) {
+      imported.add(`${MIGRATED_DIR}/${use.path.replace(/^\.\//, '')}.prs`);
+    }
   }
-  return edited;
-}
-
-/** The files with rules which the migration that made this project has written. */
-export interface FirstMigration {
-  files: string[];
-  edited: string[];
-  sources: string[];
-}
-
-/** What is left of the migration that made the project, when its entry still has the marker. */
-export async function firstMigration(
-  entryPaths: readonly string[],
-  services: CliServices
-): Promise<FirstMigration | undefined> {
-  const [entry] = entryPaths;
-  if (entryPaths.length !== 1 || entry !== `${RULES_DIR}/project.prs`) return undefined;
-  if (!services.fs.existsSync(entry)) return undefined;
-  const text = await services.fs.readFile(entry, 'utf-8');
-  const sources = sourcesIn(text);
-  if (!hasMarker(text) || sources === undefined) return undefined;
-  const files: string[] = [];
-  for (const file of await services.fs.readdir(dirname(entry), { withFileTypes: true })) {
-    if (!file.isFile() || !file.name.endsWith('.prs')) continue;
-    const path = `${RULES_DIR}/${file.name}`;
-    if (hasMarker(await services.fs.readFile(path, 'utf-8'))) files.push(path);
-  }
-  return { files, sources, edited: await editedFiles(files, services) };
-}
-
-/** Say which files keep old rules, because a user has edited one of them. */
-export function keptMigrationNotes(
-  { files, edited, sources }: FirstMigration,
-  now: readonly string[]
-): string[] {
-  const twice = sources.filter((source) => now.includes(source));
-  if (twice.length === 0) return [];
-  const reason =
-    edited.length > 0
-      ? `${edited.join(', ')} was edited since an earlier migration`
-      : 'this run has only some of the rule files';
-  return [
-    `These files of an earlier migration stay as they are, because ${reason}: ${files.join(', ')}. ` +
-      `The rules of ${twice.join(', ')} are now also in ${MIGRATED_DIR}, so an old version of a ` +
-      'rule can still be active. Compare them and delete the old text.',
-  ];
-}
-
-/** Say which files of an earlier migration nobody uses any more. */
-export function unusedFileNotes({ files }: FirstMigration, written: readonly string[]): string[] {
-  const unused = files.filter((file) => !written.includes(file));
-  if (unused.length === 0) return [];
-  return [
-    `These files of an earlier migration are not used any more: ${unused.join(', ')}. ` +
-      'Delete them if nothing else of your project has them.',
-  ];
+  // Without its marker a file is known by its name. A file which the user has added is not ours.
+  const named = new Set([
+    ...marked,
+    ...blocks,
+    RULES_PATH,
+    ...PARTS.filter((path) => imported.has(path)),
+  ]);
+  return paths.filter((path) => named.has(path));
 }
 
 /** Name the rules of an earlier migration which are not in this one. */
 export async function goneRules(
   sources: readonly string[],
-  services: CliServices,
-  rulesPath = RULES_PATH
+  services: CliServices
 ): Promise<string[]> {
-  if (!services.fs.existsSync(rulesPath)) return [];
-  const folder = dirname(rulesPath);
-  const earlier = sourcesIn(await services.fs.readFile(rulesPath, 'utf-8'));
-  if (earlier === undefined) {
-    if (sources.length === 0) return [];
-    return [
-      `${rulesPath} of an earlier migration does not say which rule files it has, and this run ` +
-        'writes it again. Compare it with the old one, a rule can be missing.',
-    ];
-  }
+  if (!services.fs.existsSync(RULES_PATH)) return [];
+  const earlier = sourcesIn(await services.fs.readFile(RULES_PATH, 'utf-8'));
   const gone = earlier.filter((source) => !sources.includes(source));
   if (gone.length === 0) return [];
-  const names = gone.join(', ');
   return [
-    sources.length === 0
-      ? `The rules of ${names} from an earlier migration stay in ${folder}, although this ` +
-        'run did not find these files. Delete them there if you do not want them.'
-      : `The rules of ${names} are no longer in ${folder}: an earlier migration had them, ` +
-        'and they are not in this run. Run prs migrate again with these files to keep them.',
+    `The rules of ${gone.join(', ')} are no longer in ${MIGRATED_DIR}: an earlier migration had ` +
+      'them, and they are not in this run. Run prs migrate again with these files to keep them.',
+  ];
+}
+
+/** Say what is left of an earlier migration when the project of the other tool is empty. */
+export async function leftNotes(toolName: string, services: CliServices): Promise<string[]> {
+  const files = await earlierFiles(services);
+  if (files.length === 0) return [];
+  return [
+    `The ${toolName} project has nothing to import any more. These files of an earlier migration ` +
+      `stay: ${files.join(', ')}. Delete them and their @use lines if you do not want them.`,
   ];
 }
