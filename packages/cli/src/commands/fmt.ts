@@ -8,7 +8,7 @@ import {
   statSync,
 } from 'node:fs';
 import { extname, join, relative } from 'node:path';
-import { parseCanonical, printProgram, programKey } from '@promptscript/parser';
+import { formatSource, type FormatResult } from '@promptscript/parser';
 import type { FmtOptions } from '../types.js';
 import { ConsoleOutput } from '../output/console.js';
 import { resolveProjectPath } from '../utils/project-config.js';
@@ -85,10 +85,16 @@ function collectFiles(paths: string[], failures: string[]): string[] {
 }
 
 type FileOutcome = 'changed' | 'unchanged' | 'skipped' | 'failed';
-type ParseErrors = ReturnType<typeof parseCanonical>['errors'];
+type FormatFailure = Extract<FormatResult, { ok: false }>;
 
-function describeParseFailure(name: string, errors: ParseErrors): string {
-  const first = errors[0];
+function describeFailure(name: string, failure: FormatFailure): string {
+  if (failure.problem === 'unparseable') {
+    return `${name} printer produced unparseable output, file left untouched`;
+  }
+  if (failure.problem === 'changed') {
+    return `${name} formatted output does not parse to the same program, file not written`;
+  }
+  const first = failure.errors[0];
   const loc = first?.location;
   const where = loc ? `:${loc.line}:${loc.column}` : '';
   const message = first?.message.split('\n')[0] ?? 'Parse failed';
@@ -123,27 +129,13 @@ function formatOne(file: string, name: string, check: boolean, failures: string[
       return 'skipped';
     }
     const source = readFileSync(file, 'utf-8');
-    const { ast, errors, comments } = parseCanonical(source, { filename: name });
-    if (!ast || errors.length > 0) {
-      failures.push(describeParseFailure(name, errors));
+    const result = formatSource(source, name);
+    if (!result.ok) {
+      failures.push(describeFailure(name, result));
       return 'failed';
     }
-
-    // The byte order mark of the file stays.
-    const bom = source.startsWith('\uFEFF') ? '\uFEFF' : '';
-    const formatted = bom + printProgram(ast, comments);
+    const { formatted } = result;
     if (formatted === source) return 'unchanged';
-    const reparsed = parseCanonical(formatted, { filename: name });
-    if (reparsed.errors.length > 0) {
-      failures.push(`${name} printer produced unparseable output, file left untouched`);
-      return 'failed';
-    }
-    if (programKey(reparsed.ast) !== programKey(ast)) {
-      failures.push(
-        `${name} formatted output does not parse to the same program, file not written`
-      );
-      return 'failed';
-    }
     if (check) {
       ConsoleOutput.warning(`Would reformat ${name}`);
       return 'changed';
