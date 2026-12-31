@@ -228,14 +228,15 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     validateProjectMetadata(config);
     validateDirectives(config);
     const isMigrated = migrationMode === 'static' || migrationMode === 'llm';
+    const requestedPaths = options._migrateFiles?.length
+      ? options._migrateFiles
+      : aiToolsDetection.migrationCandidates.map(({ path }) => path);
     // Also when only some rules are taken, because each one keeps its targets
     const rulePlan =
       aiToolsDetection.foreign && isMigrated
         ? aiToolsDetection.foreign.planRules(
             parseTargetEntries(withRuleVersions(config.targets)),
-            options._migrateFiles?.length
-              ? options._migrateFiles
-              : aiToolsDetection.migrationCandidates.map(({ path }) => path)
+            requestedPaths
           )
         : RULES_FOR_ALL;
     printForeignNotes(rulePlan);
