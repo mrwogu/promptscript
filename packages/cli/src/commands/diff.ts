@@ -134,6 +134,8 @@ function printNewFilePreview(content: string, showFull: boolean, pager: Pager): 
 
 /**
  * Compare a single output file with existing content.
+ *
+ * @returns Whether a difference was printed
  */
 async function compareOutput(
   output: FormatterOutput,
@@ -180,7 +182,8 @@ async function compareOutput(
     if (modeDrift) {
       pager.write(chalk.yellow(`~ ${outputPath} (executable bit differs)`));
       pager.write('');
-      return !output.modeAdvisory;
+      // Also when only advisory: the file is named as different, and --check has its own count
+      return true;
     }
     pager.write(chalk.gray(`  ${outputPath} (no changes)`));
     return false;

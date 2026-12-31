@@ -46,6 +46,7 @@ COPY packages/server/package.json packages/server/
 COPY packages/runtime/package.json packages/runtime/
 COPY packages/eval/package.json packages/eval/
 COPY packages/telemetry/package.json packages/telemetry/
+COPY packages/language-server/package.json packages/language-server/
 COPY packages/schemas/package.json packages/schemas/
 
 # Install dependencies
