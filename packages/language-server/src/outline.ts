@@ -75,8 +75,9 @@ function extent(start: Range, next: Position | undefined, lines: readonly string
     line--;
     character = lines[line]!.length;
   }
-  const end = { line, character };
-  return { start: start.start, end: isBefore(end, start.end) ? start.end : end };
+  // The range has to hold the selection
+  const least = line === start.end.line ? start.end.character : 0;
+  return { start: start.start, end: { line, character: Math.max(character, least) } };
 }
 
 function toSymbols(
@@ -104,7 +105,7 @@ function toSymbols(
 
 function entriesOf(blockName: string, block: Program['blocks'][number]): Entry[] {
   if (!BLOCKS_WITH_ENTRIES.has(getCanonicalBlockName(blockName))) return [];
-  return (block.canonicalBody?.entries ?? []).flatMap((entry) =>
+  return block.canonicalBody!.entries.flatMap((entry) =>
     // The outline cannot show an empty name
     entry.type === 'FieldEntry' && entry.name ? [{ name: entry.name, node: entry }] : []
   );
@@ -120,7 +121,7 @@ function declarationsOf(ast: Program): Declaration[] {
       entries: entriesOf(block.name, block),
     })),
     ...ast.extends.map((block) => plain(`@extend ${block.targetPath}`, block)),
-    ...(ast.overrides ?? []).map((block) => plain(`@override ${block.targetPath}`, block)),
+    ...ast.overrides!.map((block) => plain(`@override ${block.targetPath}`, block)),
   ];
 }
 

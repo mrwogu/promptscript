@@ -51,8 +51,8 @@ export function startServer(connection: Connection): void {
 
   const publish = (uri: string): void => {
     cancel(uri);
-    const document = documents.get(uri);
-    if (!document) return;
+    // Only open documents are scheduled, closing one cancels its run
+    const document = documents.get(uri)!;
     let diagnostics: ReturnType<typeof diagnose> = [];
     if (diagnosticsEnabled) {
       try {

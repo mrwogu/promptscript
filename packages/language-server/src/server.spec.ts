@@ -178,6 +178,17 @@ describe('startServer', () => {
     expect(session.errors).toHaveBeenCalledWith(expect.stringContaining('closed'));
   });
 
+  it('reads a configuration without settings as the default', async () => {
+    session = await connect({ diagnostics: { enable: false } });
+    await session.open('@meta {');
+    await session.next(1);
+    await session.client.sendNotification(DidChangeConfigurationNotification.type, {
+      settings: null,
+    });
+
+    expect((await session.next(2)).diagnostics).toHaveLength(1);
+  });
+
   it('formats a document', async () => {
     session = await connect();
     await session.open('@meta{id:"a" syntax:"1.4.0"}');
@@ -224,6 +235,8 @@ describe('startServer', () => {
     await session.change(2, `\n${lossy}`);
     await format();
     await warned(2);
+    await session.change(3, '@meta {');
+    await format();
     await session.change(3, META);
     await format();
     await session.change(4, `\n${lossy}`);

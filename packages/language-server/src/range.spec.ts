@@ -39,6 +39,10 @@ describe('toRange', () => {
     expect(toRange(at(2, 1), ['\uFEFF@meta {', '}'])).toEqual(span(1, 0, 1));
   });
 
+  it('underlines the only character of a line', () => {
+    expect(toRange(at(1, 9), ['a'])).toEqual(span(0, 0, 1));
+  });
+
   it('takes the first line without a location', () => {
     expect(toRange(undefined, lines)).toEqual(span(0, 0, 5));
   });
