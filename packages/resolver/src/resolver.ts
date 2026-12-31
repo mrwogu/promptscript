@@ -1492,8 +1492,10 @@ export class Resolver {
 
   /** A `.prs` file of the project itself, not a copy of a registry inside it. */
   private isProjectSource(path: string, context: ResolutionContext): boolean {
-    const { vendorDir } = this.options;
-    const copies = [this.cacheDir, ...(vendorDir ? [resolve(vendorDir)] : [])];
+    const { vendorDir, registryRepository } = this.options;
+    const copies = [this.cacheDir, vendorDir, registryRepository?.directory].filter(
+      (folder) => folder !== undefined
+    );
     return (
       path.endsWith('.prs') &&
       isWithin(this.loader.getProjectRoot(), path) &&

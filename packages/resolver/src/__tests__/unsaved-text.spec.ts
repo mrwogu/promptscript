@@ -239,6 +239,13 @@ describe('the unsaved text of an editor', () => {
       'project/checkout/a.prs',
       (): Partial<ResolverOptions> => ({ referenceRoots: { [ACME]: [join(project, 'checkout')] } }),
     ],
+    [
+      'the checkout of the registry repository',
+      'project/checkout/a.prs',
+      (): Partial<ResolverOptions> => ({
+        registryRepository: { directory: join(project, 'checkout'), urls: [ACME] },
+      }),
+    ],
     ['a folder outside of the project', 'other/a.prs', (): Partial<ResolverOptions> => ({})],
   ])('should not be asked for an entry in %s', async (_name, file, options) => {
     write({ [file]: context('ON-DISK') });
