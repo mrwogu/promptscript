@@ -141,9 +141,11 @@ import { folderIdentity, replaceFolder } from './checkout-swap.js';
 import { aliasUrls, isListedRepository, unknownRepositoryError } from './known-repositories.js';
 import { hashContent, isInsideCachePath, isRealPathInside } from './reference-hasher.js';
 import { discoverNativeContent } from './auto-discovery.js';
+import { ImportTargets } from './import-targets.js';
 import {
   hasGitSegment,
   isRepositoryTarget,
+  isWithin,
   LinkRefusedError,
   registryBoundOf,
 } from './repository-files.js';
@@ -505,6 +507,8 @@ export interface ResolvedAST {
   sources: string[];
   /** Where each source file comes from. Policies read this record only */
   origins?: OriginRecord;
+  /** The real file of each import, for the entry and the files which it imports */
+  imports?: ImportTargets;
   /** Public source and composition provenance for final values */
   provenance: ProvenanceTrace;
   /** Files and directories read while resolving the AST */
@@ -799,6 +803,7 @@ export class Resolver {
   private readonly abandonedLocks = new Set<string>();
   private readonly cacheDir: string;
   private readonly origins: OriginRecord;
+  private readonly imports = new ImportTargets();
 
   constructor(options: ResolverOptions) {
     this.options = options;
@@ -1150,6 +1155,7 @@ export class Resolver {
     );
     // The result object is the cached one, so a cache hit returns the same object
     result.origins = this.origins;
+    result.imports = this.imports;
     return result;
   }
 
@@ -1628,6 +1634,12 @@ export class Resolver {
       registryBoundOf(path, this.loader.getRegistryPath(), this.loader.getProjectRoot()) !==
         undefined
     );
+  }
+
+  /** Remember the file of an import, also when it has a syntax error. */
+  private recordImport(path: PathReference, target: string, ast: Program | null): void {
+    if (ast) this.imports.add(path, ast.loc.file);
+    else if (existsSync(target) && this.loader.mayRead(target)) this.imports.add(path, target);
   }
 
   private targetOfRef(ref: PathReference, fromFile: string, context: ResolutionContext): string {
@@ -2393,6 +2405,7 @@ export class Resolver {
       } else {
         parent = await this.resolveWithContext(parentPath, context, undefined, true);
       }
+      this.recordImport(ast.inherit.path, parentPath, parent.ast);
       sources.push(...parent.sources);
       addDependencyPaths(dependencies, parent.dependencies ?? []);
       errors.push(...parent.errors);
@@ -2520,6 +2533,7 @@ export class Resolver {
           imported = await this.resolveWithContext(importPath, context);
         }
 
+        this.recordImport(use.path, importPath, imported.ast);
         sources.push(...imported.sources);
         addDependencyPaths(dependencies, imported.dependencies ?? []);
         errors.push(...imported.errors);
@@ -2673,6 +2687,7 @@ export class Resolver {
         .flatMap(
           (block) => block.content.inlineUses?.map((declaration) => ({ block, declaration })) ?? []
         );
+      const writtenPaths = new Map<string, string>();
       ast = await resolveSkillComposition(ast, {
         currentFile: absPath,
         projectRoot: this.loader.getProjectRoot(),
@@ -2692,7 +2707,9 @@ export class Resolver {
             loc: { file: fromFile, line: 1, column: 1, offset: 0 },
           };
 
-          return this.compositionPath(pathRef, fromFile, context);
+          const target = this.compositionPath(pathRef, fromFile, context);
+          writtenPaths.set(target, ref);
+          return target;
         },
         resolveFile: async (
           subPath: string,
@@ -2702,6 +2719,10 @@ export class Resolver {
           const subResult = marker
             ? await this.resolveRegistryImport(marker, errors, context, childContext)
             : await this.resolveWithContext(subPath, context, childContext);
+          for (const { declaration } of inlineUses) {
+            if (declaration.path.raw !== writtenPaths.get(subPath)) continue;
+            this.recordImport(declaration.path, marker ?? subPath, subResult.ast);
+          }
           if (subResult.sources.length > 0) {
             sources.push(...subResult.sources);
           }
@@ -3540,6 +3561,7 @@ export class Resolver {
     this.completeFolders.clear();
     this.abandonedLocks.clear();
     this.cache.clear();
+    this.imports.forget(() => true);
   }
 
   /**
@@ -3550,11 +3572,12 @@ export class Resolver {
   invalidate(changedPaths: readonly string[]): void {
     this.completeFolders.clear();
     this.abandonedLocks.clear();
-    if (!this.cacheEnabled || changedPaths.length === 0) return;
+    if (changedPaths.length === 0) return;
 
     const normalizedChanges = changedPaths.map((path) =>
       isAbsolute(path) ? resolve(path) : resolve(this.loader.getProjectRoot(), path)
     );
+    this.imports.forget((file) => normalizedChanges.some((changed) => isWithin(changed, file)));
     for (const [cacheKey, result] of this.cache) {
       const dependencies = result.dependencies ?? result.sources;
       if (dependencies.length === 0) {
