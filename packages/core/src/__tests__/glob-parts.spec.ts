@@ -7,7 +7,7 @@ function expressionOf(pattern: string, hasFolders: boolean): RegExp {
     if (text === '**/') return hasFolders ? '(?:.*/)?' : '.*/';
     if (text === '**') return '.*';
     if (text === '*') return '[^/]*';
-    return text === '?' ? '[^/]' : text.replace(/[.+^${}()|[\]\\]/, String.raw`\$&`);
+    return text === '?' ? '[^/]' : text.replaceAll(/[.+^${}()|[\]\\]/g, String.raw`\$&`);
   });
   return new RegExp(`^${source}$`);
 }
