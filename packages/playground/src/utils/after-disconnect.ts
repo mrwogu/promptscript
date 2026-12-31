@@ -30,8 +30,24 @@ export function markUnkept(work: Work): void {
   unkept = work;
 }
 
+/** Work the user already agreed to replace when starting a connection. */
+let approved: Work | null = null;
+
+export function approveUnkept(): void {
+  const { files, config, entryFile } = usePlaygroundStore.getState();
+  approved = { files, config, entryFile };
+}
+
+export function clearApprovedUnkept(): void {
+  approved = null;
+}
+
 const isSame = (a: Partial<Work>, b: Work): boolean =>
   a.files === b.files && a.config === b.config && a.entryFile === b.entryFile;
+
+export function isApprovedUnkept(): boolean {
+  return approved !== null && isSame(approved, usePlaygroundStore.getState());
+}
 
 /** Whether the editor holds work which the browser does not store. */
 export function editedAfterDisconnect(): boolean {

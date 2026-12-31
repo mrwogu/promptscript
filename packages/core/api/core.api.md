@@ -70,6 +70,9 @@ export interface AgentProvenance {
 // @internal
 export function allPlaces(loc: SourceLocation): readonly SourceLocation[];
 
+// @internal
+export function anyCharacterPart(): GlobPart;
+
 // @public
 export function anyTransport(address: string): string;
 
@@ -1516,6 +1519,13 @@ export type FileOrigin =
     repository: RepositoryPlace;
 };
 
+// @public
+export class FilledText {
+    constructor(limit?: number);
+    add(value: Value, name: string, file: string, location?: SourceLocation): void;
+    get isExceeded(): boolean;
+}
+
 // @internal
 export function filterImportedSkills(program: Program, filter: {
     includes?: readonly string[];
@@ -1738,6 +1748,21 @@ export class GitRefNotFoundError extends ResolveError {
     readonly ref: string;
     readonly url: string;
 }
+
+// @internal
+export type GlobPart = {
+    kind: 'char';
+    fits: (character: string) => boolean;
+}
+/** `*` and `**` */
+| {
+    kind: 'star' | 'globstar';
+}
+/** `**` with the slash behind it, or nothing. `min` is how many characters are before the slash */
+| {
+    kind: 'folders';
+    min: 0 | 1;
+};
 
 // @public
 export interface GovernanceCodeownersConfig {
@@ -3163,7 +3188,7 @@ export interface InlineUseEntry extends CanonicalNode {
 export function inlineUseSkillNames(blocks: readonly Block[], logger?: Pick<Logger, 'warn'>): ReadonlySet<string> | undefined;
 
 // @internal
-export function interpolateAST(ast: Program, ctx: TemplateContext): Program;
+export function interpolateAST(ast: Program, context: TemplateContext): Program;
 
 // @internal
 export function interpolateContent(content: BlockContent, ctx: TemplateContext): BlockContent;
@@ -3438,6 +3463,9 @@ export function listSkillReferences<T extends {
 
 // @public
 export function listUnsupportedAgentFields(target: KnownTarget, fields: readonly string[]): CanonicalAgentField[];
+
+// @internal
+export function literalPart(expected: string): GlobPart;
 
 // @public
 export interface LocatedMessage {
@@ -3921,6 +3949,8 @@ export interface OutputArtifact {
     rank?: SharedFileRank;
     repeatsMainFile?: boolean;
     retiredOutputFiles?: RetiredOutputFile[];
+    truncatedFromBytes?: number;
+    truncateToMaxBytes?: boolean;
 }
 
 // @public
@@ -3981,7 +4011,7 @@ export interface OutputPlanCollision {
 export type OutputPlanCollisionResolution = 'preserve-existing' | 'replace-existing' | 'merge-identical';
 
 // @public
-export interface OutputPlanFile extends Omit<OutputArtifact, 'additionalFiles' | 'rank' | 'maxBytes'> {
+export interface OutputPlanFile extends Omit<OutputArtifact, 'additionalFiles' | 'rank'> {
     originalPath: string;
     owner: string;
     path: string;
@@ -4759,6 +4789,9 @@ export class RateLimitError extends ResolveError {
     // (undocumented)
     readonly retryAfterMinutes?: number;
 }
+
+// @internal
+export function reachedPositions(parts: readonly GlobPart[], name: string): boolean[];
 
 // @public
 export function readMetaGovernance(fields: Record<string, Value>): GovernanceMeta;
@@ -5612,6 +5645,7 @@ export const TEMPLATE_VARIABLE_PATTERN: RegExp;
 // @public
 export interface TemplateContext {
     args?: readonly ParamArgument[];
+    filled?: FilledText;
     params: Map<string, Value>;
     sourceFile: string;
     trustFileValues?: boolean;
@@ -5743,6 +5777,12 @@ export function trimSlashes(path: string, only?: 'end'): string;
 export function trimText(text: string): string;
 
 // @public
+export function truncateOverlongPlan(plan: OutputPlan): OutputPlan;
+
+// @public
+export function truncateToUtf8Bytes(text: string, maxBytes: number): string;
+
+// @public
 export interface TypeExpression extends BaseNode {
     constraints?: {
         min?: number;
@@ -5867,6 +5907,9 @@ export interface UserConfig {
 
 // @internal
 export function usesSequentialOperations(ast: Program): boolean;
+
+// @public
+export function utf8ByteLength(text: string): number;
 
 // @internal
 export function validateAgentFieldMatrix(groups?: AgentFieldMatrix, nativeTargets?: readonly KnownTarget[]): string[];
@@ -6015,6 +6058,9 @@ export function warnAboutReplacedShortcuts(before: Block, after: Block, loc: Sou
 
 // @internal
 export function widthOf(text: string, start?: number): number;
+
+// @internal
+export function wildcardParts(pattern: string, hasFolders?: boolean): GlobPart[];
 
 // @internal
 export function withDroppedTargetLists(before: Block, after: Block): Block;

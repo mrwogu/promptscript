@@ -246,6 +246,21 @@ describe('config/trusted-hosts', () => {
   });
 
   it.each([
+    ['registry.git.url', ['registry:', '  git:', '    url: !!merge <<', `    ${TOKEN}`]],
+    ['registry.git.ref', ['registry:', '  git:', `    url: '${HOST}/r'`, '    ref: !!merge <<']],
+    ['registry.url', ['registry:', '  url: !!merge <<']],
+    ['registries.<alias>.url', ['registries:', "  '@made-up':", '    url: !!merge <<']],
+    ['registries.<alias>', ['registries:', "  '@made-up': !!merge <<"]],
+    ['registries.<alias>.root', ['registries:', "  '@made-up':", '    root: !!set { x }']],
+  ])('should refuse a value of another YAML type as %s', async (name, lines) => {
+    const error: unknown = await loadEffectiveConfig(config(...lines)).catch(
+      (reason: unknown) => reason
+    );
+
+    expect(error).toMatchObject({ message: `"${name}" must be a text.` });
+  });
+
+  it.each([
     ['a number', '12345'],
     ['a boolean', 'true'],
   ])('should hold back a variable whose name is %s', async (_name, variable) => {
