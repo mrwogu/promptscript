@@ -25,6 +25,14 @@ describe('a template with parameters', () => {
       'a prompt model',
       '@prompts {\n  a: { description: "d" user: "u" model: { ref: {{p}} maxTokens: {{p}} } }\n}\n',
     ],
+    [
+      'a script path with a part',
+      '@hooks {\n  a: { event: "stop" script: { path: "{{p}}/scripts/a.js" interpreter: "node" } }\n}\n',
+    ],
+    [
+      'an interpreter with a part',
+      '@hooks {\n  a: { event: "stop" script: { path: ".promptscript/scripts/a.js" interpreter: "py{{p}}" } }\n}\n',
+    ],
   ])('does not judge %s before the value is bound', (_name, block) => {
     expect(codes(template('p: string', block))).toEqual([]);
   });
@@ -47,6 +55,17 @@ describe('a template with parameters', () => {
     ['PS033', 'a map with a field "value"', agent('sandboxMode: "no" x: { value: "{{p}}" }')],
   ])('reports %s for %s', (code, _name, block) => {
     expect(codes(template('p: string', block))).toContain(code);
+  });
+
+  it('judges what stands beside a value with a part', () => {
+    const block =
+      '@hooks {\n  a: { event: "stop" script: { path: "{{p}}/a.js" interpreter: "cobol" } }\n}\n';
+
+    const found = diagnose(template('p: string', block), 'base.prs');
+
+    expect(found.map(({ message }) => message.split('\n')[0])).toEqual([
+      expect.stringContaining('script interpreter'),
+    ]);
   });
 
   it('judges a placeholder which no parameter binds', () => {
