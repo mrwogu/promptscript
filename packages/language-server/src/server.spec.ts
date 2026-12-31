@@ -318,7 +318,7 @@ describe('startServer', () => {
         })
       )?.map((symbol) => symbol.name);
 
-    await session.open('@meta {\n  id: "');
+    await session.open('"""');
     expect(await symbols()).toEqual([]);
     await session.change(2, META);
     expect(await symbols()).toEqual(['@meta']);
