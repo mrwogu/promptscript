@@ -1,6 +1,7 @@
 import { extname } from 'node:path';
 import {
   createOutputPlan,
+  hasMarkerHeader,
   isPromptTarget,
   type Logger,
   type OutputPlan,
@@ -121,9 +122,7 @@ export function withoutInsertedMarker(
 
   const rest = lines.join('\n');
   // Compile adds no marker to a source which holds one, so the marker was not its own
-  return rest.includes('<!-- PromptScript') || rest.includes('# promptscript-generated:')
-    ? undefined
-    : rest;
+  return hasMarkerHeader(rest) ? undefined : rest;
 }
 
 /**

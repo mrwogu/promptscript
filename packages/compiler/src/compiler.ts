@@ -25,6 +25,7 @@ import {
   withoutRepeated,
   describeOutputCollision,
   describeOverlongOutputs,
+  hasMarkerHeader,
 } from '@promptscript/core';
 import {
   FormatterRegistry,
@@ -228,8 +229,8 @@ function addMarkerToOutput(
       : { ...output, content: `${generateYamlMarker(source, target, mode)}\n${content}` };
   }
 
-  // Skip if marker already present (check for both HTML and YAML patterns)
-  if (content.includes('<!-- PromptScript') || content.includes('# promptscript-generated:')) {
+  // A marker which the text only mentions is not the one of this file
+  if (hasMarkerHeader(content)) {
     return output;
   }
 
