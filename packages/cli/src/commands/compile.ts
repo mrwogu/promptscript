@@ -1375,10 +1375,12 @@ async function writeOutputs(
     if (isCodexConfigPath(output.path) && desiredContent !== output.content) {
       result.merged.push(outputPath);
     }
-    if (output.path.endsWith('/SKILL.md') && existingContent !== undefined) {
-      if (isMarkedOutput(output.path, existingContent, linkedSkills)) {
-        result.markedBefore.push(outputPath);
-      }
+    if (
+      output.path.endsWith('/SKILL.md') &&
+      existingContent !== undefined &&
+      isMarkedOutput(output.path, existingContent, linkedSkills)
+    ) {
+      result.markedBefore.push(outputPath);
     }
 
     // A file is up to date when it differs from the new output only by the
