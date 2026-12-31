@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -35,6 +35,27 @@ describe('bundled language server over stdio', () => {
   afterAll(() => {
     server?.kill();
     rmSync(outdir, { recursive: true, force: true });
+  });
+
+  const read = (file: string): string => readFileSync(join(outdir, file), 'utf-8');
+
+  it('adds the Object.groupBy shim to the server only', () => {
+    // The extension host is shared with other extensions, and the web one is a browser
+    expect(read('server.js')).toContain('Object.groupBy??=');
+    expect(read('extension.js')).not.toContain('Object.groupBy??=');
+    expect(read('web.js')).not.toContain('Object.groupBy??=');
+  });
+
+  it('ships the licence and the third party notices of the bundled packages', () => {
+    const notices = read('THIRD-PARTY-NOTICES.txt');
+
+    expect(notices).toContain('vscode-jsonrpc@');
+    expect(notices).toContain('NOTICES AND INFORMATION');
+    expect(notices).toContain('chevrotain@');
+  });
+
+  it.skipIf(process.platform === 'win32')('ships the script which ends a hung server', () => {
+    expect(statSync(join(outdir, 'terminateProcess.sh')).mode & 0o111).not.toBe(0);
   });
 
   it('answers real requests, also without Object.groupBy', async () => {

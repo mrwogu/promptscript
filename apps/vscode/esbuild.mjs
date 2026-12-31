@@ -1,4 +1,5 @@
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
@@ -9,13 +10,8 @@ const argument = process.argv.find((value) => value.startsWith('--outdir='));
 const outdir = argument ? resolve(argument.slice('--outdir='.length)) : join(app, 'dist');
 
 rmSync(outdir, { recursive: true, force: true });
-const { metafile } = await build({
+const shared = {
   absWorkingDir: root,
-  entryPoints: {
-    extension: 'apps/vscode/src/extension.ts',
-    server: 'packages/language-server/src/main.ts',
-    web: 'apps/vscode/src/web.ts',
-  },
   outdir,
   bundle: true,
   minify: true,
@@ -23,13 +19,30 @@ const { metafile } = await build({
   format: 'cjs',
   // The Node.js of VS Code 1.82
   target: 'node18',
-  inject: ['apps/vscode/node18.mjs'],
   // The UMD builds of the LSP libraries require files which a bundle does not have
   mainFields: ['module', 'main'],
   external: ['vscode'],
   tsconfig: 'tsconfig.base.json',
   metafile: true,
-});
+};
+const builds = await Promise.all([
+  build({
+    ...shared,
+    entryPoints: { server: 'packages/language-server/src/main.ts' },
+    // Only here: the server has its own process, the extension host is shared
+    inject: ['apps/vscode/node18.mjs'],
+  }),
+  build({
+    ...shared,
+    entryPoints: { extension: 'apps/vscode/src/extension.ts', web: 'apps/vscode/src/web.ts' },
+  }),
+]);
+
+// The language client looks for it next to its own code, to end a server which hangs
+const terminate = join(outdir, 'terminateProcess.sh');
+const client = createRequire(join(app, 'package.json')).resolve('vscode-languageclient/node');
+copyFileSync(join(dirname(client), 'lib/node/terminateProcess.sh'), terminate);
+chmodSync(terminate, 0o755);
 
 /** The licence texts of the packages inside the bundles, which their licences ask for. */
 function notices(inputs) {
@@ -43,9 +56,11 @@ function notices(inputs) {
     const { name, version, license } = JSON.parse(
       readFileSync(join(folder, 'package.json'), 'utf-8')
     );
-    const files = existsSync(folder)
-      ? readdirSync(folder).filter((file) => /^(?:licen[cs]e|notice)/i.test(file))
-      : [];
+    // Also names like thirdpartynotices.txt
+    const files = readdirSync(folder).filter((file) =>
+      /^[^.]*(?:licen[cs]e|notice|copying)[^.]*(?:\.(?:md|txt))?$/i.test(file)
+    );
+    if (files.length === 0) throw new Error(`${name}@${version} has no licence file`);
     const body = files.map((file) => readFileSync(join(folder, file), 'utf-8').trim());
     texts.set(`${name}@${version}`, [`${name}@${version} (${license})`, ...body].join('\n\n'));
   }
@@ -54,5 +69,5 @@ function notices(inputs) {
 
 writeFileSync(
   join(outdir, 'THIRD-PARTY-NOTICES.txt'),
-  `${notices(metafile.inputs).join('\n\n---\n\n')}\n`
+  `${notices(Object.assign({}, ...builds.map(({ metafile }) => metafile.inputs))).join('\n\n---\n\n')}\n`
 );
