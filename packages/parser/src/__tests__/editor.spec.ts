@@ -289,6 +289,27 @@ describe('parseForEditor', () => {
     expect(errors).toEqual([['}', expect.not.stringContaining('non-empty')]]);
   });
 
+  it.each(['@a {}\n@override b { ${X} }', '@a { b: ${X} }'])(
+    'gives a placeholder its own place in %j',
+    (source) => {
+      const result = parseForEditor(source);
+
+      const entry = result.ast.blocks[0]!.body.entries[0];
+      const node = result.ast.overrides?.[0]?.replacement ?? entry;
+      const { value } = node as { value: { loc: { offset: number } } };
+      expect(partsAt(source, result, value.loc.offset)).toEqual({ full: '${X}' });
+    }
+  );
+
+  it('gives the range of the mark of a replaced field', () => {
+    const source = '@extend a { x!: 1 }';
+
+    const result = parseForEditor(source);
+
+    const [mark] = result.ast.extends[0]!.replacements!;
+    expect(partsAt(source, result, mark!.loc.offset)).toEqual({ full: '!' });
+  });
+
   it('has an error whenever the strict parse has one', () => {
     const source = readFileSync(join(FIXTURES, 'agents-and-knowledge.prs'), 'utf-8');
     const wrong: number[] = [];

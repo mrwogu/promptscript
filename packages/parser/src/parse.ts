@@ -365,7 +365,8 @@ function parseSource(source: string, options: ParseOptions, lexer: Lexer): Readi
   const parseAll = isRecoveryMode ? parseTokensTolerant : parseTokens;
   const parsed = parseAll(lexResult.tokens, source, filename);
   let { cst } = parsed;
-  errors.push(...parsed.errors);
+  // Too many errors for the arguments of one call
+  for (const error of parsed.errors) errors.push(error);
 
   const isRecovered = errors.length > 0;
   let broken: readonly OffsetRange[] = [];
@@ -382,7 +383,7 @@ function parseSource(source: string, options: ParseOptions, lexer: Lexer): Readi
     const refused = requestVisitor
       .takeDiagnostics()
       .map(({ message, loc }) => new ParseError(message, loc));
-    errors.push(...refused);
+    for (const error of refused) errors.push(error);
     if (errors.length > 0 && !isRecoveryMode) {
       return { ast: null, errors, comments };
     }

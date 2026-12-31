@@ -242,9 +242,6 @@ function installTarballs(smoke: string, tarballs: string[]): boolean {
 // Plain Node, no loader: bare specifiers resolve from the smoke project.
 function importAndCompile(smoke: string): void {
   const names = JSON.stringify(PACKAGES.map((name) => `${SCOPE}/${name}`));
-  const extras = JSON.stringify(
-    PACKAGES.flatMap((name) => extraExports(name).map((key) => `${SCOPE}/${name}${key.slice(1)}`))
-  );
   writeFileSync(
     join(smoke, 'project.prs'),
     '@meta {\n  id: "smoke"\n  syntax: "1.0.0"\n}\n\n@identity {\n  """\n  You are a smoke test.\n  """\n}\n'
@@ -260,9 +257,9 @@ for (const name of names) {
   const deep = await import(name + '/src/index.js').catch((error) => error);
   if (deep?.code !== 'ERR_PACKAGE_PATH_NOT_EXPORTED') throw new Error(name + ' allows deep imports');
 }
-for (const extra of ${extras}) {
-  if (Object.keys(await import(extra)).length === 0) throw new Error(extra + ' has no exports');
-}
+const { parseForEditor } = await import('${SCOPE}/parser/editor');
+const { ast, errors } = parseForEditor('@identity { a: 1 }\\n@');
+if (ast.blocks[0]?.name !== 'identity' || errors.length !== 1) throw new Error('parser/editor: parseForEditor failed');
 const { compile } = await import('${SCOPE}/compiler');
 const nodeResult = await compile('project.prs');
 if (!nodeResult.success || nodeResult.outputs.size === 0) throw new Error('compiler: compile failed');

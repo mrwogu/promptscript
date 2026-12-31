@@ -429,6 +429,10 @@ describe('tolerant parse of a source which is being typed', () => {
     expect(comments!.map(({ text }) => text)).toEqual(['#a', '#c', '#e']);
   });
 
+  it('reads a source which starts with a line break', () => {
+    expect(readTolerant('\n@a {\n  """\n  hi\n  """\n}\n@bad\n')).toHaveLength(2);
+  });
+
   it('keeps the spaces at the end of an open string', () => {
     const { ast } = parseCanonical('@a {\n  x: "b \r\n  y: 1\n}\n', { tolerant: true });
 
@@ -473,20 +477,29 @@ describe('tolerant parse of a source which is being typed', () => {
   });
 
   it.each([
-    ['strings of several lines', 'k: "a\nb"\n'],
-    ['texts', '"""\na\n"""\n'],
-    ['inline imports', '@use ./a\n'],
-    ['quotes in an open text', '""""', '""""\n  x'],
-  ])('reads many %s in linear time', (_, entry, start = '') => {
+    ['strings of several lines', 'k: "a\nb"\n', 1],
+    ['texts', '"""\na\n"""\n', 1],
+    ['inline imports', '@use ./a\n', 1],
+    ['quotes in an open text', '""""', 0, '""""\n  x'],
+    ['open brackets', '[', 0, 'k: '],
+  ])('reads many %s in linear time', (_, entry, entries, start = '') => {
     const timeOf = (count: number): number => {
-      const source = `@a {\n${start}${entry.repeat(count)}na\n}\n`;
-      const before = performance.now();
-      parseCanonical(source, { tolerant: true });
-      return performance.now() - before;
+      const closers = entry === '[' ? ')'.repeat(count) : '';
+      const source = `@first {\n${start}${entry.repeat(count)}${closers}na\n}\n`;
+      const times = [1, 2, 3].map(() => {
+        const before = performance.now();
+        const { ast } = parseCanonical(`@known { a: 1 }\n${source}`, { tolerant: true });
+        const time = performance.now() - before;
+        expect(ast!.blocks[0]!.body.entries).toHaveLength(1);
+        if (entries) expect(ast!.blocks[1]!.body.entries).toHaveLength(count);
+        return time;
+      });
+      return Math.min(...times);
     };
-    timeOf(2000);
 
-    expect(timeOf(40_000)).toBeLessThan(10_000);
+    // Eight times the source is 64 times the work when it is quadratic
+    const short = Math.max(timeOf(5000), 5);
+    expect(timeOf(40_000) / short).toBeLessThan(30);
   });
 
   it('ends an open text where the next text of the same block starts', () => {

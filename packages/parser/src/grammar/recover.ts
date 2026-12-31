@@ -71,12 +71,33 @@ const typeOf = (token: IToken | undefined): TokenType | undefined => token?.toke
 const isBefore = (token: IToken | undefined, line: number): boolean =>
   token === undefined || token.endLine! < line;
 
-/** Follow the open brackets. A closer also closes the brackets inside which were left open. */
-function trackBrackets(open: TokenType[], token: IToken): void {
-  if (OPENERS.has(token.tokenType)) open.push(token.tokenType);
-  const opener = CLOSERS.get(token.tokenType);
-  const at = opener ? open.lastIndexOf(opener) : -1;
-  if (at >= 0) open.length = at;
+/** The open brackets. A closer also closes the brackets inside which were left open. */
+class OpenBrackets {
+  private readonly open: TokenType[] = [];
+  /** How many of each kind are open, so that a closer without an opener needs no search. */
+  private readonly counts = new Map<TokenType, number>();
+
+  get last(): TokenType | undefined {
+    return this.open.at(-1);
+  }
+
+  follow({ tokenType }: IToken): void {
+    if (OPENERS.has(tokenType)) {
+      this.open.push(tokenType);
+      this.count(tokenType, 1);
+    }
+    const opener = CLOSERS.get(tokenType);
+    if (!opener || !this.counts.get(opener)) return;
+    let closed: TokenType;
+    do {
+      closed = this.open.pop()!;
+      this.count(closed, -1);
+    } while (closed !== opener);
+  }
+
+  private count(type: TokenType, change: number): void {
+    this.counts.set(type, (this.counts.get(type) ?? 0) + change);
+  }
 }
 
 /** For each place, whether a "}" behind it closes an open block before the next block starts. */
@@ -131,23 +152,23 @@ function isPartOfHeader(tokens: readonly IToken[], at: number): boolean {
 function splitDeclarations(tokens: readonly IToken[]): IToken[][] {
   const declarations: IToken[][] = [];
   const isClosed = findClosedBlocks(tokens);
-  const open: TokenType[] = [];
+  let open = new OpenBrackets();
   let current: IToken[] | undefined;
   tokens.forEach((token, at) => {
     const starts =
       token.tokenType === At &&
-      (open.length === 0
+      (open.last === undefined
         ? !(current && isPartOfHeader(tokens, at))
         : endsOpenBlock(tokens, at, current!, isClosed));
     if (starts) {
       current = [];
       declarations.push(current);
-      open.length = 0;
+      open = new OpenBrackets();
     }
     if (!current) return;
     current.push(token);
-    trackBrackets(open, token);
-    if (token.tokenType === RBrace && open.length === 0) current = undefined;
+    open.follow(token);
+    if (token.tokenType === RBrace && open.last === undefined) current = undefined;
   });
   return declarations;
 }
@@ -202,11 +223,11 @@ function startsEntry(tokens: readonly IToken[], at: number): boolean {
 /** Leave out the entries of a block which are not finished, so that the ones behind them stay. */
 function dropUnfinished(tokens: readonly IToken[]): IToken[] {
   const kept: IToken[] = [];
-  const open: TokenType[] = [];
+  const open = new OpenBrackets();
   let skipTo = 0;
   tokens.forEach((token, at) => {
     if (at < skipTo) return;
-    const isEntry = open.at(-1) === LBrace && startsEntry(tokens, at);
+    const isEntry = open.last === LBrace && startsEntry(tokens, at);
     if (isEntry) skipTo = skipUnfinished(tokens, at);
     if (at < skipTo) return;
     const isKeyword = isEntry && isKey(token) && !KEYS.has(token.tokenType);
@@ -215,7 +236,7 @@ function dropUnfinished(tokens: readonly IToken[]): IToken[] {
         ? { ...token, tokenType: Identifier, tokenTypeIdx: Identifier.tokenTypeIdx! }
         : token
     );
-    trackBrackets(open, token);
+    open.follow(token);
   });
   return kept;
 }

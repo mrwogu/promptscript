@@ -60,7 +60,8 @@ interface SourceFacts {
 const factsCache = new WeakMap<object, SourceFacts>();
 
 function lineStart(text: string, offset: number): number {
-  return text.lastIndexOf('\n', offset - 1) + 1;
+  // A negative place would find a line break at the start of the text
+  return offset === 0 ? 0 : text.lastIndexOf('\n', offset - 1) + 1;
 }
 
 function matchesAt(pattern: RegExp, text: string, offset: number): boolean {
