@@ -69,7 +69,7 @@ async function connect(initializationOptions?: unknown) {
     await vi.waitFor(() => expect(published.length).toBeGreaterThanOrEqual(count), 5000);
     return published[count - 1]!;
   };
-  return { client, capabilities, published, warnings, errors, open, change, next };
+  return { server, client, capabilities, published, warnings, errors, open, change, next };
 }
 
 describe('startServer', () => {
@@ -157,6 +157,25 @@ describe('startServer', () => {
     expect((await session.next(1)).version).toBe(2);
     await Promise.all(changes);
     expect(session.published).toHaveLength(1);
+  });
+
+  it('keeps running when findings or a warning cannot be sent', async () => {
+    session = await connect();
+    const sent = vi.spyOn(session.server, 'sendDiagnostics').mockRejectedValue(new Error('gone'));
+    vi.spyOn(session.server.window, 'showWarningMessage').mockRejectedValue(new Error('closed'));
+    await session.open('@meta{id:"keep" id:"replace" syntax:"1.4.0"}');
+    await session.client.sendRequest(DocumentFormattingRequest.type, {
+      textDocument: { uri: URI },
+      options: { tabSize: 2, insertSpaces: true },
+    });
+    await vi.waitFor(() => expect(sent).toHaveBeenCalled());
+    await session.client.sendNotification(DidCloseTextDocumentNotification.type, {
+      textDocument: { uri: URI },
+    });
+
+    await vi.waitFor(() => expect(session!.errors).toHaveBeenCalledTimes(3));
+    expect(session.errors).toHaveBeenCalledWith(expect.stringContaining('gone'));
+    expect(session.errors).toHaveBeenCalledWith(expect.stringContaining('closed'));
   });
 
   it('formats a document', async () => {
