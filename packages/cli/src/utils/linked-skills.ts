@@ -245,15 +245,17 @@ export function isInLinkedSkill(outputPath: string, linked: LinkedSkills): boole
   return linkedFolderOf(outputPath, linked) !== undefined;
 }
 
+/** Whether a path lies in a folder to which one of the links leads. */
+export function isInLinkTarget(path: string, linked?: LinkedSkills): boolean {
+  return [...(linked?.values() ?? [])].some((folder) => path.startsWith(`${folder}/`));
+}
+
 /**
  * Whether a file has the marker of PromptScript. Where a link leads, only the SKILL.md can have
  * one, as a whole and in its place: the folder can hold a skill of the user.
  */
 export function isMarkedOutput(path: string, content: string, linked?: LinkedSkills): boolean {
-  const isLinkTarget = [...(linked?.values() ?? [])].some((folder) =>
-    path.startsWith(`${folder}/`)
-  );
-  if (!isLinkTarget) return isPromptScriptOwnedOutput(path, content);
+  if (!isInLinkTarget(path, linked)) return isPromptScriptOwnedOutput(path, content);
   return basename(path) === SKILL_FILE && isMarkedSkillFile(content);
 }
 

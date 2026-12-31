@@ -13,7 +13,7 @@ import {
 import { CONFIG_FILES } from '../config/loader.js';
 import { crlfToLf, isCodexConfigPath, isHookOutputPath } from './managed-output-cleanup.js';
 import { withoutInsertedMarker } from './output-plan.js';
-import { isMarkedOutput, type LinkedSkills } from './linked-skills.js';
+import { isInLinkTarget, isMarkedOutput, type LinkedSkills } from './linked-skills.js';
 
 /** File name of the generated files manifest, written in the output directory. */
 export const GENERATED_MANIFEST_FILE = '.promptscript-generated.json';
@@ -824,7 +824,8 @@ function isFromEarlierRelease(
  * and `diff` share it. A file belongs to PromptScript when it has a marker or the
  * manifest lists it unchanged. Resource files carry no marker: a run that keeps
  * the manifest needs them listed, also when the manifest is new or lost. Without
- * a manifest the skill file next to them decides.
+ * a manifest the skill file next to them decides, but not where a link leads: there
+ * the folder can have files of the user.
  * A manifest left over from earlier settings is not kept up to date, so it
  * never makes the rule stricter.
  *
@@ -857,6 +858,7 @@ export async function createOwnershipCheck(
   );
   return (path, content) => {
     if (isOwnFile(path, content)) return true;
+    if (isInLinkTarget(path, linked)) return false;
     const skillFile = skillResources.get(path);
     return skillFile !== undefined && ownedSkillFiles.has(skillFile);
   };

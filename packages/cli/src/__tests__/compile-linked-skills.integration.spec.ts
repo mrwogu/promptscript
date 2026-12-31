@@ -826,6 +826,31 @@ describe('compile with a user file where a link leads', () => {
     expect(await read('.agents/skills/x/notes.md')).toBe(MENTION);
   });
 
+  it.each([
+    ['of an own name', 'notes.md'],
+    ['of a script', 'run.sh'],
+  ])('keeps a file %s beside a generated skill without a record', async (_name, file) => {
+    await project();
+    await config('  - codex\n  - claude\n', 'output:\n  manifest: false\n');
+    await rm('.agents', { recursive: true });
+    await write('.promptscript/skills/x/SKILL.md', SOURCE);
+    expect(await compile()).toBeUndefined();
+    await rm(LINK, { recursive: true });
+    await link('../../.agents/skills/x');
+    await write(`.agents/skills/x/${file}`, 'My text.\n');
+    await write(`.promptscript/skills/x/${file}`, 'New text.\n');
+
+    expect(await compile()).toBe(1);
+    await diffCommand({ check: true, pager: false });
+
+    expect(process.exitCode).toBe(1);
+    expect(output()).toContain('does not overwrite 1 of them');
+    expect(await read(`.agents/skills/x/${file}`)).toBe('My text.\n');
+    expect(await compile({ force: true })).toBeUndefined();
+    expect(await read(`.agents/skills/x/${file}`)).toBe('New text.\n');
+    expect(await compile()).toBeUndefined();
+  });
+
   it('updates a skill with the marker in its place', async () => {
     await linkedProject(SOURCE.replace('---\n', `---\n${STAMPED}\n`).replace('Do x.', 'Do y.'));
 

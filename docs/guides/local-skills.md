@@ -326,6 +326,10 @@ stops before it changes anything and names the link. Delete the link and compile
 `--target claude` stops too, because it does not write the skill for `codex`. Compile without `--target`
 to keep the link.
 
+With `output.manifest: false` there is no list of the files which compile wrote. A script or another file
+beside a `SKILL.md` in the folder which the link leads to can then be yours. When its text differs from
+your source, compile stops and names it, unless you use `--force`.
+
 This is for a link to the folder of the same skill, below a `skills` folder of the same output
 directory, written in the same letter case as on the disk. A link into the output folder of another
 build does not count. Any other link in an output path still stops the compile.
