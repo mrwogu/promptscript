@@ -213,7 +213,16 @@ export async function readRecords(
   outputs: ReadonlyMap<string, FormatterOutput>,
   scope: ManifestScope
 ): Promise<GeneratedManifest | undefined> {
-  const recorded = await readGeneratedManifest(outputRoot);
+  return recordsOf(await readGeneratedManifest(outputRoot), outputRoot, outputs, scope);
+}
+
+/** Like {@link readRecords}, for a manifest which was read already. */
+export async function recordsOf(
+  recorded: GeneratedManifest | undefined,
+  outputRoot: string,
+  outputs: ReadonlyMap<string, FormatterOutput>,
+  scope: ManifestScope
+): Promise<GeneratedManifest | undefined> {
   if (!recorded) return undefined;
   const missing = await missingConfigs(recorded, outputRoot);
   const claimed = withClaimedEntries(recorded, missing, scope.project);
@@ -348,7 +357,8 @@ export async function findManifestProblem(
   }
 }
 
-function manifestProblem(raw: string): ManifestProblem | undefined {
+/** Like {@link findManifestProblem}, for a text which was read already. */
+export function manifestProblem(raw: string): ManifestProblem | undefined {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!isRecord(parsed)) return 'corrupt';
@@ -389,6 +399,11 @@ export async function readGeneratedManifest(
   } catch {
     return undefined;
   }
+  return parseGeneratedManifest(raw);
+}
+
+/** The manifest in a text, undefined when this release cannot use it. */
+export function parseGeneratedManifest(raw: string): GeneratedManifest | undefined {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!isRecord(parsed) || parsed['version'] !== 1 || !isRecord(parsed['files'])) {
@@ -1051,28 +1066,6 @@ async function isUnmarked(path: string): Promise<boolean> {
 async function isMarked(path: string): Promise<boolean> {
   const content = await readFile(path, 'utf-8').catch(() => undefined);
   return content !== undefined && isGeneratedByPromptScript(content);
-}
-
-/**
- * Remove the marker from planned skill files that are their own source. A marker
- * would make the file of the user look generated, so later edits would be
- * ignored and the file could be removed.
- *
- * @param outputs - Planned outputs by path, changed in place
- * @param read - Skill files that were read as sources
- * @param outputRoot - Output directory
- */
-export async function unmarkSkillSources(
-  outputs: Map<string, FormatterOutput>,
-  read: readonly string[],
-  outputRoot: string
-): Promise<void> {
-  const keys = new Set(await sourceKeys(read, outputRoot));
-  for (const [path, output] of outputs) {
-    if (!keys.has(path)) continue;
-    const content = output.content.replace(/^---\n# promptscript-generated:[^\n]*\n/, '---\n');
-    outputs.set(path, { ...output, content });
-  }
 }
 
 /** Manifest keys of the skill files that were read as sources. */

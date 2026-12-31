@@ -31,6 +31,7 @@ import { blockFrontmatter } from '../raw-frontmatter.js';
 import { resolveSourceSectionTitle } from '../section-title-resolver.js';
 import { toTargetModel } from '../model-mapping.js';
 import { applyAgentTargeting, appendEmptyToolListWarnings } from '../agent-targeting.js';
+import { entriesForTarget } from '../target-entries.js';
 
 const FACTORY_MANAGED_FILES: Record<FactoryHooksFile, string[]> = {
   'hooks.json': ['.factory/hooks.json'],
@@ -234,7 +235,11 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
   }
 
   override format(input: Program, options?: FormatOptions): FormatterOutput {
-    const ast = applyAgentTargeting(input, this.name, options?.targetConfig);
+    const ast = applyAgentTargeting(
+      entriesForTarget(input, this.name),
+      this.name,
+      options?.targetConfig
+    );
     if (
       options?.version !== undefined &&
       !Object.prototype.hasOwnProperty.call(FACTORY_VERSIONS, options.version)
@@ -429,14 +434,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
           disableModelInvocation: obj['disableModelInvocation'] === true,
           content: obj['content'] ? this.valueToString(obj['content']) : '',
           allowedTools: skillTools(obj['allowedTools']),
-          resources:
-            obj['resources'] && Array.isArray(obj['resources'])
-              ? (obj['resources'] as Array<Record<string, Value>>).map((r) => ({
-                  relativePath: r['relativePath'] as string,
-                  content: r['content'] as string,
-                  executable: typeof r['executable'] === 'boolean' ? r['executable'] : undefined,
-                }))
-              : undefined,
+          resources: this.extractSkillResources(obj['resources']),
           rawFrontmatter: blockFrontmatter(obj['__rawFrontmatter']),
           examples: this.extractSkillExamples(obj),
           outputDir: typeof obj['__outputDir'] === 'string' ? obj['__outputDir'] : undefined,

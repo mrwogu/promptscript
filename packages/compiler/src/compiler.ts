@@ -25,8 +25,19 @@ import {
   withoutRepeated,
   describeOutputCollision,
   describeOverlongOutputs,
+  truncateToUtf8Bytes,
 } from '@promptscript/core';
-import { FormatterRegistry, formatProgram } from '@promptscript/formatters';
+import {
+  FormatterRegistry,
+  formatProgram,
+  getOnlyForFileWarnings,
+  getOtherTargets,
+  getProjectTargets,
+  loadFormatters,
+  toWarningMessage,
+  type FormattedTarget,
+  type LoadedFormatter,
+} from '@promptscript/formatters';
 import {
   getVendorRepositoryRelativePath,
   RegistryCache,
@@ -40,6 +51,7 @@ import {
   Validator,
   type ValidatorConfig,
   type ValidationMessage,
+  type ValidatorTarget,
   type ImportRoot,
 } from '@promptscript/validator';
 import { minimatch } from 'minimatch';
@@ -59,7 +71,6 @@ import type {
   CompileError,
   Formatter,
   FormatterOutput,
-  FormatterConstructor,
   TargetConfig,
   WatchOptions,
   Watcher,
@@ -72,14 +83,6 @@ function isWithin(root: string, file: string): boolean {
     relation === '' ||
     (relation !== '..' && !relation.startsWith(`..${sep}`) && !isAbsolute(relation))
   );
-}
-
-/**
- * Internal representation of a loaded formatter with its config.
- */
-interface LoadedFormatter {
-  formatter: Formatter;
-  config?: TargetConfig;
 }
 
 /**
@@ -226,8 +229,15 @@ function addMarkerToOutput(
       : { ...output, content: `${generateYamlMarker(source, target, mode)}\n${content}` };
   }
 
-  // Skip if marker already present (check for both HTML and YAML patterns)
-  if (content.includes('<!-- PromptScript') || content.includes('# promptscript-generated:')) {
+  // Skip if marker already present within the portion that survives truncation
+  const searchable =
+    output.truncateToMaxBytes && output.maxBytes !== undefined
+      ? truncateToUtf8Bytes(content, output.maxBytes)
+      : content;
+  if (
+    searchable.includes('<!-- PromptScript') ||
+    searchable.includes('# promptscript-generated:')
+  ) {
     return output;
   }
 
@@ -358,7 +368,8 @@ export class Compiler {
   private readonly resolver: Resolver;
   private readonly entryResolvers = new Map<string, Resolver>();
   private readonly validator: Validator;
-  private readonly loadedFormatters: LoadedFormatter[];
+  private readonly loadedFormatters: LoadedFormatter<TargetConfig>[];
+  private readonly projectTargets: ValidatorTarget[];
   private readonly logger: Logger;
   // Validation and formatting share one catalog, so PS041 and the target
   // model mapping agree about every name.
@@ -374,7 +385,11 @@ export class Compiler {
       models: this.models,
       logger: this.logger,
     });
-    this.loadedFormatters = this.loadFormatters(options.formatters);
+    this.loadedFormatters = loadFormatters(options.formatters);
+    this.projectTargets = getProjectTargets(this.loadedFormatters, options.validator?.targets);
+    if (this.projectTargets.length > 0) {
+      this.validator.updateConfig({ targets: this.projectTargets });
+    }
 
     this.logger.debug(`Compiler initialized with ${this.loadedFormatters.length} formatters`);
   }
@@ -848,12 +863,13 @@ export class Compiler {
     const formatErrors: CompileError[] = [];
     const formatWarnings: ValidationMessage[] = [];
     const planCandidates: OutputPlanCandidate[] = [];
+    const formattedTargets: FormattedTarget[] = [];
     const compositions = new Map<string, PromptComposition>();
     // Only the prompt targets read provenance, so the other targets never see a path.
     let safeProvenance: ProvenanceTrace | undefined;
     const promptProvenance = (): ProvenanceTrace => {
       safeProvenance ??= normalizeProvenanceFiles(
-        resolved.provenance,
+        resolved.contributions ?? resolved.provenance,
         inferProjectRoot(
           this.options.resolver.localPath,
           this.options.resolver.projectRoot,
@@ -864,7 +880,7 @@ export class Compiler {
       return safeProvenance;
     };
 
-    for (const { formatter, config } of this.loadedFormatters) {
+    for (const { formatter, config, create } of this.loadedFormatters) {
       const formatterStart = Date.now();
       this.logger.verbose(`Formatting for ${formatter.name}`);
 
@@ -882,14 +898,7 @@ export class Compiler {
         this.logger.verbose(`  → ${output.path} (${formatterTime}ms)`);
 
         for (const warning of output.warnings ?? []) {
-          formatWarnings.push({
-            ruleId: warning.code,
-            ruleName: warning.ruleName ?? 'target-hook-compatibility',
-            severity: 'warning',
-            message: warning.message,
-            ...(warning.suggestion ? { suggestion: warning.suggestion } : {}),
-            ...(warning.location ? { location: warning.location } : {}),
-          });
+          formatWarnings.push(toWarningMessage(warning));
         }
 
         for (const composition of output.composition ?? []) {
@@ -901,6 +910,7 @@ export class Compiler {
           role: 'primary',
           rank: formatter.sharedFileRank,
         });
+        formattedTargets.push({ formatter, options: formatOptions, output, create });
       } catch (err) {
         formatErrors.push({
           name: 'FormatterError',
@@ -963,6 +973,12 @@ export class Compiler {
           );
           continue;
         }
+        if (collision.lossless) {
+          this.logger.debug(
+            `  Output path '${collision.path}' is written by both '${collision.existingOwner}' and '${collision.incomingOwner}'. The file of '${collision.usedOwner}' is used. The text of the other one is also in the main file of its target.`
+          );
+          continue;
+        }
 
         // An injected skill never replaces a planned file
         const skippedInjectedSkill = collision.incomingRole === 'injected';
@@ -980,6 +996,19 @@ export class Compiler {
             : described.suggestion,
         });
       }
+
+      formatWarnings.push(
+        ...getOnlyForFileWarnings(
+          canonicalAst,
+          [
+            ...formattedTargets,
+            ...getOtherTargets(this.loadedFormatters, this.projectTargets, (name, config) =>
+              this.getFormatOptionsForTarget(name, config)
+            ),
+          ],
+          outputPlan
+        ).map(toWarningMessage)
+      );
 
       for (const file of outputPlan.injected) {
         this.logger.verbose(`  → ${file.path} (auto-injected promptscript skill)`);
@@ -1001,6 +1030,7 @@ export class Compiler {
             path: file.path,
             content: file.content,
             ...(file.mode !== undefined ? { mode: file.mode } : {}),
+            ...(file.modeAdvisory ? { modeAdvisory: true } : {}),
             ...(file.merge !== undefined ? { merge: file.merge } : {}),
             ...(file.managedOutputDirectories !== undefined
               ? { managedOutputDirectories: file.managedOutputDirectories }
@@ -1009,6 +1039,8 @@ export class Compiler {
               ? { managedOutputFiles: file.managedOutputFiles }
               : {}),
             ...(file.retiredOutputFiles && { retiredOutputFiles: file.retiredOutputFiles }),
+            maxBytes: file.maxBytes,
+            truncateToMaxBytes: file.truncateToMaxBytes,
           },
           labelFor(target),
           target,
@@ -1041,6 +1073,7 @@ export class Compiler {
           source: file.role === 'injected' ? sourceLabel : labelFor(file.owner),
           target: file.role === 'injected' ? 'promptscript' : file.owner,
           ...(file.mode !== undefined ? { mode: file.mode } : {}),
+          ...(file.modeAdvisory ? { modeAdvisory: true } : {}),
           ...(file.merge !== undefined ? { merge: file.merge } : {}),
           ...(file.managedOutputDirectories !== undefined
             ? { managedOutputDirectories: file.managedOutputDirectories }
@@ -1424,56 +1457,6 @@ export class Compiler {
     }
 
     return options;
-  }
-
-  /**
-   * Load and instantiate formatters from options.
-   */
-  private loadFormatters(formatters: CompilerOptions['formatters']): LoadedFormatter[] {
-    return formatters.map((f) => {
-      // String name
-      if (typeof f === 'string') {
-        return { formatter: this.loadFormatterByName(f) };
-      }
-
-      // Check if it's a constructor (function)
-      if (typeof f === 'function') {
-        const Ctor = f as FormatterConstructor;
-        return { formatter: new Ctor() };
-      }
-
-      // Object with name and config (not a Formatter instance)
-      if (
-        'name' in f &&
-        typeof f.name === 'string' &&
-        !('format' in f) &&
-        !('formatCanonical' in f)
-      ) {
-        const configObj = f as { name: string; config?: TargetConfig };
-        return {
-          formatter: this.loadFormatterByName(configObj.name),
-          config: configObj.config,
-        };
-      }
-
-      // Already a Formatter instance
-      return { formatter: f as Formatter };
-    });
-  }
-
-  /**
-   * Dynamically load a formatter by name.
-   *
-   * Uses the FormatterRegistry to look up registered formatters.
-   */
-  private loadFormatterByName(name: string): Formatter {
-    const formatter = FormatterRegistry.get(name);
-    if (formatter) {
-      return formatter;
-    }
-    throw new Error(
-      `Unknown formatter: '${name}'. Available formatters: ${FormatterRegistry.list().join(', ')}`
-    );
   }
 
   /**

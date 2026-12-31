@@ -3,8 +3,7 @@ import {
   createOutputPlan,
   describeOverlongOutputs,
   isPromptTarget,
-  truncateToUtf8Bytes,
-  utf8ByteLength,
+  truncateOverlongPlan,
   withoutRepeated,
   type Logger,
   type OutputPlan,
@@ -57,6 +56,29 @@ function applyHeaderToOutput(output: FormatterOutput, header: string): void {
 function headerIndex(lines: readonly string[], markerIndex: number): number {
   const frontmatterEnd = lines[0] === '---' ? lines.indexOf('---', 1) : -1;
   return (frontmatterEnd === -1 ? markerIndex : frontmatterEnd) + 1;
+}
+
+/**
+ * A text of the user as compile would write it in place of an output: with its marker and
+ * header, laid out by Prettier. So a comparison does not depend on the layout.
+ */
+export async function layOutAsPlanned(
+  output: FormatterOutput,
+  planned: string,
+  options: { header?: string; projectRoot: string; logger: Logger; postFormat?: boolean }
+): Promise<string> {
+  const marker = planned.split('\n')[1] ?? '';
+  const lines = output.content.replaceAll('\r\n', '\n').split('\n');
+  if (lines[0] === '---' && isMarkerLine(marker, '# promptscript-generated:')) {
+    lines.splice(1, 0, marker);
+  }
+  const own: FormatterOutput = { path: output.path, content: lines.join('\n') };
+  const outputs = new Map([[own.path, own]]);
+  applyConfiguredHeader(outputs, options.header);
+  if (options.postFormat !== false) {
+    await postFormatWithPrettier(outputs, options.projectRoot, options.logger);
+  }
+  return own.content;
 }
 
 function isMarkerLine(line: string | undefined, start: string, end = ''): boolean {
@@ -166,6 +188,7 @@ function outputFromPlanFile(file: OutputPlanFile, provenance?: FormatterOutput):
     ...(provenance?.target !== undefined ? { target: provenance.target } : {}),
     ...(provenance?.source !== undefined ? { source: provenance.source } : {}),
     ...(file.mode !== undefined ? { mode: file.mode } : {}),
+    ...(file.modeAdvisory ? { modeAdvisory: true } : {}),
     ...(file.merge !== undefined ? { merge: file.merge } : {}),
     ...(file.managedOutputDirectories !== undefined
       ? { managedOutputDirectories: file.managedOutputDirectories }
@@ -194,6 +217,7 @@ function mergeOutputWithPlan(
       : file.mode !== undefined
         ? { mode: file.mode }
         : {}),
+    modeAdvisory: file.modeAdvisory,
     ...(output?.merge !== undefined
       ? { merge: output.merge }
       : file.merge !== undefined
@@ -263,29 +287,6 @@ function createFinalCandidates(
       role: previous?.role ?? 'primary',
     };
   });
-}
-
-function truncateOverlongPlan(plan: OutputPlan): OutputPlan {
-  let changed = false;
-  const files = plan.files.map((file) => {
-    if (!file.truncateToMaxBytes || file.maxBytes === undefined) return file;
-    const fullBytes = utf8ByteLength(file.content);
-    if (fullBytes <= file.maxBytes) return file;
-    changed = true;
-    return {
-      ...file,
-      content: truncateToUtf8Bytes(file.content, file.maxBytes),
-      truncatedFromBytes: fullBytes,
-    };
-  });
-  if (!changed) return plan;
-  return {
-    ...plan,
-    files,
-    outputs: new Map(files.map((file) => [file.path, file])),
-    resources: files.filter((file) => file.role === 'resource'),
-    injected: files.filter((file) => file.role === 'injected'),
-  };
 }
 
 /**

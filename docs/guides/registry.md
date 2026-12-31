@@ -994,7 +994,7 @@ git add promptscript.lock
 Every vendored file is compared with its commit, so Git must not change it:
 
 - **Line endings** - `prs vendor sync` writes `.promptscript/vendor/.gitattributes`, which turns the conversion of line endings off, and also the `ident`, `filter` and `working-tree-encoding` rules of your project. A vendor directory from an older version does not have it, so run `prs vendor sync` and commit again if your team uses Windows. If a vendored repository has its own `.gitattributes` with `text=auto`, that file wins, and a clone with `core.autocrlf` is refused with a message about line endings. `prs vendor sync` restores the files.
-- **Executable bit** - Git on Windows does not commit it. A vendored file which has lost the bit is accepted, and a script which the skill lists in `scripts` gets the bit from the locked commit in the compiled output. An added bit is refused.
+- **Executable bit** - Git on Windows does not commit it. A vendored file which has lost the bit is accepted, and compilation copies the executable bit from the locked commit when present in skill resources, including those not listed in `scripts`. For unlisted resources, compilation never removes an existing executable bit. An added bit on a vendored file is refused.
 
 ---
 

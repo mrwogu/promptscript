@@ -27,6 +27,22 @@ export interface PluginDefinition {
 }
 
 /**
+ * The keys of a plugin which the extraction reads.
+ *
+ * @internal Editors offer the same fields.
+ */
+export const PLUGIN_FIELDS = {
+  version: true,
+  source: true,
+  url: true,
+  skills: true,
+  hooks: true,
+  mcpServers: true,
+  references: true,
+  description: true,
+} satisfies Record<Exclude<keyof PluginDefinition, 'name'>, true>;
+
+/**
  * Find the @plugins block in an AST.
  */
 export function findPluginsBlock(ast: Program): Block | undefined {

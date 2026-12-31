@@ -357,4 +357,27 @@ describe('codex AGENTS.md 32 KiB size warnings and truncation', () => {
         `The file of 'codex' was cut from ${uncutFinalBytes} bytes.`
     );
   });
+
+  it('preserves a generated ownership marker when truncation drops an embedded marker', async () => {
+    const dir = await createProject({
+      targetsYaml: '  - codex:\n      version: full',
+      outputYaml: '  markers: static\n  manifest: false',
+      formattingYaml: '  postFormat: false',
+      identityBody: `${'A'.repeat(40000)}\n\n<!-- PromptScript example -->`,
+    });
+
+    const warning = await dryCompileAndExpectSingleWarning(dir);
+    const { uncutFinalBytes, finalContent } = await measureSizes(dir, {
+      formatters: [{ name: 'codex', config: { version: 'full' } }],
+      markers: 'static',
+      postFormat: false,
+      verbatimMarkdown: true,
+    });
+    expect(Buffer.byteLength(finalContent, 'utf8')).toBeLessThanOrEqual(MAX_CODEX_BYTES);
+    expect(finalContent).toContain('<!-- PromptScript static');
+    expect(warning).toContain(
+      `'codex' reads only the first 32768 bytes of 'AGENTS.md'. ` +
+        `The file of 'codex' was cut from ${uncutFinalBytes} bytes.`
+    );
+  });
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   agentPropsFromFrontmatter,
   commandPropsFromFrontmatter,
+  readTargetList,
   readToolsField,
 } from '../markdown-frontmatter.js';
 import { parseMarkdownFrontmatter } from '../skills.js';
@@ -27,6 +28,32 @@ describe('readToolsField', () => {
     expect(() => readToolsField(42, 'tools', FILE)).toThrow(
       /tools must be a list of tool names or a comma separated string, found 42/
     );
+  });
+});
+
+describe('readTargetList', () => {
+  it.each([
+    ['no field', {}, undefined],
+    ['an empty field', { 'only-for': null }, []],
+    ['one name', { 'only-for': ' claude ' }, ['claude']],
+    ['names with commas', { 'only-for': 'claude, cursor' }, ['claude', 'cursor']],
+    ['a list', { 'only-for': ['claude', ''] }, ['claude']],
+  ])('should read %s', (_name, fields, expected) => {
+    expect(readTargetList(fields)).toEqual(expected);
+  });
+
+  it.each([[5], [['claude', 5]], [{ claude: true }]])(
+    'should name no target for %j, which the validator reports',
+    (value) => {
+      expect(readTargetList({ 'only-for': value })).toEqual([]);
+    }
+  );
+
+  it('should give the list to agents and commands', () => {
+    const fields = { description: 'x', 'only-for': 'claude' };
+
+    expect(agentPropsFromFrontmatter(fields, FILE)).toHaveProperty('onlyFor', ['claude']);
+    expect(commandPropsFromFrontmatter(fields, FILE)).toHaveProperty('onlyFor', ['claude']);
   });
 });
 
@@ -128,6 +155,38 @@ describe('commandPropsFromFrontmatter', () => {
 
   it('should leave out missing fields', () => {
     expect(commandPropsFromFrontmatter({}, FILE)).toEqual({});
+  });
+});
+
+describe('only-for in frontmatter which is not valid YAML', () => {
+  const read = (line: string): unknown =>
+    parseMarkdownFrontmatter(
+      `---\nname: found\ndescription: Use when: yes\n${line}\n---\nBody.`,
+      FILE
+    )?.fields['only-for'];
+
+  it.each([
+    ['a plain key', 'only-for: [claude]', ['claude']],
+    ['a quoted key', '"only-for": [claude]', ['claude']],
+    ['a key in single quotes', "'only-for': claude", 'claude'],
+    ['a space before the colon', 'only-for : ["claude", cursor]', ['claude', 'cursor']],
+    ['a comment', 'only-for: [claude] # why', ['claude']],
+    ['no value', 'only-for:', null],
+  ])('should be read with %s', (_name, line, expected) => {
+    expect(read(line)).toEqual(expected);
+  });
+
+  it.each([
+    ['a list which does not end', 'only-for: [claude'],
+    ['an explicit key', '? only-for\n: claude'],
+    ['a flow mapping', '{only-for: claude}'],
+    ['a block list', '"only-for":\n- claude'],
+  ])('should stop the build for %s', (_name, line) => {
+    expect(() => read(line)).toThrow(/YAML parse error/);
+  });
+
+  it('should not stop a file which only has the words in a text', () => {
+    expect(read('model: only-for: x')).toBeUndefined();
   });
 });
 

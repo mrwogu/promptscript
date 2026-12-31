@@ -95,6 +95,35 @@ describe('targets which share one AGENTS.md', () => {
     expect(collisions(result)[0]).toContain(`The file of '${used}' is used`);
   });
 
+  it.each([
+    ...[...SAME_FILE, 'factory', 'grok', 'hermes'].map((name) => ({ name })),
+    { name: 'antigravity', version: 'agents-md' },
+    { name: 'cursor', version: 'agents-md' },
+  ])('$name replaces the short file of github and has all of its text', async (target) => {
+    const github = { name: 'github' };
+    const compileAll = (...formatters: { name: string; version?: string }[]) =>
+      new BrowserCompiler({
+        fs: new VirtualFileSystem({ 'project.prs': SOURCE }),
+        formatters: formatters.map(({ name, version }) => ({ name, config: { version } })),
+      }).compile('project.prs');
+    const short = (await compileAll(github)).outputs.get('AGENTS.md')?.content;
+
+    for (const targets of [
+      [github, target],
+      [target, github],
+    ]) {
+      const result = await compileAll(...targets);
+
+      expect(collisions(result)).toEqual([]);
+      expect(result.outputOwners?.get('AGENTS.md')).toBe(target.name);
+      // Some targets write "Never push" as "Don't push"
+      for (const text of ['You are an expert.', 'Notes.', 'push']) {
+        expect(short).toContain(text);
+        expect(result.outputs.get('AGENTS.md')?.content).toContain(text);
+      }
+    }
+  });
+
   it.each([[['hermes', 'codex']], [['codex', 'hermes']]])(
     'keeps the file which %j share when a file with less content comes last',
     async (names) => {
@@ -146,6 +175,36 @@ describe('targets which share one AGENTS.md', () => {
         const warnings = result.warnings.filter(({ ruleId }) => ruleId === 'PS4002');
         expect(warnings).toHaveLength(1);
         expect(warnings[0]?.message).toContain("'codex' reads only the first 32768 bytes");
+      }
+    }
+  );
+
+  it.each([
+    ['simple', false],
+    ['multifile', true],
+    ['full', true],
+  ] as const)(
+    'cuts codex %s alone only when deferred truncation is enabled and reports uncut bytes',
+    async (version, shouldCut) => {
+      const result = await new BrowserCompiler({
+        fs: new VirtualFileSystem({
+          'project.prs': `@meta { id: "a" syntax: "1.6.0" }\n@identity { """${'A'.repeat(40_000)}""" }\n`,
+        }),
+        formatters: [{ name: 'codex', config: { version } }],
+      }).compile('project.prs');
+
+      const content = result.outputs.get('AGENTS.md')?.content ?? '';
+      const bytes = new TextEncoder().encode(content).length;
+      const warnings = result.warnings.filter(({ ruleId }) => ruleId === 'PS4002');
+      expect(warnings).toHaveLength(1);
+      if (shouldCut) {
+        expect(bytes).toBeLessThanOrEqual(32_768);
+        expect(warnings[0]?.message).toContain("The file of 'codex' was cut from ");
+      } else {
+        expect(bytes).toBeGreaterThan(40_000);
+        expect(warnings[0]?.message).toContain(
+          `The file of 'codex' is used, and it has ${bytes} bytes.`
+        );
       }
     }
   );

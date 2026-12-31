@@ -9,6 +9,7 @@ import {
   OutputPlanPathError,
   truncateToUtf8Bytes,
   utf8ByteLength,
+  type OutputArtifact,
   type OutputPlanCandidate,
   type SharedFileRank,
 } from '../output-plan.js';
@@ -576,6 +577,57 @@ describe('main files with one path', () => {
     const [collision] = createOutputPlan([resource, main('part', 3)]).collisions;
     expect(isMainFileCollision(collision!)).toBe(false);
     expect(describeOutputCollision(collision!).message).toContain('latter will overwrite');
+  });
+
+  it('loses nothing when a main file replaces one which repeats the main file of its target', () => {
+    const short = { path: 'AGENTS.md', content: 'short', repeatsMainFile: true };
+    const target: OutputPlanCandidate = {
+      owner: 'extra',
+      output: { path: 'extra.md', content: 'extra', additionalFiles: [short] },
+    };
+    const lossless = (...candidates: OutputPlanCandidate[]): unknown[] =>
+      createOutputPlan(candidates).collisions.map((collision) => collision.lossless);
+
+    expect(lossless(target, main('usual'))).toEqual([true]);
+    expect(lossless(main('usual'), target)).toEqual([true]);
+    expect(lossless(target, main('whole', 1), main('usual'))).toEqual([true, undefined]);
+    // A later target replaces the main file too, so the text is not in the plan any more
+    const later = { owner: 'later', output: { path: 'extra.md', content: 'later' } };
+    expect(lossless(target, main('usual'), later)).toEqual([undefined, undefined]);
+  });
+
+  it('reports only the main file when it has the path of the file which repeats it', () => {
+    const target: OutputPlanCandidate = {
+      owner: 'extra',
+      output: {
+        path: 'AGENTS.md',
+        content: 'extra',
+        additionalFiles: [{ path: 'AGENTS.md', content: 'short', repeatsMainFile: true }],
+      },
+    };
+
+    for (const candidates of [[target], [target, main('usual')], [main('whole', 1), target]]) {
+      const reported = createOutputPlan(candidates).collisions.filter(({ lossless }) => !lossless);
+
+      expect(reported).toHaveLength(candidates.length - 1);
+      expect(reported.every(isMainFileCollision)).toBe(true);
+    }
+  });
+
+  it('loses something when only one of two targets with the same file repeats it', () => {
+    const short = { path: 'AGENTS.md', content: 'short' };
+    const withFile = (owner: string, file: OutputArtifact): OutputPlanCandidate => ({
+      owner,
+      output: { path: `${owner}.md`, content: owner, additionalFiles: [file] },
+    });
+    const repeats = withFile('a', { ...short, repeatsMainFile: true });
+    const last = (...candidates: OutputPlanCandidate[]): unknown =>
+      createOutputPlan([...candidates, main('usual')]).collisions.at(-1)?.lossless;
+
+    expect(last(repeats, { ...repeats, owner: 'b' })).toBe(true);
+    expect(last(repeats, withFile('b', short))).toBeUndefined();
+    expect(last(withFile('b', short), repeats)).toBeUndefined();
+    expect(last(repeats, named('b', 2, 'short'))).toBeUndefined();
   });
 
   it('names the used file, the other one and what to do', () => {
