@@ -537,6 +537,14 @@ export interface CatalogEntry {
 }
 
 // @internal
+export interface ChangedBlocks {
+    // (undocumented)
+    readonly after: readonly Block[];
+    // (undocumented)
+    readonly before: readonly Block[];
+}
+
+// @internal
 export function changedOtherKeys(before: Record<string, unknown>, after: Record<string, unknown>): string[];
 
 // @internal
@@ -571,6 +579,19 @@ export const CODING_TARGETS: readonly KnownTarget[];
 export function collectCompositionProvenanceEvents(phases: readonly unknown[], inlineUses: readonly {
     readonly declaration: InlineUseDeclaration;
 }[], resolveSource: (declaration: InlineUseDeclaration) => string, skillName: string, finalProperties?: readonly string[]): ProvenanceEvent[];
+
+// @internal
+export interface CollectedProvenance {
+    readonly contributions: ProvenanceTrace;
+    // (undocumented)
+    readonly provenance: ProvenanceTrace;
+}
+
+// @internal
+export function collectExtensionEvents(extension: ExtendBlock, targetPath: string, blocks: {
+    readonly before: readonly Block[];
+    readonly after: readonly Block[];
+}): ProvenanceEvent[];
 
 // @public
 export function collectProvenance(input: ProgramInput, options?: {
@@ -4627,6 +4648,7 @@ export interface ProvenanceEvent {
     readonly path: string;
     // (undocumented)
     readonly reference?: string;
+    readonly removed?: RemovedValue;
     // (undocumented)
     readonly source: SourceLocation;
     // (undocumented)
@@ -4642,7 +4664,24 @@ export interface ProvenanceEventOptions {
     readonly baseContent?: BlockContent;
     readonly finalBody?: BlockBody;
     readonly finalContent?: BlockContent;
+    readonly replacedFields?: readonly string[];
     readonly resolveDetails?: (path: string, node: ValueNode) => Pick<ProvenanceEvent, 'action' | 'strategy'> | undefined;
+}
+
+// @internal
+export class ProvenanceHistory {
+    constructor(recordedEvents: readonly ProvenanceEvent[]);
+    addImport(imported: {
+        provenance: ProvenanceTrace;
+        contributions?: ProvenanceTrace;
+    }, link: ProvenanceLink): void;
+    collect(input: ProgramInput, entry: string, orderedFile?: string): CollectedProvenance;
+    declare(written: readonly Pick<CanonicalBlock, 'name' | 'body' | 'loc'>[], after: readonly Block[]): void;
+    follow(blocks: ChangedBlocks, statement: ProgramOperation): void;
+    followBlocks(input: ChangedBlocks): void;
+    followExtension(blocks: ChangedBlocks, source: SourceLocation, body?: Block['canonicalBody']): void;
+    followNativeSkills(after: readonly Block[]): void;
+    mergeImport(imported: readonly Block[], input: ChangedBlocks): void;
 }
 
 // @public
@@ -4674,6 +4713,7 @@ export interface ProvenanceStep {
     readonly operation: ProvenanceOperation;
     // (undocumented)
     readonly reference?: string;
+    readonly removed?: RemovedValue;
     // (undocumented)
     readonly source: SourceLocation;
     // (undocumented)
@@ -4813,6 +4853,12 @@ export function removeColumns(line: string, count: number): string;
 
 // @internal
 export function removedTools(items: readonly string[]): string[];
+
+// @public
+export interface RemovedValue {
+    readonly path: string;
+    readonly source: SourceLocation;
+}
 
 // @internal
 export function removeFencedColumns(line: string, count: number, column: number, isCode?: boolean): string;
