@@ -70,6 +70,9 @@ interface CorrectedPlace {
   readonly written: SourceLocation;
 }
 
+/** The parts of a block which tell what a statement writes. */
+type WrittenBlock = Pick<CanonicalBlock, 'name' | 'body' | 'loc'>;
+
 /** What changed the blocks, for the steps which the history adds. */
 interface ChangingStatement {
   readonly operation: Exclude<ProvenanceOperation, 'compose' | 'generated'>;
@@ -78,7 +81,7 @@ interface ChangingStatement {
   /** What it writes, by its value */
   readonly written: ReadonlyMap<string, SourceLocation>;
   /** The block which it writes */
-  readonly block?: Pick<CanonicalBlock, 'name' | 'body' | 'loc'>;
+  readonly block?: WrittenBlock;
 }
 
 const OPERATION_NAMES = {
@@ -118,7 +121,7 @@ function itemPlaces(
  */
 function changingStatement(statement: ProgramOperation): ChangingStatement {
   if (statement.type === 'BlockOperation') {
-    const block = statement.block as Pick<CanonicalBlock, 'name' | 'body' | 'loc'>;
+    const block = statement.block as WrittenBlock;
     return { operation: 'declaration', block, written: new Map() };
   }
   const { type, loc: source } = statement;
@@ -413,11 +416,11 @@ export class ProvenanceHistory {
     const corrected = this.corrected.get(path);
     const written =
       corrected && sourceKey(corrected.inAst) === sourceKey(source) ? corrected.written : source;
-    const selected = imported.find(
+    const isImported = imported.some(
       ({ entry, place }) => isAt(place, source) || isAt(entry.source, written)
     );
     const history = uniqueByIdentity(imported.flatMap(({ entry }) => entry.history));
-    if (!selected) {
+    if (!isImported) {
       let declared: ProvenanceEvent | undefined;
       for (const event of events) {
         if (isDeclared(event)) declared = event;
