@@ -104,6 +104,21 @@ describe('sealed when a SKILL.md has the name of an imported skill', () => {
   });
 
   it.each([
+    ['no list', 'description: d', []],
+    ['the same list', 'description: d\nonly-for: claude', []],
+    ['another list', 'description: d\nonly-for: [claude, codex]', ['onlyFor']],
+  ])('should keep a sealed onlyFor with %s in the file', async (_name, fields, expected) => {
+    const { messages, skills } = await run({
+      ...project('@use @co/base\n', '1.8.0'),
+      [BASE]: meta('1.8.0') + skill('description: "d" onlyFor: ["claude"] sealed: ["onlyFor"]'),
+      [LOCAL]: skillMd('n', fields),
+    });
+
+    expect(messages).toEqual(expected.map((property) => message(property)));
+    if (expected.length === 0) expect(field(skills, 'onlyFor')).toEqual(['claude']);
+  });
+
+  it.each([
     ['in .agents/skills', 'app/.agents/skills/s/SKILL.md'],
     ['in a folder below skills', 'app/.promptscript/skills/team/s/SKILL.md'],
     ['next to a .prs file', 'app/.promptscript/more/skills/s/SKILL.md'],

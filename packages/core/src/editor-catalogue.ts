@@ -46,6 +46,10 @@ const GOVERNANCE = {
 } satisfies Record<keyof GovernanceMeta, EditorField>;
 
 const TARGETS = field('object', 'Overrides for individual targets.');
+const ONLY_FOR = field(
+  'string[] | string',
+  'Targets which get this entry, all without it. Needs syntax 1.8.0.'
+);
 const TIMEOUT = field('number', 'Timeout in milliseconds.');
 const COMMAND = field('string[]', 'Executable followed by its arguments.');
 const SERVERS = field('string[]', 'Names of configured MCP servers.');
@@ -65,6 +69,7 @@ const SHORTCUT = {
     model: field('string', 'Model used by the command.'),
     allowedTools: field('string[]', 'Tools the command may use.'),
     handoffs: field('object[]', 'Delegations to other agents.'),
+    onlyFor: ONLY_FOR,
   },
 };
 
@@ -187,6 +192,7 @@ const BLOCKS: Record<BlockTypeName, Definition> = {
       content: field('string', 'Instructions for matching files.'),
       requires: field('string[]', 'Other guards this entry depends on.'),
       excludeAgent: field('string', 'GitHub Copilot agent which skips these rules.'),
+      onlyFor: ONLY_FOR,
     },
     description: 'Define rules for matching files.',
     body: ' {\n  ${1:api}: {\n    applyTo: ["${2:src/api/**}"]\n    content: """\n    ${3:Validate all input.}\n    """\n  }\n}',
@@ -218,6 +224,7 @@ const BLOCKS: Record<BlockTypeName, Definition> = {
       argumentHint: field('string', 'Hint for the arguments of the skill.'),
       compatibility: field('string', 'Environment the skill needs.'),
       metadata: field('object', 'Extra frontmatter values.'),
+      onlyFor: ONLY_FOR,
     } satisfies Record<
       | Exclude<keyof SkillDefinition, 'composedFrom'>
       | 'model'
@@ -226,7 +233,8 @@ const BLOCKS: Record<BlockTypeName, Definition> = {
       | 'scripts'
       | 'argumentHint'
       | 'compatibility'
-      | 'metadata',
+      | 'metadata'
+      | 'onlyFor',
       EditorField
     >,
     description: 'Define reusable skills.',
@@ -257,7 +265,8 @@ const BLOCKS: Record<BlockTypeName, Definition> = {
       background: field('boolean', 'Run the agent in the background.'),
       isolation: field('string', 'Isolation mode for the agent.'),
       targets: TARGETS,
-    } satisfies Record<CanonicalAgentField | 'targets', EditorField>,
+      onlyFor: ONLY_FOR,
+    } satisfies Record<CanonicalAgentField | 'targets' | 'onlyFor', EditorField>,
     description: 'Define subagents.',
     body: ' {\n  ${1:reviewer}: {\n    description: "${2:Review changes}"\n    content: """\n    ${3:You review code.}\n    """\n  }\n}',
   },
@@ -281,6 +290,7 @@ const BLOCKS: Record<BlockTypeName, Definition> = {
       continueOnFailure: field('boolean', 'Allow execution to continue if the hook fails.'),
       enabled: field('boolean', 'Enable this hook.'),
       targets: TARGETS,
+      onlyFor: ONLY_FOR,
     },
     description: 'Run a command on a lifecycle event.',
     body: ' {\n  ${1:lint}: {\n    event: "${2:post-tool-use}"\n    matcher: "${3:Edit|Write}"\n    command: ["${4:pnpm}", "${5:lint}"]\n  }\n}',
@@ -299,6 +309,7 @@ const BLOCKS: Record<BlockTypeName, Definition> = {
       args: field('string[]', 'Further arguments of the command.'),
       cwd: field('string', 'Working directory of a stdio server (Codex only).'),
       disabled: field('boolean', 'Turn this server off.'),
+      onlyFor: ONLY_FOR,
     },
     description: 'Configure MCP servers.',
     body: ' {\n  ${1:tools}: {\n    transport: "stdio"\n    command: ["${2:node}", "${3:./server.mjs}"]\n  }\n}',

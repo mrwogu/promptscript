@@ -151,6 +151,14 @@ describe('diagnose', () => {
     expect(found[0]?.message).toContain('uses the namespace "ns"');
   });
 
+  it('leaves unknown names of onlyFor to the project, which can add targets', () => {
+    const guard = (onlyFor: string): string =>
+      `@meta {\n  id: "a"\n  syntax: "1.8.0"\n}\n@guards {\n  a: { content: "x" onlyFor: ${onlyFor} }\n}\n`;
+
+    expect(codes(guard('["mine"]'))).toEqual([]);
+    expect(codes(guard('[]'))).toEqual(['PS051']);
+  });
+
   it('does not run the rules which need the project', () => {
     const block = '@skills {\n  a: { description: "d" }\n}\n';
 

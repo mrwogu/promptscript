@@ -97,6 +97,8 @@ function isInText(source: string, token: IToken, offset: number): boolean {
 interface Nesting {
   readonly tokens: IToken[];
   readonly open: IToken[];
+  /** Index of the last top level `@` at the start of a line. Nothing in front of it counts. */
+  recovered: number;
   /** Index of the `@` of the directive which the open braces belong to. */
   directive: number;
   block: string | undefined;
@@ -129,7 +131,10 @@ function readToken(nesting: Nesting, token: IToken, next: string): void {
   const type = token.tokenType;
   if (type === At) {
     // A block which is not closed yet must not swallow the blocks below it
-    if (token.startColumn === 1 && TOP_LEVEL.has(next)) open.length = 0;
+    if (token.startColumn === 1 && TOP_LEVEL.has(next)) {
+      open.length = 0;
+      nesting.recovered = tokens.length;
+    }
     if (!open.length) nesting.directive = tokens.length;
   } else if (type === LBrace) {
     if (!open.length) enterBlock(nesting);
@@ -147,12 +152,11 @@ function readToken(nesting: Nesting, token: IToken, next: string): void {
 }
 
 /** Whether only a value can be written at `start`: in a list, or behind a key. */
-function isAtValue({ tokens, open }: Nesting, start: number): boolean {
+function isAtValue({ tokens, open, recovered }: Nesting, start: number): boolean {
   if (open.some((t) => t.tokenType !== LBrace)) return true;
   let index = tokens.length - 1;
   while (index >= 0 && tokens[index]!.startOffset >= start) index--;
-  const previous = tokens[index];
-  return !!previous && BEFORE_VALUE.has(previous.tokenType);
+  return index >= recovered && BEFORE_VALUE.has(tokens[index]!.tokenType);
 }
 
 /** A directive behind an `@` which stands at `at`. */
@@ -206,7 +210,14 @@ export function getCompletionContext(source: string, offset: number): Completion
   const result = tokenize(source);
   if (isInCommentOrBrokenText(source, result, offset)) return NONE;
 
-  const nesting: Nesting = { tokens: [], open: [], directive: -1, block: undefined, entry: false };
+  const nesting: Nesting = {
+    tokens: [],
+    open: [],
+    recovered: 0,
+    directive: -1,
+    block: undefined,
+    entry: false,
+  };
   for (const [index, token] of result.tokens.entries()) {
     if (token.startOffset >= offset) break;
     if (isInText(source, token, offset)) return NONE;

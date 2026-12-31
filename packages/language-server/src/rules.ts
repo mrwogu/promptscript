@@ -186,4 +186,10 @@ export const RULE_READINGS: Readonly<Record<string, RuleReading>> = {
     runs: 'project',
     why: 'the resolver finds the SKILL.md of a skill',
   },
+  PS051: {
+    name: 'valid-only-for',
+    runs: 'file',
+    skip: (message) => message.includes('unknown target'),
+    why: 'promptscript.yaml can add target names',
+  },
 };
