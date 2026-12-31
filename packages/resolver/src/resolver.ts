@@ -24,6 +24,7 @@ import {
   ErrorCode,
   bindParams,
   applyOverride,
+  findPhaseTargetErrors,
   interpolateAST,
   blockBodyToContent,
   consumeInlineUses,
@@ -403,6 +404,7 @@ function addParsedSkillMetadata(
   if (parsed.allowedTools !== undefined) {
     skillProps['allowedTools'] = parsed.allowedTools as unknown as Value;
   }
+  if (parsed.onlyFor !== undefined) skillProps['onlyFor'] = parsed.onlyFor;
   if (parsed.rawFrontmatter !== undefined) {
     skillProps['__rawFrontmatter'] = parsed.rawFrontmatter;
   }
@@ -1399,6 +1401,7 @@ export class Resolver {
       }
     );
 
+    if (isEntry) errors.push(...findPhaseTargetErrors(ast));
     // Nothing changes the references of the entry file further, so their files are known
     if (isEntry) ast = await this.withReferences(ast, errors, dependencies);
 

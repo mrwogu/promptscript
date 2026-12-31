@@ -1,5 +1,5 @@
 ---
-# promptscript-generated: 2026-12-28T17:27:59.686Z | source: .promptscript/project.prs | target: github
+# promptscript-generated: 2026-12-31T03:34:01.970Z | source: .promptscript/project.prs | target: github
 name: promptscript
 description: >-
   PromptScript language expert for reading, writing, modifying, and
@@ -861,11 +861,11 @@ intentional complete replacement.
 When extending a skill definition via `@extend`, individual skill properties follow specific merge
 strategies rather than the generic block merge rules:
 
-| Strategy          | Properties                                                                                                  |
-| ----------------- | ----------------------------------------------------------------------------------------------------------- |
-| **Replace**       | content, description, trigger, userInvocable, allowedTools, disableModelInvocation, context, agent, license |
-| **Append**        | references, examples, requires                                                                              |
-| **Shallow merge** | params, inputs, outputs                                                                                     |
+| Strategy          | Properties                                                                                                           |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------- |
+| **Replace**       | content, description, trigger, userInvocable, allowedTools, disableModelInvocation, context, agent, license, onlyFor |
+| **Append**        | references, examples, requires                                                                                       |
+| **Shallow merge** | params, inputs, outputs                                                                                              |
 
 Example — extending a base skill to add references and override content:
 
@@ -1171,6 +1171,7 @@ The `syntax` field in `@meta` declares the PromptScript language version (semver
 | `1.5.0` | Adds `@header` section titles, `@override` replacement, and unquoted `${VAR}` values                                    |
 | `1.6.0` | Adds validated `@prompts` entries with typed inputs and runtime slots; coding agent targets skip them                   |
 | `1.7.0` | Adds long text fences (opt-in; `prs upgrade` stays at `1.6.0`)                                                          |
+| `1.8.0` | Adds `onlyFor` lists on entries (opt-in)                                                                                |
 
 ### Block Version Requirements
 
@@ -1235,6 +1236,7 @@ sections without changing filenames, frontmatter, XML tags, or structured keys:
 - **PS047 (`governance-values`)**: with a `governance` section in `promptscript.yaml`, warns on a prompt `owner` or reviewer that is not a Git host identity (`@user`, `@org/team` or an email) and on data classes outside `governance.dataClasses`.
 - **PS048 (`duplicate-blocks`)**: errors on a second block with the same name in one file, because formatters read only the first block of a name. Merge the blocks into one. Same-name blocks from `@inherit` and `@use` are merged and not reported. At syntax 1.5.0 and later, `@shortcuts` plus `@commands` in one file is reported; before 1.5.0 they are merged as aliases.
 - **PS049 (`skill-without-content`)**: warns when a declared skill has no `SKILL.md` and no `content`, so targets would get an empty skill. The `SKILL.md` of a skill declared in an inherited local project is read from that project's `.promptscript/skills/`.
+- **PS051 (`valid-only-for`)**: `onlyFor: ["claude"]` on an entry of `@guards`, `@skills`, `@agents`, `@shortcuts`, `@commands`, `@mcpServers` or `@hooks` writes it only for these targets (syntax `1.8.0`). An unknown name is an error. With `@inherit`, `@use` and `@extend` the strongest layer which writes the list wins, lists are not joined. An `@override` replaces the entry together with its list: repeat `onlyFor` there to keep it, else every target gets the entry and PS051 warns. In a found `SKILL.md`, agent or command file it is `only-for` in the frontmatter. It chooses where an entry is written, it is not a secrecy feature: PS4001 warns when another configured target reads a shared file with the entry. It knows only the documented files of the targets in the project, so no warning does not prove that no other tool reads the entry. A phase with `onlyFor` needs a composed skill with the same list.
 - **PS034 (`valid-hooks`)**: validates portable hook events, commands/scripts, paths, interpreters, timeouts, cwd, and target overrides.
 
 Target formatters report **PS4002** when a hook event or field has no native equivalent,

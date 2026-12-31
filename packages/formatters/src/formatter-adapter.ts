@@ -5,6 +5,7 @@ import {
   toLegacyProgram,
   type ProgramInput,
 } from '@promptscript/core';
+import { entriesForTarget } from './target-entries.js';
 import { resolveOutputPathTokens } from './path-tokens.js';
 import { appendResourceCapabilityWarnings } from './resource-capability-warnings.js';
 import { appendSkillContractWarnings } from './skill-contract-warnings.js';
@@ -29,14 +30,15 @@ export function isLegacyFormatter(formatter: Formatter): formatter is LegacyForm
 }
 
 /**
- * Format a program, resolve `{{prs.*}}` path tokens for the target, and
+ * Format the entries of a program which are for this target, resolve `{{prs.*}}` path tokens for the target, and
  * report authored resource blocks, skills and skill contracts the target drops.
  */
 export function formatProgram(
   formatter: Formatter,
-  ast: ProgramInput,
+  input: ProgramInput,
   options?: FormatOptions
 ): FormatterOutput {
+  const ast = entriesForTarget(input, formatter.name);
   const output = resolveOutputPathTokens(runFormatter(formatter, ast, options), formatter, options);
   const program = isCanonicalProgram(ast) ? toLegacyProgram(ast) : ast;
   const withResourceWarnings = appendResourceCapabilityWarnings(

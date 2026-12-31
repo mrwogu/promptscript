@@ -130,6 +130,7 @@ export interface CompositeRegistryOptions {
 export interface CompositionOptions {
     currentFile: string;
     depth?: number;
+    hasTargetLists?: boolean;
     projectRoot?: string;
     resolutionStack?: Set<string>;
     // Warning: (ae-forgotten-export) The symbol "CompositionResolutionContext" needs to be exported by the entry point index.d.ts
@@ -569,6 +570,8 @@ export interface ParsedSkillMd {
     metadata?: Record<string, string>;
     // (undocumented)
     name?: string;
+    // (undocumented)
+    onlyFor?: string[];
     // (undocumented)
     outputs?: Record<string, SkillContractField>;
     // (undocumented)

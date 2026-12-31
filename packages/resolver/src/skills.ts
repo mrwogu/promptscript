@@ -21,6 +21,7 @@ import {
   findPositionKey,
   isGeneratedByPromptScript,
   joinedPlaces,
+  ONLY_FOR_FRONTMATTER_KEY,
   reconcileBlockBody,
   replacedText,
   ResolveError,
@@ -121,7 +122,11 @@ import {
   recordListsFile,
   withoutOwnPhases,
 } from './extended-content.js';
-import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
+import {
+  agentPropsFromFrontmatter,
+  commandPropsFromFrontmatter,
+  readTargetList,
+} from './markdown-frontmatter.js';
 import {
   limitSkillResources,
   MAX_RESOURCE_COUNT,
@@ -163,6 +168,7 @@ export interface ParsedSkillMd {
   compatibility?: string;
   metadata?: Record<string, string>;
   allowedTools?: string[];
+  onlyFor?: string[];
   rawFrontmatter?: string;
 }
 
@@ -178,6 +184,7 @@ interface ParsedSkillFrontmatter {
   compatibility?: string;
   metadata?: Record<string, string>;
   allowedTools?: string[];
+  onlyFor?: string[];
 }
 
 interface ParsedYamlFrontmatter {
@@ -310,6 +317,7 @@ export function parseSkillMd(
       compatibility: parsed.compatibility,
       metadata: parsed.metadata,
       allowedTools: parsed.allowedTools,
+      onlyFor: parsed.onlyFor,
       rawFrontmatter,
     };
     parsedSkillFrontmatterLocations.set(result, {
@@ -883,6 +891,7 @@ function parseFrontmatterFields(
     compatibility,
     metadata,
     allowedTools,
+    onlyFor: readTargetList(fields),
   };
 }
 
@@ -1602,6 +1611,7 @@ const SKILL_RESERVED_KEYS = new Set([
   'disableModelInvocation',
   'context',
   'agent',
+  'onlyFor',
   'params',
   'type',
   'loc',
@@ -2603,7 +2613,11 @@ function rawFrontmatterWithPrsValues(
     ...fields,
     ...source.changedLists,
   };
-  const update = { ...setFrontmatterValues(rawFrontmatter, changed), files };
+  // No output has the list, and an older syntax version keeps the frontmatter as it is
+  const outputFields = Object.fromEntries(
+    Object.entries(changed).filter(([key]) => key !== ONLY_FOR_FRONTMATTER_KEY)
+  );
+  const update = { ...setFrontmatterValues(rawFrontmatter, outputFields), files };
 
   // Phases only add tools, so the ones which .prs files write are compared
   const { ownTools } = source;
@@ -3669,6 +3683,8 @@ function fillFrontmatterValues(
   if (parsed.license !== undefined && (!skill['license'] || isOpen('license'))) {
     filled['license'] = fill(parsed.license);
   }
+  // The list of a replaced file stays when this one has none, so the skill does not get more targets
+  if (parsed.onlyFor !== undefined && isOpen('onlyFor')) filled['onlyFor'] = parsed.onlyFor;
 }
 
 interface SkillFileUse {
@@ -4054,6 +4070,8 @@ const NEUTRAL_VALUES: readonly [string, (value: Value) => boolean][] = [
   ['license', () => true],
   ['userInvocable', (value) => value === true],
   ['disableModelInvocation', (value) => value === false],
+  // A file without its own list keeps the one of the skill
+  ['onlyFor', () => true],
 ];
 
 /** The tools of a text like `Read, Bash(git log)`. A space inside brackets does not end a name. */
@@ -4088,12 +4106,13 @@ function printedValues({ before, updated, body, written }: SealedSkillFile): Ski
     if (updated[name] !== undefined) values[name] = updated[name];
   }
   // The same text is no change with its params filled, or with the line ends of Windows
-  const { content, allowedTools } = before;
+  const { content } = before;
   if ([body, values['content']].some((text) => isSameText(content, text))) {
     values['content'] = content!;
   }
-  if (allowedTools !== undefined && toolNames(allowedTools) === toolNames(values['allowedTools'])) {
-    values['allowedTools'] = allowedTools;
+  for (const name of ['allowedTools', 'onlyFor']) {
+    const names = before[name];
+    if (names !== undefined && toolNames(names) === toolNames(values[name])) values[name] = names;
   }
   // No output has these, or the output is the same without them
   for (const [name, isNeutral] of NEUTRAL_VALUES) {
@@ -5161,6 +5180,7 @@ const FRONTMATTER_KEYS: ReadonlyArray<readonly [skillKey: string, yamlKey: strin
   ['metadata', 'metadata'],
   ['allowedTools', 'allowed-tools'],
   ['license', 'license'],
+  ['onlyFor', ONLY_FOR_FRONTMATTER_KEY],
 ];
 
 /**
@@ -5521,6 +5541,7 @@ export function commandValueFromFile(
 const MARKDOWN_YAML_KEYS: Readonly<Record<string, string>> = {
   argumentHint: 'argument-hint',
   allowedTools: 'allowed-tools',
+  onlyFor: ONLY_FOR_FRONTMATTER_KEY,
 };
 
 /** The file an agent or command was read from, by its properties. */
@@ -5774,6 +5795,8 @@ function parseLegacyFrontmatter(content: string): MarkdownFrontmatter | null {
  */
 function parseLegacyLine(line: string): { key: string; value: unknown } | null | undefined {
   if (line.trim() === '' || line.startsWith('#')) return undefined;
+  const targetList = parseLegacyTargetList(line);
+  if (targetList !== undefined) return targetList;
   // An indented line or a list item belongs to the key above it.
   if (/^\s/.test(line) || line === '-' || line.startsWith('- ')) return null;
   const colon = line.indexOf(':');
@@ -5792,6 +5815,19 @@ function parseLegacyLine(line: string): { key: string; value: unknown } | null |
     return { key, value: items };
   }
   return { key, value: unquoteLegacy(raw) };
+}
+
+/**
+ * Read a line with `only-for` in every form of YAML. A list which is not read would give the
+ * entry to every target, so null, which stops the build, is the answer for any other place.
+ */
+function parseLegacyTargetList(line: string): { key: string; value: unknown } | null | undefined {
+  const field = /^(["']?)only-for\1[ \t]*:(?=\s|$)/.exec(line);
+  if (!field) return /^[?{].*only-for/.test(line) ? null : undefined;
+  const value = parseDocument(line.slice(field[0].length), { logLevel: 'silent' });
+  return value.errors.length > 0
+    ? null
+    : { key: ONLY_FOR_FRONTMATTER_KEY, value: value.toJS() as unknown };
 }
 
 function unquoteLegacy(value: string): string {

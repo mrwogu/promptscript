@@ -128,6 +128,7 @@ import {
   getSharedSettings,
 } from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
+import { validatorTargets } from '../utils/validator-config.js';
 import {
   projectResolverOptions,
   type ProjectResolverContext,
@@ -1692,6 +1693,28 @@ export async function compileCommand(
   await compileCommandWithResult(options, services);
 }
 
+/** What `--strict` refuses before a write: two main files with one path, or a wrong onlyFor list. */
+function findStrictFailure(
+  result: CompileResult
+): { title: string; messages: string[] } | undefined {
+  const collisions = result.outputPlan?.collisions.filter(isMainFileCollision) ?? [];
+  if (collisions.length > 0) {
+    const messages = collisions.map((collision) => {
+      const { message, suggestion } = describeOutputCollision(collision);
+      return `${message} ${suggestion}`;
+    });
+    return { title: 'Output path conflict detected', messages };
+  }
+  const warnings = result.warnings.filter(({ ruleName }) => ruleName.includes('only-for'));
+  if (warnings.length === 0) return undefined;
+  return {
+    title: 'An onlyFor list does not fit the targets',
+    messages: warnings.map(({ ruleId, message, suggestion }) =>
+      [`${ruleId}: ${message}`, suggestion].filter(Boolean).join(' ')
+    ),
+  };
+}
+
 async function compileCommandWithResult(
   options: CompileOptions,
   services: CliServices,
@@ -1825,7 +1848,7 @@ async function compileCommandWithResult(
     });
     const compiler = new Compiler({
       resolver: resolverOptions,
-      validator: config.validation,
+      validator: { ...config.validation, targets: validatorTargets(parsedTargets) },
       formatters: targets,
       customConventions: config.customConventions,
       prettier: prettierOptions,
@@ -1862,13 +1885,10 @@ async function compileCommandWithResult(
       return false;
     }
 
-    const mainFileCollisions = result.outputPlan?.collisions.filter(isMainFileCollision) ?? [];
-    if (options.strict && mainFileCollisions.length > 0) {
-      spinner.fail('Output path conflict detected');
-      for (const collision of mainFileCollisions) {
-        const { message, suggestion } = describeOutputCollision(collision);
-        ConsoleOutput.error(`${message} ${suggestion}`);
-      }
+    const strictFailure = options.strict ? findStrictFailure(result) : undefined;
+    if (strictFailure) {
+      spinner.fail(strictFailure.title);
+      strictFailure.messages.forEach((message) => ConsoleOutput.error(message));
       process.exitCode = 1;
       return false;
     }

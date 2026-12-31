@@ -9,6 +9,7 @@ import type {
 } from '@promptscript/core';
 import {
   dedentText,
+  isSkillIncluded as isIncludedByConfig,
   indentOf,
   removeFencedColumns,
   fenceColumnOf,
@@ -96,10 +97,7 @@ export function isSafeFileName(name: string): boolean {
  * @internal
  */
 export function isSkillIncluded(name: string, options?: FormatOptions): boolean {
-  const includeSkills = options?.targetConfig?.includeSkills;
-  if (includeSkills === false) return false;
-  if (Array.isArray(includeSkills)) return includeSkills.includes(name);
-  return true;
+  return isIncludedByConfig(name, options?.targetConfig);
 }
 
 /**
