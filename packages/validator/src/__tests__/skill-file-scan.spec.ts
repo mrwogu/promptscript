@@ -89,6 +89,12 @@ describe('what a rule finds in the files of a skill', () => {
     expect(found.printed[0]).toContain('PS011: Line 3 of "references/notes.md" of the skill "a"');
   });
 
+  it('reads a reference with a very long code block which is not closed', () => {
+    const text = `\`\`\`\n${'\n'.repeat(200_000)}${PHRASE}`;
+
+    expect(scanFile('PS011', REFERENCE, text).printed).toHaveLength(1);
+  });
+
   it('reads no authority phrase in a script', () => {
     expect(scanFile('PS011', SCRIPT, PHRASE)).toEqual({ reported: [], printed: [] });
   });
@@ -238,6 +244,20 @@ describe('the files of a skill in an exclude', () => {
     expect(reported.map(({ place }) => place)).toEqual([`/local/${REFERENCE}:1:2`]);
   });
 
+  it('reports a file of two skills once when one of them has an equal file', () => {
+    const file = { relativePath: REFERENCE, content: 'a\u200Bb', origin: `/imported/${REFERENCE}` };
+    const skills = {
+      b: { resources: [{ ...file, equalOrigins: [`/local/${REFERENCE}`] }] },
+      c: { resources: [file] },
+    };
+
+    const places = (config: ValidatorConfig): string[] =>
+      scan('PS014', skills, config).reported.map(({ place }) => place);
+
+    expect(places({})).toEqual([`/imported/${REFERENCE}:1:2`]);
+    expect(places(CONFIG)).toEqual([`/local/${REFERENCE}:1:2`]);
+  });
+
   it('is only for the named rules and the reviewed commit', () => {
     const imported = { a: skill(REFERENCE, `${HTTP} a\u200Bb`, `/imported/${REFERENCE}`) };
     const excludes = [{ import: 'github.com/acme/skills', commit: 'c0', rules: ['PS014'] }];
@@ -338,6 +358,9 @@ describe('URLs which are normal in the files of a skill', () => {
 
   it.each([
     'http://localhost.example.com/',
+    'http://localhost.%65xample.com/',
+    'http://localhost.\u0430pple.com/',
+    'http://www.w3.org.%65xample.com/',
     'http://www.apache.org/dist/',
     'http://www.apache.org.example.com/licenses/',
     'http://localhost:a@example.com/',
@@ -365,6 +388,27 @@ describe('URLs which are normal in the files of a skill', () => {
       expect(scanFile('PS010', SCRIPT, text).printed).toEqual([]);
     }
   );
+
+  it.each(['https://example.com/', 'https://a.example.net/,http://localhost:3500'])(
+    'has nothing against local URLs around "%s"',
+    (middle) => {
+      const text = `http://localhost:3000,${middle},http://localhost:4000`;
+
+      expect(scanFile('PS010', SCRIPT, text).printed).toEqual([]);
+    }
+  );
+
+  it('reports the URL after a local one in the middle of a list', () => {
+    const text = 'https://example.com/,http://localhost:4000,http://other.example/x';
+
+    expect(scanFile('PS010', SCRIPT, text).printed).toEqual([
+      expect.stringMatching(/ URL detected: http:\/\/other\.example\/x$/),
+    ]);
+  });
+
+  it('has nothing against a local address before an ellipsis', () => {
+    expect(scanFile('PS010', SCRIPT, 'open http://localhost...').printed).toEqual([]);
+  });
 
   it('has nothing against a local URL with an escape behind it', () => {
     const text = String.raw`log("http://localhost:3000\n")`;
@@ -403,6 +447,11 @@ describe('URLs which are normal in the files of a skill', () => {
     [
       'a link with many backslashes',
       (count) => scanFile('PS010', SCRIPT, `http://localhost${'\\'.repeat(count)}`),
+    ],
+    [
+      'a list of local and other links',
+      (count) =>
+        scanFile('PS010', SCRIPT, 'https://a.example/,http://localhost:1,'.repeat(count / 10)),
     ],
   ])('checks %s in linear time', (_name, check) => {
     const time = (count: number): number => {

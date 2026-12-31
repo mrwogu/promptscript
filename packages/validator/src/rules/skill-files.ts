@@ -34,9 +34,12 @@ function startOf(file: string): SourceLocation {
   return { file, line: 1, column: 1, offset: 0 };
 }
 
-/** The text files of all skills with their place. A file of two skills is there once. */
+/**
+ * The text files of all skills with their place. A file of two skills is there once, with the
+ * equal files of both.
+ */
 function skillFiles(ast: Program): SkillFile[] {
-  const seen = new Set<string>();
+  const seen = new Map<string, SkillFile>();
   return skillObjects(ast).flatMap(({ skillName, skill, loc }) => {
     const resources: unknown[] = Array.isArray(skill['resources']) ? skill['resources'] : [];
     return resources.flatMap((resource): SkillFile[] => {
@@ -51,12 +54,18 @@ function skillFiles(ast: Program): SkillFile[] {
       const name = `"${path}" of the skill "${skillName}"`;
       if (typeof origin !== 'string')
         return [{ kind, name, text: content, loc, isPlaced: false, equalFiles: [] }];
-      // The same file can be a reference of one skill and no reference of another one
-      const key = [kind, origin, equalOrigins, content].join('\n');
-      if (seen.has(key)) return [];
-      seen.add(key);
       const equalFiles = Array.isArray(equalOrigins) ? (equalOrigins as string[]) : [];
-      return [{ kind, name, text: content, loc: startOf(origin), isPlaced: true, equalFiles }];
+      // The same file can be a reference of one skill and no reference of another one
+      const key = [kind, origin, content].join('\n');
+      const known = seen.get(key);
+      if (known) {
+        known.equalFiles = [...new Set([...known.equalFiles, ...equalFiles])];
+        return [];
+      }
+      const start = startOf(origin);
+      const file = { kind, name, text: content, loc: start, isPlaced: true, equalFiles };
+      seen.set(key, file);
+      return [file];
     });
   });
 }

@@ -770,7 +770,8 @@ function stripFencedCodeBlocks(text: string): StrippedText {
   }
 
   if (insideFence) {
-    output.push(...pendingFence);
+    // Not with a spread: a long file has more lines than a call can take
+    for (const line of pendingFence) output.push(line);
   }
   return joinKept(output);
 }

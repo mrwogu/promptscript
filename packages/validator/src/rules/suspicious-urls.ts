@@ -318,24 +318,21 @@ function isNoRequest(url: string): boolean {
   // host behind it, and some the one before
   if (upToFirst(rest, /[/?#]/).includes('@')) return false;
   const authority = upToFirst(rest, /[/?#\\]/).toLowerCase();
-  // The text around a URL can follow its host, such as a bracket or a dot
-  const host = /^(?:\[[\da-f:]+\]|[a-z\d-]+(?:\.[a-z\d-]+)*)(?![^\s:.,;()[\]{}`|*])/.exec(
-    authority
-  )?.[0];
-  return host !== undefined && (NAMESPACE_HOSTS.has(host) || LOCAL_HOST_PATTERN.test(host));
+  const host = hostOf(authority);
+  return NAMESPACE_HOSTS.has(host) || LOCAL_HOST_PATTERN.test(host);
 }
 
 /**
- * Where the first URL which is a request starts, or -1. Text without a space can have more than
- * one URL, for example a list with commas.
+ * The whole host of an authority. The text around a URL can follow it, such as a bracket or a
+ * dot. Any other character belongs to the host.
  */
-function requestStart(text: string): number {
-  let start = 0;
-  for (const part of text.split(/(?=https?:\/\/)/i)) {
-    if (!isNoRequest(part)) return start;
-    start += part.length;
-  }
-  return -1;
+function hostOf(authority: string): string {
+  const address = /^\[[\da-f:]+\](?![^\s:.,;()[\]{}`|*])/.exec(authority)?.[0];
+  if (address !== undefined) return address;
+  const name = upToFirst(authority, /[\s:,;()[\]{}`|*]/);
+  let end = name.length;
+  while (name[end - 1] === '.') end--;
+  return name.slice(0, end);
 }
 
 /** The longest URL which a message repeats */
@@ -441,16 +438,35 @@ function findSuspiciousUrls(text: string): TextFinding[] {
   );
 }
 
+/**
+ * The first URL of a match which is a request and is of the kind of the pattern. Text without a
+ * space can have more than one URL, for example a list with commas.
+ */
+function firstRequest(match: string, pattern: RegExp): { url: string; start: number } | undefined {
+  let offset = 0;
+  for (const part of match.split(/(?=https?:\/\/)/i)) {
+    if (!isNoRequest(part)) {
+      // Only up to the next URL, so a long list is read once. One character of it is enough to
+      // see that something follows
+      const [found] = match.slice(offset, offset + part.length + 1).matchAll(pattern);
+      if (found) {
+        const start = offset + found.index;
+        const [whole] = match.slice(start).matchAll(pattern);
+        return whole && { url: whole[0], start };
+      }
+    }
+    offset += part.length;
+  }
+  return undefined;
+}
+
 /** The same for a file next to a `SKILL.md`, without the URLs which are no request. */
 function findSuspiciousRequests(text: string): TextFinding[] {
   return URL_CHECKS.flatMap(({ pattern, issueOf }) =>
     [...text.matchAll(pattern)].flatMap(({ 0: match, index }) => {
-      const start = requestStart(match);
-      if (start === -1) return [];
-      // Behind a skipped URL there can be one of another kind
-      const [found] = match.slice(start).matchAll(pattern);
-      const issue = found && issueOf(found[0]);
-      return issue ? [{ ...issue, index: index + start + found.index }] : [];
+      const request = firstRequest(match, pattern);
+      const issue = request && issueOf(request.url);
+      return issue ? [{ ...issue, index: index + request.start }] : [];
     })
   );
 }

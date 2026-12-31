@@ -171,7 +171,7 @@ A [release](releases.md) makes the reported findings of this table errors, also 
 
 Some things are no finding in these files, but they are in a `SKILL.md`: a long Base64 text which holds no payload, links to this computer (`localhost`, `127.0.0.1`), the names of XML namespaces and the address of the Apache license.
 
-Not scanned are binary files, files over 1 MB and the files which are [not part of the skill](building-skills.md). The scan looks for known patterns. It does not tell if a script is safe to run, so read the scripts of a skill before you use it.
+Not scanned are files over 1 MB, the files which are [not part of the skill](building-skills.md), and binary files which `prs` finds in the skill folder on its own. A file which you list in `references` or `scripts` is read as text, also when it is binary. The scan looks for known patterns. It does not tell if a script is safe to run, so read the scripts of a skill before you use it.
 
 ### Obfuscation Detection (PS012)
 

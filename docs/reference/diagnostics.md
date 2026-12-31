@@ -126,7 +126,8 @@ A parameter definition is wrong, for example a default of another type.
 _Rule `suspicious-urls`, warning by default._
 
 A URL is suspicious: `http://`, a URL shortener, a credential in the URL, or a look-alike domain.
-In the reference texts and scripts of a skill it is only printed. See
+In the reference texts and scripts of a skill it is only printed by default, and an error when the rule is
+set to `error`. See
 [Files of a skill](../guides/security.md#files-of-a-skill).
 
 ```promptscript
@@ -140,7 +141,8 @@ In the reference texts and scripts of a skill it is only printed. See
 _Rule `authority-injection`, error by default._
 
 Text claims an authority which overrides other instructions.
-In the reference texts of a skill it is only printed. See
+In the reference texts of a skill it is only printed by default, and an error when the rule is set to
+`error`. See
 [Files of a skill](../guides/security.md#files-of-a-skill).
 
 ```promptscript
@@ -184,8 +186,8 @@ A path of `@use` or `@inherit` has `..` after its start, or starts with more tha
 _Rule `unicode-security`, error by default._
 
 Text has invisible or look-alike characters, such as bidirectional overrides.
-In the reference texts and scripts of a skill look-alike letters are only printed, and the other
-characters are a warning in a script. See
+By default, look-alike letters are only printed in the reference texts and scripts of a skill, and the
+other characters are a warning in a script. When the rule is set to `error`, all of these are errors. See
 [Files of a skill](../guides/security.md#files-of-a-skill).
 
 ```promptscript
