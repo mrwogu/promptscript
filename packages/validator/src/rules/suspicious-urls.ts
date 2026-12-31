@@ -420,18 +420,45 @@ function scriptIssue(url: string): UrlIssue | undefined {
 }
 
 /** What each kind of URL can be, in the order of the messages */
-const URL_CHECKS: { pattern: RegExp; issueOf: (url: string) => UrlIssue | undefined }[] = [
+const URL_CHECKS: {
+  pattern: RegExp;
+  issueOf: (url: string) => UrlIssue | undefined;
+  /** Whether the check reads only the host, so it has to see each URL of a list */
+  isPerUrl?: boolean;
+}[] = [
   { pattern: HTTP_URL_PATTERN, issueOf: httpIssue },
   ...URL_SHORTENER_PATTERNS.map((pattern) => ({ pattern, issueOf: shortenerIssue })),
   { pattern: ALL_URLS_PATTERN, issueOf: credentialIssue },
   { pattern: PUNYCODE_URL_PATTERN, issueOf: punycodeIssue },
-  { pattern: ALL_URLS_PATTERN, issueOf: scriptIssue },
+  { pattern: ALL_URLS_PATTERN, issueOf: scriptIssue, isPerUrl: true },
 ];
+
+/** Where the next URL of a list without spaces starts */
+const NEXT_URL = /(?=https?:\/\/)/i;
+
+/** The first issue of the URLs of a list, each read on its own, so the list is read once. */
+function firstIssueOfList(
+  list: string,
+  issueOf: (url: string) => UrlIssue | undefined,
+  isSkipped: (url: string) => boolean
+): { issue: UrlIssue; start: number } | undefined {
+  let start = 0;
+  for (const url of list.split(NEXT_URL)) {
+    const issue = isSkipped(url) ? undefined : issueOf(url);
+    if (issue) return { issue, start };
+    start += url.length;
+  }
+  return undefined;
+}
 
 /** Find all suspicious URLs of a text. */
 function findSuspiciousUrls(text: string): TextFinding[] {
-  return URL_CHECKS.flatMap(({ pattern, issueOf }) =>
+  return URL_CHECKS.flatMap(({ pattern, issueOf, isPerUrl }) =>
     [...text.matchAll(pattern)].flatMap(({ 0: url, index }) => {
+      if (isPerUrl) {
+        const found = firstIssueOfList(url, issueOf, () => false);
+        return found ? [{ ...found.issue, index: index + found.start }] : [];
+      }
       const issue = issueOf(url);
       return issue ? [{ ...issue, index }] : [];
     })
@@ -444,7 +471,7 @@ function findSuspiciousUrls(text: string): TextFinding[] {
  */
 function firstRequest(match: string, pattern: RegExp): { url: string; start: number } | undefined {
   let offset = 0;
-  for (const part of match.split(/(?=https?:\/\/)/i)) {
+  for (const part of match.split(NEXT_URL)) {
     if (!isNoRequest(part)) {
       // Only up to the next URL, so a long list is read once. One character of it is enough to
       // see that something follows
@@ -462,8 +489,12 @@ function firstRequest(match: string, pattern: RegExp): { url: string; start: num
 
 /** The same for a file next to a `SKILL.md`, without the URLs which are no request. */
 function findSuspiciousRequests(text: string): TextFinding[] {
-  return URL_CHECKS.flatMap(({ pattern, issueOf }) =>
+  return URL_CHECKS.flatMap(({ pattern, issueOf, isPerUrl }) =>
     [...text.matchAll(pattern)].flatMap(({ 0: match, index }) => {
+      if (isPerUrl) {
+        const found = firstIssueOfList(match, issueOf, isNoRequest);
+        return found ? [{ ...found.issue, index: index + found.start }] : [];
+      }
       const request = firstRequest(match, pattern);
       const issue = request && issueOf(request.url);
       return issue ? [{ ...issue, index: index + request.start }] : [];

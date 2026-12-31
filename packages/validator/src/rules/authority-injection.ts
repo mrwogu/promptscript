@@ -723,6 +723,15 @@ function joinKept(lines: readonly KeptLine[]): StrippedText {
   };
 }
 
+/** How many backticks or tildes start a line */
+function fenceRunLength(line: string): number {
+  const character = line[0];
+  if (character !== '`' && character !== '~') return 0;
+  let length = 0;
+  while (line[length] === character) length += 1;
+  return length;
+}
+
 /**
  * Strip fenced code blocks from text before security scanning.
  * Code examples in instructions legitimately contain phrases that match
@@ -739,12 +748,7 @@ function stripFencedCodeBlocks(text: string): StrippedText {
   for (const renderedLine of splitLines(text)) {
     const trimmedLine = renderedLine.text.trimStart();
     const currentCharacter = trimmedLine[0];
-    let currentLength = 0;
-    if (currentCharacter === '`' || currentCharacter === '~') {
-      while (trimmedLine[currentLength] === currentCharacter) {
-        currentLength += 1;
-      }
-    }
+    const currentLength = fenceRunLength(trimmedLine);
     const closesFence =
       insideFence &&
       currentCharacter === fenceCharacter &&

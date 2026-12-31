@@ -147,5 +147,5 @@ export async function allInjectionFindings(
         ('code' in message && message.code === 'PS005')
     )
     .map(({ location }) => `${location!.file!.slice(root.length + 1)}:${location!.line}`);
-  return found.sort();
+  return found.sort((a, b) => a.localeCompare(b));
 }

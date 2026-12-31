@@ -424,6 +424,18 @@ describe('URLs which are normal in the files of a skill', () => {
     ]);
   });
 
+  it.each([
+    'https://ok.example/a,https://g\u043Eogle.com/x',
+    'http://localhost/,https://ok.example/a,https://g\u043Eogle.com/x',
+  ])('reports a look-alike host later in the list %s', (list) => {
+    const found = [expect.stringContaining('to impersonate "google"')];
+    const inFile = scanFile('PS010', SCRIPT, list).printed.filter((line) => line.includes('IDN'));
+    const inSkill = scan('PS010', { a: { content: list } }).reported.map(({ message }) => message);
+
+    expect(inFile).toEqual(found);
+    expect(inSkill.filter((message) => message.includes('IDN'))).toEqual(found);
+  });
+
   it('reads an address without a host', () => {
     expect(scanFile('PS010', SCRIPT, 'http:///path').printed).toEqual([
       expect.stringContaining('Insecure HTTP URL detected: http:///path'),

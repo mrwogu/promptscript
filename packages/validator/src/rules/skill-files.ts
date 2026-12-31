@@ -63,7 +63,7 @@ function skillFiles(ast: Program): SkillFile[] {
         return [];
       }
       const start = startOf(origin);
-      const file = { kind, name, text: content, loc: start, isPlaced: true, equalFiles };
+      const file: SkillFile = { kind, name, text: content, loc: start, isPlaced: true, equalFiles };
       seen.set(key, file);
       return [file];
     });
