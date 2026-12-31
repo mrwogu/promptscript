@@ -435,10 +435,8 @@ export { IMPORT_MARKER_PREFIX }
 export class ImportTargets {
     // @internal (undocumented)
     add(path: WrittenImport, target: string): void;
-    // @internal (undocumented)
-    clear(): void;
     // @internal
-    drop(file: string): void;
+    include(targets: ImportTargets | undefined): void;
     targetOf(path: WrittenImport): string | undefined;
 }
 
