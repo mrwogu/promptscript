@@ -12,7 +12,8 @@ import { allTokens, StringLiteral, TextBlock } from './tokens.js';
 
 /** A line at the left edge which starts a declaration. */
 const DECLARATION_LINE = /^@(?:(?:use|inherit)[ \t]+[@./\w]|\w[\w \t.-]*\{)/gm;
-const ONLY_CLOSERS = /^[\]})][\]}), \t]*$/;
+/** Closing brackets, also with a comment behind them. */
+const ONLY_CLOSERS = /^[\]})][\]}), \t]*(?:#.*)?$/;
 const STRING = new RegExp(StringLiteral.PATTERN as RegExp, 'y');
 const REST_OF_LINE = /[^\r\n]*/y;
 
@@ -240,7 +241,7 @@ const matchString: CustomPatternMatcherFunc = (text, offset, _tokens, groups) =>
     if (verdict !== 'open') return closedToken(image, verdict);
   }
   REST_OF_LINE.lastIndex = offset;
-  const line = REST_OF_LINE.exec(text)![0].trimEnd();
+  const [line] = REST_OF_LINE.exec(text)!;
   return openToken(text, offset, offset + line.length, { missing: quote });
 };
 

@@ -185,9 +185,11 @@ export function parseForEditor(
   { filename = UNKNOWN_FILE }: { filename?: string } = {}
 ): EditorParseResult {
   const { ast, comments, errors, syntax } = readSource(source, { filename, tolerant: true }).result;
-  const { lexResult, cst, isRecovered } = syntax!;
+  const { lexResult, cst, isRecovered, refused } = syntax!;
   const { tokens } = lexResult;
   const recovered = isRecovered ? recoveredErrors(source, lexResult, filename) : [];
+  // In a broken declaration the visitor can miss what the recovery left out
+  const known = recovered.length > 0 ? [...recovered, ...refused] : errors;
   const ranges = collectRanges(cst);
   addTitledTexts(ast!, ranges);
   return {
@@ -199,7 +201,7 @@ export function parseForEditor(
       ...(missingQuotes(token) !== undefined && { isOpen: true as const }),
     })),
     comments,
-    errors: toEditorErrors(source, recovered.length > 0 ? recovered : errors, tokens),
+    errors: toEditorErrors(source, known, tokens),
     ranges,
   };
 }

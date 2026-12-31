@@ -33,6 +33,7 @@ import {
   UrlPath,
   Use,
 } from '../lexer/tokens.js';
+import type { OffsetRange } from '../ranges.js';
 import { acquireParser, releaseParser } from './parser-pool.js';
 
 type TokenType = IToken['tokenType'];
@@ -235,7 +236,7 @@ function finishPaths(tokens: readonly IToken[], source: string): IToken[] {
     const isImport = [Use, Inherit].includes(token.tokenType) && typeOf(tokens[at - 1]) === At;
     if (!isImport || PATHS.has(typeOf(tokens[at + 1])!)) return;
     const behind = token.endOffset! + 1;
-    const [, space = '', raw = ''] = /^([ \t]*)([^\s(){}]*)/.exec(
+    const [, space = '', raw = ''] = /^([ \t]*)([^\s(){}#]*)/.exec(
       source.slice(behind, behind + 1000)
     )!;
     const start = behind + space.length;
@@ -313,26 +314,34 @@ function addBody({ name, children }: CstNode): void {
   }
 }
 
+interface ParsedDeclaration {
+  cst: CstNode;
+  /** Whether the parser took the tokens as they are. */
+  isWhole: boolean;
+}
+
+const repaired = (cst: CstNode): ParsedDeclaration => ({ cst, isWhole: false });
+
 /** Parse one declaration, and once more without its unfinished parts when it is broken. */
-function parseDeclaration(tokens: IToken[], source: string): CstNode {
+function parseDeclaration(tokens: IToken[], source: string): ParsedDeclaration {
   const [at, name, next] = tokens;
   if (typeOf(name) === Identifier && name!.image !== 'override' && typeOf(next) !== LBrace) {
     // Behind a "}" too much the titles of a block stand outside of it
-    if (name!.image === 'header') return emptyNode('program');
+    if (name!.image === 'header') return repaired(emptyNode('program'));
     // Without its "{" the parser does not see a block
     const block = { name: 'block', children: { At: [at!], Identifier: [name!] } };
-    return { name: 'program', children: { block: [block] } };
+    return repaired({ name: 'program', children: { block: [block] } });
   }
   const parser = acquireParser();
   try {
     parser.input = tokens;
     const cst = parser.program();
-    if (parser.errors.length === 0) return cst;
+    if (parser.errors.length === 0) return { cst, isWhole: true };
     parser.input = dropUnfinished(finishPaths(tokens, source));
-    return parser.program();
+    return repaired(parser.program());
   } catch {
     // Nested deeper than the stack allows, so only this declaration is left out
-    return emptyNode('program');
+    return repaired(emptyNode('program'));
   } finally {
     releaseParser(parser);
   }
@@ -343,6 +352,8 @@ export interface RecoveredSource {
   lexResult: ILexingResult;
   /** A program which the visitor can read without a check. */
   cst: CstNode;
+  /** The declarations which do not parse as they are, so the program misses parts of them. */
+  broken: readonly OffsetRange[];
 }
 
 /**
@@ -352,9 +363,12 @@ export interface RecoveredSource {
 export function recoverSource(source: string): RecoveredSource {
   const lexResult = lexOpenQuotes(source);
   const cst = emptyNode('program');
+  const broken: OffsetRange[] = [];
   for (const tokens of splitDeclarations(certainTokens(lexResult.tokens))) {
-    const { children } = parseDeclaration(tokens, source);
-    for (const [key, elements] of Object.entries(children)) {
+    const { cst: declaration, isWhole } = parseDeclaration(tokens, source);
+    if (!isWhole)
+      broken.push({ start: tokens[0]!.startOffset, end: tokens.at(-1)!.endOffset! + 1 });
+    for (const [key, elements] of Object.entries(declaration.children)) {
       for (const element of elements) {
         if (!('children' in element) || !prune(element)) continue;
         addBody(element);
@@ -363,5 +377,5 @@ export function recoverSource(source: string): RecoveredSource {
       }
     }
   }
-  return { lexResult, cst };
+  return { lexResult, cst, broken };
 }
