@@ -14,8 +14,10 @@ import {
   type TextContent,
   type TextPart,
   type SkillListPlaces,
+  hasTargetLists,
   blocksWithInlineUses,
   bindParams,
+  type FilledText,
   composedBody,
   getSkillPhaseSourceLabel,
   getSyntaxFeatureUsages,
@@ -30,6 +32,7 @@ import {
   skillContentParts,
   skillListPlaces,
   skillPhaseFields,
+  type ComposedPhase,
   type SkillPhaseFields,
   textList,
   skillReferenceFiles,
@@ -64,8 +67,12 @@ export interface CompositionOptions {
   resolutionStack?: Set<string>;
   /** Current nesting depth (0-based). */
   depth?: number;
+  /** Whether the composing file has a syntax version with `onlyFor`. */
+  hasTargetLists?: boolean;
   /** The skills which get the phases. Every skill of the block when it is not set. */
   skillNames?: ReadonlySet<string>;
+  /** Counts what parameters fill, for the whole resolution. */
+  filled?: FilledText;
 }
 
 /**
@@ -137,7 +144,7 @@ export async function resolveSkillComposition(
       skillsBlock,
       content,
       inlineUses,
-      options,
+      { ...options, hasTargetLists: hasTargetLists(ast) },
       depth,
       resolutionStack
     );
@@ -204,14 +211,21 @@ async function resolveSkillsBlockComposition(
 function bindSubSkillParams(
   subAst: Program,
   inlineUse: InlineUseDeclaration,
-  absPath: string
+  absPath: string,
+  filled: FilledText | undefined
 ): Program {
   if (!subAst.meta?.params && !inlineUse.params?.length) {
     return subAst;
   }
   try {
     const params = bindParams(inlineUse.params, subAst.meta?.params, absPath, inlineUse.loc);
-    const ctx = { params, sourceFile: absPath, args: inlineUse.params, trustFileValues: true };
+    const ctx = {
+      params,
+      sourceFile: absPath,
+      args: inlineUse.params,
+      trustFileValues: true,
+      filled,
+    };
     return params.size > 0 ? interpolateAST(subAst, ctx) : subAst;
   } catch (err) {
     throw wrapResolveError(
@@ -306,7 +320,7 @@ async function resolveInlineUse(
     );
   }
 
-  subAst = bindSubSkillParams(subAst, inlineUse, absPath);
+  subAst = bindSubSkillParams(subAst, inlineUse, absPath, options.filled);
   rejectUnfilledArguments(subAst, absPath);
 
   // Extract skill definition from the sub-skill's @skills block
@@ -338,6 +352,10 @@ async function resolveInlineUse(
     changes: skillDef.changes,
     inputs: skillDef.inputs,
     outputs: skillDef.outputs,
+    onlyFor: skillDef.onlyFor,
+    phases: skillDef.phases,
+    // A SKILL.md has no syntax version, so there the composing file decides
+    hasTargetLists: options.hasTargetLists || (subAst.meta !== undefined && hasTargetLists(subAst)),
     contextBlocks,
     syntaxFeatures: getSyntaxFeatureUsages(subAst),
     ...(childProvenance ? { provenance: childProvenance } : {}),
@@ -375,6 +393,8 @@ interface ExtractedSkillDef {
   changes?: SkillLayerEntry[];
   inputs?: Record<string, Value>;
   outputs?: Record<string, Value>;
+  onlyFor?: string[];
+  phases?: ComposedPhase[];
 }
 
 /**

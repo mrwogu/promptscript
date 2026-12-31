@@ -100,10 +100,9 @@ GitHub Copilot, Claude Code, Cursor, Google Antigravity, Factory AI, OpenCode, G
 
 ### Parameterized Inheritance — Advanced Features
 
-**Goal:** Complete the template system with conditionals and loops.
+**Goal:** Let a parameter choose which files are imported.
 
-- [ ] **Conditionals** — `{{#if}}` / `{{#unless}}` blocks for conditional sections
-- [ ] **Loops** — `{{#each items}}` for dynamic lists
+- [ ] **`@use by`** - map the value of an enum parameter to a file, so validate, policies and the lockfile still know all the files
 
 ### VS Code Extension — Phase 1 (Syntax Highlighting)
 
@@ -167,9 +166,10 @@ GitHub Copilot, Claude Code, Cursor, Google Antigravity, Factory AI, OpenCode, G
 
 **Goal:** World-class editing experience in any editor.
 
-- [ ] **`@promptscript/language-server` package**
-  - Real-time diagnostics (errors, warnings)
-  - Autocomplete for directives, sections, inherited values
+- [ ] **`@promptscript/language-server` package** (private, bundled in the VS Code extension)
+  - [x] Real-time diagnostics (errors, warnings) of one file, formatting and outline
+  - [x] Completion of directives, block names, fields and fixed values from one file
+  - Autocomplete of inherited values and names from other files
   - Jump-to-definition for `@inherit` and `@use` references
   - Hover documentation
   - Code actions (quick fixes)
@@ -179,15 +179,16 @@ GitHub Copilot, Claude Code, Cursor, Google Antigravity, Factory AI, OpenCode, G
 
 **Goal:** Rich editing experience beyond syntax highlighting.
 
-- [ ] **Snippets** for common patterns (migrate from Monaco completions)
-- [ ] **LSP integration** (bundled language server using existing parser + validator)
-- [ ] **Real-time diagnostics** — validation errors as you type
+- [x] **Snippets** for common patterns (the same ones as in the playground)
+- [x] **LSP integration** (bundled language server using existing parser + validator)
+- [x] **Real-time diagnostics** - errors and warnings of one file as you type
+- [x] **Format Document** - the same result as `prs fmt`
 - [ ] **Go-to-definition** — jump to `@use` / `@inherit` targets
 - [ ] **Autocomplete** — directives, registry paths, block names
 - [ ] **Hover documentation** — inline help for directives
 - [ ] **Command palette** — compile, validate, migrate from VS Code
 - [ ] **Preview pane** — compiled output side-by-side
-- [ ] **Outline view** — navigate sections easily
+- [x] **Outline view** - navigate sections easily
 
 ### 6. Public Registry
 

@@ -24,6 +24,16 @@ export interface ProvenanceLink {
 }
 
 /**
+ * A value which a statement took away.
+ */
+export interface RemovedValue {
+  /** Path which the value had before the statement. */
+  readonly path: string;
+  /** Place where the value was written. */
+  readonly source: SourceLocation;
+}
+
+/**
  * One operation recorded for a resolved value.
  */
 export interface ProvenanceStep {
@@ -34,6 +44,8 @@ export interface ProvenanceStep {
   readonly target?: string;
   readonly reference?: string;
   readonly alias?: string;
+  /** The list item, field or text which a `removed` step took away from this value. */
+  readonly removed?: RemovedValue;
   readonly chain: readonly ProvenanceLink[];
   /** Transitive trace carried by a composition step. */
   readonly trace?: ProvenanceTrace;
@@ -80,6 +92,8 @@ export interface ProvenanceEvent {
   readonly target?: string;
   readonly reference?: string;
   readonly alias?: string;
+  /** The value which a `removed` event took away. */
+  readonly removed?: RemovedValue;
   /** Transitive trace carried by a composition event. */
   readonly trace?: ProvenanceTrace;
   readonly chain?: readonly ProvenanceLink[];

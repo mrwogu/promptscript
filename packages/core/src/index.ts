@@ -26,10 +26,13 @@ export * from './logger.js';
 
 // Template interpolation
 export * from './template.js';
+export { FilledText } from './filled-text.js';
 
 // Canonical AST compatibility layer
 export * from './canonical-ast.js';
 export * from './provenance.js';
+export * from './provenance-history.js';
+export * from './extension-provenance.js';
 export * from './skill-references.js';
 export * from './skill-internal-keys.js';
 export * from './shortcut-extend.js';
@@ -38,10 +41,12 @@ export * from './skill-layers.js';
 export * from './equal-skills.js';
 export * from './file-origin.js';
 export * from './guard-requires.js';
+export * from './only-for.js';
 export * from './value-fields.js';
 export * from './provenance-files.js';
 export * from './block-merge.js';
 export * from './block-shapes.js';
+export * from './editor-catalogue.js';
 export * from './block-aliases.js';
 export * from './block-override.js';
 export * from './skill-seals.js';
@@ -62,6 +67,7 @@ export * from './section-registry.js';
 // Target catalog
 export * from './target-catalog.js';
 export * from './target-capabilities.js';
+export * from './target-filters.js';
 
 // Agent field capability matrix
 export * from './agent-capabilities.js';

@@ -37,6 +37,15 @@ export type {
   OutputPlanArtifactRole,
   OutputPlanCollisionResolution,
 } from '@promptscript/core';
+export { getOnlyForFileWarnings, type FormattedTarget } from './only-for-warnings.js';
+// Shared by the compilers of Node and the browser
+export {
+  getOtherTargets,
+  getProjectTargets,
+  loadFormatters,
+  toWarningMessage,
+  type LoadedFormatter,
+} from './loaded-formatters.js';
 export { formatProgram, isCanonicalFormatter, isLegacyFormatter } from './formatter-adapter.js';
 
 // Structured output merge types and helpers
@@ -49,6 +58,8 @@ export {
   hasOwnedEntries,
   parsePath,
 } from './structured-output.js';
+
+export { REFERENCE_PROVENANCE_TARGETS, referenceProvenance } from './reference-provenance.js';
 
 // Base classes
 export { BaseFormatter } from './base-formatter.js';

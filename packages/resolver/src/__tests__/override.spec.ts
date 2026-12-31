@@ -175,12 +175,18 @@ describe('explicit override resolution', () => {
       entry.path.startsWith('skills.review.')
     );
 
-    expect(
-      overriddenEntries
-        .flatMap((entry) => entry.history)
-        .filter((step) => step.operation === 'override')
-        .every((step) => step.action === 'replaced' && step.strategy === 'replace')
-    ).toBe(true);
+    const overrides = overriddenEntries
+      .flatMap((entry) => entry.history)
+      .filter((step) => step.operation === 'override');
+    expect(overrides.every((step) => step.strategy === 'replace')).toBe(true);
+    const [removed, others] = [true, false].map((isRemoved) =>
+      overrides.filter((step) => (step.action === 'removed') === isRemoved)
+    );
+    expect(others!.every((step) => step.action === 'replaced')).toBe(true);
+    expect(removed!.map((step) => step.removed?.path).sort()).toEqual([
+      'skills.review.inputs.base',
+      'skills.review.references[0]',
+    ]);
     expect(
       overriddenEntries.some((entry) => entry.history.some((step) => step.operation === 'override'))
     ).toBe(true);
