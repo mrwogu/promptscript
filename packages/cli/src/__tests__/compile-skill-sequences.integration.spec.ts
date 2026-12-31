@@ -125,6 +125,9 @@ describe('a sequence of compiles', () => {
     let forced = 0;
     if (action === 'remove') {
       await source.remove();
+      if (mode === 'none' && origin !== 'inline') {
+        expect(await compile({ force: true })).toBeUndefined();
+      }
     } else if (action === 'move') {
       edit = await source.move();
     } else {
@@ -158,6 +161,32 @@ describe('a sequence of compiles', () => {
   });
 });
 
+it('relinks an unchanged native copy when its registry source moves onto the universal copy', async () => {
+  await createProject(MARKERS.none);
+  await SOURCES.registry.set('First.');
+  await expectSettled();
+  const path = `${CLAUDE}/SKILL.md`;
+  const record = async (): Promise<{ sha256: string; source?: string }> => {
+    const { files } = JSON.parse(await read(GENERATED_MANIFEST_FILE)) as {
+      files: Record<string, { sha256: string; source?: string }>;
+    };
+    return files[path]!;
+  };
+  const bytes = await read(path);
+  const original = await record();
+  expect(original.source).toBe(`${REGISTRY}/SKILL.md`);
+
+  const edit = await SOURCES.registry.move();
+  expect(await compile()).toBeUndefined();
+
+  expect(await read(path)).toBe(bytes);
+  expect(await record()).toEqual({ ...original, source: `${UNIVERSAL}/SKILL.md` });
+  await edit('Edited after moving.');
+
+  await expectSettled();
+  expect(await read(path)).toContain('Edited after moving.');
+});
+
 describe('files left by a forced overwrite', () => {
   it.each(['inline', 'registry'] as const)(
     'do not turn the %s copy into a source',
@@ -179,6 +208,7 @@ describe('files left by a forced overwrite', () => {
       }
 
       await SOURCES[origin].remove();
+      if (origin === 'registry') expect(await compile({ force: true })).toBeUndefined();
       await expectSettled();
       expect(existsSync(`${UNIVERSAL}/SKILL.md`)).toBe(false);
       expect(existsSync(`${UNIVERSAL}/references/r.md`)).toBe(origin === 'inline');
@@ -267,6 +297,7 @@ describe('a deleted manifest', () => {
     await rm(LOCAL, { recursive: true });
     const warn = vi.mocked(console.warn);
     warn.mockClear();
+    if (!targets.includes('codex')) expect(await compile({ force: true })).toBeUndefined();
     await expectSettled();
     // With codex the universal copy stays as the source, so claude keeps its files.
     // Without it, no run wrote the resource since the manifest was deleted, so the

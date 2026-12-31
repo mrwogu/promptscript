@@ -403,9 +403,9 @@ describe('a generated copy in the universal directory', () => {
       }
       await rm('.promptscript/skills', { recursive: true });
 
-      expect(await compile({ check: true })).toBe(1);
+      expect(await compile({ check: true, force: true })).toBe(1);
       expect([existsSync(UNIVERSAL), existsSync(CLAUDE)]).toEqual([true, true]);
-      await compile();
+      expect(await compile({ force: true })).toBeUndefined();
 
       expect([existsSync(UNIVERSAL), existsSync(CLAUDE)]).toEqual([false, false]);
       expect(await compile({ check: true })).toBeUndefined();
@@ -457,7 +457,7 @@ describe('a generated copy in the universal directory', () => {
     expect(await compile({ check: true })).toBeUndefined();
   });
 
-  it('needs one deletion for an inline skill of an older manifest', async () => {
+  it('protects the remaining old copy before an inline replacement', async () => {
     await createProject('Old text.');
     await compile();
     await forgetOrigins();
@@ -467,9 +467,11 @@ describe('a generated copy in the universal directory', () => {
     expect(await read(UNIVERSAL)).toContain('Old text.');
 
     await rm('.agents/skills/alpha', { recursive: true });
-    await compile();
+    expect(await compile()).toBe(1);
+    expect(await read(CLAUDE)).toContain('Old text.');
+    expect(await compile({ force: true })).toBeUndefined();
     await project('Newest text.');
-    await compile();
+    expect(await compile()).toBeUndefined();
 
     expect(await read(UNIVERSAL)).toContain('Newest text.');
   });

@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
 import { diffCommand } from '../commands/diff.js';
 import { GENERATED_MANIFEST_FILE } from '../utils/generated-manifest.js';
 import {
@@ -100,7 +99,8 @@ describe('a removal in the diff report', () => {
     await localSkill();
     await compile();
     if (empty) await emptyResource();
-    await rm(LOCAL, { recursive: true });
+    // The original skill remains available when the Claude output is retired.
+    await configure(['codex'], '');
 
     expect(await diffChanges()).toContainEqual(
       expect.objectContaining({

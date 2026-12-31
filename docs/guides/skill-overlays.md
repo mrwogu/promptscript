@@ -51,7 +51,8 @@ a name which is nowhere is ignored with a "not found" warning.
 
 With `markers: none`, a metadata extension can keep an unedited generated copy and its resources.
 An extension that changes the copy's body requires an explicit declaration of that skill. This
-applies in either order and when the metadata comes from an imported fragment.
+applies in either order, when the metadata comes from an imported fragment, and
+on subsequent compiles while the recovered copy is unedited.
 
 The `content` an `@extend` writes in a block replaces the body of `SKILL.md`, and so does the one an
 `@override` writes. A text at the content path, `@extend skills.<name>.content`, appends to the text

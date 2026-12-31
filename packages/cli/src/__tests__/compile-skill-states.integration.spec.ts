@@ -99,6 +99,9 @@ const ACTIONS: Record<Action, (current: Case) => Promise<void>> = {
   'edit a resource': (current) => editThrice('references/r.md', current),
   'remove the skill': async ({ mode, state, copies, kept }) => {
     await rm(LOCAL, { recursive: true });
+    if (mode === 'none' && state !== 'lost') {
+      expect(await compile({ force: true })).toBeUndefined();
+    }
     await expectSettled();
     // Without a manifest nothing is removed. Without markers a lost manifest proves nothing.
     const stays = kept || (mode === 'none' && state === 'lost');
@@ -291,6 +294,7 @@ describe.each(['none', 'static'] as const)('a skill with markers %s', (mode) => 
     await expectSettled();
 
     await rm(LOCAL, { recursive: true });
+    if (mode === 'none') expect(await compile({ force: true })).toBeUndefined();
     await expectSettled();
 
     expect(await read('.claude/skills/beta/references/r.md')).toContain('Beta reference.');
@@ -361,7 +365,7 @@ describe.each(['none', 'static'] as const)('a skill with markers %s', (mode) => 
     for (const path of files) await write(path, (await read(path)).replaceAll('\n', '\r\n'));
     await rm(LOCAL, { recursive: true });
 
-    await compile();
+    expect(await compile({ force: mode === 'none' })).toBeUndefined();
 
     for (const path of files) expect(existsSync(path), path).toBe(false);
     const output = [...vi.mocked(console.warn).mock.calls, ...vi.mocked(console.log).mock.calls];

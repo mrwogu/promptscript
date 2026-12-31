@@ -27,14 +27,16 @@ const occurrences = (text: string): number => text.split('One').length - 1;
 useCompileHooks();
 
 describe('a skill with an appended text', () => {
-  it('goes with its source', async () => {
+  it('keeps its appended body until removal is confirmed with --force', async () => {
     await createProject('codex');
     await write(LOCAL, SOURCE);
     await compile();
     await rm('.promptscript/skills', { recursive: true });
 
     expect([await compile(), await compile()]).toEqual([undefined, undefined]);
+    expect(occurrences(await read(UNIVERSAL))).toBe(1);
 
+    expect(await compile({ force: true })).toBeUndefined();
     expect(existsSync(UNIVERSAL)).toBe(false);
   });
 

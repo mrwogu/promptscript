@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
-import { mkdir, rename, rm, symlink } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, symlink } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { diffCommand } from '../commands/diff.js';
+import * as pager from '../output/pager.js';
+import { defaultPrompts } from '../services.js';
 import { GENERATED_MANIFEST_FILE } from '../utils/generated-manifest.js';
 import {
   compile,
@@ -72,30 +74,35 @@ async function replaceByLink(path: string): Promise<void> {
 useCompileHooks();
 
 describe('the copy of a deleted skill without markers', () => {
-  it.each(['codex', 'openclaw'])('goes from the universal directory: %s', async (target) => {
-    await createProject([target]);
-    await deleteSource();
-    printed();
+  it.each(['codex', 'openclaw'])(
+    'goes from the universal directory with --force: %s',
+    async (target) => {
+      await createProject([target]);
+      await deleteSource();
+      printed();
 
-    expect(await compile()).toBeUndefined();
+      expect(await compile({ force: true })).toBeUndefined();
 
-    expect(printed()).not.toContain('Kept ');
-    expect(existsSync('.agents')).toBe(false);
-    expect(await read(GENERATED_MANIFEST_FILE)).not.toContain('alpha');
-    await expectSettled();
-  });
+      expect(printed()).not.toContain('Kept ');
+      expect(existsSync('.agents')).toBe(false);
+      expect(await read(GENERATED_MANIFEST_FILE)).not.toContain('alpha');
+      await expectSettled();
+    }
+  );
 
-  it('is only listed by a dry run, --check and diff', async () => {
+  it('shows the confirmation requirement in dry run and diff', async () => {
     await createProject();
     await deleteSource();
     printed();
 
-    await compile({ dryRun: true });
+    expect(await compile({ dryRun: true })).toBeUndefined();
+    expect(printed()).toContain('Run prs compile --force to remove');
+    expect(await compile({ check: true })).toBeUndefined();
+    expect(await compile({ check: true, force: true })).toBe(1);
     expect(printed()).toContain('Would remove stale generated file');
-    expect(await compile({ check: true })).toBe(1);
-    printed();
     await diffCommand({ check: true, pager: false });
-    expect(printed()).toContain(`${UNIVERSAL}/SKILL.md`);
+    expect(printed()).toContain('Run prs compile --force to remove');
+    expect(process.exitCode).toBeUndefined();
 
     for (const copy of COPIES) expect(await read(`${copy}/SKILL.md`)).toContain('Text.');
   });
@@ -104,10 +111,10 @@ describe('the copy of a deleted skill without markers', () => {
     await createProject();
     await deleteSource();
 
-    expect(await compile({ target: 'claude' })).toBeUndefined();
+    expect(await compile({ target: 'claude', force: true })).toBeUndefined();
     expect(COPIES.map((copy) => existsSync(copy))).toEqual([true, false]);
 
-    expect(await compile()).toBeUndefined();
+    expect(await compile({ force: true })).toBeUndefined();
     expect(existsSync(UNIVERSAL)).toBe(false);
   });
 
@@ -118,7 +125,7 @@ describe('the copy of a deleted skill without markers', () => {
     expect(existsSync(`out/${CLAUDE}`)).toBe(true);
     await deleteSource();
 
-    expect(await compile({ build: 'docs' })).toBeUndefined();
+    expect(await compile({ build: 'docs', force: true })).toBeUndefined();
 
     expect(existsSync(`out/${CLAUDE}`)).toBe(false);
     expect(existsSync(UNIVERSAL)).toBe(true);
@@ -129,9 +136,24 @@ describe('the copy of a deleted skill without markers', () => {
     await deleteSource();
     await write('promptscript.yaml', `${await read('promptscript.yaml')}universalDir: false\n`);
 
+    expect(await compile({ force: true })).toBeUndefined();
     await expectSettled();
 
     for (const copy of COPIES) expect(existsSync(copy), copy).toBe(false);
+  });
+
+  it('preserves a directory renamed only by case when discovery is turned off', async () => {
+    await createProject();
+    const before = await contents();
+    await rename(UNIVERSAL, '.agents/skills/temporary');
+    await rename('.agents/skills/temporary', '.agents/skills/Alpha');
+    await deleteSource();
+    await write('promptscript.yaml', `${await read('promptscript.yaml')}universalDir: false\n`);
+
+    expect(await compile({ force: true })).toBeUndefined();
+    expect(await readdir('.agents/skills')).toEqual(['Alpha']);
+    expect(await read('.agents/skills/Alpha/SKILL.md')).toBe(before[0]);
+    expect(await read('.agents/skills/Alpha/references/r.md')).toBe(before[1]);
   });
 
   it('goes when the source has another name now', async () => {
@@ -142,6 +164,7 @@ describe('the copy of a deleted skill without markers', () => {
       skillFile('Text.').replace('name: alpha', 'name: beta')
     );
 
+    expect(await compile({ force: true })).toBeUndefined();
     await expectSettled();
 
     for (const copy of COPIES) expect(existsSync(copy), copy).toBe(false);
@@ -165,6 +188,7 @@ describe('the copy of a deleted skill without markers', () => {
     await deleteSource();
     await change();
 
+    expect(await compile({ force: true })).toBeUndefined();
     await expectSettled();
 
     for (const copy of COPIES) expect(existsSync(`${copy}/SKILL.md`), copy).toBe(false);
@@ -253,7 +277,7 @@ describe('the copy of a deleted skill without markers', () => {
     await project(`${declaration.replace('Alpha overlay', 'Retained alpha')}\n`);
     printed();
 
-    expect(await compile()).toBeUndefined();
+    expect(await compile({ force: true })).toBeUndefined();
 
     expect(printed()).toContain(KEPT);
     for (const target of ['.agents', '.claude']) {
@@ -295,7 +319,7 @@ describe('the copy of a deleted skill without markers', () => {
     await project('@use ./alpha-info\n' + (two ? '@use ./alpha-details\n' : ''));
     printed();
 
-    const exitCode = await compile();
+    const exitCode = await compile({ force: true });
     const report = printed();
     expect(exitCode, report).toBeUndefined();
 
@@ -358,6 +382,28 @@ describe('the copy of a deleted skill without markers', () => {
     }
   );
 
+  it('keeps recovered copies settled when their metadata extension is removed', async () => {
+    await createProject();
+    await deleteSource();
+    await project('@extend skills.alpha { description: "Retained alpha" }\n');
+    await expectSettled();
+    const records = async (): Promise<Record<string, unknown>> =>
+      (JSON.parse(await read(GENERATED_MANIFEST_FILE)) as { files: Record<string, unknown> }).files;
+    const recovered = await records();
+    await project();
+
+    await expectSettled();
+
+    const kept = await records();
+    for (const copy of COPIES) {
+      const path = `${copy}/SKILL.md`;
+      expect(kept[path]).toEqual(recovered[path]);
+      expect(await read(path)).toContain('Retained alpha');
+    }
+    expect(await compile({ force: true })).toBeUndefined();
+    for (const copy of COPIES) expect(existsSync(copy), copy).toBe(false);
+  });
+
   it.each(['./alpha-info', './wrapper'])(
     'goes when the import of %s excludes the skill',
     async (path) => {
@@ -375,7 +421,7 @@ describe('the copy of a deleted skill without markers', () => {
       await project(`@use ${path}(excludes: ["alpha"])\n`);
       printed();
 
-      expect(await compile()).toBeUndefined();
+      expect(await compile({ force: true })).toBeUndefined();
 
       expect(printed()).not.toContain(KEPT);
       for (const copy of COPIES) expect(existsSync(copy), copy).toBe(false);
@@ -402,7 +448,8 @@ describe('the copy of a deleted skill without markers', () => {
     printed();
 
     expect(await compile()).toBeUndefined();
-
+    expect(printed()).toContain('@extend target "skills.alpha" not found');
+    await expectSettled();
     expect(printed()).toContain('@extend target "skills.alpha" not found');
     for (const copy of COPIES) {
       const skill = await read(`${copy}/SKILL.md`);
@@ -440,6 +487,8 @@ describe('the copy of a deleted skill without markers', () => {
 
     expect(exitCode, report).toBeUndefined();
     expect(report).toContain('@extend target "skills.alpha" not found');
+    await expectSettled();
+    expect(printed()).toContain('@extend target "skills.alpha" not found');
     for (const copy of COPIES) {
       const skill = await read(`${copy}/SKILL.md`);
       expect(skill).toContain('Retained alpha');
@@ -462,6 +511,7 @@ describe('the copy of a deleted skill without markers', () => {
     expect(await read(`${CLAUDE}/SKILL.md`)).toContain('Replacement.');
     await deleteSource();
 
+    expect(await compile({ force: true })).toBeUndefined();
     await expectSettled();
 
     for (const copy of COPIES) expect(existsSync(copy), copy).toBe(false);
@@ -469,25 +519,103 @@ describe('the copy of a deleted skill without markers', () => {
 });
 
 describe('a skill source moved over its copy without markers', () => {
-  async function move(): Promise<void> {
-    await rm(UNIVERSAL, { recursive: true });
-    await rename(SOURCE, UNIVERSAL);
+  async function move(copy = UNIVERSAL): Promise<void> {
+    await rm(copy, { recursive: true });
+    await rename(SOURCE, copy);
   }
 
-  // Nothing in the files tells it from the copy of a deleted skill
-  it('goes when all its files are the same as the generated ones', async () => {
+  it.each(COPIES)(
+    'keeps an indistinguishable source moved to %s without a terminal',
+    async (copy) => {
+      await createProject();
+      // Claude's generated reference is different from the source, so use a one-file skill.
+      await rm(`${SOURCE}/references`, { recursive: true });
+      await expectSettled();
+      const before = await read(`${copy}/SKILL.md`);
+      await move(copy);
+      expect(await read(`${copy}/SKILL.md`)).toBe(before);
+      printed();
+
+      expect(await compile()).toBeUndefined();
+
+      expect(printed()).toContain('Run prs compile --force to remove');
+      for (const path of COPIES) expect(await read(`${path}/SKILL.md`)).toBe(before);
+      await expectSettled();
+      expect(await compile({ force: true })).toBeUndefined();
+      for (const path of COPIES) expect(existsSync(path), path).toBe(false);
+    }
+  );
+
+  it('keeps an unmarked copy when the target has no universal directory', async () => {
+    await createProject(['claude'], '  overwrite: true\nuniversalDir: false\n');
+    await rm(`${SOURCE}/references`, { recursive: true });
+    await expectSettled();
+    const before = await read(`${CLAUDE}/SKILL.md`);
+    await move(CLAUDE);
+    printed();
+
+    expect(await compile()).toBeUndefined();
+
+    expect(printed()).toContain('Run prs compile --force to remove');
+    expect(await read(`${CLAUDE}/SKILL.md`)).toBe(before);
+    expect(await compile({ force: true })).toBeUndefined();
+    expect(existsSync(CLAUDE)).toBe(false);
+  });
+
+  it('keeps the moved original beside a different skill with the same name', async () => {
+    await createProject();
+    await rm(`${SOURCE}/references`, { recursive: true });
+    await expectSettled();
+    const original = await read(`${CLAUDE}/SKILL.md`);
+    const separate = original.replace('Text.', 'Separate text.');
+    await move(CLAUDE);
+    await write(`${UNIVERSAL}/SKILL.md`, separate);
+    await write('promptscript.yaml', `${await read('promptscript.yaml')}universalDir: false\n`);
+
+    expect(await compile()).toBeUndefined();
+
+    expect(await read(`${CLAUDE}/SKILL.md`)).toBe(original);
+    expect(await read(`${UNIVERSAL}/SKILL.md`)).toBe(separate);
+  });
+
+  it('refuses to overwrite a moved original with discovery off', async () => {
+    await createProject(['claude'], 'universalDir: false\n');
+    await rm(`${SOURCE}/references`, { recursive: true });
+    await expectSettled();
+    const original = await read(`${CLAUDE}/SKILL.md`);
+    await move(CLAUDE);
+    expect(await compile()).toBeUndefined();
+
+    await project('@skills { alpha: { description: "Alpha skill" content: "Replacement." } }\n');
+    expect(await compile()).toBe(1);
+
+    expect(await read(`${CLAUDE}/SKILL.md`)).toBe(original);
+  });
+
+  it.each([true, false])('asks for confirmation and honors the answer %s', async (answer) => {
     await createProject();
     await move();
+    const confirm = vi.spyOn(defaultPrompts, 'confirm').mockResolvedValue(answer);
+    vi.spyOn(pager, 'isTTY').mockReturnValue(true);
+    const stdinIsTTY = process.stdin.isTTY;
+    Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
 
-    await compile();
+    try {
+      expect(await compile()).toBeUndefined();
+    } finally {
+      Object.defineProperty(process.stdin, 'isTTY', { value: stdinIsTTY, configurable: true });
+    }
 
-    for (const copy of COPIES) expect(existsSync(copy), copy).toBe(false);
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ message: expect.stringContaining(UNIVERSAL), default: false })
+    );
+    for (const copy of COPIES) expect(existsSync(copy), copy).toBe(!answer);
   });
 
   it('stays when it is moved after a compile without it', async () => {
     await createProject();
     await rename(SOURCE, 'aside');
-    await compile();
+    await compile({ force: true });
     await mkdir('.agents/skills', { recursive: true });
     await rename('aside', UNIVERSAL);
 

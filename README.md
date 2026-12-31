@@ -341,6 +341,8 @@ target-native model, reasoning, sandbox, tool, permission, and MCP settings.
 
 With `markers: none`, [skill overlays](docs/guides/skill-overlays.md#skills-found-on-disk) can update
 metadata on an unedited generated copy and keep its original body and resources.
+When a copy may be the only remaining files of a skill, compile asks before removing it
+in a terminal. Non-interactive runs keep it unless you pass `--force`.
 
 ## Name a Model Once
 

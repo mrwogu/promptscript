@@ -387,7 +387,7 @@ prs compile [options]
 | `--no-migrate-factory-hooks` | Warn instead of migrating legacy Factory settings hooks |
 | `--registry <path>`          | Override the configured registry path                   |
 | `-c, --config <path>`        | Path to config file                                     |
-| `--force`                    | Force overwrite existing files without prompts          |
+| `--force`                    | Overwrite conflicts and remove ambiguous skill copies   |
 | `--strict`                   | Fail on output path conflicts and `onlyFor` warnings    |
 | `--ignore-hashes`            | Skip reference integrity hash verification              |
 | `--cwd <dir>`                | Set the project working directory                       |
@@ -409,7 +409,9 @@ compile only when it matches `watch.include` and no pattern of `watch.exclude`. 
 not the vendored files in `.promptscript/vendor/`. When you set your own `watch.include`, add these
 files to it. To watch vendored files, set your own `watch.exclude` too.
 
-The `output.overwrite` setting provides the configuration equivalent of `--force`. A configured `output.header` is added to generated Markdown after PromptScript metadata (and after YAML frontmatter when present) so generated-file detection and frontmatter remain valid.
+The `output.overwrite` setting applies the overwrite behavior of `--force` to conflicting files.
+A configured `output.header` is added to generated Markdown after PromptScript metadata (and after
+YAML frontmatter when present) so generated-file detection and frontmatter remain valid.
 
 In non-interactive mode without `--force`, `prs compile` preflights every
 planned output for ownership and overwrite conflicts. One conflicting
@@ -418,6 +420,11 @@ partially updated. Interactive mode processes outputs in order and prompts on
 conflicts, so accepted earlier writes can remain when a later path is skipped.
 Use `--dry-run` to inspect the full plan. Use `--force` or
 `output.overwrite: true` only after reviewing every conflicting path.
+
+When an unmarked copy may be the only remaining files of a skill, `prs compile` asks
+before removing its folder in a terminal. Non-interactive runs keep it and warn.
+Pass `--force` explicitly to remove these copies. `--dry-run`, `--check` and `prs diff`
+report which copies need confirmation without prompting.
 
 Settings and hook files such as `.claude/settings.json` are merged with what they hold.
 A byte order mark in such a file is ignored, and the merged file is written without it.

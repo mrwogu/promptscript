@@ -21,6 +21,7 @@ import {
 } from '../utils/diff-report.js';
 import { isExecutableBitDrift } from '../utils/file-mode.js';
 import {
+  ambiguousSkillRemovalWarning,
   findStaleManifestFiles,
   keepsGeneratedManifest,
   manifestProject,
@@ -498,6 +499,9 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         written: new Set(),
       }
     );
+    const ambiguousSkillWarning = stale.ambiguous
+      ? ambiguousSkillRemovalWarning(stale.ambiguous.folders)
+      : undefined;
 
     // Compile keeps some of them, for example below a symlinked directory.
     const { removed } = await removeStaleGeneratedFiles(
@@ -547,6 +551,16 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
             severity: 'warning' as const,
             message,
           })),
+          ...(ambiguousSkillWarning
+            ? [
+                {
+                  ruleId: 'DIFF0007',
+                  ruleName: 'unmarked-skill-copy',
+                  severity: 'warning' as const,
+                  message: ambiguousSkillWarning,
+                },
+              ]
+            : []),
         ],
         includeContent: options.includeContent,
         omittedDirectories: result.outputPlan?.omittedManagedDirectories,
@@ -569,6 +583,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
 
     spinner.succeed('Diff computed');
     keptSkillNotes.forEach((text) => ConsoleOutput.warning(text));
+    if (ambiguousSkillWarning) ConsoleOutput.warning(ambiguousSkillWarning);
     ConsoleOutput.newline();
     let hasDiff = false;
     const showFull = options.full ?? false;

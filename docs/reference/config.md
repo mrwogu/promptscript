@@ -1454,22 +1454,26 @@ your own skill. If the bundled skill stays on the old text, delete the
 `.agents/skills/promptscript`) and compile once.
 
 The manifest also records the `origin` of every other `SKILL.md` in the
-universal directory:
+universal directory. It also records `inline` for unmarked copies compiled from
+`.prs` into a target's skill directory:
 
-| `origin` | Meaning                                 | When its source is removed  |
-| -------- | --------------------------------------- | --------------------------- |
-| `inline` | Generated from a skill in a `.prs` file | The copy is removed         |
-| `copy`   | Generated from another file             | An unedited copy is removed |
-| `file`   | The file is its own source              | -                           |
+| `origin` | Meaning                                 | When its source is removed |
+| -------- | --------------------------------------- | -------------------------- |
+| `inline` | Generated from a skill in a `.prs` file | The copy is removed        |
+| `copy`   | Generated from another file             | May require confirmation   |
+| `file`   | The file is its own source              | -                          |
 
 A copy is not read back while its source exists, so an edit reaches it. When you
-delete the `SKILL.md` it came from, or the `@use` which imports that file,
-`prs compile` removes an unedited copy and the ones of the other targets. A copy is
-unedited when its directory has exactly the files which `prs compile` wrote there, with the
-same names and content. A symbolic link counts as an edit. Other line endings, an empty
-directory, `.DS_Store` and `Thumbs.db` do not. Only the directory in the universal directory
-decides this. A file which you edited or added in the directory of another target stays, and
-`prs compile` warns.
+delete the `SKILL.md` it came from, or the `@use` which imports that file, `prs compile`
+can remove unedited copies from the universal directory and other targets. An unmarked copy
+whose source is gone may be a moved skill with identical files. `prs compile` asks before removing
+such copies in a terminal and defaults to keeping them. Without a terminal it keeps the copies
+and warns. Use `prs compile --force` to confirm removal in advance.
+
+A copy is unedited when its directory has the same name and exactly the files which
+`prs compile` wrote there, with the same names and content. A renamed folder or a symbolic link
+counts as a change. Other line endings, an empty directory, `.DS_Store` and `Thumbs.db` do not.
+A file which you edited or added in the directory of another target stays, and `prs compile` warns.
 
 In any other case the directory can be your own skill, for example because you moved it
 there from `.promptscript/skills`. When no other source has the skill, `prs compile`
@@ -1498,12 +1502,9 @@ whose whole folder you move. The kept files stay in the manifest, so
 `prs compile --check` fails. To end that, move the skill to a place outside of the skill
 directories, run `prs compile` and move it back. Do this only with a skill: an edited file
 which you move back to `.codex/agents`, `.gemini/commands` or `.factory/rules` can be
-deleted by the next compile. One case is left: with `markers: none`, a moved skill whose
-files are all the same as the generated ones is deleted. This holds for the universal
-directory too, and for `gemini` when it wrote the skill as `SKILL.md`. `prs compile`
-names each file as `Removed stale generated file`. So move the skill in one step and commit
-it in its new place before the next compile, or turn markers on and compile once
-before you move it.
+deleted by the next compile. With `markers: none`, keep the copies when prompted if you
+moved your skill over one of them. To make its source explicit, move it to
+`.promptscript/skills/<name>` before compiling again.
 
 A skill that you wrote there by hand stays a source while no other source has
 the skill, with any marker mode: it gets no marker, and it is not removed when

@@ -61,6 +61,7 @@ import {
 } from '../utils/managed-output-cleanup.js';
 import {
   buildGeneratedManifest,
+  ambiguousSkillRemovalWarning,
   createOwnershipCheck,
   withoutReplacedSources,
   universalSkillsKeys,
@@ -78,6 +79,7 @@ import {
   findManifestProblem,
   manifestProblem,
   type ManifestProblem,
+  type StaleManifestFiles,
   keepsGeneratedManifest,
   manifestProject,
 } from '../utils/generated-manifest.js';
@@ -428,6 +430,10 @@ interface ManifestSyncOptions {
   partial?: boolean;
   /** Write over a corrupt manifest */
   force?: boolean;
+  /** An explicit --force permits removing an unmarked copy that could be a moved skill. */
+  forceSkillRemoval?: boolean;
+  /** An interactive compile can ask about unmarked copies before removing them. */
+  confirmSkillRemoval?: (folders: readonly string[]) => Promise<boolean>;
 }
 
 /**
@@ -439,16 +445,23 @@ interface ManifestSyncOptions {
 function warnOrphanedSkills(
   directories: readonly string[],
   outputs: ReadonlySet<string>,
-  { outputRoot, projectRoot }: Pick<ManifestSyncOptions, 'outputRoot' | 'projectRoot'>
+  { outputRoot, projectRoot }: Pick<ManifestSyncOptions, 'outputRoot' | 'projectRoot'>,
+  unconfirmed: readonly string[]
 ): void {
-  for (const directory of directories) {
+  if (directories.length === 0 && unconfirmed.length > 0) {
+    ConsoleOutput.warning(ambiguousSkillRemovalWarning(unconfirmed));
+  }
+  for (const [index, directory] of directories.entries()) {
     const gone = `Kept ${resolve(outputRoot, directory)}: the file its SKILL.md was generated from is gone.`;
     const hint = relative(projectRoot, resolve(outputRoot, directory)).replaceAll('\\', '/');
-    ConsoleOutput.warning(
-      outputs.has(`${directory}/SKILL.md`)
-        ? `${gone} SKILL.md has other content now, so delete only the other files if you do not need them.`
-        : `${gone} Delete ${hint} if you do not need it.`
-    );
+    const advice = outputs.has(`${directory}/SKILL.md`)
+      ? `${gone} SKILL.md has other content now, so delete only the other files if you do not need them.`
+      : `${gone} Delete ${hint} if you do not need it.`;
+    const otherCopies =
+      index === 0 && unconfirmed.length > 0
+        ? ` Unmarked copies also stay in ${unconfirmed.join(', ')}. Run prs compile --force to remove them.`
+        : '';
+    ConsoleOutput.warning(advice + otherCopies);
   }
 }
 
@@ -737,9 +750,49 @@ interface ManifestSyncResult {
 }
 
 /** {@link applyManifest}, one run at a time. A dry run changes nothing, so it needs no lock. */
-function syncGeneratedManifest(options: ManifestSyncOptions): Promise<ManifestSyncResult> {
+async function syncGeneratedManifest(options: ManifestSyncOptions): Promise<ManifestSyncResult> {
   if (options.dryRun) return applyManifest(options);
-  return withManifestLock(options.outputRoot, () => applyManifest(options));
+  // A terminal may wait for an answer longer than another compile waits for the lock.
+  const approved = await confirmPendingSkillRemoval(options);
+  return withManifestLock(options.outputRoot, () => applyManifest(options, approved));
+}
+
+/** Ask about the current candidates before serializing manifest changes. */
+async function confirmPendingSkillRemoval({
+  confirmSkillRemoval,
+  forceSkillRemoval,
+  partial,
+  outputs,
+  outputRoot,
+  scope,
+  sources,
+}: ManifestSyncOptions): Promise<ReadonlySet<string> | undefined> {
+  if (!confirmSkillRemoval || forceSkillRemoval || partial) return undefined;
+  const previous = await readRecords(outputRoot, outputs, scope);
+  const { ambiguous } = await findStaleManifestFiles(
+    previous,
+    new Set(outputs.keys()),
+    outputRoot,
+    scope,
+    sources
+  );
+  if (!ambiguous || !(await confirmSkillRemoval(ambiguous.folders))) return undefined;
+  return new Set(ambiguous.folders);
+}
+
+/** Use the fresh manifest's candidates so only the still-unedited, approved copies can go. */
+function removableManifestFiles(
+  { unchanged, ambiguous }: StaleManifestFiles,
+  force: boolean | undefined,
+  approved: ReadonlySet<string>
+): { files: string[]; unconfirmed: string[] } {
+  if (!ambiguous) return { files: unchanged, unconfirmed: [] };
+  if (force) return { files: [...unchanged, ...ambiguous.files], unconfirmed: [] };
+  const unconfirmed = ambiguous.folders.filter((folder) => !approved.has(folder));
+  const confirmed = ambiguous.files.filter(
+    (path) => !unconfirmed.some((folder) => path.startsWith(folder))
+  );
+  return { files: [...unchanged, ...confirmed], unconfirmed };
 }
 
 /**
@@ -747,21 +800,30 @@ function syncGeneratedManifest(options: ManifestSyncOptions): Promise<ManifestSy
  * then write the new manifest. In dry-run mode nothing changes and the result
  * lists what would.
  */
-async function applyManifest(options: ManifestSyncOptions): Promise<ManifestSyncResult> {
+async function applyManifest(
+  options: ManifestSyncOptions,
+  approved: ReadonlySet<string> = new Set<string>()
+): Promise<ManifestSyncResult> {
   const { outputs, skipped, outputRoot, scope, dryRun } = options;
   // Another config or build can have written its entries since this run started
   const previous = await readRecords(outputRoot, outputs, scope);
   const drift: string[] = [];
   // No target is in the scope of a partial run, so it keeps every entry it did not write.
   const covered = options.partial ? { ...scope, targets: new Set<string>() } : scope;
+  const plannedPaths = new Set(outputs.keys());
   const stale = await findStaleManifestFiles(
     previous,
-    new Set(outputs.keys()),
+    plannedPaths,
     outputRoot,
     covered,
     options.sources
   );
-  const removal = await removeStaleGeneratedFiles(withRecordedHashes(previous, stale.unchanged), {
+  const { files: removable, unconfirmed } = removableManifestFiles(
+    stale,
+    options.forceSkillRemoval,
+    approved
+  );
+  const removal = await removeStaleGeneratedFiles(withRecordedHashes(previous, removable), {
     outputRoot,
     dryRun,
   });
@@ -776,7 +838,7 @@ async function applyManifest(options: ManifestSyncOptions): Promise<ManifestSync
   for (const removedDirectory of removal.removedDirectories) {
     ConsoleOutput.muted(`Removed empty directory: ${removedDirectory}`);
   }
-  warnOrphanedSkills(stale.orphaned ?? [], new Set(outputs.keys()), options);
+  warnOrphanedSkills(stale.orphaned ?? [], plannedPaths, options, unconfirmed);
   // A dry run removes nothing, so the files are still there.
   if (!dryRun) {
     const named = new Set(stale.edited.map((path) => resolve(outputRoot, path)));
@@ -802,7 +864,9 @@ async function applyManifest(options: ManifestSyncOptions): Promise<ManifestSync
   const kept = [
     ...stale.edited,
     ...(stale.goneSkillFiles ?? []),
-    ...stale.unchanged.filter((path) => !removedPaths.has(resolve(outputRoot, path))),
+    ...[...stale.unchanged, ...(stale.ambiguous?.files ?? [])].filter(
+      (path) => !removedPaths.has(resolve(outputRoot, path))
+    ),
   ];
   // A file the user chose to keep is theirs, so it never goes into the manifest.
   const listed = [...outputs.values()].filter(
@@ -1888,6 +1952,7 @@ async function compileCommandWithResult(
       postFormat: config.formatting?.postFormat,
     });
     let effectiveOutputs = finalized.outputs;
+    const skillBaseDirs = collectSkillBaseDirs(targets);
     if (legacyMigration?.settingsFolded) {
       // The migration rewrites settings.json with the generated keys already merged.
       effectiveOutputs.delete('.factory/settings.json');
@@ -1897,7 +1962,7 @@ async function compileCommandWithResult(
         finalized.outputPlan,
         finalized.outputs,
         resourceKinds,
-        collectSkillBaseDirs(targets)
+        skillBaseDirs
       );
       effectiveOutputs = filtered.outputs;
       ConsoleOutput.info(
@@ -1949,6 +2014,18 @@ async function compileCommandWithResult(
       { selectedTarget, partial: resourceKinds.size > 0 }
     );
     const writeResult = createWriteResult();
+    const confirmSkillRemoval =
+      !effectiveOptions.dryRun && isTTY() && process.stdin.isTTY === true
+        ? (folders: readonly string[]) => {
+            spinner.stop();
+            return services.prompts.confirm({
+              message:
+                'These unmarked copies may contain the only remaining files of a skill:\n' +
+                `${folders.map((folder) => `  ${folder}`).join('\n')}\nRemove them?`,
+              default: false,
+            });
+          }
+        : undefined;
     const manifestRun = (): ManifestSyncOptions => {
       // A mode update changes no content, so it gives no ownership of the file.
       const modeOnly = new Set(writeResult.modeOnly);
@@ -1981,12 +2058,15 @@ async function compileCommandWithResult(
         dryRun: effectiveOptions.dryRun,
         partial: resourceKinds.size > 0,
         force: effectiveOptions.force,
+        forceSkillRemoval: options.force,
+        confirmSkillRemoval,
         sources: {
           directories: universalSkillsKeys(config.universalDir),
           read: skills.read,
           inline: skills.inline(),
           from: skills.from,
           recovered,
+          skillBaseDirs,
           written: contentWritten,
         },
       };
