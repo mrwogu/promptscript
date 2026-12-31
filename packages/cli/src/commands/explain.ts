@@ -1,9 +1,10 @@
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { relative } from 'node:path';
 import {
   collectProvenance,
   isNodeOfType,
   isTextContent,
+  normalizeProvenanceFiles,
   withoutResolverData,
   type CanonicalProgram,
   type ProvenanceEntry,
@@ -350,8 +351,16 @@ export async function explainCommand(targetPath: string, options: ExplainOptions
       return;
     }
 
-    if (isJson) outputJson(requestedPath, matches, diagnostics, outputOptions);
-    else outputText(requestedPath, matches, diagnostics, outputOptions);
+    // A diagnostic is matched by its full path above, so the short names come last
+    const shown = options.absolutePaths
+      ? matches
+      : findMatches(
+          withoutResolverData(canonicalAst),
+          normalizeProvenanceFiles(trace, projectRoot, { realpath: realpathSync }),
+          requestedPath
+        );
+    if (isJson) outputJson(requestedPath, shown, diagnostics, outputOptions);
+    else outputText(requestedPath, shown, diagnostics, outputOptions);
     if (diagnostics.some((diagnostic) => !isWarningDiagnostic(diagnostic))) {
       process.exitCode = 1;
     }

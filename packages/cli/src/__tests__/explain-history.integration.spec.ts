@@ -124,4 +124,31 @@ describe('prs explain', () => {
     const lines = code!.history.map((step) => (step.chain[0]?.source ?? step.source).line);
     expect(lines).toEqual([2, 2, 3, 3, 6, 9]);
   });
+
+  it.each(['json', 'text'] as const)('shows a registry file by its name in %s', async (format) => {
+    const registry = mkdtempSync(join(tmpdir(), 'promptscript-registry-'));
+    mkdirSync(join(registry, '@org'));
+    const meta = '@meta { id: "p" syntax: "1.6.0" }\n';
+    writeFileSync(join(registry, '@org', 'base.prs'), `${meta}@standards { code: ["old"] }\n`);
+    writeFileSync(
+      join(directory, 'promptscript.yaml'),
+      `id: p\nsyntax: "1.6.0"\nregistry:\n  path: ${JSON.stringify(registry)}\ntargets:\n  - claude\n`
+    );
+    writeFileSync(
+      join(directory, '.promptscript', 'project.prs'),
+      `${meta}@inherit @org/base\n@extend standards { code!: ["new"] }\n`
+    );
+
+    const printed = await print('standards.code', format);
+    rmSync(registry, { recursive: true, force: true });
+
+    expect(printed).toContain('@org/base');
+    expect(printed).not.toContain('promptscript-registry-');
+    expect(printed).not.toContain('../');
+    if (format === 'json') {
+      const [code] = (JSON.parse(printed) as { entries: Explained[] }).entries;
+      const removed = code!.history.flatMap((step) => (step.removed ? [step.removed] : []));
+      expect(removed.map(({ source }) => source.file)).toEqual(['@org/base']);
+    }
+  });
 });

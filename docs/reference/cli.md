@@ -851,8 +851,9 @@ prs explain standards.code.frameworks[0]
 prs explain identity.text[0] --format json
 ```
 
-Text and JSON output use paths relative to the project root by default. Use
-`--absolute-paths` only when consumers require host filesystem paths.
+Text and JSON output use paths relative to the project root by default. A registry file has its
+registry name, such as `@org/base`, and another file outside of the project is
+`external:<file name>`. Use `--absolute-paths` only when consumers require host filesystem paths.
 
 JSON output has this shape:
 
