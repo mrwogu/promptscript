@@ -842,7 +842,8 @@ describe('a delete from the bar', () => {
 });
 
 describe('connecting while typing', () => {
-  function mockSlowServer() {
+  function mockSlowServer(options?: { slowConfig?: boolean; failFiles?: boolean }) {
+    let releaseConfig!: () => void;
     let releaseFiles!: () => void;
     const sockets: { onopen: (() => void) | null; onclose: (() => void) | null }[] = [];
     vi.stubGlobal('WebSocket', function FakeSocket() {
@@ -853,18 +854,31 @@ describe('connecting while typing', () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
       if (url.endsWith('/api/health')) return Response.json({});
-      if (url.endsWith('/api/config')) return Response.json({ mode: 'readwrite', project: null });
+      if (url.endsWith('/api/config')) {
+        if (options?.slowConfig) {
+          await new Promise<void>((resolve) => {
+            releaseConfig = resolve;
+          });
+        }
+        return Response.json({ mode: 'readwrite', project: null });
+      }
       if (url.endsWith('/api/files')) {
         await new Promise<void>((resolve) => {
           releaseFiles = resolve;
         });
+        if (options?.failFiles) return new Response('boom', { status: 500 });
         return Response.json({ files: [{ path: 'served.prs' }] });
       }
       return Response.json({ content: 'served content' });
     });
     return {
+      sockets,
       openSocket: async () => {
         act(() => sockets.at(-1)?.onopen?.());
+        await wait();
+      },
+      finishConfig: async () => {
+        releaseConfig();
         await wait();
       },
       finishLoad: async () => {
@@ -939,77 +953,31 @@ describe('connecting while typing', () => {
   });
 
   it('stays disconnected with no socket when /api/config finishes after a no', async () => {
-    let releaseConfig!: () => void;
-    let releaseFiles!: () => void;
-    const sockets: unknown[] = [];
-    vi.stubGlobal('WebSocket', function FakeSocket() {
-      const socket = { onopen: null, onclose: null, onmessage: null, close: () => {} };
-      sockets.push(socket);
-      return socket;
-    });
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = String(input);
-      if (url.endsWith('/api/health')) return Response.json({});
-      if (url.endsWith('/api/config')) {
-        await new Promise<void>((resolve) => {
-          releaseConfig = resolve;
-        });
-        return Response.json({ mode: 'readwrite', workspace: '/tmp/ws' });
-      }
-      if (url.endsWith('/api/files')) {
-        await new Promise<void>((resolve) => {
-          releaseFiles = resolve;
-        });
-        return Response.json({ files: [{ path: 'served.prs' }] });
-      }
-      return Response.json({ content: 'served content' });
-    });
+    const server = mockSlowServer({ slowConfig: true });
 
     const page = await tab('/?server=127.0.0.1:3000');
     await page.type('typed while config is pending');
     confirm.mockReturnValue(false);
 
-    releaseFiles();
-    await wait();
-    releaseConfig();
-    await wait();
+    await server.finishLoad();
+    await server.finishConfig();
 
-    expect(sockets).toHaveLength(0);
+    expect(server.sockets).toHaveLength(0);
     expect(page.ui.queryByRole('button', { name: 'Disconnect' })).toBeNull();
     expect(page.text()).toBe('typed while config is pending');
   });
 
   it('still reports a file list load error after a no', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    let releaseFiles!: () => void;
-    const sockets: { onopen: (() => void) | null; onclose: (() => void) | null }[] = [];
-    vi.stubGlobal('WebSocket', function FakeSocket() {
-      const socket = { onopen: null, onclose: null, onmessage: null, close: () => {} };
-      sockets.push(socket);
-      return socket;
-    });
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = String(input);
-      if (url.endsWith('/api/health')) return Response.json({});
-      if (url.endsWith('/api/config')) return Response.json({ mode: 'readwrite', project: null });
-      if (url.endsWith('/api/files')) {
-        await new Promise<void>((resolve) => {
-          releaseFiles = resolve;
-        });
-        return new Response('boom', { status: 500 });
-      }
-      return Response.json({});
-    });
+    const server = mockSlowServer({ failFiles: true });
 
     const page = await tab('/?server=127.0.0.1:3000');
-    act(() => sockets.at(-1)?.onopen?.());
-    await wait();
+    await server.openSocket();
 
     await page.type('typed before list failure');
     confirm.mockReturnValue(false);
 
-    releaseFiles();
-    await wait();
+    await server.finishLoad();
 
     expect(page.text()).toBe('typed before list failure');
     expect(page.store().fileErrors['the project']).toContain('Nothing is loaded.');
