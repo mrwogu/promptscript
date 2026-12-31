@@ -475,7 +475,7 @@ describe('migrate a Ruler project', () => {
     await put('.ruler/skills/review/SKILL.md', SKILL);
     await mkdir('.promptscript');
     await symlink(outside, '.promptscript/skills');
-    const error = vi.spyOn(ConsoleOutput, 'error').mockImplementation(() => {});
+    const error = vi.spyOn(ConsoleOutput, 'error').mockReturnValue(undefined);
 
     await migrateCommand({ static: true, targets: ['claude'] });
 
@@ -943,7 +943,9 @@ describe('migrate a Ruler project', () => {
     ]);
     expectWarning('opencode does not get these agents', 'none, passive, some');
     expect(await readdir('.opencode/agents')).toEqual(['free.md']);
-    expect((await readdir('.claude/agents')).sort()).toEqual(['free.md', 'passive.md', 'some.md']);
+    expect(new Set(await readdir('.claude/agents'))).toEqual(
+      new Set(['free.md', 'passive.md', 'some.md'])
+    );
   });
 
   it('keeps handwritten text which shows the comment of Ruler', async () => {

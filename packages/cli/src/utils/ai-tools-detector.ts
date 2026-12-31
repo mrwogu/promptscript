@@ -255,7 +255,7 @@ async function directoryHasContent(dir: string, services: CliServices): Promise<
 }
 
 /** What a compile writes before the marker: the start of a header, or the title of the file */
-const BEFORE_MARKER = /^\uFEFF?(?:---[ \t]*\r?\n|\s*# [^\r\n]*\r?\n)?\s*/;
+const BEFORE_MARKER = /^\uFEFF?(?:---[ \t\r]*\n|\s*# [^\n]*\n)?\s*/;
 
 /** Whether PromptScript has written a file. Further down a marker is a text of the user. */
 function isPromptScriptGenerated(content: string): boolean {
