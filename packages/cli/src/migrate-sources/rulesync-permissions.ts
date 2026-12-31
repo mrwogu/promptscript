@@ -123,16 +123,21 @@ export function claudePermissions(json: Table, notes: string[]): ToolPermissions
     }
   }
   const isOpen = ([category]: [string, string]): boolean => open.has(category) || open.has('*');
-  const wide = allowed.filter(isOpen).map(([, rule]) => rule);
-  if (wide.length > 0) {
-    notes.push(
-      `These allow rules were not taken, because a stricter rule beside them was not: ` +
-        `${wide.join(', ')}. Without it they would allow more than before.`
-    );
-  }
+  noteWideRules(
+    allowed.filter(isOpen).map(([, rule]) => rule),
+    notes
+  );
   const allow = allowed.filter((entry) => !isOpen(entry)).map(([, rule]) => rule);
   if (allow.length > 0) result.allow = allow;
   return Object.keys(result).length > 0 ? result : undefined;
+}
+
+function noteWideRules(wide: string[], notes: string[]): void {
+  if (wide.length === 0) return;
+  notes.push(
+    `These allow rules were not taken, because a stricter rule beside them was not: ` +
+      `${wide.join(', ')}. Without it they would allow more than before.`
+  );
 }
 
 /** Why a rule has no place in the settings, if it has none. */

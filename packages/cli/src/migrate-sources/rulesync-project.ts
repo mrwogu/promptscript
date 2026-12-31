@@ -373,7 +373,7 @@ function markdownFiles(files: string[], dir: string, notes: string[]): string[] 
   const below = files.filter((file) => file.startsWith(dir) && file.endsWith('.md'));
   const nameOf = (file: string): string =>
     file.slice(dir.length).replace(CURATED, '').toLowerCase();
-  const curated = below.filter((file) => CURATED.test(file.slice(dir.length)));
+  const curated = below.filter((file) => file.startsWith('.curated/', dir.length));
   const own = below.filter((file) => !curated.includes(file));
   const names = new Set(own.map(nameOf));
   const replaced = curated.filter((file) => names.has(nameOf(file)));
