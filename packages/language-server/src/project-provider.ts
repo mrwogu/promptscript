@@ -20,6 +20,7 @@ import {
 } from './project-place.js';
 import { splitLines } from './range.js';
 import type { ProjectJob, ProjectResult } from './resolve-project.js';
+import { isInCopy, isVendored } from './repository-copy.js';
 import { StoppedProjects } from './stopped-projects.js';
 import { WorkerHost, type Outcome, type StopReason, type WorkerLike } from './worker-host.js';
 
@@ -41,6 +42,8 @@ const REASONS: Readonly<Record<StopReason, string>> = {
 export interface ProjectOptions {
   /** Starts the worker */
   readonly start: () => WorkerLike;
+  /** The cache folder of `prs` */
+  readonly cacheDir: string;
   /** Asked for each run, since a config can be added */
   readonly machine: () => MachineConfig;
   readonly debounceMs?: number;
@@ -60,6 +63,8 @@ export interface ProjectAnswers {
   initialized(): void;
   findingsOf(document: TextDocument): Diagnostic[];
   linkOf(document: TextDocument, raw: string): ImportLink | undefined;
+  /** Whether a file is in a copy of a repository. It needs no trust and no result. */
+  isInCopy(path: string): boolean;
   close(): void;
 }
 
@@ -92,6 +97,7 @@ export const NO_PROJECT: ProjectAnswers = {
   initialized: () => undefined,
   findingsOf: () => [],
   linkOf: () => undefined,
+  isInCopy: isVendored,
   close: () => undefined,
 };
 
@@ -142,7 +148,7 @@ function messageOf(
 export function provideProjects(
   connection: Connection,
   documents: TextDocuments<TextDocument>,
-  { start, machine, debounceMs = DEBOUNCE_MS, pauseMs }: ProjectOptions,
+  { start, cacheDir, machine, debounceMs = DEBOUNCE_MS, pauseMs }: ProjectOptions,
   publish: (uri: string) => void
 ): ProjectAnswers {
   const host = new WorkerHost<ProjectJob, ProjectResult>(start, LIMIT_MS);
@@ -300,6 +306,7 @@ export function provideProjects(
       const uris = found.targets.map((target) => pathToFileURL(openedPath(target, last.file)).href);
       return { uris, isVerified: found.isVerified };
     },
+    isInCopy: (path) => isInCopy(path, cacheDir),
     close() {
       clearTimeout(timer);
       clearTimeout(pause);

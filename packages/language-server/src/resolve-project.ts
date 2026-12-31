@@ -127,6 +127,7 @@ export async function resolveProject(
   const knowledge: ProjectKnowledge = {
     place,
     settings,
+    cacheDir: machine.cacheDir,
     // An alias of the project wins over the ones of a base config and of the user
     isNameKnown: (name) =>
       !machine.replacesConfig &&
