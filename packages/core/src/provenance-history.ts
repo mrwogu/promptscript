@@ -319,11 +319,12 @@ export class ProvenanceHistory {
         orderedFile
       )
     );
+    entries.sort(pathSort);
     return {
       provenance: {
         version: 1,
         entry,
-        entries: entries.sort(pathSort).map((item) => deepClone(item)),
+        entries: entries.map((item) => deepClone(item)),
       },
       contributions: collectProvenance(input, {
         entry,
@@ -349,7 +350,10 @@ export class ProvenanceHistory {
     );
     const history = uniqueByIdentity(imported.flatMap(({ entry }) => entry.history));
     if (!selected) {
-      const declared = events.filter(isDeclared).at(-1);
+      let declared: ProvenanceEvent | undefined;
+      for (const event of events) {
+        if (isDeclared(event)) declared = event;
+      }
       history.push(declarationStep(declared?.source ?? written, 'selected'));
     }
     const changes = uniqueByIdentity(events.filter((event) => !isDeclared(event)));
