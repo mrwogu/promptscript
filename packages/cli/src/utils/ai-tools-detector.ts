@@ -238,7 +238,6 @@ const INSTRUCTION_DIRECTORY_PATTERNS: InstructionDirectoryPattern[] = [
     matches: (fileName) => fileName.endsWith('.md'),
   },
   {
-    // Cline takes a file or a folder with this name
     directory: '.clinerules',
     matches: (fileName) => /\.(?:md|txt)$/.test(fileName),
   },
@@ -300,17 +299,17 @@ async function assertSafeInstructionFile(filePath: string, services: CliServices
   return identity;
 }
 
+const CLINE_RULES = '.clinerules';
+
 async function isFolder(path: string, services: CliServices): Promise<boolean> {
   if (!services.fs.existsSync(path)) return false;
   return (await services.fs.lstat?.(path))?.isDirectory() === true;
 }
 
 async function discoverInstructionFiles(services: CliServices): Promise<string[]> {
-  const files: string[] = [];
-  // Some of these names are files in one tool and folders in another
-  for (const file of INSTRUCTION_FILES) {
-    if (!(await isFolder(file, services))) files.push(file);
-  }
+  // Cline takes a file or a folder with this name
+  const folder = (await isFolder(CLINE_RULES, services)) ? CLINE_RULES : undefined;
+  const files = INSTRUCTION_FILES.filter((file) => file !== folder);
 
   for (const pattern of INSTRUCTION_DIRECTORY_PATTERNS) {
     if (!services.fs.existsSync(pattern.directory)) continue;

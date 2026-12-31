@@ -132,7 +132,7 @@ export async function copyOf(
 ): Promise<PlannedFile> {
   const content = await services.fs.readFile(from);
   const stat = await services.fs.lstat?.(from);
-  const isExecutable = stat !== undefined && (stat.mode & 0o111) !== 0;
+  const isExecutable = stat !== undefined && (stat.mode & 0o111n) !== 0n;
   return { path: to, content, ...(isExecutable ? { mode: 0o755 } : {}) };
 }
 
