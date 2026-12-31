@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { parse, parseCanonical, parseOrThrow, parseFile, parseFileOrThrow } from '../parse.js';
+import { parse, parseCanonical, parseOrThrow, parseFile, parseFileOrThrow } from '../index.js';
 import { printProgram } from '../printer.js';
 import { ParseError } from '@promptscript/core';
 import { visitor } from '../grammar/visitor.js';

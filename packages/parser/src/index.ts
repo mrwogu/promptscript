@@ -10,17 +10,19 @@
 export {
   parse,
   parseOrThrow,
-  parseFile,
-  parseFileOrThrow,
   parseCanonical,
   parseCanonicalOrThrow,
+  maskLongFences,
+  readTokens,
+} from './parse.js';
+export {
+  parseFile,
+  parseFileOrThrow,
   parseCanonicalFile,
   parseCanonicalFileOrThrow,
   parseFileCanonical,
   parseFileCanonicalOrThrow,
-  maskLongFences,
-  readTokens,
-} from './parse.js';
+} from './parse-file.js';
 export type { CanonicalParseResult, ParseOptions, ParseResult } from './parse.js';
 
 export type { Comment } from './comments.js';
