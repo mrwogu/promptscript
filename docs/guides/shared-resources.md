@@ -34,6 +34,8 @@ When PromptScript compiles skills, it:
 2. Adds them to **every** skill's resources with an `@shared/` prefix
 3. Copies them to each compilation target alongside skill-specific files
 
+The folder of an [installed skill](local-skills.md#universal-agentsskills-directory) gets none of them: compile writes nothing there.
+
 A skill at `.promptscript/skills/review/` with its own `checklist.md` and shared resources gets:
 
 ```

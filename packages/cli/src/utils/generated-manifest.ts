@@ -548,6 +548,14 @@ export interface CleanupRecords {
   recordedHashes: Record<string, string>;
 }
 
+/** The files which no cleanup of a managed directory may remove, with those of the records. */
+export function withKeptFiles<T extends { recordedElsewhere?: readonly string[] }>(
+  records: T,
+  files: readonly string[]
+): T {
+  return { ...records, recordedElsewhere: [...(records.recordedElsewhere ?? []), ...files] };
+}
+
 /**
  * Split the records for the cleanup of managed directories. A project which does not keep
  * the manifest can have an old one, whose hashes say nothing about its own files.
