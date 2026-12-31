@@ -308,10 +308,10 @@ function upToFirst(text: string, stops: RegExp): string {
 }
 
 /**
- * Whether a URL is only a name, or leads to no other computer. Both are normal in the files next
- * to a `SKILL.md`.
+ * Whether a check has nothing to say about a URL: it leads to no other computer, or it is only a
+ * name and the check is about plain `http://`. Both are normal in the files next to a `SKILL.md`.
  */
-function isNoRequest(url: string): boolean {
+function isNoRequest(url: string, issueOf: (url: string) => UrlIssue | undefined): boolean {
   if (LICENSE_URL_PATTERN.test(url)) return true;
   const rest = url.replace(/^https?:\/\//i, '');
   // A login before the host could look like a host, also behind a backslash: some programs read the
@@ -319,7 +319,7 @@ function isNoRequest(url: string): boolean {
   if (upToFirst(rest, /[/?#]/).includes('@')) return false;
   const authority = upToFirst(rest, /[/?#\\]/).toLowerCase();
   const host = hostOf(authority);
-  return NAMESPACE_HOSTS.has(host) || LOCAL_HOST_PATTERN.test(host);
+  return LOCAL_HOST_PATTERN.test(host) || (issueOf === httpIssue && NAMESPACE_HOSTS.has(host));
 }
 
 /**
@@ -469,10 +469,14 @@ function findSuspiciousUrls(text: string): TextFinding[] {
  * The first URL of a match which is a request and is of the kind of the pattern. Text without a
  * space can have more than one URL, for example a list with commas.
  */
-function firstRequest(match: string, pattern: RegExp): { url: string; start: number } | undefined {
+function firstRequest(
+  match: string,
+  pattern: RegExp,
+  issueOf: (url: string) => UrlIssue | undefined
+): { url: string; start: number } | undefined {
   let offset = 0;
   for (const part of match.split(NEXT_URL)) {
-    if (!isNoRequest(part)) {
+    if (!isNoRequest(part, issueOf)) {
       // Only up to the next URL, so a long list is read once. One character of it is enough to
       // see that something follows
       const [found] = match.slice(offset, offset + part.length + 1).matchAll(pattern);
@@ -492,10 +496,10 @@ function findSuspiciousRequests(text: string): TextFinding[] {
   return URL_CHECKS.flatMap(({ pattern, issueOf, isPerUrl }) =>
     [...text.matchAll(pattern)].flatMap(({ 0: match, index }) => {
       if (isPerUrl) {
-        const found = firstIssueOfList(match, issueOf, isNoRequest);
+        const found = firstIssueOfList(match, issueOf, (url) => isNoRequest(url, issueOf));
         return found ? [{ ...found.issue, index: index + found.start }] : [];
       }
-      const request = firstRequest(match, pattern);
+      const request = firstRequest(match, pattern, issueOf);
       const issue = request && issueOf(request.url);
       return issue ? [{ ...issue, index: index + request.start }] : [];
     })

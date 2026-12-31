@@ -258,6 +258,18 @@ describe('the files of a skill in an exclude', () => {
     expect(places(CONFIG)).toEqual([`/local/${REFERENCE}:1:2`]);
   });
 
+  it('reports a local file once when two entries end up in it', () => {
+    const file = { relativePath: REFERENCE, content: 'a\u200Bb', origin: `/imported/${REFERENCE}` };
+    const skills = {
+      b: { resources: [{ ...file, equalOrigins: [`/local/${REFERENCE}`] }] },
+      c: skill(REFERENCE, 'a\u200Bb', `/local/${REFERENCE}`),
+    };
+
+    expect(scan('PS014', skills, CONFIG).reported.map(({ place }) => place)).toEqual([
+      `/local/${REFERENCE}:1:2`,
+    ]);
+  });
+
   it('is only for the named rules and the reviewed commit', () => {
     const imported = { a: skill(REFERENCE, `${HTTP} a\u200Bb`, `/imported/${REFERENCE}`) };
     const excludes = [{ import: 'github.com/acme/skills', commit: 'c0', rules: ['PS014'] }];
@@ -373,6 +385,15 @@ describe('URLs which are normal in the files of a skill', () => {
   ])('prints %s', (url) => {
     expect(scanFile('PS010', SCRIPT, `see "${url}"`).printed).toHaveLength(1);
   });
+
+  it.each(['http://purl.org/example?token=test', 'http://www.w3.org/2000/svg?token=test'])(
+    'checks the login of %s',
+    (url) => {
+      expect(scanFile('PS010', SCRIPT, `curl ${url}`).printed).toEqual([
+        expect.stringContaining(`credential parameter detected: ${url}`),
+      ]);
+    }
+  );
 
   it.each([',', ';', '|', ')', '/?next='])('finds a URL behind a local one and "%s"', (sign) => {
     const text = `http://localhost:3000${sign}http://docs.example.com/x`;

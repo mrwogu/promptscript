@@ -80,11 +80,19 @@ export function scannedSkillFiles(
   excludes = ctx.config.forcedRules?.excludes ?? ctx.config.excludes
 ): SkillFile[] {
   const config = { ...ctx.config, excludes };
+  // Two entries with different files can end up in the same equal file
+  const selected = new Set<string>();
   return skillFiles(ctx.ast).flatMap((file) => {
     const loc = [file.loc, ...file.equalFiles.map(startOf)].find(
       (place) => !isRuleExcludedForLocation(rule, place, config)
     );
-    return loc ? [{ ...file, loc }] : [];
+    if (!loc) return [];
+    if (file.isPlaced) {
+      const key = [file.kind, loc.file, file.text].join('\n');
+      if (selected.has(key)) return [];
+      selected.add(key);
+    }
+    return [{ ...file, loc }];
   });
 }
 
