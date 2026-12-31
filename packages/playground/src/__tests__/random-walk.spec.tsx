@@ -195,9 +195,9 @@ async function walk(seed: number, start = '/'): Promise<void> {
 
   /** The kept copy which an edit of the page writes, none when nothing is stored. */
   const written = (): 'own' | 'other' | null => {
-    const { saved, server, loading } = store.getState();
+    const { saved, server } = store.getState();
     const isServed = saved !== null || server !== null || window.location.search.includes('server');
-    if (loading || isServed) return null;
+    if (isServed) return null;
     return kept.getState().origin === null ? 'own' : 'other';
   };
   const editsOwn = (): boolean => written() === 'own';
@@ -220,8 +220,7 @@ async function walk(seed: number, start = '/'): Promise<void> {
       if (!file) return;
       const word = `w${seed}x${++words}.`;
       log.push(`  types ${word}`);
-      // The files of a server replace what is typed while they load, on main too
-      if (!state.loading) typed.add(word);
+      typed.add(word);
       if (editsOwn()) {
         // Two tabs which both edit the project: the last one wins. What this tab has in its
         // editor must stay, only words of the other tab may go
