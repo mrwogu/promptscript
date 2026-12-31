@@ -292,13 +292,14 @@ export function toLexError(err: ILexingError, source: string, filename: string):
 export function parseTokens(
   tokens: IToken[],
   source: string,
-  filename: string
+  filename: string,
+  errorLimit = Infinity
 ): { cst: CstNode; errors: ParseError[]; brokenAt: number } {
   const requestParser = acquireParser();
   try {
-    requestParser.input = tokens;
     requestParser.source = source;
-    const cst = requestParser.program();
+    // A tree with errors is read once more by its declarations, so none is needed here
+    const cst = requestParser.parseUpTo(errorLimit, tokens) ?? emptyNode('program');
 
     // The end of the file has the offset -1
     const places = requestParser.errors.map(({ token }) => token.startOffset);
@@ -306,8 +307,7 @@ export function parseTokens(
 
     // Errors must be drained before release because releasing resets the instance
     const parseAgain = (fixed: IToken[]): typeof requestParser.errors => {
-      requestParser.input = fixed;
-      requestParser.program();
+      requestParser.parseUpTo(errorLimit, fixed);
       return requestParser.errors;
     };
     const errors = describeParseErrors(requestParser.errors, tokens, parseAgain, source).map(
@@ -319,8 +319,12 @@ export function parseTokens(
   }
 }
 
+/** Nobody reads more errors of one file in an editor. */
+const MAX_TOLERANT_ERRORS = 1000;
+
 /**
- * The same, but nesting which is too deep for the parser is an error like any other.
+ * The same, but nesting which is too deep for the parser is an error like any other, and the
+ * parser stops after many errors.
  *
  * @internal
  */
@@ -330,7 +334,7 @@ export function parseTokensTolerant(
   filename: string
 ): ReturnType<typeof parseTokens> {
   try {
-    return parseTokens(tokens, source, filename);
+    return parseTokens(tokens, source, filename, MAX_TOLERANT_ERRORS);
   } catch {
     const error = new ParseError('The source is nested too deep to read it.', {
       file: filename,
