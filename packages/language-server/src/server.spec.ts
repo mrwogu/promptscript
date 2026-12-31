@@ -73,6 +73,7 @@ async function connect(initializationOptions?: unknown, capabilities: object = {
     return published[count - 1]!;
   };
   return {
+    server,
     client,
     capabilities: initialized.capabilities,
     published,
@@ -171,6 +172,36 @@ describe('startServer', () => {
     expect(session.published).toHaveLength(1);
   });
 
+  it('keeps running when findings or a warning cannot be sent', async () => {
+    session = await connect();
+    const sent = vi.spyOn(session.server, 'sendDiagnostics').mockRejectedValue(new Error('gone'));
+    vi.spyOn(session.server.window, 'showWarningMessage').mockRejectedValue(new Error('closed'));
+    await session.open('@meta{id:"keep" id:"replace" syntax:"1.4.0"}');
+    await session.client.sendRequest(DocumentFormattingRequest.type, {
+      textDocument: { uri: URI },
+      options: { tabSize: 2, insertSpaces: true },
+    });
+    await vi.waitFor(() => expect(sent).toHaveBeenCalled());
+    await session.client.sendNotification(DidCloseTextDocumentNotification.type, {
+      textDocument: { uri: URI },
+    });
+
+    await vi.waitFor(() => expect(session!.errors).toHaveBeenCalledTimes(3));
+    expect(session.errors).toHaveBeenCalledWith(expect.stringContaining('gone'));
+    expect(session.errors).toHaveBeenCalledWith(expect.stringContaining('closed'));
+  });
+
+  it('reads a configuration without settings as the default', async () => {
+    session = await connect({ diagnostics: { enable: false } });
+    await session.open('@meta {');
+    await session.next(1);
+    await session.client.sendNotification(DidChangeConfigurationNotification.type, {
+      settings: null,
+    });
+
+    expect((await session.next(2)).diagnostics).toHaveLength(1);
+  });
+
   it('formats a document', async () => {
     session = await connect();
     await session.open('@meta{id:"a" syntax:"1.4.0"}');
@@ -217,6 +248,8 @@ describe('startServer', () => {
     await session.change(2, `\n${lossy}`);
     await format();
     await warned(2);
+    await session.change(3, '@meta {');
+    await format();
     await session.change(3, META);
     await format();
     await session.change(4, `\n${lossy}`);

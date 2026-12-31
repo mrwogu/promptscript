@@ -22,7 +22,7 @@ export function toRange(location: SourceLocation | undefined, lines: readonly st
   let start = Math.min(Math.max((location?.column ?? 1) - 1, 0) + skipped, text.length);
   // An error behind the last character still needs something to underline
   if (start === text.length && start > 0) {
-    start -= (text.codePointAt(start - 2) ?? 0) > 0xffff ? 2 : 1;
+    start -= (text.codePointAt(start - 2) ?? 0) > 0xff_ff ? 2 : 1;
   }
   const word = WORD.exec(text.slice(start))?.[0];
   const end = Math.min(start + (word?.length ?? 1), text.length);

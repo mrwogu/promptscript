@@ -87,6 +87,12 @@ describe('formatSource', () => {
     });
   });
 
+  it('refuses lost texts which no title joins', () => {
+    const source = '@meta{syntax:"1.6.0" x:{a:["""p""", """r"""] a:["""q"""]}}';
+
+    expect(formatSource(source)).toMatchObject({ ok: false, problem: 'lossy' });
+  });
+
   it('keeps a field which stands twice in a value of a block', () => {
     const result = formatSource('@context{n:{a:"one" a:"two"}}');
 
@@ -129,6 +135,7 @@ describe('formatSource', () => {
     '@meta{syntax:"1.6.0"}\n@extend identity{ """##  A""" """b""" }',
     '@meta{syntax:"1.6.0"}\n@context{x: ["""## A""", """b"""]}',
     '@meta{syntax:"1.6.0"}\n@use ./b(o: {z:1 "1": "a"})',
+    '# a\n@meta{syntax:"1.6.0"} # b\n# a',
   ])('formats a source which only changes its spelling: %s', (source) => {
     expect(formatSource(source)).toMatchObject({ ok: true });
   });

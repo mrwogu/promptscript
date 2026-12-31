@@ -3,6 +3,7 @@ import {
   TextDocumentSyncKind,
   type Connection,
   type DocumentSymbol,
+  type PublishDiagnosticsParams,
 } from 'vscode-languageserver';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { completions } from './completion.js';
@@ -37,6 +38,17 @@ export function startServer(connection: Connection): void {
   let diagnosticsEnabled = true;
   let snippets = false;
 
+  const report = (what: string, error: unknown): void => {
+    connection.console.error(`${what} failed: ${String(error)}`);
+  };
+
+  // A client which is gone must not end the server with an unhandled rejection
+  const send = (params: PublishDiagnosticsParams): void => {
+    connection.sendDiagnostics(params).catch((error: unknown) => {
+      report(`Sending the findings of ${params.uri}`, error);
+    });
+  };
+
   const cancel = (uri: string): void => {
     clearTimeout(timers.get(uri));
     timers.delete(uri);
@@ -44,8 +56,8 @@ export function startServer(connection: Connection): void {
 
   const publish = (uri: string): void => {
     cancel(uri);
-    const document = documents.get(uri);
-    if (!document) return;
+    // Only open documents are scheduled, closing one cancels its run
+    const document = documents.get(uri)!;
     let diagnostics: ReturnType<typeof diagnose> = [];
     if (diagnosticsEnabled) {
       try {
@@ -59,7 +71,7 @@ export function startServer(connection: Connection): void {
     // Sent later, so that a waiting change cancels them: the client ignores the version
     timers.set(
       uri,
-      setTimeout(() => connection.sendDiagnostics({ uri, version, diagnostics }), SETTLE_MS)
+      setTimeout(() => send({ uri, version, diagnostics }), SETTLE_MS)
     );
   };
 
@@ -103,7 +115,7 @@ export function startServer(connection: Connection): void {
   documents.onDidClose(({ document }) => {
     cancel(document.uri);
     outlines.delete(document.uri);
-    connection.sendDiagnostics({ uri: document.uri, diagnostics: [] });
+    send({ uri: document.uri, diagnostics: [] });
   });
 
   connection.onDocumentSymbol(({ textDocument }) => {
@@ -142,7 +154,9 @@ export function startServer(connection: Connection): void {
       if (!broken) refusals.delete(document.uri);
     } else if (refusals.get(document.uri) !== refusal) {
       refusals.set(document.uri, refusal);
-      connection.window.showWarningMessage(`PromptScript did not format this file. ${refusal}`);
+      Promise.resolve(
+        connection.window.showWarningMessage(`PromptScript did not format this file. ${refusal}`)
+      ).catch((error: unknown) => report('Showing a warning', error));
     }
     return edits;
   });

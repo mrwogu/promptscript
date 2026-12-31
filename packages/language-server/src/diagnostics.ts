@@ -34,8 +34,9 @@ function toDiagnostic(
 }
 
 function readFacts(ast: Program, fileName: string): FileFacts {
-  const usesInline = ast.blocks.some(
-    ({ content }) => 'inlineUses' in content && (content.inlineUses?.length ?? 0) > 0
+  // Only the content of some blocks has the list
+  const usesInline = ast.blocks.some(({ content }) =>
+    Boolean((content as { inlineUses?: unknown[] }).inlineUses?.length)
   );
   return {
     imports: Boolean(ast.inherit) || ast.uses.length > 0 || ast.extends.length > 0 || usesInline,

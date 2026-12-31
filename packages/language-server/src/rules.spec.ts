@@ -6,6 +6,11 @@ describe('RULE_READINGS', () => {
   it('says for every rule of the validator how the editor runs it', () => {
     const listed = Object.entries(RULE_READINGS).map(([id, { name }]) => `${id} ${name}`);
 
-    expect(listed.sort()).toEqual(allRules.map((rule) => `${rule.id} ${rule.name}`).sort());
+    const known = allRules.map((rule) => `${rule.id} ${rule.name}`);
+    const byText = (left: string, right: string): number => left.localeCompare(right);
+    listed.sort(byText);
+    known.sort(byText);
+
+    expect(listed).toEqual(known);
   });
 });

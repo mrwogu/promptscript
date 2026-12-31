@@ -85,7 +85,7 @@ function notices(inputs) {
     const body = files.map((file) => readFileSync(join(folder, file), 'utf-8').trim());
     texts.set(`${name}@${version}`, [`${name}@${version} (${license})`, ...body].join('\n\n'));
   }
-  return [...texts.keys()].sort().map((key) => texts.get(key));
+  return [...texts.keys()].sort((a, b) => a.localeCompare(b)).map((key) => texts.get(key));
 }
 
 writeFileSync(
