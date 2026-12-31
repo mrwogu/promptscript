@@ -19,6 +19,9 @@ type, and you do not need the CLI for it.
 
 - **Errors and warnings** with the code of the rule (`PS019`) and its suggestion. A file with syntax
   errors shows only those.
+- **Completion** of directives with a snippet, of block names, of fields with their type and of the
+  values of a fixed list, such as `risk` or `true` and `false`. Names of your own blocks and entries
+  come from the open file only.
 - **Format Document** writes the form of `prs fmt`, with the same safety check. A file with syntax
   errors is not formatted. It keeps the line endings of your file.
 - **Outline** of the blocks, and of the entries of skills, agents, commands, guards and prompts.

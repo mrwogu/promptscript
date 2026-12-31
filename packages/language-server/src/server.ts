@@ -5,6 +5,7 @@ import {
   type DocumentSymbol,
 } from 'vscode-languageserver';
 import { TextDocument } from 'vscode-languageserver-textdocument';
+import { completions } from './completion.js';
 import { diagnose } from './diagnostics.js';
 import { formatEdits } from './format.js';
 import { clampSymbols, outline } from './outline.js';
@@ -31,6 +32,7 @@ export function startServer(connection: Connection): void {
   /** The refusal to format which was shown last, so that format on save does not repeat it. */
   const refusals = new Map<string, string>();
   let diagnosticsEnabled = true;
+  let snippets = false;
 
   const cancel = (uri: string): void => {
     clearTimeout(timers.get(uri));
@@ -67,7 +69,8 @@ export function startServer(connection: Connection): void {
     );
   };
 
-  connection.onInitialize(({ initializationOptions }) => {
+  connection.onInitialize(({ capabilities, initializationOptions }) => {
+    snippets = capabilities.textDocument?.completion?.completionItem?.snippetSupport === true;
     const settings = (initializationOptions ?? {}) as Settings;
     diagnosticsEnabled = settings.diagnostics?.enable !== false;
     return {
@@ -75,6 +78,7 @@ export function startServer(connection: Connection): void {
         textDocumentSync: TextDocumentSyncKind.Incremental,
         documentSymbolProvider: true,
         documentFormattingProvider: true,
+        completionProvider: { triggerCharacters: ['@', '.'] },
       },
     };
   });
@@ -105,6 +109,17 @@ export function startServer(connection: Connection): void {
     }
     outlines.set(document.uri, symbols);
     return symbols;
+  });
+
+  connection.onCompletion(({ textDocument, position }) => {
+    const document = documents.get(textDocument.uri);
+    if (!document) return [];
+    try {
+      return completions(document, position, snippets);
+    } catch (error) {
+      connection.console.error(`Completion in ${textDocument.uri} failed: ${String(error)}`);
+      return [];
+    }
   });
 
   connection.onDocumentFormatting(({ textDocument }) => {

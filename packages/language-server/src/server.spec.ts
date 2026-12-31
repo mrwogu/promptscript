@@ -1,5 +1,6 @@
 import { PassThrough } from 'node:stream';
 import {
+  CompletionRequest,
   createConnection,
   createProtocolConnection,
   DidChangeConfigurationNotification,
@@ -14,18 +15,20 @@ import {
   ShutdownRequest,
   StreamMessageReader,
   StreamMessageWriter,
+  type CompletionItem,
   type DocumentSymbol,
   type InitializeParams,
   type PublishDiagnosticsParams,
 } from 'vscode-languageserver/node.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as completion from './completion.js';
 import * as diagnostics from './diagnostics.js';
 import { startServer } from './server.js';
 
 const URI = 'file:///work/project.prs';
 const META = '@meta {\n  id: "a"\n  syntax: "1.4.0"\n}\n';
 
-async function connect(initializationOptions?: unknown) {
+async function connect(initializationOptions?: unknown, capabilities: object = {}) {
   const toServer = new PassThrough();
   const toClient = new PassThrough();
   const server = createConnection(
@@ -49,8 +52,8 @@ async function connect(initializationOptions?: unknown) {
     return null;
   });
   client.listen();
-  const { capabilities } = await client.sendRequest(InitializeRequest.type, {
-    capabilities: {},
+  const initialized = await client.sendRequest(InitializeRequest.type, {
+    capabilities,
     processId: null,
     rootUri: null,
     initializationOptions,
@@ -69,7 +72,16 @@ async function connect(initializationOptions?: unknown) {
     await vi.waitFor(() => expect(published.length).toBeGreaterThanOrEqual(count), 5000);
     return published[count - 1]!;
   };
-  return { client, capabilities, published, warnings, errors, open, change, next };
+  return {
+    client,
+    capabilities: initialized.capabilities,
+    published,
+    warnings,
+    errors,
+    open,
+    change,
+    next,
+  };
 }
 
 describe('startServer', () => {
@@ -248,6 +260,37 @@ describe('startServer', () => {
     expect(await symbols()).toEqual(['@meta']);
   });
 
+  const complete = () =>
+    session!.client.sendRequest(CompletionRequest.type, {
+      textDocument: { uri: URI },
+      position: { line: 0, character: 1 },
+    });
+
+  it.each([
+    [{}, '@meta'],
+    [{ textDocument: { completion: { completionItem: { snippetSupport: true } } } }, '@meta {'],
+  ])('completes with what the client can insert: %j', async (capabilities, start) => {
+    session = await connect(undefined, capabilities);
+    await session.open('@');
+
+    const items = (await complete()) as CompletionItem[];
+
+    expect(session.capabilities.completionProvider?.triggerCharacters).toEqual(['@', '.']);
+    expect(items[0]?.textEdit?.newText.split('\n')[0]).toBe(start);
+  });
+
+  it('keeps running after the completion threw', async () => {
+    session = await connect();
+    vi.spyOn(completion, 'completions').mockImplementationOnce(() => {
+      throw new Error('boom');
+    });
+    await session.open('@');
+
+    expect(await complete()).toEqual([]);
+    expect(session.errors).toHaveBeenCalledWith(expect.stringContaining('boom'));
+    expect(await complete()).not.toEqual([]);
+  });
+
   it('answers with nothing for a document which is not open', async () => {
     session = await connect();
     const textDocument = { uri: 'file:///gone.prs' };
@@ -261,5 +304,6 @@ describe('startServer', () => {
         options: { tabSize: 2, insertSpaces: true },
       })
     ).toEqual([]);
+    expect(await complete()).toEqual([]);
   });
 });
