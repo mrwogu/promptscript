@@ -353,6 +353,18 @@ function visitorFor({
   return requestVisitor;
 }
 
+/** The errors which are in none of the ranges. The ranges are in order. */
+function errorsOutside(errors: ParseError[], ranges: readonly OffsetRange[]): ParseError[] {
+  const placed = errors.map((error) => ({ error, offset: error.location!.offset! }));
+  placed.sort((left, right) => left.offset - right.offset);
+  let at = 0;
+  const outside = placed.filter(({ offset }) => {
+    while (at < ranges.length && ranges[at]!.end <= offset) at++;
+    return at === ranges.length || offset < ranges[at]!.start;
+  });
+  return outside.map(({ error }) => error);
+}
+
 function parseSource(source: string, options: ParseOptions, lexer: Lexer): Reading {
   const { filename = '<unknown>', tolerant = false, recovery = false } = options;
   const isRecoveryMode = tolerant || recovery;
@@ -391,9 +403,7 @@ function parseSource(source: string, options: ParseOptions, lexer: Lexer): Readi
     if (errors.length > 0 && !isRecoveryMode) {
       return { ast: null, errors, comments };
     }
-    const isInWhole = ({ location }: ParseError): boolean =>
-      !broken.some(({ start, end }) => location!.offset! >= start && location!.offset! < end);
-    const syntax = { lexResult, cst, isRecovered, refused: refused.filter(isInWhole) };
+    const syntax = { lexResult, cst, isRecovered, refused: errorsOutside(refused, broken) };
     return { ast, errors, comments, syntax };
   } catch (err) {
     errors.push(

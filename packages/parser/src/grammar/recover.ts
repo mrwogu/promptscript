@@ -100,29 +100,8 @@ class OpenBrackets {
   }
 }
 
-/** For each place, whether a "}" behind it closes an open block before the next block starts. */
-function findClosedBlocks(tokens: readonly IToken[]): boolean[] {
-  const isClosed: boolean[] = [];
-  // The lowest number of open braces from the place on, counted from the one which is open there
-  let lowest = 0;
-  for (let at = tokens.length - 1; at >= 0; at--) {
-    const { tokenType, startColumn } = tokens[at]!;
-    const startsBlock = tokenType === At && typeOf(tokens[at + 1]) !== Use;
-    if (startsBlock && startColumn === 1) lowest = 0;
-    if (tokenType === LBrace) lowest = Math.min(0, lowest + 1);
-    if (tokenType === RBrace) lowest -= 1;
-    isClosed[at] = lowest < 0;
-  }
-  return isClosed;
-}
-
 /** True for the "@" of a declaration which cannot stand inside of a block. */
-function endsOpenBlock(
-  tokens: readonly IToken[],
-  at: number,
-  declaration: IToken[],
-  isClosed: readonly boolean[]
-): boolean {
+function endsOpenBlock(tokens: readonly IToken[], at: number, declaration: IToken[]): boolean {
   const [name, next] = [tokens[at + 1], tokens[at + 2]];
   if (!isBefore(tokens[at - 1], tokens[at]!.startLine!)) return false;
   switch (typeOf(name)) {
@@ -132,8 +111,8 @@ function endsOpenBlock(
     case Meta:
       return typeOf(next) === LBrace;
     case Use:
-      // Every block but @meta can hold an import
-      return typeOf(declaration[1]) === Meta || (tokens[at]!.startColumn === 1 && !isClosed[at]);
+      // Every block but @meta can hold an import, so behind an open one it is not at the top level
+      return typeOf(declaration[1]) === Meta;
     case Identifier:
       return typeOf(next) === LBrace || name!.image === 'override';
     default:
@@ -151,7 +130,6 @@ function isPartOfHeader(tokens: readonly IToken[], at: number): boolean {
 /** The tokens of each declaration. What stands between two of them is left out. */
 function splitDeclarations(tokens: readonly IToken[]): IToken[][] {
   const declarations: IToken[][] = [];
-  const isClosed = findClosedBlocks(tokens);
   let open = new OpenBrackets();
   let current: IToken[] | undefined;
   tokens.forEach((token, at) => {
@@ -159,7 +137,7 @@ function splitDeclarations(tokens: readonly IToken[]): IToken[][] {
       token.tokenType === At &&
       (open.last === undefined
         ? !(current && isPartOfHeader(tokens, at))
-        : endsOpenBlock(tokens, at, current!, isClosed));
+        : endsOpenBlock(tokens, at, current!));
     if (starts) {
       current = [];
       declarations.push(current);
@@ -308,7 +286,8 @@ const IMPORTS = new Set(['inheritDecl', 'useDecl', 'inlineUse']);
 /**
  * The place up to which the source is read for sure: all in front of it is valid, and there is no
  * text and no string of several lines. Behind it the words of a text can look like an import,
- * because the quotes can be the other way round.
+ * because the quotes can be the other way round. A source which only the visitor refuses does not
+ * come here: the lexer and the parser take all of it, so its quotes are right.
  */
 function endOfCertain(source: string, { lexResult, brokenAt }: BrokenSource): number {
   const isLong = ({ tokenType, image }: IToken): boolean =>

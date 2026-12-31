@@ -372,6 +372,16 @@ export function registerPrsLanguage(monaco: typeof Monaco): void {
   });
 }
 
+/** The text behind a column, from the next line with more than spaces and a comment. */
+function textBehind(model: Monaco.editor.ITextModel, line: number, column: number): string {
+  let text = model.getLineContent(line).slice(column - 1);
+  let next = line;
+  while (/^\s*(?:#.*)?$/.test(text) && next < model.getLineCount()) {
+    text = model.getLineContent(++next);
+  }
+  return text.trimStart();
+}
+
 /**
  * Get autocomplete suggestions for PRS.
  */
@@ -400,6 +410,8 @@ export function createPrsCompletionProvider(
         endColumn: model.getWordAtPosition(position)?.endColumn ?? word.endColumn,
       };
       const rest = model.getLineContent(position.lineNumber).slice(range.endColumn - 1);
+      // A brace or a separator can stand on a later line
+      const behind = textBehind(model, position.lineNumber, range.endColumn);
 
       const { CompletionItemKind, CompletionItemInsertTextRule } = monaco.languages;
       const directives = (): Monaco.languages.CompletionItem[] =>
@@ -407,7 +419,7 @@ export function createPrsCompletionProvider(
           label: `@${name}`,
           kind: CompletionItemKind.Keyword,
           // In front of other text the rest of a snippet would double it
-          ...(rest.trim()
+          ...(rest.trim() || behind.startsWith('{')
             ? { insertText: `@${name}` }
             : {
                 insertText: snippet,
@@ -432,7 +444,7 @@ export function createPrsCompletionProvider(
         case 'field': {
           const block = EDITOR_CATALOGUE.find((item) => item.name === context.block);
           const fields = context.scope === 'entry' ? block?.entryFields : block?.fields;
-          const separator = hasFieldSeparator(rest) ? '' : ': ';
+          const separator = hasFieldSeparator(behind) ? '' : ': ';
           const suggestions = Object.entries(fields ?? {}).map(([name, field]) => ({
             label: name,
             kind: CompletionItemKind.Field,
