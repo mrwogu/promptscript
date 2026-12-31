@@ -88,12 +88,26 @@ describe('completions', () => {
   });
 
   it.each([
-    ['@meta { syntax: |', Object.keys(SYNTAX_VERSIONS).map((version) => `"${version}"`)],
+    [
+      '@meta { syntax: |',
+      Object.keys(SYNTAX_VERSIONS)
+        .map((version) => `"${version}"`)
+        .reverse(),
+    ],
     ['@meta { risk?: |', ['"low"', '"medium"', '"high"', '"critical"']],
     ['@mcpServers { a: { transport:|', ['"stdio"', '"http"', '"sse"']],
     ['@hooks { a: { enabled: t|', ['true', 'false']],
   ])('offers the closed list of values in %s', (text, values) => {
     expect(ask(text).labels).toEqual(values);
+  });
+
+  it('keeps the order of the list when the editor sorts the values', () => {
+    for (const text of ['@meta { syntax: |', '@meta { risk: |']) {
+      const { items, labels } = ask(text);
+      const sorted = [...items].sort((a, b) => a.sortText!.localeCompare(b.sortText!));
+
+      expect(sorted.map(({ label }) => label)).toEqual(labels);
+    }
   });
 
   it('puts a value in place of the typed part', () => {

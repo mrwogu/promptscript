@@ -110,6 +110,9 @@ export function Editor() {
           automaticLayout: true,
           padding: { top: 12 },
           suggestOnTriggerCharacters: true,
+          // Words of the file are no help in a .prs file
+          wordBasedSuggestions:
+            languageForPath(activeFile) === PRS_LANGUAGE_ID ? 'off' : 'matchingDocuments',
           quickSuggestions: {
             other: true,
             strings: false,

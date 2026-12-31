@@ -224,11 +224,15 @@ function directivesAt(cursor: Cursor): readonly EditorDirective[] {
   return nested ? EDITOR_CATALOGUE.filter(({ name }) => IN_BLOCK.has(name)) : EDITOR_CATALOGUE;
 }
 
+// The catalogue lists the versions from the oldest one
+const NEWEST_SYNTAX_FIRST = Object.keys(SYNTAX_VERSIONS).reverse();
+
 /** The values of a field which are a closed list, as they are written in a file. */
 function valuesOf(context: FieldContext, name: string, field: EditorField): readonly string[] {
   const quoted = (values: readonly string[]): string[] => values.map((value) => `"${value}"`);
   if (field.type === 'boolean') return ['true', 'false'];
-  if (context.block === 'meta' && name === 'syntax') return quoted(Object.keys(SYNTAX_VERSIONS));
+  // Most files want the newest one
+  if (context.block === 'meta' && name === 'syntax') return quoted(NEWEST_SYNTAX_FIRST);
   if (context.block === 'mcpServers' && name === 'transport') return quoted(MCP_TRANSPORTS);
   return name === 'risk' ? quoted(RISK_LEVELS) : [];
 }
@@ -255,9 +259,11 @@ function valueItems(cursor: Cursor): CompletionEntry[] {
   const field = Object.hasOwn(fields, key.name) ? fields[key.name] : undefined;
   if (!field) return [];
   const space = cursor.text.charAt(word.start - 1) === ':' ? ' ' : '';
-  return valuesOf(context, key.name, field).map((value) => ({
+  return valuesOf(context, key.name, field).map((value, index) => ({
     ...entryOf(word, value, 'value', `${space}${value}`, field.description),
     filterText: cursor.text.slice(word.start, cursor.offset) ? value.replaceAll('"', '') : value,
+    // Editors sort by the label, which is not the order of the list
+    sortText: String(index).padStart(2, '0'),
   }));
 }
 

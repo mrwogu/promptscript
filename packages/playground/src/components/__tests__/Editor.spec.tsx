@@ -12,6 +12,7 @@ interface EditorProps {
   onChange: (value: string | undefined) => void;
   beforeMount: (monaco: unknown) => void;
   onMount: (editor: unknown) => void;
+  options: { wordBasedSuggestions?: string };
 }
 
 const fake = vi.hoisted(() => ({
@@ -89,6 +90,18 @@ describe('Editor', () => {
       [modelPath('promptscript.yaml')]: 'yaml',
       [modelPath('LICENSE')]: 'plaintext',
     });
+  });
+
+  it('suggests no words of the file in a .prs file', () => {
+    render(<Editor />);
+    const words = (path: string): string | undefined => {
+      act(() => usePlaygroundStore.getState().setActiveFile(path));
+      return fake.props!.options.wordBasedSuggestions;
+    };
+
+    expect(words('project.prs')).toBe('off');
+    expect(words('scripts/check.mjs')).toBe('matchingDocuments');
+    expect(words('project.prs')).toBe('off');
   });
 
   it('gives a file of any name a model path which the URI parser of Monaco takes', () => {
