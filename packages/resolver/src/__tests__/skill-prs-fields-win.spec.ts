@@ -129,6 +129,21 @@ describe('fields of a .prs file for a skill with a SKILL.md', () => {
     return skills['x'] as Record<string, Value>;
   };
 
+  it.each([
+    ['claude, cursor', 0],
+    ['[cursor, claude]', 0],
+    ['claude', 1],
+  ])('compares the targets of only-for: %s', async (list, count) => {
+    await project.add('.promptscript/skills/x/SKILL.md', skillFile(`only-for: ${list}`));
+
+    const { warnings } = await resolve(
+      '@skills {\n  x: { onlyFor: ["claude", "cursor"] }\n}',
+      '1.8.0'
+    );
+
+    expect(warnings).toHaveLength(count);
+  });
+
   const resolve = async (source: string, syntax = '1.7.0'): Promise<SkillResult> => {
     const warnings: string[] = [];
     const { canonicalAst } = await project.resolve(source, syntax, {

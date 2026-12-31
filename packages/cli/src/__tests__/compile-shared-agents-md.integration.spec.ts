@@ -102,7 +102,7 @@ describe('targets which share AGENTS.md', () => {
 
     expect(await compile({ strict: true })).toBeUndefined();
 
-    expect(output()).toContain('PS4001');
+    expect(output()).not.toContain('PS4001');
     const shared = await read('AGENTS.md');
     expect(shared).not.toContain('target: github');
     const copilot = await read('.github/copilot-instructions.md');

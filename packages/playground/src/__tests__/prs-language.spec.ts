@@ -407,6 +407,17 @@ describe('prs-language', () => {
   });
 
   describe('createPrsCompletionProvider', () => {
+    /** A model of one line, where nothing stands behind the cursor. */
+    const emptyModel = (column: number, textBefore: string): object => ({
+      getLineCount: vi.fn().mockReturnValue(1),
+      getWordAtPosition: vi.fn().mockReturnValue(null),
+      getLineContent: vi.fn().mockReturnValue(''),
+      getWordUntilPosition: vi
+        .fn()
+        .mockReturnValue({ word: '', startColumn: column, endColumn: column }),
+      getValueInRange: vi.fn().mockReturnValue(textBefore),
+    });
+
     it('should return a completion provider', () => {
       const mockMonaco = {
         languages: {
@@ -437,14 +448,7 @@ describe('prs-language', () => {
         },
       };
 
-      const mockModel = {
-        getWordUntilPosition: vi.fn().mockReturnValue({
-          word: '',
-          startColumn: 2,
-          endColumn: 2,
-        }),
-        getValueInRange: vi.fn().mockReturnValue('@'),
-      };
+      const mockModel = emptyModel(2, '@');
 
       const mockPosition = {
         lineNumber: 1,
@@ -480,14 +484,7 @@ describe('prs-language', () => {
         },
       };
 
-      const mockModel = {
-        getWordUntilPosition: vi.fn().mockReturnValue({
-          word: '',
-          startColumn: 1,
-          endColumn: 1,
-        }),
-        getValueInRange: vi.fn().mockReturnValue(''),
-      };
+      const mockModel = emptyModel(1, '');
 
       const mockPosition = {
         lineNumber: 1,
@@ -516,14 +513,7 @@ describe('prs-language', () => {
         },
       };
 
-      const mockModel = {
-        getWordUntilPosition: vi.fn().mockReturnValue({
-          word: '',
-          startColumn: 1,
-          endColumn: 1,
-        }),
-        getValueInRange: vi.fn().mockReturnValue(''),
-      };
+      const mockModel = emptyModel(1, '');
 
       const mockPosition = {
         lineNumber: 1,

@@ -1,0 +1,16 @@
+{
+  "name": "@promptscript/language-server",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.d.ts",
+  "dependencies": {
+    "@promptscript/core": "workspace:*",
+    "@promptscript/parser": "workspace:*",
+    "@promptscript/validator": "workspace:*",
+    "@swc/helpers": "~0.5.24",
+    "vscode-languageserver": "9.0.1",
+    "vscode-languageserver-textdocument": "1.0.16"
+  }
+}

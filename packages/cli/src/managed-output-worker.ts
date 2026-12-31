@@ -24,6 +24,8 @@ import { createHash } from 'node:crypto';
 import {
   closeSync,
   constants,
+  fchmodSync,
+  fstatSync,
   fsyncSync,
   linkSync,
   lstatSync,
@@ -82,7 +84,8 @@ function isEntryName(name: string): boolean {
  */
 function isPinnedDirectory(args: PinnedDirectoryArgs): boolean {
   if (!isEntryName(args.name)) return false;
-  const directory = statSync('.');
+  // Bigint, so that two file numbers never round to the same one
+  const directory = statSync('.', { bigint: true });
   return String(directory.dev) === args.directoryDev && String(directory.ino) === args.directoryIno;
 }
 
@@ -90,8 +93,8 @@ function isRegularFileIdentity(
   file: {
     isFile(): boolean;
     isSymbolicLink(): boolean;
-    dev: number | bigint;
-    ino: number | bigint;
+    dev: bigint;
+    ino: bigint;
   },
   fileDev: string | undefined,
   fileIno: string | undefined
@@ -122,7 +125,7 @@ function guardedUnlink(args: ManagedOutputOperationArgs): string {
   if (!isPinnedDirectory(args)) return WORKER_STATUSES.skipped;
   let file;
   try {
-    file = lstatSync(args.name);
+    file = lstatSync(args.name, { bigint: true });
   } catch (error: unknown) {
     if (isNodeError(error) && error.code === 'ENOENT') return WORKER_STATUSES.skipped;
     throw error;
@@ -154,12 +157,56 @@ function openFlagsForTempFile(): number {
   return constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | openNofollowFlag;
 }
 
+/** Restore executable bits selected by the caller without unmasking read/write bits. */
+function restoreExecutableBits(descriptor: number, requestedMode: number): void {
+  const executableBits = requestedMode & 0o111;
+  if (process.platform === 'win32' || !executableBits) return;
+  const mode = fstatSync(descriptor).mode & 0o777;
+  const restored = mode | executableBits;
+  if (restored !== mode) fchmodSync(descriptor, restored);
+}
+
+/**
+ * On Windows a rename fails while another process has one of the two files open. The same
+ * pauses as in utils/write-file-atomic.ts, which this module cannot import.
+ */
+const RENAME_DELAYS_MS = [50, 100, 200, 300, 400];
+
+function isInUse(error: unknown): boolean {
+  if (process.platform !== 'win32' || !isNodeError(error)) return false;
+  return ['EPERM', 'EACCES', 'EBUSY'].includes(error.code ?? '');
+}
+
+function sleepSync(milliseconds: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+}
+
+/**
+ * Rename the temporary file over its target, on Windows with a few more tries. The target is
+ * checked before each try, because it can change during a pause.
+ *
+ * @returns False when the target is not the expected file any more
+ */
+function swapVerified(temporary: string, name: string, isExpected: () => boolean): boolean {
+  for (let attempt = 0; ; attempt++) {
+    if (!isExpected()) return false;
+    try {
+      renameSync(temporary, name);
+      return true;
+    } catch (error: unknown) {
+      const pause = RENAME_DELAYS_MS[attempt];
+      if (pause === undefined || !isInUse(error)) throw error;
+      sleepSync(pause);
+    }
+  }
+}
+
 /** Guarded rewrite: replace file content only when it still matches expectations. */
 function guardedRewrite(args: ManagedOutputOperationArgs, content: Buffer): string {
   if (!isPinnedDirectory(args)) return WORKER_STATUSES.skipped;
   let file;
   try {
-    file = lstatSync(args.name);
+    file = lstatSync(args.name, { bigint: true });
   } catch (error: unknown) {
     if (isNodeError(error) && error.code === 'ENOENT') return WORKER_STATUSES.skipped;
     throw error;
@@ -171,16 +218,13 @@ function guardedRewrite(args: ManagedOutputOperationArgs, content: Buffer): stri
   const temporary = temporaryName(args.name);
   let temporaryCreated = false;
   try {
-    const descriptor = openSync(
-      temporary,
-      openFlagsForTempFile(),
-      args.requestedMode === undefined || args.requestedMode === ''
-        ? file.mode & 0o777
-        : Number(args.requestedMode) & 0o777
-    );
+    const preserveMode = args.requestedMode === undefined || args.requestedMode === '';
+    const requestedMode = Number(preserveMode ? file.mode : args.requestedMode) & 0o777;
+    const descriptor = openSync(temporary, openFlagsForTempFile(), requestedMode);
     temporaryCreated = true;
     try {
       writeFileSync(descriptor, content);
+      restoreExecutableBits(descriptor, requestedMode);
       fsyncSync(descriptor);
     } finally {
       closeSync(descriptor);
@@ -188,14 +232,18 @@ function guardedRewrite(args: ManagedOutputOperationArgs, content: Buffer): stri
 
     // The file must still be the same regular file with the same content at
     // the moment of the swap, otherwise the race was lost.
-    const latest = lstatSync(args.name);
-    const latestHash = sha256(readFileSync(args.name));
-    if (!isRegularFileIdentity(latest, args.fileDev, args.fileIno) || latestHash !== expectedHash) {
+    const isExpected = (): boolean => {
+      const latest = lstatSync(args.name, { bigint: true });
+      const latestHash = sha256(readFileSync(args.name));
+      return (
+        isRegularFileIdentity(latest, args.fileDev, args.fileIno) && latestHash === expectedHash
+      );
+    };
+    if (!swapVerified(temporary, args.name, isExpected)) {
       unlinkSync(temporary);
       temporaryCreated = false;
       return WORKER_STATUSES.skipped;
     }
-    renameSync(temporary, args.name);
     temporaryCreated = false;
     return WORKER_STATUSES.rewritten;
   } finally {
@@ -222,10 +270,12 @@ function guardedCreate(args: ManagedOutputOperationArgs, content: Buffer): strin
   const temporary = temporaryName(args.name);
   let temporaryCreated = false;
   try {
-    const descriptor = openSync(temporary, openFlagsForTempFile(), Number(args.requestedMode));
+    const requestedMode = Number(args.requestedMode);
+    const descriptor = openSync(temporary, openFlagsForTempFile(), requestedMode);
     temporaryCreated = true;
     try {
       writeFileSync(descriptor, content);
+      restoreExecutableBits(descriptor, requestedMode);
       fsyncSync(descriptor);
     } finally {
       closeSync(descriptor);

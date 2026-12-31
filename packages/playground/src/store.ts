@@ -693,7 +693,8 @@ export interface ReplacedOutput {
 
 /**
  * Find the files a formatter emitted that are missing from its output because
- * another target owns the path. Returns new objects on every call, so do not
+ * another target owns the path. A file whose text is in the main file of the
+ * formatter too is not listed. Returns new objects on every call, so do not
  * pass it to a `useShallow` store selector.
  */
 export function findReplacedOutputs(
@@ -707,7 +708,8 @@ export function findReplacedOutputs(
     (state.compileResult?.outputPlan?.collisions ?? [])
       .filter(
         (collision) =>
-          collision.existingOwner === formatter || collision.incomingOwner === formatter
+          !collision.lossless &&
+          (collision.existingOwner === formatter || collision.incomingOwner === formatter)
       )
       .map((collision) => normalizeOutputCollisionKey(collision.path))
   );

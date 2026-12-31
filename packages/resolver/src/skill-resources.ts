@@ -32,12 +32,14 @@ export interface CollectedSkillResources {
  * frontmatter entries. Later entries win on a relative-path clash, so explicit
  * frontmatter overrides a discovered file.
  *
- * Discovery failures are logged and skipped; failures for explicitly declared
- * references and scripts are returned so callers can surface them.
+ * Discovery failures are logged and skipped, apart from a `.skillignore` which may not be read.
+ * That one and failures for explicitly declared references and scripts are returned so callers
+ * can surface them.
  *
  * @param skillMdPath - Absolute path to the SKILL.md file
  * @param parsed - Parsed SKILL.md metadata
  * @param logger - Optional logger for reporting skipped files
+ * @param roots - Folders to which a linked `.skillignore` may lead, beside its own repository
  * @returns Deduplicated resources and any resource errors
  *
  * @internal
@@ -45,15 +47,17 @@ export interface CollectedSkillResources {
 export async function collectSkillResources(
   skillMdPath: string,
   parsed: ParsedSkillMd,
-  logger?: Logger
+  logger?: Logger,
+  roots: readonly string[] = []
 ): Promise<CollectedSkillResources> {
   const skillDir = dirname(skillMdPath);
   const collected: SkillResource[] = [];
   const errors: ResolveError[] = [];
 
   try {
-    collected.push(...(await discoverSkillResources(skillDir, logger, [skillMdPath])));
+    collected.push(...(await discoverSkillResources(skillDir, logger, [skillMdPath], roots)));
   } catch (err) {
+    if (err instanceof ResolveError) errors.push(err);
     logger?.verbose(
       `Failed to discover skill resources in ${skillDir}: ${
         err instanceof Error ? err.message : String(err)
@@ -126,6 +130,7 @@ export function toSkillResourceValues(resources: readonly SkillResource[]): Valu
     content: resource.content,
     ...(resource.origin ? { origin: resource.origin } : {}),
     ...(resource.executable !== undefined ? { executable: resource.executable } : {}),
+    ...(resource.modeAdvisory ? { modeAdvisory: true } : {}),
   }));
 }
 

@@ -6,6 +6,7 @@ import {
   compositionOf,
   type BuiltPrompts,
 } from './bundle.js';
+import { entriesForTarget } from '../target-entries.js';
 
 /** Placement of the files of one prompt target. */
 export interface PromptLayout {
@@ -75,7 +76,8 @@ export abstract class PromptFormatter implements Formatter {
 
   protected abstract render(built: BuiltPrompts): PromptRender;
 
-  format(ast: Program, options?: FormatOptions): FormatterOutput {
+  format(input: Program, options?: FormatOptions): FormatterOutput {
+    const ast = entriesForTarget(input, this.name);
     const layout = layoutOf(
       this.name,
       options?.outputPath ?? this.outputPath,

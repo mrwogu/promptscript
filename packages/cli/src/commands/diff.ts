@@ -27,7 +27,6 @@ import {
   readRecords,
   universalSkillsKeys,
   withRecordedHashes,
-  unmarkSkillSources,
 } from '../utils/generated-manifest.js';
 import { removeStaleGeneratedFiles, unreadableMergeNote } from '../utils/managed-output-cleanup.js';
 import { loadProjectLockfile, resolveProjectPath } from '../utils/project-config.js';
@@ -38,7 +37,8 @@ import {
   getFactoryHooksFile,
   prepareLegacyFactoryMigration,
 } from '../utils/legacy-factory-hooks.js';
-import { finalizeOutputPlan } from '../utils/output-plan.js';
+import { finalizeOutputPlan, layOutAsPlanned } from '../utils/output-plan.js';
+import { describeKeptSkill, keepSkillSources } from '../utils/installed-skills.js';
 import {
   collectSkillBaseDirs,
   filterOutputsByResources,
@@ -120,6 +120,8 @@ function printNewFilePreview(content: string, showFull: boolean, pager: Pager): 
 
 /**
  * Compare a single output file with existing content.
+ *
+ * @returns Whether a difference was printed
  */
 async function compareOutput(
   output: FormatterOutput,
@@ -161,10 +163,12 @@ async function compareOutput(
   ).content;
 
   const isOwned = (): boolean => isOwnedContent(existingContent);
+  const modeDrift = isExecutableBitDrift(output.mode, outputPath);
   if (isSameOutput(output, existingContent, plannedContent, { ...comparison, isOwned })) {
-    if (isExecutableBitDrift(output.mode, outputPath)) {
+    if (modeDrift) {
       pager.write(chalk.yellow(`~ ${outputPath} (executable bit differs)`));
       pager.write('');
+      // Also when only advisory: the file is named as different, and --check has its own count
       return true;
     }
     pager.write(chalk.gray(`  ${outputPath} (no changes)`));
@@ -172,6 +176,7 @@ async function compareOutput(
   }
 
   pager.write(chalk.yellow(`~ ${outputPath} (modified)`));
+  if (modeDrift) pager.write(chalk.gray('  (executable bit differs)'));
   pager.write('');
 
   // Line endings are one note, not a change of every line.
@@ -452,7 +457,20 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
           collectSkillBaseDirs(targets)
         ).outputs
       : finalized.outputs;
-    await unmarkSkillSources(outputs, skills.read, outputRoot);
+    const keptSkills = await keepSkillSources(outputs, {
+      outputRoot,
+      read: skills.read,
+      from: skills.from,
+      appended: skills.appended(),
+      format: (output, planned) =>
+        layOutAsPlanned(output, planned, {
+          header: config.output?.header,
+          projectRoot,
+          logger,
+          postFormat: config.formatting?.postFormat,
+        }),
+    });
+    const keptSkillNotes = keptSkills.map(describeKeptSkill);
 
     // Files that compile would remove because the manifest lists them and no target writes them.
     const keepsManifest = keepsGeneratedManifest(config.output);
@@ -525,6 +543,12 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
             severity: 'warning' as const,
             message,
           })),
+          ...keptSkillNotes.map((message) => ({
+            ruleId: 'DIFF0006',
+            ruleName: 'installed-skill',
+            severity: 'warning' as const,
+            message,
+          })),
         ],
         includeContent: options.includeContent,
         omittedDirectories: result.outputPlan?.omittedManagedDirectories,
@@ -546,6 +570,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     }
 
     spinner.succeed('Diff computed');
+    keptSkillNotes.forEach((text) => ConsoleOutput.warning(text));
     ConsoleOutput.newline();
     let hasDiff = false;
     const showFull = options.full ?? false;

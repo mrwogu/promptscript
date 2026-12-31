@@ -388,7 +388,7 @@ prs compile [options]
 | `--registry <path>`          | Override the configured registry path                   |
 | `-c, --config <path>`        | Path to config file                                     |
 | `--force`                    | Force overwrite existing files without prompts          |
-| `--strict`                   | Treat output path conflicts as errors                   |
+| `--strict`                   | Fail on output path conflicts and `onlyFor` warnings    |
 | `--ignore-hashes`            | Skip reference integrity hash verification              |
 | `--cwd <dir>`                | Set the project working directory                       |
 | `--verbose`                  | Show detailed compilation progress                      |
@@ -448,16 +448,20 @@ two targets that resolve to the same path are reconciled once instead of racing 
   Make the text shorter. Another `output` of `codex` only ends the collision, Codex does not read the
   rest there either.
 - A main file replaces an additional file, such as the short `AGENTS.md` of `github` with
-  `version: full`. `PS4001` names both. Copilot loses nothing there, its text is also in
-  `.github/copilot-instructions.md`. An additional file or the auto-injected PromptScript skill
-  preserves the file that is already planned, so a hand-written skill always wins over the bundled one.
+  `version: full`. There is no `PS4001` for this one, only a line with `--debug`, because Copilot
+  loses nothing: its text is also in `.github/copilot-instructions.md`. An additional file or the
+  auto-injected PromptScript skill preserves the file that is already planned, so a hand-written
+  skill always wins over the bundled one.
 - Paths are compared case-insensitively and Unicode-normalized (NFC) on every platform, so
   `.agents/skills/Review/SKILL.md` and `.agents/skills/review/SKILL.md` collide on Linux too, and
   the plan stays identical across macOS, Windows, and Linux.
 
 `--strict` fails the run before anything is written when the main files of two targets have one path
 and different content. Targets with an identical file pass, and so does an additional file which a main
-file replaces, for example `github` with `opencode`.
+file replaces, for example `github` with `opencode`. It also fails, before anything is written, on every
+warning about an [`onlyFor`](language.md#entries-for-some-targets) list which counts. With a syntax before
+`1.8.0` the list has no effect, and PS018 stays a warning. With `--all-builds` this counts for each build:
+the one which fails writes nothing, but builds before it can have written their files.
 
 When compiling the Factory target and `.factory/hooks.json` is absent,
 `prs compile` migrates unambiguous hooks from `.factory/settings.json` before
@@ -488,10 +492,12 @@ apart from CRLF line endings: a file that differs only in them counts as up to
 date with every marker mode. A normal `prs compile` can still rewrite such a
 file.
 
-A skill script that lost its executable bit, or a resource that gained one, is
-out of date too, and `prs compile` restores it. Only the executable bit counts:
+A skill resource listed in `scripts:` that lost or gained its executable bit is
+out of date too, and `prs compile` restores the source executable bit. Only the executable bit counts:
 a mode such as 775 instead of 755 comes from the umask and is accepted. Windows
-has no executable bit, so the mode is not checked there.
+has no executable bit, so the mode is not checked there. For resources not
+listed in `scripts:`, compile copies the executable bit when present but never
+removes it; compile checks and diffs report mode differences without failing.
 
 A stale file which you edited after the last compile is kept, so the check fails until you
 delete it or move it to another place and run `prs compile`.
@@ -674,6 +680,7 @@ An error of the resolver says what went wrong: `PS1003` for an import with its v
 that wraps another PromptScript error keeps its code, and the optional `cause` field has that code
 too. A parse error is different: it carries the resolve code `PS2000`, and `cause` has the parser
 code, such as `PS1000`. `cause` is absent on errors that do not wrap another PromptScript error.
+An error and a warning have a `suggestion` when the rule knows how to fix it.
 A location has `file`, `line`, `column` and, on some warnings,
 `offset`. A parse error without a position reports `-1` for `line` and `column`. Paths are as the
 compiler reports them, usually absolute. With several files, `errors` and `warnings` hold the
@@ -738,7 +745,10 @@ reported the same way, and so is a directory that cannot be read during a walk (
 rest of the walk continues), a named path that is not a regular file, and a read-only
 file, which is never rewritten. Files are written atomically (temporary file, then rename,
 keeping the original mode), and the printed output is parsed again before writing;
-if it does not parse the file is left untouched and reported as failed. Other files
+if it does not parse the file is left untouched and reported as failed. A file
+is also left untouched when the printed text does not hold everything you wrote,
+for example a `@meta` field which stands twice or a number too long to be kept as it
+is. The message names the field, the number or the comment and its line and column. Other files
 are still processed. The last line summarizes how many files were formatted (or would
 change with `--check`), how many were unchanged and how many failed.
 
@@ -844,8 +854,9 @@ prs explain standards.code.frameworks[0]
 prs explain identity.text[0] --format json
 ```
 
-Text and JSON output use paths relative to the project root by default. Use
-`--absolute-paths` only when consumers require host filesystem paths.
+Text and JSON output use paths relative to the project root by default. A registry file has its
+registry name, such as `@org/base`, and another file outside of the project is
+`external:<file name>`. Use `--absolute-paths` only when consumers require host filesystem paths.
 
 JSON output has this shape:
 
@@ -896,8 +907,25 @@ Each entry reports `kind` as `block`, `field`, `value`, `list`, `text`, or `inli
 | `target`    | Resolved target of the operation, such as the extended block or the imported file           |
 | `reference` | Reference as written in the source, such as `./context` or `@company/platform`              |
 | `alias`     | Namespace alias from `@use <reference> as <alias>`                                          |
+| `removed`   | With the action `removed`: the `path` and the `source` of the value which was taken away    |
 | `chain`     | Import links to reach the source, outermost first. One path when a file has several         |
 | `trace`     | Nested provenance of a composed value, such as a skill body pulled in by a composition step |
+
+The history of a list item stays with the item when a statement moves it to another index. An item
+is found by its place and its value, then by its value alone, so two equal texts keep their own
+histories. An item with a changed text is a new item. A map stays the same item when one of its
+fields is still at its old place, or when it is at the same index and has a field of the same name.
+
+A value which is gone has no entry. The value which had it gets a `removed` step, for example when
+`field!`, `@override`, a `!` reference of a skill or a block of the same name takes a list item, a
+field or a text away. The text output shows it as `took away <path> <- <source>`. An equal text
+which a list has only once after a merge is not removed.
+
+When a `SKILL.md` file gives another value to a field of a skill, the step has the action `replaced`
+and names the place in this file.
+
+With the operation order of syntax `1.6.0` the steps are in the order of the statements in the file.
+Up to `1.5.x` they are in the order of the phases: imports, own blocks, then `@extend`.
 
 `prs explain` exits with status 0 when the path resolves and diagnostics are
 warnings only. It exits nonzero for a missing path, configuration failure,
@@ -978,9 +1006,10 @@ With `output.overwrite: true` compile replaces the files of the user, so they ar
 `user-owned`. `ownership` stays `user`.
 
 With `--check` the command also exits 1 when a generated file is out of date: a file is missing,
-differs (content or executable bit), should be removed, or is in the way and is not managed by
-PromptScript. As in `prs compile --check`, other permission bits are ignored and Windows has no
-executable bit.
+differs (content or, for a resource listed in `scripts:`, the executable bit), should be removed,
+or is in the way and is not managed by PromptScript. For other resources, a difference in the
+executable bit is reported without failing the check. As in `prs compile --check`, other permission
+bits are ignored and Windows has no executable bit.
 `unsupported` entries do not count, because a compile does not clear them. The text output then lists
 each file as `kind: path`. For `user-owned` files the command also says on stderr that `prs compile`
 keeps them and names `--force`, also with `--format json`. The JSON document is the same as without
