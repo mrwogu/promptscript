@@ -122,6 +122,8 @@ describe('@prompts completion', () => {
       },
     };
     const model = {
+      getWordAtPosition: vi.fn().mockReturnValue(null),
+      getLineContent: vi.fn().mockReturnValue(''),
       getWordUntilPosition: vi.fn().mockReturnValue({ word: '', startColumn: 2, endColumn: 2 }),
       getValueInRange: vi.fn().mockReturnValue('@'),
     };

@@ -43,6 +43,7 @@ export * from './value-fields.js';
 export * from './provenance-files.js';
 export * from './block-merge.js';
 export * from './block-shapes.js';
+export * from './editor-catalogue.js';
 export * from './block-aliases.js';
 export * from './block-override.js';
 export * from './skill-seals.js';

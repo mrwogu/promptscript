@@ -438,6 +438,8 @@ describe('prs-language', () => {
       };
 
       const mockModel = {
+        getWordAtPosition: vi.fn().mockReturnValue(null),
+        getLineContent: vi.fn().mockReturnValue(''),
         getWordUntilPosition: vi.fn().mockReturnValue({
           word: '',
           startColumn: 2,
@@ -481,6 +483,8 @@ describe('prs-language', () => {
       };
 
       const mockModel = {
+        getWordAtPosition: vi.fn().mockReturnValue(null),
+        getLineContent: vi.fn().mockReturnValue(''),
         getWordUntilPosition: vi.fn().mockReturnValue({
           word: '',
           startColumn: 1,
@@ -517,6 +521,8 @@ describe('prs-language', () => {
       };
 
       const mockModel = {
+        getWordAtPosition: vi.fn().mockReturnValue(null),
+        getLineContent: vi.fn().mockReturnValue(''),
         getWordUntilPosition: vi.fn().mockReturnValue({
           word: '',
           startColumn: 1,
