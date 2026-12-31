@@ -1,0 +1,341 @@
+import { createTokenInstance, type CstNode, type ILexingResult, type IToken } from 'chevrotain';
+import { lexOpenQuotes } from '../lexer/open-quotes.js';
+import {
+  At,
+  BooleanType,
+  Colon,
+  Comma,
+  Dash,
+  Equals,
+  Extend,
+  Identifier,
+  Inherit,
+  LBrace,
+  LBracket,
+  LParen,
+  Meta,
+  Bang,
+  NumberType,
+  PathReference,
+  Question,
+  RBrace,
+  RBracket,
+  RelativePath,
+  RParen,
+  SshPath,
+  StringLiteral,
+  StringType,
+  UrlPath,
+  Use,
+} from '../lexer/tokens.js';
+import { acquireParser, releaseParser } from './parser-pool.js';
+
+type TokenType = IToken['tokenType'];
+
+const PATHS = new Set<TokenType>([PathReference, RelativePath, UrlPath, SshPath]);
+const KEYS = new Set<TokenType>([Identifier, StringLiteral, StringType, NumberType, BooleanType]);
+const MARKS = new Set<TokenType>([Question, Bang]);
+const CLOSERS = new Map<TokenType, TokenType>([
+  [RBrace, LBrace],
+  [RBracket, LBracket],
+  [RParen, LParen],
+]);
+const OPENERS = new Set<TokenType>(CLOSERS.values());
+/** Tokens which cannot start a value, so before one of them the value is missing. */
+const AFTER_VALUE = new Set<TokenType>([...CLOSERS.keys(), Comma, At]);
+/** Tokens behind which a line goes on in the next one. */
+const GOES_ON = new Set<TokenType>([Colon, Equals, Dash, Question, Bang, At]);
+
+/** A name, or a keyword which stands where the name of a field does. */
+const isKey = ({ tokenType, image }: IToken): boolean =>
+  KEYS.has(tokenType) || /^[A-Za-z_][\w-]*$/.test(image);
+
+const typeOf = (token: IToken | undefined): TokenType | undefined => token?.tokenType;
+const isBefore = (token: IToken | undefined, line: number): boolean =>
+  token === undefined || token.endLine! < line;
+
+/** Follow the open brackets. A closer also closes the brackets inside which were left open. */
+function trackBrackets(open: TokenType[], token: IToken): void {
+  if (OPENERS.has(token.tokenType)) open.push(token.tokenType);
+  const opener = CLOSERS.get(token.tokenType);
+  const at = opener ? open.lastIndexOf(opener) : -1;
+  if (at >= 0) open.length = at;
+}
+
+/** True when a "}" closes the open block before the next block starts. */
+function isClosedBehind(tokens: readonly IToken[], at: number): boolean {
+  let depth = 1;
+  for (let i = at; i < tokens.length; i++) {
+    const { tokenType, startColumn } = tokens[i]!;
+    const startsBlock = tokenType === At && typeOf(tokens[i + 1]) !== Use;
+    if (startsBlock && startColumn === 1) return false;
+    if (tokenType === LBrace) depth++;
+    if (tokenType === RBrace && --depth === 0) return true;
+  }
+  return false;
+}
+
+/** True for the "@" of a declaration which cannot stand inside of a block. */
+function endsOpenBlock(tokens: readonly IToken[], at: number, declaration: IToken[]): boolean {
+  const [name, next] = [tokens[at + 1], tokens[at + 2]];
+  if (!isBefore(tokens[at - 1], tokens[at]!.startLine!)) return false;
+  switch (typeOf(name)) {
+    case Extend:
+    case Inherit:
+      return true;
+    case Meta:
+      return typeOf(next) === LBrace;
+    case Use:
+      // Every block but @meta can hold an import
+      return (
+        typeOf(declaration[1]) === Meta ||
+        (tokens[at]!.startColumn === 1 && !isClosedBehind(tokens, at))
+      );
+    case Identifier:
+      return typeOf(next) === LBrace || name!.image === 'override';
+    default:
+      return false;
+  }
+}
+
+/** True for an "@" which belongs to the path or the name before it. */
+function isPartOfHeader(tokens: readonly IToken[], at: number): boolean {
+  const before = tokens[at - 1];
+  if (isBefore(before, tokens[at]!.startLine!)) return false;
+  return [Use, Inherit, Extend, Identifier].includes(before!.tokenType);
+}
+
+/** The tokens of each declaration. What stands between two of them is left out. */
+function splitDeclarations(tokens: readonly IToken[]): IToken[][] {
+  const declarations: IToken[][] = [];
+  const open: TokenType[] = [];
+  let current: IToken[] | undefined;
+  tokens.forEach((token, at) => {
+    const starts =
+      token.tokenType === At &&
+      (open.length === 0
+        ? !(current && isPartOfHeader(tokens, at))
+        : endsOpenBlock(tokens, at, current!));
+    if (starts) {
+      current = [];
+      declarations.push(current);
+      open.length = 0;
+    }
+    if (!current) return;
+    current.push(token);
+    trackBrackets(open, token);
+    if (token.tokenType === RBrace && open.length === 0) current = undefined;
+  });
+  return declarations;
+}
+
+/** The place behind the key at `at` and its mark and colon. */
+function afterKey(tokens: readonly IToken[], at: number): { next: number; hasColon: boolean } {
+  const mark = MARKS.has(typeOf(tokens[at + 1])!) ? 1 : 0;
+  const hasColon = typeOf(tokens[at + 1 + mark]) === Colon;
+  return { next: at + 1 + mark + (hasColon ? 1 : 0), hasColon };
+}
+
+/** The place behind the directive at `at` when it is not finished, else `at`. */
+function skipDirective(tokens: readonly IToken[], at: number): number {
+  const [sign, name, second, third] = tokens.slice(at, at + 4);
+  if (typeOf(name) === Use) return at;
+  const title = typeOf(second) === Identifier ? third : second;
+  if (name?.image === 'header' && typeOf(title) === StringLiteral) return at;
+  const isNamed = name !== undefined && isKey(name) && name.startLine === sign!.endLine;
+  return isNamed ? at + 2 : at + 1;
+}
+
+/** The place behind the field at `at` when it is not finished, else `at`. */
+function skipField(tokens: readonly IToken[], at: number): number {
+  const key = afterKey(tokens, at);
+  if (!key.hasColon) return key.next;
+  const value = tokens[key.next];
+  if (!value || AFTER_VALUE.has(value.tokenType)) return key.next;
+  // The key of the next field is no value
+  return isKey(value) && afterKey(tokens, key.next).hasColon ? key.next : at;
+}
+
+/** The place behind the entry at `at` when it is not finished, else `at`. */
+function skipUnfinished(tokens: readonly IToken[], at: number): number {
+  const token = tokens[at]!;
+  if (token.tokenType === Dash) {
+    // A string with a colon is the key of the next field
+    const isItem = typeOf(tokens[at + 1]) === StringLiteral && typeOf(tokens[at + 2]) !== Colon;
+    return isItem ? at : at + 1;
+  }
+  if (token.tokenType === At) return skipDirective(tokens, at);
+  return isKey(token) ? skipField(tokens, at) : at;
+}
+
+/** True when an entry of a block or a map starts at `at`. */
+function startsEntry(tokens: readonly IToken[], at: number): boolean {
+  const before = tokens[at - 1]!;
+  if (before.tokenType === LBrace || before.tokenType === Comma) return true;
+  return isBefore(before, tokens[at]!.startLine!) && !GOES_ON.has(before.tokenType);
+}
+
+/** Leave out the entries of a block which are not finished, so that the ones behind them stay. */
+function dropUnfinished(tokens: readonly IToken[]): IToken[] {
+  const kept: IToken[] = [];
+  const open: TokenType[] = [];
+  let skipTo = 0;
+  tokens.forEach((token, at) => {
+    if (at < skipTo) return;
+    const isEntry = open.at(-1) === LBrace && startsEntry(tokens, at);
+    if (isEntry) skipTo = skipUnfinished(tokens, at);
+    if (at < skipTo) return;
+    const isKeyword = isEntry && isKey(token) && !KEYS.has(token.tokenType);
+    kept.push(
+      isKeyword
+        ? { ...token, tokenType: Identifier, tokenTypeIdx: Identifier.tokenTypeIdx! }
+        : token
+    );
+    trackBrackets(open, token);
+  });
+  return kept;
+}
+
+/** The type which the visitor reads the part of a path with. */
+function pathTypeOf(raw: string): TokenType {
+  if (raw.startsWith('@')) return PathReference;
+  return /^(?:\.|$)/.test(raw) ? RelativePath : UrlPath;
+}
+
+/** Make one path token of what stands behind "@use" or "@inherit" when it is no path yet. */
+function finishPaths(tokens: readonly IToken[], source: string): IToken[] {
+  const finished: IToken[] = [];
+  let end = 0;
+  tokens.forEach((token, at) => {
+    if (token.startOffset < end) return;
+    finished.push(token);
+    const isImport = [Use, Inherit].includes(token.tokenType) && typeOf(tokens[at - 1]) === At;
+    if (!isImport || PATHS.has(typeOf(tokens[at + 1])!)) return;
+    const behind = token.endOffset! + 1;
+    const [, space = '', raw = ''] = /^([ \t]*)([^\s(){}]*)/.exec(
+      source.slice(behind, behind + 1000)
+    )!;
+    const start = behind + space.length;
+    end = start + raw.length;
+    const line = token.startLine!;
+    const column = token.endColumn! + 1 + space.length;
+    finished.push(
+      createTokenInstance(
+        pathTypeOf(raw),
+        raw,
+        start,
+        end - 1,
+        line,
+        line,
+        column,
+        column + raw.length - 1
+      )
+    );
+  });
+  return finished;
+}
+
+/** What the visitor reads from a node without a check. */
+const REQUIRED: Record<string, readonly string[]> = {
+  metaBlock: ['At'],
+  inheritDecl: ['At', 'pathRef'],
+  useDecl: ['At', 'pathRef'],
+  inlineUse: ['At', 'pathRef'],
+  block: ['At', 'Identifier'],
+  extendBlock: ['At', 'dotPath'],
+  overrideBlock: ['At', 'dotPath'],
+  headerDirective: ['At', 'Identifier', 'StringLiteral'],
+  restrictionItem: ['Dash', 'StringLiteral'],
+  field: ['value'],
+  enumType: ['Enum', 'StringLiteral'],
+  rangeType: ['Range', 'NumberLiteral'],
+  dotPath: ['Identifier'],
+  paramArg: ['Identifier', 'value'],
+  paramDef: ['Identifier', 'paramType'],
+  templateExpr: ['TemplateOpen', 'Identifier'],
+};
+/** Nodes which are one of several things, so one has to be there. */
+const CHOICES = new Set(['value', 'typeExpr', 'paramType', 'pathRef']);
+
+/** Remove what the parser made up or left without its needed parts. False when nothing is left. */
+function prune(node: CstNode): boolean {
+  const { name, children } = node;
+  for (const [key, elements] of Object.entries(children)) {
+    const kept = elements.filter((element) =>
+      'children' in element ? prune(element) : element.startOffset >= 0
+    );
+    if (kept.length > 0) children[key] = kept;
+    else delete children[key];
+  }
+  if (name === 'field' && Object.keys(children).every((key) => key === 'value')) return false;
+  if (name === 'rangeType' && children['NumberLiteral']?.length !== 2) return false;
+  if (CHOICES.has(name) && Object.keys(children).length === 0) return false;
+  return (REQUIRED[name] ?? []).every((key) => children[key]);
+}
+
+/** A node without any child. */
+export const emptyNode = (name: string): CstNode => ({ name, children: {} });
+
+/** Give a declaration without a body an empty one. */
+function addBody({ name, children }: CstNode): void {
+  if (name === 'block' || name === 'extendBlock') {
+    children['LBrace'] ??= children['At']!;
+    children['blockContent'] ??= [emptyNode('blockContent')];
+  }
+  if (name === 'overrideBlock') {
+    children['overrideBody'] ??= [emptyNode('overrideBody')];
+    const body = children['overrideBody'][0] as CstNode;
+    if (!body.children['value']) body.children['blockContent'] ??= [emptyNode('blockContent')];
+  }
+}
+
+/** Parse one declaration, and once more without its unfinished parts when it is broken. */
+function parseDeclaration(tokens: IToken[], source: string): CstNode {
+  const [at, name, next] = tokens;
+  if (typeOf(name) === Identifier && name!.image !== 'override' && typeOf(next) !== LBrace) {
+    // Without its "{" the parser does not see a block
+    const block = { name: 'block', children: { At: [at!], Identifier: [name!] } };
+    return { name: 'program', children: { block: [block] } };
+  }
+  const parser = acquireParser();
+  try {
+    parser.input = tokens;
+    const cst = parser.program();
+    if (parser.errors.length === 0) return cst;
+    parser.input = dropUnfinished(finishPaths(tokens, source));
+    return parser.program();
+  } catch {
+    // Nested deeper than the stack allows, so only this declaration is left out
+    return emptyNode('program');
+  } finally {
+    releaseParser(parser);
+  }
+}
+
+/** A broken source, read as far as it is known. */
+export interface RecoveredSource {
+  lexResult: ILexingResult;
+  /** A program which the visitor can read without a check. */
+  cst: CstNode;
+}
+
+/**
+ * Read a source which does not parse. Each declaration is parsed on its own, so a broken one
+ * does not change the others.
+ */
+export function recoverSource(source: string): RecoveredSource {
+  const lexResult = lexOpenQuotes(source);
+  const cst = emptyNode('program');
+  for (const tokens of splitDeclarations(lexResult.tokens)) {
+    const { children } = parseDeclaration(tokens, source);
+    for (const [key, elements] of Object.entries(children)) {
+      for (const element of elements) {
+        if (!('children' in element) || !prune(element)) continue;
+        addBody(element);
+        cst.children[key] ??= [];
+        cst.children[key].push(element);
+      }
+    }
+  }
+  return { lexResult, cst };
+}
