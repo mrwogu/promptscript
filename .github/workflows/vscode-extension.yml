@@ -37,7 +37,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with:
           version: 10
 
@@ -112,7 +112,7 @@ jobs:
           name: promptscript-vsix
           path: apps/vscode/
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with:
           version: 10
 
@@ -131,6 +131,11 @@ jobs:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
 
       # Cursor, Windsurf and others install from Open VSX. It gets the same VSIX.
+      # Installed before the step which has the token, so that no download runs with it
+      - name: Install the Open VSX client
+        continue-on-error: true
+        run: npm install --global ovsx@1.5.0
+
       - name: Publish to Open VSX
         continue-on-error: true
         run: |
@@ -139,6 +144,6 @@ jobs:
             exit 0
           fi
           VSIX_FILE=$(ls apps/vscode/*.vsix | head -1)
-          npx --yes ovsx@1.5.0 publish "$VSIX_FILE" --skip-duplicate
+          ovsx publish "$VSIX_FILE" --skip-duplicate
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
