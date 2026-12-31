@@ -74,9 +74,15 @@ The editor reads one file. It does not follow `@inherit` and `@use`, and it does
   and sampling parameters which a model rejects
 - skills without content
 
-A file with `@inherit`, `@use` or `@extend` can get a part from the other file. There the editor says
-nothing about a missing field, an empty list or a template variable which the file does not bind. The
-editor uses the default severity of each rule, also when `promptscript.yaml` changes it.
+A file with `@inherit`, `@use` or `@extend` can get a part from the other file. There the editor
+leaves out the findings about a part which is not there, such as a required field of a hook or an MCP
+server, the options of an enum, an empty block or a template variable which the file does not bind.
+A wrong value which stands in the file is still reported, and so is an empty `onlyFor`. A missing
+`id` or `syntax` of `@meta` is left out only with `@inherit`. A missing `id` is also left out in a
+file without `@meta` which is not `project.prs`.
+
+A finding which depends on a parameter of `params` in `@meta` is left out too, because the value
+comes from the file which inherits or imports the template. The editor uses the default severity of each rule, also when `promptscript.yaml` changes it.
 
 The extension starts no program of your project, does not use the network and sends no telemetry. It
 works the same in a folder which you do not trust. On vscode.dev you get the highlighting only.

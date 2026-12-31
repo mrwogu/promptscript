@@ -528,7 +528,7 @@ describe('extractPromptDefinitions', () => {
       [
         'a list with scalar items',
         { answer: { type: 'list', items: 'string' } },
-        'list without items',
+        'items must be an object',
       ],
       [
         'list items of an unknown type',

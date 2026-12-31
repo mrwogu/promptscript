@@ -167,10 +167,10 @@ function describeLoss(written: Atom, printed: Atom | undefined): SourceLoss {
  * The printer puts a text into the title-only text before it, which parses to
  * the same program.
  */
-function isJoinedTitle(title: Atom, text: Atom | undefined, printed: Atom | undefined): boolean {
+function isJoinedTitle(title: Atom, text: Atom | undefined, printed: string | undefined): boolean {
   if (title.token.tokenType !== TextBlock || text?.token.tokenType !== TextBlock) return false;
   if (!title.text.startsWith('## ') || title.text.includes('\n')) return false;
-  return printed?.text === [title.text, text.text].filter(Boolean).join('\n');
+  return printed === [title.text, text.text].filter(Boolean).join('\n');
 }
 
 function firstLoss(written: readonly Atom[], kept: readonly Atom[]): SourceLoss | undefined {
@@ -178,7 +178,7 @@ function firstLoss(written: readonly Atom[], kept: readonly Atom[]): SourceLoss 
   for (let index = 0; index < written.length; index++, position++) {
     const atom = written[index]!;
     if (atom.text === kept[position]?.text) continue;
-    if (!isJoinedTitle(atom, written[index + 1], kept[position])) {
+    if (!isJoinedTitle(atom, written[index + 1], kept[position]?.text)) {
       return describeLoss(atom, kept[position]);
     }
     index++;
@@ -186,9 +186,26 @@ function firstLoss(written: readonly Atom[], kept: readonly Atom[]): SourceLoss 
   return undefined;
 }
 
+/** The texts of the atoms, with each title joined to the text behind it. */
+function joinTitles(atoms: readonly Atom[]): string[] {
+  const texts: string[] = [];
+  for (let index = 0; index < atoms.length; index++) {
+    const { text } = atoms[index]!;
+    const next = atoms[index + 1];
+    const joined = [text, next?.text].filter(Boolean).join('\n');
+    if (isJoinedTitle(atoms[index]!, next, joined)) {
+      texts.push(joined);
+      index++;
+    } else {
+      texts.push(text);
+    }
+  }
+  return texts;
+}
+
 /** Equal when the printer only moved things, as it does with keys which are numbers. */
 function bag(atoms: readonly Atom[]): string {
-  return JSON.stringify(atoms.map(({ text }) => text).sort((a, b) => a.localeCompare(b)));
+  return JSON.stringify(joinTitles(atoms).sort((a, b) => a.localeCompare(b)));
 }
 
 function lostComment(

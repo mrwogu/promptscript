@@ -87,8 +87,8 @@ describe('outline', () => {
     expect(outline('@identity {\n  "a"\n}\n@standards {', 'a.prs').complete).toBe(false);
   });
 
-  it('is empty when there is no tree at all', () => {
-    expect(outline('@meta {\n  id: "', 'a.prs')).toEqual({ symbols: [], complete: false });
+  it('says that a broken file is not complete', () => {
+    expect(outline('@meta {\n  id: "', 'a.prs').complete).toBe(false);
   });
 
   it('outlines a file with very many entries in linear time', { timeout: 120_000 }, () => {

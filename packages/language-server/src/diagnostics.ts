@@ -2,6 +2,7 @@ import { normalizeBlockAliases, type Program, type SourceLocation } from '@promp
 import { parse } from '@promptscript/parser';
 import { Validator, type Severity } from '@promptscript/validator';
 import { DiagnosticSeverity, type Diagnostic } from 'vscode-languageserver';
+import { withStandIns } from './params.js';
 import { splitLines, toRange } from './range.js';
 import { RULE_READINGS, type FileFacts } from './rules.js';
 
@@ -50,12 +51,20 @@ function readFacts(ast: Program, fileName: string): FileFacts {
 function validate(program: Program, fileName: string, lines: readonly string[]): Diagnostic[] {
   const ast = normalizeBlockAliases(program);
   const facts = readFacts(ast, fileName);
+  const key = ({ ruleId, message }: { ruleId: string; message: string }): string =>
+    `${ruleId} ${message}`;
+  // A finding which depends on the value of a parameter is left to the file which binds it
+  const shared = withStandIns(ast, facts.params).map(
+    (filled) => new Set(validator.validate(filled).all.map(key))
+  );
   return validator
     .validate(ast)
     .all.filter(
       (found) =>
         // `${VAR}` is not filled in here, so a finding which quotes one can be wrong
-        !found.message.includes('${') && !RULE_READINGS[found.ruleId]?.skip?.(found.message, facts)
+        !found.message.includes('${') &&
+        !RULE_READINGS[found.ruleId]?.skip?.(found.message, facts) &&
+        shared.every((keys) => keys.has(key(found)))
     )
     .map((found) => {
       const message = found.suggestion ? `${found.message}\n${found.suggestion}` : found.message;
