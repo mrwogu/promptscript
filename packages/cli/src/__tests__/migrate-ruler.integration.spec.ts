@@ -1057,4 +1057,129 @@ describe('migrate a Ruler project', () => {
     expect(process.exitCode).toBeUndefined();
     expect(await read('CLAUDE.md')).toContain('Use tabs.');
   });
+
+  it('warns for a literal secret in a hook or a server of a skill and an agent', async () => {
+    const header = (command: string): string =>
+      '---\nname: NAME\ndescription: Checks\nhooks:\n  PreToolUse:\n    - matcher: Bash\n      hooks:\n' +
+      `        - type: command\n          command: ${command}\n  Stop:\n    - hooks:\n` +
+      '        - type: command\n          command: ./done.sh\nBODY---\n\nCheck.\n';
+    const secret = header('\'curl -H "Authorization: Bearer demo-token-123" https://a.example\'');
+    const plain = header('\'curl -H "Authorization: Bearer $AUDIT_TOKEN" https://a.example\'');
+    const server =
+      'mcpServers:\n  docs:\n    command: npx\n    args: [docs]\n  db:\n    command: npx\n    env: { DB_PASSWORD: Kite9 }\n';
+    const file = (text: string, name: string, body = ''): string =>
+      text.replace('NAME', name).replace('BODY', body);
+    await put('.ruler/skills/audit/SKILL.md', file(secret, 'audit'));
+    await put('.ruler/skills/plain/SKILL.md', file(plain, 'plain'));
+    await put('.ruler/agents/guard.md', file(secret, 'guard', server));
+    await put('.ruler/ruler.toml', 'default_agents = ["claude"]\n[agents]\nenabled = true\n');
+
+    await migrateCommand({ static: true });
+
+    expectWarning('.ruler/skills/audit/SKILL.md: hook PreToolUse can have a literal secret');
+    expectWarning(
+      '.ruler/agents/guard.md: hook PreToolUse can have',
+      '.promptscript/agents/guard.md'
+    );
+    expectWarning('.ruler/agents/guard.md: MCP server db can have a literal secret');
+    expect(warnings.filter((text) => text.includes('literal secret'))).toHaveLength(3);
+    expect(warnings.join('\n')).not.toMatch(/demo-token|Kite9/);
+    expect(await read('.promptscript/skills/audit/SKILL.md')).toBe(file(secret, 'audit'));
+  });
+
+  describe('after an earlier migration', () => {
+    const PROJECT = '.promptscript/migrated/project.prs';
+    const TEXT = '.promptscript/migrated/context.prs';
+
+    beforeEach(async () => {
+      await put('promptscript.yaml', 'id: demo\nsyntax: 1.4.0\ntargets: [claude]\n');
+      await put(
+        '.promptscript/project.prs',
+        '@meta { id: "demo" syntax: "1.4.0" }\n@identity { """You help.""" }\n'
+      );
+    });
+
+    it('names the rules which are not in the new run', async () => {
+      await put('.ruler/a.md', '# A\n\nNever deploy on Friday.\n');
+      await put('.ruler/b.md', '# B\n\nPrefer TypeScript.\n');
+      await migrateCommand({ static: true });
+      await migrateCommand({ static: true });
+      expect(warnings.join('\n')).not.toContain('earlier migration');
+
+      await migrateCommand({ static: true, files: ['./.ruler/a.md'] });
+
+      expectWarning('The rules of .ruler/b.md are no longer in .promptscript/migrated');
+      expect(await read(TEXT)).not.toContain('Prefer TypeScript.');
+
+      warnings.length = 0;
+      await rm('.ruler/a.md');
+      await rm('.ruler/b.md');
+      await migrateCommand({ static: true });
+      expectWarning('The rules of .ruler/a.md from an earlier migration stay');
+      expect(await read(TEXT)).toContain('Never deploy on Friday.');
+    });
+
+    it.each(['', '# sources: [\n', '# sources: 1\n'])(
+      'says when it is not known which rules there were (%j)',
+      async (line) => {
+        await put('.ruler/a.md', '# A\n\nNever deploy on Friday.\n');
+        await migrateCommand({ static: true });
+        const text = await read(PROJECT);
+        await put(PROJECT, text.replace(/^# sources: .*\n/m, line));
+
+        await migrateCommand({ static: true });
+
+        expectWarning(PROJECT, 'does not say which rule files it has');
+        expect(await read(PROJECT)).toBe(text);
+      }
+    );
+
+    it.each([
+      ['with rules', true],
+      ['without rules', false],
+    ])('names the servers which stay, %s', async (_name, hasRules) => {
+      if (hasRules) await put('.ruler/a.md', '# A\n\nRule of a.\n');
+      await put('.ruler/ruler.toml', '[mcp_servers.docs]\ncommand = "npx"\n');
+      await migrateCommand({ static: true });
+      await compileCommand({});
+      expect(await read('.mcp.json')).toContain('docs');
+
+      warnings.length = 0;
+      await put('.ruler/ruler.toml', '[mcp]\nenabled = false\n');
+      await migrateCommand({ static: true });
+      await compileCommand({});
+
+      expectWarning('MCP server docs of an earlier migration stays in', 'mcp-servers.prs');
+      expect(await read('.mcp.json')).toContain('docs');
+    });
+
+    it('names a server which goes, and compile takes it out of .mcp.json', async () => {
+      const servers = '[mcp_servers.docs]\ncommand = "npx"\n';
+      await put('.ruler/ruler.toml', `${servers}[mcp_servers.old]\ncommand = "npx"\n`);
+      await migrateCommand({ static: true });
+      await compileCommand({});
+
+      await put('.ruler/ruler.toml', servers);
+      await migrateCommand({ static: true });
+      await compileCommand({});
+
+      expectWarning('MCP server old of an earlier migration is removed');
+      expect(await read('.mcp.json')).not.toContain('old');
+    });
+
+    it('does not say that a server is gone when the project does not resolve', async () => {
+      await put('.ruler/ruler.toml', '[mcp_servers.docs]\ncommand = "npx"\n');
+      await migrateCommand({ static: true });
+      await put(
+        '.promptscript/project.prs',
+        `${await read('.promptscript/project.prs')}@use ./no\n`
+      );
+
+      warnings.length = 0;
+      await migrateCommand({ static: true });
+
+      expectWarning('These entries were left out: MCP server docs');
+      expect(warnings.join('\n')).not.toContain('stays in');
+    });
+  });
 });

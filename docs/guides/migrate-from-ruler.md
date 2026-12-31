@@ -65,6 +65,16 @@ the targets which only Ruler had, and the targets which need `version: full`.
 `--files` imports only the rule files you name, without skills, agents, servers and targets. Servers
 of an earlier migration stay. `--llm` covers the rule files only.
 
+### A Second Run
+
+A second run writes the rules in `.promptscript/migrated/` again, with the files of this run only. A
+warning names each rule file which an earlier run had and this one does not, for example with `--files`.
+Without any rule file the old ones stay, and a warning says so.
+
+Servers are written again as well. When Ruler no longer has any server, or all of them are off, the ones
+of the earlier run stay active. A warning names them, and you delete them in
+`.promptscript/migrated/mcp-servers.prs`.
+
 ## What Changes
 
 Every change and everything that is left out is printed as a warning. These are the common ones:
@@ -78,6 +88,9 @@ Every change and everything that is left out is printed as a warning. These are 
   counts as a secret, also `true` or a number. Without such a name the command looks for the usual
   forms of keys and for long random words. No such check is complete, so look over `@mcpServers` before
   you commit it. A new variable never has a name which a file of your project already reads.
+- **Hooks and servers in a skill or a subagent.** The file is copied as it is. When a hook or a server in
+  its frontmatter can have a literal secret, a warning names the file and the hook. Read the secret from
+  a variable there before you compile or commit. The rest of the text is not checked.
 - **No `default_agents`.** Ruler then writes files for every agent it knows. The targets are the
   tools whose files are in the project, so check the list in `promptscript.yaml`. With no such files
   the command stops, and you name the targets with `--targets`.

@@ -39,9 +39,11 @@ import {
 import {
   filesOfBlocks,
   goneEntries,
+  leftEntries,
   withBlocks,
   withoutOwnEntries,
 } from '../migrate-sources/foreign-blocks.js';
+import { goneRules, withSources } from '../migrate-sources/earlier-migration.js';
 import {
   blockPath,
   blocksForText,
@@ -94,7 +96,11 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
         foreign && configPath ? await readProjectConfig(configPath, services) : undefined;
       const project = await foreign?.read(options.targets ?? targetsAfter(foreign, config));
       if (!foreign || !project || !hasExtras(project)) {
-        if (foreign && project) [foreign, project].forEach(printForeignNotes);
+        if (foreign && project) {
+          [foreign, project].forEach(printForeignNotes);
+          printWarnings(await goneRules([], services));
+          printWarnings(await leftEntries(project, [], services));
+        }
         ConsoleOutput.info('No migration candidates found. No files changed.');
         return;
       }
@@ -447,6 +453,10 @@ async function createStaticMigrationWrites(
   const { blocks, copies } = await foreignParts(foreign, targets, config, facts, services);
   const rules =
     candidates.length > 0 ? await importedRules(candidates, config, targets, facts, services) : [];
+  if (foreign || rules.length > 0) {
+    const sources = candidates.map(({ path }) => normalizeRequestedPath(path));
+    printWarnings(await goneRules(sources, services));
+  }
   if (rules.length === 0 && blocks.length === 0) return copies;
 
   // The validator reads the syntax version of the entry, and the new blocks can need a newer one
@@ -488,6 +498,7 @@ async function foreignParts(
   for (const block of blocks) {
     warnings.push(...(await goneEntries(foreign.toolName, block, services)));
   }
+  warnings.push(...(await leftEntries(foreign, blocks, services)));
   printWarnings(warnings);
   return {
     copies: [...files, ...filesOfBlocks(blocks)],
@@ -580,7 +591,9 @@ async function importedRules(
     if (fileName.includes('/') || fileName.includes('\\') || fileName.includes('..')) {
       throw new Error(`Importer returned unsafe output path: ${fileName}`);
     }
-    return { path: `${MIGRATED_DIR}/${fileName}`, content };
+    const sources = candidates.map(({ path }) => normalizeRequestedPath(path));
+    const text = fileName === 'project.prs' ? withSources(content, sources) : content;
+    return { path: `${MIGRATED_DIR}/${fileName}`, content: text };
   });
 }
 

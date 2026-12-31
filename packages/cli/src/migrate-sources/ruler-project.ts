@@ -4,6 +4,7 @@ import type { TargetEntry } from '@promptscript/core';
 import { collectSkillResources, parseSkillMd } from '@promptscript/resolver';
 import type { CliServices } from '../services.js';
 import { parseFrontmatter } from './frontmatter.js';
+import { frontmatterSecretNotes } from './frontmatter-secrets.js';
 import { parseJsonc } from './jsonc.js';
 import {
   copyOf,
@@ -376,7 +377,11 @@ async function copySkill(
   const copies: ForeignProject['files'] = [];
   for (const file of kept) {
     const to = `.promptscript/skills/${basename(folder)}/${file.slice(folder.length + 1)}`;
-    copies.push(await copyOf(file, to, services));
+    const copy = await copyOf(file, to, services);
+    copies.push(copy);
+    if (file === `${folder}/SKILL.md`) {
+      notes.push(...frontmatterSecretNotes(file, copy.content.toString(), to));
+    }
   }
   // The compile reads this file also through a link, which can lead out of the project
   if (links.includes(`${folder}/.skillignore`)) {
@@ -479,7 +484,9 @@ async function readAgents(
       continue;
     }
     taken.set(name, file);
-    copies.push({ path: `.promptscript/agents/${name}.md`, content: agentFile(file, text, notes) });
+    const path = `.promptscript/agents/${name}.md`;
+    copies.push({ path, content: agentFile(file, text, notes) });
+    notes.push(...frontmatterSecretNotes(file, text, path));
     const without = limitedIn(parseFrontmatter(text)!.fields);
     if (without.length > 0) limits[name] = without;
   }
