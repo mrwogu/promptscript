@@ -396,16 +396,23 @@ export function createPrsCompletionProvider(
         startLineNumber: position.lineNumber,
         endLineNumber: position.lineNumber,
         startColumn: hasAt ? word.startColumn - 1 : word.startColumn,
-        endColumn: word.endColumn,
+        // The word until the cursor ends at it, the whole word is replaced
+        endColumn: model.getWordAtPosition(position)?.endColumn ?? word.endColumn,
       };
+      const rest = model.getLineContent(position.lineNumber).slice(range.endColumn - 1);
 
       const { CompletionItemKind, CompletionItemInsertTextRule } = monaco.languages;
       const directives = (): Monaco.languages.CompletionItem[] =>
         EDITOR_CATALOGUE.map(({ name, description, snippet }) => ({
           label: `@${name}`,
           kind: CompletionItemKind.Keyword,
-          insertText: snippet,
-          insertTextRules: CompletionItemInsertTextRule.InsertAsSnippet,
+          // In front of other text the rest of a snippet would double it
+          ...(rest.trim()
+            ? { insertText: `@${name}` }
+            : {
+                insertText: snippet,
+                insertTextRules: CompletionItemInsertTextRule.InsertAsSnippet,
+              }),
           documentation: description,
           range,
         }));
@@ -425,7 +432,6 @@ export function createPrsCompletionProvider(
         case 'field': {
           const block = EDITOR_CATALOGUE.find((item) => item.name === context.block);
           const fields = context.scope === 'entry' ? block?.entryFields : block?.fields;
-          const rest = model.getLineContent(position.lineNumber).slice(word.endColumn - 1);
           const separator = hasFieldSeparator(rest) ? '' : ': ';
           const suggestions = Object.entries(fields ?? {}).map(([name, field]) => ({
             label: name,
