@@ -2126,7 +2126,7 @@ export class Resolver {
     // entries. This mirrors the behaviour of resolveNativeSkills() so a skill
     // pulled in via a registry import carries the same resources as a locally
     // discovered one.
-    const collected = await collectSkillResources(absPath, parsed, this.logger);
+    const collected = await collectSkillResources(absPath, parsed, this.logger, this.skillRoots());
     errors.push(...collected.errors);
 
     if (collected.resources.length > 0) {
@@ -3300,6 +3300,11 @@ export class Resolver {
     return skill;
   }
 
+  /** The folders to which a link beside a skill may lead. */
+  private skillRoots(): string[] {
+    return [this.loader.getRegistryPath(), this.loader.getProjectRoot()];
+  }
+
   /** Read a skill file of a directory scan, after a check of where it leads. */
   private async readSkillFile(path: string, mayRead: MayRead): Promise<string> {
     if (!existsSync(path)) {
@@ -3345,7 +3350,12 @@ export class Resolver {
     rememberSkillSource(skillProps, parsed, skillMdPath);
     skillProps['__baseSource'] = skillMdPath;
 
-    const collected = await collectSkillResources(skillMdPath, parsed, this.logger);
+    const collected = await collectSkillResources(
+      skillMdPath,
+      parsed,
+      this.logger,
+      this.skillRoots()
+    );
     errors.push(...collected.errors);
     if (collected.resources.length > 0) {
       skillProps['resources'] = toSkillResourceValues(collected.resources);
