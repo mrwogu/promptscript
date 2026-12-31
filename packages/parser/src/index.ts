@@ -27,6 +27,16 @@ export type { CanonicalParseResult, ParseOptions, ParseResult } from './parse.js
 
 export type { Comment } from './comments.js';
 
+// Editor support, without file access also as '@promptscript/parser/editor'
+export { parseForEditor } from './editor.js';
+export type {
+  EditorError,
+  EditorParseResult,
+  EditorToken,
+  NodeRanges,
+  OffsetRange,
+} from './editor.js';
+
 // Printer
 export { printProgram } from './printer.js';
 export { programKey } from './program-key.js';
