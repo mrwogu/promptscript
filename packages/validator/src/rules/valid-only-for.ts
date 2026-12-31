@@ -12,6 +12,7 @@ import {
   narrowingImport,
   ONLY_FOR_FIELD,
   onlyForTargets,
+  splitToolList,
   textField,
   toNativeAgentName,
   type Block,
@@ -186,6 +187,8 @@ function namedFor(blockName: string, entry: Value, field: string, target: string
       : undefined;
   const value = override && Object.hasOwn(override, field) ? override[field] : fields?.[field];
   if (value === undefined) return [];
+  const text = blockName === 'agents' ? textField(value) : undefined;
+  if (text !== undefined) return splitToolList(text);
   return field === 'mcpServers' && limitedEntryFields(value)
     ? namedServers(value)
     : textsOf([value].flat());

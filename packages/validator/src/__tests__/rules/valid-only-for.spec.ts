@@ -174,6 +174,7 @@ describe('PS051: valid-only-for', () => {
   it.each<[string, Value, number]>([
     ['true', true, 1],
     ['limits', { tools: ['read'] }, 1],
+    ['only env', { env: { A: 'b' } }, 1],
     ['false', false, 0],
     ['disabled', { disabled: true }, 0],
     ['enabled: false', { enabled: false }, 0],
@@ -190,6 +191,29 @@ describe('PS051: valid-only-for', () => {
         expect.stringContaining('"api" in mcpServers is left out for cursor')
       )
     );
+  });
+
+  it.each<[string, Value]>([
+    ['mcpServers', 'api, other'],
+    ['mcpServers', ['api', 'other']],
+    ['skills', 'api, other'],
+  ])('reads the names in %s of an agent: %j', (field, value) => {
+    const blocks: Blocks = {
+      agents: { a: { content: 'x', [field]: value } },
+      [field]: { api: { content: 'x', onlyFor: ['claude'] }, other: { content: 'x' } },
+    };
+
+    expect(messages(blocks, { targets })).toEqual([
+      `PS051 warning: @agents "a": "api" in ${field} is left out for cursor by its onlyFor`,
+    ]);
+  });
+
+  it('warns about a list which an @override dropped', () => {
+    const skills = { s: { content: 'x', __onlyForDropped: ['claude'] } };
+
+    expect(messages({ skills }, { targets })).toEqual([
+      'PS051 warning: @skills "s": an @override drops its onlyFor list "claude", so every target gets the entry',
+    ]);
   });
 
   it('warns when includeSkills names a skill which the target does not get', () => {
@@ -267,6 +291,12 @@ describe('PS004: a required guard with onlyFor', () => {
     expect(messages({ guards }, { requiredGuards })).toEqual([
       'PS004 error: Required guard "g" is not written for: every target outside its list',
     ]);
+  });
+
+  it('does not need a prompt target, which writes no guards', () => {
+    const config = { requiredGuards, targets: [{ name: 'claude' }, { name: 'bundle' }] };
+
+    expect(messages({ guards }, config)).toEqual([]);
   });
 
   it('is fine when every configured target gets it', () => {

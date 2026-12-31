@@ -1,4 +1,10 @@
-import { hasTargetLists, limitedEntryFields, onlyForTargets, type Value } from '@promptscript/core';
+import {
+  hasTargetLists,
+  isPromptTarget,
+  limitedEntryFields,
+  onlyForTargets,
+  type Value,
+} from '@promptscript/core';
 import type { RuleContext, ValidationRule } from '../types.js';
 import { blockEntries, textsOf } from './skill-fields.js';
 
@@ -72,7 +78,8 @@ function reportLeftOutTargets(ctx: RuleContext, required: readonly string[]): vo
     if (!targets) continue;
     // Two builds can have the same target with another config
     const leftOut = [...new Set(configured.map((target) => target.name))].filter(
-      (target) => !targets.includes(target)
+      // A prompt target writes no guards
+      (target) => !targets.includes(target) && !isPromptTarget(target)
     );
     if (configured.length > 0 && leftOut.length === 0) continue;
     const missing = leftOut.length > 0 ? leftOut.join(', ') : 'every target outside its list';
