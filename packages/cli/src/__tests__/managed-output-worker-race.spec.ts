@@ -17,7 +17,7 @@ function sha256(content: string): string {
  * delegates to the real implementation.
  */
 const workerFsState = vi.hoisted(() => ({
-  lstatSyncImpl: null as ((path: string) => unknown) | null,
+  lstatSyncImpl: null as ((path: string, options?: { bigint: true }) => unknown) | null,
   renameSyncImpl: null as ((from: string, to: string) => void) | null,
   mkdirSyncImpl: null as ((path: string) => void) | null,
   linkSyncImpl: null as ((from: string, to: string) => void) | null,
@@ -27,8 +27,10 @@ vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs')>();
   return {
     ...actual,
-    lstatSync: (path: string) =>
-      workerFsState.lstatSyncImpl ? workerFsState.lstatSyncImpl(path) : actual.lstatSync(path),
+    lstatSync: (path: string, options?: { bigint: true }) =>
+      workerFsState.lstatSyncImpl
+        ? workerFsState.lstatSyncImpl(path, options)
+        : actual.lstatSync(path, options),
     renameSync: (from: string, to: string) =>
       workerFsState.renameSyncImpl
         ? workerFsState.renameSyncImpl(from, to)
@@ -79,6 +81,25 @@ describe('managed output worker race paths', () => {
     expect(entries.filter((entry) => entry.includes('promptscript-'))).toEqual([]);
   }
 
+  it('skips a file whose number only rounds to the expected one', async () => {
+    const project = await createProject('worker-race-rounding-');
+    await writeFile(join(project, 'hooks.json'), 'old');
+    const directory = await stat(project, { bigint: true });
+    workerFsState.lstatSyncImpl = (_path: string, options?: { bigint: true }) => ({
+      isFile: () => true,
+      isSymbolicLink: () => false,
+      dev: options ? directory.dev : Number(directory.dev),
+      // As Node.js does: rounded to 9007199254740992 unless bigint is asked for
+      ino: options ? 9_007_199_254_740_993n : Number(9_007_199_254_740_993n),
+    });
+
+    const ids = [directory.dev, directory.ino, directory.dev].map(String);
+    const code = await runIn(project, ['unlink', 'hooks.json', ...ids, '9007199254740992']);
+
+    expect(code).toBe(0);
+    expect(await readFile(join(project, 'hooks.json'), 'utf-8')).toBe('old');
+  });
+
   it('skips the rewrite when the file identity changes mid-swap', async () => {
     const project = await createProject('worker-race-identity-');
     await writeFile(join(project, 'hooks.json'), 'old', { mode: 0o644 });
@@ -88,10 +109,10 @@ describe('managed output worker race paths', () => {
     // second probe (the pre-swap re-check) sees a different file.
     const actual = await vi.importActual<typeof import('node:fs')>('node:fs');
     let lstatCalls = 0;
-    workerFsState.lstatSyncImpl = (path: string) => {
+    workerFsState.lstatSyncImpl = (path: string, options?: { bigint: true }) => {
       lstatCalls += 1;
       return lstatCalls === 1
-        ? actual.lstatSync(path)
+        ? actual.lstatSync(path, options)
         : {
             isFile: () => true,
             isDirectory: () => false,
