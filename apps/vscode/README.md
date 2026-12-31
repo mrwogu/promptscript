@@ -25,8 +25,9 @@ type, and you do not need the CLI for it.
 
 Rules which need the whole project do not run in the editor: required guards and other policies of
 `promptscript.yaml`, the lockfile, the model catalog and skills without content. A file which imports
-or extends says nothing about a missing field. The editor also does not read the rule settings of
-`promptscript.yaml`. Run `prs validate --strict` before you commit.
+or extends does not report a part which another file can give, such as a missing field of a hook or
+an MCP server. A missing `id` or `syntax` of `@meta` is left out only with `@inherit`. The editor also
+does not read the rule settings of `promptscript.yaml`. Run `prs validate --strict` before you commit.
 
 Set `promptscript.diagnostics.enable` to `false` to turn errors and warnings off.
 

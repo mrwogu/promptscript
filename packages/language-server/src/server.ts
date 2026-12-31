@@ -104,6 +104,7 @@ export function startServer(connection: Connection): void {
   documents.onDidClose(({ document }) => {
     cancel(document.uri);
     outlines.delete(document.uri);
+    refusals.delete(document.uri);
     send({ uri: document.uri, diagnostics: [] });
   });
 

@@ -72,6 +72,13 @@ async function connect(initializationOptions?: unknown) {
   return { server, client, capabilities, published, warnings, errors, open, change, next };
 }
 
+function requestFormat({ client }: Awaited<ReturnType<typeof connect>>) {
+  return client.sendRequest(DocumentFormattingRequest.type, {
+    textDocument: { uri: URI },
+    options: { tabSize: 2, insertSpaces: true },
+  });
+}
+
 describe('startServer', () => {
   let session: Awaited<ReturnType<typeof connect>> | undefined;
 
@@ -215,14 +222,25 @@ describe('startServer', () => {
     expect(session.warnings[0]).toContain('"id"');
   });
 
+  it('warns again after the file was closed', async () => {
+    session = await connect();
+    const lossy = '@meta{id:"keep" id:"replace" syntax:"1.4.0"}';
+
+    await session.open(lossy);
+    await requestFormat(session);
+    await session.client.sendNotification(DidCloseTextDocumentNotification.type, {
+      textDocument: { uri: URI },
+    });
+    await session.open(lossy);
+    await requestFormat(session);
+
+    await vi.waitFor(() => expect(session!.warnings).toHaveLength(2));
+  });
+
   it('warns once per file until a format works or the message changes', async () => {
     session = await connect();
     const lossy = '@meta{id:"keep" id:"replace" syntax:"1.4.0"}';
-    const format = () =>
-      session!.client.sendRequest(DocumentFormattingRequest.type, {
-        textDocument: { uri: URI },
-        options: { tabSize: 2, insertSpaces: true },
-      });
+    const format = () => requestFormat(session!);
     const warned = async (count: number): Promise<void> => {
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(session!.warnings).toHaveLength(count);

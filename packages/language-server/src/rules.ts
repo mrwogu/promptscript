@@ -119,15 +119,13 @@ export const RULE_READINGS: Readonly<Record<string, RuleReading>> = {
   PS033: {
     name: 'valid-agent-config',
     runs: 'file',
-    skip: missingPartWhenImporting(/can not be empty|must not be empty|must name its tools/),
+    skip: missingPartWhenImporting(/can not be empty|nicknameCandidates must not be empty/),
     why: 'a parent can add to the list',
   },
   PS034: {
     name: 'valid-hooks',
     runs: 'file',
-    skip: missingPartWhenImporting(
-      /missing required|exactly one of|script path must|interpreter is required|must not be empty/
-    ),
+    skip: missingPartWhenImporting(/missing required|exactly one of|command must not be empty/),
     why: 'an imported hook can have the missing part',
   },
   PS035: {
