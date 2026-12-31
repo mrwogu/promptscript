@@ -1563,10 +1563,15 @@ describe('CursorFormatter', () => {
       const skillFile = result.additionalFiles?.find(
         (f) => f.path === '.agents/skills/testing/SKILL.md'
       );
-      const refPaths = skillFile?.additionalFiles?.map((f) => f.path) ?? [];
+      const vitestRef = skillFile?.additionalFiles?.find(
+        (f) => f.path === '.agents/skills/testing/references/vitest.md'
+      );
+      const playwrightRef = skillFile?.additionalFiles?.find(
+        (f) => f.path === '.agents/skills/testing/references/playwright.md'
+      );
 
-      expect(refPaths).toContain('.agents/skills/testing/references/vitest.md');
-      expect(refPaths).toContain('.agents/skills/testing/references/playwright.md');
+      expect(vitestRef?.content).toBe('Vitest guidance.');
+      expect(playwrightRef?.content).toBe('Playwright guidance.');
       expect(result.content).not.toContain('## References');
       expect(result.content).not.toContain('Vitest guidance.');
       expect(result.content).not.toContain('Playwright guidance.');

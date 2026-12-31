@@ -919,10 +919,11 @@ Take separate files for short rules which the model must always have. Take the s
 instructions which it needs only sometimes, but remember that the model can skip the skill or the
 reference file, and then it works without these rules.
 
-Cursor and Antigravity also copy the reference files into their main rule file
-(`.cursor/rules/project.mdc` for Cursor), so there the content of both frameworks is loaded anyway.
-Cursor writes the skill itself only with [`version: full`](../reference/formatters/cursor.md), and
-Antigravity does not write it at all, so there the `SKILL.md` which picks the file is missing.
+With [`version: full`](../reference/formatters/cursor.md), Cursor writes the skill and its
+reference files under `.agents/skills/` without copying them into `.cursor/rules/project.mdc`. In
+the other Cursor versions, and in Antigravity, the reference files are copied into the main rule
+file instead (and the `SKILL.md` which picks the file is not written), so there the content of both
+frameworks is loaded anyway.
 
 ### Environment-Specific Extensions
 
