@@ -92,6 +92,15 @@ describe('diagnose', () => {
     expect(codes(META + block)).toEqual([]);
   });
 
+  it('does not miss a composed block which another file can have', () => {
+    const block =
+      '@prompts {\n  a: {\n    description: "d"\n    system: "s"\n    compose: ["identity"]\n  }\n}\n';
+    const meta = '@meta {\n  id: "a"\n  syntax: "1.6.0"\n}\n';
+
+    expect(diagnose(meta + block, 'project.prs').map((found) => found.message)).toEqual([]);
+    expect(codes(meta + block.replace('"identity"', '"nope"'))).toEqual(['PS042']);
+  });
+
   it('keeps quiet about a finding which quotes an environment variable', () => {
     const agent = '@agents {\n  a: { description: "d" content: "c" reasoningEffort: "${E}" }\n}\n';
 

@@ -77,6 +77,12 @@ describe('outline', () => {
     expect(symbols[0]!.range.end.character).toBe(21);
   });
 
+  it('names an override', () => {
+    const { symbols } = outline('@override standards {\n  a: ["b"]\n}\n', 'a.prs');
+
+    expect(symbols.map((symbol) => symbol.name)).toEqual(['@override standards']);
+  });
+
   it('shows what it can of a broken file and says so', () => {
     expect(outline('@identity {\n  "a"\n}\n@standards {', 'a.prs').complete).toBe(false);
   });
