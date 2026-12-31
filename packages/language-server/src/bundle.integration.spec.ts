@@ -137,6 +137,35 @@ describe('bundled language server over stdio', () => {
     }
   });
 
+  it('stops a resolver which does not answer, and resolves the next project', async () => {
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'prs-worker-')));
+    const host = new WorkerHost<ProjectJob, ProjectResult>(
+      () => startProjectWorker(join(outdir, 'project-worker.js')),
+      5_000
+    );
+    const meta = '@meta { id: "t" syntax: "1.6.0" }\n';
+    const standards = (count: number): string =>
+      `@standards {\n${Array.from({ length: count }, (_, i) => `k${i}: 1`).join('\n')}\n}\n`;
+    try {
+      const file = join(root, 'main.prs');
+      writeFileSync(join(root, 'promptscript.yaml'), 'input: { entry: main.prs }\n');
+      writeFileSync(file, meta);
+      // One merge of the two takes about 20 s, and the resolver cannot stop in the middle of it
+      writeFileSync(join(root, 'large.prs'), meta + standards(60_000));
+      const place = projectPlaceOf(file, [root])!;
+      const large = `${meta}@use ./large\n${standards(30_000)}`;
+
+      const stopped = await host.run(root, { place, texts: new Map([[file, large]]) });
+      const next = await host.run(root, { place, texts: new Map() });
+
+      expect(stopped).toEqual({ kind: 'stopped', reason: 'time' });
+      expect(next).toMatchObject({ kind: 'done', result: { errors: [] } });
+    } finally {
+      host.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 60_000);
+
   it('ships the licence and the third party notices of the bundled packages', () => {
     const notices = read('THIRD-PARTY-NOTICES.txt');
 
