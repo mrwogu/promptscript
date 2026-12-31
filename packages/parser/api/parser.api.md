@@ -212,6 +212,28 @@ interface FieldCstCtx {
     value: CstNode[];
 }
 
+// @public
+export type FormatResult = {
+    ok: true;
+    formatted: string;
+} | {
+    ok: false;
+    problem: 'syntax';
+    errors: ParseError[];
+} | {
+    ok: false;
+    problem: 'unparseable' | 'changed';
+} | {
+    ok: false;
+    problem: 'lossy';
+    message: string;
+    line: number;
+    column: number;
+};
+
+// @public
+export function formatSource(source: string, filename?: string): FormatResult;
+
 // @internal
 export function getCompletionContext(source: string, offset: number): CompletionContext;
 
