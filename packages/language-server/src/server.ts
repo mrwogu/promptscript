@@ -20,7 +20,12 @@ interface Settings {
 }
 
 function fileNameOf(uri: string): string {
-  return decodeURIComponent(uri);
+  try {
+    return decodeURIComponent(uri);
+  } catch {
+    // A wrong percent code: the address itself still names the file
+    return uri;
+  }
 }
 
 /** Connect the analysis functions to an LSP connection. */

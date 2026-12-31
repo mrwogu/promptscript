@@ -34,10 +34,10 @@ describe('formatEdits', () => {
     expect(formatEdits(CLEAN, 'a.prs').refusal).toContain('would not mean the same');
   });
 
-  it('says why a value would get lost', () => {
+  it('says where a value would get lost', () => {
     expect(formatEdits('@meta{id:"keep" id:"replace"}', 'a.prs')).toEqual({
       edits: [],
-      refusal: expect.stringContaining('"id"'),
+      refusal: expect.stringContaining('line 1, column'),
     });
   });
 });

@@ -219,7 +219,35 @@ describe('startServer', () => {
 
     expect(edits).toEqual([]);
     await vi.waitFor(() => expect(session!.warnings).toHaveLength(1));
-    expect(session.warnings[0]).toContain('"id"');
+    expect(session.warnings[0]).toContain('line 1, column');
+  });
+
+  it('keeps the text of the file out of the warning', async () => {
+    session = await connect();
+    await session.open('@meta{syntax:"1.4.0" "[Fix](x:y)":"a" "[Fix](x:y)":"b"}');
+
+    await requestFormat(session);
+
+    await vi.waitFor(() => expect(session!.warnings).toHaveLength(1));
+    expect(session.warnings[0]).not.toMatch(/Fix|x:y|\[|\]/);
+  });
+
+  it('answers for a file address with a wrong percent code', async () => {
+    session = await connect();
+    const uri = 'file:///%E0%A4%A/x.prs';
+    await session.client.sendNotification(DidOpenTextDocumentNotification.type, {
+      textDocument: { uri, languageId: 'promptscript', version: 1, text: META },
+    });
+
+    await expect(
+      session.client.sendRequest(DocumentSymbolRequest.type, { textDocument: { uri } })
+    ).resolves.toHaveLength(1);
+    await expect(
+      session.client.sendRequest(DocumentFormattingRequest.type, {
+        textDocument: { uri },
+        options: { tabSize: 2, insertSpaces: true },
+      })
+    ).resolves.toEqual([]);
   });
 
   it('warns again after the file was closed', async () => {
