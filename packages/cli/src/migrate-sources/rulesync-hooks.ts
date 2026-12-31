@@ -167,6 +167,14 @@ function eventEntries(
   return entries;
 }
 
+function noteLostFields(name: string, hook: Table, notes: string[]): void {
+  const lost = Object.keys(hook).filter(
+    (key) => !READ_KEYS.has(key) && !CHANGING_KEYS.includes(key)
+  );
+  if (hook['timeout'] !== undefined && typeof hook['timeout'] !== 'number') lost.push('timeout');
+  if (lost.length > 0) notes.push(`Hook ${name}: these fields were not taken: ${lost.join(', ')}.`);
+}
+
 function hookEntry(
   name: string,
   event: string,
@@ -204,11 +212,7 @@ function hookEntry(
     notes.push(`The hook ${name} was not taken: none of your targets can have it.`);
     return undefined;
   }
-  const lost = Object.keys(hook).filter(
-    (key) => !READ_KEYS.has(key) && !CHANGING_KEYS.includes(key)
-  );
-  if (hook['timeout'] !== undefined && typeof hook['timeout'] !== 'number') lost.push('timeout');
-  if (lost.length > 0) notes.push(`Hook ${name}: these fields were not taken: ${lost.join(', ')}.`);
+  noteLostFields(name, hook, notes);
   const line = commandLine(hook);
   if (line.includes('.rulesync/')) {
     notes.push(
@@ -274,9 +278,12 @@ function hookProblem(hook: Table): string | undefined {
   return argsProblem(hook);
 }
 
+/** A single quote inside of a text in single quotes */
+const OPEN_QUOTE = String.raw`'\''`;
+
 /** The command with its arguments, each one as it is. */
 function commandLine({ command, args = [] }: Table): string {
-  const texts = (args as string[]).map((text) => `'${text.replaceAll("'", String.raw`'\''`)}'`);
+  const texts = (args as string[]).map((text) => `'${text.replaceAll("'", OPEN_QUOTE)}'`);
   return [command as string, ...texts].join(' ');
 }
 

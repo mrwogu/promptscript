@@ -20,7 +20,9 @@ function splitGlobs(text: string): string[] {
 
 /** The globs in one form, so that two lists can be compared. */
 function scopeOf(value: unknown): string {
-  const globs = Array.isArray(value) ? value.map(String) : splitGlobs(String(value ?? ''));
+  if (value === undefined || value === null) return WHOLE;
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  const globs = Array.isArray(value) ? value.map(String) : splitGlobs(text);
   const texts = globs.map((glob) => glob.trim()).filter((glob) => glob !== '');
   if (texts.some((glob) => EVERY_FILE.has(glob))) return WHOLE;
   return [...new Set(texts)].sort((a, b) => a.localeCompare(b)).join('\n');

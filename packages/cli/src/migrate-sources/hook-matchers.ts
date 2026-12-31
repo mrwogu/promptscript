@@ -43,7 +43,11 @@ export function sharedMatcher(matcher: string): string | undefined {
 export function isUnclearList(matcher: string): boolean {
   const text = sharedMatcher(matcher);
   if (text === undefined) return false;
-  const plain = text.replaceAll(/\\.|\[(?:\\.|[^\]\\])*\]|\{[\d, ]*\}/gs, '');
+  // An open bracket goes to the end, or a search would start again at each one. Its text counts.
+  const parts = /\\.|\[(?:\\.|[^\]\\])*\]?|\{[\d, ]*\}/gs;
+  const plain = text.replaceAll(parts, (part) =>
+    part.startsWith('[') && !part.endsWith(']') ? part : ''
+  );
   let depth = 0;
   for (const char of plain) {
     if (char === '(') depth += 1;

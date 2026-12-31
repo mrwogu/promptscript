@@ -154,8 +154,9 @@ function flatFile(
     (key) => key !== GRANT && JSON.stringify(section[key]) !== JSON.stringify(shared[key])
   );
   if (isForOthers && other.length > 0) {
+    const names = other.map((key) => `claudecode.${key}`);
     notes.push(
-      `${file}: ${other.map((key) => `claudecode.${key}`).join(', ')} was not taken, because ` +
+      `${file}: ${names.join(', ')} was not taken, because ` +
         'PromptScript has one value for all targets, and other tools read the file too.'
     );
   }

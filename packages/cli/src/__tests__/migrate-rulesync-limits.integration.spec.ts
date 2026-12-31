@@ -440,7 +440,7 @@ describe('what the import of a rulesync project never makes wider', () => {
       await hooks({ command: './show', args }, { command: './show', args: [] });
 
       const run = (name: string): string =>
-        execFileSync('sh', [`.promptscript/scripts/${name}.sh`], { encoding: 'utf-8' });
+        execFileSync('/bin/sh', [`.promptscript/scripts/${name}.sh`], { encoding: 'utf-8' });
       expect(run('pre-tool-use-1')).toBe(args.map((arg) => `<${arg}>`).join(''));
       expect(run('pre-tool-use-2')).toBe('');
     });
