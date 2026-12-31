@@ -111,7 +111,7 @@ export interface CollectedSkillResources {
 }
 
 // @internal
-export function collectSkillResources(skillMdPath: string, parsed: ParsedSkillMd, logger?: Logger): Promise<CollectedSkillResources>;
+export function collectSkillResources(skillMdPath: string, parsed: ParsedSkillMd, logger?: Logger, roots?: readonly string[]): Promise<CollectedSkillResources>;
 
 // @public
 export class CompositeRegistry implements Registry {
@@ -133,6 +133,7 @@ export interface CompositeRegistryOptions {
 export interface CompositionOptions {
     currentFile: string;
     depth?: number;
+    hasTargetLists?: boolean;
     projectRoot?: string;
     resolutionStack?: Set<string>;
     // Warning: (ae-forgotten-export) The symbol "CompositionResolutionContext" needs to be exported by the entry point index.d.ts
@@ -575,6 +576,8 @@ export interface ParsedSkillMd {
     metadata?: Record<string, string>;
     // (undocumented)
     name?: string;
+    // (undocumented)
+    onlyFor?: string[];
     // (undocumented)
     outputs?: Record<string, SkillContractField>;
     // (undocumented)

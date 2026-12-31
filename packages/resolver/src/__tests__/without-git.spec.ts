@@ -548,6 +548,60 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
     expect(looked).toEqual([]);
   });
 
+  it('should not read a skill ignore file which is a link to the outside', async () => {
+    write(root, { ignore: `${SECRET}\n` });
+    write(project, {
+      'skills/s/SKILL.md': '---\nname: s\ndescription: d\n---\nS\n',
+      'project.prs': `${META}\n@skills { s: { description: "d" } }\n`,
+    });
+    symlinkSync(join(root, 'ignore'), join(project, 'skills/s/.skillignore'));
+
+    const { errors, result } = await resolve();
+
+    expect(errors).toContain('Link not allowed');
+    expect(result.ast).toBeNull();
+  });
+
+  it('should not read a vendor manifest which is a link to the outside', async () => {
+    await vendorCopy();
+    renameSync(join(vendorDir, VENDOR_MANIFEST_FILE), join(root, 'manifest'));
+    symlinkSync(join(root, 'manifest'), join(vendorDir, VENDOR_MANIFEST_FILE));
+
+    const { errors, output } = await resolve({ vendorDir });
+
+    expect(errors).toContain('not a regular file');
+    expect(output).not.toContain('FROM-REGISTRY');
+  });
+
+  it.each([
+    ['the skill ignore file', '.skillignore'],
+    ['a listed reference', 'notes.md'],
+    ['a listed script', 'run.sh'],
+  ])('should not wait for %s of a skill which is a pipe', async (_name, file) => {
+    write(project, {
+      'skills/s/SKILL.md':
+        '---\nname: s\ndescription: d\nreferences: [notes.md]\nscripts: [run.sh]\n---\nS\n',
+      'project.prs': `${META}\n@skills { s: { description: "d" references: ["notes.md"] } }\n`,
+      ...(file === 'notes.md' ? {} : { 'notes.md': 'n', 'skills/s/notes.md': 'n' }),
+      ...(file === 'run.sh' ? {} : { 'skills/s/run.sh': 'echo\n' }),
+    });
+    execFileSync('mkfifo', [join(project, 'skills/s', file)]);
+
+    const { errors } = await resolve();
+
+    expect(errors).toContain(file);
+  });
+
+  it('should not wait for a locked reference which is a pipe', async () => {
+    execFileSync('mkfifo', [join(checkout, 'pipe.md')]);
+    const reference = { hash: 'sha256-x', size: 1, lockedAt: '2026-01-01T00:00:00Z' };
+    const locked = { ...lockfile()!, references: { [`${ACME}\0pipe.md\0v1.0.0`]: reference } };
+
+    const errors = await editorResolver().verifyReferenceHashes(locked);
+
+    expect(errors.map(({ message }) => message).join()).toContain('Not a regular file');
+  });
+
   describe('the limits', () => {
     it.each([
       ['a .prs file', 'big.prs', '@use ./big'],
@@ -579,7 +633,7 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
     });
 
     it('should stop when too many files are resolved', async () => {
-      const uses = Array.from({ length: 9 }, (_, index) => index);
+      const uses = Array.from({ length: 23 }, (_, index) => index);
       const layer = (next: string): string =>
         `${META}\n@skills {\n  s: { description: "d" content: "x" }\n${
           next ? uses.map((index) => `  @use ./${next}${index} as p${index}`).join('\n') : ''
@@ -589,8 +643,7 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
         ...Object.fromEntries(
           uses.flatMap((index) => [
             [`a${index}.prs`, layer('b')],
-            [`b${index}.prs`, layer('c')],
-            [`c${index}.prs`, layer('')],
+            [`b${index}.prs`, layer('')],
           ])
         ),
       });

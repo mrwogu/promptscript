@@ -17,7 +17,7 @@ function sha256(content: string): string {
  * delegates to the real implementation.
  */
 const workerFsState = vi.hoisted(() => ({
-  lstatSyncImpl: null as ((path: string) => unknown) | null,
+  lstatSyncImpl: null as ((path: string, options?: { bigint: true }) => unknown) | null,
   renameSyncImpl: null as ((from: string, to: string) => void) | null,
   mkdirSyncImpl: null as ((path: string) => void) | null,
   linkSyncImpl: null as ((from: string, to: string) => void) | null,
@@ -27,8 +27,10 @@ vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs')>();
   return {
     ...actual,
-    lstatSync: (path: string) =>
-      workerFsState.lstatSyncImpl ? workerFsState.lstatSyncImpl(path) : actual.lstatSync(path),
+    lstatSync: (path: string, options?: { bigint: true }) =>
+      workerFsState.lstatSyncImpl
+        ? workerFsState.lstatSyncImpl(path, options)
+        : actual.lstatSync(path, options),
     renameSync: (from: string, to: string) =>
       workerFsState.renameSyncImpl
         ? workerFsState.renameSyncImpl(from, to)
@@ -79,25 +81,44 @@ describe('managed output worker race paths', () => {
     expect(entries.filter((entry) => entry.includes('promptscript-'))).toEqual([]);
   }
 
+  it('skips a file whose number only rounds to the expected one', async () => {
+    const project = await createProject('worker-race-rounding-');
+    await writeFile(join(project, 'hooks.json'), 'old');
+    const directory = await stat(project, { bigint: true });
+    workerFsState.lstatSyncImpl = (_path: string, options?: { bigint: true }) => ({
+      isFile: () => true,
+      isSymbolicLink: () => false,
+      dev: options ? directory.dev : Number(directory.dev),
+      // As Node.js does: rounded to 9007199254740992 unless bigint is asked for
+      ino: options ? 9_007_199_254_740_993n : Number(9_007_199_254_740_993n),
+    });
+
+    const ids = [directory.dev, directory.ino, directory.dev].map(String);
+    const code = await runIn(project, ['unlink', 'hooks.json', ...ids, '9007199254740992']);
+
+    expect(code).toBe(0);
+    expect(await readFile(join(project, 'hooks.json'), 'utf-8')).toBe('old');
+  });
+
   it('skips the rewrite when the file identity changes mid-swap', async () => {
     const project = await createProject('worker-race-identity-');
     await writeFile(join(project, 'hooks.json'), 'old', { mode: 0o644 });
-    const directory = await stat(project);
-    const file = await lstat(join(project, 'hooks.json'));
+    const directory = await stat(project, { bigint: true });
+    const file = await lstat(join(project, 'hooks.json'), { bigint: true });
     // The first lstat must be the real one so the identity checks pass; the
     // second probe (the pre-swap re-check) sees a different file.
     const actual = await vi.importActual<typeof import('node:fs')>('node:fs');
     let lstatCalls = 0;
-    workerFsState.lstatSyncImpl = (path: string) => {
+    workerFsState.lstatSyncImpl = (path: string, options?: { bigint: true }) => {
       lstatCalls += 1;
       return lstatCalls === 1
-        ? actual.lstatSync(path)
+        ? actual.lstatSync(path, options)
         : {
             isFile: () => true,
             isDirectory: () => false,
             isSymbolicLink: () => false,
             dev: directory.dev,
-            ino: 999999,
+            ino: 999_999n,
           };
     };
 
@@ -124,8 +145,8 @@ describe('managed output worker race paths', () => {
   it('cleans the temporary file and reports failure when the swap rename fails', async () => {
     const project = await createProject('worker-race-rename-');
     await writeFile(join(project, 'hooks.json'), 'old', { mode: 0o644 });
-    const directory = await stat(project);
-    const file = await lstat(join(project, 'hooks.json'));
+    const directory = await stat(project, { bigint: true });
+    const file = await lstat(join(project, 'hooks.json'), { bigint: true });
     workerFsState.renameSyncImpl = () => {
       throw Object.assign(new Error('rename failed'), { code: 'EACCES' });
     };
@@ -170,8 +191,8 @@ describe('managed output worker race paths', () => {
       const project = await createProject('worker-race-refused-');
       const path = join(project, 'hooks.json');
       await writeFile(path, 'old', { mode: 0o644 });
-      const directory = await stat(project);
-      const file = await lstat(path);
+      const directory = await stat(project, { bigint: true });
+      const file = await lstat(path, { bigint: true });
       const actual = await vi.importActual<typeof import('node:fs')>('node:fs');
       workerFsState.renameSyncImpl = (from, to) => {
         const code = codes.shift();
@@ -244,7 +265,7 @@ describe('managed output worker race paths', () => {
 
   it('reports failure when the rewrite target cannot be examined', async () => {
     const project = await createProject('worker-race-lstat-');
-    const directory = await stat(project);
+    const directory = await stat(project, { bigint: true });
     workerFsState.lstatSyncImpl = () => {
       throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
     };
@@ -260,7 +281,7 @@ describe('managed output worker race paths', () => {
 
   it('skips create when the entry appears between the check and the link', async () => {
     const project = await createProject('worker-race-create-');
-    const directory = await stat(project);
+    const directory = await stat(project, { bigint: true });
     await writeFile(join(project, 'target.sh'), 'original', { mode: 0o755 });
     workerFsState.lstatSyncImpl = () => {
       throw Object.assign(new Error('missing'), { code: 'ENOENT' });
@@ -279,7 +300,7 @@ describe('managed output worker race paths', () => {
 
   it('reports failure when directory creation fails hard', async () => {
     const project = await createProject('worker-race-mkdir-');
-    const directory = await stat(project);
+    const directory = await stat(project, { bigint: true });
     workerFsState.mkdirSyncImpl = () => {
       throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
     };
@@ -296,7 +317,7 @@ describe('managed output worker race paths', () => {
 
   it('reports failure when the unlink target cannot be examined', async () => {
     const project = await createProject('worker-race-unlink-lstat-');
-    const directory = await stat(project);
+    const directory = await stat(project, { bigint: true });
     workerFsState.lstatSyncImpl = () => {
       throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
     };
@@ -315,7 +336,7 @@ describe('managed output worker race paths', () => {
 
   it('reports failure when the create target cannot be examined', async () => {
     const project = await createProject('worker-race-create-lstat-');
-    const directory = await stat(project);
+    const directory = await stat(project, { bigint: true });
     workerFsState.lstatSyncImpl = () => {
       throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
     };
@@ -331,7 +352,7 @@ describe('managed output worker race paths', () => {
 
   it('reports failure when the create link fails hard', async () => {
     const project = await createProject('worker-race-create-link-');
-    const directory = await stat(project);
+    const directory = await stat(project, { bigint: true });
     workerFsState.lstatSyncImpl = () => {
       throw Object.assign(new Error('missing'), { code: 'ENOENT' });
     };

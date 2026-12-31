@@ -57,6 +57,7 @@ function addParsedSkillMetadata(
   if (parsed.allowedTools !== undefined) {
     skillProps['allowedTools'] = parsed.allowedTools as unknown as Value;
   }
+  if (parsed.onlyFor !== undefined) skillProps['onlyFor'] = parsed.onlyFor;
   if (parsed.rawFrontmatter !== undefined) {
     skillProps['__rawFrontmatter'] = parsed.rawFrontmatter;
   }
@@ -73,7 +74,8 @@ function addParsedSkillMetadata(
 async function buildDiscoveredSkill(
   skillMdPath: string,
   logger: Logger | undefined,
-  mayRead: MayRead
+  mayRead: MayRead,
+  root: string
 ): Promise<{ name?: string; props: Record<string, Value> }> {
   if (!(await mayRead(skillMdPath))) {
     throw new LinkRefusedError(skillMdPath);
@@ -92,7 +94,7 @@ async function buildDiscoveredSkill(
   rememberSkillSource(skillProps, parsed, skillMdPath);
   skillProps['__baseSource'] = skillMdPath;
 
-  const collected = await collectSkillResources(skillMdPath, parsed, logger);
+  const collected = await collectSkillResources(skillMdPath, parsed, logger, [root]);
   if (collected.errors.length > 0) {
     throw collected.errors[0];
   }
@@ -119,7 +121,8 @@ async function findSkillFile(folder: string, name: string): Promise<string | und
 async function discoverSkills(
   dir: string,
   logger: Logger | undefined,
-  mayRead: MayRead
+  mayRead: MayRead,
+  root: string
 ): Promise<Record<string, Value> | null> {
   let entries;
   try {
@@ -137,7 +140,9 @@ async function discoverSkills(
     if (!skillMdPath) continue;
 
     try {
-      properties[entry.name] = (await buildDiscoveredSkill(skillMdPath, logger, mayRead)).props;
+      properties[entry.name] = (
+        await buildDiscoveredSkill(skillMdPath, logger, mayRead, root)
+      ).props;
     } catch (error: unknown) {
       if (error instanceof ResolveError) {
         throw error;
@@ -163,7 +168,7 @@ async function discoverRootSkill(
   if (!(await fileExists(skillMdPath))) return null;
 
   try {
-    const skill = await buildDiscoveredSkill(skillMdPath, logger, mayRead);
+    const skill = await buildDiscoveredSkill(skillMdPath, logger, mayRead, dir);
     return { [skill.name || basename(dir)]: skill.props };
   } catch (error: unknown) {
     if (error instanceof ResolveError) {
@@ -374,7 +379,7 @@ export async function discoverNativeContent(
   const rootSkill = await discoverRootSkill(dir, logger, mayRead);
 
   // Discover skills in subdirectories
-  const subSkills = await discoverSkills(dir, logger, mayRead);
+  const subSkills = await discoverSkills(dir, logger, mayRead, dir);
 
   // Also walk known wrapper directories (`skills/`) so registry imports against
   // a repository root pick up the standard `skills/<name>/SKILL.md` layout.
@@ -382,7 +387,7 @@ export async function discoverNativeContent(
     SKILL_WRAPPER_DIRS.map(async (name) => {
       const candidate = resolve(dir, name);
       if (!(await safeIsDirectory(candidate))) return null;
-      return discoverSkills(candidate, logger, mayRead);
+      return discoverSkills(candidate, logger, mayRead, dir);
     })
   );
 

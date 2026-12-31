@@ -45,6 +45,7 @@ import {
 } from '../mcp-helpers.js';
 import { findPluginsBlock, extractPlugins, serializePluginsToJson } from '../plugin-helpers.js';
 import { escapeTomlString, tomlKey, tomlMultilineString } from '../toml.js';
+import { entriesForTarget } from '../target-entries.js';
 
 /** The limit of the AGENTS.md v1.1 proposal. */
 const MAX_FRONTMATTER_DESCRIPTION = 200;
@@ -605,6 +606,7 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
    * Override format to inject additional agent fields from the AST.
    */
   override format(ast: Program, options?: FormatOptions): FormatterOutput {
+    ast = entriesForTarget(ast, this.name);
     const version = this.resolveVersion(options?.version);
 
     // For simple mode, just emit AGENTS.md

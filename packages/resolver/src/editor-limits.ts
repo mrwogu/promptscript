@@ -6,6 +6,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { constants } from 'node:fs';
 import { open, readFile } from 'node:fs/promises';
 import { ResolveError } from '@promptscript/core';
+import { MAX_SMALL_FILE_BYTES, readUpTo } from './regular-file.js';
 
 /** The limits for one call of an editor resolver. */
 export const EDITOR_LIMITS = {
@@ -16,7 +17,7 @@ export const EDITOR_LIMITS = {
   /** The time of one call. It is looked at between two files, so one file can still take longer. */
   milliseconds: 10_000,
   /** The size of one file, in bytes */
-  fileBytes: 1024 * 1024,
+  fileBytes: MAX_SMALL_FILE_BYTES,
   /** The size of all files which are read, in bytes */
   totalBytes: 20 * 1024 * 1024,
 } as const;
@@ -113,19 +114,26 @@ export async function readSourceBytes(path: string): Promise<Buffer> {
       );
     }
     // Not more than the size above, also when the file grows
-    const content = Buffer.alloc(stat.size);
-    const { bytesRead } = await handle.read(content, 0, content.length, 0);
-    work.bytes += bytesRead;
+    const content = await readUpTo(handle, stat.size);
+    work.bytes += content.length;
     if (work.bytes > EDITOR_LIMITS.totalBytes) {
       stop(work, `more than ${EDITOR_LIMITS.totalBytes} bytes to read`);
     }
-    return content.subarray(0, bytesRead);
+    return content;
   } finally {
     await handle.close();
   }
 }
 
-/** Read the text of a file with `readSourceBytes`. */
-export async function readSourceText(path: string): Promise<string> {
+/**
+ * Read the text of a file with `readSourceBytes`.
+ *
+ * @param readWithoutLimits - How `prs` reads it, when it is not a plain read
+ */
+export async function readSourceText(
+  path: string,
+  readWithoutLimits?: (path: string) => Promise<string>
+): Promise<string> {
+  if (readWithoutLimits && !isEditorWork()) return readWithoutLimits(path);
   return (await readSourceBytes(path)).toString('utf-8');
 }

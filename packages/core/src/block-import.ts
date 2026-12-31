@@ -2,6 +2,7 @@ import type { Block, ObjectContent, Program, UseDeclaration, Value } from './typ
 import { ResolveError } from './errors/index.js';
 import { IMPORT_MERGE_POLICY, mergeBlockCollections } from './block-merge.js';
 import { getSyntaxFeatureUsages } from './syntax-versions.js';
+import { withImportedLists } from './only-for.js';
 import { deepClone, isPlainObject, isTextContent } from './utils/index.js';
 import { skillDefinition } from './skill-definition.js';
 import { entryFile, withoutEqualSkills } from './equal-skills.js';
@@ -301,11 +302,15 @@ export function resolveUseImport(
   assertNoDuplicateEntries(target, source, declaration);
 
   const distinct = withoutEqualSkills(target, source, qualified.program);
-  const blocks = mergeBlockCollections(distinct.source.blocks, distinct.target.blocks, {
-    content: IMPORT_MERGE_POLICY,
-    outputOrder: 'incoming',
-    localFile: declaration.loc.file,
-  });
+  const blocks = mergeBlockCollections(
+    withImportedLists(distinct.source.blocks, declaration.path.raw),
+    distinct.target.blocks,
+    {
+      content: IMPORT_MERGE_POLICY,
+      outputOrder: 'incoming',
+      localFile: declaration.loc.file,
+    }
+  );
   const targetAgents = target.agentProvenance ?? [];
   const importedAgents = qualified.program.agentProvenance ?? [];
   return {
