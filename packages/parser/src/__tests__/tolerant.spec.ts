@@ -467,7 +467,7 @@ describe('tolerant parse of a source which is being typed', () => {
     expect(errors).toHaveLength(1000);
     expect(errors.at(-1)!.location!.line).toBe(2001);
     expect(ast!.blocks.map(({ name }) => name)).toEqual(['a', 'b']);
-    expect(parseCanonical(source).errors).toHaveLength(1500);
+    expect(parseCanonical(source).errors).toHaveLength(3000);
   });
 
   it('gives no import on the top level behind an open block', () => {

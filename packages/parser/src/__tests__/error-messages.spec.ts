@@ -142,6 +142,71 @@ describe('messages of parse errors', () => {
     ]);
   });
 
+  it.each([
+    ['a field in an object', '@guards {\n  api: {\n    only\n  }\n}', ['3:5 only']],
+    ['names below each other', '@a {\n  one\n  two\n}', ['2:3 one', '3:3 two']],
+    ['names in one line', '@a {\n  x: { one, "two" }\n}', ['2:8 one', '2:13 two']],
+    ['the last field of a block', '@a {\n  b: 1\n  na\n}', ['3:3 na']],
+    ['a field above another one', '@a {\n  na\n  b: 1\n}', ['2:3 na']],
+    ['an object in a list', '@a {\n  x: [{ na }]\n}', ['2:9 na']],
+  ])('points to the name when a colon and a value are missing: %s', (_, source, expected) => {
+    expect(errorsOf(source)).toEqual(
+      expected.map((text) => {
+        const [place, name] = text.split(' ');
+        return `${place} Expected ":" and a value after "${name}".`;
+      })
+    );
+  });
+
+  it.each([
+    ['a value without a colon', 'x: { na "v" }', '2:11 Expected ":" but found "v".'],
+    ['an object without a colon', 'x: { na { b: 1 } }', '2:11 Expected ":" but found "{".'],
+    ['an equals sign', 'x: { na = 1 }', '2:11 Expected ":" but found "=".'],
+    ['an optional field', 'x: { na? }', '2:8 Expected ":" and a value after this name.'],
+    [
+      'a name with spaces',
+      'x: { my 2nd name: "v" }',
+      '2:8 A name with a space needs quotes, but found "my 2 nd name".',
+    ],
+  ])('gives one error for %s', (_, line, expected) => {
+    expect(errorsOf(`@a {\n  ${line}\n}`)).toEqual([expected]);
+  });
+
+  it('finds no missing colon in valid parts of a broken file', () => {
+    const source = `@use ./a
+  as
+  b
+@a {
+  @header overview
+    "Title"
+  @header
+    "Title"
+  @use ./c into
+    "x"
+  text:
+    "value"
+  -
+    "item"
+  kind: enum("a",
+    "b")
+  type: string =
+    "x"
+  shown: {{
+    name
+  }}
+}
+@override a.b {
+  "new"
+}
+@override a.c {
+  name
+}
+`;
+
+    expect(errorsOf(source)).toEqual([]);
+    expect(errorsOf(`${source}@re`)).toEqual([expect.stringContaining('after "@re"')]);
+  });
+
   it('keeps two separate faults', () => {
     expect(errorsOf(META + '@standards {\n  a ["x"]\n}\n@restrictions {\n  b ["y"]\n}\n')).toEqual([
       '6:5 Expected ":" but found "[".',

@@ -8,16 +8,21 @@ import {
   type TokenType,
 } from 'chevrotain';
 import {
+  As,
   At,
+  Bang,
   BooleanType,
   Colon,
   Comma,
+  Dash,
   Dot,
   Enum,
   EnvVar,
+  Equals,
   False,
   Identifier,
   Inherit,
+  Into,
   LBrace,
   LBracket,
   LParen,
@@ -25,6 +30,7 @@ import {
   NumberLiteral,
   NumberType,
   PathReference,
+  Question,
   Range,
   RBrace,
   RBracket,
@@ -391,12 +397,18 @@ function missingCommas(places: TokenPlaces): number[] {
   return commas.sort((a, b) => a - b);
 }
 
-function commaBefore(tokens: readonly IToken[], at: number): IToken {
+/** A token which the source misses, behind the one before `at`. */
+function tokenBefore(
+  tokens: readonly IToken[],
+  at: number,
+  type: TokenType,
+  image: string
+): IToken {
   const { endOffset, endLine, endColumn } = tokens[at - 1]!;
   const column = endColumn! + 1;
   return createTokenInstance(
-    Comma,
-    ',',
+    type,
+    image,
     endOffset!,
     endOffset!,
     endLine!,
@@ -404,6 +416,129 @@ function commaBefore(tokens: readonly IToken[], at: number): IToken {
     column,
     column
   );
+}
+
+/** A mistake which the parser reports at another place, and the tokens which are right there. */
+interface Repair {
+  /** Where the tokens are added. */
+  at: number;
+  added: IToken[];
+  /** How many tokens of the source they stand for. */
+  dropped: number;
+  text: ParseErrorText;
+}
+
+function commaRepairs(errors: readonly IRecognitionException[], places: TokenPlaces): Repair[] {
+  // Only after the parser missed one is it worth to look for all of them
+  if (!errors.some((error) => commaPlace(error, places) !== undefined)) return [];
+  return missingCommas(places).map((at) => ({
+    at,
+    added: [tokenBefore(places.tokens, at, Comma, ',')],
+    dropped: 0,
+    text: missingComma(places, at),
+  }));
+}
+
+const KEYS = new Set<TokenType>([Identifier, StringLiteral, StringType, NumberType, BooleanType]);
+const MARKS = new Set<TokenType>([Question, Bang]);
+/** Tokens which go on in the next line. */
+const GOES_ON = new Set<TokenType>([As, At, Colon, Dash, Dot, Equals, Into, TemplateOpen]);
+
+/** Whether the brace at `at` is the one of an "@override", which can hold a value alone. */
+function opensOverride({ tokens }: TokenPlaces, at: number): boolean {
+  let name = at - 1;
+  while (tokens[name]?.tokenType === Dot || isName(tokens[name])) name--;
+  return tokens[name]?.tokenType === At && tokens[name + 1]!.image === 'override';
+}
+
+/** Whether the token before `at` is still a part of "@header id". */
+function isInHeader(tokens: readonly IToken[], at: number): boolean {
+  const name = tokens[at - 1]?.image === 'header' ? at - 1 : at - 2;
+  return tokens[name]?.image === 'header' && tokens[name - 1]?.tokenType === At;
+}
+
+/** Whether a field of a block or an object starts at `at`. */
+function startsField(places: TokenPlaces, at: number): boolean {
+  const { tokens, open } = places;
+  const [before, token, brace] = [tokens[at - 1], tokens[at]!, open[at]];
+  if (!before || brace?.tokenType !== LBrace || !KEYS.has(token.tokenType)) return false;
+  if (before === brace) return !opensOverride(places, at - 1);
+  if (before.tokenType === Comma) return true;
+  const isNewLine = before.endLine! < token.startLine!;
+  return isNewLine && !GOES_ON.has(before.tokenType) && !isInHeader(tokens, at);
+}
+
+/** The place of the last word of a name which is written with spaces, or `at` when it is not. */
+function nameEnd({ tokens }: TokenPlaces, at: number): number {
+  let end = at;
+  const isWord = (token: IToken | undefined): boolean =>
+    token?.startLine === tokens[at]!.startLine &&
+    (isName(token) || token?.tokenType === NumberLiteral);
+  while (isWord(tokens[end]) && isWord(tokens[end + 1])) end++;
+  return tokens[end + 1]?.tokenType === Colon ? end : at;
+}
+
+/** What is wrong with the field at `at` when it has no colon behind its name. */
+function colonRepair(places: TokenPlaces, at: number): Repair | undefined {
+  const { tokens, source } = places;
+  const name = tokens[at]!;
+  const behind = at + (MARKS.has(tokens[at + 1]?.tokenType as TokenType) ? 2 : 1);
+  const next = tokens[behind];
+  if (!next || next.tokenType === Colon) return undefined;
+  const colon = tokenBefore(tokens, behind, Colon, ':');
+  const textAt = ({ startLine, startColumn }: IToken, message: string): ParseErrorText => ({
+    message,
+    line: startLine!,
+    column: startColumn!,
+  });
+
+  const isAlone =
+    next.tokenType === RBrace ||
+    next.tokenType === Comma ||
+    (next.startLine! > name.endLine! && !OPENERS.has(next.tokenType));
+  if (isAlone) {
+    const added = [colon, tokenBefore(tokens, behind, Null, 'null')];
+    // The "?" of an optional field is also a sign of an address
+    const shown = shownText(name, source);
+    const field = shown === undefined ? 'this name' : `"${shown}"`;
+    const text = textAt(name, `Expected ":" and a value after ${field}.`);
+    return { at: behind, added, dropped: 0, text };
+  }
+  const end = nameEnd(places, at);
+  if (end > at) {
+    const words = tokens.slice(at, end + 1).map((token) => shownText(token, source));
+    const shown = words.includes(undefined) ? HIDDEN_TEXT : `"${shorten(words.join(' '))}"`;
+    const text = textAt(name, `A name with a space needs quotes, but found ${shown}.`);
+    return { at: at + 1, added: [], dropped: end - at, text };
+  }
+  const isEquals = next.tokenType === Equals;
+  if (!isEquals && !VALUE_STARTS.has(next.tokenType)) return undefined;
+  const text = textAt(next, `Expected ":" but found ${found(next, source)}.`);
+  return { at: behind, added: [colon], dropped: isEquals ? 1 : 0, text };
+}
+
+/** Every field which has no colon. The parser can report it at the brace around the field. */
+function colonRepairs(errors: readonly IRecognitionException[], places: TokenPlaces): Repair[] {
+  if (errors.length === 0) return [];
+  const repairs: Repair[] = [];
+  // A plain loop, flatMap makes an array for each token
+  places.tokens.forEach((_, at) => {
+    const repair = startsField(places, at) ? colonRepair(places, at) : undefined;
+    if (repair) repairs.push(repair);
+  });
+  return repairs;
+}
+
+function repairTokens(tokens: readonly IToken[], repairs: readonly Repair[]): IToken[] {
+  const fixed: IToken[] = [];
+  let from = 0;
+  for (const { at, added, dropped } of repairs) {
+    for (; from < at; from++) fixed.push(tokens[from]!);
+    fixed.push(...added);
+    from = at + dropped;
+  }
+  for (; from < tokens.length; from++) fixed.push(tokens[from]!);
+  return fixed;
 }
 
 /** The text and the place of a parser error. */
@@ -421,52 +556,44 @@ function describeParseError(error: IRecognitionException, places: TokenPlaces): 
 }
 
 /**
- * The errors of a parse. One missing comma makes several of them, so the commas are
- * added and the source is parsed once more for what is left.
+ * The errors of a parse. One missing comma or colon makes several of them, so they are
+ * added and the source is parsed once more for what is left. Without `parseAgain` they are not.
  */
 export function describeParseErrors(
   errors: readonly IRecognitionException[],
   tokens: readonly IToken[],
-  parseAgain: (tokens: IToken[]) => readonly IRecognitionException[],
+  parseAgain: ((tokens: IToken[]) => readonly IRecognitionException[]) | undefined,
   source: string
 ): ParseErrorText[] {
   let places = placesOf(tokens, source);
   let left = errors;
   const described: ParseErrorText[] = [];
-  // Only after the parser missed one is it worth to look for all of them
-  const missed = errors.some((error) => commaPlace(error, places) !== undefined);
-  const commas = missed ? missingCommas(places) : [];
-  if (commas.length > 0) {
-    const added = new Map(commas.map((at) => [at, commaBefore(tokens, at)]));
-    // A plain loop, flatMap makes an array for each token
-    const fixed: IToken[] = [];
-    tokens.forEach((token, i) => {
-      const comma = added.get(i);
-      if (comma) fixed.push(comma);
-      fixed.push(token);
-    });
-    let remaining: readonly IRecognitionException[] | undefined;
+  for (const repairsOf of parseAgain ? [commaRepairs, colonRepairs] : []) {
+    const repairs = repairsOf(left, places);
+    if (repairs.length === 0) continue;
+    const fixed = repairTokens(places.tokens, repairs);
+    let remaining: readonly IRecognitionException[];
     try {
-      remaining = parseAgain(fixed);
+      remaining = parseAgain!(fixed);
     } catch {
-      // With the commas the parser goes deeper, maybe deeper than the stack allows
+      // With the repairs the parser goes deeper, maybe deeper than the stack allows
+      continue;
     }
-    const ours = new Set(added.values());
-    // A comma which the parser does not accept was a wrong guess
-    if (remaining && !remaining.some((error) => ours.has(error.token))) {
-      described.push(...commas.map((at) => missingComma(places, at)));
-      places = placesOf(fixed, source);
-      left = remaining;
-    }
+    const ours = new Set(repairs.flatMap(({ added }) => added));
+    // A token which the parser does not accept was a wrong guess
+    if (remaining.some((error) => ours.has(error.token))) continue;
+    for (const { text } of repairs) described.push(text);
+    places = placesOf(fixed, source);
+    left = remaining;
   }
   // Recovery can report one mistake twice
   const seen = new Set<string>();
-  return [...described, ...left.map((error) => describeParseError(error, places))].filter(
-    ({ line, column, message }) => {
+  return [...described, ...left.map((error) => describeParseError(error, places))]
+    .filter(({ line, column, message }) => {
       const key = `${line}:${column}:${message}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
-    }
-  );
+    })
+    .sort((a, b) => a.line - b.line || a.column - b.column);
 }
