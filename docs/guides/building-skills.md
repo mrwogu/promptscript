@@ -291,7 +291,7 @@ draft-*.md
 
 The file is read only as a regular file of the project, up to 1 MB. It can be a link when its target
 is in the same Git repository, or in the project or registry folder when there is no repository. A
-link to another place, or a file which is too large, is an error that names the file.
+link to another place, or a file which is too large or can not be read, is an error that names the file.
 
 A skill with one reference file per framework is one way to keep framework rules apart. See
 [Instructions per Framework](inheritance.md#instructions-per-framework) for when it is better than

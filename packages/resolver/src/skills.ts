@@ -105,6 +105,7 @@ import {
   mayReadPath,
   projectRefusal,
   readableTarget,
+  isMissingFile,
 } from './repository-files.js';
 import {
   MAX_SMALL_FILE_BYTES,
@@ -1851,8 +1852,8 @@ function isIgnoredByRules(relPath: string, rules: SkillIgnoreRules): boolean {
 
 /**
  * Load and parse a .skillignore file from a skill directory.
- * Returns null if no .skillignore exists. One which may not be read is an error, since the
- * files which it leaves out would come into the output.
+ * Returns null if no .skillignore exists, or if it is a link without a target. One which can
+ * not be read is an error, since the files which it leaves out would come into the output.
  */
 async function loadSkillIgnore(
   skillDir: string,
@@ -1866,7 +1867,9 @@ async function loadSkillIgnore(
   } catch (error) {
     if (error instanceof LinkRefusedError) throw error;
     if (error instanceof NotReadableFileError) throw new ResolveError(error.message);
-    return null;
+    if (isMissingFile(error)) return null;
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new ResolveError(`Cannot read the skill ignore file ${ignorePath}: ${reason}`);
   }
 }
 
@@ -1924,10 +1927,9 @@ export async function discoverSkillResources(
   excludedPaths: readonly string[] = [],
   roots: readonly string[] = []
 ): Promise<SkillResource[]> {
-  // Load .skillignore rules if present
-  const ignoreRules = await loadSkillIgnore(skillDir, roots);
-
+  // The listing comes first: a folder which can not be opened at all has no ignore file to report
   const entries = await readFolderTree(skillDir);
+  const ignoreRules = await loadSkillIgnore(skillDir, roots);
   const resources: SkillResource[] = [];
   let totalSize = 0;
 

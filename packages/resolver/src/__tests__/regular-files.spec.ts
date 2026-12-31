@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { discoverNativeContent } from '../auto-discovery.js';
 import { MAX_SMALL_FILE_BYTES, readBoundedRegularFile, readRegularText } from '../regular-file.js';
 import { RegistryCache } from '../registry-cache.js';
 import { Resolver } from '../resolver.js';
@@ -147,6 +148,48 @@ describe('skill ignore file which is no small text file', () => {
     await expect(discoverSkillResources(skill)).rejects.toThrow(
       'Skill ignore file is not a regular file'
     );
+  });
+});
+
+// chmod takes no rights from root, and none on Windows
+describe.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'skill ignore file which may not be read',
+  () => {
+    beforeEach(async () => {
+      await writeFile(join(skill, '.skillignore'), 'draft.txt\n');
+      await chmod(join(skill, '.skillignore'), 0o000);
+    });
+
+    it('is an error which names the file', async () => {
+      await expect(discoverSkillResources(skill)).rejects.toThrow(
+        `Cannot read the skill ignore file ${join(skill, '.skillignore')}`
+      );
+    });
+
+    it('fails the resolution of the project', async () => {
+      const { errors } = await resolveProject().catch((error: Error) => ({
+        errors: [error.message],
+      }));
+
+      expect(errors.join('\n')).toContain('Cannot read the skill ignore file');
+    });
+  }
+);
+
+describe.skipIf(process.platform === 'win32')('registry folder without Git', () => {
+  it('follows a link to a shared ignore file in native content', async () => {
+    const registry = join(root, 'registry');
+    await mkdir(join(registry, 'demo'), { recursive: true });
+    await writeFile(join(registry, 'demo', 'SKILL.md'), SKILL);
+    await writeFile(join(registry, 'demo', 'keep.txt'), 'keep');
+    await writeFile(join(registry, 'demo', 'draft.txt'), 'draft');
+    await writeFile(join(registry, 'shared.ignore'), 'draft.txt\n');
+    await symlink('../shared.ignore', join(registry, 'demo', '.skillignore'));
+
+    const text = JSON.stringify(await discoverNativeContent(registry));
+
+    expect(text).toContain('keep.txt');
+    expect(text).not.toContain('draft.txt');
   });
 });
 
