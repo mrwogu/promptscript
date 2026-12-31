@@ -2,6 +2,7 @@ import { createHash, scryptSync } from 'node:crypto';
 import { mkdir, stat, writeFile, readFile, lstat } from 'node:fs/promises';
 import { join, resolve, relative } from 'node:path';
 import { assertSafeRepoUrl, cacheIdentity } from './git-url-utils.js';
+import { MAX_SMALL_FILE_BYTES, readBoundedRegularFile } from './regular-file.js';
 
 interface CacheMeta {
   commit: string;
@@ -115,6 +116,12 @@ export async function writeRegistryMeta(folder: string, commit: string): Promise
   await writeFile(metaPath, JSON.stringify(meta, null, 2));
 }
 
+/** The text of the metadata in a cached folder. */
+async function readCacheMetadata(folder: string): Promise<string> {
+  const path = join(folder, CACHE_METADATA_FILE);
+  return (await readBoundedRegularFile(path, MAX_SMALL_FILE_BYTES, 'Cache metadata')).toString();
+}
+
 /**
  * Hierarchical cache for registry imports.
  * Layout: <baseDir>/checkouts/<host>/<owner>/<repo>/<folder of the version>/
@@ -158,8 +165,7 @@ export class RegistryCache {
       return false;
     }
     try {
-      const metaPath = join(this.getCachePath(repoUrl, version), CACHE_METADATA_FILE);
-      const raw = await readFile(metaPath, 'utf-8');
+      const raw = await readCacheMetadata(this.getCachePath(repoUrl, version));
       const parsed: unknown = JSON.parse(raw);
       const meta = parsed as CacheMeta;
       return Date.now() - meta.cachedAt >= ttlMs;
@@ -170,8 +176,7 @@ export class RegistryCache {
 
   async getMeta(repoUrl: string, version: string): Promise<CacheMeta | null> {
     try {
-      const metaPath = join(this.getCachePath(repoUrl, version), CACHE_METADATA_FILE);
-      const raw = await readFile(metaPath, 'utf-8');
+      const raw = await readCacheMetadata(this.getCachePath(repoUrl, version));
       const parsed: unknown = JSON.parse(raw);
       return parsed as CacheMeta;
     } catch {
