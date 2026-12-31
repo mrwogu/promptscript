@@ -8,6 +8,7 @@
   "dependencies": {
     "@promptscript/core": "workspace:*",
     "@promptscript/parser": "workspace:*",
+    "@promptscript/resolver": "workspace:*",
     "@promptscript/validator": "workspace:*",
     "@swc/helpers": "~0.5.24",
     "vscode-languageserver": "9.0.1",

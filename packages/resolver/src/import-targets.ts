@@ -7,15 +7,17 @@ export interface WrittenImport {
 }
 
 function placeOf({ raw, loc }: WrittenImport): string {
-  return `${loc.line}:${loc.column}:${raw}`;
+  return JSON.stringify([loc.file, loc.line, loc.column, raw]);
 }
 
 /**
- * The files which the imports lead to. The resolver adds each one when it reads it, so
- * nobody has to repeat its rules for paths, aliases and versions.
+ * The files which the imports of one result lead to: the ones which its file writes, and the ones
+ * of the results which it imports. The resolver adds each one when it reads it, so nobody has to
+ * repeat its rules for paths, aliases and versions.
  */
 export class ImportTargets {
-  private readonly importers = new Map<string, Map<string, string>>();
+  private readonly own = new Map<string, string>();
+  private readonly imported = new Set<ImportTargets>();
 
   /**
    * The file of an import, or the folder when it imports one. An import which the resolver
@@ -24,27 +26,28 @@ export class ImportTargets {
    * cache of the registries, so it is for opening the file and not for the text of a message.
    */
   targetOf(path: WrittenImport): string | undefined {
-    return this.importers.get(path.loc.file)?.get(placeOf(path));
+    const place = placeOf(path);
+    // A set gives each one once, also those which are added in the loop
+    const all = new Set<ImportTargets>([this]);
+    for (const { own, imported } of all) {
+      const target = own.get(place);
+      if (target !== undefined) return target;
+      for (const targets of imported) all.add(targets);
+    }
+    return undefined;
   }
 
   /** @internal */
   add(path: WrittenImport, target: string): void {
-    const targets = this.importers.get(path.loc.file) ?? new Map<string, string>();
-    this.importers.set(path.loc.file, targets.set(placeOf(path), target));
+    this.own.set(placeOf(path), target);
   }
 
   /**
-   * Drop the imports which a file writes: before it is resolved again, since one of them can be
-   * gone or refused now, and together with its cached result.
+   * Add the files of a result which is imported.
    *
    * @internal
    */
-  drop(file: string): void {
-    this.importers.delete(file);
-  }
-
-  /** @internal */
-  clear(): void {
-    this.importers.clear();
+  include(targets: ImportTargets | undefined): void {
+    if (targets) this.imported.add(targets);
   }
 }

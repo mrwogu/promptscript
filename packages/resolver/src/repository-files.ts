@@ -210,13 +210,32 @@ interface Way {
   names: string[];
 }
 
+/** The names in a relative path, the first one at the end. */
+function namesIn(path: string): string[] {
+  return path.split(sep === '/' ? '/' : /[\\/]/).reverse();
+}
+
+/** Whether a path starts with a folder. Windows ignores the case and knows both slashes. */
+function startsLike(path: string, folder: string): boolean {
+  const start = path.slice(0, folder.length);
+  if (sep === '/') return start === folder;
+  return start.replaceAll('/', sep).toLowerCase() === folder.toLowerCase();
+}
+
 /** The way to an absolute path from the first of the written folders which holds it. */
 function wayTo(
   path: string,
   folders: readonly { written: string; real: string }[]
 ): Way | undefined {
-  const start = folders.find(({ written }) => isWithin(written, path));
-  return start && { folder: start.real, names: relative(start.written, path).split(sep).reverse() };
+  for (const { written, real } of folders) {
+    // With one separator at the end, also for the root of a disk
+    const start = join(written, sep);
+    // Not normalized, since a folder before a `..` can be a link too
+    if (startsLike(`${path}${sep}`, start)) {
+      return { folder: real, names: namesIn(path.slice(start.length)) };
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -261,7 +280,8 @@ function endOfWay(path: string, projectRoot: string): 'reached' | 'missing' | 'o
     way.folder = step.folder;
     way.names.push(...step.names);
   }
-  return 'reached';
+  // The last name can be a `..`
+  return isWithin(boundary, way.folder) ? 'reached' : 'outside';
 }
 
 /** A `..` after a missing name can lead anywhere once the name appears. */
@@ -273,7 +293,7 @@ function endAtMissing(names: readonly string[]): 'missing' | 'outside' {
 function wayOfLink(link: string, folders: Parameters<typeof wayTo>[1]): Way | undefined {
   const target = readlinkSync(link);
   if (isAbsolute(target)) return wayTo(target, folders);
-  return { folder: dirname(link), names: target.split(sep === '/' ? '/' : /[\\/]/).reverse() };
+  return { folder: dirname(link), names: namesIn(target) };
 }
 
 /**

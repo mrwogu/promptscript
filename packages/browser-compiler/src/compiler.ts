@@ -23,6 +23,7 @@ import {
   withoutRepeated,
   describeOutputCollision,
   describeOverlongOutputs,
+  truncateOverlongPlan,
 } from '@promptscript/core';
 import {
   FormatterRegistry,
@@ -387,7 +388,7 @@ export class BrowserCompiler {
 
     let outputPlan: OutputPlan;
     try {
-      outputPlan = createOutputPlan(planCandidates);
+      outputPlan = truncateOverlongPlan(createOutputPlan(planCandidates));
     } catch (err) {
       outputPlan = createOutputPlan([]);
       formatErrors.push({

@@ -443,7 +443,9 @@ two targets that resolve to the same path are reconciled once instead of racing 
   targets share, and last a file with less content (`hermes`, and `cursor` with
   `version: agents-md`). Between two of the same kind the last one in `targets` wins.
 - Codex reads only the first 32 KiB of its file. With `version: multifile` and `full` the `codex` target
-  cuts a longer one there, with `simple` it does not. Next to another target the whole file of that one
+  cuts a longer one there, with `simple` it does not. The CLI and browser compiler cut after path
+  tokens, markers, `output.header`, and Prettier; programmatic callers of `Compiler.compile()` receive
+  the uncut text and can call `truncateOverlongPlan()` from `@promptscript/core` afterward. Next to another target the whole file of that one
   is used, and `PS4002` says that Codex does not read all of it. It can come with `codex` alone too.
   Make the text shorter. Another `output` of `codex` only ends the collision, Codex does not read the
   rest there either.

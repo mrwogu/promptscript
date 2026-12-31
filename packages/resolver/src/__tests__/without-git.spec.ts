@@ -538,20 +538,20 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
       expect(result.unverified).toEqual([ACME]);
     });
 
-    it('should leave no files of imports from earlier calls', async () => {
+    it('should have no files of imports from an earlier call', async () => {
       const text = `${META}\n@use ./a\n`;
       write(project, { 'project.prs': `${META}\n@use ./b\n`, 'b.prs': text, 'a.prs': META });
       const resolver = editorResolver();
-      const { imports } = await resolver.resolve(join(project, 'project.prs'));
       const written = parse(text, { filename: join(project, 'b.prs') }).ast!.uses[0]!.path;
-      const before = imports?.targetOf(written);
-      write(project, { 'project.prs': `${META}\n@use ./project\n` });
+      const { imports } = await resolver.resolve(join(project, 'project.prs'));
+      write(project, { 'project.prs': `${META}\n@use ./b\n@use ./project\n` });
       resolver.invalidate([join(project, 'project.prs')]);
 
-      await resolver.resolve(join(project, 'project.prs'));
+      const stopped = await resolver.resolve(join(project, 'project.prs'));
 
-      expect(before).toBe(join(project, 'a.prs'));
-      expect(imports?.targetOf(written)).toBeUndefined();
+      expect(imports?.targetOf(written)).toBe(join(project, 'a.prs'));
+      expect(stopped.ast).toBeNull();
+      expect(stopped.imports?.targetOf(written)).toBeUndefined();
     });
 
     it('should not name the folder where a link leads', async () => {
