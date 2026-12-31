@@ -7,6 +7,7 @@ import {
   normalizeOutputCollisionKey,
   normalizeOutputPath,
   OutputPlanPathError,
+  type OutputArtifact,
   type OutputPlanCandidate,
   type SharedFileRank,
 } from '../output-plan.js';
@@ -515,6 +516,36 @@ describe('main files with one path', () => {
     const [collision] = createOutputPlan([resource, main('part', 3)]).collisions;
     expect(isMainFileCollision(collision!)).toBe(false);
     expect(describeOutputCollision(collision!).message).toContain('latter will overwrite');
+  });
+
+  it('loses nothing when a main file replaces one which repeats the main file of its target', () => {
+    const short = { path: 'AGENTS.md', content: 'short', repeatsMainFile: true };
+    const target: OutputPlanCandidate = {
+      owner: 'extra',
+      output: { path: 'extra.md', content: 'extra', additionalFiles: [short] },
+    };
+    const lossless = (...candidates: OutputPlanCandidate[]): unknown[] =>
+      createOutputPlan(candidates).collisions.map((collision) => collision.lossless);
+
+    expect(lossless(target, main('usual'))).toEqual([true]);
+    expect(lossless(main('usual'), target)).toEqual([true]);
+    expect(lossless(target, main('whole', 1), main('usual'))).toEqual([true, undefined]);
+  });
+
+  it('loses something when only one of two targets with the same file repeats it', () => {
+    const short = { path: 'AGENTS.md', content: 'short' };
+    const withFile = (owner: string, file: OutputArtifact): OutputPlanCandidate => ({
+      owner,
+      output: { path: `${owner}.md`, content: owner, additionalFiles: [file] },
+    });
+    const repeats = withFile('a', { ...short, repeatsMainFile: true });
+    const last = (...candidates: OutputPlanCandidate[]): unknown =>
+      createOutputPlan([...candidates, main('usual')]).collisions.at(-1)?.lossless;
+
+    expect(last(repeats, { ...repeats, owner: 'b' })).toBe(true);
+    expect(last(repeats, withFile('b', short))).toBeUndefined();
+    expect(last(withFile('b', short), repeats)).toBeUndefined();
+    expect(last(repeats, named('b', 2, 'short'))).toBeUndefined();
   });
 
   it('names the used file, the other one and what to do', () => {

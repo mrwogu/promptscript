@@ -963,6 +963,12 @@ export class Compiler {
           );
           continue;
         }
+        if (collision.lossless) {
+          this.logger.debug(
+            `  Output path '${collision.path}' is written by both '${collision.existingOwner}' and '${collision.incomingOwner}'. The file of '${collision.usedOwner}' is used. The text of the other one is also in the main file of its target.`
+          );
+          continue;
+        }
 
         // An injected skill never replaces a planned file
         const skippedInjectedSkill = collision.incomingRole === 'injected';
