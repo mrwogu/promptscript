@@ -64,6 +64,7 @@ import {
   inheritedSkills,
   mergeBlockCollections,
   bindParams,
+  FilledText,
   getCanonicalBlockName,
   interpolateAST,
   getSyntaxFeatureUsages,
@@ -347,6 +348,14 @@ function tracedContent(
   return traceSkillProperty(before, merged, path, ext);
 }
 
+/** What belongs to one call of `resolve`, also when two run at the same time. */
+interface Resolution {
+  /** Counts what parameters fill */
+  readonly filled: FilledText;
+  /** Results after the limit of `filled`. Another call may not get them */
+  readonly limited: Map<string, ResolvedAST>;
+}
+
 /**
  * Browser-compatible resolver for PromptScript files with inheritance and import support.
  *
@@ -382,6 +391,10 @@ export class BrowserResolver {
    * @returns Resolved AST with sources and errors
    */
   async resolve(entryPath: string): Promise<ResolvedAST> {
+    return this.resolveFile(entryPath, { filled: new FilledText(), limited: new Map() });
+  }
+
+  private async resolveFile(entryPath: string, resolution: Resolution): Promise<ResolvedAST> {
     const absPath = this.normalizePath(entryPath);
 
     // Check for circular dependency
@@ -402,20 +415,21 @@ export class BrowserResolver {
     }
 
     // Check cache
-    if (this.cacheEnabled && this.cache.has(absPath)) {
+    const cached = resolution.limited.get(absPath) ?? this.cache.get(absPath);
+    if (this.cacheEnabled && cached) {
       this.logger.debug(`Cache hit: ${absPath}`);
-      const cached = this.cache.get(absPath)!;
       return isEntry ? entryResult(cached) : cached;
     }
     this.resolving.add(absPath);
     this.logger.verbose(`Parsing ${absPath}`);
 
     try {
-      const result = await this.doResolve(absPath);
+      const result = await this.doResolve(absPath, resolution);
 
       if (this.cacheEnabled) {
         this.logger.debug(`Cache store: ${absPath}`);
-        this.cache.set(absPath, result);
+        const cache = resolution.filled.isExceeded ? resolution.limited : this.cache;
+        cache.set(absPath, result);
       }
 
       return isEntry ? entryResult(result) : result;
@@ -508,7 +522,7 @@ export class BrowserResolver {
   /**
    * Perform the actual resolution.
    */
-  private async doResolve(absPath: string): Promise<ResolvedAST> {
+  private async doResolve(absPath: string, resolution: Resolution): Promise<ResolvedAST> {
     const sources: string[] = [absPath];
     const errors: ResolveError[] = [];
     const provenanceEvents: ProvenanceEvent[] = [];
@@ -542,6 +556,7 @@ export class BrowserResolver {
       ast = await this.resolveSequentialOperations(
         ast,
         absPath,
+        resolution,
         sources,
         errors,
         history,
@@ -551,13 +566,14 @@ export class BrowserResolver {
       ast = await this.resolveInherit(
         ast,
         absPath,
+        resolution,
         sources,
         errors,
         { onParent: (blocks) => (parentBlocks = blocks) },
         history
       );
       history.followBlocks({ before: parentBlocks, after: ast.blocks });
-      ast = await this.resolveImports(ast, absPath, sources, errors, history);
+      ast = await this.resolveImports(ast, absPath, resolution, sources, errors, history);
     }
 
     // Legacy phase order resolves inline composition after top-level imports.
@@ -567,6 +583,7 @@ export class BrowserResolver {
       ast = await this.resolveComposition(
         ast,
         absPath,
+        resolution,
         sources,
         errors,
         provenanceEvents,
@@ -596,6 +613,7 @@ export class BrowserResolver {
             composed = await this.resolveComposition(
               extended,
               absPath,
+              resolution,
               sources,
               errors,
               provenanceEvents,
@@ -697,6 +715,7 @@ export class BrowserResolver {
   private async resolveSequentialOperations(
     ast: Program,
     absPath: string,
+    resolution: Resolution,
     sources: string[],
     errors: ResolveError[],
     history: ProvenanceHistory,
@@ -716,7 +735,15 @@ export class BrowserResolver {
 
     const composer = createPhaseComposer(
       (program, skillNames) =>
-        this.resolveComposition(program, absPath, sources, errors, provenanceEvents, skillNames),
+        this.resolveComposition(
+          program,
+          absPath,
+          resolution,
+          sources,
+          errors,
+          provenanceEvents,
+          skillNames
+        ),
       errors,
       (blocks) => withSealsOfOthers(blocks, absPath)
     );
@@ -733,6 +760,7 @@ export class BrowserResolver {
               >,
             },
             absPath,
+            resolution,
             sources,
             errors,
             { parentWins: true },
@@ -747,6 +775,7 @@ export class BrowserResolver {
               uses: [deepClone(operation.declaration) as unknown as Program['uses'][number]],
             },
             absPath,
+            resolution,
             sources,
             errors,
             history
@@ -953,6 +982,7 @@ export class BrowserResolver {
   private async resolveInherit(
     ast: Program,
     absPath: string,
+    resolution: Resolution,
     sources: string[],
     errors: ResolveError[],
     { parentWins = false, onParent }: InheritOptions = {},
@@ -967,7 +997,7 @@ export class BrowserResolver {
     this.logger.verbose(`  → ${parentPath}`);
 
     try {
-      const parent = await this.resolve(parentPath);
+      const parent = await this.resolveFile(parentPath, resolution);
       sources.push(...parent.sources);
       errors.push(
         ...locateMissingImport(
@@ -1003,6 +1033,7 @@ export class BrowserResolver {
                 params,
                 sourceFile: parentPath,
                 args: ast.inherit.params,
+                filled: resolution.filled,
               };
               resolvedParent = interpolateAST(parent.ast, ctx);
               this.logger.debug(`Interpolated ${params.size} parameter(s)`);
@@ -1074,6 +1105,7 @@ export class BrowserResolver {
   private async resolveImports(
     ast: Program,
     absPath: string,
+    resolution: Resolution,
     sources: string[],
     errors: ResolveError[],
     history: ProvenanceHistory
@@ -1086,7 +1118,7 @@ export class BrowserResolver {
       this.logger.verbose(`  → ${importPath}`);
 
       try {
-        const imported = await this.resolve(importPath);
+        const imported = await this.resolveFile(importPath, resolution);
         sources.push(...imported.sources);
         errors.push(
           ...locateMissingImport(imported.errors, use.path, importPath, use.loc, this.fs)
@@ -1123,6 +1155,7 @@ export class BrowserResolver {
                   params,
                   sourceFile: importPath,
                   args: remaining,
+                  filled: resolution.filled,
                 };
                 resolvedImport = interpolateAST(imported.ast, ctx);
                 this.logger.debug(`Interpolated ${params.size} parameter(s)`);
@@ -1193,6 +1226,7 @@ export class BrowserResolver {
   private async resolveComposition(
     ast: Program,
     absPath: string,
+    resolution: Resolution,
     sources: string[],
     errors: ResolveError[],
     provenanceEvents: ProvenanceEvent[] = [],
@@ -1208,6 +1242,7 @@ export class BrowserResolver {
         currentFile: absPath,
         projectRoot: this.projectRoot ?? this.entryDir,
         skillNames,
+        filled: resolution.filled,
         resolvePath: (ref: string, fromFile: string): string => {
           // Build a PathReference-like object matching the parser's shape
           const isRelative = ref.startsWith('./') || ref.startsWith('../');
@@ -1224,7 +1259,7 @@ export class BrowserResolver {
           return this.resolveRef(pathRef, fromFile);
         },
         resolveFile: async (subPath: string, use: InlineUseDeclaration): Promise<Program> => {
-          const subResult = await this.resolve(subPath);
+          const subResult = await this.resolveFile(subPath, resolution);
           if (subResult.sources.length > 0) {
             sources.push(...subResult.sources);
           }
