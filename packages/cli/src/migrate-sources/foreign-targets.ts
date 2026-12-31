@@ -1,10 +1,12 @@
 import {
+  DEFAULT_OUTPUT_PATHS,
   getTargetDefinition,
   resolveTargetVersion,
   TARGET_CAPABILITIES,
   type KnownTarget,
   type TargetEntry,
 } from '@promptscript/core';
+import type { CliServices } from '../services.js';
 import { parseTargetEntries, type ParsedTarget } from '../utils/target-config.js';
 import type { ForeignBlock } from './foreign-blocks.js';
 import type { ForeignProject } from './foreign-project.js';
@@ -34,8 +36,22 @@ function missedKinds({ name, config }: ParsedTarget, kinds: ReadonlySet<string>)
     .map(({ kind }) => (kind === 'mcp' ? 'MCP servers' : kind));
 }
 
-function agentsOff(name: string, limits: ForeignProject['agentLimits']): string[] {
-  return Object.keys(limits).filter((agent) => limits[agent]!.includes(name));
+type Limits = Readonly<Record<string, readonly string[]>>;
+
+/** The skills or agents which a target must not have. */
+function namesOff(target: string, limits: Limits): string[] {
+  return Object.keys(limits).filter((name) => limits[name]!.includes(target));
+}
+
+/** The names of all skills, with the one which PromptScript adds itself. */
+function skillNames({ files }: ForeignProject): string[] {
+  const names = files.map(({ path }) => /^\.promptscript\/skills\/([^/]+)\//.exec(path)?.[1]);
+  return [...new Set(['promptscript', ...names.filter((name) => name !== undefined)])];
+}
+
+function getsSkill(skill: string, { config }: ParsedTarget): boolean {
+  const { includeSkills } = config ?? {};
+  return Array.isArray(includeSkills) ? includeSkills.includes(skill) : includeSkills !== false;
 }
 
 function getsAgent(agent: string, { config }: ParsedTarget): boolean {
@@ -55,8 +71,11 @@ export function withForeignSettings(
   );
   return parseTargetEntries(targets).map((target) => {
     const { name } = target;
-    const excluded = agentsOff(name, foreign.agentLimits);
+    const excluded = namesOff(name, foreign.agentLimits);
+    const skillsOff = namesOff(name, foreign.skillLimits);
+    const skills = skillNames(foreign).filter((skill) => !skillsOff.includes(skill));
     const config = {
+      ...(skillsOff.length > 0 ? { includeSkills: skills } : {}),
       ...settings.get(name),
       ...target.config,
       ...(missedKinds(target, kinds).length > 0 ? { version: 'full' } : {}),
@@ -66,18 +85,30 @@ export function withForeignSettings(
   });
 }
 
-/** Say which agents a new config leaves out of a target. */
-export function agentLimitNotes(
-  { agentLimits, toolName }: ForeignProject,
+/** Say which skills and agents a new config leaves out of a target. */
+export function limitNotes(
+  { agentLimits, skillLimits, toolName }: ForeignProject,
   targets: readonly ParsedTarget[]
 ): string[] {
   return targets.flatMap(({ name }) => {
-    const agents = agentsOff(name, agentLimits);
-    if (agents.length === 0) return [];
+    const agents = namesOff(name, agentLimits);
+    const skills = namesOff(name, skillLimits);
+    const reason =
+      `${toolName} does not give them to ${name}, or it limits them in a way which PromptScript ` +
+      'cannot write there.';
     return [
-      `${name} does not get these agents: ${agents.join(', ')}. ${toolName} limits what they may ` +
-        `do, and PromptScript cannot write that limit for ${name}. promptscript.yaml has them ` +
-        `in excludeAgents.`,
+      ...(agents.length > 0
+        ? [
+            `${name} does not get these agents: ${agents.join(', ')}. ${reason} promptscript.yaml ` +
+              'has them in excludeAgents.',
+          ]
+        : []),
+      ...(skills.length > 0
+        ? [
+            `${name} does not get these skills: ${skills.join(', ')}. ${reason} promptscript.yaml ` +
+              'has the others in includeSkills, so add a new skill there too.',
+          ]
+        : []),
     ];
   });
 }
@@ -93,6 +124,26 @@ export function versionNotes(foreign: ForeignProject, targets: readonly ParsedTa
         `Set "version: full" for ${target.name} in promptscript.yaml.`,
     ];
   });
+}
+
+/** Say which targets cannot be compiled, because a folder has the name of their file. */
+export async function folderNotes(
+  targets: readonly ParsedTarget[],
+  services: CliServices
+): Promise<string[]> {
+  const notes: string[] = [];
+  for (const { name, config } of targets) {
+    const path = config?.output ?? DEFAULT_OUTPUT_PATHS[name];
+    if (path === undefined || !services.fs.existsSync(path)) continue;
+    if ((await services.fs.lstat?.(path))?.isDirectory() !== true) continue;
+    notes.push(
+      `${path} is a folder, and PromptScript writes a file with this name for ${name}, so prs ` +
+        `compile would stop. Before you compile, set "output: ${path}/promptscript.md" for ${name} ` +
+        'in promptscript.yaml, and delete the files of the other tool in the folder. Or remove the ' +
+        'folder.'
+    );
+  }
+  return notes;
 }
 
 const KIND_NAMES: Record<string, string> = { mcp: 'MCP servers', agents: 'subagents' };
@@ -129,12 +180,35 @@ export function withoutUnlimitedAgents(
     if (names.length === 0) continue;
     left.add(`.promptscript/agents/${agent}.md`);
     warnings.push(
-      `Agent ${agent} was left out: PromptScript cannot write its limits for ${names.join(', ')}, ` +
-        `so it could do more there. Add "excludeAgents: [${agent}]" to ${names.join(' and ')} in ` +
+      `Agent ${agent} was left out: ${foreign.toolName} does not give it to ${names.join(', ')}, or ` +
+        `PromptScript cannot write its limits there, so it could do more. Add "excludeAgents: [${agent}]" to ${names.join(' and ')} in ` +
         'promptscript.yaml, then run prs migrate again.'
     );
   }
   return { ...foreign, files: foreign.files.filter(({ path }) => !left.has(path)) };
+}
+
+/** The same for the skills which a configured target must not have. */
+export function withoutLimitedSkills(
+  foreign: ForeignProject,
+  targets: readonly ParsedTarget[],
+  warnings: string[]
+): ForeignProject {
+  let { files } = foreign;
+  for (const [skill, limited] of Object.entries(foreign.skillLimits)) {
+    const names = targets
+      .filter((target) => limited.includes(target.name) && getsSkill(skill, target))
+      .map(({ name }) => name);
+    if (names.length === 0) continue;
+    files = files.filter(({ path }) => !path.startsWith(`.promptscript/skills/${skill}/`));
+    warnings.push(
+      `Skill ${skill} was left out: ${foreign.toolName} does not give it to ${names.join(', ')}, or ` +
+        'only without a use by the model, which PromptScript cannot write there. Set ' +
+        `"includeSkills" of ${names.join(' and ')} in promptscript.yaml to a list without it, then ` +
+        'run prs migrate again.'
+    );
+  }
+  return { ...foreign, files };
 }
 
 /** What a target setting turns off, with the folder and the word for the user. */
@@ -152,7 +226,7 @@ export function withoutOffKinds(
   targets: readonly ParsedTarget[],
   warnings: string[]
 ): ForeignProject {
-  let { files, agentLimits } = foreign;
+  let { files, agentLimits, skillLimits } = foreign;
   const settings = parseTargetEntries(foreign.targets);
   for (const { key, folder } of SWITCHES) {
     const isIn = ({ path }: { path: string }): boolean =>
@@ -164,11 +238,12 @@ export function withoutOffKinds(
     if (open.length === 0 || !files.some(isIn)) continue;
     files = files.filter((file) => !isIn(file));
     if (folder === 'agents') agentLimits = {};
+    else skillLimits = {};
     const names = [...new Set(open.map(({ name }) => name))].join(' and ');
     warnings.push(
       `The ${folder} were left out: ${foreign.toolName} has none for ${names}. Add ` +
         `"${key}: false" to ${names} in promptscript.yaml, then run prs migrate again.`
     );
   }
-  return { ...foreign, files, agentLimits };
+  return { ...foreign, files, agentLimits, skillLimits };
 }

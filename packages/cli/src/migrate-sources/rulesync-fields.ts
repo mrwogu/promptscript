@@ -1,7 +1,9 @@
 import { parseFrontmatter, withFrontmatter } from './frontmatter.js';
 import { targetsWithoutLimits } from './agent-limits.js';
 import { isTable, tableOf, type Table } from './foreign-project.js';
+import { sharedSwitches, targetsWithout, targetsWithoutModel } from './rulesync-switches.js';
 import { targetOf, type RulesyncTools } from './rulesync-tools.js';
+import { writesKind } from './foreign-targets.js';
 
 /** The forms of a field which a compile reads. */
 type Shape = 'text' | 'list' | 'switch' | 'number' | 'texts';
@@ -79,7 +81,9 @@ function without(fields: Table, keys: readonly string[]): Table {
 
 function noteTargets({ targets }: Table, file: string, notes: string[]): void {
   if (!Array.isArray(targets) || targets.length === 0 || targets.includes('*')) return;
-  notes.push(`${file} was only for ${targets.join(', ')}, now it is for every target.`);
+  notes.push(
+    `${file} was only for ${targets.join(', ')}. A target which you add later gets it too.`
+  );
 }
 
 function noteLost(keys: string[], file: string, notes: string[]): void {
@@ -105,10 +109,29 @@ const COMMAND_SHAPES: Shapes = {
   model: 'text',
 };
 
-export function commandFields(fields: Table, file: string, notes: string[]): Table {
-  return flatFile(fields, COMMAND_SHAPES, file, notes);
+/** The fields of a command, or undefined when a target would get one which it must not have. */
+export function commandFields(
+  fields: Table,
+  tools: RulesyncTools,
+  file: string,
+  notes: string[]
+): Table | undefined {
+  const targets = tools.targets.filter((name) => writesKind('commands', name));
+  // A command has no field which keeps the model from it
+  const off = new Set([
+    ...targetsWithout(fields, targets),
+    ...targetsWithoutModel(fields, targets),
+  ]);
+  if (off.size === 0) return flatFile(fields, COMMAND_SHAPES, file, notes);
+  notes.push(
+    `${file} was left out: rulesync does not give it to ${[...off].join(', ')}, or only without a ` +
+      'use by the model, and PromptScript writes a command for every target. To have it in all of ' +
+      'them, copy it to .promptscript/commands.'
+  );
+  return undefined;
 }
 
+const SKILL_SWITCHES = ['disable-model-invocation', 'user-invocable'];
 const SKILL_SHAPES: Shapes = {
   name: 'text',
   description: 'text',
@@ -120,10 +143,29 @@ const SKILL_SHAPES: Shapes = {
   metadata: 'texts',
 };
 
-export function skillFile(file: string, text: string, notes: string[]): string {
+/** The targets which must not have a skill, or cannot keep the model from it. */
+export function skillLimits(fields: Table, tools: RulesyncTools): string[] {
+  const targets = tools.targets.filter((name) => writesKind('skills', name));
+  // Codex reads this switch from a file which PromptScript does not write
+  const lost = targetsWithoutModel(fields, targets).filter((name) => name === 'codex');
+  return [...new Set([...targetsWithout(fields, targets), ...lost])];
+}
+
+export function skillFile(
+  file: string,
+  text: string,
+  tools: RulesyncTools,
+  notes: string[]
+): string {
   const header = parseFrontmatter(text);
   if (!header) return text;
-  const fields = flatFile(header.fields, SKILL_SHAPES, file, notes);
+  const taken = flatFile(header.fields, SKILL_SHAPES, file, notes);
+  const limited = skillLimits(header.fields, tools);
+  const targets = tools.targets.filter(
+    (name) => writesKind('skills', name) && !limited.includes(name)
+  );
+  const switches = sharedSwitches(header.fields, targets, file, notes);
+  const fields = { ...without(taken, SKILL_SWITCHES), ...switches };
   return withFrontmatter(fields, text.slice(header.bodyStart));
 }
 
@@ -154,6 +196,7 @@ const LIMIT_KEYS = [
   'readonly',
   'groups',
   'allowedTools',
+  'disable-model-invocation',
 ];
 
 /** Targets which also write a field of Claude Code, because it has one value for all targets. */
@@ -247,6 +290,8 @@ export function agentFields(
     if (target === undefined || !isTable(value)) return [];
     return losesLimit(target, value, takenOf.get(tool) ?? {}) ? [target] : [];
   });
+  const writers = tools.targets.filter((it) => writesKind('agents', it));
+  limits.push(...targetsWithout(source, writers));
   const fields = {
     name,
     description: descriptionOf(name, source, file, notes),

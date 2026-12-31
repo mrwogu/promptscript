@@ -47,7 +47,8 @@ import {
 } from '../migrate-sources/foreign-project.js';
 import { filesOfBlocks, withBlocks } from '../migrate-sources/foreign-blocks.js';
 import {
-  agentLimitNotes,
+  folderNotes,
+  limitNotes,
   unwrittenNotes,
   withForeignSettings,
 } from '../migrate-sources/foreign-targets.js';
@@ -221,6 +222,14 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     validateTargets(config.targets);
     validateProjectMetadata(config);
     validateDirectives(config);
+    const isMigrated = migrationMode === 'static' || migrationMode === 'llm';
+    if (foreign && isMigrated) {
+      const leftOut = foreign.rulesLeftOut(config.targets);
+      printForeignNotes(leftOut);
+      aiToolsDetection.migrationCandidates = aiToolsDetection.migrationCandidates.filter(
+        ({ path }) => !leftOut.files.includes(path)
+      );
+    }
     const project = await taken?.read(config.targets);
     if (project) printForeignNotes(project);
 
@@ -238,6 +247,8 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
       );
       importedFiles = imported.files;
       writes[0]!.content = configForImport(config, imported.scopedRules, services.cwd, project);
+      const entries = parseTargetEntries(config.targets);
+      printForeignNotes({ notes: await folderNotes(entries, services) });
       if (project) {
         const program = importedFiles.get('project.prs') ?? '';
         importedFiles.set('project.prs', withBlocks(program, project.blocks));
@@ -1114,7 +1125,7 @@ function configForImport(
   const parsed = parseTargetEntries(targets);
   const warnings = [
     ...scopedRuleWarning(rules, cwd, parsed),
-    ...(foreign ? agentLimitNotes(foreign, parsed) : []),
+    ...(foreign ? limitNotes(foreign, parsed) : []),
     ...(foreign ? unwrittenNotes(foreign, parsed) : []),
     ...(foreign ? permissionWarnings(foreign.toolName, foreign.permissions, parsed) : []),
   ];

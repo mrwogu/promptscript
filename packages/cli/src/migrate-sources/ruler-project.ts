@@ -11,6 +11,7 @@ import {
   isOwnFile,
   isSafeName,
   isTable,
+  NO_RULES_LEFT_OUT,
   linkedProject,
   listFiles,
   mcpServersBlock,
@@ -144,6 +145,8 @@ export async function readRulerProject(services: CliServices): Promise<ForeignSo
     targets,
     offTargets: offTargets(selected, config),
     notes,
+    // Ruler gives every rule to every agent
+    rulesLeftOut: () => NO_RULES_LEFT_OUT,
     read: (names, facts = NO_FACTS) =>
       readParts({ files, links }, config, targets, names, facts, services),
   };
@@ -185,6 +188,7 @@ async function readParts(
     targets: [...ownTargets, ...settings],
     files: [...skills, ...agents.files],
     agentLimits: agents.limits,
+    skillLimits: {},
     blocks: mcpServersBlock(servers),
     notes,
     nextSteps: await nextStepsOf(services),

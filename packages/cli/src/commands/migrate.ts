@@ -53,8 +53,10 @@ import {
   type ProjectFacts,
 } from '../migrate-sources/project-facts.js';
 import {
+  folderNotes,
   unwrittenNotes,
   versionNotes,
+  withoutLimitedSkills,
   withoutOffKinds,
   withoutUnlimitedAgents,
 } from '../migrate-sources/foreign-targets.js';
@@ -88,14 +90,19 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
     validateOptions(options);
 
     const detection = await detectAITools(services);
-    const candidates = selectRequestedCandidates(detection.migrationCandidates, options.files);
+    const found = selectRequestedCandidates(detection.migrationCandidates, options.files);
     // Named files are all that the user wants
     const foreign = options.files?.length ? undefined : detection.foreign;
     const configPath = findProjectConfig(services);
+    // Without a config `init` leaves them out, when it knows the targets
+    const ownConfig =
+      foreign && configPath ? await readProjectConfig(configPath, services) : undefined;
+    const leftOut =
+      foreign && ownConfig ? foreign.rulesLeftOut(targetsAfter(foreign, ownConfig)) : undefined;
+    if (leftOut) printForeignNotes(leftOut);
+    const candidates = found.filter(({ path }) => !leftOut?.files.includes(path));
     if (candidates.length === 0) {
-      const config =
-        foreign && configPath ? await readProjectConfig(configPath, services) : undefined;
-      const project = await foreign?.read(options.targets ?? targetsAfter(foreign, config));
+      const project = await foreign?.read(options.targets ?? targetsAfter(foreign, ownConfig));
       if (!foreign || !project || !hasExtras(project)) {
         if (foreign && project) {
           [foreign, project].forEach(printForeignNotes);
@@ -493,9 +500,11 @@ async function foreignParts(
   const warnings = [
     ...missingTargets(foreign, targets),
     ...permissionWarnings(foreign.toolName, foreign.permissions, targets),
+    ...(await folderNotes(targets, services)),
   ];
   const allowed = withoutOffKinds(foreign, targets, warnings);
-  const { files } = withoutUnlimitedAgents(allowed, targets, warnings);
+  const agents = withoutUnlimitedAgents(allowed, targets, warnings);
+  const { files } = withoutLimitedSkills(agents, targets, warnings);
   const written = { ...foreign, files };
   warnings.push(...versionNotes(written, targets), ...unwrittenNotes(written, targets));
   const blocks = withoutOwnEntries(foreign.blocks, facts, warnings);

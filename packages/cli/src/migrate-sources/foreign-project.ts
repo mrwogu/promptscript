@@ -35,12 +35,21 @@ export interface ForeignSource {
   offTargets: string[];
   /** What is changed or left out, for the user to read */
   notes: string[];
+  /** The rules which one of these targets must not have, because PromptScript has one text for all */
+  rulesLeftOut(targets: readonly string[]): LeftOutRules;
   /**
    * Reads the rest for the targets which the project has after the migration. This list is the
    * only one to ask whether something is on for a tool.
    */
   read(targets: readonly string[], facts?: ProjectFacts): Promise<ForeignProject>;
 }
+
+export interface LeftOutRules {
+  files: string[];
+  notes: string[];
+}
+
+export const NO_RULES_LEFT_OUT: LeftOutRules = { files: [], notes: [] };
 
 /** What the other project holds beside its rule files, for the targets of the migrated one. */
 export interface ForeignProject {
@@ -51,8 +60,10 @@ export interface ForeignProject {
   permissions?: ToolPermissions;
   /** Copies of skills and agents, ready to write */
   files: PlannedFile[];
-  /** Agents by name, with the targets which would give them more than the tool did */
+  /** Agents by name, with the targets which must not have them or would give them more */
   agentLimits: Record<string, string[]>;
+  /** Skills by name, with the targets which must not have them */
+  skillLimits: Record<string, string[]>;
   blocks: ForeignBlock[];
   /** What is changed or left out, for the user to read */
   notes: string[];
@@ -123,12 +134,14 @@ export function linkedProject(toolName: string, dir: string): ForeignSource {
       `${dir} is a symbolic link and was not followed. ` +
         'Put the real folder in its place and run the command again.',
     ],
+    rulesLeftOut: () => NO_RULES_LEFT_OUT,
     read: () =>
       Promise.resolve({
         toolName,
         targets: [],
         files: [],
         agentLimits: {},
+        skillLimits: {},
         blocks: [],
         notes: [],
         nextSteps: [],

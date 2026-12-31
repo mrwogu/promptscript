@@ -49,6 +49,13 @@ const KNOWN_TARGETS = new Set([...SAME_NAME, ...RENAMED.values()]);
 export type RulesyncFeature =
   'rules' | 'mcp' | 'subagents' | 'commands' | 'skills' | 'hooks' | 'permissions';
 
+/** What the options of a tool can select a rule by. */
+export interface RuleName {
+  /** The path below the folder of the rules, without `.md` */
+  name: string;
+  isRoot: boolean;
+}
+
 /** What `rulesync.jsonc` turns on for a list of targets of PromptScript. */
 export interface RulesyncTools {
   /** The targets which every answer is about */
@@ -59,6 +66,10 @@ export interface RulesyncTools {
   isOnForAny(feature: RulesyncFeature): boolean;
   /** The targets which do not get a feature */
   without(feature: RulesyncFeature): string[];
+  /** The targets which rulesync.jsonc names, and which do not get a rule */
+  withoutRule(rule: RuleName): string[];
+  /** The targets which rulesync.jsonc does not name */
+  unnamed: readonly string[];
 }
 
 export interface RulesyncConfig {
@@ -80,6 +91,16 @@ function enabledFeatures(value: unknown): Set<string> {
   );
 }
 
+/** Whether a tool with these features and options gets a rule. */
+function getsRule(features: Set<string>, options: Table, { name, isRoot }: RuleName): boolean {
+  if (!features.has('*') && !features.has('rules')) return false;
+  if (isRoot && options['includeRoot'] === false) return false;
+  const { include } = options;
+  if (!Array.isArray(include)) return true;
+  const names = include.map((item) => String(item).replace(/\.md$/, ''));
+  return names.includes('*') || names.includes(name);
+}
+
 export function readTools(config: Table, notes: string[]): RulesyncConfig {
   const raw = config['targets'];
   const names = Array.isArray(raw) ? raw.map(String) : Object.keys(tableOf(raw));
@@ -91,13 +112,15 @@ export function readTools(config: Table, notes: string[]): RulesyncConfig {
     );
   }
   // Without the setting rulesync writes only the rules
-  const shared = enabledFeatures(config['features'] ?? ['rules']);
+  const all = tableOf(raw)['*'] ?? config['features'] ?? ['rules'];
+  const shared = enabledFeatures(all);
   const tools = names
     .filter((name) => name !== '*')
     .map((name) => ({
       name,
       target: targetOf(name),
       features: isTable(raw) ? enabledFeatures(raw[name]) : shared,
+      options: tableOf(tableOf(isTable(raw) ? raw[name] : all)['rules']),
     }));
   const unknown = tools.filter(({ target }) => target === undefined).map(({ name }) => name);
   if (unknown.length > 0) {
@@ -122,7 +145,10 @@ export function readTools(config: Table, notes: string[]): RulesyncConfig {
   // Without names rulesync writes for all its tools. What it does not write for gets nothing.
   const featuresOf = (name: string): Set<string> =>
     byTarget.get(name) ?? (isOpen && KNOWN_TARGETS.has(name) ? shared : new Set());
-  const all = isOpen ? [shared, ...byTarget.values()] : [...byTarget.values()];
+  const everyone = isOpen ? [shared, ...byTarget.values()] : [...byTarget.values()];
+  const forOthers = { features: shared, options: tableOf(tableOf(all)['rules']) };
+  const isUnnamed = (name: string): boolean =>
+    !byTarget.has(name) && !(isOpen && KNOWN_TARGETS.has(name));
   return {
     targets,
     offTargets,
@@ -131,8 +157,16 @@ export function readTools(config: Table, notes: string[]): RulesyncConfig {
       return {
         targets: names,
         isOn: (feature) => names.some((name) => !isOff(name, feature)),
-        isOnForAny: (feature) => all.some((features) => has(features, feature)),
+        isOnForAny: (feature) => everyone.some((features) => has(features, feature)),
         without: (feature) => names.filter((name) => isOff(name, feature)),
+        withoutRule: (rule) =>
+          names.filter((name) => {
+            if (isUnnamed(name)) return false;
+            const own = tools.filter(({ target }) => target === name);
+            const readers = own.length > 0 ? own : [forOthers];
+            return !readers.some(({ features, options }) => getsRule(features, options, rule));
+          }),
+        unnamed: names.filter(isUnnamed),
       };
     },
   };

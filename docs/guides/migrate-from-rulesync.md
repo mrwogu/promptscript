@@ -49,15 +49,37 @@ A feature which is off for some of the targets of your project stays off for the
 rulesync writes nothing, because `rulesync.jsonc` does not name it, has every feature off. The targets of your
 project are those of `promptscript.yaml` when there is one, else those of `--targets` or `rulesync.jsonc`:
 
-| Feature       | For the tools which do not have it                                                                                                                                                                     |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `skills`      | `includeSkills: false` in the target                                                                                                                                                                   |
-| `subagents`   | `includeAgents: false` in the target                                                                                                                                                                   |
-| `hooks`       | `enabled: false` for the target in each hook. The same when `hooksDisabled` or `disableAllHooks` turns off all hooks of a tool, or when the tool has its own hooks for the event                       |
-| `mcp`         | Every server gets `enabled: false`, because PromptScript has one switch for all targets. A server which only its `targets` or the section of any tool turns off gets it too. Remove the line to use it |
-| `commands`    | No command is taken when one of these tools would get them, because there is no switch                                                                                                                 |
-| `permissions` | Only `claudecode` counts, because only Claude Code gets them                                                                                                                                           |
-| `rules`       | They get the rules too, and a warning names the tools. Remove a target which must not have them                                                                                                        |
+| Feature       | For the tools which do not have it                                                                                                                                                                              |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `skills`      | `includeSkills: false` in the target                                                                                                                                                                            |
+| `subagents`   | `includeAgents: false` in the target                                                                                                                                                                            |
+| `hooks`       | `enabled: false` for the target in each hook. The same when `hooksDisabled` or `disableAllHooks` turns off all hooks of a tool, or when the tool has its own hooks for the event                                |
+| `mcp`         | Every server gets `enabled: false`, because PromptScript has one switch for all targets. A server which only its `targets` or the section of any tool turns off gets it too. Remove the line to use it          |
+| `commands`    | No command is taken when one of these tools would get them, because there is no switch                                                                                                                          |
+| `permissions` | Only `claudecode` counts, because only Claude Code gets them                                                                                                                                                    |
+| `rules`       | A target which `rulesync.jsonc` names without `rules` keeps them out of the whole project, because PromptScript has one text for all targets. A target which it does not name gets them, and a warning names it |
+
+### Single Files Which Are Off for a Tool
+
+What rulesync does not give to a target of your project is not given to it by the migration. This counts
+for `targets` in the header of a file, and for `enabled: false` or `disabled: true` in the section of a
+tool. A warning names each file:
+
+| File     | What happens                                                                                                                                                                                                             |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Rule     | Left out for all targets. The same for a rule which `include` or `includeRoot` of a tool leaves out, for a manual one such as `trigger: manual`, and for one with a `channel`                                            |
+| Skill    | Left out for that target. A new config has the other skills in `includeSkills`, so add a new skill there too. With an existing config the skill is left out for all targets, until `includeSkills` has a list without it |
+| Subagent | Left out for that target, with `excludeAgents`                                                                                                                                                                           |
+| Command  | Left out for all targets                                                                                                                                                                                                 |
+
+To have such a rule in every target, run `prs import <file>` and add `@use ./imported` to
+`.promptscript/project.prs`. If you add a target later, it gets everything
+that you do not exclude there.
+
+A skill keeps `disable-model-invocation: true` and `user-invocable: false`. When only one tool has the
+switch, it is now on for all targets, and a warning says so. Codex reads it from another file, which
+PromptScript does not write, so Codex does not get such a skill. The same for a command
+with `disable-model-invocation: true`: it is left out, because a command has no place for the switch.
 
 ### Fields of Subagents and Skills
 
@@ -91,9 +113,8 @@ no such check, and also not when the project does not resolve.
 
 Everything that is left out is printed as a warning. These are the common ones:
 
-- **`targets` of a single file.** A rule, command, subagent or skill for some tools is now for every
-  target. For skills and subagents use `includeSkills`, `excludeSkills`, `includeAgents` and
-  `excludeAgents` of a [target](../reference/config.md).
+- **Comments in a header.** The headers of commands, subagents and skills are written new, so YAML
+  comments in them are not kept. The header of a rule is not copied at all.
 - **Personal rules.** Rules with `localRoot: true` are left out, because Git ignores them and
   `.promptscript/` belongs in Git. The warning names the files. Keep their text in a file which Git
   ignores, such as `CLAUDE.local.md`.
@@ -152,6 +173,25 @@ Everything that is left out is printed as a warning. These are the common ones:
 - **Checks, models, workflows, ignore files, `sources` and `outputRoots`.** They were not taken. Skills
   which rulesync has installed from `sources` are copied as they are now.
 - **Rules without a heading.** The longest one can move before the others.
+
+## Cline
+
+rulesync writes the rules for Cline into the folder `.clinerules/`, and PromptScript writes one file with
+the name `.clinerules`. So `prs compile` stops as long as the folder is there, and the migration warns.
+Before you compile, set another output, and delete the files of rulesync in the folder:
+
+```yaml
+targets:
+  - cline:
+      output: .clinerules/promptscript.md
+```
+
+## A Second Run
+
+When you run `prs migrate` again in a project with a config, the files in `.promptscript/migrated/` are
+written new. A warning names each rule which an earlier run had and this one does not have, and each
+server and hook which stays there although rulesync no longer has it. Such a server or hook is not
+deleted, because you can have changed it.
 
 ## Skills Which Are Already in .agents/skills
 
