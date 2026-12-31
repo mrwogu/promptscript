@@ -25,7 +25,12 @@ export const HOME_FAQ: readonly FaqItem[] = [
   {
     question: 'Can I start from the instruction files I already have?',
     answer:
-      'Yes. prs import converts an existing CLAUDE.md, Copilot, Cursor, or AGENTS.md file, prs migrate imports a whole project, and the built-in promptscript skill lets your AI agent do the migration for you.',
+      'Yes. prs migrate --static imports a whole project: CLAUDE.md, AGENTS.md, Copilot, Cursor, and Ruler rules. prs import converts a single file, and the built-in promptscript skill lets your AI agent do the migration for you.',
+  },
+  {
+    question: 'Is there an editor extension?',
+    answer:
+      'Yes, for VS Code. It shows errors while you type, suggests blocks, fields, and values, formats .prs files, and opens local imports. It starts no program of your project and does not use the network. On vscode.dev you get the highlighting only.',
   },
   {
     question: 'How do teams share one configuration?',

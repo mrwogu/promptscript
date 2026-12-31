@@ -1,16 +1,43 @@
 # PromptScript for VS Code
 
-Syntax highlighting and language support for [PromptScript](https://getpromptscript.dev/) `.prs` files.
+Write the rules, skills and agents of your AI coding tools in one place. This extension helps you to
+write them: errors while you type, suggestions, formatting and an outline for `.prs` files.
 
-## Features
+[PromptScript](https://getpromptscript.dev/) is an open-source language and compiler. You write one
+source:
 
-- Syntax highlighting for all PromptScript constructs
-- Embedded highlighting for fenced code inside `"""` text blocks
-- Bracket matching and auto-closing for `{}`, `[]`, `()`, `""`, `''`, `{{}}`
-- Code folding for `@block { }` directives
-- Comment toggling with `Cmd+/` / `Ctrl+/`
-- Auto-indentation inside blocks
-- File icon for `.prs` files in the explorer
+```promptscript
+@meta {
+  id: "shop-api"
+  syntax: "1.6.0"
+}
+
+@identity {
+  """
+  You work on shop-api, an HTTP API for orders written in TypeScript.
+  """
+}
+
+@standards {
+  testing: ["Write a test for each bug fix"]
+}
+```
+
+The `prs` command checks it and writes the files which your tools already read, such as `CLAUDE.md`,
+`.github/copilot-instructions.md` and `.cursor/rules/`, for 50 AI coding tools.
+
+## First Steps
+
+1. Install this extension, and the command line tool with `npm install -g @promptscript/cli`.
+2. In your project run `prs migrate --static` when you have files such as `CLAUDE.md` already. In a new
+   project run `prs init`.
+3. Open `.promptscript/project.prs` and change a rule. The extension shows what is wrong and what you
+   can write.
+4. Run `prs compile`, or `prs compile --watch` to do it after each change.
+
+The [getting started guide](https://getpromptscript.dev/getting-started/) goes through these steps with
+an example. You can also try the language in the
+[playground](https://getpromptscript.dev/playground/) without installing anything.
 
 ## While You Edit
 
@@ -39,6 +66,9 @@ use the network and sends no telemetry. On vscode.dev you get the highlighting o
 
 ## Highlighted Elements
 
+You also get closing of brackets and quotes, folding of blocks, comments with `Cmd+/` or `Ctrl+/`,
+indentation inside a block and an icon for `.prs` files.
+
 | Element               | Example                                                  |
 | --------------------- | -------------------------------------------------------- |
 | Directives            | `@meta`, `@inherit`, `@use`, `@extend`                   |
@@ -50,10 +80,18 @@ use the network and sends no telemetry. On vscode.dev you get the highlighting o
 | Constants             | `true`, `false`, `null`                                  |
 | Types                 | `string`, `number`, `boolean`, `enum(...)`, `range(...)` |
 | Comments              | `# line comment`                                         |
-| Fenced code           | ` ```ts ` … ` ``` ` inside a `"""` block                 |
+| Fenced code           | ` ```ts ` ... ` ``` ` inside a `"""` block               |
+
+## Where It Works
+
+| Editor                | What you get            |
+| --------------------- | ----------------------- |
+| VS Code 1.82 or later | Everything on this page |
+| vscode.dev            | The highlighting only   |
 
 ## Learn More
 
+- [Extension Guide](https://getpromptscript.dev/guides/vscode/)
 - [PromptScript Documentation](https://getpromptscript.dev/)
 - [Language Reference](https://getpromptscript.dev/reference/language/)
 - [GitHub Repository](https://github.com/mrwogu/promptscript)
