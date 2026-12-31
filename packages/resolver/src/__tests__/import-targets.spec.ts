@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { noopLogger } from '@promptscript/core';
 import { parse } from '@promptscript/parser';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { WrittenImport } from '../import-targets.js';
@@ -268,6 +269,25 @@ describe('the files of imports', () => {
       const place = importIn(entry, text);
       expect(first.imports?.targetOf(place)).toBe(join(project, 'a.prs'));
       expect(second.imports?.targetOf(place)).toBeUndefined();
+    });
+
+    it('should not get the files of a resolution which started before the change', async () => {
+      write({ 'project/project.prs': text, 'project/a.prs': META, 'project/b.prs': META });
+      const changed = `${META}\n@use ./b\n`;
+      let second: Promise<ResolvedAST> | undefined;
+      const verbose = (message: string): void => {
+        if (second || message !== `Parsing ${join(project, 'a.prs')}`) return;
+        writeFileSync(entry, changed);
+        resolver.invalidate([entry]);
+        second = resolver.resolve(entry);
+      };
+      const resolver = createResolver({ logger: { ...noopLogger, verbose } });
+
+      await resolver.resolve(entry);
+
+      const imports = (await second)?.imports;
+      expect(imports?.targetOf(importIn(entry, text))).toBeUndefined();
+      expect(imports?.targetOf(importIn(entry, changed))).toBe(join(project, 'b.prs'));
     });
 
     it('should keep the files when no file changed', async () => {
