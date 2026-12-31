@@ -7,12 +7,16 @@ import { getCacheKey } from '../git-url-utils.js';
 import { RegistryCache } from '../registry-cache.js';
 import { Resolver, type ResolverOptions } from '../resolver.js';
 import { getVendorRepositoryRelativePath } from '../vendor-manifest.js';
+import { editorWithEveryFile } from './editor-text.js';
 
 const META = '@meta { id: "t" syntax: "1.6.0" }';
 const KEPT = 'KEPT-OUT';
 const skill = (name: string): string => `---\nname: ${name}\ndescription: d\n---\nBODY-${name}\n`;
 
-describe('the bounds of a registry folder', () => {
+describe.each([
+  ['with the text on the disk', undefined],
+  ['with the text of an editor', editorWithEveryFile(KEPT)],
+])('the bounds of a registry folder, %s', (_text, unsavedText) => {
   let root: string;
   let project: string;
   let registry: string;
@@ -63,6 +67,7 @@ describe('the bounds of a registry folder', () => {
         debug: () => {},
         warn: (message: string) => warnings.push(message),
       },
+      unsavedText,
       ...options,
     });
     try {

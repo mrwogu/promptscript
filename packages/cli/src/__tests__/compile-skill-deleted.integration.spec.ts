@@ -231,17 +231,49 @@ describe('the copy of a deleted skill without markers', () => {
     expect(existsSync(`${CLAUDE}/SKILL.md`)).toBe(true);
   });
 
-  it('stays with a warning when its folder is a link now', async () => {
+  it.each([
+    ['unattended', undefined],
+    ['refused', false],
+    ['approved', true],
+  ] as const)('keeps a linked folder when removal is %s', async (_mode, answer) => {
     await createProject();
     await deleteSource();
     await replaceByLink(UNIVERSAL);
     const before = await contents();
     printed();
 
-    expect(await compile()).toBeUndefined();
+    await diffCommand({ check: true, pager: false });
+    expect(process.exitCode).toBe(1);
+    expect(printed()).toContain(GENERATED_MANIFEST_FILE);
 
-    expect(printed()).toContain(KEPT);
+    const confirm = vi.spyOn(defaultPrompts, 'confirm').mockResolvedValue(answer ?? false);
+    vi.spyOn(pager, 'isTTY').mockReturnValue(answer !== undefined);
+    const stdinIsTTY = process.stdin.isTTY;
+    Object.defineProperty(process.stdin, 'isTTY', {
+      value: answer !== undefined,
+      configurable: true,
+    });
+    try {
+      expect(await compile()).toBeUndefined();
+    } finally {
+      Object.defineProperty(process.stdin, 'isTTY', { value: stdinIsTTY, configurable: true });
+    }
+
+    if (answer === undefined) {
+      expect(confirm).not.toHaveBeenCalled();
+    } else {
+      expect(confirm).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ message: expect.stringContaining(`${CLAUDE}/`), default: false })
+      );
+      expect(confirm.mock.calls[0]![0].message).not.toContain(UNIVERSAL);
+    }
+    const notes = printed();
+    expect(notes).toContain('a folder above it is a link now');
+    expect(notes).not.toContain(KEPT);
+    expect(notes.match(/Kept unmarked skill copies/g) ?? []).toHaveLength(answer ? 0 : 1);
     expect(await contents()).toEqual(before);
+    expect(existsSync(CLAUDE)).toBe(!answer);
+    expect(await read(GENERATED_MANIFEST_FILE)).not.toContain(`${UNIVERSAL}/SKILL.md`);
     await expectSettled();
   });
 
