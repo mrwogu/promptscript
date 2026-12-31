@@ -35,6 +35,7 @@ not need the CLI for this.
 
 - **Errors and warnings** show up while you type, with the [code of the rule](../reference/diagnostics.md)
   and its suggestion. When a file has syntax errors, you see only those.
+- **Errors of the project**, such as an import which is missing, see [below](#the-project-of-a-file).
 - **Completion**, see [below](#completion).
 - **Go to Definition, Find All References and Hover**, see [below](#navigation-and-hover).
 - **Format Document** writes the form of [`prs fmt`](../reference/cli.md), with the same safety check.
@@ -77,7 +78,10 @@ error, the names and imports above your first change and below your last one sta
 state without errors since you opened the file. In a file which is broken from the start, names can be
 missing, and so are the imports below the first error or below the first text of several lines.
 
-An import leads nowhere when it comes from a registry, is a folder, or does not exist. The same is
+- the file of an import from a registry or an alias, and the skills of a folder, when the
+  [project of the file](#the-project-of-a-file) is known
+
+An import leads nowhere when it does not exist. The same is
 true for a path out of the workspace folder, and for a link out of the Git repository of the project.
 A file which you open without a folder can only lead to files next to it or below. This is also so in
 an editor which does not tell the server its workspace folders. The extension does not follow a name
@@ -85,10 +89,34 @@ into another file.
 
 Hover shows the short text of a block, a directive or a known field, and the type of the field.
 
+### The Project of a File
+
+In a workspace which you trust, the extension also resolves the project of the open files: the nearest
+folder with a `promptscript.yaml`, up to the workspace folder. It starts from the entry and from the
+entries of `builds`, and it uses the text in the editor, also when it is not saved. A file which no
+entry reaches has no project. The results come a moment after you stop typing:
+
+- an error for an import whose file does not exist
+- a warning for an `@extend` whose target is in no file of the project
+- `F12` on an import from a registry or an alias, and on a folder of skills
+
+The extension uses only what is on your computer: the registry folder of the project, vendored files
+and the cache of `prs`. Run `prs install` or `prs compile` first to get a repository into the cache.
+The editor does not compare such a copy with the commit in the lockfile. The hover of the import then
+says **Not verified**.
+
+It stays silent when it can not be sure. This is so for an alias which `promptscript.yaml` does not
+have, since your own configuration can have it, and for a repository which is not in the cache. When
+the configuration has an `extends`, a variable of the environment or a Git registry, the editor does
+not know all of it, and then it reports only a relative import which is missing. An
+`@extend` is checked only when all files were found.
+
+A project which takes too long or needs too much memory is stopped. The output of the extension says
+so, and it is tried again when you save a file.
+
 ### What Runs Only in the CLI
 
-The checks of the editor read one file. They do not follow `@inherit` and `@use`, and they do not read
-`promptscript.yaml` or the lockfile. So these checks run only with `prs validate`:
+These checks run only with `prs validate`:
 
 - required guards, policies, governance values and import exclusions of `promptscript.yaml`
 - hashes of registry references in the lockfile, and the content of reference files
@@ -108,8 +136,8 @@ file without `@meta` which is not `project.prs`.
 A finding which depends on a parameter of `params` in `@meta` is left out too, because the value
 comes from the file which inherits or imports the template. The editor uses the default severity of each rule, also when `promptscript.yaml` changes it.
 
-The extension starts no program of your project, does not use the network and sends no telemetry. It
-works the same in a folder which you do not trust. On vscode.dev you get the highlighting only.
+The extension starts no program of your project, does not use the network and sends no telemetry. In a
+folder which you do not trust it reads no project, the rest works the same. On vscode.dev you get the highlighting only.
 
 ## Compile While You Edit
 

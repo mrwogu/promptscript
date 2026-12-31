@@ -1,8 +1,11 @@
 import { pathToFileURL } from 'node:url';
+import { MarkupKind } from 'vscode-languageserver';
 import type {
   Connection,
+  Hover,
   InitializeParams,
   Location,
+  Position,
   ServerCapabilities,
   TextDocuments,
 } from 'vscode-languageserver';
@@ -16,6 +19,7 @@ import {
   type ImportPlace,
   type Navigation,
 } from './navigation.js';
+import type { ImportLink, ProjectAnswers } from './project-provider.js';
 import type { OffsetRange } from '@promptscript/parser';
 
 export const NAVIGATION_CAPABILITIES = {
@@ -24,13 +28,23 @@ export const NAVIGATION_CAPABILITIES = {
   documentLinkProvider: {},
 } satisfies ServerCapabilities;
 
+/** For a copy of a repository. `prs` compares it with the lockfile, and the editor starts no Git. */
+const NOT_VERIFIED =
+  'Not verified: this is the copy of a repository on this computer. The editor does not compare ' +
+  'it with the locked commit, `prs` does.';
+
 const FILE_START = { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
 
 /** Answer the requests for definitions, references and links. */
 export function provideNavigation(
   connection: Connection,
-  documents: TextDocuments<TextDocument>
-): { initialize(params: InitializeParams): void } {
+  documents: TextDocuments<TextDocument>,
+  projects: ProjectAnswers
+): {
+  initialize(params: InitializeParams): void;
+  /** The hover of an import which leads to a copy of a repository. */
+  hoverAt(document: TextDocument, position: Position): Hover | null;
+} {
   const known = new Map<string, { document: TextDocument; version: number; read: Navigation }>();
   /** The last text without errors of each document. */
   const good = new Map<string, Navigation>();
@@ -56,14 +70,17 @@ export function provideNavigation(
     return (folders ?? []).flatMap(({ uri }) => filePathOf(uri) ?? []);
   };
 
-  const targetOf = (
+  /** A file next to this one needs no project, so it is found also before the first result. */
+  const linkOf = (
     { path }: ImportPlace,
-    { uri }: TextDocument,
+    document: TextDocument,
     folders: readonly string[]
-  ): string | undefined => {
-    const file = filePathOf(uri);
+  ): ImportLink | undefined => {
+    const file = filePathOf(document.uri);
     const target = file && localImportTarget(path, file, folders);
-    return target && pathToFileURL(target).href;
+    return target
+      ? { uris: [pathToFileURL(target).href], isVerified: true }
+      : projects.linkOf(document, path.raw);
   };
 
   const rangeIn = (document: TextDocument, { start, end }: OffsetRange) => ({
@@ -85,8 +102,8 @@ export function provideNavigation(
     if (!found) return definitionsAt(read, offset).map((place) => locationIn(document, place));
     const folders = await foldersNow();
     if (!isCurrent(document, version)) return [];
-    const uri = targetOf(found, document, folders);
-    return uri ? [{ uri, range: FILE_START }] : [];
+    const uris = linkOf(found, document, folders)?.uris ?? [];
+    return uris.map((uri) => ({ uri, range: FILE_START }));
   });
 
   connection.onReferences(({ textDocument, position, context }) => {
@@ -109,8 +126,12 @@ export function provideNavigation(
     // The client asks again for the new text
     if (!isCurrent(document, version)) return [];
     return imports.flatMap((place) => {
-      const target = targetOf(place, document, folders);
-      return target ? [{ range: rangeIn(document, place), target }] : [];
+      const { uris = [], isVerified } = linkOf(place, document, folders) ?? {};
+      const [target] = uris;
+      // A link opens one file, Go to Definition shows a list
+      if (target === undefined || uris.length > 1) return [];
+      const tooltip = isVerified ? {} : { tooltip: NOT_VERIFIED };
+      return [{ range: rangeIn(document, place), target, ...tooltip }];
     });
   });
 
@@ -122,6 +143,15 @@ export function provideNavigation(
   return {
     initialize({ capabilities }) {
       hasFolders = capabilities.workspace?.workspaceFolders === true;
+    },
+    hoverAt(document, position) {
+      const place = placeAt(navigationOf(document).imports, document.offsetAt(position));
+      const link = place && projects.linkOf(document, place.path.raw);
+      if (!link || link.isVerified) return null;
+      return {
+        contents: { kind: MarkupKind.Markdown, value: NOT_VERIFIED },
+        range: rangeIn(document, place),
+      };
     },
   };
 }

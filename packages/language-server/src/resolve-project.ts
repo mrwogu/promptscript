@@ -1,5 +1,12 @@
 import { createEditorResolver, type ResolverOptions } from '@promptscript/resolver';
+import { noopLogger } from '@promptscript/core';
 import { join } from 'node:path';
+import {
+  openFileResult,
+  type OpenFileResult,
+  type PlacedWarning,
+  type ResolvedEntry,
+} from './open-file-result.js';
 import { realPathIn, type ProjectPlace } from './project-place.js';
 import type { ProjectSettings, ReadProjectSettings } from './project-settings.js';
 
@@ -28,6 +35,8 @@ export interface ProjectResult {
   readonly unverified: readonly string[];
   /** See `ProjectSettings.isComplete` */
   readonly isComplete: boolean;
+  /** What the project tells about each open file which belongs to it, by its real path */
+  readonly files: ReadonlyMap<string, OpenFileResult>;
 }
 
 function optionsOf(
@@ -61,7 +70,15 @@ export async function resolveProject(
   readSettings: ReadProjectSettings
 ): Promise<ProjectResult> {
   const settings = await readSettings(place);
-  const resolver = createEditorResolver(optionsOf(place, settings, texts));
+  let warnings: PlacedWarning[] = [];
+  const resolver = createEditorResolver({
+    ...optionsOf(place, settings, texts),
+    logger: {
+      ...noopLogger,
+      warnAt: (message, location) => warnings.push({ message, location }),
+    },
+  });
+  const resolved: ResolvedEntry[] = [];
   const sources = new Set<string>();
   const unverified = new Set<string>();
   const errors = new Map<string, ProjectError>();
@@ -69,7 +86,9 @@ export async function resolveProject(
     // The resolver does not check an entry beside the folder of the project
     const entry = realPathIn(place.workspace, written);
     if (entry === undefined) continue;
+    warnings = [];
     const result = await resolver.resolve(entry);
+    resolved.push({ result, warnings });
     for (const source of result.sources) sources.add(source);
     for (const repository of result.unverified ?? []) unverified.add(repository);
     for (const { code, message, location } of result.errors) {
@@ -79,10 +98,14 @@ export async function resolveProject(
       errors.set(JSON.stringify(error), error);
     }
   }
+  const open = [...texts].filter(([file]) => sources.has(file));
   return {
     sources: [...sources],
     errors: [...errors.values()],
     unverified: [...unverified],
     isComplete: settings.isComplete,
+    files: new Map(
+      open.map(([file, text]) => [file, openFileResult(file, text, resolved, place, settings)])
+    ),
   };
 }

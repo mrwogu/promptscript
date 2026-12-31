@@ -12,7 +12,9 @@ import { formatEdits } from './format.js';
 import { hoverAt } from './hover.js';
 import { NAVIGATION_CAPABILITIES, provideNavigation } from './navigation-provider.js';
 import { clampSymbols, outline } from './outline.js';
+import { NO_PROJECT, provideProjects } from './project-provider.js';
 import { splitLines } from './range.js';
+import type { WorkerLike } from './worker-host.js';
 
 const DEBOUNCE_MS = 200;
 /** Long enough to read the changes which arrived while the findings were computed. */
@@ -31,15 +33,19 @@ function fileNameOf(uri: string): string {
   }
 }
 
-/** Connect the analysis functions to an LSP connection. */
-export function startServer(connection: Connection): void {
+/**
+ * Connect the analysis functions to an LSP connection.
+ *
+ * @param startWorker - Starts the worker which resolves projects. Without it the server knows
+ *   only single files
+ */
+export function startServer(connection: Connection, startWorker?: () => WorkerLike): void {
   const documents = new TextDocuments(TextDocument);
   const timers = new Map<string, NodeJS.Timeout>();
   /** The last outline without errors, kept while the text is broken. */
   const outlines = new Map<string, DocumentSymbol[]>();
   /** The refusal to format which was shown last, so that format on save does not repeat it. */
   const refusals = new Map<string, string>();
-  const navigation = provideNavigation(connection, documents);
   let diagnosticsEnabled = true;
   let snippets = false;
 
@@ -66,7 +72,10 @@ export function startServer(connection: Connection): void {
     let diagnostics: ReturnType<typeof diagnose> = [];
     if (diagnosticsEnabled) {
       try {
-        diagnostics = diagnose(document.getText(), fileNameOf(uri));
+        diagnostics = [
+          ...diagnose(document.getText(), fileNameOf(uri)),
+          ...projects.findingsOf(document),
+        ];
       } catch (error) {
         // A half typed file must never stop the server
         connection.console.error(`Diagnostics of ${uri} failed: ${String(error)}`);
@@ -89,7 +98,13 @@ export function startServer(connection: Connection): void {
     );
   };
 
+  const projects = startWorker
+    ? provideProjects(connection, documents, startWorker, schedule)
+    : NO_PROJECT;
+  const navigation = provideNavigation(connection, documents, projects);
+
   connection.onInitialize((params) => {
+    projects.initialize(params);
     navigation.initialize(params);
     const { capabilities, initializationOptions } = params;
     snippets = capabilities.textDocument?.completion?.completionItem?.snippetSupport === true;
@@ -149,7 +164,7 @@ export function startServer(connection: Connection): void {
 
   connection.onHover(({ textDocument, position }) => {
     const document = documents.get(textDocument.uri);
-    return document && hoverAt(document, position);
+    return document && (hoverAt(document, position) ?? navigation.hoverAt(document, position));
   });
 
   connection.onDocumentFormatting(({ textDocument }) => {
@@ -168,6 +183,7 @@ export function startServer(connection: Connection): void {
   });
 
   connection.onShutdown(() => {
+    projects.close();
     for (const uri of timers.keys()) cancel(uri);
   });
 

@@ -15,6 +15,7 @@ import {
   ShutdownRequest,
   StreamMessageReader,
   StreamMessageWriter,
+  WorkspaceFoldersRequest,
   type InitializeParams,
   type PublishDiagnosticsParams,
 } from 'vscode-languageserver/node.js';
@@ -165,6 +166,48 @@ describe('bundled language server over stdio', () => {
       rmSync(root, { recursive: true, force: true });
     }
   }, 60_000);
+
+  it('starts the worker from the server, in a trusted workspace', async () => {
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'prs-worker-')));
+    writeFileSync(join(root, 'promptscript.yaml'), 'input: { entry: main.prs }\n');
+    writeFileSync(join(root, 'main.prs'), '');
+    server = spawn(process.execPath, [join(outdir, 'server.js'), '--stdio']);
+    const client = createProtocolConnection(
+      new StreamMessageReader(server.stdout!),
+      new StreamMessageWriter(server.stdin!)
+    );
+    try {
+      const missing = new Promise<PublishDiagnosticsParams>((done) => {
+        client.onNotification(PublishDiagnosticsNotification.type, (params) => {
+          if (params.diagnostics.some(({ code }) => code === 'PS2001')) done(params);
+        });
+      });
+      client.onRequest(WorkspaceFoldersRequest.type, () => [
+        { uri: pathToFileURL(root).href, name: 'work' },
+      ]);
+      client.listen();
+      await client.sendRequest(InitializeRequest.type, {
+        capabilities: { workspace: { workspaceFolders: true } },
+        processId: null,
+        rootUri: null,
+        initializationOptions: { trusted: true },
+      } as InitializeParams);
+      await client.sendNotification(DidOpenTextDocumentNotification.type, {
+        textDocument: {
+          uri: pathToFileURL(join(root, 'main.prs')).href,
+          languageId: 'promptscript',
+          version: 1,
+          text: '@meta { id: "t" syntax: "1.6.0" }\n@use ./missing\n',
+        },
+      });
+
+      expect((await missing).diagnostics).toHaveLength(1);
+    } finally {
+      client.dispose();
+      server.kill();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 20_000);
 
   it('ships the licence and the third party notices of the bundled packages', () => {
     const notices = read('THIRD-PARTY-NOTICES.txt');
