@@ -815,9 +815,7 @@ command = "echo old # promptscript-generated:owned"
 
     expect(mockCompilerOptions).toHaveBeenCalledWith(
       expect.objectContaining({
-        resolver: expect.objectContaining({
-          skills: expect.not.objectContaining({ universalDir: expect.anything() }),
-        }),
+        resolver: expect.objectContaining({ skills: undefined }),
       })
     );
     expect(mockCompile).toHaveBeenCalledWith(entryPath);

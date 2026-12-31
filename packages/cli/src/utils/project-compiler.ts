@@ -26,8 +26,6 @@ export interface ProjectCompilerOptions {
   skillContent?: string;
   /** How skill files are told apart and reported, see {@link resolveUniversalDir} */
   skillHooks?: NonNullable<Parameters<typeof resolveUniversalDir>[1]>;
-  /** Reports the files of skills also without a universal directory */
-  fileHooks?: Parameters<typeof projectResolverOptions>[1]['fileHooks'];
 }
 
 /**
@@ -52,7 +50,6 @@ export function createProjectCompiler(
         vendorDir: options.vendorDir,
         lockfile: options.lockfile,
         skillHooks: options.skillHooks,
-        fileHooks: options.fileHooks,
       }),
       readOnly: true,
     },

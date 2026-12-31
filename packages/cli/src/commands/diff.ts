@@ -38,7 +38,7 @@ import {
   prepareLegacyFactoryMigration,
 } from '../utils/legacy-factory-hooks.js';
 import { finalizeOutputPlan, layOutAsPlanned } from '../utils/output-plan.js';
-import { describeInstalledSkills, keepInstalledSkills } from '../utils/installed-skills.js';
+import { describeKeptSkill, keepSkillSources } from '../utils/installed-skills.js';
 import {
   collectSkillBaseDirs,
   filterOutputsByResources,
@@ -346,7 +346,6 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       prettier: prettierOptions,
       skillContent,
       skillHooks: skills.hooks,
-      fileHooks: skills.fileHooks,
     });
 
     const entryPath = resolveProjectPath(
@@ -455,6 +454,19 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
           collectSkillBaseDirs(targets)
         ).outputs
       : finalized.outputs;
+    const keptSkills = await keepSkillSources(outputs, {
+      outputRoot,
+      read: skills.read,
+      appended: skills.appended(),
+      format: (output, planned) =>
+        layOutAsPlanned(output, planned, {
+          header: config.output?.header,
+          projectRoot,
+          logger,
+          postFormat: config.formatting?.postFormat,
+        }),
+    });
+    const keptSkillNotes = keptSkills.map(describeKeptSkill);
 
     // Files that compile would remove because the manifest lists them and no target writes them.
     const keepsManifest = keepsGeneratedManifest(config.output);
@@ -471,19 +483,6 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       partial,
     };
     const manifest = await readRecords(outputRoot, outputs, scope);
-    const installedSkills = await keepInstalledSkills(outputs, {
-      outputRoot,
-      plan: finalized.outputPlan,
-      sources: skills,
-      format: (output, planned) =>
-        layOutAsPlanned(output, planned, {
-          header: config.output?.header,
-          projectRoot,
-          logger,
-          postFormat: config.formatting?.postFormat,
-        }),
-    });
-    const installedNotes = [...describeInstalledSkills(installedSkills.changed).values()];
     const stale = await findStaleManifestFiles(
       keepsManifest ? manifest : undefined,
       plannedPaths,
@@ -540,7 +539,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
             severity: 'warning' as const,
             message,
           })),
-          ...installedNotes.map((message) => ({
+          ...keptSkillNotes.map((message) => ({
             ruleId: 'DIFF0006',
             ruleName: 'installed-skill',
             severity: 'warning' as const,
@@ -567,7 +566,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     }
 
     spinner.succeed('Diff computed');
-    installedNotes.forEach((text) => ConsoleOutput.warning(text));
+    keptSkillNotes.forEach((text) => ConsoleOutput.warning(text));
     ConsoleOutput.newline();
     let hasDiff = false;
     const showFull = options.full ?? false;

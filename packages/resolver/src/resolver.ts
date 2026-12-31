@@ -103,7 +103,6 @@ import {
   rememberSkillSource,
   skillNameFromPath,
   type NativeSkillOptions,
-  readResourceValues,
   findSkillMergeErrors,
 } from './skills.js';
 import { withReferencedFiles } from './referenced-files.js';
@@ -660,18 +659,6 @@ function collectDependencyPaths(value: unknown, dependencies: Set<string>): void
 
   for (const child of Object.values(value)) {
     collectDependencyPaths(child, dependencies);
-  }
-}
-
-/** Tell the caller which files the skills of the entry file have. */
-function reportSkillResources(ast: Program, options: NativeSkillOptions | undefined): void {
-  if (!options?.onSkillResources) return;
-  for (const { name, content } of ast.blocks) {
-    if (name !== 'skills' || !('properties' in content)) continue;
-    for (const [skillName, skill] of Object.entries(content.properties)) {
-      if (!isRecord(skill)) continue;
-      options.onSkillResources(skillName, readResourceValues(skill['resources'] as Value));
-    }
   }
 }
 
@@ -1445,10 +1432,7 @@ export class Resolver {
     ast = withoutReservedKeys(ast, isEntry);
     collectDependencyPaths(ast, dependencies);
     // Nothing merges the entry file further, so its skills do not need the content keys
-    if (isEntry) {
-      ast = withoutContentKeys(ast);
-      reportSkillResources(ast, this.options.skills);
-    }
+    if (isEntry) ast = withoutContentKeys(ast);
     this.logger.debug(`Resolved ${sources.length} source file(s)`);
     return {
       ast,

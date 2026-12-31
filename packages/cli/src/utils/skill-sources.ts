@@ -10,25 +10,14 @@ export interface TrackedSkillSources {
   from: Map<string, string>;
   /** Options for skill resolution */
   hooks: NonNullable<Parameters<typeof resolveUniversalDir>[1]>;
-  /** The part of the hooks which only tells {@link files}, for a project without a universal directory */
-  fileHooks: Pick<TrackedSkillSources['hooks'], 'onSkillSource' | 'onSkillResources'>;
   /** Skill files that were read as sources */
   read: string[];
-  /**
-   * All files which skills were read from, by absolute path, with the places which they have in
-   * the skills, for example `commit/SKILL.md` or `commit/references/a.md`
-   */
-  files(): Map<string, Set<string>>;
   /** SKILL.md files which an `@extend` appends a text to */
   appended(): string[];
   /** Skills written in a `.prs` file that no SKILL.md supplies */
   inline(): Set<string>;
   /** Warn about each generated copy that was read because its source is gone */
   warnKept(): void;
-}
-
-function addPlace(files: Map<string, Set<string>>, path: string, place: string): void {
-  files.set(path, new Set([...(files.get(path) ?? []), place]));
 }
 
 /**
@@ -63,32 +52,16 @@ export async function trackSkillSources(
   const kept = new Map<string, string>();
   const from = new Map<string, string>();
   const appended = new Map<string, string>();
-  const skillFiles = new Map<string, Set<string>>();
-  const resources = new Map<string, [origin: string, place: string][]>();
-  const fileHooks: TrackedSkillSources['fileHooks'] = {
-    onSkillSource: (path, name) => addPlace(skillFiles, path, `${name}/SKILL.md`),
-    onSkillResources: (name, files) => {
-      resources.set(
-        name,
-        files.flatMap(({ origin, relativePath }): [string, string][] =>
-          origin === undefined ? [] : [[origin, `${name}/${relativePath}`]]
-        )
-      );
-    },
-  };
   return {
     from,
-    fileHooks,
     hooks: {
       ...copies,
-      ...fileHooks,
       onSkillSource: (path, name, takesAppendedText) => {
         if (takesAppendedText) appended.set(name, path);
         else appended.delete(name);
         if (copies.isCopyOfSource?.(path, readFileSync(path, 'utf-8'))) kept.set(name, path);
         else kept.delete(name);
         read.push(path);
-        fileHooks.onSkillSource?.(path, name);
         from.set(name, path);
         inlineNames.delete(name);
       },
@@ -101,11 +74,6 @@ export async function trackSkillSources(
       },
     },
     read,
-    files: () => {
-      const all = new Map([...skillFiles].map(([path, places]) => [path, new Set(places)]));
-      for (const [origin, place] of [...resources.values()].flat()) addPlace(all, origin, place);
-      return all;
-    },
     appended: () => [...appended.values()],
     inline: () => new Set(inlineNames),
     // The project root exists also when the output directory does not yet.

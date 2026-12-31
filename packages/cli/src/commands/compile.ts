@@ -102,7 +102,7 @@ import {
   layOutAsPlanned,
   withoutInjectedHeader,
 } from '../utils/output-plan.js';
-import { describeInstalledSkills, keepInstalledSkills } from '../utils/installed-skills.js';
+import { describeKeptSkill, keepSkillSources } from '../utils/installed-skills.js';
 import {
   collectSkillBaseDirs,
   filterOutputsByResources,
@@ -416,8 +416,6 @@ interface ManifestSyncOptions {
   ownLineEndings: ReadonlySet<string>;
   /** Absolute paths the user chose not to overwrite */
   skipped: ReadonlySet<string>;
-  /** Absolute paths of the files of installed skills, which are no output */
-  installedFiles: ReadonlySet<string>;
   /** Output paths where a file on disk replaced the injected skill in the plan */
   displacedSkills: ReadonlySet<string>;
   outputRoot: string;
@@ -803,10 +801,6 @@ async function applyManifest(options: ManifestSyncOptions): Promise<ManifestSync
   const kept = [
     ...stale.edited,
     ...(stale.goneSkillFiles ?? []),
-    // The bytes of the user must not become a record, so an old one stays as it is
-    ...Object.keys(previous?.files ?? {}).filter((path) =>
-      options.installedFiles.has(resolve(outputRoot, path))
-    ),
     ...stale.unchanged.filter((path) => !removedPaths.has(resolve(outputRoot, path))),
   ];
   // A file the user chose to keep is theirs, so it never goes into the manifest.
@@ -874,8 +868,6 @@ interface WriteOwnership {
   recorded?: GeneratedManifest;
   /** SKILL.md files which an `@extend` appends a text to, never written */
   appendedSources?: readonly string[];
-  /** Files of installed skills which this run read, never written */
-  installedFiles?: ReadonlySet<string>;
   /** Only a grok target without a `version` writes the Claude files, see {@link isGrokWithoutVersion} */
   grokWithoutVersion?: boolean;
   /** Settings files which another build of the config can write too */
@@ -1194,7 +1186,7 @@ async function writeOutputs(
       const outputPath = options.output
         ? resolve(options.output, output.path)
         : resolve(output.path);
-      if (!existsSync(outputPath) || ownership.installedFiles?.has(outputPath)) continue;
+      if (!existsSync(outputPath)) continue;
       const existingContent = await readFileOrUndefined(outputPath);
       const contentMatches =
         existingContent !== undefined && sameContent(output, existingContent, output.content);
@@ -1304,13 +1296,6 @@ async function writeOutputs(
 
   for (const output of plannedOutputs) {
     const outputPath = options.output ? resolve(options.output, output.path) : resolve(output.path);
-
-    if (ownership.installedFiles?.has(outputPath)) {
-      if (options.dryRun) ConsoleOutput.dryRun(`Unchanged: ${outputPath}`);
-      else ConsoleOutput.unchanged(outputPath);
-      result.unchanged.push(outputPath);
-      continue;
-    }
 
     // Check if file exists
     const fileExists = existsSync(outputPath);
@@ -1600,8 +1585,8 @@ async function compileAllBuilds(options: CompileOptions, services: CliServices):
   let failed = 0;
   let succeeded = 0;
 
-  // Folders of installed skills which had their warning in an earlier build
-  const warnedSkills = new Set<string>();
+  // Kept skill files which had their warning in an earlier build
+  const namedSkills = new Set<string>();
   for (const buildName of buildNames) {
     ConsoleOutput.info(`Compiling build profile: ${buildName}`);
     try {
@@ -1613,7 +1598,7 @@ async function compileAllBuilds(options: CompileOptions, services: CliServices):
           watch: false,
         },
         services,
-        warnedSkills
+        namedSkills
       );
       if (successful) {
         succeeded++;
@@ -1654,7 +1639,7 @@ export async function compileCommand(
 async function compileCommandWithResult(
   options: CompileOptions,
   services: CliServices,
-  warnedSkills = new Set<string>()
+  namedSkills = new Set<string>()
 ): Promise<boolean> {
   if (options.target && options.format && options.target !== options.format) {
     ConsoleOutput.error('Cannot use --target and --format with different values');
@@ -1781,7 +1766,6 @@ async function compileCommandWithResult(
       vendorDir,
       lockfile,
       skillHooks: skills.hooks,
-      fileHooks: skills.fileHooks,
     });
     const compiler = new Compiler({
       resolver: resolverOptions,
@@ -1917,17 +1901,10 @@ async function compileCommandWithResult(
     }
     const markerMode = config.output?.markers ?? 'timestamp';
     skills.warnKept();
-    const { useManifest, scope, previousManifest } = await openManifest(
-      config,
-      effectiveOptions,
-      configPath ?? findConfigFile() ?? configFile,
-      effectiveOutputs,
-      { selectedTarget, partial: resourceKinds.size > 0 }
-    );
-    const installedSkills = await keepInstalledSkills(effectiveOutputs, {
+    const keptSkills = await keepSkillSources(effectiveOutputs, {
       outputRoot: effectiveOptions.output,
-      plan: finalized.outputPlan,
-      sources: skills,
+      read: skills.read,
+      appended: skills.appended(),
       format: (output, planned) =>
         layOutAsPlanned(output, planned, {
           header: config.output?.header,
@@ -1936,11 +1913,18 @@ async function compileCommandWithResult(
           postFormat: config.formatting?.postFormat,
         }),
     });
-    for (const [folder, text] of describeInstalledSkills(installedSkills.changed)) {
-      const path = resolve(effectiveOptions.output, folder);
-      if (!warnedSkills.has(path)) ConsoleOutput.warning(text);
-      warnedSkills.add(path);
+    for (const path of keptSkills) {
+      const file = resolve(effectiveOptions.output, path);
+      if (!namedSkills.has(file)) ConsoleOutput.warning(describeKeptSkill(path));
+      namedSkills.add(file);
     }
+    const { useManifest, scope, previousManifest } = await openManifest(
+      config,
+      effectiveOptions,
+      configPath ?? findConfigFile() ?? configFile,
+      effectiveOutputs,
+      { selectedTarget, partial: resourceKinds.size > 0 }
+    );
     const writeResult = createWriteResult();
     const manifestRun = (): ManifestSyncOptions => {
       // A mode update changes no content, so it gives no ownership of the file.
@@ -1959,8 +1943,7 @@ async function compileCommandWithResult(
         // Only what this run wrote or left unchanged can be listed. A resource compile
         // plans more than it writes, and the rest can hold files of the user.
         outputs,
-        skipped: new Set([...writeResult.skipped, ...writeResult.merged, ...installedSkills.kept]),
-        installedFiles: installedSkills.kept,
+        skipped: new Set([...writeResult.skipped, ...writeResult.merged]),
         written: contentWritten,
         markedBefore: new Set(writeResult.markedBefore),
         ownLineEndings: new Set(writeResult.ownLineEndings),
@@ -1989,7 +1972,6 @@ async function compileCommandWithResult(
       markers: markerMode,
       keepsManifest: useManifest,
       appendedSources: skills.appended(),
-      installedFiles: installedSkills.kept,
       grokWithoutVersion: isGrokWithoutVersion(targets),
       sharedSettings: getSharedSettings(config, options.build, options.output),
       ...(previousManifest ? { recorded: previousManifest } : {}),

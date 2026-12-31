@@ -510,7 +510,6 @@ export interface NativeSkillOptions {
     isReadAgain?: boolean;
     logger?: Logger;
     onInlineSkill?: (skillName: string) => void;
-    onSkillResources?: (skillName: string, resources: readonly Pick<SkillResource, 'relativePath' | 'origin'>[]) => void;
     onSkillSource?: (skillMdPath: string, skillName: string, takesAppendedText?: boolean) => void;
     // Warning: (ae-forgotten-export) The symbol "SkillOwners" needs to be exported by the entry point index.d.ts
     owners?: SkillOwners;

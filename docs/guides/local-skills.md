@@ -230,9 +230,7 @@ universalDir: false
 
 Skills from `.agents/skills/` are used as a fallback after `.promptscript/skills/` but before the registry. Commands from `.agents/commands/` are merged into `@shortcuts` (explicit declarations take precedence).
 
-Some targets, such as Codex, Amp and OpenClaw, write their skills to `.agents/skills/` too. A skill which is installed there is then already in its place. `prs compile` leaves the files which it read from there as they are, also with `--force`, and `prs compile --check` does not count them as out of date. Files which compile adds to the skill, such as those of `.promptscript/shared/`, are still generated. When another output has the path of such a file, for example the main file of a target, compile stops.
-
-This is not for an installed skill which has the same name as one in `.promptscript/skills/`. The project skill wins, so compile does not read the installed one. It refuses to replace that file, and `--force` replaces it. When the installed `SKILL.md` is a symbolic link, compile stops, because it does not write through links.
+Some targets, such as Codex, Amp and OpenClaw, write their skills to `.agents/skills/` too. A skill which is installed there is then already in its place. `prs compile` leaves its `SKILL.md` as it is, also with `--force`, and `prs compile --check` does not count it as out of date.
 
 When a `.prs` file changes such a skill, for example with `@extend skills.commit { content: ... }`, the change goes to the targets with another skill folder, such as `.claude/skills/`. The installed file does not get it, and compile gives a warning. To have the change in `.agents/skills/` too, move the folder to `.promptscript/skills/commit` and compile again. `.agents/skills/commit` is then generated from it.
 
