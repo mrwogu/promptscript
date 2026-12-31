@@ -93,8 +93,12 @@ export function withoutParts(text: string, parts: readonly string[]): string {
   return sorted.reduce((rest, part) => rest.replace(part, () => ''), plain(text)).trim();
 }
 
-/** Copied names become folders and output paths. */
+/** An object drops a value which is set under this name. */
+const RESERVED_NAME = '__proto__';
+
+/** Copied names become folders, output paths and keys of an object. */
 export function isSafeName(name: string): boolean {
+  if (name === RESERVED_NAME) return false;
   return /^\w[\w. -]*$/.test(name) && !name.includes('..');
 }
 
@@ -158,6 +162,12 @@ function safeEntries(
 ): Record<string, string> | undefined {
   const result: Record<string, string> = {};
   for (const [key, raw] of Object.entries(source)) {
+    if (key === RESERVED_NAME) {
+      notes.push(
+        `MCP server "${server}": ${field} "${key}" was left out, this name cannot be used.`
+      );
+      continue;
+    }
     const text = String(raw);
     const kind = entryValue(key, text);
     if (kind === 'unsure') return undefined;
@@ -182,6 +192,7 @@ function serverProblem(
   url: unknown
 ): string | undefined {
   if (!/^[\w.-]+$/.test(name)) return 'rename it with letters, digits, "-" and "."';
+  if (name === RESERVED_NAME) return 'this name cannot be used, rename it';
   if (typeof url === 'string') {
     return canHaveSecret(url) ? `its url in ${file} ${LITERAL_ADVICE}` : undefined;
   }

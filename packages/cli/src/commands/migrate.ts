@@ -93,6 +93,13 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
     const isWhole = !options.files?.length;
     const foreign = isWhole ? detection.foreign : undefined;
     const configPath = findProjectConfig(services);
+    if (candidates.length === 0 && options.llm && foreign) {
+      // A prompt takes only rules, so nothing else is read
+      printForeignNotes(foreign);
+      printRulesOnly(foreign);
+      ConsoleOutput.info('No migration candidates found. No files changed.');
+      return;
+    }
     if (candidates.length === 0) {
       const config =
         foreign && configPath ? await readProjectConfig(configPath, services) : undefined;
@@ -101,10 +108,6 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
         if (foreign && project) [foreign, project].forEach(printForeignNotes);
         if (isWhole && !options.llm) printWarnings(await staleNotes([], services));
         ConsoleOutput.info('No migration candidates found. No files changed.');
-        return;
-      }
-      if (options.llm) {
-        printRulesOnly(foreign);
         return;
       }
     }

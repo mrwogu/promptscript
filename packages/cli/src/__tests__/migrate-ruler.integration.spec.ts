@@ -6,6 +6,7 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  readlink,
   rename,
   rm,
   stat,
@@ -40,6 +41,7 @@ vi.mock('../utils/clipboard.js', () => ({ copyToClipboard: vi.fn().mockReturnVal
 vi.mock('../config/user-config.js', { spy: true });
 
 const SKILL = '---\nname: review\ndescription: Review a change\n---\n\nRead the diff first.\n';
+const CONTEXT = '.promptscript/migrated/context.prs';
 const AGENT =
   '---\nname: tester\ndescription: Runs the tests\ntools: [Read, Bash]\nis_background: true\n---\n\nRun the tests.\n';
 
@@ -303,6 +305,33 @@ describe('migrate a Ruler project', () => {
     await migrateCommand({ llm: true, targets: ['claude'] });
     expect(await read('.promptscript/migration-prompt.md')).toContain('.ruler/a.md');
     expectWarning('prs migrate --static', 'Ruler');
+  });
+
+  it('reads no servers with --llm, also without a rule file', async () => {
+    await put('.ruler/mcp.json', '{ broken');
+
+    await migrateCommand({ llm: true });
+
+    expect(process.exitCode).toBeUndefined();
+    expectWarning('prs migrate --static', 'Ruler');
+  });
+
+  it('names a server, a skill, an agent and a variable with the name __proto__', async () => {
+    const server = '{"command": "npx", "env": {"__proto__": "x", "LOG": "debug"}}';
+    await put('.ruler/ruler.toml', 'default_agents = ["claude"]\n[agents]\nenabled = true\n');
+    await put('.ruler/mcp.json', `{"mcpServers": {"__proto__": ${server}, "ok": ${server}}}`);
+    await put('.ruler/skills/__proto__/SKILL.md', SKILL);
+    await put('.ruler/agents/__proto__.md', AGENT.replace('name: tester', 'name: __proto__'));
+
+    await migrateCommand({ static: true });
+
+    expect(process.exitCode).toBeUndefined();
+    expectWarning('MCP server "__proto__" was left out', 'rename it');
+    expectWarning('MCP server "ok": env "__proto__" was left out');
+    expectWarning('Skill .ruler/skills/__proto__ was left out');
+    expectWarning('Agent .ruler/agents/__proto__.md was left out', 'no valid file name');
+    expect(await program()).toContain('"LOG": "debug"');
+    expect(await program()).not.toContain('__proto__');
   });
 
   it('names everything which it leaves out', async () => {
@@ -745,6 +774,21 @@ describe('migrate a Ruler project', () => {
       expect(written.join('\n')).toContain('Imported rule.');
     });
 
+    it('refuses a link without a target in the place of a file', async () => {
+      const error = vi.spyOn(ConsoleOutput, 'error').mockImplementation(() => undefined);
+      await initialized();
+      await put('.ruler/a.md', '# A\n\nRule of a.\n');
+      await mkdir('.promptscript/migrated');
+      await symlink('nowhere.prs', CONTEXT);
+
+      await migrateCommand({ static: true, force: true });
+
+      expect(process.exitCode).toBe(1);
+      expect(error).toHaveBeenCalledWith(expect.stringContaining(`symbolic link: ${CONTEXT}`));
+      expect(await readlink(CONTEXT)).toBe('nowhere.prs');
+      expect(await readdir('.promptscript/migrated')).toEqual(['context.prs']);
+    });
+
     it('names a line which a merge drops, because a longer one has its words', async () => {
       await initialized('@context {\n  """\n  Never deploy on Friday.\n  """\n}\n');
       await put('.ruler/a.md', 'You are a careful reviewer.\n');
@@ -752,8 +796,11 @@ describe('migrate a Ruler project', () => {
 
       await migrateCommand({ static: true });
 
-      expectWarning('.promptscript/migrated/context.prs', 'do not reach', ': Never deploy.');
-      expect(warnings.join('\n')).not.toContain('careful');
+      const lines = (await read(CONTEXT)).split('\n');
+      const place = lines.findIndex((line) => line.trim() === 'Never deploy') + 1;
+      expect(place).toBeGreaterThan(0);
+      expectWarning(CONTEXT, 'do not reach', `: ${place}. Look`);
+      expect(warnings.join('\n')).not.toMatch(/careful|Never deploy/);
     });
 
     it('says when it is not known whether the project keeps the rules', async () => {

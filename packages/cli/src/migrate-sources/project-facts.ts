@@ -179,9 +179,21 @@ function textLines(value: unknown): string[] {
   return Object.entries(value).flatMap(([key, item]) => (key === 'loc' ? [] : textLines(item)));
 }
 
+/** The numbers of the lines with these texts in a source. */
+function lineNumbers(source: string, first: number, texts: readonly string[]): number[] {
+  const lines = source.split('\n').map((line) => line.trim());
+  return texts.map((text) => {
+    const whole = lines.indexOf(text, first - 1);
+    const place =
+      whole < 0 ? lines.findIndex((line, i) => i >= first && line.includes(text)) : whole;
+    return place < 0 ? first : place + 1;
+  });
+}
+
 /**
  * Lines of the migrated rules which an entry does not have after the migration. A merge drops a
- * text which is a part of another one, also when the longer one says something else.
+ * text which is a part of another one, also when the longer one says something else. Only their
+ * numbers are named, because the text can be a secret.
  */
 export async function lostLines(
   files: readonly { path: string; content: string }[],
@@ -194,13 +206,14 @@ export async function lostLines(
     const known = new Set(ast.blocks.flatMap(({ content }) => textLines(content)));
     return files.flatMap(({ path, content }) => {
       const blocks = parse(content, { filename: path }).ast?.blocks ?? [];
-      const lost = blocks
-        .flatMap((block) => textLines(block.content))
-        .filter((line) => line !== '' && !known.has(line));
+      const lost = blocks.flatMap((block) => {
+        const texts = textLines(block.content).filter((line) => line !== '' && !known.has(line));
+        return lineNumbers(content, block.loc.line, texts);
+      });
       if (lost.length === 0) return [];
       return [
         `These lines of ${path} do not reach the output of ${entryPaths[index]}: ` +
-          `${lost.join(' | ')}. Look for an @override of their block, or for a text which has ` +
+          `${[...new Set(lost)].join(', ')}. Look for an @override of their block, or for a text which has ` +
           'the same words and more. Write them there yourself.',
       ];
     });

@@ -72,6 +72,17 @@ function isOutsideProject(projectRoot: string, candidatePath: string): boolean {
   );
 }
 
+/** Also true for a link without its target, which `existsSync` does not see. */
+async function isLink(path: string, services: CliServices): Promise<boolean> {
+  try {
+    return (await services.fs.lstat?.(path))?.isSymbolicLink() === true;
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+    throw error;
+  }
+}
+
 export async function assertSafeWritePath(path: string, services: CliServices): Promise<void> {
   if (!services.fs.realpath) return;
 
@@ -79,11 +90,8 @@ export async function assertSafeWritePath(path: string, services: CliServices): 
   const projectRoot = await services.fs.realpath(cwd);
   const absolutePath = resolve(cwd, path);
 
-  if (services.fs.lstat && services.fs.existsSync(absolutePath)) {
-    const stat = await services.fs.lstat(absolutePath);
-    if (stat.isSymbolicLink()) {
-      throw new Error(`Refusing to replace symbolic link: ${path}`);
-    }
+  if (await isLink(absolutePath, services)) {
+    throw new Error(`Refusing to replace symbolic link: ${path}`);
   }
 
   let existingParent = dirname(absolutePath);

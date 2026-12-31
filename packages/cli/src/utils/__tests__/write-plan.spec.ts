@@ -80,6 +80,29 @@ describe('executeWritePlan', () => {
     expect(writeFile).not.toHaveBeenCalled();
   });
 
+  it('rejects a link without its target, also with force', async () => {
+    const { services, writeFile } = createServices({});
+    services.fs.realpath = vi.fn(async (path) => String(path));
+    services.fs.lstat = vi.fn().mockResolvedValue({ isSymbolicLink: () => true });
+
+    await expect(
+      executeWritePlan([{ path: 'a.md', content: 'new' }], services, { force: true })
+    ).rejects.toThrow('Refusing to replace symbolic link: a.md');
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it('names an error when a path cannot be looked at', async () => {
+    const { services } = createServices({});
+    services.fs.realpath = vi.fn(async (path) => String(path));
+    services.fs.lstat = vi
+      .fn()
+      .mockRejectedValue(Object.assign(new Error('no'), { code: 'EACCES' }));
+
+    await expect(executeWritePlan([{ path: 'a.md', content: 'new' }], services)).rejects.toThrow(
+      'no'
+    );
+  });
+
   it('rejects an existing symbolic-link destination', async () => {
     const files: Record<string, string> = {};
     const { services, writeFile } = createServices(files);

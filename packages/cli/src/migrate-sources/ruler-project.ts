@@ -680,7 +680,7 @@ async function readMcpServers(
   const servers: Record<string, McpServer> = {};
   for (const [name, raw] of Object.entries(sources)) {
     const isOff = isTable(raw) && off.has(name);
-    const file = name in own ? CONFIG_FILE : LEGACY_MCP_FILE;
+    const file = Object.hasOwn(own, name) ? CONFIG_FILE : LEGACY_MCP_FILE;
     const server = toMcpServer(name, isOff ? { ...raw, enabled: false } : raw, file, context);
     if (server) servers[name] = server;
   }

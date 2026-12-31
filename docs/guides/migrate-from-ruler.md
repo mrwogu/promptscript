@@ -97,7 +97,8 @@ is printed as a warning. These are the common ones:
   a variable there before you compile or commit. The rest of the text is not checked.
 - **No `default_agents`.** Ruler then writes files for every agent it knows. The targets are the
   tools whose files are in the project, so check the list in `promptscript.yaml`. With no such files
-  the command stops, and you name the targets with `--targets`.
+  it takes the default targets of your user config. Without those the command stops, and you name the
+  targets with `--targets`.
 - **Agents without a target.** PromptScript has no target for AgentsMd, Firebase Studio, Firebender
   and JetBrains AI Assistant. For a plain `AGENTS.md` choose a target which writes one, for example
   `codex`.
