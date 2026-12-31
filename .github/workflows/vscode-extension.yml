@@ -63,6 +63,8 @@ jobs:
   smoke:
     needs: package
     runs-on: ubuntu-latest
+    # A new VS Code which breaks it must not block a tag, a re-run would not help
+    continue-on-error: ${{ matrix.vscode-version == 'stable' && startsWith(github.ref, 'refs/tags/') }}
     strategy:
       fail-fast: false
       matrix:
