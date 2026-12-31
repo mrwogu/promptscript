@@ -1,2 +1,9 @@
-project.json
-.gitignore
+# Only what the extension needs at run time goes into the VSIX
+**
+!package.json
+!README.md
+!LICENSE
+!language-configuration.json
+!icons/**
+!syntaxes/**
+!dist/**
