@@ -49,7 +49,13 @@ function isName(name: string | undefined): name is string {
   return name !== undefined && name !== '' && !UNBOUND.test(name);
 }
 
-/** The first item that names several tools, by its text when that has only plain names. */
+/** The longest item which a message repeats by its text. */
+const MAX_SHOWN_ITEM_LENGTH = 60;
+
+/**
+ * The first item that names several tools, by its text when that is short and has only plain
+ * names, otherwise by its position.
+ */
 function itemWithSeveralNames(value: Value): string | undefined {
   if (!Array.isArray(value)) return undefined;
   const texts = value.map((item) => textField(item) ?? '');
@@ -59,7 +65,10 @@ function itemWithSeveralNames(value: Value): string | undefined {
   if (index < 0) return undefined;
   const text = texts[index]!;
   const names = splitToolList(text);
-  const isShown = names.length <= 3 && names.every((name) => plainName(name) !== undefined);
+  const isShown =
+    text.length <= MAX_SHOWN_ITEM_LENGTH &&
+    names.length <= 3 &&
+    names.every((name) => plainName(name) !== undefined);
   return isShown ? JSON.stringify(text) : `${index + 1}`;
 }
 

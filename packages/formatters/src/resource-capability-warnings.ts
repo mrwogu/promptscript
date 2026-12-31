@@ -196,7 +196,7 @@ function getFileLimitWarnings(ast: Program, target: KnownTarget): FormatterWarni
       : [];
     const parts = unwritten.map((key) => `"${key}"`);
     if (patterns.length > 0) {
-      parts.push(`the patterns ${quoteToolNames(patterns)} of "disabledTools"`);
+      parts.push(`the patterns in "disabledTools" (${quoteToolNames(patterns)})`);
     }
     if (parts.length === 0) return [];
     return [

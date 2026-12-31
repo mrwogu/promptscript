@@ -458,14 +458,16 @@ describe('PS033: the message for an item with several names', () => {
     ]);
   });
 
-  it.each([`Read, ${'x'.repeat(100)}`, 'Read, q7w8e9r0t1y2', 'Read, Write, Grep, Glob'])(
-    'gives the position of %s',
-    (item) => {
-      expect(messagesFor(item)).toEqual([
-        'Agent "reviewer": disallowedTools item 2 must name one tool',
-      ]);
-    }
-  );
+  it.each([
+    `Read, ${'x'.repeat(100)}`,
+    `Read,${' '.repeat(100)}Write`,
+    'Read, q7w8e9r0t1y2',
+    'Read, Write, Grep, Glob',
+  ])('gives the position of %s', (item) => {
+    expect(messagesFor(item)).toEqual([
+      'Agent "reviewer": disallowedTools item 2 must name one tool',
+    ]);
+  });
 
   it('accepts a parenthesis inside quotes', () => {
     expect(messagesFor("Bash(echo ':)', x)")).toEqual([]);
