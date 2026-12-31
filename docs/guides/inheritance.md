@@ -877,6 +877,8 @@ end-to-end tests. There are two ways to keep the instructions of each one separa
 Then add one `@use` line for each framework which the project has. Two or more at the same time is
 normal:
 
+<!-- playground-link-skip -->
+
 ```promptscript
 # .promptscript/project.prs
 @meta {
@@ -887,12 +889,6 @@ normal:
 @use ./frameworks/vitest
 @use ./frameworks/playwright
 ```
-
-<!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEV1ZmSxxG1CGiwB6GswBWMRlgFwAOqwACJGFgy9g63rwgATRL1UgA7jABGAWjg5maS4d5wAnuwyFzlgEYKAAYQt1YAX3V1DQBXOBh+KTBqUhgrZmoAazgpADcIDjgsGPjEimTU7Qzs3PIMTytxAHMcLBAIunRsPERwKvTMnPzC+GUaeiY2Di4+vgBlWLRyCBgTD2ZeXESiUnJE6ljWOF4cGGoYCl4AOWYsXkxqe+YwLbPeE2ZGWO0fLAg2HReBhWOtWHdgbwLhgoA8MIwshhmpcYtpdPp3KZ-P00jVhgUiiUQO4vD4-BYQEEAGxhYmsIwkCCECCscxYQ4wdRRTTFEEmDDUEwnAz03gsEwwczISwABSg8JgzigEuoHl0oIFJksAF13ISWc0pbL5YxFcxlec1XzNTquTELsVxEoAccMaL7BS5QqlSqoWMnf82OEIh0uiBMLh8ClcUM6vLGi02ioQAwWOxOO05rxFssoKt1nBNtteLsyLAoUcTmcLldbvdHs9XsXPt9frpA6wgXzeOD7npobDMAikSjNGi9CKjFiKdHqrGZPGmhBWkSSd5dOTAhQacFwgymSy2Ry7Tz1fzBcL3OLJbxpSAvaafZbeRrBbbRfrWIbb8bvebfS+55aiAuqRPa-oQM6bCXu6nommaFqqg67KQR2wYdNqDAZtQnj4KW+zJgweTnHALr4AEHRAA" target="_blank" rel="noopener noreferrer">
-  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
-</a>
-<!-- playground-link-end -->
 
 **One skill with a reference file per framework.** Make one `testing` skill in your project:
 
@@ -925,7 +921,8 @@ reference file, and then it works without these rules.
 
 Cursor and Antigravity also copy the reference files into their main rule file
 (`.cursor/rules/project.mdc` for Cursor), so there the content of both frameworks is loaded anyway.
-Cursor writes the skill itself only with [`version: full`](../reference/formatters/cursor.md).
+Cursor writes the skill itself only with [`version: full`](../reference/formatters/cursor.md), and
+Antigravity does not write it at all, so there the `SKILL.md` which picks the file is missing.
 
 ### Environment-Specific Extensions
 
