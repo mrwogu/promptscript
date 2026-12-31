@@ -470,6 +470,12 @@ describe('tolerant parse of a source which is being typed', () => {
     expect(parseCanonical(source).errors).toHaveLength(3000);
   });
 
+  it('gives at most 1000 errors when the missing colons are more', () => {
+    const source = `@a {\n${'  na\n'.repeat(1500)}}\n`;
+
+    expect(parseCanonical(source, { tolerant: true }).errors).toHaveLength(1000);
+  });
+
   it('gives no import on the top level behind an open block', () => {
     const { ast } = parseCanonical('@a {\n@use ./x', { tolerant: true });
 
