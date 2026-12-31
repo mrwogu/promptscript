@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -18,6 +18,10 @@ import {
   type InitializeParams,
   type PublishDiagnosticsParams,
 } from 'vscode-languageserver/node.js';
+import { startProjectWorker } from './start-project-worker.js';
+import { WorkerHost } from './worker-host.js';
+import { projectPlaceOf } from './project-place.js';
+import type { ProjectJob, ProjectResult } from './resolve-project.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const ROOT = resolve(__dirname, '../../..');
@@ -103,6 +107,34 @@ describe('bundled language server over stdio', () => {
     await client.sendRequest(ShutdownRequest.type);
     client.dispose();
     server.kill();
+  });
+
+  it('resolves a project in the worker, without the environment', async () => {
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'prs-worker-')));
+    process.env['PRS_SPEC_VALUE'] = 'secret';
+    const host = new WorkerHost<ProjectJob, ProjectResult>(
+      () => startProjectWorker(join(outdir, 'project-worker.js')),
+      60_000
+    );
+    try {
+      const file = join(root, 'main.prs');
+      writeFileSync(join(root, 'promptscript.yaml'), 'input: { entry: main.prs }\n');
+      writeFileSync(file, '');
+      const place = projectPlaceOf(file, [root])!;
+      const text = '@meta { id: "${PRS_SPEC_VALUE}" syntax: "1.6.0" }\n@use ./missing\n';
+
+      const outcome = await host.run(root, { place, texts: new Map([[file, text]]) });
+
+      expect(outcome).toMatchObject({
+        kind: 'done',
+        result: { sources: [file, join(root, 'missing.prs')], errors: [{ code: 'PS2001' }] },
+      });
+      expect(JSON.stringify(outcome)).not.toContain('secret');
+    } finally {
+      host.close();
+      delete process.env['PRS_SPEC_VALUE'];
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('ships the licence and the third party notices of the bundled packages', () => {
