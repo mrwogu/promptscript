@@ -20,6 +20,7 @@ import { findPluginsBlock, extractPlugins, serializePluginsToJson } from '../plu
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
 import { applyAgentTargeting } from '../agent-targeting.js';
 import { textValues } from '../text-entries.js';
+import { entriesForTarget } from '../target-entries.js';
 
 function isObjectValue(value: Value | undefined): value is Record<string, Value> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -181,7 +182,7 @@ export class CursorFormatter extends BaseFormatter {
   format(input: Program, options?: FormatOptions): FormatterOutput {
     this.startFormat(options);
     const ast = this.resolveTextValues(
-      applyAgentTargeting(input, this.name, options?.targetConfig)
+      applyAgentTargeting(entriesForTarget(input, this.name), this.name, options?.targetConfig)
     );
     // Validate convention - Cursor only supports markdown
     const convention = options?.convention ?? this.defaultConvention;

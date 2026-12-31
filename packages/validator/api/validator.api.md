@@ -391,6 +391,15 @@ export interface ValidatorConfig {
     rules?: Record<string, Severity | 'off'>;
     scanExternalContent?: boolean;
     skipPolicies?: boolean;
+    targets?: ValidatorTarget[];
+}
+
+// @public
+export interface ValidatorTarget {
+    excludeAgents?: string[];
+    includeAgents?: boolean | string[];
+    includeSkills?: boolean | string[];
+    name: string;
 }
 
 // @public

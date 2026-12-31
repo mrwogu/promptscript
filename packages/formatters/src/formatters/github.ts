@@ -33,6 +33,7 @@ import {
 import { appendModelCompatibilityWarnings, toTargetModel } from '../model-mapping.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
 import { behind, joinValues, labelled } from '../node-text.js';
+import { entriesForTarget } from '../target-entries.js';
 
 /**
  * GitHub formatter version information.
@@ -313,7 +314,7 @@ export class GitHubFormatter extends BaseFormatter {
 
   format(input: Program, options?: FormatOptions): FormatterOutput {
     this.startFormat(options);
-    const ast = this.targetedAst(input, options);
+    const ast = this.targetedAst(entriesForTarget(input, this.name), options);
     const version = this.resolveVersion(options?.version);
     let output: FormatterOutput;
 

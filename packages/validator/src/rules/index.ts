@@ -4,6 +4,7 @@ import type { ValidationRule } from '../types.js';
 import { requiredMetaId, requiredMetaSyntax } from './required-meta.js';
 import { validSemver } from './valid-semver.js';
 import { requiredGuards } from './required-guards.js';
+import { validOnlyFor } from './valid-only-for.js';
 import { blockedPatterns } from './blocked-patterns.js';
 import { validPath } from './valid-path.js';
 import { deprecated } from './deprecated.js';
@@ -54,6 +55,7 @@ import { skillWithoutContent } from './skill-without-content.js';
 export { requiredMetaId, requiredMetaSyntax } from './required-meta.js';
 export { validSemver, isValidSemver } from './valid-semver.js';
 export { requiredGuards } from './required-guards.js';
+export { validOnlyFor } from './valid-only-for.js';
 export {
   blockedPatterns,
   BLOCKED_PATTERNS_PL,
@@ -221,6 +223,8 @@ export const allRules: ValidationRule[] = [
   duplicateBlocks,
   // Declared skills without SKILL.md or content (PS049)
   skillWithoutContent,
+  // onlyFor lists of entries (PS051)
+  validOnlyFor,
   // Security rules (PS010, PS011, PS012, PS013, PS014)
   suspiciousUrls,
   authorityInjection,
