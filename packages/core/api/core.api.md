@@ -534,21 +534,18 @@ export interface CatalogEntry {
 }
 
 // @internal
+export interface ChangedBlocks {
+    // (undocumented)
+    readonly after: readonly Block[];
+    // (undocumented)
+    readonly before: readonly Block[];
+}
+
+// @internal
 export function changedOtherKeys(before: Record<string, unknown>, after: Record<string, unknown>): string[];
 
 // @internal
 export function changedSkillTools(base: Value | undefined, ext: Value): string[] | undefined;
-
-// @internal
-export interface ChangingStatement {
-    readonly block?: WrittenBlock;
-    // (undocumented)
-    readonly operation: Exclude<ProvenanceOperation, 'compose' | 'generated'>;
-    readonly source?: SourceLocation;
-}
-
-// @internal
-export function changingStatement(statement: ProgramOperation): ChangingStatement;
 
 // @internal
 export function checkComposedContentSize(content: string, skillName: string, currentFile: string): void;
@@ -581,14 +578,23 @@ export function collectCompositionProvenanceEvents(phases: readonly unknown[], i
 }[], resolveSource: (declaration: InlineUseDeclaration) => string, skillName: string, finalProperties?: readonly string[]): ProvenanceEvent[];
 
 // @internal
-export function collectDeclaredEvents(written: readonly WrittenBlock[], after: readonly Block[]): ProvenanceEvent[];
+export interface CollectedProvenance {
+    readonly contributions: ProvenanceTrace;
+    // (undocumented)
+    readonly provenance: ProvenanceTrace;
+}
+
+// @internal
+export function collectExtensionEvents(extension: ExtendBlock, targetPath: string, blocks: {
+    readonly before: readonly Block[];
+    readonly after: readonly Block[];
+}): ProvenanceEvent[];
 
 // @public
 export function collectProvenance(input: ProgramInput, options?: {
     readonly entry?: string;
     readonly inherited?: readonly ProvenanceEntry[];
     readonly events?: readonly ProvenanceEvent[];
-    readonly orderedFile?: string;
 }): ProvenanceTrace;
 
 // @internal
@@ -596,9 +602,6 @@ export function collectProvenanceEvents(body: BlockBody | undefined, targetPath:
 
 // @internal
 export function collectProvenanceValueEvents(node: ValueNode, targetPath: string, source: SourceLocation): ProvenanceEvent[];
-
-// @internal
-export function collectRemovedEvents(input: ProvenanceChanges, input2: ChangingStatement, events?: readonly ProvenanceEvent[]): ProvenanceEvent[];
 
 // @internal
 export function collectSkillResourcePaths(paths: Iterable<string>): Map<string, string>;
@@ -611,9 +614,6 @@ export function compareModelReleases(a: ModelProfile, b: ModelProfile): number;
 
 // @internal
 export function compareModelVersions(a: string, b: string): number;
-
-// @internal
-export function compareProvenance(before: readonly Block[], after: readonly Block[]): ProvenanceChanges;
 
 // @internal
 export type CompareResult = -1 | 0 | 1;
@@ -1534,19 +1534,6 @@ export function findTextPart(parts: readonly TextPart[], value: string, index: n
 
 // @public
 export const FLOATING_MODEL_ALIASES: Readonly<Record<string, string>>;
-
-// @internal
-export function followImport(inherited: ProvenanceEntry[], firstImported: number, blocks: {
-    readonly imported: readonly Block[];
-    readonly before: readonly Block[];
-    readonly after: readonly Block[];
-}): void;
-
-// @internal
-export function followStatement(input: ProvenanceRecord, firstEvent: number, blocks: {
-    readonly before: readonly Block[];
-    readonly after: readonly Block[];
-}, statement: ChangingStatement): void;
 
 // @internal
 export function formatPath(ref: PathReference | ParsedPath): string;
@@ -3427,11 +3414,6 @@ export interface Logger {
     warn(message: string): void;
 }
 
-// @internal
-export interface LostValue extends RemovedValue {
-    readonly parent: string;
-}
-
 // @public
 export function malformedToolLists(config: Readonly<Record<string, Value>>): string[];
 
@@ -4549,14 +4531,6 @@ export interface PropertyProtectionPolicy extends BasePolicyDefinition {
 // @public
 export type ProvenanceAction = 'declared' | 'selected' | 'merged' | 'appended' | 'replaced' | 'removed' | 'composed';
 
-// @internal
-export interface ProvenanceChanges {
-    readonly moved: ReadonlyMap<string, string | undefined>;
-    readonly places: ReadonlyMap<string, SourceLocation>;
-    // (undocumented)
-    readonly removed: readonly LostValue[];
-}
-
 // @public
 export interface ProvenanceEntry {
     readonly history: readonly ProvenanceStep[];
@@ -4601,6 +4575,22 @@ export interface ProvenanceEventOptions {
     readonly resolveDetails?: (path: string, node: ValueNode) => Pick<ProvenanceEvent, 'action' | 'strategy'> | undefined;
 }
 
+// @internal
+export class ProvenanceHistory {
+    constructor(recordedEvents: readonly ProvenanceEvent[]);
+    addImport(imported: {
+        provenance: ProvenanceTrace;
+        contributions?: ProvenanceTrace;
+    }, link: ProvenanceLink): void;
+    collect(input: ProgramInput, entry: string, orderedFile?: string): CollectedProvenance;
+    declare(written: readonly Pick<CanonicalBlock, 'name' | 'body'>[], after: readonly Block[]): void;
+    follow(blocks: ChangedBlocks, statement: ProgramOperation): void;
+    followBlocks(input: ChangedBlocks): void;
+    followExtension(blocks: ChangedBlocks, source: SourceLocation, body?: Block['canonicalBody']): void;
+    followNativeSkills(after: readonly Block[]): void;
+    mergeImport(imported: readonly Block[], input: ChangedBlocks): void;
+}
+
 // @public
 export interface ProvenanceLink {
     // (undocumented)
@@ -4617,14 +4607,6 @@ export interface ProvenanceLink {
 
 // @public
 export type ProvenanceOperation = 'declaration' | 'inherit' | 'use' | 'extend' | 'override' | 'compose' | 'generated';
-
-// @internal
-export interface ProvenanceRecord {
-    // (undocumented)
-    readonly events: ProvenanceEvent[];
-    // (undocumented)
-    readonly inherited: ProvenanceEntry[];
-}
 
 // @public
 export interface ProvenanceStep {
@@ -5973,9 +5955,6 @@ export function withUniqueEntries(ext: ExtendBlock): ExtendBlock;
 
 // @public
 export function wrapResolveError(error: unknown, message: string, location?: SourceLocation): ResolveError;
-
-// @internal
-export type WrittenBlock = Pick<CanonicalBlock, 'name' | 'body'>;
 
 // @public
 export const XML_CONVENTION: OutputConvention;

@@ -1,15 +1,4 @@
-import type {
-  Block,
-  BlockBody,
-  CanonicalBlock,
-  ProgramOperation,
-  ProvenanceEntry,
-  ProvenanceEvent,
-  ProvenanceOperation,
-  RemovedValue,
-  SourceLocation,
-  ValueNode,
-} from './types/index.js';
+import type { Block, BlockBody, RemovedValue, SourceLocation, ValueNode } from './types/index.js';
 import { blockContentToBody, isMixedContentNode } from './canonical-ast.js';
 import { isInternalProperty, sourceKey, valueNodeToValue } from './provenance-nodes.js';
 import { deepClone } from './utils/index.js';
@@ -33,8 +22,26 @@ export interface ProvenanceChanges {
   /** The new path of each list item, or nothing when it is gone */
   readonly moved: ReadonlyMap<string, string | undefined>;
   readonly removed: readonly LostValue[];
-  /** Where the value of each path is written after the statement */
+  /** Where the value of each path is written after the statement, as the AST says */
   readonly places: ReadonlyMap<string, SourceLocation>;
+  /** The new paths of the texts, numbers and so on which are other ones now */
+  readonly changed: ReadonlySet<string>;
+  /** List items to which a merge gave the place of another item */
+  readonly misplaced: readonly MisplacedItem[];
+}
+
+/**
+ * A list item with the place of another one. A merge can match the items of a list by their
+ * index only.
+ *
+ * @internal Shared by the resolvers.
+ */
+export interface MisplacedItem {
+  readonly path: string;
+  /** The path which it had before. An item of the statement has none */
+  readonly from?: string;
+  /** The value as a text, to find it in the statement */
+  readonly text: string;
 }
 
 /** A list item, a field or a text of a block. */
@@ -43,11 +50,6 @@ interface Part {
   readonly value?: ValueNode;
   /** What an item or a text says, to find it again */
   readonly text?: string;
-}
-
-function isIn(path: string, parent: string): boolean {
-  if (path === parent) return true;
-  return path.startsWith(parent) && '.['.includes(path.charAt(parent.length));
 }
 
 /** Where the items, the fields and the texts of a value or of a body are. */
@@ -121,17 +123,37 @@ function fieldSources(node: ValueNode | undefined): string[] {
   return node.fields.flatMap((field) => [sourceKey(field.loc), ...fieldSources(field.value)]);
 }
 
-/** Whether a merge made the second map from the first one: a field stayed at its place. */
-function sharesField(before: Part, after: Part): boolean {
-  const kept = new Set(fieldSources(before.value));
-  return fieldSources(after.value).some((source) => kept.has(source));
-}
-
 /** Whether both are maps with a field of the same name. */
 function hasSameField(before: Part, after: Part): boolean {
   const names = partsOfValue(before.value).fields;
   return [...partsOfValue(after.value).fields.keys()].some((name) => names.has(name));
 }
+
+/** The indexes of the parts by each of their keys. */
+function indexBy(
+  parts: readonly Part[],
+  keysOf: (part: Part) => readonly string[]
+): Map<string, number[]> {
+  const indexes = new Map<string, number[]>();
+  parts.forEach((part, index) => {
+    for (const key of new Set(keysOf(part))) {
+      const same = indexes.get(key);
+      if (same) same.push(index);
+      else indexes.set(key, [index]);
+    }
+  });
+  return indexes;
+}
+
+const textKeys = ({ text }: Part): string[] => [text!];
+
+/** What an item is found by, the best one first. */
+const ITEM_KEYS: readonly ((part: Part) => string[])[] = [
+  ({ loc, text }) => [`${sourceKey(loc)}\0${text}`],
+  textKeys,
+  // A merge made the second map from the first one when a field stayed at its place
+  ({ value }) => fieldSources(value),
+];
 
 /**
  * The index of each item in the new list, or -1.
@@ -142,30 +164,69 @@ function hasSameField(before: Part, after: Part): boolean {
  * index and has a field of the same name.
  */
 function matchItems(before: readonly Part[], after: readonly Part[]): number[] {
-  const isAt = (left: Part, right: Part): boolean => sourceKey(left.loc) === sourceKey(right.loc);
-  const rules: ((left: Part, right: Part, from: number, to: number) => boolean)[] = [
-    (left, right) => left.text === right.text && isAt(left, right),
-    (left, right) => left.text === right.text,
-    sharesField,
-    (left, right, from, to) => from === to && hasSameField(left, right),
-  ];
   const found = before.map(() => -1);
   const taken = new Set<number>();
-  for (const rule of rules) {
+  const take = (from: number, to: number | undefined): void => {
+    if (to === undefined) return;
+    found[from] = to;
+    taken.add(to);
+  };
+  for (const keysOf of ITEM_KEYS) {
+    const indexes = indexBy(after, keysOf);
     before.forEach((item, from) => {
       if (found[from] !== -1) return;
-      const index = after.findIndex(
-        (candidate, to) => !taken.has(to) && rule(item, candidate, from, to)
-      );
-      if (index < 0) return;
-      found[from] = index;
-      taken.add(index);
+      const free = keysOf(item).flatMap((key) => {
+        const same = indexes.get(key) ?? [];
+        // A taken index never gets free again, so nobody has to look at it twice
+        while (same.length > 0 && taken.has(same[0]!)) same.shift();
+        return same.slice(0, 1);
+      });
+      take(from, free.length > 0 ? Math.min(...free) : undefined);
     });
   }
+  before.forEach((item, index) => {
+    const candidate = after[index];
+    if (found[index] !== -1 || !candidate || taken.has(index)) return;
+    if (hasSameField(item, candidate)) take(index, index);
+  });
   // An equal item which the list has only once now is still there
+  const texts = indexBy(after, textKeys);
   return found.map((index, from) =>
-    index < 0 ? after.findIndex(({ text }) => text === before[from]!.text) : index
+    index < 0 ? (texts.get(before[from]!.text!)?.[0] ?? -1) : index
   );
+}
+
+/** The items of the new list which have the place of another item of the old list. */
+function misplacedItems(before: readonly Part[], after: readonly Part[]): Set<number> {
+  const textsAt = new Map<string, Set<string>>();
+  for (const { loc, text } of before) {
+    const key = sourceKey(loc);
+    textsAt.set(key, (textsAt.get(key) ?? new Set()).add(text!));
+  }
+  return new Set(
+    after.flatMap(({ loc, text }, index) => {
+      const texts = textsAt.get(sourceKey(loc));
+      return texts && !texts.has(text!) ? [index] : [];
+    })
+  );
+}
+
+/** The changes of all blocks, to which each comparison adds. */
+interface FoundChanges {
+  readonly moved: Map<string, string | undefined>;
+  readonly removed: LostValue[];
+  readonly changed: Set<string>;
+  readonly misplaced: MisplacedItem[];
+}
+
+const isScalar = ({ value }: Part): boolean =>
+  value !== undefined && value.type !== 'ArrayValueNode' && value.type !== 'ObjectValueNode';
+
+/** Whether one of them is a text, a number and so on, and the other one is not the same. */
+function isOtherScalar(before: Part, after: Part): boolean {
+  if (!isScalar(before) && !isScalar(after)) return false;
+  const [old, now] = [before, after].map(({ value }) => JSON.stringify(valueNodeToValue(value!)));
+  return old !== now;
 }
 
 class BlockComparison {
@@ -175,13 +236,14 @@ class BlockComparison {
   private readonly taken = new Set<string>();
 
   constructor(
-    private readonly moved: Map<string, string | undefined>,
-    private readonly removed: LostValue[],
+    private readonly found: FoundChanges,
     places: ReadonlyMap<string, SourceLocation>
   ) {
     for (const [path, loc] of places) {
       const key = sourceKey(loc);
-      this.pathsAt.set(key, [...(this.pathsAt.get(key) ?? []), path]);
+      const paths = this.pathsAt.get(key);
+      if (paths) paths.push(path);
+      else this.pathsAt.set(key, [path]);
     }
   }
 
@@ -196,6 +258,7 @@ class BlockComparison {
   }
 
   private compareValues(before: Part, after: Part, path: string, newPath: string): void {
+    if (isOtherScalar(before, after)) this.found.changed.add(newPath);
     const [old, now] = [propertiesOf(before), propertiesOf(after)];
     // A merge can put the fields of a map next to a text, or take the text away from them
     const from = old && !now ? { part: old, path: `${path}.properties` } : { part: before, path };
@@ -213,6 +276,7 @@ class BlockComparison {
     newPath: string
   ): void {
     const found = matchItems(before, after);
+    this.findMisplaced(before, after, found, { path, newPath });
     for (const to of found) this.taken.add(`${newPath}[${to}]`);
     found.forEach((to, from) => {
       const itemPath = `${path}[${from}]`;
@@ -221,9 +285,28 @@ class BlockComparison {
         return;
       }
       const newItemPath = `${newPath}[${to}]`;
-      this.moved.set(itemPath, newItemPath);
+      this.found.moved.set(itemPath, newItemPath);
       this.compareValues(before[from]!, after[to]!, itemPath, newItemPath);
     });
+  }
+
+  private findMisplaced(
+    before: readonly Part[],
+    after: readonly Part[],
+    found: readonly number[],
+    { path, newPath }: { path: string; newPath: string }
+  ): void {
+    for (const to of misplacedItems(before, after)) {
+      const { text } = after[to]!;
+      const from = found.indexOf(to);
+      // A changed map keeps the places of its other fields
+      if (from >= 0 && before[from]!.text !== text) continue;
+      this.found.misplaced.push({
+        path: `${newPath}[${to}]`,
+        ...(from >= 0 ? { from: `${path}[${from}]` } : {}),
+        text: text!,
+      });
+    }
   }
 
   /** A new text replaces the old one, so a text is only lost when the block has none after it. */
@@ -237,7 +320,7 @@ class BlockComparison {
       const same = after.findIndex(({ loc }) => sourceKey(loc) === sourceKey(text.loc));
       const holder = after.findIndex((candidate) => candidate.text!.includes(text.text!));
       const to = [same, holder, Math.min(from, after.length - 1)].find((index) => index >= 0);
-      this.moved.set(textPath, `${path}.text[${to}]`);
+      this.found.moved.set(textPath, `${path}.text[${to}]`);
     });
   }
 
@@ -245,8 +328,8 @@ class BlockComparison {
   private lose(part: Part, path: string, parent: string): void {
     const paths = this.pathsAt.get(sourceKey(part.loc)) ?? [];
     const [other, ...more] = paths.filter((candidate) => !this.taken.has(candidate));
-    this.moved.set(path, more.length === 0 ? other : undefined);
-    if (other === undefined) this.removed.push({ path, source: deepClone(part.loc), parent });
+    this.found.moved.set(path, more.length === 0 ? other : undefined);
+    if (other === undefined) this.found.removed.push({ path, source: deepClone(part.loc), parent });
   }
 }
 
@@ -260,8 +343,12 @@ export function compareProvenance(
   before: readonly Block[],
   after: readonly Block[]
 ): ProvenanceChanges {
-  const moved = new Map<string, string | undefined>();
-  const removed: LostValue[] = [];
+  const found: FoundChanges = {
+    moved: new Map(),
+    removed: [],
+    changed: new Set(),
+    misplaced: [],
+  };
   const places = new Map<string, SourceLocation>();
   const seen = new Set<string>();
   for (const block of before) {
@@ -272,24 +359,38 @@ export function compareProvenance(
     const parts = partsOfBody(bodyOf(changed));
     const blockPlaces = placesOf(name, bodyOf(changed)).set(name, changed.loc);
     for (const [path, loc] of blockPlaces) places.set(path, loc);
-    const comparison = new BlockComparison(moved, removed, blockPlaces);
+    const comparison = new BlockComparison(found, blockPlaces);
     comparison.compare(partsOfBody(bodyOf(block)), parts, name, name);
   }
-  return { moved, removed, places };
+  return { ...found, places };
 }
 
-function placesOf(name: string, body: BlockBody): Map<string, SourceLocation> {
+/**
+ * The place of each value of a block, by its path.
+ *
+ * @internal Used by the history.
+ */
+export function placesOf(name: string, body: BlockBody): Map<string, SourceLocation> {
   const places = new Map<string, SourceLocation>();
   collectPlaces(partsOfBody(body), name, places);
   return places;
 }
 
-function bodyOf(block: Block): BlockBody {
+/**
+ * The canonical body of a block.
+ *
+ * @internal Used by the history.
+ */
+export function bodyOf(block: Block): BlockBody {
   return block.canonicalBody ?? blockContentToBody(block.content);
 }
 
-/** The path after the statement. Nothing when the value at the path is gone. */
-function movedPath(path: string, moved: ProvenanceChanges['moved']): string | undefined {
+/**
+ * The path after the statement. Nothing when the value at the path is gone.
+ *
+ * @internal Used by the history.
+ */
+export function movedPath(path: string, moved: ProvenanceChanges['moved']): string | undefined {
   for (let end = path.length; end > 0; end--) {
     if (end < path.length && !'.['.includes(path.charAt(end))) continue;
     const start = path.slice(0, end);
@@ -298,191 +399,4 @@ function movedPath(path: string, moved: ProvenanceChanges['moved']): string | un
     return target === undefined ? undefined : target + path.slice(end);
   }
   return path;
-}
-
-/** The entries or events at their paths after a statement, without those of values which are gone. */
-function followProvenance<T extends ProvenanceEntry | ProvenanceEvent>(
-  items: readonly T[],
-  { moved }: ProvenanceChanges
-): T[] {
-  if (moved.size === 0) return [...items];
-  return items.flatMap((item) => {
-    const path = movedPath(item.path, moved);
-    if (path === undefined) return [];
-    return [path === item.path ? item : { ...item, path }];
-  });
-}
-
-/**
- * The statement which made the changes.
- *
- * @internal Shared by the resolvers.
- */
-export interface ChangingStatement {
-  readonly operation: Exclude<ProvenanceOperation, 'compose' | 'generated'>;
-  /** Where it is written. Without it, the place of the value which is there now */
-  readonly source?: SourceLocation;
-  /** The block which it writes */
-  readonly block?: WrittenBlock;
-}
-
-/**
- * A block as its file has it.
- *
- * @internal Shared by the resolvers.
- */
-export type WrittenBlock = Pick<CanonicalBlock, 'name' | 'body'>;
-
-/**
- * Where the values of the blocks of a file are written. A later `@extend` gives a value its own
- * place, so {@link collectProvenance} takes the declaration from here.
- *
- * @param written - The blocks as the file has them
- * @param after - The blocks after they were merged
- *
- * @internal Shared by the resolvers.
- */
-export function collectDeclaredEvents(
-  written: readonly WrittenBlock[],
-  after: readonly Block[]
-): ProvenanceEvent[] {
-  return written.flatMap(({ name, body }) => {
-    const own = new Set([...placesOf(name, body).values()].map(sourceKey));
-    return after
-      .filter((block) => block.name === name)
-      .flatMap((block) => [...placesOf(name, bodyOf(block))])
-      .filter(([, source]) => own.has(sourceKey(source)))
-      .map(([path, source]): ProvenanceEvent => {
-        return { path, operation: 'declaration', action: 'selected', source };
-      });
-  });
-}
-
-/**
- * The `removed` steps of a statement. A value which is gone has no entry of its own, so the step
- * is on the value which had it and names the old path and place.
- *
- * @param changes - What the statement changed
- * @param statement - The statement
- * @param events - The events of an `@extend` or `@override`, whose details the steps take over
- *
- * @internal Shared by the resolvers.
- */
-export function collectRemovedEvents(
-  { removed, places }: ProvenanceChanges,
-  { operation, source }: ChangingStatement,
-  events: readonly ProvenanceEvent[] = []
-): ProvenanceEvent[] {
-  return removed.flatMap(({ parent, ...value }): ProvenanceEvent[] => {
-    const [own] = events
-      .filter((event) => event.operation === operation && isIn(parent, event.path))
-      .sort((left, right) => right.path.length - left.path.length);
-    const place = own?.source ?? source ?? places.get(parent);
-    if (!place) return [];
-    return [
-      {
-        path: parent,
-        operation,
-        action: 'removed',
-        source: deepClone(place),
-        ...(own?.strategy ? { strategy: own.strategy } : {}),
-        ...(own?.target ? { target: own.target } : {}),
-        removed: value,
-      },
-    ];
-  });
-}
-
-const OPERATION_NAMES = {
-  InheritOperation: 'inherit',
-  UseOperation: 'use',
-  ExtendOperation: 'extend',
-  OverrideOperation: 'override',
-} as const satisfies Partial<Record<ProgramOperation['type'], ProvenanceOperation>>;
-
-/**
- * A statement as {@link followStatement} takes it. What a block takes away is told at the new
- * value, the block itself can be far above it.
- *
- * @internal Shared by the resolvers.
- */
-export function changingStatement(statement: ProgramOperation): ChangingStatement {
-  if (statement.type === 'BlockOperation') {
-    return { operation: 'declaration', block: statement.block as WrittenBlock };
-  }
-  return { operation: OPERATION_NAMES[statement.type], source: statement.loc };
-}
-
-/**
- * The recorded entries and events of a file while its statements are applied.
- *
- * @internal Shared by the resolvers.
- */
-export interface ProvenanceRecord {
-  readonly inherited: ProvenanceEntry[];
-  readonly events: ProvenanceEvent[];
-}
-
-function replaceAll<T>(list: T[], items: readonly T[]): void {
-  list.length = 0;
-  for (const item of items) list.push(item);
-}
-
-/**
- * Bring the record in line with the blocks after a statement, and add what it took away.
- * `resolveImports` and `resolveInherit` do this for their entries with {@link followImport}.
- *
- * @param record - The entries and events of the file so far
- * @param firstEvent - Index of the first event of this statement
- * @param blocks - The blocks before and after the statement
- * @param statement - The statement
- *
- * @internal Shared by the resolvers.
- */
-export function followStatement(
-  { inherited, events }: ProvenanceRecord,
-  firstEvent: number,
-  blocks: { readonly before: readonly Block[]; readonly after: readonly Block[] },
-  statement: ChangingStatement
-): void {
-  const changes = compareProvenance(blocks.before, blocks.after);
-  const own = events.slice(firstEvent);
-  replaceAll(events, [
-    ...followProvenance(events.slice(0, firstEvent), changes),
-    ...own,
-    ...(statement.block ? collectDeclaredEvents([statement.block], blocks.after) : []),
-    ...collectRemovedEvents(changes, statement, own),
-  ]);
-  const isImport = statement.operation === 'inherit' || statement.operation === 'use';
-  if (!isImport) replaceAll(inherited, followProvenance(inherited, changes));
-}
-
-/**
- * Bring the inherited entries in line with the blocks after an import.
- *
- * @param inherited - All entries, those of the import at the end
- * @param firstImported - Index of the first entry of the import
- * @param blocks - The imported blocks, and the blocks of the file before and after the import
- *
- * @internal Shared by the resolvers.
- */
-export function followImport(
-  inherited: ProvenanceEntry[],
-  firstImported: number,
-  blocks: {
-    readonly imported: readonly Block[];
-    readonly before: readonly Block[];
-    readonly after: readonly Block[];
-  }
-): void {
-  replaceAll(inherited, [
-    ...followProvenance(
-      inherited.slice(0, firstImported),
-      compareProvenance(blocks.before, blocks.after)
-    ),
-    ...followProvenance(
-      inherited.slice(firstImported),
-      compareProvenance(blocks.imported, blocks.after)
-    ),
-  ]);
 }

@@ -913,6 +913,9 @@ A value which is gone has no entry. The value which had it gets a `removed` step
 field or a text away. The text output shows it as `took away <path> <- <source>`. An equal text
 which a list has only once after a merge is not removed.
 
+When a `SKILL.md` file gives another value to a field of a skill, the step has the action `replaced`
+and names the place in this file.
+
 With the operation order of syntax `1.6.0` the steps are in the order of the statements in the file.
 Up to `1.5.x` they are in the order of the phases: imports, own blocks, then `@extend`.
 

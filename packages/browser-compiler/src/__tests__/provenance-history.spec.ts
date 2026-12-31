@@ -83,7 +83,6 @@ describe('the history of a value in the playground', () => {
       'project.prs:5',
       'inherit selected project.prs:2',
       'declaration selected base.prs:5',
-      'declaration selected project.prs:5',
       'override replaced project.prs:5',
     ]);
     expect(steps['standards.code']!.slice(1)).toEqual([

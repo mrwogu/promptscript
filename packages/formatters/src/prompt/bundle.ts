@@ -25,7 +25,6 @@ import {
   type PromptDefinition,
   type PromptOutputField,
   type PromptScalarType,
-  type ProvenanceStep,
   type ProvenanceTrace,
   type SourceLocation,
 } from '@promptscript/core';
@@ -198,37 +197,16 @@ function isUnder(path: string, prefix: string): boolean {
   return path === prefix || path.startsWith(`${prefix}.`) || path.startsWith(`${prefix}[`);
 }
 
-/**
- * The steps which write a value, in the order of the phases: imports, declarations, then
- * extensions, also in each imported file. The trace can have them in the order of the statements,
- * but a bundle which was made before must not change.
- */
-function writingSteps(history: readonly ProvenanceStep[]): ProvenanceStep[] {
-  const phases = ({ operation, chain }: ProvenanceStep): number[] => [
-    ...chain.map(() => 0),
-    operation === 'declaration' ? 1 : 2,
-  ];
-  // Steps of the same import stand together, so the first different phase decides
-  const compare = (left: ProvenanceStep, right: ProvenanceStep): number => {
-    const [first, second] = [phases(left), phases(right)];
-    const shared = left.chain.findIndex(
-      (link, index) => JSON.stringify(link) !== JSON.stringify(right.chain[index])
-    );
-    const at = shared < 0 ? left.chain.length : shared;
-    return first[at]! - second[at]!;
-  };
-  return history
-    .filter(({ action }) => action !== 'removed')
-    .filter(({ operation }) => ['declaration', 'extend', 'override'].includes(operation))
-    .sort(compare);
-}
-
 /** Distinct files that contributed to a block path or its children, in trace order. */
 function filesOf(trace: ProvenanceTrace | undefined, path: string): string[] {
   const files: string[] = [];
   for (const entry of trace?.entries ?? []) {
     if (!isUnder(entry.path, path)) continue;
-    files.push(...writingSteps(entry.history).map((step) => step.source.file));
+    for (const step of entry.history) {
+      if (['declaration', 'extend', 'override'].includes(step.operation)) {
+        files.push(step.source.file);
+      }
+    }
     files.push(entry.source.file);
   }
   return [...new Set(files)];

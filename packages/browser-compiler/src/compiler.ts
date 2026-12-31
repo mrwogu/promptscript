@@ -334,7 +334,10 @@ export class BrowserCompiler {
     // Only the prompt targets read provenance, so the other targets never see a path.
     let safeProvenance: ProvenanceTrace | undefined;
     const promptProvenance = (): ProvenanceTrace => {
-      safeProvenance ??= normalizeProvenanceFiles(resolved.provenance, this.projectRoot);
+      safeProvenance ??= normalizeProvenanceFiles(
+        resolved.contributions ?? resolved.provenance,
+        this.projectRoot
+      );
       return safeProvenance;
     };
 

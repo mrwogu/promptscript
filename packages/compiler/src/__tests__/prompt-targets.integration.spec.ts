@@ -183,6 +183,34 @@ describe('prompt targets through the compiler', () => {
     );
   });
 
+  it('names the file of a value which a later statement took away', async () => {
+    const p = project();
+    const folder = dirname(p.entry);
+    const meta = '@meta { id: "p" syntax: "1.6.0" }\n';
+    write(join(folder, 'base.prs'), `${meta}@standards { code: ["base"] }\n`);
+    write(
+      join(folder, 'mid.prs'),
+      `${meta}@inherit ./base\n@extend standards.code {\n  - "extra"\n}\n`
+    );
+    write(
+      p.entry,
+      `${meta}@inherit ./mid
+@override standards { style: "new" }
+@extend standards { code: ["fresh"] }
+@prompts { triage: { description: "d" compose: [standards] user: "hi" } }
+`
+    );
+
+    const result = await compiler(p, ['bundle']).compile(p.entry);
+
+    expect(result.errors).toEqual([]);
+    const { provenance } = bundle(result.outputs, 'triage');
+    // An earlier version wrote this into the bundle, so it must not change
+    expect(provenance.segments[0]!.files).toEqual(
+      ['base', 'project', 'mid'].map((name) => `.promptscript/${name}.prs`)
+    );
+  });
+
   it('reports the composed blocks and their files', async () => {
     const p = project();
 

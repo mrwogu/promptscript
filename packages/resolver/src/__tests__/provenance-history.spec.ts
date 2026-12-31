@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -23,6 +23,10 @@ afterEach(() => {
 });
 
 const place = ({ file, line }: SourceLocation): string => `${basename(file)}:${line}`;
+
+/** The file, the line and the column of an entry. */
+const exact = (entry: ProvenanceEntry | undefined): string | undefined =>
+  entry && `${place(entry.source)}:${entry.source.column}`;
 
 /** The steps of an entry as short texts. */
 function steps(entry: ProvenanceEntry | undefined): string[] | undefined {
@@ -112,18 +116,18 @@ describe('the history of a list item', () => {
 
   it('names both files for a text which both have', async () => {
     const entries = await resolveEntries({
-      'base.prs': '@standards { code: ["other", "both"] }\n',
-      'project.prs': '@inherit ./base\n@standards { code: ["both"] }\n',
+      'base.prs': '@standards { code: ["both", "other"] }\n',
+      'mid.prs': '@standards { code: ["mid", "both"] }\n',
+      'project.prs': '@inherit ./base\n@use ./mid\n',
     });
 
-    const both = [...entries.values()].find(
-      ({ path, source }) => path.startsWith('standards.code[') && place(source) === 'project.prs:3'
-    );
-    expect(steps(both)).toEqual([
-      'inherit selected project.prs:2',
-      'declaration selected base.prs:2',
-      'declaration selected project.prs:3',
-    ]);
+    const items = [0, 1, 2].map((index) => entries.get(`standards.code[${index}]`));
+    expect(items.map(exact)).toEqual(['mid.prs:2:21', 'mid.prs:2:28', 'base.prs:2:29']);
+    const [base, mid] = [
+      ['inherit selected project.prs:2', 'declaration selected base.prs:2'],
+      ['use selected project.prs:3', 'declaration selected mid.prs:2'],
+    ];
+    expect(items.map(steps)).toEqual([mid, [...base!, ...mid!], base]);
   });
 
   it('is new when the text was changed', async () => {
@@ -143,13 +147,41 @@ describe('the history of a list item', () => {
 
   it('stays with a map of which a field was changed', async () => {
     const entries = await resolveEntries({
-      'base.prs': '@standards {\nitems: [{ q: "Q", k: "old" }]\n}\n',
-      'project.prs': '@inherit ./base\n@extend standards.items { k: "new" }\n',
+      'base.prs': '@standards {\nitems: [{ q: "Q", k: "old" }, { q: "gone", k: "g" }]\n}\n',
+      'project.prs':
+        '@inherit ./base\n@override standards {\nitems: [{ q: "New", k: "n" }, { q: "Q", k: "old" }]\n}\n',
     });
 
-    expect(steps(entries.get('standards.items[0]'))).toContain('declaration selected base.prs:3');
-    expect(steps(entries.get('standards.items[0].k'))).toContain('declaration selected base.prs:3');
-    expect(JSON.stringify([...entries.values()])).not.toContain('"removed"');
+    expect(steps(entries.get('standards.items[1]'))).toEqual([
+      'inherit selected project.prs:2',
+      'declaration selected base.prs:3',
+      'declaration selected project.prs:4',
+      'override replaced project.prs:4',
+    ]);
+    expect(steps(entries.get('standards.items[0]'))).toEqual([
+      'declaration selected project.prs:4',
+      'override replaced project.prs:4',
+    ]);
+    expect(steps(entries.get('standards.items'))?.at(-1)).toBe(
+      'override removed project.prs:4 - standards.items[1] base.prs:3'
+    );
+  });
+
+  it('belongs to the import which brought it', async () => {
+    const entries = await resolveEntries({
+      'base.prs': '@identity { """i""" }\n@standards { code: ["c"] }\n',
+      'project.prs':
+        '@use ./base(only: ["identity"]) as a\n@use ./base(only: ["standards"]) as b\n',
+    });
+
+    const aliases = (path: string): unknown =>
+      entries
+        .get(path)
+        ?.history.filter(({ operation }) => operation === 'use')
+        .map(({ alias }) => alias);
+    expect(aliases('identity')).toEqual(['a']);
+    expect(aliases('standards')).toEqual(['b']);
+    expect(aliases('standards.code[0]')).toEqual(['b']);
   });
 });
 
@@ -217,11 +249,34 @@ describe('a removed step', () => {
 
   it('is not there for an equal text which the list has once after a merge', async () => {
     const entries = await resolveEntries({
-      'base.prs': '@standards { code: ["a", "a"] }\n',
+      'base.prs': '@standards { code: ["x", "a", "a"] }\n',
       'project.prs': '@inherit ./base\n@override standards.code {\n- "a"\n}\n',
     });
 
-    expect(JSON.stringify([...entries.values()])).not.toContain('"removed"');
+    expect(steps(entries.get('standards.code'))).toEqual([
+      'inherit selected project.prs:2',
+      'declaration selected base.prs:2',
+      'override replaced project.prs:3',
+      'override removed project.prs:3 - standards.code[0] base.prs:2',
+    ]);
+    expect(exact(entries.get('standards.code[0]'))).toBe('project.prs:4:1');
+  });
+
+  it('is there for a reference which another one replaces', async () => {
+    const entries = await resolveEntries({
+      'a.md': 'a',
+      'b.md': 'b',
+      'c.md': 'c',
+      'base.prs': '@skills {\ns: { description: "d" references: ["./a.md", "./b.md"] }\n}\n',
+      'project.prs': '@inherit ./base\n@extend skills.s {\nreferences: ["!./a.md", "./c.md"]\n}\n',
+    });
+
+    expect(exact(entries.get('skills.s.references[0]'))).toBe('base.prs:3:46');
+    expect(steps(entries.get('skills.s.references[0]'))).toEqual([
+      'inherit selected project.prs:2',
+      'declaration selected base.prs:3',
+    ]);
+    expect(exact(entries.get('skills.s.references[1]'))).toBe('project.prs:4:25');
   });
 });
 
@@ -236,6 +291,47 @@ describe('the source after an @override', () => {
 
     expect(place(entries.get('standards.style')!.source)).toBe('mid.prs:3');
     expect(steps(entries.get('standards.style'))?.at(-1)).toBe('override replaced mid.prs:3');
+  });
+});
+
+describe('the declaration of a value', () => {
+  it('stays after an @override in the same file', async () => {
+    const entries = await resolveEntries({
+      'project.prs': '@standards { style: "old" }\n@override standards.style { "new" }\n',
+    });
+
+    const { source, history } = entries.get('standards.style')!;
+    expect(steps(entries.get('standards.style'))).toEqual([
+      'declaration selected project.prs:2',
+      'override replaced project.prs:3',
+    ]);
+    expect([source.column, ...history.map((step) => step.source.column)]).toEqual([29, 14, 29]);
+  });
+
+  it('stays after a SKILL.md gave another value', async () => {
+    mkdirSync(join(directory, 'skills/s'), { recursive: true });
+    const entries = await resolveEntries({
+      'skills/s/SKILL.md': '---\nname: s\ndescription: d\n---\n\nBODY\n',
+      'project.prs': '@skills { s: { description: "d" content: "own" } }\n',
+    });
+
+    expect(place(entries.get('skills.s.content')!.source)).toBe('SKILL.md:6');
+    expect(steps(entries.get('skills.s.content'))).toEqual([
+      'declaration selected project.prs:2',
+      'declaration replaced SKILL.md:6',
+    ]);
+  });
+
+  it('is the only step of a text above an extended one', async () => {
+    const entries = await resolveEntries({
+      'project.prs': '@identity { """one""" }\n@extend identity { """two""" }\n',
+    });
+
+    expect(steps(entries.get('identity.text[0]'))).toEqual(['declaration selected project.prs:2']);
+    expect(steps(entries.get('identity.text[1]'))).toEqual([
+      'declaration selected project.prs:3',
+      'extend merged project.prs:3',
+    ]);
   });
 });
 

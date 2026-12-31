@@ -6,10 +6,7 @@ import {
   type PromptBundleIndexV1,
   type PromptBundleV1,
   type Program,
-  type ProvenanceLink,
-  type ProvenanceStep,
   type ProvenanceTrace,
-  type SourceLocation,
   type Value,
 } from '@promptscript/core';
 import { BundleFormatter } from '../formatters/bundle.js';
@@ -978,51 +975,6 @@ describe('bundle target', () => {
           },
         ],
       });
-    });
-
-    it('lists the files by phase, also when the steps are in the order of the statements', () => {
-      const place = (name: string, line: number): SourceLocation => ({
-        file: `.promptscript/${name}.prs`,
-        line,
-        column: 1,
-      });
-      const link = (line: number, name = 'project'): ProvenanceLink => ({
-        operation: 'use',
-        source: place(name, line),
-      });
-      const step = (
-        operation: ProvenanceStep['operation'],
-        source: SourceLocation,
-        ...chain: ProvenanceLink[]
-      ): ProvenanceStep => ({ operation, action: 'merged', source, chain });
-      const history = [
-        step('extend', place('own-extend', 2)),
-        step('extend', place('mid-extend', 1), link(3)),
-        step('declaration', place('deep', 1), link(3), link(2, 'mid')),
-        step('declaration', place('mid', 3), link(3)),
-        { ...step('declaration', place('gone', 4)), action: 'removed' as const },
-        step('declaration', place('last', 1), link(5)),
-        step('declaration', place('project', 6)),
-      ];
-
-      const { provenance } = bundleOf(
-        program({
-          blocks: [createBlock('identity', textContent('You help.'), 3)],
-          prompts: reply({ compose: ['identity'] }),
-        }),
-        {
-          provenance: {
-            ...trace,
-            entries: [{ path: 'identity', kind: 'block', source: place('project', 6), history }],
-          },
-        }
-      );
-
-      expect(provenance.segments[0]!.files).toEqual(
-        ['deep', 'mid', 'mid-extend', 'last', 'project', 'own-extend'].map(
-          (name) => `.promptscript/${name}.prs`
-        )
-      );
     });
 
     it('keeps the hash the same when provenance changes', () => {
