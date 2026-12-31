@@ -111,28 +111,26 @@ To have a rule in every target, run `prs import <file>` and add `@use ./imported
 The lists need syntax `1.8.0` in the entry file, and the migration sets it. When it cannot raise the
 version of your own entry file, it writes nothing and says why.
 
-A skill keeps `disable-model-invocation: true` and `user-invocable: false`. When only one tool has the
-switch, it is now on for all targets, and a warning says so.
+A tool is also not in the list when its section makes the file narrower: with globs of its own, with
+a limit such as `disallowed-tools`, or with `disable-model-invocation: true`. PromptScript does not
+write the section, so this tool would get more than before.
 
 ### Fields of Subagents and Skills
 
-A subagent keeps the `model`, `tools`, `disallowedTools` and `reasoningEffort` of each tool under
-`targets.<name>`. Of a list of models only the first one is taken. Commands and skills have one value
-for all targets. So the fields of their `claudecode` section replace the shared ones only when Claude
-Code is the only target which reads the file, and a warning names them otherwise. A skill or command
-with a limit in the section of a tool, such as `disallowed-tools`, is not given to that tool. A field in
-a form which PromptScript cannot read, such as a table in `compatibility`, is left out.
+Only the shared fields of a file are taken. A subagent also keeps `model`, `tools` and
+`disallowedTools` of each tool under `targets.<name>`. Of a list of models only the first one is taken.
+A field in a form which PromptScript cannot read, such as a table in `compatibility`, is left out. A
+warning names each field which has no place. Look for these, and add them again by hand:
 
-A rule has one list of globs for all targets. `claudecode.paths` replaces it only when Claude Code is
-the only target which gets the rule. The other fields in the section of a tool, such as
-`cursor.alwaysApply`, are named and not taken.
+| File         | What is lost                                                                                                                     |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| Rule         | All fields in the section of a tool, such as `claudecode.paths` or `cursor.alwaysApply`                                          |
+| Command      | `allowed-tools`, and all fields in a section, such as `claudecode.model`, `claudecode.argument-hint`, `claudecode.allowed-tools` |
+| Skill        | The same as for a command, and `paths`                                                                                           |
+| Subagent     | Other fields in a section, such as `permissionMode`, `skills`, `maxTurns` or `reasoningEffort`                                   |
+| `.curated/*` | All sections. rulesync does not use them there                                                                                   |
 
-`skills` in the `claudecode` section of a subagent is not taken when the project also has Codex, which
-would get it too.
-
-`allowed-tools` is a grant, so it only stays with the tool which has it. It is taken from the
-`claudecode` section of a skill or command when Claude Code is the only target which reads the file. Else
-it is left out and named, and so is one at the top of the header.
+A skill keeps a shared `disable-model-invocation: true` and `user-invocable: false`.
 
 A rule, command, subagent or skill with a header which is not understood is left out as a whole, and a
 warning names it, because a limit can be in it. This is a header which is no valid YAML, has no end or
@@ -181,15 +179,15 @@ that is left out is printed as a warning. These are the common ones:
   asking, so look over it in a project which is not yours.
 - **Hooks.** `@hooks` takes no shell syntax, so each command becomes a script in
   `.promptscript/scripts/`. These events are taken: `sessionStart`, `preToolUse`, `postToolUse`,
-  `beforeSubmitPrompt`, `beforeShellExecution`, `subagentStart`, `notification` and `stop`. Hooks
-  with a prompt are not. `beforeShellExecution` is only for Cursor, and not taken with a matcher.
+  `beforeSubmitPrompt`, `subagentStart`, `notification` and `stop`. Hooks with a prompt are not, and
+  also not the events of one tool with other input, such as `beforeShellExecution`.
 - **Arguments of hooks.** `args` stand after the command in the script, each one in quotes. A hook is
   left out when its command is more than one word or an argument has a `$`.
 - **Hooks with a field which changes what they do.** With `if`, `when`, `commandRegex`, `sessionTypes`,
   `once`, `env`, `shell`, `source`, `failClosed` or `blockOnError` a hook is left out, because it would
   run at another time or in another way. Other fields, such as `name`, are only named.
-- **Hooks which can block, for OpenCode.** With rulesync a `preToolUse` or `beforeShellExecution` hook
-  can stop a tool call in OpenCode. The plugin which PromptScript writes does not wait for a hook, so
+- **Hooks which can block, for OpenCode.** With rulesync a `preToolUse` hook can
+  stop a tool call in OpenCode. The plugin which PromptScript writes does not wait for a hook, so
   these are left out there and a warning names them. Use the `permission` setting of OpenCode for
   what must be blocked.
 - **Names which differ only in case.** Of two skills, such as `Review` and `review`, one is taken and a
@@ -238,8 +236,9 @@ that is left out is printed as a warning. These are the common ones:
   copied, but `prs compile` does not write them, and the warning names them.
 - **Symbolic links.** They are not followed, also not `.rulesync`, `rulesync.jsonc`,
   `.gitignore` or the `.skillignore` of a skill.
-- **Checks, models, workflows, ignore files, `sources` and `outputRoots`.** They were not taken. Skills
-  which rulesync has installed from `sources` are copied as they are now.
+- **Other files in `.rulesync/`.** Checks, models, workflows, ignore files and files with another ending
+  are not read. One warning at the end names all of them.
+- **`sources` and `outputRoots`.** They were not taken. Skills which rulesync has installed from `sources` are copied as they are now.
 - **Rules without a heading.** The longest one can move before the others.
 
 ## Cline
@@ -285,18 +284,14 @@ When the other tool should go on managing these skills, add `universalDir: false
 
 ## Files Which rulesync Wrote
 
-rulesync puts no mark into its instruction files. So `CLAUDE.md`, `AGENTS.md` and the files of the
-other tools are compared with the rules in `.rulesync/rules/`. A file with no other text is left out when
-it is for the same files as its rules. A file with other text or other globs, your own or that of an old
-run, is imported and a warning names it. When it is only an old output, delete it and run the command
-again.
+rulesync puts no mark into its instruction files, so the path decides. In a project with rules in
+`.rulesync/rules/`, a file which rulesync writes for your `targets`, such as `CLAUDE.md`, `AGENTS.md` or
+those in `.cursor/rules/`, is not imported, and a warning names each one. The command does not check if
+there is other text in it.
 
-A file with other text is not imported when it has the text of a rule which only some targets get,
-because it would then go to all of them. A warning names it.
-
-When the project has personal rules, a file with other text can have them. Then it is not imported, also
-when `features` has no `rules`, and a warning names it. A rule file behind a link and one with a header
-which is not understood count as personal here, because nobody knows whose rule it is. If it has your own text for the project, use `prs import <file>`.
+When you have added own text to such a file, run `prs import <file>` after the migration and add
+`@use ./imported` to `.promptscript/project.prs`. The rules of rulesync in this file are there twice
+then, so remove them from `.promptscript/imported.prs`. `--files <file>` takes the file as it is too.
 
 Some files need a look after `prs compile --force`:
 

@@ -38,10 +38,9 @@ revert, above all in nested folders. Compare them with `git status`, then use
 | `[agents.<name>] output_path`                    | `output` of the target                                                 |
 
 Ruler starts each file which it writes with a comment such as `<!-- Source: .ruler/a.md -->`. Such a
-file is left out only when all of its text is in the sources. If it has other text, your own or that of
-an old run, it is imported and a warning names it. This is the same for an `output_path` inside of
-`.ruler/`. The same rules can be there twice then. When it is only an old output, delete it and run the
-command again.
+file is not imported, also not from an `output_path` inside of `.ruler/`, and a warning names it. When
+you have added own text to it, run `prs import <file>` after the migration and add `@use ./imported` to
+`.promptscript/project.prs`. Files in `.ruler/` which the command does not read are named too.
 
 ### In a Project with a Config
 
