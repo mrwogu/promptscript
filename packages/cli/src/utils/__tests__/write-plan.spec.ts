@@ -80,6 +80,29 @@ describe('executeWritePlan', () => {
     expect(writeFile).not.toHaveBeenCalled();
   });
 
+  it('rejects a link without its target, also with force', async () => {
+    const { services, writeFile } = createServices({});
+    services.fs.realpath = vi.fn(async (path) => String(path));
+    services.fs.lstat = vi.fn().mockResolvedValue({ isSymbolicLink: () => true });
+
+    await expect(
+      executeWritePlan([{ path: 'a.md', content: 'new' }], services, { force: true })
+    ).rejects.toThrow('Refusing to replace symbolic link: a.md');
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it('names an error when a path cannot be looked at', async () => {
+    const { services } = createServices({});
+    services.fs.realpath = vi.fn(async (path) => String(path));
+    services.fs.lstat = vi
+      .fn()
+      .mockRejectedValue(Object.assign(new Error('no'), { code: 'EACCES' }));
+
+    await expect(executeWritePlan([{ path: 'a.md', content: 'new' }], services)).rejects.toThrow(
+      'no'
+    );
+  });
+
   it('rejects an existing symbolic-link destination', async () => {
     const files: Record<string, string> = {};
     const { services, writeFile } = createServices(files);
@@ -155,37 +178,33 @@ describe('executeWritePlan', () => {
     expect(writeFile).not.toHaveBeenCalled();
   });
 
-  it('deletes own files, and names those which are not', async () => {
-    const files: Record<string, string> = { 'a.prs': 'mine', 'b.prs': 'own' };
-    const { services } = createServices(files);
-    const isOwn = (_path: string, content: string): boolean => content === 'own';
+  it('stops when a file is not the one of the plan any more', async () => {
+    const files: Record<string, string> = { 'a.md': 'new text' };
+    const { services, writeFile } = createServices(files);
 
     await expect(
-      executeWritePlan([], services, { removes: ['a.prs', 'b.prs'], isOwn })
-    ).rejects.toThrow('files: a.prs. Use');
-    expect(files).toEqual({ 'a.prs': 'mine', 'b.prs': 'own' });
-
-    const result = await executeWritePlan([], services, { removes: ['b.prs'], isOwn });
-    expect(result.removed).toEqual(['b.prs']);
-    expect(files).toEqual({ 'a.prs': 'mine' });
-  });
-
-  it('brings all files back when one can not be deleted', async () => {
-    const files: Record<string, string> = { 'a.prs': 'a', 'b.prs': 'b', 'c.prs': 'c' };
-    const { services, rm } = createServices(files);
-    rm.mockImplementation(async (path: string) => {
-      if (path === 'c.prs') throw new Error('in use');
-      delete files[path];
-    });
-
-    await expect(
-      executeWritePlan([{ path: 'a.prs', content: 'new' }], services, {
-        removes: ['b.prs', 'c.prs'],
+      executeWritePlan([{ path: 'a.md', content: 'x', before: 'old text' }], services, {
         force: true,
       })
-    ).rejects.toThrow('in use');
+    ).rejects.toThrow('a.md was changed while the command was running');
+    expect(writeFile).not.toHaveBeenCalled();
+  });
 
-    expect(files).toEqual({ 'a.prs': 'a', 'b.prs': 'b', 'c.prs': 'c' });
+  it('keeps what somebody else writes between the renames', async () => {
+    const files: Record<string, string> = { 'a.md': 'a', 'b.md': 'b', 'c.md': 'c' };
+    const { services } = createServices(files);
+    services.fs.rename = vi.fn(async (from, to) => {
+      files[String(to)] = files[String(from)]!;
+      delete files[String(from)];
+      if (to === 'b.md') Object.assign(files, { 'b.md': 'other b', 'c.md': 'other c' });
+    });
+    const writes = ['a.md', 'b.md', 'c.md'].map((path) => ({ path, content: 'new' }));
+
+    await expect(executeWritePlan(writes, services, { force: true })).rejects.toThrow(
+      /^c\.md was changed.*Rollback failed for 1 operation/
+    );
+
+    expect(files).toEqual({ 'a.md': 'a', 'b.md': 'other b', 'c.md': 'other c' });
   });
 
   it('skips byte-identical files', async () => {
@@ -196,6 +215,32 @@ describe('executeWritePlan', () => {
 
     expect(result.unchanged).toEqual(['same.md']);
     expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it('leaves a file which differs only in its line ends', async () => {
+    const files = { 'crlf.md': 'a\r\nb\r\n', 'lf.md': 'a\nb\n' };
+    const { services, writeFile } = createServices(files);
+
+    const result = await executeWritePlan(
+      [
+        { path: 'crlf.md', content: 'a\nb\n' },
+        { path: 'lf.md', content: 'a\r\nb\r\n' },
+      ],
+      services
+    );
+
+    expect(result.unchanged).toEqual(['crlf.md', 'lf.md']);
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it('compares a copy byte for byte', async () => {
+    const { services } = createServices({});
+    services.fs.existsSync = vi.fn().mockReturnValue(true);
+    services.fs.readFile = vi.fn().mockResolvedValue(Buffer.from('a\r\n'));
+
+    await expect(
+      executeWritePlan([{ path: 'copy.sh', content: Buffer.from('a\n') }], services)
+    ).rejects.toThrow('copy.sh. Use --force');
   });
 
   it('rolls back earlier writes when a later write fails', async () => {

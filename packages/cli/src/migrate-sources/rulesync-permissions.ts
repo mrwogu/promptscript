@@ -49,12 +49,17 @@ function patternsOf(value: unknown): Table {
   return isTable(value) ? value : { '*': value };
 }
 
+/** A copy which also keeps a rule with the name `__proto__`. */
+function copyOfRules(rules: Table): Table {
+  return Object.assign(Object.create(null) as Table, rules);
+}
+
 /**
  * The rules of a category which a tool has for itself. They replace the shared ones in rulesync, so
  * no shared `allow` stays, but what the shared ones forbid stays forbidden.
  */
 function ownRules(shared: Table, own: Table): Table {
-  const result = { ...own };
+  const result = copyOfRules(own);
   for (const [pattern, action] of Object.entries(shared)) {
     if (Object.hasOwn(own, pattern)) result[pattern] = strictest(own[pattern], action);
     else if (action !== 'allow') result[pattern] = action;
@@ -64,7 +69,7 @@ function ownRules(shared: Table, own: Table): Table {
 
 /** The shared rules with those of the Claude Code sections. */
 function rulesForClaude(json: Table, notes: string[]): Table {
-  const rules = { ...tableOf(json['permission']) };
+  const rules = copyOfRules(tableOf(json['permission']));
   for (const tool of Object.keys(json).filter((name) => targetOf(name) === 'claude')) {
     const own = Object.entries(tableOf(tableOf(json[tool])['permission']));
     for (const [category, value] of own) {

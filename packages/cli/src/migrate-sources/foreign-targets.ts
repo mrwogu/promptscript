@@ -40,8 +40,8 @@ function agentsOff(name: string, limits: ForeignProject['agentLimits']): string[
   return Object.keys(limits).filter((agent) => limits[agent]!.includes(name));
 }
 
-function getsAgent(agent: string, { config }: ParsedTarget): boolean {
-  const { includeAgents, excludeAgents } = config ?? {};
+function getsAgent(agent: string, { config = {} }: ParsedTarget): boolean {
+  const { includeAgents, excludeAgents } = config;
   if (includeAgents === false || excludeAgents?.includes(agent)) return false;
   return !Array.isArray(includeAgents) || includeAgents.includes(agent);
 }

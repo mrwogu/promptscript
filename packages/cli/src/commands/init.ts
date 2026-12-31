@@ -1,9 +1,10 @@
-import { basename, relative, resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import {
   getLatestSyntaxVersion,
   type PromptScriptConfig,
   type RegistryManifest,
   type TargetEntry,
+  type UserConfig,
 } from '@promptscript/core';
 import { stringify as stringifyYaml } from 'yaml';
 import { type CliServices, createDefaultServices } from '../services.js';
@@ -48,9 +49,8 @@ import {
   byFullPath,
   RULES_FOR_ALL,
 } from '../migrate-sources/foreign-project.js';
-import { earlierFiles, ownImports } from '../migrate-sources/earlier-migration.js';
 import { TARGET_LIST_SYNTAX } from '../utils/needed-syntax.js';
-import { migratedProject } from '../migrate-sources/entry-file.js';
+import { migratedProject, onCurrentFiles, staleNotes } from '../migrate-sources/entry-file.js';
 import { filesOfBlocks } from '../migrate-sources/foreign-blocks.js';
 import {
   folderNotes,
@@ -80,7 +80,6 @@ import {
   githubRepoToManifestUrl,
 } from '../utils/manifest-loader.js';
 import { loadUserAndSystemConfig } from '../config/user-config.js';
-import type { UserConfig } from '@promptscript/core';
 import { loadEnvOverrides } from '../config/env-config.js';
 import { CONFIG_FILES } from '../config/loader.js';
 import {
@@ -251,12 +250,10 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     const project = await taken?.read(config.targets);
     if (project) printForeignNotes(project);
 
-    const writes: PlannedFile[] = [
+    const planned: PlannedFile[] = [
       { path: existingConfigPath ?? 'promptscript.yaml', content: generateConfig(config) },
     ];
     let importedFiles: Map<string, string> | undefined;
-    let removes: string[] = [];
-    let isOwn: ReturnType<typeof ownImports> | undefined;
     if (migrationMode === 'static') {
       const imported = await importProject(
         aiToolsDetection,
@@ -267,11 +264,11 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
         rulePlan.onlyFor
       );
       importedFiles = imported.files;
-      writes[0]!.content = configForImport(config, imported.scopedRules, services.cwd, project);
+      planned[0]!.content = configForImport(config, imported.scopedRules, services.cwd, project);
       printForeignNotes({
         notes: await folderNotes(parseTargetEntries(config.targets), services),
       });
-      if (project) writes.push(...project.files, ...filesOfBlocks(project.blocks));
+      if (project) planned.push(...project.files, ...filesOfBlocks(project.blocks));
       for (const fileName of importedFiles.keys()) {
         if (
           fileName.includes('/') ||
@@ -282,12 +279,9 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
           throw new Error(`Importer returned unsafe output path: ${fileName}`);
         }
       }
-      const program = await programWrites(imported, aiToolsDetection, project, config, services);
-      writes.push(...program.writes);
-      removes = program.removes;
-      isOwn = ownImports(writes.concat(removes.map((path) => ({ path, content: '' }))));
+      planned.push(...(await programWrites(imported, aiToolsDetection, project, config, services)));
     } else {
-      writes.push({
+      planned.push({
         path: '.promptscript/project.prs',
         content: generateProjectPs(config, projectInfo),
       });
@@ -297,15 +291,14 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     let migrationPromptCopied = false;
     if (migrationMode === 'llm') {
       migrationPrompt = prepareLlmMigration(aiToolsDetection.migrationCandidates, options);
-      writes.push({ path: '.promptscript/migration-prompt.md', content: migrationPrompt });
+      planned.push({ path: '.promptscript/migration-prompt.md', content: migrationPrompt });
     }
 
     const skillWrites = getSkillWrites(config.targets);
-    writes.push(...skillWrites);
+    planned.push(...skillWrites);
+    const writes = await onCurrentFiles(planned, services);
 
-    const existingPaths = [...writes.map((write) => write.path), ...removes].filter((path) =>
-      fs.existsSync(path)
-    );
+    const existingPaths = writes.map((write) => write.path).filter((path) => fs.existsSync(path));
     let shouldBackup = options.backup === true;
     if (
       !options.dryRun &&
@@ -335,13 +328,18 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     const writeResult = await executeWritePlan(writes, services, {
       dryRun: options.dryRun,
       force: options.force === true || shouldBackup,
-      removes,
-      ...(isOwn ? { isOwn } : {}),
+      trustsMarker: (path) =>
+        migrationMode !== 'static' || skillWrites.some((write) => write.path === path),
     });
+    const stale =
+      migrationMode === 'static' && !options._migrateRulesOnly
+        ? await staleNotes(writes, services)
+        : [];
 
     if (options.dryRun) {
       spinner.succeed('PromptScript initialization plan ready');
       showWritePlan(writeResult);
+      printForeignNotes({ notes: stale });
       return;
     }
 
@@ -382,6 +380,7 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     }
 
     spinner.succeed('PromptScript initialized');
+    printForeignNotes({ notes: stale });
 
     // Show summary
     ConsoleOutput.newline();
@@ -391,9 +390,6 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     }
     for (const path of writeResult.updated) {
       ConsoleOutput.success(`${path} (updated)`);
-    }
-    for (const path of writeResult.removed) {
-      ConsoleOutput.success(`${path} (removed)`);
     }
     ConsoleOutput.newline();
     ConsoleOutput.stats('Configuration:');
@@ -567,7 +563,7 @@ async function importProject(
   options: InitOptions,
   services: CliServices,
   onlyFor: RulePlan['onlyFor']
-): Promise<Pick<MultiImportResult, 'files' | 'scopedRules'> & { sources: string[] }> {
+): Promise<Pick<MultiImportResult, 'files' | 'scopedRules'> & { hasRules: boolean }> {
   if (detection.migrationCandidates.length > 0) {
     const result = await handleStaticMigration(
       detection.migrationCandidates,
@@ -576,13 +572,10 @@ async function importProject(
       services,
       onlyFor
     );
-    const sources = result.perFileReports.map(({ file }) =>
-      relative(services.cwd, file).replaceAll('\\', '/')
-    );
-    return { ...result, sources };
+    return { ...result, hasRules: true };
   }
   const project = generateProjectPs(config, projectInfo);
-  return { files: new Map([['project.prs', project]]), scopedRules: [], sources: [] };
+  return { files: new Map([['project.prs', project]]), scopedRules: [], hasRules: false };
 }
 
 /**
@@ -846,27 +839,26 @@ function defaultTargets(
   return targets?.length === 0 ? undefined : targets;
 }
 
-/** The files of the program, and those of an earlier migration which have to go. */
+/** The files of the program. */
 async function programWrites(
   imported: Awaited<ReturnType<typeof importProject>>,
   detection: AIToolsDetection,
   project: ForeignProject | undefined,
   config: ResolvedConfig,
   services: CliServices
-): Promise<{ writes: PlannedFile[]; removes: string[] }> {
+): Promise<PlannedFile[]> {
   if (!detection.foreign) {
     const files = [...imported.files];
-    const writes = files.map(([name, content]) => ({ path: `.promptscript/${name}`, content }));
-    return { writes, removes: [] };
+    return files.map(([name, content]) => ({ path: `.promptscript/${name}`, content }));
   }
-  const writes = migratedProject(imported.files, imported.sources, project?.blocks ?? [], {
+  const syntax = getLatestSyntaxVersion();
+  const names = {
     id: config.projectId,
-    syntax: getLatestSyntaxVersion(),
-    atLeast: project?.hasTargetLists ? TARGET_LIST_SYNTAX : getLatestSyntaxVersion(),
-  });
-  const written = new Set(writes.map(({ path }) => path));
-  const earlier = await earlierFiles(services);
-  return { writes, removes: earlier.filter((path) => !written.has(path)) };
+    syntax,
+    atLeast: project?.hasTargetLists ? TARGET_LIST_SYNTAX : syntax,
+  };
+  const { files, hasRules } = imported;
+  return migratedProject(files, hasRules, project?.blocks ?? [], names, services);
 }
 
 /**
@@ -1138,9 +1130,6 @@ function showWritePlan(result: WritePlanResult): void {
   }
   for (const path of result.updated) {
     ConsoleOutput.dryRun(`update ${path}`);
-  }
-  for (const path of result.removed) {
-    ConsoleOutput.dryRun(`remove ${path}`);
   }
   for (const path of result.unchanged) {
     ConsoleOutput.unchanged(path);

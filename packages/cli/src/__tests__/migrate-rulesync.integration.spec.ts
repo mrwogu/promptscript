@@ -6,6 +6,7 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  readlink,
   rename,
   rm,
   stat,
@@ -454,7 +455,6 @@ describe('migrate a rulesync project', () => {
   it('asks for targets when the config names none', async () => {
     await config(['*']);
     await put('.rulesync/rules/a.md', 'Rule of a.\n');
-    await put('.rulesync/mcp.jsonc', '{ broken');
     await put('.rulesync/permissions.jsonc', '{"permission":{"bash":{"rm *":"deny"}}}');
 
     await migrateCommand({ static: true, targets: ['claude'] });
@@ -463,7 +463,6 @@ describe('migrate a rulesync project', () => {
       { claude: { settings: { permissions: { deny: ['Bash(rm *)'] } } } },
     ]);
     expectWarning('names no single tools', '--targets');
-    expectWarning('.rulesync/mcp.jsonc is no valid JSON');
   });
 
   it('reads nothing of rulesync when there is a Ruler project', async () => {
@@ -930,10 +929,28 @@ describe('migrate a rulesync project', () => {
     }
   );
 
+  it.each([
+    'rulesync.jsonc',
+    '.rulesync/mcp.json',
+    '.rulesync/hooks.jsonc',
+    '.rulesync/permissions.json',
+  ])('stops at a broken %s and prints no text of it', async (file) => {
+    const error = vi.spyOn(ConsoleOutput, 'error').mockImplementation(() => undefined);
+    await config(['claudecode']);
+    await put('.rulesync/rules/a.md', 'Rule of a.\n');
+    await put(file, '{"KEY": s3cret}');
+
+    await migrateCommand({ static: true, targets: ['claude'] });
+
+    expect(process.exitCode).toBe(1);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining(`${file} is no valid JSON`));
+    expect(error.mock.calls.join() + warnings.join()).not.toContain('s3cret');
+    expect(existsSync('.promptscript')).toBe(false);
+  });
+
   it('prints and copies no secret', async () => {
     await config(['claudecode']);
     await put('.rulesync/rules/a.md', '# A\n\nRule of a.\n');
-    await put('.rulesync/permissions.json', '{"permission": s3cret1}');
     await put(
       '.rulesync/mcp.json',
       JSON.stringify({
@@ -969,7 +986,6 @@ describe('migrate a rulesync project', () => {
     expect(project + warnings.join('\n')).not.toContain('s3cret');
     expect(project).not.toContain('@mcpServers');
     expectWarning('"x" was left out', 'its command in .rulesync/mcp.json');
-    expectWarning('.rulesync/permissions.json is no valid JSON');
     expectWarning('The hook stop-1 was not taken', '.rulesync/hooks.json', 'literal secret');
     expectWarning('The hook stop-3 was not taken', '.rulesync/hooks.json:11', 'webhook');
     expect(await read('.promptscript/scripts/stop-4.sh')).toContain('$(gh auth token)');
@@ -1167,6 +1183,7 @@ describe('migrate a rulesync project', () => {
     ['of a project with a config', true],
   ])('after a migration %s', (_name, hasConfig) => {
     const FOLDER = '.promptscript/migrated';
+    const SCRIPT = '.promptscript/scripts/stop-1.sh';
     let errors: string[];
 
     beforeEach(async () => {
@@ -1189,64 +1206,155 @@ describe('migrate a rulesync project', () => {
       warnings.length = 0;
     });
 
-    it('replaces rules, servers and hooks', async () => {
-      await put('.rulesync/rules/a.md', 'Use spaces.\n');
-      await rm('.rulesync/rules/b.md');
+    it('stops at each file which would change, and replaces it with --force', async () => {
+      const files = ['project.prs', 'guards.prs', 'mcp-servers.prs', 'hooks.prs'];
+      await put('.rulesync/rules/a.md', '## Restrictions\n\n- Never push to main\n');
+      await put('.rulesync/rules/b.md', '---\nglobs: ["src/**"]\n---\n\nNew rule of b.\n');
       await put('.rulesync/mcp.json', '{"mcpServers":{"other":{"command":"npx"}}}');
-      await rm('.rulesync/hooks.json');
-
-      for (let run = 0; run < 2; run++) {
-        await migrateCommand({ static: true });
-        await compileCommand({});
-
-        expect(process.exitCode).toBeUndefined();
-        expect(await read('CLAUDE.md')).toContain('Use spaces.');
-        expect(await program()).not.toMatch(/Use tabs|Rule of b|docs|stop-1/);
-        expect(Object.keys(JSON.parse(await read('.mcp.json')).mcpServers)).toEqual(['other']);
-        expect(existsSync(`${FOLDER}/guards.prs`)).toBe(false);
-        expect(existsSync(`${FOLDER}/hooks.prs`)).toBe(false);
-      }
-      expect((await read('.promptscript/project.prs')).match(/@use .*/g)).toEqual([
-        '@use ./migrated/project',
-        '@use ./migrated/mcp-servers',
-      ]);
-      expectWarning('MCP server docs of an earlier migration is removed from');
-      expectWarning('Hook stop-1 of an earlier migration is removed from', 'rulesync project');
-      expectWarning('The rules of .rulesync/rules/b.md are no longer in');
-    });
-
-    it('stops at edited files and at a script which is not the same any more', async () => {
-      const files = ['project.prs', 'guards.prs', 'hooks.prs'].map((name) => `${FOLDER}/${name}`);
-      for (const file of files) await put(file, `# team\n${await read(file)}`);
-      await put('.rulesync/rules/a.md', 'Use spaces.\n');
-      await rm('.rulesync/rules/b.md');
-      await put('.rulesync/hooks.json', '{"hooks":{"stop":[{"command":"false"}]}}');
+      await put(
+        '.rulesync/hooks.json',
+        '{"hooks":{"stop":[{"command":"false"}],"sessionStart":[{"command":"true"}]}}'
+      );
       const before = await program();
 
       await migrateCommand({ static: true });
 
       expect(process.exitCode).toBe(1);
-      const text = errors.join('\n');
-      for (const file of [...files, '.promptscript/scripts/stop-1.sh'])
-        expect(text).toContain(file);
-      expect(await program()).toBe(before);
-      process.exitCode = undefined;
-      await migrateCommand({ static: true, backup: true });
-      expect(process.exitCode).toBeUndefined();
-      expect(await program()).not.toMatch(/# team|Rule of b/);
-    });
-
-    it('names the files which stay when nothing is left', async () => {
-      for (const file of ['rules/a.md', 'rules/b.md', 'mcp.json', 'hooks.json']) {
-        await rm(`.rulesync/${file}`);
+      for (const file of [...files.map((name) => `${FOLDER}/${name}`), SCRIPT]) {
+        expect(errors.join('\n')).toContain(file);
       }
-      const before = await program();
-
-      await migrateCommand({ static: true });
-
-      expectWarning('rulesync project has nothing to import', `${FOLDER}/hooks.prs`);
       expect(await program()).toBe(before);
+
+      process.exitCode = undefined;
+      await migrateCommand({ static: true, force: true });
+      for (let run = 0; run < 2; run++) {
+        await migrateCommand({ static: true });
+        await compileCommand({});
+
+        expect(process.exitCode).toBeUndefined();
+        expect(await program()).not.toMatch(/\bRule of b|"docs"/);
+        expect(Object.keys(JSON.parse(await read('.mcp.json')).mcpServers)).toEqual(['other']);
+        expect(await read(SCRIPT)).toContain('false');
+      }
+      expect((await read('.promptscript/project.prs')).match(/@use .*/g)).toEqual([
+        '@use ./migrated/project',
+        '@use ./migrated/mcp-servers',
+        '@use ./migrated/hooks',
+      ]);
     });
+
+    it('keeps what has no source any more, and names it', async () => {
+      await rm('.rulesync/rules/b.md');
+      await rm('.rulesync/hooks.json');
+
+      for (let run = 0; run < 2; run++) {
+        warnings.length = 0;
+        // The import of the guards moves to the end, so the first run changes a file
+        await migrateCommand({ static: true, force: run === 0 });
+        await compileCommand({});
+
+        expect(process.exitCode).toBeUndefined();
+        expectWarning('did not write', `are: ${FOLDER}/guards.prs, ${FOLDER}/hooks.prs. Delete`);
+        expect(await read('.claude/rules/b.md')).toContain('Rule of b.');
+        expect(await read('.claude/settings.json')).toContain('stop-1.sh');
+      }
+    });
+
+    it.each(['no source is left', 'the folder is gone'])(
+      'names the files which stay when %s',
+      async (name) => {
+        if (name === 'the folder is gone') await rename('.rulesync', 'old-rulesync');
+        else {
+          for (const file of ['rules/a.md', 'rules/b.md', 'mcp.json', 'hooks.json']) {
+            await rm(`.rulesync/${file}`);
+          }
+        }
+        const before = await program();
+
+        await migrateCommand({ static: true });
+
+        expect(process.exitCode).toBeUndefined();
+        expectWarning('did not write', `${FOLDER}/hooks.prs`, `${FOLDER}/project.prs`);
+        expect(await program()).toBe(before);
+      }
+    );
+
+    it('reads no servers and hooks with --files', async () => {
+      await put('.rulesync/mcp.json', '{ broken');
+      await put('.rulesync/hooks.json', '{ broken');
+
+      await migrateCommand({ static: true, files: ['.rulesync/rules/a.md'], force: true });
+
+      expect(process.exitCode).toBeUndefined();
+      expect(warnings.join('\n')).not.toContain('did not write');
+    });
+  });
+
+  it('refuses a link without a target in the place of a script', async () => {
+    const error = vi.spyOn(ConsoleOutput, 'error').mockImplementation(() => undefined);
+    const script = '.promptscript/scripts/stop-1.sh';
+    await config(['claudecode']);
+    await put('.rulesync/hooks.json', '{"hooks":{"stop":[{"command":"true"}]}}');
+    await mkdir(dirname(script), { recursive: true });
+    await symlink('nowhere.sh', script);
+
+    await migrateCommand({ static: true, force: true });
+
+    expect(process.exitCode).toBe(1);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining(`symbolic link: ${script}`));
+    expect(await readlink(script)).toBe('nowhere.sh');
+  });
+
+  it('reads no servers, hooks and permissions with --llm, also without a rule file', async () => {
+    await config(['claudecode']);
+    for (const name of ['mcp', 'hooks', 'permissions']) {
+      await put(`.rulesync/${name}.json`, '{ broken');
+    }
+
+    await migrateCommand({ llm: true });
+
+    expect(process.exitCode).toBeUndefined();
+    expectWarning('prs migrate --static', 'rulesync');
+  });
+
+  it('gives a dropped line by its number', async () => {
+    const context = '.promptscript/migrated/context.prs';
+    await config(['claudecode']);
+    await put('promptscript.yaml', 'id: own\nsyntax: "1.7.0"\ntargets:\n  - claude\n');
+    await put(
+      '.promptscript/project.prs',
+      '@meta { id: "own" syntax: "1.7.0" }\n@context {\n  """\n  KEY=s3cret local\n  """\n}\n'
+    );
+    await put('.rulesync/rules/a.md', 'You are a careful reviewer.\n');
+    await put('.rulesync/rules/b.md', 'KEY=s3cret\n');
+
+    await migrateCommand({ static: true });
+
+    const lines = (await read(context)).split('\n');
+    const place = lines.findIndex((line) => line.trim() === 'KEY=s3cret') + 1;
+    expect(place).toBeGreaterThan(0);
+    expectWarning(context, 'do not reach', `: ${place}. Look`);
+    expect(warnings.join('\n')).not.toContain('s3cret');
+  });
+
+  it('names everything with the name __proto__', async () => {
+    await config(['claudecode']);
+    await put('.rulesync/mcp.json', '{"mcpServers": {"__proto__": {"command": "npx"}}}');
+    await put('.rulesync/skills/__proto__/SKILL.md', '---\nname: x\ndescription: X\n---\n\nX.\n');
+    for (const dir of ['commands', 'subagents']) {
+      await put(`.rulesync/${dir}/__proto__.md`, '---\ndescription: X\n---\n\nX.\n');
+    }
+    await put('.rulesync/rules/__proto__.md', '---\nglobs: ["src/**"]\n---\n\nMy rule.\n');
+
+    await migrateCommand({ static: true });
+    await compileCommand({});
+
+    expect(process.exitCode).toBeUndefined();
+    expectWarning('MCP server "__proto__" was left out');
+    expectWarning('skills/__proto__ was left out');
+    expectWarning('commands/__proto__.md was left out');
+    expectWarning('subagents/__proto__.md was left out');
+    expect(await read('.claude/rules/proto.md')).toContain('My rule.');
   });
 
   it('follows no link to the config or to the folder', async () => {
@@ -1314,6 +1422,17 @@ describe('migrate a rulesync project', () => {
     };
     return settings.permissions ?? {};
   }
+
+  it('keeps a shared deny for the pattern __proto__', async () => {
+    const shared = JSON.parse('{"__proto__": "deny", "x *": "allow"}') as object;
+
+    const result = await permissions({
+      permission: { bash: shared },
+      claudecode: { permission: { bash: { 'ls *': 'allow' } } },
+    });
+
+    expect(result).toEqual({ allow: ['Bash(ls *)'], deny: ['Bash(__proto__)'] });
+  });
 
   it('takes the stricter rule when the shared and the own permissions differ', async () => {
     const result = await permissions({
@@ -1794,8 +1913,10 @@ describe('migrate a rulesync project', () => {
       await migrateCommand({ static: true, force: true });
 
       expectWarning('These rules were left out', 'rules/b.md (not for claude)');
-      expectWarning('The rules of .rulesync/rules/b.md are no longer in');
-      expectWarning('Hook stop-1 of an earlier migration is removed from', 'rulesync project');
+      expectWarning(
+        'did not write these files',
+        '/context.prs, .promptscript/migrated/hooks.prs. Delete'
+      );
       expect(await read('.promptscript/migrated/project.prs')).not.toContain('Rule of b.');
     });
   });

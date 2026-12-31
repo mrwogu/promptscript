@@ -130,7 +130,7 @@ export async function readRulerProject(services: CliServices): Promise<ForeignSo
   if (stat && !stat.isDirectory()) return undefined;
 
   const { files, links } = await listFiles(RULER_DIR, services);
-  const config = await readConfig(files, services, notes);
+  const config = await readConfig(files, services);
   if (links.length > 0) {
     notes.push(`Symbolic links were not followed: ${links.join(', ')}.`);
   }
@@ -203,15 +203,18 @@ async function readParts(
   };
 }
 
-async function readConfig(files: string[], services: CliServices, notes: string[]): Promise<Table> {
+async function readConfig(files: string[], services: CliServices): Promise<Table> {
   if (!files.includes(CONFIG_FILE)) return {};
   const text = await readSource(CONFIG_FILE, services);
+  let place: string;
   try {
     return parseToml(text);
   } catch (error) {
-    notes.push(`${CONFIG_FILE} is no valid TOML${errorPlace(error)}, so its settings are missing.`);
-    return {};
+    // The message of the parser quotes the source and with it a secret
+    place = errorPlace(error);
   }
+  // Without its settings something could be taken which is off
+  throw new Error(`Nothing was written, because ${CONFIG_FILE} is no valid TOML${place}.`);
 }
 
 function agentTable(config: Table, id: string): Table {
@@ -289,7 +292,12 @@ function selectedAgents(config: Table, notes: string[]): RulerAgent[] {
   const isNamed = ({ id, label }: RulerAgent, name: string): boolean =>
     AGENTS.some((known) => known.id === name) ? id === name : label.includes(name);
   const matches = (entry: RulerAgent): boolean => names.some((name) => isNamed(entry, name));
-  const unknown = names.filter((name) => !AGENTS.some((entry) => isNamed(entry, name)));
+  // A table of an agent selects it too, beside the settings for all of them
+  const tables = Object.entries(tableOf(config['agents'])).flatMap(([name, value]) =>
+    isTable(value) && !AGENTS.some(({ id }) => id === name) ? [name] : []
+  );
+  const left = names.filter((name) => !AGENTS.some((entry) => isNamed(entry, name)));
+  const unknown = [...new Set([...left, ...tables])];
   if (unknown.length > 0) {
     notes.push(
       `PromptScript does not know these agents of ruler.toml, so they were left out: ` +
@@ -487,7 +495,7 @@ async function readMcpServers(
   notes: string[]
 ): Promise<Record<string, McpServer>> {
   const own = tableOf(config['mcp_servers']);
-  const legacy = files.includes(LEGACY_MCP_FILE) ? await readMcpJson(services, notes) : {};
+  const legacy = files.includes(LEGACY_MCP_FILE) ? await readMcpJson(services) : {};
   const sources = { ...legacy, ...own };
   if (Object.keys(sources).length === 0) return {};
   const context = { variables: usedVariables(sources, facts), notes };
@@ -495,7 +503,7 @@ async function readMcpServers(
   const servers: Record<string, McpServer> = {};
   for (const [name, raw] of Object.entries(sources)) {
     const isOff = isTable(raw) && off.has(name);
-    const file = name in own ? CONFIG_FILE : LEGACY_MCP_FILE;
+    const file = Object.hasOwn(own, name) ? CONFIG_FILE : LEGACY_MCP_FILE;
     const server = toMcpServer(name, isOff ? { ...raw, enabled: false } : raw, file, context);
     if (server) servers[name] = server;
   }
@@ -542,14 +550,13 @@ function serversTurnedOff(
   return off;
 }
 
-async function readMcpJson(services: CliServices, notes: string[]): Promise<Table> {
+async function readMcpJson(services: CliServices): Promise<Table> {
   const text = await readSource(LEGACY_MCP_FILE, services);
   try {
     const json = tableOf(parseJsonc(text));
     return tableOf(json['mcpServers'] ?? json['servers']);
   } catch {
-    notes.push(`${LEGACY_MCP_FILE} is no valid JSON, so its servers are missing.`);
-    return {};
+    throw new Error(`Nothing was written, because ${LEGACY_MCP_FILE} is no valid JSON.`);
   }
 }
 

@@ -367,9 +367,9 @@ async function readJson(
   try {
     return { path, text, json: tableOf(parseJsonc(text)) };
   } catch {
-    // The message of the parser can quote the source and with it a secret
-    notes.push(`${path} is no valid JSON, so its content is missing.`);
-    return { path, text: '', json: {} };
+    // The message of the parser can quote the source and with it a secret. Without the settings
+    // something could be taken which is off.
+    throw new Error(`Nothing was written, because ${path} is no valid JSON.`);
   }
 }
 

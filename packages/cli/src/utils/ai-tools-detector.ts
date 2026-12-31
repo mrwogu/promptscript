@@ -300,12 +300,19 @@ async function isFolder(path: string, services: CliServices): Promise<boolean> {
   return (await services.fs.lstat?.(path))?.isDirectory() === true;
 }
 
-async function discoverInstructionFiles(services: CliServices): Promise<string[]> {
-  // Cline takes a file or a folder with this name
-  const folder = (await isFolder(CLINE_RULES, services)) ? CLINE_RULES : undefined;
+async function discoverInstructionFiles(
+  services: CliServices,
+  foreign: ForeignSource | undefined
+): Promise<string[]> {
+  // Ruler and rulesync write a folder with the name of the file of Cline
+  const folder = foreign && (await isFolder(CLINE_RULES, services)) ? CLINE_RULES : undefined;
   const files = INSTRUCTION_FILES.filter((file) => file !== folder);
 
-  for (const pattern of INSTRUCTION_DIRECTORY_PATTERNS) {
+  const patterns = INSTRUCTION_DIRECTORY_PATTERNS.filter(
+    ({ directory }) => directory !== CLINE_RULES || directory === folder
+  );
+
+  for (const pattern of patterns) {
     if (!services.fs.existsSync(pattern.directory)) continue;
     try {
       const entries = await services.fs.readdir(pattern.directory);
@@ -358,7 +365,7 @@ async function findMigrationCandidates(
   const ruleTools = new Map(foreign?.ruleFiles.map((file) => [file, foreign.toolName]));
   const named: Record<Origin, string[]> = { user: [], tool: [], unsure: [], personal: [] };
   const seen = new Set<string>();
-  for (const file of inForeignOrder(await discoverInstructionFiles(services), foreign)) {
+  for (const file of inForeignOrder(await discoverInstructionFiles(services, foreign), foreign)) {
     if (!services.fs.existsSync(file)) continue;
     const identity = await assertSafeInstructionFile(file, services);
     if (seen.has(identity)) continue;

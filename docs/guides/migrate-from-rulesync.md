@@ -153,7 +153,9 @@ those which only some targets have. A warning names them.
 
 ## What Changes
 
-Everything that is left out is printed as a warning. These are the common ones:
+When a settings file of rulesync, such as `rulesync.jsonc` or `mcp.json`, cannot be read, the command
+stops and writes nothing. With `--files` and `--llm` it reads only `rulesync.jsonc`. Everything
+that is left out is printed as a warning. These are the common ones:
 
 - **Comments in a header.** The headers of commands, subagents and skills are written new, so YAML
   comments in them are not kept. The header of a rule is not copied at all.
@@ -234,24 +236,15 @@ targets:
 
 ## A Second Run
 
-A second run writes the files in `.promptscript/migrated/` again, with the rules, servers and hooks
-which rulesync has now. Files which are not needed any more are deleted, and their `@use` lines go too.
+The command writes a file which does not exist yet, and leaves one alone which already has the same text.
+For every other file which it would change, it stops before it writes anything and names all of them. Use
+`--force` to replace them, or `--backup` to keep a copy. Only an `@use` line and a newer syntax version
+are added to your entry file without a question. The command deletes no file, and a file which it
+replaces keeps its own `@use` lines. A warning names an `@use` inside a block which is not in the new text.
 
-This happens only to files which are exactly as the command wrote them. Each has a line at the start
-with a hash of its text. When you have edited one, or the line is gone, the command stops before it
-writes anything and names all such files. Move your text to a file of your own, then run it again with
-`--force`, or with `--backup` to keep a copy.
-
-A skill, a command, a subagent and the script of a hook are copies without such a line. So the command
-also stops when one of them has changed in rulesync, and you need `--force` or `--backup` to replace
-the copy. An old copy which rulesync no longer has stays, and you delete it yourself. The command also
-stops after `prs fmt`, when this has changed a file in `.promptscript/migrated/`, and for files of an
-older version of PromptScript, which did not write the hash.
-
-With `--files` only the rules of the named files are written, and the servers and hooks stay as they
-are. A warning names each rule file which an earlier run had and this one does not. When rulesync has
-nothing to import any more, nothing is changed and a warning names the files of the earlier run.
-`promptscript.yaml` is never changed by a second run.
+A last warning names the files in `.promptscript/migrated/` which this run did not write, for example
+because their rule is gone. They stay as they are. Delete them and their `@use` line when you do not
+need them. With `--files` there is no such warning.
 
 ## Skills Which Are Already in .agents/skills
 

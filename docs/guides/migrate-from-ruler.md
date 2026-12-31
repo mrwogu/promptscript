@@ -67,28 +67,21 @@ of an earlier migration stay. `--llm` covers the rule files only.
 
 ### A Second Run
 
-A second run writes the files in `.promptscript/migrated/` again, with the rules and servers which
-Ruler has now. Files which are not needed any more are deleted, and their `@use` lines go too.
+The command writes a file which does not exist yet, and leaves one alone which already has the same text.
+For every other file which it would change, it stops before it writes anything and names all of them. Use
+`--force` to replace them, or `--backup` to keep a copy. Only an `@use` line and a newer syntax version
+are added to your entry file without a question. The command deletes no file, and a file which it
+replaces keeps its own `@use` lines. A warning names an `@use` inside a block which is not in the new text.
 
-This happens only to files which are exactly as the command wrote them. Each has a line at the start
-with a hash of its text. When you have edited one, or the line is gone, the command stops before it
-writes anything and names all such files. Move your text to a file of your own, then run it again with
-`--force`, or with `--backup` to keep a copy.
-
-A skill, a subagent and the files beside them are copies without such a line. So the command also stops
-when one of them has changed in Ruler, and you need `--force` or `--backup` to replace the copy. An old
-copy which Ruler no longer has stays, and you delete it yourself. The command also stops after
-`prs fmt`, when this has changed a file in `.promptscript/migrated/`, and for files of an older version
-of PromptScript, which did not write the hash.
-
-With `--files` only the rules of the named files are written, and the servers stay as they are. A
-warning names each rule file which an earlier run had and this one does not. When Ruler has nothing to
-import any more, nothing is changed and a warning names the files of the earlier run. `promptscript.yaml`
-is never changed by a second run.
+A last warning names the files in `.promptscript/migrated/` which this run did not write, for example
+because their rule is gone. They stay as they are. Delete them and their `@use` line when you do not
+need them. With `--files` there is no such warning.
 
 ## What Changes
 
-Every change and everything that is left out is printed as a warning. These are the common ones:
+When `ruler.toml` or `.ruler/mcp.json` cannot be read, the command stops and writes nothing. With
+`--files` and `--llm` it does not read `.ruler/mcp.json`. Every change and everything that is left out
+is printed as a warning. These are the common ones:
 
 - **Secrets of MCP servers.** A literal secret which is a whole value of `env` or `headers`, also after
   `Bearer`, is replaced by a new variable with the names of the server and the key, for example
@@ -102,9 +95,9 @@ Every change and everything that is left out is printed as a warning. These are 
 - **Hooks and servers in a skill.** The file is copied as it is. When a hook or a server in
   its frontmatter can have a literal secret, a warning names the file and the hook. Read the secret from
   a variable there before you compile or commit. The rest of the text is not checked.
-- **No `default_agents`.** Ruler then writes files for every agent it knows. The targets are the
-  tools whose files are in the project, so check the list in `promptscript.yaml`. With no such files
-  the command stops, and you name the targets with `--targets`.
+- **No `default_agents`.** Ruler then writes files for every agent it knows. The targets are the default
+  ones of your user config, else the tools whose files are in the project, so check the list in
+  `promptscript.yaml`. With none of both the command stops, and you name the targets with `--targets`.
 - **Agents without a target.** PromptScript has no target for AgentsMd, Firebase Studio, Firebender
   and JetBrains AI Assistant. For a plain `AGENTS.md` choose a target which writes one, for example
   `codex`.
@@ -121,7 +114,7 @@ Every change and everything that is left out is printed as a warning. These are 
 - **Fields of a subagent.** Only the fields which Ruler writes are taken: `name`, `description`,
   `tools`, `model`, `readonly`, `is_background` and `targets`, and also `disallowedTools`, which only
   takes tools away. A warning names the others, for example `permissionMode`, `hooks` or `mcpServers`.
-- **Unknown agents.** A warning names the entries of `default_agents` which PromptScript does not know.
+- **Unknown agents.** A warning names the agents in `ruler.toml` which PromptScript does not know.
 - **Output paths.** A path outside of the project or with `${` in it is left out, and a warning names it.
 - **Subagents.** Ruler writes them only with `enabled = true` in `[agents]`. Without it they are not
   copied, and the warning names them.

@@ -287,6 +287,8 @@ For an initialized project:
 - Every effective top-level or build-profile entry gains one idempotent `@use` for the migrated
   project.
 - AI-assisted mode writes `.promptscript/migration-prompt.md` and installs the PromptScript skill.
+- Static import stops before it writes when it would change another existing file. `--force` or
+  `--backup` replaces it.
 - Existing instruction files remain unchanged.
 - No hooks are installed.
 
@@ -751,7 +753,10 @@ reported the same way, and so is a directory that cannot be read during a walk (
 rest of the walk continues), a named path that is not a regular file, and a read-only
 file, which is never rewritten. Files are written atomically (temporary file, then rename,
 keeping the original mode), and the printed output is parsed again before writing;
-if it does not parse the file is left untouched and reported as failed. Other files
+if it does not parse the file is left untouched and reported as failed. A file
+is also left untouched when the printed text does not hold everything you wrote,
+for example a `@meta` field which stands twice or a number too long to be kept as it
+is. The message names the field, the number or the comment and its line and column. Other files
 are still processed. The last line summarizes how many files were formatted (or would
 change with `--check`), how many were unchanged and how many failed.
 

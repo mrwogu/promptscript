@@ -5,6 +5,8 @@ import type { CliServices } from '../services.js';
 export interface PlannedWrite {
   path: string;
   content: string;
+  /** The text which the plan was made from, null when there was no file */
+  before?: string | null;
 }
 
 /** A write which can also be a copy with its bytes and its file mode. */
@@ -12,23 +14,21 @@ export interface PlannedFile {
   path: string;
   content: string | Buffer;
   mode?: number;
+  before?: string | Buffer | null;
 }
 
 export interface WritePlanOptions {
   dryRun?: boolean;
   force?: boolean;
   canOverwrite?: (path: string, content: string) => boolean;
-  /** Whether a file is unchanged since it was written. Undefined when its marker is enough. */
-  isOwn?: (path: string, content: string) => boolean | undefined;
-  /** Files to delete, under the same conditions as those which are overwritten */
-  removes?: readonly string[];
+  /** Whether a file with our marker is replaced without a question. Default: each one. */
+  trustsMarker?: (path: string) => boolean;
 }
 
 export interface WritePlanResult {
   created: string[];
   updated: string[];
   unchanged: string[];
-  removed: string[];
 }
 
 function isManagedPromptScriptContent(content: string): boolean {
@@ -72,6 +72,17 @@ function isOutsideProject(projectRoot: string, candidatePath: string): boolean {
   );
 }
 
+/** Also true for a link without its target, which `existsSync` does not see. */
+async function isLink(path: string, services: CliServices): Promise<boolean> {
+  try {
+    return (await services.fs.lstat?.(path))?.isSymbolicLink() === true;
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+    throw error;
+  }
+}
+
 export async function assertSafeWritePath(path: string, services: CliServices): Promise<void> {
   if (!services.fs.realpath) return;
 
@@ -79,11 +90,8 @@ export async function assertSafeWritePath(path: string, services: CliServices): 
   const projectRoot = await services.fs.realpath(cwd);
   const absolutePath = resolve(cwd, path);
 
-  if (services.fs.lstat && services.fs.existsSync(absolutePath)) {
-    const stat = await services.fs.lstat(absolutePath);
-    if (stat.isSymbolicLink()) {
-      throw new Error(`Refusing to replace symbolic link: ${path}`);
-    }
+  if (await isLink(absolutePath, services)) {
+    throw new Error(`Refusing to replace symbolic link: ${path}`);
   }
 
   let existingParent = dirname(absolutePath);
@@ -111,9 +119,35 @@ async function writeInPlace(write: PlannedFile, services: CliServices): Promise<
   await services.fs.writeFile(write.path, write.content, isText ? 'utf-8' : writeOptions(write));
 }
 
-function isSameContent(current: string | Buffer, next: string | Buffer): boolean {
+type FileContent = string | Buffer | undefined;
+
+function isSameContent(current: FileContent, next: FileContent): boolean {
+  if (current === undefined || next === undefined) return current === next;
   if (typeof current === 'string' || typeof next === 'string') return current === next;
   return current.equals(next);
+}
+
+/** Like above, but a checkout on Windows can have other line ends in a text. */
+function isSameText(current: string | Buffer, next: string | Buffer): boolean {
+  if (typeof current !== 'string' || typeof next !== 'string') return isSameContent(current, next);
+  return current.replaceAll('\r\n', '\n') === next.replaceAll('\r\n', '\n');
+}
+
+/** What is at the path now, in the form of the planned content. */
+export async function readCurrent(
+  { path, content }: PlannedFile,
+  services: CliServices
+): Promise<FileContent> {
+  if (!services.fs.existsSync(path)) return undefined;
+  return typeof content === 'string'
+    ? await services.fs.readFile(path, 'utf-8')
+    : await services.fs.readFile(path);
+}
+
+/** Stops when somebody else has written to the file, so that this text is not lost. */
+function assertUnchanged(path: string, current: FileContent, expected: FileContent): void {
+  if (isSameContent(current, expected)) return;
+  throw new Error(`${path} was changed while the command was running. Run the command again`);
 }
 
 export async function executeWritePlan(
@@ -122,14 +156,9 @@ export async function executeWritePlan(
   options: WritePlanOptions = {}
 ): Promise<WritePlanResult> {
   validateWrites(writes);
-  const removed = [...(options.removes ?? [])];
-  for (const path of [...writes.map((write) => write.path), ...removed]) {
-    await assertSafeWritePath(path, services);
+  for (const write of writes) {
+    await assertSafeWritePath(write.path, services);
   }
-  const isReplaceable = (path: string, text: string): boolean =>
-    options.force === true ||
-    (options.isOwn?.(path, text) ?? isManagedPromptScriptContent(text)) ||
-    options.canOverwrite?.(path, text) === true;
 
   const originals = new Map<string, string | Buffer>();
   const created: string[] = [];
@@ -139,30 +168,29 @@ export async function executeWritePlan(
   const pendingWrites: PlannedFile[] = [];
 
   for (const write of writes) {
-    if (!services.fs.existsSync(write.path)) {
+    const content = await readCurrent(write, services);
+    if (write.before !== undefined) assertUnchanged(write.path, content, write.before ?? undefined);
+    if (content === undefined) {
       created.push(write.path);
       pendingWrites.push(write);
       continue;
     }
-
-    const content =
-      typeof write.content === 'string'
-        ? await services.fs.readFile(write.path, 'utf-8')
-        : await services.fs.readFile(write.path);
     originals.set(write.path, content);
-    if (isSameContent(content, write.content)) {
+    if (isSameText(content, write.content)) {
       unchanged.push(write.path);
       continue;
     }
     updated.push(write.path);
     pendingWrites.push(write);
 
-    if (!isReplaceable(write.path, content.toString())) conflicts.push(write.path);
-  }
-  for (const path of removed) {
-    const text = await services.fs.readFile(path, 'utf-8');
-    originals.set(path, text);
-    if (!isReplaceable(path, text)) conflicts.push(path);
+    const text = content.toString();
+    const canOverwrite =
+      options.force === true ||
+      (isManagedPromptScriptContent(text) && options.trustsMarker?.(write.path) !== false) ||
+      options.canOverwrite?.(write.path, text) === true;
+    if (!canOverwrite) {
+      conflicts.push(write.path);
+    }
   }
 
   if (conflicts.length > 0) {
@@ -172,11 +200,11 @@ export async function executeWritePlan(
   }
 
   if (options.dryRun) {
-    return { created, updated, unchanged, removed };
+    return { created, updated, unchanged };
   }
 
   const tempPaths: string[] = [];
-  const committed: string[] = [];
+  const committed: PlannedFile[] = [];
 
   try {
     for (const [index, write] of pendingWrites.entries()) {
@@ -191,7 +219,7 @@ export async function executeWritePlan(
           flag: 'wx',
         });
       } else {
-        committed.push(write.path);
+        committed.push(write);
         await writeInPlace(write, services);
       }
     }
@@ -202,13 +230,11 @@ export async function executeWritePlan(
         if (!tempPath) {
           throw new Error(`Missing temporary file for ${write.path}`);
         }
+        const current = await readCurrent(write, services);
+        assertUnchanged(write.path, current, originals.get(write.path));
         await services.fs.rename(tempPath, write.path);
-        committed.push(write.path);
+        committed.push(write);
       }
-    }
-    for (const path of removed) {
-      await services.fs.rm?.(path, { force: true });
-      committed.push(path);
     }
   } catch (error) {
     const rollbackErrors: Error[] = [];
@@ -228,7 +254,19 @@ export async function executeWritePlan(
       }
     }
 
-    for (const path of committed.reverse()) {
+    for (const write of committed.reverse()) {
+      const { path } = write;
+      try {
+        // A rename writes a file as a whole, so another text is from somebody else
+        if (services.fs.rename) {
+          assertUnchanged(path, await readCurrent(write, services), write.content);
+        }
+      } catch (rollbackError) {
+        rollbackErrors.push(
+          rollbackError instanceof Error ? rollbackError : new Error(String(rollbackError))
+        );
+        continue;
+      }
       const original = originals.get(path);
       if (original !== undefined) {
         try {
@@ -270,5 +308,5 @@ export async function executeWritePlan(
     throw error;
   }
 
-  return { created, updated, unchanged, removed };
+  return { created, updated, unchanged };
 }

@@ -245,7 +245,11 @@ function readModel(raw: Raw, bad: Report): { ref: string; params: ModelParams } 
   unknownKeys(raw, PROMPT_MODEL_KEYS, 'model', bad);
   const ref = stringOf(field(raw, 'ref'))?.trim();
   if (!ref) {
-    bad('model.ref is required and must be a model name', 'Add ref: "<model id or alias>"');
+    const isOther = ref === undefined && field(raw, 'ref') !== undefined;
+    bad(
+      isOther ? 'model.ref must be a model name' : 'model.ref is required and must be a model name',
+      'Add ref: "<model id or alias>"'
+    );
   }
   const params: Record<string, number | string[]> = {};
   for (const [name, { reader, expects }] of Object.entries(PARAM_READERS)) {
@@ -272,6 +276,33 @@ function readOptions(raw: Raw | undefined, where: string, bad: Report): string[]
   return options;
 }
 
+/** Tells a description which is not there from one which is no text. */
+function readDescription(
+  object: { fields: RawField[] },
+  bad: Report,
+  messages: { missing: string; other: string },
+  suggestion: string
+): string | undefined {
+  const written = field(object, 'description');
+  const description = stringOf(written);
+  if (!description?.trim()) {
+    const isOther = written !== undefined && description === undefined;
+    bad(isOther ? messages.other : messages.missing, suggestion);
+  }
+  return description;
+}
+
+function typeProblem(
+  object: { fields: RawField[] },
+  type: string | undefined,
+  where: string
+): string {
+  if (type !== undefined) return `${where} has unknown type "${type}"`;
+  return field(object, 'type') === undefined
+    ? `${where} needs a type`
+    : `${where} has a type which is no name`;
+}
+
 function readScalarType(
   object: { fields: RawField[] },
   where: string,
@@ -281,10 +312,7 @@ function readScalarType(
   const type = stringOf(field(object, 'type'));
   const allowed = [...PROMPT_SCALAR_TYPES, ...extra];
   if (type !== undefined && allowed.includes(type)) return type as PromptScalarType | 'list';
-  bad(
-    type === undefined ? `${where} needs a type` : `${where} has unknown type "${type}"`,
-    `Use one of: ${allowed.join(', ')}`
-  );
+  bad(typeProblem(object, type, where), `Use one of: ${allowed.join(', ')}`);
   return undefined;
 }
 
@@ -312,9 +340,12 @@ function readInput(name: string, raw: Raw, bad: Report): PromptInput | undefined
     return undefined;
   }
   const type = readScalarType(raw, where, bad) as PromptScalarType | undefined;
-  const description = stringOf(field(raw, 'description'));
-  if (!description?.trim())
-    bad(`${where} needs a description`, 'Add description: "<what it holds>"');
+  const description = readDescription(
+    raw,
+    bad,
+    { missing: `${where} needs a description`, other: `${where} description must be a string` },
+    'Add description: "<what it holds>"'
+  );
   const options = readOptions(field(raw, 'options'), where, bad);
   checkEnumOptions(type, options, `${where} is`, bad);
   const input: PromptInput = { description: description ?? '', type: type ?? 'string' };
@@ -352,7 +383,10 @@ function readListItems(
 ): PromptOutputField['items'] | undefined {
   const items = field(raw, 'items');
   if (items?.kind !== 'object') {
-    bad(`${where} is a list without items`, 'Add items: { type: "string" }');
+    bad(
+      items ? `${where} items ${mustBe(items, 'an object')}` : `${where} is a list without items`,
+      'Add items: { type: "string" }'
+    );
     return undefined;
   }
   const type = readScalarType(items, `${where} items`, bad) as PromptScalarType | undefined;
@@ -618,8 +652,12 @@ function readEntry(
   }
   unknownKeys(raw, PROMPT_ENTRY_KEYS, 'the entry', bad);
 
-  const description = stringOf(field(raw, 'description'));
-  if (!description?.trim()) bad('description is required', 'Add description: "<what it does>"');
+  const description = readDescription(
+    raw,
+    bad,
+    { missing: 'description is required', other: 'description must be a string' },
+    'Add description: "<what it does>"'
+  );
   const texts = readMessages(raw, bad);
   const composeRaw = field(raw, 'compose');
   const modelRaw = field(raw, 'model');
