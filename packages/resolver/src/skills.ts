@@ -102,9 +102,18 @@ import {
   cacheFilesIn,
   hasGitSegment,
   isRepositoryTarget,
+  LinkRefusedError,
   mayReadPath,
   projectRefusal,
+  readableTarget,
+  isMissingFile,
 } from './repository-files.js';
+import {
+  MAX_SMALL_FILE_BYTES,
+  NotReadableFileError,
+  readBoundedRegularFile,
+  readRegularText,
+} from './regular-file.js';
 import {
   appendedContent,
   hasReplacedContent,
@@ -1782,15 +1791,24 @@ function isIgnoredByRules(relPath: string, rules: SkillIgnoreRules): boolean {
 
 /**
  * Load and parse a .skillignore file from a skill directory.
- * Returns null if no .skillignore exists.
+ * Returns null if no .skillignore exists, or if it is a link without a target. One which can
+ * not be read is an error, since the files which it leaves out would come into the output.
  */
-async function loadSkillIgnore(skillDir: string): Promise<SkillIgnoreRules | null> {
+async function loadSkillIgnore(
+  skillDir: string,
+  roots: readonly string[]
+): Promise<SkillIgnoreRules | null> {
   const ignorePath = resolve(skillDir, '.skillignore');
   try {
-    const content = await readFile(ignorePath, 'utf-8');
-    return parseSkillIgnore(content);
-  } catch {
-    return null;
+    const target = await readableTarget(ignorePath, roots);
+    const content = await readBoundedRegularFile(target, MAX_SMALL_FILE_BYTES, 'Skill ignore file');
+    return parseSkillIgnore(content.toString('utf-8'));
+  } catch (error) {
+    if (error instanceof LinkRefusedError) throw error;
+    if (error instanceof NotReadableFileError) throw new ResolveError(error.message);
+    if (isMissingFile(error)) return null;
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new ResolveError(`Cannot read the skill ignore file ${ignorePath}: ${reason}`);
   }
 }
 
@@ -1839,17 +1857,18 @@ async function readFolderTree(folder: string): Promise<Dirent[]> {
  * @param skillDir - Absolute path to the skill directory
  * @param logger - Optional logger for reporting skipped files
  * @param excludedPaths - Absolute paths to skip before applying aggregate limits
+ * @param roots - Folders to which a linked `.skillignore` may lead, beside its own repository
  * @returns Array of resource files with relative paths and content
  */
 export async function discoverSkillResources(
   skillDir: string,
   logger: Logger = noopLogger,
-  excludedPaths: readonly string[] = []
+  excludedPaths: readonly string[] = [],
+  roots: readonly string[] = []
 ): Promise<SkillResource[]> {
-  // Load .skillignore rules if present
-  const ignoreRules = await loadSkillIgnore(skillDir);
-
+  // The listing comes first: a folder which can not be opened at all has no ignore file to report
   const entries = await readFolderTree(skillDir);
+  const ignoreRules = await loadSkillIgnore(skillDir, roots);
   const resources: SkillResource[] = [];
   let totalSize = 0;
 
@@ -2368,7 +2387,7 @@ async function isGeneratedOutput(
   isGeneratedCopy: NativeSkillOptions['isGeneratedCopy']
 ): Promise<boolean> {
   try {
-    return isGeneratedSkill(filePath, await readFile(filePath, 'utf-8'), isGeneratedCopy);
+    return isGeneratedSkill(filePath, await readRegularText(filePath), isGeneratedCopy);
   } catch {
     return false;
   }
@@ -2388,7 +2407,7 @@ async function isCopy(
   isCopyOfSource: NativeSkillOptions['isCopyOfSource']
 ): Promise<boolean> {
   if (!isCopyOfSource) return false;
-  const content = await readFile(filePath, 'utf-8').catch(() => undefined);
+  const content = await readRegularText(filePath).catch(() => undefined);
   return content !== undefined && isCopyOfSource(filePath, content);
 }
 
@@ -4299,6 +4318,11 @@ function addUndeclaredSkills(
   return added.length > 0;
 }
 
+/** The folders of a project to which a link beside a skill may lead. */
+function knownRoots(registryPath: string, projectRoot: string | undefined): string[] {
+  return projectRoot === undefined ? [registryPath] : [registryPath, projectRoot];
+}
+
 /** The resources of the `shared` directory, which each skill of the project gets. */
 async function findSharedResources(
   localPath: string | undefined,
@@ -4311,12 +4335,18 @@ async function findSharedResources(
   if (!(await fileExists(sharedDir))) return [];
   assertProjectRead(sharedDir, projectRoot, registryPath);
   try {
-    const resources = await discoverSkillResources(sharedDir, logger);
+    const resources = await discoverSkillResources(
+      sharedDir,
+      logger,
+      [],
+      knownRoots(registryPath, projectRoot)
+    );
     if (resources.length > 0) {
       logger.verbose(`Discovered ${resources.length} shared resources from ${sharedDir}`);
     }
     return resources;
-  } catch {
+  } catch (error) {
+    if (error instanceof ResolveError) throw error;
     logger.verbose(`Failed to discover shared resources from ${sharedDir}`);
     return [];
   }
@@ -4589,8 +4619,9 @@ async function addSkillResources(
   updatedSkill: Record<string, Value>,
   parsed: ParsedSkillMd,
   skillMdPath: string,
-  { options, sharedResources, logger }: NativeSkillPass
+  { options, registryPath, sharedResources, logger }: NativeSkillPass
 ): Promise<void> {
+  const roots = knownRoots(registryPath, options.registryProjectRoot);
   const locations = getSkillFrontmatterLocations(parsed);
   const kept =
     options.deferParams === true
@@ -4600,7 +4631,7 @@ async function addSkillResources(
   const resourcesByPath = new Map<string, SkillResource>();
   for (const resource of [
     ...readResourceValues(updatedSkill['resources']),
-    ...(await discoverSkillResources(skillDir, logger, [skillMdPath])),
+    ...(await discoverSkillResources(skillDir, logger, [skillMdPath], roots)),
     ...sharedResources.map((resource) => ({
       ...resource,
       relativePath: `@shared/${resource.relativePath}`,
@@ -4794,7 +4825,7 @@ async function listedInPrs(skill: Record<string, Value>): Promise<[string, strin
     for (const source of sources.filter((file) => isAbsolute(file))) {
       if (name === undefined) continue;
       try {
-        listed.push([name, await readFile(resolve(dirname(source), name), 'utf-8')]);
+        listed.push([name, await readRegularText(resolve(dirname(source), name))]);
       } catch {
         // The resolver reports a listed file which it cannot read
       }
