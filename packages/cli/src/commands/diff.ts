@@ -613,6 +613,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       outputRoot,
       named: keptSkills,
       planned: outputs,
+      header: config.output?.header,
       format: layOut,
     });
     const linkWarning =

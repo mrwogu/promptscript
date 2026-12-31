@@ -318,22 +318,45 @@ function isMarker(line: string | undefined, source: string, start: string, end =
 }
 
 /**
- * The text of a skill file without its marker. Compile writes it as the first line of a
- * frontmatter. Without one it writes a comment at the top, or below the title, with an empty line.
+ * Take the configured header out of a text without a frontmatter. Compile writes it below the
+ * comment marker, so it stands at the start of the body once the marker is out.
  */
-function withoutMarker(content: string, source: string | undefined): string {
+function takeOutHeader(lines: string[], header: string | undefined): void {
+  const text = header?.trim();
+  if (!text) return;
+  const own = [...withLf(text).split('\n'), ''];
+  const startsAt = (at: number): boolean =>
+    own.every((line, index) => (lines[at + index] ?? '') === line);
+  // The header can look like a title, so the start of the text is read first
+  const at = !startsAt(0) && lines[0]?.startsWith('# ') && lines[1] === '' ? 2 : 0;
+  if (startsAt(at)) lines.splice(at, own.length);
+}
+
+/**
+ * The text of a skill file without its marker. Compile writes it as the first line of a
+ * frontmatter. Without one it writes a comment at the top, or below the title, with an empty line,
+ * and a configured header below it.
+ */
+function withoutMarker(
+  content: string,
+  source: string | undefined,
+  header: string | undefined
+): string {
   const lines = withLf(content)
     .replace(/^\uFEFF/, '')
     .split('\n');
   if (source !== undefined) {
     const isComment = (line: string | undefined): boolean =>
       isMarker(line, source, HTML_START, HTML_END);
+    // A text without a comment marker is the user's own, so its start stays as it is
     if (lines[0] === '---') {
       if (isMarker(lines[1], source, YAML_START)) lines.splice(1, 1);
     } else if (isComment(lines[0]) && lines[1] === '') {
       lines.splice(0, 2);
+      takeOutHeader(lines, header);
     } else if (lines[0]?.startsWith('# ') && lines[1] === '' && isComment(lines[2])) {
       lines.splice(1, 2);
+      takeOutHeader(lines, header);
     }
   }
   return lines.join('\n').trimEnd();
@@ -371,6 +394,8 @@ export interface LinkedSkillComparison {
   named?: readonly string[];
   /** Files which this run writes, but has not written. Without them the disk counts. */
   planned?: ReadonlyMap<string, FormatterOutput>;
+  /** The configured output header */
+  header?: string;
   /** Lays a text of the user out as compile does it with the planned one */
   format: (output: FormatterOutput, planned: string) => Promise<string>;
 }
@@ -409,23 +434,28 @@ async function isSameInTarget(
     named,
     planned,
     format,
+    header,
     isResource,
   }: LinkedSkillComparison & { isResource: boolean }
 ): Promise<boolean> {
   const path = target + output.path.slice(folder.length);
   if (named?.includes(path)) return true;
   const { source } = output;
-  const desired = withoutMarker(output.content, source);
+  const desired = withoutMarker(output.content, source, header);
   const isSame = (content: string): boolean =>
     isResource
       ? resourceForms(output, path).includes(withLf(content))
-      : withoutMarker(content, source) === desired;
+      : withoutMarker(content, source, header) === desired;
   const content =
     planned?.get(path)?.content ?? (await readInTarget(resolve(outputRoot), folder, target, path));
   if (content === undefined) return false;
   if (isSame(content)) return true;
   if (isResource || content.includes(PLACEHOLDER)) return false;
-  const text = withMadeFrontmatter(withoutMarker(content, source), desired, basename(folder));
+  const text = withMadeFrontmatter(
+    withoutMarker(content, source, header),
+    desired,
+    basename(folder)
+  );
   return isSame(await format({ ...output, content: text }, output.content));
 }
 

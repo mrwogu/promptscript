@@ -2154,6 +2154,7 @@ async function compileCommandWithResult(
       named: keptSkills,
       // Nothing was written, so the files of this run are not there yet
       ...(effectiveOptions.dryRun ? { planned: effectiveOutputs } : {}),
+      header: config.output?.header,
       format: layOut,
     });
     // With --check it is an error at the end

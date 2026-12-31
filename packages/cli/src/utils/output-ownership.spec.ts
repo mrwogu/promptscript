@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { hashPromptBundle } from '@promptscript/core';
 import {
   hasPromptScriptMarker,
   isMarkedSkillFile,
@@ -59,5 +60,54 @@ describe('isMarkedSkillFile', () => {
     ['with other words', '---\n# promptscript-generated: files are skipped\nname: x\n---\n'],
   ])('takes no text %s', (_name, content) => {
     expect(isMarkedSkillFile(content)).toBe(false);
+  });
+
+  const TWICE = `${FIELDS} | source: a.prs | target: push`;
+
+  it.each([
+    ['in a frontmatter', `---\n# promptscript-generated: static${TWICE}\nname: x\n---\n`],
+    [
+      'below the frontmatter',
+      `---\nname: x\n---\n<!-- PromptScript ${TIME}${TWICE} - do not edit -->\n`,
+    ],
+  ])('takes no marker with a repeated field %s', (_name, content) => {
+    expect(isMarkedSkillFile(content)).toBe(false);
+  });
+
+  it('takes a path with a pipe', () => {
+    const fields = ' | source: a | b.prs | target: codex';
+
+    expect(isMarkedSkillFile(`---\n# promptscript-generated: static${fields}\n---\n`)).toBe(true);
+  });
+
+  it.each(['static', TIME])('takes no comment with a repeated field, stamped %s', (stamp) => {
+    const content = `<!-- PromptScript ${stamp}${TWICE} - do not edit -->\n`;
+
+    expect(hasPromptScriptMarker(content)).toBe(false);
+  });
+});
+
+describe('isPromptScriptOwnedOutput', () => {
+  const SCHEMA = 'https://getpromptscript.dev/schema/prompt-bundle/v1.json';
+  const fields = { $schema: SCHEMA, id: 'demo', description: 'Demo' };
+  const bundle = { ...fields, contentHash: hashPromptBundle(fields) };
+  const text = `${JSON.stringify(bundle, null, 2)}\n`;
+
+  it('takes a bundle which holds what its hash says, under any name', () => {
+    expect(isPromptScriptOwnedOutput('prompts/other.json', text)).toBe(true);
+    expect(isPromptScriptOwnedOutput('prompts/demo.json', `\uFEFF${text}`)).toBe(true);
+  });
+
+  it('takes no edited bundle', () => {
+    const edited = text.replace('"Demo"', '"Mine"');
+
+    expect(isPromptScriptOwnedOutput('prompts/demo.json', edited)).toBe(false);
+  });
+
+  it.each([
+    ['.claude/skills/x/SKILL.md', '---\n# promptscript-generated: false\nname: x\n---\nManual.\n'],
+    ['.opencode/plugins/x.ts', '// promptscript-generated: false\n'],
+  ])('takes no %s with a word which no release wrote', (path, content) => {
+    expect(isPromptScriptOwnedOutput(path, content)).toBe(false);
   });
 });
