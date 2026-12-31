@@ -108,6 +108,7 @@ describe('formatSource', () => {
     '@meta{syntax:"1.6.0" params:{p?: string = "x", q?: enum("a","b") = "a", r?: number}}',
     '@meta{syntax:"1.6.0"}\n@use ./b(x: 1) as c\n@use ./d()\n@identity{"""\n  ##   Title\n\n  Text\n"""}',
     '@meta{syntax:"1.6.0"}\n@restrictions { - "a" }\n@restrictions { - "a" }\n@context{a: {} b: [] "c d": 1}',
+    '@meta{syntax:"1.6.0"}\n@context{o?: {a: 1}}',
   ])('formats a source which only changes its spelling: %s', (source) => {
     expect(formatSource(source)).toMatchObject({ ok: true });
   });

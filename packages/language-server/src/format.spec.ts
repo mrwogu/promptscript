@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { formatSource } from '@promptscript/parser';
+import { describe, expect, it, vi } from 'vitest';
 import { formatEdits } from './format.js';
+
+vi.mock('@promptscript/parser', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@promptscript/parser')>();
+  return { ...actual, formatSource: vi.fn(actual.formatSource) };
+});
 
 const CLEAN = '@meta {\n  id: "a"\n  syntax: "1.0.0"\n}\n';
 
@@ -20,6 +26,12 @@ describe('formatEdits', () => {
 
   it('says nothing about a file with syntax errors, which the diagnostics show', () => {
     expect(formatEdits('@meta {', 'a.prs')).toEqual({ edits: [] });
+  });
+
+  it('says why output with another meaning is not used', () => {
+    vi.mocked(formatSource).mockReturnValueOnce({ ok: false, problem: 'changed' });
+
+    expect(formatEdits(CLEAN, 'a.prs').refusal).toContain('would not mean the same');
   });
 
   it('says why a value would get lost', () => {
