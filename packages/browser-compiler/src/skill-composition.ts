@@ -36,6 +36,7 @@ import {
   type SkillPhaseFields,
   blocksWithInlineUses,
   bindParams,
+  type FilledText,
   interpolateAST,
   type TemplateContext,
   wrapResolveError,
@@ -68,6 +69,8 @@ export interface CompositionOptions {
   hasTargetLists?: boolean;
   /** The skills which get the phases. Every skill of the block when it is not set. */
   skillNames?: ReadonlySet<string>;
+  /** Counts what parameters fill, for the whole resolution. */
+  filled?: FilledText;
 }
 
 // ── Local helpers ──────────────────────────────────────────────────
@@ -249,6 +252,7 @@ async function resolveInlineUse(
           params: boundParams,
           sourceFile: absPath,
           args: inlineUse.params,
+          filled: options.filled,
         };
         subAst = interpolateAST(subAst, ctx);
       }
