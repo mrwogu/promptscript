@@ -599,7 +599,6 @@ describe('compile --check and diff --check', () => {
 
   it.each([
     ['static written as the time', TIME, 'static'],
-    ['the word timestamp as the time', TIME, 'timestamp'],
     ['backslashes in the source', /\.promptscript\//, '.promptscript\\'],
     ['another target', /target: claude/, 'target: other'],
   ])('both fail on %s, and pass after a compile', async (_name, from, to) => {
@@ -611,6 +610,19 @@ describe('compile --check and diff --check', () => {
 
     process.exitCode = undefined;
     await compileCommand({});
+    expect(await exitCodes()).toEqual({ compile: undefined, diff: undefined });
+  });
+
+  it('keeps a file with a word as the time until --force', async () => {
+    const directory = await compiled();
+    await replace(join(directory, 'CLAUDE.md'), TIME, 'false');
+
+    process.exitCode = undefined;
+    await compileCommand({});
+    expect(await exitCodes()).toEqual({ compile: 1, diff: 1 });
+
+    process.exitCode = undefined;
+    await compileCommand({ force: true });
     expect(await exitCodes()).toEqual({ compile: undefined, diff: undefined });
   });
 

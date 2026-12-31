@@ -128,7 +128,7 @@ describe('cleanupManagedOutputs', () => {
     await expect(readFile(staleFile, 'utf-8')).resolves.toContain('# Stale');
   });
 
-  it('should remove obsolete files with the legacy generated marker', async () => {
+  it('should keep a file with the quote line of the oldest releases', async () => {
     const project = await createTemporaryDirectory('promptscript-cleanup-legacy-marker-');
     const staleFile = join(project, '.factory', 'rules', 'stale.md');
     await mkdir(join(project, '.factory', 'rules'), { recursive: true });
@@ -138,7 +138,7 @@ describe('cleanupManagedOutputs', () => {
       outputRoot: project,
     });
 
-    expect(result.removed).toEqual([staleFile]);
+    expect(result.removed).toEqual([]);
   });
 
   it('should remove an obsolete generated OpenCode plugin', async () => {

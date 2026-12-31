@@ -1410,7 +1410,9 @@ command = "echo old # promptscript-generated:owned"
         return false;
       });
 
-      const lines = ['---', ...Array(60).fill('key: value'), '---', '', PROMPTSCRIPT_MARKER];
+      const marker =
+        '<!-- PromptScript 2026-07-15T00:00:00.000Z | source: project.prs | target: claude - do not edit -->';
+      const lines = ['---', ...Array(60).fill('key: value'), '---', '', marker];
       mockReadFile.mockResolvedValue(lines.join('\n'));
 
       await compileCommand({}, mockServices);
