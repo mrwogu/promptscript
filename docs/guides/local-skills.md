@@ -305,9 +305,16 @@ Resource files maintain their relative paths. A skill that references `python3 .
 
 Some installers put a skill into `.agents/skills/<name>` and make `.claude/skills/<name>` a link to it.
 PromptScript reads the skill from `.agents/skills`. It leaves the linked folder as it is, because the
-tool finds the skill there already, and `prs compile` and `prs diff` name the folder. When its files
-are not what PromptScript would write for the target, for example after an `@extend` of the skill,
-`prs compile` warns. Replace the link with a folder if you want PromptScript to write it.
+tool finds the skill there already, and `prs compile` and `prs diff` name the folder.
+
+When a file of the skill is missing there, or is not what PromptScript would write for the target, for
+example after an `@extend` of the skill, both commands warn, and `--check` fails. Only the marker, the
+configured header, line endings and the layout of Prettier do not count. Replace the link with a folder
+if you want PromptScript to write it.
+
+The folder which the link leads to can also be written by PromptScript, for example when the project has
+the targets `claude` and `codex`. When no target of the run writes the skill there any more, the compile
+stops before it changes anything and names the link. Delete the link and compile again.
 
 This is for a link to the folder of the same skill, below a `skills` folder of the same output
 directory. Any other link in an output path still stops the compile.

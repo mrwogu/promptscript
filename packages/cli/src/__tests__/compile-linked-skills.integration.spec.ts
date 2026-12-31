@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync, lstatSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, realpath, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -25,12 +26,17 @@ async function link(target: string, path = LINK): Promise<void> {
   await symlink(onWindows ? join(await realpath(parent), target) : target, path, 'junction');
 }
 
-async function project(prs = ''): Promise<void> {
-  await enterDirectory();
+async function config(targets: string, more = ''): Promise<void> {
+  const list = targets ? `targets:\n${targets}` : '';
   await write(
     'promptscript.yaml',
-    "id: t\nsyntax: '1.6.0'\ntargets:\n  - claude\nincludePromptScriptSkill: false\n"
+    `id: t\nsyntax: '1.6.0'\n${list}includePromptScriptSkill: false\n${more}`
   );
+}
+
+async function project(prs = ''): Promise<void> {
+  await enterDirectory();
+  await config('  - claude\n');
   await write(
     '.promptscript/project.prs',
     `@meta { id: "t" syntax: "1.6.0" }\n@identity { """Tester.""" }\n${prs}`
@@ -48,7 +54,7 @@ describe('compile with a skill folder which is a link', () => {
     expect(await compile()).toBeUndefined();
 
     expect(output().split(NOTE)).toHaveLength(2);
-    expect(output()).not.toContain('another text');
+    expect(output()).not.toContain('another content');
     expect(await read('CLAUDE.md')).toContain('Tester.');
     expect(await compile({ force: true })).toBeUndefined();
     expect(lstatSync(LINK).isSymbolicLink()).toBe(true);
@@ -65,7 +71,7 @@ describe('compile with a skill folder which is a link', () => {
     expect(await compile()).toBeUndefined();
 
     expect(output()).toContain(NOTE);
-    expect(output()).not.toContain('another text');
+    expect(output()).not.toContain('another content');
   });
 
   it('gives up the record of a folder which became a link', async () => {
@@ -96,14 +102,249 @@ describe('compile with a skill folder which is a link', () => {
     expect(output()).not.toContain('modified');
   });
 
-  it('warns when the skill in the link has another text', async () => {
+  it('warns when the skill in the link has another content', async () => {
     await project('@extend skills.x { description: "Does x and y." }\n');
     await link('../../.agents/skills/x');
 
     expect(await compile()).toBeUndefined();
 
-    expect(output()).toContain('another text than the project: .claude/skills/x.');
+    expect(output()).toContain('another content than the project: .claude/skills/x.');
     expect(await read(SKILL)).toBe(SOURCE);
+  });
+
+  describe('to a skill which PromptScript generated', () => {
+    const OWN = '.promptscript/skills/x/SKILL.md';
+    const BOTH = '  - claude\n  - codex\n';
+
+    /** Both targets have the skill, and the folder of Claude Code is a link then. */
+    async function linkedProject(more = ''): Promise<void> {
+      await project();
+      await rm('.agents', { recursive: true });
+      await write(OWN, SOURCE);
+      await config(BOTH, more);
+      expect(await compile()).toBeUndefined();
+      await rm(LINK, { recursive: true });
+      await link('../../.agents/skills/x');
+      expect(await compile()).toBeUndefined();
+      expect(output()).toContain(NOTE);
+      expect(output()).not.toContain('another content');
+    }
+
+    async function expectStop(options: Parameters<typeof compile>[0] = {}): Promise<void> {
+      const before = await read(SKILL);
+      expect(await compile(options)).toBe(1);
+      expect(output()).toContain('.claude/skills/x -> .agents/skills/x');
+      expect(output()).toContain('Delete the links and run prs compile again');
+      expect(await read(SKILL)).toBe(before);
+      expect(lstatSync(LINK).isSymbolicLink()).toBe(true);
+    }
+
+    it.each([
+      ['with the manifest', ''],
+      ['without the manifest', 'output:\n  manifest: false\n'],
+    ])('stops when its target is removed, %s', async (_name, more) => {
+      await linkedProject(more);
+      await config('  - claude\n', more);
+
+      await expectStop();
+      await expectStop({ force: true });
+      await expectStop({ check: true });
+      await diffCommand({ pager: false });
+      expect(process.exitCode).toBe(1);
+
+      await rm(LINK);
+      expect(await compile()).toBeUndefined();
+      expect(await read(`${LINK}/SKILL.md`)).toContain('Do x.');
+    });
+
+    it('stops when the skill is removed', async () => {
+      await linkedProject();
+      await rm('.promptscript/skills/x', { recursive: true });
+
+      await expectStop();
+
+      await rm(LINK);
+      expect(await compile()).toBeUndefined();
+      expect(existsSync(SKILL)).toBe(false);
+    });
+
+    it('stops when the target of the link is removed and the other one too', async () => {
+      await linkedProject();
+      await config('  - cursor\n');
+
+      await expectStop();
+    });
+
+    it.each([
+      ['--build', { build: 'b' }],
+      ['--all-builds', { allBuilds: true }],
+    ])('stops with %s when only another build writes it', async (_name, options) => {
+      await linkedProject();
+      const builds = (a: string): string =>
+        `builds:\n  a:\n    targets: [${a}]\n  b:\n    targets: [claude]\n`;
+      await rm(LINK);
+      await rm('.agents', { recursive: true });
+      await rm('.promptscript-generated.json');
+      await rm('.claude', { recursive: true });
+      await config('', builds('codex'));
+      expect(await compile({ build: 'a' })).toBeUndefined();
+      await link('../../.agents/skills/x');
+
+      await expectStop(options);
+    });
+
+    it('stops when a build does not write it any more', async () => {
+      await linkedProject();
+      await rm('.agents', { recursive: true });
+      await rm('.promptscript-generated.json');
+      await config('', 'builds:\n  a:\n    targets: [codex]\n');
+      expect(await compile({ build: 'a' })).toBeUndefined();
+      await config('', 'builds:\n  a:\n    targets: [cursor]\n');
+
+      await expectStop({ build: 'a' });
+    });
+
+    it('reads no text of the target for an own file', async () => {
+      await linkedProject();
+      await rm('.promptscript-generated.json');
+      await config('  - claude\n');
+
+      await expectStop();
+    });
+  });
+
+  describe('counts as out of date', () => {
+    const GUARD = '#!/bin/sh\nexit 2\n';
+
+    async function withResource(): Promise<void> {
+      await project();
+      await rm('.agents', { recursive: true });
+      const own = SOURCE.replace('description', 'references:\n  - guard.sh\ndescription');
+      await write('.promptscript/skills/x/SKILL.md', own);
+      await write('.promptscript/skills/x/guard.sh', GUARD);
+      await write(SKILL, own);
+      await write('.agents/skills/x/guard.sh', GUARD);
+      await link('../../.agents/skills/x');
+      expect(await compile()).toBeUndefined();
+      expect(output()).not.toContain('another content');
+      expect(await compile({ check: true })).toBeUndefined();
+    }
+
+    async function expectDrift(): Promise<void> {
+      vi.mocked(console.log).mockClear();
+      expect(await compile()).toBeUndefined();
+      expect(output()).toContain('another content than the project: .claude/skills/x.');
+      expect(await compile({ check: true })).toBe(1);
+      expect(await compile({ check: true, strict: true })).toBe(1);
+      await diffCommand({ pager: false });
+      expect(process.exitCode).toBeUndefined();
+      await diffCommand({ pager: false, check: true });
+      expect(process.exitCode).toBe(1);
+      process.exitCode = undefined;
+      vi.mocked(console.log).mockClear();
+      await diffCommand({ format: 'json', check: true });
+      expect(process.exitCode).toBe(1);
+      const report = JSON.parse(String(vi.mocked(console.log).mock.calls[0]![0])) as {
+        warnings: { code: string; message: string }[];
+      };
+      expect(report.warnings).toContainEqual(
+        expect.objectContaining({
+          code: 'DIFF0006',
+          message: expect.stringContaining('.claude/skills/x'),
+        })
+      );
+    }
+
+    it.each([
+      ['a digit', SKILL, 'Do x.', 'Do x. 2'],
+      ['a symbol', SKILL, 'Do x.', '!Do x.'],
+      ['the exit code of a script', '.agents/skills/x/guard.sh', 'exit 2', 'exit 0'],
+    ])('with %s', async (_name, path, from, to) => {
+      await withResource();
+      await write(path, (await read(path)).replace(from, to));
+
+      await expectDrift();
+    });
+
+    it('with a missing file', async () => {
+      await withResource();
+      await rm('.agents/skills/x/guard.sh');
+
+      await expectDrift();
+    });
+
+    it.skipIf(process.platform === 'win32')('with a file which is a pipe', async () => {
+      await withResource();
+      await rm('.agents/skills/x/guard.sh');
+      execFileSync('mkfifo', ['.agents/skills/x/guard.sh']);
+
+      await expectDrift();
+    });
+
+    it('with a file which is a link', async () => {
+      await withResource();
+      await write('other.sh', GUARD);
+      await rm('.agents/skills/x/guard.sh');
+      await symlink('../../../other.sh', '.agents/skills/x/guard.sh', 'file');
+
+      await expectDrift();
+    });
+
+    it('but not with CRLF line endings', async () => {
+      await withResource();
+      for (const path of [SKILL, '.agents/skills/x/guard.sh']) {
+        await write(path, (await read(path)).replaceAll('\n', '\r\n'));
+      }
+
+      expect(await compile({ check: true })).toBeUndefined();
+    });
+
+    it('but not with a configured header', async () => {
+      await project();
+      await config('  - claude\n', 'output:\n  header: "Ours. All rights reserved."\n');
+      await link('../../.agents/skills/x');
+
+      expect(await compile()).toBeUndefined();
+      expect(await compile({ check: true })).toBeUndefined();
+      expect(output()).not.toContain('another content');
+    });
+  });
+
+  it('says of an old file below the link that it is not managed any more', async () => {
+    await project();
+    await rm('.agents', { recursive: true });
+    const own = SOURCE.replace('description', 'references:\n  - a.md\ndescription');
+    await write('.promptscript/skills/x/SKILL.md', own);
+    await write('.promptscript/skills/x/a.md', 'Old.\n');
+    expect(await compile()).toBeUndefined();
+    await rm(LINK, { recursive: true });
+    await rm('.promptscript/skills/x/a.md');
+    await write('.promptscript/skills/x/SKILL.md', SOURCE);
+    await write(SKILL, SOURCE);
+    await write('.agents/skills/x/a.md', 'Text of the user.\n');
+    await link('../../.agents/skills/x');
+
+    await diffCommand({ pager: false, check: true });
+    expect(process.exitCode).toBeUndefined();
+    expect(await compile()).toBeUndefined();
+
+    expect(output()).toContain('a folder above it is a link now');
+    expect(output()).not.toContain('Delete it by hand');
+    expect(await read('.agents/skills/x/a.md')).toBe('Text of the user.\n');
+    expect(await read('.promptscript-generated.json')).not.toContain('a.md');
+    expect(await compile({ check: true })).toBeUndefined();
+  });
+
+  it.skipIf(process.platform === 'win32')('prints no control character of a name', async () => {
+    await project();
+    const base = 'a\u001b[2Jb\nc/skills';
+    await config('  - claude\n');
+    await write(`${base}/x/SKILL.md`, SOURCE);
+    await link(`../../${base}/x`);
+
+    expect(await compile()).toBeUndefined();
+
+    expect(output()).toContain('the tool reads them from a[2Jbc/skills: x');
   });
 
   describe('still stops for', () => {
@@ -148,6 +389,23 @@ describe('compile with a skill folder which is a link', () => {
       await link(await realpath('.agents/skills/x'), between);
       await link(between, 'a/skills/x');
       await link('../../a/skills/x');
+
+      await expectRefused();
+    });
+
+    it('a main file in the folder of a linked skill', async () => {
+      await project();
+      await config('  - claude:\n      output: .claude/skills/x/CLAUDE.md\n');
+      await link('../../.agents/skills/x');
+
+      await expectRefused();
+    });
+
+    it('a main file in a folder which looks like one of a skill', async () => {
+      await project();
+      await config('  - claude:\n      output: skills/rules/CLAUDE.md\n');
+      await write('b/skills/rules/SKILL.md', SOURCE);
+      await link('../b/skills/rules', 'skills/rules');
 
       await expectRefused();
     });
