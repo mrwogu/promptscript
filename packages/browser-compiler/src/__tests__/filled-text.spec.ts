@@ -39,21 +39,6 @@ describe('the limit for filled text in the browser', () => {
     expect(new Set(add.mock.contexts).size).toBe(2);
   });
 
-  /** Let the counter reach its limit when it sees `last` after `first`. */
-  function limitAfter(first: string, last: string): void {
-    const add = FilledText.prototype.add;
-    const seen = new Set<FilledText>();
-    vi.spyOn(FilledText.prototype, 'add').mockImplementation(function (
-      this: FilledText,
-      value,
-      ...rest
-    ) {
-      if (value === first) seen.add(this);
-      if (value === last && seen.has(this)) Reflect.set(this, 'size', Infinity);
-      add.call(this, value, ...rest);
-    });
-  }
-
   const FILES = {
     'both.prs': `${META}\n@use ./a\n@use ./b\n@use ./b as again\n`,
     'a.prs': `${META}\n@use ./part(name: "one")\n`,
@@ -80,7 +65,15 @@ describe('the limit for filled text in the browser', () => {
   });
 
   it('should not keep an error of the limit for another entry', async () => {
-    limitAfter('one', 'two');
+    const { add } = FilledText.prototype;
+    const firstText = new Map<FilledText, unknown>();
+    vi.spyOn(FilledText.prototype, 'add').mockImplementation(function (this: FilledText, ...args) {
+      // Another text than the first one of a resolution is over the limit
+      const first = firstText.get(this) ?? args[0];
+      firstText.set(this, first);
+      if (first !== args[0]) Object.assign(this, { size: Infinity });
+      add.apply(this, args);
+    });
     const resolver = new BrowserResolver({ fs: new VirtualFileSystem(FILES) });
 
     const both = await resolver.resolve('both.prs');

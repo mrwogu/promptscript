@@ -254,6 +254,12 @@ export interface ResolvedAST {
   errors: ResolveError[];
 }
 
+function extensionError(err: unknown): ResolveError {
+  if (err instanceof ResolveError) return err;
+  const reason = err instanceof Error ? err.message : String(err);
+  return wrapResolveError(err, `Extension resolution failed: ${reason}`);
+}
+
 /**
  * Import marker block prefix for storing imported content.
  */
@@ -629,16 +635,7 @@ export class BrowserResolver {
           return composed;
         });
       } catch (err) {
-        if (err instanceof ResolveError) {
-          errors.push(err);
-        } else {
-          errors.push(
-            wrapResolveError(
-              err,
-              `Extension resolution failed: ${err instanceof Error ? err.message : String(err)}`
-            )
-          );
-        }
+        errors.push(extensionError(err));
       }
     }
 
