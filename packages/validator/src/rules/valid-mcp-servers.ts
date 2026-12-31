@@ -14,6 +14,7 @@ import {
   type SourceLocation,
   type Value,
 } from '@promptscript/core';
+import { aboutValue } from './placeholder.js';
 
 /** Secret-bearing field names that must use env references, not plaintext. */
 const SECRET_FIELD_PATTERNS = [
@@ -161,6 +162,7 @@ function transportProblems(transport: Value | undefined): ServerProblem[] {
   const word = plainWord(transport);
   return [
     {
+      ...aboutValue(transport),
       message: `invalid transport${quoteShown(word)}`,
       suggestion: `Valid transports: ${MCP_TRANSPORTS.join(', ')}`,
     },

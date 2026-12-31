@@ -10,6 +10,7 @@ import {
   type SourceLocation,
   type Value,
 } from '@promptscript/core';
+import { aboutValue } from './placeholder.js';
 
 /** Portable hook events (PascalCase superset per architecture decision). */
 const VALID_HOOK_EVENTS = new Set([
@@ -141,6 +142,7 @@ export const validHooks: ValidationRule = {
       } else if (!VALID_HOOK_EVENTS.has(event)) {
         const word = plainWord(event);
         ctx.report({
+          ...aboutValue(event),
           message: `Hook "${hookId}": invalid event${quoteShown(word)}`,
           location: hooksBlock.loc,
           suggestion: `Valid events: ${[...VALID_HOOK_EVENTS].join(', ')}`,
