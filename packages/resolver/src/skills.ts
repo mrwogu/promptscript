@@ -75,6 +75,7 @@ import {
   otherFields,
   findSealedMergeErrors,
 } from '@promptscript/core';
+import { compileGlob } from './glob-match.js';
 import type { SkillOwners } from './skill-owners.js';
 import { hasLostExecutableBit } from './vendor-manifest.js';
 import { isReservedKey, reservedKeyMessage } from './reserved-keys.js';
@@ -1741,76 +1742,14 @@ const SKIP_DIRS = new Set([
 ]);
 
 /**
- * Convert a simple gitignore-style glob pattern to a RegExp.
- *
- * Supports: `*` (any non-slash chars), `**` (any path), `?` (single char),
- * trailing `/` (directory match), and character classes `[abc]`.
- *
- * Patterns without a `/` match against the basename only.
- * Patterns with a `/` match against the full relative path.
- */
-function globToRegex(pattern: string): { regex: RegExp; matchPath: boolean } {
-  // If pattern ends with /, it matches directories (we match path prefixes)
-  const isDirPattern = pattern.endsWith('/');
-  const cleanPattern = isDirPattern ? pattern.slice(0, -1) : pattern;
-
-  // Determine if pattern should match against full path or just basename
-  const matchPath = cleanPattern.includes('/');
-
-  let regexStr = '';
-  let i = 0;
-  while (i < cleanPattern.length) {
-    const char = cleanPattern[i]!;
-    if (char === '*') {
-      if (cleanPattern[i + 1] === '*') {
-        // ** matches any path segment(s)
-        if (cleanPattern[i + 2] === '/') {
-          regexStr += '(?:.+/)?';
-          i += 3;
-        } else {
-          regexStr += '.*';
-          i += 2;
-        }
-      } else {
-        // * matches anything except /
-        regexStr += '[^/]*';
-        i++;
-      }
-    } else if (char === '?') {
-      regexStr += '[^/]';
-      i++;
-    } else if (char === '[') {
-      // Character class - pass through until ]
-      const closeIdx = cleanPattern.indexOf(']', i + 1);
-      if (closeIdx > i) {
-        regexStr += cleanPattern.slice(i, closeIdx + 1);
-        i = closeIdx + 1;
-      } else {
-        regexStr += '\\[';
-        i++;
-      }
-    } else if ('.+^${}()|\\'.includes(char)) {
-      regexStr += '\\' + char;
-      i++;
-    } else {
-      regexStr += char;
-      i++;
-    }
-  }
-
-  if (isDirPattern) {
-    // Directory pattern matches the dir name or anything under it
-    return { regex: new RegExp(`^${regexStr}(?:/|$)`), matchPath: true };
-  }
-
-  return { regex: new RegExp(`^${regexStr}$`), matchPath };
-}
-
-/**
  * A compiled set of .skillignore rules for matching relative paths.
  */
 interface SkillIgnoreRules {
-  patterns: Array<{ regex: RegExp; matchPath: boolean; negated: boolean }>;
+  patterns: Array<{
+    matches: (name: string) => boolean;
+    matchPath: boolean;
+    negated: boolean;
+  }>;
 }
 
 /**
@@ -1833,8 +1772,8 @@ function parseSkillIgnore(content: string): SkillIgnoreRules {
     const pattern = negated ? line.slice(1) : line;
     if (!pattern) continue;
 
-    const { regex, matchPath } = globToRegex(pattern);
-    patterns.push({ regex, matchPath, negated });
+    // A pattern with a slash, a trailing one too, is matched against the whole path
+    patterns.push({ matches: compileGlob(pattern), matchPath: pattern.includes('/'), negated });
   }
 
   return { patterns };
@@ -1848,9 +1787,9 @@ function isIgnoredByRules(relPath: string, rules: SkillIgnoreRules): boolean {
   const basename = relPath.split('/').pop() ?? relPath;
   let ignored = false;
 
-  for (const { regex, matchPath, negated } of rules.patterns) {
+  for (const { matches, matchPath, negated } of rules.patterns) {
     const target = matchPath ? relPath : basename;
-    if (regex.test(target)) {
+    if (matches(target)) {
       ignored = !negated;
     }
   }
