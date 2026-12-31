@@ -154,6 +154,63 @@ describe('prompt targets through the compiler', () => {
     }
   });
 
+  it('keeps the order of the files when an @extend stands above a later import', async () => {
+    const p = project();
+    const folder = dirname(p.entry);
+    const meta = '@meta { id: "p" syntax: "1.6.0" }\n';
+    write(join(folder, 'deep.prs'), `${meta}@standards { code: ["deep"] }\n`);
+    write(join(folder, 'base.prs'), `${meta}@standards { code: ["base"] testing: ["Jest"] }\n`);
+    write(
+      join(folder, 'mid.prs'),
+      `${meta}@standards { code: ["mid"] }\n@extend standards { testing: ["x"] }\n@use ./deep\n`
+    );
+    write(
+      p.entry,
+      `${meta}@inherit ./base
+@extend standards { testing!: ["Vitest"] }
+@use ./mid
+@prompts { triage: { description: "d" compose: [standards] user: "hi" } }
+`
+    );
+
+    const result = await compiler(p, ['bundle']).compile(p.entry);
+
+    expect(result.errors).toEqual([]);
+    const { provenance } = bundle(result.outputs, 'triage');
+    // A bundle which an earlier version wrote has this order too
+    expect(provenance.segments[0]!.files).toEqual(
+      ['base', 'deep', 'mid', 'project'].map((name) => `.promptscript/${name}.prs`)
+    );
+  });
+
+  it('names the file of a value which a later statement took away', async () => {
+    const p = project();
+    const folder = dirname(p.entry);
+    const meta = '@meta { id: "p" syntax: "1.6.0" }\n';
+    write(join(folder, 'base.prs'), `${meta}@standards { code: ["base"] }\n`);
+    write(
+      join(folder, 'mid.prs'),
+      `${meta}@inherit ./base\n@extend standards.code {\n  - "extra"\n}\n`
+    );
+    write(
+      p.entry,
+      `${meta}@inherit ./mid
+@override standards { style: "new" }
+@extend standards { code: ["fresh"] }
+@prompts { triage: { description: "d" compose: [standards] user: "hi" } }
+`
+    );
+
+    const result = await compiler(p, ['bundle']).compile(p.entry);
+
+    expect(result.errors).toEqual([]);
+    const { provenance } = bundle(result.outputs, 'triage');
+    // An earlier version wrote this into the bundle, so it must not change
+    expect(provenance.segments[0]!.files).toEqual(
+      ['base', 'project', 'mid'].map((name) => `.promptscript/${name}.prs`)
+    );
+  });
+
   it('reports the composed blocks and their files', async () => {
     const p = project();
 

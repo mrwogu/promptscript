@@ -244,7 +244,7 @@ describe('completions', () => {
     ['@inher|it\n@org/parent', '@inherit'],
     ['@exte|nd\n  skills.review {}', '@extend'],
   ])('inserts just the name in front of the argument in %j', (text, label) => {
-    expect(ask(text).apply(label)).toBe(text.replace('|', ''));
+    expect(ask(text).apply(label)).toBe(text.replaceAll('|', ''));
   });
 
   it.each([
