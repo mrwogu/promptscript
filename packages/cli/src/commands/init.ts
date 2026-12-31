@@ -66,6 +66,7 @@ import {
   formatSuggestionResult,
 } from '../utils/suggestion-engine.js';
 import { redactRepoUrl } from '@promptscript/resolver';
+import { addressWithoutLogin } from '../utils/address-without-login.js';
 import { GENERATED_MANIFEST_FILE } from '../utils/generated-manifest.js';
 
 /**
@@ -179,7 +180,7 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     }
 
     // Resolve configuration (interactive or from CLI args)
-    const config = await resolveConfig(
+    const resolved = await resolveConfig(
       options,
       projectInfo,
       aiToolsDetection,
@@ -187,6 +188,7 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
       manifest,
       services
     );
+    const config = withoutLogins(resolved);
     config.targets = Array.from(new Set(config.targets));
     validateTargets(config.targets);
     validateProjectMetadata(config);
@@ -1025,6 +1027,47 @@ function configForImport(config: ResolvedConfig, rules: ScopedRule[], cwd: strin
     ConsoleOutput.warn(warning);
   }
   return generateConfig(config, targets);
+}
+
+/** An import path or a folder is no address of a repository. */
+function isRepositoryAddress(value: string): boolean {
+  return /^[a-z][a-z\d+.-]*:\/\//i.test(value) || /^[^@./~\\][^/\\]*@/.test(value);
+}
+
+/**
+ * The config without the logins of its addresses. The files of the project are shared, and an
+ * address can come from the user config, where a login is allowed.
+ */
+function withoutLogins(config: ResolvedConfig): ResolvedConfig {
+  const changed = new Set<string>();
+  const clean = (value: string): string => {
+    const address = addressWithoutLogin(value);
+    if (address !== value.trim()) changed.add(redactRepoUrl(address));
+    return address;
+  };
+  const cleanPath = (value: string): string =>
+    isRepositoryAddress(value.trim()) ? clean(value) : value;
+
+  const { registry, inherit, use, skills } = config;
+  const result: ResolvedConfig = {
+    ...config,
+    inherit: inherit && cleanPath(inherit),
+    use: use?.map(cleanPath),
+    skills: skills?.map(cleanPath),
+    registry: registry && {
+      ...registry,
+      url: registry.url && clean(registry.url),
+      path: registry.path && cleanPath(registry.path),
+    },
+  };
+  if (changed.size > 0) {
+    ConsoleOutput.warn(
+      `The files of the project get no login, so it is left out of: ${[...changed].join(', ')}. ` +
+        'Give the login with a Git credential helper. For an https:// address in registry.git.url ' +
+        'you can also set registry.git.auth next to the same address in ~/.promptscript/config.yaml.'
+    );
+  }
+  return result;
 }
 
 /**

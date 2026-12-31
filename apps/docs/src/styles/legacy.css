@@ -664,6 +664,34 @@
   border-color: rgba(109, 40, 217, 0.42);
 }
 
+.home-stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-top: 1.25rem;
+  max-width: 650px;
+}
+
+.sl-markdown-content .home-stages a {
+  padding: 0.3125rem 0.625rem;
+  color: var(--home-violet);
+  background: rgba(109, 40, 217, 0.08);
+  border-radius: 0.4375rem;
+  font-family: var(--md-code-font-family);
+  font-size: 0.7875rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.sl-markdown-content .home-stages a:hover {
+  background: rgba(109, 40, 217, 0.16);
+}
+
+[data-theme='dark'] .sl-markdown-content .home-stages a {
+  color: #c4b5fd;
+  background: #1e1d40;
+}
+
 .home-install {
   display: flex;
   flex-direction: column;

@@ -25,8 +25,10 @@ const closerCache = new WeakMap<object, Map<number, number[]>>();
 /**
  * Quote count of the long fence that starts at `offset`, if one does. Runs
  * whose length is a multiple of three are empty `"""` blocks, not fences.
+ *
+ * @internal
  */
-function openerAt(text: string, offset: number): number | undefined {
+export function openerAt(text: string, offset: number): number | undefined {
   FENCE_OPENER.lastIndex = offset;
   const length = FENCE_OPENER.exec(text)?.[0].length;
   return length !== undefined && length % 3 !== 0 ? length : undefined;

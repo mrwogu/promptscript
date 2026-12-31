@@ -8,7 +8,7 @@ import type { BlockBody } from '@promptscript/core';
 import type { CanonicalBlock } from '@promptscript/core';
 import type { CanonicalExtendBlock } from '@promptscript/core';
 import type { CanonicalOverrideBlock } from '@promptscript/core';
-import type { CanonicalProgram } from '@promptscript/core';
+import { CanonicalProgram } from '@promptscript/core';
 import { CstNode } from 'chevrotain';
 import { CstParser } from 'chevrotain';
 import type { DeepReadonly } from '@promptscript/core';
@@ -115,6 +115,22 @@ export interface Comment {
 // @internal
 export const COMMENT_GROUP = "comments";
 
+// @internal
+export type CompletionContext = {
+    kind: 'directive';
+} | {
+    kind: 'field';
+    block: string;
+    scope: 'block' | 'entry';
+} | {
+    kind: 'path';
+    directive: 'use' | 'inherit';
+} | {
+    kind: 'block';
+} | {
+    kind: 'none';
+};
+
 // @public
 export function createParser(): PromptScriptParser;
 
@@ -137,6 +153,39 @@ interface DotPathCstCtx {
     // (undocumented)
     Identifier: IToken[];
 }
+
+// @public
+export const EDITOR_TOKEN_TYPES: readonly ["TextBlock", "StringLiteral", "NumberLiteral", "EnvVar", "True", "False", "Null", "Identifier", "Range", "Enum", "StringType", "NumberType", "BooleanType", "PathReference", "RelativePath", "UrlPath", "SshPath", "Meta", "Inherit", "Use", "As", "Into", "Extend", "At", "LBrace", "RBrace", "LBracket", "RBracket", "LParen", "RParen", "TemplateOpen", "TemplateClose", "Colon", "Comma", "Equals", "Question", "Bang", "Dot", "DotDot", "Dash"];
+
+// @public
+export interface EditorError {
+    // (undocumented)
+    readonly code: string;
+    // (undocumented)
+    readonly message: string;
+    readonly range: OffsetRange;
+}
+
+// @public
+export interface EditorParseResult {
+    readonly ast: CanonicalProgram;
+    // (undocumented)
+    readonly comments: readonly Comment[];
+    readonly errors: readonly EditorError[];
+    readonly ranges: ReadonlyMap<number, NodeRanges>;
+    // (undocumented)
+    readonly tokens: readonly EditorToken[];
+}
+
+// @public
+export interface EditorToken extends OffsetRange {
+    readonly isOpen?: true;
+    // (undocumented)
+    readonly type: EditorTokenType;
+}
+
+// @public
+export type EditorTokenType = (typeof EDITOR_TOKEN_TYPES)[number];
 
 // @internal (undocumented)
 export const Enum: TokenType;
@@ -195,6 +244,12 @@ interface FieldCstCtx {
     // (undocumented)
     value: CstNode[];
 }
+
+// @internal
+export function getCompletionContext(source: string, offset: number): CompletionContext;
+
+// @internal
+export function hasFieldSeparator(textAfterName: string): boolean;
 
 // @public (undocumented)
 interface HeaderDirectiveCstCtx {
@@ -265,6 +320,17 @@ interface MetaBlockCstCtx {
     field?: CstNode[];
 }
 
+// @public
+export interface NodeRanges {
+    readonly alias?: OffsetRange;
+    readonly body?: OffsetRange;
+    readonly defaultValue?: OffsetRange;
+    readonly full: OffsetRange;
+    readonly name?: OffsetRange;
+    readonly path?: OffsetRange;
+    readonly value?: OffsetRange;
+}
+
 // @internal (undocumented)
 export const Null: TokenType;
 
@@ -280,6 +346,14 @@ interface ObjectCstCtx {
     field?: CstNode[];
     // (undocumented)
     LBrace: IToken[];
+}
+
+// @public
+export interface OffsetRange {
+    // (undocumented)
+    readonly end: number;
+    // (undocumented)
+    readonly start: number;
 }
 
 // @public (undocumented)
@@ -418,6 +492,11 @@ export function parseFileCanonicalOrThrow(filePath: string, options?: Omit<Parse
 export function parseFileOrThrow(filePath: string, options?: Omit<ParseOptions, 'filename'>): Program;
 
 // @public
+export function parseForEditor(source: string, input?: {
+    filename?: string;
+}): EditorParseResult;
+
+// @public
 export interface ParseOptions {
     envProvider?: EnvProvider;
     filename?: string;
@@ -479,7 +558,11 @@ export function programKey(program: unknown): string;
 // @public
 export class PromptScriptParser extends CstParser {
     constructor();
+    // @internal
+    parseUpTo(limit: number, tokens: IToken[]): CstNode | undefined;
     program: ParserMethod<[], CstNode>;
+    // @internal
+    source: string;
 }
 
 // Warning: (ae-forgotten-export) The symbol "BaseVisitor" needs to be exported by the entry point index.d.ts

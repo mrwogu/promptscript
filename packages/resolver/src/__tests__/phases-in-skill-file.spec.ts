@@ -25,6 +25,7 @@ const skillMd = (body: string, fields = ''): string =>
 const RESULT_KEYS = new Set([
   '__baseSource',
   '__composedFrom',
+  '__definitionBases',
   '__layerTrace',
   '__rawFrontmatter',
   '__referenceSources',

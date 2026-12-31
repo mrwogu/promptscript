@@ -1,8 +1,55 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { registryBoundOf } from '../repository-files.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  assertWriteStaysInProject,
+  isMissingFile,
+  projectRefusal,
+  registryBoundOf,
+} from '../repository-files.js';
+
+describe('isMissingFile', () => {
+  it('should know only the errors of the file system for a missing file', () => {
+    const errorOf = (code: string): Error => Object.assign(new Error('x'), { code });
+
+    expect(['ENOENT', 'ENOTDIR'].map((code) => isMissingFile(errorOf(code)))).toEqual([true, true]);
+    expect([errorOf('EACCES'), new Error('ENOENT'), 'ENOENT'].map(isMissingFile)).toEqual([
+      false,
+      false,
+      false,
+    ]);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('projectRefusal', () => {
+  it('should leave a registry of a linked project to the rules of registry files', () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'prs-refusal-')));
+    try {
+      const registry = join(root, 'real', 'registry');
+      mkdirSync(join(registry, '@core'), { recursive: true });
+      writeFileSync(join(root, 'secret.prs'), 'x');
+      symlinkSync(join(root, 'real'), join(root, 'linked'));
+      symlinkSync(join(root, 'secret.prs'), join(registry, '@core', 'a.prs'));
+      symlinkSync(join(root, 'secret.prs'), join(root, 'real', 'a.prs'));
+      const refusal = (path: string): string | undefined =>
+        projectRefusal(join(root, 'real', path), registry, join(root, 'linked'));
+
+      expect(refusal('registry/@core/a.prs')).toBeUndefined();
+      expect(refusal('a.prs')).toContain(`${join(root, 'real', 'a.prs')} leads to a file in`);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('registryBoundOf', () => {
   let project: string;
@@ -25,5 +72,168 @@ describe('registryBoundOf', () => {
     mkdirSync(registry);
 
     expect(registryBoundOf(join(registry, 'base.prs'), registry, project)).toBeUndefined();
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'should set the bound of a folder which a project link leads out to',
+    () => {
+      const registry = join(project, 'project', 'registry');
+      mkdirSync(join(project, 'shared'));
+      mkdirSync(join(project, 'project'));
+      symlinkSync(join(project, 'shared'), registry);
+
+      const bound = registryBoundOf(join(registry, 'base.prs'), registry, join(project, 'project'));
+
+      expect(bound).toBe(registry);
+    }
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'should set no bound for a plain folder of a project reached through a link',
+    () => {
+      mkdirSync(join(project, 'real', 'registry'), { recursive: true });
+      const linked = join(project, 'linked');
+      symlinkSync(join(project, 'real'), linked);
+      const registry = join(linked, 'registry');
+
+      expect(registryBoundOf(join(registry, 'base.prs'), registry, linked)).toBeUndefined();
+    }
+  );
+
+  it('should set no bound for a link to a project folder written in another case', (context) => {
+    mkdirSync(join(project, 'Own', 'registry'), { recursive: true });
+    // Only a disk which ignores case has the folder under another name too.
+    if (!existsSync(join(project, 'OWN'))) context.skip();
+    const root = join(project, 'Own');
+    symlinkSync(join(project, 'OWN', 'registry'), join(root, 'linked'));
+    const registry = join(root, 'linked');
+
+    expect(registryBoundOf(join(registry, 'base.prs'), registry, root)).toBeUndefined();
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('assertWriteStaysInProject', () => {
+  let root: string;
+  let repo: string;
+  let project: string;
+
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'prs-write-links-')));
+    repo = join(root, 'repo');
+    project = join(repo, 'app');
+    for (const folder of ['out', 'repo/.git', 'repo/shared', 'repo/app/src']) {
+      mkdirSync(join(root, folder), { recursive: true });
+    }
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  const check =
+    (path: string, from = project) =>
+    (): void =>
+      assertWriteStaysInProject(join(from, path), from);
+
+  it('should allow paths without a link, also ones which do not exist', () => {
+    expect(check('src/a.prs')).not.toThrow();
+    expect(check('new/folder/a.prs')).not.toThrow();
+  });
+
+  it.each([
+    ['a folder of the project', 'src'],
+    ['a folder of the repository', '../shared'],
+    ['a file which does not exist yet', '../shared/new.prs'],
+    ['the repository itself', '..'],
+  ])('should allow a link to %s', (_what, target) => {
+    symlinkSync(target, join(project, 'link'));
+
+    expect(check('link')).not.toThrow();
+    expect(check('link/a.prs')).not.toThrow();
+  });
+
+  it.each([
+    ['a folder outside', '../../out'],
+    ['a missing file outside', '../../out/new.prs'],
+    ['a missing file outside, by its absolute path', () => join(root, 'out/new.prs')],
+  ])('should refuse a link to %s', (_what, target) => {
+    symlinkSync(typeof target === 'string' ? target : target(), join(project, 'link'));
+
+    const message = `Link not allowed: ${join(project, 'link')} leads to ${join(root, 'out')}`;
+    expect(check('link')).toThrow(message);
+    expect(check('link/new/a.prs')).toThrow(message);
+    expect(check('link')).toThrow('outside the Git repository of the project');
+  });
+
+  it('should name the link which leads out, not one before it which stays', () => {
+    symlinkSync('../shared', join(project, 'first'));
+    symlinkSync('../../out', join(repo, 'shared', 'second'));
+
+    expect(check('first/second/a.prs')).toThrow(`${join(project, 'first', 'second')} leads to`);
+  });
+
+  it('should follow a chain of links without a target', () => {
+    symlinkSync('b', join(project, 'a'));
+    symlinkSync('../../out/new.prs', join(project, 'b'));
+
+    expect(check('a')).toThrow('Link not allowed');
+  });
+
+  it('should follow a linked folder before a step up', () => {
+    mkdirSync(join(root, 'out', 'deep'));
+    symlinkSync('../../out/deep', join(repo, 'shared', 'far'));
+    symlinkSync('../shared/far/../new.prs', join(project, 'link'));
+
+    expect(check('link')).toThrow(join(root, 'out', 'new.prs'));
+  });
+
+  it('should refuse a link into the Git data', () => {
+    symlinkSync('../.git/new', join(project, 'link'));
+
+    expect(check('link')).toThrow('in the Git data of the Git repository of the project');
+  });
+
+  it('should fail for links which lead back to themselves', () => {
+    symlinkSync('b', join(project, 'a'));
+    symlinkSync('a', join(project, 'b'));
+
+    expect(check('a')).toThrow('ELOOP');
+  });
+
+  it('should take the project as the limit when there is no repository', () => {
+    rmSync(join(repo, '.git'), { recursive: true });
+    symlinkSync('../shared', join(project, 'link'));
+
+    expect(check('link/a.prs')).toThrow('outside the project');
+  });
+
+  it('should not count a repository in the home folder', () => {
+    vi.stubEnv('HOME', repo);
+    symlinkSync('../shared', join(project, 'link'));
+
+    expect(check('link/a.prs')).toThrow('outside the project');
+  });
+
+  it('should work when the home folder does not exist', () => {
+    vi.stubEnv('HOME', join(root, 'nobody'));
+    symlinkSync('../shared', join(project, 'link'));
+
+    expect(check('link/a.prs')).not.toThrow();
+  });
+
+  it('should leave a path which is written as outside, or as Git data, to the caller', () => {
+    writeFileSync(join(root, 'out', 'a.prs'), '');
+    symlinkSync('a.prs', join(root, 'out', 'b.prs'));
+
+    expect(check('../../out/b.prs')).not.toThrow();
+    expect(check('../.git/x')).not.toThrow();
+  });
+
+  it('should work for a project which is reached through a link', () => {
+    symlinkSync(project, join(root, 'via'));
+    symlinkSync('../../out', join(project, 'link'));
+
+    expect(check('src/a.prs', join(root, 'via'))).not.toThrow();
+    expect(check('link/a.prs', join(root, 'via'))).toThrow('Link not allowed');
   });
 });

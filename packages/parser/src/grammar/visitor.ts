@@ -1,5 +1,6 @@
 import { CstNode, IToken } from 'chevrotain';
 import { parser } from './parser.js';
+import { MAY_HAVE_LOGIN } from './error-messages.js';
 import type {
   ArrayElementNode,
   ArrayValueNode,
@@ -595,8 +596,9 @@ class PromptScriptVisitor extends BaseVisitor {
       name === 'params'
         ? 'Write them on a parameter, such as { name?: string } or { name: string = "x" }.'
         : 'Write only its value.';
+    const field = MAY_HAVE_LOGIN.test(`"${name}`) ? 'A' : `The "${name}"`;
     this.diagnostics.push({
-      message: `The "${name}" field of @meta takes no "?", no "!" and no default. ${hint}`,
+      message: `${field} field of @meta takes no "?", no "!" and no default. ${hint}`,
       loc,
     });
   }
@@ -772,7 +774,7 @@ class PromptScriptVisitor extends BaseVisitor {
    */
   overrideBlock(ctx: OverrideBlockCstCtx): CanonicalOverrideBlock {
     const targetPath = this.visit(ctx.dotPath[0]!) as string;
-    const replacement = this.visit(ctx.overrideBody[0]!) as OverrideReplacement;
+    let replacement = this.visit(ctx.overrideBody[0]!) as OverrideReplacement;
     const directiveLoc = this.loc(ctx.At[0]!);
     this.syntaxFeatures.push({
       feature: SYNTAX_FEATURES.EXPLICIT_OVERRIDE,
@@ -783,6 +785,9 @@ class PromptScriptVisitor extends BaseVisitor {
         message: '@override requires a non-empty replacement body.',
         loc: directiveLoc,
       });
+      // An empty body has no entry to take a place from
+      const body = createBlockBody([], directiveLoc);
+      replacement = { type: 'BlockReplacement', body, loc: directiveLoc };
     }
     this.rejectPositionPath(targetPath, replacedNames(replacement), directiveLoc);
     return createCanonicalOverrideBlock(targetPath, replacement, directiveLoc);
@@ -1434,6 +1439,7 @@ class PromptScriptVisitor extends BaseVisitor {
       ctx.False?.[0] ??
       ctx.Null?.[0] ??
       ctx.TextBlock?.[0] ??
+      ctx.EnvVar?.[0] ??
       ctx.Identifier?.[0];
     if (token && token === ctx.StringLiteral?.[0]) {
       return this.stringLoc(token, value as string);

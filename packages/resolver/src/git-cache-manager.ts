@@ -15,7 +15,7 @@ import { join, relative, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { ErrorCode, PSError } from '@promptscript/core';
 import { retryInUse } from './checkout-swap.js';
-import { getCacheKey } from './git-url-utils.js';
+import { getCacheKey, stripUrlCredentials } from './git-url-utils.js';
 
 /**
  * Cache metadata stored alongside cloned repositories.
@@ -180,7 +180,7 @@ export class GitCacheManager {
     const now = Date.now();
 
     const metadata: CacheMetadata = {
-      url,
+      url: stripUrlCredentials(url),
       ref,
       commitHash,
       lastUpdated: now,

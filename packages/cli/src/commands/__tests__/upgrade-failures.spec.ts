@@ -44,6 +44,10 @@ vi.mock('../validate.js', () => ({
   fixSyntaxVersion: mocks.fixSyntaxVersion,
 }));
 
+vi.mock('../../utils/link-leaves-project.js', () => ({
+  linkLeavesCurrentProject: () => false,
+}));
+
 vi.mock('../../output/console.js', () => ({
   ConsoleOutput: {
     error: mocks.error,

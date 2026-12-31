@@ -19,16 +19,20 @@ import type {
   SkillListPlaces,
 } from '@promptscript/core';
 import {
+  hasTargetLists,
   getSkillPhaseSourceLabel,
   getSyntaxFeatureUsages,
   composedBody,
   composeSkill,
   composeSkills,
+  phaseChanges,
+  type SkillLayerEntry,
   phaseContextBlocks,
   ResolveError,
   skillContentParts,
   skillListPlaces,
   skillPhaseFields,
+  type ComposedPhase,
   type SkillPhaseFields,
   blocksWithInlineUses,
   bindParams,
@@ -60,6 +64,8 @@ export interface CompositionOptions {
   resolutionStack?: Set<string>;
   /** Current nesting depth (0-based). */
   depth?: number;
+  /** Whether the composing file has a syntax version with `onlyFor`. */
+  hasTargetLists?: boolean;
   /** The skills which get the phases. Every skill of the block when it is not set. */
   skillNames?: ReadonlySet<string>;
 }
@@ -125,7 +131,7 @@ export async function resolveSkillComposition(
       skillsBlock,
       content,
       inlineUses,
-      options,
+      { ...options, hasTargetLists: hasTargetLists(ast) },
       depth,
       resolutionStack
     );
@@ -279,8 +285,13 @@ async function resolveInlineUse(
     references: skillDef.references,
     requires: skillDef.requires,
     equalDefinitions: skillDef.equalDefinitions,
+    changes: skillDef.changes,
     inputs: skillDef.inputs,
     outputs: skillDef.outputs,
+    onlyFor: skillDef.onlyFor,
+    phases: skillDef.phases,
+    // A SKILL.md has no syntax version, so there the composing file decides
+    hasTargetLists: options.hasTargetLists || (subAst.meta !== undefined && hasTargetLists(subAst)),
     contextBlocks,
     syntaxFeatures: getSyntaxFeatureUsages(subAst),
   };
@@ -299,8 +310,11 @@ interface ExtractedSkillDef {
   references: string[];
   requires: string[];
   equalDefinitions?: NonNullable<SkillPhaseFields['equalDefinitions']>;
+  changes?: SkillLayerEntry[];
   inputs?: Record<string, Value>;
   outputs?: Record<string, Value>;
+  onlyFor?: string[];
+  phases?: ComposedPhase[];
 }
 
 /**
@@ -355,6 +369,7 @@ function extractSkillDefinition(ast: Program, absPath: string): ExtractedSkillDe
   return {
     name: matchName,
     ...skillPhaseFields(obj),
+    changes: phaseChanges(obj),
     skillParts: skillContentParts(obj, matchName, skillsBlock),
     listPlaces: skillListPlaces(matchName, skillsBlock),
   };

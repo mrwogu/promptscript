@@ -1285,7 +1285,8 @@ describe('Compiler', () => {
       const result = await compiler.compile('./test.prs');
 
       expect(result.success).toBe(true);
-      expect(mockValidate).toHaveBeenCalledWith(canonicalAst);
+      // The mock resolver records no file origins
+      expect(mockValidate).toHaveBeenCalledWith(canonicalAst, undefined);
       expect(formatCanonical).toHaveBeenCalledWith(canonicalAst, expect.any(Object));
       expect(formatter.format).not.toHaveBeenCalled();
     });
@@ -1534,6 +1535,36 @@ describe('Compiler', () => {
         '| target: amp - do not edit -->'
       );
     });
+
+    it.each(['first', 'last'])(
+      'should only log when it replaces a file which repeats a main file and comes %s',
+      async (position) => {
+        const github = createMockFormatter('github', '.github/copilot-instructions.md');
+        vi.mocked(github.format).mockReturnValue({
+          path: '.github/copilot-instructions.md',
+          content: '# Copilot',
+          additionalFiles: [{ path: 'AGENTS.md', content: '# Short', repeatsMainFile: true }],
+        });
+        const opencode = createMockFormatter('opencode', 'AGENTS.md');
+        const formatters = position === 'first' ? [github, opencode] : [opencode, github];
+        const debug = vi.fn();
+        mockResolve.mockResolvedValue(createResolveSuccess(createTestProgram()));
+        mockValidate.mockReturnValue(createValidationSuccess());
+
+        const compiler = new Compiler({
+          resolver: { registryPath: '/registry' },
+          formatters,
+          logger: { debug, verbose: vi.fn(), warn: vi.fn() },
+        });
+        const result = await compiler.compile('./test.prs');
+
+        expect(result.warnings.some((w) => w.ruleId === 'PS4001')).toBe(false);
+        expect(result.outputs.get('AGENTS.md')?.content).not.toContain('# Short');
+        expect(debug).toHaveBeenCalledWith(
+          expect.stringContaining("The file of 'opencode' is used.")
+        );
+      }
+    );
 
     it('should merge managed metadata from identical main output collisions', async () => {
       const ast = createTestProgram();

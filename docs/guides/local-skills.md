@@ -197,7 +197,7 @@ When PromptScript encounters a skill name in `@skills {}`, it looks for the skil
 
 The first one found gives the body and the frontmatter. A registry skill which comes after another one is not used, also not its resource files. When a `.prs` file sets its own `content` for an imported skill, that `content` is used and the rest still comes from the imported file.
 
-There is one exception. When a file which you `@inherit` declares a skill with the same name, and the `@use` of the skill file stands before that `@inherit`, the registry skill is used. To get the imported file, write its `@use` in the inherited file instead.
+There is one exception. When a file which you `@inherit` declares a skill with the same name in `.prs`, and the `@use` of the skill file stands before that `@inherit`, the registry skill is used. To get the imported file, write its `@use` in the inherited file instead. When the inherited file has its own `SKILL.md` for that name, the two skills must be equal, else it is an error from syntax `1.5.0`.
 
 Local skills take priority over registry skills with the same name, letting you override or customize registry-provided skills per project.
 
@@ -229,6 +229,10 @@ universalDir: false
 ```
 
 Skills from `.agents/skills/` are used as a fallback after `.promptscript/skills/` but before the registry. Commands from `.agents/commands/` are merged into `@shortcuts` (explicit declarations take precedence).
+
+Some targets, such as Codex, Amp and OpenClaw, write their skills to `.agents/skills/` too. A skill which is installed there is then already in its place. `prs compile` leaves its `SKILL.md` as it is, also with `--force`, and `prs compile --check` does not count it as out of date.
+
+When a `.prs` file changes such a skill, for example with `@extend skills.commit { content: ... }`, the change goes to the targets with another skill folder, such as `.claude/skills/`. The installed file does not get it, and compile gives a warning. To have the change in `.agents/skills/` too, move the folder to `.promptscript/skills/commit` and compile again. `.agents/skills/commit` is then generated from it.
 
 ## Parameterized Skills
 

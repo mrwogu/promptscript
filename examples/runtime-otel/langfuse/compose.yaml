@@ -25,7 +25,7 @@ x-langfuse-env: &langfuse-env
 
 services:
   langfuse-worker:
-    image: docker.io/langfuse/langfuse-worker:4.72.0@sha256:aa1724b989a00f1e4ca9930709202489c73deaaf2f1116bbd3d71c77edb8fedb
+    image: docker.io/langfuse/langfuse-worker:4.104.0@sha256:58e98e4bc370dabc22985d20ffc69d40d02cbf80ee1368d0484ea5ef4b904ac0
     restart: always
     depends_on: &stores
       postgres:
@@ -41,7 +41,7 @@ services:
     environment: *langfuse-env
 
   langfuse-web:
-    image: docker.io/langfuse/langfuse:4.72.0@sha256:c311fd9db4b69f6514fdcb1b86a2a105d5a4ed51fbf0ded033ff2722459c804a
+    image: docker.io/langfuse/langfuse:4.104.0@sha256:4f72a88205d13b84467f96565af8a587eac76f87831caa40bb56d5f5fea8a2ce
     restart: always
     depends_on: *stores
     ports:
@@ -72,7 +72,7 @@ services:
       start_period: 1s
 
   minio:
-    image: cgr.dev/chainguard/minio:latest@sha256:0a01100085e30fb08d2f39e39c9f5c9d83a95707f220b007d813b690cd41622d
+    image: cgr.dev/chainguard/minio:latest@sha256:b0fc52c15a40ea904b64ee10dbc6a4c2031c7244b3b73c9c4147f05ae712e6f5
     restart: always
     entrypoint: sh
     command: -c 'mkdir -p /data/langfuse && minio server --address ":9000" --console-address ":9001" /data'
@@ -87,7 +87,7 @@ services:
       start_period: 1s
 
   redis:
-    image: docker.io/redis:7.4.12@sha256:b6b6e3dc0c0952737748e55d5d885272840c7e42ba41ab1d5489f693419882f5
+    image: docker.io/redis:7.4.12@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669
     restart: always
     command: >
       --requirepass myredissecret
@@ -99,7 +99,7 @@ services:
       retries: 10
 
   postgres:
-    image: docker.io/postgres:17.11@sha256:31ba9c94a03ada9988f2bb493a22a75eef3a185884533e5cdbcd498ea835b08f
+    image: docker.io/postgres:17.12@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
     restart: always
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U postgres']

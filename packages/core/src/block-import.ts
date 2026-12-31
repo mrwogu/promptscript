@@ -2,7 +2,8 @@ import type { Block, ObjectContent, Program, UseDeclaration, Value } from './typ
 import { ResolveError } from './errors/index.js';
 import { IMPORT_MERGE_POLICY, mergeBlockCollections } from './block-merge.js';
 import { getSyntaxFeatureUsages } from './syntax-versions.js';
-import { deepClone, isTextContent } from './utils/index.js';
+import { withImportedLists } from './only-for.js';
+import { deepClone, isPlainObject, isTextContent } from './utils/index.js';
 import { skillDefinition } from './skill-definition.js';
 import { entryFile, withoutEqualSkills } from './equal-skills.js';
 import {
@@ -126,6 +127,28 @@ function findConflictingEntries(
       Object.hasOwn(targetProperties, name) &&
       serialize(sourceProperties[name], entryFile(source, blockName, name)) !==
         serialize(targetProperties[name], entryFile(target, blockName, name))
+  );
+}
+
+/** Whether the skill has the frontmatter or the body of a SKILL.md. */
+function isOfSkillFile(skill: Value | undefined): boolean {
+  if (!isPlainObject(skill)) return false;
+  const { content, __rawFrontmatter: frontmatter } = skill;
+  if (typeof frontmatter === 'string') return true;
+  return isTextContent(content) && /(?:^|[\\/])SKILL\.md$/.test(content.loc.file);
+}
+
+/**
+ * The names of the skills which both programs have from a SKILL.md and define differently.
+ *
+ * @internal Used by the resolver for an @inherit after a @use.
+ */
+export function findReplacedSkillFiles(target: Program, source: Program): string[] {
+  const skills = entryProperties(target, 'skills', true);
+  return findConflictingEntries(target, source, 'skills', skillDefinition, true).filter(
+    (name) =>
+      isOfSkillFile(skills?.[name]) &&
+      isOfSkillFile(entryProperties(source, 'skills', true)?.[name])
   );
 }
 
@@ -279,11 +302,15 @@ export function resolveUseImport(
   assertNoDuplicateEntries(target, source, declaration);
 
   const distinct = withoutEqualSkills(target, source, qualified.program);
-  const blocks = mergeBlockCollections(distinct.source.blocks, distinct.target.blocks, {
-    content: IMPORT_MERGE_POLICY,
-    outputOrder: 'incoming',
-    localFile: declaration.loc.file,
-  });
+  const blocks = mergeBlockCollections(
+    withImportedLists(distinct.source.blocks, declaration.path.raw),
+    distinct.target.blocks,
+    {
+      content: IMPORT_MERGE_POLICY,
+      outputOrder: 'incoming',
+      localFile: declaration.loc.file,
+    }
+  );
   const targetAgents = target.agentProvenance ?? [];
   const importedAgents = qualified.program.agentProvenance ?? [];
   return {

@@ -1,6 +1,10 @@
 import { resolve, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { absolutePathEnvironment, getGitCommand } from '@promptscript/resolver';
+import {
+  absolutePathEnvironment,
+  assertWriteStaysInProject,
+  getGitCommand,
+} from '@promptscript/resolver';
 import type { RegistryPublishOptions } from '../../types.js';
 import { type CliServices, createDefaultServices } from '../../services.js';
 import { createSpinner, ConsoleOutput } from '../../output/console.js';
@@ -61,6 +65,9 @@ export async function registryPublishCommand(
         `Registry valid (${result.stats.catalogEntries} entries, ${result.stats.prsFiles} files)`
       );
     }
+
+    const manifestPath = join(registryPath, 'registry-manifest.yaml');
+    if (services.fs.existsSync(manifestPath)) assertWriteStaysInProject(manifestPath, registryPath);
 
     // 2. Dry run check
     if (options.dryRun) {
@@ -135,7 +142,6 @@ export async function registryPublishCommand(
     }
 
     // 4. Update lastUpdated in manifest
-    const manifestPath = join(registryPath, 'registry-manifest.yaml');
     if (services.fs.existsSync(manifestPath)) {
       const content = await services.fs.readFile(manifestPath, 'utf-8');
       const today = new Date().toISOString().split('T')[0];

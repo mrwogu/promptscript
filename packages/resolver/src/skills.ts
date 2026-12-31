@@ -21,6 +21,7 @@ import {
   findPositionKey,
   isGeneratedByPromptScript,
   joinedPlaces,
+  ONLY_FOR_FRONTMATTER_KEY,
   reconcileBlockBody,
   replacedText,
   ResolveError,
@@ -66,11 +67,21 @@ import {
   normalizePath,
   checkComposedContentSize,
   wrapResolveError,
+  definitionBases,
+  skillReferenceFiles,
+  withLayerTrace,
+  changedOtherKeys,
+  otherFields,
+  findSealedMergeErrors,
 } from '@promptscript/core';
 import type { SkillOwners } from './skill-owners.js';
 import { hasLostExecutableBit } from './vendor-manifest.js';
 import { isReservedKey, reservedKeyMessage } from './reserved-keys.js';
 import {
+  isOtherValue,
+  SKILL_FIELD_NAMES,
+  PRS_FIELDS,
+  yamlKeyOf,
   changedPrsFields,
   isRecord,
   isValueNode,
@@ -90,8 +101,18 @@ import {
   cacheFilesIn,
   hasGitSegment,
   isRepositoryTarget,
+  LinkRefusedError,
   mayReadPath,
+  projectRefusal,
+  readableTarget,
+  isMissingFile,
 } from './repository-files.js';
+import {
+  MAX_SMALL_FILE_BYTES,
+  NotReadableFileError,
+  readBoundedRegularFile,
+  readRegularText,
+} from './regular-file.js';
 import {
   appendedContent,
   hasReplacedContent,
@@ -110,7 +131,11 @@ import {
   recordListsFile,
   withoutOwnPhases,
 } from './extended-content.js';
-import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
+import {
+  agentPropsFromFrontmatter,
+  commandPropsFromFrontmatter,
+  readTargetList,
+} from './markdown-frontmatter.js';
 import {
   limitSkillResources,
   MAX_RESOURCE_COUNT,
@@ -130,6 +155,8 @@ export interface SkillResource {
   origin?: string;
   /** Whether the source file had executable mode bits set */
   executable?: boolean;
+  /** Mode is advisory for resources not explicitly listed as scripts. */
+  modeAdvisory?: boolean;
 }
 
 /**
@@ -150,6 +177,7 @@ export interface ParsedSkillMd {
   compatibility?: string;
   metadata?: Record<string, string>;
   allowedTools?: string[];
+  onlyFor?: string[];
   rawFrontmatter?: string;
 }
 
@@ -165,6 +193,7 @@ interface ParsedSkillFrontmatter {
   compatibility?: string;
   metadata?: Record<string, string>;
   allowedTools?: string[];
+  onlyFor?: string[];
 }
 
 interface ParsedYamlFrontmatter {
@@ -290,6 +319,7 @@ export function parseSkillMd(content: string, sourceFile = '<skill>'): ParsedSki
       compatibility: parsed.compatibility,
       metadata: parsed.metadata,
       allowedTools: parsed.allowedTools,
+      onlyFor: parsed.onlyFor,
       rawFrontmatter,
     };
     parsedSkillFrontmatterLocations.set(result, {
@@ -858,6 +888,7 @@ function parseFrontmatterFields(
     compatibility,
     metadata,
     allowedTools,
+    onlyFor: readTargetList(fields),
   };
 }
 
@@ -1564,6 +1595,7 @@ const SKILL_RESERVED_KEYS = new Set([
   'disableModelInvocation',
   'context',
   'agent',
+  'onlyFor',
   'params',
   'type',
   'loc',
@@ -1820,15 +1852,24 @@ function isIgnoredByRules(relPath: string, rules: SkillIgnoreRules): boolean {
 
 /**
  * Load and parse a .skillignore file from a skill directory.
- * Returns null if no .skillignore exists.
+ * Returns null if no .skillignore exists, or if it is a link without a target. One which can
+ * not be read is an error, since the files which it leaves out would come into the output.
  */
-async function loadSkillIgnore(skillDir: string): Promise<SkillIgnoreRules | null> {
+async function loadSkillIgnore(
+  skillDir: string,
+  roots: readonly string[]
+): Promise<SkillIgnoreRules | null> {
   const ignorePath = resolve(skillDir, '.skillignore');
   try {
-    const content = await readFile(ignorePath, 'utf-8');
-    return parseSkillIgnore(content);
-  } catch {
-    return null;
+    const target = await readableTarget(ignorePath, roots);
+    const content = await readBoundedRegularFile(target, MAX_SMALL_FILE_BYTES, 'Skill ignore file');
+    return parseSkillIgnore(content.toString('utf-8'));
+  } catch (error) {
+    if (error instanceof LinkRefusedError) throw error;
+    if (error instanceof NotReadableFileError) throw new ResolveError(error.message);
+    if (isMissingFile(error)) return null;
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new ResolveError(`Cannot read the skill ignore file ${ignorePath}: ${reason}`);
   }
 }
 
@@ -1837,6 +1878,12 @@ async function loadSkillIgnore(skillDir: string): Promise<SkillIgnoreRules | nul
  */
 function isSafeSkillName(name: string): boolean {
   return !name.includes('..') && !name.includes('/') && !name.includes('\\');
+}
+
+/** Stop on a file of the project which is a link out of its repository. */
+function assertProjectRead(path: string, projectRoot: string | undefined, registry?: string): void {
+  const refusal = projectRefusal(path, registry, projectRoot);
+  if (refusal !== undefined) throw new ResolveError(refusal);
 }
 
 /** No-op logger for when no logger is provided. */
@@ -1871,17 +1918,18 @@ async function readFolderTree(folder: string): Promise<Dirent[]> {
  * @param skillDir - Absolute path to the skill directory
  * @param logger - Optional logger for reporting skipped files
  * @param excludedPaths - Absolute paths to skip before applying aggregate limits
+ * @param roots - Folders to which a linked `.skillignore` may lead, beside its own repository
  * @returns Array of resource files with relative paths and content
  */
 export async function discoverSkillResources(
   skillDir: string,
   logger: Logger = noopLogger,
-  excludedPaths: readonly string[] = []
+  excludedPaths: readonly string[] = [],
+  roots: readonly string[] = []
 ): Promise<SkillResource[]> {
-  // Load .skillignore rules if present
-  const ignoreRules = await loadSkillIgnore(skillDir);
-
+  // The listing comes first: a folder which can not be opened at all has no ignore file to report
   const entries = await readFolderTree(skillDir);
+  const ignoreRules = await loadSkillIgnore(skillDir, roots);
   const resources: SkillResource[] = [];
   let totalSize = 0;
 
@@ -1974,7 +2022,13 @@ export async function discoverSkillResources(
         continue;
       }
 
-      resources.push({ relativePath: relPathNormalized, content, origin: fullPath });
+      resources.push({
+        relativePath: relPathNormalized,
+        content,
+        origin: fullPath,
+        executable: Boolean(fileStat.mode & 0o111) || hasLostExecutableBit(realFullPath),
+        modeAdvisory: true,
+      });
     } catch {
       // Skip files that can't be read (permissions, I/O errors)
       logger.verbose(`Skipping unreadable resource: ${relPath}`);
@@ -2102,7 +2156,13 @@ export async function resolveSkillReferences(
       logger?.verbose(`Empty reference file: ${normalizedRef}`);
     }
 
-    resources.push({ relativePath: normalizedRef, content, origin: fullPath });
+    resources.push({
+      relativePath: normalizedRef,
+      content,
+      origin: fullPath,
+      executable: Boolean(referenceStat.mode & 0o111) || hasLostExecutableBit(realFullPath),
+      modeAdvisory: true,
+    });
   }
 
   // Deduplicate by basename - last occurrence wins (higher layer override)
@@ -2388,7 +2448,7 @@ async function isGeneratedOutput(
   isGeneratedCopy: NativeSkillOptions['isGeneratedCopy']
 ): Promise<boolean> {
   try {
-    return isGeneratedSkill(filePath, await readFile(filePath, 'utf-8'), isGeneratedCopy);
+    return isGeneratedSkill(filePath, await readRegularText(filePath), isGeneratedCopy);
   } catch {
     return false;
   }
@@ -2408,7 +2468,7 @@ async function isCopy(
   isCopyOfSource: NativeSkillOptions['isCopyOfSource']
 ): Promise<boolean> {
   if (!isCopyOfSource) return false;
-  const content = await readFile(filePath, 'utf-8').catch(() => undefined);
+  const content = await readRegularText(filePath).catch(() => undefined);
   return content !== undefined && isCopyOfSource(filePath, content);
 }
 
@@ -2547,7 +2607,11 @@ function rawFrontmatterWithPrsValues(
     ...fields,
     ...source.changedLists,
   };
-  const update = { ...setFrontmatterValues(rawFrontmatter, changed), files };
+  // No output has the list, and an older syntax version keeps the frontmatter as it is
+  const outputFields = Object.fromEntries(
+    Object.entries(changed).filter(([key]) => key !== ONLY_FOR_FRONTMATTER_KEY)
+  );
+  const update = { ...setFrontmatterValues(rawFrontmatter, outputFields), files };
 
   // Phases only add tools, so the ones which .prs files write are compared
   const { ownTools } = source;
@@ -3613,6 +3677,8 @@ function fillFrontmatterValues(
   if (parsed.license !== undefined && (!skill['license'] || isOpen('license'))) {
     filled['license'] = fill(parsed.license);
   }
+  // The list of a replaced file stays when this one has none, so the skill does not get more targets
+  if (parsed.onlyFor !== undefined && isOpen('onlyFor')) filled['onlyFor'] = parsed.onlyFor;
 }
 
 interface SkillFileUse {
@@ -3944,6 +4010,39 @@ function replaceValues(skill: SkillValues, rawFrontmatter?: unknown): SkillValue
   return Object.fromEntries(values.filter(([, value]) => value !== undefined)) as SkillValues;
 }
 
+const FILE_FLAGS = ['userInvocable', 'disableModelInvocation'] as const;
+
+/**
+ * The skills with the two flags which only the frontmatter of their SKILL.md has, for a
+ * comparison of a skill before and after a merge.
+ */
+export function withFileFlags(blocks: readonly Block[]): Block[] {
+  return blocks.map((block) => {
+    const { content } = block;
+    if (block.name !== 'skills' || !('properties' in content)) return block;
+    const properties = Object.entries(content.properties).map(([name, skill]) => {
+      if (!isPlainObject(skill)) return [name, skill];
+      const all = replaceValues(skill, skill['__rawFrontmatter']);
+      const flags = FILE_FLAGS.filter((flag) => all[flag] !== undefined);
+      return [name, { ...skill, ...Object.fromEntries(flags.map((flag) => [flag, all[flag]])) }];
+    });
+    return {
+      ...block,
+      content: { ...content, properties: Object.fromEntries(properties) as Record<string, Value> },
+    };
+  });
+}
+
+/**
+ * The properties which the frontmatter of the `SKILL.md` of a skill has a value for. Only the
+ * ones which a `.prs` file writes there too: `examples` or `requires` do more in a `.prs` file.
+ */
+export function fileFieldValues(skill: SkillValues): SkillValues {
+  const written = frontmatterValues(skill['__rawFrontmatter']) as SkillValues;
+  const fields = [...PRS_FIELDS].filter(([, key]) => isOtherValue(key, undefined, written[key]));
+  return Object.fromEntries(fields.map(([property, key]) => [property, written[key]!]));
+}
+
 function frontmatterKey(property: string): string {
   return property.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 }
@@ -3965,6 +4064,8 @@ const NEUTRAL_VALUES: readonly [string, (value: Value) => boolean][] = [
   ['license', () => true],
   ['userInvocable', (value) => value === true],
   ['disableModelInvocation', (value) => value === false],
+  // A file without its own list keeps the one of the skill
+  ['onlyFor', () => true],
 ];
 
 /** The tools of a text like `Read, Bash(git log)`. A space inside brackets does not end a name. */
@@ -3999,12 +4100,13 @@ function printedValues({ before, updated, body, written }: SealedSkillFile): Ski
     if (updated[name] !== undefined) values[name] = updated[name];
   }
   // The same text is no change with its params filled, or with the line ends of Windows
-  const { content, allowedTools } = before;
+  const { content } = before;
   if ([body, values['content']].some((text) => isSameText(content, text))) {
     values['content'] = content!;
   }
-  if (allowedTools !== undefined && toolNames(allowedTools) === toolNames(values['allowedTools'])) {
-    values['allowedTools'] = allowedTools;
+  for (const name of ['allowedTools', 'onlyFor']) {
+    const names = before[name];
+    if (names !== undefined && toolNames(names) === toolNames(values[name])) values[name] = names;
   }
   // No output has these, or the output is the same without them
   for (const [name, isNeutral] of NEUTRAL_VALUES) {
@@ -4277,21 +4379,35 @@ function addUndeclaredSkills(
   return added.length > 0;
 }
 
+/** The folders of a project to which a link beside a skill may lead. */
+function knownRoots(registryPath: string, projectRoot: string | undefined): string[] {
+  return projectRoot === undefined ? [registryPath] : [registryPath, projectRoot];
+}
+
 /** The resources of the `shared` directory, which each skill of the project gets. */
 async function findSharedResources(
   localPath: string | undefined,
+  registryPath: string,
+  projectRoot: string | undefined,
   logger: Logger
 ): Promise<SkillResource[]> {
   if (!localPath) return [];
   const sharedDir = resolve(localPath, 'shared');
   if (!(await fileExists(sharedDir))) return [];
+  assertProjectRead(sharedDir, projectRoot, registryPath);
   try {
-    const resources = await discoverSkillResources(sharedDir, logger);
+    const resources = await discoverSkillResources(
+      sharedDir,
+      logger,
+      [],
+      knownRoots(registryPath, projectRoot)
+    );
     if (resources.length > 0) {
       logger.verbose(`Discovered ${resources.length} shared resources from ${sharedDir}`);
     }
     return resources;
-  } catch {
+  } catch (error) {
+    if (error instanceof ResolveError) throw error;
     logger.verbose(`Failed to discover shared resources from ${sharedDir}`);
     return [];
   }
@@ -4460,7 +4576,41 @@ async function sealErrorOf(
     });
     if (error) return error;
   }
-  return errorOf({ ...change, body: isFill ? body : undefined });
+  return (
+    errorOf({ ...change, body: isFill ? body : undefined }) ??
+    otherKeyError(skillName, seals, skill, replaced, parsed, place.path, owners)
+  );
+}
+
+/**
+ * A skill with `sealed: true` keeps the keys which no property can name, such as `hooks`: a
+ * file which takes its place cannot add, change or remove one.
+ */
+function otherKeyError(
+  skillName: string,
+  seals: readonly SkillSeal[],
+  skill: Record<string, Value>,
+  replaced: ParsedSkillMd | undefined,
+  parsed: ParsedSkillMd,
+  path: string,
+  owners: SkillOwners | undefined
+): ResolveError | undefined {
+  const full = seals.filter(({ sealed }) => sealed === true);
+  // A file without frontmatter replaces only the body
+  if (full.length === 0 || parsed.rawFrontmatter === undefined) return undefined;
+  const before = frontmatterValues(replaced?.rawFrontmatter ?? skill['__rawFrontmatter']);
+  const after = frontmatterValues(parsed.rawFrontmatter);
+  // A field of a `.prs` file stays without the skill file having it
+  const fields = otherFields(skill);
+  const [key] = changedOtherKeys({ ...fields, ...before }, { ...fields, ...after });
+  if (key === undefined) return undefined;
+  const files = [...new Set(full.map(({ file }) => owners?.shown(file) ?? file))];
+  const names = files.filter(Boolean).join(' and ');
+  const by = names && ` in ${names}`;
+  return new ResolveError(
+    `Cannot change '${key}' on sealed skill "${skillName}" (sealed: true${by})`,
+    { file: path, line: 1, column: 1 }
+  );
 }
 
 /** Whether another file imports the skills and checks their seals. */
@@ -4484,13 +4634,17 @@ function readResourceValues(values: Value | undefined): SkillResource[] {
   if (!Array.isArray(values)) return resources;
   for (const value of values) {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) continue;
-    const { relativePath, content, origin, executable } = value as Record<string, Value>;
+    const { relativePath, content, origin, executable, modeAdvisory } = value as Record<
+      string,
+      Value
+    >;
     if (typeof relativePath !== 'string' || typeof content !== 'string') continue;
     resources.push({
       relativePath,
       content,
       ...(typeof origin === 'string' ? { origin } : {}),
       ...(typeof executable === 'boolean' ? { executable } : {}),
+      ...(modeAdvisory === true ? { modeAdvisory } : {}),
     });
   }
   return resources;
@@ -4526,8 +4680,9 @@ async function addSkillResources(
   updatedSkill: Record<string, Value>,
   parsed: ParsedSkillMd,
   skillMdPath: string,
-  { options, sharedResources, logger }: NativeSkillPass
+  { options, registryPath, sharedResources, logger }: NativeSkillPass
 ): Promise<void> {
+  const roots = knownRoots(registryPath, options.registryProjectRoot);
   const locations = getSkillFrontmatterLocations(parsed);
   const kept =
     options.deferParams === true
@@ -4537,11 +4692,10 @@ async function addSkillResources(
   const resourcesByPath = new Map<string, SkillResource>();
   for (const resource of [
     ...readResourceValues(updatedSkill['resources']),
-    ...(await discoverSkillResources(skillDir, logger, [skillMdPath])),
-    ...sharedResources.map(({ relativePath, content, origin }) => ({
-      relativePath: `@shared/${relativePath}`,
-      content,
-      ...(origin ? { origin } : {}),
+    ...(await discoverSkillResources(skillDir, logger, [skillMdPath], roots)),
+    ...sharedResources.map((resource) => ({
+      ...resource,
+      relativePath: `@shared/${resource.relativePath}`,
     })),
     ...(await listedResources(parsed, skillDir, locations, logger, kept)),
   ]) {
@@ -4559,6 +4713,7 @@ async function addSkillResources(
     content: resource.content,
     ...(resource.origin ? { origin: resource.origin } : {}),
     ...(resource.executable !== undefined ? { executable: resource.executable } : {}),
+    ...(resource.modeAdvisory ? { modeAdvisory: true } : {}),
   }));
 }
 
@@ -4640,14 +4795,151 @@ async function fillFromSkillFile(
     return ignoreForSeal();
   }
 
+  loaded.skill = traceSkillFile(skill, loaded.skill, parsed, path, pass);
+
   const lost = [
     ...recordedLostNames(skill),
     ...ignoredPrsContent(skill, loaded.skill, parsed.content, path, fillOptions),
     ...lostNames(dropped, path),
   ];
   reportLostNames(lost, loaded.skill, fillOptions, options);
+  const files = readResourceValues(loaded.skill['resources']);
   await addSkillResources(loaded.skill, parsed, path, pass);
+  loaded.skill = await traceSkillResources(skill, loaded.skill, files, path, pass);
   return loaded;
+}
+
+/** A SKILL.md of the project which changes what goes into a skill, against what it was before. */
+function traceSkillFile(
+  skill: Record<string, Value>,
+  loaded: Record<string, Value>,
+  { content: body, params = [] }: ParsedSkillMd,
+  path: string,
+  pass: NativeSkillPass
+): Record<string, Value> {
+  const { localPath, folders } = pass;
+  const isLocal = (file: string | undefined): boolean =>
+    isInLocalSkills(file ?? null, localPath, folders.universalDir);
+  if (!isLocal(path)) return loaded;
+  const changed = [
+    ...(replacesContent(skill, loaded, body, isLocal) || fillsContent(skill, loaded, params)
+      ? ['content']
+      : []),
+    ...changedFields(skill, loaded),
+  ];
+  return withLayerTrace(
+    loaded,
+    changed.map((property) => ({
+      property,
+      source: path,
+      strategy: 'replace',
+      action: 'replaced',
+      bases: definitionBases(skill),
+      ownText: true,
+    }))
+  );
+}
+
+/**
+ * A SKILL.md of the project which brings another file into a skill, changes one or takes one
+ * away. A new file under `@shared` belongs to every skill of the project, so it does not count.
+ */
+async function traceSkillResources(
+  declared: Record<string, Value>,
+  skill: Record<string, Value>,
+  files: readonly SkillResource[],
+  path: string,
+  { localPath, folders }: NativeSkillPass
+): Promise<Record<string, Value>> {
+  if (!isInLocalSkills(path, localPath, folders.universalDir)) return skill;
+  const before = new Map(files.map((file) => [file.relativePath, file.content]));
+  const after = new Map(
+    readResourceValues(skill['resources']).map((file) => [file.relativePath, file.content])
+  );
+  // The files which a `.prs` file lists are copied later, so a same one in the folder is not new
+  const listed = new Map(await listedInPrs(declared));
+  const changed = [...new Set([...before.keys(), ...after.keys()])].filter((name) => {
+    if (!before.has(name) && name.startsWith('@shared/')) return false;
+    return !isSameText(before.get(name) ?? listed.get(name), after.get(name));
+  });
+  const properties = changed.map((name) =>
+    name.startsWith('scripts/') ? 'scripts' : 'references'
+  );
+  return withLayerTrace(
+    skill,
+    [...new Set(properties)].map((property) => ({
+      property,
+      source: path,
+      strategy: 'replace',
+      action: 'replaced',
+      bases: definitionBases(skill),
+      ownText: true,
+    }))
+  );
+}
+
+/** The files which the `references` of a skill name, before they are copied to the output. */
+async function listedInPrs(skill: Record<string, Value>): Promise<[string, string][]> {
+  const listed: [string, string][] = [];
+  for (const [reference, sources] of skillReferenceFiles(skill, '')) {
+    const name = normalizeSafeRelativePath(reference);
+    for (const source of sources.filter((file) => isAbsolute(file))) {
+      if (name === undefined) continue;
+      try {
+        listed.push([name, await readRegularText(resolve(dirname(source), name))]);
+      } catch {
+        // The resolver reports a listed file which it cannot read
+      }
+    }
+  }
+  return listed;
+}
+
+/** Whether the body of the file takes the place of another content, which no `.prs` of its wrote. */
+function replacesContent(
+  skill: Record<string, Value>,
+  loaded: Record<string, Value>,
+  body: string,
+  isLocal: (file: string | undefined) => boolean
+): boolean {
+  const content = skill['content'];
+  if (!body || hasReplacedContent(skill)) return false;
+  // A plain string is written in a .prs file
+  const from = isTextContent(content)
+    ? (content.loc[TEXT_PARTS]?.[0] ?? content).loc.file
+    : undefined;
+  if (isLocal(from)) return false;
+  // A skill without a content gets one from the file, which is a change too
+  const written = textBefore(skill);
+  return !isSameText(written, body) && !isSameText(written, loaded['content']);
+}
+
+/** Whether a parameter of the file fills a place in the text which the skill had before. */
+function fillsContent(
+  before: Record<string, Value>,
+  after: Record<string, Value>,
+  params: readonly ParamDefinition[]
+): boolean {
+  const [was, is] = [textBefore(before), textField(after['content']) ?? ''];
+  return params.some(({ name }) => was.includes(`{{${name}}}`) && !is.includes(`{{${name}}}`));
+}
+
+/** Their own comparisons see the body and the files of a skill. */
+const COMPARED_APART = new Set(['content', 'references', 'scripts']);
+
+/** The fields which say something else after the file of the skill. */
+function changedFields(before: Record<string, Value>, after: Record<string, Value>): string[] {
+  const [was, is] = [before, after].map((skill) => frontmatterValues(skill['__rawFrontmatter']));
+  return SKILL_FIELD_NAMES.filter((field) => {
+    if (COMPARED_APART.has(field)) return false;
+    const key = yamlKeyOf(field);
+    // The `params` of a `.prs` file are arguments, and the ones of a SKILL.md are definitions
+    if (field === 'params' && before['__rawFrontmatter'] === undefined) return false;
+    // The frontmatter goes into the output, so its value counts where it has one
+    const value = (skill: Record<string, Value>, written: Record<string, unknown>): Value =>
+      (written[key] ?? skill[field]) as Value;
+    return isOtherValue(key, value(before, was!), value(after, is!));
+  });
 }
 
 /** The differing content written in a `.prs` file which the body of a SKILL.md replaces. */
@@ -4715,6 +5007,7 @@ async function findSkillFile(
   const place = await placeOfSkillFile(skillName, skill, pass);
   if (!place || !(await fileExists(place.path))) return undefined;
   if (!mayReadPath(place.path, pass.registryPath, pass.options.registryProjectRoot)) {
+    assertProjectRead(place.path, pass.options.registryProjectRoot, pass.registryPath);
     throw new ResolveError(
       `Path traversal detected: skill '${skillName}' links outside the repository.`
     );
@@ -4853,7 +5146,12 @@ export async function resolveNativeSkills(
     skillNodes,
     valueNode: (skillName, key) => fieldValue(skillNodes.get(skillName), key),
     folders,
-    sharedResources: await findSharedResources(localPath, logger),
+    sharedResources: await findSharedResources(
+      localPath,
+      registryPath,
+      options?.registryProjectRoot,
+      logger
+    ),
   };
   const loadedSkills = new Map<string, PlacedSkill>();
   for (const [skillName, skill] of loadableSkills(properties, logger)) {
@@ -4883,6 +5181,7 @@ const FRONTMATTER_KEYS: ReadonlyArray<readonly [skillKey: string, yamlKey: strin
   ['metadata', 'metadata'],
   ['allowedTools', 'allowed-tools'],
   ['license', 'license'],
+  ['onlyFor', ONLY_FOR_FRONTMATTER_KEY],
 ];
 
 /**
@@ -5243,6 +5542,7 @@ export function commandValueFromFile(
 const MARKDOWN_YAML_KEYS: Readonly<Record<string, string>> = {
   argumentHint: 'argument-hint',
   allowedTools: 'allowed-tools',
+  onlyFor: ONLY_FOR_FRONTMATTER_KEY,
 };
 
 /** The file an agent or command was read from, by its properties. */
@@ -5300,6 +5600,7 @@ export function placeMarkdownValues(block: Block): Block {
  */
 async function discoverCommandFiles(
   dir: string,
+  assertRead: (path: string) => void,
   logger: Logger = noopLogger
 ): Promise<Record<string, Value>> {
   const commands: Record<string, Value> = {};
@@ -5313,6 +5614,7 @@ async function discoverCommandFiles(
       const fullPath = resolve(dir, entry.name);
 
       try {
+        assertRead(fullPath);
         const fileStat = await lstat(fullPath);
         if (fileStat.isSymbolicLink()) continue;
         if (fileStat.size > MAX_RESOURCE_SIZE) {
@@ -5370,19 +5672,29 @@ export async function resolveNativeCommands(
   if (!localPath) return ast;
 
   const logger = options?.logger ?? noopLogger;
+  // These folders are of the project, so no registry folder owns them
+  const assertRead = (path: string): void => assertProjectRead(path, options?.registryProjectRoot);
 
   // Collect commands from discovery directories
   const allCommands: Record<string, Value> = {};
 
   // Local commands first
-  const localCommands = await discoverCommandFiles(resolve(localPath, 'commands'), logger);
+  const localCommands = await discoverCommandFiles(
+    resolve(localPath, 'commands'),
+    assertRead,
+    logger
+  );
   Object.assign(allCommands, localCommands);
 
   // Universal commands (don't overwrite local)
   if (options?.universalDir) {
     const universalCommandsDir = await resolveUniversalDiscoveryDir(localPath, options, 'commands');
     if (universalCommandsDir) {
-      const universalCommands = await discoverCommandFiles(universalCommandsDir, logger);
+      const universalCommands = await discoverCommandFiles(
+        universalCommandsDir,
+        assertRead,
+        logger
+      );
       for (const [name, value] of Object.entries(universalCommands)) {
         if (!(name in allCommands)) {
           allCommands[name] = value;
@@ -5484,6 +5796,8 @@ function parseLegacyFrontmatter(content: string): MarkdownFrontmatter | null {
  */
 function parseLegacyLine(line: string): { key: string; value: unknown } | null | undefined {
   if (line.trim() === '' || line.startsWith('#')) return undefined;
+  const targetList = parseLegacyTargetList(line);
+  if (targetList !== undefined) return targetList;
   // An indented line or a list item belongs to the key above it.
   if (/^\s/.test(line) || line === '-' || line.startsWith('- ')) return null;
   const colon = line.indexOf(':');
@@ -5502,6 +5816,19 @@ function parseLegacyLine(line: string): { key: string; value: unknown } | null |
     return { key, value: items };
   }
   return { key, value: unquoteLegacy(raw) };
+}
+
+/**
+ * Read a line with `only-for` in every form of YAML. A list which is not read would give the
+ * entry to every target, so null, which stops the build, is the answer for any other place.
+ */
+function parseLegacyTargetList(line: string): { key: string; value: unknown } | null | undefined {
+  const field = /^(["']?)only-for\1[ \t]*:(?=\s|$)/.exec(line);
+  if (!field) return /^[?{].*only-for/.test(line) ? null : undefined;
+  const value = parseDocument(line.slice(field[0].length), { logLevel: 'silent' });
+  return value.errors.length > 0
+    ? null
+    : { key: ONLY_FOR_FRONTMATTER_KEY, value: value.toJS() as unknown };
 }
 
 function unquoteLegacy(value: string): string {
@@ -5556,6 +5883,7 @@ export function parseMarkdownFrontmatter(
  */
 async function discoverAgentFiles(
   dir: string,
+  assertRead: (path: string) => void,
   logger: Logger = noopLogger
 ): Promise<Record<string, { value: Value; source: string }>> {
   const agents: Record<string, { value: Value; source: string }> = {};
@@ -5568,6 +5896,7 @@ async function discoverAgentFiles(
       const fullPath = resolve(dir, entry.name);
 
       try {
+        assertRead(fullPath);
         const fileStat = await lstat(fullPath);
         if (fileStat.isSymbolicLink()) continue;
         if (fileStat.size > MAX_RESOURCE_SIZE) {
@@ -5649,13 +5978,15 @@ export async function resolveNativeAgents(
   if (!localPath) return ast;
 
   const logger = options?.logger ?? noopLogger;
+  // These folders are of the project, so no registry folder owns them
+  const assertRead = (path: string): void => assertProjectRead(path, options?.registryProjectRoot);
 
   // Collect agents from discovery directories
   const allAgents: Record<string, Value> = {};
   const discoveredSources = new Map<string, string>();
 
   // Local agents first
-  const localAgents = await discoverAgentFiles(resolve(localPath, 'agents'), logger);
+  const localAgents = await discoverAgentFiles(resolve(localPath, 'agents'), assertRead, logger);
   for (const [name, agent] of Object.entries(localAgents)) {
     allAgents[name] = agent.value;
     discoveredSources.set(name, agent.source);
@@ -5665,7 +5996,7 @@ export async function resolveNativeAgents(
   if (options?.universalDir) {
     const universalAgentsDir = await resolveUniversalDiscoveryDir(localPath, options, 'agents');
     if (universalAgentsDir) {
-      const universalAgents = await discoverAgentFiles(universalAgentsDir, logger);
+      const universalAgents = await discoverAgentFiles(universalAgentsDir, assertRead, logger);
       for (const [name, agent] of Object.entries(universalAgents)) {
         if (!(name in allAgents)) {
           allAgents[name] = agent.value;
@@ -5756,4 +6087,15 @@ export async function resolveNativeAgents(
     blocks: updatedBlocks,
     agentProvenance: nextProvenance,
   };
+}
+
+/** The seal errors of a merge, which also compare the frontmatter of the skill files. */
+export function findSkillMergeErrors(
+  before: readonly Block[],
+  after: readonly Block[],
+  local: Parameters<typeof findSealedMergeErrors>[2]
+): ResolveError[] {
+  return findSealedMergeErrors(before, after, local, (skill) =>
+    frontmatterValues(skill['__rawFrontmatter'])
+  );
 }

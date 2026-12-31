@@ -10,6 +10,7 @@ import {
   chmodSync,
   readdirSync,
   symlinkSync,
+  realpathSync,
   lstatSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -357,6 +358,46 @@ describe('fmtCommand', () => {
     expect(readFileSync(join(dir, 'rw', 'b.prs'), 'utf-8')).not.toBe(MESSY);
     expect(text()).toContain('1 formatted, 0 unchanged, 1 failed');
     expect(process.exitCode).toBe(1);
+  });
+
+  it.skipIf(process.platform === 'win32').each([
+    ['a folder link', 'in/main.prs'],
+    ['a file link', 'f.prs'],
+  ])('skips %s out of the project when the project is named through a link', (_what, named) => {
+    const project = join(dir, 'project');
+    const outside = join(dir, 'outside');
+    mkdirSync(project);
+    mkdirSync(outside);
+    writeFileSync(join(outside, 'main.prs'), MESSY);
+    symlinkSync(outside, join(project, 'in'));
+    symlinkSync(join(outside, 'main.prs'), join(project, 'f.prs'));
+    symlinkSync(project, join(dir, 'via'));
+    const previous = process.cwd();
+    process.chdir(project);
+    try {
+      fmtCommand({ paths: [join(dir, 'via', named)] });
+    } finally {
+      process.chdir(previous);
+    }
+
+    expect(readFileSync(join(outside, 'main.prs'), 'utf-8')).toBe(MESSY);
+    expect(text()).toContain('Skipped');
+  });
+
+  it('formats a file outside of the project which is named without a link', () => {
+    const project = join(dir, 'project');
+    const file = join(realpathSync(dir), 'outside.prs');
+    mkdirSync(project);
+    writeFileSync(file, MESSY);
+    const previous = process.cwd();
+    process.chdir(project);
+    try {
+      fmtCommand({ paths: [file] });
+    } finally {
+      process.chdir(previous);
+    }
+
+    expect(readFileSync(file, 'utf-8')).not.toBe(MESSY);
   });
 
   it('skips a named symbolic link and leaves link and target alone', () => {

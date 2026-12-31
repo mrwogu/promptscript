@@ -235,6 +235,12 @@ If no Prettier configuration is found:
 - Native skill copies for explicitly selected targets that support skills
 - Hook settings for selected targets, unless `--no-hooks` or `--dry-run` is used
 
+A password or token in the address of a registry, for example from your user config, is not written
+to these files, and `prs init` prints a warning. Use a Git credential helper, or set
+[`registry.git.auth`](../guides/user-config.md) next to the same address in your user config. The user
+of an SSH address, such as `git@`, stays, and so does a login from a variable such as `${TOKEN}`. A
+variable with a default, such as `${TOKEN:-default}`, is left out, because the default can be a secret.
+
 When interactive `prs init` uses AI-assisted migration, it copies the migration prompt to the
 clipboard and shows the next steps: start the AI agent, paste the prompt, let it migrate the
 instructions, review the generated files, then validate and compile. If clipboard copying fails,
@@ -313,7 +319,8 @@ generated prompt to stdout for shell pipelines.
 Upgrade `.prs` files under `.promptscript/` to the latest supported syntax
 version. The command parses every discovered file before writing, so parse
 errors, malformed versions, and versions newer than the installed CLI abort the
-upgrade before any file changes. Symbolic links are skipped.
+upgrade before any file changes. Symbolic links are skipped, and so are, with a warning, files which a
+linked folder takes out of the project.
 
 ```bash
 prs upgrade [--dry-run]
@@ -381,7 +388,7 @@ prs compile [options]
 | `--registry <path>`          | Override the configured registry path                   |
 | `-c, --config <path>`        | Path to config file                                     |
 | `--force`                    | Force overwrite existing files without prompts          |
-| `--strict`                   | Treat output path conflicts as errors                   |
+| `--strict`                   | Fail on output path conflicts and `onlyFor` warnings    |
 | `--ignore-hashes`            | Skip reference integrity hash verification              |
 | `--cwd <dir>`                | Set the project working directory                       |
 | `--verbose`                  | Show detailed compilation progress                      |
@@ -441,16 +448,20 @@ two targets that resolve to the same path are reconciled once instead of racing 
   Make the text shorter. Another `output` of `codex` only ends the collision, Codex does not read the
   rest there either.
 - A main file replaces an additional file, such as the short `AGENTS.md` of `github` with
-  `version: full`. `PS4001` names both. Copilot loses nothing there, its text is also in
-  `.github/copilot-instructions.md`. An additional file or the auto-injected PromptScript skill
-  preserves the file that is already planned, so a hand-written skill always wins over the bundled one.
+  `version: full`. There is no `PS4001` for this one, only a line with `--debug`, because Copilot
+  loses nothing: its text is also in `.github/copilot-instructions.md`. An additional file or the
+  auto-injected PromptScript skill preserves the file that is already planned, so a hand-written
+  skill always wins over the bundled one.
 - Paths are compared case-insensitively and Unicode-normalized (NFC) on every platform, so
   `.agents/skills/Review/SKILL.md` and `.agents/skills/review/SKILL.md` collide on Linux too, and
   the plan stays identical across macOS, Windows, and Linux.
 
 `--strict` fails the run before anything is written when the main files of two targets have one path
 and different content. Targets with an identical file pass, and so does an additional file which a main
-file replaces, for example `github` with `opencode`.
+file replaces, for example `github` with `opencode`. It also fails, before anything is written, on every
+warning about an [`onlyFor`](language.md#entries-for-some-targets) list which counts. With a syntax before
+`1.8.0` the list has no effect, and PS018 stays a warning. With `--all-builds` this counts for each build:
+the one which fails writes nothing, but builds before it can have written their files.
 
 When compiling the Factory target and `.factory/hooks.json` is absent,
 `prs compile` migrates unambiguous hooks from `.factory/settings.json` before
@@ -476,12 +487,17 @@ marker source on Windows. One `prs compile` rewrites an edited marker. A file
 with no PromptScript marker left is not owned any more, so `prs compile` reports
 a conflict for it unless the manifest lists its content. Delete the file or use
 `--force` to generate it again. Skill resource files, which have no header, and
-all files with `output.markers: static` or `none` are compared byte for byte.
+all files with `output.markers: static` or `none` are compared byte for byte,
+apart from CRLF line endings: a file that differs only in them counts as up to
+date with every marker mode. A normal `prs compile` can still rewrite such a
+file.
 
-A skill script that lost its executable bit, or a resource that gained one, is
-out of date too, and `prs compile` restores it. Only the executable bit counts:
+A skill resource listed in `scripts:` that lost or gained its executable bit is
+out of date too, and `prs compile` restores the source executable bit. Only the executable bit counts:
 a mode such as 775 instead of 755 comes from the umask and is accepted. Windows
-has no executable bit, so the mode is not checked there.
+has no executable bit, so the mode is not checked there. For resources not
+listed in `scripts:`, compile copies the executable bit when present but never
+removes it; compile checks and diffs report mode differences without failing.
 
 A stale file which you edited after the last compile is kept, so the check fails until you
 delete it or move it to another place and run `prs compile`.
@@ -664,11 +680,15 @@ An error of the resolver says what went wrong: `PS1003` for an import with its v
 that wraps another PromptScript error keeps its code, and the optional `cause` field has that code
 too. A parse error is different: it carries the resolve code `PS2000`, and `cause` has the parser
 code, such as `PS1000`. `cause` is absent on errors that do not wrap another PromptScript error.
+An error and a warning have a `suggestion` when the rule knows how to fix it.
 A location has `file`, `line`, `column` and, on some warnings,
 `offset`. A parse error without a position reports `-1` for `line` and `column`. Paths are as the
 compiler reports them, usually absolute. With several files, `errors` and `warnings` hold the
 results of all of them in file order.
 `--fix` cannot be combined with `--format json`: the command prints an error to stderr and exits 1.
+
+`--fix` skips, with a warning, a file which is written inside the project and, through a link, is
+outside of it. A path which is written as outside, such as `../shared/a.prs`, is fixed.
 
 `--fix` skips a file whose `syntax` is not a string, such as `syntax: 1.0` without quotes, or not a
 version, and names it.
@@ -695,7 +715,9 @@ project, to files or directories, are skipped with a warning and are not counted
 named directly, found while walking or used as the default `.promptscript`. A link from
 outside the project which leads to the project or to a file in it is followed when named
 directly. Any other link from outside is skipped too. A link is never replaced by
-a regular file and never followed out of the project. Non-regular files such as named pipes are ignored when found while walking. With
+a regular file and never followed out of the project. This holds also for a path which goes through a
+linked folder, such as `linked/a.prs`: it is skipped when the folder leads out of the project.
+Non-regular files such as named pipes are ignored when found while walking. With
 no paths, `prs fmt` formats every `.prs` file under `.promptscript`.
 
 **Options:**
@@ -829,8 +851,9 @@ prs explain standards.code.frameworks[0]
 prs explain identity.text[0] --format json
 ```
 
-Text and JSON output use paths relative to the project root by default. Use
-`--absolute-paths` only when consumers require host filesystem paths.
+Text and JSON output use paths relative to the project root by default. A registry file has its
+registry name, such as `@org/base`, and another file outside of the project is
+`external:<file name>`. Use `--absolute-paths` only when consumers require host filesystem paths.
 
 JSON output has this shape:
 
@@ -881,8 +904,25 @@ Each entry reports `kind` as `block`, `field`, `value`, `list`, `text`, or `inli
 | `target`    | Resolved target of the operation, such as the extended block or the imported file           |
 | `reference` | Reference as written in the source, such as `./context` or `@company/platform`              |
 | `alias`     | Namespace alias from `@use <reference> as <alias>`                                          |
+| `removed`   | With the action `removed`: the `path` and the `source` of the value which was taken away    |
 | `chain`     | Import links to reach the source, outermost first. One path when a file has several         |
 | `trace`     | Nested provenance of a composed value, such as a skill body pulled in by a composition step |
+
+The history of a list item stays with the item when a statement moves it to another index. An item
+is found by its place and its value, then by its value alone, so two equal texts keep their own
+histories. An item with a changed text is a new item. A map stays the same item when one of its
+fields is still at its old place, or when it is at the same index and has a field of the same name.
+
+A value which is gone has no entry. The value which had it gets a `removed` step, for example when
+`field!`, `@override`, a `!` reference of a skill or a block of the same name takes a list item, a
+field or a text away. The text output shows it as `took away <path> <- <source>`. An equal text
+which a list has only once after a merge is not removed.
+
+When a `SKILL.md` file gives another value to a field of a skill, the step has the action `replaced`
+and names the place in this file.
+
+With the operation order of syntax `1.6.0` the steps are in the order of the statements in the file.
+Up to `1.5.x` they are in the order of the phases: imports, own blocks, then `@extend`.
 
 `prs explain` exits with status 0 when the path resolves and diagnostics are
 warnings only. It exits nonzero for a missing path, configuration failure,
@@ -963,9 +1003,10 @@ With `output.overwrite: true` compile replaces the files of the user, so they ar
 `user-owned`. `ownership` stays `user`.
 
 With `--check` the command also exits 1 when a generated file is out of date: a file is missing,
-differs (content or executable bit), should be removed, or is in the way and is not managed by
-PromptScript. As in `prs compile --check`, other permission bits are ignored and Windows has no
-executable bit.
+differs (content or, for a resource listed in `scripts:`, the executable bit), should be removed,
+or is in the way and is not managed by PromptScript. For other resources, a difference in the
+executable bit is reported without failing the check. As in `prs compile --check`, other permission
+bits are ignored and Windows has no executable bit.
 `unsupported` entries do not count, because a compile does not clear them. The text output then lists
 each file as `kind: path`. For `user-owned` files the command also says on stderr that `prs compile`
 keeps them and names `--force`, also with `--format json`. The JSON document is the same as without
@@ -983,7 +1024,8 @@ overwritten: delete it or run `prs compile --force`. With the generated files ma
 diff` lists the files that `prs compile` would remove, so it lists none when `output.resources`
 selects a part of the outputs. It then compares only the files of the selected kinds, as `prs
 compile` does. Unlike `prs compile --check`, `prs diff --check` does not fail when only the
-manifest itself is out of date.
+manifest itself is out of date. It still fails for a file that differs only in CRLF line
+endings, which `prs compile --check` accepts.
 
 Generated output paths use `builds.<name>.output` for `--build`, with `output.baseDir` as the
 fallback. The JSON report uses the same formatter output, configured header, and Prettier
@@ -1136,7 +1178,7 @@ The playground reads a file again before it saves, renames or deletes it. When t
 | `/api/files/*` | GET/PUT/POST/DELETE | Read, update, create, delete `.prs` and config files                 |
 | `/ws`          | WebSocket           | Real-time file change events                                         |
 
-`GET`, `PUT` and `POST` of a file answer with an `ETag` header for its content. A `PUT` or `DELETE` with that value in `If-Match` is done only while the file still has this content, else the server answers `412` and leaves the file as it is. A file which is gone answers `412` too. Without `If-Match` every write and delete is done. A `404` means that there is no such file. When the file is there but the server cannot read or delete it, the answer is `500`. The check guards against changes which were made before the request. A program which writes the file at the very moment of the request can still be overwritten.
+`GET`, `PUT` and `POST` of a file answer with an `ETag` header for its content. A `PUT` or `DELETE` with that value in `If-Match` is done only while the file still has this content, else the server answers `412` and leaves the file as it is. A file which is gone answers `412` too. Without `If-Match` every write and delete is done. A `POST` of a file which exists answers `409`. Another `POST` without a JSON body which has the text in `content` answers `400`. Both create nothing. A `404` means that there is no such file. When the file is there but the server cannot read or delete it, the answer is `500`. The check guards against changes which were made before the request. A program which writes the file at the very moment of the request can still be overwritten.
 
 :::note[Privacy]
 All compilation happens locally in your browser - no data is sent to any external server. The `prs serve` command only serves files to the playground running in your browser.
@@ -1152,7 +1194,7 @@ The server has no authentication. Anyone who can connect to it can read your sou
 **Host header:** to block DNS rebinding, the server answers `403` unless the request names a loopback host (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`) or the value of `--host`. When `--host` is not a loopback host, it also accepts any IP address. Other DNS names are refused, so a reverse proxy must send one of the accepted values as `Host`. The server logs each refused name once, up to 20 names.
 
 The file routes reach only the files the listing shows: `.prs` files in the source directory and `promptscript.yaml` / `promptscript.yml`. Other workspace files, such as `.env`, return 403, and so does a symlink that points outside the source files.
-**Credentials:** the file routes answer `403` for `promptscript.yaml` or `promptscript.yml` while that file holds a token or a password as plain text: a literal value under a `token` key, a password in a URL, or a user name alone in a URL. An SSH user name such as `git@host` is fine, and so is a user name which is also the first path segment, as in the Azure DevOps clone URL `https://org@dev.azure.com/org/project/_git/repo`. This covers reading, writing and deleting. Set the token with `tokenEnvVar` to open the file in the playground; `${VAR}` placeholders are fine too, but a literal default such as `${VAR:-secret}` is not. A file that is not valid YAML is refused when it has a `token` key or such a URL. `/api/config` sends only `targets` and `formatting` of the project config, and leaves out one of them when it holds such a value. Comments are checked too: a commented-out `token:` with a one-word value, or a URL with a credential, locks the file the same way.
+**Credentials:** the file routes answer `403` for `promptscript.yaml` or `promptscript.yml` while that file holds a token or a password as plain text: a literal value under a `token` key, a password in a URL, a user name alone in a URL, or a secret in the query or fragment of a URL, in a parameter such as `token`, `key`, `sig` or `password`. An SSH user name such as `git@host` is fine, and so is a user name which is also the first path segment, as in the Azure DevOps clone URL `https://org@dev.azure.com/org/project/_git/repo`. This covers reading, writing and deleting. Set the token with `tokenEnvVar` to open the file in the playground; `${VAR}` placeholders are fine too, but a literal default such as `${VAR:-secret}` is not. A file that is not valid YAML is refused when it has a `token` key or such a URL. `/api/config` sends only `targets` and `formatting` of the project config, and leaves out one of them when it holds such a value. Comments are checked too: a commented-out `token:` with a one-word value, or a URL with a credential, locks the file the same way.
 :::
 
 ---
@@ -1195,6 +1237,17 @@ prs import CLAUDE.md --output ./my-prompts
 ```
 
 The command refuses to replace an existing `imported.prs` unless `--force` is provided.
+
+#### Links out of the project
+
+`prs import`, `prs lock`, `prs update`, `prs registry add` and `prs skills` (`add`, `remove`, `update`)
+do not write through a symlink of your project which leads out of its Git repository, or into the
+Git data. Without Git the limit is the project. The command stops with `Link not allowed`, names the
+link and its target, and changes no file. Replace the link with a file or folder of the project.
+
+A link to another folder of the same repository works. So does a folder which you name with
+`prs import --output`, and a file which you name with `prs skills add --file`, also when they are
+outside of the project.
 
 ---
 
@@ -1309,7 +1362,8 @@ prs registry publish --force
 ```
 
 The registry path must be the root of its Git repository. Dry runs do not modify the manifest
-or Git working tree.
+or Git working tree. The command stops with `Link not allowed` when `registry-manifest.yaml` is a
+link which leads out of the registry.
 
 On Windows, `prs` runs Git by the absolute path found in the fully qualified entries of `PATH`, so a
 `git.exe` in the project cannot take its place. A `git.cmd` shim alone is not enough.
@@ -1322,6 +1376,8 @@ helpers and Git config apply.
 #### prs registry list
 
 List configured registry alias mappings, showing the merged project, global user and system result.
+Both output formats show the address of an alias without its login. An alias without an address has
+`no address` in the text and `null` as `url` in the JSON.
 
 ```bash
 prs registry list [options]
@@ -1358,7 +1414,7 @@ prs registry list --format json
 
 #### prs registry add
 
-Add a registry alias to the project or user config.
+Add a registry alias to the project or user config. The project config cannot be a [link out of the project](#links-out-of-the-project).
 
 ```bash
 prs registry add <alias> <url> [options]
@@ -2048,7 +2104,7 @@ prs audit log --since 2026-10-01 --format cef
 
 ### prs lock
 
-Generate or update the `promptscript.lock` lockfile. The lockfile records the exact resolved commit for every remote import, enabling reproducible builds. This includes the imports of the files that come from a remote repository.
+Generate or update the `promptscript.lock` lockfile. The lockfile records the exact resolved commit for every remote import, enabling reproducible builds. This includes the imports of the files that come from a remote repository. The lockfile cannot be a [link out of the project](#links-out-of-the-project).
 
 ```bash
 prs lock [options]
@@ -2089,6 +2145,19 @@ A repository has one version in the lockfile, and every import from it is read a
   Ranges are combined. An import without a version fits any version. When no version fits,
   `prs lock` fails and names each file. Write the version to use in a `@use` of your project.
   Only the files of the versions which get locked count.
+- When your project writes no version of a repository, and your project or a registry file imports it
+  without one, a registry file can decide the version. `prs lock` and `prs update` then warn and name
+  the repository, who imports it without a version, the chosen version and the file which asked for
+  it. To choose the version yourself, write it in your `@use`, or add an `@use` with it to your
+  project.
+- A commit SHA from a registry file is not used for a repository which your project or a registry file
+  imports without a version. `prs lock` fails until a `@use` of your project names that commit or
+  another version. So a registry which pins by commit, next to another registry file which imports the
+  same repository without a version, needs a version in your project. When nothing imports the
+  repository without a version, the commit is used.
+- A version or a commit written in a `registry.path` folder outside your project counts as one of a
+  registry file.
+- `prs compile` without a lockfile does none of this: it reads each import at its own version.
 - When an imported path does not exist at the chosen version, `prs lock` fails, says who asked for
   that version and leaves the lockfile as it was.
 - A way to write the URL which nothing imports, such as an unused alias, takes no version from
@@ -2096,6 +2165,11 @@ A repository has one version in the lockfile, and every import from it is read a
 
 When the vendor directory no longer matches the new lockfile, `prs lock` and `prs update` say so.
 Run `prs vendor sync`, else `prs compile` fails.
+
+A registry file can import only repositories which the project knows. `prs lock` and `prs update`
+keep those which the lockfile has, and refuse a new one until it is under `registries` or a project
+file imports it. The same check runs in every command which resolves imports, see
+[Repositories a registry file can import](../guides/registry.md#repositories-a-registry-file-can-import).
 
 Earlier versions could miss the hash of a registry skill reference in a project that has its own
 `@skills` block, also when it has a skill with the name of a registry skill. Such a lockfile now fails `prs compile` and `prs validate --strict` with
@@ -2194,7 +2268,7 @@ A source is treated as local when it starts with `./`, `../`, `~`, or an absolut
 
 - The SKILL.md frontmatter is validated with the same rules as remote skills.
 - Without `--copy`, the skill is referenced where it lies and nothing is moved. The source must be inside the project root (relative `@use` imports cannot escape it), and the computed path must only use characters the language allows. Sources outside the root or with characters like spaces must use `--copy`.
-- With `--copy`, the directory is copied into `.promptscript/skills/<name>/` (following symlinks, without Git data such as `.git`) and referenced there. Use `--force` to replace an existing skill with the same name.
+- With `--copy`, the directory is copied into `.promptscript/skills/<name>/` (following symlinks, without Git data such as `.git`) and referenced there. Use `--force` to replace an existing skill with the same name. The folder cannot be a [link out of the project](#links-out-of-the-project).
 - Local skills get no `promptscript.lock` entry: there is no commit to pin, and compile only requires lock entries for remote imports.
 
 **Validation:**
@@ -2472,16 +2546,17 @@ See the [Configuration Reference](./config.md) for every field, default, and adv
 
 ## Environment Variables
 
-| Variable                        | Description                                 |
-| ------------------------------- | ------------------------------------------- |
-| `PROMPTSCRIPT_CONFIG`           | Path to config file                         |
-| `PROMPTSCRIPT_REGISTRY`         | Registry path or URL                        |
-| `PROMPTSCRIPT_REGISTRY_GIT_URL` | Git registry URL (HTTPS or SSH)             |
-| `PROMPTSCRIPT_REGISTRY_GIT_REF` | Git ref (branch, tag, or commit)            |
-| `PROMPTSCRIPT_GIT_TIMEOUT`      | Git operation timeout in ms (default 60000) |
-| `PROMPTSCRIPT_VERBOSE`          | Enable verbose output (`1` or `true`)       |
-| `PROMPTSCRIPT_DEBUG`            | Enable debug output (`1` or `true`)         |
-| `NO_COLOR`                      | Disable colored output                      |
+| Variable                              | Description                                                                                   |
+| ------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `PROMPTSCRIPT_CONFIG`                 | Path to config file                                                                           |
+| `PROMPTSCRIPT_REGISTRY`               | Registry path or URL                                                                          |
+| `PROMPTSCRIPT_REGISTRY_GIT_URL`       | Git registry URL (HTTPS or SSH)                                                               |
+| `PROMPTSCRIPT_REGISTRY_GIT_REF`       | Git ref (branch, tag, or commit)                                                              |
+| `PROMPTSCRIPT_TRUSTED_REGISTRY_HOSTS` | Hosts that may get values of environment variables, see [trusted hosts](./config.md#registry) |
+| `PROMPTSCRIPT_GIT_TIMEOUT`            | Git operation timeout in ms (default 60000)                                                   |
+| `PROMPTSCRIPT_VERBOSE`                | Enable verbose output (`1` or `true`)                                                         |
+| `PROMPTSCRIPT_DEBUG`                  | Enable debug output (`1` or `true`)                                                           |
+| `NO_COLOR`                            | Disable colored output                                                                        |
 
 ## Exit Codes
 

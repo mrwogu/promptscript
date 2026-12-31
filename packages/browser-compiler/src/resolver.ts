@@ -40,6 +40,10 @@ import {
   ensureAgentProvenance,
   findAgentConflicts,
   applyOverride,
+  findPhaseTargetErrors,
+  recordRedefinedSkills,
+  keepMergedReferenceSources,
+  recordOverrideReferenceSources,
   appendSkillContent,
   blockBodyToContent,
   consumeInlineUses,
@@ -65,12 +69,12 @@ import {
   getSyntaxFeatureUsages,
   normalizeBlockAliases,
   normalizeProgram,
-  collectProvenance,
   collectProvenanceEvents,
   collectCompositionProvenanceEvents,
+  collectExtensionEvents,
   collectProvenanceValueEvents,
+  ProvenanceHistory,
   emptyProvenance,
-  prefixProvenance,
   toLegacyBlock,
   usesSequentialOperations,
   composeBlockBodies,
@@ -83,6 +87,8 @@ import {
   resolveUseImport,
   resolveAgentTargetPath,
   SKILL_REPLACE_PROPERTY_NAMES,
+  withKeptTargetLists,
+  withoutReplacedTargetLists,
   assertNotSealed,
   type TemplateContext,
   authoredFields,
@@ -95,6 +101,13 @@ import {
   assertVersionPlace,
   resolveGuardRequires,
   wrapResolveError,
+  SKILL_APPEND_PROPERTIES,
+  SKILL_MERGE_PROPERTIES,
+  skillStrategy,
+  stampSkillBaseSource,
+  traceSkillProperty,
+  withLayerTrace,
+  type SkillLayerEntry,
 } from '@promptscript/core';
 import { VirtualFileSystem } from './virtual-fs.js';
 import { resolveSkillComposition } from './skill-composition.js';
@@ -112,9 +125,7 @@ import type {
   InlineUseDeclaration,
   OverrideBlock,
   ParamArgument,
-  ProvenanceEntry,
   ProvenanceEvent,
-  ProvenanceLink,
   ProvenanceTrace,
 } from '@promptscript/core';
 
@@ -236,6 +247,8 @@ export interface ResolvedAST {
   sources: string[];
   /** Public source and composition provenance for final values */
   provenance: ProvenanceTrace;
+  /** The files which contributed to each value, for the prompt bundles */
+  contributions?: ProvenanceTrace;
   /** List of errors encountered during resolution */
   errors: ResolveError[];
 }
@@ -255,25 +268,6 @@ function effectiveCompositionPath(blocks: readonly Block[], path: string): strin
   return path;
 }
 
-/** The history steps of an applied `@extend`, with its entries at their places in `blocks`. */
-function extensionEvents(
-  extension: ExtendBlock,
-  pathBlocks: readonly Block[],
-  blocks: readonly Block[]
-): ProvenanceEvent[] {
-  const targetPath = effectiveCompositionPath(pathBlocks, extension.targetPath);
-  const finalBody = blocks.find((block) => block.name === targetPath.split('.')[0])?.canonicalBody;
-  return collectProvenanceEvents(
-    extension.canonicalBody,
-    targetPath,
-    'extend',
-    extension.loc,
-    extension.replacements?.length ? 'replaced' : 'merged',
-    extension.replacements?.length ? 'replace' : 'merge',
-    finalBody ? { finalBody } : {}
-  );
-}
-
 function isValueRecord(value: unknown): value is Record<string, Value> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -288,12 +282,6 @@ function isValueRecord(value: unknown): value is Record<string, Value> {
 
 /** Properties where the extension value replaces the base value. */
 const SKILL_REPLACE_PROPERTIES = new Set<string>(SKILL_REPLACE_PROPERTY_NAMES);
-
-/** Properties where array elements are appended (deduplicated), and examples by name. */
-const SKILL_APPEND_PROPERTIES = new Set(['references', 'examples', 'requires', 'scripts']);
-
-/** Properties where objects are shallow-merged (extension wins per key). */
-const SKILL_MERGE_PROPERTIES = new Set(['params', 'inputs', 'outputs']);
 
 /**
  * Type guard for values that should be treated as a skill object. The parser
@@ -320,10 +308,16 @@ interface InheritOptions {
   readonly onParent?: (blocks: Block[]) => void;
 }
 
+/** A result whose program is changed for the callers of the resolver. */
+type EntryResult = Omit<ResolvedAST, 'ast'> & { ast: Program | null };
+
 /** The result for the caller of the resolver. The cache keeps the seals for an importing file. */
-function resultWithoutSeals<T extends { readonly ast: Program | null }>(result: T): T {
-  const ast = result.ast && withoutSeals(result.ast);
-  return ast === result.ast ? result : { ...result, ast };
+function entryResult(result: EntryResult): EntryResult {
+  if (!result.ast) return result;
+  const errors = findPhaseTargetErrors(result.ast);
+  const ast = withoutSeals(result.ast);
+  if (ast === result.ast && errors.length === 0) return result;
+  return { ...result, ast, errors: [...result.errors, ...errors] };
 }
 
 /** The registry or the installed package which has the file, or undefined for the project. */
@@ -339,6 +333,18 @@ function withSealsOfOthers(blocks: readonly Block[], absPath: string): Block[] {
     const owner = ownerOf(file);
     return owner !== undefined && owner !== reader;
   });
+}
+
+/** Record on a skill the change of one property. A change of its lists is recorded elsewhere. */
+function tracedContent(
+  before: BlockContent,
+  merged: BlockContent,
+  path: readonly string[],
+  ext: ExtendBlock,
+  { skillContext, isSkillList }: { skillContext: boolean; isSkillList: boolean }
+): BlockContent {
+  if (!skillContext || path.length < 2 || isSkillList) return merged;
+  return traceSkillProperty(before, merged, path, ext);
 }
 
 /**
@@ -399,7 +405,7 @@ export class BrowserResolver {
     if (this.cacheEnabled && this.cache.has(absPath)) {
       this.logger.debug(`Cache hit: ${absPath}`);
       const cached = this.cache.get(absPath)!;
-      return isEntry ? resultWithoutSeals(cached) : cached;
+      return isEntry ? entryResult(cached) : cached;
     }
     this.resolving.add(absPath);
     this.logger.verbose(`Parsing ${absPath}`);
@@ -412,7 +418,7 @@ export class BrowserResolver {
         this.cache.set(absPath, result);
       }
 
-      return isEntry ? resultWithoutSeals(result) : result;
+      return isEntry ? entryResult(result) : result;
     } finally {
       this.resolving.delete(absPath);
     }
@@ -505,8 +511,8 @@ export class BrowserResolver {
   private async doResolve(absPath: string): Promise<ResolvedAST> {
     const sources: string[] = [absPath];
     const errors: ResolveError[] = [];
-    const inheritedProvenance: ProvenanceEntry[] = [];
     const provenanceEvents: ProvenanceEvent[] = [];
+    const history = new ProvenanceHistory(provenanceEvents);
 
     // Load and parse file
     const parseData = this.loadAndParse(absPath, sources, errors);
@@ -520,7 +526,7 @@ export class BrowserResolver {
       };
     }
 
-    let ast = dropInternalSkillKeys(parseData.ast, this.logger);
+    let ast = stampSkillBaseSource(dropInternalSkillKeys(parseData.ast, this.logger), absPath);
     const sequentialOperations = this.usesSequentialOperationsAfterComposition(ast, absPath);
     ast = normalizeBlockAliases(ast, {
       preserveDeclarationOrder: sequentialOperations,
@@ -528,14 +534,17 @@ export class BrowserResolver {
     ast = ensureAgentProvenance(ast, absPath);
 
     const localBlocks = ast.blocks;
+    const writtenBlocks = normalizeProgram(ast).blocks;
     let parentBlocks: Block[] = [];
+    let orderedFile: string | undefined;
     if (sequentialOperations) {
+      orderedFile = absPath;
       ast = await this.resolveSequentialOperations(
         ast,
         absPath,
         sources,
         errors,
-        inheritedProvenance,
+        history,
         provenanceEvents
       );
     } else {
@@ -545,13 +554,15 @@ export class BrowserResolver {
         sources,
         errors,
         { onParent: (blocks) => (parentBlocks = blocks) },
-        inheritedProvenance
+        history
       );
-      ast = await this.resolveImports(ast, absPath, sources, errors, inheritedProvenance);
+      history.followBlocks({ before: parentBlocks, after: ast.blocks });
+      ast = await this.resolveImports(ast, absPath, sources, errors, history);
     }
 
     // Legacy phase order resolves inline composition after top-level imports.
     if (!sequentialOperations) {
+      history.declare(writtenBlocks, ast.blocks);
       const sealed = inheritedSkills(parentBlocks, localBlocks, ast.blocks);
       ast = await this.resolveComposition(
         ast,
@@ -571,19 +582,32 @@ export class BrowserResolver {
     if (!sequentialOperations) {
       try {
         ast = await this.applyExtends(ast, async (extension, before, extended, skillNames) => {
-          provenanceEvents.push(...extensionEvents(extension, before, extended.blocks));
-          if (!hasPendingComposition(extended.blocks)) return extended;
-          // The composition skips a skill which is only a text, so warn about it
-          inlineUseSkillNames(extended.blocks, this.logger);
-          const composed = await this.resolveComposition(
-            extended,
-            absPath,
-            sources,
-            errors,
-            provenanceEvents,
-            skillNames
+          provenanceEvents.push(
+            ...collectExtensionEvents(
+              extension,
+              effectiveCompositionPath(before, extension.targetPath),
+              { before, after: extended.blocks }
+            )
           );
-          errors.push(...findSealedMergeErrors(before, composed.blocks, extension));
+          let composed = extended;
+          if (hasPendingComposition(extended.blocks)) {
+            // The composition skips a skill which is only a text, so warn about it
+            inlineUseSkillNames(extended.blocks, this.logger);
+            composed = await this.resolveComposition(
+              extended,
+              absPath,
+              sources,
+              errors,
+              provenanceEvents,
+              skillNames
+            );
+            errors.push(...findSealedMergeErrors(before, composed.blocks, extension));
+          }
+          history.followExtension(
+            { before, after: composed.blocks },
+            extension.loc,
+            extension.canonicalBody
+          );
           return composed;
         });
       } catch (err) {
@@ -611,11 +635,7 @@ export class BrowserResolver {
       ast,
       canonicalAst: normalizeProgram(written),
       sources: [...new Set(sources)],
-      provenance: collectProvenance(written, {
-        entry: absPath,
-        inherited: inheritedProvenance,
-        events: provenanceEvents,
-      }),
+      ...history.collect(written, absPath, orderedFile),
       errors,
     };
   }
@@ -679,7 +699,7 @@ export class BrowserResolver {
     absPath: string,
     sources: string[],
     errors: ResolveError[],
-    inheritedProvenance: ProvenanceEntry[],
+    history: ProvenanceHistory,
     provenanceEvents: ProvenanceEvent[]
   ): Promise<Program> {
     const operations = normalizeProgram(ast).operations;
@@ -716,7 +736,7 @@ export class BrowserResolver {
             sources,
             errors,
             { parentWins: true },
-            inheritedProvenance
+            history
           );
           result = await composer.composeAgain(result, blocksBefore);
           break;
@@ -729,7 +749,7 @@ export class BrowserResolver {
             absPath,
             sources,
             errors,
-            inheritedProvenance
+            history
           );
           result = { ...result, uses: [] };
           break;
@@ -739,11 +759,19 @@ export class BrowserResolver {
             ...result,
             blocks: localBlockNames.has(block.name)
               ? [...result.blocks, block]
-              : mergeBlockCollections(result.blocks, [block], {
-                  content: INHERITANCE_MERGE_POLICY,
-                  outputOrder: 'base',
-                  localFile: block.loc.file,
-                }),
+              : recordRedefinedSkills(
+                  result.blocks,
+                  keepMergedReferenceSources(
+                    result.blocks,
+                    [block],
+                    mergeBlockCollections(result.blocks, [block], {
+                      content: INHERITANCE_MERGE_POLICY,
+                      outputOrder: 'base',
+                      localFile: block.loc.file,
+                    })
+                  ),
+                  block.loc.file
+                ),
           };
           localBlockNames.add(block.name);
           result = await composer.compose(result, inlineUseSkillNames([block], this.logger));
@@ -774,11 +802,18 @@ export class BrowserResolver {
             this.logger
           );
           try {
+            const { blocks: blocksToExtend } = result;
             result = {
               ...result,
               blocks: this.applyExtend(result.blocks, extension),
             };
-            provenanceEvents.push(...extensionEvents(extension, result.blocks, result.blocks));
+            provenanceEvents.push(
+              ...collectExtensionEvents(
+                extension,
+                effectiveCompositionPath(result.blocks, extension.targetPath),
+                { before: blocksToExtend, after: result.blocks }
+              )
+            );
             const composed = addUses(result);
             // The composition skips a skill which is only a text, so warn about it
             if (!skillNames) inlineUseSkillNames(composed.blocks, this.logger);
@@ -813,7 +848,17 @@ export class BrowserResolver {
               importMarkerPrefix: IMPORT_MARKER_PREFIX,
               logger: this.logger,
             });
-            result = { ...replaced, blocks: keepSeals(result.blocks, replaced.blocks) };
+            result = {
+              ...replaced,
+              blocks: keepSeals(
+                result.blocks,
+                recordRedefinedSkills(
+                  result.blocks,
+                  recordOverrideReferenceSources(result.blocks, replaced.blocks, absPath),
+                  absPath
+                )
+              ),
+            };
             if (override.replacement.type === 'BlockReplacement') {
               provenanceEvents.push(
                 ...collectProvenanceEvents(
@@ -854,6 +899,7 @@ export class BrowserResolver {
           break;
         }
       }
+      history.follow({ before: blocksBefore, after: result.blocks }, operation);
     }
 
     return {
@@ -910,7 +956,7 @@ export class BrowserResolver {
     sources: string[],
     errors: ResolveError[],
     { parentWins = false, onParent }: InheritOptions = {},
-    inheritedProvenance: ProvenanceEntry[] = []
+    history: ProvenanceHistory
   ): Promise<Program> {
     if (!ast.inherit) {
       return ast;
@@ -932,14 +978,12 @@ export class BrowserResolver {
           this.fs
         )
       );
-      inheritedProvenance.push(
-        ...prefixProvenance(parent.provenance, {
-          operation: 'inherit',
-          source: deepClone(ast.inherit.loc),
-          target: parentPath,
-          reference: ast.inherit.path.raw,
-        } satisfies ProvenanceLink).entries
-      );
+      history.addImport(parent, {
+        operation: 'inherit',
+        source: deepClone(ast.inherit.loc),
+        target: parentPath,
+        reference: ast.inherit.path.raw,
+      });
 
       if (parent.ast) {
         // Handle parameterized inheritance (template interpolation)
@@ -978,12 +1022,22 @@ export class BrowserResolver {
         this.logger.debug(`Merging with parent AST`);
         const inherited = this.resolveInheritance(resolvedParent, ast);
         const blocks = parentWins
-          ? mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
-              content: INHERITANCE_MERGE_POLICY,
-              outputOrder: 'base',
-              localFile: ast.loc.file,
-            })
-          : inherited.blocks;
+          ? recordRedefinedSkills(
+              ast.blocks,
+              keepMergedReferenceSources(
+                resolvedParent.blocks,
+                ast.blocks,
+                mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
+                  content: INHERITANCE_MERGE_POLICY,
+                  outputOrder: 'base',
+                  localFile: ast.loc.file,
+                })
+              ),
+              resolvedParent.loc.file,
+              resolvedParent.blocks
+            )
+          : recordRedefinedSkills(resolvedParent.blocks, inherited.blocks, ast.loc.file);
+        history.mergeImport(resolvedParent.blocks, { before: ast.blocks, after: blocks });
         if (parentWins) {
           errors.push(
             ...findSealedMergeErrors(resolvedParent.blocks, blocks, ast.blocks),
@@ -1022,7 +1076,7 @@ export class BrowserResolver {
     absPath: string,
     sources: string[],
     errors: ResolveError[],
-    inheritedProvenance: ProvenanceEntry[] = []
+    history: ProvenanceHistory
   ): Promise<Program> {
     let result = ast;
 
@@ -1037,15 +1091,13 @@ export class BrowserResolver {
         errors.push(
           ...locateMissingImport(imported.errors, use.path, importPath, use.loc, this.fs)
         );
-        inheritedProvenance.push(
-          ...prefixProvenance(imported.provenance, {
-            operation: 'use',
-            source: deepClone(use.loc),
-            target: importPath,
-            reference: use.path.raw,
-            ...(use.alias ? { alias: use.alias } : {}),
-          } satisfies ProvenanceLink).entries
-        );
+        history.addImport(imported, {
+          operation: 'use',
+          source: deepClone(use.loc),
+          target: importPath,
+          reference: use.path.raw,
+          ...(use.alias ? { alias: use.alias } : {}),
+        });
 
         if (imported.ast) {
           // Handle parameterized imports (template interpolation)
@@ -1103,7 +1155,12 @@ export class BrowserResolver {
           }
 
           this.logger.debug(`Merging import${use.alias ? ` as "${use.alias}"` : ''}`);
+          const { blocks: blocksBefore } = result;
           result = resolveUseImport(result, use, resolvedImport);
+          history.mergeImport(resolvedImport.blocks, {
+            before: blocksBefore,
+            after: result.blocks,
+          });
         }
       } catch (err) {
         if (err instanceof CircularDependencyError) {
@@ -1241,11 +1298,15 @@ export class BrowserResolver {
               fields: deepMerge(parent.meta.fields, child.meta.fields),
             }
           : (child.meta ?? parent.meta),
-      blocks: mergeBlockCollections(parent.blocks, child.blocks, {
-        content: INHERITANCE_MERGE_POLICY,
-        outputOrder: 'base',
-        localFile: child.loc.file,
-      }),
+      blocks: keepMergedReferenceSources(
+        parent.blocks,
+        child.blocks,
+        mergeBlockCollections(parent.blocks, child.blocks, {
+          content: INHERITANCE_MERGE_POLICY,
+          outputOrder: 'base',
+          localFile: child.loc.file,
+        })
+      ),
       inherit: undefined,
       uses: child.uses,
       extends: child.extends,
@@ -1355,13 +1416,14 @@ export class BrowserResolver {
       return blocks;
     }
 
-    const target = blocks[idx];
-    if (!target) {
+    const found = blocks[idx];
+    if (!found) {
       return blocks;
     }
 
     const extension = skillContext ? withoutInternalSkillKeys(ext, deepPath, this.logger) : ext;
     if (!extension) return blocks;
+    const target = withoutReplacedTargetLists(found, deepPath, extension);
 
     if (skillContext) {
       this.assertSkillPathCanExtend(target.content, deepPath, extension);
@@ -1380,7 +1442,7 @@ export class BrowserResolver {
     assertEntryTexts(target.name, target.content, merged.content, ext.loc);
     warnAboutReplacedShortcuts(target, merged, ext.loc, this.logger);
 
-    return [...blocks.slice(0, idx), merged, ...blocks.slice(idx + 1)];
+    return [...blocks.slice(0, idx), withKeptTargetLists(found, merged), ...blocks.slice(idx + 1)];
   }
 
   private assertSkillPathCanExtend(content: BlockContent, path: string[], ext: ExtendBlock): void {
@@ -1474,7 +1536,8 @@ export class BrowserResolver {
       skillContext,
       joinsItems
     );
-    const content = keepStringAtPath(block.name, path, block.content, merged);
+    const kept = keepStringAtPath(block.name, path, block.content, merged);
+    const content = tracedContent(block.content, kept, path, ext, { skillContext, isSkillList });
     return {
       ...block,
       content,
@@ -1818,14 +1881,16 @@ export class BrowserResolver {
   private mergeSkillValue(existing: Record<string, Value>, ext: ObjectContent): Value {
     const base: Record<string, Value> = { ...existing };
     const sealed = base['sealed'];
+    const trace: SkillLayerEntry[] = [];
     for (const [key, extVal] of Object.entries(ext.properties)) {
       if (isResolverSkillKey(key)) continue;
       // Block overrides of sealed replace-strategy properties
       assertNotSealed(sealed, key, ext.loc);
       base[key] = this.mergeSkillProperty(key, base[key], extVal, ext.loc);
+      trace.push({ property: key, source: ext.loc.file, ...skillStrategy(key) });
     }
     // Dash entries next to an `items` field are kept apart from it, and both are its value
-    return plainFields({ ...ext, properties: base });
+    return withLayerTrace(plainFields({ ...ext, properties: base }), trace);
   }
 
   /** Merge one value with the strategy of its name. */

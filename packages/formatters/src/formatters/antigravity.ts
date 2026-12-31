@@ -10,6 +10,7 @@ import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
 import { findMcpServersBlock, extractMcpServers, serializeMcpFile } from '../mcp-helpers.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
 import { behind, blockText, joinValues, labelled } from '../node-text.js';
+import { entriesForTarget } from '../target-entries.js';
 
 /**
  * Supported Antigravity format versions.
@@ -138,7 +139,7 @@ export class AntigravityFormatter extends BaseFormatter {
 
   format(input: Program, options?: FormatOptions): FormatterOutput {
     this.startFormat(options);
-    const ast = this.resolveTextValues(input);
+    const ast = this.resolveTextValues(entriesForTarget(input, this.name));
     const version = this.resolveVersion(options?.version);
     const renderer = this.createRenderer(options);
     const sections: string[] = [];

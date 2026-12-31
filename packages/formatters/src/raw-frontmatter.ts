@@ -1,4 +1,14 @@
-import { isMap, isScalar, isSeq, parseDocument, visit } from 'yaml';
+import { ONLY_FOR_FRONTMATTER_KEY } from '@promptscript/core';
+import {
+  isMap,
+  isScalar,
+  isSeq,
+  parseDocument,
+  stringify,
+  visit,
+  type Node,
+  type Pair,
+} from 'yaml';
 
 /** A line with `...`, but not a key such as `...custom:`. A comment after it stays. */
 const END_MARKER = /^\.\.\.(?=\s|$)[ \t]*/m;
@@ -81,4 +91,48 @@ export function blockFrontmatter(raw: unknown): string | undefined {
   }
   doc.directives.docStart = null;
   return doc.toString({ lineWidth: 0, directives: false }).trimEnd();
+}
+
+/** The values of a frontmatter as a text which does not depend on how they are written. */
+function valuesText(frontmatter: string): string {
+  const doc = parseDocument(frontmatter, { intAsBigInt: true, logLevel: 'silent' });
+  return stringify(doc.toJS() ?? {});
+}
+
+/** The text without its last line break, when no value needs it. The end of a `|+` text does. */
+function withoutLastBreak(text: string): string {
+  const cut = text.replace(/\r?\n$/, '');
+  return valuesText(cut) === valuesText(text) ? cut : text;
+}
+
+/** The text without the lines from the key of a field to the end of its value. */
+function cutField(text: string, { key, value }: Pair<Node, Node | null>): string {
+  const start = key.range![0];
+  const end = value?.range?.[2] ?? key.range![2];
+  const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+  const isFirstOnLine = text.slice(lineStart, start).trim() === '';
+  const head = text.slice(0, isFirstOnLine ? lineStart : start);
+  const tail = text.slice(end);
+  return tail === '' ? withoutLastBreak(head) : head + tail;
+}
+
+/**
+ * The frontmatter of a skill file without its `only-for` field, which no target knows. The other
+ * fields and comments stay as written. A form where the field can not be cut out, such as `? key`,
+ * is written again from its values.
+ */
+export function withoutOnlyFor(frontmatter: string): string {
+  const text = blockFrontmatter(frontmatter) ?? frontmatter;
+  const doc = parseDocument(text, { intAsBigInt: true, logLevel: 'silent' });
+  const { contents } = doc;
+  if (doc.errors.length > 0 || !isMap<Node, Node | null>(contents)) return frontmatter;
+  const field = contents.items.find(
+    ({ key }) => isScalar(key) && key.value === ONLY_FOR_FRONTMATTER_KEY
+  );
+  if (!field) return frontmatter;
+  contents.delete(ONLY_FOR_FRONTMATTER_KEY);
+  const rest = stringify(doc.toJS());
+  const cut = cutField(text, field);
+  if (valuesText(cut) === rest) return cut;
+  return contents.items.length === 0 ? '' : withoutLastBreak(rest);
 }

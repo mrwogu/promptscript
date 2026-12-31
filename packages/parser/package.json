@@ -1,6 +1,6 @@
 {
   "name": "@promptscript/parser",
-  "version": "1.30.0",
+  "version": "2.0.2",
   "description": "Chevrotain-based parser for PromptScript .prs files",
   "keywords": [
     "cli",
@@ -51,6 +51,10 @@
       ".": {
         "types": "./src/index.d.ts",
         "default": "./src/index.js"
+      },
+      "./editor": {
+        "types": "./src/editor.d.ts",
+        "default": "./src/editor.js"
       },
       "./package.json": "./package.json"
     }

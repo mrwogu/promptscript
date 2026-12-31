@@ -2,7 +2,7 @@
 
 # @promptscript/cli
 
-**Write your AI rules once. Every agent follows them.**
+**Managing prompts can be easy. Build, compile and ship them like code.**
 
 One source for Claude Code, GitHub Copilot, Cursor, and 47 more tools. Define instructions,
 skills, agents, MCP servers, hooks, and policies once, inherit them like code, and compile native
@@ -21,7 +21,7 @@ files for every tool.
 
 </div>
 
-[![Watch the PromptScript introduction](https://img.youtube.com/vi/7sHMn-DbZig/maxresdefault.jpg)](https://youtu.be/7sHMn-DbZig)
+[![Watch the PromptScript introduction](https://getpromptscript.dev/assets/video/promptscript-promo-poster.jpg)](https://youtu.be/aZBhEFVImHQ)
 
 ## What is PromptScript?
 
@@ -140,18 +140,29 @@ prs compile
 targets remain explicit choices. For automation, use `prs init --yes --targets claude factory`.
 Pass `--no-hooks` to skip hook installation or `--dry-run` to preview all writes.
 
-Generated output can include:
+Compile writes these files for the platform below, among others:
 
 ```text
 .github/copilot-instructions.md
+.github/agents/reviewer.md
 .github/prompts/review.prompt.md
 CLAUDE.md
 .claude/agents/reviewer.md
 .claude/skills/security-review/SKILL.md
 .cursor/rules/project.mdc
 .cursor/agents/reviewer.md
-.opencode/agents/reviewer.md
+GEMINI.md
+.gemini/commands/review.toml
+.mcp.json
+.promptscript-generated.json
 ```
+
+When a target cannot express something, compile leaves it out, in most cases with a warning.
+`.promptscript-generated.json` lists the generated files, commit it with them.
+
+Coming from 1.x? 2.0 has breaking changes. Read the
+[upgrade guide](https://getpromptscript.dev/guides/upgrade-1-29-to-2-0/) first, and see
+[what is new](https://getpromptscript.dev/guides/whats-new-2-0/).
 
 ## Define the Platform
 
@@ -188,23 +199,6 @@ CLAUDE.md
     description: "Review payment changes for security risks"
     allowedTools: ["Read", "Grep", "Bash"]
     content: "Inspect authentication, authorization, secrets, and payment data handling."
-    inputs: {
-      targetPath: {
-        description: "Path to review"
-        type: "string"
-      }
-    }
-    outputs: {
-      report: {
-        description: "Review report"
-        type: "string"
-      }
-      highestSeverity: {
-        description: "Highest detected severity"
-        type: "enum"
-        options: [low, medium, high, critical]
-      }
-    }
   }
 }
 
@@ -252,12 +246,10 @@ input:
 
 targets:
   - github:
-      version: multifile
+      version: full
   - claude:
       version: full
   - cursor:
-      version: full
-  - opencode:
       version: full
   - gemini:
       version: full
@@ -284,21 +276,21 @@ unsupported platform-specific features.
 
 PromptScript ships 50 coding agent targets and two prompt targets.
 
-| Platform       | Primary and rich output                                          |
-| :------------- | :--------------------------------------------------------------- |
-| GitHub Copilot | `.github/copilot-instructions.md`, agents, skills, prompts       |
-| Claude Code    | `CLAUDE.md`, `.claude/agents/`, `.claude/skills/<name>/SKILL.md` |
-| Cursor         | `.cursor/rules/`, `.cursor/agents/`, commands, MCP and hooks     |
-| Factory AI     | `AGENTS.md`, `.factory/droids/`, skills, MCP, hooks and plugins  |
-| Codex          | `AGENTS.md`, `.codex/agents/*.toml`, skills and config           |
-| OpenCode       | `AGENTS.md`, agents, skills and commands                         |
-| Gemini CLI     | `GEMINI.md`, commands and interoperable skills                   |
-| Antigravity    | `.agent/rules/`, workflows and MCP configuration                 |
-| Grok Build     | `AGENTS.md`, agents, skills, commands and integrations           |
+| Platform       | Primary and rich output                                                          |
+| :------------- | :------------------------------------------------------------------------------- |
+| GitHub Copilot | `.github/copilot-instructions.md`, agents, skills, prompts                       |
+| Claude Code    | `CLAUDE.md`, `.claude/agents/`, `.claude/skills/<name>/SKILL.md`                 |
+| Cursor         | `.cursor/rules/`, commands, with `version: full` also agents, MCP and hooks      |
+| Factory AI     | `AGENTS.md`, `.factory/droids/`, skills, MCP, hooks and plugins                  |
+| Codex          | `AGENTS.md`, `.codex/agents/*.toml`, skills and config                           |
+| OpenCode       | `AGENTS.md`, agents, skills and commands                                         |
+| Gemini CLI     | `GEMINI.md`, commands and interoperable skills                                   |
+| Antigravity    | `.agent/rules/`, workflows and MCP configuration                                 |
+| Grok Build     | `AGENTS.md`, `CLAUDE.md`, `.claude/` skills, agents and commands, `.grok/` hooks |
 
-PromptScript also supports 11 AGENTS.md targets and 30 Markdown instruction targets, including
-Windsurf, Cline, Roo Code, Continue, Aider, Amazon Q, Warp, Zed, OpenHands, Qwen Code, Kimi CLI,
-MiMo Code, Deep Agents, ForgeCode, and Hermes Agent.
+PromptScript also supports 22 AGENTS.md targets, including Aider, Amazon Q, Amp, Warp, Zed,
+OpenHands, Kimi CLI, MiMo Code, Deep Agents, ForgeCode, and Hermes Agent, and 19 Markdown
+instruction targets, including Windsurf, Cline, Roo Code, Continue, and Qwen Code.
 
 See the [complete target and capability matrix](https://getpromptscript.dev/reference/formatters/).
 
@@ -329,7 +321,7 @@ See the [evals guide](https://getpromptscript.dev/guides/evals/).
 `prs approve` records that a person approved one exact bundle hash in a role from
 `governance.roles`, as a JSON file under `.promptscript/approvals/`. The record is a claim; the
 review of the pull request that adds it is what binds it. See
-[approvals](https://getpromptscript.dev/guides/releases/#approvals). Promote, rollback and
+[approvals](https://getpromptscript.dev/guides/releases/#approvals). Promote, split, rollback and
 `status --base` run the prompt policies as release gates: a `required-approvals` policy refuses a
 version until a committed record approves that hash for the environment. A record binds only with
 code owner review of its role directory. See
@@ -412,6 +404,8 @@ Settings merge in this order, highest first:
 
 The user config wins over the system config. Between those two, `registries`, `defaults`, and `registry` merge one level deep, and a user `registry.url` without `git` drops the system git backend. Only `registry`, `registries`, and `telemetry` from the user and system layers reach a project's effective config. `defaults` (`team`, `targets`) are read by `prs init` only. `telemetry: false` at any layer is a hard opt-out: a higher-priority `telemetry: true` cannot turn it back on.
 
+On Windows an admin should create the folder `%ProgramData%\promptscript` and give write access to admins only, also when it holds no config yet.
+
 ### Extending a Config File
 
 Share settings across projects with `extends`:
@@ -453,7 +447,6 @@ builds:
     targets:
       - codex:
           output: AGENTS.override.md
-          agentsFile: AGENTS.override.md
   web:
     entry: .promptscript/packages/web.prs
     output: packages/web
@@ -486,10 +479,7 @@ output is isolated under `.promptscript/migrated/`; no detected candidates means
 A line that only references another imported file, such as `@AGENTS.md` in `CLAUDE.md`, is left
 out of the static output, so those rules appear once.
 
-Projects upgrading from PromptScript 1.15 should preview syntax changes with
-`prs upgrade --dry-run`, then run `prs validate --strict`. Factory targets also
-preview legacy hook migration through `prs compile --dry-run`; use
-`--no-migrate-factory-hooks` only when migration must remain manual.
+Projects from PromptScript 1.15 or older can preview syntax changes with `prs upgrade --dry-run`.
 
 Preview before writing:
 
@@ -533,17 +523,18 @@ $ prs validate --strict
   at project.prs:16:14
 ```
 
-| Rule  | Catches                                                                        |
-| :---- | :----------------------------------------------------------------------------- |
-| PS005 | Injection phrases like "ignore previous instructions"                          |
-| PS011 | Fake authority overrides and "bypass all safety checks" instructions           |
-| PS012 | Payloads hidden in Base64, hex, URL encoding, HTML entities, ROT13, and 4 more |
-| PS013 | Path traversal in `@use` declarations                                          |
-| PS014 | Bidi controls and marks, zero-width and tag characters, homoglyphs             |
-| PS010 | Plain HTTP links, link shorteners, and credentials in URLs                     |
+| Rule  | Catches                                                                                                   |
+| :---- | :-------------------------------------------------------------------------------------------------------- |
+| PS005 | Injection phrases like "ignore previous instructions"                                                     |
+| PS011 | Fake authority overrides and "bypass all safety checks" instructions                                      |
+| PS012 | Payloads hidden in Base64, hex, URL encoding, HTML entities, ROT13, Unicode and octal escapes, and binary |
+| PS013 | Path traversal in `@use` declarations                                                                     |
+| PS014 | Bidi controls and marks, zero-width and tag characters, homoglyphs                                        |
+| PS010 | Plain HTTP links, link shorteners, and credentials in URLs                                                |
 
-`--strict` turns warnings into errors. Run `prs validate --strict` in CI so a poisoned skill fails
-the build, not the agent. See the
+`--strict` turns validation warnings into errors. Run `prs validate --strict` in CI so a poisoned
+skill fails the build, not the agent. Warnings about imports and overlays are printed, but do not fail
+it. See the
 [security guide](https://getpromptscript.dev/guides/security/).
 
 `prs validate --format json` prints one versioned report, see
@@ -551,38 +542,39 @@ the build, not the agent. See the
 
 ## CLI Commands
 
-| Command                                             | Purpose                                                   |
-| :-------------------------------------------------- | :-------------------------------------------------------- |
-| `prs init`                                          | Detect project context and initialize PromptScript        |
-| `prs compile`                                       | Compile all configured targets                            |
-| `prs compile --watch`                               | Recompile when source changes                             |
-| `prs build <name>`                                  | Compile one named build profile                           |
-| `prs compile --all-builds`                          | Compile every named profile                               |
-| `prs validate --strict`                             | Validate source, references, policies, and capabilities   |
-| `prs validate --fix`                                | Upgrade outdated syntax declarations when possible        |
-| `prs fmt [paths...]`                                | Rewrite `.prs` files in canonical form (`--check` for CI) |
-| `prs check`                                         | Check config, entries, lockfile, registry, and imports    |
-| `prs diff --all`                                    | Preview compiled output differences                       |
-| `prs inspect <skill>`                               | Show skill layers and property provenance                 |
-| `prs explain <path>`                                | Show source and composition provenance                    |
-| `prs hooks install [tool]`                          | Integrate supported AI tools and protect generated files  |
-| `prs hook <action>`                                 | Low-level handler called by AI tool hooks                 |
-| `prs skills <add\|remove\|list\|update>`            | Manage remote and local skills                            |
-| `prs registry <init\|validate\|publish\|list\|add>` | Manage registries and aliases                             |
-| `prs pull`                                          | Pull updates from the registry                            |
-| `prs release <build\|promote\|rollback\|status>`    | Release prompt bundles through environments               |
-| `prs eval <run\|compare\|import>`                   | Run eval suites, compare reports, import samples          |
-| `prs approve <id>@<hash>` / `prs approve --list`    | Record or list approvals of one prompt version            |
-| `prs governance codeowners`                         | Write CODEOWNERS lines from the governance config         |
-| `prs audit log`                                     | List approvals, promotions, experiments and changes       |
-| `prs lock` / `prs update`                           | Pin or refresh remote dependencies                        |
-| `prs vendor sync` / `prs vendor check`              | Prepare and verify offline dependencies                   |
-| `prs resolve <import>`                              | Explain import resolution                                 |
-| `prs import <file>` / `prs migrate`                 | Adopt existing instruction files                          |
-| `prs upgrade`                                       | Upgrade `.prs` syntax versions                            |
-| `prs update-check`                                  | Check npm for a newer CLI version                         |
-| `prs telemetry <status\|enable\|disable>`           | Inspect or change anonymous telemetry settings            |
-| `prs serve`                                         | Connect local files to the online playground              |
+| Command                                                 | Purpose                                                   |
+| :------------------------------------------------------ | :-------------------------------------------------------- |
+| `prs init`                                              | Detect project context and initialize PromptScript        |
+| `prs compile`                                           | Compile all configured targets                            |
+| `prs compile --check`                                   | Write nothing, exit 1 if a generated file is out of date  |
+| `prs compile --watch`                                   | Recompile when source changes                             |
+| `prs build <name>`                                      | Compile one named build profile                           |
+| `prs compile --all-builds`                              | Compile every named profile                               |
+| `prs validate --strict`                                 | Validate source, references and policies                  |
+| `prs validate --fix`                                    | Upgrade outdated syntax declarations when possible        |
+| `prs fmt [paths...]`                                    | Rewrite `.prs` files in canonical form (`--check` for CI) |
+| `prs check`                                             | Check config, entries, lockfile, registry, and imports    |
+| `prs diff --all`                                        | Preview compiled output differences                       |
+| `prs inspect <skill>`                                   | Show skill layers and property provenance                 |
+| `prs explain <path>`                                    | Show source and composition provenance                    |
+| `prs hooks install [tool]`                              | Integrate supported AI tools and protect generated files  |
+| `prs hook <action>`                                     | Low-level handler called by AI tool hooks                 |
+| `prs skills <add\|remove\|list\|update>`                | Manage remote and local skills                            |
+| `prs registry <init\|validate\|publish\|list\|add>`     | Manage registries and aliases                             |
+| `prs pull`                                              | Pull updates from the registry                            |
+| `prs release <build\|promote\|split\|rollback\|status>` | Release prompt bundles through environments               |
+| `prs eval <run\|compare\|import>`                       | Run eval suites, compare reports, import samples          |
+| `prs approve <id>@<hash>` / `prs approve --list`        | Record or list approvals of one prompt version            |
+| `prs governance codeowners`                             | Write CODEOWNERS lines from the governance config         |
+| `prs audit log`                                         | List approvals, promotions, experiments and changes       |
+| `prs lock` / `prs update`                               | Pin or refresh remote dependencies                        |
+| `prs vendor sync` / `prs vendor check`                  | Prepare and verify offline dependencies                   |
+| `prs resolve <import>`                                  | Explain import resolution                                 |
+| `prs import <file>` / `prs migrate`                     | Adopt existing instruction files                          |
+| `prs upgrade`                                           | Upgrade `.prs` syntax versions                            |
+| `prs update-check`                                      | Check npm for a newer CLI version                         |
+| `prs telemetry <status\|enable\|disable>`               | Inspect or change anonymous telemetry settings            |
+| `prs serve`                                             | Connect local files to the online playground              |
 
 `prs explain` emits project-relative source paths by default. Pass
 `--absolute-paths` to opt in to host filesystem paths. JSON output contains

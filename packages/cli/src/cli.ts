@@ -152,7 +152,7 @@ program
   .option('--registry <path>', 'Registry path (overrides config)')
   .option('-c, --config <path>', 'Path to custom config file')
   .option('--force', 'Force overwrite existing files without prompts')
-  .option('--strict', 'Treat output path conflicts as errors')
+  .option('--strict', 'Fail on output path conflicts and onlyFor warnings')
   .option('--ignore-hashes', 'Skip reference integrity hash verification')
   .option('--cwd <dir>', 'Working directory (project root)')
   .action((opts) => compileCommand(opts));
@@ -174,7 +174,7 @@ program
   .option('--registry <path>', 'Registry path (overrides config)')
   .option('-c, --config <path>', 'Path to custom config file')
   .option('--force', 'Force overwrite existing files without prompts')
-  .option('--strict', 'Treat output path conflicts as errors')
+  .option('--strict', 'Fail on output path conflicts and onlyFor warnings')
   .option('--ignore-hashes', 'Skip reference integrity hash verification')
   .option('--cwd <dir>', 'Working directory (project root)')
   .action((name, opts) => compileCommand({ ...opts, build: name }));
@@ -293,7 +293,8 @@ program
   .command('import <file>')
   .description('Import AI instruction file to PromptScript format')
   .option('-f, --format <format>', 'Source format (claude, github, cursor, generic)')
-  .option('-o, --output <dir>', 'Output directory', '.promptscript')
+  // No default value here, the command has to know whether the user named the folder
+  .option('-o, --output <dir>', 'Output directory (default: ".promptscript")')
   .option('--dry-run', 'Preview output without writing files')
   .option('--validate', 'Run roundtrip validation after import')
   .option('--force', 'Overwrite an existing imported.prs output')

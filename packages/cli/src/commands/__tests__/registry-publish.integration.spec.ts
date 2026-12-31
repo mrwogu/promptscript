@@ -1,8 +1,17 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GIT_SPEC_LIMITS } from '../../__tests__/git-limits.js';
 import { registryPublishCommand } from '../registry/publish.js';
@@ -114,5 +123,61 @@ describe.skipIf(process.platform === 'win32')('prs registry publish with Git', (
     expect(await readFile(join(root, 'credential'), 'utf-8')).toContain('username=u');
     expect(await readFile(join(root, 'variable'), 'utf-8')).toBe('passed on\n');
     expect(existsSync(join(root, 'pushed'))).toBe(true);
+  });
+
+  describe('with a linked manifest', () => {
+    const OLD = "lastUpdated: '2020-01-01'\n";
+    let errors: string[];
+
+    const linkManifest = async (target: string): Promise<void> => {
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, OLD);
+      await symlink(target, join(registry, 'registry-manifest.yaml'));
+    };
+
+    beforeEach(() => {
+      errors = [];
+      const keep = (...args: unknown[]): void => {
+        errors.push(args.join(' '));
+      };
+      vi.mocked(console.error).mockImplementation(keep);
+      vi.mocked(console.log).mockImplementation(keep);
+    });
+
+    it.each([
+      ['a publish', {}],
+      ['a dry run', { dryRun: true }],
+    ])('stops %s when the link leads out of the registry', async (_what, options) => {
+      const outside = join(root, 'outside/manifest.yaml');
+      await linkManifest(outside);
+
+      await registryPublishCommand(registry, { force: true, tag: 'v1', ...options });
+
+      expect(process.exitCode).toBe(1);
+      expect(errors.join('\n')).toContain('Link not allowed');
+      expect(await readFile(outside, 'utf-8')).toBe(OLD);
+      expect(gitIn(registry, 'for-each-ref')).toBe('');
+      expect(gitIn(registry, 'diff', '--cached', '--name-only')).toBe('');
+    });
+
+    it('updates a manifest behind a link inside the registry', async () => {
+      const inside = join(registry, 'meta/manifest.yaml');
+      await linkManifest(inside);
+
+      await publish();
+
+      expect(await readFile(inside, 'utf-8')).not.toBe(OLD);
+      expect(remoteFiles()).toContain('registry-manifest.yaml');
+    });
+
+    it('still says when a registry has no Git', async () => {
+      await rm(join(registry, '.git'), { recursive: true });
+      await linkManifest(join(registry, 'meta/manifest.yaml'));
+
+      await registryPublishCommand(registry, { force: true });
+
+      expect(process.exitCode).toBe(1);
+      expect(errors.join('\n')).toContain('git init');
+    });
   });
 });

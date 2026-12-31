@@ -486,7 +486,7 @@ export function reconcileValueNode(node: ValueNode, value: Value): ValueNode {
           };
         }
         return {
-          ...deepClone(existing),
+          ...existing,
           value: reconcileValueNode(existing.value, item),
         };
       }),
@@ -533,7 +533,7 @@ export function reconcileValueNode(node: ValueNode, value: Value): ValueNode {
       fields.push(
         lastIndexes.get(field.name) === index
           ? {
-              ...deepClone(field),
+              ...field,
               value: reconcileValueNode(field.value, next!),
             }
           : deepClone(field)

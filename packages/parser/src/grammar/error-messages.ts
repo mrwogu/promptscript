@@ -93,39 +93,92 @@ function shorten(text: string): string {
   return `${visible(cut)}${cut === text ? '' : '...'}`;
 }
 
-/** The token as a message repeats it, without the quotes of a string. */
-function found(token: IToken): string {
-  if (token.tokenType === EOF) return 'the end of the file';
+/** Text with one of these can have a login or a token in it. The "@" of a block or a path is no sign. */
+export const MAY_HAVE_LOGIN = /.[@?#%]|:\/\//s;
+/** An address without its query of which the host and path are clear. */
+const CLEAR_ADDRESS = /^(?:[^\s%"'\\]*@|[a-z+]+:\/\/)?([\w.-]+(?::\d+)?(?:\/[\w./~-]*)?)$/i;
+const HIDDEN_TEXT = 'text which is not shown, because it can contain a login or a token';
+/** The longest rest of a word which is read. A token in a longer one is not shown. */
+const MAX_WORD_LENGTH = 1000;
+
+/** The whole word around a token, when a login can be in it. One word can be several tokens. */
+function hiddenWord({ image, startOffset, tokenType }: IToken, source: string): string | undefined {
+  if (image === '' || tokenType.name in SYMBOLS) return undefined;
+  const end = startOffset + image.length;
+  const before = source.slice(Math.max(0, startOffset - MAX_WORD_LENGTH), startOffset);
+  const [after = ''] = source.slice(end, end + MAX_WORD_LENGTH).split(/\s/, 1);
+  const word = `${before.split(/\s/).at(-1)}${image}${after}`;
+  const isLong = word.length - image.length >= MAX_WORD_LENGTH;
+  return isLong || MAY_HAVE_LOGIN.test(word) ? word : undefined;
+}
+
+/** The host and path of a quoted address, when they are clear. */
+function clearAddress(word: string): string | undefined {
+  if (!/^["'].*["']$/s.test(word)) return undefined;
+  const text = word.slice(1, -1);
+  const [address = ''] = text.split(/[?#]/, 1);
+  return /[\s@]/.test(text.slice(address.length)) ? undefined : CLEAR_ADDRESS.exec(address)?.[1];
+}
+
+/**
+ * The text of a token as a message may repeat it, or nothing when it can have a login in it. Every
+ * piece of the source in a message has to come from here.
+ */
+function shownText(token: IToken, source: string): string | undefined {
+  const word = hiddenWord(token, source);
+  if (word !== undefined) {
+    const address = clearAddress(word);
+    return address && shorten(address);
+  }
   // A string token keeps its quotes, one or three at each end
   const quotes = /^(?:"""|["'])/.exec(token.image)?.[0].length ?? 0;
-  return `"${shorten(token.image.slice(quotes, token.image.length - quotes).trim())}"`;
+  return shorten(token.image.slice(quotes, token.image.length - quotes).trim());
 }
 
-function unexpected(token: IToken): string {
+/** The name behind an "@" as a message repeats it. */
+function nameOf(token: IToken, source: string): string {
+  const name = shownText(token, source);
+  return name === undefined ? 'a name which is not shown' : `"@${name.replace('@', '')}"`;
+}
+
+/** The token as a message repeats it, without the quotes of a string. */
+function found(token: IToken, source: string): string {
+  if (token.tokenType === EOF) return 'the end of the file';
+  const text = shownText(token, source);
+  return text === undefined ? HIDDEN_TEXT : `"${text}"`;
+}
+
+function unexpected(token: IToken, source: string): string {
   return token.tokenType === RBrace
     ? 'Unexpected "}". No block is open here.'
-    : `Unexpected ${found(token)}. Expected a block such as "@identity { ... }".`;
+    : `Unexpected ${found(token, source)}. Expected a block such as "@identity { ... }".`;
 }
 
-/** The texts of the parser for mistakes which need no look at the whole source. */
-export const errorMessages: IParserErrorMessageProvider = {
-  ...defaultParserErrorProvider,
-  buildMismatchTokenMessage: ({ expected, actual }) =>
-    expected === EOF
-      ? unexpected(actual)
-      : `Expected ${wanted(expected)} but found ${found(actual)}.`,
-  buildNoViableAltMessage: ({ actual, previous, ruleName }) => {
-    const token = actual[0]!;
-    if (ruleName === 'value') return `Expected a value but found ${found(token)}.`;
-    if (ruleName === 'pathRef') {
-      const name = shorten(previous.image.replace('@', ''));
-      return `Expected a path after "@${name}" but found ${found(token)}.`;
-    }
-    return `Unexpected ${found(token)}.`;
-  },
-};
+/**
+ * The texts of the parser for mistakes which need no look at the other tokens. `sourceOf` is
+ * called once for each of them.
+ */
+export function createErrorMessages(sourceOf: () => string): IParserErrorMessageProvider {
+  return {
+    ...defaultParserErrorProvider,
+    buildMismatchTokenMessage: ({ expected, actual }) =>
+      expected === EOF
+        ? unexpected(actual, sourceOf())
+        : `Expected ${wanted(expected)} but found ${found(actual, sourceOf())}.`,
+    buildNoViableAltMessage: ({ actual, previous, ruleName }) => {
+      const source = sourceOf();
+      const text = found(actual[0]!, source);
+      if (ruleName === 'value') return `Expected a value but found ${text}.`;
+      if (ruleName === 'pathRef') {
+        return `Expected a path after ${nameOf(previous, source)} but found ${text}.`;
+      }
+      return `Unexpected ${text}.`;
+    },
+  };
+}
 
 interface TokenPlaces {
+  source: string;
   tokens: readonly IToken[];
   index: ReadonlyMap<IToken, number>;
   /** For each token, and for the end, the innermost bracket which is open before it. */
@@ -136,7 +189,7 @@ interface TokenPlaces {
 }
 
 /** Read the tokens once, so that each error is described without reading them again. */
-function placesOf(tokens: readonly IToken[]): TokenPlaces {
+function placesOf(tokens: readonly IToken[], source: string): TokenPlaces {
   const index = new Map<IToken, number>();
   const open: (IToken | undefined)[] = [];
   const closer = new Map<IToken, number>();
@@ -153,18 +206,18 @@ function placesOf(tokens: readonly IToken[]): TokenPlaces {
     if (token.tokenType === At) lastAt = i;
   });
   open.push(stack.at(-1));
-  return { tokens, index, open, closer, lastAt };
+  return { source, tokens, index, open, closer, lastAt };
 }
 
 /** "@name" which is followed by something else than the start of its block. */
-function missingBlockStart(tokens: readonly IToken[], at: number): string | undefined {
+function missingBlockStart({ tokens, source }: TokenPlaces, at: number): string | undefined {
   const [sign, name, next] = [tokens[at], tokens[at + 1], tokens[at + 2]];
   // "@override" is the only name which a second name may follow
   const complete = next?.tokenType === LBrace;
   const isBlockName = name?.tokenType === Identifier && name.image !== 'override';
   if (sign?.tokenType !== At || !isBlockName || complete) return undefined;
-  const after = next ? ` but found ${found(next)}.` : ', but the file ends here.';
-  return `Expected "{" after "@${shorten(name.image)}"${after}`;
+  const after = next ? ` but found ${found(next, source)}.` : ', but the file ends here.';
+  return `Expected "{" after ${nameOf(name, source)}${after}`;
 }
 
 /** Tokens which an "@" can be glued to when both are meant as one value. */
@@ -193,7 +246,8 @@ function startsBlock(tokens: readonly IToken[], at: number): boolean {
 }
 
 /** The text for an "@" at a place where no block or "@use" can be meant. */
-function describeAt(at: IToken, index: number, { tokens, open }: TokenPlaces): string | undefined {
+function describeAt(at: IToken, index: number, places: TokenPlaces): string | undefined {
+  const { tokens, open, source } = places;
   const [before, next] = [tokens[index - 1], tokens[index + 1]];
   if (!before || next?.tokenType === Use) return undefined;
   const sameLine = before.endLine === at.startLine;
@@ -205,7 +259,7 @@ function describeAt(at: IToken, index: number, { tokens, open }: TokenPlaces): s
   if (sameLine || brace?.tokenType !== LBrace || !next || !startsBlock(tokens, index)) {
     return undefined;
   }
-  return `The "{" on line ${brace.startLine} is still open where "@${shorten(next.image)}" starts.`;
+  return `The "{" on line ${brace.startLine} is still open where ${nameOf(next, source)} starts.`;
 }
 
 /** A clearer text for the mistakes which show only with the tokens around them. */
@@ -232,7 +286,7 @@ function describeInContext(
   }
   // The "@" before the reported token, or the token itself
   const headerAt = atEnd ? lastAt : index;
-  const header = open ? undefined : missingBlockStart(tokens, headerAt);
+  const header = open ? undefined : missingBlockStart(places, headerAt);
   if (header) return header;
   return atEnd
     ? error.message.replace('found the end of the file.', 'the file ends here.')
@@ -290,11 +344,11 @@ function commaPlace(error: IRecognitionException, places: TokenPlaces): number |
 }
 
 /** The text for a "," which is missing before the token at `at`. */
-function missingComma({ tokens, open }: TokenPlaces, at: number): ParseErrorText {
+function missingComma({ tokens, open, source }: TokenPlaces, at: number): ParseErrorText {
   const before = tokens[at - 1]!;
   const { close } = BRACKETS.find((b) => b.open === open[at]!.tokenType)!;
   return {
-    message: `Expected "," or ${wanted(close)} but found ${found(tokens[at]!)}.`,
+    message: `Expected "," or ${wanted(close)} but found ${found(tokens[at]!, source)}.`,
     line: before.endLine!,
     column: before.endColumn! + 1,
   };
@@ -373,9 +427,10 @@ function describeParseError(error: IRecognitionException, places: TokenPlaces): 
 export function describeParseErrors(
   errors: readonly IRecognitionException[],
   tokens: readonly IToken[],
-  parseAgain: (tokens: IToken[]) => readonly IRecognitionException[]
+  parseAgain: (tokens: IToken[]) => readonly IRecognitionException[],
+  source: string
 ): ParseErrorText[] {
-  let places = placesOf(tokens);
+  let places = placesOf(tokens, source);
   let left = errors;
   const described: ParseErrorText[] = [];
   // Only after the parser missed one is it worth to look for all of them
@@ -400,7 +455,7 @@ export function describeParseErrors(
     // A comma which the parser does not accept was a wrong guess
     if (remaining && !remaining.some((error) => ours.has(error.token))) {
       described.push(...commas.map((at) => missingComma(places, at)));
-      places = placesOf(fixed);
+      places = placesOf(fixed, source);
       left = remaining;
     }
   }

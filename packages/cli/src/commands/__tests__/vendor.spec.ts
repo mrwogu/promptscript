@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const {
@@ -548,6 +549,26 @@ describe('vendorCheckCommand', () => {
     expect(mockFail).toHaveBeenCalledWith('Vendor directory does not exist');
     expect(process.exitCode).toBe(1);
   });
+
+  it.each([
+    ['v1.0.0', 'a', undefined],
+    ['v1.0.0', 'b', 1],
+    ['v2.0.0', 'a', 1],
+  ])(
+    'should compare a manifest key without https:// with version %s and commit %s of the lockfile',
+    async (version, commit, exitCode) => {
+      mockExistsSync.mockImplementation(
+        (p: string) => p === 'promptscript.lock' || p.endsWith(join('.promptscript', 'vendor'))
+      );
+      const dependency = { version, commit: commit.repeat(40), integrity: 'sha256-x' };
+      const dependencies = { 'https://github.com/company/base': dependency };
+      mockReadFile.mockResolvedValue(JSON.stringify({ version: 1, dependencies }));
+
+      await vendorCheckCommand({});
+
+      expect(process.exitCode).toBe(exitCode);
+    }
+  );
 
   it('should fail when vendor entries are missing', async () => {
     mockExistsSync.mockImplementation((p: string) => {

@@ -2,7 +2,6 @@ import type {
   ArrayValueNode,
   BlockBody,
   BlockContent,
-  CanonicalBlock,
   InlineUseDeclaration,
   ObjectFieldNode,
   ObjectValueNode,
@@ -16,184 +15,18 @@ import type {
   SourceLocation,
   ValueNode,
 } from './types/index.js';
-import { blockContentToBody, isCanonicalProgram, isMixedContentNode } from './canonical-ast.js';
+import { blockContentToBody, isMixedContentNode } from './canonical-ast.js';
+import {
+  cloneLocation,
+  collectEntries,
+  declarationStep,
+  eventStep,
+  pathSort,
+  sourceKey,
+  uniqueByIdentity,
+  valueNodeToValue,
+} from './provenance-nodes.js';
 import { deepClone } from './utils/index.js';
-
-interface MutableProvenanceEntry {
-  path: string;
-  kind: ProvenanceEntry['kind'];
-  source: SourceLocation;
-  history: ProvenanceStep[];
-}
-
-function cloneLocation(location: SourceLocation): SourceLocation {
-  return deepClone(location);
-}
-
-function declarationStep(source: SourceLocation, action: ProvenanceAction): ProvenanceStep {
-  return {
-    operation: 'declaration',
-    action,
-    source: cloneLocation(source),
-    chain: [],
-  };
-}
-
-function isInternalProperty(name: string): boolean {
-  return name.startsWith('__') || name === 'composedFrom';
-}
-
-function addEntry(
-  entries: Map<string, MutableProvenanceEntry>,
-  path: string,
-  kind: ProvenanceEntry['kind'],
-  source: SourceLocation,
-  action: ProvenanceAction = 'declared'
-): void {
-  const existing = entries.get(path);
-  if (existing) {
-    existing.source = cloneLocation(source);
-    existing.kind = kind;
-    existing.history.push(declarationStep(source, action));
-    return;
-  }
-
-  entries.set(path, {
-    path,
-    kind,
-    source: cloneLocation(source),
-    history: [declarationStep(source, action)],
-  });
-}
-
-function collectValueNode(
-  entries: Map<string, MutableProvenanceEntry>,
-  node: ValueNode,
-  path: string
-): void {
-  switch (node.type) {
-    case 'ArrayValueNode':
-      node.elements.forEach((element, index) => {
-        const elementPath = `${path}[${index}]`;
-        addEntry(entries, elementPath, 'list', element.loc);
-        collectValueNode(entries, element.value, elementPath);
-      });
-      return;
-    case 'ObjectValueNode':
-      node.fields.forEach((field) => {
-        if (isInternalProperty(field.name)) return;
-        const fieldPath = `${path}.${field.name}`;
-        addEntry(entries, fieldPath, 'value', field.loc);
-        collectValueNode(entries, field.value, fieldPath);
-      });
-      return;
-    case 'TextValueNode':
-    case 'TemplateValueNode':
-    case 'TypeExpressionValueNode':
-    case 'ScalarValueNode':
-      return;
-  }
-}
-
-function collectBodyEntries(
-  entries: Map<string, MutableProvenanceEntry>,
-  blockName: string,
-  body: BlockBody
-): void {
-  let textIndex = 0;
-  let listIndex = 0;
-  let inlineUseIndex = 0;
-
-  for (const entry of body.entries) {
-    switch (entry.type) {
-      case 'FieldEntry': {
-        if (isInternalProperty(entry.name)) break;
-        const path = `${blockName}.${entry.name}`;
-        addEntry(entries, path, 'field', entry.loc);
-        collectValueNode(entries, entry.value, path);
-        break;
-      }
-      case 'ListEntry': {
-        const path = `${blockName}[${listIndex}]`;
-        listIndex++;
-        addEntry(entries, path, 'list', entry.loc);
-        collectValueNode(entries, entry.value, path);
-        break;
-      }
-      case 'TextEntry': {
-        addEntry(entries, `${blockName}.text[${textIndex}]`, 'text', entry.loc);
-        textIndex++;
-        break;
-      }
-      case 'InlineUseEntry':
-        addEntry(entries, `${blockName}.@use[${inlineUseIndex}]`, 'inline-use', entry.loc);
-        inlineUseIndex++;
-        break;
-      case 'PresentationEntry':
-        addEntry(entries, `${blockName}.$header`, 'value', entry.loc);
-        break;
-    }
-  }
-}
-
-function getCanonicalBlocks(input: ProgramInput): readonly CanonicalBlock[] {
-  if (isCanonicalProgram(input)) return input.blocks;
-  return input.blocks.map((block) => ({
-    type: 'CanonicalBlock',
-    name: block.name,
-    body: block.canonicalBody ?? blockContentToBody(block.content),
-    content: block.content,
-    loc: block.loc,
-  }));
-}
-
-function collectEntries(input: ProgramInput): Map<string, MutableProvenanceEntry> {
-  const entries = new Map<string, MutableProvenanceEntry>();
-  for (const block of getCanonicalBlocks(input)) {
-    addEntry(entries, block.name, 'block', block.loc);
-    collectBodyEntries(entries, block.name, block.body);
-  }
-  return entries;
-}
-
-function eventStep(event: ProvenanceEvent): ProvenanceStep {
-  const { operation, action, source, strategy, target, reference, alias, trace, chain } = event;
-  return {
-    operation,
-    action,
-    source: cloneLocation(source),
-    ...(strategy ? { strategy } : {}),
-    ...(target ? { target } : {}),
-    ...(reference ? { reference } : {}),
-    ...(alias ? { alias } : {}),
-    ...(trace ? { trace: deepClone(trace) } : {}),
-    chain: deepClone(chain ?? []),
-  };
-}
-
-function sourceKey(source: SourceLocation): string {
-  return `${source.file}\0${source.line}\0${source.column}\0${source.offset ?? ''}`;
-}
-
-/**
- * What makes two steps or events the same. The chain of a `@use` path is left out: a file
- * which is imported along many paths would get one for each path, and their number grows
- * exponentially. An `@inherit` chain stays, as readers of the trace follow it.
- */
-function identityKey(item: ProvenanceStep | ProvenanceEvent): string {
-  const inherited = item.chain?.every((link) => link.operation === 'inherit');
-  return JSON.stringify({ ...item, chain: inherited ? item.chain : undefined });
-}
-
-/** The first of each item, in order. */
-function uniqueByIdentity<T extends ProvenanceStep | ProvenanceEvent>(items: readonly T[]): T[] {
-  const byKey = new Map<string, T>();
-  for (const item of items) {
-    const key = identityKey(item);
-    if (!byKey.has(key)) byKey.set(key, item);
-  }
-  return [...byKey.values()];
-}
 
 function selectInheritedEntry(
   path: string,
@@ -205,10 +38,6 @@ function selectInheritedEntry(
     candidates.find((entry) => sourceKey(entry.source) === sourceKey(source)) ??
     candidates[candidates.length - 1]
   );
-}
-
-function pathSort(left: ProvenanceEntry, right: ProvenanceEntry): number {
-  return Number(left.path > right.path) - Number(left.path < right.path);
 }
 
 function collectEventValuePaths(
@@ -358,24 +187,6 @@ function finalListIndexForEntry(
   );
 }
 
-function valueNodeToValue(node: ValueNode): unknown {
-  switch (node.type) {
-    case 'ArrayValueNode':
-      return node.elements.map((element) => valueNodeToValue(element.value));
-    case 'ObjectValueNode':
-      return Object.fromEntries(
-        node.fields.map((field) => [field.name, valueNodeToValue(field.value)])
-      );
-    case 'TextValueNode':
-    case 'ScalarValueNode':
-      return node.value;
-    case 'TemplateValueNode':
-      return { type: node.type, name: node.name };
-    case 'TypeExpressionValueNode':
-      return { type: node.type, expression: node.expression };
-  }
-}
-
 /** The fields of an object. A path does not name `properties`, where a text has its fields. */
 function authoredFields(node: ObjectValueNode): readonly ObjectFieldNode[] {
   if (!isMixedContentNode(node)) return node.fields;
@@ -469,11 +280,23 @@ export interface ProvenanceEventOptions {
   readonly baseBody?: BlockBody;
   /** Base content used to suppress duplicate append events. */
   readonly baseContent?: BlockContent;
+  /** Names of the fields which the statement replaces with `!`, the others are merged. */
+  readonly replacedFields?: readonly string[];
   /** Per-path strategy override for skill-aware merges. */
   readonly resolveDetails?: (
     path: string,
     node: ValueNode
   ) => Pick<ProvenanceEvent, 'action' | 'strategy'> | undefined;
+}
+
+/** What the statement does with a field. One with `!` is replaced, the others are merged. */
+function fieldDetails(
+  name: string,
+  action: ProvenanceAction,
+  strategy: string | undefined,
+  { replacedFields }: ProvenanceEventOptions
+): [ProvenanceAction, string | undefined] {
+  return replacedFields?.includes(name) ? ['replaced', 'replace'] : [action, strategy];
 }
 
 function isSourceLocation(value: unknown): value is SourceLocation {
@@ -558,14 +381,15 @@ export function collectProvenanceEvents(
   for (const entry of body.entries) {
     if (entry.type === 'FieldEntry') {
       const path = `${targetPath}.${entry.name}`;
+      const [fieldAction, fieldStrategy] = fieldDetails(entry.name, action, strategy, options);
       collectEventValuePaths(
         events,
         entry.value,
         path,
         entry.loc,
         operation,
-        action,
-        strategy,
+        fieldAction,
+        fieldStrategy,
         targetPath,
         finalNodeForEntry(finalBody, entry),
         options.resolveDetails,
@@ -747,11 +571,16 @@ export function collectProvenance(
     eventsBySource.set(sourceKey(event.source), sourceEvents);
   }
 
+  const inheritedByPath = new Map<string, ProvenanceEntry[]>();
+  for (const candidate of options.inherited ?? []) {
+    const samePath = inheritedByPath.get(candidate.path);
+    if (samePath) samePath.push(candidate);
+    else inheritedByPath.set(candidate.path, [candidate]);
+  }
+
   const result: ProvenanceEntry[] = [];
   for (const entry of entries.values()) {
-    const inheritedCandidates = options.inherited
-      ? options.inherited.filter((candidate) => candidate.path === entry.path)
-      : [];
+    const inheritedCandidates = inheritedByPath.get(entry.path) ?? [];
     const inherited = selectInheritedEntry(entry.path, entry.source, inheritedCandidates);
     const history: ProvenanceStep[] = uniqueByIdentity(
       inheritedCandidates.flatMap((candidate) => candidate.history)

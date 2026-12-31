@@ -16,6 +16,7 @@ import {
 } from '@promptscript/core';
 import {
   CheckoutTakenOverError,
+  assertLinksStayInRepository,
   createGitRegistry,
   folderIdentity,
   GitCacheManager,
@@ -80,9 +81,9 @@ async function resolveRegistrySubPath(
 }
 
 /** Run a clone or an update of the registry, and name the registry in its error. */
-async function loadRegistry(url: string, load: () => Promise<unknown>): Promise<void> {
+async function loadRegistry<T>(url: string, load: () => Promise<T>): Promise<T> {
   try {
-    await load();
+    return await load();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const advice =
@@ -137,7 +138,7 @@ export async function resolveRegistryPath(
   // Priority 1: Git registry
   if (config.registry?.git) {
     const gitConfig = config.registry.git;
-    const ref = gitConfig.ref ?? 'main';
+    const configuredRef = gitConfig.ref ?? 'main';
     const normalizedUrl = normalizeGitUrl(gitConfig.url);
     const lockedRepository = findLockedDependency(
       options.lockfile?.dependencies ?? {},
@@ -147,11 +148,14 @@ export async function resolveRegistryPath(
     );
     if (
       lockedRepository &&
-      lockedRepository[1].version !== ref &&
-      !(isSemverRange(ref) && versionSatisfiesRange(lockedRepository[1].version, ref))
+      lockedRepository[1].version !== configuredRef &&
+      !(
+        isSemverRange(configuredRef) &&
+        versionSatisfiesRange(lockedRepository[1].version, configuredRef)
+      )
     ) {
       throw new Error(
-        `Locked registry version ${lockedRepository[1].version} does not match configured ref ${ref}`
+        `Locked registry version ${lockedRepository[1].version} does not match configured ref ${configuredRef}`
       );
     }
     const vendorManifest = options.vendorDir ? await loadVendorManifest(options.vendorDir) : null;
@@ -194,6 +198,12 @@ export async function resolveRegistryPath(
     const cacheManager = new GitCacheManager({
       ttl: config.registry.cache?.ttl,
     });
+
+    // A lockfile holds the name which was found. Without one, a version is looked up,
+    // unless the cache already has a folder for it.
+    const ref =
+      lockedRepository?.[1].version ??
+      (options.readOnly ? configuredRef : await refToFetch(gitConfig, configuredRef, cacheManager));
 
     const cachePath = cacheManager.getCachePath(normalizedUrl, ref);
 
@@ -255,7 +265,7 @@ export async function resolveRegistryPath(
           ttl: config.registry?.cache?.ttl,
         },
       });
-      await loadRegistry(gitConfig.url, () =>
+      await loadRegistry<unknown>(gitConfig.url, () =>
         lockedCommit === undefined ? updateRegistry(registry) : registry.cloneAtCommit(lockedCommit)
       );
       return cachePath;
@@ -268,6 +278,8 @@ export async function resolveRegistryPath(
         const isVerified =
           verifiedFolder !== undefined && (await folderIdentity(cachePath)) === verifiedFolder;
         if (lockedCommit !== undefined && !isVerified) await verifyCommit(cachePath, lockedCommit);
+        // The compiler reads the checkout as a plain folder, so its links are checked here
+        await assertLinksStayInRepository(cachePath, gitConfig.url);
         // The path is checked when the repository is there
         return {
           path: await resolveRegistrySubPath(cachePath, gitConfig.path),
@@ -301,6 +313,28 @@ export async function resolveRegistryPath(
     isRemote: false,
     source: 'local',
   };
+}
+
+/**
+ * The ref to fetch without a lockfile: a version is looked up, unless the cache already has a
+ * folder for it.
+ */
+async function refToFetch(
+  git: NonNullable<NonNullable<PromptScriptConfig['registry']>['git']>,
+  ref: string,
+  cacheManager: GitCacheManager
+): Promise<string> {
+  if (!isSemverRange(ref) || (await cacheManager.isValid(normalizeGitUrl(git.url), ref))) {
+    return ref;
+  }
+  return loadRegistry(git.url, () =>
+    createGitRegistry({
+      url: git.url,
+      fallbackUrl: git.fallbackUrl,
+      auth: git.auth,
+      timeout: git.timeout,
+    }).findVersion(ref)
+  );
 }
 
 /**

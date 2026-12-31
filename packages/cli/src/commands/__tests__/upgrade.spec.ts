@@ -171,7 +171,7 @@ describe('upgradeCommand', () => {
     await upgradeCommand({ dryRun: false });
 
     expect(process.exitCode).toBe(1);
-    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('supported 1.7.0'));
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('supported 1.8.0'));
     expect(readFileSync(filePath, 'utf-8')).toBe(original);
   });
 
@@ -205,6 +205,43 @@ describe('upgradeCommand', () => {
     expect(content).toContain('# @meta { syntax: "0.1.0" }');
     expect(content).toContain(`syntax: "${getLatestSyntaxVersion()}"`);
     expect(statSync(filePath).mode & 0o777).toBe(0o640);
+  });
+
+  describe('behind a link', () => {
+    const old = '@meta { id: "a" syntax: "1.0.0" }\n';
+    let outside: string;
+
+    beforeEach(() => {
+      outside = mkdtempSync(join(tmpdir(), 'prs-upgrade-outside-'));
+    });
+    afterEach(() => {
+      rmSync(outside, { recursive: true, force: true });
+    });
+
+    it('should leave files alone when the folder leads out of the project', async () => {
+      writeFileSync(join(outside, 'a.prs'), old);
+      symlinkSync(outside, join(tmpDir, '.promptscript'));
+
+      await upgradeCommand({});
+
+      expect(readFileSync(join(outside, 'a.prs'), 'utf-8')).toBe(old);
+      expect(console.log).toHaveBeenCalledWith(
+        expect.stringContaining('a.prs: a link leads out of the project')
+      );
+      expect(process.exitCode).toBeUndefined();
+    });
+
+    it('should upgrade files when the folder stays in the project', async () => {
+      mkdirSync(join(tmpDir, 'prompts'));
+      writeFileSync(join(tmpDir, 'prompts', 'a.prs'), old);
+      symlinkSync('prompts', join(tmpDir, '.promptscript'));
+
+      await upgradeCommand({});
+
+      expect(readFileSync(join(tmpDir, 'prompts', 'a.prs'), 'utf-8')).toContain(
+        `syntax: "${getLatestSyntaxVersion()}"`
+      );
+    });
   });
 
   it('should handle empty .promptscript directory', async () => {

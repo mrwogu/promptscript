@@ -31,3 +31,27 @@ export function registryPlace(url: string): string | undefined {
   const port = authority[2]?.replace(/^0+(?=\d)/, '') ?? DEFAULT_PORTS[protocol] ?? '';
   return `${protocol}://${authority[1]!.toLowerCase()}:${port}`;
 }
+
+const HAS_SCHEME = /^[a-z][a-z\d+.-]*:\/\//i;
+
+/**
+ * The places a registry URL can be asked at, or `undefined` when one is not clear.
+ * Git reads `host:path` as SSH, while some commands put `https://` before it.
+ */
+export function registryPlaces(url: string): string[] | undefined {
+  const authority = url.replace(HAS_SCHEME, '').split('/')[0]!;
+  // A local path has no host, and parsers do not agree on where a host with one of these ends
+  if (/(?:^(?:[.~]|$))|[?#\\\s]/.test(authority)) return undefined;
+  const places: (string | undefined)[] = [];
+  if (HAS_SCHEME.test(url)) {
+    places.push(registryPlace(url));
+  } else if (authority.includes(':')) {
+    if (authority.slice(authority.indexOf(':')).includes('@')) return undefined;
+    places.push(registryPlace(url));
+    if (/:\d+$/.test(authority)) places.push(registryPlace(`https://${url}`));
+  } else {
+    places.push(registryPlace(`https://${url}`));
+  }
+  const known = places.filter((place) => place !== undefined);
+  return known.length === places.length ? known : undefined;
+}

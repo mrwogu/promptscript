@@ -1,4 +1,6 @@
+import type { IToken } from 'chevrotain';
 import { dedentLines, type TextEdit } from '@promptscript/core';
+import { longFenceLength } from '../lexer/text-block.js';
 
 export interface TextBlockValue {
   value: string;
@@ -62,4 +64,11 @@ export function readTextBlockValue(body: string): TextBlockValue {
     offset: lineStart,
     moved: { source: source + text.slice(line.length), edits: changedSpace(source, line) },
   };
+}
+
+/** Offset of the first character of the text in a token, or of the quotes when it is empty. */
+export function textBlockStart({ image, startOffset }: IToken): number {
+  const quotes = longFenceLength(image) ?? 3;
+  const body = image.slice(quotes, -quotes);
+  return body.trim() === '' ? startOffset : startOffset + quotes + readTextBlockValue(body).offset;
 }

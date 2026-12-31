@@ -3,7 +3,7 @@ import { parseYaml } from './yaml.js';
 import type { RegistryManifest, CatalogEntry, NamespaceDefinition } from '@promptscript/core';
 import type { CliServices } from '../services.js';
 import { createDefaultServices } from '../services.js';
-import { redactRepoUrl } from '@promptscript/resolver';
+import { isRealPathInside, redactRepoUrl } from '@promptscript/resolver';
 
 /**
  * Error thrown when manifest loading fails.
@@ -146,6 +146,13 @@ async function loadManifestFromPath(
     throw new ManifestLoadError(
       `Registry manifest not found at: ${manifestPath}\n` +
         'Run `prs pull` to fetch the registry or check your registry configuration.'
+    );
+  }
+
+  if (!(await isRealPathInside(manifestPath, dirname(manifestPath)))) {
+    throw new ManifestLoadError(
+      `Registry manifest is a link to a file outside of its folder: ${manifestPath}\n` +
+        'Copy the file into the registry folder.'
     );
   }
 

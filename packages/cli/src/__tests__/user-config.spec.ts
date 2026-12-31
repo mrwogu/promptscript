@@ -165,17 +165,29 @@ defaults:
     expect(merged.registry).toEqual({ url: 'https://registry.example.com', cache: { ttl: 1000 } });
   });
 
+  it('should join the trusted hosts of the system and user config', () => {
+    const merged = mergeUserConfigs(
+      { version: '1', trustedRegistryHosts: ['https://git.acme.test'] },
+      { version: '1', trustedRegistryHosts: ['https://git.me.test'] }
+    );
+
+    expect(merged.trustedRegistryHosts).toEqual(['https://git.acme.test', 'https://git.me.test']);
+  });
+
   it('should place the system config under ProgramData on Windows', () => {
     const path = resolveSystemConfigPath('win32', 'D:\\Data');
 
-    expect(path).toBe(join('D:\\Data', 'promptscript', 'config.yaml'));
+    expect(path).toBe('D:\\Data\\promptscript\\config.yaml');
   });
 
-  it('should fall back to the default ProgramData folder on Windows', () => {
-    const path = resolveSystemConfigPath('win32', undefined);
+  it.each([undefined, '', ' ', 'Data', '.\\Data', 'C:Data'])(
+    'should use the default folder on Windows when ProgramData is %j',
+    (programData) => {
+      const path = resolveSystemConfigPath('win32', programData);
 
-    expect(path).toBe(join('C:\\ProgramData', 'promptscript', 'config.yaml'));
-  });
+      expect(path).toBe('C:\\ProgramData\\promptscript\\config.yaml');
+    }
+  );
 
   it('should place the system config under /etc on other platforms', () => {
     expect(resolveSystemConfigPath('linux')).toBe('/etc/promptscript/config.yaml');

@@ -14,6 +14,7 @@ import {
   type TextContent,
   type TextPart,
   type SkillListPlaces,
+  hasTargetLists,
   blocksWithInlineUses,
   bindParams,
   composedBody,
@@ -22,12 +23,15 @@ import {
   interpolateAST,
   composeSkill,
   composeSkills,
+  phaseChanges,
+  type SkillLayerEntry,
   phaseContextBlocks,
   rejectUnfilledTemplates,
   ResolveError,
   skillContentParts,
   skillListPlaces,
   skillPhaseFields,
+  type ComposedPhase,
   type SkillPhaseFields,
   textList,
   skillReferenceFiles,
@@ -62,6 +66,8 @@ export interface CompositionOptions {
   resolutionStack?: Set<string>;
   /** Current nesting depth (0-based). */
   depth?: number;
+  /** Whether the composing file has a syntax version with `onlyFor`. */
+  hasTargetLists?: boolean;
   /** The skills which get the phases. Every skill of the block when it is not set. */
   skillNames?: ReadonlySet<string>;
 }
@@ -135,7 +141,7 @@ export async function resolveSkillComposition(
       skillsBlock,
       content,
       inlineUses,
-      options,
+      { ...options, hasTargetLists: hasTargetLists(ast) },
       depth,
       resolutionStack
     );
@@ -333,8 +339,13 @@ async function resolveInlineUse(
     ...(skillDef.referenceFiles ? { referenceFiles: skillDef.referenceFiles } : {}),
     requires: skillDef.requires,
     equalDefinitions: skillDef.equalDefinitions,
+    changes: skillDef.changes,
     inputs: skillDef.inputs,
     outputs: skillDef.outputs,
+    onlyFor: skillDef.onlyFor,
+    phases: skillDef.phases,
+    // A SKILL.md has no syntax version, so there the composing file decides
+    hasTargetLists: options.hasTargetLists || (subAst.meta !== undefined && hasTargetLists(subAst)),
     contextBlocks,
     syntaxFeatures: getSyntaxFeatureUsages(subAst),
     ...(childProvenance ? { provenance: childProvenance } : {}),
@@ -369,8 +380,11 @@ interface ExtractedSkillDef {
   referenceFiles?: ReadonlyMap<string, string[]>;
   requires: string[];
   equalDefinitions?: NonNullable<SkillPhaseFields['equalDefinitions']>;
+  changes?: SkillLayerEntry[];
   inputs?: Record<string, Value>;
   outputs?: Record<string, Value>;
+  onlyFor?: string[];
+  phases?: ComposedPhase[];
 }
 
 /**
@@ -431,6 +445,7 @@ function extractSkillDefinition(ast: Program, absPath: string): ExtractedSkillDe
     name: matchName,
     definitionLoc,
     ...skillPhaseFields(obj),
+    changes: phaseChanges(obj),
     referenceFiles: skillReferenceFiles(obj, skillsBlock.loc.file),
     skillParts: skillContentParts(obj, matchName, skillsBlock),
     listPlaces: skillListPlaces(matchName, skillsBlock),

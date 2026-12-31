@@ -70,6 +70,9 @@ export interface AgentProvenance {
 // @internal
 export function allPlaces(loc: SourceLocation): readonly SourceLocation[];
 
+// @public
+export function anyTransport(address: string): string;
+
 // @internal
 export function appendSkillContent(target: Block, merged: BlockContent, path: readonly string[], ext: ExtendBlock): BlockContent;
 
@@ -423,6 +426,9 @@ export const BUILT_IN_CONVENTIONS: Record<BuiltInConventionName, OutputConventio
 export type BuiltInConventionName = 'xml' | 'markdown';
 
 // @public
+export function canLimitEntries(blockName: string): boolean;
+
+// @public
 export const CANONICAL_AGENT_FIELDS: readonly ["description", "content", "tools", "model", "reasoningEffort", "specModel", "specReasoningEffort", "disallowedTools", "permissionMode", "skills", "mcpServers", "sandboxMode", "nicknameCandidates", "handoffs", "maxTurns", "memory", "background", "isolation"];
 
 // @public (undocumented)
@@ -531,6 +537,17 @@ export interface CatalogEntry {
 }
 
 // @internal
+export interface ChangedBlocks {
+    // (undocumented)
+    readonly after: readonly Block[];
+    // (undocumented)
+    readonly before: readonly Block[];
+}
+
+// @internal
+export function changedOtherKeys(before: Record<string, unknown>, after: Record<string, unknown>): string[];
+
+// @internal
 export function changedSkillTools(base: Value | undefined, ext: Value): string[] | undefined;
 
 // @internal
@@ -562,6 +579,19 @@ export const CODING_TARGETS: readonly KnownTarget[];
 export function collectCompositionProvenanceEvents(phases: readonly unknown[], inlineUses: readonly {
     readonly declaration: InlineUseDeclaration;
 }[], resolveSource: (declaration: InlineUseDeclaration) => string, skillName: string, finalProperties?: readonly string[]): ProvenanceEvent[];
+
+// @internal
+export interface CollectedProvenance {
+    readonly contributions: ProvenanceTrace;
+    // (undocumented)
+    readonly provenance: ProvenanceTrace;
+}
+
+// @internal
+export function collectExtensionEvents(extension: ExtendBlock, targetPath: string, blocks: {
+    readonly before: readonly Block[];
+    readonly after: readonly Block[];
+}): ProvenanceEvent[];
 
 // @public
 export function collectProvenance(input: ProgramInput, options?: {
@@ -614,10 +644,13 @@ export interface ComposedPhase {
     alias?: string;
     composedBlocks: string[];
     definitionLoc?: SourceLocation;
+    hasTargetLists?: boolean;
     inputs?: Record<string, SkillContractField>;
     loc?: SourceLocation;
     name: string;
+    onlyFor?: string[];
     outputs?: Record<string, SkillContractField>;
+    phases?: ComposedPhase[];
     provenance?: ProvenanceTrace;
     source: string;
 }
@@ -707,6 +740,14 @@ export type CustomTarget = string & {
 // @public
 export function customTarget(name: string): CustomTarget;
 
+// @public
+export type DeclaredRegistry = {
+    directory: string;
+} | {
+    urls: readonly string[];
+    path: string;
+};
+
 // @internal
 export function dedentLines(lines: readonly string[]): string[];
 
@@ -749,6 +790,12 @@ export interface DefaultFeatureProfile {
 export type DefaultOutputPathMap = Readonly<Record<KnownTarget, string>> & Readonly<Record<string, string>>;
 
 // @public
+export const DEFINITION_BASES_KEY = "__definitionBases";
+
+// @internal
+export function definitionBases(skill: Record<string, unknown>): string[];
+
+// @public
 export function describeOutputCollision(collision: OutputPlanCollision): {
     message: string;
     suggestion: string;
@@ -781,8 +828,40 @@ export function displacedProfile(candidate: ModelDriftCandidate, profiles: reado
 // @internal
 export function dropInternalSkillKeys(ast: Program, logger?: Pick<Logger, 'warn'>): Program;
 
+// @public
+export function droppedTargets(entry: Value | undefined): string[] | undefined;
+
 // @internal
 export function editGuard(body: string): string;
+
+// @internal
+export const EDITOR_CATALOGUE: readonly EditorDirective[];
+
+// @internal
+export interface EditorDirective {
+    // (undocumented)
+    readonly description: string;
+    readonly entryFields?: Readonly<Record<string, EditorField>>;
+    // (undocumented)
+    readonly fields?: Readonly<Record<string, EditorField>>;
+    // (undocumented)
+    readonly minimumVersion: string;
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    readonly reference: string;
+    // (undocumented)
+    readonly snippet: string;
+    readonly snippetVersion: string;
+}
+
+// @internal
+export interface EditorField {
+    // (undocumented)
+    readonly description: string;
+    // (undocumented)
+    readonly type: string;
+}
 
 // @public
 export function effectiveGovernance(entry: GovernanceMeta, defaults: GovernanceMeta): GovernanceMeta;
@@ -1418,6 +1497,25 @@ export class FileNotFoundError extends ResolveError {
     readonly path: string;
 }
 
+// @public
+export type FileOrigin =
+/** A file of the project, or any file outside a registry. `path` is relative to the project */
+    {
+    kind: 'local';
+    path: string;
+}
+/** A file of the configured registry. `path` starts at the registry root */
+| {
+    kind: 'registry';
+    path: string;
+    repository?: RepositoryPlace;
+}
+/** A file fetched from a Git repository, or its vendored copy */
+| {
+    kind: 'repository';
+    repository: RepositoryPlace;
+};
+
 // @internal
 export function filterImportedSkills(program: Program, filter: {
     includes?: readonly string[];
@@ -1437,7 +1535,13 @@ export function findClosestMatch(input: string, candidates: readonly string[], m
 export function findNodeOfType<T extends keyof ValueNodes>(value: unknown, type: T): ValueNodes[T] | undefined;
 
 // @internal
+export function findPhaseTargetErrors(program: Program): ResolveError[];
+
+// @internal
 export function findPositionKey(value: unknown): string | undefined;
+
+// @internal
+export function findReplacedSkillFiles(target: Program, source: Program): string[];
 
 // @public
 export function findRuntimeSlots(text: string): RuntimeSlotMatch[];
@@ -1446,7 +1550,7 @@ export function findRuntimeSlots(text: string): RuntimeSlotMatch[];
 export function findSealedFileErrors(name: string, skill: Record<string, Value>, fromFile: Record<string, Value>, file: string, sealedIn: string, params?: readonly string[]): ResolveError[];
 
 // @internal
-export function findSealedMergeErrors(before: readonly Block[], after: readonly Block[], local: readonly Block[] | SkillsSource): ResolveError[];
+export function findSealedMergeErrors(before: readonly Block[], after: readonly Block[], local: readonly Block[] | SkillsSource, keysOf?: (skill: Record<string, Value>) => Record<string, unknown>): ResolveError[];
 
 // @internal
 export function findSkills<T extends {
@@ -1489,6 +1593,9 @@ export interface FormattingConfig {
 
 // @internal
 export function formatVersion(version: SemVer): string;
+
+// @public
+export type FrontmatterCleaner = (frontmatter: string) => string;
 
 // @internal
 export function frontmatterField(field: Record<string, Value>): Record<string, unknown>;
@@ -1685,6 +1792,9 @@ export function hasPendingComposition(blocks: readonly Block[]): boolean;
 
 // @internal
 export function hasPhaseParts(parts: readonly TextPart[]): boolean;
+
+// @public
+export function hasTargetLists(input: Pick<ProgramInput, 'meta'>): boolean;
 
 // @public
 export const HOOK_CAPABILITIES: {
@@ -3068,6 +3178,9 @@ export function interpolateText(text: string, ctx: TemplateContext): string;
 export function isAbsolutePath(path: string): boolean;
 
 // @public
+export function isAgentIncluded(name: string, config?: Pick<TargetConfig, 'includeAgents' | 'excludeAgents'>): boolean;
+
+// @public
 export function isApprovalRecordV1(value: unknown): value is ApprovalRecordV1;
 
 // @public
@@ -3087,6 +3200,9 @@ export function isCanonicalProgram(program: ProgramInput): program is CanonicalP
 
 // @internal
 export function isContentNode(value: unknown): value is BlockContent;
+
+// @public
+export function isEntryFor(entry: Value | undefined, target: string): boolean;
 
 // @internal
 export function isFixedNodeField(target: unknown, key: string): boolean;
@@ -3172,8 +3288,14 @@ export function isResolverSkillKey(name: string): boolean;
 // @internal
 export function isRunOf(marker: string, text: string): boolean;
 
+// @public
+export function isSkillIncluded(name: string, config?: Pick<TargetConfig, 'includeSkills'>): boolean;
+
 // @internal
 export function isSourceLocation(value: unknown): value is SourceLocation;
+
+// @public
+export function isTargetListField(name: string): boolean;
 
 // @public
 export function isTemplateExpression(value: unknown): value is TemplateExpression;
@@ -3257,6 +3379,23 @@ export interface LegacyProjectionOptions {
 
 // @internal
 export function levenshteinDistance(a: string, b: string): number;
+
+// @public
+export function limitedEntries(program: ProgramInput): LimitedEntry[];
+
+// @public
+export interface LimitedEntry {
+    block: string;
+    location: SourceLocation;
+    name: string;
+    targets: string[];
+}
+
+// @public
+export function limitedEntryFields(entry: Value | undefined): Readonly<Record<string, Value>> | undefined;
+
+// @internal
+export function limitedPhases(skill: Readonly<Record<string, Value>>): ComposedPhase[];
 
 // @internal
 export type LineReader = (line: string, index: number) => {
@@ -3619,6 +3758,9 @@ export interface NamespaceDefinition {
     subcategories?: Record<string, string>;
 }
 
+// @public
+export function narrowingImport(entry: Value | undefined): string | undefined;
+
 // @internal
 export function nodeContent(value: Value, readText?: (text: string) => string): Value | undefined;
 
@@ -3709,6 +3851,15 @@ export interface OmittedManagedDirectory {
     primaryFile: string;
 }
 
+// @public
+export const ONLY_FOR_FIELD = "onlyFor";
+
+// @public
+export const ONLY_FOR_FRONTMATTER_KEY = "only-for";
+
+// @public
+export function onlyForTargets(entry: Value | undefined): string[] | undefined;
+
 // @internal
 export interface OpenRouterModelEntry {
     readonly displayName: string;
@@ -3722,11 +3873,35 @@ export interface OpenRouterModelEntry {
 // @internal
 export type OpenRouterPricing = Pick<ModelPricing, 'inputUsdPerMillion' | 'outputUsdPerMillion'>;
 
+// @public
+export class OriginRecord {
+    constructor(options?: OriginRecordOptions);
+    addRepository(directory: string, urls: readonly string[]): void;
+    of(file: string): FileOrigin | undefined;
+    reads(declared: DeclaredRegistry): boolean;
+    get registries(): RegistriesConfig;
+}
+
+// @public
+export interface OriginRecordOptions {
+    fetchedDirectories?: readonly string[];
+    projectRoot?: string;
+    registries?: RegistriesConfig;
+    registryDirectory?: string;
+    registryRepository?: {
+        directory: string;
+        urls: readonly string[];
+    };
+}
+
 // @internal
 export const OTHER_FILES_KEY = "__otherFiles";
 
 // @public
 export const OTHER_PLACES: unique symbol;
+
+// @internal
+export function otherFields(skill: Record<string, Value>): Record<string, unknown>;
 
 // @public
 export const OUTPUT_RESOURCE_KINDS: readonly OutputResourceKind[];
@@ -3740,9 +3915,11 @@ export interface OutputArtifact {
     maxBytes?: number;
     merge?: StructuredMergePlan;
     mode?: number;
+    modeAdvisory?: boolean;
     omit?: boolean;
     path: string;
     rank?: SharedFileRank;
+    repeatsMainFile?: boolean;
     retiredOutputFiles?: RetiredOutputFile[];
 }
 
@@ -3794,6 +3971,7 @@ export interface OutputPlanCollision {
     identical: boolean;
     incomingOwner: string;
     incomingRole: OutputPlanArtifactRole;
+    lossless?: boolean;
     path: string;
     resolution: OutputPlanCollisionResolution;
     usedOwner?: string;
@@ -3947,6 +4125,9 @@ export type PathTokenName = (typeof PATH_TOKEN_NAMES)[number];
 export type PathTokenValues = Partial<Record<PathTokenName, string>>;
 
 // @internal
+export function phaseChanges(skill: Record<string, Value>): SkillLayerEntry[];
+
+// @internal
 export interface PhaseComposer {
     compose(ast: Program, skillNames?: ReadonlySet<string>): Promise<Program>;
     composeAgain(ast: Program, before: readonly Block[]): Promise<Program>;
@@ -3977,10 +4158,22 @@ export function plainFields(input: ObjectContent): Record<string, Value>;
 export function plainValue(value: Value): Value;
 
 // @public
+export const POLICY_SCOPE: unique symbol;
+
+// @public
+export function policyAddress(entry: string): string;
+
+// @public
 export type PolicyDefinition = LayerBoundaryPolicy | PropertyProtectionPolicy | RegistryAllowlistPolicy | RequiredMetadataPolicy | RiskFloorPolicy | ModelAllowlistPolicy | RequiredApprovalsPolicy | RequiredEvalsPolicy | ContentRulesPolicy | MaxExperimentWeightPolicy;
 
 // @public
 export type PolicyKind = 'layer-boundary' | 'property-protection' | 'registry-allowlist' | 'required-metadata' | 'risk-floor' | 'model-allowlist' | 'required-approvals' | 'required-evals' | 'content-rules' | 'max-experiment-weight';
+
+// @public
+export interface PolicyScope {
+    registries: RegistriesConfig;
+    registry?: DeclaredRegistry;
+}
 
 // @public
 export type PolicySeverity = 'error' | 'warning';
@@ -4082,6 +4275,9 @@ export interface Program extends BaseNode {
     readonly type: 'Program';
     uses: UseDeclaration[];
 }
+
+// @public
+export function programForTarget(program: ProgramInput, target: string, clean?: FrontmatterCleaner): ProgramInput;
 
 // @public
 export type ProgramInput = Program | CanonicalProgram;
@@ -4452,6 +4648,7 @@ export interface ProvenanceEvent {
     readonly path: string;
     // (undocumented)
     readonly reference?: string;
+    readonly removed?: RemovedValue;
     // (undocumented)
     readonly source: SourceLocation;
     // (undocumented)
@@ -4467,7 +4664,24 @@ export interface ProvenanceEventOptions {
     readonly baseContent?: BlockContent;
     readonly finalBody?: BlockBody;
     readonly finalContent?: BlockContent;
+    readonly replacedFields?: readonly string[];
     readonly resolveDetails?: (path: string, node: ValueNode) => Pick<ProvenanceEvent, 'action' | 'strategy'> | undefined;
+}
+
+// @internal
+export class ProvenanceHistory {
+    constructor(recordedEvents: readonly ProvenanceEvent[]);
+    addImport(imported: {
+        provenance: ProvenanceTrace;
+        contributions?: ProvenanceTrace;
+    }, link: ProvenanceLink): void;
+    collect(input: ProgramInput, entry: string, orderedFile?: string): CollectedProvenance;
+    declare(written: readonly Pick<CanonicalBlock, 'name' | 'body' | 'loc'>[], after: readonly Block[]): void;
+    follow(blocks: ChangedBlocks, statement: ProgramOperation): void;
+    followBlocks(input: ChangedBlocks): void;
+    followExtension(blocks: ChangedBlocks, source: SourceLocation, body?: Block['canonicalBody']): void;
+    followNativeSkills(after: readonly Block[]): void;
+    mergeImport(imported: readonly Block[], input: ChangedBlocks): void;
 }
 
 // @public
@@ -4499,6 +4713,7 @@ export interface ProvenanceStep {
     readonly operation: ProvenanceOperation;
     // (undocumented)
     readonly reference?: string;
+    readonly removed?: RemovedValue;
     // (undocumented)
     readonly source: SourceLocation;
     // (undocumented)
@@ -4562,6 +4777,9 @@ export function recordCreatedReferenceSources(before: Block, after: Block, file:
 
 // @internal
 export function recordOverrideReferenceSources(before: readonly Block[], after: readonly Block[], file: string, isThere?: (file: string, path: string) => boolean): Block[];
+
+// @internal
+export function recordRedefinedSkills(before: Block[], after: Block[], source: string, incoming?: Block[], fileValues?: SkillFileValues): Block[];
 
 // @internal
 export function recordSeals(ast: Program, file: string): Program;
@@ -4636,6 +4854,12 @@ export function removeColumns(line: string, count: number): string;
 // @internal
 export function removedTools(items: readonly string[]): string[];
 
+// @public
+export interface RemovedValue {
+    readonly path: string;
+    readonly source: SourceLocation;
+}
+
 // @internal
 export function removeFencedColumns(line: string, count: number, column: number, isCode?: boolean): string;
 
@@ -4666,6 +4890,15 @@ export function replacePathTokens(text: string, values: PathTokenValues): {
 
 // @internal
 export function repositionNode<T extends object>(before: unknown, after: T, source: SourceLocation | undefined): T;
+
+// @public
+export function repositoryAddress(url: string): string;
+
+// @public
+export interface RepositoryPlace {
+    addresses: string[];
+    path: string;
+}
 
 // @public
 export interface RequiredApproval {
@@ -4713,7 +4946,9 @@ export function resolveAgentTargetPath(pathParts: readonly string[], agentsIndex
 // @internal
 export interface ResolvedPhase extends PlacedSkillPhase, Omit<SkillPhaseFields, 'content'> {
     alias?: string;
+    changes?: SkillLayerEntry[];
     definitionLoc?: SourceLocation;
+    hasTargetLists?: boolean;
     label: string;
     listPlaces?: SkillListPlaces;
     provenance?: ProvenanceTrace;
@@ -4789,6 +5024,12 @@ export interface ScalarValueNode extends CanonicalNode {
     readonly type: 'ScalarValueNode';
     // (undocumented)
     readonly value: PrimitiveValue;
+}
+
+// @public
+export interface ScopedPolicy {
+    // (undocumented)
+    [POLICY_SCOPE]?: PolicyScope;
 }
 
 // @internal
@@ -4877,7 +5118,13 @@ export function sha256Hex(text: string): string;
 export type SharedFileRank = 1 | 2 | 3 | 4;
 
 // @internal
-export const SKILL_REPLACE_PROPERTY_NAMES: readonly ["content", "description", "trigger", "userInvocable", "allowedTools", "disableModelInvocation", "context", "agent", "license"];
+export const SKILL_APPEND_PROPERTIES: ReadonlySet<string>;
+
+// @internal
+export const SKILL_MERGE_PROPERTIES: ReadonlySet<string>;
+
+// @internal
+export const SKILL_REPLACE_PROPERTY_NAMES: readonly ["content", "description", "trigger", "userInvocable", "allowedTools", "disableModelInvocation", "context", "agent", "license", "onlyFor"];
 
 // @internal
 export function skillContentParts(skill: Readonly<Record<string, Value>>, name: string, input: Block): readonly TextPart[];
@@ -4914,6 +5161,24 @@ export interface SkillExtension {
     readonly addUses: (ast: Program) => Program;
     readonly extension: ExtendBlock;
     readonly skillNames?: ReadonlySet<string>;
+}
+
+// @internal
+export type SkillFileValues = (skill: Record<string, Value>) => Record<string, Value>;
+
+// @internal
+export interface SkillLayerEntry {
+    // (undocumented)
+    action: string;
+    argument?: boolean;
+    bases?: string[];
+    ownText?: boolean;
+    // (undocumented)
+    property: string;
+    // (undocumented)
+    source: string;
+    // (undocumented)
+    strategy: string;
 }
 
 // @internal
@@ -4962,8 +5227,10 @@ export interface SkillPhaseFields {
     equalDefinitions?: EqualSkillCopies[];
     // (undocumented)
     inputs?: Record<string, Value>;
+    onlyFor?: string[];
     // (undocumented)
     outputs?: Record<string, Value>;
+    phases?: ComposedPhase[];
     // (undocumented)
     references: string[];
     // (undocumented)
@@ -5010,6 +5277,9 @@ export interface SkillsSource {
 }
 
 // @internal
+export function skillStrategy(property: string): Pick<SkillLayerEntry, 'strategy' | 'action'>;
+
+// @internal
 export function skillsWithoutPhases(input: AddedPhases, before: readonly Block[], after: readonly Block[]): ReadonlySet<string>;
 
 // @internal
@@ -5041,6 +5311,11 @@ export interface SourceRange {
 }
 
 // @internal
+export function sourceUrls(entry: {
+    gitUrl?: string;
+} | undefined, ...urls: (string | undefined)[]): string[];
+
+// @internal
 export function splitImportVersion(reference: string): VersionedImport;
 
 // @internal
@@ -5054,6 +5329,9 @@ export function splitTextFields<T>(written: Record<string, T>): {
 
 // @internal
 export function splitToolList(value: string): string[];
+
+// @internal
+export function stampSkillBaseSource(ast: Program, source: string, prepare?: (skill: Record<string, Value>) => Record<string, Value>): Program;
 
 // @internal
 export function stepIntoItems(name: string, list: Value, write: (element: Value) => Value): Value | undefined;
@@ -5130,6 +5408,7 @@ export const SYNTAX_FEATURES: {
     readonly ENV_VAR_VALUE: "env-var-value";
     readonly PROMPT_DEFINITIONS: "prompt-definitions";
     readonly LONG_TEXT_FENCE: "long-text-fence";
+    readonly ONLY_FOR: "only-for";
 };
 
 // @public
@@ -5178,6 +5457,7 @@ export interface TargetCapability {
     readonly mcpConfigFormat: 'json' | 'toml' | null;
     // (undocumented)
     readonly mcpConfigPath: string | null;
+    readonly readPaths: readonly string[];
     // (undocumented)
     readonly referencesMode: TargetReferenceMode;
     // (undocumented)
@@ -5256,6 +5536,9 @@ export type TargetFamily = 'base' | 'markdown-instruction' | 'simple' | 'agents-
 
 // @public (undocumented)
 export type TargetFeatureStatus = 'supported' | 'not-supported' | 'planned' | 'partial';
+
+// @public
+export function targetListLocations(program: Program): SourceLocation[];
 
 // @public
 export interface TargetModel {
@@ -5451,6 +5734,12 @@ export function toNativeAgentName(name: string): string;
 export function toolListItem(item: string): string | undefined;
 
 // @internal
+export function traceSkillProperty(before: BlockContent, merged: BlockContent, path: readonly string[], ext: ExtendBlock): BlockContent;
+
+// @internal
+export function trimSlashes(path: string, only?: 'end'): string;
+
+// @internal
 export function trimText(text: string): string;
 
 // @public
@@ -5571,6 +5860,7 @@ export interface UserConfig {
         };
     };
     telemetry?: boolean;
+    trustedRegistryHosts?: string[];
     // (undocumented)
     version: '1';
 }
@@ -5727,13 +6017,28 @@ export function warnAboutReplacedShortcuts(before: Block, after: Block, loc: Sou
 export function widthOf(text: string, start?: number): number;
 
 // @internal
+export function withDroppedTargetLists(before: Block, after: Block): Block;
+
+// @internal
 export function withForeignSeals(blocks: readonly Block[], isForeign: (file: string) => boolean): Block[];
+
+// @internal
+export function withImportedLists(blocks: readonly Block[], importPath: string): Block[];
 
 // @internal
 export function withInlineUses(ast: Program, input: Pick<AddedPhases, 'inlineUses'>): Program;
 
 // @internal
+export function withKeptTargetLists(before: Block, after: Block): Block;
+
+// @internal
+export function withLayerTrace(skill: Record<string, Value>, trace: readonly SkillLayerEntry[]): Record<string, Value>;
+
+// @internal
 export function withLocalPlaces(body: BlockBody, other: BlockBody, file: string): BlockBody;
+
+// @internal
+export function withOneTargetList(strong: Block, weak: Block): [Block, Block];
 
 // @internal
 export function withoutEqualSkills(target: Program, source: Program, merged: Program): {
@@ -5744,8 +6049,14 @@ export function withoutEqualSkills(target: Program, source: Program, merged: Pro
 // @internal
 export function withoutInternalSkillKeys<T extends ExtendBlock | OverrideBlock>(statement: T, path: readonly string[], logger?: Pick<Logger, 'warn'>): T | undefined;
 
+// @internal
+export function withoutListNotes(entry: Value): Value;
+
 // @public
 export function withoutRepeated<T extends LocatedMessage>(messages: readonly T[]): T[];
+
+// @internal
+export function withoutReplacedTargetLists(block: Block, path: readonly string[], ext: ExtendBlock): Block;
 
 // @internal
 export function withoutResolverData<T extends {
@@ -5757,6 +6068,9 @@ export function withoutResolverKeys<T extends BlockContent>(content: T): T;
 
 // @internal
 export function withoutSeals(ast: Program): Program;
+
+// @internal
+export function withTargetList(program: ProgramInput, input: Pick<LimitedEntry, 'block' | 'name'>, targets: readonly string[]): Program;
 
 // @internal
 export function withUniqueEntries(ext: ExtendBlock): ExtendBlock;

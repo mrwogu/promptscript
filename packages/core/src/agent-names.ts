@@ -1,5 +1,6 @@
 import type { AgentProvenance, MixedContent, ObjectContent, Program, Value } from './types/ast.js';
 import type { SourceLocation } from './types/source.js';
+import { withoutListNotes } from './only-for.js';
 
 /**
  * A group of agent definitions that use the same resolved name.
@@ -27,7 +28,10 @@ function withoutLocations(value: unknown): unknown {
 }
 
 function agentValuesEqual(left: Value, right: Value): boolean {
-  return JSON.stringify(withoutLocations(left)) === JSON.stringify(withoutLocations(right));
+  const [first, second] = [left, right].map((agent) =>
+    JSON.stringify(withoutLocations(withoutListNotes(agent)))
+  );
+  return first === second;
 }
 
 /**

@@ -5,8 +5,10 @@ import { packageTestConfig } from '../../vitest.projects.mjs';
 const INTEGRATION_SPECS = [
   'src/__tests__/git-environment.spec.ts',
   'src/__tests__/git-registry-ref-cache.spec.ts',
+  'src/__tests__/git-registry-server-echo.spec.ts',
   'src/__tests__/git-registry-token-scope.spec.ts',
   'src/__tests__/registry-bounds.spec.ts',
+  'src/__tests__/registry-cached-files.spec.ts',
   'src/__tests__/registry-checkout-reads.spec.ts',
   'src/__tests__/registry-resolution.spec.ts',
   'src/__tests__/registry-statements.spec.ts',
