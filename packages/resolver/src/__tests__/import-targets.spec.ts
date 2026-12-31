@@ -215,21 +215,60 @@ describe('the files of imports', () => {
     });
 
     it.skipIf(process.platform === 'win32').each([true, false])(
-      'should drop a file which is a link out of the project now, with a cache: %s',
+      'should drop a file which is refused or gone now, with a cache: %s',
       async (cache) => {
         write({ 'project/project.prs': text, 'project/a.prs': META, 'outside.prs': META });
         const resolver = createResolver({ cache });
         const target = async (): Promise<string | undefined> =>
           (await resolver.resolve(entry)).imports?.targetOf(importIn(entry, text));
-        expect(await target()).toBe(join(project, 'a.prs'));
+        const a = join(project, 'a.prs');
+        const targets = [await target()];
 
-        rmSync(join(project, 'a.prs'));
-        symlinkSync(join(root, 'outside.prs'), join(project, 'a.prs'));
-        resolver.invalidate([join(project, 'a.prs')]);
+        rmSync(a);
+        symlinkSync(join(root, 'outside.prs'), a);
+        resolver.invalidate([a]);
+        targets.push(await target());
+        rmSync(a);
+        resolver.invalidate([a]);
+        targets.push(await target());
 
-        expect(await target()).toBeUndefined();
+        expect(targets).toEqual([a, undefined, undefined]);
       }
     );
+
+    it('should keep the files as long as the result, also when a folder changed', async () => {
+      const { first, second } = await resolveTwice((resolver) => resolver.invalidate([project]));
+
+      expect(second).toBe(first);
+      expect(second.imports?.targetOf(importIn(entry, text))).toBe(join(project, 'a.prs'));
+    });
+
+    it('should drop the files of a file which nobody imports any more', async () => {
+      const middle = `${META}\n@use ./b\n`;
+      write({ 'project/project.prs': text, 'project/a.prs': middle, 'project/b.prs': META });
+      const resolver = createResolver();
+      await resolver.resolve(entry);
+      write({ 'project/project.prs': META });
+      resolver.invalidate([entry, join(project, 'a.prs')]);
+
+      const { imports } = await resolver.resolve(entry);
+
+      expect(imports?.targetOf(importIn(join(project, 'a.prs'), middle))).toBeUndefined();
+    });
+
+    it('should have files of their own for each result without a cache', async () => {
+      write({ 'project/project.prs': text, 'project/a.prs': META, 'project/b.prs': META });
+      const resolver = createResolver({ cache: false });
+      const first = await resolver.resolve(entry);
+      const other = `${META}\n@use ./b\n`;
+      write({ 'project/other.prs': other });
+
+      const second = await resolver.resolve(join(project, 'other.prs'));
+
+      const place = importIn(entry, text);
+      expect(first.imports?.targetOf(place)).toBe(join(project, 'a.prs'));
+      expect(second.imports?.targetOf(place)).toBeUndefined();
+    });
 
     it('should keep the files when no file changed', async () => {
       const { first, second } = await resolveTwice((resolver) => resolver.invalidate([]));

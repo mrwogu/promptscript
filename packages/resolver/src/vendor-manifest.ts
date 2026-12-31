@@ -20,6 +20,8 @@ import { checkEditorTime } from './editor-limits.js';
 
 export const VENDOR_MANIFEST_FILE = '.vendor-manifest.json';
 export const VENDOR_GIT_DIR = '.promptscript-git';
+/** The vendored repositories which are not `host/owner/repo`. */
+const NESTED_VENDOR_DIR = '_nested';
 const execFileAsync = promisify(execFile);
 export const NULL_DEVICE = process.platform === 'win32' ? 'NUL' : '/dev/null';
 const MAX_GIT_STDERR_BYTES = 64 * 1024;
@@ -125,27 +127,36 @@ async function resolveSafeRepositorySymlink(
   return targetPath;
 }
 
+/** The hash which keeps the folders of two repositories with the same name apart. */
+function shortHash(value: string): string {
+  return createHash('sha256').update(value).digest('hex').slice(0, 16);
+}
+
+/** The name of a repository as one safe folder name. */
+function vendorFolderName(name: string): string {
+  const safeName = name.replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 64);
+  return safeName === '' || safeName === '.' || safeName === '..' ? 'repository' : safeName;
+}
+
 /** The vendor directory of a local repository, which has no host or owner. */
 function localVendorPath(repoUrl: string, pathname: string): string {
   const path = pathname.replace(/(?<!\/)\/+$/, '');
   if (path === '') {
     throw new Error(`Invalid Git repository URL: ${redactRepoUrl(repoUrl)}`);
   }
-  const lastSegment = path.slice(path.lastIndexOf('/') + 1).replace(/\.git$/, '');
-  const name = lastSegment.replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 64);
-  const safeName = name === '' || name === '.' || name === '..' ? 'repository' : name;
+  const name = vendorFolderName(path.slice(path.lastIndexOf('/') + 1).replace(/\.git$/, ''));
   // The whole path is hashed, `.git` included: `a` and `a.git` can both exist.
-  const hash = createHash('sha256').update(path).digest('hex').slice(0, 16);
-  return posix.join('file', `${safeName}-${hash}`);
+  return posix.join('file', `${name}-${shortHash(path)}`);
 }
 
-/**
- * The path of a repository inside the vendor directory: `host/owner/repo`, or
- * `file/<name>-<hash of the path>` for a `file://` URL without a host.
- *
- * @throws Error when the URL has no usable host and path
- */
-export function getVendorRepositoryRelativePath(repoUrl: string): string {
+interface VendorPaths {
+  /** Where `prs vendor sync` puts the repository. */
+  readonly current: string;
+  /** Where 2.0.2 and older put it, when that is another folder. */
+  readonly old?: string;
+}
+
+function vendorPaths(repoUrl: string): VendorPaths {
   // The URL parser drops `..` parts, which would name the folder of another repository.
   assertSafeRepoUrl(repoUrl);
   const sshMatch = /^git@([^:]+):(.+)$/.exec(repoUrl);
@@ -161,7 +172,7 @@ export function getVendorRepositoryRelativePath(repoUrl: string): string {
     throw new Error(`Invalid Git repository URL: ${shownRefusedUrl(repoUrl)}`);
   }
   if (url.protocol === 'file:' && url.hostname === '') {
-    return localVendorPath(repoUrl, url.pathname);
+    return { current: localVendorPath(repoUrl, url.pathname) };
   }
   const host = url.port ? `${url.hostname}_${url.port}` : url.hostname;
   const segments = url.pathname
@@ -179,7 +190,60 @@ export function getVendorRepositoryRelativePath(repoUrl: string): string {
   ) {
     throw new Error(`Invalid Git repository URL: ${shownRefusedUrl(repoUrl)}`);
   }
-  return posix.join(host, ...segments);
+  // `host/group/project/other` would lie in the folder of `host/group/project`, so a repository
+  // of another depth gets a folder of its own, as in the registry cache. So does one of a host
+  // with the name of such a folder. The case is ignored: `ssh://` URLs keep that of the host, and
+  // on some disks `_NESTED` and `_nested` are the same folder.
+  if (segments.length !== 2 || ['file', NESTED_VENDOR_DIR].includes(host.toLowerCase())) {
+    const name = vendorFolderName(segments.at(-1) ?? '');
+    const hash = shortHash(posix.join(url.host, ...segments));
+    return {
+      current: posix.join(NESTED_VENDOR_DIR, `${name}-${hash}`),
+      old: posix.join(host, ...segments),
+    };
+  }
+  return { current: posix.join(host, ...segments) };
+}
+
+/**
+ * The path of a repository inside the vendor directory: `host/owner/repo`,
+ * `file/<name>-<hash of the path>` for a `file://` URL without a host, or
+ * `_nested/<name>-<hash of the address>` for a repository of another depth.
+ *
+ * @throws Error when the URL has no usable host and path
+ */
+export function getVendorRepositoryRelativePath(repoUrl: string): string {
+  return vendorPaths(repoUrl).current;
+}
+
+/** The entry of a repository. The key has no credentials, an old one can still have them. */
+function findVendorEntry(
+  manifest: VendorManifest,
+  repoUrl: string
+): VendorManifestEntry | undefined {
+  // The scheme is added last: without it a key is read as the address it was cut to
+  const repository = repositoryAddress(lockRepositoryUrl(repoUrl));
+  return Object.entries(manifest.dependencies).find(
+    ([key]) => repositoryAddress(lockRepositoryUrl(key)) === repository
+  )?.[1];
+}
+
+/**
+ * The path at which a vendor directory has a repository. It is the one of
+ * `getVendorRepositoryRelativePath`, or the old one when the manifest names it: up to 2.0.2 a
+ * repository of any depth was at `host/<path>`.
+ *
+ * @param manifest - Manifest of the vendor directory, `null` when it has none
+ * @throws Error when the URL has no usable host and path
+ */
+export function getVendoredRepositoryPath(
+  manifest: VendorManifest | null,
+  repoUrl: string
+): string {
+  const { current, old } = vendorPaths(repoUrl);
+  const isOld =
+    old !== undefined && manifest !== null && findVendorEntry(manifest, repoUrl)?.path === old;
+  return isOld ? old : current;
 }
 
 export function isValidVendorManifest(value: unknown): value is VendorManifest {
@@ -871,12 +935,7 @@ export async function resolveVendoredRepository(
   if (!manifest) {
     return null;
   }
-  // The manifest key has no credentials, an old one can still have them.
-  // The scheme is added last: without it a key is read as the address it was cut to
-  const repository = repositoryAddress(lockRepositoryUrl(repoUrl));
-  const entry = Object.entries(manifest.dependencies).find(
-    ([key]) => repositoryAddress(lockRepositoryUrl(key)) === repository
-  )?.[1];
+  const entry = findVendorEntry(manifest, repoUrl);
   if (!entry) {
     throw new Error(`Vendored dependency is missing from the manifest: ${redactRepoUrl(repoUrl)}`);
   }
@@ -885,9 +944,10 @@ export async function resolveVendoredRepository(
       `Vendored dependency is out of sync with the lockfile: ${redactRepoUrl(repoUrl)}`
     );
   }
-  const expectedPath = getVendorRepositoryRelativePath(repoUrl);
-  if (entry.path !== expectedPath) {
-    throw new Error(`Invalid vendor manifest path for ${redactRepoUrl(repoUrl)}`);
+  if (entry.path !== getVendoredRepositoryPath(manifest, repoUrl)) {
+    throw new Error(
+      `Invalid vendor manifest path for ${redactRepoUrl(repoUrl)}. Run \`prs vendor sync\`.`
+    );
   }
   const fullPath = join(vendorDir, entry.path);
   if (withoutGit) await rejectLinkOnTheWay(vendorDir, entry.path, repoUrl);

@@ -60,6 +60,16 @@ describe('createLogger', () => {
     expect(warn).toHaveBeenCalledWith('hello');
   });
 
+  it('should have warnAt only with a callback for it', () => {
+    const warnAt = vi.fn();
+    const place = { file: 'a.prs', line: 1, column: 1 };
+
+    createLogger({ warnAt }).warnAt?.('hello', place);
+
+    expect(warnAt).toHaveBeenCalledWith('hello', place);
+    expect(createLogger({ warn: vi.fn() })).not.toHaveProperty('warnAt');
+  });
+
   it('should use noop for missing warn callback', () => {
     const logger = createLogger({ verbose: vi.fn() });
     expect(() => logger.warn('test')).not.toThrow();

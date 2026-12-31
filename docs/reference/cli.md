@@ -683,7 +683,9 @@ code, such as `PS1000`. `cause` is absent on errors that do not wrap another Pro
 An error and a warning have a `suggestion` when the rule knows how to fix it.
 A location has `file`, `line`, `column` and, on some warnings,
 `offset`. A parse error without a position reports `-1` for `line` and `column`. Paths are as the
-compiler reports them, usually absolute. With several files, `errors` and `warnings` hold the
+compiler reports them, usually absolute. An import which cannot be read has the location of the import.
+In a file of a registry, its `file` is the name of the registry and the path in it, such as
+`@acme/base.prs`. With several files, `errors` and `warnings` hold the
 results of all of them in file order.
 `--fix` cannot be combined with `--format json`: the command prints an error to stderr and exits 1.
 
@@ -2434,6 +2436,12 @@ Sync fails if any locked commit cannot be downloaded. After syncing, compilation
 
 A `file://` registry without a host is stored under `file/<name>-<hash>`. Its lockfile key is an
 absolute path, so the vendored copy is only used where that same URL is configured.
+
+A repository which is not `host/owner/repo`, such as `gitlab.com/group/team/base`, is stored under
+`_nested/<name>-<hash>`. So it can't lie inside the copy of another repository. Version 2.0.2 and older
+stored it under `gitlab.com/group/team/base`. Such a copy still works, and the next `prs vendor sync`
+moves it. An older version can't read the `_nested` folder, so after that sync the whole team needs
+the new version.
 
 Commit the directory with `git add --force .promptscript/vendor`, see [Committing the Vendor Directory](../guides/registry.md#committing-the-vendor-directory). Sync also writes a `.gitattributes` there, so that Git does not change line endings.
 

@@ -1,12 +1,12 @@
 ---
 title: VS Code Extension
-description: Install the PromptScript extension for VS Code, see what it highlights in .prs files, and get errors, formatting and an outline while you edit.
+description: Install the PromptScript extension for VS Code, see what it highlights in .prs files, and get errors, completion, formatting and an outline while you edit.
 ---
 
 # VS Code Extension
 
-The PromptScript extension adds syntax highlighting, diagnostics, formatting and an outline for
-`.prs` files to VS Code 1.82 or later.
+The PromptScript extension adds syntax highlighting, diagnostics, completion, formatting and an
+outline for `.prs` files to VS Code 1.82 or later.
 
 ## Install
 
@@ -28,13 +28,14 @@ code --install-extension promptscript.promptscript-language
 - Comments with `Cmd+/` or `Ctrl+/`
 - An icon for `.prs` files
 
-## Diagnostics, Format and Outline
+## Diagnostics, Completion, Format and Outline
 
 The extension checks the file which you edit, with the parser and the validator built into it. You do
 not need the CLI for this.
 
 - **Errors and warnings** show up while you type, with the [code of the rule](../reference/diagnostics.md)
   and its suggestion. When a file has syntax errors, you see only those.
+- **Completion**, see [below](#completion).
 - **Format Document** writes the form of [`prs fmt`](../reference/cli.md), with the same safety check.
   A file with syntax errors is not formatted, other errors and warnings do not stop it. When
   formatting would lose something you wrote, the file stays as it is and a message says where. The
@@ -44,6 +45,23 @@ not need the CLI for this.
   `@prompts`.
 
 To turn errors and warnings off, set `promptscript.diagnostics.enable` to `false`.
+
+### Completion
+
+The list opens while you type, after `@` and `.`, and with `Ctrl+Space`. It offers:
+
+- directives and blocks, each with a short text, a link to the
+  [language reference](../reference/language.md) and a snippet
+- the fields of a block or of a named entry which it does not have yet, with their type. The colon is
+  added when there is none
+- the values of fields with a fixed list: `true` and `false`, `syntax` in `@meta`, `transport` of an
+  MCP server and `risk`. Press `Ctrl+Space` behind the colon
+- after `@extend` and `@override`, the block names, and behind `skills.` the entries of this block
+
+Names of your own blocks and entries come from the open file only. Behind an alias of `@use` there are
+no names, because they come from the other file. A value is offered only when none is written yet.
+There is no completion of paths behind `@use` and `@inherit`, and none inside strings, `"""` texts
+and comments.
 
 ### What Runs Only in the CLI
 
@@ -73,7 +91,7 @@ works the same in a folder which you do not trust. On vscode.dev you get the hig
 
 ## Compile While You Edit
 
-The extension has no completion and does not compile. Use the CLI for it. This compiles once, then
+The extension does not compile. Use the CLI for it. This compiles once, then
 again when a file which matches the [watch settings](../reference/config.md#watch) changes, and
 prints the errors it finds:
 
@@ -86,6 +104,3 @@ ended. A later error does not stop it.
 
 Run `prs validate --strict` before you commit. The [CI guide](ci.md#pre-commit-hooks) has a
 pre-commit hook for it.
-
-The editor of the [online playground](https://getpromptscript.dev/playground/) completes the names of
-blocks.
