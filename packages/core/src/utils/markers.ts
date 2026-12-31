@@ -100,11 +100,14 @@ export function isGeneratedByPromptScript(content: string): boolean {
 /** @internal The time of a marker, or the word which stands for no time. */
 export const MARKER_STAMP = String.raw`(?:static|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)`;
 
+// A path can have a plain `|` in it, but not the field which follows it
+const SOURCE_PATH = String.raw`(?:(?! \| target: )[^\n])+`;
+
 /** @internal What a marker names behind its time. Older releases wrote none of it. */
-export const MARKER_SOURCE = String.raw`(?: \| source: [^\n]+ \| target: [\w-]+)?`;
+export const MARKER_SOURCE = String.raw`(?: \| source: ${SOURCE_PATH} \| target: [\w-]+)?`;
 
 // A source and a target make the line clear enough, also when the time was changed by hand
-const ANY_STAMP_WITH_SOURCE = String.raw`[^\s|]+ \| source: [^\n]+ \| target: [\w-]+`;
+const ANY_STAMP_WITH_SOURCE = String.raw`[^\s|]+ \| source: ${SOURCE_PATH} \| target: [\w-]+`;
 
 // The places in which some release wrote a marker. A title or a frontmatter can stand
 // above an HTML marker, and the oldest releases wrote a quote line instead of it.

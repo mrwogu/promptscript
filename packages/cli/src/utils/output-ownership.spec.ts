@@ -60,4 +60,28 @@ describe('isMarkedSkillFile', () => {
   ])('takes no text %s', (_name, content) => {
     expect(isMarkedSkillFile(content)).toBe(false);
   });
+
+  const TWICE = `${FIELDS} | source: a.prs | target: push`;
+
+  it.each([
+    ['in a frontmatter', `---\n# promptscript-generated: static${TWICE}\nname: x\n---\n`],
+    [
+      'below the frontmatter',
+      `---\nname: x\n---\n<!-- PromptScript ${TIME}${TWICE} - do not edit -->\n`,
+    ],
+  ])('takes no marker with a repeated field %s', (_name, content) => {
+    expect(isMarkedSkillFile(content)).toBe(false);
+  });
+
+  it('takes a path with a pipe', () => {
+    const fields = ' | source: a | b.prs | target: codex';
+
+    expect(isMarkedSkillFile(`---\n# promptscript-generated: static${fields}\n---\n`)).toBe(true);
+  });
+
+  it.each(['static', TIME])('takes no comment with a repeated field, stamped %s', (stamp) => {
+    const content = `<!-- PromptScript ${stamp}${TWICE} - do not edit -->\n`;
+
+    expect(hasPromptScriptMarker(content)).toBe(false);
+  });
 });
