@@ -1,6 +1,10 @@
-import type { PromptScriptConfig } from '@promptscript/core';
+import {
+  portableRealpathSync,
+  type BuildProfileConfig,
+  type PromptScriptConfig,
+} from '@promptscript/core';
 import type { ValidatorConfig, ValidatorTarget } from '@promptscript/validator';
-import { getEntryTargets } from './build-profile.js';
+import { resolveProjectPath } from './project-config.js';
 import { parseTargetEntries, type ParsedTarget } from './target-config.js';
 
 /**
@@ -13,7 +17,7 @@ import { parseTargetEntries, type ParsedTarget } from './target-config.js';
  */
 export function buildValidatorConfig(config: PromptScriptConfig, entry?: string): ValidatorConfig {
   const targets =
-    entry === undefined ? parseTargetEntries(config.targets) : getEntryTargets(config, entry);
+    entry === undefined ? readableTargets(config.targets) : getEntryTargets(config, entry);
   const validator: ValidatorConfig = {
     ...config.validation,
     policies: config.policies,
@@ -23,6 +27,47 @@ export function buildValidatorConfig(config: PromptScriptConfig, entry?: string)
   };
   delete validator.skipPolicies;
   return validator;
+}
+
+/** The targets of a list. An unreadable list gives none, `prs check` and the compile report it. */
+function readableTargets(targets: unknown): ParsedTarget[] {
+  try {
+    return parseTargetEntries(targets);
+  } catch {
+    return [];
+  }
+}
+
+/** The file of an entry path. Two spellings of one file, such as one over a link, are equal. */
+function entryFile(path: string): string {
+  const file = resolveProjectPath(process.cwd(), path);
+  try {
+    return portableRealpathSync(file);
+  } catch {
+    return file;
+  }
+}
+
+/**
+ * The targets which an entry file is compiled for, by the top level of the config and by each
+ * build with this entry. A file which no build has gets the targets of the top level. Only the
+ * checks of `onlyFor` lists read them, so a mistake in the config is no error here.
+ */
+function getEntryTargets(config: PromptScriptConfig, entry: string): ParsedTarget[] {
+  const file = entryFile(entry);
+  const configured: unknown = config.input?.entry;
+  const defaultEntry =
+    typeof configured === 'string' && configured.trim() !== ''
+      ? configured
+      : '.promptscript/project.prs';
+  const isEntry = (path: unknown): boolean => typeof path === 'string' && entryFile(path) === file;
+
+  const lists: unknown[] = isEntry(defaultEntry) ? [config.targets] : [];
+  for (const profile of Object.values<BuildProfileConfig | null>(config.builds ?? {})) {
+    if (isEntry(profile?.entry ?? defaultEntry)) lists.push(profile?.targets ?? config.targets);
+  }
+  const targets = (lists.length > 0 ? lists : [config.targets]).flatMap(readableTargets);
+  return [...new Map(targets.map((target) => [JSON.stringify(target), target])).values()];
 }
 
 /** The targets of the project in the form which the validator checks `onlyFor` lists with. */

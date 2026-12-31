@@ -1,4 +1,6 @@
 import { existsSync } from 'node:fs';
+import { mkdir, symlink } from 'node:fs/promises';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { checkCommand } from '../commands/check.js';
 import { validateCommand } from '../commands/validate.js';
@@ -115,6 +117,72 @@ builds:
     await checkCommand({});
     expect(process.exitCode).toBe(1);
     process.exitCode = undefined;
+  });
+
+  /** A project with two entries, whose folder also has a second path over a link. */
+  async function linkedProject(entries: (link: string) => string): Promise<void> {
+    await enterDirectory();
+    const folder = process.cwd();
+    await mkdir('real');
+    await symlink(join(folder, 'real'), join(folder, 'link'));
+    process.chdir('real');
+    await write(
+      'promptscript.yaml',
+      `id: t\nsyntax: '1.8.0'\nvalidation: { requiredGuards: [g] }\n${entries(join(folder, 'link'))}`
+    );
+    await write(
+      'docs.prs',
+      `@meta { id: "t" syntax: "1.8.0" }
+@guards { g: { applyTo: ["a/**"] content: "G." onlyFor: ["claude"] } }`
+    );
+  }
+
+  it.each<[string, (link: string) => string, number | undefined]>([
+    [
+      'the default entry',
+      (link) =>
+        `input: { entry: '${link}/docs.prs' }\ntargets: [cursor]\nbuilds: { dev: { entry: docs.prs, targets: [claude] } }`,
+      1,
+    ],
+    [
+      'the entry of a build',
+      (link) =>
+        `targets: [cursor]\nbuilds: { dev: { entry: '${link}/docs.prs', targets: [claude] } }`,
+      undefined,
+    ],
+  ])('finds the targets when a link leads to %s', async (_name, entries, code) => {
+    await linkedProject(entries);
+
+    expect(await validate({ files: ['docs.prs'] })).toBe(code);
+    // The top level of the second config has no file for its default entry, which is an error too
+    if (code === undefined)
+      await write(
+        '.promptscript/project.prs',
+        '@meta { id: "t" syntax: "1.8.0" }\n@guards { g: { applyTo: ["a/**"] content: "G." } }'
+      );
+    await checkCommand({});
+    expect(process.exitCode).toBe(code);
+    process.exitCode = undefined;
+  });
+
+  it.each([
+    ['a build', 'targets: [claude]\nbuilds: { dev: { targets: [{}] } }'],
+    ['the top level', 'targets: [{}]\nbuilds: { docs: { entry: docs.prs, targets: [cursor] } }'],
+    ['no build', 'targets: [claude]\nbuilds: { dev: null }'],
+  ])('validates without onlyFor as before with a wrong target in %s', async (_name, config) => {
+    const source = '@meta { id: "t" syntax: "1.8.0" }\n@identity { """You.""" }\n';
+    await enterDirectory();
+    await write('promptscript.yaml', `id: t\nsyntax: '1.8.0'\n${config}\n`);
+    await write('.promptscript/project.prs', source);
+    await write('docs.prs', source);
+
+    expect(await validate({})).toBeUndefined();
+    expect(await validate({ files: ['docs.prs'] })).toBeUndefined();
+    vi.mocked(console.log).mockClear();
+    await checkCommand({});
+    expect(process.exitCode).toBe(1);
+    process.exitCode = undefined;
+    expect(vi.mocked(console.log).mock.calls.join()).toContain('Project resolution: Syntax');
   });
 
   it('only warns about a list without effect in an older syntax', async () => {

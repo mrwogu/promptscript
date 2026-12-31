@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import type { BuildProfileConfig, PromptScriptConfig } from '@promptscript/core';
-import { parseTargetEntries, type ParsedTarget } from './target-config.js';
+import { parseTargetEntries } from './target-config.js';
 
 function isBuildProfile(value: unknown): value is BuildProfileConfig {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -84,22 +84,6 @@ export function getSharedSettings(
       .filter((profile) => folderOf(profile) === own)
       .flatMap((profile) => writtenSettings(profile.targets ?? config.targets))
   );
-}
-
-/**
- * The targets which an entry file is compiled for, by the top level of the config and by each
- * build with this entry. A file which no build has gets the targets of the top level.
- */
-export function getEntryTargets(config: PromptScriptConfig, entry: string): ParsedTarget[] {
-  const defaultEntry = config.input?.entry ?? '.promptscript/project.prs';
-  const isEntry = (path: string | undefined): boolean =>
-    resolve(path ?? defaultEntry) === resolve(entry);
-  const lists: unknown[] = isEntry(undefined) ? [config.targets] : [];
-  for (const profile of Object.values(getBuildProfiles(config))) {
-    if (isEntry(profile.entry)) lists.push(profile.targets ?? config.targets);
-  }
-  const targets = (lists.length > 0 ? lists : [config.targets]).flatMap(parseTargetEntries);
-  return [...new Map(targets.map((target) => [JSON.stringify(target), target])).values()];
 }
 
 export function getEffectiveEntryPaths(config: PromptScriptConfig): string[] {
