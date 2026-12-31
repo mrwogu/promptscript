@@ -4786,9 +4786,18 @@ async function fillFromSkillFile(
     ...lostNames(dropped, path),
   ];
   reportLostNames(lost, loaded.skill, fillOptions, options);
+  const defer = options.deferWarnings === true;
+  const rawWritten = frontmatterValues(source.parsed.rawFrontmatter);
+  const filledWritten = frontmatterValues(loaded.skill['__rawFrontmatter']);
+  const isReplaced =
+    source.path === path &&
+    recordedFile(skill)?.path !== path &&
+    source.parsed.rawFrontmatter !== undefined;
+  const isSuperseded = (key: string): boolean =>
+    isReplaced && isResolvedNonEmptyFlag(rawWritten[key], filledWritten[key], defer);
   const quoted = [
-    ...recordedQuotedFlags(skill),
-    ...quotedClosingFlags(skill, source.parsed, path, options.deferWarnings === true),
+    ...recordedQuotedFlags(skill).filter(({ key }) => !isSuperseded(key)),
+    ...(isReplaced ? await quotedClosingFlags(skill, rawWritten, filledWritten, path, defer) : []),
   ];
   reportQuotedFlags(quoted, loaded.skill, fillOptions, options);
   const files = readResourceValues(loaded.skill['resources']);
@@ -4991,11 +5000,47 @@ function recordedQuotedFlags(skill: Record<string, Value>): readonly QuotedFlag[
 }
 
 function recordQuotedFlags(skill: Record<string, Value>, flags: readonly QuotedFlag[]): void {
-  if (flags.length === 0) return;
-  const known = skill[FILE_VALUES_KEY] as Record<string, Value>;
+  const known = skill[FILE_VALUES_KEY] as Record<string, Value> | undefined;
+  if (!known) return;
   const others = known[OTHER_FILES_KEY] as Record<string, Value> | undefined;
+  if (flags.length === 0) {
+    if (others === undefined || !(QUOTED_FLAGS_KEY in others)) return;
+    const rest = { ...others };
+    delete rest[QUOTED_FLAGS_KEY];
+    skill[FILE_VALUES_KEY] = { ...known, [OTHER_FILES_KEY]: rest };
+    return;
+  }
   const entry = { ...others, [QUOTED_FLAGS_KEY]: flags as unknown as Value };
   skill[FILE_VALUES_KEY] = { ...known, [OTHER_FILES_KEY]: entry };
+}
+
+function isResolvedNonEmptyFlag(
+  rawValue: unknown,
+  filledValue: unknown,
+  deferWarnings: boolean
+): boolean {
+  if (deferWarnings && typeof rawValue === 'string' && rawValue.includes('{{')) return false;
+  return (
+    (filledValue ?? '') !== '' && !(typeof filledValue === 'string' && filledValue.includes('{{'))
+  );
+}
+
+/** Reload the original imported frontmatter so inherited skills keep unfilled flag templates. */
+async function originalImportedFrontmatter(
+  skill: Record<string, Value>,
+  by: string
+): Promise<
+  { frontmatter: Record<string, unknown>; params?: readonly ParamDefinition[] } | undefined
+> {
+  const importedPath = recordedFile(skill)?.path;
+  if (importedPath === undefined || importedPath === by || !(await fileExists(importedPath))) {
+    return undefined;
+  }
+  const parsed = parseSkillMd(await readFile(importedPath, 'utf-8'), importedPath);
+  return {
+    frontmatter: frontmatterValues(parsed.rawFrontmatter),
+    ...(parsed.params !== undefined && { params: parsed.params }),
+  };
 }
 
 function skillParamNames(
@@ -5038,22 +5083,30 @@ function substitutedClosingFlag(
   });
 }
 
-function quotedClosingFlags(
+async function quotedClosingFlags(
   skill: Record<string, Value>,
-  parsed: ParsedSkillMd,
+  rawWritten: Record<string, unknown>,
+  filledWritten: Record<string, unknown>,
   by: string,
   deferWarnings = false
-): QuotedFlag[] {
-  if (recordedFile(skill)?.path === by || parsed.rawFrontmatter === undefined) return [];
-  const replaced = frontmatterValues(skill['__rawFrontmatter']);
-  const written = frontmatterValues(parsed.rawFrontmatter);
+): Promise<QuotedFlag[]> {
+  const current = frontmatterValues(skill['__rawFrontmatter']);
+  if (!Object.keys(KEPT_FLAGS).some((key) => typeof current[key] === 'string')) return [];
+  const original = await originalImportedFrontmatter(skill, by);
+  const replaced = original?.frontmatter ?? current;
+  const params = original?.params ?? importedParamDefinitions(skill);
   return Object.entries(KEPT_FLAGS).flatMap(([key, value]) => {
     const raw = replaced[key];
-    if (typeof raw !== 'string' || (written[key] ?? '') !== '') return [];
-    if (deferWarnings && raw.includes('{{')) {
-      return [{ key, raw, value, by, params: importedParamDefinitions(skill) }];
+    if (
+      typeof raw !== 'string' ||
+      isResolvedNonEmptyFlag(rawWritten[key], filledWritten[key], deferWarnings)
+    ) {
+      return [];
     }
-    const filled = substitutedClosingFlag(raw, skill);
+    if (deferWarnings && raw.includes('{{')) {
+      return [{ key, raw, value, by, params }];
+    }
+    const filled = substitutedClosingFlag(raw, skill, params);
     if (filled.trim().toLowerCase() !== String(value)) return [];
     return [{ key, raw: filled, value, by }];
   });

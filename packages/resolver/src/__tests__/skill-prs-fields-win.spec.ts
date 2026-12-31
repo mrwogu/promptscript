@@ -709,6 +709,132 @@ describe('fields of a .prs file for a skill with a SKILL.md', () => {
         ]);
       });
 
+      it.each<[string, string, boolean]>([
+        ['true', 'false', true],
+        ['false', 'true', false],
+      ])(
+        'should evaluate an inherited skill flag template against the final argument (default %s, arg %s)',
+        async (defaultValue, argValue, shouldWarn) => {
+          await project.add(
+            'lib/.promptscript/ext/x/SKILL.md',
+            skillFile(
+              `params:\n  open:\n    type: string\n    default: "${defaultValue}"\nuser-invocable: "{{open}}"`
+            )
+          );
+          await project.add(
+            'lib/.promptscript/base.prs',
+            '@meta { id: "b" syntax: "1.7.0" }\n@use ./ext/x/SKILL.md\n'
+          );
+          const path = await project.add(
+            '.promptscript/skills/x/SKILL.md',
+            skillFile('version: 1')
+          );
+
+          const { frontmatter, warnings } = await resolve(
+            `@inherit ../lib/.promptscript/base\n@extend skills.x { open: "${argValue}" }`
+          );
+
+          expect(frontmatter).not.toHaveProperty('user-invocable');
+          expect(warnings).toEqual(
+            shouldWarn
+              ? [
+                  'Skill \'x\': user-invocable in the imported skill is a string ("false"), not a boolean, ' +
+                    `so it was not kept. Write user-invocable: false in ${path} to keep it.`,
+                ]
+              : []
+          );
+        }
+      );
+
+      it.each<[string, boolean]>([
+        ['', true],
+        ['true', false],
+      ])(
+        'should check a local flag placeholder after parameter substitution (default %j)',
+        async (defaultValue, shouldWarn) => {
+          await project.add('.promptscript/ext/x/SKILL.md', skillFile("user-invocable: 'false'"));
+          const path = await project.add(
+            '.promptscript/skills/x/SKILL.md',
+            skillFile(
+              `params:\n  own:\n    type: string\n    default: ${JSON.stringify(defaultValue)}\nuser-invocable: "{{own}}"`
+            )
+          );
+
+          const { frontmatter, warnings } = await resolve('@use ./ext/x/SKILL.md');
+
+          expect(frontmatter['user-invocable']).toBe(defaultValue);
+          expect(warnings).toEqual(
+            shouldWarn
+              ? [
+                  'Skill \'x\': user-invocable in the imported skill is a string ("false"), not a boolean, ' +
+                    `so it was not kept. Write user-invocable: false in ${path} to keep it.`,
+                ]
+              : []
+          );
+        }
+      );
+
+      it('should discard superseded deferred warnings when an intermediate file sets the flag', async () => {
+        await project.add(
+          'libA/.promptscript/ext/x/SKILL.md',
+          skillFile("user-invocable: 'false'")
+        );
+        await project.add('libA/.promptscript/skills/x/SKILL.md', skillFile('version: 1'));
+        await project.add(
+          'libA/.promptscript/base.prs',
+          '@meta { id: "a" syntax: "1.7.0" }\n@use ./ext/x/SKILL.md\n'
+        );
+        await project.add(
+          'libB/.promptscript/skills/x/SKILL.md',
+          skillFile("user-invocable: 'false'")
+        );
+        await project.add(
+          'libB/.promptscript/base.prs',
+          '@meta { id: "b" syntax: "1.7.0" }\n@inherit ../../libA/.promptscript/base\n'
+        );
+        const entryLocal = await project.add(
+          '.promptscript/skills/x/SKILL.md',
+          skillFile('version: 1')
+        );
+
+        const { frontmatter, warnings } = await resolve('@inherit ../libB/.promptscript/base');
+
+        expect(frontmatter).not.toHaveProperty('user-invocable');
+        expect(warnings).toEqual([
+          'Skill \'x\': user-invocable in the imported skill is a string ("false"), not a boolean, ' +
+            `so it was not kept. Write user-invocable: false in ${entryLocal} to keep it.`,
+        ]);
+      });
+
+      it('should preserve deferred warnings when an intermediate file leaves the flag empty', async () => {
+        await project.add(
+          'libA/.promptscript/ext/x/SKILL.md',
+          skillFile("user-invocable: 'false'")
+        );
+        const libALocal = await project.add(
+          'libA/.promptscript/skills/x/SKILL.md',
+          skillFile('version: 1')
+        );
+        await project.add(
+          'libA/.promptscript/base.prs',
+          '@meta { id: "a" syntax: "1.7.0" }\n@use ./ext/x/SKILL.md\n'
+        );
+        await project.add('libB/.promptscript/skills/x/SKILL.md', skillFile('user-invocable:'));
+        await project.add(
+          'libB/.promptscript/base.prs',
+          '@meta { id: "b" syntax: "1.7.0" }\n@inherit ../../libA/.promptscript/base\n'
+        );
+        await project.add('.promptscript/skills/x/SKILL.md', skillFile('version: 1'));
+
+        const { frontmatter, warnings } = await resolve('@inherit ../libB/.promptscript/base');
+
+        expect(frontmatter).not.toHaveProperty('user-invocable');
+        expect(warnings).toEqual([
+          'Skill \'x\': user-invocable in the imported skill is a string ("false"), not a boolean, ' +
+            `so it was not kept. Write user-invocable: false in ${libALocal} to keep it.`,
+        ]);
+      });
+
       it('should warn on the refill path when a child only replaces the body', async () => {
         await project.add('lib/.promptscript/ext/x/SKILL.md', skillFile("user-invocable: 'false'"));
         const libLocal = await project.add(
