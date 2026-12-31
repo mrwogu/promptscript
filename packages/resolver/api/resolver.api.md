@@ -108,7 +108,7 @@ export interface CollectedSkillResources {
 }
 
 // @internal
-export function collectSkillResources(skillMdPath: string, parsed: ParsedSkillMd, logger?: Logger): Promise<CollectedSkillResources>;
+export function collectSkillResources(skillMdPath: string, parsed: ParsedSkillMd, logger?: Logger, roots?: readonly string[]): Promise<CollectedSkillResources>;
 
 // @public
 export class CompositeRegistry implements Registry {
@@ -694,6 +694,7 @@ export interface ResolvedAST {
     // @deprecated
     ast: Program | null;
     canonicalAst: CanonicalProgram | null;
+    contributions?: ProvenanceTrace;
     dependencies?: string[];
     errors: ResolveError[];
     origins?: OriginRecord;

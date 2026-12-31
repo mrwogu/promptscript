@@ -10,7 +10,7 @@ import {
   parseFileCanonical,
   parseFileCanonicalOrThrow,
   parseFileOrThrow,
-} from '../parse.js';
+} from '../index.js';
 import { ParseError } from '@promptscript/core';
 
 const __filename = fileURLToPath(import.meta.url);
