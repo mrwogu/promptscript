@@ -1,6 +1,6 @@
 {
   "name": "@promptscript/parser",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Chevrotain-based parser for PromptScript .prs files",
   "keywords": [
     "cli",

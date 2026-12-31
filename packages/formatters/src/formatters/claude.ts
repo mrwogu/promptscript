@@ -47,6 +47,7 @@ import {
 import type { UnclearMcpTools } from '../claude-mcp-names.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
 import { joinValues, labelled } from '../node-text.js';
+import { entriesForTarget } from '../target-entries.js';
 
 /**
  * SKILL.md frontmatter keys that only PromptScript reads. `params` is
@@ -267,7 +268,7 @@ export class ClaudeFormatter extends BaseFormatter {
 
   format(input: Program, options?: FormatOptions): FormatterOutput {
     this.startFormat(options);
-    const ast = this.targetedAst(input, options, this.modelTarget);
+    const ast = this.targetedAst(entriesForTarget(input, this.name), options, this.modelTarget);
     const version = this.resolveVersion(options?.version);
     let output: FormatterOutput;
 
