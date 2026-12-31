@@ -458,7 +458,8 @@ two targets that resolve to the same path are reconciled once instead of racing 
 `--strict` fails the run before anything is written when the main files of two targets have one path
 and different content. Targets with an identical file pass, and so does an additional file which a main
 file replaces, for example `github` with `opencode`. It also fails, before anything is written, on every
-warning about an [`onlyFor`](language.md#entries-for-some-targets) list.
+warning about an [`onlyFor`](language.md#entries-for-some-targets) list which counts. With a syntax before
+`1.8.0` the list has no effect, and PS018 stays a warning.
 
 When compiling the Factory target and `.factory/hooks.json` is absent,
 `prs compile` migrates unambiguous hooks from `.factory/settings.json` before

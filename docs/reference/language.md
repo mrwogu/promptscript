@@ -271,7 +271,7 @@ prs upgrade                 # Upgrade all .prs files to the latest syntax versio
 
 `prs validate --fix` rewrites the `syntax: "..."` line in each `@meta` block to the minimum version required by resolved blocks and syntax features. It follows inheritance, imports, and skill composition. It skips a file without a `syntax` field. It also leaves a file as it is, with a warning, when the new version would change how its quote fences are read. If you meant a long fence, declare syntax `1.7.0` by hand and do not run `prs fmt` before, because it writes the old reading. Otherwise run `prs fmt` on that file, then fix it again.
 
-`prs upgrade` upgrades all files to the current syntax version, `1.6.0`, regardless of what blocks they use. `1.7.0` and `1.8.0` are opt-in: declare them yourself in files that use a long text fence or `onlyFor`. `prs validate --fix` cannot do it for a file without `syntax`, or for a file that is also valid with only `"""` blocks.
+`prs upgrade` upgrades all files to the current syntax version, `1.6.0`, regardless of what blocks they use. `1.7.0` and `1.8.0` are opt-in: declare them yourself in files that use a long text fence or `onlyFor`. `prs validate --fix` raises a file with `onlyFor` to `1.8.0`, and from then on its lists count. It cannot do it for a file without `syntax`, and it does not raise a file to `1.7.0` that is also valid with only `"""` blocks.
 
 ## @inherit Declaration
 
@@ -2036,7 +2036,9 @@ playground does not read `only-for` from these files, write `onlyFor` in the `.p
 
 **Older syntax.** The `syntax` of the file which you compile decides, also for the files which it inherits or
 imports. With a version before `1.8.0`, `onlyFor` is a field without a meaning. The entry goes to every
-target, and PS018 names the version which it needs. An older compiler ignores the field too.
+target, and PS018 names the version which it needs. An older compiler ignores the field too, but not in
+`@hooks`: there an unknown field is the error PS034. A phase of a composed skill which has syntax `1.8.0` itself
+still needs a skill with the same list, also when the compiled file is older.
 
 **Several layers.** Lists are not joined. The strongest layer which writes `onlyFor` decides, also when
 another layer writes the other fields. This is the same for `@inherit`, `@use` and `@extend`. To give an
@@ -2067,7 +2069,7 @@ which its target does not write, for example Cursor reads `AGENTS.md`. The warni
 files of each tool, so no warning does not prove that a tool reads nothing else.
 
 `prs validate --strict` and `prs compile --strict` fail on these warnings. The warnings about shared files
-come only from `prs compile`.
+come only from `prs compile`. The PS018 of an older syntax fails only `prs validate --strict`.
 
 ## @extend Block
 

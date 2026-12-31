@@ -1023,7 +1023,7 @@ its view decides. The warning names the entry, and the target which does not get
 although the list leaves it out. The target can also be one which `--target` or `includeSkills` leaves out.
 The warning knows only the documented files of each tool.
 
-**Fix:** Set `output` of one target to another path, or remove one. `grok` always writes `AGENTS.md`, so set `output` of the other target. For an `onlyFor` list, add the target which the warning names.
+**Fix:** Set `output` of one target to another path, or remove one. `grok` always writes `AGENTS.md`, so set `output` of the other target. For an `onlyFor` list, do what the warning suggests. When a target of the list does not get the entry, add the target which writes the file. When a target outside of the list reads the entry, add this target, or remove the one which writes the file.
 
 ### PS4002
 
