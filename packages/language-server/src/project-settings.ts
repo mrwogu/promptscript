@@ -1,13 +1,17 @@
 import type { Lockfile, RegistriesConfig } from '@promptscript/core';
 import { isPlainObject, isValidLockfile } from '@promptscript/core';
 import { open } from 'node:fs/promises';
-import { constants } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { constants, lstatSync } from 'node:fs';
+import { join, relative, resolve, sep } from 'node:path';
 import { parse } from 'yaml';
 import { isInside, realPathIn, type ProjectPlace } from './project-place.js';
 
 /** The most bytes of a config or a lockfile. */
 const MAX_BYTES = 1024 * 1024;
+
+/** Takes the place of each variable, as YAML does not accept `[a, ${B}]`. */
+const UNKNOWN = 'value-of-a-variable';
 
 /** What the server has to know about a project to resolve it. */
 export interface ProjectSettings {
@@ -62,7 +66,7 @@ class ConfigReader {
   /** The text of a setting. One with a variable is not known. */
   text(value: unknown): string | undefined {
     if (typeof value !== 'string' || value.trim() === '') return undefined;
-    if (!value.includes('${')) return value;
+    if (!value.includes(UNKNOWN)) return value;
     this.isComplete = false;
     return undefined;
   }
@@ -72,7 +76,7 @@ class ConfigReader {
     if (!isPlainObject(value)) return {};
     return Object.fromEntries(
       Object.entries(value).filter(([key, item]) => {
-        const isKnown = !JSON.stringify([key, item]).includes('${');
+        const isKnown = !JSON.stringify([key, item]).includes(UNKNOWN);
         this.isComplete &&= isKnown;
         return isKnown;
       })
@@ -107,6 +111,22 @@ function registryPathOf(registry: unknown, reader: ConfigReader): string {
 }
 
 /**
+ * The folder of the registry. Nothing when a link on the way leads out of the workspace, and then
+ * the link is not followed. A folder which does not exist is fine, most projects have none.
+ */
+function registryIn({ workspace }: ProjectPlace, path: string): string | undefined {
+  let folder = workspace;
+  for (const name of relative(workspace, path).split(sep).filter(Boolean)) {
+    const next = join(folder, name);
+    if (!lstatSync(next, { throwIfNoEntry: false })) return path;
+    const real = realPathIn(workspace, next);
+    if (real === undefined) return undefined;
+    folder = real;
+  }
+  return folder;
+}
+
+/**
  * Read the settings from the config file alone, without variables of the environment and without
  * the config of the user.
  *
@@ -114,7 +134,10 @@ function registryPathOf(registry: unknown, reader: ConfigReader): string {
  * `extends` is not complete.
  */
 export const readProjectSettings: ReadProjectSettings = async (place) => {
-  const config = parseYaml((await readText(place, place.configFile)) ?? '', 'The config');
+  const config = parseYaml(
+    ((await readText(place, place.configFile)) ?? '').replace(/\$\{[^}\n]*\}/g, UNKNOWN),
+    'The config'
+  );
   if (!isPlainObject(config)) throw new Error('The config is empty or no YAML mapping.');
   const reader = new ConfigReader();
   if (config['extends'] !== undefined) reader.isComplete = false;
@@ -124,7 +147,8 @@ export const readProjectSettings: ReadProjectSettings = async (place) => {
     return isInside(place.workspace, absolute) ? absolute : undefined;
   };
   const entries = entriesOf(config, reader).flatMap((entry) => inWorkspace(entry) ?? []);
-  const registryPath = inWorkspace(registryPathOf(config['registry'], reader));
+  const written = inWorkspace(registryPathOf(config['registry'], reader));
+  const registryPath = written && registryIn(place, written);
   if (registryPath === undefined) reader.isComplete = false;
 
   const lockText = await readText(place, join(place.root, 'promptscript.lock'));
@@ -136,7 +160,8 @@ export const readProjectSettings: ReadProjectSettings = async (place) => {
   const universalDir = config['universalDir'];
   return {
     entries,
-    registryPath: registryPath ?? join(place.root, 'registry'),
+    // The resolver needs a path, so it gets one of a folder which does not exist
+    registryPath: registryPath ?? join(place.root, `no-registry-${randomUUID()}`),
     registries: reader.known(config['registries']) as RegistriesConfig,
     skillTargets: reader.known(config['skillTargets']) as Record<string, string>,
     universalDir: universalDir === false ? false : (reader.text(universalDir) ?? '.agents'),

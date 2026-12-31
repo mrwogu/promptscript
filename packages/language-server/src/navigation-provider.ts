@@ -78,9 +78,9 @@ export function provideNavigation(
   ): ImportLink | undefined => {
     const file = filePathOf(document.uri);
     const target = file && localImportTarget(path, file, folders);
-    return target
-      ? { uris: [pathToFileURL(target).href], isVerified: true }
-      : projects.linkOf(document, path.raw);
+    const known = projects.linkOf(document, path.raw);
+    if (!target) return known;
+    return { uris: [pathToFileURL(target).href], isVerified: known?.isVerified ?? true };
   };
 
   const rangeIn = (document: TextDocument, { start, end }: OffsetRange) => ({

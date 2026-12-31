@@ -42,7 +42,7 @@ does not read the rule settings of `promptscript.yaml`. Run `prs validate --stri
 
 Set `promptscript.diagnostics.enable` to `false` to turn errors and warnings off.
 
-In a folder which you do not trust, the extension reads only the text of the open file, and looks
+In a workspace which you do not trust, the extension reads only the text of the open file, and looks
 whether the file of a local import is there. The path has to stay in the workspace folder, and a link
 in the Git repository of the project. In a trusted workspace it also reads the files of the project,
 and the copies of repositories which `prs` has put into its cache. It does not compare them with the

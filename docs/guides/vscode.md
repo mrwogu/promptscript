@@ -72,14 +72,13 @@ and comments.
 - the file of a relative `@use` or `@inherit`, such as `./base` or `../shared/rules.md`
 - the block, field, skill or alias which an `@extend` or `@override` names, when it is in the same
   file
+- the file of an import from a registry or an alias, and the skills of a folder, when the
+  [project of the file](#the-project-of-a-file) is known
 
-**Find All References** lists the places of such a name in the open file. When you make a syntax
+**Find All References** lists the places of a block, field, skill or alias in the open file. When you make a syntax
 error, the names and imports above your first change and below your last one stay known. This needs a
 state without errors since you opened the file. In a file which is broken from the start, names can be
 missing, and so are the imports below the first error or below the first text of several lines.
-
-- the file of an import from a registry or an alias, and the skills of a folder, when the
-  [project of the file](#the-project-of-a-file) is known
 
 An import leads nowhere when it does not exist. The same is
 true for a path out of the workspace folder, and for a link out of the Git repository of the project.
@@ -106,14 +105,19 @@ and the cache of `prs`. Run `prs install` or `prs compile` first to get a reposi
 The editor does not compare such a copy with the commit in the lockfile. The hover of the import then
 says **Not verified**.
 
-It stays silent when it can not be sure. This is so for an alias which `promptscript.yaml` does not
-have, since your own configuration can have it, and for a repository which is not in the cache. When
+It stays silent when it can not be sure. This is so for a repository which is not in the cache, and for
+a file of a registry which is a Git checkout of its own or outside of the project, when it has changes
+you did not save. When there is a configuration of
+[the user or the system](../reference/config.md), or a variable which names a registry, it is also so for a name such as `@company`
+which `promptscript.yaml` does not have. The editor does not read these, it only looks whether they
+are there. When
 the configuration has an `extends`, a variable of the environment or a Git registry, the editor does
 not know all of it, and then it reports only a relative import which is missing. An
 `@extend` is checked only when all files were found.
 
 A project which takes too long or needs too much memory is stopped. The output of the extension says
-so, and it is tried again when you save a file.
+so. It is tried again when you save a file of the project, but not before a minute is over, and each
+further stop doubles this time up to 16 minutes.
 
 ### Who Sets a Value
 
@@ -153,7 +157,7 @@ A finding which depends on a parameter of `params` in `@meta` is left out too, b
 comes from the file which inherits or imports the template. The editor uses the default severity of each rule, also when `promptscript.yaml` changes it.
 
 The extension starts no program of your project, does not use the network and sends no telemetry. In a
-folder which you do not trust it reads no project, the rest works the same. On vscode.dev you get the highlighting only.
+workspace which you do not trust it reads no project, the rest works the same. On vscode.dev you get the highlighting only.
 
 ## Compile While You Edit
 

@@ -8,7 +8,8 @@ import { isNodeOfType } from '@promptscript/core';
 import { parseForEditor, type OffsetRange } from '@promptscript/parser';
 import type { ResolvedAST } from '@promptscript/resolver';
 import { relative, sep } from 'node:path';
-import { isInside, type ProjectPlace } from './project-place.js';
+import type { ProjectKnowledge } from './open-file-result.js';
+import { isInside } from './project-place.js';
 
 /** The most replaced places in one hover. */
 const MAX_REPLACED = 5;
@@ -26,6 +27,8 @@ export interface WhoSet extends OffsetRange {
   /** The places which the winner replaced, the last one first */
   readonly replaced: readonly string[];
 }
+
+type WhoSetKnowledge = Pick<ProjectKnowledge, 'place' | 'outdated'>;
 
 type Resolved = Pick<ResolvedAST, 'canonicalAst' | 'provenance' | 'origins' | 'errors'>;
 
@@ -83,8 +86,9 @@ function keyOf({ file, line, column }: SourceLocation): string {
 function nameOf(
   { file, line }: SourceLocation,
   { origins }: Resolved,
-  { workspace }: ProjectPlace
+  { place: { workspace }, outdated }: WhoSetKnowledge
 ): string | undefined {
+  if (outdated.has(file)) return undefined;
   const origin = origins?.of(file);
   if (origin === undefined) return undefined;
   const repository = origin.kind === 'local' ? undefined : origin.repository;
@@ -96,13 +100,13 @@ function nameOf(
 }
 
 /** What one entry of the project tells about its fields in the open file, by their offset. */
-function answersOf(file: string, result: Resolved, place: ProjectPlace) {
+function answersOf(file: string, result: Resolved, knowledge: WhoSetKnowledge) {
   const answers: { offset: number; path: string; answer?: Omit<WhoSet, keyof OffsetRange> }[] = [];
   for (const entry of result.provenance.entries) {
     const here = entry.history.filter(({ source }) => source.file === file);
     if (here.length === 0) continue;
     const places = isPlain(result.canonicalAst!, entry.path) ? placesOf(entry) : undefined;
-    const names = places?.map((source) => nameOf(source, result, place));
+    const names = places?.map((source) => nameOf(source, result, knowledge));
     const isKnown = names?.every((name) => name !== undefined);
     for (const offset of new Set(here.flatMap(({ source }) => source.offset ?? []))) {
       const isWinner = entry.source.file === file && entry.source.offset === offset;
@@ -125,13 +129,13 @@ export function whoSet(
   file: string,
   text: string,
   results: readonly Resolved[],
-  place: ProjectPlace
+  knowledge: WhoSetKnowledge
 ): WhoSet[] {
   if (results.some(({ errors, canonicalAst }) => errors.length > 0 || !canonicalAst)) return [];
   const { ranges } = parseForEditor(text);
   const found = new Map<number, Set<string>>();
   for (const { offset, path, answer } of results.flatMap((result) =>
-    answersOf(file, result, place)
+    answersOf(file, result, knowledge)
   )) {
     const name = ranges.get(offset)?.name;
     if (!name) continue;

@@ -24,7 +24,9 @@ export async function activate(context: ExtensionContext): Promise<void> {
   const watcher = workspace.createFileSystemWatcher(
     '**/{*.prs,*.md,promptscript.{yaml,yml,lock},.promptscriptrc.{yaml,yml}}'
   );
-  context.subscriptions.push(watcher);
+  // A folder which is renamed or deleted gives one event, for the folder. The server sorts them out
+  const names = workspace.createFileSystemWatcher('**/*', false, true, false);
+  context.subscriptions.push(watcher, names);
   const serverOptions: ServerOptions = { run: server, debug: server };
   const clientOptions: LanguageClientOptions = {
     documentSelector: [{ language: 'promptscript' }],
@@ -36,7 +38,7 @@ export async function activate(context: ExtensionContext): Promise<void> {
       },
       trusted: workspace.isTrusted,
     }),
-    synchronize: { configurationSection: 'promptscript', fileEvents: watcher },
+    synchronize: { configurationSection: 'promptscript', fileEvents: [watcher, names] },
   };
 
   client = new LanguageClient('promptscript', 'PromptScript', serverOptions, clientOptions);

@@ -52,6 +52,17 @@ function configIn(workspace: string, folder: string): string | 'refused' | undef
 }
 
 /**
+ * The folder of the workspace to which a file belongs, as the client names it. The widest one,
+ * since the project can be above a folder which is opened too.
+ */
+export function workspaceOf(file: string, workspaces: readonly string[]): string | undefined {
+  const [workspace] = workspaces
+    .filter((folder) => isInside(folder, file))
+    .sort((left, right) => left.length - right.length);
+  return workspace;
+}
+
+/**
  * The project of a file: the nearest folder above it with a config. The search ends at the folder
  * of the workspace, so a config in the home folder never counts.
  *
@@ -62,10 +73,7 @@ export function projectPlaceOf(
   file: string,
   workspaces: readonly string[]
 ): ProjectPlace | undefined {
-  // The widest folder first, since the project can be above a folder which is opened too
-  const [workspace] = workspaces
-    .filter((folder) => isInside(folder, file))
-    .sort((left, right) => left.length - right.length);
+  const workspace = workspaceOf(file, workspaces);
   if (workspace === undefined) return undefined;
 
   // A folder on the way can be a link too
