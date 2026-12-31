@@ -25,7 +25,8 @@ const VALID_HOOK_EVENTS = new Set([
 /** Minimum and maximum timeout in milliseconds. */
 const MIN_TIMEOUT_MS = 100;
 const MAX_TIMEOUT_MS = 600_000; // 10 minutes
-const HOOK_FIELDS = new Set([
+/** @internal Editors offer the same fields. */
+export const HOOK_FIELDS: ReadonlySet<string> = new Set([
   'event',
   'command',
   'script',
