@@ -1,12 +1,12 @@
 ---
 title: VS Code Extension
-description: Install the PromptScript extension for VS Code, see what it highlights in .prs files, and get errors, completion, formatting and an outline while you edit.
+description: Install the PromptScript extension for VS Code, see what it highlights in .prs files, and get errors, completion, navigation, formatting and an outline while you edit.
 ---
 
 # VS Code Extension
 
-The PromptScript extension adds syntax highlighting, diagnostics, completion, formatting and an
-outline for `.prs` files to VS Code 1.82 or later.
+The PromptScript extension adds syntax highlighting, diagnostics, completion, navigation, formatting
+and an outline for `.prs` files to VS Code 1.82 or later.
 
 ## Install
 
@@ -28,7 +28,7 @@ code --install-extension promptscript.promptscript-language
 - Comments with `Cmd+/` or `Ctrl+/`
 - An icon for `.prs` files
 
-## Diagnostics, Completion, Format and Outline
+## Diagnostics, Completion, Navigation, Format and Outline
 
 The extension checks the file which you edit, with the parser and the validator built into it. You do
 not need the CLI for this.
@@ -36,6 +36,7 @@ not need the CLI for this.
 - **Errors and warnings** show up while you type, with the [code of the rule](../reference/diagnostics.md)
   and its suggestion. When a file has syntax errors, you see only those.
 - **Completion**, see [below](#completion).
+- **Go to Definition, Find All References and Hover**, see [below](#navigation-and-hover).
 - **Format Document** writes the form of [`prs fmt`](../reference/cli.md), with the same safety check.
   A file with syntax errors is not formatted, other errors and warnings do not stop it. When
   formatting would lose something you wrote, the file stays as it is and a message says what. The
@@ -60,9 +61,27 @@ The list opens while you type, after `@` and `.`, and with `Ctrl+Space`. It offe
 Names of your own blocks and entries come from the open file only. There is no completion of paths
 behind `@use` and `@inherit`, and none inside strings, `"""` texts and comments.
 
+### Navigation and Hover
+
+`F12`, `Ctrl+click` or `Cmd+click` opens:
+
+- the file of a relative `@use` or `@inherit`, such as `./base` or `../shared/rules.md`
+- the block, field, skill or alias which an `@extend` or `@override` names, when it is in the same
+  file
+
+**Find All References** lists the places of such a name in the open file. While the file has a syntax
+error, the names in the parts which you did not change stay known.
+
+An import leads nowhere when it comes from a registry, is a folder, or does not exist. The same is
+true for a path out of the workspace folder, and for a link out of the Git repository of the project.
+A file which you open without a folder can only lead to files next to it or below. The extension does
+not follow a name into another file.
+
+Hover shows the short text of a block, a directive or a known field, and the type of the field.
+
 ### What Runs Only in the CLI
 
-The editor reads one file. It does not follow `@inherit` and `@use`, and it does not read
+The checks of the editor read one file. They do not follow `@inherit` and `@use`, and they do not read
 `promptscript.yaml` or the lockfile. So these checks run only with `prs validate`:
 
 - required guards, policies, governance values and import exclusions of `promptscript.yaml`

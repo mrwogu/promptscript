@@ -22,7 +22,7 @@ import {
 } from 'vscode-languageserver';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 
-type FieldContext = Extract<CompletionContext, { kind: 'field' }>;
+export type FieldContext = Extract<CompletionContext, { kind: 'field' }>;
 
 /** The place of the cursor in its line, and the word which a chosen entry replaces. */
 interface Cursor {
@@ -76,7 +76,8 @@ function itemOf(
   };
 }
 
-function describe({ description, reference }: EditorDirective): string {
+/** The short text of a directive with a link to its reference. */
+export function describe({ description, reference }: EditorDirective): string {
   return `${description}\n\n[Language reference](${reference})`;
 }
 
@@ -105,7 +106,8 @@ function directiveItems(
   });
 }
 
-function fieldsOf({ block, scope }: FieldContext): Readonly<Record<string, EditorField>> {
+/** The known fields of a block or of an entry in it. */
+export function fieldsOf({ block, scope }: FieldContext): Readonly<Record<string, EditorField>> {
   const directive = EDITOR_CATALOGUE.find((item) => item.name === block);
   return (scope === 'entry' ? directive?.entryFields : directive?.fields) ?? {};
 }

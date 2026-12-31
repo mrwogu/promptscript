@@ -8,6 +8,7 @@ import { TextDocument } from 'vscode-languageserver-textdocument';
 import { completions } from './completion.js';
 import { diagnose } from './diagnostics.js';
 import { formatEdits } from './format.js';
+import { hoverAt } from './hover.js';
 import { NAVIGATION_CAPABILITIES, provideNavigation } from './navigation-provider.js';
 import { clampSymbols, outline } from './outline.js';
 import { splitLines } from './range.js';
@@ -82,6 +83,7 @@ export function startServer(connection: Connection): void {
         textDocumentSync: TextDocumentSyncKind.Incremental,
         documentSymbolProvider: true,
         documentFormattingProvider: true,
+        hoverProvider: true,
         completionProvider: { triggerCharacters: ['@', '.'] },
         ...NAVIGATION_CAPABILITIES,
       },
@@ -125,6 +127,11 @@ export function startServer(connection: Connection): void {
       connection.console.error(`Completion in ${textDocument.uri} failed: ${String(error)}`);
       return [];
     }
+  });
+
+  connection.onHover(({ textDocument, position }) => {
+    const document = documents.get(textDocument.uri);
+    return document && hoverAt(document, position);
   });
 
   connection.onDocumentFormatting(({ textDocument }) => {

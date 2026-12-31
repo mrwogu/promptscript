@@ -15,6 +15,7 @@ export {
   type NamePlace,
   type Navigation,
 } from './navigation.js';
+export { hoverAt } from './hover.js';
 export { localImportTarget } from './local-import.js';
 export { outline, type Outline } from './outline.js';
 export { toRange, splitLines } from './range.js';

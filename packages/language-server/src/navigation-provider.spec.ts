@@ -11,6 +11,7 @@ import {
   DidCloseTextDocumentNotification,
   DidOpenTextDocumentNotification,
   DocumentLinkRequest,
+  HoverRequest,
   InitializeRequest,
   LogMessageNotification,
   ReferencesRequest,
@@ -138,6 +139,13 @@ describe('navigation over LSP', () => {
     ]);
   });
 
+  it('has no links in a file without imports', async () => {
+    await connect();
+    await open('@identity {\n}\n');
+
+    expect(await links()).toEqual([]);
+  });
+
   it('takes the root of a client without workspace folders', async () => {
     await connect({
       withFolders: false,
@@ -201,6 +209,20 @@ describe('navigation over LSP', () => {
     await open(broken);
 
     expect(await definition(15, 10)).toEqual([]);
+  });
+
+  it('shows the short text of a block', async () => {
+    const { capabilities } = await connect();
+    await open(TEXT);
+    const at = { textDocument: { uri }, position: { line: 3, character: 4 } };
+
+    expect(capabilities.hoverProvider).toBe(true);
+    expect(await client.sendRequest(HoverRequest.type, at)).toMatchObject({
+      contents: { kind: 'markdown' },
+      range: { start: { line: 3, character: 1 }, end: { line: 3, character: 10 } },
+    });
+    const textDocument = { uri: 'file:///gone.prs' };
+    expect(await client.sendRequest(HoverRequest.type, { ...at, textDocument })).toBeNull();
   });
 
   it('answers with nothing for a document which is not open', async () => {
