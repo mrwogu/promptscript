@@ -307,9 +307,12 @@ async function discoverInstructionFiles(
   const folder = foreign && (await isFolder(CLINE_RULES, services)) ? CLINE_RULES : undefined;
   const files = INSTRUCTION_FILES.filter((file) => file !== folder);
 
-  for (const pattern of INSTRUCTION_DIRECTORY_PATTERNS) {
+  const patterns = INSTRUCTION_DIRECTORY_PATTERNS.filter(
+    ({ directory }) => directory !== CLINE_RULES || directory === folder
+  );
+
+  for (const pattern of patterns) {
     if (!services.fs.existsSync(pattern.directory)) continue;
-    if (pattern.directory === CLINE_RULES && folder === undefined) continue;
     try {
       const entries = await services.fs.readdir(pattern.directory);
       for (const entry of entries) {
