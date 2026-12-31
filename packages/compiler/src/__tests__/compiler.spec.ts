@@ -25,6 +25,8 @@ const mockClearCache = vi.fn();
 
 vi.mock('@promptscript/resolver', async (importOriginal) => ({
   repositoryKey: (await importOriginal<typeof import('@promptscript/resolver')>()).repositoryKey,
+  assertVerifiedResolution: (await importOriginal<typeof import('@promptscript/resolver')>())
+    .assertVerifiedResolution,
   findLockedDependency: (await importOriginal<typeof import('@promptscript/resolver')>())
     .findLockedDependency,
   findLockedReference: (await importOriginal<typeof import('@promptscript/resolver')>())
@@ -49,7 +51,8 @@ vi.mock('@promptscript/resolver', async (importOriginal) => ({
       return `/cache/registries/${repoUrl}/${version}`;
     }
   },
-  getVendorRepositoryRelativePath: (repoUrl: string): string => {
+  loadVendorManifest: async () => null,
+  getVendoredRepositoryPath: (_manifest: unknown, repoUrl: string): string => {
     if (repoUrl === 'file:///') {
       throw new Error('Unsupported vendor URL');
     }

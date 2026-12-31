@@ -77,6 +77,7 @@ import {
 } from '@promptscript/core';
 import { compileGlob } from './glob-match.js';
 import type { SkillOwners } from './skill-owners.js';
+import { skillFileWarnings } from './skill-file-warnings.js';
 import { hasLostExecutableBit } from './vendor-manifest.js';
 import { isReservedKey, reservedKeyMessage } from './reserved-keys.js';
 import {
@@ -110,6 +111,7 @@ import {
   isMissingFile,
 } from './repository-files.js';
 import {
+  checkEditorTime,
   countFoundSkill,
   EditorLimitError,
   isEditorWork,
@@ -290,11 +292,17 @@ const YAML_FRONTMATTER_OPTIONS = {
  *
  * @param content - Raw SKILL.md file content
  * @param sourceFile - Optional source path used in resolver diagnostics
+ * @param onIgnored - Gets a warning for each metadata value which is no string, and the
+ *   value is left out. Without it such a value is an error.
  * @returns Parsed skill metadata and content
  *
  * @internal
  */
-export function parseSkillMd(content: string, sourceFile = '<skill>'): ParsedSkillMd {
+export function parseSkillMd(
+  content: string,
+  sourceFile = '<skill>',
+  onIgnored?: (warning: string) => void
+): ParsedSkillMd {
   const frontmatter = extractSkillFrontmatter(content, sourceFile);
 
   if (frontmatter !== null) {
@@ -309,7 +317,8 @@ export function parseSkillMd(content: string, sourceFile = '<skill>'): ParsedSki
       frontmatter.location,
       yamlFrontmatter.fieldLocations,
       yamlFrontmatter.fieldItemLocations,
-      yamlFrontmatter.fieldValueLocations
+      yamlFrontmatter.fieldValueLocations,
+      onIgnored
     );
 
     const bodyContent = dedentText(stripLeadingHtmlMarker(frontmatter.body));
@@ -344,6 +353,9 @@ export function parseSkillMd(content: string, sourceFile = '<skill>'): ParsedSki
     content: dedentText(stripLeadingHtmlMarker(content)),
   };
 }
+
+/** For a skill file which is read again, or which another file replaces. */
+const alreadyWarned = (): void => {};
 
 /**
  * Derive a skill name from a file path by stripping the .md extension.
@@ -816,7 +828,8 @@ function parseFrontmatterFields(
   fallbackLocation: SourceLocation,
   fieldLocations: ReadonlyMap<string, SourceLocation>,
   fieldItemLocations: ReadonlyMap<string, readonly SourceLocation[]>,
-  fieldValueLocations: ReadonlyMap<string, ReadonlyMap<string, SourceLocation>>
+  fieldValueLocations: ReadonlyMap<string, ReadonlyMap<string, SourceLocation>>,
+  onIgnored?: (warning: string) => void
 ): ParsedSkillFrontmatter {
   const name = readOptionalString(
     fields,
@@ -876,7 +889,8 @@ function parseFrontmatterFields(
     fields,
     sourceFile,
     getFieldLocation('metadata', fieldLocations, fallbackLocation),
-    fieldValueLocations.get('metadata')
+    fieldValueLocations.get('metadata'),
+    onIgnored
   );
   const allowedTools = parseAllowedToolsField(
     fields,
@@ -1252,11 +1266,17 @@ function readOptionalStringFromRecord(
   return value;
 }
 
+/** A name of a file somebody else wrote, without what could change the lines of a terminal. */
+function oneLine(text: string): string {
+  return text.replaceAll(/[\p{C}\p{Zl}\p{Zp}]/gu, '');
+}
+
 function parseMetadataField(
   fields: Record<string, unknown>,
   sourceFile: string,
   location: SourceLocation,
-  valueLocations: ReadonlyMap<string, SourceLocation> | undefined
+  valueLocations: ReadonlyMap<string, SourceLocation> | undefined,
+  onIgnored?: (warning: string) => void
 ): Record<string, string> | undefined {
   if (!Object.hasOwn(fields, 'metadata')) return undefined;
   const value = fields['metadata'];
@@ -1266,9 +1286,16 @@ function parseMetadataField(
 
   const metadata = createSafeRecord<string>();
   for (const [key, item] of Object.entries(value)) {
+    if (typeof item !== 'string' && onIgnored) {
+      const { line } = valueLocations?.get(key) ?? location;
+      onIgnored(
+        `${oneLine(sourceFile)}:${line}: metadata value "${oneLine(key)}" is not a string, so PromptScript does not read it.`
+      );
+      continue;
+    }
     if (typeof item !== 'string') {
       throw frontmatterError(
-        `metadata value "${key}" must be a string; quote scalar values (for example, 16 as "16")`,
+        `metadata value "${oneLine(key)}" must be a string; quote scalar values (for example, 16 as "16")`,
         sourceFile,
         valueLocations?.get(key) ?? location
       );
@@ -2381,6 +2408,7 @@ async function resolveUniversalDiscoveryDir(
 
   const root = universalRoot(localPath, options.projectRoot);
   const candidate = resolve(root, ...segments, contentDir);
+  if (isClosedToEditor(candidate, options.registryProjectRoot)) return null;
 
   try {
     const [realRoot, realCandidate] = await Promise.all([realpath(root), realpath(candidate)]);
@@ -2434,6 +2462,11 @@ function isClosedToEditor(filePath: string, projectRoot: string | undefined): bo
   return isEditorWork() && projectRefusal(filePath, undefined, projectRoot) !== undefined;
 }
 
+/** Whether there is a SKILL.md. For an editor a link out of the project is one, see above. */
+async function hasSkillFile(path: string, options: NativeSkillOptions): Promise<boolean> {
+  return isClosedToEditor(path, options.registryProjectRoot) || (await fileExists(path));
+}
+
 /** Whether a discovered SKILL.md is a copy of another source. */
 async function isCopy(
   filePath: string,
@@ -2483,6 +2516,7 @@ async function discoverSkillDirs(
   basePath: string,
   options: NativeSkillOptions
 ): Promise<Map<string, string>> {
+  if (isEditorWork()) assertProjectRead(basePath, options.registryProjectRoot);
   const result = new Map<string, string>();
 
   // BFS: process all entries at each depth level before going deeper
@@ -2492,9 +2526,11 @@ async function discoverSkillDirs(
     const { dir, depth } = queue.shift()!;
 
     for (const name of await skillSubdirectories(dir)) {
+      checkEditorTime();
       const subDir = resolve(dir, name);
       const skillMd = resolve(subDir, 'SKILL.md');
-      const isSkill = (await fileExists(skillMd)) && !(await isGeneratedOutput(skillMd, options));
+      const isSkill =
+        (await hasSkillFile(skillMd, options)) && !(await isGeneratedOutput(skillMd, options));
       // Shallower skills win — only set if not already discovered
       if (isSkill && !result.has(name)) {
         countFoundSkill(skillMd);
@@ -3364,7 +3400,7 @@ async function refillImportedSkill(
   const file = recordedFile(skill);
   if (!file || !(await fileExists(file.path))) return undefined;
   const raw = await readSourceText(file.path);
-  const source = { path: file.path, raw, parsed: parseSkillMd(raw, file.path) };
+  const source = { path: file.path, raw, parsed: parseSkillMd(raw, file.path, alreadyWarned) };
   return fillFromFile(skill, source, options, { takesBody: file.hasBody });
 }
 
@@ -3960,7 +3996,7 @@ async function frontmatterSource(
   const file = parsed.rawFrontmatter === undefined ? recordedFile(skill)?.path : undefined;
   if (file === undefined || file === path || !(await fileExists(file))) return undefined;
   const raw = await readSourceText(file);
-  return { path: file, raw, parsed: parseSkillMd(raw, file) };
+  return { path: file, raw, parsed: parseSkillMd(raw, file, alreadyWarned) };
 }
 
 type SkillValues = Record<string, Value>;
@@ -4371,8 +4407,8 @@ async function findSharedResources(
 ): Promise<SkillResource[]> {
   if (!localPath) return [];
   const sharedDir = resolve(localPath, 'shared');
-  if (!(await fileExists(sharedDir))) return [];
   assertProjectRead(sharedDir, projectRoot, registryPath);
+  if (!(await fileExists(sharedDir))) return [];
   try {
     const resources = await discoverSkillResources(
       sharedDir,
@@ -4400,13 +4436,13 @@ async function projectSkillFile(
   if (discoveredDir) return resolve(discoveredDir, 'SKILL.md');
 
   const localCandidate = localPath ? resolve(localPath, 'skills', skillName, 'SKILL.md') : null;
-  if (localCandidate && (await fileExists(localCandidate))) return localCandidate;
+  if (localCandidate && (await hasSkillFile(localCandidate, options))) return localCandidate;
 
   if (!folders.universalDir || folders.copies.has(skillName)) return null;
   const universalCandidate = resolve(folders.universalDir, skillName, 'SKILL.md');
   // A generated file is no source, so it must not hide the registry.
   const isSource =
-    (await fileExists(universalCandidate)) &&
+    (await hasSkillFile(universalCandidate, options)) &&
     !(await isGeneratedOutput(universalCandidate, options));
   return isSource ? universalCandidate : null;
 }
@@ -4474,7 +4510,7 @@ async function placeOfSkillFile(
   const other = native ?? registryCandidate;
   // The copy is the last source left, unless the file writes the skill itself.
   const copy = isUnwritten(skill) ? pass.folders.copies.get(skillName) : undefined;
-  return place(copy && !(await fileExists(other)) ? copy : other, false);
+  return place(copy && !(await hasSkillFile(other, pass.options)) ? copy : other, false);
 }
 
 /** A SKILL.md which was read for a skill. */
@@ -4532,7 +4568,8 @@ async function sealErrorOf(
   const before = isSameFile
     ? valuesOutside(ownSkill, place.path, (key) => pass.valueNode(skillName, key))
     : replaceValues(ownSkill, skill['__rawFrontmatter']);
-  const replaced = sourceText === undefined ? undefined : parseSkillMd(sourceText, replacedFile!);
+  const replaced =
+    sourceText === undefined ? undefined : parseSkillMd(sourceText, replacedFile!, alreadyWarned);
   const isFill = hasParamsOf(replaced, parsed, extractSkillArgs(skill));
   // The same body with other arguments is no other text
   const isSameBody = isSameText(replaced?.content, parsed.content);
@@ -4716,7 +4753,7 @@ async function importedBodies(
   const rawContent = await readSkillFile(source, pass.logger);
   if (rawContent === undefined) return [];
   try {
-    const parsed = parseSkillMd(rawContent, source);
+    const parsed = parseSkillMd(rawContent, source, alreadyWarned);
     const { fillBody, waits } = fillOfFile(skill, parsed, fillOptionsOf(skillName, pass));
     const loc = { file: source, line: 1, column: 1 };
     return [parsed.content, waits ? '' : fillBody(source)({ text: parsed.content, loc }).text];
@@ -4742,7 +4779,7 @@ async function fillFromSkillFile(
   }
 
   options.onSkillSource?.(path, skillName, appendedContent(skill) !== undefined);
-  const parsed = parseSkillMd(rawContent, path);
+  const parsed = parseSkillMd(rawContent, path, skillFileWarnings(logger));
   const ignoreForSeal = (): undefined => {
     logger.verbose(`Ignoring SKILL.md for sealed skill '${skillName}': ${path}`);
   };
@@ -4989,7 +5026,7 @@ async function findSkillFile(
   pass: NativeSkillPass
 ): Promise<{ place: SkillFilePlace; rawContent: string } | undefined> {
   const place = await placeOfSkillFile(skillName, skill, pass);
-  if (!place || !(await fileExists(place.path))) return undefined;
+  if (!place || !(await hasSkillFile(place.path, pass.options))) return undefined;
   if (!mayReadPath(place.path, pass.registryPath, pass.options.registryProjectRoot)) {
     assertProjectRead(place.path, pass.options.registryProjectRoot, pass.registryPath);
     throw new ResolveError(
@@ -5587,6 +5624,7 @@ async function discoverCommandFiles(
   assertRead: (path: string) => void,
   logger: Logger = noopLogger
 ): Promise<Record<string, Value>> {
+  if (isEditorWork()) assertRead(dir);
   const commands: Record<string, Value> = {};
   try {
     const entries = await readdir(dir, { withFileTypes: true });
@@ -5870,6 +5908,7 @@ async function discoverAgentFiles(
   assertRead: (path: string) => void,
   logger: Logger = noopLogger
 ): Promise<Record<string, { value: Value; source: string }>> {
+  if (isEditorWork()) assertRead(dir);
   const agents: Record<string, { value: Value; source: string }> = {};
   try {
     const entries = await readdir(dir, { withFileTypes: true });

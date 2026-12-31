@@ -287,6 +287,9 @@ export function getOriginalBlockName(blockName: string): string | undefined;
 export function getSkillFrontmatterLocations(parsed: ParsedSkillMd): SkillFrontmatterLocations | undefined;
 
 // @public
+export function getVendoredRepositoryPath(manifest: VendorManifest | null, repoUrl: string): string;
+
+// @public
 export function getVendorRepositoryRelativePath(repoUrl: string): string;
 
 // @public
@@ -439,7 +442,7 @@ export class ImportTargets {
     // @internal (undocumented)
     add(path: WrittenImport, target: string): void;
     // @internal
-    forget(isChanged: (file: string) => boolean): void;
+    include(targets: ImportTargets | undefined): void;
     targetOf(path: WrittenImport): string | undefined;
 }
 
@@ -623,7 +626,7 @@ export function parseRegistryMarker(marker: string): {
 } | null;
 
 // @internal
-export function parseSkillMd(content: string, sourceFile?: string): ParsedSkillMd;
+export function parseSkillMd(content: string, sourceFile?: string, onIgnored?: (warning: string) => void): ParsedSkillMd;
 
 // @public
 export function parseVersionedPath(path: string): ParsedVersionedPath;

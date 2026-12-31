@@ -59,6 +59,8 @@ export {
   parsePath,
 } from './structured-output.js';
 
+export { REFERENCE_PROVENANCE_TARGETS, referenceProvenance } from './reference-provenance.js';
+
 // Base classes
 export { BaseFormatter } from './base-formatter.js';
 export { MarkdownInstructionFormatter } from './markdown-instruction-formatter.js';

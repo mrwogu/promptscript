@@ -1978,6 +1978,7 @@ describe('Resolver — registry marker handling', () => {
       preflightRegistryImports: new Map(),
       registryFileImports: new Map(),
       unverified: [],
+      changes: 0,
       limited: new Map(),
     });
 

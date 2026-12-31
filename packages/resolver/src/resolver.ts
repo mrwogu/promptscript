@@ -66,8 +66,15 @@ import {
   recordRedefinedSkills,
   sourceUrls,
   OriginRecord,
+  type InheritDeclaration,
+  type UseDeclaration,
 } from '@promptscript/core';
 import { missingReferenceFolders } from './reference-checkout.js';
+import {
+  keepingSkillFileWarnings,
+  skillFileWarnings,
+  withSkillFileWarnings,
+} from './skill-file-warnings.js';
 import {
   FileLoader,
   type LoaderOptions,
@@ -84,6 +91,13 @@ import {
   filterSkillsBlock,
 } from './imports.js';
 import { applyExtend } from './extensions.js';
+import {
+  ImportPathError,
+  importPathError,
+  shownPlace,
+  withPlace,
+  withShownPlaces,
+} from './import-place.js';
 import {
   findUndeclaredSkillNames,
   withFileFlags,
@@ -149,11 +163,11 @@ import { ImportTargets } from './import-targets.js';
 import {
   hasGitSegment,
   isEditorRegistry,
-  isNetworkPath,
   isRepositoryTarget,
   isWithin,
-  leavesProject,
+  isPlaceInProject,
   LinkRefusedError,
+  realOf,
   registryBoundOf,
 } from './repository-files.js';
 import { findFallbackUrl, findRegistryEntry } from './alias-resolver.js';
@@ -354,6 +368,8 @@ export interface ResolverOptions extends LoaderOptions {
    * The text of a file which is open in an editor and not saved yet, `undefined` for the
    * text on the disk. It is asked only for a `.prs` file of the project which exists and may
    * be read, never for Markdown or a copy of a registry. Call `invalidate` when a text changes.
+   * An editor has to use `createEditorResolver`, because a normal resolver can start Git for an
+   * import which somebody just types, and it has no limits.
    */
   unsavedText?: (path: string) => string | undefined;
 }
@@ -383,7 +399,7 @@ export interface ResolvedAST {
    * `createEditorResolver` has this list, and no other one.
    */
   unverified?: readonly string[];
-  /** The real file of each import, for the entry and the files which it imports */
+  /** The real file of each import, for this file and the files which it imports */
   imports?: ImportTargets;
   /** Public source and composition provenance for final values */
   provenance: ProvenanceTrace;
@@ -418,11 +434,15 @@ interface ParsedFile {
 }
 
 interface ResolutionContext {
+  /** How often the files had changed at the start, see `Resolver.changes` */
+  readonly changes: number;
   readonly resolving: Set<string>;
   /** Counts what parameters fill, for the whole resolution */
   readonly filled: FilledText;
-  /** Results after the limit of `filled`. Another resolution may not get them */
+  /** Results after the limit of `filled` or of old files. Another resolution may not get them */
   readonly limited: Map<string, ResolvedAST>;
+  /** The files of the imports of the file which is resolved now */
+  readonly imports: ImportTargets;
   readonly preflightRegistryImports: Map<string, PreflightRegistryImport>;
   readonly operationModeCache: Map<string, boolean>;
   readonly parsedFiles: Map<string, ParsedFile>;
@@ -432,8 +452,8 @@ interface ResolutionContext {
   readonly inlineRegistryImports: Map<string, string>;
   /** Where a registry file writes an import of a repository, by its marker. */
   readonly registryFileImports: Map<string, SourceLocation>;
-  /** The repositories which the project files of this resolution import. */
-  projectRepositories?: Promise<string[]>;
+  /** The repositories which the project files of this resolution import, once somebody asked. */
+  readonly projectRepositories: { found?: Promise<string[]> };
   /** The repositories which were read without Git, in the order of the reads. */
   readonly unverified: string[];
 }
@@ -511,8 +531,11 @@ async function hasAbsentTarget(path: string, repository: string): Promise<boolea
   return false;
 }
 
-function createResolutionContext(): ResolutionContext {
+function createResolutionContext(changes: number): ResolutionContext {
   return {
+    changes,
+    imports: new ImportTargets(),
+    projectRepositories: {},
     registryFiles: new Map(),
     inlineRegistryImports: new Map(),
     registryFileImports: new Map(),
@@ -524,6 +547,11 @@ function createResolutionContext(): ResolutionContext {
     parsedFiles: new Map(),
     unverified: [],
   };
+}
+
+/** The context for the statements of one file. Only the files of its imports are its own. */
+function contextOfFile(context: ResolutionContext): ResolutionContext {
+  return { ...context, imports: new ImportTargets() };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -697,7 +725,8 @@ export class Resolver {
   private readonly unverifiedReferences = new Set<string>();
   /** The repositories which were read without Git for a cached result. */
   private readonly unverifiedOf = new WeakMap<ResolvedAST, readonly string[]>();
-  private readonly imports = new ImportTargets();
+  /** How often `invalidate` or `clearCache` was called. */
+  private changes = 0;
 
   constructor(options: ResolverOptions) {
     this.withoutGit = isWithoutGit(options);
@@ -705,7 +734,7 @@ export class Resolver {
     this.loader = new FileLoader(options);
     this.cache = new Map();
     this.cacheEnabled = options.cache !== false;
-    this.logger = options.logger ?? noopLogger;
+    this.logger = withShownPlaces(options.logger ?? noopLogger, () => this.origins);
     const defaultCacheDir = join(
       process.env['HOME'] ?? process.env['USERPROFILE'] ?? '/tmp',
       '.promptscript',
@@ -1060,10 +1089,12 @@ export class Resolver {
     entryPath: string,
     compositionContext?: CompositionResolutionContext
   ): Promise<ResolvedAST> {
-    const context = createResolutionContext();
-    const result = this.withoutGit
-      ? await this.resolveForEditor(entryPath, context, compositionContext)
-      : await this.resolveWithContext(entryPath, context, compositionContext);
+    const context = createResolutionContext(this.changes);
+    const result = await withSkillFileWarnings(() =>
+      this.withoutGit
+        ? this.resolveForEditor(entryPath, context, compositionContext)
+        : this.resolveWithContext(entryPath, context, compositionContext)
+    );
     // The result object is the cached one, so a cache hit returns the same object
     result.origins = this.origins;
     if (this.withoutGit) {
@@ -1071,7 +1102,6 @@ export class Resolver {
         ...new Set([...context.unverified, ...this.unverifiedReferences]),
       ]);
     }
-    result.imports = this.imports;
     return result;
   }
 
@@ -1135,7 +1165,9 @@ export class Resolver {
     { dependencies = [] }: ResolvedAST
   ): void {
     if (!this.withoutGit) return;
-    const read = dependencies.filter((path) => isAbsolute(path) && existsSync(path));
+    // A refused link is not followed, also not to look whether it has a target
+    const isRead = (path: string): boolean => this.loader.mayRead(path) && existsSync(path);
+    const read = dependencies.filter((path) => isAbsolute(path) && isRead(path));
     for (const path of read) this.noteUnverified(context, this.unverifiedOrigin(path));
   }
 
@@ -1194,7 +1226,12 @@ export class Resolver {
   }
 
   private cacheFor(context: ResolutionContext): Map<string, ResolvedAST> {
-    return context.filled.isExceeded ? context.limited : this.cache;
+    return context.filled.isExceeded || !this.isCurrent(context) ? context.limited : this.cache;
+  }
+
+  /** Whether no file changed since the resolution began. Else it can have read an old one. */
+  private isCurrent(context: ResolutionContext): boolean {
+    return context.changes === this.changes;
   }
 
   private async resolveWithContext(
@@ -1225,7 +1262,7 @@ export class Resolver {
     if (!compositionContext && this.cacheEnabled && cached) {
       this.logger.debug(`Cache hit: ${absPath}`);
       context.unverified.push(...(this.unverifiedOf.get(cached) ?? []));
-      return cached;
+      return this.keepingWarnings(() => Promise.resolve(cached));
     }
 
     const firstUnverified = context.unverified.length;
@@ -1235,12 +1272,8 @@ export class Resolver {
     this.logger.verbose(`Parsing ${absPath}`);
 
     try {
-      const result = await this.doResolve(
-        absPath,
-        context,
-        compositionContext,
-        isEntry,
-        viaInherit
+      const result = await this.keepingWarnings(() =>
+        this.doResolve(absPath, contextOfFile(context), compositionContext, isEntry, viaInherit)
       );
       checkEditorTime();
       this.noteDefaultRegistry(context, result);
@@ -1255,6 +1288,11 @@ export class Resolver {
     } finally {
       context.resolving.delete(absPath);
     }
+  }
+
+  /** A cached result does not read its skill files again, so it keeps their warnings. */
+  private keepingWarnings(step: () => Promise<ResolvedAST>): Promise<ResolvedAST> {
+    return keepingSkillFileWarnings(this.logger, step, ({ provenance }) => provenance);
   }
 
   /** Where a file reads its native skills, commands and agents from, and how. */
@@ -1288,7 +1326,8 @@ export class Resolver {
 
   /** Tells the files of the project which has these native skills from the files of others. */
   private skillOwners({ localDiscoveryPath, discoveryOptions }: NativeDiscovery): SkillOwners {
-    const { vendorDir, referenceRoots } = this.options;
+    const { referenceRoots } = this.options;
+    const vendorDir = this.openVendorDir();
     return new SkillOwners({
       projectRoot: resolve(discoveryOptions.projectRoot ?? this.loader.getProjectRoot()),
       localPath: resolve(localDiscoveryPath),
@@ -1354,7 +1393,7 @@ export class Resolver {
     const history = new ProvenanceHistory(provenanceEvents);
 
     // Load and parse file
-    const parseData = await this.loadAndParse(absPath, sources, dependencies, errors, context);
+    const parseData = await this.parseOnce(absPath, sources, dependencies, errors, context);
     if (!parseData.ast) {
       return {
         ast: null,
@@ -1362,6 +1401,7 @@ export class Resolver {
         sources,
         dependencies: [...dependencies],
         errors,
+        imports: context.imports,
         provenance: emptyProvenance(absPath),
       };
     }
@@ -1456,6 +1496,7 @@ export class Resolver {
       ...history.collect(ast, absPath, imports.orderedFile),
       dependencies: [...dependencies],
       errors,
+      imports: context.imports,
     };
   }
 
@@ -1625,6 +1666,19 @@ export class Resolver {
     return target;
   }
 
+  /** Where an import leads. An error about its path has the place of the import. */
+  private importPath(
+    { path, loc }: InheritDeclaration | UseDeclaration,
+    fromFile: string,
+    context: ResolutionContext
+  ): string {
+    try {
+      return this.resolveRef(path, fromFile, context);
+    } catch (error) {
+      throw importPathError(error, shownPlace(loc, this.origins));
+    }
+  }
+
   /** A file of the configured registry or of another repository, not of the project. */
   private isRegistryFile(path: string, context: ResolutionContext): boolean {
     return (
@@ -1635,10 +1689,16 @@ export class Resolver {
     );
   }
 
-  /** Remember the file of an import, also when it has a syntax error. */
-  private recordImport(path: PathReference, target: string, ast: Program | null): void {
-    if (ast) this.imports.add(path, ast.loc.file);
-    else if (existsSync(target) && this.loader.mayRead(target)) this.imports.add(path, target);
+  /** Remember the file of an import, also when it has a syntax error, and the imports in it. */
+  private recordImport(
+    path: PathReference,
+    target: string,
+    { canonicalAst, imports: imported }: ResolvedAST,
+    { imports }: ResolutionContext
+  ): void {
+    imports.include(imported);
+    if (canonicalAst) imports.add(path, canonicalAst.loc.file);
+    else if (this.loader.mayRead(target) && existsSync(target)) imports.add(path, target);
   }
 
   /**
@@ -1656,15 +1716,23 @@ export class Resolver {
 
   /** A `.prs` file of the project itself, not a copy of a registry inside it. */
   private isProjectSource(path: string, context: ResolutionContext): boolean {
-    const { vendorDir, registryRepository } = this.options;
-    const copies = [this.cacheDir, vendorDir, registryRepository?.directory].filter(
-      (folder) => folder !== undefined
-    );
+    const projectRoot = this.loader.getProjectRoot();
+    if (!path.endsWith('.prs') || !isWithin(projectRoot, path)) return false;
+    // A link, or other letters on some disks, can give a copy the path of a project file
+    const real = realOf(path);
+    const { registryRepository, referenceRoots = {} } = this.options;
+    const copies = [
+      this.cacheDir,
+      this.openVendorDir(),
+      registryRepository?.directory,
+      ...Object.values(referenceRoots).flat(),
+    ].filter((folder) => folder !== undefined);
+    const registry = realOf(this.loader.getRegistryPath());
     return (
-      path.endsWith('.prs') &&
-      isWithin(this.loader.getProjectRoot(), path) &&
       !this.isRegistryFile(path, context) &&
-      !copies.some((folder) => isWithin(folder, path))
+      !this.isRegistryFile(real, context) &&
+      registryBoundOf(real, registry, realOf(projectRoot)) === undefined &&
+      !copies.some((folder) => isWithin(folder, path) || isWithin(realOf(folder), real))
     );
   }
 
@@ -1804,7 +1872,7 @@ export class Resolver {
         if (dependencyPath.startsWith(REGISTRY_MARKER_PREFIX)) {
           const preflightErrors: ResolveError[] = [];
           const dependency = await this.resolveImportedBy(absPath, context, () =>
-            this.resolveRegistryImport(dependencyPath, preflightErrors, context)
+            this.importFromRegistry(dependencyPath, preflightErrors, context)
           );
           dependencyAst = dependency.ast;
           context.preflightRegistryImports.set(dependencyPath, {
@@ -1818,7 +1886,7 @@ export class Resolver {
         } else {
           // Mode inspection runs before resolution, so watch dependencies are
           // recorded by the real resolve pass rather than this probe.
-          dependencyAst = (await this.loadAndParse(dependencyPath, [], new Set(), [], context)).ast;
+          dependencyAst = (await this.parseOnce(dependencyPath, [], new Set(), [], context)).ast;
         }
       } catch (error) {
         if (dependencyPath.startsWith(REGISTRY_MARKER_PREFIX)) {
@@ -2170,6 +2238,21 @@ export class Resolver {
     return count;
   }
 
+  /** `loadAndParse`, where a file which is parsed already gives its warnings again. */
+  private parseOnce(
+    absPath: string,
+    sources: string[],
+    dependencies: Set<string>,
+    errors: ResolveError[],
+    context: ResolutionContext
+  ): Promise<{ ast: Program | null }> {
+    return keepingSkillFileWarnings(
+      this.logger,
+      () => this.loadAndParse(absPath, sources, dependencies, errors, context),
+      () => context.parsedFiles.get(absPath)
+    );
+  }
+
   /**
    * Load and parse a file.
    */
@@ -2291,7 +2374,7 @@ export class Resolver {
     // skill or raw -> synthesize Program with @skills block
     let parsed: ReturnType<typeof parseSkillMd>;
     try {
-      parsed = parseSkillMd(source, absPath);
+      parsed = parseSkillMd(source, absPath, skillFileWarnings(this.logger));
     } catch (error: unknown) {
       errors.push(
         error instanceof ResolveError
@@ -2402,18 +2485,17 @@ export class Resolver {
       return ast;
     }
 
-    const parentPath = this.resolveRef(ast.inherit.path, absPath, context);
+    const parentPath = this.importPath(ast.inherit, absPath, context);
     this.logger.verbose(`Resolving inherit: ${ast.inherit.path.raw}`);
     this.logger.verbose(`  → ${redactRef(parentPath)}`);
 
     try {
-      let parent: ResolvedAST;
-      if (parentPath.startsWith(REGISTRY_MARKER_PREFIX)) {
-        parent = await this.resolveRegistryImport(parentPath, errors, context);
-      } else {
-        parent = await this.resolveWithContext(parentPath, context, undefined, true);
-      }
-      this.recordImport(ast.inherit.path, parentPath, parent.ast);
+      const parent = await this.withImportPlace(ast.inherit.loc, errors, () =>
+        parentPath.startsWith(REGISTRY_MARKER_PREFIX)
+          ? this.importFromRegistry(parentPath, errors, context)
+          : this.resolveWithContext(parentPath, context, undefined, true)
+      );
+      this.recordImport(ast.inherit.path, parentPath, parent, context);
       sources.push(...parent.sources);
       addDependencyPaths(dependencies, parent.dependencies ?? []);
       errors.push(...parent.errors);
@@ -2504,7 +2586,8 @@ export class Resolver {
       errors.push(
         wrapResolveError(
           err,
-          `Failed to resolve parent: ${err instanceof Error ? err.message : String(err)}`
+          `Failed to resolve parent: ${err instanceof Error ? err.message : String(err)}`,
+          err instanceof ImportPathError ? err.location : shownPlace(ast.inherit.loc, this.origins)
         )
       );
     }
@@ -2527,21 +2610,18 @@ export class Resolver {
     let result = ast;
 
     for (const use of ast.uses) {
-      const importPath = this.resolveRef(use.path, absPath, context);
+      const importPath = this.importPath(use, absPath, context);
       this.logger.verbose(`Resolving import: ${use.path.raw}`);
       this.logger.verbose(`  → ${redactRef(importPath)}`);
 
       try {
-        let imported: ResolvedAST;
+        const imported = await this.withImportPlace(use.loc, errors, () =>
+          importPath.startsWith(REGISTRY_MARKER_PREFIX)
+            ? this.importFromRegistry(importPath, errors, context)
+            : this.resolveWithContext(importPath, context)
+        );
 
-        if (importPath.startsWith(REGISTRY_MARKER_PREFIX)) {
-          // Remote registry import — handle async Git resolution
-          imported = await this.resolveRegistryImport(importPath, errors, context);
-        } else {
-          imported = await this.resolveWithContext(importPath, context);
-        }
-
-        this.recordImport(use.path, importPath, imported.ast);
+        this.recordImport(use.path, importPath, imported, context);
         sources.push(...imported.sources);
         addDependencyPaths(dependencies, imported.dependencies ?? []);
         errors.push(...imported.errors);
@@ -2647,7 +2727,8 @@ export class Resolver {
         errors.push(
           wrapResolveError(
             err,
-            `Failed to resolve import: ${err instanceof Error ? err.message : String(err)}`
+            `Failed to resolve import: ${err instanceof Error ? err.message : String(err)}`,
+            err instanceof ImportPathError ? err.location : shownPlace(use.loc, this.origins)
           )
         );
       }
@@ -2729,13 +2810,17 @@ export class Resolver {
           childContext?: CompositionResolutionContext
         ): Promise<ResolvedCompositionFile> => {
           const marker = context.inlineRegistryImports.get(subPath);
-          const subResult = marker
-            ? await this.resolveRegistryImport(marker, errors, context, childContext)
-            : await this.resolveWithContext(subPath, context, childContext);
-          for (const { declaration } of inlineUses) {
-            if (declaration.path.raw !== writtenPaths.get(subPath)) continue;
-            this.recordImport(declaration.path, marker ?? subPath, subResult.ast);
-          }
+          const written = inlineUses
+            .map(({ declaration }) => declaration)
+            .filter(({ path }) => path.raw === writtenPaths.get(subPath));
+          const subResult = await this.withImportPlace(written[0]?.loc, errors, () =>
+            marker
+              ? this.importFromRegistry(marker, errors, context, childContext)
+              : this.resolveWithContext(subPath, context, childContext)
+          );
+          context.imports.include(subResult.imports);
+          for (const { path } of written)
+            this.recordImport(path, marker ?? subPath, subResult, context);
           if (subResult.sources.length > 0) {
             sources.push(...subResult.sources);
           }
@@ -2782,6 +2867,28 @@ export class Resolver {
     return ast;
   }
 
+  /**
+   * Resolve an import, and give its errors the place where it is written when it has no text to
+   * read. An error of a file which it imports itself has a place already.
+   *
+   * @param errors - The list to which an import of a repository adds its errors itself
+   */
+  private async withImportPlace(
+    written: SourceLocation | undefined,
+    errors: ResolveError[],
+    resolveImport: () => Promise<ResolvedAST>
+  ): Promise<ResolvedAST> {
+    const first = errors.length;
+    const imported = await resolveImport();
+    if (imported.canonicalAst || !written) return imported;
+    const location = shownPlace(written, this.origins);
+    const added = errors.splice(first).map((error) => withPlace(error, location));
+    errors.push(...added);
+    // It can be the same list, with the errors of other imports in it
+    if (imported.errors === errors) return imported;
+    return { ...imported, errors: imported.errors.map((error) => withPlace(error, location)) };
+  }
+
   private configuredFallback(repoUrl: string): string | undefined {
     const { registries } = this.options;
     return registries ? findFallbackUrl(repoUrl, registries) : undefined;
@@ -2809,8 +2916,9 @@ export class Resolver {
     if (isListedRepository(repoUrl, known)) return;
     if (findLockedDependency(this.options.lockfile?.dependencies ?? {}, repoUrl, { path })) return;
     const [entry = ''] = context.resolving;
-    context.projectRepositories ??= this.findProjectRepositories(entry, context);
-    if (isListedRepository(repoUrl, await context.projectRepositories)) return;
+    const { projectRepositories } = context;
+    projectRepositories.found ??= this.findProjectRepositories(entry, context);
+    if (isListedRepository(repoUrl, await projectRepositories.found)) return;
 
     const importer = origin
       ? `${relative(origin.root, location.file).split(sep).join('/')} in ${redactRepoUrl(origin.repoUrl)}`
@@ -2877,6 +2985,18 @@ export class Resolver {
     return importer && registryBoundOf(importer, folder, this.loader.getProjectRoot())
       ? importer
       : undefined;
+  }
+
+  /** `resolveRegistryImport`, which keeps the warnings about the skill files it reads. */
+  private importFromRegistry(
+    marker: string,
+    errors: ResolveError[],
+    context: ResolutionContext,
+    compositionContext?: CompositionResolutionContext
+  ): Promise<ResolvedAST> {
+    return this.keepingWarnings(() =>
+      this.resolveRegistryImport(marker, errors, context, compositionContext)
+    );
   }
 
   /**
@@ -3115,10 +3235,11 @@ export class Resolver {
       }
 
       // Checked here, since widening the sparse checkout can add the file.
+      // An editor does not follow a link which leads out, also not to look for its target.
       if (
         !isRoot &&
-        existsSync(resolvedFullPath) &&
-        !(await isRealPathInside(resolvedFullPath, cachePath))
+        ((this.withoutGit && !isPlaceInProject(resolvedFullPath, cachePath)) ||
+          (existsSync(resolvedFullPath) && !(await isRealPathInside(resolvedFullPath, cachePath))))
       ) {
         errors.push(
           new ResolveError(
@@ -3246,6 +3367,7 @@ export class Resolver {
       const sources = [marker];
       const provenanceEvents: ProvenanceEvent[] = [];
       const history = new ProvenanceHistory(provenanceEvents);
+      const fileContext = contextOfFile(context);
       let orderedFile: string | undefined;
       if (resolvedAST && hasStatements(resolvedAST)) {
         if (context.resolving.has(resolvedFullPath)) {
@@ -3265,7 +3387,12 @@ export class Resolver {
           // The skills on the disk of the project are not those of the registry file.
           declareFound: createSkillDeclarer(new Set(), resolvingFile, this.logger),
         };
-        resolvedAST = await this.resolveStatements(resolvedAST, resolvingFile, context, imports);
+        resolvedAST = await this.resolveStatements(
+          resolvedAST,
+          resolvingFile,
+          fileContext,
+          imports
+        );
         ({ orderedFile } = imports);
       }
 
@@ -3280,6 +3407,7 @@ export class Resolver {
         sources: [...new Set(sources)],
         dependencies: [...dependencies],
         errors: [],
+        imports: fileContext.imports,
         ...(resolvedAST
           ? history.collect(resolvedAST, redactRef(marker), orderedFile)
           : { provenance: emptyProvenance(redactRef(marker)) }),
@@ -3562,7 +3690,7 @@ export class Resolver {
     fallbackName: string,
     errors: ResolveError[]
   ): Promise<[string, Record<string, Value>]> {
-    const parsed = parseSkillMd(source, skillMdPath);
+    const parsed = parseSkillMd(source, skillMdPath, skillFileWarnings(this.logger));
     const skillName = parsed.name ?? fallbackName;
 
     const skillProps: Record<string, Value> = {};
@@ -3594,10 +3722,10 @@ export class Resolver {
    * Clear the resolution cache.
    */
   clearCache(): void {
+    this.changes++;
     this.completeFolders.clear();
     this.abandonedLocks.clear();
     this.cache.clear();
-    this.imports.forget(() => true);
   }
 
   /**
@@ -3609,11 +3737,11 @@ export class Resolver {
     this.completeFolders.clear();
     this.abandonedLocks.clear();
     if (changedPaths.length === 0) return;
+    this.changes++;
 
     const normalizedChanges = changedPaths.map((path) =>
       isAbsolute(path) ? resolve(path) : resolve(this.loader.getProjectRoot(), path)
     );
-    this.imports.forget((file) => normalizedChanges.some((changed) => isWithin(changed, file)));
     for (const [cacheKey, result] of this.cache) {
       const dependencies = result.dependencies ?? result.sources;
       if (dependencies.length === 0) {
@@ -3636,13 +3764,18 @@ export class Resolver {
     }
   }
 
+  /** The vendor folder, unless it leads out of the project of an editor, which does not follow it. */
+  private openVendorDir(): string | undefined {
+    const { vendorDir } = this.options;
+    if (!vendorDir || !this.withoutGit) return vendorDir;
+    return isEditorRegistry(vendorDir, this.loader.getProjectRoot(), []) ? vendorDir : undefined;
+  }
+
   /** The manifest of the vendor folder. An editor reads none which leads out of the project. */
   private async readVendorManifest(): Promise<VendorManifest | null> {
-    const { vendorDir } = this.options;
-    if (!vendorDir) return null;
-    const projectRoot = this.loader.getProjectRoot();
-    const isOnNetwork = isNetworkPath(vendorDir) && !isWithin(projectRoot, vendorDir);
-    if (this.withoutGit && (isOnNetwork || leavesProject(vendorDir, projectRoot))) {
+    if (!this.options.vendorDir) return null;
+    const vendorDir = this.openVendorDir();
+    if (!vendorDir) {
       throw new Error('The vendor folder leads out of the project, so it is not read.');
     }
     return loadVendorManifest(vendorDir);

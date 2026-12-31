@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { noopLogger } from '@promptscript/core';
 import { parse } from '@promptscript/parser';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { WrittenImport } from '../import-targets.js';
@@ -31,8 +32,9 @@ describe('the files of imports', () => {
 
   function write(files: Record<string, string>): void {
     for (const [name, content] of Object.entries(files)) {
-      mkdirSync(dirname(join(root, name)), { recursive: true });
-      writeFileSync(join(root, name), content);
+      const path = join(root, name);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, content);
     }
   }
 
@@ -211,6 +213,158 @@ describe('the files of imports', () => {
       expect(second.imports?.targetOf(importIn(entry, text))).toBeUndefined();
       expect(second.imports?.targetOf(importIn(entry, `${META}\n@use ./b\n`))).toBe(
         join(project, 'b.prs')
+      );
+    });
+
+    it.skipIf(process.platform === 'win32').each([true, false])(
+      'should drop a file which is refused or gone now, with a cache: %s',
+      async (cache) => {
+        write({ 'project/project.prs': text, 'project/a.prs': META, 'outside.prs': META });
+        const resolver = createResolver({ cache });
+        const target = async (): Promise<string | undefined> =>
+          (await resolver.resolve(entry)).imports?.targetOf(importIn(entry, text));
+        const a = join(project, 'a.prs');
+        const targets = [await target()];
+
+        rmSync(a);
+        symlinkSync(join(root, 'outside.prs'), a);
+        resolver.invalidate([a]);
+        targets.push(await target());
+        rmSync(a);
+        resolver.invalidate([a]);
+        targets.push(await target());
+
+        expect(targets).toEqual([a, undefined, undefined]);
+      }
+    );
+
+    it('should keep the files as long as the result, also when a folder changed', async () => {
+      const { first, second } = await resolveTwice((resolver) => resolver.invalidate([project]));
+
+      expect(second).toBe(first);
+      expect(second.imports?.targetOf(importIn(entry, text))).toBe(join(project, 'a.prs'));
+    });
+
+    it('should drop the files of a file which nobody imports any more', async () => {
+      const middle = `${META}\n@use ./b\n`;
+      write({ 'project/project.prs': text, 'project/a.prs': middle, 'project/b.prs': META });
+      const resolver = createResolver();
+      await resolver.resolve(entry);
+      write({ 'project/project.prs': META });
+      resolver.invalidate([entry, join(project, 'a.prs')]);
+
+      const { imports } = await resolver.resolve(entry);
+
+      expect(imports?.targetOf(importIn(join(project, 'a.prs'), middle))).toBeUndefined();
+    });
+
+    it('should have files of their own for each result without a cache', async () => {
+      write({ 'project/project.prs': text, 'project/a.prs': META, 'project/b.prs': META });
+      const resolver = createResolver({ cache: false });
+      const first = await resolver.resolve(entry);
+      const other = `${META}\n@use ./b\n`;
+      write({ 'project/other.prs': other });
+
+      const second = await resolver.resolve(join(project, 'other.prs'));
+
+      const place = importIn(entry, text);
+      expect(first.imports?.targetOf(place)).toBe(join(project, 'a.prs'));
+      expect(second.imports?.targetOf(place)).toBeUndefined();
+    });
+
+    it('should not get the files of a resolution which started before the change', async () => {
+      write({ 'project/project.prs': text, 'project/a.prs': META, 'project/b.prs': META });
+      const changed = `${META}\n@use ./b\n`;
+      let second: Promise<ResolvedAST> | undefined;
+      const verbose = (message: string): void => {
+        if (second || message !== `Parsing ${join(project, 'a.prs')}`) return;
+        writeFileSync(entry, changed);
+        resolver.invalidate([entry]);
+        second = resolver.resolve(entry);
+      };
+      const resolver = createResolver({ logger: { ...noopLogger, verbose } });
+
+      await resolver.resolve(entry);
+
+      const imports = (await second)?.imports;
+      expect(imports?.targetOf(importIn(entry, text))).toBeUndefined();
+      expect(imports?.targetOf(importIn(entry, changed))).toBe(join(project, 'b.prs'));
+    });
+
+    it('should keep all files when the cache is cleared while it resolves', async () => {
+      const both = `${text}@use ./b\n`;
+      write({ 'project/project.prs': both, 'project/a.prs': META, 'project/b.prs': META });
+      const verbose = (message: string): void => {
+        if (message === `Parsing ${join(project, 'b.prs')}`) resolver.clearCache();
+      };
+      const resolver = createResolver({ logger: { ...noopLogger, verbose } });
+      const first = await resolver.resolve(entry);
+
+      const second = await resolver.resolve(entry);
+
+      const targets = [first, second].map(({ imports }) =>
+        imports?.targetOf(importIn(entry, both))
+      );
+      expect(targets).toEqual([join(project, 'a.prs'), join(project, 'a.prs')]);
+    });
+
+    it('should drop the files of a composed file which nobody uses any more', async () => {
+      const part = `${text}@skills { part: { description: "d" content: "c" } }\n`;
+      write({
+        'project/project.prs': `${META}\n@skills {\n  @use ./part\n  s: { description: "d" content: "c" }\n}\n`,
+        'project/part.prs': part,
+        'project/a.prs': META,
+      });
+      const file = join(project, 'part.prs');
+      const resolver = createResolver();
+      const first = await resolver.resolve(entry);
+      write({ 'project/project.prs': META });
+      resolver.invalidate([entry, file]);
+
+      const second = await resolver.resolve(entry);
+
+      expect(first.imports?.targetOf(importIn(file, part))).toBe(join(project, 'a.prs'));
+      expect(second.imports?.targetOf(importIn(file, part))).toBeUndefined();
+    });
+
+    it('should keep the files of an import when its result as the entry is gone', async () => {
+      const shared = `${META}\n@use ./b\n@skills { s: { description: "d" content: "c" references: ["./docs/x.md"] } }\n`;
+      write({
+        'project/project.prs': text,
+        'project/a.prs': shared,
+        'project/b.prs': META,
+        'project/docs/x.md': 'x',
+      });
+      const file = join(project, 'a.prs');
+      const resolver = createResolver();
+      await resolver.resolve(entry);
+      await resolver.resolve(file);
+      resolver.invalidate([join(project, 'docs/x.md')]);
+
+      const { imports } = await resolver.resolve(entry);
+
+      expect(imports?.targetOf(importIn(file, shared))).toBe(join(project, 'b.prs'));
+    });
+
+    it('should keep the files of an import when its result as a parent is gone', async () => {
+      const shared = `${META}\n@use ./b\n`;
+      write({
+        'project/project.prs': `${META}\n@use ./other/.promptscript/f\n`,
+        'project/child.prs': `${META}\n@inherit ./other/.promptscript/f\n`,
+        'project/other/.promptscript/f.prs': shared,
+        'project/other/.promptscript/b.prs': META,
+      });
+      const folder = join(project, 'other/.promptscript');
+      const resolver = createResolver({ localPath: join(project, '.promptscript') });
+      const first = await resolver.resolve(entry);
+      await resolver.resolve(join(project, 'child.prs'));
+      resolver.invalidate([join(folder, 'skills/s/SKILL.md')]);
+
+      const second = await resolver.resolve(entry);
+
+      expect(second).toBe(first);
+      expect(second.imports?.targetOf(importIn(join(folder, 'f.prs'), shared))).toBe(
+        join(folder, 'b.prs')
       );
     });
 

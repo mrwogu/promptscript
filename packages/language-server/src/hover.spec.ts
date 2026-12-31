@@ -71,12 +71,71 @@ describe('hoverAt', () => {
 @extend skills {
   a: 1
 }
+@extend skills.other {
+  @use ./other
+}
 `;
 
     expect(hover('@extend skills.', 'skills', 1, text)).toBeNull();
     expect(hover('  description', 'description', 1, text)).toBeNull();
     expect(hover('@extend skills.', 'extend', 1, text)?.on).toBe('extend');
+    expect(hover('  @use', 'use', 1, text)?.on).toBe('use');
     expect(hover('@extend skills {', 'skills', 1, text)?.on).toBe('skills');
+  });
+
+  it.each(['@use ./base as skills\n', '@guards {\n  @use ./base as globs\n}\n'])(
+    'shows nothing for an alias with a known name in %j',
+    (text) => {
+      const alias = text.includes('globs') ? 'globs' : 'skills';
+
+      expect(hover('@use', alias, 1, text)).toBeNull();
+      expect(hover('@use', 'use', 1, text)?.on).toBe('use');
+    }
+  );
+
+  const names = ['skills', 'agents.skills', 'team.lead', 'agents.team.lead'];
+
+  it.each(names)('reads @extend %s as an agent', (target) => {
+    const text = `@agents {
+  skills: { description: "x" }
+  "team.lead": { description: "x" }
+}
+@extend ${target} {
+  tools: []
+  hooks: { tools: [] }
+  @use ./x
+}
+`;
+    const agents = EDITOR_CATALOGUE.find(({ name }) => name === 'agents')!;
+
+    expect(hover('  tools', 'tools', 1, text)?.text).toContain(
+      agents.entryFields!['tools']!.description
+    );
+    expect(hover('  hooks', 'tools', 1, text)).toBeNull();
+    expect(hover('@extend', target.split('.').at(-1)!, 1, text)).toBeNull();
+    expect(hover('@extend', 'extend', 1, text)?.on).toBe('extend');
+    expect(hover('  @use', 'use', 1, text)?.on).toBe('use');
+  });
+
+  it.each([
+    ['dev', 'tools:'],
+    ['dev', 'tools'],
+    ['agents.dev', 'tools:'],
+  ])('shows the text of an unfinished field in @extend %s at %s', (target, field) => {
+    const text = `@agents { dev: {} }\n@extend ${target} {\n  ${field}\n}\n`;
+
+    expect(hover('  tools', 'tools', 1, text)?.on).toBe('tools');
+  });
+
+  it('shows the text of a field name in quotes, and nothing for its value', () => {
+    const text = '@guards {\n  "globs": ["globs"]\n  api: "globs"\n}\n';
+
+    expect(hover('  "globs"', '"globs"', 0, text)).toEqual({
+      ...hover('  globs', 'globs'),
+      on: '"globs"',
+    });
+    expect(hover('["globs"]', '"globs"', 1, text)).toBeNull();
+    expect(hover('  api', '"globs"', 1, text)).toBeNull();
   });
 
   it.each([

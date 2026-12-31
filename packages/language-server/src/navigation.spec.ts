@@ -110,6 +110,26 @@ describe('readNavigation', () => {
     expect(cut(read, definitionsAt(read, at(text, '@extend', word)))).toEqual([place]);
   });
 
+  it('reads the other name of a block before the name of an agent', () => {
+    const text = '@commands { a: "x" }\n@agents { commands: {} }\n@extend commands { b: "y" }\n';
+    const read = readNavigation(text);
+
+    expect(cut(read, definitionsAt(read, at(text, '@extend', 'commands')))).toEqual(['1:commands']);
+  });
+
+  it.each(['constructor', '__proto__'])('reads an own block with the name %s', (name) => {
+    const text = `@${name} { x: 1 }\n@extend ${name}.x {}\n`;
+    const read = readNavigation(text);
+
+    expect(cut(read, definitionsAt(read, at(text, '@extend', '.x')))).toEqual(['1:x']);
+  });
+
+  it('leaves out a target which is broken in the middle', () => {
+    const read = readNavigation('@extend agents."x" code : {');
+
+    expect(read.names).toEqual([]);
+  });
+
   it('finds all references of a name', () => {
     const read = readNavigation(FILE);
     const offset = at(FILE, '  code: {', 'code');
@@ -191,6 +211,53 @@ describe('readNavigation of a broken text', () => {
     const read = readNavigation(changed, good);
 
     expect(definitionsAt(read, at(changed, '@extend', 'review'))).toEqual([]);
+  });
+
+  it('reads a target behind an alias which the parser left out', () => {
+    const rest = '@use ./base as b\n@extend b.identity {}\n';
+    const good = readNavigation(`@a {}\n${rest}`);
+
+    const text = `@a\n${rest}`;
+    const read = readNavigation(text, good);
+
+    expect(cut(read, definitionsAt(read, at(text, '@extend', 'b.')))).toEqual(['2:b']);
+  });
+
+  it('reads the target of an agent which the parser left out', () => {
+    const rest = '\n  dev: { tools: [] }\n}\n@extend dev.tools {}\n';
+    const good = readNavigation(`@agents {${rest}`);
+
+    const text = `@agents${rest}`;
+    const read = readNavigation(text, good);
+
+    expect(cut(read, definitionsAt(read, at(text, '@extend', 'dev')))).toEqual(['2:dev']);
+  });
+
+  it('reads a target as a block when its alias is gone', () => {
+    const good = readNavigation('@a {}\n@use ./base as b\n@b { x: 1 }\n@extend b.x {}\n');
+
+    const text = '@a {}\n@b { x: 1 }\n@extend b.x {}\n@c\n';
+    const read = readNavigation(text, good);
+
+    expect(cut(read, definitionsAt(read, at(text, '@extend', 'b.')))).toEqual(['2:b']);
+  });
+
+  it('forgets a field which is below another block now', () => {
+    const good = readNavigation('@a {\n  x: 1\n}\n@extend a.x {}\n');
+
+    const text = '@a {\n}\n@b\n  x: 1\n}\n@extend a.x {}\n';
+    const read = readNavigation(text, good);
+
+    expect(definitionsAt(read, at(text, '@extend', '.x'))).toEqual([]);
+  });
+
+  it.each(['@use ./one', '@ use ./one', '@ header "T"'])('keeps a field below %s', (inside) => {
+    const good = readNavigation(`@a {\n  ${inside}\n  x: 1\n}\n@extend a.x {}\n`);
+
+    const text = `@a\n  ${inside}\n  x: 1\n}\n@extend a.x {}\n`;
+    const read = readNavigation(text, good);
+
+    expect(cut(read, definitionsAt(read, at(text, '@extend', '.x')))).toEqual(['3:x']);
   });
 
   it('forgets an import whose line has another start', () => {

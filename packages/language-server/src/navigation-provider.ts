@@ -34,7 +34,6 @@ export function provideNavigation(
   const known = new Map<string, { document: TextDocument; version: number; read: Navigation }>();
   /** The last text without errors of each document. */
   const good = new Map<string, Navigation>();
-  let rootUri: string | null = null;
   let hasFolders = false;
 
   const navigationOf = (document: TextDocument): Navigation => {
@@ -47,10 +46,14 @@ export function provideNavigation(
     return read;
   };
 
+  /** The text can change or be closed during a wait, and then an answer is for another one. */
+  const isCurrent = (document: TextDocument, version: number): boolean =>
+    documents.get(document.uri) === document && document.version === version;
+
+  /** The open folders. Without one, an import can only lead to files next to its file or below. */
   const foldersNow = async (): Promise<string[]> => {
     const folders = hasFolders ? await connection.workspace.getWorkspaceFolders() : null;
-    const uris = folders?.map(({ uri }) => uri) ?? (rootUri ? [rootUri] : []);
-    return uris.flatMap((uri) => filePathOf(uri) ?? []);
+    return (folders ?? []).flatMap(({ uri }) => filePathOf(uri) ?? []);
   };
 
   const targetOf = (
@@ -81,8 +84,7 @@ export function provideNavigation(
     const found = placeAt(read.imports, offset);
     if (!found) return definitionsAt(read, offset).map((place) => locationIn(document, place));
     const folders = await foldersNow();
-    // The text can change during the wait, and then the place is another one
-    if (document.version !== version) return [];
+    if (!isCurrent(document, version)) return [];
     const uri = targetOf(found, document, folders);
     return uri ? [{ uri, range: FILE_START }] : [];
   });
@@ -105,7 +107,7 @@ export function provideNavigation(
     if (imports.length === 0) return [];
     const folders = await foldersNow();
     // The client asks again for the new text
-    if (document.version !== version) return [];
+    if (!isCurrent(document, version)) return [];
     return imports.flatMap((place) => {
       const target = targetOf(place, document, folders);
       return target ? [{ range: rangeIn(document, place), target }] : [];
@@ -118,9 +120,8 @@ export function provideNavigation(
   });
 
   return {
-    initialize(params) {
-      rootUri = params.rootUri;
-      hasFolders = params.capabilities.workspace?.workspaceFolders === true;
+    initialize({ capabilities }) {
+      hasFolders = capabilities.workspace?.workspaceFolders === true;
     },
   };
 }

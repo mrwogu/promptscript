@@ -45,10 +45,12 @@ describe('navigation over LSP', () => {
   let baseUri: string;
   let client: ProtocolConnection;
   let messages: unknown[];
+  /** The open folders which the client names. */
+  let folders: string[] | null;
   /** Runs while the server waits for the workspace folders. */
   let beforeFolders: () => Promise<void>;
 
-  async function connect({ withFolders = true, rootUri = null as string | null } = {}) {
+  async function connect({ withFolders = true } = {}) {
     const [toServer, toClient] = [new PassThrough(), new PassThrough()];
     startServer(
       createConnection(new StreamMessageReader(toServer), new StreamMessageWriter(toClient))
@@ -71,13 +73,13 @@ describe('navigation over LSP', () => {
     });
     client.onRequest(WorkspaceFoldersRequest.type, async () => {
       await beforeFolders();
-      return [{ uri: pathToFileURL(join(root, 'project')).href, name: 'project' }];
+      return folders?.map((folder) => ({ uri: folder, name: 'project' })) ?? null;
     });
     client.listen();
     return client.sendRequest(InitializeRequest.type, {
       capabilities: { workspace: { workspaceFolders: withFolders } },
       processId: null,
-      rootUri,
+      rootUri: pathToFileURL(join(root, 'project')).href,
     } as InitializeParams);
   }
 
@@ -102,6 +104,7 @@ describe('navigation over LSP', () => {
     writeFileSync(join(root, 'outside.prs'), '@identity {\n}\n');
     uri = pathToFileURL(join(root, 'project', 'prs', 'project.prs')).href;
     baseUri = pathToFileURL(base).href;
+    folders = [pathToFileURL(join(root, 'project')).href];
   });
 
   afterEach(() => {
@@ -162,6 +165,22 @@ describe('navigation over LSP', () => {
     expect(version).toBe(3);
   });
 
+  it('gives no answer for a text which was closed and opened again during the wait', async () => {
+    await connect();
+    await open(TEXT);
+    beforeFolders = async () => {
+      await client.sendNotification(DidCloseTextDocumentNotification.type, {
+        textDocument: { uri },
+      });
+      await open('@identity {\n}\n');
+    };
+
+    expect(await definition(0, 8)).toEqual([]);
+    await client.sendNotification(DidCloseTextDocumentNotification.type, { textDocument: { uri } });
+    await open(TEXT);
+    expect(await links()).toEqual([]);
+  });
+
   it('has no links in a file without imports', async () => {
     await connect();
     await open('@identity {\n}\n');
@@ -169,17 +188,19 @@ describe('navigation over LSP', () => {
     expect(await links()).toEqual([]);
   });
 
-  it('takes the root of a client without workspace folders', async () => {
-    await connect({
-      withFolders: false,
-      rootUri: pathToFileURL(join(root, 'project')).href,
-    });
-    await open('@use ../shared\n');
-    expect(await links()).toHaveLength(1);
+  it('stays in the folder of the file when the client has no workspace folders', async () => {
+    await connect({ withFolders: false });
+    await open('@use ../shared\n@use ./base\n');
+
+    expect((await links())?.map(({ target }) => target)).toEqual([baseUri]);
   });
 
-  it('stays in the folder of the file when no folder is open', async () => {
-    await connect({ withFolders: false });
+  it.each([
+    ['no open folder', null],
+    ['a folder which is not on this machine', ['vscode-vfs://github/o/r']],
+  ])('stays in the folder of the file with %s', async (_name, given) => {
+    await connect();
+    folders = given;
     await open('@use ../shared\n@use ./base\n');
 
     expect((await links())?.map(({ target }) => target)).toEqual([baseUri]);
