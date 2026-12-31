@@ -82,16 +82,20 @@ export async function readRulesyncProject(
     notes
   );
 
+  const mixedFiles = new Map<string, string>();
   return {
     toolName: 'rulesync',
     ruleFiles: isWithRules ? rules.files : [],
     originOf: (content) => (isWithRules || rules.hasPersonal ? originOf(content, rules) : 'user'),
+    mixedFiles,
     targets: tools.targets,
     offTargets: tools.offTargets,
     notes,
     planRules: (targets) => {
       const names = [...new Set(targets.map(({ name }) => name))];
-      return isWithRules ? planRules(rules, tools.toolsFor(names), targets) : RULES_FOR_ALL;
+      if (!isWithRules) return RULES_FOR_ALL;
+      const plan = planRules(rules, tools.toolsFor(names), targets);
+      return withoutMixedFiles(plan, rules, mixedFiles);
     },
     read: (names, facts = NO_FACTS) =>
       readParts({ files, links }, tools.targets, tools.toolsFor(names), facts, services),
@@ -138,6 +142,27 @@ function planRules(
     );
   }
   return plan;
+}
+
+/** An imported file is for every target, so it must not have the text of a rule for some of them. */
+function withoutMixedFiles(
+  plan: RulePlan,
+  { sources }: Rules,
+  mixedFiles: ReadonlyMap<string, string>
+): RulePlan {
+  const texts = [...plan.leftOut, ...Object.keys(plan.onlyFor)]
+    .map((file) => sources.get(file)!.text)
+    .filter((text) => text.trim() !== '');
+  const files = [...mixedFiles]
+    .filter(([, content]) =>
+      texts.some((text) => withoutParts(content, [text]) !== withoutParts(content, []))
+    )
+    .map(([file]) => file);
+  if (files.length === 0) return plan;
+  const note =
+    `These files were not imported after all, because they have the text of a rule which only some ` +
+    `targets get: ${files.join(', ')}. Use "prs import <file>" for one with other text.`;
+  return { ...plan, leftOut: [...plan.leftOut, ...files], notes: [...plan.notes, note] };
 }
 
 /** What a rules file with the references to the other rules has at its start */
@@ -351,7 +376,7 @@ function markdownFiles(files: string[], dir: string, notes: string[]): string[] 
 interface Rules {
   files: string[];
   /** What decides which tools get a rule, by its file */
-  sources: Map<string, RuleName & { fields: Table }>;
+  sources: Map<string, RuleName & { fields: Table; text: string }>;
   /** The text of each file, without its header */
   texts: string[];
   /** Whether a personal rule was left out */
@@ -384,8 +409,9 @@ async function readRules(
     const isRoot = fields['root'] === true;
     (isRoot ? first : others).push(file);
     const name = file.slice(RULES_DIR.length, -'.md'.length).replace(CURATED, '');
-    sources.set(file, { name, isRoot, fields });
-    texts.push(text.slice(header?.bodyStart ?? 0));
+    const body = text.slice(header?.bodyStart ?? 0);
+    sources.set(file, { name, isRoot, fields, text: body });
+    texts.push(body);
   }
   if (personal.length > 0) {
     notes.push(

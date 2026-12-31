@@ -1283,6 +1283,31 @@ describe('migrate a rulesync project', () => {
       expectWarning('These rules were left out', `rules/a.md (not for ${name})`, '@use ./imported');
     });
 
+    it.each([true, false])(
+      'does not import a changed output with a rule for some targets, config: %s',
+      async (hasConfig) => {
+        await config(['claudecode', 'cursor']);
+        if (hasConfig) {
+          await put(
+            'promptscript.yaml',
+            'id: own\nsyntax: "1.6.0"\ntargets:\n  - claude\n  - cursor\n'
+          );
+        }
+        await put('.rulesync/rules/a.md', '---\ntargets: [claudecode]\n---\n\nRule of a.\n');
+        await put('.rulesync/rules/b.md', 'Rule of b.\n');
+        await put('CLAUDE.md', 'Rule of a.\r\n\r\nMy own text.\n');
+        await put('AGENTS.md', 'Rule of b.\r\n\r\nOther text.\r\n');
+
+        await migrateCommand({ static: true });
+        await compileCommand({ force: true });
+
+        const cursor = await read('.cursor/rules/project.mdc');
+        expect(cursor).toContain('Other text.');
+        expect(cursor).not.toMatch(/Rule of a|My own text/);
+        expectWarning('not imported after all', 'CLAUDE.md. Use "prs import <file>"');
+      }
+    );
+
     it('names a target which has a rule but no place for it', async () => {
       await config(['claudecode', 'codexcli', 'cursor']);
       await put(

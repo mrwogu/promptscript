@@ -36,6 +36,8 @@ export interface ForeignSource {
   offTargets: string[];
   /** What is changed or left out, for the user to read */
   notes: string[];
+  /** Files with text of the tool and other text, by path. The search for files fills it. */
+  mixedFiles: Map<string, string>;
   /** How the rules reach only the targets which the tool gives them to */
   planRules(targets: readonly ParsedTarget[]): RulePlan;
   /**
@@ -140,6 +142,7 @@ export function linkedProject(toolName: string, dir: string): ForeignSource {
     toolName,
     ruleFiles: [],
     originOf: () => 'user',
+    mixedFiles: new Map(),
     targets: [],
     offTargets: [],
     notes: [

@@ -372,6 +372,7 @@ async function findMigrationCandidates(
     const origin = isForeignRule ? 'user' : (foreign?.originOf(content) ?? 'user');
     named[origin].push(file);
     if (origin === 'tool' || origin === 'personal') continue;
+    if (origin === 'unsure') foreign?.mixedFiles.set(file, content);
     const sizeBytes = Buffer.byteLength(content, 'utf-8');
     candidates.push({
       path: file,

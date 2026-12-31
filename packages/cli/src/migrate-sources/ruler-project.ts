@@ -146,6 +146,7 @@ export async function readRulerProject(services: CliServices): Promise<ForeignSo
     offTargets: offTargets(selected, config),
     notes,
     // Ruler gives every rule to every agent
+    mixedFiles: new Map(),
     planRules: () => RULES_FOR_ALL,
     read: (names, facts = NO_FACTS) =>
       readParts({ files, links }, config, targets, names, facts, services),

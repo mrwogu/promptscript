@@ -49,37 +49,70 @@ A feature which is off for some of the targets of your project stays off for the
 rulesync writes nothing, because `rulesync.jsonc` does not name it, has every feature off. The targets of your
 project are those of `promptscript.yaml` when there is one, else those of `--targets` or `rulesync.jsonc`:
 
-| Feature       | For the tools which do not have it                                                                                                                                                                              |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `skills`      | `includeSkills: false` in the target                                                                                                                                                                            |
-| `subagents`   | `includeAgents: false` in the target                                                                                                                                                                            |
-| `hooks`       | `enabled: false` for the target in each hook. The same when `hooksDisabled` or `disableAllHooks` turns off all hooks of a tool, or when the tool has its own hooks for the event                                |
-| `mcp`         | Every server gets `enabled: false`, because PromptScript has one switch for all targets. A server which only its `targets` or the section of any tool turns off gets it too. Remove the line to use it          |
-| `commands`    | No command is taken when one of these tools would get them, because there is no switch                                                                                                                          |
-| `permissions` | Only `claudecode` counts, because only Claude Code gets them                                                                                                                                                    |
-| `rules`       | A target which `rulesync.jsonc` names without `rules` keeps them out of the whole project, because PromptScript has one text for all targets. A target which it does not name gets them, and a warning names it |
+| Feature                           | For the tools which do not have it                                                                                                                                                             |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rules`                           | Each rule becomes an entry in `@guards` with `onlyFor`, see below. A target which `rulesync.jsonc` does not name gets the rules, and a warning names it                                        |
+| `skills`, `subagents`, `commands` | `only-for` in the header of each file                                                                                                                                                          |
+| `mcp`                             | `onlyFor` in each server. When a section of a tool which is no target of the project turns a server off, or no target would get it, the server has `enabled: false`. Remove the line to use it |
+| `hooks`                           | `enabled: false` for the target in each hook. The same when `hooksDisabled` or `disableAllHooks` turns off all hooks of a tool, or when the tool has its own hooks for the event               |
+| `permissions`                     | Only `claudecode` counts, because only Claude Code gets them                                                                                                                                   |
 
-### Single Files Which Are Off for a Tool
+### Files for Some Targets Only
 
 What rulesync does not give to a target of your project is not given to it by the migration. This counts
-for `targets` in the header of a file, and for `enabled: false` or `disabled: true` in the section of a
-tool. A warning names each file:
+for features, for `targets` in the header of a file, for `enabled: false` or `disabled: true` in the
+section of a tool, and for `include` and `includeRoot` of the rules. The file stays for the other
+targets, with a list of them in [`onlyFor`](../reference/language.md#entries-for-some-targets):
 
-| File     | What happens                                                                                                                                                                                                             |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Rule     | Left out for all targets. The same for a rule which `include` or `includeRoot` of a tool leaves out, for a manual one such as `trigger: manual`, and for one with a `channel`                                            |
-| Skill    | Left out for that target. A new config has the other skills in `includeSkills`, so add a new skill there too. With an existing config the skill is left out for all targets, until `includeSkills` has a list without it |
-| Subagent | Left out for that target, with `excludeAgents`                                                                                                                                                                           |
-| Command  | Left out for all targets                                                                                                                                                                                                 |
+```promptscript
+@meta {
+  id: "my-project"
+  syntax: "1.8.0"
+}
 
-To have such a rule in every target, run `prs import <file>` and add `@use ./imported` to
-`.promptscript/project.prs`. If you add a target later, it gets everything
-that you do not exclude there.
+@guards {
+  "overview": {
+    applyTo: ["**/*"]
+    onlyFor: ["claude"]
+    description: "Overview"
+    content: "Use strict mode."
+  }
+}
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJEgSATwC0NZgCsYjLPLES4i9hkKz5ARgoAOCgAZdrAL5ix3AOYBXDNSlxheuSDMAG4w1EEQMADu8rKi4hKCGGjkigAqzLLI8gBU2QD02fIAuv4SbFCKAGLM1JnyjFAY7lIwxaWCLXCM1BBoWBBspiAA8iFhEdEg7SzsnFhDAKpwMIJwWD3agiTMLRT2Ek6OIA5FDHPUivhEpOQwVLQgDGNwA6z4ZsdAA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
+In a skill, subagent or command the list is `only-for: [claude]` in the header. A file which all
+targets have gets no list. A target which you add later is in none of the lists, so add it where you want it.
+
+| File     | What to know                                                                                                                                                                                                                                               |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rule     | Other text goes to every target, so a rule for the whole project becomes an entry for `**/*`. Claude Code then loads it when it reads a file, not at the start. A manual rule such as `trigger: manual` and one with a `channel` are off for that tool too |
+| Skill    | Codex reads `disable-model-invocation` from another file, which PromptScript does not write, so Codex is not in the list of such a skill                                                                                                                   |
+| Subagent | A target where PromptScript cannot write a limit of the subagent is not in the list                                                                                                                                                                        |
+| Command  | A command has no place for `disable-model-invocation: true`, so a target with it is not in the list                                                                                                                                                        |
+
+Some files cannot have a list which is right. They are left out, and a warning names them:
+
+- A rule when none of its targets writes `@guards`, for example only Codex or OpenCode. When only some
+  of them do not write it, the rule is taken and a warning names these targets.
+- A file which would get into a folder which another tool reads too. Cursor has its skills in
+  `.agents/skills`, where Codex, Amp and OpenClaw read them. When one
+  of these must not have a skill and none of them has it, Cursor does not get it either. The same for
+  Grok Build and the files of Claude Code.
+
+To have a rule in every target, run `prs import <file>` and add `@use ./imported` to
+`.promptscript/project.prs`.
+
+The lists need syntax `1.8.0` in the entry file, and the migration sets it. When it cannot raise the
+version of your own entry file, it writes nothing and says why.
 
 A skill keeps `disable-model-invocation: true` and `user-invocable: false`. When only one tool has the
-switch, it is now on for all targets, and a warning says so. Codex reads it from another file, which
-PromptScript does not write, so Codex does not get such a skill. The same for a command
-with `disable-model-invocation: true`: it is left out, because a command has no place for the switch.
+switch, it is now on for all targets, and a warning says so.
 
 ### Fields of Subagents and Skills
 
@@ -96,9 +129,7 @@ would get it too.
 In a project which already has a `promptscript.yaml` the config stays as it is. Rules, servers and
 hooks go to `.promptscript/migrated/`, and a warning names the targets which only rulesync had. A
 server or hook with a name which your project already has is left out, and the entry file is raised to
-the syntax version which the new blocks need. Skills and subagents which a target must not have are
-left out until you turn them off for it in the config. The
-permissions are not written then. A warning has the lines for `promptscript.yaml`, and until you add
+the syntax version which the new blocks need. The permissions are not written then. A warning has the lines for `promptscript.yaml`, and until you add
 them nothing enforces the `deny` rules.
 
 When your project has a block in a shape which takes no other text, for example `@context` with fields
@@ -107,7 +138,8 @@ with the name of an own `@guards` entry gets a new name. After the migration the
 project again, and a warning names each line of the rules which is not in it. With `--dry-run` there is
 no such check, and also not when the project does not resolve.
 
-`--files` imports only the rule files you name. `--llm` covers the rule files only.
+`--files` imports only the rule files you name. `--llm` covers the rule files only, and not
+those which only some targets have. A warning names them.
 
 ## What Changes
 
@@ -142,8 +174,7 @@ Everything that is left out is printed as a warning. These are the common ones:
   the hook gets 10 seconds, and a warning names it.
 - **Limits of a subagent.** PromptScript cannot write some of them, for example `tools` and
   `permission` of OpenCode, `sandbox_mode` of Codex or `readonly` of Cursor. The subagent would be able
-  to do more there than before, so a new config has it in `excludeAgents` of that target. With an
-  existing config the subagent is left out until you add that line.
+  to do more there than before, so that target is not in its `only-for`.
 - **Cursor.** It gets `version: full` when there are skills, subagents, servers or hooks, because the
   other versions do not write them.
 - **MCP servers for a target without them.** PromptScript writes no MCP file for some targets, for
@@ -210,6 +241,9 @@ rulesync puts no mark into its instruction files. So `CLAUDE.md`, `AGENTS.md` an
 other tools are compared with the rules in `.rulesync/rules/`. A file with no other text is left out. A
 file with other text, your own or that of an old run, is imported and a warning names it. When it is
 only an old output, delete it and run the command again.
+
+A file with other text is not imported when it has the text of a rule which only some targets get,
+because it would then go to all of them. A warning names it.
 
 When the project has personal rules, a file with other text can have them. Then it is not imported, also
 when `features` has no `rules`, and a warning names it. A rule file behind a link counts as personal here,
