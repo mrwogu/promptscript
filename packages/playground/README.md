@@ -92,8 +92,11 @@ replaces text which only the page has, it asks.
 
 ## Completion
 
-Type `@` to get the directives. The blocks come from `BLOCK_TYPES` of core, so a new block needs a
-snippet before the package typechecks, and a spec compiles each snippet.
+Type `@` to get the directives. Inside a block with known fields you also get the field names, and
+after `@extend` or `@override` the block names. Text, comments, values and import paths get nothing.
+The snippets and fields come from `EDITOR_CATALOGUE` of core, and the place of the cursor from
+`getCompletionContext` of the parser. A new block needs an entry before core typechecks, and a spec
+compiles each snippet.
 
 ## Page Meta
 
