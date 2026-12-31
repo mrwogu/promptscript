@@ -181,14 +181,14 @@ GitHub Copilot, Claude Code, Cursor, Google Antigravity, Factory AI, OpenCode, G
 
 - [ ] **Snippets** for common patterns (migrate from Monaco completions)
 - [x] **LSP integration** (bundled language server using existing parser + validator)
-- [x] **Real-time diagnostics** — errors and warnings of one file as you type
-- [x] **Format Document** — the same result as `prs fmt`
+- [x] **Real-time diagnostics** - errors and warnings of one file as you type
+- [x] **Format Document** - the same result as `prs fmt`
 - [ ] **Go-to-definition** — jump to `@use` / `@inherit` targets
 - [ ] **Autocomplete** — directives, registry paths, block names
 - [ ] **Hover documentation** — inline help for directives
 - [ ] **Command palette** — compile, validate, migrate from VS Code
 - [ ] **Preview pane** — compiled output side-by-side
-- [x] **Outline view** — navigate sections easily
+- [x] **Outline view** - navigate sections easily
 
 ### 6. Public Registry
 
