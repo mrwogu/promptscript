@@ -76,6 +76,13 @@ import {
 } from '@promptscript/core';
 import { missingReferenceFolders } from './reference-checkout.js';
 import {
+  asWarningStep,
+  keepSkillFileWarnings,
+  repeatSkillFileWarnings,
+  skillFileWarnings,
+  withSkillFileWarnings,
+} from './skill-file-warnings.js';
+import {
   FileLoader,
   type LoaderOptions,
   REGISTRY_MARKER_PREFIX,
@@ -99,8 +106,6 @@ import {
   resolveNativeCommands,
   resolveNativeAgents,
   parseSkillMd,
-  skillFileWarnings,
-  forgetSkillFileWarnings,
   placeImportedSkills,
   recordFileValues,
   rememberSkillSource,
@@ -1147,11 +1152,8 @@ export class Resolver {
     entryPath: string,
     compositionContext?: CompositionResolutionContext
   ): Promise<ResolvedAST> {
-    forgetSkillFileWarnings(this.logger);
-    const result = await this.resolveWithContext(
-      entryPath,
-      createResolutionContext(),
-      compositionContext
+    const result = await withSkillFileWarnings(() =>
+      this.resolveWithContext(entryPath, createResolutionContext(), compositionContext)
     );
     // The result object is the cached one, so a cache hit returns the same object
     result.origins = this.origins;
@@ -1225,19 +1227,17 @@ export class Resolver {
     // Check cache
     if (!compositionContext && this.cacheEnabled && this.cache.has(cacheKey)) {
       this.logger.debug(`Cache hit: ${absPath}`);
-      return this.cache.get(cacheKey)!;
+      return repeatSkillFileWarnings(this.cache.get(cacheKey)!, this.logger);
     }
 
     context.resolving.add(absPath);
     this.logger.verbose(`Parsing ${absPath}`);
 
     try {
-      const result = await this.doResolve(
-        absPath,
-        context,
-        compositionContext,
-        isEntry,
-        viaInherit
+      const result = await asWarningStep(async () =>
+        keepSkillFileWarnings(
+          await this.doResolve(absPath, context, compositionContext, isEntry, viaInherit)
+        )
       );
 
       if (!compositionContext && this.cacheEnabled) {
@@ -1778,7 +1778,7 @@ export class Resolver {
             type: 'result',
             result:
               preflightErrors.length > 0 && dependency.errors.length === 0
-                ? { ...dependency, errors: preflightErrors }
+                ? keepSkillFileWarnings({ ...dependency, errors: preflightErrors }, dependency)
                 : dependency,
           });
         } else {
@@ -2157,7 +2157,7 @@ export class Resolver {
   }
 
   /**
-   * Load and parse a file.
+   * Load and parse a file, once in a resolution.
    */
   private async loadAndParse(
     absPath: string,
@@ -2169,9 +2169,18 @@ export class Resolver {
     const cachedFile = context.parsedFiles.get(absPath);
     if (cachedFile) {
       errors.push(...cachedFile.errors);
-      return { ast: cachedFile.ast };
+      return { ast: repeatSkillFileWarnings(cachedFile, this.logger).ast };
     }
+    return asWarningStep(() => this.readAndParse(absPath, sources, dependencies, errors, context));
+  }
 
+  private async readAndParse(
+    absPath: string,
+    sources: string[],
+    dependencies: Set<string>,
+    errors: ResolveError[],
+    context: ResolutionContext
+  ): Promise<{ ast: Program | null }> {
     let source: string;
     try {
       source = await this.loader.load(absPath);
@@ -2190,10 +2199,10 @@ export class Resolver {
           if (dirResult) {
             errors.push(...dirErrors);
             if (dirResult.ast) {
-              context.parsedFiles.set(absPath, {
-                ast: dirResult.ast,
-                errors: dirErrors,
-              });
+              context.parsedFiles.set(
+                absPath,
+                keepSkillFileWarnings({ ast: dirResult.ast, errors: dirErrors })
+              );
             }
             return dirResult;
           }
@@ -2216,10 +2225,7 @@ export class Resolver {
       // Stamp here, not in doResolve: directory scans set their own per-skill path.
       const mdAst = result.ast && stampSkillBaseSource(result.ast, absPath, withoutContentChanges);
       if (mdAst) {
-        context.parsedFiles.set(absPath, {
-          ast: mdAst,
-          errors: mdErrors,
-        });
+        context.parsedFiles.set(absPath, keepSkillFileWarnings({ ast: mdAst, errors: mdErrors }));
       }
       return { ast: mdAst };
     }
@@ -2857,7 +2863,18 @@ export class Resolver {
    * 6. If no .prs found: call discoverNativeContent() for auto-discovery
    * 7. Parse the result and return as ResolvedAST
    */
-  private async resolveRegistryImport(
+  private resolveRegistryImport(
+    marker: string,
+    errors: ResolveError[],
+    context: ResolutionContext,
+    compositionContext?: CompositionResolutionContext
+  ): Promise<ResolvedAST> {
+    return asWarningStep(() =>
+      this.readRegistryImport(marker, errors, context, compositionContext)
+    );
+  }
+
+  private async readRegistryImport(
     marker: string,
     errors: ResolveError[],
     context: ResolutionContext,
@@ -2871,7 +2888,7 @@ export class Resolver {
       if (preflightResult.type === 'error') {
         throw preflightResult.error;
       }
-      if (isReusable()) return preflightResult.result;
+      if (isReusable()) return repeatSkillFileWarnings(preflightResult.result, this.logger);
     }
 
     const parsed = parseRegistryMarker(marker);
@@ -2892,7 +2909,7 @@ export class Resolver {
     // Check internal AST cache
     if (this.cacheEnabled && isReusable() && this.cache.has(marker)) {
       this.logger.debug(`Cache hit (AST): ${redactRef(marker)}`);
-      return this.cache.get(marker)!;
+      return repeatSkillFileWarnings(this.cache.get(marker)!, this.logger);
     }
 
     const written = context.registryFileImports.get(marker);
@@ -3253,10 +3270,11 @@ export class Resolver {
 
       // A caller reports the errors of a cached result, since a cache hit does not parse again.
       if (this.cacheEnabled && isReusable()) {
-        this.cache.set(marker, { ...result, errors: errors.slice(firstDiagnostic) });
+        const reusable = { ...result, errors: errors.slice(firstDiagnostic) };
+        this.cache.set(marker, keepSkillFileWarnings(reusable));
       }
 
-      return result;
+      return keepSkillFileWarnings(result);
     } finally {
       if (resolvingFile) context.resolving.delete(resolvingFile);
     }

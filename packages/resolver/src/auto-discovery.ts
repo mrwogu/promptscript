@@ -11,8 +11,8 @@ import {
   recordFileValues,
   rememberMarkdownSource,
   rememberSkillSource,
-  skillFileWarnings,
 } from './skills.js';
+import { skillFileWarnings } from './skill-file-warnings.js';
 import type { MarkdownFrontmatter } from './skills.js';
 import { agentPropsFromFrontmatter } from './markdown-frontmatter.js';
 import { collectSkillResources, toSkillResourceValues } from './skill-resources.js';

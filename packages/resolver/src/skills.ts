@@ -75,6 +75,7 @@ import {
   findSealedMergeErrors,
 } from '@promptscript/core';
 import type { SkillOwners } from './skill-owners.js';
+import { skillFileWarnings } from './skill-file-warnings.js';
 import { hasLostExecutableBit } from './vendor-manifest.js';
 import { isReservedKey, reservedKeyMessage } from './reserved-keys.js';
 import {
@@ -333,33 +334,6 @@ export function parseSkillMd(
   return {
     content: dedentText(stripLeadingHtmlMarker(content)),
   };
-}
-
-/** The warnings about values of skill files which each logger has got in one run */
-const givenWarnings = new WeakMap<Logger, Set<string>>();
-
-/**
- * Takes the warnings of {@link parseSkillMd}. A skill file can be read more than once in a run, so
- * each warning is given once.
- *
- * @internal
- */
-export function skillFileWarnings(logger: Logger): (warning: string) => void {
-  return (warning) => {
-    const given = givenWarnings.get(logger) ?? new Set();
-    givenWarnings.set(logger, given);
-    if (!given.has(warning)) logger.warn(warning);
-    given.add(warning);
-  };
-}
-
-/**
- * Give the warnings again in the next run.
- *
- * @internal
- */
-export function forgetSkillFileWarnings(logger: Logger): void {
-  givenWarnings.delete(logger);
 }
 
 /** For a skill file which is read again, or which another file replaces. */
