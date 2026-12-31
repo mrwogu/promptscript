@@ -75,14 +75,11 @@ with a hash of its text. When you have edited one, or the line is gone, the comm
 writes anything and names all such files. Move your text to a file of your own, then run it again with
 `--force`, or with `--backup` to keep a copy.
 
-The command also stops in these cases, because it can not know whether a file is unchanged:
-
-- after `prs fmt`, when this has changed a file in `.promptscript/migrated/`
-- for a skill, a subagent or another copied file which is not the same as the one of Ruler any more. A
-  copy has no line with a hash
-- for files of an older version of PromptScript, which did not write the hash
-
-A copy of a skill or subagent which Ruler no longer has stays, and you delete it yourself.
+A skill, a subagent and the files beside them are copies without such a line. So the command also stops
+when one of them has changed in Ruler, and you need `--force` or `--backup` to replace the copy. An old
+copy which Ruler no longer has stays, and you delete it yourself. The command also stops after
+`prs fmt`, when this has changed a file in `.promptscript/migrated/`, and for files of an older version
+of PromptScript, which did not write the hash.
 
 With `--files` only the rules of the named files are written, and the servers stay as they are. A
 warning names each rule file which an earlier run had and this one does not. When Ruler has nothing to

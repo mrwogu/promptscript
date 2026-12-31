@@ -124,10 +124,20 @@ of their `claudecode` section. A field in a form which PromptScript cannot read,
 `skills` in the `claudecode` section of a subagent is not taken when the project also has Codex, which
 would get it too.
 
+`allowed-tools` is a grant, so it only stays with the tool which has it. It is taken from the
+`claudecode` section of a skill or command when Claude Code is the only target which reads the file. Else
+it is left out and named, and so is one at the top of the header.
+
+A file with a header which is no valid YAML is left out as a whole, and a warning names it. The
+warnings have the file and the line, but never the text of it. Of a list in `globs` only the texts are
+taken, and a warning names the file when there is something else in it. The `description` of a rule for
+the whole project has no place and is named too.
+
 ### In a Project with a Config
 
-In a project which already has a `promptscript.yaml` the config stays as it is. Rules, servers and
-hooks go to `.promptscript/migrated/`, and a warning names the targets which only rulesync had. A
+Rules, servers and hooks always go to `.promptscript/migrated/`, and the entry file
+`.promptscript/project.prs` gets an `@use` for them. In a project which already has a
+`promptscript.yaml` the config stays as it is, and a warning names the targets which only rulesync had. A
 server or hook with a name which your project already has is left out, and the entry file is raised to
 the syntax version which the new blocks need. The permissions are not written then. A warning has the lines for `promptscript.yaml`, and until you add
 them nothing enforces the `deny` rules.
@@ -138,7 +148,7 @@ with the name of an own `@guards` entry gets a new name. After the migration the
 project again, and a warning names each line of the rules which is not in it. With `--dry-run` there is
 no such check, and also not when the project does not resolve.
 
-`--files` imports only the rule files you name. `--llm` covers the rule files only, and not
+`--files` imports only the rule files you name, also with the targets which they have in rulesync. `--llm` covers the rule files only, and not
 those which only some targets have. A warning names them.
 
 ## What Changes
@@ -153,7 +163,8 @@ Everything that is left out is printed as a warning. These are the common ones:
 - **Permissions.** Only Claude Code gets them. The other targets have no allow, ask or deny rules
   after the migration, so set them in the tool itself. When `claudecode.permission` and the shared
   rules differ, the stricter one is taken: `deny` before `ask` before `allow`. When a `deny` or `ask`
-  rule cannot be written, the `allow` rules of the same tool are left out too. A warning names what Claude Code may do without
+  rule cannot be written, the `allow` rules of the same tool are left out too. A rule with a variable
+  such as `${HOME}` is left out, because `promptscript.yaml` would put the value of the variable there. A warning names what Claude Code may do without
   asking, so look over it in a project which is not yours.
 - **Hooks.** `@hooks` takes no shell syntax, so each command becomes a script in
   `.promptscript/scripts/`. These events are taken: `sessionStart`, `preToolUse`, `postToolUse`,
@@ -163,6 +174,10 @@ Everything that is left out is printed as a warning. These are the common ones:
   can stop a tool call in OpenCode. The plugin which PromptScript writes does not wait for a hook, so
   these are left out there and a warning names them. Use the `permission` setting of OpenCode for
   what must be blocked.
+- **Names which differ only in case.** Of two skills, such as `Review` and `review`, one is taken and a
+  warning names the other. On many disks they are the same folder.
+- **Large files.** The command stops at a Markdown or settings file of rulesync over 1 MB and names
+  it. A file with a header over 64 KB is left out, and so is another file of a skill over 100 MB.
 - **Curated files.** Your own rule, command, subagent or skill replaces one with the same name in
   `.curated/`, as in rulesync, and a warning names it.
 - **Matchers of hooks.** A list such as `Write, Edit` becomes `Write|Edit`. OpenCode and Factory have
@@ -219,10 +234,24 @@ targets:
 
 ## A Second Run
 
-When you run `prs migrate` again in a project with a config, the files in `.promptscript/migrated/` are
-written new. A warning names each rule which an earlier run had and this one does not have, and each
-server and hook which stays there although rulesync no longer has it. Such a server or hook is not
-deleted, because you can have changed it.
+A second run writes the files in `.promptscript/migrated/` again, with the rules, servers and hooks
+which rulesync has now. Files which are not needed any more are deleted, and their `@use` lines go too.
+
+This happens only to files which are exactly as the command wrote them. Each has a line at the start
+with a hash of its text. When you have edited one, or the line is gone, the command stops before it
+writes anything and names all such files. Move your text to a file of your own, then run it again with
+`--force`, or with `--backup` to keep a copy.
+
+A skill, a command, a subagent and the script of a hook are copies without such a line. So the command
+also stops when one of them has changed in rulesync, and you need `--force` or `--backup` to replace
+the copy. An old copy which rulesync no longer has stays, and you delete it yourself. The command also
+stops after `prs fmt`, when this has changed a file in `.promptscript/migrated/`, and for files of an
+older version of PromptScript, which did not write the hash.
+
+With `--files` only the rules of the named files are written, and the servers and hooks stay as they
+are. A warning names each rule file which an earlier run had and this one does not. When rulesync has
+nothing to import any more, nothing is changed and a warning names the files of the earlier run.
+`promptscript.yaml` is never changed by a second run.
 
 ## Skills Which Are Already in .agents/skills
 
