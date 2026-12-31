@@ -23,6 +23,7 @@ import {
   FileNotFoundError,
   ErrorCode,
   bindParams,
+  FilledText,
   applyOverride,
   findPhaseTargetErrors,
   interpolateAST,
@@ -391,6 +392,10 @@ interface ParsedFile {
 
 interface ResolutionContext {
   readonly resolving: Set<string>;
+  /** Counts what parameters fill, for the whole resolution */
+  readonly filled: FilledText;
+  /** Results after the limit of `filled`. Another resolution may not get them */
+  readonly limited: Map<string, ResolvedAST>;
   readonly preflightRegistryImports: Map<string, PreflightRegistryImport>;
   readonly operationModeCache: Map<string, boolean>;
   readonly parsedFiles: Map<string, ParsedFile>;
@@ -483,6 +488,8 @@ function createResolutionContext(): ResolutionContext {
     inlineRegistryImports: new Map(),
     registryFileImports: new Map(),
     resolving: new Set(),
+    filled: new FilledText(),
+    limited: new Map(),
     preflightRegistryImports: new Map(),
     operationModeCache: new Map(),
     parsedFiles: new Map(),
@@ -1048,6 +1055,10 @@ export class Resolver {
     );
   }
 
+  private cacheFor(context: ResolutionContext): Map<string, ResolvedAST> {
+    return context.filled.isExceeded ? context.limited : this.cache;
+  }
+
   private async resolveWithContext(
     entryPath: string,
     context: ResolutionContext,
@@ -1072,9 +1083,10 @@ export class Resolver {
     }
 
     // Check cache
-    if (!compositionContext && this.cacheEnabled && this.cache.has(cacheKey)) {
+    const cached = context.limited.get(cacheKey) ?? this.cache.get(cacheKey);
+    if (!compositionContext && this.cacheEnabled && cached) {
       this.logger.debug(`Cache hit: ${absPath}`);
-      return this.keepingWarnings(() => Promise.resolve(this.cache.get(cacheKey)!));
+      return this.keepingWarnings(() => Promise.resolve(cached));
     }
 
     context.resolving.add(absPath);
@@ -1087,7 +1099,7 @@ export class Resolver {
 
       if (!compositionContext && this.cacheEnabled) {
         this.logger.debug(`Cache store: ${absPath}`);
-        this.cache.set(cacheKey, result);
+        this.cacheFor(context).set(cacheKey, result);
       }
 
       return result;
@@ -1251,6 +1263,7 @@ export class Resolver {
         // An inherited project has its own SKILL.md files, which the entry does not read
         deferSealErrors: errors.length > 0 || isReadAgain,
         isReadAgain,
+        filled: context.filled,
         owners: this.skillOwners(discovery),
       }
     );
@@ -2259,6 +2272,7 @@ export class Resolver {
                 sourceFile: redactRef(parentPath),
                 args: ast.inherit.params,
                 trustFileValues: true,
+                filled: context.filled,
               };
               resolvedParent = interpolateAST(resolvedParent, ctx);
               this.logger.debug(`Interpolated ${params.size} parameter(s)`);
@@ -2392,6 +2406,7 @@ export class Resolver {
                   sourceFile: redactRef(importPath),
                   args: remaining,
                   trustFileValues: true,
+                  filled: context.filled,
                 };
                 resolvedImport = interpolateAST(resolvedImport, ctx);
                 this.logger.debug(`Interpolated ${params.size} parameter(s)`);
@@ -2515,6 +2530,7 @@ export class Resolver {
       ast = await resolveSkillComposition(ast, {
         currentFile: absPath,
         projectRoot: this.loader.getProjectRoot(),
+        filled: context.filled,
         ...composition,
         resolvePath: (ref: string, fromFile: string): string => {
           // Build a PathReference from the raw string, matching how the parser does it
@@ -2737,9 +2753,10 @@ export class Resolver {
     const dependencies = new Set<string>();
 
     // Check internal AST cache
-    if (this.cacheEnabled && isReusable() && this.cache.has(marker)) {
+    const cached = context.limited.get(marker) ?? this.cache.get(marker);
+    if (this.cacheEnabled && isReusable() && cached) {
       this.logger.debug(`Cache hit (AST): ${redactRef(marker)}`);
-      return this.cache.get(marker)!;
+      return cached;
     }
 
     const written = context.registryFileImports.get(marker);
@@ -3099,7 +3116,7 @@ export class Resolver {
 
       // A caller reports the errors of a cached result, since a cache hit does not parse again.
       if (this.cacheEnabled && isReusable()) {
-        this.cache.set(marker, { ...result, errors: errors.slice(firstDiagnostic) });
+        this.cacheFor(context).set(marker, { ...result, errors: errors.slice(firstDiagnostic) });
       }
 
       return result;

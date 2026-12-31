@@ -102,3 +102,15 @@ describe('skill-params rule', () => {
 });
 
 describeTextWithFields(skillParams, [['params', 'parameter']]);
+
+describe('skill-params rule with options which are not a list', () => {
+  it.each([false, 0, '', 'fast'])('reports options: %j as not a list', (options) => {
+    const msgs = runRule(
+      makeAST([makeSkillsBlock({ y: { params: { mode: { type: 'enum', options } } } })])
+    );
+
+    expect(msgs.map((msg) => msg.message)).toEqual([
+      'Skill "y": options of parameter "mode" must be a list',
+    ]);
+  });
+});

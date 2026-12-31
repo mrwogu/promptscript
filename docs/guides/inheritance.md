@@ -1203,6 +1203,14 @@ Error: Type mismatch for parameter 'port': expected number, got string
 Error: Type mismatch for parameter 'mode': expected enum("dev", "prod"), got "staging"
 ```
 
+**Too much filled text:**
+
+```
+Error: Parameter 'body' fills too much text in '/work/project/template.prs'. All parameters together may fill 100,000,000 characters, and each place or list value counts as 100 more. Use a shorter value, or use the parameter in fewer places.
+```
+
+The limit counts everything that the parameters of templates and skills fill while one file is resolved. A text can be filled more than once on its way into the output, and each time counts. Normal projects stay far below it.
+
 ### Best Practices
 
 1. **Use descriptive parameter names** - `projectName` instead of `name`
