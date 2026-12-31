@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Resolver } from '../resolver.js';
+import { editorWithEveryFile } from './editor-text.js';
 
 const META = '@meta { id: "t" syntax: "1.6.0" }';
 const MARK = 'LINKED-TEXT';
@@ -22,7 +23,10 @@ const probe = mkdtempSync(join(tmpdir(), 'prs-Case-'));
 const ignoresCase = existsSync(probe.replace('prs-Case-', 'prs-case-'));
 rmSync(probe, { recursive: true });
 
-describe('links of project files', () => {
+describe.each([
+  ['with the text on the disk', undefined],
+  ['with the text of an editor', editorWithEveryFile(MARK)],
+])('links of project files, %s', (_text, unsavedText) => {
   let root: string;
 
   beforeEach(() => {
@@ -73,6 +77,7 @@ describe('links of project files', () => {
       projectRoot: join(root, project),
       cacheDir: join(root, 'cache'),
       skills: { universalDir: '.agents' },
+      unsavedText,
     });
     try {
       const result = await resolver.resolve(join(root, project, '.promptscript/project.prs'));

@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { BrowserResolver } from '../resolver.js';
 import { VirtualFileSystem } from '../virtual-fs.js';
 import {
+  FilledText,
   SYNTAX_FEATURES,
   type Block,
   type ExtendBlock,
@@ -507,6 +508,7 @@ describe('BrowserResolver', () => {
           resolveComposition: (
             value: Program,
             path: string,
+            resolution: unknown,
             sourceFiles: string[],
             resolveErrors: Array<Error>,
             provenanceEvents: ProvenanceEvent[]
@@ -517,7 +519,15 @@ describe('BrowserResolver', () => {
       // Only the provenance is read here, from blocks as they are built above
       vi.mocked(resolveSkillComposition).mockImplementationOnce(async (program) => program);
 
-      const result = await resolveComposition(ast, 'project.prs', sources, errors, events);
+      const resolution = { filled: new FilledText(), limited: new Map() };
+      const result = await resolveComposition(
+        ast,
+        'project.prs',
+        resolution,
+        sources,
+        errors,
+        events
+      );
 
       expect(result).toBe(ast);
       expect(errors).toEqual([]);

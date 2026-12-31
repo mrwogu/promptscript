@@ -1516,6 +1516,13 @@ export type FileOrigin =
     repository: RepositoryPlace;
 };
 
+// @public
+export class FilledText {
+    constructor(limit?: number);
+    add(value: Value, name: string, file: string, location?: SourceLocation): void;
+    get isExceeded(): boolean;
+}
+
 // @internal
 export function filterImportedSkills(program: Program, filter: {
     includes?: readonly string[];
@@ -3163,7 +3170,7 @@ export interface InlineUseEntry extends CanonicalNode {
 export function inlineUseSkillNames(blocks: readonly Block[], logger?: Pick<Logger, 'warn'>): ReadonlySet<string> | undefined;
 
 // @internal
-export function interpolateAST(ast: Program, ctx: TemplateContext): Program;
+export function interpolateAST(ast: Program, context: TemplateContext): Program;
 
 // @internal
 export function interpolateContent(content: BlockContent, ctx: TemplateContext): BlockContent;
@@ -5614,6 +5621,7 @@ export const TEMPLATE_VARIABLE_PATTERN: RegExp;
 // @public
 export interface TemplateContext {
     args?: readonly ParamArgument[];
+    filled?: FilledText;
     params: Map<string, Value>;
     sourceFile: string;
     trustFileValues?: boolean;

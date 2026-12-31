@@ -86,6 +86,19 @@ export function getSharedSettings(
   );
 }
 
+/** The folders into which the builds and the top-level targets of the config write. */
+export function getOutputFolders(config: PromptScriptConfig, projectRoot: string): string[] {
+  const outputs = [
+    undefined,
+    ...Object.values(getBuildProfiles(config)).map(({ output }) => output),
+  ];
+  return [
+    ...new Set(
+      outputs.map((output) => resolve(projectRoot, output ?? config.output?.baseDir ?? '.'))
+    ),
+  ];
+}
+
 export function getEffectiveEntryPaths(config: PromptScriptConfig): string[] {
   const configuredDefaultEntry = config.input?.entry;
   const defaultEntry =

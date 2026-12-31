@@ -126,6 +126,25 @@ describe.skipIf(process.platform === 'win32')('executable bit of generated files
     expect((await diffCheck()).code).toBeUndefined();
   });
 
+  it.each([
+    { listed: true, checkCode: 1 },
+    { listed: false, checkCode: undefined },
+  ])('does not call files up to date when it names a mode ($listed)', async (example) => {
+    const script = await createProject(example.listed);
+    expect((await diffCheck()).text).toContain('All files are up to date');
+    await chmod(script, 0o644);
+
+    const diffed = await run(() => diffCommand({ pager: false }));
+    const checked = await diffCheck();
+
+    for (const { text } of [diffed, checked]) {
+      expect(text).toContain('executable bit differs');
+      expect(text).not.toContain('up to date');
+    }
+    expect(diffed.code).toBeUndefined();
+    expect(checked.code).toBe(example.checkCode);
+  });
+
   it.each([false, true])('reports mode drift alongside content changes (%s)', async (listed) => {
     const script = await createProject(listed);
     await chmod(script, 0o644);
