@@ -16,6 +16,7 @@ import {
   mayReadPath,
   projectRefusal,
   registryBoundOf,
+  isClosedToEditor,
 } from './repository-files.js';
 import type { Registry } from './registry.js';
 import { readSourceText } from './editor-limits.js';
@@ -124,9 +125,10 @@ export class FileLoader {
     }
     if (!this.mayRead(path)) {
       assertPathIsOpen(path);
-      const reason = existsSync(path)
-        ? 'is not a file of the registry'
-        : 'is a link and its target is missing';
+      const reason =
+        isClosedToEditor(path, this.registryPath, this.projectRoot) || existsSync(path)
+          ? 'is not a file of the registry'
+          : 'is a link and its target is missing';
       throw new ResolveError(
         `Path traversal detected: ${path} ${reason}.`,
         undefined,

@@ -19,7 +19,8 @@ export class ImportTargets {
 
   /**
    * The file of an import, or the folder when it imports one. An import which the resolver
-   * did not find or refused has none.
+   * did not find has none, and so has a path or a link which it refused. A file which it did not
+   * accept, such as a too large one, is still known.
    */
   targetOf(path: WrittenImport): string | undefined {
     return this.importers.get(path.loc.file)?.get(placeOf(path));

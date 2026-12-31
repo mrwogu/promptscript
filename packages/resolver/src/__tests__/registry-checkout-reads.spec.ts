@@ -209,7 +209,10 @@ describe.each([
         registries: undefined,
       });
 
-      expect(errors).toContain('outside the repository');
+      // Without Git the link is not followed, so nobody knows that it is a folder
+      expect(errors).toContain(
+        withoutGit ? 'is not a file of the registry' : 'outside the repository'
+      );
       expect(output).not.toContain(KEPT);
     });
 

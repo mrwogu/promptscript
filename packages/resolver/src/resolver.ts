@@ -149,11 +149,11 @@ import { ImportTargets } from './import-targets.js';
 import {
   hasGitSegment,
   isEditorRegistry,
-  isNetworkPath,
   isRepositoryTarget,
   isWithin,
-  leavesProject,
+  isPlaceInProject,
   LinkRefusedError,
+  realOf,
   registryBoundOf,
 } from './repository-files.js';
 import { findFallbackUrl, findRegistryEntry } from './alias-resolver.js';
@@ -354,6 +354,8 @@ export interface ResolverOptions extends LoaderOptions {
    * The text of a file which is open in an editor and not saved yet, `undefined` for the
    * text on the disk. It is asked only for a `.prs` file of the project which exists and may
    * be read, never for Markdown or a copy of a registry. Call `invalidate` when a text changes.
+   * An editor has to use `createEditorResolver`, because a normal resolver can start Git for an
+   * import which somebody just types, and it has no limits.
    */
   unsavedText?: (path: string) => string | undefined;
 }
@@ -418,10 +420,12 @@ interface ParsedFile {
 }
 
 interface ResolutionContext {
+  /** How often the files had changed at the start, see `Resolver.changes` */
+  readonly changes: number;
   readonly resolving: Set<string>;
   /** Counts what parameters fill, for the whole resolution */
   readonly filled: FilledText;
-  /** Results after the limit of `filled`. Another resolution may not get them */
+  /** Results after the limit of `filled` or of old files. Another resolution may not get them */
   readonly limited: Map<string, ResolvedAST>;
   readonly preflightRegistryImports: Map<string, PreflightRegistryImport>;
   readonly operationModeCache: Map<string, boolean>;
@@ -511,8 +515,9 @@ async function hasAbsentTarget(path: string, repository: string): Promise<boolea
   return false;
 }
 
-function createResolutionContext(): ResolutionContext {
+function createResolutionContext(changes: number): ResolutionContext {
   return {
+    changes,
     registryFiles: new Map(),
     inlineRegistryImports: new Map(),
     registryFileImports: new Map(),
@@ -698,6 +703,8 @@ export class Resolver {
   /** The repositories which were read without Git for a cached result. */
   private readonly unverifiedOf = new WeakMap<ResolvedAST, readonly string[]>();
   private readonly imports = new ImportTargets();
+  /** How often `invalidate` or `clearCache` was called. */
+  private changes = 0;
 
   constructor(options: ResolverOptions) {
     this.withoutGit = isWithoutGit(options);
@@ -1060,7 +1067,7 @@ export class Resolver {
     entryPath: string,
     compositionContext?: CompositionResolutionContext
   ): Promise<ResolvedAST> {
-    const context = createResolutionContext();
+    const context = createResolutionContext(this.changes);
     const result = this.withoutGit
       ? await this.resolveForEditor(entryPath, context, compositionContext)
       : await this.resolveWithContext(entryPath, context, compositionContext);
@@ -1194,7 +1201,12 @@ export class Resolver {
   }
 
   private cacheFor(context: ResolutionContext): Map<string, ResolvedAST> {
-    return context.filled.isExceeded ? context.limited : this.cache;
+    return context.filled.isExceeded || !this.isCurrent(context) ? context.limited : this.cache;
+  }
+
+  /** Whether no file changed since the resolution began. Else it can have read an old one. */
+  private isCurrent(context: ResolutionContext): boolean {
+    return context.changes === this.changes;
   }
 
   private async resolveWithContext(
@@ -1233,6 +1245,7 @@ export class Resolver {
     countResolvedFile(context.resolving.size);
     context.resolving.add(absPath);
     this.logger.verbose(`Parsing ${absPath}`);
+    this.forgetImports(absPath, context);
 
     try {
       const result = await this.doResolve(
@@ -1288,7 +1301,8 @@ export class Resolver {
 
   /** Tells the files of the project which has these native skills from the files of others. */
   private skillOwners({ localDiscoveryPath, discoveryOptions }: NativeDiscovery): SkillOwners {
-    const { vendorDir, referenceRoots } = this.options;
+    const { referenceRoots } = this.options;
+    const vendorDir = this.openVendorDir();
     return new SkillOwners({
       projectRoot: resolve(discoveryOptions.projectRoot ?? this.loader.getProjectRoot()),
       localPath: resolve(localDiscoveryPath),
@@ -1636,9 +1650,20 @@ export class Resolver {
   }
 
   /** Remember the file of an import, also when it has a syntax error. */
-  private recordImport(path: PathReference, target: string, ast: Program | null): void {
+  private recordImport(
+    path: PathReference,
+    target: string,
+    ast: Program | null,
+    context: ResolutionContext
+  ): void {
+    if (!this.isCurrent(context)) return;
     if (ast) this.imports.add(path, ast.loc.file);
-    else if (existsSync(target) && this.loader.mayRead(target)) this.imports.add(path, target);
+    else if (this.loader.mayRead(target) && existsSync(target)) this.imports.add(path, target);
+  }
+
+  /** Drop the imports of a file which is resolved again, since one of them can be refused now. */
+  private forgetImports(importer: string, context: ResolutionContext): void {
+    if (this.isCurrent(context)) this.imports.forget((file) => file === importer);
   }
 
   /**
@@ -1656,15 +1681,23 @@ export class Resolver {
 
   /** A `.prs` file of the project itself, not a copy of a registry inside it. */
   private isProjectSource(path: string, context: ResolutionContext): boolean {
-    const { vendorDir, registryRepository } = this.options;
-    const copies = [this.cacheDir, vendorDir, registryRepository?.directory].filter(
-      (folder) => folder !== undefined
-    );
+    const projectRoot = this.loader.getProjectRoot();
+    if (!path.endsWith('.prs') || !isWithin(projectRoot, path)) return false;
+    // A link, or other letters on some disks, can give a copy the path of a project file
+    const real = realOf(path);
+    const { registryRepository, referenceRoots = {} } = this.options;
+    const copies = [
+      this.cacheDir,
+      this.openVendorDir(),
+      registryRepository?.directory,
+      ...Object.values(referenceRoots).flat(),
+    ].filter((folder) => folder !== undefined);
+    const registry = realOf(this.loader.getRegistryPath());
     return (
-      path.endsWith('.prs') &&
-      isWithin(this.loader.getProjectRoot(), path) &&
       !this.isRegistryFile(path, context) &&
-      !copies.some((folder) => isWithin(folder, path))
+      !this.isRegistryFile(real, context) &&
+      registryBoundOf(real, registry, realOf(projectRoot)) === undefined &&
+      !copies.some((folder) => isWithin(folder, path) || isWithin(realOf(folder), real))
     );
   }
 
@@ -2413,7 +2446,7 @@ export class Resolver {
       } else {
         parent = await this.resolveWithContext(parentPath, context, undefined, true);
       }
-      this.recordImport(ast.inherit.path, parentPath, parent.ast);
+      this.recordImport(ast.inherit.path, parentPath, parent.ast, context);
       sources.push(...parent.sources);
       addDependencyPaths(dependencies, parent.dependencies ?? []);
       errors.push(...parent.errors);
@@ -2541,7 +2574,7 @@ export class Resolver {
           imported = await this.resolveWithContext(importPath, context);
         }
 
-        this.recordImport(use.path, importPath, imported.ast);
+        this.recordImport(use.path, importPath, imported.ast, context);
         sources.push(...imported.sources);
         addDependencyPaths(dependencies, imported.dependencies ?? []);
         errors.push(...imported.errors);
@@ -2734,7 +2767,7 @@ export class Resolver {
             : await this.resolveWithContext(subPath, context, childContext);
           for (const { declaration } of inlineUses) {
             if (declaration.path.raw !== writtenPaths.get(subPath)) continue;
-            this.recordImport(declaration.path, marker ?? subPath, subResult.ast);
+            this.recordImport(declaration.path, marker ?? subPath, subResult.ast, context);
           }
           if (subResult.sources.length > 0) {
             sources.push(...subResult.sources);
@@ -3115,10 +3148,11 @@ export class Resolver {
       }
 
       // Checked here, since widening the sparse checkout can add the file.
+      // An editor does not follow a link which leads out, also not to look for its target.
       if (
         !isRoot &&
-        existsSync(resolvedFullPath) &&
-        !(await isRealPathInside(resolvedFullPath, cachePath))
+        ((this.withoutGit && !isPlaceInProject(resolvedFullPath, cachePath)) ||
+          (existsSync(resolvedFullPath) && !(await isRealPathInside(resolvedFullPath, cachePath))))
       ) {
         errors.push(
           new ResolveError(
@@ -3255,6 +3289,7 @@ export class Resolver {
         context.resolving.add(resolvingFile);
         context.registryFiles.set(resolvingFile, { repoUrl, version, root: cachePath });
         if (hasInlineUses(resolvedAST)) this.composingImports.add(marker);
+        this.forgetImports(resolvingFile, context);
         const imports: StatementImports = {
           sources,
           dependencies,
@@ -3594,6 +3629,7 @@ export class Resolver {
    * Clear the resolution cache.
    */
   clearCache(): void {
+    this.changes++;
     this.completeFolders.clear();
     this.abandonedLocks.clear();
     this.cache.clear();
@@ -3609,6 +3645,7 @@ export class Resolver {
     this.completeFolders.clear();
     this.abandonedLocks.clear();
     if (changedPaths.length === 0) return;
+    this.changes++;
 
     const normalizedChanges = changedPaths.map((path) =>
       isAbsolute(path) ? resolve(path) : resolve(this.loader.getProjectRoot(), path)
@@ -3636,13 +3673,18 @@ export class Resolver {
     }
   }
 
+  /** The vendor folder, unless it leads out of the project of an editor, which does not follow it. */
+  private openVendorDir(): string | undefined {
+    const { vendorDir } = this.options;
+    if (!vendorDir || !this.withoutGit) return vendorDir;
+    return isEditorRegistry(vendorDir, this.loader.getProjectRoot(), []) ? vendorDir : undefined;
+  }
+
   /** The manifest of the vendor folder. An editor reads none which leads out of the project. */
   private async readVendorManifest(): Promise<VendorManifest | null> {
-    const { vendorDir } = this.options;
-    if (!vendorDir) return null;
-    const projectRoot = this.loader.getProjectRoot();
-    const isOnNetwork = isNetworkPath(vendorDir) && !isWithin(projectRoot, vendorDir);
-    if (this.withoutGit && (isOnNetwork || leavesProject(vendorDir, projectRoot))) {
+    if (!this.options.vendorDir) return null;
+    const vendorDir = this.openVendorDir();
+    if (!vendorDir) {
       throw new Error('The vendor folder leads out of the project, so it is not read.');
     }
     return loadVendorManifest(vendorDir);

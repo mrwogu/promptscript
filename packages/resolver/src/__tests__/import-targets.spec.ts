@@ -214,6 +214,23 @@ describe('the files of imports', () => {
       );
     });
 
+    it.skipIf(process.platform === 'win32').each([true, false])(
+      'should drop a file which is a link out of the project now, with a cache: %s',
+      async (cache) => {
+        write({ 'project/project.prs': text, 'project/a.prs': META, 'outside.prs': META });
+        const resolver = createResolver({ cache });
+        const target = async (): Promise<string | undefined> =>
+          (await resolver.resolve(entry)).imports?.targetOf(importIn(entry, text));
+        expect(await target()).toBe(join(project, 'a.prs'));
+
+        rmSync(join(project, 'a.prs'));
+        symlinkSync(join(root, 'outside.prs'), join(project, 'a.prs'));
+        resolver.invalidate([join(project, 'a.prs')]);
+
+        expect(await target()).toBeUndefined();
+      }
+    );
+
     it('should keep the files when no file changed', async () => {
       const { first, second } = await resolveTwice((resolver) => resolver.invalidate([]));
 

@@ -842,6 +842,18 @@ export async function loadVendorManifest(vendorDir: string): Promise<VendorManif
   }
 }
 
+/** Refuse a link among the folders of a vendored copy, without a look at its target. */
+async function rejectLinkOnTheWay(vendorDir: string, path: string, repoUrl: string): Promise<void> {
+  let folder = vendorDir;
+  for (const name of path.split('/')) {
+    folder = join(folder, name);
+    const metadata = await lstat(folder).catch(() => undefined);
+    if (metadata?.isSymbolicLink()) {
+      throw new Error(`Vendored dependency is reached through a link: ${redactRepoUrl(repoUrl)}`);
+    }
+  }
+}
+
 /**
  * The folder of a vendored repository, after all checks.
  *
@@ -878,6 +890,7 @@ export async function resolveVendoredRepository(
     throw new Error(`Invalid vendor manifest path for ${redactRepoUrl(repoUrl)}`);
   }
   const fullPath = join(vendorDir, entry.path);
+  if (withoutGit) await rejectLinkOnTheWay(vendorDir, entry.path, repoUrl);
   try {
     const [vendorRealPath, repositoryRealPath, metadata] = await Promise.all([
       realpath(vendorDir),
