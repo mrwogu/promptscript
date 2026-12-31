@@ -1047,6 +1047,19 @@ describe('migrate a Ruler project', () => {
     expect((await config()).targets).toEqual(['codex']);
   });
 
+  it('gives the entry the syntax which a rule needs', async () => {
+    await put('.ruler/a.md', '# A\n\nPython:\n\n```py\n"""Text."""\n```\n');
+    await put('.ruler/ruler.toml', 'default_agents = ["claude"]\n');
+
+    await migrateCommand({ static: true });
+    await validateCommand({ strict: true });
+    await compileCommand({});
+
+    expect(process.exitCode).toBeUndefined();
+    expect(await read('.promptscript/project.prs')).toContain('syntax: "1.7.0"');
+    expect(await read('CLAUDE.md')).toContain('"""Text."""');
+  });
+
   it('takes a rule which shows the marker of PromptScript', async () => {
     await put('.ruler/a.md', '# A\n\nNever deploy. Marker: `<!-- PromptScript` \n');
     await put('.ruler/c.md', '<!-- PromptScript examples -->\n\nAsk before a release.\n');

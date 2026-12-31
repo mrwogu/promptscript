@@ -61,9 +61,11 @@ export function migratedProject(
         BLOCK_NAMES.some((name) => blockPath(name) === path)
     )
     .map((path) => toUsePath(NEW_ENTRY, path));
+  // The validator reads the version of the entry, also for the text in the other files
+  const needed = raisedSyntax(syntax, neededSyntax(files.map(({ content }) => content)));
   const entry =
     rules.length > 0
-      ? newEntry(id, syntax, uses)
+      ? newEntry(id, needed, uses)
       : markedMigration(withImports(program.get(RULES_ENTRY)!, NEW_ENTRY, uses));
   return [...files, { path: NEW_ENTRY, content: entry }];
 }
