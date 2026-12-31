@@ -834,6 +834,35 @@ export function droppedTargets(entry: Value | undefined): string[] | undefined;
 // @internal
 export function editGuard(body: string): string;
 
+// @internal
+export const EDITOR_CATALOGUE: readonly EditorDirective[];
+
+// @internal
+export interface EditorDirective {
+    // (undocumented)
+    readonly description: string;
+    readonly entryFields?: Readonly<Record<string, EditorField>>;
+    // (undocumented)
+    readonly fields?: Readonly<Record<string, EditorField>>;
+    // (undocumented)
+    readonly minimumVersion: string;
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    readonly reference: string;
+    // (undocumented)
+    readonly snippet: string;
+    readonly snippetVersion: string;
+}
+
+// @internal
+export interface EditorField {
+    // (undocumented)
+    readonly description: string;
+    // (undocumented)
+    readonly type: string;
+}
+
 // @public
 export function effectiveGovernance(entry: GovernanceMeta, defaults: GovernanceMeta): GovernanceMeta;
 
