@@ -256,6 +256,28 @@ describe('completions', () => {
     expect(ask(text).items).toEqual([]);
   });
 
+  it('offers only entry names which can stand in a path', () => {
+    const file = '@skills { "123": {} "true": {} "1ab": {} "a b": {} "ok": {} my-one: {} }\n';
+
+    expect(ask(`${file}@extend skills.|`).labels).toEqual(['ok', 'my-one']);
+  });
+
+  it.each([
+    ['@use ./base as a @id|entity { a: 1 }', '@identity'],
+    ['@use ./base @id|', '@identity'],
+    ['@context { @use ./base @hea|der "T" }', '@header'],
+  ])('offers a directive which starts behind a @use on the line: %j', (text, label) => {
+    expect(ask(text).labels).toContain(label);
+  });
+
+  it.each(['@use ./base as @|', '@use ./base@|'])('offers no directive in %j', (text) => {
+    expect(ask(text).items).toEqual([]);
+  });
+
+  it('inserts only the name in front of a line which ends with a CR alone', () => {
+    expect(ask('@me|\r@identity {}').items[0]?.isSnippet).toBe(false);
+  });
+
   it('answers a file of 2,000 lines fast', () => {
     const skill = '  s: {\n    description: "a"\n    content: """\n    b\n    """\n  }\n';
     const file = `@skills {\n${skill.repeat(333)}}\n`;

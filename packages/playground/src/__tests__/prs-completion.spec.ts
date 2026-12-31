@@ -135,6 +135,16 @@ describe('PRS completion', () => {
     }
   );
 
+  it('offers the values where none stands yet', () => {
+    const values = complete('@hooks { a: { enabled:', ' } }').map((item) => item.label);
+
+    expect(values).toEqual(['true', 'false']);
+  });
+
+  it('lets Monaco match a directive by its name without the @', () => {
+    expect(complete('me').find((item) => item.label === '@meta')?.filterText).toBe('meta');
+  });
+
   it('offers fields at the right level', () => {
     expect(complete('@meta { sy')).toContainEqual(
       expect.objectContaining({ label: 'syntax', insertText: 'syntax: ', detail: 'string' })

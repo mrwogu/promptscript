@@ -6,6 +6,7 @@ export interface Suggestion {
   insertTextRules?: number;
   kind: number;
   detail?: string;
+  filterText?: string;
   documentation: { value: string };
   range: {
     startLineNumber: number;

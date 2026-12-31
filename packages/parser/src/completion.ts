@@ -14,7 +14,7 @@ import {
   type CompletionContext,
 } from './completion-context.js';
 import { tokenize } from './lexer/index.js';
-import { At, LBrace, RBrace } from './lexer/tokens.js';
+import { At, Identifier, LBrace, RBrace } from './lexer/tokens.js';
 import { parse } from './parse.js';
 
 /**
@@ -90,13 +90,17 @@ function hasNameBehind(cursor: Cursor, word: Word): boolean {
 function isInUse(cursor: Cursor, word: Word): boolean {
   const { tokens } = tokenize(cursor.text.slice(0, word.start));
   // The @ of the word itself is not a part of the @use
-  if (tokens.at(-1)?.tokenType === At) tokens.pop();
+  const hasAt = tokens.at(-1)?.tokenType === At;
+  if (hasAt) tokens.pop();
   let at = tokens.length - 1;
   while (at >= 0 && tokens[at]!.tokenType !== At) at--;
   const statement = tokens.slice(at);
   const isPathDone = at >= 0 && statement[1]?.image === 'use' && statement.length > 2;
   if (!isPathDone || statement.some(({ tokenType }) => tokenType === RBrace)) return false;
-  return statement.at(-1)!.image === 'as' || statement[0]!.startOffset >= cursor.lineStart;
+  if (statement.at(-1)!.image === 'as') return true;
+  // An @ behind a space starts the next directive, without one it can be a version
+  if (hasAt && /\s/.test(cursor.text.charAt(word.start - 2))) return false;
+  return statement[0]!.startOffset >= cursor.lineStart;
 }
 
 /** Words which close the block around a place, when they start a line. */
@@ -287,6 +291,12 @@ function blockItems(cursor: Cursor): CompletionEntry[] {
   });
 }
 
+/** Whether the lexer reads the name as one identifier, which a path is made of. */
+function isPathName(name: string): boolean {
+  const [token] = tokenize(name).tokens;
+  return token?.tokenType === Identifier && token.image === name;
+}
+
 /** Behind `@extend skills.`: the entries of this block in the same file. */
 function entryItems(cursor: Cursor): CompletionEntry[] {
   const word = wordAt(cursor, /[\w-]/);
@@ -303,9 +313,9 @@ function entryItems(cursor: Cursor): CompletionEntry[] {
   const names = (ast?.blocks ?? [])
     .filter(({ name }) => getCanonicalBlockName(name) === canonical)
     .flatMap(({ canonicalBody }) => canonicalBody?.entries ?? [])
+    .flatMap((entry) => (entry.type === 'FieldEntry' ? [entry.name] : []))
     // Another name cannot be written behind a dot
-    .flatMap((entry) => (entry.type === 'FieldEntry' && /^[\w-]+$/.test(entry.name) ? [entry] : []))
-    .map(({ name }) => name);
+    .filter(isPathName);
   return [...new Set(names)].map((name) =>
     entryOf(word, name, 'entry', name, `Entry of \`@${block}\` in this file.`)
   );
@@ -315,9 +325,11 @@ function entryItems(cursor: Cursor): CompletionEntry[] {
 function lineAround(text: string, offset: number): [number, number] {
   let start = offset;
   while (start > 0 && !/[\r\n]/.test(text.charAt(start - 1))) start--;
-  let end = offset;
-  while (end < text.length && !/[\r\n]/.test(text.charAt(end))) end++;
-  return [start, end];
+  // A CR alone does not end the rest of the line, so no snippet is written in front of it
+  const next = text.indexOf('\n', offset);
+  let end = next < 0 ? text.length : next;
+  if (text.charAt(end - 1) === '\r') end--;
+  return [start, Math.max(end, offset)];
 }
 
 /**
