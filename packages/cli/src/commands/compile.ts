@@ -1904,6 +1904,7 @@ async function compileCommandWithResult(
     const keptSkills = await keepSkillSources(effectiveOutputs, {
       outputRoot: effectiveOptions.output,
       read: skills.read,
+      from: skills.from,
       appended: skills.appended(),
       format: (output, planned) =>
         layOutAsPlanned(output, planned, {

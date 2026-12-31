@@ -2,12 +2,15 @@ import { realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 import type { FormatterOutput } from '@promptscript/compiler';
+import { parseSkillMd } from '@promptscript/resolver';
 import { stripMarkers, withLf } from './markers.js';
 
 export interface SkillSourceOptions {
   outputRoot: string;
   /** Skill files that were read as sources */
   read: readonly string[];
+  /** The file which each skill has in the end, by skill name */
+  from: ReadonlyMap<string, string>;
   /** SKILL.md files which an `@extend` appends a text to. Compile refuses to write them. */
   appended: readonly string[];
   /** Lays a text of the user out as compile does it with the planned one */
@@ -23,26 +26,37 @@ function pathOnDisk(path: string): string {
   }
 }
 
-/** The text without what compile adds to a file. */
-function plainText(content: string): string {
-  return stripMarkers(withLf(content)).trim();
-}
-
 /** Without the marker, which would make a file of the user look generated. */
 function withoutMarker(content: string): string {
   return content.replace(/^(---\r?\n)# promptscript-generated:[^\n]*\n/, '$1');
 }
 
-/** Whether a file has the text which is planned for it, maybe in another layout. */
+/** The text without what compile adds to a file. */
+function plainText(content: string): string {
+  return stripMarkers(withLf(content)).trim();
+}
+
+/**
+ * Whether a file has the description and the body which are planned for its skill. The rest does
+ * not count: compile adds a name, leaves out keys and lays the text out in its own way.
+ */
 async function hasPlannedText(
   output: FormatterOutput,
   existing: string,
   format: SkillSourceOptions['format']
 ): Promise<boolean> {
-  const planned = plainText(output.content);
-  if (plainText(existing) === planned) return true;
-  return plainText(await format({ ...output, content: existing }, output.content)) === planned;
+  const planned = withLf(output.content);
+  const own = parseSkillMd(withLf(existing));
+  // A skill without a description gets its name as one
+  const description = own.description ?? basename(dirname(output.path));
+  if (parseSkillMd(planned).description?.trim() !== description.trim()) return false;
+  const frontmatter = /^---\n[\s\S]*?\n---\n/.exec(planned)?.[0] ?? '';
+  const content = `${withoutMarker(frontmatter)}\n${own.content}\n`;
+  return plainText(await format({ ...output, content }, output.content)) === plainText(planned);
 }
+
+/** Compile fills placeholders in, so such a file never has the planned text. */
+const PLACEHOLDER = /\{\{ *\w+ *\}\}/;
 
 /**
  * Plan the text of the disk for each SKILL.md which is its own source, such as one that an
@@ -53,7 +67,7 @@ async function hasPlannedText(
  */
 export async function keepSkillSources(
   outputs: Map<string, FormatterOutput>,
-  { outputRoot, read, appended, format }: SkillSourceOptions
+  { outputRoot, read, from, appended, format }: SkillSourceOptions
 ): Promise<string[]> {
   if (read.length === 0) return [];
   const sources = new Set(read.map(pathOnDisk));
@@ -63,11 +77,16 @@ export async function keepSkillSources(
     if (basename(path).toLowerCase() !== 'skill.md') continue;
     const file = pathOnDisk(resolve(outputRoot, path));
     if (!sources.has(file)) continue;
+    // Another file with the same skill has replaced this one, so it is no source any more
+    if (pathOnDisk(from.get(basename(dirname(path))) ?? '') !== file) {
+      outputs.set(path, { ...output, content: withoutMarker(output.content) });
+      continue;
+    }
     const existing = await readFile(file, 'utf-8');
     const isSame = await hasPlannedText(output, existing, format);
     const content = !isSame && refused.has(file) ? output.content : existing;
     outputs.set(path, { ...output, content: withoutMarker(content) });
-    if (!isSame && !refused.has(file)) changed.push(path);
+    if (!isSame && !refused.has(file) && !PLACEHOLDER.test(existing)) changed.push(path);
   }
   return changed;
 }

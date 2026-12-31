@@ -457,6 +457,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     const keptSkills = await keepSkillSources(outputs, {
       outputRoot,
       read: skills.read,
+      from: skills.from,
       appended: skills.appended(),
       format: (output, planned) =>
         layOutAsPlanned(output, planned, {

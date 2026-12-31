@@ -195,6 +195,49 @@ describe('an installed skill which a .prs file changes', () => {
     expect(await read('.promptscript/skills/alpha/SKILL.md')).toBe(SKILL);
   });
 
+  describe.each([
+    ['no name', '---\ndescription: Alpha skill\n---\n\nBody\n'],
+    ['no description', '---\nname: alpha\n---\n\nBody\n'],
+    ['no frontmatter', '# Alpha\n* one\n'],
+    ['a byte order mark', `\uFEFF${SKILL}`],
+    ['CRLF line endings', SKILL.replaceAll('\n', '\r\n')],
+    [
+      'more keys',
+      '---\nname: alpha\ndescription: >\n  Alpha\n  skill\nlicense: MIT\nx-key: [1, 2]\n' +
+        'allowed-tools: Read, Bash\nmetadata:\n  author: me\n---\nBody\n',
+    ],
+    [
+      'a parameter',
+      '---\nname: alpha\ndescription: Alpha\nparams:\n  lang:\n    type: string\n    default: ts\n---\n\nUse {{lang}}\n',
+    ],
+  ])('with %s', (_name, skill) => {
+    it.each(['', 'output:\n  header: "Team file"\n'])(
+      'has no warning without a change (%j)',
+      async (yaml) => {
+        await createProject({ yaml }, skill);
+
+        await expectUntouched(skill);
+
+        expect(warnings(printed())).toBe(0);
+      }
+    );
+
+    it
+      .skipIf(skill.includes('{{'))
+      .each([CONTENT, '@extend skills.alpha { description: "New words" }\n'])(
+      'has a warning with a change (%j)',
+      async (prs) => {
+        await createProject({ prs, yaml: 'output:\n  header: "Team file"\n' }, skill);
+        printed();
+
+        expect(await compile()).toBeUndefined();
+
+        expect(warnings(printed())).toBe(1);
+        expect(await read(INSTALLED)).toBe(skill);
+      }
+    );
+  });
+
   it('says nothing about a file which has the text already', async () => {
     await createProject({ prs: CONTENT }, `${HEAD}Added line\n`);
     printed();
@@ -379,6 +422,18 @@ describe('a skill which compile has generated', () => {
 
     expect(await compile()).toBeUndefined();
     await expectText('Second');
+  });
+
+  it('replaces the installed file when an own skill took its place', async () => {
+    await createProject({ prs: '@inherit ./base\n' });
+    await write('.promptscript/base.prs', '@meta { id: "b" syntax: "1.0.0" }\n');
+    await write(LOCAL, `${HEAD}Project text\n`);
+    printed();
+
+    expect(await compile({ force: true })).toBeUndefined();
+
+    await expectText('Project text');
+    expect(warnings(printed())).toBe(0);
   });
 
   it('does not replace an installed file of the same name without --force', async () => {
