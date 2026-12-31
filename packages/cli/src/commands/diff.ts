@@ -21,15 +21,20 @@ import {
 } from '../utils/diff-report.js';
 import { isExecutableBitDrift } from '../utils/file-mode.js';
 import {
+  cleanupRecords,
   findStaleManifestFiles,
+  isRecordedFor,
   keepsGeneratedManifest,
   manifestProject,
   readRecords,
   universalSkillsKeys,
   withRecordedHashes,
-  unmarkSkillSources,
 } from '../utils/generated-manifest.js';
-import { removeStaleGeneratedFiles, unreadableMergeNote } from '../utils/managed-output-cleanup.js';
+import {
+  cleanupManagedOutputs,
+  removeStaleGeneratedFiles,
+  unreadableMergeNote,
+} from '../utils/managed-output-cleanup.js';
 import { loadProjectLockfile, resolveProjectPath } from '../utils/project-config.js';
 import { trackSkillSources } from '../utils/skill-sources.js';
 import { formatEditedStaleHint, formatKeptFilesHint } from '../utils/output-ownership.js';
@@ -38,14 +43,23 @@ import {
   getFactoryHooksFile,
   prepareLegacyFactoryMigration,
 } from '../utils/legacy-factory-hooks.js';
-import { finalizeOutputPlan } from '../utils/output-plan.js';
+import { finalizeOutputPlan, layOutAsPlanned } from '../utils/output-plan.js';
+import {
+  describeChangedLinkedSkills,
+  describeLinkedSkills,
+  findChangedLinkedSkills,
+  findLinkedSkills,
+  isBelowLink,
+  isInLinkedSkill,
+} from '../utils/linked-skills.js';
+import { describeKeptSkill, keepSkillSources } from '../utils/installed-skills.js';
 import {
   collectSkillBaseDirs,
   filterOutputsByResources,
   parseResourceSelection,
   unknownResourceKindsMessage,
 } from '../utils/resource-filter.js';
-import { getBuildProfile, getSharedSettings } from '../utils/build-profile.js';
+import { getBuildProfile, getOutputFolders, getSharedSettings } from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
 import { createProjectCompiler } from '../utils/project-compiler.js';
 import chalk from 'chalk';
@@ -120,6 +134,8 @@ function printNewFilePreview(content: string, showFull: boolean, pager: Pager): 
 
 /**
  * Compare a single output file with existing content.
+ *
+ * @returns Whether a difference was printed
  */
 async function compareOutput(
   output: FormatterOutput,
@@ -166,7 +182,8 @@ async function compareOutput(
     if (modeDrift) {
       pager.write(chalk.yellow(`~ ${outputPath} (executable bit differs)`));
       pager.write('');
-      return !output.modeAdvisory;
+      // Also when only advisory: the file is named as different, and --check has its own count
+      return true;
     }
     pager.write(chalk.gray(`  ${outputPath} (no changes)`));
     return false;
@@ -454,7 +471,21 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
           collectSkillBaseDirs(targets)
         ).outputs
       : finalized.outputs;
-    await unmarkSkillSources(outputs, skills.read, outputRoot);
+    const layOut = (output: FormatterOutput, planned: string): Promise<string> =>
+      layOutAsPlanned(output, planned, {
+        header: config.output?.header,
+        projectRoot,
+        logger,
+        postFormat: config.formatting?.postFormat,
+      });
+    const keptSkills = await keepSkillSources(outputs, {
+      outputRoot,
+      read: skills.read,
+      from: skills.from,
+      appended: skills.appended(),
+      format: layOut,
+    });
+    const keptSkillNotes = keptSkills.map(describeKeptSkill);
 
     // Files that compile would remove because the manifest lists them and no target writes them.
     const keepsManifest = keepsGeneratedManifest(config.output);
@@ -471,11 +502,13 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       partial,
     };
     const manifest = await readRecords(outputRoot, outputs, scope);
+    // Compile of single resources keeps every record it does not write
+    const covered = partial ? { ...scope, targets: new Set<string>() } : scope;
     const stale = await findStaleManifestFiles(
       keepsManifest ? manifest : undefined,
       plannedPaths,
       outputRoot,
-      { ...scope, ...(partial ? { targets: new Set<string>() } : {}) },
+      covered,
       {
         directories: universalSkillsKeys(config.universalDir),
         read: skills.read,
@@ -497,9 +530,50 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     const findKeptStale = (report: CompilationDiffReport): string[] => {
       const changed = new Set(report.changes.map((change) => resolve(outputRoot, change.path)));
       return stale.edited
+        .filter((path) => !isBelowLink(outputRoot, path))
         .map((path) => resolve(outputRoot, path))
         .filter((path) => !changed.has(path));
     };
+
+    // Compile leaves a linked skill folder as it is
+    const findRemovals = async (): Promise<string[]> => {
+      if (partial) return [];
+      const cleanup = await cleanupManagedOutputs(new Map(finalized.outputs), {
+        outputRoot,
+        dryRun: true,
+        omittedDirectories: result.outputPlan?.omittedManagedDirectories,
+        recorded: manifest?.files,
+        ...cleanupRecords(manifest, scope, keepsManifest),
+        header: config.output?.header,
+      });
+      return [...cleanup.removed, ...staleFiles.map((path) => resolve(outputRoot, path))];
+    };
+    const linkedSkills = await findLinkedSkills(outputs, {
+      plan: finalized.outputPlan,
+      skillBaseDirs: collectSkillBaseDirs(targets),
+      outputFolders: getOutputFolders(config, projectRoot),
+      selected: { build: options.build, target: options.target },
+      targets: targets.map(({ name }) => name),
+      outputRoot,
+      manifest,
+      read: skills.read,
+      findRemovals,
+    });
+    const leftOut = [...outputs.values()].filter(({ path }) => isInLinkedSkill(path, linkedSkills));
+    for (const { path } of leftOut) outputs.delete(path);
+    // The files below a link belong to another place, so compile takes their records out
+    const dropsRecords =
+      keepsManifest &&
+      (leftOut.some(({ path }) => isRecordedFor(covered, manifest, path)) ||
+        [...stale.edited, ...stale.unchanged].some((path) => isBelowLink(outputRoot, path)));
+    const changedLinks = await findChangedLinkedSkills(leftOut, linkedSkills, {
+      outputRoot,
+      named: keptSkills,
+      planned: outputs,
+      format: layOut,
+    });
+    const linkWarning =
+      changedLinks.length > 0 ? describeChangedLinkedSkills(changedLinks) : undefined;
 
     const check = options.check === true;
     const sharedSettings = getSharedSettings(config, options.build);
@@ -508,6 +582,8 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       buildCompilationDiff({
         skillSources: { read: skills.read, inline: skills.inline(), from: skills.from },
         staleFiles,
+        linkedSkills,
+        dropsRecords,
         partial,
         keepsManifest,
         manifest,
@@ -527,6 +603,22 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
             severity: 'warning' as const,
             message,
           })),
+          ...(linkWarning === undefined
+            ? []
+            : [
+                {
+                  ruleId: 'DIFF0007',
+                  ruleName: 'linked-skill',
+                  severity: 'warning' as const,
+                  message: linkWarning,
+                },
+              ]),
+          ...keptSkillNotes.map((message) => ({
+            ruleId: 'DIFF0006',
+            ruleName: 'installed-skill',
+            severity: 'warning' as const,
+            message,
+          })),
         ],
         includeContent: options.includeContent,
         omittedDirectories: result.outputPlan?.omittedManagedDirectories,
@@ -540,7 +632,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       await reportUnreadableSettings(outputs.values(), outputRoot);
       if (!check) return;
       const outdated = getOutdatedChanges(report);
-      if (outdated.length > 0) process.exitCode = 1;
+      if (outdated.length > 0 || linkWarning) process.exitCode = 1;
       reportKeptFiles(outdated);
       reportEditedStaleFiles(findKeptStale(report));
       reportMarkerDrift(markerDrift, config.output?.overwrite);
@@ -548,6 +640,9 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     }
 
     spinner.succeed('Diff computed');
+    for (const line of describeLinkedSkills(linkedSkills)) ConsoleOutput.info(line);
+    if (linkWarning) ConsoleOutput.warning(linkWarning);
+    keptSkillNotes.forEach((text) => ConsoleOutput.warning(text));
     ConsoleOutput.newline();
     let hasDiff = false;
     const showFull = options.full ?? false;
@@ -563,6 +658,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         keepsManifest,
         markers: config.output?.markers,
         header: config.output?.header,
+        linkedSkills,
       },
       outputRoot,
       manifest
@@ -609,6 +705,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       !hasDiff &&
       outdated.length === 0 &&
       keptStale.length === 0 &&
+      !linkWarning &&
       (!check || markerDrift.size === 0)
     ) {
       pager.write('');
@@ -631,6 +728,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       process.exitCode = 1;
     }
     reportEditedStaleFiles(keptStale);
+    if (check && linkWarning) process.exitCode = 1;
     if (check) reportMarkerDrift(markerDrift, config.output?.overwrite);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

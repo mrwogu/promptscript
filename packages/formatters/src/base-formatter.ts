@@ -9,6 +9,7 @@ import type {
 } from '@promptscript/core';
 import {
   dedentText,
+  isSkillIncluded as isIncludedByConfig,
   indentOf,
   removeFencedColumns,
   fenceColumnOf,
@@ -59,6 +60,7 @@ import {
 } from './node-text.js';
 import { mapParagraphs } from './paragraphs.js';
 import { blockFrontmatter } from './raw-frontmatter.js';
+import { referenceProvenance } from './reference-provenance.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
 import { textEntries } from './text-entries.js';
 import type {
@@ -95,10 +97,7 @@ export function isSafeFileName(name: string): boolean {
  * @internal
  */
 export function isSkillIncluded(name: string, options?: FormatOptions): boolean {
-  const includeSkills = options?.targetConfig?.includeSkills;
-  if (includeSkills === false) return false;
-  if (Array.isArray(includeSkills)) return includeSkills.includes(name);
-  return true;
+  return isIncludedByConfig(name, options?.targetConfig);
 }
 
 /**
@@ -1749,7 +1748,7 @@ export abstract class BaseFormatter implements Formatter {
    * Generate a provenance comment for a reference file.
    */
   protected referenceProvenance(sourcePath: string): string {
-    return `<!-- from: ${sourcePath} -->`;
+    return referenceProvenance(sourcePath);
   }
 
   /**

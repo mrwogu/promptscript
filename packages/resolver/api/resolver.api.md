@@ -7,6 +7,7 @@
 import { bindParams } from '@promptscript/core';
 import type { Block } from '@promptscript/core';
 import { CanonicalProgram } from '@promptscript/core';
+import { FilledText } from '@promptscript/core';
 import { GuardRequiresOptions } from '@promptscript/core';
 import { IMPORT_MARKER_PREFIX } from '@promptscript/core';
 import { interpolateAST } from '@promptscript/core';
@@ -108,7 +109,7 @@ export interface CollectedSkillResources {
 }
 
 // @internal
-export function collectSkillResources(skillMdPath: string, parsed: ParsedSkillMd, logger?: Logger): Promise<CollectedSkillResources>;
+export function collectSkillResources(skillMdPath: string, parsed: ParsedSkillMd, logger?: Logger, roots?: readonly string[]): Promise<CollectedSkillResources>;
 
 // @public
 export class CompositeRegistry implements Registry {
@@ -130,6 +131,8 @@ export interface CompositeRegistryOptions {
 export interface CompositionOptions {
     currentFile: string;
     depth?: number;
+    filled?: FilledText;
+    hasTargetLists?: boolean;
     projectRoot?: string;
     resolutionStack?: Set<string>;
     // Warning: (ae-forgotten-export) The symbol "CompositionResolutionContext" needs to be exported by the entry point index.d.ts
@@ -276,6 +279,9 @@ export function getOriginalBlockName(blockName: string): string | undefined;
 
 // @internal
 export function getSkillFrontmatterLocations(parsed: ParsedSkillMd): SkillFrontmatterLocations | undefined;
+
+// @public
+export function getVendoredRepositoryPath(manifest: VendorManifest | null, repoUrl: string): string;
 
 // @public
 export function getVendorRepositoryRelativePath(repoUrl: string): string;
@@ -505,6 +511,8 @@ export interface NativeSkillOptions {
     deferTemplates?: boolean;
     deferWarnings?: boolean;
     discoverUndeclared?: boolean;
+    // @internal
+    filled?: FilledText;
     isCopyOfSource?: (skillMdPath: string, content: string) => boolean;
     isGeneratedCopy?: (skillMdPath: string, content: string) => boolean;
     isReadAgain?: boolean;
@@ -570,6 +578,8 @@ export interface ParsedSkillMd {
     // (undocumented)
     name?: string;
     // (undocumented)
+    onlyFor?: string[];
+    // (undocumented)
     outputs?: Record<string, SkillContractField>;
     // (undocumented)
     params?: ParamDefinition[];
@@ -598,7 +608,7 @@ export function parseRegistryMarker(marker: string): {
 } | null;
 
 // @internal
-export function parseSkillMd(content: string, sourceFile?: string): ParsedSkillMd;
+export function parseSkillMd(content: string, sourceFile?: string, onIgnored?: (warning: string) => void): ParsedSkillMd;
 
 // @public
 export function parseVersionedPath(path: string): ParsedVersionedPath;
@@ -691,6 +701,7 @@ export interface ResolvedAST {
     // @deprecated
     ast: Program | null;
     canonicalAst: CanonicalProgram | null;
+    contributions?: ProvenanceTrace;
     dependencies?: string[];
     errors: ResolveError[];
     origins?: OriginRecord;
@@ -754,6 +765,7 @@ export interface ResolverOptions extends LoaderOptions {
     };
     skills?: NativeSkillOptions;
     skillTargets?: Record<string, string>;
+    unsavedText?: (path: string) => string | undefined;
     vendorDir?: string;
 }
 
@@ -818,6 +830,7 @@ export interface SkillFrontmatterLocations {
 interface SkillInterpolation {
     composedIn?: string;
     deferred?: boolean;
+    filled?: FilledText;
     skill?: string;
 }
 

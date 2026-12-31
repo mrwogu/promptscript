@@ -419,11 +419,11 @@ The `@extend` block modifies specific paths:
 When `@extend` targets a skill definition, individual skill properties follow dedicated merge
 strategies rather than the generic block merge rules:
 
-| Strategy          | Properties                                                                                                                    |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| **Replace**       | `content`, `description`, `trigger`, `userInvocable`, `allowedTools`, `disableModelInvocation`, `context`, `agent`, `license` |
-| **Append**        | `references`, `examples`, `requires`                                                                                          |
-| **Shallow merge** | `params`, `inputs`, `outputs`                                                                                                 |
+| Strategy          | Properties                                                                                                                               |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| **Replace**       | `content`, `description`, `trigger`, `userInvocable`, `allowedTools`, `disableModelInvocation`, `context`, `agent`, `license`, `onlyFor` |
+| **Append**        | `references`, `examples`, `requires`                                                                                                     |
+| **Shallow merge** | `params`, `inputs`, `outputs`                                                                                                            |
 
 The text at the content path, `@extend skills.<name>.content`, appends to the content the skill has.
 For a skill with a `SKILL.md`, that is its body, or the text an earlier layer replaced it with. See [Skills Found on Disk](skill-overlays.md#skills-found-on-disk).
@@ -1203,6 +1203,14 @@ Error: Type mismatch for parameter 'port': expected number, got string
 ```
 Error: Type mismatch for parameter 'mode': expected enum("dev", "prod"), got "staging"
 ```
+
+**Too much filled text:**
+
+```
+Error: Parameter 'body' fills too much text in '/work/project/template.prs'. All parameters together may fill 100,000,000 characters, and each place or list value counts as 100 more. Use a shorter value, or use the parameter in fewer places.
+```
+
+The limit counts everything that the parameters of templates and skills fill while one file is resolved. A text can be filled more than once on its way into the output, and each time counts. Normal projects stay far below it.
 
 ### Best Practices
 

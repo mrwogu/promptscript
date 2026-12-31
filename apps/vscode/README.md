@@ -12,6 +12,31 @@ Syntax highlighting and language support for [PromptScript](https://getpromptscr
 - Auto-indentation inside blocks
 - File icon for `.prs` files in the explorer
 
+## While You Edit
+
+The extension has its own copy of the PromptScript parser and validator. It checks one file, as you
+type, and you do not need the CLI for it.
+
+- **Errors and warnings** with the code of the rule (`PS019`) and its suggestion. A file with syntax
+  errors shows only those.
+- **Completion** of directives with a snippet, of block names, of fields with their type and of the
+  values of a fixed list, such as `risk` or `true` and `false`. Names of your own blocks and entries
+  come from the open file only.
+- **Format Document** writes the form of `prs fmt`, with the same safety check. A file with syntax
+  errors is not formatted. It keeps the line endings of your file.
+- **Outline** of the blocks, and of the entries of skills, agents, commands, guards and prompts.
+
+Rules which need the whole project do not run in the editor: required guards and other policies of
+`promptscript.yaml`, the lockfile, the model catalog and skills without content. A file which imports
+or extends does not report a part which another file can give, such as a missing field of a hook or
+an MCP server. A missing `id` or `syntax` of `@meta` is left out only with `@inherit`. The editor also
+does not read the rule settings of `promptscript.yaml`. Run `prs validate --strict` before you commit.
+
+Set `promptscript.diagnostics.enable` to `false` to turn errors and warnings off.
+
+The extension reads only the text of the open file. It starts no program of your project, does not
+use the network and sends no telemetry. On vscode.dev you get the highlighting only.
+
 ## Highlighted Elements
 
 | Element               | Example                                                  |

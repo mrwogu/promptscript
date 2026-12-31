@@ -19,6 +19,7 @@ import type {
   SkillListPlaces,
 } from '@promptscript/core';
 import {
+  hasTargetLists,
   getSkillPhaseSourceLabel,
   getSyntaxFeatureUsages,
   composedBody,
@@ -31,9 +32,11 @@ import {
   skillContentParts,
   skillListPlaces,
   skillPhaseFields,
+  type ComposedPhase,
   type SkillPhaseFields,
   blocksWithInlineUses,
   bindParams,
+  type FilledText,
   interpolateAST,
   type TemplateContext,
   wrapResolveError,
@@ -62,8 +65,12 @@ export interface CompositionOptions {
   resolutionStack?: Set<string>;
   /** Current nesting depth (0-based). */
   depth?: number;
+  /** Whether the composing file has a syntax version with `onlyFor`. */
+  hasTargetLists?: boolean;
   /** The skills which get the phases. Every skill of the block when it is not set. */
   skillNames?: ReadonlySet<string>;
+  /** Counts what parameters fill, for the whole resolution. */
+  filled?: FilledText;
 }
 
 // ── Local helpers ──────────────────────────────────────────────────
@@ -127,7 +134,7 @@ export async function resolveSkillComposition(
       skillsBlock,
       content,
       inlineUses,
-      options,
+      { ...options, hasTargetLists: hasTargetLists(ast) },
       depth,
       resolutionStack
     );
@@ -245,6 +252,7 @@ async function resolveInlineUse(
           params: boundParams,
           sourceFile: absPath,
           args: inlineUse.params,
+          filled: options.filled,
         };
         subAst = interpolateAST(subAst, ctx);
       }
@@ -284,6 +292,10 @@ async function resolveInlineUse(
     changes: skillDef.changes,
     inputs: skillDef.inputs,
     outputs: skillDef.outputs,
+    onlyFor: skillDef.onlyFor,
+    phases: skillDef.phases,
+    // A SKILL.md has no syntax version, so there the composing file decides
+    hasTargetLists: options.hasTargetLists || (subAst.meta !== undefined && hasTargetLists(subAst)),
     contextBlocks,
     syntaxFeatures: getSyntaxFeatureUsages(subAst),
   };
@@ -305,6 +317,8 @@ interface ExtractedSkillDef {
   changes?: SkillLayerEntry[];
   inputs?: Record<string, Value>;
   outputs?: Record<string, Value>;
+  onlyFor?: string[];
+  phases?: ComposedPhase[];
 }
 
 /**

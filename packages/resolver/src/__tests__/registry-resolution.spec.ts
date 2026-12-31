@@ -1977,6 +1977,7 @@ describe('Resolver — registry marker handling', () => {
       resolving: new Set<string>(),
       preflightRegistryImports: new Map(),
       registryFileImports: new Map(),
+      limited: new Map(),
     });
 
     expect(result.ast).toBeNull();

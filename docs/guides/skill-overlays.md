@@ -110,11 +110,11 @@ Result: `description` = `"Travel review"` (last replace wins), `references` incl
 
 When `@extend` targets a skill, each property follows a specific merge strategy:
 
-| Strategy          | Properties                                                                                                                    | Behavior                                                                                                      |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| **Replace**       | `content`, `description`, `trigger`, `userInvocable`, `allowedTools`, `disableModelInvocation`, `context`, `agent`, `license` | Extension value wins outright. For a `!` item in `allowedTools` see [Reference Negation](#reference-negation) |
-| **Append**        | `references`, `examples`, `requires`                                                                                          | Extension entries added to base                                                                               |
-| **Shallow merge** | `params`, `inputs`, `outputs`                                                                                                 | Extension keys added/overwritten                                                                              |
+| Strategy          | Properties                                                                                                                               | Behavior                                                                                                      |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| **Replace**       | `content`, `description`, `trigger`, `userInvocable`, `allowedTools`, `disableModelInvocation`, `context`, `agent`, `license`, `onlyFor` | Extension value wins outright. For a `!` item in `allowedTools` see [Reference Negation](#reference-negation) |
+| **Append**        | `references`, `examples`, `requires`                                                                                                     | Extension entries added to base                                                                               |
+| **Shallow merge** | `params`, `inputs`, `outputs`                                                                                                            | Extension keys added/overwritten                                                                              |
 
 The text at the content path, `@extend skills.<name>.content`, appends to the content the skill has.
 For a skill with a `SKILL.md`, that is its body, or the text an earlier layer replaced it with. See [Skills Found on Disk](#skills-found-on-disk).

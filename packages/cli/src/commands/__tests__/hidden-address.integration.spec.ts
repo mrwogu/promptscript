@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rm } from 'node:fs/promises';
+import { basename } from 'node:path';
 import { compileCommand } from '../compile.js';
 import { lockCommand } from '../lock.js';
 import { resolveCommand } from '../resolve-cmd.js';
@@ -84,7 +85,12 @@ describe.skipIf(process.platform === 'win32')('a part of a secret in an address'
     await run(() => compileCommand({}));
     await run(() => lockCommand({}));
 
-    expect(said.join('\n')).not.toMatch(/Qq1|Zz2|Qq3/i);
+    // A random folder name can hold one of the marks
+    const shown = [project, home.temporary].reduce(
+      (text, folder) => text.replaceAll(basename(folder), ''),
+      said.join('\n')
+    );
+    expect(shown).not.toMatch(/Qq1|Zz2|Qq3/i);
   });
 });
 

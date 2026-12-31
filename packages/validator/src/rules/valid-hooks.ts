@@ -3,6 +3,7 @@ import {
   isPortableHookInterpreter,
   isPortableHookScriptPath,
   isPortablePathSegment,
+  isTargetListField,
   KNOWN_TARGETS,
   type SourceLocation,
   type Value,
@@ -24,7 +25,8 @@ const VALID_HOOK_EVENTS = new Set([
 /** Minimum and maximum timeout in milliseconds. */
 const MIN_TIMEOUT_MS = 100;
 const MAX_TIMEOUT_MS = 600_000; // 10 minutes
-const HOOK_FIELDS = new Set([
+/** @internal Editors offer the same fields. */
+export const HOOK_FIELDS: ReadonlySet<string> = new Set([
   'event',
   'command',
   'script',
@@ -36,6 +38,11 @@ const HOOK_FIELDS = new Set([
   'enabled',
   'targets',
 ]);
+
+/** With an older syntax `onlyFor` has no effect, which PS018 reports, but it is a known field. */
+function isHookField(name: string): boolean {
+  return HOOK_FIELDS.has(name) || isTargetListField(name);
+}
 const SCRIPT_FIELDS = new Set(['path', 'interpreter', 'args']);
 const TARGET_OVERRIDE_FIELDS = new Set([
   'event',
@@ -106,7 +113,7 @@ export const validHooks: ValidationRule = {
 
       const hook = hookValue as Record<string, Value>;
       for (const field of Object.keys(hook)) {
-        if (!HOOK_FIELDS.has(field)) {
+        if (!isHookField(field)) {
           ctx.report({
             message: `Hook "${hookId}": unknown field "${field}"`,
             location: hooksBlock.loc,
@@ -467,7 +474,13 @@ function validateScript(
   }
 
   const path = script['path'];
-  if (typeof path !== 'string' || !isPortableHookScriptPath(path)) {
+  if (path === undefined) {
+    report({
+      message: `${subject}: missing required script field "path"`,
+      location,
+      severity: 'error',
+    });
+  } else if (typeof path !== 'string' || !isPortableHookScriptPath(path)) {
     report({
       message: `${subject}: script path must be a safe file under ".promptscript/scripts/"`,
       location,
@@ -476,7 +489,13 @@ function validateScript(
   }
 
   const interpreter = script['interpreter'];
-  if (typeof interpreter !== 'string' || !isPortableHookInterpreter(interpreter)) {
+  if (interpreter === undefined) {
+    report({
+      message: `${subject}: missing required script field "interpreter"`,
+      location,
+      severity: 'error',
+    });
+  } else if (typeof interpreter !== 'string' || !isPortableHookInterpreter(interpreter)) {
     report({
       message: `${subject}: script interpreter is required and must be portable`,
       location,
