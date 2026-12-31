@@ -45,6 +45,8 @@ describe('navigation over LSP', () => {
   let baseUri: string;
   let client: ProtocolConnection;
   let messages: unknown[];
+  /** The open folders which the client names. */
+  let folders: string[] | null;
   /** Runs while the server waits for the workspace folders. */
   let beforeFolders: () => Promise<void>;
 
@@ -71,7 +73,7 @@ describe('navigation over LSP', () => {
     });
     client.onRequest(WorkspaceFoldersRequest.type, async () => {
       await beforeFolders();
-      return [{ uri: pathToFileURL(join(root, 'project')).href, name: 'project' }];
+      return folders?.map((folder) => ({ uri: folder, name: 'project' })) ?? null;
     });
     client.listen();
     return client.sendRequest(InitializeRequest.type, {
@@ -102,6 +104,7 @@ describe('navigation over LSP', () => {
     writeFileSync(join(root, 'outside.prs'), '@identity {\n}\n');
     uri = pathToFileURL(join(root, 'project', 'prs', 'project.prs')).href;
     baseUri = pathToFileURL(base).href;
+    folders = [pathToFileURL(join(root, 'project')).href];
   });
 
   afterEach(() => {
@@ -187,6 +190,17 @@ describe('navigation over LSP', () => {
 
   it('stays in the folder of the file when the client has no workspace folders', async () => {
     await connect({ withFolders: false });
+    await open('@use ../shared\n@use ./base\n');
+
+    expect((await links())?.map(({ target }) => target)).toEqual([baseUri]);
+  });
+
+  it.each([
+    ['no open folder', null],
+    ['a folder which is not on this machine', ['vscode-vfs://github/o/r']],
+  ])('stays in the folder of the file with %s', async (_name, given) => {
+    await connect();
+    folders = given;
     await open('@use ../shared\n@use ./base\n');
 
     expect((await links())?.map(({ target }) => target)).toEqual([baseUri]);

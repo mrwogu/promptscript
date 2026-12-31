@@ -82,10 +82,8 @@ describe.skipIf(process.platform === 'win32')('isReachedInRepository', () => {
     link('..', 'repository');
     link(project, 'project');
 
-    for (const path of [
-      ...['a.prs', 'relative.prs', 'above.prs', 'absolute.prs', 'through.prs'],
-      ...['written-through.prs', 'repository', 'project'],
-    ]) {
+    const files = 'a.prs relative.prs above.prs absolute.prs through.prs written-through.prs';
+    for (const path of `${files} repository project`.split(' ')) {
       expect(isReached(path), path).toBe(true);
     }
   });
@@ -110,10 +108,8 @@ describe.skipIf(process.platform === 'win32')('isReachedInRepository', () => {
     link(join(root, 'far', 'deep'), 'hop');
     link(join(project, 'hop') + '/../a.prs', 'hop.prs');
 
-    for (const path of [
-      ...['absolute.prs', 'relative.prs', 'git.prs', 'loop.prs', 'dangling.prs'],
-      ...['parent.prs', 'hop.prs'],
-    ]) {
+    const files = 'absolute.prs relative.prs git.prs loop.prs dangling.prs parent.prs hop.prs';
+    for (const path of files.split(' ')) {
       expect(isReached(path), path).toBe(false);
     }
     expect(isReached('gone.prs')).toBe(false);

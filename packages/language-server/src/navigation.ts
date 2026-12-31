@@ -12,6 +12,7 @@ import {
   parseForEditor,
   type EditorParseResult,
   type EditorToken,
+  type NodeRanges,
   type OffsetRange,
 } from '@promptscript/parser';
 
@@ -113,15 +114,21 @@ function readTarget(targetPath: string, { aliases, agents }: TargetNames): Targe
   return { parts, isBehindAlias, agentPath };
 }
 
+/** Each `@extend` and `@override`. The parser gives both lists, and a place for each node. */
+function operationsOf({ ast, ranges }: EditorParseResult): ({ targetPath: string } & NodeRanges)[] {
+  return [...ast.extends, ...ast.overrides!].map(({ targetPath, loc }) => ({
+    targetPath,
+    ...ranges.get(loc.offset!)!,
+  }));
+}
+
 /** The `@extend` or `@override` around an offset, but not for the word of the directive. */
 export function targetAround(
   result: EditorParseResult,
   offset: number
 ): (Target & { isInBody: boolean }) | undefined {
-  const { ast, ranges } = result;
-  for (const { targetPath, loc } of [...ast.extends, ...(ast.overrides ?? [])]) {
-    const { full, body } = ranges.get(loc.offset!) ?? {};
-    if (!full || offset <= full.start + 1 || offset >= full.end) continue;
+  for (const { targetPath, full, body } of operationsOf(result)) {
+    if (offset <= full.start + 1 || offset >= full.end) continue;
     const table = new KeyTable();
     const target = readTarget(targetPath, targetNames(table, readDefinitions(result, table)));
     return target && { ...target, isInBody: body !== undefined && offset > body.start };
@@ -146,45 +153,40 @@ function readImports({ ast, ranges }: EditorParseResult): ImportPlace[] {
   const inline = bodiesOf(ast)
     .flat()
     .flatMap((entry) => (entry.type === 'InlineUseEntry' ? [entry.declaration] : []));
-  return [...(ast.inherit ? [ast.inherit] : []), ...ast.uses, ...inline].flatMap(
-    ({ loc, path }) => {
-      const range = ranges.get(loc.offset!)?.path;
-      return range ? [{ ...range, path }] : [];
-    }
-  );
+  return [...(ast.inherit ? [ast.inherit] : []), ...ast.uses, ...inline].map(({ loc, path }) => ({
+    ...ranges.get(loc.offset!)!.path!,
+    path,
+  }));
 }
 
 /** The names which this file gives: aliases, blocks and their fields. */
 function readDefinitions({ ast, ranges }: EditorParseResult, table: KeyTable): NamePlace[] {
   const places: NamePlace[] = [];
-  const add = (range: OffsetRange | undefined, key: number, parent?: number): void => {
-    if (range) places.push({ ...range, key, parent, isDefinition: true });
+  const add = (range: OffsetRange, key: number, parent?: number): void => {
+    places.push({ ...range, key, parent, isDefinition: true });
   };
   const addFields = (fields: readonly Field[], parent: number): void => {
     for (const { name, value, loc } of fields) {
       const key = table.keyOf(parent, name);
-      add(ranges.get(loc.offset!)?.name, key, parent);
+      add(ranges.get(loc.offset!)!.name!, key, parent);
       if (value.type === 'ObjectValueNode') addFields(value.fields, key);
     }
   };
 
   for (const { alias, loc } of ast.uses) {
-    if (alias !== undefined) add(ranges.get(loc.offset!)?.alias, table.keyOf(ALIASES, alias));
+    if (alias !== undefined) add(ranges.get(loc.offset!)!.alias!, table.keyOf(ALIASES, alias));
   }
   for (const { name, body, loc } of ast.blocks) {
     const key = table.keyOf(BLOCKS, getCanonicalBlockName(name));
-    add(ranges.get(loc.offset!)?.name, key);
+    add(ranges.get(loc.offset!)!.name!, key);
     addFields(fieldsOf(body.entries), key);
   }
   return places;
 }
 
 /** The names of `@extend` and `@override` targets. */
-function readTargets(
-  { ast, tokens, ranges }: EditorParseResult,
-  table: KeyTable,
-  known: TargetNames
-): NamePlace[] {
+function readTargets(result: EditorParseResult, table: KeyTable, known: TargetNames): NamePlace[] {
+  const { tokens } = result;
   const tokenAt = new Map(tokens.map(({ start }, at) => [start, at]));
 
   const placesOf = (
@@ -218,16 +220,16 @@ function readTargets(
     return places;
   };
 
-  return [...ast.extends, ...(ast.overrides ?? [])].flatMap(({ targetPath, loc }) => {
-    const target = ranges.get(loc.offset!)?.name;
+  return operationsOf(result).flatMap(({ targetPath, name: target }) => {
     const read = readTarget(targetPath, known);
     if (!read) return [];
     const names: EditorToken[] = [];
-    for (let at = tokenAt.get(target?.start ?? -1) ?? tokens.length; at < tokens.length; at++) {
+    for (let at = tokenAt.get(target!.start)!; at < tokens.length; at++) {
       const token = tokens[at]!;
       if (token.end > target!.end) break;
       if (token.type !== 'Dot') names.push(token);
     }
+    // A broken target can have more names than its path
     return names.length === read.parts.length ? placesOf(names, read) : [];
   });
 }

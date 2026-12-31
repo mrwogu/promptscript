@@ -110,6 +110,12 @@ describe('readNavigation', () => {
     expect(cut(read, definitionsAt(read, at(text, '@extend', word)))).toEqual([place]);
   });
 
+  it('leaves out a target which is broken in the middle', () => {
+    const read = readNavigation('@extend agents."x" code : {');
+
+    expect(read.names).toEqual([]);
+  });
+
   it('finds all references of a name', () => {
     const read = readNavigation(FILE);
     const offset = at(FILE, '  code: {', 'code');

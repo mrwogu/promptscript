@@ -202,15 +202,23 @@ function namesIn(path: string): string[] {
   return path.split(sep === '/' ? '/' : /[\\/]/).reverse();
 }
 
+/** Whether a path starts with a folder. Windows ignores the case and knows both slashes. */
+function startsLike(path: string, folder: string): boolean {
+  const start = path.slice(0, folder.length);
+  if (sep === '/') return start === folder;
+  return start.replaceAll('/', sep).toLowerCase() === folder.toLowerCase();
+}
+
 /** The way to an absolute path from the first of the written folders which holds it. */
 function wayTo(
   path: string,
   folders: readonly { written: string; real: string }[]
 ): Way | undefined {
   for (const { written, real } of folders) {
-    const start = written.endsWith(sep) ? written : `${written}${sep}`;
+    // With one separator at the end, also for the root of a disk
+    const start = join(written, sep);
     // Not normalized, since a folder before a `..` can be a link too
-    if (`${path}${sep}`.startsWith(start)) {
+    if (startsLike(`${path}${sep}`, start)) {
       return { folder: real, names: namesIn(path.slice(start.length)) };
     }
   }
