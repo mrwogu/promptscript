@@ -79,8 +79,9 @@ missing, and so are the imports below the first error or below the first text of
 
 An import leads nowhere when it comes from a registry, is a folder, or does not exist. The same is
 true for a path out of the workspace folder, and for a link out of the Git repository of the project.
-A file which you open without a folder can only lead to files next to it or below. The extension does
-not follow a name into another file.
+A file which you open without a folder can only lead to files next to it or below. This is also so in
+an editor which does not tell the server its workspace folders. The extension does not follow a name
+into another file.
 
 Hover shows the short text of a block, a directive or a known field, and the type of the field.
 

@@ -34,7 +34,6 @@ export function provideNavigation(
   const known = new Map<string, { document: TextDocument; version: number; read: Navigation }>();
   /** The last text without errors of each document. */
   const good = new Map<string, Navigation>();
-  let rootUri: string | null = null;
   let hasFolders = false;
 
   const navigationOf = (document: TextDocument): Navigation => {
@@ -47,10 +46,10 @@ export function provideNavigation(
     return read;
   };
 
+  /** The open folders. Without one, an import can only lead to files next to its file or below. */
   const foldersNow = async (): Promise<string[]> => {
     const folders = hasFolders ? await connection.workspace.getWorkspaceFolders() : null;
-    const uris = folders?.map(({ uri }) => uri) ?? (rootUri ? [rootUri] : []);
-    return uris.flatMap((uri) => filePathOf(uri) ?? []);
+    return (folders ?? []).flatMap(({ uri }) => filePathOf(uri) ?? []);
   };
 
   const targetOf = (
@@ -118,9 +117,8 @@ export function provideNavigation(
   });
 
   return {
-    initialize(params) {
-      rootUri = params.rootUri;
-      hasFolders = params.capabilities.workspace?.workspaceFolders === true;
+    initialize({ capabilities }) {
+      hasFolders = capabilities.workspace?.workspaceFolders === true;
     },
   };
 }

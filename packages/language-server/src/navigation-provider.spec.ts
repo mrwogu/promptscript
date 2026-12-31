@@ -48,7 +48,7 @@ describe('navigation over LSP', () => {
   /** Runs while the server waits for the workspace folders. */
   let beforeFolders: () => Promise<void>;
 
-  async function connect({ withFolders = true, rootUri = null as string | null } = {}) {
+  async function connect({ withFolders = true } = {}) {
     const [toServer, toClient] = [new PassThrough(), new PassThrough()];
     startServer(
       createConnection(new StreamMessageReader(toServer), new StreamMessageWriter(toClient))
@@ -77,7 +77,7 @@ describe('navigation over LSP', () => {
     return client.sendRequest(InitializeRequest.type, {
       capabilities: { workspace: { workspaceFolders: withFolders } },
       processId: null,
-      rootUri,
+      rootUri: pathToFileURL(join(root, 'project')).href,
     } as InitializeParams);
   }
 
@@ -169,16 +169,7 @@ describe('navigation over LSP', () => {
     expect(await links()).toEqual([]);
   });
 
-  it('takes the root of a client without workspace folders', async () => {
-    await connect({
-      withFolders: false,
-      rootUri: pathToFileURL(join(root, 'project')).href,
-    });
-    await open('@use ../shared\n');
-    expect(await links()).toHaveLength(1);
-  });
-
-  it('stays in the folder of the file when no folder is open', async () => {
+  it('stays in the folder of the file when the client has no workspace folders', async () => {
     await connect({ withFolders: false });
     await open('@use ../shared\n@use ./base\n');
 
