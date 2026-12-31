@@ -120,7 +120,7 @@ describe('migrate a rulesync project', () => {
             type: 'local',
             command: ['npx', '-y'],
             args: ['files'],
-            env: { ACCOUNT: 'Bearer abc123' },
+            env: { TOKEN: 'abc123' },
           },
           docs: {
             transport: 'streamable-http',
@@ -213,7 +213,7 @@ describe('migrate a rulesync project', () => {
     expect(await read('.opencode/plugins/promptscript.ts')).toContain('^(?:bash)$');
     const servers = JSON.parse(await read('.mcp.json')) as { mcpServers: Record<string, unknown> };
     expect(servers.mcpServers).toMatchObject({
-      files: { command: 'npx', args: ['-y', 'files'], env: { ACCOUNT: 'Bearer ${FILES_ACCOUNT}' } },
+      files: { command: 'npx', args: ['-y', 'files'], env: { TOKEN: '${FILES_TOKEN}' } },
       docs: { type: 'http', url: 'https://example.com/mcp' },
     });
   });

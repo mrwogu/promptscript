@@ -129,22 +129,20 @@ Everything that is left out is printed as a warning. These are the common ones:
   example OpenCode. A warning names them.
 - **Sections for one tool**, such as `codexcli` in the MCP, hooks and permissions files. Only what
   such a section turns off, and the permissions of `claudecode`, count.
-- **Secrets of MCP servers.** A server with a literal value for a name such as `--token`, `password=`,
-  `API_KEY` or `Authorization` is left out as a whole, also when the value is `true` or a number. The
-  same when its command, arguments or `url` have, or can have, another secret. The warning names the
+- **Secrets of MCP servers.** A literal secret which is a whole value of `env` or `headers`, also after
+  `Bearer`, is replaced by a new variable with the names of the server and the key, for example
+  `${DOCS_API_KEY}`. The warning says which variable to set. A server which has, or can have, a literal
+  secret in its command, its arguments or its `url` is left out as a whole, and the warning names its
   file. Read the secret from a variable there and run the command again, or write the server into
   `@mcpServers` yourself.
-- **Other values of `env` and `headers`.** When the name says nothing but the value has the form of a
-  secret, for example text after `Bearer`, it is replaced by a new variable with the names of the server
-  and the key, such as `${DOCS_X_ACCOUNT}`. The warning says which variable to set. It never has a name
-  which a file of your project already reads.
 - **Hooks and permissions with a literal secret or a webhook address.** They are not taken. For a hook
   the warning has the file and line. Read the value from a variable first. `$(command)` is no literal
   secret.
 - **How a secret is found.** For a name such as `--token`, `password=` or `licenseKey` every literal value
   counts, also `true` or a number. Without such a name the command looks for the usual forms of keys and
-  for long random words. A new variable never has a name which a file of your project already reads. No such check is complete, so look over `@mcpServers`, the scripts and
-  `promptscript.yaml` before you commit them.
+  for long random words. A new variable never has a name which a file of your project already reads. No
+  such check is complete, so look over `@mcpServers`, the scripts and `promptscript.yaml` before you
+  commit them.
 - **Files of a skill.** `.git` folders are not copied, and no files which usually hold a secret: `.env`,
   `.envrc`, `.npmrc`, `.netrc`, `.pypirc`, `.git-credentials`, `credentials.json` and key files such as
   `id_rsa` or `*.pem`. A secret in another file is copied with it. Binary files and files over 1 MB are
