@@ -1068,28 +1068,6 @@ async function isMarked(path: string): Promise<boolean> {
   return content !== undefined && isGeneratedByPromptScript(content);
 }
 
-/**
- * Remove the marker from planned skill files that are their own source. A marker
- * would make the file of the user look generated, so later edits would be
- * ignored and the file could be removed.
- *
- * @param outputs - Planned outputs by path, changed in place
- * @param read - Skill files that were read as sources
- * @param outputRoot - Output directory
- */
-export async function unmarkSkillSources(
-  outputs: Map<string, FormatterOutput>,
-  read: readonly string[],
-  outputRoot: string
-): Promise<void> {
-  const keys = new Set(await sourceKeys(read, outputRoot));
-  for (const [path, output] of outputs) {
-    if (!keys.has(path)) continue;
-    const content = output.content.replace(/^---\n# promptscript-generated:[^\n]*\n/, '---\n');
-    outputs.set(path, { ...output, content });
-  }
-}
-
 /** Manifest keys of the skill files that were read as sources. */
 async function sourceKeys(read: readonly string[], outputRoot: string): Promise<string[]> {
   if (read.length === 0) return [];

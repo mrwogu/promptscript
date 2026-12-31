@@ -827,6 +827,12 @@ export interface ComposedPhase {
   definitionLoc?: SourceLocation;
   /** Alias if @use ... as alias was used */
   alias?: string;
+  /** The `onlyFor` list of the phase, which the skill must have too */
+  onlyFor?: string[];
+  /** Whether the phase or the file which uses it has a syntax version with `onlyFor` */
+  hasTargetLists?: boolean;
+  /** The phases of the phase itself which have an `onlyFor` list, or a phase with one */
+  phases?: ComposedPhase[];
   /** Provenance trace resolved from the child skill. */
   provenance?: ProvenanceTrace;
   /** Extracted inputs contract (if defined) */
