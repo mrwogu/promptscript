@@ -151,11 +151,7 @@ function linkNames(directory: string): string[] {
 
 /** Whether a path of a source leads to a file, whose path is the one on the disk. */
 function isSamePath(source: string, file: string): boolean {
-  try {
-    return realPath(source) === file;
-  } catch {
-    return false;
-  }
+  return existsSync(source) && realPath(source) === file;
 }
 
 /** Whether PromptScript wrote the skill in a folder, and the skill is no source of its own. */

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync, lstatSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, realpath, rename, rm, symlink } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, realpath, rename, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { diffCommand } from '../commands/diff.js';
@@ -380,6 +380,22 @@ describe('compile with a skill folder which is a link', () => {
     });
   });
 
+  it.skipIf(process.platform === 'win32')(
+    'says of an edited Codex config below a link that it leaves it',
+    async () => {
+      await project();
+      await config('  - claude\n  - codex\n', 'output:\n  manifest: false\n');
+      const edited = '# PromptScript does not overwrite this file\nmodel = "mine"\n';
+      await write('dotfiles/codex/config.toml', edited);
+      await symlink('dotfiles/codex', '.codex');
+
+      expect(await compile()).toBeUndefined();
+
+      expect(output()).toContain('a folder above it is a link now');
+      expect(await read('dotfiles/codex/config.toml')).toBe(edited);
+    }
+  );
+
   describe('counts as out of date', () => {
     const GUARD = '#!/bin/sh\nexit 2\n';
 
@@ -421,6 +437,20 @@ describe('compile with a skill folder which is a link', () => {
         })
       );
     }
+
+    // Root reads a file without the right to do so
+    it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+      'with a file which cannot be read',
+      async () => {
+        await withResource();
+        await chmod('.agents/skills/x/guard.sh', 0o000);
+        vi.mocked(console.log).mockClear();
+
+        expect(await compile()).toBeUndefined();
+
+        expect(output()).toContain('another content than the project: .claude/skills/x.');
+      }
+    );
 
     it.each([
       ['a digit', SKILL, 'Do x.', 'Do x. 2'],
