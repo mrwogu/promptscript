@@ -18,22 +18,23 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { fmtCommand } from '../fmt.js';
 
-const printOverride = vi.hoisted(() => ({
-  output: undefined as string | undefined,
+const formatOverride = vi.hoisted(() => ({
+  result: undefined as unknown,
   error: undefined as unknown,
-  parse: undefined as unknown,
 }));
 
 vi.mock('@promptscript/parser', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@promptscript/parser')>();
   return {
     ...actual,
-    parseCanonical: (...args: Parameters<typeof actual.parseCanonical>) =>
-      (printOverride.parse as ReturnType<typeof actual.parseCanonical> | undefined) ??
-      actual.parseCanonical(...args),
-    printProgram: (...args: Parameters<typeof actual.printProgram>): string => {
-      if (printOverride.error !== undefined) throw printOverride.error;
-      return printOverride.output ?? actual.printProgram(...args);
+    formatSource: (
+      ...args: Parameters<typeof actual.formatSource>
+    ): ReturnType<typeof actual.formatSource> => {
+      if (formatOverride.error !== undefined) throw formatOverride.error;
+      return (
+        (formatOverride.result as ReturnType<typeof actual.formatSource> | undefined) ??
+        actual.formatSource(...args)
+      );
     },
   };
 });
@@ -63,9 +64,8 @@ describe('fmtCommand', () => {
   });
 
   afterEach(() => {
-    printOverride.output = undefined;
-    printOverride.error = undefined;
-    printOverride.parse = undefined;
+    formatOverride.result = undefined;
+    formatOverride.error = undefined;
     vi.restoreAllMocks();
     process.exitCode = undefined;
     rmSync(dir, { recursive: true, force: true });
@@ -277,7 +277,7 @@ describe('fmtCommand', () => {
   it('refuses to write output that does not parse', () => {
     const file = join(dir, 'a.prs');
     writeFileSync(file, MESSY);
-    printOverride.output = '@meta {{{ garbage';
+    formatOverride.result = { ok: false, problem: 'unparseable' };
 
     fmtCommand({ paths: [file] });
 
@@ -287,10 +287,23 @@ describe('fmtCommand', () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it('leaves a file of which a value would get lost and says where', () => {
+    const file = join(dir, 'a.prs');
+    const source = '@meta{id:"keep" id:"replace" syntax:"1.6.0"}';
+    writeFileSync(file, source);
+
+    fmtCommand({ paths: [file] });
+
+    expect(readFileSync(file, 'utf-8')).toBe(source);
+    expect(text()).toContain('a.prs:1:10 A value of the field "id" at line 1, column 10');
+    expect(text()).toContain('File not written.');
+    expect(process.exitCode).toBe(1);
+  });
+
   it('refuses to write output that parses to a different program', () => {
     const file = join(dir, 'a.prs');
     writeFileSync(file, MESSY);
-    printOverride.output = '@meta {\n  id: "a"\n  syntax: "1.0.0"\n}\n@identity {\n  x: 1\n}\n';
+    formatOverride.result = { ok: false, problem: 'changed' };
 
     fmtCommand({ paths: [file] });
 
@@ -299,19 +312,6 @@ describe('fmtCommand', () => {
       'formatted output does not parse to the same program, file not written'
     );
     expect(text()).toContain('0 formatted, 0 unchanged, 1 failed');
-    expect(process.exitCode).toBe(1);
-  });
-
-  it('refuses to write output that adds a syntax feature', () => {
-    const file = join(dir, 'a.prs');
-    const source = '@identity { a: "${A}" }';
-    writeFileSync(file, source);
-    printOverride.output = '@identity {\n  a: ${A}\n}\n';
-
-    fmtCommand({ paths: [file] });
-
-    expect(readFileSync(file, 'utf-8')).toBe(source);
-    expect(text()).toContain('does not parse to the same program');
     expect(process.exitCode).toBe(1);
   });
 
@@ -548,7 +548,7 @@ describe('fmtCommand', () => {
   it('reports a failed parse that carries no error', () => {
     const file = join(dir, 'a.prs');
     writeFileSync(file, MESSY);
-    printOverride.parse = { ast: undefined, errors: [], comments: [] };
+    formatOverride.result = { ok: false, problem: 'syntax', errors: [] };
 
     fmtCommand({ paths: [file] });
 
@@ -556,10 +556,10 @@ describe('fmtCommand', () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it('reports a non-Error value thrown by the printer', () => {
+  it('reports a non-Error value thrown while formatting', () => {
     const file = join(dir, 'a.prs');
     writeFileSync(file, MESSY);
-    printOverride.error = 'boom';
+    formatOverride.error = 'boom';
 
     fmtCommand({ paths: [file] });
 

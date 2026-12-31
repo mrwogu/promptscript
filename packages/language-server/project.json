@@ -1,0 +1,20 @@
+{
+  "name": "language-server",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "packages/language-server/src",
+  "projectType": "library",
+  "tags": ["scope:language-server", "type:lib"],
+  "targets": {
+    "build": {
+      "executor": "@nx/js:swc",
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "outputPath": "dist/packages/language-server",
+        "main": "packages/language-server/src/index.ts",
+        "tsConfig": "packages/language-server/tsconfig.lib.json",
+        "assets": ["packages/language-server/*.md"]
+      }
+    },
+    "typecheck": {}
+  }
+}
