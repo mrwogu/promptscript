@@ -176,6 +176,20 @@ describe('the place of an import which cannot be read', () => {
     expect(warnAt.mock.calls[0]?.[0]).toBe(warn.mock.calls[0]?.[0]);
   });
 
+  it('should not be needed for another warning', async () => {
+    write({ 'project/part.prs': META });
+    const warn = vi.fn();
+    const warnAt = vi.fn();
+
+    await errorsOf('@use ./part into "one"', {
+      skillTargets: { './part': 'two' },
+      logger: createLogger({ warn, warnAt }),
+    });
+
+    expect(warn.mock.calls).toEqual([[expect.stringContaining('overrides skillTargets')]]);
+    expect(warnAt).not.toHaveBeenCalled();
+  });
+
   it('should name the registry file of such an @extend', async () => {
     await cacheCopy(`${META}\n@extend nothing { a: "b" }\n`);
     const warnAt = vi.fn();
