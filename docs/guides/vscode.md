@@ -35,8 +35,11 @@ not need the CLI for this.
 
 - **Errors and warnings** show up while you type, with the [code of the rule](../reference/diagnostics.md)
   and its suggestion. When a file has syntax errors, you see only those.
-- **Format Document** gives the same result as [`prs fmt`](../reference/cli.md), with the same safety
-  check. A file with errors is not formatted.
+- **Format Document** writes the form of [`prs fmt`](../reference/cli.md), with the same safety check.
+  A file with syntax errors is not formatted, other errors and warnings do not stop it. When
+  formatting would lose something you wrote, the file stays as it is and a message says what. The
+  editor keeps your line endings, so a file with CRLF which is otherwise formatted gets no change,
+  while `prs fmt --check` lists it.
 - **Outline** lists the blocks, and the entries of `@skills`, `@agents`, `@commands`, `@guards` and
   `@prompts`.
 

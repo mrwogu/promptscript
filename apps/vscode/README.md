@@ -19,8 +19,8 @@ type, and you do not need the CLI for it.
 
 - **Errors and warnings** with the code of the rule (`PS019`) and its suggestion. A file with syntax
   errors shows only those.
-- **Format Document** writes the form of `prs fmt`, with the same safety check. A file with errors is
-  not formatted.
+- **Format Document** writes the form of `prs fmt`, with the same safety check. A file with syntax
+  errors is not formatted. It keeps the line endings of your file.
 - **Outline** of the blocks, and of the entries of skills, agents, commands, guards and prompts.
 
 Rules which need the whole project do not run in the editor: required guards and other policies of
