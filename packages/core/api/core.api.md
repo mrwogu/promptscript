@@ -3930,6 +3930,8 @@ export interface OutputArtifact {
     rank?: SharedFileRank;
     repeatsMainFile?: boolean;
     retiredOutputFiles?: RetiredOutputFile[];
+    truncatedFromBytes?: number;
+    truncateToMaxBytes?: boolean;
 }
 
 // @public
@@ -3990,7 +3992,7 @@ export interface OutputPlanCollision {
 export type OutputPlanCollisionResolution = 'preserve-existing' | 'replace-existing' | 'merge-identical';
 
 // @public
-export interface OutputPlanFile extends Omit<OutputArtifact, 'additionalFiles' | 'rank' | 'maxBytes'> {
+export interface OutputPlanFile extends Omit<OutputArtifact, 'additionalFiles' | 'rank'> {
     originalPath: string;
     owner: string;
     path: string;
@@ -5753,6 +5755,12 @@ export function trimSlashes(path: string, only?: 'end'): string;
 export function trimText(text: string): string;
 
 // @public
+export function truncateOverlongPlan(plan: OutputPlan): OutputPlan;
+
+// @public
+export function truncateToUtf8Bytes(text: string, maxBytes: number): string;
+
+// @public
 export interface TypeExpression extends BaseNode {
     constraints?: {
         min?: number;
@@ -5877,6 +5885,9 @@ export interface UserConfig {
 
 // @internal
 export function usesSequentialOperations(ast: Program): boolean;
+
+// @public
+export function utf8ByteLength(text: string): number;
 
 // @internal
 export function validateAgentFieldMatrix(groups?: AgentFieldMatrix, nativeTargets?: readonly KnownTarget[]): string[];

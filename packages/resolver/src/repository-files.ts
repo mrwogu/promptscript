@@ -191,6 +191,88 @@ function targetOf(path: string, links = 0): string {
   return targetOf(isAbsolute(link) ? link : `${dirname(place)}${sep}${link}`, links + 1);
 }
 
+/** A real folder, and the names which lead on from it, the next one at the end. */
+interface Way {
+  folder: string;
+  names: string[];
+}
+
+/** The names in a relative path, the first one at the end. */
+function namesIn(path: string): string[] {
+  return path.split(sep === '/' ? '/' : /[\\/]/).reverse();
+}
+
+/** Whether a path starts with a folder. Windows ignores the case and knows both slashes. */
+function startsLike(path: string, folder: string): boolean {
+  const start = path.slice(0, folder.length);
+  if (sep === '/') return start === folder;
+  return start.replaceAll('/', sep).toLowerCase() === folder.toLowerCase();
+}
+
+/** The way to an absolute path from the first of the written folders which holds it. */
+function wayTo(
+  path: string,
+  folders: readonly { written: string; real: string }[]
+): Way | undefined {
+  for (const { written, real } of folders) {
+    // With one separator at the end, also for the root of a disk
+    const start = join(written, sep);
+    // Not normalized, since a folder before a `..` can be a link too
+    if (startsLike(`${path}${sep}`, start)) {
+      return { folder: real, names: namesIn(path.slice(start.length)) };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Whether the way to a file of the project stays in its Git repository, or in the project when
+ * there is none, and out of the Git data. Each link is read and not followed, so nothing outside
+ * is looked at, for example a network share. An absolute link has to be written with the real
+ * path of the repository or with the given one of the project.
+ *
+ * @internal Used by the language server, which opens no file of a project.
+ */
+export function isReachedInRepository(path: string, projectRoot: string): boolean {
+  const real = realOf(projectRoot);
+  const boundary = projectBoundary(real);
+  const folders = [
+    { written: resolve(projectRoot), real },
+    { written: boundary, real: boundary },
+  ];
+  const way = wayTo(resolve(path), folders);
+  if (!way) return false;
+
+  let links = 0;
+  for (let name = way.names.pop(); name !== undefined; name = way.names.pop()) {
+    const next = join(way.folder, name);
+    if (['', '.', '..'].includes(name)) {
+      way.folder = next;
+      continue;
+    }
+    if (!isWithin(boundary, next) || hasGitSegment(name)) return false;
+    const stat = lstatSync(next, { throwIfNoEntry: false });
+    if (!stat) return false;
+    if (!stat.isSymbolicLink()) {
+      way.folder = next;
+      continue;
+    }
+    const step = links++ < MAX_LINKS && wayOfLink(next, folders);
+    if (!step) return false;
+    way.folder = step.folder;
+    way.names.push(...step.names);
+  }
+  // The last name can be a `..`
+  return isWithin(boundary, way.folder);
+}
+
+/** The way which the text of a link names. */
+function wayOfLink(link: string, folders: Parameters<typeof wayTo>[1]): Way | undefined {
+  const target = readlinkSync(link);
+  if (isAbsolute(target)) return wayTo(target, folders);
+  return { folder: dirname(link), names: namesIn(target) };
+}
+
 /**
  * Stop before a write which a link of the project takes out of its Git repository, or out of
  * the project when there is none. A path which is written as outside is left to the caller.
