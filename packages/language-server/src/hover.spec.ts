@@ -79,6 +79,47 @@ describe('hoverAt', () => {
     expect(hover('@extend skills {', 'skills', 1, text)?.on).toBe('skills');
   });
 
+  it.each(['@use ./base as skills\n', '@guards {\n  @use ./base as globs\n}\n'])(
+    'shows nothing for an alias with a known name in %j',
+    (text) => {
+      const alias = text.includes('globs') ? 'globs' : 'skills';
+
+      expect(hover('@use', alias, 1, text)).toBeNull();
+      expect(hover('@use', 'use', 1, text)?.on).toBe('use');
+    }
+  );
+
+  it.each(['skills', 'agents.skills', 'team.lead'])('reads @extend %s as an agent', (target) => {
+    const text = `@agents {
+  skills: { description: "x" }
+  "team.lead": { description: "x" }
+}
+@extend ${target} {
+  tools: []
+  hooks: { tools: [] }
+}
+`;
+    const agents = EDITOR_CATALOGUE.find(({ name }) => name === 'agents')!;
+
+    expect(hover('  tools', 'tools', 1, text)?.text).toContain(
+      agents.entryFields!['tools']!.description
+    );
+    expect(hover('  hooks', 'tools', 1, text)).toBeNull();
+    expect(hover('@extend', target.split('.').at(-1)!, 1, text)).toBeNull();
+    expect(hover('@extend', 'extend', 1, text)?.on).toBe('extend');
+  });
+
+  it('shows the text of a field name in quotes, and nothing for its value', () => {
+    const text = '@guards {\n  "globs": ["globs"]\n  api: "globs"\n}\n';
+
+    expect(hover('  "globs"', '"globs"', 0, text)).toEqual({
+      ...hover('  globs', 'globs'),
+      on: '"globs"',
+    });
+    expect(hover('["globs"]', '"globs"', 1, text)).toBeNull();
+    expect(hover('  api', '"globs"', 1, text)).toBeNull();
+  });
+
   it.each([
     ['the name of an entry', '  api', 'api'],
     ['a string', '  globs', '"globs"'],

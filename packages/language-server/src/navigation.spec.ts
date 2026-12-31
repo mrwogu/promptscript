@@ -193,6 +193,53 @@ describe('readNavigation of a broken text', () => {
     expect(definitionsAt(read, at(changed, '@extend', 'review'))).toEqual([]);
   });
 
+  it('reads a target behind an alias which the parser left out', () => {
+    const rest = '@use ./base as b\n@extend b.identity {}\n';
+    const good = readNavigation(`@a {}\n${rest}`);
+
+    const text = `@a\n${rest}`;
+    const read = readNavigation(text, good);
+
+    expect(cut(read, definitionsAt(read, at(text, '@extend', 'b.')))).toEqual(['2:b']);
+  });
+
+  it('reads the target of an agent which the parser left out', () => {
+    const rest = '\n  dev: { tools: [] }\n}\n@extend dev.tools {}\n';
+    const good = readNavigation(`@agents {${rest}`);
+
+    const text = `@agents${rest}`;
+    const read = readNavigation(text, good);
+
+    expect(cut(read, definitionsAt(read, at(text, '@extend', 'dev')))).toEqual(['2:dev']);
+  });
+
+  it('reads a target as a block when its alias is gone', () => {
+    const good = readNavigation('@a {}\n@use ./base as b\n@b { x: 1 }\n@extend b.x {}\n');
+
+    const text = '@a {}\n@b { x: 1 }\n@extend b.x {}\n@c\n';
+    const read = readNavigation(text, good);
+
+    expect(cut(read, definitionsAt(read, at(text, '@extend', 'b.')))).toEqual(['2:b']);
+  });
+
+  it('forgets a field which is below another block now', () => {
+    const good = readNavigation('@a {\n  x: 1\n}\n@extend a.x {}\n');
+
+    const text = '@a {\n}\n@b\n  x: 1\n}\n@extend a.x {}\n';
+    const read = readNavigation(text, good);
+
+    expect(definitionsAt(read, at(text, '@extend', '.x'))).toEqual([]);
+  });
+
+  it('keeps a field below an @use of its block', () => {
+    const good = readNavigation('@a {\n  @use ./one\n  x: 1\n}\n@extend a.x {}\n');
+
+    const text = '@a\n  @use ./one\n  x: 1\n}\n@extend a.x {}\n';
+    const read = readNavigation(text, good);
+
+    expect(cut(read, definitionsAt(read, at(text, '@extend', '.x')))).toEqual(['3:x']);
+  });
+
   it('forgets an import whose line has another start', () => {
     const good = readNavigation('@a {\n}\n@use ./base\n');
 

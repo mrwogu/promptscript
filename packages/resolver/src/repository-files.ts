@@ -197,13 +197,24 @@ interface Way {
   names: string[];
 }
 
+/** The names in a relative path, the first one at the end. */
+function namesIn(path: string): string[] {
+  return path.split(sep === '/' ? '/' : /[\\/]/).reverse();
+}
+
 /** The way to an absolute path from the first of the written folders which holds it. */
 function wayTo(
   path: string,
   folders: readonly { written: string; real: string }[]
 ): Way | undefined {
-  const start = folders.find(({ written }) => isWithin(written, path));
-  return start && { folder: start.real, names: relative(start.written, path).split(sep).reverse() };
+  for (const { written, real } of folders) {
+    const start = written.endsWith(sep) ? written : `${written}${sep}`;
+    // Not normalized, since a folder before a `..` can be a link too
+    if (`${path}${sep}`.startsWith(start)) {
+      return { folder: real, names: namesIn(path.slice(start.length)) };
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -243,14 +254,15 @@ export function isReachedInRepository(path: string, projectRoot: string): boolea
     way.folder = step.folder;
     way.names.push(...step.names);
   }
-  return true;
+  // The last name can be a `..`
+  return isWithin(boundary, way.folder);
 }
 
 /** The way which the text of a link names. */
 function wayOfLink(link: string, folders: Parameters<typeof wayTo>[1]): Way | undefined {
   const target = readlinkSync(link);
   if (isAbsolute(target)) return wayTo(target, folders);
-  return { folder: dirname(link), names: target.split(sep === '/' ? '/' : /[\\/]/).reverse() };
+  return { folder: dirname(link), names: namesIn(target) };
 }
 
 /**

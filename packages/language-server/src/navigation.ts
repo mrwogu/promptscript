@@ -70,6 +70,63 @@ class KeyTable {
     this.keys.set(id, key);
     return key;
   }
+
+  /** The names directly below a parent whose key is in `known`. */
+  namesBelow(parent: number, known: ReadonlySet<number>): string[] {
+    const start = `${parent} `;
+    return [...this.keys]
+      .filter(([id, key]) => id.startsWith(start) && known.has(key))
+      .map(([id]) => id.slice(start.length));
+  }
+}
+
+/** The names of this file which change how the target of an `@extend` is read. */
+interface TargetNames {
+  readonly aliases: ReadonlySet<string>;
+  readonly agents: Readonly<Record<string, true>>;
+}
+
+function targetNames(table: KeyTable, definitions: readonly NamePlace[]): TargetNames {
+  const known = new Set(definitions.map(({ key }) => key));
+  const agents = table.namesBelow(table.keyOf(BLOCKS, 'agents'), known);
+  return {
+    aliases: new Set(table.namesBelow(ALIASES, known)),
+    agents: Object.fromEntries(agents.map((name) => [name, true])),
+  };
+}
+
+/** The target of an `@extend` or `@override`, read as the resolver reads it. */
+interface Target {
+  readonly parts: readonly string[];
+  readonly isBehindAlias: boolean;
+  /** The name of an agent and what follows it. "agents." before it can be left out. */
+  readonly agentPath: readonly string[] | undefined;
+}
+
+function readTarget(targetPath: string, { aliases, agents }: TargetNames): Target | undefined {
+  const parts = targetPath.split('.');
+  if (parts.length > MAX_TARGET_NAMES) return undefined;
+  // One name alone is a block, also when an alias has the same name
+  const isBehindAlias = parts.length > 1 && aliases.has(parts[0]!);
+  const agentsAt = parts[0] === 'agents' ? 0 : -1;
+  const agentPath = isBehindAlias ? undefined : resolveAgentTargetPath(parts, agentsAt, '', agents);
+  return { parts, isBehindAlias, agentPath };
+}
+
+/** The `@extend` or `@override` around an offset, but not for the word of the directive. */
+export function targetAround(
+  result: EditorParseResult,
+  offset: number
+): (Target & { isInBody: boolean }) | undefined {
+  const { ast, ranges } = result;
+  for (const { targetPath, loc } of [...ast.extends, ...(ast.overrides ?? [])]) {
+    const { full, body } = ranges.get(loc.offset!) ?? {};
+    if (!full || offset <= full.start + 1 || offset >= full.end) continue;
+    const table = new KeyTable();
+    const target = readTarget(targetPath, targetNames(table, readDefinitions(result, table)));
+    return target && { ...target, isInBody: body !== undefined && offset > body.start };
+  }
+  return undefined;
 }
 
 const fieldsOf = (entries: Entries): Field[] =>
@@ -122,30 +179,27 @@ function readDefinitions({ ast, ranges }: EditorParseResult, table: KeyTable): N
   return places;
 }
 
-/** The names of `@extend` and `@override` targets, read as the resolver reads them. */
-function readTargets({ ast, tokens, ranges }: EditorParseResult, table: KeyTable): NamePlace[] {
-  const aliases = new Set(ast.uses.map(({ alias }) => alias));
-  const agents = Object.fromEntries(
-    ast.blocks
-      .filter(({ name }) => name === 'agents')
-      .flatMap(({ body }) => fieldsOf(body.entries).map(({ name }) => [name, true]))
-  );
-
+/** The names of `@extend` and `@override` targets. */
+function readTargets(
+  { ast, tokens, ranges }: EditorParseResult,
+  table: KeyTable,
+  known: TargetNames
+): NamePlace[] {
   const tokenAt = new Map(tokens.map(({ start }, at) => [start, at]));
 
-  const placesOf = (names: readonly EditorToken[], parts: readonly string[]): NamePlace[] => {
+  const placesOf = (
+    names: readonly EditorToken[],
+    { parts, isBehindAlias, agentPath }: Target
+  ): NamePlace[] => {
     const root = parts[0]!;
-    // One name alone is a block, also when an alias has the same name
-    if (parts.length > 1 && aliases.has(root)) {
+    if (isBehindAlias) {
       let key = ALIASES;
       return names.map(({ start, end }, at) => {
         key = table.keyOf(key, parts[at]!);
         return { start, end, key, isDefinition: false };
       });
     }
-    const agentsAt = root === 'agents' ? 0 : -1;
-    // The name of an agent can have dots, and "agents." before it can be left out
-    const agentPath = resolveAgentTargetPath(parts, agentsAt, '', agents);
+    // The name of an agent can have dots
     const path = agentPath
       ? ['agents', ...agentPath]
       : [getCanonicalBlockName(root), ...parts.slice(1)];
@@ -154,7 +208,7 @@ function readTargets({ ast, tokens, ranges }: EditorParseResult, table: KeyTable
     let key = BLOCKS;
     for (const [depth, name] of path.entries()) {
       key = table.keyOf(key, name);
-      if (depth === 0 && agentPath && agentsAt < 0) continue;
+      if (depth === 0 && agentPath && root !== 'agents') continue;
       const width = name.split('.').length;
       const { start } = names[at]!;
       at += width;
@@ -166,15 +220,15 @@ function readTargets({ ast, tokens, ranges }: EditorParseResult, table: KeyTable
 
   return [...ast.extends, ...(ast.overrides ?? [])].flatMap(({ targetPath, loc }) => {
     const target = ranges.get(loc.offset!)?.name;
-    const parts = targetPath.split('.');
-    if (parts.length > MAX_TARGET_NAMES) return [];
+    const read = readTarget(targetPath, known);
+    if (!read) return [];
     const names: EditorToken[] = [];
     for (let at = tokenAt.get(target?.start ?? -1) ?? tokens.length; at < tokens.length; at++) {
       const token = tokens[at]!;
       if (token.end > target!.end) break;
       if (token.type !== 'Dot') names.push(token);
     }
-    return names.length === parts.length ? placesOf(names, parts) : [];
+    return names.length === read.parts.length ? placesOf(names, read) : [];
   });
 }
 
@@ -228,13 +282,34 @@ function withKept<Place extends OffsetRange>(
   return [...sorted, ...kept].sort(byStart);
 }
 
-/** Leave out the fields of which the block or the field around them is gone. */
-function withParents(names: readonly NamePlace[]): NamePlace[] {
-  const known = new Set<number>();
-  return names.filter(({ key, parent, isDefinition }) => {
+/** Where the directives start which are not in a block, unlike `@use` and `@header`. */
+function sectionStarts(text: string, tokens: readonly EditorToken[]): number[] {
+  return tokens
+    .filter(({ type, end }) => type === 'At' && !/^(?:use|header)\b/.test(text.slice(end, end + 7)))
+    .map(({ start }) => start);
+}
+
+/**
+ * Leave out the fields of which the block or the field around them is gone. An older field has to
+ * be in the same block as before, so no other one may start between them.
+ */
+function withParents(
+  names: readonly NamePlace[],
+  fresh: ReadonlySet<NamePlace>,
+  sections: readonly number[]
+): NamePlace[] {
+  /** The last section with each definition. */
+  const known = new Map<number, number>();
+  let section = 0;
+  return names.filter((place) => {
+    const { start, key, parent, isDefinition } = place;
+    while (section < sections.length && sections[section]! < start) section++;
     if (!isDefinition) return true;
-    if (parent !== undefined && !known.has(parent)) return false;
-    known.add(key);
+    if (parent !== undefined) {
+      const around = known.get(parent);
+      if (around === undefined || (around !== section && !fresh.has(place))) return false;
+    }
+    known.set(key, section);
     return true;
   });
 }
@@ -251,16 +326,24 @@ export function readNavigation(text: string, good?: Navigation): Navigation {
   const complete = result.errors.length === 0;
   // A kept name needs the same key as the new ones
   const table = new KeyTable(complete ? undefined : good?.keys);
-  const names = [...readDefinitions(result, table), ...readTargets(result, table)].sort(byStart);
+  const definitions = readDefinitions(result, table);
   const imports = readImports(result).sort(byStart);
   const { keys } = table;
-  if (complete || !good) return { text, names, imports, keys, complete };
+  if (complete || !good) {
+    const targets = readTargets(result, table, targetNames(table, definitions));
+    return { text, names: [...definitions, ...targets].sort(byStart), imports, keys, complete };
+  }
 
   const move = moverBetween(good.text, text);
   const isCode = codeIn(result.tokens);
+  const sections = sectionStarts(text, result.tokens);
+  const keep = (names: readonly NamePlace[]): NamePlace[] =>
+    withParents(withKept(names, good.names, move, isCode), new Set(names), sections);
+  // A kept alias or agent still changes how a target is read
+  const known = keep(definitions).filter(({ isDefinition }) => isDefinition);
   return {
     text,
-    names: withParents(withKept(names, good.names, move, isCode)),
+    names: keep([...definitions, ...readTargets(result, table, targetNames(table, known))]),
     imports: withKept(imports, good.imports, move, isCode),
     keys,
     complete,

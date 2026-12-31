@@ -39,9 +39,9 @@ does not read the rule settings of `promptscript.yaml`. Run `prs validate --stri
 Set `promptscript.diagnostics.enable` to `false` to turn errors and warnings off.
 
 The extension reads only the text of the open file. For a local import it also looks whether the file
-is there, and a path or a link out of the project leads nowhere. It starts no program of your
-project, does not use the network and sends no telemetry. On vscode.dev you get the highlighting
-only.
+is there. The path has to stay in the workspace folder, and a link in the Git repository of the
+project. It starts no program of your project, does not use the network and sends no telemetry. On
+vscode.dev you get the highlighting only.
 
 ## Highlighted Elements
 

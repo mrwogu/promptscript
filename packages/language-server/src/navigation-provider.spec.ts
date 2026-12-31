@@ -162,6 +162,22 @@ describe('navigation over LSP', () => {
     expect(version).toBe(3);
   });
 
+  it('gives no answer for a text which was closed and opened again during the wait', async () => {
+    await connect();
+    await open(TEXT);
+    beforeFolders = async () => {
+      await client.sendNotification(DidCloseTextDocumentNotification.type, {
+        textDocument: { uri },
+      });
+      await open('@identity {\n}\n');
+    };
+
+    expect(await definition(0, 8)).toEqual([]);
+    await client.sendNotification(DidCloseTextDocumentNotification.type, { textDocument: { uri } });
+    await open(TEXT);
+    expect(await links()).toEqual([]);
+  });
+
   it('has no links in a file without imports', async () => {
     await connect();
     await open('@identity {\n}\n');

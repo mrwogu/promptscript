@@ -78,8 +78,14 @@ describe.skipIf(process.platform === 'win32')('isReachedInRepository', () => {
     link(join(root, 'repository', 'c.prs'), 'absolute.prs');
     link('folder/deep', 'deep');
     link('deep/../b.prs', 'through.prs');
+    link(join(project, 'deep') + '/../b.prs', 'written-through.prs');
+    link('..', 'repository');
+    link(project, 'project');
 
-    for (const path of ['a.prs', 'relative.prs', 'above.prs', 'absolute.prs', 'through.prs']) {
+    for (const path of [
+      ...['a.prs', 'relative.prs', 'above.prs', 'absolute.prs', 'through.prs'],
+      ...['written-through.prs', 'repository', 'project'],
+    ]) {
       expect(isReached(path), path).toBe(true);
     }
   });
@@ -98,8 +104,16 @@ describe.skipIf(process.platform === 'win32')('isReachedInRepository', () => {
     link('../.git/x', 'git.prs');
     link('loop.prs', 'loop.prs');
     link('gone', 'dangling.prs');
+    link('../..', 'parent.prs');
+    // The folder in the middle leads out, also when a file with the name is in the project
+    mkdirSync(join(root, 'far', 'deep'), { recursive: true });
+    link(join(root, 'far', 'deep'), 'hop');
+    link(join(project, 'hop') + '/../a.prs', 'hop.prs');
 
-    for (const path of ['absolute.prs', 'relative.prs', 'git.prs', 'loop.prs', 'dangling.prs']) {
+    for (const path of [
+      ...['absolute.prs', 'relative.prs', 'git.prs', 'loop.prs', 'dangling.prs'],
+      ...['parent.prs', 'hop.prs'],
+    ]) {
       expect(isReached(path), path).toBe(false);
     }
     expect(isReached('gone.prs')).toBe(false);

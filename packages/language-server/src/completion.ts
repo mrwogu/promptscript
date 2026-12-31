@@ -27,7 +27,7 @@ import {
 } from 'vscode-languageserver';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 
-export type FieldContext = Extract<CompletionContext, { kind: 'field' }>;
+type FieldContext = Extract<CompletionContext, { kind: 'field' }>;
 
 /** The place of the cursor in its line, and the word which a chosen entry replaces. */
 interface Cursor {
