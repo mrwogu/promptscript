@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { parse, parseCanonical, parseOrThrow, parseFile, parseFileOrThrow } from '../parse.js';
+import { parse, parseCanonical, parseOrThrow, parseFile, parseFileOrThrow } from '../index.js';
 import { printProgram } from '../printer.js';
 import { ParseError } from '@promptscript/core';
 import { visitor } from '../grammar/visitor.js';
@@ -1198,5 +1198,12 @@ describe('visitor edge cases coverage', () => {
 describe('parseFileOrThrow coverage', () => {
   it('should throw when file does not exist', () => {
     expect(() => parseFileOrThrow('/nonexistent/path/to/file.prs')).toThrow(ParseError);
+  });
+
+  it('reports more problems than one call has arguments', () => {
+    const { errors } = parse(`@a {${'x!:1 '.repeat(130_000)}}`);
+
+    expect(errors).toHaveLength(130_000);
+    expect(errors[0]!.location).toMatchObject({ line: 1, column: 6 });
   });
 });
