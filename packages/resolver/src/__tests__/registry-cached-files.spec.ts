@@ -18,6 +18,7 @@ import { folderKey, LOCK_PREFIX } from '../checkout-swap.js';
 import { GitRegistry } from '../git-registry.js';
 import { RegistryCache } from '../registry-cache.js';
 import { Resolver } from '../resolver.js';
+import { editorWithEveryFile } from './editor-text.js';
 
 const lookups = vi.hoisted((): string[] => []);
 
@@ -36,7 +37,10 @@ const skill = (name: string): string => `---\nname: ${name}\ndescription: d\n---
 
 const BASE = '@meta { id: "b" syntax: "1.7.0" }\n@identity { """BASE""" }\n';
 
-describe('the files of a cached copy', () => {
+describe.each([
+  ['with the text on the disk', undefined],
+  ['with the text of an editor', editorWithEveryFile('KEPT')],
+])('the files of a cached copy, %s', (_text, unsavedText) => {
   let root: string;
   let served: string;
   let url: string;
@@ -68,6 +72,7 @@ describe('the files of a cached copy', () => {
       cache: false,
       logger,
       readOnly,
+      unsavedText,
     });
 
   const resolve = (...paths: string[]): Promise<{ errors: string; output: string }> =>
@@ -622,6 +627,7 @@ describe('the files of a cached copy', () => {
       localPath: root,
       cacheDir,
       readOnly: true,
+      unsavedText,
     }).resolve(entry);
 
     expect(errors.map((error) => error.message).join('\n')).toContain(

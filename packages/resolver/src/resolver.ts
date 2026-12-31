@@ -143,6 +143,7 @@ import { discoverNativeContent } from './auto-discovery.js';
 import {
   hasGitSegment,
   isRepositoryTarget,
+  isWithin,
   LinkRefusedError,
   registryBoundOf,
 } from './repository-files.js';
@@ -338,6 +339,12 @@ export interface ResolverOptions extends LoaderOptions {
    * inline `into "<path>"` clause is present on the directive.
    */
   skillTargets?: Record<string, string>;
+  /**
+   * The text of a file which is open in an editor and not saved yet, `undefined` for the
+   * text on the disk. It is asked only for a `.prs` file of the project which exists and may
+   * be read, never for Markdown or a copy of a registry. Call `invalidate` when a text changes.
+   */
+  unsavedText?: (path: string) => string | undefined;
 }
 
 /**
@@ -1490,6 +1497,30 @@ export class Resolver {
     );
   }
 
+  /**
+   * Load a file, with its unsaved text when an editor has one. The disk is read first, so
+   * all checks of the loader decide before, and a missing file stays missing.
+   */
+  private async loadSource(path: string, context: ResolutionContext): Promise<string> {
+    const source = await this.loader.load(path);
+    if (!this.options.unsavedText || !this.isProjectSource(path, context)) return source;
+    return this.options.unsavedText(path) ?? source;
+  }
+
+  /** A `.prs` file of the project itself, not a copy of a registry inside it. */
+  private isProjectSource(path: string, context: ResolutionContext): boolean {
+    const { vendorDir, registryRepository } = this.options;
+    const copies = [this.cacheDir, vendorDir, registryRepository?.directory].filter(
+      (folder) => folder !== undefined
+    );
+    return (
+      path.endsWith('.prs') &&
+      isWithin(this.loader.getProjectRoot(), path) &&
+      !this.isRegistryFile(path, context) &&
+      !copies.some((folder) => isWithin(folder, path))
+    );
+  }
+
   private targetOfRef(ref: PathReference, fromFile: string, context: ResolutionContext): string {
     const origin = context.registryFiles.get(fromFile);
     if (!origin) {
@@ -2018,7 +2049,7 @@ export class Resolver {
 
     let source: string;
     try {
-      source = await this.loader.load(absPath);
+      source = await this.loadSource(absPath, context);
     } catch (err) {
       if (err instanceof FileNotFoundError) {
         // Directory fallback: if path looks like .prs was appended, try as directory
@@ -2653,7 +2684,7 @@ export class Resolver {
     for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
       if (seen.has(file) || this.isRegistryFile(file, context)) continue;
       seen.add(file);
-      const ast = await this.readProjectFile(file, pending);
+      const ast = await this.readProjectFile(file, pending, context);
       if (!ast) continue;
       for (const ref of importReferences(ast)) {
         try {
@@ -2670,10 +2701,14 @@ export class Resolver {
   }
 
   /** One file of `findProjectRepositories`. Adds the file to read in place of a missing one. */
-  private async readProjectFile(file: string, pending: string[]): Promise<Program | null> {
+  private async readProjectFile(
+    file: string,
+    pending: string[],
+    context: ResolutionContext
+  ): Promise<Program | null> {
     let source: string;
     try {
-      source = await this.loader.load(file);
+      source = await this.loadSource(file, context);
     } catch {
       // `name.prs` can be the folder `name` with a SKILL.md
       if (file.endsWith('.prs')) pending.push(join(file.slice(0, -'.prs'.length), 'SKILL.md'));
