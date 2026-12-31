@@ -10,6 +10,8 @@
 // Main resolver
 export { Resolver, createResolver } from './resolver.js';
 export type { ResolverOptions, ResolvedAST } from './resolver.js';
+export { ImportTargets } from './import-targets.js';
+export type { WrittenImport } from './import-targets.js';
 
 // File loader
 export {
@@ -230,6 +232,7 @@ export {
 export {
   assertLinksStayInRepository,
   assertWriteStaysInProject,
+  isReachedInRepository,
   registryBoundOf,
 } from './repository-files.js';
 

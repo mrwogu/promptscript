@@ -138,6 +138,17 @@ describe('VirtualFileSystem', () => {
     it('should match specific paths', () => {
       expect(fs.glob('dir/*.prs')).toEqual(['dir/file3.prs']);
     });
+
+    it('should need a folder for ** with a slash', () => {
+      expect(fs.glob('**/*.prs')).toEqual(['dir/file3.prs', 'dir/sub/file4.prs']);
+    });
+
+    it('should match one character with ?, and brackets as they are', () => {
+      fs.write('[1].prs', 'content6');
+
+      expect(fs.glob('file?.md')).toEqual(['file1.md']);
+      expect(fs.glob('[1].prs')).toEqual(['[1].prs']);
+    });
   });
 
   describe('clear', () => {
